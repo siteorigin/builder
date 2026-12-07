@@ -227,6 +227,9 @@ describe('editing a Sanity source’s drafts', () => {
     // A list that failed (refused, or more documents than are checked here) is its own failure, never an absence.
     env.draft = () => ({ ok: false, code: 'auth' });
     expect(await o.c.sanityDraft('posts', { kind: 'read', id: 'post-3' }, o.c.openingKey!)).toMatchObject({ ok: false, code: 'auth' });
+    // A query Sanity did not find is no document gone.
+    env.draft = () => ({ ok: false, code: 'missing' });
+    expect(await o.c.sanityDraft('posts', { kind: 'read', id: 'post-3' }, o.c.openingKey!)).toMatchObject({ ok: false, code: 'failed' });
     env.draft = () => ({ ok: false, code: 'too-large' });
     expect(await o.c.sanityDraft('posts', { kind: 'read', id: 'post-3' }, o.c.openingKey!)).toMatchObject({ ok: false, code: 'too-large' });
   });

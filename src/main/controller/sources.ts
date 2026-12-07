@@ -416,13 +416,13 @@ export class SourceCoordinator {
           l = await ask({ kind: 'list' });
         } catch (e) {
           if (!current()) return ended();
-          // Not known either way: said as the list's own failure, never as a document it does not give.
-          const code = e instanceof DraftRunError ? e.code : 'failed';
+          // Not known either way: said as the list's own failure, never as a document it does not give, nor one gone.
+          const failed = e instanceof DraftRunError ? e.code : 'failed';
+          const code = failed === 'missing' || failed === 'crashed' ? 'failed' : failed;
           return clean({ ok: false, code, message: draftFailureMessage(source.name, code, secret) });
         }
         if (!current()) return ended();
-        if (l.kind === 'list' && l.rows.some((r) => r.id === request.id))
-          this.draftListed.set(listed, new Set([...(this.draftListed.get(listed) ?? []), request.id]));
+        if (l.kind === 'list' && l.rows.some((r) => r.id === request.id)) remember([...(this.draftListed.get(listed) ?? []), request.id]);
       }
       if (!this.draftListed.get(listed)?.has(request.id))
         return clean({
@@ -434,7 +434,8 @@ export class SourceCoordinator {
     try {
       if (!current()) return ended();
       const payload = await ask(request);
-      if (!current()) return ended();
+      // A change Sanity confirmed is still said (clean withholds what it may not show); anything else ends here.
+      if (!current() && !(writes && payload.kind === 'committed')) return ended();
       switch (payload.kind) {
         case 'list': {
           const r = await clean({ ok: true, kind: 'list', rows: payload.rows, total: payload.total, fields, skipped });
@@ -708,8 +709,7 @@ export class SourceCoordinator {
         () => true,
         () => false
       );
-      if (!approved)
-        problems.push('it could not be allowed to sign in with your secrets on this computer, so it does not sync until saved again');
+      if (!approved) problems.push('its settings could not be recorded as approved on this computer');
       if (problems.length) warning = `${problems.join(', and ')}.`;
     }
     await kept;
