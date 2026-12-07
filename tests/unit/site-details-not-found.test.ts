@@ -13,14 +13,18 @@ let notFoundScope: (site: Partial<SiteDoc>) => string | undefined;
 let ownWording: (v: unknown) => string;
 let languageCodeFor: (text: string) => string | null;
 let namedLanguage: (code: string) => string | null;
+let languageSuggestions: (text: string, limit?: number) => { code: string; name: string; ownName: string | null }[];
 
 beforeAll(async () => {
-  ({ siteDetailsScope, notFoundScope, ownWording, languageCodeFor, namedLanguage } = (await import(/* @vite-ignore */ DETAILS_PATH)) as {
+  ({ siteDetailsScope, notFoundScope, ownWording, languageCodeFor, namedLanguage, languageSuggestions } = (await import(
+    /* @vite-ignore */ DETAILS_PATH
+  )) as {
     siteDetailsScope: typeof siteDetailsScope;
     notFoundScope: typeof notFoundScope;
     ownWording: typeof ownWording;
     languageCodeFor: typeof languageCodeFor;
     namedLanguage: typeof namedLanguage;
+    languageSuggestions: typeof languageSuggestions;
   });
 });
 
@@ -62,6 +66,29 @@ describe('Site details', () => {
     expect(languageCodeFor('')).toBeNull();
     expect(namedLanguage('fr-CA')).toBe('French (Canada)');
     expect(namedLanguage('not a code')).toBeNull();
+  });
+
+  it('takes a language by its own name too, whatever the case or accents', () => {
+    expect(languageCodeFor('Español')).toBe('es');
+    expect(languageCodeFor('espanol')).toBe('es');
+    expect(languageCodeFor('FRANÇAIS')).toBe('fr');
+    expect(languageCodeFor('Deutsch')).toBe('de');
+    expect(languageCodeFor('日本語')).toBe('ja');
+    expect(languageCodeFor('Spanish')).toBe('es');
+    expect(languageCodeFor('es')).toBeNull();
+    expect(languageCodeFor('Klingonish')).toBeNull();
+  });
+
+  it('suggests languages by English name, own name and code, each with its code', () => {
+    expect(languageSuggestions('')).toEqual([]);
+    expect(languageSuggestions('span')[0]).toMatchObject({ code: 'es', name: 'Spanish', ownName: 'español' });
+    expect(languageSuggestions('espa')[0]?.code).toBe('es');
+    expect(languageSuggestions('ESPANOL')[0]?.code).toBe('es');
+    expect(languageSuggestions('deut')[0]?.code).toBe('de');
+    expect(languageSuggestions('日本').map((l) => l.code)).toContain('ja');
+    expect(languageSuggestions('fr-c').map((l) => l.code)).toContain('fr-CA');
+    expect(languageSuggestions('zzzz')).toEqual([]);
+    expect(languageSuggestions('f', 3)).toHaveLength(3);
   });
 });
 

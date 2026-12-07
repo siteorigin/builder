@@ -17,6 +17,7 @@ import {
 } from '@shared/languages';
 import { translationReview } from '@shared/translation-review';
 import { languageCodeFor } from '../site-details';
+import { LanguageSuggestions } from '../LanguageSuggestions';
 import { pageAlive } from '../../lib/page-settings';
 import { LEVEL, Section } from './chrome';
 import { focusName } from './reveal';
@@ -286,6 +287,7 @@ function PageLanguageField({ page, state }: { page: PageDoc; state: ProjectState
       <DraftInput
         value={own}
         placeholder={languageName(site)}
+        list={`${page.id}-language-suggestions`}
         keep={`page:${page.id}:language`}
         keepWhile={pageAlive(page.id)}
         check={(v) => {
@@ -309,6 +311,7 @@ function PageLanguageField({ page, state }: { page: PageDoc; state: ProjectState
         }
         ariaLabel="Page language"
       />
+      <LanguageSuggestions id={`${page.id}-language-suggestions`} />
     </Field>
   );
 }

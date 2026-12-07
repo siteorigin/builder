@@ -16,6 +16,7 @@ import { ChoiceField, DraftInput, Field, SwitchRow, type DraftHandle, type Draft
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { SiteImageField } from './PropEditors';
 import { useCropWarning } from './SharingPreview';
+import { LanguageSuggestions } from './LanguageSuggestions';
 import { directionHint, languageCodeFor, namedLanguage } from './site-details';
 import { checkSiteUrl, publicUrl, siteMount } from '@shared/public-url';
 import { directionIn, isLanguageCode, siteLanguage, siteLanguageProblem } from '@shared/languages';
@@ -77,8 +78,10 @@ function CheckedField({
   placeholder,
   id,
   multiline,
-  rows
+  rows,
+  list
 }: {
+  list?: string;
   id?: string;
   label: string;
   hint?: ReactNode;
@@ -135,6 +138,7 @@ function CheckedField({
         placeholder={placeholder}
         multiline={multiline}
         rows={rows}
+        list={list}
         check={check}
         onProblem={setProblem}
         onDirty={setDirty}
@@ -641,15 +645,17 @@ export function SiteDetailsFields() {
         </h3>
         <CheckedField
           key={`lang-${snap?.workspaceKey}`}
+          list="site-language-suggestions"
           label="Language"
           hint={namedLanguage(siteLanguage(site))}
-          info="Type a language or a code, such as Spanish or en-AU."
+          info="Type a language, in English or in its own name, or a code, such as Español or en-AU."
           className="input ss-lang"
           value={site.language}
           check={siteLanguageCheck(st)}
           unusable="The website is built in English (en) until it is corrected."
           onCommit={(v) => updSite({ language: languageTyped(v) })}
         />
+        <LanguageSuggestions id="site-language-suggestions" />
         <div id="site-direction">
           <ChoiceField
             label="Text direction"

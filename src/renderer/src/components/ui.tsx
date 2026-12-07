@@ -2074,6 +2074,8 @@ interface DraftInputProps {
    * words the author was on (#2170); a value that says something else still does.
    */
   sameText?: (shown: string, saved: string) => boolean;
+  /** The id of a `<datalist>` whose options the single-line field suggests as it is typed. */
+  list?: string;
 }
 
 /** Text input that commits on blur/Enter and keeps a local draft while focused. `onCommit` returns false when
@@ -2146,7 +2148,8 @@ function DraftField({
   dir: ownDir,
   prose,
   autosave,
-  sameText
+  sameText,
+  list
 }: DraftInputProps) {
   const content = useContext(ContentLanguageContext);
   const lang = ownLang ?? (prose ? content?.lang : undefined);
@@ -2925,6 +2928,11 @@ function DraftField({
       mark(text !== value);
       composing.current = (e.nativeEvent as InputEvent).isComposing === true;
       if (!composing.current) scheduleAutosave();
+      // A suggestion chosen from the field's list (`list`) is a whole answer: it is saved as it is picked, not on a second Enter.
+      if (list && (e.nativeEvent as InputEvent).inputType === 'insertReplacementText') {
+        const input = e.target;
+        setTimeout(() => input.blur(), 0);
+      }
       if (tooLongRef.current) stash(text, startedAt.current);
       else if (kept.current) stash(text, startedAt.current, 'check');
       onLive?.(text);
@@ -2970,7 +2978,7 @@ function DraftField({
   ) : multiline || wrap ? (
     <textarea className={className === 'input' ? 'textarea' : className} rows={rows ?? (wrap ? 1 : 3)} {...common} />
   ) : (
-    <input className={code ? `${className} code` : className} type={type} {...common} />
+    <input className={code ? `${className} code` : className} type={type} list={list} {...common} />
   );
   const count = note && (
     <div
