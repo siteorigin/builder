@@ -1,0 +1,200 @@
+/**
+ * The preview bridge's reading of which of the selected box's vertical margins collapse into a larger one (#4513), run
+ * in Chromium against pages built for each case: a margin that meets a larger sibling's, parent's or child's is
+ * marked with the winner, the winner itself is not, and boxes whose margins never collapse (flex and grid items,
+ * floats, boxes taken out of the flow) are never marked.
+ */
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const ENTRY = `import { marginCollapse } from ${JSON.stringify(resolve('src/runtime/bridge/collapse.js'))}; window.marginCollapse = marginCollapse;`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [
+      {
+        name: 'margin-collapse',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The margin collapse reading did not bundle');
+  return chunk.code;
+}
+
+type Winner = { px: number; side: 'top' | 'bottom'; relation: string; ctx?: string; node?: string; items?: string } | null;
+
+describe.skipIf(!browserInstalled)('vertical margins that collapse into a larger one (#4513)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let page: Page;
+  let script: string;
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+    page = await browser.newPage();
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  /** The reading for `#sel` on a page whose body holds `html`. */
+  const read = async (html: string): Promise<{ top: Winner; bottom: Winner } | null> => {
+    await page.setContent(`<!doctype html><html><head><style>body{margin:0}</style></head><body>${html}</body></html>`);
+    await page.addScriptTag({ content: script });
+    return page.evaluate(() =>
+      (window as unknown as { marginCollapse: (el: Element) => unknown }).marginCollapse(document.getElementById('sel')!)
+    ) as Promise<{
+      top: Winner;
+      bottom: Winner;
+    } | null>;
+  };
+
+  it('marks a bottom margin that meets the larger top margin of the box below, naming it', async () => {
+    const r = await read(`
+      <main>
+        <h2 id="sel" style="margin:0 0 16px">Title</h2>
+        <!-- a Svelte anchor -->
+        <p data-so-ctx="page:home" data-so-node="n2" style="margin:24px 0 0">Text</p>
+      </main>`);
+    expect(r).toEqual({ top: null, bottom: { px: 24, side: 'top', relation: 'next', ctx: 'page:home', node: 'n2', items: '' } });
+  });
+
+  it('leaves the larger margin unmarked: it is the one that shows', async () => {
+    const r = await read(`
+      <main>
+        <h2 style="margin:0 0 16px">Title</h2>
+        <p id="sel" style="margin:24px 0 0">Text</p>
+      </main>`);
+    expect(r).toBeNull();
+  });
+
+  it('marks a top margin that meets the larger bottom margin of the box above', async () => {
+    const r = await read(`<div style="margin-bottom:40px">One</div><div id="sel" style="margin-top:10px">Two</div>`);
+    expect(r?.top).toEqual({ px: 40, side: 'bottom', relation: 'previous' });
+    expect(r?.bottom).toBeNull();
+  });
+
+  it("marks a first child's top margin that meets its parent's larger one", async () => {
+    const r = await read(`
+      <div style="height:20px"></div>
+      <section style="margin-top:48px"><div id="sel" style="margin-top:12px">Inside</div></section>`);
+    expect(r?.top).toEqual({ px: 48, side: 'top', relation: 'parent' });
+  });
+
+  it("marks a last child's bottom margin that meets its parent's larger one, past display: contents wrappers", async () => {
+    const r = await read(`
+      <section style="margin-bottom:64px">
+        <p>Lead</p>
+        <div style="display:contents"><div id="sel" style="margin-bottom:8px">Last</div></div>
+      </section>
+      <footer>After</footer>`);
+    expect(r?.bottom).toEqual({ px: 64, side: 'bottom', relation: 'parent' });
+  });
+
+  it("marks a parent's margin that meets its first child's larger one", async () => {
+    const r = await read(
+      `<div style="height:10px"></div><section id="sel" style="margin-top:10px"><h1 style="margin-top:30px">Hi</h1></section>`
+    );
+    expect(r?.top).toEqual({ px: 30, side: 'top', relation: 'child' });
+  });
+
+  it("follows the margins past the parent: its previous sibling's larger bottom margin wins", async () => {
+    const r = await read(`
+      <div style="margin-bottom:50px">Above</div>
+      <section style="margin-top:20px"><div id="sel" style="margin-top:12px">Inside</div></section>`);
+    expect(r?.top).toEqual({ px: 50, side: 'bottom', relation: 'above' });
+  });
+
+  it('does not mark a margin kept apart by padding, a border, a new formatting context or a line of text', async () => {
+    const parent = (style: string) =>
+      read(
+        `<div style="height:10px"></div><section style="margin-top:48px;${style}"><div id="sel" style="margin-top:12px">x</div></section>`
+      );
+    expect(await parent('padding-top:1px')).toBeNull();
+    expect(await parent('border-top:1px solid')).toBeNull();
+    expect(await parent('overflow:hidden')).toBeNull();
+    expect(await parent('display:flow-root')).toBeNull();
+    expect(await parent('contain:layout')).toBeNull();
+    expect(await read(`<section style="margin-top:48px">Text first<div id="sel" style="margin-top:12px">x</div></section>`)).toBeNull();
+    // A clearfix's generated box at the start of its parent.
+    expect(
+      await read(
+        `<style>.cf::before{content:'';display:table}</style><div style="height:10px"></div><section class="cf" style="margin-top:48px"><div id="sel" style="margin-top:12px">x</div></section>`
+      )
+    ).toBeNull();
+    expect(
+      await read(`<section style="margin-bottom:48px;height:200px"><div id="sel" style="margin-bottom:12px">x</div></section><p>After</p>`)
+    ).toBeNull();
+    expect(
+      await read(
+        `<section style="margin-bottom:48px;min-height:200px"><div id="sel" style="margin-bottom:12px">x</div></section><p>After</p>`
+      )
+    ).toBeNull();
+  });
+
+  it('never marks flex or grid items, floats, or boxes taken out of the flow', async () => {
+    for (const container of ['display:flex;flex-direction:column', 'display:grid']) {
+      expect(
+        await read(`<div style="${container}"><div style="margin-bottom:40px">A</div><div id="sel" style="margin-top:10px">B</div></div>`)
+      ).toBeNull();
+    }
+    expect(await read(`<div style="margin-bottom:40px">A</div><div id="sel" style="float:left;margin-top:10px">B</div>`)).toBeNull();
+    expect(await read(`<div style="margin-bottom:40px">A</div><div id="sel" style="position:absolute;margin-top:10px">B</div>`)).toBeNull();
+    expect(
+      await read(`<div style="margin-bottom:40px">A</div><span id="sel" style="display:inline-block;margin-top:10px">B</span>`)
+    ).toBeNull();
+    // Inside a flex item, its children's margins still meet each other, but not the item's.
+    expect(
+      await read(`<div style="display:flex"><div style="margin-top:40px"><div id="sel" style="margin-top:10px">B</div></div></div>`)
+    ).toBeNull();
+  });
+
+  it('reads sections inside a page whose body lays out a flex column, as a page with a footer does', async () => {
+    const page = (sel: string) => `
+      <style>body{display:flex;flex-direction:column;min-height:100vh}main{flex:1}</style>
+      <div style="display:contents"><main>
+        <section ${sel === 'first' ? 'id="sel"' : ''} style="margin-top:20px;margin-bottom:12px">One</section>
+        <section ${sel === 'second' ? 'id="sel"' : ''} style="margin-top:32px">Two</section>
+      </main></div>
+      <footer>Footer</footer>`;
+    expect((await read(page('first')))?.bottom).toMatchObject({ px: 32, side: 'top', relation: 'next' });
+    // The first section's top margin meets main's, but main is a flex item: nothing larger there.
+    expect((await read(page('first')))?.top ?? null).toBeNull();
+    expect(await read(page('second'))).toBeNull();
+  });
+
+  it('does not mark equal margins, nor a zero or negative one', async () => {
+    expect(await read(`<div style="margin-bottom:20px">A</div><div id="sel" style="margin-top:20px">B</div>`)).toBeNull();
+    expect(await read(`<div style="margin-bottom:20px">A</div><div id="sel" style="margin-top:0">B</div>`)).toBeNull();
+    expect(await read(`<div style="margin-bottom:20px">A</div><div id="sel" style="margin-top:-10px">B</div>`)).toBeNull();
+  });
+
+  it('walks through an empty box between siblings: its margins collapse with both', async () => {
+    const r = await read(
+      `<div id="sel" style="margin-bottom:10px">A</div><div style="margin:36px 0"></div><div style="margin-top:20px">C</div>`
+    );
+    expect(r?.bottom).toMatchObject({ px: 36, relation: 'next' });
+    // Past it, the box below wins over an empty one's smaller margins.
+    const past = await read(
+      `<div id="sel" style="margin-bottom:10px">A</div><div style="margin:4px 0"></div><div style="margin-top:20px">C</div>`
+    );
+    expect(past?.bottom).toMatchObject({ px: 20, side: 'top', relation: 'below' });
+  });
+
+  it('does not mark a margin the page lays out apart, whatever the rules say: a box cleared past a float', async () => {
+    const r = await read(
+      `<div style="float:left;height:100px;width:10px"></div><div style="margin-bottom:40px">A</div><div id="sel" style="clear:left;margin-top:10px">B</div>`
+    );
+    expect(r?.top ?? null).toBeNull();
+  });
+});
