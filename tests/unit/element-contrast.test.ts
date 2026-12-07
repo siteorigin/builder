@@ -1416,7 +1416,10 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
       tag: 'section',
       classes: ['hero', 'so-section'],
       part: 'root',
-      rules: { base: { background: T('background'), color: T('text') }, 'tone-inverse': { background: T('inverse'), color: T('on-inverse') } },
+      rules: {
+        base: { background: T('background'), color: T('text') },
+        'tone-inverse': { background: T('inverse'), color: T('on-inverse') }
+      },
       children: [
         {
           tag: 'h1',
@@ -1437,7 +1440,9 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
       const [d, ...rest] = contrast(hero('rgba(0, 0, 0, 0.45)'));
       expect(rest).toEqual([]);
       expect(JSON.parse(d.site!)).toEqual(['n_sec', 'hero__heading', 'overlay']);
-      expect(d.message).toMatch(/where the picture is light it has as little as 2\.\d\d:1 contrast, and text even this large needs at least 3:1/);
+      expect(d.message).toMatch(
+        /where the picture is light it has as little as 2\.\d\d:1 contrast, and text even this large needs at least 3:1/
+      );
       expect(d.message).toContain('Make the overlay stronger');
       // A lightening overlay leaves its tone as chosen: the theme's dark heading, which reads over it.
       expect(contrast(hero('rgba(255, 255, 255, 0.7)'))).toEqual([]);

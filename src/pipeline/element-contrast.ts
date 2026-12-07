@@ -1180,8 +1180,7 @@ function treeContrast(
             ? 'The overlay lightens the picture, so a stronger one won’t make this text readable: choose a dark text color, or an overlay that darkens the picture, and check that the text reads well across it.'
             : 'Make the overlay stronger, or check that the text reads well across the picture.';
       message = `${label}: ${where}${subject} sits on a background picture that shows through the color over it, so where the picture is ${w!.at === 'close' ? 'close to the text’s color' : w!.at} it has as little as ${keyRatios}:1 contrast, and text ${w!.min === TEXT_CONTRAST ? 'this size' : 'even this large'} needs at least ${w!.min}:1. ${advice}`;
-    }
-    else if (f.kind === 'gradient')
+    } else if (f.kind === 'gradient')
       message = `${label}: ${where}${subject} sits on a background picture with a gradient overlay, so its contrast can’t be measured. Check that the text reads well across the picture, or choose a solid overlay.`;
     else
       message = `${label}: ${where}${subject} sits on a background picture with no overlay, so its contrast can’t be measured, and text is hard to read wherever the picture is close to its color. Add an overlay to the picture (Darken, say), or check that the text reads well across it.`;
