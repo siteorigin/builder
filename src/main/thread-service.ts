@@ -1,0 +1,45 @@
+/**
+ * A task thread's side of the pool (thread-pool.ts): it answers each request with what the named task returns. One
+ * request at a time comes to a thread, and its tasks are loaded on first use, so a thread holds only the code of the
+ * tasks it has run. A failure is answered with a fixed code, never the error itself: a task may be holding values it
+ * must not let out (a secret scan's), and an error's message or properties could carry them.
+ *
+ * Imports only by relative path, so a test can run it in a real thread with no build (tests/unit/thread-worker.test.ts).
+ */
+import { transferList, type Payload, type ThreadReply, type ThreadRequest, type ThreadTask } from './thread-protocol';
+
+/** The thread's end of its channel to the main process: `parentPort`, or a stand-in in tests. */
+export interface TaskPort {
+  on(event: 'message', listener: (request: ThreadRequest) => void): unknown;
+  postMessage(reply: ThreadReply, transfer?: readonly ArrayBuffer[]): void;
+}
+
+/** The task named `name`, loading; undefined when there is no such task. */
+export type TaskLoader = (name: string) => Promise<ThreadTask<unknown, unknown>> | undefined;
+
+export function serveTasks(port: TaskPort, load: TaskLoader): void {
+  const answer = async (request: ThreadRequest) => {
+    const id = request?.id;
+    if (typeof id !== 'number') return;
+    let payload: Payload<unknown>;
+    try {
+      const loading = typeof request.task === 'string' ? load(request.task) : undefined;
+      if (!loading) {
+        port.postMessage({ id, ok: false, code: 'unknown-task' });
+        return;
+      }
+      const task = await loading;
+      payload = await task(request.input);
+    } catch {
+      port.postMessage({ id, ok: false, code: 'task-failed' });
+      return;
+    }
+    try {
+      port.postMessage({ id, ok: true, output: payload.value }, transferList(payload.transfer ?? []));
+    } catch {
+      // An output that cannot be cloned (a function, a class instance's private state), or a view that cannot move.
+      port.postMessage({ id, ok: false, code: 'invalid-result' });
+    }
+  };
+  port.on('message', (request) => void answer(request));
+}
