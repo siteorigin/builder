@@ -447,7 +447,10 @@ export function installCommands() {
             surround = null;
           }
         }
-        send('surroundingsMeasured', surround ? { requestId: m.payload.requestId, surround } : { requestId: m.payload.requestId, unmeasured: true });
+        send(
+          'surroundingsMeasured',
+          surround ? { requestId: m.payload.requestId, surround } : { requestId: m.payload.requestId, unmeasured: true }
+        );
         break;
       }
       // A spacing drag: shown while it moves, handed to the saved change after it, or put back.

@@ -134,7 +134,15 @@ describe('Component Studio: surroundings taken from a page (#4533)', () => {
     for (const nothing of [undefined, null, 'x', [], {}, { vars: [] }, { vars: { color: 'red' } }, { text: { margin: '0' } }])
       expect(previewSurround(nothing)).toBeUndefined();
     const kept = previewSurround({
-      vars: { '--ok': '1px', 'not-custom': 'x', '--a b': 'x', '--num': 3, '--ctl': 'a\nb', '--long': 'x'.repeat(9000), '--url': 'url("a.png")' },
+      vars: {
+        '--ok': '1px',
+        'not-custom': 'x',
+        '--a b': 'x',
+        '--num': 3,
+        '--ctl': 'a\nb',
+        '--long': 'x'.repeat(9000),
+        '--url': 'url("a.png")'
+      },
       text: { color: 'red', position: 'fixed', 'font-size': '18px', 'line-height': 2 },
       surface: { 'background-color': '#fff', background: 'red', 'background-image': 'linear-gradient(red, blue)' },
       extra: { anything: true }

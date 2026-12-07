@@ -106,8 +106,12 @@ describe.skipIf(!browserInstalled)('a placement’s surroundings, from the page 
     await page.evaluate(
       `window.post('measureSurroundings', ${JSON.stringify({ requestId, desc: { ctx: 'page:p', node, items: '' } })}, ${JSON.stringify(navigationId ?? '')})`
     );
-    await page.waitForFunction(`window.replies.some((m) => m.type === 'surroundingsMeasured' && m.payload.requestId === ${JSON.stringify(requestId)})`);
-    return page.evaluate(`window.replies.find((m) => m.type === 'surroundingsMeasured' && m.payload.requestId === ${JSON.stringify(requestId)}).payload`);
+    await page.waitForFunction(
+      `window.replies.some((m) => m.type === 'surroundingsMeasured' && m.payload.requestId === ${JSON.stringify(requestId)})`
+    );
+    return page.evaluate(
+      `window.replies.find((m) => m.type === 'surroundingsMeasured' && m.payload.requestId === ${JSON.stringify(requestId)}).payload`
+    );
   };
 
   it('measures what the element around the placement hands it, and the surface seen behind it', async () => {
@@ -174,7 +178,9 @@ describe.skipIf(!browserInstalled)('a placement’s surroundings, from the page 
         await preview.waitForFunction('window.__siteoriginPreview && window.__siteoriginPreview.mounted');
         return {
           card: await preview.evaluate(CARD),
-          body: await preview.evaluate(`(() => { const b = getComputedStyle(document.body); return { color: b.backgroundColor, image: b.backgroundImage }; })()`)
+          body: await preview.evaluate(
+            `(() => { const b = getComputedStyle(document.body); return { color: b.backgroundColor, image: b.backgroundImage }; })()`
+          )
         };
       } finally {
         await preview.close();
