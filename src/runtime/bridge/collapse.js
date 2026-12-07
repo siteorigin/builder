@@ -136,8 +136,6 @@ function sharesContext(r, el) {
   if (s.contentVisibility && s.contentVisibility !== 'visible') return false;
   if (s.columnCount !== 'auto' || s.columnWidth !== 'auto' || s.columnSpan === 'all') return false;
   if (s.alignContent && s.alignContent !== 'normal') return false;
-  // Margin trimming takes its children's margins away at its edges, though their computed margins still say them.
-  if (s.marginTrim && s.marginTrim !== 'none') return false;
   return s.writingMode === 'horizontal-tb';
 }
 
@@ -272,7 +270,8 @@ function selfCollapses(r, el, depth = 0) {
 /** Whether a box's height is worked out from what it holds, as a parent's bottom margin needs to meet its last child's. */
 function autoHeight(r, el) {
   const s = r.style(el);
-  if (px(s.minHeight) > 0 || s.maxHeight !== 'none') return false;
+  // An aspect ratio gives it a height of its own, as a set height does.
+  if (px(s.minHeight) > 0 || s.maxHeight !== 'none' || (s.aspectRatio && s.aspectRatio !== 'auto')) return false;
   try {
     const v = el.computedStyleMap && el.computedStyleMap().get('height');
     return !!v && String(v) === 'auto';
@@ -336,7 +335,9 @@ function meets(r, el, side) {
       : !px(ps.borderBottomWidth) && !px(ps.paddingBottom) && autoHeight(r, by.edge);
     if (meet && open(by.edge)) out.push([by.edge, side]);
   }
-  if (sharesContext(r, el)) {
+  // Margin trimming takes its children's margins away at the edges it trims, though their computed margins still say them.
+  const trimmed = !!s.marginTrim && (s.marginTrim === 'block' || s.marginTrim.includes(top ? 'block-start' : 'block-end'));
+  if (sharesContext(r, el) && !trimmed) {
     const meet = top ? !px(s.borderTopWidth) && !px(s.paddingTop) : !px(s.borderBottomWidth) && !px(s.paddingBottom) && autoHeight(r, el);
     const child = meet && endChild(r, el, top ? 1 : -1);
     if (child && open(child)) out.push([child, side]);

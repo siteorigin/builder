@@ -126,6 +126,11 @@ describe.skipIf(!browserInstalled)('vertical margins that collapse into a larger
         `<main style="display:flow-root"><section id="sel" style="margin-top:12px;margin-trim:block-start"><h2 style="margin-top:40px">x</h2></section></main>`
       )
     ).toBeNull();
+    // Trimming only the other edge leaves this one's margins meeting.
+    const otherEdge = await read(
+      `<main style="display:flow-root"><div style="height:20px"></div><section style="margin-top:40px"><div id="sel" style="margin-top:12px;margin-trim:block-end"><h2 style="margin-top:80px">x</h2></div></section></main>`
+    );
+    expect(otherEdge?.top).toEqual({ px: 80, side: 'top', relation: 'child' });
     expect(await read(`<section style="margin-top:48px">Text first<div id="sel" style="margin-top:12px">x</div></section>`)).toBeNull();
     // A clearfix's generated box at the start of its parent.
     expect(
@@ -139,6 +144,12 @@ describe.skipIf(!browserInstalled)('vertical margins that collapse into a larger
     expect(
       await read(
         `<section style="margin-bottom:48px;min-height:200px"><div id="sel" style="margin-bottom:12px">x</div></section><p>After</p>`
+      )
+    ).toBeNull();
+    // An aspect ratio gives the section a height of its own, keeping its bottom margin from its child's.
+    expect(
+      await read(
+        `<main style="display:flow-root"><section id="sel" style="width:200px;aspect-ratio:2;margin-bottom:12px"><div style="height:100px;margin-bottom:40px">x</div></section></main><footer>F</footer>`
       )
     ).toBeNull();
   });
