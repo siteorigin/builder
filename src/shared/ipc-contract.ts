@@ -470,6 +470,7 @@ export const IPC = {
   'project:warmPreviewRoute': ch('project.warmPreviewRoute', str),
   'project:keepPage': ch('project.keepPage', str, obj),
   'project:keepPlace': ch('project.keepPlace', str, obj, obj),
+  'project:convertImage': ch('project.convertImage', str, shape({ target: oneOf('image/avif', 'image/webp'), expected: shape({ file: str, hash: str }), opening: str })),
   'project:starterPicture': ch('project.starterPicture', str, obj),
   'project:copy': ch('project.copy', str, either(str, strings), num, str),
   'project:copyComponent': ch('project.copyComponent', str, str),
