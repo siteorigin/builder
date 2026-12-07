@@ -715,7 +715,8 @@ export interface EntryProposalInput {
   pictures: readonly ProposalPicture[];
   /**
    * The proposal was accepted as a draft into the project before: approving it now publishes the entry as it is, with
-   * whatever the host changed in it since, and writes the proposal over nothing.
+   * whatever the host changed in it since, and writes the proposal over nothing. Unless the acceptance was taken back
+   * (the entry is again as the brief showed it, or a new one is gone): then approving lands the proposal itself.
    */
   accepted?: boolean;
 }
@@ -737,6 +738,8 @@ export type EntryProposalPlan =
       target: EntryTarget;
       /** Whether the entry is published now; null for a new one. */
       published: boolean | null;
+      /** Whether it writes the proposal (false: it only publishes what an acceptance put in the project before). */
+      content: boolean;
       /** The attachments the change places, each to be promoted into the library. */
       attachments: string[];
       /** The places that changed since the brief, none of them a conflict, each keeping the entry's value. */
@@ -909,7 +912,7 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
     const op: Op<'entry.update'> = { type: 'entry.update', collectionId: c.settings.id, entryId, draft: false };
     const tried = attempt(op, []);
     if ('reason' in tried) return refused(tried.reason);
-    return { status: 'apply', target, published: false, attachments: [], drift: [], operation: () => ({ ...op }) };
+    return { status: 'apply', target, published: false, content: false, attachments: [], drift: [], operation: () => ({ ...op }) };
   };
 
   if (brief.mode === 'create') {
@@ -927,6 +930,7 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
       status: 'apply',
       target,
       published: null,
+      content: true,
       attachments,
       drift: [],
       operation: (real) =>
@@ -936,18 +940,20 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
     };
   }
 
-  if (input.accepted) return publishAsIs(brief.entryId!);
   const entry = c.entries[brief.entryId!];
   const target: EntryTarget = { kind: 'entry', collectionId: c.settings.id, entryId: entry.id, mode: 'update' };
   const base = brief.snapshot;
   const now = projectEntry(entry, scope);
+  const asBriefed = (await currentBaseDigest(brief, now.draft)) === brief.baseDigest && now.unavailable.size === 0;
+  if (input.accepted && !asBriefed) return publishAsIs(entry.id);
   // A taxonomy the proposal leaves out stays as the entry has it.
   const proposedAt = (p: string) => (p.startsWith('terms.') && at(draft, p) === undefined ? at(base, p) : at(draft, p));
   // The proposal as the project would keep it (its title trimmed, its text joined up as the editor joins it): a place the
   // writer left as it was, only written another way, is no change of theirs, and never a conflict with the host's.
   // A field that changed since the brief is left out (it is checked where the proposal writes it), so it cannot stop
   // every other place being read as the project keeps it.
-  const steady = paths.filter((p) => !p.startsWith('values.') || !schemaDrift([p]));
+  // Only the places the writer wrote differently need reading so: one they left as it was stays out, however stale.
+  const steady = paths.filter((p) => !same(proposedAt(p), at(base, p)) && (!p.startsWith('values.') || !schemaDrift([p])));
   const whole = attempt(entryOperation(target, brief, draft, steady, entry, undefined, assetOf), placed(steady));
   const kept = 'entry' in whole ? projectEntry(whole.entry, scope) : null;
   const keptAt = (p: string) =>
@@ -960,7 +966,7 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
   if (changed.includes('title') && !draft.title.trim()) return refused('The submission has no title.');
   const schema = schemaDrift(changed);
   if (schema) return refused(schema);
-  const drifted = (await currentBaseDigest(brief, now.draft)) !== brief.baseDigest || now.unavailable.size > 0;
+  const drifted = !asBriefed;
   const publish = decision === 'approve' && isDraftEntry(entry);
   const op = entryOperation(target, brief, draft, changed, entry, publish ? false : undefined, assetOf);
   const tried = attempt(op, placed(changed));
@@ -995,6 +1001,7 @@ export async function planEntryProposal(state: ProjectState, input: EntryProposa
     status: 'apply',
     target,
     published: !isDraftEntry(entry),
+    content: true,
     attachments,
     drift,
     operation: (real) =>

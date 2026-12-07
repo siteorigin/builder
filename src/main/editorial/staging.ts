@@ -226,11 +226,12 @@ export interface EditorialStaging {
   /**
    * Keep a decision's intent, a decision record or an accepted revision for its submission, once (an intent and a
    * decision once for each kind of decision): the record kept, which is an earlier one when there was one, and for an
-   * intent whether it is this one.
+   * intent whether it is this one. Nothing is kept, and null comes back, when `wanted` says no once the write's turn
+   * comes (the project closed while it waited).
    */
-  putIntent(record: DecisionIntent): Promise<{ intent: DecisionIntent; stored: boolean }>;
-  putDecision(record: DecisionRecord): Promise<DecisionRecord>;
-  putAccepted(record: AcceptedRevision): Promise<AcceptedRevision>;
+  putIntent(record: DecisionIntent, wanted?: () => boolean): Promise<{ intent: DecisionIntent; stored: boolean } | null>;
+  putDecision(record: DecisionRecord, wanted?: () => boolean): Promise<DecisionRecord | null>;
+  putAccepted(record: AcceptedRevision, wanted?: () => boolean): Promise<AcceptedRevision | null>;
   /**
    * Take back `intent`, kept by putIntent, once the decision is known not to have landed (every try of it refused before
    * anything was saved), so a later one is not told it may have. Nothing when its slot holds another.
@@ -378,8 +379,14 @@ export function createEditorialStaging(dir: string): EditorialStaging {
     return parsed?.success && isFor(parsed.data, ref, decision) ? parsed.data : null;
   };
   /** Keep a decision's record once, durably: the one kept (an earlier one when its slot was taken), and whether it is this one. */
-  const putRecord = <T extends Decided>(kind: RecordKind, schema: z.ZodType<T>, record: T): Promise<{ record: T; stored: boolean }> =>
+  const putRecord = <T extends Decided>(
+    kind: RecordKind,
+    schema: z.ZodType<T>,
+    record: T,
+    wanted: () => boolean = () => true
+  ): Promise<{ record: T; stored: boolean } | null> =>
     serial(async () => {
+      if (!wanted()) return null;
       const checked = schema.safeParse(record);
       if (!checked.success) throw new EditorialStagingError('That is not a decision the app can record.');
       const data = Buffer.from(canonicalJson(checked.data), 'utf8');
@@ -491,9 +498,10 @@ export function createEditorialStaging(dir: string): EditorialStaging {
       }
       return listed.sort((a, b) => a.proposal.context.createdAt - b.proposal.context.createdAt);
     },
-    putIntent: (record) => putRecord('intents', INTENT_SCHEMA, record).then((r) => ({ intent: r.record, stored: r.stored })),
-    putDecision: (record) => putRecord('decisions', DECISION_SCHEMA, record).then((r) => r.record),
-    putAccepted: (record) => putRecord('accepted', ACCEPTED_SCHEMA, record).then((r) => r.record),
+    putIntent: (record, wanted) =>
+      putRecord('intents', INTENT_SCHEMA, record, wanted).then((r) => r && { intent: r.record, stored: r.stored }),
+    putDecision: (record, wanted) => putRecord('decisions', DECISION_SCHEMA, record, wanted).then((r) => r && r.record),
+    putAccepted: (record, wanted) => putRecord('accepted', ACCEPTED_SCHEMA, record, wanted).then((r) => r && r.record),
     withdrawIntent: (intent) =>
       serial(async () => {
         if (!refOk(intent) || !(await folders('intents', false))) return;

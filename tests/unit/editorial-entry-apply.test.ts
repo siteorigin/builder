@@ -474,6 +474,62 @@ describe('a decision stopped part way', () => {
     expect(records(dir, 'intents')).toEqual([]);
   });
 
+  it('lands the proposal itself when its acceptance into the draft was taken back before approving', async () => {
+    const { s, staging, deps } = await setup();
+    const { ref } = await stage(s, staging, 'en_plan1', (d) => (d.title = 'Summer plans'));
+    expect(await decideEntryProposal(deps, ref, 'accept-draft')).toMatchObject({ status: 'updated' });
+    // The host takes the acceptance back (as Undo would), then approves the proposal.
+    await s.apply(
+      { operations: [{ type: 'entry.update', collectionId: 'stories', entryId: 'en_plan1', title: 'Summer plan' }] },
+      { label: 'Undo' }
+    );
+    expect(await decideEntryProposal(deps, ref, 'approve')).toMatchObject({ status: 'updated' });
+    expect(stories(s).en_plan1).toMatchObject({ title: 'Summer plans', draft: false });
+  });
+
+  it('never lands an approval over an acceptance that may have saved unrecorded, unless the host says so', async () => {
+    const { dir, s, staging, deps } = await setup();
+    const { ref } = await stage(s, staging, 'en_plan1', (d) => (d.title = 'Summer plans'));
+    expect(await decideEntryProposal(deps, ref, 'accept-draft')).toMatchObject({ status: 'updated' });
+    // Stopped after the save, before the acceptance was recorded; then the change was taken back.
+    rmSync(join(dir, EDITORIAL_DIR, 'decisions'), { recursive: true });
+    await s.apply(
+      { operations: [{ type: 'entry.update', collectionId: 'stories', entryId: 'en_plan1', title: 'Summer plan' }] },
+      { label: 'Undo' }
+    );
+    const revision = s.revision;
+    expect(await decideEntryProposal(deps, ref, 'approve')).toMatchObject({ status: 'interrupted' });
+    expect(s.revision).toBe(revision);
+    expect(await decideEntryProposal(deps, ref, 'approve', { again: true })).toMatchObject({ status: 'updated' });
+    expect(stories(s).en_plan1).toMatchObject({ title: 'Summer plans', draft: false });
+  });
+
+  it('stops when another try kept its intent first', async () => {
+    const { s, staging, deps } = await setup();
+    const { ref } = await stage(s, staging, 'en_live1', (d) => (d.title = 'Spring open day, 2026'));
+    await staging.putIntent({ ...ref, decision: 'approve', collectionId: 'stories', entryId: 'en_live1', mode: 'update', at: 1 });
+    // Read before the other try kept it: only the claim finds it.
+    const racing = { ...staging, intent: async () => null };
+    const revision = s.revision;
+    expect(await decideEntryProposal({ ...deps, staging: racing }, ref, 'approve')).toMatchObject({ status: 'interrupted' });
+    expect(s.revision).toBe(revision);
+    expect(stories(s).en_live1.title).toBe('Spring open day');
+  });
+
+  it('keeps no record once the project stops wanting it while the write waits its turn', async () => {
+    const { dir, staging } = await setup();
+    const ref = { mailboxId: MAILBOX, submissionId: newId(), payloadDigest: toBase64Url(randomBytes(32)) };
+    const intent = { ...ref, decision: 'approve' as const, collectionId: 'stories', entryId: 'en_live1', mode: 'update' as const, at: 1 };
+    expect(await staging.putIntent(intent, () => false)).toBeNull();
+    expect(
+      await staging.putAccepted({ ...ref, collectionId: 'stories', entryId: 'en_live1', baseDigest: ref.payloadDigest, at: 1 }, () => false)
+    ).toBeNull();
+    expect(records(dir, 'intents')).toEqual([]);
+    expect(records(dir, 'accepted')).toEqual([]);
+    expect(await staging.putIntent(intent)).toEqual({ intent, stored: true });
+    expect(await staging.putIntent({ ...intent, at: 2 })).toEqual({ intent, stored: false });
+  });
+
   it('gives a library picture whose file went its file back, rather than adding it again', async () => {
     const { dir, s, staging, deps } = await setup();
     const photo = await jpeg(10);
