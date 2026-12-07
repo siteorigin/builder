@@ -399,20 +399,26 @@ describe('saving with stand-ins', () => {
         p.state,
         ops,
         () => new Promise<{ ok: true; revision: number }>((r) => (answer = r)),
-        (shown) => selectEarly(picked, shown[0].desc),
+        (shown) => {
+          log.push('shown');
+          selectEarly(picked, shown[0].desc);
+        },
         () => log.push('gone')
       );
       standInReport(id, [0]);
       expect(earlyPending(picked)).toBe(true);
       // The page's document was replaced, say: no word of its stand-ins comes.
       await vi.advanceTimersByTimeAsync(15000);
-      expect(log).toEqual([]);
+      expect(log).toEqual(['shown']);
+      // They go, from the page too should it show them late, and what it says after is not heard.
       await vi.advanceTimersByTimeAsync(1500);
-      expect(log).toEqual(['gone']);
+      expect(log).toEqual(['shown', 'gone', 'clear']);
       expect(earlyPending(picked)).toBe(false);
+      standInReport(id, [0]);
+      expect(log).toEqual(['shown', 'gone', 'clear']);
       answer({ ok: true, revision: 5 });
       await saving;
-      expect(log).toEqual(['gone', 'handoff']);
+      expect(log).toEqual(['shown', 'gone', 'clear', 'handoff']);
     } finally {
       setStandInSink(null);
       vi.useRealTimers();

@@ -57,6 +57,7 @@ const HAS = Element.prototype.hasAttribute;
 // A copy's elements are a page's: a form's controls named `setAttribute` or `removeAttribute` stand in for them on it.
 const SET = Element.prototype.setAttribute;
 const REMOVE = Element.prototype.removeAttribute;
+const GET = Element.prototype.getAttribute;
 const ADDRESS = ['data-so-ctx', 'data-so-node', 'data-so-items', 'data-so-code'];
 
 /**
@@ -71,7 +72,7 @@ const shown = new Map();
 /** Copies made, so each has ids of its own: two copies of one element shown at once never share one. */
 let copies = 0;
 
-const itemsOf = (el) => el.getAttribute('data-so-items') || '';
+const itemsOf = (el) => GET.call(el, 'data-so-items') || '';
 const inStandIn = (el) => !!CLOSEST.call(el, `[${STAND_IN}], [${MOVE_COPY}]`);
 const sel = (d) => `[data-so-ctx="${cssEscape(d.ctx)}"][data-so-node="${cssEscape(d.node)}"]`;
 const markSel = (d) =>
@@ -97,7 +98,7 @@ function spotsFor(b, spec) {
   const out = [];
   const taken = (parent, items) => out.some((s) => s.parent === parent && s.items === items);
   const anchor = (d) => (d ? [...ownEls(d), ...standInsFor(b, d)] : []);
-  const unitOf = (el) => (el.hasAttribute(STAND_IN) ? el : outer(el));
+  const unitOf = (el) => (HAS.call(el, STAND_IN) ? el : outer(el));
   for (let k = spec.at + 1; k < spec.to.length; k++)
     for (const el of anchor(spec.to[k])) {
       const u = unitOf(el);
@@ -114,7 +115,7 @@ function spotsFor(b, spec) {
   const into = spec.into;
   if (into && into.slot !== undefined) {
     for (const mark of document.querySelectorAll(markSel(into))) {
-      const items = mark.getAttribute('data-so-slot-items') || '';
+      const items = GET.call(mark, 'data-so-slot-items') || '';
       if (!inStandIn(mark) && mark.parentNode && !taken(mark.parentNode, items))
         out.push({ parent: mark.parentNode, before: mark, next: null, prev: null, items, mark });
     }
@@ -288,7 +289,13 @@ function shellFor(b, spec, items) {
  */
 function place(b, e) {
   const spec = e.spec;
-  for (const s of spotsFor(b, spec)) {
+  let spots = [];
+  try {
+    spots = spotsFor(b, spec);
+  } catch {
+    // Nowhere the page's own elements could be read: nothing shown, as for a place the page does not show.
+  }
+  for (const s of spots) {
     if (!s.parent || (s.before && s.before.parentNode !== s.parent)) continue;
     if (e.placed.some((q) => q.parent === s.parent && q.items === s.items) || showsAt(e, s.parent, s.items)) continue;
     let el = null;
@@ -305,8 +312,8 @@ function place(b, e) {
     if (el) {
       SET.call(el, STAND_IN, b.id);
       s.parent.insertBefore(el, s.before);
-      if (s.mark) s.mark.setAttribute(STAND_IN_HIDDEN, '');
-      if (s.into) s.into.setAttribute(STAND_IN_INTO, '');
+      if (s.mark) SET.call(s.mark, STAND_IN_HIDDEN, '');
+      if (s.into) SET.call(s.into, STAND_IN_INTO, '');
     }
     e.placed.push(p);
     e.rows.add(s.items);
@@ -321,8 +328,8 @@ function claimed(p, key) {
 function unplace(p) {
   p.el?.remove();
   p.bar?.remove();
-  if (p.el && p.mark?.isConnected && !claimed(p, 'mark')) p.mark.removeAttribute(STAND_IN_HIDDEN);
-  if (p.el && p.into?.isConnected && !claimed(p, 'into')) p.into.removeAttribute(STAND_IN_INTO);
+  if (p.el && p.mark?.isConnected && !claimed(p, 'mark')) REMOVE.call(p.mark, STAND_IN_HIDDEN);
+  if (p.el && p.into?.isConnected && !claimed(p, 'into')) REMOVE.call(p.into, STAND_IN_INTO);
 }
 /** Whether what `p` stands for is still where it was put: a stand-in, or the place its bar marks. */
 const stillThere = (p) => (p.el ? p.el.isConnected : p.parent.isConnected && (!p.before || p.before.parentNode === p.parent));
@@ -350,8 +357,8 @@ function end(b, said = false) {
   // Anything a page's script copied with a stand-in (a carousel keeping a slide aside) goes too.
   for (const el of document.querySelectorAll(`[${STAND_IN}="${cssEscape(b.id)}"]`)) el.remove();
   if (!shown.size) {
-    for (const el of document.querySelectorAll(`[${STAND_IN_HIDDEN}]`)) el.removeAttribute(STAND_IN_HIDDEN);
-    for (const el of document.querySelectorAll(`[${STAND_IN_INTO}]`)) el.removeAttribute(STAND_IN_INTO);
+    for (const el of document.querySelectorAll(`[${STAND_IN_HIDDEN}]`)) REMOVE.call(el, STAND_IN_HIDDEN);
+    for (const el of document.querySelectorAll(`[${STAND_IN_INTO}]`)) REMOVE.call(el, STAND_IN_INTO);
     for (const el of document.querySelectorAll(`[${STAND_IN_BAR}], [${STAND_IN_CSS}]`)) el.remove();
   }
   if (said) tell(b);

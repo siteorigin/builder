@@ -67,6 +67,7 @@ const actions = (await load('../../src/renderer/src/lib/actions')) as {
 };
 const clipboard = (await load('../../src/renderer/src/lib/clipboard')) as {
   copySelection: () => boolean;
+  cutSelection: () => boolean;
   pasteCopy: () => boolean;
 };
 const standIns = (await load('../../src/renderer/src/lib/stand-ins')) as {
@@ -376,5 +377,56 @@ describe('a new element selected as the canvas shows it', () => {
     await inserting;
     expect(getState().selection).toBeNull();
     expect(getState().slotTarget).toBe(picked);
+  });
+
+  it('pastes nothing when the author has left Edit while the copy it waited for was taken', async () => {
+    const { done, open } = await duplicateShown();
+    expect(clipboard.copySelection()).toBe(true);
+    expect(clipboard.pasteCopy()).toBe(true);
+    setState({ mode: 'preview' });
+    open();
+    await done;
+    for (let i = 0; i < 5; i++) await settle();
+    // The copy was made; nothing was pasted.
+    expect(children(stack)).toHaveLength(3);
+  });
+
+  it('runs Copy, Paste and Cut asked for on an element selected as it showed in the order asked', async () => {
+    const { done, open } = await duplicateShown();
+    expect(clipboard.copySelection()).toBe(true);
+    expect(clipboard.pasteCopy()).toBe(true);
+    expect(clipboard.cutSelection()).toBe(true);
+    open();
+    await done;
+    for (let i = 0; i < 10; i++) await settle();
+    const labels = session
+      .historyInfo()
+      .entries.filter((e) => e.applied)
+      .map((e) => e.label.split(' ')[0]);
+    expect(labels.slice(-3)).toEqual(['Duplicate', 'Paste', 'Cut']);
+  });
+
+  it('lets go of the slot picked for Insert when it is gone by the time what was inserted there is not made', async () => {
+    const [empty] = (
+      await session.apply(
+        { operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] },
+        { label: 'Insert', source: 'user' }
+      )
+    ).results!.map((r) => r.nodeId as string);
+    refresh();
+    setState({ selection: null, slotTarget: { owner, parentId: empty, slot: 'content' } });
+    refuse = true;
+    let open!: () => void;
+    gate = new Promise((r) => (open = r));
+    const inserting = actions.insert({ primitive: 'heading' }, 'Heading');
+    await tick();
+    standIns.standInReport(shownIds.at(-1)!, [0]);
+    // The section goes meanwhile (another window's change).
+    await session.apply({ operations: [{ type: 'node.remove', owner, nodeId: empty }] }, { label: 'Delete', source: 'user' });
+    refresh();
+    open();
+    await inserting;
+    expect(getState().selection).toBeNull();
+    expect(getState().slotTarget).toBeNull();
   });
 });

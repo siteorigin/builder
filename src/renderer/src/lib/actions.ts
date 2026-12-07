@@ -133,7 +133,7 @@ import {
   shellRole
 } from './remote-session';
 import { openProjectSettings, openSiteSettings } from './site-settings';
-import type { SlotTarget } from '@shared/slot-target';
+import { slotTargetHolds, type SlotTarget } from '@shared/slot-target';
 import { aiRunning, projectBlock } from './blocked';
 import { copyEditableCode, copyEditableText, copyEditing, copyGrant } from './copy-only';
 import { contentMode } from './content-mode';
@@ -285,6 +285,18 @@ export function afterEarly(): Promise<boolean> {
   });
 }
 
+/** What was picked before a new element was selected as it showed, given back as far as the project still has it: the
+ *  selection with the layers picked with it, and a slot picked for Insert. */
+function pickedBack(s: Pick<State, 'selection' | 'layerSet' | 'slotTarget'>): Partial<State> {
+  const st = getState().snapshot?.state;
+  const selection = s.selection && st && refExists(st, s.selection) ? s.selection : null;
+  return {
+    selection,
+    layerSet: selection ? s.layerSet : null,
+    slotTarget: s.slotTarget && slotTargetHolds(st, s.slotTarget) ? s.slotTarget : null
+  };
+}
+
 /**
  * Delete the selection: a part of a placed section by deletePart, anything else with everything it holds, at once and
  * without asking, as one change one Undo takes back, said with an Undo beside it. Keeping what it holds is Ungroup's
@@ -385,7 +397,7 @@ export async function duplicateSelection() {
   const ops: EditOperation[] = [{ type: 'node.duplicate', owner: t.owner, nodeId: t.nodeId, newNodeId: copy.nodeId }];
   // What was selected before is again, unless the author has picked something else meanwhile: the copy was not made,
   // or the page no longer shows it.
-  const back = () => getState().selection === copy && setState({ selection: s.selection, layerSet: s.layerSet, slotTarget: s.slotTarget });
+  const back = () => getState().selection === copy && setState(pickedBack(s));
   const r = await saveWithStandIns(
     snap.state,
     ops,
@@ -1123,8 +1135,7 @@ export async function insert(
   // Shown on the canvas at once (lib/stand-ins, #4593), and selected there with the arrival cue, unless the place was
   // said beside the button and must be checked first. Not made, or no longer shown: what was selected before is again,
   // unless the author has picked something else meanwhile.
-  const back = () =>
-    getState().selection === ref && setState({ selection: from.selection, layerSet: from.layerSet, slotTarget: from.slotTarget });
+  const back = () => getState().selection === ref && setState(pickedBack(from));
   const view = (v: State) =>
     [
       v.snapshot?.workspaceKey,
@@ -1231,8 +1242,7 @@ export async function insertHere(
   const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: insertSelection(ops, named) };
   // Shown on the canvas at once (lib/stand-ins, #4593), and selected there with the arrival cue. Not made, or no longer
   // shown: what was selected before is again, unless the author has picked something else meanwhile.
-  const back = () =>
-    getState().selection === ref && setState({ selection: from.selection, layerSet: from.layerSet, slotTarget: from.slotTarget });
+  const back = () => getState().selection === ref && setState(pickedBack(from));
   const r = await saveWithStandIns(
     snap.state,
     ops,

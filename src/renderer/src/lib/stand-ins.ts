@@ -357,8 +357,14 @@ export async function saveWithStandIns<R extends Pick<ApplyResult, 'ok' | 'revis
   const entries = sink && state ? standInEntries(state, ops) : null;
   const on = !!entries && !!sink?.show(id, entries);
   const pending: Pending = { live: on };
-  // The page's word may never come (its document replaced, the save never answering): its stand-ins go by then.
-  const expiry = on ? setTimeout(() => heard.get(id)?.(null), STAND_IN_EXPIRES_MS) : undefined;
+  // The page's word may never come (its document replaced, the save never answering): its stand-ins go by then, from
+  // the page too, should it have them late.
+  const expiry = on
+    ? setTimeout(() => {
+        heard.get(id)?.(null);
+        sink?.clear(id);
+      }, STAND_IN_EXPIRES_MS)
+    : undefined;
   if (on)
     heard.set(id, (at) => {
       if (!at) {

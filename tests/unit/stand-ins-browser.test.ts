@@ -369,12 +369,18 @@ describe.skipIf(!browserInstalled)('the page’s side of an element inserted or 
     // The page renders again with nowhere for it, and the element nowhere: it is gone for good.
     await send('standIn', {
       id: `s${++n}`,
-      entries: [{ desc: d('q'), to: [d('a'), d('q'), d('b')], at: 1, into: null, el: heading('q') }]
+      entries: [
+        { desc: d('q'), to: [d('a'), d('q'), d('b')], at: 1, into: null, el: heading('q') },
+        // Another of the same change, still shown in a list the page does not render again: said at once all the same.
+        { desc: d('z2'), to: [d('x'), d('z2'), d('y')], at: 1, into: null, el: { tag: 'li', desc: at('z2'), text: 'z2' } }
+      ]
     });
     const lost = `s${n}`;
     await inFrame(`doc.getElementById('page').innerHTML = ''; await new Promise((r) => queueMicrotask(r));`);
     await settle();
     expect(await ended()).toEqual([lost]);
+    expect(await shown('#rows li')).toContain('z2*');
+    await send('standIn', { id: lost, clear: true });
     // The page renders the element itself somewhere else, and nothing where its stand-in was: not gone.
     await inFrame(
       `doc.getElementById('page').innerHTML = '<section data-so-ctx="page:p" data-so-node="a">A</section><section data-so-ctx="page:p" data-so-node="b">B</section>';`
@@ -541,11 +547,15 @@ describe.skipIf(!browserInstalled)('the page’s side of an element inserted or 
 
   it('copies a form whose controls are named as the form’s own properties', async () => {
     await inFrame(`doc.getElementById('page').insertAdjacentHTML('beforeend',
-      '<section data-so-ctx="page:p" data-so-node="f"><form id="sign" onsubmit="window.sent = true"><input name="attributes"><input name="id"><input name="removeAttribute"></form></section>');`);
+      '<section data-so-ctx="page:p" data-so-node="f"><form id="sign" onsubmit="window.sent = true"><input name="attributes"><input name="id"><input name="removeAttribute"></form></section>' +
+      '<form data-so-ctx="page:p" data-so-node="g"><input name="setAttribute"><input name="removeAttribute"><input name="getAttribute"><input name="attributes"></form>');`);
     await send('standIn', { id: `s${++n}`, entries: [{ desc: d('f2'), to: [d('f'), d('f2')], at: 1, into: null, clone: [d('f')] }] });
     expect(await shown('#page section')).toEqual(['a', 'b', 'c', 'f', 'f2*']);
     expect(await inFrame(`return doc.querySelector('[data-so-stand-in] form').getAttribute('id');`)).toMatch(/^sign--so-stand-in-\d+$/);
     expect(await inFrame(`return doc.querySelector('[data-so-stand-in] form').hasAttribute('onsubmit');`)).toBe(false);
+    // The addressed element itself a form: the copy takes the new one's address all the same.
+    await send('standIn', { id: `s${++n}`, entries: [{ desc: d('g2'), to: [d('g'), d('g2')], at: 1, into: null, clone: [d('g')] }] });
+    expect(await inFrame(`return [...doc.querySelectorAll('form[data-so-stand-in]')].map((f) => f.dataset.soNode);`)).toEqual(['g2']);
   });
 
   it('gives a built stand-in the styles the page will have for it, which go with it, and draws an icon as the page does', async () => {

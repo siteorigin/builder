@@ -435,13 +435,27 @@ export function pasteCopy(follow = focusInLayers()): boolean {
   const opening = openingNow();
   if (!opening) return false;
   // A Copy or Cut asked for just before is pasted once it has been taken: not if it was dropped, or the author has
-  // moved on meanwhile.
+  // moved on meanwhile. In line with them, so a Copy or Cut asked for after it waits for it.
   if (deferred) {
     const pressed = getState();
     const owner = currentOwner();
-    void deferred.then((ok) => ok && unmovedSince(pressed, owner, opening) && pasteCopy(follow));
+    const d: Promise<boolean> = deferred
+      .then((ok) => {
+        if (ok && unmovedSince(pressed, owner, opening)) pasteNow(opening, follow);
+        return ok;
+      })
+      .catch(() => false)
+      .finally(() => {
+        if (deferred === d) deferred = null;
+      });
+    deferred = d;
     return true;
   }
+  return pasteNow(opening, follow);
+}
+
+/** Paste now, the latest copy of this project's (see pasteCopy). */
+function pasteNow(opening: string, follow: boolean): boolean {
   leaveOtherOpenings(opening);
   // A copy that was refused is not one to paste (it has said so); a refused latest one falls back to the copy before it.
   if (copied && latest()) {
