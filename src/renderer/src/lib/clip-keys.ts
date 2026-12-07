@@ -1,5 +1,5 @@
 /**
- * Where Delete, ⌘C and ⌘V belong to the editor's selection, from what has focus. Text fields never reach this (a control
+ * Where Delete, ⌘X, ⌘C and ⌘V belong to the editor's selection, from what has focus. Text fields never reach this (a control
  * that takes typing keeps its own keys).
  *
  * Delete and Copy take the canvas selection, so they are claimed only from the page, Layers and the selection's chip
@@ -38,8 +38,11 @@ export function deleteKeyIsEditors(target: Target, body: unknown, selection: unk
   return !repeat && (target === body || !!target?.closest?.(DELETE_FROM) || fromInsert(target, selection));
 }
 
-export function clipKeyIsEditors(chord: 'copy' | 'paste', target: Target, body: unknown, selection?: unknown): boolean {
-  return chord === 'paste' || target === body || !!target?.closest?.(COPY_FROM) || fromInsert(target, selection);
+/** Cut (#4170) removes the selection as Delete does, so it is claimed only where Delete is. */
+export function clipKeyIsEditors(chord: 'copy' | 'cut' | 'paste', target: Target, body: unknown, selection?: unknown): boolean {
+  return (
+    chord === 'paste' || target === body || !!target?.closest?.(chord === 'cut' ? DELETE_FROM : COPY_FROM) || fromInsert(target, selection)
+  );
 }
 
 /**

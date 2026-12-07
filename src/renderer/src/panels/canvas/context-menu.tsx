@@ -57,7 +57,7 @@ import { entryAt, sectionSources } from '../../lib/entry-source';
 import { isReadOnlyCollection } from '@shared/content';
 import { loopCollection } from '@engine/collection-sources';
 import { copyPasteItems } from '../CopyPaste';
-import { copySelection, pasteFromMenu } from '../../lib/clipboard';
+import { copySelection, cutOffered, cutSelection, pasteFromMenu } from '../../lib/clipboard';
 import { askAiHint } from '../../lib/ask-ai-key';
 import { keys } from './shortcut-text';
 import type { MoveAxis } from './move-direction';
@@ -175,7 +175,15 @@ export function openCanvasContextMenu(
   const clipboard =
     ref.owner.kind === 'shell'
       ? []
-      : copyPasteItems({ copy: t && t.owner.kind === 'page' ? on(() => copySelection()) : null, paste: on(() => pasteFromMenu()) });
+      : copyPasteItems({
+          // Copied and deleted in one (#4170): the element itself, where both Copy and Delete are offered for it.
+          cut:
+            t && !fixed && t.owner.kind === 'page' && !definitionMode && sameRef(t, ref) && cutOffered(getState())
+              ? on(() => cutSelection())
+              : null,
+          copy: t && t.owner.kind === 'page' ? on(() => copySelection()) : null,
+          paste: on(() => pasteFromMenu())
+        });
   // Wrap the element in a Stack, Row or Grid, or ungroup it, where it is: the same as Layers and the inspector.
   const wraps = locked ? [] : wrapItems(planOne(t), { wrap: (k) => on(() => wrapLayers(k))(), ungroup: on(() => ungroupLayers()) });
   // Copy style and Paste style for what the menu names, a section, part or element: the same as Layers and the inspector.

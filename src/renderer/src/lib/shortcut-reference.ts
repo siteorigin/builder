@@ -41,6 +41,7 @@ export type ShortcutId =
   | 'newProject'
   | 'openProject'
   | 'closeProject'
+  | 'cut'
   | 'copy'
   | 'paste'
   | 'duplicate'
@@ -151,6 +152,7 @@ function referenceSource(platform: string, askAi: string): { title: string; rows
     {
       title: 'Selected sections and elements',
       rows: [
+        named('cut', 'Cut', ['⌘X']),
         named('copy', 'Copy', ['⌘C']),
         named('paste', 'Paste', ['⌘V']),
         named('duplicate', 'Duplicate', ['⌘D']),

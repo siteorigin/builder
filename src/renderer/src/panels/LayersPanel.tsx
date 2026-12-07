@@ -103,7 +103,7 @@ import { lockCommand, selectionLock, structuralLockWhy, treeLocks } from '../lib
 import { exportComponentFile, placedDefinition, saveToLibrary } from '../lib/saved-components';
 import { APPEAR_LABELS, ENTRANCE_SOURCE_WORDS, entranceWords } from './EntranceControls';
 import { wrapItems } from './WrapItems';
-import { copySelection, pasteFromMenu } from '../lib/clipboard';
+import { copySelection, cutOffered, cutRefusal, cutSelection, pasteFromMenu } from '../lib/clipboard';
 import { copyPasteItems, PasteHere } from './CopyPaste';
 import { groupStyleItems, styleCopyItems } from './StylePaste';
 import {
@@ -1352,6 +1352,10 @@ export function LayersPanel() {
         ],
         [
           ...copyPasteItems({
+            cut:
+              !fixed && g.owner.kind === 'page' && cutOffered(getState()) && !cutRefusal(plan)
+                ? asPlanned(plan, async (p) => void cutSelection(p))
+                : null,
             copy: g.owner.kind === 'page' ? () => copySelection(plan) && announce(`Copied ${count}`) : null,
             paste: g.owner.kind === 'shell' ? null : asPlanned(plan, async () => pasteFromMenu(true))
           }),
@@ -1608,6 +1612,11 @@ export function LayersPanel() {
         editable
           ? [
               ...copyPasteItems({
+                // Copied and deleted in one (#4170): where both are offered, for the layer this menu names.
+                cut:
+                  alone && !fixed && ref.owner.kind === 'page' && !definitionMode && cutOffered(shown) && !cutRefusal(alone)
+                    ? () => void cutSelection(alone)
+                    : null,
                 copy: ref.owner.kind === 'page' && !definitionMode ? () => void copySelection(plan) : null,
                 paste: pasteAfter
               }),

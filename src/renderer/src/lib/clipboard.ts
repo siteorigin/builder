@@ -23,12 +23,14 @@ import {
   focusSelectedRow,
   groupName,
   insertionPoint,
+  lockedGroup,
   planLayers,
+  removeCut,
   type InsertAt,
   type LayersPlan
 } from './actions';
 import { markArrival } from './arrival';
-import { isRemoteShell } from './remote-session';
+import { isRemoteShell, structureOffered } from './remote-session';
 import { isVersionOf, originOf, themeCopyHere, themeCopyRefusal } from '@shared/component-lineage';
 import { catalogueDefinition } from '@engine/install';
 import { insertAt, insertOps, insertRole, insertSelection, placeRefusal, placementOf, specPlace } from '@shared/insert-at';
@@ -228,9 +230,65 @@ export function copySelection(plan: LayersPlan | null = planLayers()): boolean {
     );
     return true;
   }
-  const snap = plan.snap;
   // A menu's plan from a project that has since closed copies nothing, and leaves this project's copy as it was.
+  if (plan.snap.workspaceKey && plan.snap.workspaceKey === openingNow()) takeCopy(plan, false);
+  return true;
+}
+
+/** A Cut on its way: its copy being taken, then its layers removed, and which layers it is for. A Paste waits for it,
+ *  so it pastes what was cut where the page is once they have gone; a second Cut of the same layers meanwhile is the same Cut. */
+let cutting: { key: string; run: Promise<unknown> } | null = null;
+
+/**
+ * Cut (#4170): copy the selected section or element, or the ones selected together in Layers (or what `plan` names, a
+ * menu's), as Copy does, then remove them in one change once the copy has been taken, so one Undo puts them back. A
+ * copy that fails removes nothing. Refused, and said, for what Delete or Copy can't take: a part of a placed section,
+ * a locked layer, the shared header and footer, a component's own layers. False when nothing is selected to cut, or
+ * cutting isn't the author's to do here (a live session's guest, a version being looked at): the menus never offer it then.
+ */
+export function cutSelection(plan: LayersPlan | null = planLayers()): boolean {
+  const s = getState();
+  if (!plan || !cutOffered(s) || plan.snap.readOnly) return false;
+  const why = cutRefusal(plan);
+  if (why) return (toast(why, 'error'), true);
+  const snap = plan.snap;
   if (!snap.workspaceKey || snap.workspaceKey !== openingNow()) return true;
+  const key = [snap.workspaceKey, plan.group.owner.kind, plan.group.owner.id, ...plan.group.ids].join('\n');
+  if (cutting?.key === key) return true;
+  const entry = takeCopy(plan, true);
+  const mine = {
+    key,
+    run: entry.clipboardId
+      .then((id) => (id && openingNow() === snap.workspaceKey ? removeCut(plan) : false))
+      .finally(() => {
+        if (cutting === mine) cutting = null;
+      })
+  };
+  cutting = mine;
+  return true;
+}
+
+/** Whether Cut is the author's to use here: changes to the page's structure are (structureOffered), on this computer's own
+ *  project, whose copy a cut takes (a live session's guest has none of its own to take it in). */
+export const cutOffered = (s: Pick<State, 'remote' | 'snapshot'> = getState()): boolean => structureOffered(s) && !isRemoteShell(s);
+
+/** Why `plan`'s layers can't be cut, or null when they can: what Delete or Copy can't take. */
+export function cutRefusal(plan: LayersPlan): string | null {
+  const g = plan.group;
+  if (g.owner.kind === 'shell')
+    return 'The shared header and footer are shared by the pages that show them, so they aren’t cut. Hide either one on a page in its page settings instead.';
+  if (g.owner.kind !== 'page') return 'Cut sections and elements from a page. Inside a component, use Move into… instead.';
+  const sel = plan.selection;
+  if (!plan.several && sel && (sel.instancePath.length || sel.slot !== undefined))
+    return 'A part of a placed component can’t be cut on its own. Select the whole component to cut it.';
+  return lockedGroup(plan.snap.state, g);
+}
+
+/** Take a copy of `plan`'s layers into the project, as the latest copy: said once it is taken, unless it is a Cut's,
+ *  which says so once its layers have gone. */
+function takeCopy(plan: LayersPlan, cut: boolean): ElementCopied {
+  const g = plan.group;
+  const snap = plan.snap;
   const label = plan.several ? groupName(snap.state, g) : refLabel(snap.state, layerRef(g.owner, g.ids[0]));
   const sameProject = () => openingNow() === snap.workspaceKey;
   // A failure the author was shown is not a copy; one that came after they left the project went unseen, and to them
@@ -239,7 +297,7 @@ export function copySelection(plan: LayersPlan | null = planLayers()): boolean {
     if (sameProject()) {
       entry.refused = true;
       publish();
-      toast(message ?? `${label} could not be copied.`, 'error');
+      toast(message ?? `${label} could not be ${cut ? 'cut' : 'copied'}.`, 'error');
     }
     return null;
   };
@@ -263,7 +321,7 @@ export function copySelection(plan: LayersPlan | null = planLayers()): boolean {
         // Taken while it is still the copy: what was left in another project no longer explains anything. (One
         // already left behind is the explanation itself.)
         if (copied === entry) left = null;
-        if (copied === entry && sameProject())
+        if (copied === entry && sameProject() && !cut)
           toast(`Copied ${label}. Paste ${entry.count > 1 ? 'them' : 'it'} on any page with ⌘V.`, 'info');
         return r.clipboardId;
       },
@@ -273,7 +331,7 @@ export function copySelection(plan: LayersPlan | null = planLayers()): boolean {
   copied = entry;
   copiedSinceLoad = true;
   publish();
-  return true;
+  return entry;
 }
 
 /**
@@ -392,6 +450,9 @@ function stillWhere(s: State, opening: string, owner: InsertAt['owner']): boolea
  * only while the author is still where they pressed it. A copied component goes as a fresh placement (pasteComponent).
  */
 async function pasteCopied(latest: Copied, opening: string, follow: boolean) {
+  // Pressed while a Cut is on its way: pasted where the page is once what was cut has gone, never at a place counted
+  // with it still there.
+  if (cutting) await cutting.run.catch(() => undefined);
   const s = getState();
   const plan = planLayers(s);
   const group = plan?.several ? plan.group : null;
