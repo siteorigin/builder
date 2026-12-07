@@ -151,6 +151,18 @@ describe.skipIf(!browserInstalled)('vertical margins that collapse into a larger
         `<style>#sel::scroll-button(inline-end){content:'>';display:block;height:24px;padding:0;border:0;margin:-36px 0 0}</style><main style="display:flow-root"><div id="sel" style="overflow-x:auto;white-space:nowrap;height:40px;margin-bottom:12px"><span style="display:inline-block;width:2000px">a</span></div><h2 style="margin:40px 0 0">H</h2></main>`
       )
     ).toBeNull();
+    // Even where it cannot scroll at the moment.
+    expect(
+      await read(
+        `<style>#sel::scroll-button(inline-end){content:'>';display:block;height:24px;padding:0;border:0;margin:-36px 0 0}</style><main style="display:flow-root"><div id="sel" style="overflow:clip;height:40px;margin-bottom:12px">a</div><h2 style="margin:40px 0 0">H</h2></main>`
+      )
+    ).toBeNull();
+    // A details element lays out what follows its summary in a box of its own, which the page may style.
+    expect(
+      await read(
+        `<style>details::details-content{overflow:hidden;margin-top:-12px}</style><details open style="display:block"><summary style="display:block;margin:0 0 40px">Q</summary><div id="sel" style="margin:12px 0 0;height:20px">A</div></details>`
+      )
+    ).toBeNull();
     // A fieldset's legend sits apart from the content beside it, which scrolls on its own.
     expect(
       await read(
@@ -397,7 +409,7 @@ describe.skipIf(!browserInstalled)('vertical margins that collapse into a larger
   });
 
   it('reads past text or a counter set as an element’s own content, which does not replace it', async () => {
-    for (const content of [`'note'`, 'counter(step)']) {
+    for (const content of [`'note'`, 'counter(step)', `'Use url() for images'`]) {
       const r = await read(
         `<main style="display:flow-root"><div style="height:20px"></div><section style="margin-top:40px"><div id="sel" style="margin-top:12px;content:${content}"><h2 style="margin-top:80px">x</h2></div></section></main>`
       );

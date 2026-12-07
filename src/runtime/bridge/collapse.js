@@ -97,7 +97,7 @@ function reader() {
         // marker group and buttons are boxes the page never shows the walk: it says nothing near any of them.
         const trims = s.marginTrim && s.marginTrim !== 'none';
         const markers = s.scrollMarkerGroup && s.scrollMarkerGroup !== 'none';
-        if (trims || markers || drawsScrollButtons(el, s)) r.unknown = true;
+        if (trims || markers || drawsScrollButtons(el)) r.unknown = true;
       }
       return s;
     },
@@ -133,11 +133,11 @@ function layoutParent(r, el) {
 
 /** A content value that may replace the element itself with an image: any image function in it (text, counters and
  *  attributes leave the element as it is). */
-const replacing = (c) => !!c && /(url|image|image-set|gradient|cross-fade|element|paint)\(/i.test(c);
-/** The buttons a scroller may draw beside itself, laid out in the flow where the walk cannot see them. */
+const replacing = (c) => !!c && /(url|image|image-set|gradient|cross-fade|element|paint)\(/i.test(c.replace(/"(?:[^"\\]|\\.)*"/g, '""'));
+/** The buttons a scroll container may draw beside itself (even one that cannot scroll at the moment), laid out in the
+ *  flow where the walk cannot see them. */
 const SCROLL_BUTTONS = ['block-start', 'block-end', 'inline-start', 'inline-end'];
-function drawsScrollButtons(el, s) {
-  if (/^(visible|clip)$/.test(s.overflowX) && /^(visible|clip)$/.test(s.overflowY)) return false;
+function drawsScrollButtons(el) {
   return SCROLL_BUTTONS.some((b) => {
     const c = getComputedStyle(el, `::scroll-button(${b})`).content;
     return !!c && c !== 'none' && c !== 'normal';
@@ -179,8 +179,10 @@ function inFlowBlock(r, el) {
   if (s.writingMode !== 'horizontal-tb') return false;
   const p = layoutParent(r, el);
   if (!p) return false;
-  // A fieldset lays out its legend apart from the rest, which scrolls on its own: its children are left alone.
-  if (LOCAL_NAME.call(p) === 'fieldset') {
+  // A fieldset lays out its legend apart from the rest, which scrolls on its own, and a details element its summary
+  // apart from the rest, in a box the page may style: their children are left alone.
+  const tag = LOCAL_NAME.call(p);
+  if (tag === 'fieldset' || tag === 'details') {
     r.unknown = true;
     return false;
   }
