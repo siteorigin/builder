@@ -8,6 +8,7 @@ import { applyOperations } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
 import { STYLE_PROPS, STYLE_PROP_MAP, partStyleControls, placementStyleControls, styleSetFor } from '@shared/styles';
 import {
+  GRID_CHILD_PROPS,
   designGridRef,
   gridAreasAround,
   isGridChild,
@@ -547,7 +548,7 @@ describe('the Inspector’s style rows for a grid item', () => {
       const shown = (gridChild: boolean) =>
         rows(styleSetFor({ kind }), gridChild)
           .flatMap((g) => g.visible.map((p) => p.id))
-          .filter((id) => id !== 'columnStart' && id !== 'columnSpan' && id !== 'rowSpan');
+          .filter((id) => !GRID_CHILD_PROPS.includes(id));
       expect(shown(true), kind).toEqual(shown(false));
     }
   });
