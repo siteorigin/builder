@@ -931,7 +931,10 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
       if (url.pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript', body: editor });
       if (url.pathname === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
       if (url.pathname === '/site')
-        return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="en-US"><body><div id="app"></div></body></html>' });
+        return route.fulfill({
+          contentType: 'text/html',
+          body: '<!doctype html><html lang="en-US"><body><div id="app"></div></body></html>'
+        });
       // A stand-in editor, keeping what the page tells it.
       return route.fulfill({
         contentType: 'text/html',
