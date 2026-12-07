@@ -396,8 +396,8 @@ export function CollectionSchemaDialog({
           {/* The built-in picture is not among these fields, so where cards get theirs is said here (#4124). */}
           <p className="cs-note" data-card-picture-note="">
             {draft.kind === 'structured'
-              ? `${draft.detail ? 'Cards and shared links show' : 'Cards show'} each record’s Featured image, chosen under Cards and lists in its form, else its first Image field that has a picture. One Image field is enough for a record’s photo.`
-              : `${draft.detail ? 'Cards and shared links show' : 'Cards show'} each article’s Featured image, chosen under Cards and lists in its form: it needs no Image field.`}
+              ? `A record’s card picture is its Featured image, chosen under Cards and lists in its form, else the first Image field filled in on that record${draft.detail ? ', and its shared links use it unless it has a sharing image of its own' : ''}. One Image field is enough for a record’s photo.`
+              : `An article’s card picture is its Featured image, chosen in its details${draft.detail ? ', and its shared links use it unless it has a sharing image of its own' : ''}: it needs no Image field.`}
           </p>
           {draft.fields.length > 0 && (
             // One head over the rows' columns, as a choice's options have, instead of the same words on every row.

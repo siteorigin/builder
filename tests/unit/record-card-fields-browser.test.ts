@@ -230,7 +230,12 @@ describe.skipIf(!browserInstalled)('a record’s excerpt and featured image (#27
       {
         type: 'collection.update',
         collectionId: 'services',
-        fields: { icon: { type: 'string', label: 'Card icon' }, photo: { type: 'image', label: 'Photo' } }
+        // An earlier picture field the record leaves empty: the one it filled stands in.
+        fields: {
+          icon: { type: 'string', label: 'Card icon' },
+          plan: { type: 'image', label: 'Floor plan' },
+          photo: { type: 'image', label: 'Photo' }
+        }
       },
       { type: 'entry.update', collectionId: 'services', entryId: 'en_bare', values: { photo: { assetId: 'a_tap', alt: 'A tap' } } }
     );
@@ -242,7 +247,7 @@ describe.skipIf(!browserInstalled)('a record’s excerpt and featured image (#27
       );
     const hint = () => page.locator('.post-group-hint').filter({ hasText: 'summary and picture' });
     await show('en_bare');
-    expect(await hint().textContent()).toContain('With no featured image, its Photo is shown.');
+    expect(await hint().textContent()).toContain('With no featured image, its Photo stands in');
     // Still empty: the photo is not chosen a second time.
     expect(await thumbnail().getAttribute('class')).toContain('empty');
   });

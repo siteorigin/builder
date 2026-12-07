@@ -108,7 +108,7 @@ export function PostSearchFields({
   const imageNote = seo.socialImage
     ? `This ${noun}’s own choice for shared links.`
     : featured && fieldLabel
-      ? `This ${noun} has no sharing image or featured image of its own, so a shared link shows its ${fieldLabel}, as its cards do. Choose one to use a different image.`
+      ? `This ${noun} has no sharing image or featured image of its own, so a shared link shows its ${fieldLabel}. Choose one to use a different image.`
       : featured
         ? `This ${noun} has no sharing image of its own, so a shared link shows its featured image. Choose one to use a different image.`
         : siteImage

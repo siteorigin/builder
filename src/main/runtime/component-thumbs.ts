@@ -219,11 +219,12 @@ export function keyContent(state: ProjectState, definitionId: string, variants?:
         .sort()
         .map((id) => [
           state.collections[id].settings?.taxonomies ?? null,
-          publishedEntries(state, state.collections[id]).map((e) => [
-            entryRow(state, state.collections[id], e),
-            e.terms ?? null,
-            e.featuredImage ? (state.assets.assets[e.featuredImage]?.hash ?? null) : null
-          ])
+          publishedEntries(state, state.collections[id]).map((e) => {
+            // The picture its card shows: its featured image, or a record's own photo field (#4124).
+            const row = entryRow(state, state.collections[id], e);
+            const picture = row.image.assetId;
+            return [row, e.terms ?? null, picture ? (state.assets.assets[picture]?.hash ?? null) : null];
+          })
         ])
     : null;
   // The default look's key leaves the selection out, so it is the one the component always had.

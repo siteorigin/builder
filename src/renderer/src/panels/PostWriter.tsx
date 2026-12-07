@@ -2224,8 +2224,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const pictureFallback = !pictureFields.length
     ? ''
     : standInLabel
-      ? ` With no featured image, its ${standInLabel} is shown.`
-      : ' With no featured image, its first picture field that has a picture is shown.';
+      ? ` With no featured image, its ${standInLabel} stands in on index pages and in lists that show the card picture.`
+      : ' With no featured image, the first Image field filled in stands in on index pages and in lists that show the card picture.';
   const synced = isReadOnlyCollection(collection);
   const guest = role !== null;
   // What visitors read is the host's to change (#4323): published, a writing guest's entry is only read here, however

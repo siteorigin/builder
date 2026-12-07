@@ -141,7 +141,7 @@ describe('createSeoResolver', () => {
         kind: 'structured',
         singularName: 'Space',
         route: '/spaces/',
-        pages: { detail: true },
+        pages: { detail: true, archive: false },
         fields: { plan: { type: 'image', label: 'Floor plan' }, photo: { type: 'image', label: 'Photo' } }
       },
       {
@@ -162,7 +162,7 @@ describe('createSeoResolver', () => {
     // Its featured image comes first, and a sharing image of its own before that.
     const featured = run(s, { type: 'entry.update', collectionId: 'spaces', entryId: 'en_loft', featuredImage: 'img_texture' });
     expect(post(featured, 'en_loft', 'spaces')).toMatchObject({ imageId: 'img_texture', imageSource: 'featured' });
-    const own = run(s, { type: 'entry.update', collectionId: 'spaces', entryId: 'en_loft', socialImage: 'img_icon' });
+    const own = run(featured, { type: 'entry.update', collectionId: 'spaces', entryId: 'en_loft', socialImage: 'img_icon' });
     expect(post(own, 'en_loft', 'spaces')).toMatchObject({ imageId: 'img_icon', imageSource: 'own' });
     // A picture the library no longer has is passed over for the site's.
     const gone = copy(s);

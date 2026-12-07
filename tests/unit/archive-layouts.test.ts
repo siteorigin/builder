@@ -472,7 +472,7 @@ describe('entry text an index shows whole', () => {
 
 describe('a record pictured by a picture field of its own (#4124)', () => {
   const PLAN: AssetRecord = { ...PHOTO, id: 'a_plan', name: 'Plan', file: 'static/assets/plan-5e6f7a8b.jpg', variants: [] } as AssetRecord;
-  /** A Spaces collection whose photo is a field of its own: the Loft fills only that, the Yard a featured image too. */
+  /** A Spaces collection whose photo is a field of its own: the Loft fills only that; the Cellar has no picture at all. */
   function spaces(): ProjectState {
     const s = blog();
     s.assets.assets[PLAN.id] = PLAN;
@@ -500,6 +500,16 @@ describe('a record pictured by a picture field of its own (#4124)', () => {
         draft: false,
         publishedAt: '2026-03-01',
         values: { capacity: 40, photo: { assetId: PHOTO.id, alt: 'The loft at dusk' } }
+      } as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'spaces',
+        entryId: 'en_cellar',
+        title: 'The Cellar',
+        slug: 'cellar',
+        draft: false,
+        publishedAt: '2026-02-01',
+        values: { capacity: 12 }
       } as EditOperation,
       {
         type: 'collection.update',
@@ -544,7 +554,13 @@ describe('a record pictured by a picture field of its own (#4124)', () => {
       const nodes = Object.values(s.collections.spaces.settings.archiveTemplate!.nodes) as unknown as Array<Record<string, unknown>>;
       const image = nodes.find((n) => n.kind === 'image')!;
       expect(image).toMatchObject({ image: { $item: 'cardImage' }, when: { $item: 'cardImage' } });
-      if (layout === 'image-left') expect(nodes.find((n) => n.name === 'Picture')).toMatchObject({ when: { $item: 'cardImage' } });
+      // The side layout's picture column shows only for a record with a card picture, so the Cellar has none.
+      if (layout === 'image-left')
+        expect(nodes.find((n) => n.kind === 'element' && (n.children as string[] | undefined)?.includes(image.id as string))).toMatchObject(
+          {
+            when: { $item: 'cardImage' }
+          }
+        );
       expect(nodes.some((n) => JSON.stringify(n).includes('featuredImage'))).toBe(false);
       const page = markup(index(s, SPACES));
       expect(page).toContain('kiln-1a2b3c4d');
