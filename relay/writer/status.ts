@@ -69,6 +69,14 @@ export function submissionStatus(record: SubmissionRecord, now = Date.now()): Su
       detail: `The mailbox let it go${receipt ? ` on ${formatDate(receipt.expiresAt)}` : ''} before the site owner collected it. Download the encrypted copy and send it to them, or send the draft again.`,
       urgeDownload: true
     };
+  if (receipt && receipt.expiresAt <= now)
+    // The writer's link ends no later than this, so the mailbox can no longer say whether the owner collected it.
+    return {
+      label: 'Left the mailbox',
+      tone: 'warning',
+      detail: `The mailbox kept it until ${formatDate(receipt.expiresAt)}. If the site owner had not collected it by then, download the encrypted copy and send it to them.`,
+      urgeDownload: true
+    };
   if (receipt) {
     const soon = receipt.expiresAt - now <= DOWNLOAD_WARNING_MS;
     return {

@@ -614,6 +614,54 @@ describe('decisions and replies', () => {
   });
 });
 
+describe('where a writer’s submissions are', () => {
+  let m: Mailbox;
+  let lease: Lease;
+  beforeEach(async () => {
+    m = await mailbox();
+    await enrol(m, 'writer');
+    await enrol(m, 'editor');
+    lease = body(m.store.acquireLease(owner(m.store, T0), newId(), T0)).lease;
+  });
+  const writer = (at: number) => device(m.store, m.world.writer.scope, m.world.writer.device.publicKey, at);
+  const status = async (ids: string[], at: number) => body(m.store.submissionStatus(await writer(at), ids, at)).items;
+
+  it('says queued until the owner acknowledges it, received after, and unknown for anything this grant did not send', async () => {
+    const receipt = body(await submit(m, await verified(await writerSubmission(m.world, T0)), T0));
+    const never = newId();
+    expect(await status([receipt.messageId, never], T0 + 1000)).toEqual([
+      { submissionId: receipt.messageId, state: 'queued', receipt },
+      { submissionId: never, state: 'unknown' }
+    ]);
+    // Fetched is not received: the owner's Builder may yet fail to take it.
+    body(m.store.fetch(owner(m.store, T0 + 2000), 'inbox', receipt.seq, T0 + 2000));
+    expect((await status([receipt.messageId], T0 + 2000))[0].state).toBe('queued');
+    body(m.store.ack(owner(m.store, T0 + 3000), lease, receipt.seq, receipt.messageId, receipt.digest, T0 + 3000));
+    expect(await status([receipt.messageId], T0 + 4000)).toEqual([
+      { submissionId: receipt.messageId, state: 'received', receipt, receivedAt: T0 + 3000 }
+    ]);
+    // Another grant's device learns nothing of it, and the owner is not a device.
+    const editor = await device(m.store, m.world.editor.scope, m.world.editor.device.publicKey, T0 + 5000);
+    expect(body(m.store.submissionStatus(editor, [receipt.messageId], T0 + 5000)).items).toEqual([
+      { submissionId: receipt.messageId, state: 'unknown' }
+    ]);
+    expect(m.store.submissionStatus(owner(m.store, T0 + 5000), [receipt.messageId], T0 + 5000)).toMatchObject({
+      ok: false,
+      status: 401,
+      error: 'unauthenticated'
+    });
+  });
+
+  it('knows nothing of an upload still open: only a receipt queues a submission', async () => {
+    const { sealed } = await photoSubmission(m.world, T0, [2000]);
+    const opened = m.store.openUpload(await writer(T0), await verified(sealed), newId(), T0);
+    expect(opened).toMatchObject({ ok: true, status: 202 });
+    expect(await status([sealed.envelope.context.submissionId], T0 + 1000)).toEqual([
+      { submissionId: sealed.envelope.context.submissionId, state: 'unknown' }
+    ]);
+  });
+});
+
 describe('time', () => {
   it('lets a message’s ciphertext go after 30 days and its receipt after 35, and always knows the next deadline', async () => {
     const m = await mailbox();

@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { newId, randomBytes, toBase64Url } from '../../src/shared/editorial/bytes';
 import { newRecipientKey } from '../../src/shared/editorial/envelope';
+import { formatFragment } from '../../src/shared/editorial/bootstrap';
 import {
+  formatWriterLink,
   mailboxIdForKeys,
   mailboxOrigin,
   mailboxPath,
   MAILBOX_OPERATIONS,
+  parseWriterPath,
+  STATUS_DATA_SCHEMA,
   requestDigest,
   UPLOAD_STATUS_SCHEMA,
   signChallengeRequest,
@@ -67,6 +71,7 @@ describe('the mailbox origin', () => {
         'submissions',
         'submissions/chunk',
         'submissions/commit',
+        'submissions/status',
         'decisions',
         'inbox/list',
         'inbox/fetch',
@@ -82,6 +87,35 @@ describe('the mailbox origin', () => {
         'lease/release'
       ].sort()
     );
+  });
+});
+
+describe('the writer’s page', () => {
+  it('is the mailbox origin’s /m/<mailbox ID>, with the link’s secret in the fragment', () => {
+    const id = newId();
+    const fragment = formatFragment(randomBytes(32));
+    expect(formatWriterLink('https://relay.siteorigin.com', id, fragment)).toBe(`https://w.relay.siteorigin.com/m/${id}#${fragment}`);
+    expect(formatWriterLink('http://relay.localhost:8787/', id, `#${fragment}`)).toBe(`http://w.relay.localhost:8787/m/${id}#${fragment}`);
+    expect(() => formatWriterLink('https://relay.siteorigin.com', 'not-an-id', fragment)).toThrow(/mailbox ID/);
+    expect(() => formatWriterLink('https://relay.siteorigin.com', id, 'v1.short')).toThrow(/secret/);
+  });
+
+  it('reads its mailbox ID from the path, and nothing else', () => {
+    const id = newId();
+    expect(parseWriterPath(`/m/${id}`)).toBe(id);
+    expect(parseWriterPath(`/m/${id}/`)).toBeNull();
+    expect(parseWriterPath(`/m/${id}x`)).toBeNull();
+    expect(parseWriterPath(`/x/${id}`)).toBeNull();
+    expect(parseWriterPath('/m/')).toBeNull();
+  });
+
+  it('asks where at most 32 distinct submissions are at once', () => {
+    const ids = (n: number) => Array.from({ length: n }, () => newId());
+    expect(STATUS_DATA_SCHEMA.safeParse({ submissionIds: ids(32) }).success).toBe(true);
+    expect(STATUS_DATA_SCHEMA.safeParse({ submissionIds: ids(33) }).success).toBe(false);
+    expect(STATUS_DATA_SCHEMA.safeParse({ submissionIds: [] }).success).toBe(false);
+    const id = newId();
+    expect(STATUS_DATA_SCHEMA.safeParse({ submissionIds: [id, id] }).success).toBe(false);
   });
 });
 

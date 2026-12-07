@@ -196,6 +196,61 @@ describe('the mailbox origin', () => {
     room.host.close();
   });
 
+  it('serves the browser writer’s page for any well-formed mailbox ID under its own strict policy, with its files', async () => {
+    const get = async (url: string, init: RequestInit = {}) => {
+      const response = await relay.fetch(url, init);
+      return { status: response.status, headers: response.headers, text: await response.text() };
+    };
+    const id = newId();
+    // A mail tool's tracking parameters do not stop the page from opening.
+    const page = await get(`${MAILBOX}/m/${id}?utm_source=mail`, { headers: { accept: 'text/html' } });
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-type')).toMatch(/^text\/html/);
+    expect(page.headers.get('cache-control')).toBe('no-store');
+    expect(page.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(page.headers.get('x-content-type-options')).toBe('nosniff');
+    const policy = page.headers.get('content-security-policy')!.split('; ');
+    for (const directive of [
+      "default-src 'none'",
+      "script-src 'self'",
+      "style-src 'self'",
+      "img-src 'self' blob:",
+      "connect-src 'self'",
+      "worker-src 'none'",
+      "frame-src 'none'",
+      "form-action 'none'",
+      "frame-ancestors 'none'",
+      "require-trusted-types-for 'script'",
+      "trusted-types 'none'"
+    ])
+      expect(policy).toContain(directive);
+    expect(page.text).toContain(`data-mailbox-id="${id}"`);
+    expect(page.text).toContain('<script type="module" src="/_writer/writer.js"></script>');
+    expect(page.text).not.toMatch(/<script>|<style>|style="/);
+    // The page is the same for a mailbox no one created: it says nothing of which exist.
+    expect((await get(`${MAILBOX}/m/${newId()}`)).text.replace(/data-mailbox-id="[^"]+"/, '')).toBe(
+      page.text.replace(/data-mailbox-id="[^"]+"/, '')
+    );
+    expect((await get(`${MAILBOX}/m/${id}`, { method: 'HEAD' })).status).toBe(200);
+
+    for (const [path, type] of [
+      ['/_writer/writer.js', /javascript/],
+      ['/_writer/writer.css', /^text\/css/],
+      ['/_writer/mark.svg', /^image\/svg\+xml/]
+    ] as const) {
+      const file = await get(`${MAILBOX}${path}`);
+      expect(file.status, path).toBe(200);
+      expect(file.headers.get('content-type'), path).toMatch(type);
+    }
+    // Only well-formed IDs, only reads, and only on the mailbox origin.
+    expect((await get(`${MAILBOX}/m/not-an-id`)).status).toBe(404);
+    expect((await get(`${MAILBOX}/m/${id}/`)).status).toBe(404);
+    expect((await get(`${MAILBOX}/m/${id}`, { method: 'POST' })).status).toBe(405);
+    expect((await get(`${MAILBOX}/_writer/other.js`)).status).toBe(404);
+    expect((await get(`${ORIGIN}/m/${id}`)).status).toBe(404);
+    expect((await get(`${ORIGIN}/_writer/writer.js`)).status).toBe(404);
+  });
+
   it('refuses a request from any other page, a wrong method, type, size or address, before a mailbox is woken', async () => {
     const mailbox = await newMailbox(relay);
     const path = mailbox.path('challenges');

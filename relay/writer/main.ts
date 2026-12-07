@@ -230,7 +230,8 @@ async function removeGrant(grant: GrantRecord): Promise<void> {
 
 async function sync(): Promise<void> {
   const s = syncing;
-  if (!s || s.running || document.visibilityState === 'hidden') return;
+  // Once the link has ended, the mailbox answers it nothing: what this browser knows is all there is.
+  if (!s || s.running || document.visibilityState === 'hidden' || s.grant.claim.expiresAt <= Date.now()) return;
   s.running = true;
   try {
     const waiting = (await all('outbox', { name: 'grantKey', value: s.grant.key })).filter((r) => !r.receipt && !r.refused);
