@@ -2,7 +2,8 @@
 import { useEffect, useLayoutEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { activeWorkspace, canvasCovered } from '../../lib/workspace';
 import { CANVAS_DRAFT, reportRefused } from '../../lib/pending';
-import { clickTargetIn } from '@shared/model';
+import { holdRevealedItem } from '../prop-editors/use-revealed-item';
+import { clickTargetIn, clickedListItem } from '@shared/model';
 import type { ElementRef } from '@shared/types';
 import { refKey, sameRef } from '@shared/types';
 import {
@@ -848,6 +849,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           const chain = chainOf(p.chain);
           const next = pick(chain, !!p.alt || !!p.meta);
           const before = JSON.stringify(s.selection ?? null);
+          // A click inside one item of a section's list that selects the whole section opens that item's row in the
+          // section's list (#4045): held before the selection changes, so the list opens on it as it first shows.
+          const clicked = !s.definitionMode && next && JSON.stringify(next) !== before ? clickedListItem(st, chain, next) : null;
+          if (clicked && next) holdRevealedItem({ ref: next, list: clicked.list }, clicked.itemId);
           selectOnPage(next);
           // A pick the pointer made on the page leaves no focus ring in the Inspector (#1476). Compared whole, as the
           // Inspector keys its content (a part named in Component Studio is a new panel).

@@ -9,6 +9,17 @@ import type { ListPlace } from '../../lib/reveal';
 let handOvers = 0;
 
 /**
+ * Holds an item of a list revealed for the list editor about to show it (see ListEditor's first open row): the item a
+ * part's inspector hands over as it goes, or the one a click on the page was made in while it selected the item's
+ * whole section (#4045). Let go of after a second if no list takes it over by then.
+ */
+export function holdRevealedItem(place: ListPlace, itemId: string) {
+  const held = `handed-over-${++handOvers}`;
+  setState({ revealedItem: { owner: held, ref: place.ref, list: place.list, itemId, draft: null } });
+  setTimeout(() => getState().revealedItem?.owner === held && setState({ revealedItem: null }), 1000);
+}
+
+/**
  * Reveals a list item on the page while it is open in the inspector (see lib/reveal): its disclosure opened and
  * outlined, and what is typed into its plain text fields shown there before it is saved. The item is claimed when it
  * opens and whenever its fields take focus, and only its own claimant clears or changes it, so a second list opened
@@ -35,11 +46,8 @@ export function useRevealedItem(place: ListPlace | undefined, item: ListItem | u
       // A part's inspector on the way to the section its item belongs to: the list there takes the item over once it
       // shows (see ListEditor), so the page keeps it open in between. Anything else ends the reveal now.
       const sel = getState().selection;
-      if (handOver && place && sel && refKey(sel) === refKey(place.ref)) {
-        const held = `handed-over-${++handOvers}`;
-        setState({ revealedItem: { ...r, owner: held, draft: null, cancelled: undefined } });
-        setTimeout(() => getState().revealedItem?.owner === held && setState({ revealedItem: null }), 1000);
-      } else setState({ revealedItem: null });
+      if (handOver && place && sel && refKey(sel) === refKey(place.ref)) holdRevealedItem({ ref: r.ref, list: r.list }, r.itemId);
+      else setState({ revealedItem: null });
     };
   }, [place && refKey(place.ref), place?.list, itemId]); // eslint-disable-line react-hooks/exhaustive-deps
   const show = (draft: { field: string; text: string } | null, cancelled?: string) => {

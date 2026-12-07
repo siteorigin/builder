@@ -1,21 +1,24 @@
 import { useState, useEffect, useId } from 'react';
-import { Code, Component } from 'lucide-react';
+import { Code, Component, List } from 'lucide-react';
 import type { ProjectState, ElementRef, ListProp, ListItem, PropSchema } from '@shared/types';
 import { isBinding, isEntryBinding, styleScopeKey } from '@shared/types';
 import { usePanelHidden } from '../../lib/hideable';
 import { placementStyleControls } from '@shared/styles';
-import { codePartImage, codePartImageProps, codePartLinkProps } from '@generator/checks';
+import { codePartImage, codePartImageProps, codePartItemFields, codePartLinkProps } from '@generator/checks';
 import { TURNSTILE_PROP, siteKeyTooLong } from '@shared/form-contract';
 import { codeTakesOverrides, codeImportantProps } from '@engine/tree';
 import { refTo, subjectWords, fieldLabel, styleLabel, forLabel } from '../../lib/edit-label';
-import { useStore, applyOps, applyWith, commitOps } from '../../store';
+import { useStore, applyOps, applyWith, commitOps, getState, type PendingEdit } from '../../store';
+import { itemActionHidden } from '@engine/item-actions';
+import { listEditLabel } from '../../lib/list-editor';
+import { teaserFieldNote } from '../../lib/page-teasers';
 import { Tooltip } from '../../components/Tooltip';
 import { FieldHome, Segmented } from '../../components/ui';
 import { repeatedPartList, placementItems, itemStylesOf } from '@shared/item-styles';
 import { itemReachKey, reachByItem, showReach } from '../../lib/item-reach';
 import { codePartTextProps } from '../../../../shared/code-text';
 import { countsLinks } from '@shared/link-count';
-import { CountsLinks, PropField } from '../PropEditors';
+import { CountsLinks, PropField, ScalarField, useRevealedItem } from '../PropEditors';
 import { asCodeTakes } from '../../lib/richtext';
 import { StyleControls } from '../StyleControls';
 import { useStyleCopyItems } from '../StylePaste';
@@ -40,9 +43,9 @@ import {
   styleResets,
   useDevUrl
 } from './styling';
-import { focusName, selectAndFocus } from './reveal';
+import { focusName, openList, selectAndFocus } from './reveal';
 import { OwnerScope, PartsButton } from './scopes';
-import { nodeAlive, propAlive, readProp } from './edits';
+import { nodeAlive, propAlive, readProp, rowAlive } from './edits';
 
 /**
  * A part of a code placement that its author marked in the code (`data-so-part`): styled for this placement through
@@ -145,6 +148,36 @@ export function CodePartInspector({
       : [];
   const linkProps = codePartLinkProps(def, partId).flatMap((prop) => ownProp(prop, ['link']));
   const contentProps = [...imageProps, ...textProps, ...linkProps];
+  // A part shown once per item of a list the placement keeps itself (not a feed's rows, nor an entry's): the selected
+  // item's own fields, the ones the part shows (a portrait's picture) or, for a part around them (a card), all of them,
+  // with a way to that item in the section's list; with no one item picked, the way to the list (#4045).
+  const listValue = itemList ? (inst.props[itemList] ?? listSchema!.default) : undefined;
+  const ownList = !!listSchema && !listSchema.feed && !fromEntry && Array.isArray(listValue);
+  const listItem = ownList && canStyleItem ? listItems[itemIndex] : undefined;
+  const shownFields = listItem ? codePartItemFields(def, partId) : [];
+  const itemFields = listItem
+    ? (shownFields.length ? shownFields : Object.keys(listSchema!.fields)).filter(
+        (f) => Object.hasOwn(listSchema!.fields, f) && !itemActionHidden(def, itemList!, listItem).includes(f)
+      )
+    : [];
+  const listLabel = listSchema?.label.toLowerCase() ?? 'items';
+  const listAction = ownList && (!!listItem || !itemId);
+  // The item stays revealed while it is selected, so going to the section opens its row in the list there.
+  const reveal = useRevealedItem(listItem ? { ref: parent, list: itemList! } : undefined, listItem, true);
+  const editItem = (field: string, label: string) => (v: unknown, pending?: PendingEdit) =>
+    void applyWith(
+      pending,
+      [{ type: 'instance.setProp', owner, nodeId: inst.id, prop: itemList!, itemId: itemId!, field, value: v }],
+      listEditLabel(
+        getState().snapshot?.state ?? state,
+        owner,
+        inst.id,
+        itemList!,
+        { kind: 'field', itemId: itemId!, field },
+        `Edit ${label}`
+      ),
+      `${inst.id}:${itemList}:${itemId}:${field}`
+    );
   // A button whose link is set here and goes nowhere: said under its link, as in the placement's Content.
   const unlinked = linkProps.length ? unlinkedAt(state, owner, inst.id) : [];
   const unlinkedOf = (prop: string) => {
@@ -235,10 +268,13 @@ export function CodePartInspector({
           <EntrySourceNote state={state} selection={selection} />
         </Section>
       )}
-      {contentProps.length > 0 && (
+      {(contentProps.length > 0 || itemFields.length > 0 || listAction) && (
         <Section
-          {...(imageProps.length || linkProps.length ? { title: 'Content', id: 'part-content' } : { title: 'Text', id: 'part-text' })}
+          {...(imageProps.length || linkProps.length || itemFields.length || listAction
+            ? { title: 'Content', id: 'part-content' }
+            : { title: 'Text', id: 'part-text' })}
           level={LEVEL}
+          scope={itemFields.length && !contentProps.length ? `This ${itemLabel} only` : undefined}
         >
           {/* The placement's own fields: text kept in one (a description too long to save) is found again in its Content. */}
           <FieldHome root={`${owner.kind}:${owner.id}:${inst.id}`} alive={nodeAlive(owner, inst.id)}>
@@ -269,7 +305,43 @@ export function CodePartInspector({
                 </CountsLinks.Provider>
               </div>
             ))}
+            {listItem &&
+              itemFields.map((f) => {
+                const field = listSchema!.fields[f];
+                // A page list's card says where an empty field's text comes from.
+                const teaser = teaserFieldNote(state, listSchema!, listItem, f);
+                return (
+                  <div key={`${itemId}:${f}`} data-field={f} {...reveal.handlers}>
+                    {/* The same place as this field in the item's row of the section's list. */}
+                    <FieldHome part={`prop:${itemList}|item:${itemId}:${f}`} alive={rowAlive(owner, inst.id, itemList!, itemId!, f)}>
+                      <CountsLinks.Provider value={countsLinks(def)}>
+                        <ScalarField
+                          schema={asCodeTakes(state, def, itemList!, field, f)}
+                          value={Object.hasOwn(listItem, f) ? listItem[f] : field.default}
+                          state={state}
+                          onChange={editItem(f, field.label)}
+                          hint={teaser?.hint}
+                          placeholder={teaser?.placeholder}
+                        />
+                      </CountsLinks.Provider>
+                    </FieldHome>
+                  </div>
+                );
+              })}
           </FieldHome>
+          {ownList && !itemId && (
+            <p className="muted insp-note">
+              Each {itemLabel} has its own content. Click one on the page to change it, or open the list to edit them all.
+            </p>
+          )}
+          {listAction && (
+            <button
+              className="btn btn-sm insp-inline-btn"
+              onClick={() => openList(parent, itemList!, itemId ?? listItems[0]?.id, !!itemId)}
+            >
+              <List /> {itemId ? `Show in ${listLabel} list` : `Open ${listLabel} list`}
+            </button>
+          )}
         </Section>
       )}
       <Section

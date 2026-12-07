@@ -11,7 +11,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ElementRef, ImageValue, InstanceNode, ProjectState } from '@shared/types';
-import { listThemes } from '@catalogue/index';
+import { getTheme, listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 
@@ -92,6 +92,28 @@ function project() {
   )!;
   const part = (partId: string): ElementRef => ({ owner, instancePath: [hero.id], nodeId: partId, partId });
   return { state, owner, hero, part };
+}
+
+/** The same project with a Foundation Team added at the top of Home, and the IDs of its people. */
+function teamProject() {
+  const { state: base, owner } = project();
+  const def = getTheme(base.site.themeId).components.find((d) => d.name === 'Team')!;
+  const made = applyOperations(base, [{ type: 'node.insert', owner, parentId: null, index: 0, componentId: def.componentId }]);
+  const state = made.state;
+  const team = state.pages[owner.id].nodes[made.results[0].nodeId as string] as InstanceNode;
+  const people = (team.props.people ?? state.components[team.definitionId].properties.people.default) as Array<{
+    id: string;
+    name: string;
+  }>;
+  const placement: ElementRef = { owner, instancePath: [], nodeId: team.id };
+  const part = (partId: string, itemId?: string): ElementRef => ({
+    owner,
+    instancePath: [team.id],
+    nodeId: partId,
+    partId,
+    ...(itemId ? { itemPath: [itemId] } : {})
+  });
+  return { state, team, people, placement, part };
 }
 
 describe.skipIf(!browserInstalled)('a theme section’s picture and button offer their content (#3761)', { timeout: 30_000 }, () => {
@@ -402,5 +424,73 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
     await show(section, empty, 'content');
     await card.waitFor();
     expect(await card.getByRole('button', { name: 'Adjust framing' }).count()).toBe(0);
+  });
+
+  describe('a repeated part offers its item’s content (#4045)', () => {
+    const team = teamProject();
+    const fields = () =>
+      page
+        .locator('[data-section="part-content"] [data-field]')
+        .evaluateAll((els) => els.map((el) => (el as unknown as { dataset: Record<string, string | undefined> }).dataset.field));
+
+    it('offers a member’s picture on their portrait, and their row in the list', async () => {
+      const person = team.people[1];
+      await show(team.part('portrait', person.id), team.state, 'part-content');
+      expect(await title('part-content')).toBe('Content');
+      expect(await fields()).toEqual(['portrait']);
+      const content = page.locator('[data-section="part-content"]');
+      expect(await content.getByRole('button', { name: 'Change…', exact: true }).count()).toBe(1);
+      expect(await content.getByRole('button', { name: 'Show in people list' }).count()).toBe(1);
+      // Above the portrait's crop, in Style.
+      const order = await sections();
+      expect(order.indexOf('part-content')).toBeLessThan(order.indexOf('part-style'));
+    });
+
+    it('offers every field of the member on their card, each saved to that member', async () => {
+      const person = team.people[0];
+      await show(team.part('card', person.id), team.state, 'part-content');
+      expect(await fields()).toEqual(['portrait', 'name', 'role', 'bio', 'link']);
+      const name = page.locator('[data-section="part-content"] [data-field="name"] input');
+      expect(await name.inputValue()).toBe(person.name);
+      await name.fill('Ada Lovelace');
+      await name.blur();
+      expect(await sent()).toEqual([
+        {
+          type: 'instance.setProp',
+          owner: team.placement.owner,
+          nodeId: team.team.id,
+          prop: 'people',
+          itemId: person.id,
+          field: 'name',
+          value: 'Ada Lovelace'
+        }
+      ]);
+    });
+
+    it('offers the way to the list for a part shown in every card', async () => {
+      await show(team.part('card'), team.state, 'part-content');
+      expect(await fields()).toEqual([]);
+      const content = page.locator('[data-section="part-content"]');
+      expect(await content.getByRole('button', { name: 'Open people list' }).count()).toBe(1);
+    });
+
+    it('opens the clicked member’s row in the section’s list', async () => {
+      const person = team.people[2];
+      await store({ revealedItem: { owner: 'held', ref: team.placement, list: 'people', itemId: person.id, draft: null } });
+      await show(team.placement, team.state, 'content');
+      const head = (id: string) => page.locator(`[data-list="people"] [id="list-head-${id}"]`);
+      await expect.poll(() => head(person.id).getAttribute('aria-expanded')).toBe('true');
+      for (const other of team.people.filter((p) => p.id !== person.id))
+        expect(await head(other.id).getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('opens Content for the clicked member’s row when the author had closed it', async () => {
+      const person = team.people[1];
+      await page.evaluate(() => (globalThis as unknown as { localStorage: Storage }).localStorage.setItem('section:content', '0'));
+      await store({ revealedItem: { owner: 'held', ref: team.placement, list: 'people', itemId: person.id, draft: null } });
+      await show(team.placement, team.state, 'content');
+      const head = page.locator(`[data-list="people"] [id="list-head-${person.id}"]`);
+      await expect.poll(() => head.getAttribute('aria-expanded')).toBe('true');
+    });
   });
 });
