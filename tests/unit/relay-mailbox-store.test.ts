@@ -934,6 +934,9 @@ class SteppedBlobStore extends MemoryBlobStore {
   /** Writes held back right now, and reads. */
   heldPuts = 0;
   heldGets = 0;
+  /** Calls let through before the gate holds them. */
+  private putsBeforeHold = 0;
+  private getsBeforeHold = 0;
   /** Writes that succeed before every later one fails, or null for no limit. */
   putsLeft: number | null = null;
 
@@ -943,15 +946,17 @@ class SteppedBlobStore extends MemoryBlobStore {
     return { wait, open };
   }
 
-  /** Hold every write until release() is called. */
-  holdPuts(): void {
+  /** Hold every write after the next `skip` until release() is called. */
+  holdPuts(skip = 0): void {
     this.putGate = this.gate();
+    this.putsBeforeHold = skip;
   }
 
-  /** Hold the next read alone until release() is called. */
-  holdNextGet(): void {
+  /** Hold one read, the one after the next `skip`, until release() is called. */
+  holdNextGet(skip = 0): void {
     this.getGate = this.gate();
     this.heldGate = this.getGate;
+    this.getsBeforeHold = skip;
   }
 
   release(): void {
@@ -963,7 +968,7 @@ class SteppedBlobStore extends MemoryBlobStore {
   }
 
   override async put(key: string, bytes: Uint8Array): Promise<void> {
-    if (this.putGate) {
+    if (this.putGate && this.putsBeforeHold-- <= 0) {
       this.heldPuts++;
       await this.putGate.wait;
       this.heldPuts--;
@@ -974,12 +979,14 @@ class SteppedBlobStore extends MemoryBlobStore {
 
   override async get(key: string, range?: { offset: number; length: number }): Promise<Uint8Array | null> {
     const gate = this.getGate;
-    if (gate) {
-      // Only the first read after holdNextGet() waits; it reads what the store holds once it is let go.
+    if (gate && this.getsBeforeHold-- <= 0) {
+      // A bucket reads the object when the call reaches it, however late the answer comes back.
       this.getGate = null;
+      const bytes = await super.get(key, range);
       this.heldGets++;
       await gate.wait;
       this.heldGets--;
+      return bytes;
     }
     return super.get(key, range);
   }
@@ -1063,6 +1070,10 @@ describe('attachments', () => {
       status: 409,
       error: 'conflict'
     });
+    // So is one with no attachments under the same ID: the open upload holds it.
+    const plain = await verified(await writerSubmission(m.world, clock));
+    const sameId = { ...plain, envelope: { ...plain.envelope, context: { ...plain.envelope.context, submissionId: u.ref.submissionId } } };
+    expect(m.store.submit(await writer(), sameId, clock)).toMatchObject({ status: 409, error: 'conflict' });
     // One that does not fit beside it is refused whole, before any of it is sent.
     const big = another(u.submission, MAX_MAILBOX_CIPHERTEXT_BYTES - u.submission.cipherBytes + 1);
     expect(m.store.openUpload(await writer(), big, newId(), clock)).toMatchObject({
@@ -1085,15 +1096,24 @@ describe('attachments', () => {
       }
     });
     expect(blobs.keys()).toEqual([expect.stringMatching(new RegExp(`^staging/mailbox/${u.ref.uploadId}/0/0/[A-Za-z0-9_-]{22}$`))]);
-    // The same chunk again is answered as stored; other bytes in its place are refused. Neither is written.
+    // The same chunk again is answered as stored; other bytes in its place are refused. Neither is written, even when
+    // the same chunk arrives twice at once.
     expect((await send(u, 0, 0)).status).toBe(200);
+    expect((await Promise.all([send(u, 1, 0), send(u, 1, 0)])).map((r) => r.status)).toEqual([200, 200]);
+    blobs.objects.delete(blobs.keys(`staging/mailbox/${u.ref.uploadId}/1/`)[0]);
     const other = Uint8Array.from(u.sealed.attachments[0][0]);
     other[5] ^= 1;
     expect(await send(u, 0, 0, other)).toMatchObject({ status: 409, error: 'conflict' });
     expect(blobs.keys()).toHaveLength(1);
     // A chunk the envelope does not describe, or not its size, is refused, as is a request for another upload.
-    expect(await send(u, 0, 2, u.sealed.attachments[0][1])).toMatchObject({ status: 422, error: 'invalid_message' });
+    expect(await send(u, 0, 2, u.sealed.attachments[0][0])).toMatchObject({ status: 422, error: 'invalid_message' });
+    expect(await send(u, 0, 1, u.sealed.attachments[0][0])).toMatchObject({ status: 422, error: 'invalid_message' });
     expect(await send(u, 1, 0, u.sealed.attachments[0][1])).toMatchObject({ status: 422, error: 'invalid_message' });
+    const unknown = { ...u.ref, attachmentId: newId(), index: 0 };
+    expect(await attachments.putChunk(await writer(), unknown, u.sealed.attachments[1][0])).toMatchObject({
+      status: 422,
+      error: 'invalid_message'
+    });
     const elsewhere = { ...u.ref, uploadId: newId(), attachmentId: attachmentId(u, 0), index: 1 };
     expect(await attachments.putChunk(await writer(), elsewhere, u.sealed.attachments[0][1])).toMatchObject({ status: 404 });
     // An Editor's device cannot send its chunks.
@@ -1141,7 +1161,7 @@ describe('attachments', () => {
       },
       m.world.owner.reader
     );
-    if (!opened.ok) throw new Error(opened.error);
+    if (!opened.ok) throw new Error(opened.problem);
     expect(opened.value.attachments.map((a) => a.bytes)).toEqual(u.photos.map((p) => p.bytes));
     // The Editor it names reads them too, while it waits for the owner; the writer does not.
     const place = { attachmentId: attachmentId(u, 1), index: 0 };
@@ -1157,21 +1177,22 @@ describe('attachments', () => {
   it('lets go of chunks that are not what arrived, or together not what the writer signed, for the writer to send again', async () => {
     const u = await open();
     await sendAll(u);
-    // One chunk is lost from the bucket and another is changed in it.
+    // One chunk of the first attachment is changed in the bucket, and the second attachment's only chunk is lost. Only
+    // those two are asked for again: the first attachment's other chunk is still what arrived.
     const staged = blobs.keys('staging/');
-    blobs.objects.delete(staged[0]);
-    blobs.objects.get(staged[2])![3] ^= 1;
+    blobs.objects.get(staged[1])![3] ^= 1;
+    blobs.objects.delete(staged[2]);
     expect(await commit(u)).toMatchObject({ status: 409, error: 'upload_incomplete' });
     expect(m.store.openUpload(await writer(), u.submission, newId(), clock)).toMatchObject({
       status: 202,
       body: {
         missing: [
-          { attachmentId: attachmentId(u, 0), indices: [0] },
+          { attachmentId: attachmentId(u, 0), indices: [1] },
           { attachmentId: attachmentId(u, 1), indices: [0] }
         ]
       }
     });
-    await send(u, 0, 0);
+    await send(u, 0, 1);
     await send(u, 1, 0);
     expect((await commit(u)).status).toBe(201);
 
@@ -1205,6 +1226,12 @@ describe('attachments', () => {
     expect(blobs.keys('committed/')).toEqual([]);
     expect(blobs.keys('staging/')).toHaveLength(3);
     blobs.putsLeft = null;
+    // Or the bucket cannot be read: nothing is written, and the upload still has every chunk.
+    blobs.failing.get = true;
+    expect(await commit(u)).toEqual({ ok: false, status: 503, error: 'storage_unavailable', retryAfter: 5 });
+    blobs.failing.get = false;
+    expect(blobs.keys('committed/')).toEqual([]);
+    expect(m.store.openUpload(await writer(), u.submission, newId(), clock)).toMatchObject({ status: 202, body: { missing: [] } });
     const committed = await commit(u);
     expect(committed.status).toBe(201);
     await attachments.drain();
@@ -1212,27 +1239,63 @@ describe('attachments', () => {
     expect(blobs.keys('staging/')).toEqual([]);
   });
 
-  it('queues a submission once when two commits race, and deletes the loser’s objects', async () => {
+  it('runs an upload’s commits one at a time: the second answers with the first’s receipt and writes nothing', async () => {
     const u = await open();
     await sendAll(u);
     const [a, b] = await Promise.all([commit(u), commit(u)]);
-    expect([a.status, b.status].sort()).toEqual([200, 201]);
+    expect([a.status, b.status]).toEqual([201, 200]);
     expect(body(a)).toEqual(body(b));
+    // One set of objects was ever written: the second commit found the first's receipt before reading anything.
+    expect(blobs.keys('committed/')).toHaveLength(2);
     await attachments.drain();
     expect(blobs.keys('committed/')).toHaveLength(2);
     expect(blobs.keys('staging/')).toEqual([]);
+    // A commit naming another upload under the same submission ID is not answered with its receipt.
+    expect(await attachments.commit(await writer(), { ...u.ref, uploadId: newId() })).toMatchObject({ status: 404, error: 'not_found' });
+    // Nor is one naming a submission sent with no attachments.
+    const plain = body(await submit(m, await verified(await writerSubmission(m.world, clock)), clock));
+    expect(await attachments.commit(await writer(), { submissionId: plain.messageId, uploadId: newId() })).toMatchObject({ status: 404 });
+  });
 
-    // A commit still reading when the other finished and its chunks were deleted answers with the receipt too.
-    const v = await open();
-    await sendAll(v);
-    blobs.holdNextGet();
-    const late = commit(v);
+  it('writes nothing for an upload that ended while its commit was reading, and answers that it is gone', async () => {
+    const u = await open();
+    await sendAll(u);
+    // The commit has written the first attachment and is reading the second's chunk when the upload's hour is up.
+    blobs.holdNextGet(2);
+    const late = commit(u);
     await vi.waitFor(() => expect(blobs.heldGets).toBe(1));
-    const first = await commit(v);
-    expect(first.status).toBe(201);
+    expect(blobs.keys('committed/')).toHaveLength(1);
+    clock = T0 + HOUR;
+    m.store.expireDue(clock);
     await attachments.drain();
+    expect(blobs.keys()).toEqual([]);
+    // Its read comes back with the chunk, but the second attachment is not written: a deletion of its key may
+    // already be on its way, and could land before the write.
     blobs.release();
-    expect(await late).toEqual({ ok: true, status: 200, body: body(first) });
+    expect(await late).toMatchObject({ status: 404, error: 'not_found' });
+    expect(blobs.keys()).toEqual([]);
+    expect(body(m.store.list(owner(m.store, clock), 'inbox', 0, undefined, clock)).items).toEqual([]);
+  });
+
+  it('queues nothing for an upload that ended while its commit was writing, and deletes what that commit wrote', async () => {
+    const u = await open();
+    await sendAll(u);
+    // The commit has read every chunk and is writing the second attachment when the upload's hour is up.
+    blobs.holdPuts(1);
+    const late = commit(u);
+    await vi.waitFor(() => expect(blobs.heldPuts).toBe(1));
+    clock = T0 + HOUR;
+    m.store.expireDue(clock);
+    // The object still being written is left for later; everything else the upload held goes now.
+    await attachments.drain();
+    expect(blobs.keys()).toEqual([]);
+    blobs.release();
+    expect(await late).toMatchObject({ status: 404, error: 'not_found' });
+    expect(blobs.keys('committed/')).toHaveLength(1);
+    expect(body(m.store.list(owner(m.store, clock), 'inbox', 0, undefined, clock)).items).toEqual([]);
+    expect(m.store.usage()).toMatchObject({ cipherBytes: 0, pendingSubmissions: 0 });
+    await attachments.drain();
+    expect(blobs.keys()).toEqual([]);
   });
 
   it('lets an upload go an hour after it opened: its room is freed, its chunks deleted, and its commit refused', async () => {
@@ -1242,25 +1305,34 @@ describe('attachments', () => {
     m.store.expireDue(clock);
     expect(m.store.usage().pendingSubmissions).toBe(1);
     expect(m.store.nextDeadline()).toBe(T0 + HOUR);
+    // At its hour, before the alarm has run, the upload is already gone to every request.
     clock = T0 + HOUR;
-    m.store.expireDue(clock);
+    expect(await commit(u)).toMatchObject({ status: 404, error: 'not_found' });
+    expect(await send(u, 0, 1)).toMatchObject({ status: 404, error: 'not_found' });
     expect(m.store.usage()).toEqual({ cipherBytes: 0, pendingSubmissions: 0, grants: 2 });
     await attachments.drain();
     expect(blobs.keys()).toEqual([]);
-    expect(await commit(u)).toMatchObject({ status: 404, error: 'not_found' });
-    expect(await send(u, 0, 1)).toMatchObject({ status: 404, error: 'not_found' });
   });
 
-  it('counts an upload in its grant’s hour however it ends, so a reissue frees no allowance', async () => {
+  it('counts an upload in its grant’s hour once however it ends, so a reissue frees no allowance', async () => {
+    // One upload is committed: its submission is not counted again, so nine more fit in the hour.
+    const committed = await open();
+    await sendAll(committed);
+    expect((await commit(committed)).status).toBe(201);
     const u = await open();
-    for (let i = 1; i < 10; i++) expect(m.store.openUpload(await writer(), another(u.submission), newId(), clock).status).toBe(202);
+    await send(u, 0, 0);
+    for (let i = 2; i < 10; i++) expect(m.store.openUpload(await writer(), another(u.submission), newId(), clock).status).toBe(202);
     expect(m.store.usage().pendingSubmissions).toBe(10);
+    expect(m.store.openUpload(await writer(), another(u.submission), newId(), clock)).toMatchObject({ status: 429, limit: 'grant' });
     // The owner reissues the writer's grant: its open uploads go, and their room with them.
     clock += 1000;
     const scope = { ...m.world.writer.scope, generation: 2 };
     const link = await newLink(m.world, { ...m.world.writer.invitation, grant: { ...m.world.writer.invitation.grant, scope } });
     body(m.store.register(owner(m.store, clock), link.registration, link.sealed, inviteBytes(link.sealed), clock));
-    expect(m.store.usage()).toMatchObject({ cipherBytes: inviteBytes(link.sealed), pendingSubmissions: 0 });
+    expect(m.store.usage()).toMatchObject({
+      cipherBytes: inviteBytes(link.sealed) + committed.submission.cipherBytes,
+      pendingSubmissions: 1
+    });
     const lookupId = await lookupIdOf(link.fragment, m.world.mailboxId);
     const signed = await claimFor(link.fragment, body(m.store.claimChallenge(lookupId, nonce(), clock)), m.world.writer.device);
     body(m.store.claim(signed, await signingKeyId(m.world.writer.device.publicKey), clock));
@@ -1270,7 +1342,8 @@ describe('attachments', () => {
     const proof = await device(m.store, { grantId: scope.grantId, generation: 2 }, m.world.writer.device.publicKey, clock);
     expect(m.store.openUpload(proof, next, newId(), clock)).toMatchObject({ status: 429, error: 'rate_limited', limit: 'grant' });
     await attachments.drain();
-    expect(blobs.keys()).toEqual([]);
+    expect(blobs.keys('staging/')).toEqual([]);
+    expect(blobs.keys('committed/')).toHaveLength(2);
   });
 
   it('deletes what the owner acknowledges at once, and keeps retrying a deletion the bucket failed until it succeeds', async () => {

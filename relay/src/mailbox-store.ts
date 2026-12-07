@@ -160,6 +160,7 @@ CREATE TABLE IF NOT EXISTS receipts (
   forget_at INTEGER NOT NULL,
   host_acked_at INTEGER,
   subject TEXT,
+  upload_id TEXT,
   UNIQUE (kind, message_id)
 );
 CREATE INDEX IF NOT EXISTS receipts_by_sender ON receipts (counted, sender_grant_id, accepted_at);
@@ -271,6 +272,8 @@ interface ReceiptRow {
   expires_at: number;
   host_acked_at: number | null;
   subject: string | null;
+  /** The upload whose commit queued it, for a submission with attachments. */
+  upload_id: string | null;
 }
 
 interface MessageRow extends ReceiptRow {
@@ -1035,7 +1038,7 @@ export class MailboxStore {
   }
 
   private insertMessage(
-    receipt: Omit<ReceiptRow, 'seq' | 'host_acked_at' | 'expires_at'> & { counted: boolean },
+    receipt: Omit<ReceiptRow, 'seq' | 'host_acked_at' | 'expires_at' | 'upload_id'> & { counted: boolean; upload_id?: string },
     message: Pick<
       MessageRow,
       'envelope' | 'body' | 'cipher_bytes' | 'reviewers' | 'writer_grant_id' | 'writer_generation' | 'writer_key_id' | 'blobs'
@@ -1045,8 +1048,8 @@ export class MailboxStore {
     const expiresAt = receipt.accepted_at + MESSAGE_RETENTION_MS;
     this.sql.exec('UPDATE mailbox SET last_seq = ? WHERE id = 1', seq);
     this.sql.exec(
-      `INSERT INTO receipts (seq, kind, message_id, digest, sender_grant_id, sender_generation, counted, accepted_at, expires_at, forget_at, subject)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO receipts (seq, kind, message_id, digest, sender_grant_id, sender_generation, counted, accepted_at, expires_at, forget_at, subject, upload_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       seq,
       receipt.kind,
       receipt.message_id,
@@ -1057,7 +1060,8 @@ export class MailboxStore {
       receipt.accepted_at,
       expiresAt,
       receipt.accepted_at + RECEIPT_RETENTION_MS,
-      receipt.subject
+      receipt.subject,
+      receipt.upload_id ?? null
     );
     this.sql.exec(
       `INSERT INTO messages (seq, envelope, body, cipher_bytes, expires_at, host_pending, reviewers, writer_grant_id, writer_generation, writer_key_id, blobs)
@@ -1115,10 +1119,9 @@ export class MailboxStore {
       const replay = checkReceipt(new Map(seen ? [[seen.message_id, seen.digest]] : []), context.submissionId, submission.digest);
       if (!replay.ok) return refuse(409, 'conflict');
       if (replay.retry) return done(200, this.receiptOf(seen!));
-      if (uploadId) {
-        const open = this.row<UploadRow>('SELECT * FROM uploads WHERE submission_id = ?', context.submissionId);
-        if (open) return open.digest === submission.digest ? done(202, this.uploadStatus(open)) : refuse(409, 'conflict');
-      }
+      // An open upload holds its submission's ID as a receipt does: only the same submission is answered with it.
+      const open = this.row<UploadRow>('SELECT * FROM uploads WHERE submission_id = ?', context.submissionId);
+      if (open) return uploadId && open.digest === submission.digest ? done(202, this.uploadStatus(open)) : refuse(409, 'conflict');
       const scope = JSON.parse(grant.scope) as GrantScope;
       const assignment = scope.assignments.find((a) => a.assignmentId === context.assignmentId);
       if (!assignment) return refuse(422, 'invalid_message');
@@ -1375,7 +1378,7 @@ export class MailboxStore {
       const spent = this.spend(proof, now);
       if (!spent.ok) return spent;
       const grant = spent.body!;
-      const queued = this.committedReceipt(ref.submissionId, grant.grant_id, grant.generation);
+      const queued = this.committedReceipt(ref, grant.grant_id, grant.generation);
       if (queued) return done(200, { receipt: queued });
       const u = this.uploadFor(ref, grant);
       if (!u) return refuse(404, 'not_found');
@@ -1398,10 +1401,15 @@ export class MailboxStore {
     });
   }
 
-  /** The receipt of a submission this grant generation sent, once it is queued (or has been). */
-  private committedReceipt(submissionId: string, grantId: string, generation: number): Receipt | null {
-    const r = this.receiptRow('submission', submissionId);
-    return r && r.sender_grant_id === grantId && r.sender_generation === generation ? this.receiptOf(r) : null;
+  /**
+   * The receipt of a submission this upload's commit queued (or did), when this grant generation sent it: never one
+   * that another upload, or no upload, queued under the same submission ID.
+   */
+  private committedReceipt(ref: UploadRef, grantId: string, generation: number): Receipt | null {
+    const r = this.receiptRow('submission', ref.submissionId);
+    return r && r.upload_id === ref.uploadId && r.sender_grant_id === grantId && r.sender_generation === generation
+      ? this.receiptOf(r)
+      : null;
   }
 
   /**
@@ -1429,12 +1437,38 @@ export class MailboxStore {
     });
   }
 
-  /** Why a commit that cannot finish is answered as it is: the receipt if another commit queued it, or a refusal. */
+  /**
+   * Why a commit that cannot finish is answered as it is: incomplete while its upload is open, the receipt if another
+   * commit of the same upload queued it, or not found when the upload ended without one.
+   */
   private unfinished(plan: CommitPlan): Outcome<Receipt> {
     const u = this.uploadRow(plan.uploadId);
     if (u) return refuse(409, 'upload_incomplete');
     const r = this.receiptRow('submission', plan.submissionId);
-    return r ? done(200, this.receiptOf(r)) : refuse(404, 'not_found');
+    return r?.upload_id === plan.uploadId ? done(200, this.receiptOf(r)) : refuse(404, 'not_found');
+  }
+
+  /**
+   * Whether a commit may write its next object: only while its upload is still open, so no object is written after
+   * the upload let its keys go for deletion, where a deletion already on its way could land before the write.
+   */
+  commitOpen(plan: CommitPlan, now: number): boolean {
+    const open = this.tx<boolean>(now, () => done(200, this.uploadRow(plan.uploadId) !== null));
+    return open.ok && open.body;
+  }
+
+  /**
+   * A commit that stops before it finishes, because the blob store failed it or its upload ended: whatever it wrote or
+   * meant to write is queued for deletion, and it is answered as unfinished() says.
+   */
+  dropCommit(plan: CommitPlan, now: number): Outcome<Receipt> {
+    return this.tx<Receipt>(now, () => {
+      this.due(
+        plan.attachments.map((a) => a.key),
+        now
+      );
+      return this.unfinished(plan);
+    });
   }
 
   /**
@@ -1463,7 +1497,8 @@ export class MailboxStore {
           // Counted against the hour when its upload opened (upload_admissions), never again.
           counted: false,
           accepted_at: plan.acceptedAt,
-          subject: u.subject
+          subject: u.subject,
+          upload_id: u.upload_id
         },
         {
           envelope: u.envelope,

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { checkRelayUrl } from '../live/relay-url';
 import { b64Length, digest64, fromBase64Url, newId, sha256, toBase64Url, transcript } from './bytes';
 import { chunksFor } from './frames';
-import { CHUNK_BYTES, EDITORIAL_VERSION, GCM_TAG_BYTES, MAX_ATTACHMENT_CHUNKS, MAX_STRUCTURED_BYTES } from './limits';
+import { CHUNK_BYTES, EDITORIAL_VERSION, GCM_TAG_BYTES, MAX_ATTACHMENT_CHUNKS, MAX_ATTACHMENTS, MAX_STRUCTURED_BYTES } from './limits';
 import { signBytes, signingKeyId, verifySignature, type SigningKeyPair } from './signatures';
 import {
   DECISION_ENVELOPE_SCHEMA,
@@ -408,7 +408,9 @@ export const UPLOAD_STATUS_SCHEMA = z.strictObject({
   submissionId: ID_SCHEMA,
   uploadId: ID_SCHEMA,
   expiresAt: TIME_SCHEMA,
-  missing: z.array(z.strictObject({ attachmentId: ID_SCHEMA, indices: z.array(z.number().int().min(0)).min(1) }))
+  missing: z
+    .array(z.strictObject({ attachmentId: ID_SCHEMA, indices: z.array(CHUNK_PLACE.index).min(1).max(MAX_ATTACHMENT_CHUNKS) }))
+    .max(MAX_ATTACHMENTS)
 });
 export type UploadStatus = z.infer<typeof UPLOAD_STATUS_SCHEMA>;
 

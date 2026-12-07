@@ -24,7 +24,11 @@ const unavailable = () => refuse(503, 'storage_unavailable', { retryAfter: STORA
  *
  * - A chunk is written under a key the database journalled first, and taken into its upload only once written.
  * - A commit reads every chunk back, checks each one's size and digest and each attachment's digest as its envelope
- *   signed it, writes each attachment as one object, and only then queues the submission, in one transaction.
+ *   signed it, writes each attachment as one object while its upload is still open, and only then queues the
+ *   submission, in one transaction.
+ * - An upload's commits run one at a time, as do the writes of any one of its chunks, so racing requests never write
+ *   more copies than one request would: the later one finds the earlier one's result. (Each attempt's keys are its
+ *   own and the database decides between them, so this bounds storage; it is not what keeps them correct.)
  * - A read is served only for a submission its reader may see, before its deadline.
  * - Deletion is a queue in the database: whatever let objects go queued them in the same transaction, and drain()
  *   deletes them, putting off each one's next try before it starts, so one that fails or never reports back is tried
@@ -35,6 +39,8 @@ const unavailable = () => refuse(503, 'storage_unavailable', { retryAfter: STORA
 export class MailboxAttachments {
   /** Keys being written right now, which a deletion leaves for later: a delete racing its own write could lose. */
   private readonly writing = new Set<string>();
+  /** The work under way for each upload's commit and each chunk's write, which the next request for it waits on. */
+  private readonly running = new Map<string, Promise<void>>();
 
   constructor(
     private readonly store: MailboxStore,
@@ -44,6 +50,10 @@ export class MailboxAttachments {
 
   /** One chunk of an open upload, from its device (its proof verified): stored, or why not. */
   async putChunk(proof: CheckedProof, ref: UploadRef & ChunkPlace, frame: Bytes): Promise<Outcome<UploadStatus>> {
+    return this.oneAtATime(`chunk ${ref.uploadId} ${ref.attachmentId} ${ref.index}`, () => this.putChunkNow(proof, ref, frame));
+  }
+
+  private async putChunkNow(proof: CheckedProof, ref: UploadRef & ChunkPlace, frame: Bytes): Promise<Outcome<UploadStatus>> {
     const arrived = { bytes: frame.length, digest: await digest64(frame) };
     const target = this.store.chunkTarget(proof, ref, arrived, newId(), this.now());
     if (!target.ok) return target;
@@ -59,15 +69,20 @@ export class MailboxAttachments {
    * and the commit refused; one the blob store could not be reached for leaves the upload as it was.
    */
   async commit(proof: CheckedProof, ref: UploadRef): Promise<Outcome<Receipt>> {
+    return this.oneAtATime(`commit ${ref.uploadId}`, () => this.commitNow(proof, ref));
+  }
+
+  private async commitNow(proof: CheckedProof, ref: UploadRef): Promise<Outcome<Receipt>> {
     const planned = this.store.commitPlan(proof, ref, newId(), this.now());
     if (!planned.ok) return planned;
     if ('receipt' in planned.body) return { ok: true, status: 200, body: planned.body.receipt };
     const { plan } = planned.body;
     const keys = plan.attachments.map((a) => a.key);
-    // The blob store could not be reached: whatever this attempt wrote is let go, and the upload stays as it was.
+    // The blob store could not be reached: whatever this attempt wrote is let go, and the upload stays as it was. If
+    // the upload was queued or ended meanwhile, that is the answer instead.
     const giveUp = () => {
-      this.store.abandon(keys, this.now());
-      return unavailable();
+      const after = this.store.dropCommit(plan, this.now());
+      return !after.ok && after.status === 409 ? unavailable() : after;
     };
     const bad: StagedChunk[] = [];
     for (const attachment of plan.attachments) {
@@ -97,6 +112,9 @@ export class MailboxAttachments {
       }
       // Once anything is to be sent again, the rest is only checked, so the writer learns all of it at once.
       if (bad.length) continue;
+      // Written only while the upload is open, checked in the same turn as the write is tracked (write() adds it to
+      // `writing` before its first await): its key cannot be claimed for deletion before the write lands.
+      if (!this.store.commitOpen(plan, this.now())) return this.store.dropCommit(plan, this.now());
       if (!(await this.write(attachment.key, concat(...frames)))) return giveUp();
     }
     if (bad.length) return this.store.invalidate(plan, bad, keys, this.now());
@@ -139,6 +157,22 @@ export class MailboxAttachments {
       }
       this.store.deleted(keys);
       if (claimed.length < DELETE_BATCH) return;
+    }
+  }
+
+  /** Run `work` after whatever is running under `name` has finished, and before anything that comes after it. */
+  private async oneAtATime<T>(name: string, work: () => Promise<T>): Promise<T> {
+    const before = this.running.get(name);
+    const result = (before ?? Promise.resolve()).then(work);
+    const settled = result.then(
+      () => {},
+      () => {}
+    );
+    this.running.set(name, settled);
+    try {
+      return await result;
+    } finally {
+      if (this.running.get(name) === settled) this.running.delete(name);
     }
   }
 
