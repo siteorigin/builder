@@ -87,6 +87,12 @@ export function ColorChip({ color, className = '' }: { color: string; className?
   return <span className={`color-chip${paint ? '' : ' unpainted'}${className ? ` ${className}` : ''}`} style={paint} aria-hidden="true" />;
 }
 
+/** A colour shown on the canvas as it was picked (lib/token-preview's TokenPreview): handed its save, or cancelled. */
+export interface PickShown {
+  handOver(saved: unknown): void;
+  cancel(): void;
+}
+
 /**
  * The colour swatch: the saved CSS colour as it renders (over the checker, split with its opaque colour when it is
  * see-through, wide-gamut colours as the browser paints them). Given `onPick` it is a button that opens the editor's
@@ -124,8 +130,12 @@ export function ColorPick({
   value: string;
   /** Receives the CSS to save. May return a promise that resolves to null or false (or rejects) when the save did not happen. Without it the swatch is a read-only chip. */
   onPick?: (next: string) => unknown;
-  /** A colour picked, told at once, before `onPick` (which waits for the save before it): the canvas can show it now. */
-  onPreview?: (next: string) => void;
+  /**
+   * A colour picked, told at once, before `onPick` (which waits for the save before it): the canvas can show it now.
+   * What it returns for the colour (lib/token-preview) is handed that colour's own save once it is sent, or told to
+   * cancel when the colour is never sent.
+   */
+  onPreview?: (next: string) => PickShown | null | void;
   /** The name of the colour this one follows: shown with a link mark, and not edited here. */
   follows?: string | null;
   /** For a colour that follows another: go to the one it follows. */
@@ -189,7 +199,9 @@ export function ColorPick({
           colorFromPicker(base, toHex6(hsvToRgb(next)), last === undefined ? rgba : undefined, alpha);
     if (text === base) return;
     setDraft(text);
-    onPreview?.(text);
+    // Only what is a shown colour is handed the save: a preview may return anything else (or nothing).
+    const told: unknown = onPreview?.(text);
+    const shown = told && typeof (told as PickShown).handOver === 'function' ? (told as PickShown) : null;
     const mine = { text };
     inflight.current.push(mine);
     clearTimeout(timer.current);
@@ -202,8 +214,12 @@ export function ColorPick({
     // the opening of the project it was picked in, or nowhere.
     const opening = getState().snapshot?.workspaceKey;
     (gate.current ??= pickGate()).pick(() => {
-      if (getState().snapshot?.workspaceKey !== opening) return void retire();
+      if (getState().snapshot?.workspaceKey !== opening) {
+        shown?.cancel();
+        return void retire();
+      }
       const saved = Promise.resolve(onPick(text));
+      shown?.handOver(saved);
       saved.then((r) => (r === null || r === false ? retire() : void setTimeout(retire, LANDED_MS)), retire);
       return saved;
     }, retire);

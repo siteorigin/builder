@@ -21,7 +21,8 @@ export function ColorTextInput({
   describedBy,
   id,
   problemOf,
-  onClear
+  onClear,
+  onLive
 }: {
   /** The style property the colour is for ('background' also takes a gradient); a site colour is 'color'. */
   propId?: string;
@@ -38,6 +39,8 @@ export function ColorTextInput({
   problemOf?: (text: string) => { message: string } | null;
   /** For a field that can be emptied: what emptying it saves. Without it, empty text puts the saved colour back. */
   onClear?: () => unknown;
+  /** Each colour typed that could be saved, as it is typed, and null when the text is not one or is put back (Escape). */
+  onLive?: (color: string | null) => void;
 }) {
   const refuse = (t: string) => (!t.trim() ? null : problemOf ? problemOf(t) : colorFieldProblem(t, propId));
   const [problem, setProblem] = useState<string | null>(null);
@@ -55,6 +58,8 @@ export function ColorTextInput({
         // Text the check refuses never reaches the project, even from a field that goes away while focused, so a saved
         // colour is never cleared by it.
         onCommit={(t) => (!t.trim() ? (onClear ? onClear() : false) : refuse(t) ? false : onSave(normalizeColorText(t)))}
+        onLive={onLive && ((t) => onLive(!t.trim() || refuse(t) ? null : normalizeColorText(t)))}
+        onRevert={onLive && (() => onLive(null))}
         ariaLabel={ariaLabel}
         aria-invalid={problem ? true : undefined}
         aria-describedby={[problem ? problemId : undefined, describedBy].filter(Boolean).join(' ') || undefined}
