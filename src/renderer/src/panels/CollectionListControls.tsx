@@ -38,7 +38,7 @@ import { fieldFitProblem, normalizeConnection, rowFieldSchemas } from '@shared/c
 import { requiredGap, requiredKindFits } from '@shared/required';
 import { isEntryDateField, isLinkedForm } from '@shared/entry-fields';
 import { hasArchivePages } from '@shared/collections';
-import { formatDateFieldValue, todayDate } from '@shared/dates';
+import { formatDateFieldValue, isCalendarDateTime, todayDate } from '@shared/dates';
 import { connectionProblem, loopCollection, loopProblem, queryCollectionOf } from '@engine/collection-sources';
 import { collectionBrowse } from '@shared/collection-browse';
 import { TEXT_LIMITS } from '@shared/text-limits';
@@ -728,7 +728,8 @@ function FilterEditor({
         {c.value !== TODAY && (
           <DraftInput
             className="input sm"
-            type="date"
+            // A date and time the filter already compares with (one the assistant wrote) is shown, and kept, to the minute.
+            type={isCalendarDateTime(typed) ? 'datetime-local' : 'date'}
             ariaLabel={`Filter ${n} value`}
             aria-describedby={described}
             aria-invalid={invalid}

@@ -30,6 +30,7 @@ import { executeTool, type ToolHost } from '@agent/tools';
 import type { AuthorityGrants } from '@agent/scope';
 import { collectionGrantRefusal } from '@shared/collection-grant';
 import { queryProblem } from '@engine/collection-sources';
+import { schemaDraftOf, schemaUpdateOp, settleDraft } from '@shared/content';
 import { collectionsSummary } from '@agent/context';
 
 const apply = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
@@ -117,6 +118,42 @@ describe('a date field that includes a time', () => {
     const dayOnly = apply(s, [set({ starts: '2027-05-14' })]);
     const off = apply(dayOnly, [{ type: 'collection.update', collectionId: 'events', fields: fields(false) } as EditOperation]);
     expect(off.collections.events.settings.fields.starts).toEqual({ type: 'date', label: 'Starts', default: '' });
+  });
+
+  it('keeps a default’s time while the setting is off and on again in the dialog, and its day once saved off', () => {
+    const s = apply(events(), [
+      {
+        type: 'collection.update',
+        collectionId: 'events',
+        fields: {
+          starts: { type: 'date', label: 'Starts', time: true, default: '2027-05-14T19:30' },
+          ends: { type: 'date', label: 'Ends' },
+          venue: { type: 'string', label: 'Venue' }
+        }
+      } as EditOperation,
+      set({ starts: '2027-05-14' })
+    ]);
+    const c = s.collections.events;
+    const toggled = (time: boolean) => {
+      const draft = schemaDraftOf(c);
+      const row = draft.fields.find((f) => f.name === 'starts')!;
+      const { time: _t, ...rest } = row.schema as { time?: true };
+      void _t;
+      row.schema = (time ? { ...rest, time: true } : rest) as typeof row.schema;
+      const settled = settleDraft(c, draft);
+      if (typeof settled === 'string') throw new Error(settled);
+      return schemaUpdateOp(c, settled);
+    };
+    // Off and on again before saving: nothing changed.
+    const draft = schemaDraftOf(c);
+    const row = draft.fields.find((f) => f.name === 'starts')!;
+    row.schema = { ...(row.schema as object), time: undefined } as unknown as typeof row.schema;
+    row.schema = { ...(row.schema as object), time: true } as unknown as typeof row.schema;
+    expect(row.schema).toMatchObject({ default: '2027-05-14T19:30' });
+    expect(toggled(true)).toBeNull();
+    const off = toggled(false)!;
+    expect(off.fields!.starts).toEqual({ type: 'date', label: 'Starts', default: '2027-05-14' });
+    expect(apply(s, [off]).collections.events.settings.fields.starts).toEqual({ type: 'date', label: 'Starts', default: '2027-05-14' });
   });
 
   it('reads with its time in the collection’s language, raw as stored, never moved by the time zone', () => {
@@ -267,6 +304,12 @@ describe('a date and time a source’s converter script reads', () => {
       { richText: () => [] },
       async () => [{ v: '2027-05-14T22:30:45+0000', bad: '2027-05-14T9:30', local: '2027-05-14T19:30' }]
     );
+    const impossible = await runConverter(
+      "export function convert(items, helpers) { return items.map(() => ({ externalId: '1', title: 'Fair', values: { a: helpers.dateTime('2027-02-30T19:30:00Z', 'Africa/Johannesburg') ?? 'none', b: helpers.dateTime('2027-02-30') ?? 'none' } })); }",
+      { richText: () => [] },
+      async () => [{}]
+    );
+    expect((impossible.records as Array<{ values: unknown }>)[0].values).toEqual({ a: 'none', b: 'none' });
     expect((zoned.records as Array<{ values: unknown }>)[0].values).toEqual({
       a: '2027-05-15T00:30',
       b: '2027-05-14T22:30',

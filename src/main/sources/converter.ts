@@ -252,6 +252,11 @@ const HELPERS = String.raw`(function (bridge) {
     const s = $String(v ?? '').trim();
     const m = STAMP.exec(s);
     if (!m) return undefined;
+    // A day the calendar lacks (30 February) is no date, rather than one rolled into the next month.
+    const [y, mo, d] = m[1].split('-').map(Number);
+    const day = new $Date(0);
+    day.setUTCFullYear(y, mo - 1, d);
+    if (!(y > 0 && day.getUTCFullYear() === y && day.getUTCMonth() === mo - 1 && day.getUTCDate() === d)) return undefined;
     if (!m[2]) return m[1];
     if (zone && m[3]) return inZone(new $Date(s.replace(' ', 'T').replace(/([+-]\d{2})(\d{2})$/, '$1:$2')), zone);
     return m[1] + 'T' + m[2];

@@ -83,7 +83,6 @@ import {
   type SchemaDraft
 } from '@shared/content';
 import { isImeComposing } from '../lib/ime';
-import { calendarDayOf } from '@shared/dates';
 import {
   collectionLanguage,
   collectionTranslationMembers,
@@ -1196,8 +1195,8 @@ function FieldSettings({
                   onChange={(e) => {
                     const { time: _time, ...rest } = s;
                     void _time;
-                    // Off, a default with a time keeps its day: entries' own times are the engine's to guard.
-                    put(e.target.checked ? { ...rest, time: true } : { ...rest, default: calendarDayOf(rest.default) });
+                    // Off, a default with a time keeps its day once saved (settleSchema), and on again its time.
+                    put(e.target.checked ? { ...rest, time: true } : rest);
                   }}
                 />
                 <span>

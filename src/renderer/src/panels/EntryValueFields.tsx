@@ -445,20 +445,24 @@ function DateValue({
   // What was last sent, until the saved value catches up: a time changed then a date changed before the first save is
   // heard of goes with that time, not the one still shown as saved.
   const latest = useRef(shown);
-  useEffect(() => void (latest.current = shown), [shown]);
+  const saved = useRef(shown);
+  useEffect(() => void (latest.current = saved.current = shown), [shown]);
   const sentTime = () => (isCalendarDateTime(latest.current) ? latest.current.slice(11) : '');
   const sentDay = () => (isCalendarDateTime(latest.current) ? latest.current.slice(0, 10) : latest.current);
+  // A save refused, now or once it is answered, leaves nothing sent: the next edit goes with the saved value.
   const send = (v: string) => {
     latest.current = v;
+    const back = () => void (latest.current === v && (latest.current = saved.current));
     const r = onSet(v);
-    if (r === false) latest.current = shown;
+    if (r === false || r === null) back();
+    else if (r instanceof Promise) void r.then((ok) => (ok === false || ok === null ? back() : undefined), back);
     return r;
   };
-  const saved = shown ? ` ${formatDateFieldValue(shown, undefined)} is still saved.` : '';
+  const kept = shown ? ` ${formatDateFieldValue(shown, undefined)} is still saved.` : '';
   const error = dayField.partial
-    ? `Finish the date or clear it.${saved}`
+    ? `Finish the date or clear it.${kept}`
     : timeField.partial
-      ? `Finish the time or clear it.${saved}`
+      ? `Finish the time or clear it.${kept}`
       : needsDay && !day
         ? 'Choose the date first, then the time.'
         : undefined;
@@ -500,7 +504,8 @@ function DateValue({
           onDirty={timeField.redrawn}
           value={time}
           ariaLabel={`${schema.label}: time`}
-          aria-invalid={timeField.partial || (needsDay && !day) || undefined}
+          // A time refused for want of a date is not kept, so it is guidance, never text left unsaved.
+          aria-invalid={timeField.partial || undefined}
           onCommit={(v) => {
             if (timeField.unfinished()) return (timeField.setPartial(true), refuse());
             timeField.setPartial(false);
