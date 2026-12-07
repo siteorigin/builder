@@ -238,8 +238,15 @@ describe('joining', () => {
     await until(() => g.sockets.length === 2, 'the reconnect');
     g.sockets[1].open();
     expect(g.sockets[1].last('guest:join')).toMatchObject({ resumeToken: 'resume-token-0123456789abcd' });
-    g.sockets[1].receive({ type: 'protocol:error', code: 'UNSUPPORTED_VERSION', message: unsupportedVersionMessage(LIVE_PROTOCOL_VERSION + 1) });
-    expect(g.manager.state).toEqual({ phase: 'idle', ended: { reason: 'refused', message: expect.stringContaining('Update SiteOrigin Builder') } });
+    g.sockets[1].receive({
+      type: 'protocol:error',
+      code: 'UNSUPPORTED_VERSION',
+      message: unsupportedVersionMessage(LIVE_PROTOCOL_VERSION + 1)
+    });
+    expect(g.manager.state).toEqual({
+      phase: 'idle',
+      ended: { reason: 'refused', message: expect.stringContaining('Update SiteOrigin Builder') }
+    });
   });
 
   it('is let in: the ticket is redeemed on the room’s preview origin, the preview is reachable, and the host’s project arrives', async () => {
