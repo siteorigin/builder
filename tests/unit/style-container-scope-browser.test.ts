@@ -325,7 +325,12 @@ describe.skipIf(!browserInstalled)('container width styles in the Inspector (#23
     await page.getByRole('menuitem', { name: /^Style by container width/ }).click();
     const trigger = page.locator('.style-container-trigger');
     await expect.poll(() => trigger.count()).toBe(1);
-    await expect.poll(() => trigger.evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
+    const focused = () =>
+      page.evaluate(
+        () =>
+          (globalThis as unknown as { document: { activeElement: { className: string } | null } }).document.activeElement?.className ?? ''
+      );
+    await expect.poll(focused).toContain('style-container-trigger');
     await chooseContainer(/^Narrow container/);
     await expect.poll(() => page.locator('.style-scope-note').textContent()).toContain('Narrow container only');
     // Another element starts without it again.
