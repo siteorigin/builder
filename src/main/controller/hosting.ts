@@ -2131,6 +2131,7 @@ export class HostingPublishing {
         // A message of the app's own, with the server's reply last and already cut short: room for a long folder's name too.
         const message = reasonOf(e, testSecrets, 2500);
         if (e instanceof MissingFolderError) return { ok: false, code: 'not-found', message, canMakeFolder: true };
+        if (e instanceof WebServerError && e.hostReport) return { ok: false, code: e.code, message, hostReport: e.hostReport };
         if (e instanceof HostingError) return { ok: false, code: e.code, message };
         return { ok: false, code: 'failed', message: 'The web server could not be reached.' };
       }

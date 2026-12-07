@@ -1108,7 +1108,12 @@ describe('publishing a site with a server to a Node.js app on the author’s own
       message: expect.stringContaining('Setup Node.js App')
     });
     const missing = await c.hostingSetWebServer(at.app({ folder: 'apps/gone', appRoot: 'apps/gone' }));
-    expect(missing).toEqual({ ok: false, code: 'not-found', message: appFolderMissingMessage('apps/gone') });
+    // The host report found before stopping goes with the error, so it can be copied (#4241).
+    expect(missing).toMatchObject({ ok: false, code: 'not-found', message: appFolderMissingMessage('apps/gone') });
+    expect(missing).toHaveProperty(
+      'hostReport.text',
+      expect.stringContaining('The app’s folder: not found, so Test and connect stopped there')
+    );
     expect(existsSync(join(host.root, 'apps/gone'))).toBe(false);
     expect(host.requests.filter((r) => r.startsWith('MKDIR'))).toEqual([]);
 
@@ -1414,7 +1419,9 @@ describe('publishing a site with a server to a Node.js app on the author’s own
       mkdirSync(join(host.root, 'apps/locked'));
       chmodSync(join(host.root, 'apps/locked'), 0o000);
       try {
-        expect(await c.hostingSetWebServer({ ...at.app({ folder: 'apps/locked', appRoot: 'apps/locked' }), password: undefined })).toEqual({
+        expect(
+          await c.hostingSetWebServer({ ...at.app({ folder: 'apps/locked', appRoot: 'apps/locked' }), password: undefined })
+        ).toMatchObject({
           ok: false,
           code: 'not-found',
           message: appFolderMissingMessage('apps/locked')
