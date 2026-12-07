@@ -1,5 +1,5 @@
 import { type ReactNode, useId, useRef, useEffect } from 'react';
-import type { PropSchema, ProjectState, ListItem, ElementRef, ObjectProp, ImageValue } from '@shared/types';
+import type { PropSchema, ProjectState, ListItem, ElementRef, ObjectProp } from '@shared/types';
 import { refKey } from '@shared/types';
 import { type CatalogueKind } from '@shared/storefront/routes';
 import { type PendingEdit, getState, setState } from '../../store';
@@ -130,8 +130,8 @@ function PropFieldBody({
   typedAt?: ElementRef;
   /** For a text property with a length limit: what to say about text over it in place of the count (see DraftInput). */
   tooLong?: (text: string) => string | undefined;
-  /** For an image: why it would need no description where it shows, for the value it would have (see ImageEditor). */
-  undescribed?: (image: ImageValue) => string | undefined;
+  /** For an image: why a picture in it needs no description (see ImageEditor). */
+  undescribed?: string;
 }) {
   // Any feed set at all, even a hand-edited one this version does not have, is never offered as items to write.
   if (schema.type === 'list' && schema.feed !== undefined)

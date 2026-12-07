@@ -192,7 +192,7 @@ describe.skipIf(!browserInstalled)(
 
     it('says why a picture needs no description in place of it and the switch, and keeps both for when it does (#4081)', async () => {
       const why = 'Beside the site name, it needs no description.';
-      await page.evaluate(`window.give({ undescribed: () => ${JSON.stringify(why)} })`);
+      await page.evaluate(`window.give({ undescribed: ${JSON.stringify(why)} })`);
       await expect.poll(() => page.getByText(why).count()).toBe(1);
       expect(await description().count()).toBe(0);
       expect(await decorative().count()).toBe(0);
@@ -322,7 +322,7 @@ describe.skipIf(!browserInstalled)(
       // A logo removed beside the site name keeps its description, shown while there is no picture.
       await mount({ assetId: null, alt: 'Our waiting room' });
       const why = 'Beside the site name, it needs no description.';
-      await page.evaluate(`window.give({ undescribed: (v) => (v.assetId ? ${JSON.stringify(why)} : undefined) })`);
+      await page.evaluate(`window.give({ undescribed: ${JSON.stringify(why)} })`);
       expect(await page.getByRole('textbox', { name: 'Image description' }).inputValue()).toBe('Our waiting room');
       await page.getByRole('button', { name: 'Choose image…', exact: true }).click();
       await page

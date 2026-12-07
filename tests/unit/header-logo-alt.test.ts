@@ -139,16 +139,16 @@ describe('the shared header’s logo and its description (#4081)', () => {
     expect(validateState(s).some((d) => d.code === 'ASSET_MISSING' && d.nodeId === nodeId)).toBe(true);
   });
 
-  it('gives the Inspector’s logo card why a picture needs no description, for the value it would have', () => {
+  it('gives the Inspector’s logo card why a picture in it needs no description, while the name shows beside it', () => {
     const { s, nodeId } = withLogo();
     const node = s.site.shell.header.nodes[nodeId] as { definitionId: string; props: Record<string, unknown> };
     const def = s.components[node.definitionId];
-    const why = logoUndescribed(s, def, node.props, 'logo')!;
-    expect(why({ assetId: 'as_mark', alt: '' })).toMatch(/needs no description/);
-    // The picture it would have decides: none (removed) needs its description shown.
-    expect(why({ assetId: null, alt: 'Test Studio' })).toBeUndefined();
-    expect(logoUndescribed(s, def, { ...node.props, showSiteName: false }, 'logo')!({ assetId: 'as_mark', alt: '' })).toBeUndefined();
-    expect(logoUndescribed(s, def, node.props, 'siteName')).toBeUndefined();
+    expect(logoUndescribed(def, node.props, 'logo')).toMatch(/needs no description/);
+    // Said of any picture chosen there, the one still being imported too: the card shows it only with a picture.
+    expect(logoUndescribed(def, { ...node.props, logo: { assetId: null, alt: '' } }, 'logo')).toMatch(/needs no description/);
+    expect(logoUndescribed(def, { ...node.props, showSiteName: false }, 'logo')).toBeUndefined();
+    expect(logoUndescribed(def, { ...node.props, siteName: ' ' }, 'logo')).toBeUndefined();
+    expect(logoUndescribed(def, node.props, 'siteName')).toBeUndefined();
   });
 
   it('leaves the logo beside the name out of what a replacement in Assets asks to check, and lists it shown alone', () => {

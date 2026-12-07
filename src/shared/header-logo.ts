@@ -32,35 +32,40 @@ export function headerHiddenProps(state: ProjectState, def: ComponentDefinition 
   return showsPicture(state, logo) ? [] : [LOGO_SIZE_PROP];
 }
 
-/** Said in the logo's card in place of its description while the site name shows beside it (headerLogoBesideName). */
+/** A placement's setting as its code is given it: its own value, or else its default. */
+const given = (def: ComponentDefinition, props: Record<string, unknown>, key: string): unknown =>
+  (Object.hasOwn(props, key) ? props[key] : undefined) ?? def.properties[key]?.default;
+
+/** Said in the logo's card in place of its description while the site name shows beside it (logoUndescribed). */
 const LOGO_BESIDE_NAME_NOTE =
   'Screen readers skip the logo beside the site name, which already names the link, so it needs no description. Shown alone, it needs one.';
 
 /**
- * Whether a header placement shows its logo beside the site name, where Foundation's header shows the logo decorative
- * (#4081; tests/unit/foundation-html.test.ts holds the release to that). Only for the header exactly as Foundation
- * ships it (rendersAsShipped): a copy made unique decides in its own code what it does with its logo. Each setting is
- * read as the code is given it, its own value or else its default; one bound to data or state is known only where the
- * header renders, so the logo is not taken to sit beside the name. A logo with no picture (removed, or one the library
- * no longer has as an image) sits beside nothing.
+ * Whether a header placement shows the site name beside any logo it is given, where Foundation's header shows the
+ * logo decorative (#4081; tests/unit/foundation-html.test.ts holds the release to that). Only for the header exactly as
+ * Foundation ships it (rendersAsShipped): a copy made unique decides in its own code what it does with its logo. Each
+ * setting is read as the code is given it, its own value or else its default; one bound to data or state is known only
+ * where the header renders, so the name is not taken to show.
  */
-export function headerLogoBesideName(state: ProjectState, def: ComponentDefinition | undefined, props: Record<string, unknown>): boolean {
+function namesBesideLogo(def: ComponentDefinition | undefined, props: Record<string, unknown>): def is ComponentDefinition {
   if (!def || def.componentId !== 'shell.header' || def.properties.logo?.type !== 'image' || !rendersAsShipped(def)) return false;
-  const given = (key: string): unknown => (Object.hasOwn(props, key) ? props[key] : undefined) ?? def.properties[key]?.default;
-  const name = given('siteName');
-  return given('showSiteName') === true && typeof name === 'string' && !!name.trim() && showsPicture(state, given('logo'));
+  const name = given(def, props, 'siteName');
+  return given(def, props, 'showSiteName') === true && typeof name === 'string' && !!name.trim();
 }
 
 /**
- * For a placement's field `prop`, why a picture it would be given needs no description (LOGO_BESIDE_NAME_NOTE): the
- * header's logo beside the site name. Undefined for every other field, for the Inspector's image card (ImageEditor).
+ * Whether a header placement shows its logo beside the site name (namesBesideLogo), so its description is never read.
+ * A logo with no picture (removed, or one the library no longer has as an image) sits beside nothing.
  */
-export function logoUndescribed(
-  state: ProjectState,
-  def: ComponentDefinition | undefined,
-  props: Record<string, unknown>,
-  prop: string
-): ((logo: unknown) => string | undefined) | undefined {
-  if (prop !== 'logo' || def?.componentId !== 'shell.header') return undefined;
-  return (logo) => (headerLogoBesideName(state, def, { ...props, logo }) ? LOGO_BESIDE_NAME_NOTE : undefined);
+export function headerLogoBesideName(state: ProjectState, def: ComponentDefinition | undefined, props: Record<string, unknown>): boolean {
+  return namesBesideLogo(def, props) && showsPicture(state, given(def, props, 'logo'));
+}
+
+/**
+ * For a placement's field `prop`, why a picture in it needs no description: the header's logo beside the site name
+ * (namesBesideLogo). Said by the Inspector's image card while it shows a picture, and with any picture chosen there;
+ * undefined for every other field.
+ */
+export function logoUndescribed(def: ComponentDefinition | undefined, props: Record<string, unknown>, prop: string): string | undefined {
+  return prop === 'logo' && namesBesideLogo(def, props) ? LOGO_BESIDE_NAME_NOTE : undefined;
 }

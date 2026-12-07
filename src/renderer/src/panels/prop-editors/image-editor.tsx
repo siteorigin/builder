@@ -93,11 +93,11 @@ export function ImageEditor({
   /** For a live session's copy editor (#1318): a picture already set is replaced from the library and described, and nothing more. */ copyOnly?: boolean;
   /** A way from the card to where its picture is framed (a section's Style on the part that shows it, #4219). */ action?: FieldAction;
   /**
-   * Why a picture needs no description where it shows (a header's logo beside the site name, #4081), for the value it
-   * would have: said in place of the description and the Decorative switch, which change nothing there, and nothing
-   * asks to check a description a new picture kept. Both keep their values for when it does need one.
+   * Why a picture in this field needs no description (a header's logo beside the site name, #4081): said in place of
+   * the description and the Decorative switch while the card shows a picture, since they change nothing there, and no
+   * picture chosen here asks to check a description it kept. Both keep their values for when it does need one.
    */
-  undescribed?: (image: ImageValue) => string | undefined;
+  undescribed?: string;
 }) {
   const runtime = useStore((s) => s.runtime);
   // Locked (a copy editor's editing paused): nothing is chosen, and the description is read-only.
@@ -127,7 +127,7 @@ export function ImageEditor({
   // The value as it is now, for work that finishes later (an import) and for each change made from here.
   const latest = useRef(v);
   latest.current = saving.current ? { ...v, alt: saving.current.alt } : v;
-  // As the placement says now, for a choice that finishes later (an import).
+  // As the placement last said, for a choice that finishes later (an import).
   const whyFor = useRef(undescribed);
   whyFor.current = undescribed;
   // The same, as this render has it: what a description typed from here is saved onto. The field may save it with the
@@ -147,7 +147,8 @@ export function ImageEditor({
     // A site image carries no description, and must never clear the flag another field has for the same picture.
     if (plain) return;
     const k = carryKey(of, project, field);
-    if (on && !of.decorative && !whyFor.current?.(of) && !carriedDescriptions.has(k))
+    // A picture is chosen whenever a description is carried, so a field whose picture needs none says nothing of it.
+    if (on && !of.decorative && !whyFor.current && !carriedDescriptions.has(k))
       setCarriedSaid(
         (s) => announcementText('The description was kept from the previous image. Check it still describes this one.', s.count) ?? s
       );
@@ -223,7 +224,7 @@ export function ImageEditor({
           const next = chosen(state, start, a.id, a.altSuggestion);
           carry = { on: next.carried, value: next.value };
           write(next.value);
-          if (next.carried && !start.decorative && !whyFor.current?.(next.value)) return 'Check its description still fits.';
+          if (next.carried && !start.decorative && !whyFor.current) return 'Check its description still fits.';
         }
       });
       if (r.kind !== 'placed' || !alive.current) return;
@@ -261,8 +262,8 @@ export function ImageEditor({
   };
   // Until there is an image (or something already set about it), the chooser is the only thing to do.
   const details = !plain && !picture && (!!asset || !!v.alt || !!v.decorative);
-  // Why it needs no description here, said in place of the description and the switch.
-  const why = details ? undescribed?.(v) : undefined;
+  // Why the picture shown needs no description, said in place of the description and the switch.
+  const why = details && asset ? undescribed : undefined;
   // An image the field still names but Assets no longer has: said, and removable, rather than shown as empty.
   const gone = !!v.assetId && !asset;
   // The image a picture with none of its own stands for, while the library still has it.

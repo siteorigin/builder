@@ -178,7 +178,7 @@ export function NestedInputs({
                     ) : undefined
                   }
                   value={raw ?? schema.default}
-                  undescribed={logoUndescribed(state, placedDef, node.props, key)}
+                  undescribed={logoUndescribed(placedDef, node.props, key)}
                   onChange={(v, edit) =>
                     void claim(key, {}, () =>
                       applyWith(

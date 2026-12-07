@@ -56,8 +56,8 @@ export function ScalarField({
   sameTab?: boolean;
   clearable?: boolean;
   tooLong?: (text: string) => string | undefined;
-  /** For an image: why it would need no description where it shows, for the value it would have (see ImageEditor). */
-  undescribed?: (image: ImageValue) => string | undefined;
+  /** For an image: why a picture in it needs no description (see ImageEditor). */
+  undescribed?: string;
 }) {
   const id = useId();
   const shown = label ?? schema.label;
