@@ -29,6 +29,8 @@ export function useRailStop(ids: readonly string[], selected: string | null) {
     ref.current?.querySelector<HTMLElement>(`[data-rail="${current}"]`)?.focus();
   });
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    // A modified key belongs to a shortcut (⇧⌘↑ moves the section), never to the rail's own arrows.
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     const i = ids.indexOf(current);
     const n = e.key === 'ArrowDown' ? i + 1 : e.key === 'ArrowUp' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? ids.length - 1 : null;
     if (n === null || !ids.length) return;
