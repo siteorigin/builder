@@ -24,6 +24,12 @@ const FRAME = `<!doctype html><html><head><style>body{margin:0}.card{display:blo
 <div data-so-ctx="page:home" data-so-node="other" data-so-code="true"><section style="height:300px">
   <div class="so-part--card card" style="width:230px">Another placement's</div>
 </section></div>
+<div data-so-ctx="page:home" data-so-node="row" data-so-items="alice" data-so-code="true"><article style="height:80px">
+  <h3 data-so-part="name" style="width:150px;height:20px;margin:0">Alice</h3>
+</article></div>
+<div data-so-ctx="page:home" data-so-node="row" data-so-items="bob" data-so-code="true"><article style="height:90px">
+  <h3 data-so-part="name" style="width:160px;height:20px;margin:0">Bob</h3>
+</article></div>
 </main><script type="module" src="/bridge.js"></script></body></html>`;
 
 let browser: Browser;
@@ -84,12 +90,30 @@ describe.skipIf(!browserInstalled)('the part a placement’s Style edits, in the
     expect(sizes((await last())!.selected)).toEqual([[700, 500]]);
   });
 
+  it('marks the part in every row a collection loop shows the placement in, while the selection stays its own row', async () => {
+    const alice = { ctx: 'page:home', node: 'row', items: 'alice' };
+    await post('track', { selected: alice, part: 'name', hovered: null, slots: [], marks: [] });
+    // The style reaches each row: Bob's name is marked too, though only Alice's row is selected.
+    await expect.poll(partReported).toEqual({
+      part: 'name',
+      boxes: [
+        [150, 20],
+        [160, 20]
+      ]
+    });
+    expect(sizes((await last())!.selected)).toEqual([[700, 80]]);
+  });
+
   it('follows another part as it is chosen', async () => {
+    await post('track', { selected: pricing, part: 'heading', hovered: null, slots: [], marks: [] });
+    await expect.poll(partReported).toEqual({ part: 'heading', boxes: [[700, 40]] });
     await post('track', { selected: pricing, part: 'button', hovered: null, slots: [], marks: [] });
     await expect.poll(partReported).toEqual({ part: 'button', boxes: [[120, 30]] });
   });
 
   it('drops the part when the whole placement is styled again, or nothing is selected', async () => {
+    await post('track', { selected: pricing, part: 'button', hovered: null, slots: [], marks: [] });
+    await expect.poll(partReported).toEqual({ part: 'button', boxes: [[120, 30]] });
     await post('track', { selected: pricing, hovered: null, slots: [], marks: [] });
     await expect.poll(partReported).toBeNull();
     await post('track', { selected: pricing, part: 'heading', hovered: null, slots: [], marks: [] });

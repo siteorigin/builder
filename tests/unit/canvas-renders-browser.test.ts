@@ -445,20 +445,48 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     // A late report for another part than the one now chosen marks nothing.
     await report('heading', [{ x: 40, y: 100, width: 600, height: 60 }]);
     await expect.poll(() => marks.count()).toBe(0);
+    await report('action', [
+      { x: 40, y: 300, width: 120, height: 40 },
+      { x: 40, y: 620, width: 120, height: 40 }
+    ]);
+    await expect.poll(() => marks.count()).toBe(2);
+    // Each where the page measured it.
+    const tops = await marks.evaluateAll((els) => els.map((el) => parseFloat((el as unknown as { style: { top: string } }).style.top)));
+    expect(tops[1] - tops[0]).toBe(320);
+    // A report that measured no part (the page has let go of it) leaves none marked.
+    await send('rects', {
+      hovered: [],
+      selected: [{ x: 0, y: 0, width: 800, height: 400 }],
+      revealed: [],
+      headers: [],
+      hoveredDesc: null,
+      selectedDesc: selected
+    });
+    await expect.poll(() => marks.count()).toBe(0);
     await report('action', [{ x: 40, y: 300, width: 120, height: 40 }]);
     await expect.poll(() => marks.count()).toBe(1);
+    const lastPart = async () => (await tracks()).at(-1)!.payload.part;
     // With the Inspector closed, the page is asked to measure no part, and none is marked.
-    seen = (await tracks()).length;
     await so('dock', false);
-    await expect.poll(async () => (await tracks()).length).toBeGreaterThan(seen);
-    expect((await tracks()).at(-1)!.payload.part).toBeUndefined();
+    await expect.poll(lastPart).toBeUndefined();
     await expect.poll(() => marks.count()).toBe(0);
     await so('dock', true);
-    // The whole placement chosen again: nothing measured, nothing marked.
+    await expect.poll(lastPart).toBe('action');
+    // Another placement selected while the hero's Inspector still names its part: the part is the hero's, not the new
+    // selection's, so nothing is measured, and a late report for the hero marks nothing.
+    const other = refs.find((r) => r.nodeId !== heroId)!;
     seen = (await tracks()).length;
+    await select(other);
+    await tracked('selected', seen);
+    expect(await lastPart()).toBeUndefined();
+    await report('action', [{ x: 40, y: 300, width: 120, height: 40 }]);
+    await page.waitForTimeout(200);
+    expect(await marks.count()).toBe(0);
+    await select(hero);
+    await expect.poll(lastPart).toBe('action');
+    // The whole placement chosen again: nothing measured, nothing marked.
     await so('stylePart', null);
-    await expect.poll(async () => (await tracks()).length).toBeGreaterThan(seen);
-    expect((await tracks()).at(-1)!.payload.part).toBeUndefined();
+    await expect.poll(lastPart).toBeUndefined();
     await expect.poll(() => marks.count()).toBe(0);
   });
 });

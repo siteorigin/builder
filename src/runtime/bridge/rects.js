@@ -114,13 +114,13 @@ export function sendRects() {
         : null) ?? (m.point ? pointBox(m.point) : null);
     return box ? [{ key: m.key, box }] : [];
   });
-  // Every element of the part the Inspector's Style edits, each copy a repeated part shows included (#4179). A copy
-  // hidden at this width has no box.
+  // Every element of the part the Inspector's Style edits, each copy a repeated part shows included (#4179), in every
+  // row a collection loop shows the placement in, since its style reaches them all. A copy hidden at this width has no box.
   const stylePart =
     bridge.mode === 'edit' && bridge.selected && bridge.selectedPart
       ? {
           part: bridge.selectedPart,
-          boxes: findAll({ ...bridge.selected, part: bridge.selectedPart, partItem: '' })
+          boxes: findAll({ ...bridge.selected, part: bridge.selectedPart, partItem: '', items: '' })
             .map(rectOf)
             .filter(Boolean)
         }
