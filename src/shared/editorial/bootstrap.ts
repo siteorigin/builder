@@ -257,19 +257,22 @@ export async function verifyDeviceClaim(
 }
 
 /**
- * Another grant as the owner registered it and its link claimed it: its scope, its X25519 public key and its bound
- * device's P-256 key, or null unless the owner's key signed the registration and the claim verifies against it. How
- * an Editor learns the writer whose submission it opens, and a writer the Editor whose decision it reads, from what
- * the relay serves. The grant's live state (revoked, reissued) is still the relay's and the owner's to know.
+ * Another grant of `mailboxId` as the owner registered it and its link claimed it: its scope, its X25519 public key and
+ * its bound device's P-256 key, or null unless the owner's key signed the registration for this mailbox and the claim
+ * verifies against it. How an Editor learns the writer whose submission it opens, and a writer the Editor whose
+ * decision it reads, from what the relay serves. Which device a link bound first, and the grant's live state (revoked,
+ * reissued), are still the mailbox's record: the owner's desktop takes them from it too.
  */
 export async function verifyGrantDevice(
   ownerSigningKey: string,
+  mailboxId: string,
   registration: unknown,
   claim: unknown
 ): Promise<{ scope: GrantScope; encryptionKey: string; deviceKey: string } | null> {
   const r = await verifyRegistration(ownerSigningKey, registration);
-  const c = r && (await verifyDeviceClaim(r, claim));
-  return r && c ? { scope: r.header.grant, encryptionKey: r.encryptionKey, deviceKey: c.claim.deviceKey } : null;
+  if (!r || r.header.mailboxId !== mailboxId) return null;
+  const c = await verifyDeviceClaim(r, claim);
+  return c ? { scope: r.header.grant, encryptionKey: r.encryptionKey, deviceKey: c.claim.deviceKey } : null;
 }
 
 /** A bound device's answer to a relay's challenge. */

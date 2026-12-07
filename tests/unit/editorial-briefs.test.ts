@@ -375,6 +375,51 @@ describe('entry submissions against their brief', () => {
     // A brief's starting content may leave them empty.
     expect(fieldValueSchema(list, false).safeParse([{ id: 'r', values: {} }]).success).toBe(true);
   });
+
+  it('read a row’s cells as its own members, and hold references, photos and attachments to the engine’s numbers', () => {
+    // A cell named like an object's method, left out of a row, is absent, not the inherited function.
+    const methods = FIELD_DESCRIPTOR_SCHEMA.parse({
+      name: 'rows',
+      label: 'Rows',
+      kind: 'list',
+      itemLabel: 'Row',
+      fields: [{ name: 'toString', label: 'Odd name', kind: 'string' }]
+    });
+    expect(fieldValueSchema(methods).safeParse([{ id: 'r', values: {} }]).success).toBe(true);
+    expect(fieldValueSchema(methods).safeParse([{ id: 'r', values: { toString: 'x' } }]).success).toBe(true);
+    // Fifty entries in a reference field, of more offered.
+    const ids = Array.from({ length: 60 }, (_, i) => `en_${String(i).padStart(4, '0')}`);
+    const related = FIELD_DESCRIPTOR_SCHEMA.parse({
+      name: 'related',
+      label: 'Related',
+      kind: 'reference',
+      collectionId: 'posts',
+      multiple: true,
+      choices: ids.map((entryId) => ({ entryId, label: entryId }))
+    });
+    expect(fieldValueSchema(related).safeParse(ids.slice(0, 50)).success).toBe(true);
+    expect(fieldValueSchema(related).safeParse(ids.slice(0, 51)).success).toBe(false);
+    // A photo's ID and caption, as the gallery field keeps them.
+    const gallery = FIELD_DESCRIPTOR_SCHEMA.parse({ name: 'photos', label: 'Photos', kind: 'gallery' });
+    const photo = (id: string, caption: string) => [{ id, image: { source: { assetId: 'as_x' }, alt: '' }, caption }];
+    expect(fieldValueSchema(gallery).safeParse(photo('i_k3j9x2ab', 'c'.repeat(300))).success).toBe(true);
+    expect(fieldValueSchema(gallery).safeParse(photo('i_k3j9x2ab', 'c'.repeat(301))).success).toBe(false);
+    expect(fieldValueSchema(gallery).safeParse(photo('a.b', '')).success).toBe(false);
+    expect(fieldValueSchema(gallery).safeParse(photo('x'.repeat(65), '')).success).toBe(false);
+    // A body's attachments: 24 MiB together, and not one byte more.
+    const MiB = 1024 * 1024;
+    const body = (sizes: number[]) =>
+      SUBMISSION_BODY_SCHEMA.safeParse({
+        v: 1,
+        target: 'page-copy',
+        assignmentId: newId(),
+        baseDigest: 'A'.repeat(43),
+        attachments: sizes.map((bytes, i) => ({ attachmentId: newId(), mediaType: 'image/png', name: `p${i}.png`, bytes })),
+        draft: { changes: [] }
+      }).success;
+    expect(body([8 * MiB, 8 * MiB, 8 * MiB])).toBe(true);
+    expect(body([8 * MiB, 8 * MiB, 8 * MiB - 1, 2])).toBe(false);
+  });
 });
 
 describe('editorial rich text', () => {
@@ -437,6 +482,18 @@ describe('editorial rich text', () => {
       expect(ok('url', target), target).toBe(false);
     expect(ok('email', 'not an address')).toBe(false);
     expect(ok('anchor', '#1st')).toBe(false);
+    // The engine's own email rule, neither narrower nor wider.
+    expect([ok('email', 'a@b..example'), ok('email', 'a@b.example.'), ok('email', 'a@.b'), ok('email', 'a@b.')]).toEqual([
+      true,
+      true,
+      false,
+      false
+    ]);
+    // A blank address goes nowhere; a phone number has digits.
+    expect([ok('page', ' '), ok('tel', 'abc'), ok('tel', '+1 (555) 010-0000')]).toEqual([false, false, true]);
+    // Bounded in the code units the engine counts, before any pattern runs: 2,206 of them, in 1,106 code points.
+    expect(ok('email', `a@${'😀'.repeat(1100)}.com`)).toBe(false);
+    expect(ok('email', `a@${'😀'.repeat(900)}.com`)).toBe(true);
     // Far past its length limit, an address is refused at once: its pattern never runs over the whole of it.
     const started = performance.now();
     expect(ok('email', `a@${'a.'.repeat(32_000)}a `)).toBe(false);
@@ -482,7 +539,7 @@ describe('briefs', () => {
     const notRichText = structuredClone(copy);
     notRichText.sections[0].fields[1].value = 'plain text, not blocks';
     const strayPicture = structuredClone(copy);
-    strayPicture.sections[0].fields[1].value = [{ type: 'image', image: 'not a picture' }];
+    strayPicture.sections[0].fields[1].value = [{ type: 'image', image: null }];
     for (const brief of [surrogate, notRichText, strayPicture]) {
       expect(() => BRIEF_SCHEMA.safeParse(brief)).not.toThrow();
       expect(BRIEF_SCHEMA.safeParse(brief).success).toBe(false);

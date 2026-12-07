@@ -55,14 +55,20 @@ const MAX_LINK_TARGET = 2048;
  * failed, so it bounds the length first, and every pattern here matches in one pass.
  */
 function linkTargetFits(type: string, target: string): boolean {
-  if (target.length > MAX_LINK_TARGET) return false;
+  if (target.length > MAX_LINK_TARGET || !target.trim()) return false;
   switch (type) {
     case 'url':
       // A full web address, or one on this site (`/about/`, `#team`), which the engine reads as a page link.
       return /^https?:\/\/[^\s<>"]+$/i.test(target) || /^\/(?!\/)\S*$/.test(target) || /^#[A-Za-z][\w-]*$/.test(target);
-    case 'email':
-      // The engine's rule, with each part of the domain a label of its own so the match never backtracks.
-      return /^[^\s@<>"]+@[^\s@<>".]+(?:\.[^\s@<>".]+)+$/.test(target);
+    case 'email': {
+      // The engine's rule (`name@domain.tld`, the domain holding a dot with something either side), checked in parts.
+      if (!/^[^\s@<>"]+@[^\s@<>"]+$/.test(target)) return false;
+      const domain = target.slice(target.indexOf('@') + 1);
+      return domain.slice(1, -1).includes('.');
+    }
+    case 'tel':
+      // As shared/richtext.ts's isTelephone: digits and the usual marks, with at least three digits.
+      return /^[+0-9 ().-]{3,30}$/.test(target) && (target.match(/\d/g)?.length ?? 0) >= 3;
     case 'anchor':
       return /^#?[A-Za-z][\w-]*$/.test(target);
     default:
@@ -323,7 +329,13 @@ export function fieldValueSchema(d: FieldDescriptor | CellDescriptor, filled = t
         .nullable();
     case 'list': {
       const cells = Object.fromEntries(d.fields.map((f) => [f.name, fieldValueSchema(f, filled).optional()]));
-      const row = z.strictObject({ id: ITEM_ID_SCHEMA, values: z.strictObject(cells) }).superRefine((r, ctx) => {
+      // A row's cells are read as its own members only, so a cell named like an object's method (`toString`) that the
+      // row leaves out is absent rather than the inherited function.
+      const ownCells = z.preprocess(
+        (v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.assign(Object.create(null), v) : v),
+        z.strictObject(cells)
+      );
+      const row = z.strictObject({ id: ITEM_ID_SCHEMA, values: ownCells }).superRefine((r, ctx) => {
         if (!filled) return;
         for (const f of d.fields)
           if (f.required && fieldEmpty(f, Object.hasOwn(r.values, f.name) ? r.values[f.name] : undefined))
@@ -378,6 +390,7 @@ export function fieldEmpty(d: FieldDescriptor | CellDescriptor, v: unknown): boo
     case 'list':
       return !Array.isArray(v) || !v.length;
     case 'link':
+      return blank((v as { target?: unknown }).target);
     case 'audio':
       return false;
   }

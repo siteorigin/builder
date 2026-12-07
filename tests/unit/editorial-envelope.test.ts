@@ -330,6 +330,21 @@ describe('decisions', () => {
     expect(await decisionAuthorityProblem(decision.envelope, sealed.envelope, stale)).toMatch(/not current/);
     const later = (await sealWith(world, [])).sealed;
     expect(await decisionAuthorityProblem(decision.envelope, later.envelope, authority)).toMatch(/another submission/);
+    // One thing at a time: the same submission ID with another digest; another mailbox; a writer's grant or an
+    // assignment other than the one the subject was made under.
+    const otherDigest = await decide(world, sealed.envelope, 'editor', {
+      subject: { submissionId: sealed.envelope.context.submissionId, envelopeDigest: toBase64Url(randomBytes(32)) }
+    });
+    expect(await decisionAuthorityProblem(otherDigest.envelope, sealed.envelope, authority)).toMatch(/another submission/);
+    const otherMailbox = await decide(world, sealed.envelope, 'editor', { mailboxId: newId() });
+    expect(await decisionAuthorityProblem(otherMailbox.envelope, sealed.envelope, authority)).toMatch(/another mailbox/);
+    const otherGrant = { ...authority, subjectGrant: { ...world.writer.scope, grantId: newId() } };
+    expect(await decisionAuthorityProblem(decision.envelope, sealed.envelope, otherGrant)).toMatch(/writer’s grant/);
+    const otherAssignment = {
+      ...authority,
+      subjectGrant: { ...world.writer.scope, assignments: [{ ...world.writer.scope.assignments[0], assignmentId: newId() }] }
+    };
+    expect(await decisionAuthorityProblem(decision.envelope, sealed.envelope, otherAssignment)).toMatch(/assignment/);
     // Checked against any key but the Editor's bound device.
     expect(await openDecision(decision, { ...trust, signerKey: world.writer.device.publicKey }, world.owner.reader)).toEqual({
       ok: false,
@@ -381,6 +396,11 @@ describe('decisions', () => {
     expect(await decisionAuthorityProblem(leaked.envelope, sealed.envelope, authority)).toMatch(/sealed to/);
     const notOwner = await decide(world, sealed.envelope, 'editor', { ownerKey: outsider.publicKey });
     expect(await decisionAuthorityProblem(notOwner.envelope, sealed.envelope, authority)).toMatch(/sealed to/);
+    // The writer's grant, but another generation of it, or another key under its name.
+    const staleWriter = await decide(world, sealed.envelope, 'editor', { writer: { ...writerOf(world), generation: 2 } });
+    expect(await decisionAuthorityProblem(staleWriter.envelope, sealed.envelope, authority)).toMatch(/sealed to/);
+    const keyed = await decide(world, sealed.envelope, 'editor', { writer: { ...writerOf(world), encryptionKey: outsider.publicKey } });
+    expect(await decisionAuthorityProblem(keyed.envelope, sealed.envelope, authority)).toMatch(/sealed to/);
   });
 
   it('from the owner, are the owner’s to make about any submission, and verify against its key only', async () => {

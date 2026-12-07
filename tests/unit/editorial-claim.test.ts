@@ -277,7 +277,7 @@ describe('grant registrations', () => {
       deviceKey: world.writer.device.publicKey
     });
     const owner = world.owner.signing.publicKey;
-    expect(await verifyGrantDevice(owner, registration, signed)).toEqual({
+    expect(await verifyGrantDevice(owner, world.mailboxId, registration, signed)).toEqual({
       scope: world.writer.scope,
       encryptionKey: world.writer.publicKey,
       deviceKey: world.writer.device.publicKey
@@ -298,8 +298,13 @@ describe('grant registrations', () => {
     expect(await verifyRegistration(owner, await resign({ ...unsigned, encryptionKey: world.editor.publicKey }))).toBeNull();
     // Another grant's claim, or one for another sealed invitation, is not this grant's device.
     const editorInvite = await createInvitation(world.editor.invitation, world.owner.signing);
-    expect(await verifyGrantDevice(owner, editorInvite.registration, signed)).toBeNull();
-    expect(await verifyGrantDevice(owner, { ...registration, inviteDigest: editorInvite.registration.inviteDigest }, signed)).toBeNull();
+    expect(await verifyGrantDevice(owner, world.mailboxId, editorInvite.registration, signed)).toBeNull();
+    expect(
+      await verifyGrantDevice(owner, world.mailboxId, { ...registration, inviteDigest: editorInvite.registration.inviteDigest }, signed)
+    ).toBeNull();
+    // Everything matching but the key it is checked against, or the mailbox it is looked up for.
+    expect(await verifyGrantDevice(world.editor.device.publicKey, world.mailboxId, registration, signed)).toBeNull();
+    expect(await verifyGrantDevice(owner, newId(), registration, signed)).toBeNull();
   });
 });
 
