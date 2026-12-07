@@ -954,13 +954,20 @@ function checkBuiltArchives(root, label, base = '') {
   assert.match(mara, /<p class="so-archive__role[^"]*">Studio potter<\/p>/, `${label}: the author archive states the role`);
   const bio = [...mara.matchAll(/<p class="so-archive__bio[^"]*">([^<]*)<\/p>/g)].map((m) => m[1]);
   assert.deepEqual(bio, ['Throws the bowls.', 'Fires the kiln.'], `${label}: the bio is a paragraph for each run of text`);
-  assert.match(mara, /<a href="https:\/\/mara\.example\/?" rel="me">mara\.example<\/a>/, `${label}: the profile link is shown`);
+  assert.match(mara, /<a href="https:\/\/mara\.example\/" rel="me"[^>]*>mara\.example<\/a>/, `${label}: the profile link is shown`);
   assert.deepEqual(
     cards(mara),
     ['Spring open studio', 'New kiln'],
     `${label}: the author archive lists the author's published posts, newest first`
   );
   assert.ok(!mara.includes('Secret plans') && !mara.includes('>Opening hours<'), `${label}: neither the draft nor another's post`);
+  assert.deepEqual(
+    [...mara.matchAll(/<h2 class="so-archive__title[^"]*"><a [^>]*href="([^"]*)"[^>]*>[^<]*<\/a><\/h2>/g)].map((m) =>
+      at(mara, '/blog/author/mara/')(m[1])
+    ),
+    [`${base}/blog/spring-open-studio/`, `${base}/blog/new-kiln/`],
+    `${label}: each card on the author archive links to its post`
+  );
   assert.deepEqual(
     [
       ...new Set(

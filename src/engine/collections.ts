@@ -690,6 +690,7 @@ export function keepAuthorArchiveAddresses(state: ProjectState, authorId: string
   // The author's delivered addresses, and where each now leads.
   const listed = new Set(all.filter((p) => p.authorId === authorId).map((p) => p.collectionId));
   const moves: SiteRedirect[] = [];
+  let destination: ReturnType<typeof routeIndex> | undefined;
   const delivered = state.published?.archiveAuthors;
   for (const [route, id] of Object.entries(delivered && typeof delivered === 'object' ? delivered : {})) {
     const collectionId = id === authorId ? publishedArchiveAt(state, route) : undefined;
@@ -698,6 +699,12 @@ export function keepAuthorArchiveAddresses(state: ProjectState, authorId: string
     if (!at || pages.has(route)) continue;
     const to = authorArchiveRoute(prefix!, now, at.page);
     if (to.toLowerCase() === route || (listed.has(collectionId!) && !pages.has(to.toLowerCase()))) continue;
+    // Never on to other content at the new address while the archive is not there, as on a move
+    // (keepArchiveAddresses): only an old address the collection keeps there leads on, to its own archive.
+    if (!pages.has(to.toLowerCase())) {
+      const held = (destination ??= routeIndex(state))(to, { collectionId: collectionId! });
+      if (held && !(held.kind === 'redirect' && 'archiveOf' in held && held.archiveOf === collectionId)) continue;
+    }
     moves.push({ from: route, to, archiveOf: collectionId! });
   }
   const replaced = new Set(moves.map((m) => `${m.archiveOf}\n${m.from}`));

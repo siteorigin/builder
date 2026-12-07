@@ -92,7 +92,7 @@ export interface LinkScope {
 function archiveAt(state: ProjectState, path: string): LinkValue | undefined {
   if (!path.startsWith('/') || path.startsWith('//')) return undefined;
   const wanted = `/${readablePath(path).replace(/^\/+|\/+$/g, '')}/`.toLowerCase();
-  // An author's archive (#4333) is no link of its own kind: its address stays as written.
+  // An author's archive (#4333) has no link kind of its own yet: its address is never taken for the collection's index.
   const found = archivePages(state).find((p) => p.page === 1 && !p.authorId && p.route.toLowerCase() === wanted);
   if (!found) return undefined;
   return found.term

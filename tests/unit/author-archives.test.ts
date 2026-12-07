@@ -327,8 +327,8 @@ describe("an author's archive", () => {
 
   it('is in the sitemap, every page of it', () => {
     const xml = generateSitemap(publishedState(blog()))!;
-    for (const route of ['/blog/author/ana/', '/blog/author/ana/page/2/', '/blog/author/sam/'])
-      expect(xml).toContain(`<loc>https://example.com${route}</loc>`);
+    const authors = [...xml.matchAll(/<loc>https:\/\/example\.com(\/blog\/author\/[^<]*)<\/loc>/g)].map((m) => m[1]);
+    expect(authors.sort()).toEqual(['/blog/author/ana/', '/blog/author/ana/page/2/', '/blog/author/sam/', '/blog/author/sam/page/2/']);
     expect(xml).not.toContain('/blog/author/dee/');
     expect(xml).not.toContain('/blog/author/noor/');
   });
@@ -530,6 +530,15 @@ describe("an author's archive's old addresses", () => {
       move('/journal/')
     );
     expect(sent(page)['/blog/author/ana/']).toBeUndefined();
+    // Nor, renamed while the archive is off, a page at the author's new address.
+    const renamed = run(
+      exported(blog()),
+      archive(false),
+      { type: 'page.create', pageId: 'pg_ruiz', title: 'Ruiz', route: '/blog/author/ana-ruiz/' } as EditOperation,
+      rename('ana-ruiz')
+    );
+    expect(renamed.pages.pg_ruiz?.route).toBe('/blog/author/ana-ruiz/');
+    expect((renamed.site.redirects ?? []).some((r) => r.from === '/blog/author/ana/')).toBe(false);
   });
 
   it('keep the addresses of each export when the collection moves back or turns author pages on as it moves', () => {
