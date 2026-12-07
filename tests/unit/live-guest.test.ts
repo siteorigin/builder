@@ -166,7 +166,10 @@ const admitted = (extra: Record<string, unknown> = {}) => ({
   ...extra
 });
 
-/** Join, and be let straight in as `role`, answering the first snapshot with revision 3. */
+/**
+ * Join, and be let straight in as `role`, answering the first snapshot with revision 3. A viewer asks for none: it is
+ * never sent the host's project (#4324).
+ */
 async function inRoom(g: ReturnType<typeof guest>, role: GuestRole = 'collaborator') {
   const joined = g.manager.join({ inviteLink: INVITE, displayName: '  Sarah   Lee ' });
   await until(() => g.sockets.length, 'the socket');
@@ -174,6 +177,11 @@ async function inRoom(g: ReturnType<typeof guest>, role: GuestRole = 'collaborat
   g.socket().receive(pending);
   expect((await joined).ok).toBe(true);
   g.socket().receive(admitted({ role, previewTicket: 'ticket-0123456789abcdef' }));
+  if (role === 'viewer') {
+    await flush();
+    expect(g.socket().sent.filter((f) => f.type === 'rpc:request')).toEqual([]);
+    return (g.manager.state as Extract<RemoteState, { phase: 'admitted' }>).joinId;
+  }
   const ask = g.socket().last('rpc:request')!;
   expect(ask).toMatchObject({ method: 'project.snapshot', args: [] });
   g.socket().receive({ type: 'rpc:response', requestId: ask.requestId, method: 'project.snapshot', ok: true, result: snapshotAt(3) });
@@ -469,6 +477,75 @@ describe('a project too large for one frame, in parts (#3888)', () => {
     await flush();
     expect(g.changed.map((s) => s.snapshot.revision)).toEqual([3, 6]);
   });
+
+  it('never asks for, takes or hands over the project as a viewer, and still reads the notes (#4324)', async () => {
+    const g = guest({ busyRetryMs: 5, partsMs: 20 });
+    const joinId = await inRoom(g, 'viewer');
+    expect(await g.manager.snapshot(joinId)).toBeNull();
+    expect(await g.manager.snapshot(joinId, true)).toBeNull();
+    // Whatever reaches it anyway, whole, in parts, or as word of one, is passed over, and nothing is asked for.
+    change(g, { kind: 'snapshot', snapshot: snapshotAt(4) });
+    for (const part of partsOf(bigAt(5))) change(g, part);
+    change(g, partsOf(bigAt(6))[0]);
+    change(g, { kind: 'too-large', revision: 7 });
+    change(g, { kind: 'missed' });
+    g.socket().receive({ type: 'host:availability', connected: false });
+    g.socket().receive({ type: 'host:availability', connected: true });
+    g.socket().receive(admitted({ role: 'viewer', guestExpiresAt: Date.now() + 60_000 }));
+    await new Promise((r) => setTimeout(r, 60));
+    expect(asks(g)).toEqual([]);
+    expect(g.changed).toEqual([]);
+    expect(g.manager.state).toMatchObject({ phase: 'admitted', role: 'viewer', tooLarge: false });
+    // The preview's state still reaches it, and so do the notes.
+    g.socket().receive({ type: 'rpc:event', event: 'runtime:status', payload: { state: 'ready' } });
+    expect(g.manager.state).toMatchObject({ hostRuntime: 'ready' });
+    const notes = g.manager.notes(joinId);
+    expect(g.socket().last('rpc:request')).toMatchObject({ method: 'notes.list' });
+    g.socket().receive({
+      type: 'rpc:response',
+      requestId: g.socket().last('rpc:request')!.requestId,
+      method: 'notes.list',
+      ok: true,
+      result: { notes: [], guestNotes: true, places: {} }
+    });
+    expect(await notes).toEqual({ notes: [], guestNotes: true });
+  });
+
+  for (const role of ['collaborator', 'copy-editor'] as const)
+    it(`lets go of the project, and of every part of it on its way, once a ${role} is made a viewer, and asks afresh when made one again (#4324)`, async () => {
+      const g = guest({ busyRetryMs: 5, partsMs: 20 });
+      const joinId = await inRoom(g, role);
+      expect(g.changed.map((c) => c.snapshot.revision)).toEqual([3]);
+      // A change arriving in parts, and a request answered in parts, are both part way through.
+      const pushed = partsOf(bigAt(5));
+      change(g, pushed[0]);
+      const fresh = g.manager.snapshot(joinId, true);
+      expect(asks(g)).toHaveLength(2);
+      const answered = partsOf({ ...bigAt(6), previewRevision: 6 });
+      answer(g, asks(g)[1].requestId, answered[0]);
+      const sentBefore = g.socket().sent.length;
+
+      g.socket().receive(admitted({ role: 'viewer' }));
+      // The request waiting is answered with nothing; nothing of the project is kept or handed over.
+      expect(await fresh).toBeNull();
+      expect(await g.manager.snapshot(joinId)).toBeNull();
+      for (const part of pushed.slice(1)) change(g, part);
+      for (const part of answered.slice(1)) answer(g, asks(g)[1].requestId, part);
+      change(g, { kind: 'snapshot', snapshot: snapshotAt(7) });
+      change(g, { kind: 'missed' });
+      await new Promise((r) => setTimeout(r, 60));
+      expect(g.changed.map((c) => c.snapshot.revision)).toEqual([3]);
+      expect(g.socket().sent.slice(sentBefore).filter((f) => f.type === 'rpc:request')).toEqual([]);
+      expect(g.manager.state).toMatchObject({ role: 'viewer', tooLarge: false });
+
+      // Made one that reads it again: the project is asked for afresh, whatever revision it was at, and handed over.
+      g.socket().receive(admitted({ role }));
+      await until(() => asks(g).length === 3, 'the project asked for afresh');
+      answer(g, asks(g)[2].requestId, { ...snapshotAt(7), previewRevision: 7 });
+      await until(() => g.changed.length === 2, 'the project handed over');
+      expect(g.changed[1].snapshot.revision).toBe(7);
+      expect(await g.manager.snapshot(joinId)).toMatchObject({ revision: 7 });
+    });
 
   it('lets a change part way through arriving go when the connection drops, and when the session ends', async () => {
     const g = guest({ partsMs: 60_000 });

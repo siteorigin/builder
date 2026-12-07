@@ -16,6 +16,7 @@ import {
 } from '@shared/live/capabilities';
 import { COPY_EDITOR_OPERATIONS } from '@shared/live/copy-editor';
 import { GUEST_ROLES, leastRole, narrower } from '@shared/live/limits';
+import { readsProject } from '@shared/live/roles';
 
 const page = { kind: 'page', id: 'pg_home' } as const;
 const setText = { type: 'node.setContent', owner: page, nodeId: 'n_title', field: 'text', value: 'Hello' };
@@ -238,8 +239,8 @@ const HOST_ONLY_METHODS = [
 ];
 
 describe('role methods', () => {
-  it('lets a viewer read the project, and a copy editor and a collaborator also edit it', () => {
-    expect(VIEWER_METHODS).toEqual(['project.snapshot', 'notes.list', 'notes.add']);
+  it('keeps the project from a viewer, and lets a copy editor and a collaborator read and edit it (#4324)', () => {
+    expect(VIEWER_METHODS).toEqual(['notes.list', 'notes.add']);
     expect(COPY_EDITOR_METHODS).toEqual(['project.snapshot', 'notes.list', 'notes.add', 'project.apply']);
     expect(COLLABORATOR_METHODS).toEqual([
       'project.snapshot',
@@ -263,11 +264,13 @@ describe('role methods', () => {
     }
     expect(canCall('collaborator', 'notes.resolve')).toBe(true);
     expect(canCall('collaborator', 'notes.delete')).toBe(true);
-    expect(canCall('viewer', 'project.snapshot')).toBe(true);
+    expect(canCall('viewer', 'project.snapshot')).toBe(false);
     expect(canCall('viewer', 'project.apply')).toBe(false);
+    expect(readsProject('viewer')).toBe(false);
     for (const role of ['copy-editor', 'collaborator'] as const) {
       expect(canCall(role, 'project.snapshot')).toBe(true);
       expect(canCall(role, 'project.apply')).toBe(true);
+      expect(readsProject(role)).toBe(true);
     }
   });
 
@@ -679,7 +682,8 @@ describe('checking a batch', () => {
 
 describe('checking a call', () => {
   it('passes allowed calls through with their checked arguments', () => {
-    expect(checkRpcRequest('viewer', 'project.snapshot', [])).toEqual({ ok: true, value: { method: 'project.snapshot', args: [] } });
+    expect(checkRpcRequest('copy-editor', 'project.snapshot', [])).toEqual({ ok: true, value: { method: 'project.snapshot', args: [] } });
+    expect(checkRpcRequest('viewer', 'notes.list', [])).toEqual({ ok: true, value: { method: 'notes.list', args: [] } });
     expect(checkRpcRequest('collaborator', 'project.apply', [{ operations: [setText] }])).toMatchObject({
       ok: true,
       value: { method: 'project.apply', args: [{ operations: [{ type: 'node.setContent' }] }] }
@@ -694,7 +698,10 @@ describe('checking a call', () => {
     for (const role of GUEST_ROLES)
       for (const method of HOST_ONLY_METHODS)
         expect(checkRpcRequest(role, method, [])).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
-    expect(checkRpcRequest('viewer', 'project.snapshot', ['extra'])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    // A viewer is never sent the project (#4324), however it asks.
+    for (const args of [[], ['extra']])
+      expect(checkRpcRequest('viewer', 'project.snapshot', args)).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+    expect(checkRpcRequest('collaborator', 'project.snapshot', ['extra'])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
     // The local API's options object (label, coalesceKey, opening) never comes from a guest.
     expect(checkRpcRequest('collaborator', 'project.apply', [{ operations: [setText] }, { opening: 'x' }])).toMatchObject({
       ok: false,
