@@ -1319,7 +1319,9 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     if (!into.ok) throw new Error(into.message);
     expect(env.withPages).toEqual([true, true, false]);
     expect(into.preview.pages).toEqual([]);
-    expect(into.preview.skipped).toContain('1 page (“About us”): pages come in, as pages of the site, only with File › Import… or Import… in Pages’ options.');
+    expect(into.preview.skipped).toContain(
+      '1 page (“About us”): pages come in, as pages of the site, only with File › Import… or Import… in Pages’ options.'
+    );
   });
 
   it('brings an export’s posts into the Journal starter’s blog and its pages as the site’s, from Import naming no collection (#4200)', async () => {

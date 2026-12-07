@@ -776,10 +776,15 @@ export class PostsImport {
   private async planReview(
     s: ProjectSession,
     opening: string,
-    { kind, file, collectionId, pages: withPages, zip, dump, backup }: Pick<
-      PostReviewRead,
-      'kind' | 'file' | 'collectionId' | 'pages' | 'zip' | 'dump' | 'backup'
-    >,
+    {
+      kind,
+      file,
+      collectionId,
+      pages: withPages,
+      zip,
+      dump,
+      backup
+    }: Pick<PostReviewRead, 'kind' | 'file' | 'collectionId' | 'pages' | 'zip' | 'dump' | 'backup'>,
     postTypes: string[] | undefined,
     wanted: () => boolean,
     /** A review read again: the one it replaces, whose downloaded pictures it keeps, and the addresses to download first. */
@@ -855,15 +860,23 @@ export class PostsImport {
         // imported before, so a link to one this export leaves out still goes to its entry (#1519), and those the
         // collection holds already, which the import's limits count apart (#3652). An import into the blog brings a
         // WordPress export's pages too (#1847, #4200); one into another collection brings its posts alone.
-        const got = await postReader.read(kind, file, pages, knownPosts(s.state, collectionId), kind === 'wordpress' && withPages, postTypes, {
-          signal,
-          onProgress: report,
-          ...(keeping ? { keeping } : {}),
-          ...(zip ? { zip } : {}),
-          ...(dump ? { dump } : {}),
-          ...(backup ? { backup } : {}),
-          ...(password !== undefined ? { password } : {})
-        });
+        const got = await postReader.read(
+          kind,
+          file,
+          pages,
+          knownPosts(s.state, collectionId),
+          kind === 'wordpress' && withPages,
+          postTypes,
+          {
+            signal,
+            onProgress: report,
+            ...(keeping ? { keeping } : {}),
+            ...(zip ? { zip } : {}),
+            ...(dump ? { dump } : {}),
+            ...(backup ? { backup } : {}),
+            ...(password !== undefined ? { password } : {})
+          }
+        );
         // A network's backup (#3710) or dump (#4438) read with no site chosen: its sites are offered, and nothing it read
         // is kept.
         if ('sites' in got) {

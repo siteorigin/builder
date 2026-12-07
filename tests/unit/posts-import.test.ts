@@ -2096,7 +2096,9 @@ describe('reading posts in batches', () => {
     expect(batches.map((b) => b.length)).toEqual([POSTS_PER_BATCH, POSTS_PER_BATCH]);
     expect([...batches.flat(), ...rest.posts]).toEqual(whole.posts);
     expect({ ...rest, posts: [] }).toEqual({ ...whole, posts: [] });
-    expect(whole.skipped).toEqual(['1 page (“About”): pages come in, as pages of the site, only with File › Import… or Import… in Pages’ options.']);
+    expect(whole.skipped).toEqual([
+      '1 page (“About”): pages come in, as pages of the site, only with File › Import… or Import… in Pages’ options.'
+    ]);
     // Asked for, the pages come whole in the answer, however the posts are handed over.
     const withPages = await readWordPress(file, {}, () => undefined, undefined, true);
     expect([withPages.pages!.map((p) => p.title), withPages.skipped]).toEqual([['About'], []]);
