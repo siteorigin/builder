@@ -119,6 +119,13 @@ describe('invitations', () => {
     await expect(createInvitation(staleBase, owner)).rejects.toThrow(/base digest/);
     const reviewing = { ...p, reviewing: [world.brief] };
     await expect(createInvitation(reviewing, owner)).rejects.toThrow(/Editor/);
+    // Nor names the writers an Editor reviews: those are an Editor's alone.
+    const naming = { ...p, writers: [{ grantId: world.writer.scope.grantId, name: 'Sam' }] };
+    await expect(createInvitation(naming, owner)).rejects.toThrow(/Editor/);
+    const editorNaming = { ...world.editor.invitation, writers: [{ grantId: world.writer.scope.grantId, name: 'Sam' }] };
+    expect(await createInvitation(editorNaming, owner)).toBeTruthy();
+    const twice = { ...editorNaming, writers: [...editorNaming.writers, { grantId: world.writer.scope.grantId, name: 'Sam again' }] };
+    await expect(createInvitation(twice, owner)).rejects.toThrow(/named twice/);
     // Only the owner the invitation names registers it.
     await expect(createInvitation(p, world.editor.device)).rejects.toThrow(/owner/);
     const { header } = await createInvitation(world.editor.invitation, world.owner.signing);

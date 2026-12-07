@@ -229,6 +229,7 @@ export async function makeWorld(
         owner: ownerKeys,
         assignments: [],
         reviewing: [brief],
+        writers: [{ grantId: writerGrantId, name: 'Sam' }],
         issuedAt: now
       }
     },

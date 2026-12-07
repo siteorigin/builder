@@ -13,12 +13,16 @@ import { entryWriter } from './editor';
 import { documentPageWriter } from './page-writer';
 import type { WriterView } from './session';
 import { refreshDecisions, refreshDelivery, send } from './outbox';
+import { refreshReviews, reviews, sendWaitingDecisions } from './review';
+import { reviewDetail, reviewQueue } from './review-view';
 import { formatDate } from './status';
 
 /**
  * The browser writer: a contributor link opens here, on the mailbox origin, with no account. The page claims the link
  * for this browser, opens what the site owner asked for, and lets the writer draft, attach photos and send entries
- * sealed for the owner. Everything it keeps is in this browser; everything it sends is encrypted first.
+ * sealed for the owner. An Editor's link opens its review queue as well: the submissions sealed to it, compared with
+ * what they started from, and its signed decisions about them. Everything it keeps is in this browser; everything it
+ * sends is encrypted first.
  */
 
 const SYNC_EVERY = 60_000;
@@ -226,31 +230,28 @@ async function openGrant(grant: GrantRecord, assignmentId?: string): Promise<voi
   if (!current(nav)) return;
   startSync(grant);
   const assignments = grant.invitation.assignments;
+  // An Editor lands on its review queue, its own assignments listed beside it.
   const chosen = assignmentId
     ? assignments.find((a) => a.brief.assignmentId === assignmentId)
-    : assignments.length === 1
+    : assignments.length === 1 && !reviews(grant)
       ? assignments[0]
       : undefined;
-  const ended = grant.claim.expiresAt <= Date.now();
-  const footer = h(
-    'footer',
-    { class: 'grant-footer' },
-    h(
-      'p',
-      { class: 'muted small' },
-      ended
-        ? `This link ended on ${formatDate(grant.claim.expiresAt)}.`
-        : `This link works in this browser until ${formatDate(grant.claim.expiresAt)}.`
-    ),
-    h('button', { type: 'button', class: 'button small danger', on: { click: () => void removeGrant(grant) } }, 'Remove from this browser')
-  );
-  const banner = ended
-    ? h(
-        'div',
-        { class: 'banner warning', role: 'alert' },
-        'This link has ended: nothing more can be sent with it. Copies of what was sent can still be downloaded.'
-      )
-    : null;
+  const { footer, banner } = grantFrame(grant);
+
+  if (!chosen && reviews(grant)) {
+    const queue = await reviewQueue(grant, {
+      open: (submissionId) => void openReview(grant, submissionId),
+      openAssignment: (id) => void openGrant(grant, id)
+    });
+    if (!current(nav)) {
+      queue.dispose();
+      return;
+    }
+    show(banner, queue.element, footer);
+    view = queue;
+    shown = grant.key;
+    return;
+  }
 
   if (!chosen) {
     show(
@@ -282,8 +283,9 @@ async function openGrant(grant: GrantRecord, assignmentId?: string): Promise<voi
     shown = grant.key;
     return;
   }
-  const back =
-    assignments.length > 1
+  const back = reviews(grant)
+    ? h('button', { type: 'button', class: 'button small', on: { click: () => void openGrant(grant) } }, 'Review queue')
+    : assignments.length > 1
       ? h('button', { type: 'button', class: 'button small', on: { click: () => void openGrant(grant) } }, 'All assignments')
       : null;
   const writer = await writerFor(grant, chosen.brief);
@@ -308,12 +310,65 @@ function writerFor(grant: GrantRecord, brief: Brief): Promise<WriterView> {
   }
 }
 
+/** What every screen of a link shows: until when the link works, its removal, and a banner once it has ended. */
+function grantFrame(grant: GrantRecord): { footer: HTMLElement; banner: HTMLElement | null } {
+  const ended = grant.claim.expiresAt <= Date.now();
+  const footer = h(
+    'footer',
+    { class: 'grant-footer' },
+    h(
+      'p',
+      { class: 'muted small' },
+      ended
+        ? `This link ended on ${formatDate(grant.claim.expiresAt)}.`
+        : `This link works in this browser until ${formatDate(grant.claim.expiresAt)}.`
+    ),
+    h('button', { type: 'button', class: 'button small danger', on: { click: () => void removeGrant(grant) } }, 'Remove from this browser')
+  );
+  const banner = ended
+    ? h(
+        'div',
+        { class: 'banner warning', role: 'alert' },
+        reviews(grant)
+          ? 'This link has ended: nothing more can be sent with it. What you reviewed can still be read here.'
+          : 'This link has ended: nothing more can be sent with it. Copies of what was sent can still be downloaded.'
+      )
+    : null;
+  return { footer, banner };
+}
+
+/** One revision in an Editor's review queue, compared and ready to decide. */
+async function openReview(grant: GrantRecord, submissionId: string): Promise<void> {
+  const nav = begin();
+  shown = grant.key;
+  if (!(await get('grants', grant.key))) {
+    if (current(nav)) show(card('Removed', 'This link was removed from this browser. Nothing of it is left here.'));
+    return;
+  }
+  const detail = await reviewDetail(client, grant, submissionId, {
+    open: (id) => void openReview(grant, id),
+    back: () => void openGrant(grant)
+  });
+  if (!current(nav)) {
+    detail?.dispose();
+    return;
+  }
+  if (!detail) return void openGrant(grant);
+  const { footer, banner } = grantFrame(grant);
+  show(banner, detail.element, footer);
+  view = detail;
+  shown = grant.key;
+  window.scrollTo(0, 0);
+}
+
 async function removeGrant(grant: GrantRecord): Promise<void> {
   // Taken before asking, so a link opened while the question is up is not replaced by what follows.
   const nav = begin();
   const confirmed = await confirmDialog(
     'Remove this link from this browser?',
-    'Drafts, photos and the encrypted copies of what was sent are deleted from this browser. What was already sent stays with the site owner. The link cannot be opened again anywhere: ask the site owner for a new one to write more.',
+    reviews(grant)
+      ? 'Drafts, photos, the encrypted copies of what was sent and every submission opened here for review are deleted from this browser. Decisions already sent stay with the site owner. The link cannot be opened again anywhere: ask the site owner for a new one.'
+      : 'Drafts, photos and the encrypted copies of what was sent are deleted from this browser. What was already sent stays with the site owner. The link cannot be opened again anywhere: ask the site owner for a new one to write more.',
     'Remove',
     true
   );
@@ -364,6 +419,9 @@ async function sync(): Promise<void> {
       for (const record of waiting) await send(client, s.grant, record);
       await refreshDelivery(client, s.grant);
       await refreshDecisions(client, s.grant);
+      // An Editor's decisions not yet taken by the mailbox go first, then the queue is read for what is new.
+      await sendWaitingDecisions(client, s.grant);
+      await refreshReviews(client, s.grant);
     }
     if (syncing === s) await view?.refresh();
   } catch (error) {
