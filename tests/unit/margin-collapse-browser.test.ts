@@ -145,6 +145,12 @@ describe.skipIf(!browserInstalled)('vertical margins that collapse into a larger
         `<style>#sel::scroll-marker-group{display:block;height:24px;margin:0 0 -36px}#sel>div::scroll-marker{content:'';width:8px;height:8px}</style><main style="display:flow-root"><h2 style="margin:0 0 40px">H</h2><div id="sel" style="overflow:auto;height:60px;margin-top:12px;scroll-marker-group:before"><div style="height:100px">a</div></div></main>`
       )
     ).toBeNull();
+    // So are its scroll buttons.
+    expect(
+      await read(
+        `<style>#sel::scroll-button(inline-end){content:'>';display:block;height:24px;padding:0;border:0;margin:-36px 0 0}</style><main style="display:flow-root"><div id="sel" style="overflow-x:auto;white-space:nowrap;height:40px;margin-bottom:12px"><span style="display:inline-block;width:2000px">a</span></div><h2 style="margin:40px 0 0">H</h2></main>`
+      )
+    ).toBeNull();
     // A fieldset's legend sits apart from the content beside it, which scrolls on its own.
     expect(
       await read(
@@ -390,11 +396,13 @@ describe.skipIf(!browserInstalled)('vertical margins that collapse into a larger
     expect((await between(''))?.bottom).toMatchObject({ px: 40, relation: 'below' });
   });
 
-  it('reads past text set as an element’s own content, which does not replace it', async () => {
-    const r = await read(
-      `<main style="display:flow-root"><div style="height:20px"></div><section style="margin-top:40px"><div id="sel" style="margin-top:12px;content:'note'"><h2 style="margin-top:80px">x</h2></div></section></main>`
-    );
-    expect(r?.top).toEqual({ px: 80, side: 'top', relation: 'child' });
+  it('reads past text or a counter set as an element’s own content, which does not replace it', async () => {
+    for (const content of [`'note'`, 'counter(step)']) {
+      const r = await read(
+        `<main style="display:flow-root"><div style="height:20px"></div><section style="margin-top:40px"><div id="sel" style="margin-top:12px;content:${content}"><h2 style="margin-top:80px">x</h2></div></section></main>`
+      );
+      expect(r?.top).toEqual({ px: 80, side: 'top', relation: 'child' });
+    }
   });
 
   it('reads into a list item that draws no marker, and past a cleared parent’s padding to its own children', async () => {

@@ -93,9 +93,11 @@ function reader() {
       let s = styles.get(el);
       if (!s) {
         styles.set(el, (s = getComputedStyle(el)));
-        // Margin trimming takes margins away though the computed margins still say them, and a scroll marker group is
-        // a box the page never shows the walk: it says nothing near either.
-        if ((s.marginTrim && s.marginTrim !== 'none') || (s.scrollMarkerGroup && s.scrollMarkerGroup !== 'none')) r.unknown = true;
+        // Margin trimming takes margins away though the computed margins still say them, and a carousel's scroll
+        // marker group and buttons are boxes the page never shows the walk: it says nothing near any of them.
+        const trims = s.marginTrim && s.marginTrim !== 'none';
+        const markers = s.scrollMarkerGroup && s.scrollMarkerGroup !== 'none';
+        if (trims || markers || drawsScrollButtons(el, s)) r.unknown = true;
       }
       return s;
     },
@@ -129,8 +131,18 @@ function layoutParent(r, el) {
   return p;
 }
 
-/** A content value that may replace the element itself with an image: anything but none, normal or plain text. */
-const replacing = (c) => !!c && c !== 'normal' && c !== 'none' && !/^"/.test(c);
+/** A content value that may replace the element itself with an image: any image function in it (text, counters and
+ *  attributes leave the element as it is). */
+const replacing = (c) => !!c && /(url|image|image-set|gradient|cross-fade|element|paint)\(/i.test(c);
+/** The buttons a scroller may draw beside itself, laid out in the flow where the walk cannot see them. */
+const SCROLL_BUTTONS = ['block-start', 'block-end', 'inline-start', 'inline-end'];
+function drawsScrollButtons(el, s) {
+  if (/^(visible|clip)$/.test(s.overflowX) && /^(visible|clip)$/.test(s.overflowY)) return false;
+  return SCROLL_BUTTONS.some((b) => {
+    const c = getComputedStyle(el, `::scroll-button(${b})`).content;
+    return !!c && c !== 'none' && c !== 'normal';
+  });
+}
 
 /** Whether a box's margins meet its children's, as far as what it is goes: no new block formatting context. */
 function sharesContext(r, el) {
