@@ -13,7 +13,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { redirectRecords } from '@shared/redirects';
-import { readStaticSite, decodePage, firstHeading, pageFiles, pageParts } from '../../src/main/posts-import/static-site';
+import { readStaticSite, decodePage, firstHeading, pageFiles, pageParts, stylesheetRefs } from '../../src/main/posts-import/static-site';
 import { importedPageId, planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
 import { postImportPreview } from '../../src/main/posts-import/preview';
 import { importedFolderId } from '../../src/main/posts-import/source';
@@ -203,6 +203,15 @@ describe('reading a plain static website (#4562)', () => {
     expect(pageParts('<script data-x="a<b">const m = "<main>Hidden</main>";</script><main><p>Shown</p></main>').body).toBe('<p>Shown</p>');
     expect(pageFiles('<script data-when="a>b" src="js/app.js"></script>').scripts).toEqual(['js/app.js']);
     expect(firstHeading('<h1 title="1 > 0">One</h1><h1>Two</h1>')).toBe('One');
+    // A quote not after `=` is a letter of its value; and a tag's text in a quoted value is no tag.
+    expect(pageParts("<template title=it's><main>Hidden</main></template><main><p>Shown</p></main>").body).toBe('<p>Shown</p>');
+    expect(pageParts('<body><nav><a title="<nav>">Menu</a></nav><p>Text</p></body>').body).toBe('<p>Text</p>');
+    expect(pageParts('<body><p title="<script>">Text</p><p>More</p></body>').body).toBe('<p title="<script>">Text</p><p>More</p>');
+    expect(pageParts('<a title="<main>">Skip</a><main><p>Shown</p></main>').body).toBe('<p>Shown</p>');
+    expect(pageParts('<body><img alt="<template>"><p>Text</p></body>').body).toBe('<img alt="<template>"><p>Text</p>');
+    // Two navigation bars both go; one never closed stays.
+    expect(pageParts('<body><nav>A</nav><p>Text</p><nav>B</nav></body>').body).toBe('<p>Text</p>');
+    expect(stylesheetRefs('a { background: url( "x.png" ) } b { background: url(y.png) }').urls).toEqual(['x.png', 'y.png']);
     // Templates nested deep, and a page of tags never closed, are read in about the time their length takes.
     const deep = `${'<template>'.repeat(20000)}x${'</template>'.repeat(20000)}<main><p>Shown</p></main>`;
     const started = performance.now();
@@ -213,6 +222,8 @@ describe('reading a plain static website (#4562)', () => {
       pageFiles(page);
       firstHeading(page);
     }
+    stylesheetRefs(`url(${' '.repeat(200000)}`);
+    stylesheetRefs('url('.repeat(200000));
     expect(performance.now() - started).toBeLessThan(3000);
     // In a folder too, `index.html` is its page before `index.htm`.
     const nested = mkdtempSync(join(scratch, 'nested-'));

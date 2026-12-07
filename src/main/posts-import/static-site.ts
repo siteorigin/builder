@@ -107,26 +107,55 @@ function attributes(tag: string): Record<string, string> {
 
 /**
  * The end of a tag's name in a regular expression: a space, `/` or `>` (a custom element's `<main-nav>` or `<script-x>`
- * is another element), then its attributes to its `>`, a quoted value holding `<` or `>` (`x-if="a < b"`) included. An
- * unquoted `<` ends the search, and each part can be read only one way, so a page of tags never closed takes no longer
- * to read than its length.
+ * is another element), then its attributes to its `>`. A value quoted after its `=` may hold `<` or `>` (`x-if="a < b"`);
+ * a quote anywhere else is a letter of its value (`title=it's`), as a browser reads them. An unquoted `<` ends the
+ * search, and each part can be read only one way, so a page of tags never closed takes no longer to read than its
+ * length.
  */
-const TAG_END = `(?=[\\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>`;
-const tagPattern = (tag: string, flags: string) => new RegExp(`<${tag}${TAG_END}`, flags);
+const TAG_END = `(?=[\\s/>])(?:[^<>=]|=\\s*"[^"]*"|=\\s*'[^']*'|=(?!\\s*["']))*>`;
+/** Any whole tag, opening or closing, with its name. */
+const ANY_TAG = new RegExp(`<(/?)([a-z][\\w:-]*)${TAG_END}`, 'gi');
 
-/** The part of `html` between the first `<tag …>` and the `</tag>` after it, or null when it has none. */
-function inside(html: string, tag: string, last = false): string | null {
-  const open = tagPattern(tag, 'i').exec(html);
-  if (!open) return null;
-  const from = open.index + open[0].length;
-  const rest = html.slice(from);
-  const closes = [...rest.matchAll(new RegExp(`</${tag}\\s*>`, 'gi'))];
-  const close = last ? closes.at(-1) : closes[0];
-  return close ? rest.slice(0, close.index) : rest;
+/** A tag as the page has it. */
+interface Tag {
+  close: boolean;
+  name: string;
+  at: number;
+  end: number;
+  text: string;
 }
 
-const HIDDEN = new RegExp(`<!--[^]*?(?:-->|$)|(<(script|style|noscript)${TAG_END})[^]*?(?:</\\2\\s*>|$)`, 'gi');
-const SCRIPTS = new RegExp(`<!--[^]*?(?:-->|$)|(<(script)${TAG_END})[^]*?(?:</\\2\\s*>|$)`, 'gi');
+/**
+ * The tags of `html` in order, each read whole from its `<` to its own `>`, so what a quoted value holds
+ * (`title="<nav>"`) is never a tag of its own.
+ */
+function* tagsOf(html: string): Generator<Tag> {
+  for (const m of html.matchAll(ANY_TAG))
+    yield { close: !!m[1], name: m[2].toLowerCase(), at: m.index, end: m.index + m[0].length, text: m[0] };
+}
+
+/** The part of `html` between the first `<tag …>` and the `</tag>` after it (the last with `last`), or null when it has none. */
+function inside(html: string, tag: string, last = false): string | null {
+  let from = -1;
+  let close = -1;
+  for (const t of tagsOf(html)) {
+    if (t.name !== tag) continue;
+    if (from < 0) {
+      if (!t.close) from = t.end;
+    } else if (t.close) {
+      close = t.at;
+      if (!last) break;
+    }
+  }
+  if (from < 0) return null;
+  return close < 0 ? html.slice(from) : html.slice(from, close);
+}
+
+/** A comment, an element whose text is no markup (each to its close, or the end), or any other tag, whole. */
+const hiding = (elements: string) =>
+  new RegExp(`<!--[^]*?(?:-->|$)|(<(${elements})${TAG_END})[^]*?(?:</\\2\\s*>|$)|<\\/?[a-z][\\w:-]*${TAG_END}`, 'gi');
+const HIDDEN = hiding('script|style|noscript');
+const SCRIPTS = hiding('script|style');
 
 /**
  * `text` less each outermost `<tag>` element and all it holds, counting how deep each tag is, in one pass. One never
@@ -137,13 +166,14 @@ function withoutElements(text: string, tag: string, unclosed: 'drop' | 'keep'): 
   let depth = 0;
   let from = 0;
   let opened = 0;
-  for (const m of text.matchAll(tagPattern(`(/?)${tag}`, 'gi'))) {
-    if (!m[1]) {
+  for (const t of tagsOf(text)) {
+    if (t.name !== tag) continue;
+    if (!t.close) {
       if (depth++ === 0) {
-        out += text.slice(from, m.index);
-        opened = m.index;
+        out += text.slice(from, t.at);
+        opened = t.at;
       }
-    } else if (depth > 0 && --depth === 0) from = m.index + m[0].length;
+    } else if (depth > 0 && --depth === 0) from = t.end;
   }
   if (!depth) return out + text.slice(from);
   return unclosed === 'drop' ? out : out + text.slice(opened);
@@ -151,22 +181,27 @@ function withoutElements(text: string, tag: string, unclosed: 'drop' | 'keep'): 
 
 /** The text of a page's first `<h1>`, or undefined when it has none, or none closed. */
 export function firstHeading(body: string): string | undefined {
-  const open = tagPattern('h1', 'i').exec(body);
-  if (!open) return undefined;
-  const rest = body.slice(open.index + open[0].length);
-  const close = /<\/h1\s*>/i.exec(rest);
-  return close ? rest.slice(0, close.index) : undefined;
+  let from = -1;
+  for (const t of tagsOf(body)) {
+    if (t.name !== 'h1') continue;
+    if (from < 0) {
+      if (!t.close) from = t.end;
+    } else if (t.close) return body.slice(from, t.at);
+  }
+  return undefined;
 }
 
 /**
- * A page's markup less what is never its own markup: its comments and the text of its scripts, read from the start as a
- * browser does (a script's string holding `<!--` hides nothing, and a comment holding `<script>` is no script), each to
- * its end or the page's. With `all`, its styles, templates (each whole, however they nest) and what shows only without
- * scripts go too, so a script's string or a template holding `<main>` is none of the page's text; without it, a
- * script's own tag is kept, for the file it names.
+ * A page's markup less what is never its own markup: its comments and the text of its scripts and styles, read from the
+ * start as a browser does (a script's string holding `<!--` hides nothing, a comment holding `<script>` is no script,
+ * nor is a quoted value holding one), each to its end or the page's. With `all`, its templates (each whole, however they
+ * nest) and what shows only without scripts go too, so a script's string or a template holding `<main>` is none of the
+ * page's text; without it, a script's own tag is kept, for the file it names.
  */
 function ownMarkup(html: string, all: boolean): string {
-  const text = html.replace(all ? HIDDEN : SCRIPTS, (_m, open: string | undefined, tag: string | undefined) => (!all && tag ? open! : ''));
+  const text = html.replace(all ? HIDDEN : SCRIPTS, (m: string, open: string | undefined, tag: string | undefined) =>
+    tag ? (!all && tag.toLowerCase() === 'script' ? open! : '') : m.startsWith('<!--') ? '' : m
+  );
   // Templates nest: each goes whole, and one never closed hides the rest, as it does in a browser.
   return all ? withoutElements(text, 'template', 'drop') : text;
 }
@@ -179,8 +214,9 @@ export function pageParts(html: string): { title: string; description: string; b
   const title = htmlToPlain(inside(head || text, 'title') ?? '', { autop: false });
   let description = '';
   let refresh: string | null = null;
-  for (const m of (head || text).matchAll(tagPattern('meta', 'gi'))) {
-    const a = attributes(m[0]);
+  for (const t of tagsOf(head || text)) {
+    if (t.close || t.name !== 'meta') continue;
+    const a = attributes(t.text);
     if ((a.name ?? '').toLowerCase() === 'description' && !description) description = a.content?.replace(/\s+/g, ' ').trim() ?? '';
     if ((a['http-equiv'] ?? '').toLowerCase() === 'refresh') {
       const to = /url\s*=\s*['"]?([^'"]+)/i.exec(a.content ?? '')?.[1]?.trim();
@@ -199,20 +235,19 @@ export function pageParts(html: string): { title: string; description: string; b
  * address it reads every other one from (`<base href>`), when it sets one.
  */
 export function pageFiles(html: string): { stylesheets: string[]; scripts: string[]; base: string | null } {
-  const text = ownMarkup(html, false);
   const stylesheets: string[] = [];
   const scripts: string[] = [];
-  const baseTag = tagPattern('base', 'i').exec(text);
-  const base = baseTag ? (attributes(baseTag[0]).href?.trim() ?? null) || null : null;
-  for (const m of text.matchAll(tagPattern('link', 'gi'))) {
-    const a = attributes(m[0]);
-    if ((a.rel ?? '').toLowerCase().split(/\s+/).includes('stylesheet') && a.href) stylesheets.push(a.href.trim());
+  let base: string | null | undefined;
+  for (const t of tagsOf(ownMarkup(html, false))) {
+    if (t.close) continue;
+    const a = t.name === 'base' || t.name === 'link' || t.name === 'script' ? attributes(t.text) : null;
+    if (!a) continue;
+    if (t.name === 'base' && base === undefined) base = a.href?.trim() || null;
+    else if (t.name === 'link' && (a.rel ?? '').toLowerCase().split(/\s+/).includes('stylesheet') && a.href)
+      stylesheets.push(a.href.trim());
+    else if (t.name === 'script' && a.src?.trim()) scripts.push(a.src.trim());
   }
-  for (const m of text.matchAll(tagPattern('script', 'gi'))) {
-    const src = attributes(m[0]).src?.trim();
-    if (src) scripts.push(src);
-  }
-  return { stylesheets, scripts, base };
+  return { stylesheets, scripts, base: base ?? null };
 }
 
 /**
@@ -231,13 +266,14 @@ function within(dir: string[], ref: string): string[] | null {
 const isLocal = (ref: string) => !!ref && !/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(ref.trim());
 
 /** What a stylesheet uses: the stylesheets it imports, and the files its `url()`s name, as written. */
-function stylesheetRefs(css: string): { imports: string[]; urls: string[] } {
+export function stylesheetRefs(css: string): { imports: string[]; urls: string[] } {
   const text = css.replace(/\/\*[^]*?(?:\*\/|$)/g, '');
   const imports: string[] = [];
   for (const m of text.matchAll(/@import\s+(?:url\(\s*)?["']?([^"')\s;]+)/gi)) imports.push(m[1]);
   const urls: string[] = [];
-  // An address unquoted holds no `(`: `url(url(url(` is read in one pass, not once from each.
-  for (const m of text.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^()\s]*))\s*\)/gi)) {
+  // An address unquoted holds no `(`, and the spaces after one are read once: `url(url(url(` and `url(` before a run of
+  // spaces take no longer to read than their length.
+  for (const m of text.matchAll(/url\(\s*(?:"([^"]*)"\s*|'([^']*)'\s*|([^()\s]+)\s*)?\)/gi)) {
     const ref = (m[1] ?? m[2] ?? m[3] ?? '').trim();
     if (ref && !imports.includes(ref)) urls.push(ref);
   }
