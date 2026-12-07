@@ -1077,15 +1077,32 @@ export class MailboxStore {
   }
 
   /**
-   * Queue a submission its grant's bound device signed, sealed to exactly the owner and the reviewers its assignment
-   * names, with body frames matching its envelope (all checked by the caller). The same submission again is answered
-   * with its first receipt and counted once; the same ID with other content is refused.
-   *
-   * A submission with attachments is not queued yet: it opens an upload under `uploadId` (202), holding its room in the
-   * mailbox and its allowance in the hour, for its chunks to arrive and its commit to queue it (commitPlan). The same
-   * submission again while its upload is open is answered with the upload as it stands.
+   * Queue a submission with no attachments that its grant's bound device signed, sealed to exactly the owner and the
+   * reviewers its assignment names, with body frames matching its envelope (all checked by the caller). The same
+   * submission again is answered with its first receipt and counted once; the same ID with other content is refused.
    */
-  submit(proof: CheckedProof, submission: VerifiedSubmission, now: number, uploadId?: string): Outcome<Receipt | UploadStatus> {
+  submit(proof: CheckedProof, submission: VerifiedSubmission, now: number): Outcome<Receipt> {
+    if (submission.envelope.attachments.length > 0) throw new Error('A submission with attachments opens an upload.');
+    return this.admit(proof, submission, now, null) as Outcome<Receipt>;
+  }
+
+  /**
+   * A submission with attachments, checked as submit() checks one without: it is not queued yet, but opens an upload
+   * under `uploadId` (202), holding its room in the mailbox and its place in the hour while its chunks arrive and until
+   * its commit queues it (commitPlan). The same submission again is answered with its upload as it stands, or its
+   * receipt once it is queued; the same ID with other content is refused.
+   */
+  openUpload(proof: CheckedProof, submission: VerifiedSubmission, uploadId: string, now: number): Outcome<Receipt | UploadStatus> {
+    if (submission.envelope.attachments.length === 0) throw new Error('A submission with no attachments is queued at once.');
+    return this.admit(proof, submission, now, uploadId);
+  }
+
+  private admit(
+    proof: CheckedProof,
+    submission: VerifiedSubmission,
+    now: number,
+    uploadId: string | null
+  ): Outcome<Receipt | UploadStatus> {
     return this.tx<Receipt | UploadStatus>(now, () => {
       if (proof.kind !== 'device') return refuse(401, 'unauthenticated');
       const spent = this.spend(proof, now);
@@ -1098,8 +1115,7 @@ export class MailboxStore {
       const replay = checkReceipt(new Map(seen ? [[seen.message_id, seen.digest]] : []), context.submissionId, submission.digest);
       if (!replay.ok) return refuse(409, 'conflict');
       if (replay.retry) return done(200, this.receiptOf(seen!));
-      const attached = submission.envelope.attachments.length > 0;
-      if (attached) {
+      if (uploadId) {
         const open = this.row<UploadRow>('SELECT * FROM uploads WHERE submission_id = ?', context.submissionId);
         if (open) return open.digest === submission.digest ? done(202, this.uploadStatus(open)) : refuse(409, 'conflict');
       }
@@ -1116,8 +1132,7 @@ export class MailboxStore {
         writer: { grantId: grant.grant_id, generation: grant.generation, keyId: scope.keyId },
         assignment
       };
-      if (attached) {
-        if (!uploadId) throw new Error('A submission with attachments needs an upload ID.');
+      if (uploadId) {
         this.sql.exec(
           `INSERT INTO uploads (upload_id, submission_id, grant_id, generation, digest, envelope, body, cipher_bytes, reviewers, subject, began_at, expires_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

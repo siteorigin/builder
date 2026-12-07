@@ -29,8 +29,15 @@ export const STAGING_PREFIX = 'staging/';
 /** The prefix of a committed submission's attachments: its bucket's 30-day lifecycle rule applies. */
 export const COMMITTED_PREFIX = 'committed/';
 
+/** What the mailbox uses of an R2 bucket binding (R2Bucket), named here so the module needs no Workers types. */
+export interface R2BucketLike {
+  put(key: string, value: Uint8Array): Promise<unknown>;
+  get(key: string, options?: { range: { offset: number; length: number } }): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null>;
+  delete(keys: string[]): Promise<void>;
+}
+
 /** The mailbox's blob store on an R2 bucket binding. */
-export function r2BlobStore(bucket: R2Bucket): BlobStore {
+export function r2BlobStore(bucket: R2BucketLike): BlobStore {
   return {
     async put(key, bytes) {
       await bucket.put(key, bytes);

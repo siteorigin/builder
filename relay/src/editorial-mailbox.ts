@@ -361,13 +361,10 @@ export class EditorialMailbox extends DurableObject<Env> {
     if (!assignment || recipientsProblem(envelope, owner.encryptionKeyId, assignment)) return refuse(422, 'invalid_message');
     const frames = decodeFrames(data.body);
     if (!frames || !(await checkStreamFrames(envelope.body, frames))) return refuse(422, 'invalid_message');
-    return this.store.submit(
-      proof,
-      { envelope, digest: await submissionDigest(envelope), body: data.body, cipherBytes: submissionCipherBytes(envelope) },
-      Date.now(),
-      // Used only if it has attachments, as the upload's ID.
-      newId()
-    );
+    const verified = { envelope, digest: await submissionDigest(envelope), body: data.body, cipherBytes: submissionCipherBytes(envelope) };
+    return envelope.attachments.length > 0
+      ? this.store.openUpload(proof, verified, newId(), Date.now())
+      : this.store.submit(proof, verified, Date.now());
   }
 
   /** A review decision: signed by the owner, or by an Editor grant's bound device, as the request's own proof says. */

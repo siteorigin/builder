@@ -1,9 +1,15 @@
 import { DatabaseSync } from 'node:sqlite';
-import { beforeEach, describe, expect, it } from 'vitest';
-import { fromBase64Url, newId, randomBytes, toBase64Url } from '../../src/shared/editorial/bytes';
-import { decisionDigest, recipientKeyId, submissionDigest, type SealedSubmission } from '../../src/shared/editorial/envelope';
-import { MAX_MAILBOX_CIPHERTEXT_BYTES } from '../../src/shared/editorial/limits';
-import { CONSUMER_LEASE_MS, MAILBOX_CHALLENGE_MS, type Lease } from '../../src/shared/editorial/mailbox';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fromBase64Url, newId, randomBytes, toBase64Url, type Bytes } from '../../src/shared/editorial/bytes';
+import {
+  decisionDigest,
+  openSubmission,
+  recipientKeyId,
+  submissionDigest,
+  type SealedSubmission
+} from '../../src/shared/editorial/envelope';
+import { CHUNK_BYTES, MAX_MAILBOX_CIPHERTEXT_BYTES } from '../../src/shared/editorial/limits';
+import { CONSUMER_LEASE_MS, MAILBOX_CHALLENGE_MS, type Lease, type Receipt, type UploadStatus } from '../../src/shared/editorial/mailbox';
 import { signingKeyId } from '../../src/shared/editorial/signatures';
 import { submissionCipherBytes, type GrantRegistration, type SealedInvite } from '../../src/shared/editorial/wire';
 import {
@@ -15,8 +21,10 @@ import {
   type VerifiedDecision,
   type VerifiedSubmission
 } from '../../relay/src/mailbox-store';
+import { MemoryBlobStore } from '../../relay/src/blob-store';
+import { MailboxAttachments } from '../../relay/src/mailbox-attachments';
 import { DAY, makeWorld, NOW, type World } from './editorial-fixtures';
-import { claimFor, decisionAbout, frames64, lookupIdOf, newLink, writerSubmission } from './mailbox-fixtures';
+import { claimFor, decisionAbout, frames64, lookupIdOf, newLink, photoSubmission, writerSubmission } from './mailbox-fixtures';
 
 /**
  * The contributor mailbox's state machine (relay/src/mailbox-store.ts) on an in-memory SQLite database, with the clock
@@ -911,5 +919,422 @@ describe('decisions, counted and checked', () => {
     });
     expect(m.store.register(owner(m.store, T0 + 1), reissue.registration, reissue.sealed, 5000, T0 + 1)).toMatchObject({ status: 201 });
     expect(m.store.usage().cipherBytes).toBe(MAX_MAILBOX_CIPHERTEXT_BYTES - 10_100 + 5000);
+  });
+});
+
+/**
+ * A blob store in memory whose next read or writes a test can hold back until it lets them go, and whose writes it can
+ * make fail after a number of them, so the mailbox's interleavings with the bucket can be driven exactly.
+ */
+class SteppedBlobStore extends MemoryBlobStore {
+  private putGate: { wait: Promise<void>; open: () => void } | null = null;
+  private getGate: { wait: Promise<void>; open: () => void } | null = null;
+  /** Writes held back right now. */
+  heldPuts = 0;
+  /** Writes that succeed before every later one fails, or null for no limit. */
+  putsLeft: number | null = null;
+
+  private gate() {
+    let open = () => {};
+    const wait = new Promise<void>((resolve) => (open = resolve));
+    return { wait, open };
+  }
+
+  /** Hold every write until release() is called. */
+  holdPuts(): void {
+    this.putGate = this.gate();
+  }
+
+  /** Hold the next read alone until release() is called. */
+  holdNextGet(): void {
+    this.getGate = this.gate();
+  }
+
+  release(): void {
+    this.putGate?.open();
+    this.getGate?.open();
+    this.putGate = null;
+    this.getGate = null;
+  }
+
+  override async put(key: string, bytes: Uint8Array): Promise<void> {
+    if (this.putGate) {
+      this.heldPuts++;
+      await this.putGate.wait;
+      this.heldPuts--;
+    }
+    if (this.putsLeft !== null && this.putsLeft-- <= 0) throw new Error('The blob store is unavailable.');
+    return super.put(key, bytes);
+  }
+
+  override async get(key: string, range?: { offset: number; length: number }): Promise<Uint8Array | null> {
+    const gate = this.getGate;
+    if (gate) {
+      // Only the first read after holdNextGet() waits; it reads what the store holds once it is let go.
+      this.getGate = { wait: Promise.resolve(), open: gate.open };
+      await gate.wait;
+      this.getGate = null;
+    }
+    return super.get(key, range);
+  }
+}
+
+describe('attachments', () => {
+  let m: Mailbox;
+  let blobs: SteppedBlobStore;
+  let clock: number;
+  let attachments: MailboxAttachments;
+  beforeEach(async () => {
+    m = await mailbox();
+    await enrol(m, 'writer');
+    await enrol(m, 'editor');
+    blobs = new SteppedBlobStore();
+    clock = T0;
+    attachments = new MailboxAttachments(m.store, blobs, () => clock);
+  });
+
+  const writer = () => device(m.store, m.world.writer.scope, m.world.writer.device.publicKey, clock);
+  const editor = () => device(m.store, m.world.editor.scope, m.world.editor.device.publicKey, clock);
+
+  type Upload = Awaited<ReturnType<typeof open>>;
+
+  /** Open an upload for PNG photos of these sizes: by default one of two chunks and one of one. */
+  async function open(sizes: readonly number[] = [CHUNK_BYTES + 1000, 2000]) {
+    const { sealed, photos } = await photoSubmission(m.world, clock, sizes);
+    const submission = await verified(sealed);
+    const opened = m.store.openUpload(await writer(), submission, newId(), clock);
+    expect(opened).toMatchObject({ ok: true, status: 202 });
+    const status = body(opened) as UploadStatus;
+    return { sealed, photos, submission, status, ref: { submissionId: status.submissionId, uploadId: status.uploadId } };
+  }
+
+  const attachmentId = (u: Upload, attachment: number) => u.sealed.envelope.attachments[attachment].attachmentId;
+
+  async function send(u: Upload, attachment: number, index: number, frame: Bytes = u.sealed.attachments[attachment][index]) {
+    return attachments.putChunk(await writer(), { ...u.ref, attachmentId: attachmentId(u, attachment), index }, frame);
+  }
+
+  async function sendAll(u: Upload) {
+    for (const [a, frames] of u.sealed.attachments.entries())
+      for (let i = 0; i < frames.length; i++) expect((await send(u, a, i)).status).toBe(200);
+  }
+
+  const commit = async (u: Upload) => attachments.commit(await writer(), u.ref);
+
+  /** Every chunk of every attachment of the submission at `seq`, as the owner reads them. */
+  async function readAll(seq: number, envelope: SealedSubmission['envelope']): Promise<Bytes[][]> {
+    const out: Bytes[][] = [];
+    for (const a of envelope.attachments) {
+      const frames: Bytes[] = [];
+      for (let index = 0; index < a.totalChunks; index++) {
+        const read = await attachments.readChunk(owner(m.store, clock), 'inbox', seq, { attachmentId: a.attachmentId, index });
+        frames.push(fromBase64Url(body(read).frame)!);
+      }
+      out.push(frames);
+    }
+    return out;
+  }
+
+  it('opens an upload for a submission with attachments, its whole room reserved before any chunk is written', async () => {
+    const u = await open();
+    expect(u.status).toEqual({
+      submissionId: u.sealed.envelope.context.submissionId,
+      uploadId: expect.any(String),
+      expiresAt: T0 + HOUR,
+      missing: [
+        { attachmentId: attachmentId(u, 0), indices: [0, 1] },
+        { attachmentId: attachmentId(u, 1), indices: [0] }
+      ]
+    });
+    expect(m.store.usage()).toEqual({ cipherBytes: u.submission.cipherBytes, pendingSubmissions: 1, grants: 2 });
+    // Nothing is written yet, and nothing reaches the owner or an Editor until the upload is committed.
+    expect(blobs.keys()).toEqual([]);
+    expect(body(m.store.list(owner(m.store, clock), 'inbox', 0, undefined, clock)).items).toEqual([]);
+    expect(body(m.store.list(await editor(), 'review', 0, undefined, clock)).items).toEqual([]);
+    // The same submission again is answered with its upload as it stands; another under its ID is refused.
+    expect(m.store.openUpload(await writer(), u.submission, newId(), clock)).toEqual({ ok: true, status: 202, body: u.status });
+    expect(m.store.openUpload(await writer(), { ...u.submission, digest: digest() }, newId(), clock)).toMatchObject({
+      status: 409,
+      error: 'conflict'
+    });
+    // One that does not fit beside it is refused whole, before any of it is sent.
+    const big = another(u.submission, MAX_MAILBOX_CIPHERTEXT_BYTES - u.submission.cipherBytes + 1);
+    expect(m.store.openUpload(await writer(), big, newId(), clock)).toMatchObject({
+      status: 409,
+      error: 'quota_exceeded',
+      limit: 'ciphertext'
+    });
+  });
+
+  it('writes each chunk under staging/ under a key of its own, checked against the envelope, and never replaces one', async () => {
+    const u = await open();
+    expect(await send(u, 0, 0)).toMatchObject({
+      ok: true,
+      status: 200,
+      body: {
+        missing: [
+          { attachmentId: attachmentId(u, 0), indices: [1] },
+          { attachmentId: attachmentId(u, 1), indices: [0] }
+        ]
+      }
+    });
+    expect(blobs.keys()).toEqual([expect.stringMatching(new RegExp(`^staging/mailbox/${u.ref.uploadId}/0/0/[A-Za-z0-9_-]{22}$`))]);
+    // The same chunk again is answered as stored; other bytes in its place are refused. Neither is written.
+    expect((await send(u, 0, 0)).status).toBe(200);
+    const other = Uint8Array.from(u.sealed.attachments[0][0]);
+    other[5] ^= 1;
+    expect(await send(u, 0, 0, other)).toMatchObject({ status: 409, error: 'conflict' });
+    expect(blobs.keys()).toHaveLength(1);
+    // A chunk the envelope does not describe, or not its size, is refused, as is a request for another upload.
+    expect(await send(u, 0, 2, u.sealed.attachments[0][1])).toMatchObject({ status: 422, error: 'invalid_message' });
+    expect(await send(u, 1, 0, u.sealed.attachments[0][1])).toMatchObject({ status: 422, error: 'invalid_message' });
+    const elsewhere = { ...u.ref, uploadId: newId(), attachmentId: attachmentId(u, 0), index: 1 };
+    expect(await attachments.putChunk(await writer(), elsewhere, u.sealed.attachments[0][1])).toMatchObject({ status: 404 });
+    // An Editor's device cannot send its chunks.
+    const asEditor = { ...u.ref, attachmentId: attachmentId(u, 0), index: 1 };
+    expect(await attachments.putChunk(await editor(), asEditor, u.sealed.attachments[0][1])).toMatchObject({ status: 404 });
+    expect(blobs.keys()).toHaveLength(1);
+  });
+
+  it('commits once every chunk is in, each attachment as one object, and only then queues the submission for its readers', async () => {
+    const u = await open();
+    await send(u, 0, 0);
+    expect(await commit(u)).toMatchObject({ status: 409, error: 'upload_incomplete' });
+    await sendAll(u);
+    clock += 1000;
+    const committed = await commit(u);
+    expect(committed).toMatchObject({
+      ok: true,
+      status: 201,
+      body: { kind: 'submission', messageId: u.ref.submissionId, acceptedAt: T0 + 1000, expiresAt: T0 + 1000 + 30 * DAY }
+    });
+    const receipt = body(committed);
+    expect(await commit(u)).toEqual({ ok: true, status: 200, body: receipt });
+    expect(m.store.openUpload(await writer(), u.submission, newId(), clock)).toEqual({ ok: true, status: 200, body: receipt });
+    // The upload's room is the submission's now, and its chunks are deleted.
+    expect(m.store.usage()).toEqual({ cipherBytes: u.submission.cipherBytes, pendingSubmissions: 1, grants: 2 });
+    await attachments.drain();
+    expect(blobs.keys('staging/')).toEqual([]);
+    expect(blobs.keys('committed/')).toEqual(
+      [0, 1].map((i) => expect.stringMatching(new RegExp(`^committed/mailbox/${u.ref.uploadId}/[A-Za-z0-9_-]{22}/${i}$`)))
+    );
+    expect(body(m.store.list(owner(m.store, clock), 'inbox', 0, undefined, clock)).items).toEqual([receipt]);
+
+    // The owner reads every chunk back and opens the photos the writer attached.
+    const message = body(m.store.fetch(owner(m.store, clock), 'inbox', receipt.seq, clock));
+    const frames = await readAll(receipt.seq, u.sealed.envelope);
+    expect(frames).toEqual(u.sealed.attachments);
+    const opened = await openSubmission(
+      { envelope: message.envelope, body: message.body.map((f) => fromBase64Url(f)!), attachments: frames },
+      {
+        mailboxId: m.world.mailboxId,
+        grant: m.world.writer.scope,
+        deviceKey: m.world.writer.device.publicKey,
+        ownerKeyId: (m.world.owner.reader.recipient as { keyId: string }).keyId,
+        brief: m.world.brief
+      },
+      m.world.owner.reader
+    );
+    if (!opened.ok) throw new Error(opened.error);
+    expect(opened.value.attachments.map((a) => a.bytes)).toEqual(u.photos.map((p) => p.bytes));
+    // The Editor it names reads them too, while it waits for the owner; the writer does not.
+    const place = { attachmentId: attachmentId(u, 1), index: 0 };
+    expect(body(await attachments.readChunk(await editor(), 'review', receipt.seq, place)).frame).toBe(
+      toBase64Url(u.sealed.attachments[1][0])
+    );
+    expect(await attachments.readChunk(await writer(), 'review', receipt.seq, place)).toMatchObject({ status: 403 });
+    expect(await attachments.readChunk(owner(m.store, clock), 'inbox', receipt.seq, { ...place, index: 1 })).toMatchObject({
+      status: 404
+    });
+  });
+
+  it('lets go of chunks that are not what arrived, or together not what the writer signed, for the writer to send again', async () => {
+    const u = await open();
+    await sendAll(u);
+    // One chunk is lost from the bucket and another is changed in it.
+    const staged = blobs.keys('staging/');
+    blobs.objects.delete(staged[0]);
+    blobs.objects.get(staged[2])![3] ^= 1;
+    expect(await commit(u)).toMatchObject({ status: 409, error: 'upload_incomplete' });
+    expect(m.store.openUpload(await writer(), u.submission, newId(), clock)).toMatchObject({
+      status: 202,
+      body: {
+        missing: [
+          { attachmentId: attachmentId(u, 0), indices: [0] },
+          { attachmentId: attachmentId(u, 1), indices: [0] }
+        ]
+      }
+    });
+    await send(u, 0, 0);
+    await send(u, 1, 0);
+    expect((await commit(u)).status).toBe(201);
+
+    // Chunks each stored as they arrived, but in each other's places: the envelope cannot say which is wrong, so the
+    // whole attachment is sent again.
+    const v = await open([2 * CHUNK_BYTES + 10]);
+    const [first, second, third] = v.sealed.attachments[0];
+    await send(v, 0, 0, second);
+    await send(v, 0, 1, first);
+    await send(v, 0, 2, third);
+    expect(await commit(v)).toMatchObject({ status: 409, error: 'upload_incomplete' });
+    expect(m.store.openUpload(await writer(), v.submission, newId(), clock)).toMatchObject({
+      body: { missing: [{ attachmentId: attachmentId(v, 0), indices: [0, 1, 2] }] }
+    });
+    await sendAll(v);
+    expect((await commit(v)).status).toBe(201);
+    await attachments.drain();
+    expect(blobs.keys('staging/')).toEqual([]);
+    expect(blobs.keys('committed/')).toHaveLength(3);
+  });
+
+  it('leaves the upload as it was when a commit is cut short, and deletes whatever that commit wrote', async () => {
+    const u = await open();
+    await sendAll(u);
+    // The bucket takes the first attachment and fails on the second.
+    blobs.putsLeft = 1;
+    expect(await commit(u)).toEqual({ ok: false, status: 503, error: 'storage_unavailable', retryAfter: 5 });
+    expect(blobs.keys('committed/')).toHaveLength(1);
+    expect(body(m.store.list(owner(m.store, clock), 'inbox', 0, undefined, clock)).items).toEqual([]);
+    await attachments.drain();
+    expect(blobs.keys('committed/')).toEqual([]);
+    expect(blobs.keys('staging/')).toHaveLength(3);
+    blobs.putsLeft = null;
+    const committed = await commit(u);
+    expect(committed.status).toBe(201);
+    await attachments.drain();
+    expect(blobs.keys('committed/')).toHaveLength(2);
+    expect(blobs.keys('staging/')).toEqual([]);
+  });
+
+  it('queues a submission once when two commits race, and deletes the loser’s objects', async () => {
+    const u = await open();
+    await sendAll(u);
+    const [a, b] = await Promise.all([commit(u), commit(u)]);
+    expect([a.status, b.status].sort()).toEqual([200, 201]);
+    expect(body(a)).toEqual(body(b));
+    await attachments.drain();
+    expect(blobs.keys('committed/')).toHaveLength(2);
+    expect(blobs.keys('staging/')).toEqual([]);
+
+    // A commit still reading when the other finished and its chunks were deleted answers with the receipt too.
+    const v = await open();
+    await sendAll(v);
+    blobs.holdNextGet();
+    const late = commit(v);
+    await vi.waitFor(() => expect(m.store.usage().pendingSubmissions).toBe(2));
+    const first = await commit(v);
+    expect(first.status).toBe(201);
+    await attachments.drain();
+    blobs.release();
+    expect(await late).toEqual({ ok: true, status: 200, body: body(first) });
+  });
+
+  it('lets an upload go an hour after it opened: its room is freed, its chunks deleted, and its commit refused', async () => {
+    const u = await open();
+    await send(u, 0, 0);
+    clock = T0 + HOUR - 1;
+    m.store.expireDue(clock);
+    expect(m.store.usage().pendingSubmissions).toBe(1);
+    expect(m.store.nextDeadline()).toBe(T0 + HOUR);
+    clock = T0 + HOUR;
+    m.store.expireDue(clock);
+    expect(m.store.usage()).toEqual({ cipherBytes: 0, pendingSubmissions: 0, grants: 2 });
+    await attachments.drain();
+    expect(blobs.keys()).toEqual([]);
+    expect(await commit(u)).toMatchObject({ status: 404, error: 'not_found' });
+    expect(await send(u, 0, 1)).toMatchObject({ status: 404, error: 'not_found' });
+  });
+
+  it('counts an upload in its grant’s hour however it ends, so a reissue frees no allowance', async () => {
+    const u = await open();
+    for (let i = 1; i < 10; i++) expect(m.store.openUpload(await writer(), another(u.submission), newId(), clock).status).toBe(202);
+    expect(m.store.usage().pendingSubmissions).toBe(10);
+    // The owner reissues the writer's grant: its open uploads go, and their room with them.
+    clock += 1000;
+    const scope = { ...m.world.writer.scope, generation: 2 };
+    const link = await newLink(m.world, { ...m.world.writer.invitation, grant: { ...m.world.writer.invitation.grant, scope } });
+    body(m.store.register(owner(m.store, clock), link.registration, link.sealed, inviteBytes(link.sealed), clock));
+    expect(m.store.usage()).toMatchObject({ cipherBytes: inviteBytes(link.sealed), pendingSubmissions: 0 });
+    const lookupId = await lookupIdOf(link.fragment, m.world.mailboxId);
+    const signed = await claimFor(link.fragment, body(m.store.claimChallenge(lookupId, nonce(), clock)), m.world.writer.device);
+    body(m.store.claim(signed, await signingKeyId(m.world.writer.device.publicKey), clock));
+    // The grant's next message, under its new generation, is still the hour's eleventh.
+    const next = another(u.submission);
+    next.envelope = { ...next.envelope, context: { ...next.envelope.context, generation: 2 } };
+    const proof = await device(m.store, { grantId: scope.grantId, generation: 2 }, m.world.writer.device.publicKey, clock);
+    expect(m.store.openUpload(proof, next, newId(), clock)).toMatchObject({ status: 429, error: 'rate_limited', limit: 'grant' });
+    await attachments.drain();
+    expect(blobs.keys()).toEqual([]);
+  });
+
+  it('deletes what the owner acknowledges at once, and keeps retrying a deletion the bucket failed until it succeeds', async () => {
+    const u = await open();
+    await sendAll(u);
+    const receipt = body(await commit(u)) as Receipt;
+    await attachments.drain();
+    const lease = body(m.store.acquireLease(owner(m.store, clock), newId(), clock)).lease;
+    const ack = () => m.store.ack(owner(m.store, clock), lease, receipt.seq, receipt.messageId, receipt.digest, clock);
+    blobs.failing.delete = true;
+    expect(ack()).toMatchObject({ ok: true, status: 204 });
+    await attachments.drain();
+    expect(blobs.deleted).toEqual(expect.arrayContaining(JSON.parse(JSON.stringify(blobs.keys('committed/')))));
+    expect(blobs.keys('committed/')).toHaveLength(2);
+    // Acknowledging again is answered as the first time; the deletion waits for its next try.
+    expect(ack()).toMatchObject({ ok: true, status: 204 });
+    expect(m.store.nextDeadline()).toBe(clock + 30_000);
+    blobs.failing.delete = false;
+    // The mailbox's object may be evicted meanwhile: the record is in its database, not its memory.
+    const revived = new MailboxAttachments(m.store, blobs, () => clock);
+    await revived.drain();
+    expect(blobs.keys('committed/')).toHaveLength(2);
+    clock += 30_000;
+    await revived.drain();
+    expect(blobs.keys()).toEqual([]);
+    expect(m.store.nextDeadline()).not.toBe(clock);
+    expect(
+      await attachments.readChunk(owner(m.store, clock), 'inbox', receipt.seq, { attachmentId: attachmentId(u, 1), index: 0 })
+    ).toMatchObject({
+      status: 404
+    });
+  });
+
+  it('serves no chunk once its submission’s 30 days are up, whatever the bucket still holds', async () => {
+    const u = await open();
+    await sendAll(u);
+    const receipt = body(await commit(u)) as Receipt;
+    await attachments.drain();
+    const place = { attachmentId: attachmentId(u, 0), index: 1 };
+    clock = receipt.expiresAt - 1;
+    expect((await attachments.readChunk(owner(m.store, clock), 'inbox', receipt.seq, place)).status).toBe(200);
+    // A read that set out before the deadline and returns after it is refused too.
+    blobs.holdNextGet();
+    const late = attachments.readChunk(owner(m.store, clock), 'inbox', receipt.seq, place);
+    await vi.waitFor(() => expect(blobs.keys('committed/')).toHaveLength(2));
+    clock = receipt.expiresAt;
+    blobs.release();
+    expect(await late).toMatchObject({ status: 404, error: 'not_found' });
+    expect(await attachments.readChunk(owner(m.store, clock), 'inbox', receipt.seq, place)).toMatchObject({ status: 404 });
+    // The bucket's own rule may not have run yet: the mailbox deletes them itself.
+    expect(blobs.keys('committed/')).toHaveLength(2);
+    expect(m.store.usage()).toMatchObject({ cipherBytes: 0, pendingSubmissions: 0 });
+    await attachments.drain();
+    expect(blobs.keys()).toEqual([]);
+  });
+
+  it('deletes a chunk whose write lands after its upload ended', async () => {
+    const u = await open();
+    blobs.holdPuts();
+    const pending = send(u, 0, 0);
+    await vi.waitFor(() => expect(blobs.heldPuts).toBe(1));
+    clock = T0 + HOUR;
+    m.store.expireDue(clock);
+    // The key still being written is left alone, so the write cannot land after its deletion.
+    await attachments.drain();
+    expect(blobs.deleted).toEqual([]);
+    blobs.release();
+    expect(await pending).toMatchObject({ status: 404, error: 'not_found' });
+    expect(blobs.keys()).toHaveLength(1);
+    await attachments.drain();
+    expect(blobs.keys()).toEqual([]);
   });
 });
