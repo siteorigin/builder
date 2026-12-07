@@ -17,6 +17,7 @@ import {
   reportRefused,
   resetPendingForTests,
   retainRefused,
+  refusedTarget,
   retainedField,
   savesInFlight,
   setCanvasCommit,
@@ -658,6 +659,28 @@ describe('text a field refused and keeps, out of sight (#4098)', () => {
     retainRefused('color', null);
     expect(heldRefusal()).toEqual({ message: 'What you typed in Title can’t be saved.', field: null });
     expect(retainedField('color')).toBeNull();
+  });
+
+  it('follows a refusal through its draft as it is gone back to, else to another still kept', () => {
+    const found = { ...target(false), draftKey: 'color' };
+    const now = { ...target(), draftKey: 'color' };
+    const other = target();
+    setDraft('color', true);
+    // Its field went, and another took up the text: the one shown now.
+    retainRefused('color', 'What you typed in Brand color value can’t be saved.', now);
+    expect(refusedTarget(found)).toBe(now);
+    // Corrected, with another field still keeping a refusal: that one.
+    setDraft('title', true);
+    retainRefused('title', 'What you typed in Title can’t be saved.', other);
+    retainRefused('color', null);
+    expect(refusedTarget(found)).toBe(other);
+    expect(refusedTarget(now)).toBe(other);
+    // None left: nowhere, though the field itself is still in the page.
+    retainRefused('title', null);
+    expect(refusedTarget(now)).toBeNull();
+    // A target with no draft goes to itself while it can.
+    const plain = target();
+    expect(refusedTarget(plain)).toBe(plain);
   });
 
   it('passes over one whose field or place has gone, to the first that is still there', () => {

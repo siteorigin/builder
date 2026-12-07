@@ -1,4 +1,13 @@
-import { appliesLanded, heldRefusal, leavingEnded, retainRefused, savesInFlight, settle, type Refocusable, type Settled } from './pending';
+import {
+  appliesLanded,
+  leavingEnded,
+  refusedTarget,
+  retainRefused,
+  savesInFlight,
+  settle,
+  type Refocusable,
+  type Settled
+} from './pending';
 import {
   api,
   confirmDialog,
@@ -26,11 +35,6 @@ async function editorTakesInput(): Promise<boolean> {
   for (let i = 0; i < 50 && inert(); i++) await wait(10);
   return !inert();
 }
-
-/** Where refused text is gone back to now: `target`, found when it was refused, while it can be; else the first text a
- *  field still keeps refused (its field went meanwhile, handing over to its place, or it was corrected). */
-export const refusedTarget = (target?: Refocusable | null): Refocusable | null =>
-  target?.isConnected ? target : (heldRefusal()?.field ?? null);
 
 /**
  * Go to text a field refused and keeps, not saved: the field, its panel shown and its section opened when they are
@@ -241,9 +245,10 @@ export async function prepareToLeave(asking: () => void): Promise<boolean> {
   // (focus cannot land in an inert editor), and before the dialog puts focus anywhere else.
   endEditingHold();
   // The refused field is gone back to only once the editor takes input (another dialog still open, an export, keeps it,
-  // and nothing behind that is opened); where focus was is always returned to, even in that dialog.
+  // and nothing behind that is opened); where focus was is returned to, in that dialog only while nothing there has it.
   const ready = await editorTakesInput();
-  const back = (ready ? refusedTarget(refused) : null) ?? (before?.isConnected ? before : null);
+  const free = ready || !document.activeElement || document.activeElement === document.body;
+  const back = (ready ? refusedTarget(refused) : null) ?? (free && before?.isConnected ? before : null);
   back?.focus();
   finish();
   return false;

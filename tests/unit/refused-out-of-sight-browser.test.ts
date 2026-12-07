@@ -7,7 +7,7 @@
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type Locator, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { listThemes } from '@catalogue/index';
@@ -174,6 +174,8 @@ describe.skipIf(!browserInstalled)('refused text out of sight leads back to its 
       return [...document.querySelectorAll('#editor-dock > .dock-panel')].find((v) => drawn(v))?.getAttribute('aria-label') ?? null;
     })()`);
   const focusedLabel = () => page!.evaluate<string | null>(`document.activeElement?.getAttribute('aria-label') ?? null`);
+  /** Whether focus is on that control itself. */
+  const focused = async (control: Locator) => (await control.and(page!.locator(':focus')).count()) === 1;
   /** Whether focus is on Brand's value in Basics itself (Colors has a field of the same name). */
   const onBasicsBrand = () =>
     page!.evaluate<boolean>(
@@ -239,7 +241,7 @@ describe.skipIf(!browserInstalled)('refused text out of sight leads back to its 
     // The Inspector's own button hides the right panel: neither view shows.
     await rail().getByRole('button', { name: 'Inspector', exact: true }).click();
     await poll(dockShows).toBe(null);
-    expect(await page!.locator('#editor-dock').evaluate((el) => getComputedStyle(el).display)).toBe('none');
+    expect(await page!.evaluate<string>(`getComputedStyle(document.querySelector('#editor-dock')).display`)).toBe('none');
     await page!.evaluate('window.__leave()');
     await question().getByRole('button', { name: 'Keep editing' }).click();
     await expectBackOnBrand(saved);
@@ -307,7 +309,7 @@ describe.skipIf(!browserInstalled)('refused text out of sight leads back to its 
     await open();
     await route(`openEditorDestination(${JSON.stringify({ kind: 'pageSeo', pageId: about.id, field: 'pageTitle' })})`);
     const title = page!.locator('#dock-panel-inspect [data-seo-field="pageTitle"] input');
-    await poll(() => title.evaluate((el) => el === document.activeElement)).toBe(true);
+    await poll(() => focused(title)).toBe(true);
     await title.fill('');
     await title.press('Tab');
     const titleError = page!.locator('#dock-panel-inspect [data-seo-field="pageTitle"] .field-error');
@@ -320,7 +322,7 @@ describe.skipIf(!browserInstalled)('refused text out of sight leads back to its 
     await poll(() => status.textContent()).toBe('Not saved');
     await status.click();
     await poll(() => page!.evaluate('window.__store.getState().pageId')).toBe(about.id);
-    await poll(() => title.evaluate((el) => el === document.activeElement)).toBe(true);
+    await poll(() => focused(title)).toBe(true);
     expect(await title.inputValue()).toBe('');
     expect(await titleError.isVisible()).toBe(true);
     expect(await titleError.textContent()).toContain('A page needs a title');
@@ -347,9 +349,33 @@ describe.skipIf(!browserInstalled)('refused text out of sight leads back to its 
     await poll(() => status.textContent()).toBe('Not saved');
     await status.click();
     await poll(() => page!.evaluate('window.__store.getState().workspace')).toBe('seo');
-    await poll(() => address.evaluate((el) => el === document.activeElement)).toBe(true);
+    await poll(() => focused(address)).toBe(true);
     expect(await address.isVisible()).toBe(true);
     expect(await address.inputValue()).toBe(other.slug);
     expect(await page!.evaluate('window.__store.getState().seoSubject')).toEqual({ kind: 'entry', collectionId, entryId: post.id });
+  });
+
+  it('opens the SEO view again at a post’s Address refused there, once another post was chosen', async () => {
+    const collectionId = 'posts';
+    const { en_spring: post, en_summer: other } = starter.collections.posts.entries;
+    await open();
+    await route(`openSeoView(${JSON.stringify({ kind: 'entry', collectionId, entryId: post.id })})`);
+    const address = page!.locator('.seo-view-holder #seo-view-address');
+    await address.waitFor();
+    await address.fill(other.slug);
+    await address.press('Tab');
+    await poll(() => page!.locator('.seo-view-holder .field-error').count()).toBe(1);
+    // Another post chosen: the refused post's settings go, and the view keeps its text for it.
+    await route(`openSeoView(${JSON.stringify({ kind: 'entry', collectionId, entryId: other.id })})`);
+    await poll(() => address.inputValue()).toBe(other.slug);
+    await poll(() => page!.locator('.seo-view-holder .field-error').count()).toBe(0);
+    expect(await drafting()).toBe(1);
+    const status = page!.locator('.toolbar button.save-state');
+    await poll(() => status.textContent()).toBe('Not saved');
+    await status.click();
+    await poll(() => page!.evaluate('window.__store.getState().seoSubject')).toEqual({ kind: 'entry', collectionId, entryId: post.id });
+    await poll(() => focused(address)).toBe(true);
+    expect(await address.inputValue()).toBe(other.slug);
+    expect(await page!.locator('.seo-view-holder .field-error').count()).toBe(1);
   });
 });

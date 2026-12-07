@@ -1077,6 +1077,7 @@ export function Section({
  */
 function revealable(el: HTMLElement, reveal?: (() => void) | null, draftKey?: string): Refocusable {
   const self: Refocusable = {
+    draftKey,
     get isConnected() {
       return el.isConnected;
     },
@@ -1103,8 +1104,9 @@ function revealable(el: HTMLElement, reveal?: (() => void) | null, draftKey?: st
 
 /** A field's place to return to once its control has gone (another page is selected): `reopen` shows it again, a new
  *  control there taking up the text, while `alive` says it is still in the project. */
-function reopenable(reopen: () => void, alive?: () => boolean): Refocusable {
+function reopenable(draftKey: string, reopen: () => void, alive?: () => boolean): Refocusable {
   return {
+    draftKey,
     get isConnected() {
       return alive?.() ?? true;
     },
@@ -2678,7 +2680,7 @@ function DraftField({
         stash(text, from!, 'check');
         markDraft(draftKey, true);
         const back = reopenRef.current;
-        retainRefused(draftKey, refusedReport(nameRef.current), back ? reopenable(back, keepWhile) : undefined);
+        retainRefused(draftKey, refusedReport(nameRef.current), back ? reopenable(draftKey, back, keepWhile) : undefined);
         return;
       }
       // Refused text a newer control of the same place has taken up is that control's.

@@ -40,7 +40,7 @@ import {
   type SeoDocumentGroup,
   type SeoViewSubject
 } from '../lib/seo-view';
-import { openFromSeoView, seoOpenLabel } from '../lib/actions';
+import { openFromSeoView, openSeoView, seoOpenLabel } from '../lib/actions';
 import { contentMode } from '../lib/content-mode';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { entryRoute } from '@shared/collections';
@@ -666,6 +666,20 @@ function SeoViewPostSettings({
  * other search settings are. Its refused text is kept apart from the writer's Address field, which stays mounted
  * while hidden.
  */
+/** The view on `post` again, at its Address once that shows: text kept there after another document was chosen. */
+function reopenEntryAddress(post: { collectionId: string; entryId: string }) {
+  const subject = { kind: 'entry' as const, ...post };
+  if (!openSeoView(subject)) return;
+  const at = `.seo-view-holder:not([hidden]) [data-seo-doc="${CSS.escape(seoSubjectKey(subject))}"] #seo-view-address`;
+  let frames = 30;
+  const step = () => {
+    const el = document.querySelector<HTMLElement>(at);
+    if (el) el.focus();
+    else if (--frames > 0) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
 function SeoViewEntryAddress({
   state,
   collection,
@@ -698,6 +712,7 @@ function SeoViewEntryAddress({
         keep={seoSlugKey(post)}
         // While the post still has a page of its own, so a row in the view: else its text is offered to copy.
         keepWhile={() => !!seoDocument(getState().snapshot?.state, { kind: 'entry', ...post })}
+        reopen={() => reopenEntryAddress(post)}
         check={(v) => {
           const message = entrySlugProblem(getState().snapshot?.state ?? state, post.collectionId, post.entryId, v);
           return message ? { message } : null;

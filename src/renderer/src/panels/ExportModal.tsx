@@ -75,8 +75,8 @@ import {
   showArchiveLayout
 } from '../lib/actions';
 import { treeFor } from '@shared/model';
-import { goToRefused, refusedTarget, settleEdits } from '../lib/leave';
-import { afterEditsSettle, type Refocusable } from '../lib/pending';
+import { goToRefused, settleEdits } from '../lib/leave';
+import { afterEditsSettle, refusedTarget, type Refocusable } from '../lib/pending';
 import type { SampleContactGroup, SampleIdentityField } from '@shared/find-content';
 import { sampleGroups, sampleWhere } from '../lib/sample-review';
 import { openContentMatch } from './FindReplace';
@@ -1271,8 +1271,9 @@ export function ExportModal() {
   // Publishing to a Git repository (#2289) works in its own section too, and likewise holds everything else back.
   const [gitBusy, setGitBusy] = useState<GitBusy | null>(null);
   const sideBusy = !!reviewBusy || !!gitBusy;
-  // Text not saved yet: an export it stopped leads back to it while it is still there.
-  const drafting = useStore((s) => s.drafting > 0);
+  // What fields keep refused, followed so an export it stopped leads back to it only while it is still there.
+  useStore((s) => s.checkRefusal);
+  useStore((s) => s.checkRefusalShown);
   // How the Git section stops its publish, for Escape while it runs.
   const gitStop = useRef<(() => void) | null>(null);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
@@ -1397,7 +1398,7 @@ export function ExportModal() {
   // The settings a failed build names as the cause (#1867) lead, the most direct one as the primary action: a page it
   // was building is only where the build stopped, not what to change.
   const fix =
-    shown && !shown.ok && shown.refused && drafting ? (
+    shown && !shown.ok && shown.refused && refusedTarget(shown.refused) ? (
       // Text a field refused stopped it: the field, wherever it is (a panel that is closed, a page not selected), found
       // again as it is chosen (its field may have handed over to its place since). Nothing is closed when none is left.
       <button

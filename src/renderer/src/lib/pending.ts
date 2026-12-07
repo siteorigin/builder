@@ -48,6 +48,8 @@ export interface Refocusable {
   readonly isConnected: boolean;
   /** Whether the field is inside `root` (the element of a list about to be replaced). */
   inside?: (root: object) => boolean;
+  /** The draft keeping the field's text, which leads to the field shown now (see refusedTarget). */
+  readonly draftKey?: string;
 }
 
 interface Active {
@@ -198,6 +200,17 @@ export function heldRefusal(): { message: string; field: Refocusable | null } | 
 export function retainedField(draftKey: string): Refocusable | null {
   const kept = retained.get(draftKey);
   return drafts.has(draftKey) && kept?.field?.isConnected ? kept.field : null;
+}
+
+/**
+ * Where text a field refused is gone back to now. `target`, found when it was refused, is followed through its draft:
+ * to the field shown now, or its place once the field has gone, while the draft keeps the text refused. When that
+ * draft no longer does (corrected, saved or put back) or `target` is gone, it is the first refusal a field still
+ * keeps (see heldRefusal). Null when none can be gone back to.
+ */
+export function refusedTarget(target?: Refocusable | null): Refocusable | null {
+  const own = target?.draftKey !== undefined ? retainedField(target.draftKey) : target?.isConnected ? target : null;
+  return own ?? heldRefusal()?.field ?? null;
 }
 
 function report(message: string) {
