@@ -19,6 +19,7 @@ import { newWebRoom, runFetchWebPage, webPageRoom, type WebPage, type WebPageHos
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { createWebPageHost } from '../../src/main/web-page/host';
+import { inProcessParser } from './web-page-parser';
 
 type Turn = (req: CanonicalModelRequest) => ModelEvent[];
 const call = (id: string, name: string, args: unknown): ModelEvent[] => [
@@ -117,6 +118,7 @@ async function setup(turns: Turn[], caps: Partial<ModelCapabilities> = {}, conte
     hosts++;
     return createWebPageHost(signal, {
       port,
+      parser: inProcessParser,
       isPublic: () => true,
       lookup: async (host) => (host === 'nowhere.com' ? [] : [{ address: '127.0.0.1', family: 4 }])
     });

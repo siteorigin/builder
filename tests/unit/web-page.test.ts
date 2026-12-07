@@ -7,6 +7,7 @@ import { addressProblem, isPublicAddress, onOwnNetwork, translatedBy } from '../
 import { extractWebPage } from '../../src/main/web-page/extract';
 import { fetchPage } from '../../src/main/web-page/fetch';
 import { addressesIn, createWebPageHost } from '../../src/main/web-page/host';
+import { inProcessParser } from './web-page-parser';
 
 const servers: Server[] = [];
 afterEach(async () => {
@@ -451,7 +452,7 @@ describe("a run's reads", () => {
   const start = async (handler: RequestListener) => {
     const site = await serve(handler);
     const stop = new AbortController();
-    return { site, stop, host: createWebPageHost(stop.signal, site) };
+    return { site, stop, host: createWebPageHost(stop.signal, { ...site, parser: inProcessParser }) };
   };
 
   it('reads what the author named and the same-site links it gave, each once, and nothing made up before any lookup', async () => {

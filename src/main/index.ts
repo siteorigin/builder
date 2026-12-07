@@ -119,6 +119,7 @@ import type { Recipient } from '@shared/turn-model';
 import { offeredTiers, type RouteOptions } from '@agent/routing';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import { createWebPageHost } from './web-page/host';
+import { threadParser } from './web-page/parse';
 import { liveHostAi } from './live/host-ai';
 import { INSPECT_COMPONENT_BUDGET_MS } from '@agent/component-inspection';
 import { discoverLocalContext, listedProblem, listLocalModels, openLocalAdapter, testLocal } from '@agent/local';
@@ -983,6 +984,9 @@ async function learnHistory<T>(via: string, act: () => T): Promise<Awaited<T>> {
   return result;
 }
 
+/** The web pages and sitemaps the assistant fetches are read on the task threads, never the main process (#4290). */
+const webPageParser = threadParser(runThreadTask);
+
 const orchestrator = new Orchestrator({
   session: () => controller.session,
   learning: () => learning,
@@ -1064,7 +1068,7 @@ const orchestrator = new Orchestrator({
   sources: (signal, runId) => controller.agentSources(signal, runId),
   endpoints: (session, runId, signal) => controller.agentEndpoints(session, runId, signal),
   shopify: (session, runId, signal) => controller.agentShopify(session, runId, signal),
-  webPages: (signal) => createWebPageHost(signal),
+  webPages: (signal) => createWebPageHost(signal, { parser: webPageParser }),
   onBusyChange: (busy) => {
     perf.mark(busy ? 'ai.runStart' : 'ai.runEnd');
     controller.broadcast();

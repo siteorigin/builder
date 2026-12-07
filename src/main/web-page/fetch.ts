@@ -9,7 +9,8 @@ import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
 import { pipeline } from 'node:stream/promises';
-import { createBrotliDecompress, createGunzip, createInflate, gunzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { createBrotliDecompress, createGunzip, createInflate, gunzip } from 'node:zlib';
 import { addressProblem, hostName, isPublicAddress, onOwnNetwork, NAT64_PROBE, translatedBy } from './address';
 
 /** The most a page may be, as sent and once decompressed. */
@@ -63,9 +64,10 @@ type Address = { address: string; family: number };
 function until<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     const stop = () => reject(signal.reason as Error);
+    // Heard first, even when it is no longer waited for, so its failure is never left unhandled.
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
     if (signal.aborted) return stop();
     signal.addEventListener('abort', stop, { once: true });
-    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
   });
 }
 
@@ -169,9 +171,12 @@ function decoderFor(encoding: string) {
   }
 }
 
-function gunzipped(bytes: Buffer, max: number): Buffer {
+const gunzipAsync = promisify(gunzip);
+
+/** A gzip file's contents, unpacked off the main thread (zlib's own threads) and never past `max`. */
+async function gunzipped(bytes: Buffer, max: number): Promise<Buffer> {
   try {
-    return gunzipSync(bytes, { maxOutputLength: max });
+    return await gunzipAsync(bytes, { maxOutputLength: max });
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE' || e instanceof RangeError) throw tooLarge(max);
     throw new WebPageError('failed', 'The site sent a gzip file that could not be unpacked.');
@@ -278,8 +283,10 @@ export async function fetchPage(address: string, opts: FetchPageOptions = {}): P
         `That address is not a web page: it is ${/^[\w.+-]+\/[\w.+-]+$/.test(mime) ? mime.slice(0, 80) : 'a file of another kind'}. Only HTML and plain text can be read.`
       );
     const sent = await readBody(res, max, signal);
+    signal.throwIfAborted();
     // A sitemap can be a gzip file of its own, whatever it was sent as: unpacked within the same limit.
-    const bytes = sitemap && sent[0] === 0x1f && sent[1] === 0x8b ? gunzipped(sent, max) : sent;
+    // Unpacking is not stopped by an abort, only no longer waited for: it ends at its limit either way.
+    const bytes = sitemap && sent[0] === 0x1f && sent[1] === 0x8b ? await until(gunzipped(sent, max), signal) : sent;
     const body = binary(bytes, contentType) ? null : decode(bytes, contentType, html);
     if (body === null)
       throw new WebPageError('failed', 'That address is not a web page: it is a binary file. Only HTML and plain text can be read.');

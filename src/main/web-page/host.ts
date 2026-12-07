@@ -9,8 +9,8 @@
 import type { SiteMapRead } from '@agent/site-map-tool';
 import type { WebPage, WebPageHost, WebPageRead } from '@agent/web-page-tool';
 import { tldts } from '../lazy-packages';
-import { extractWebPage } from './extract';
 import { fetchPage, WebPageError, type FetchPageOptions } from './fetch';
+import type { WebPageParser } from './parse';
 import { mapSite } from './sitemap';
 
 /** The most pages one run asks for, and the most addresses it may be allowed. */
@@ -73,10 +73,13 @@ export function addressesIn(text: string): URL[] {
   return out;
 }
 
-export function createWebPageHost(
-  signal: AbortSignal,
-  opts: Omit<FetchPageOptions, 'signal' | 'redirect' | 'kind'> & { mapMs?: number } = {}
-): WebPageHost {
+export interface WebPageHostOptions extends Omit<FetchPageOptions, 'signal' | 'redirect' | 'kind'> {
+  /** What reads the pages and sitemaps fetched: the app's task threads (parse.ts threadParser). */
+  parser: WebPageParser;
+  mapMs?: number;
+}
+
+export function createWebPageHost(signal: AbortSignal, opts: WebPageHostOptions): WebPageHost {
   /** What may be asked, exactly as given, and which of them an address written a little differently means. */
   const allowed = new Set<string>();
   const alias = new Map<string, string>();
@@ -184,9 +187,10 @@ export function createWebPageHost(
               : `The page redirects to another site or an unencrypted address, which was not read: ${to.origin.slice(0, 200)}. Ask the author for the address if that is the site they mean.`
         });
         const at = new URL(fetched.url);
-        const content = fetched.type === 'html' ? extractWebPage(fetched.body, fetched.url) : extractText(fetched.body);
-        // Copied, so a page kept never holds on to the whole reply its words were cut from.
-        const page = JSON.parse(JSON.stringify({ url: fetched.url, status: fetched.status, ...content })) as WebPage;
+        // Read on a thread, whose answer is a copy of its own: a page kept never holds on to the reply it was cut from.
+        const content = await opts.parser.page({ body: fetched.body, address: fetched.url, type: fetched.type }, signal);
+        signal.throwIfAborted();
+        const page: WebPage = { url: fetched.url, status: fetched.status, ...content };
         allow(at);
         const kept = finals.get(exact(at));
         pages.set(href, kept ?? page);
@@ -198,22 +202,11 @@ export function createWebPageHost(
         }
         return { ok: true, page };
       } catch (e) {
+        // Stopped with the run while the page was being read.
+        if (signal.aborted) return { ok: false, kind: 'cancelled', message: 'Canceled' };
         if (e instanceof WebPageError) return { ok: false, kind: e.kind, message: e.message };
         throw e;
       }
     }
-  };
-}
-
-const MAX_TEXT = 200_000;
-/** A plain text file as a page with nothing but its words. */
-function extractText(body: string): Omit<WebPage, 'url' | 'status'> {
-  // eslint-disable-next-line no-control-regex
-  const text = body.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '');
-  return {
-    ...extractWebPage('', 'https://x.invalid/'),
-    text: text.slice(0, MAX_TEXT).replace(/[\uD800-\uDBFF]$/, ''),
-    cutShort: text.length > MAX_TEXT,
-    plain: true
   };
 }

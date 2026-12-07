@@ -7,9 +7,10 @@
  * lands is the site's origin from then on: every sitemap, redirect and page outside it is left out, unread.
  */
 import type { MappedSite, SiteMapPage } from '@agent/site-map-tool';
-import { extractWebPage } from './extract';
+import type { WebPageContent } from './extract';
 import { fetchPage, WebPageError, type FetchedPage, type FetchPageOptions } from './fetch';
-import { parseSitemap, sitemapsInRobots, MAX_SITEMAP_LOCS } from './sitemap-parse';
+import type { WebPageParser } from './parse';
+import { sitemapsInRobots, MAX_SITEMAP_LOCS, type SitemapContent } from './sitemap-parse';
 
 /** The most sitemaps one map reads (an index and those it lists), and how deep indexes may nest. */
 export const MAX_SITEMAPS = 12;
@@ -29,6 +30,8 @@ export type SiteMap = MappedSite;
 
 export interface MapSiteOptions extends Omit<FetchPageOptions, 'signal' | 'redirect' | 'kind'> {
   signal: AbortSignal;
+  /** What reads the home page and the sitemaps fetched: the app's task threads (parse.ts threadParser). */
+  parser: WebPageParser;
   /** Whether one more address may be read: false once the run has read as many as it may. */
   take?: () => boolean;
   /** Stand-in for tests. */
@@ -40,15 +43,6 @@ export interface MapSiteOptions extends Omit<FetchPageOptions, 'signal' | 'redir
 const site = (u: URL): string => u.hostname.replace(/\.$/, '').replace(/^www\./, '');
 export const sameSite = (from: URL, to: URL): boolean =>
   site(from) === site(to) && !(from.protocol === 'https:' && to.protocol === 'http:');
-
-/** A sitemap's addresses, or none when it cannot be read as one at all. */
-function parsed(body: string): ReturnType<typeof parseSitemap> {
-  try {
-    return parseSitemap(body);
-  } catch {
-    return { kind: 'none', locs: [], cutShort: false };
-  }
-}
 
 /** Map the site whose home page is `root`. Throws a WebPageError when the site cannot be read at all. */
 export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap> {
@@ -121,7 +115,18 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
     return true;
   };
 
-  const page = home.type === 'html' && home.status < 400 ? extractWebPage(home.body, home.url) : null;
+  let page: WebPageContent | null = null;
+  if (home.type === 'html' && home.status < 400)
+    try {
+      page = await opts.parser.page({ body: home.body, address: home.url, type: 'html' }, signal);
+      // Read just as the map was stopped: it is not used.
+      signal.throwIfAborted();
+    } catch (e) {
+      if (opts.signal.aborted) throw new WebPageError('cancelled', 'Canceled');
+      if (deadline.aborted) throw new WebPageError('failed', 'The site took too long to answer. Try again later.');
+      if (e instanceof WebPageError) throw e;
+      throw new WebPageError('failed', 'The site could not be read.');
+    }
   add(home.url, 'nav', page?.title || undefined);
   for (const l of page?.navigation ?? []) if (!FILE.test(new URL(l.href, origin).pathname)) add(l.href, 'nav', l.text);
 
@@ -136,6 +141,22 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
     else offSite++;
   }
 
+  /** What the sitemap read at `u` lists; null when it could not be read as one (noted as failed), or the map ran out of time. */
+  const parse = async (u: URL, got: FetchedPage): Promise<SitemapContent | null> => {
+    try {
+      const map = await opts.parser.sitemap(got.body, signal);
+      // Read just as the map was stopped: what it lists is not used.
+      signal.throwIfAborted();
+      return map;
+    } catch (e) {
+      if (opts.signal.aborted) throw new WebPageError('cancelled', 'Canceled');
+      // Out of time while it was being read: it did not fail, the map stopped.
+      if (deadline.aborted) return (reasons.add('The map ran out of time before it read every sitemap.'), null);
+      failed.push({ url: u.href, reason: e instanceof WebPageError ? e.message : 'It could not be read.' });
+      return null;
+    }
+  };
+
   const sitemaps: string[] = [];
   const seen = new Set<string>();
   let reads = 0;
@@ -145,6 +166,11 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
     const queue = start.map((u) => ({ u, depth: 0 }));
     for (let next = queue.shift(); next; next = queue.shift()) {
       const { u, depth } = next;
+      // Out of time: what is left is not counted as read, or as more than a map reads.
+      if (deadline.aborted) {
+        reasons.add('The map ran out of time before it read every sitemap.');
+        break;
+      }
       u.hash = '';
       if (seen.has(u.href)) continue;
       seen.add(u.href);
@@ -155,10 +181,10 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
       reads++;
       const failures = failed.length;
       const got = await read(u, 'sitemap', stay);
-      const map = got && got.status < 400 ? parsed(got.body) : null;
       if (got) seen.add(new URL(got.url).href);
-      if (got && !map) failed.push({ url: u.href, reason: `It answered ${got.status}.` });
-      else if (map?.kind === 'none') failed.push({ url: u.href, reason: 'It is not a sitemap.' });
+      if (got && got.status >= 400) failed.push({ url: u.href, reason: `It answered ${got.status}.` });
+      const map = got && got.status < 400 ? await parse(u, got) : null;
+      if (map?.kind === 'none') failed.push({ url: u.href, reason: 'It is not a sitemap.' });
       if (!got || !map || map.kind === 'none') {
         if ((listed || depth) && failed.length > failures) reasons.add('A sitemap the site lists could not be read.');
         continue;
@@ -189,6 +215,8 @@ export async function mapSite(root: URL, opts: MapSiteOptions): Promise<SiteMap>
   if (home.status >= 400 && !sitemapPages)
     throw new WebPageError('failed', `The site’s home page answered ${home.status}, and no sitemap could be read. Try again later.`);
   if (full) reasons.add(`The site has more than the ${MAX_MAPPED} pages a map keeps.`);
+  // Stopped with the run while the last of it was being read: nothing of it is kept.
+  if (opts.signal.aborted) throw new WebPageError('cancelled', 'Canceled');
   return {
     origin,
     title: page?.title ?? '',

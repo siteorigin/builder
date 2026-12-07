@@ -6,6 +6,7 @@
  * so a damaged or hostile page is read in one pass. The size of `html` is capped by the fetch it came from.
  */
 import { decodeEntities } from '@shared/html-entities';
+import { replaceInPieces } from '@shared/replace-in-pieces';
 
 export interface WebLink {
   text: string;
@@ -96,7 +97,7 @@ const BLOCK = new Set([
 /** Control characters no text holds: each would take six characters in a result. */
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u0008\u000B\u000E-\u001F\u007F]/g;
-const squash = (s: string): string => s.replace(CONTROL, '').replace(/\s+/g, ' ').trim();
+const squash = (s: string): string => replaceInPieces(replaceInPieces(s, CONTROL, ''), /\s+/g, ' ').trim();
 /** Text cut to `max` characters, never splitting one in two. */
 const cut = (s: string, max: number): string =>
   s.length <= max ? s : max < 1 ? '' : `${s.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '')}…`;
@@ -111,6 +112,16 @@ interface Open {
   /** A <nav>, or an element that says it is one. */
   nav?: boolean;
 }
+
+/**
+ * Whether a link's rel lists each kind, as one of its words: tested in place rather than split, since a rel can be as
+ * long as the page, and a page-long list of words split at once takes more memory than a task thread has.
+ */
+const REL = {
+  canonical: /(?:^|\s)canonical(?=\s|$)/,
+  stylesheet: /(?:^|\s)stylesheet(?=\s|$)/,
+  preload: /(?:^|\s)preload(?=\s|$)/
+};
 
 /** The first address a srcset names. */
 const firstOfSet = (set: string | undefined): string => set?.trim().split(/\s+/, 1)[0].replace(/,$/, '') ?? '';
@@ -173,20 +184,30 @@ export function extractWebPage(html: string, address: string): WebPageContent {
     }
   };
 
-  /** The words so far, as pieces; `line` is the one being written. */
+  /** The words so far, a line each. */
   const lines: string[] = [];
   let written = 0;
-  let line = '';
-  /** Whether `line` has any words yet. */
+  /**
+   * The line being written, as the pieces added to it, joined a thousand at a time: a page of millions of short runs
+   * ("< < < …") added to one string would hold millions of joins, many times the memory of their characters.
+   */
+  let pieces: string[] = [];
+  let joined: string[] = [];
+  const write = (text: string) => {
+    pieces.push(text);
+    if (pieces.length >= 1024) {
+      joined.push(pieces.join(''));
+      pieces = [];
+    }
+  };
+  /** Whether the line has any words yet. */
   let worded = false;
   let prefix = '';
   const flush = () => {
-    const words = line
-      .replace(CONTROL, '')
-      .replace(/[^\S\n]+/g, ' ')
-      .replace(/ ?\n ?/g, '\n')
-      .trim();
-    line = '';
+    joined.push(pieces.join(''));
+    const words = replaceInPieces(replaceInPieces(replaceInPieces(joined.join(''), CONTROL, ''), /[^\S\n]+/g, ' '), / ?\n ?/g, '\n').trim();
+    pieces = [];
+    joined = [];
     worded = false;
     if (!words) return;
     const room = MAX_TEXT - written;
@@ -206,15 +227,16 @@ export function extractWebPage(html: string, address: string): WebPageContent {
   let telling: Open[] = [];
   const tell = (text: string) => {
     if (silent || !telling.length) return;
-    for (const e of telling) e.words = (e.words! + text).slice(0, MAX_WORDS);
+    // Only what each can still keep is added: the text can be a whole page's.
+    for (const e of telling) e.words = e.words! + text.slice(0, MAX_WORDS - e.words!.length);
     if (telling.some((e) => e.words!.length >= MAX_WORDS)) telling = telling.filter((e) => e.words!.length < MAX_WORDS);
   };
   const say = (raw: string) => {
     if (silent) return;
-    const text = pre ? raw : raw.replace(/\s+/g, ' ');
+    const text = pre ? raw : replaceInPieces(raw, /\s+/g, ' ');
     tell(text);
     if (nav) return;
-    line += text;
+    write(text);
     worded ||= text.trim() !== '';
   };
   const leave = (e: Open) => {
@@ -348,14 +370,14 @@ export function extractWebPage(html: string, address: string): WebPageContent {
       )
         out.openGraph[key] = /(?:image|url|video|audio)$/.test(key) ? resolve(content) || content : content;
     } else if (tag === 'link') {
-      const rel = attr('rel').toLowerCase().split(/\s+/);
+      const rel = attr('rel').toLowerCase();
       const href = resolve(attr('href'));
-      if (rel.includes('canonical')) out.canonical ||= href;
-      else if (rel.includes('stylesheet')) {
+      if (REL.canonical.test(rel)) out.canonical ||= href;
+      else if (REL.stylesheet.test(rel)) {
         if (once(seen.sheet, href)) out.stylesheets.push(href);
         if (/\/\/(fonts\.googleapis\.com|fonts\.bunny\.net|use\.typekit\.net|p\.typekit\.net|api\.fontshare\.com)\//i.test(href))
           font(href);
-      } else if (rel.includes('preload') && attr('as').toLowerCase() === 'font') font(href);
+      } else if (REL.preload.test(rel) && attr('as').toLowerCase() === 'font') font(href);
     } else if (tag === 'img') {
       // A picture that loads as it is scrolled to keeps its own address aside, with a placeholder in src.
       const candidates = [
@@ -372,7 +394,7 @@ export function extractWebPage(html: string, address: string): WebPageContent {
       // A link or heading that is a picture is told by what the picture says.
       if (alt) tell(` ${alt} `);
     } else if (tag === 'br') {
-      if (!nav) line += '\n';
+      if (!nav) write('\n');
       tell(' ');
     }
 
@@ -393,7 +415,7 @@ export function extractWebPage(html: string, address: string): WebPageContent {
     if (BLOCK.has(tag)) {
       flush();
       tell(' ');
-    } else if ((tag === 'td' || tag === 'th') && worded) line += ' | ';
+    } else if ((tag === 'td' || tag === 'th') && worded) write(' | ');
     if (/^h[1-6]$/.test(tag)) prefix = `${'#'.repeat(Number(tag[1]))} `;
     else if (tag === 'li') prefix = '- ';
     // Past the depth kept, an element is read as though it were not there, except one that hides what is in it.
@@ -419,4 +441,16 @@ export function extractWebPage(html: string, address: string): WebPageContent {
   flush();
   out.text = lines.join('\n');
   return out;
+}
+
+/** A plain text file read as a page with nothing but its words, as many as a page keeps. */
+export function extractText(body: string): WebPageContent & { plain: true } {
+  // eslint-disable-next-line no-control-regex
+  const text = replaceInPieces(replaceInPieces(body, /\r\n?/g, '\n'), /[\u0000-\u0008\u000B-\u001F\u007F]/g, '');
+  return {
+    ...extractWebPage('', 'https://x.invalid/'),
+    text: text.slice(0, MAX_TEXT).replace(/[\uD800-\uDBFF]$/, ''),
+    cutShort: text.length > MAX_TEXT,
+    plain: true
+  };
 }

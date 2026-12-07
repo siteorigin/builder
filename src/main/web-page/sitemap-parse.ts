@@ -18,10 +18,23 @@ export interface SitemapContent {
   cutShort: boolean;
 }
 
+/**
+ * The lines of `text`, as `text.split(/\r\n?|\n/)` gives them, one at a time: a file of millions of short lines split
+ * at once would hold millions of strings, more memory than a task thread has.
+ */
+function* linesOf(text: string): Generator<string> {
+  let start = 0;
+  for (const m of text.matchAll(/\r\n?|\n/g)) {
+    yield text.slice(start, m.index);
+    start = m.index + m[0].length;
+  }
+  yield text.slice(start);
+}
+
 /** The sitemaps a robots.txt names in its `Sitemap:` lines, in order, each once. */
 export function sitemapsInRobots(text: string): string[] {
   const out = new Set<string>();
-  for (const line of text.split(/\r\n?|\n/)) {
+  for (const line of linesOf(text)) {
     const m = /^\s*sitemap\s*:\s*(\S+)/i.exec(line);
     if (m && m[1].length <= MAX_ADDRESS) out.add(m[1]);
     if (out.size >= 100) break;
@@ -61,7 +74,7 @@ export function parseSitemap(body: string, max = MAX_SITEMAP_LOCS): SitemapConte
   if (!/^\s*</.test(xml)) {
     const locs: string[] = [];
     let cutShort = false;
-    for (const line of xml.split(/\r\n?|\n/)) {
+    for (const line of linesOf(xml)) {
       const t = line.trim();
       if (!/^https?:\/\//i.test(t) || t.length > MAX_ADDRESS || !URL.canParse(t) || !new URL(t).hostname) continue;
       if (locs.length >= limit) {

@@ -15,6 +15,7 @@ import type { WebsiteDesign, WebsitePageResult } from '@shared/website-design';
 import { ProjectSession } from '../../src/main/project/session';
 import { LearningRecorder } from '../../src/main/learning';
 import { createWebPageHost } from '../../src/main/web-page/host';
+import { inProcessParser } from './web-page-parser';
 
 type Turn = (req: CanonicalModelRequest) => ModelEvent[];
 
@@ -105,7 +106,7 @@ async function setup(turns: Turn[], opts: { caps?: Partial<ModelCapabilities>; i
     inspectLayout: async () => ({ issues: [] }),
     onBusyChange: (b) => (busy = b),
     // The real grants: what the author names, read as fetch_web_page reads it. No page is fetched.
-    webPages: (signal) => createWebPageHost(signal),
+    webPages: (signal) => createWebPageHost(signal, { parser: inProcessParser }),
     ...(opts.inspect === false ? {} : { inspectWebsite }),
     ...(opts.learning ? { learning: () => opts.learning! } : {})
   });
