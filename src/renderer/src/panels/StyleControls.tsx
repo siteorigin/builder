@@ -817,6 +817,8 @@ export function StyleControls({
   useEffect(() => {
     if (!styleFocus || !root.current) return;
     if (Date.now() - styleFocus.at > 2000) return void setState({ styleFocus: null });
+    // Taken once the popover that asked has closed: focus moved while a menu is open goes back to the menu.
+    if (document.activeElement?.closest('[role="menu"]')) return;
     const def = STYLE_PROP_MAP[styleFocus.prop];
     const sel = `[data-prop="${CSS.escape(styleFocus.prop)}"] .style-control :is(select, input, textarea, button:not(:disabled))`;
     const el = root.current.querySelector<HTMLElement>(sel);

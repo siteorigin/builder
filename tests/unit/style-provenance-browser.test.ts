@@ -1,0 +1,181 @@
+/**
+ * The Style provenance popover (#4605): a row's source indicator opens every rule behind its value in cascade order,
+ * the one in effect marked and each other with why it loses; a rule of this element goes to its size with the
+ * property's control focused, a design's opens that layer, and the rule being edited and the browser's computed value
+ * are facts. The real Style controls, bundled for Chromium.
+ */
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
+import { findTheme } from '@catalogue/index';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://style-provenance.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+const ENTRY = [
+  "import { createElement as h, useState } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  `import { StyleControls } from ${renderer('panels/StyleControls')};`,
+  `import { useStore } from ${renderer('store')};`,
+  `import { provideComputedStyle } from ${renderer('lib/computed-style')};`,
+  "import { registerPacks } from '@catalogue/index';",
+  'registerPacks([window.__theme]);',
+  'const state = window.__project;',
+  "useStore.setState({ snapshot: { workspaceKey: 'opening-1', revision: 1, state }, viewport: 1280 });",
+  'window.store = useStore;',
+  'window.opened = [];',
+  'window.asked = [];',
+  "provideComputedStyle((names) => (window.asked.push(names), Promise.resolve({ opacity: '0.8' })));",
+  'const design = { base: { opacity: 0.5 } };',
+  'function Host() {',
+  '  const [styles, setStyles] = useState({ base: { opacity: 0.8 }, phone: { opacity: 0.3 } });',
+  '  const onSet = (prop, value) => setStyles((s) => ({ ...s, base: { ...(s.base ?? {}), [prop]: value } }));',
+  "  const allowed = ['opacity', 'paddingBlock'];",
+  '  return h(StyleControls, {',
+  '    styles, inherited: design, layers: [{ styles: design, strength: 1 }],',
+  "    layerInfo: [{ name: 'Component design', open: (to) => window.opened.push(to) }],",
+  '    allowed, tokens: window.__theme.tokens, onSet, measured: true, wideColumns: true',
+  '  });',
+  '}',
+  "createRoot(document.getElementById('root')).render(h(Host));"
+].join('\n');
+
+const BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: () => any('')
+  });
+  window.builder = new Proxy({}, { get: (_, key) => any(String(key)) });
+`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'style-provenance',
+        enforce: 'pre',
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The Style controls did not bundle');
+  return chunk.code;
+}
+
+describe.skipIf(!browserInstalled)('Style provenance popover (#4605)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let page: Page;
+  let errors: string[];
+  const state = createStarterState('business', 'Provenance', false);
+  const projectJson = JSON.stringify(state).replace(/</g, '\\u003c');
+  const theme = JSON.stringify(findTheme(state.site.themeId)).replace(/</g, '\\u003c');
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  afterEach(async () => {
+    await page?.context().close();
+    expect(errors).toEqual([]);
+  });
+
+  const open = async () => {
+    page = await (await browser.newContext()).newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__theme = ${theme}; window.__project = ${projectJson};</script><script src="/app.js"></script>`
+          })
+    );
+    await page.goto(`${SITE}/`);
+    await page.locator('[data-prop="opacity"] .style-control').waitFor();
+  };
+  const trigger = () => page.getByRole('button', { name: 'Provenance of Opacity' });
+  const menu = () => page.getByRole('menu', { name: 'Provenance of Opacity' });
+  /** The popover's rows as they read: headings, then each row's text. */
+  const rows = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('[role="menu"] .menu-label, [role="menu"] [role="menuitem"], [role="menu"] .menu-info')].map((el) =>
+        (el.textContent ?? '').replace(/\s+/g, ' ').trim()
+      )
+    );
+
+  it('lists every rule in cascade order, marks the one in effect, and says why the others lose', async () => {
+    await open();
+    await trigger().click();
+    await menu().waitFor();
+    await expect
+      .poll(rows)
+      .toEqual([
+        'This element.',
+        'PhoneApplies only to phone screens0.3',
+        'All sizesIn effectBeing edited0.8',
+        'Component design.',
+        'All sizesOverridden by this element, which is stronger0.5',
+        'In the browser.',
+        'Computed value, 0.8.'
+      ]);
+    // The computed value is read for the CSS the winning rule writes.
+    expect(await page.evaluate(() => (window as unknown as { asked: string[][] }).asked)).toEqual([['opacity']]);
+    // The rule being edited is a fact: choosing it does nothing and the popover stays.
+    const current = page.getByRole('menuitem', { name: /^All sizes, 0\.8, in effect/ });
+    await expect.poll(() => current.getAttribute('aria-disabled')).toBe('true');
+    await current.click({ force: true });
+    await expect.poll(() => menu().isVisible()).toBe(true);
+    // A losing rule's reason is heard with it.
+    const lost = page.getByRole('menuitem', { name: /^All sizes, 0\.5/ });
+    await expect
+      .poll(() => lost.evaluate((el) => document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent))
+      .toBe('Overridden by this element, which is stronger');
+  });
+
+  it('goes to another size of this element with the property focused, from the keyboard', async () => {
+    await open();
+    await trigger().focus();
+    await page.keyboard.press('Enter');
+    await menu().waitFor();
+    await expect.poll(() => page.evaluate(() => document.activeElement?.textContent?.startsWith('Phone'))).toBe(true);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => menu().count()).toBe(0);
+    expect(
+      await page.evaluate(() => (window as unknown as { store: { getState(): { styleScope: string } } }).store.getState().styleScope)
+    ).toBe('phone');
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-prop="opacity"] .style-control'))).toBe(true);
+  });
+
+  it('opens a design layer at the rule’s scope, and closes on Escape with focus back on the indicator', async () => {
+    await open();
+    await trigger().click();
+    await page.getByRole('menuitem', { name: /^All sizes, 0\.5/ }).click();
+    expect(await page.evaluate(() => (window as unknown as { opened: unknown[] }).opened)).toEqual([{ scope: 'base', prop: 'opacity' }]);
+    await expect.poll(() => menu().count()).toBe(0);
+    await trigger().click();
+    await menu().waitFor();
+    await page.keyboard.press('Escape');
+    await expect.poll(() => menu().count()).toBe(0);
+    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Provenance of Opacity');
+  });
+});

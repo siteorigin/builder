@@ -7,6 +7,7 @@ import {
   isStateStyleProp,
   styleDeclOrder,
   withColumnSizes,
+  wideOnlyStyle,
   type StyleLayer
 } from '@shared/styles';
 import { allSizesReach } from './style-source';
@@ -64,12 +65,8 @@ const SIDE_OF: Record<string, string> = Object.fromEntries(
   Object.entries(SPACING_PAIRS).flatMap(([pair, sides]) => sides.map((side) => [side, pair]))
 );
 
-/** Where a rule sits inside one rule set: a pair before its sides, and the row's own property ahead of a rival as late. */
-function declRank(row: string, prop: string): number {
-  if (Object.hasOwn(SPACING_PAIRS, prop)) return 0;
-  if (Object.hasOwn(SIDE_OF, prop)) return 4;
-  return styleDeclOrder(prop) + (prop === row ? 0.5 : 0);
-}
+/** Declarations within one rule, in the order the generator writes them (as `cascadeOf` reads it): the later one wins. */
+const inRule = (a: string, b: string) => styleDeclOrder(a) - styleDeclOrder(b) || a.localeCompare(b);
 
 const rankAfter = (a: number[], b: number[]) => {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i];
@@ -82,8 +79,8 @@ const rankAfter = (a: number[], b: number[]) => {
  * the edited size, or at the previewed one under All sizes and in a container width, in the edited state: a rule for
  * another size, state or container width is listed, for where it does apply. Ranked as `stateUnder` and the generated
  * stylesheet rank them: a selected rule over every resting one, then the stronger layer, the later stylesheet block, a
- * state rule over a resting one, a container width over a size over All sizes, the later layer, and within one rule the
- * declaration written later (a side after its pair, a grid template after a column count).
+ * state rule over a resting one, a container width over a size over a tablet-and-up value over All sizes, the later
+ * layer, and within one rule the declaration written later (a side after its pair, a grid template after a column count).
  */
 export function styleProvenance({ prop, layers, ownLayer, scope, state, preview }: ProvenanceInput): ProvenanceEntry[] {
   const range = isContainerScope(scope) ? scope : undefined;
@@ -93,12 +90,13 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview 
   const channel = new Set([prop, ...cssRivals(prop), ...(pairOf ? [pairOf] : [])]);
   // For a pair, its sides, which can each take one side from it.
   const sides = SPACING_PAIRS[prop] ?? [];
+  const written = [...channel, ...sides].sort(inRule);
   type Ranked = ProvenanceEntry & { rank: number[] };
   const all: Ranked[] = [];
   layers.forEach((layer, index) => {
     const raw = layer.styles;
     if (!raw) return;
-    const written = withColumnSizes(raw);
+    const columnsWritten = withColumnSizes(raw);
     for (const [key, rules] of Object.entries(raw)) {
       const at = parseStyleScopeKey(key);
       if (!at || !rules) continue;
@@ -106,7 +104,9 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview 
         const value = (rules as Record<string, StyleValue | undefined>)[p];
         if (value === undefined) continue;
         if (at.state && !isStateStyleProp(p, at.state)) continue;
-        const scopeRank = at.scope === 'base' ? 0 : isContainerScope(at.scope) ? 2 : 1;
+        // A multi-column value for all sizes is written for tablet and up, after the rules for every size.
+        const scopeRank =
+          at.scope === 'base' ? (at.state ? 0 : wideOnlyStyle(p, value, layer.wideColumns) ? 0.5 : 0) : isContainerScope(at.scope) ? 2 : 1;
         const rank = [
           at.state === 'selected' ? SELECTED_STATE_BOOST : 0,
           layer.strength,
@@ -114,7 +114,7 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview 
           at.state ? 1 : 0,
           scopeRank,
           index,
-          declRank(prop, p)
+          written.indexOf(p)
         ];
         let loss: ProvenanceLoss | undefined;
         if (at.state && at.state !== state) loss = { kind: 'state', state: at.state };
@@ -122,7 +122,7 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview 
           if (at.scope !== range) loss = { kind: 'range', range: at.scope };
         } else if (at.scope !== 'base' && at.scope !== size) loss = { kind: 'size', size: at.scope };
         else if (at.scope === 'base' && !allSizesReach(p, value, size, layer.wideColumns)) loss = { kind: 'phones' };
-        if (!loss && (written as Record<string, Record<string, StyleValue> | undefined>)[key]?.[p] === undefined)
+        if (!loss && (columnsWritten as Record<string, Record<string, StyleValue> | undefined>)[key]?.[p] === undefined)
           loss = { kind: 'unwritten', by: cssRivals(p)[0] ?? p };
         all.push({
           key: `${index}:${key}:${p}`,

@@ -61,7 +61,9 @@ export function lossText(loss: ProvenanceLoss, entry: ProvenanceEntry, w: Proven
         case 'state':
           return `Overridden by the ${by.state ? STATE_WORDS[by.state].replace(/^(on|while|with) /, '') : 'state'} rule`;
         case 'narrower':
-          return `Overridden by the narrower ${whereName(by.scope)} rule`;
+          return by.scope === 'base'
+            ? 'Overridden by a value written for tablet and up'
+            : `Overridden by the narrower ${whereName(by.scope)} rule`;
         default:
           return by.layer !== entry.layer
             ? `Overridden by ${lower(w.layerName(by.layer))}, which comes later`
