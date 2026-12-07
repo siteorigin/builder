@@ -28,12 +28,6 @@ export type AdmittedGuest = Extract<Participant, { status: 'admitted' }>;
 
 export const IDLE_LIVE: LiveHostState = { phase: 'idle', lastError: null };
 
-/** Names in a sentence, at most `max` of them: "Ann, Mo and 3 more". */
-export function namesOf(names: string[], max = 2): string {
-  if (names.length <= max) return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-  return `${names.slice(0, max).join(', ')} and ${names.length - max} more`;
-}
-
 export const hasRoom = (state: LiveHostState): state is LiveRoomState => state.phase === 'active' || state.phase === 'reconnecting';
 
 /** The session a command names, or null while there is none. */
@@ -125,10 +119,7 @@ export function tickMs(state: LiveRoomState, at: number): number {
  * `shown` are names still on screen for guests no longer in the roster (a request just declined, held a moment in
  * Share): those are taken too, so the guest after one never shows under the same name beside it.
  */
-export function distinctNames(
-  participants: readonly Pick<Participant, 'guestId' | 'displayName'>[],
-  shown: Iterable<string> = []
-): Map<string, string> {
+export function distinctNames(participants: readonly Participant[], shown: Iterable<string> = []): Map<string, string> {
   const key = (name: string) => name.trim().toLocaleLowerCase();
   const held = [...shown].map(key);
   const taken = new Set([...participants.map((p) => key(p.displayName)), ...held]);

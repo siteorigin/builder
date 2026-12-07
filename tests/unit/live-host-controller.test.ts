@@ -1047,7 +1047,7 @@ describe('pinned notes (#770)', () => {
     const [, shown] = await until(() => sent.find(([ch]) => ch === 'notes:changed'), 'the editor told');
     const note = (shown as { notes: Array<Record<string, unknown>> }).notes[0];
     // Said to be the guest's own addition, so the host is told of it (#4038).
-    expect((shown as { added?: unknown }).added).toEqual({ noteId: note.id, guestId: expect.any(String) });
+    expect((shown as { added?: string }).added).toBe(note.id);
     expect(note).toMatchObject({
       text: SENTINEL,
       authorName: 'Ann',

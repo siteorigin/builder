@@ -1,6 +1,6 @@
-import type { LiveNote, NotesChangedEvent } from '@shared/live/notes';
+import type { LiveNote } from '@shared/live/notes';
 import { dismissToast, getState, setState, toastWithId } from '../store';
-import { distinctNames, hasRoom, liveFor, namesOf } from './live-session';
+import { hasRoom, liveFor } from './live-session';
 
 /**
  * The host's notice that a live session's guest left a note (#4038), for a host working with Notes & tasks closed. Only
@@ -19,27 +19,15 @@ function preview(text: string): string {
   return `${cut.trimEnd()}…`;
 }
 
-/** A note the notice is about, and the guest who left it. */
-type Said = { note: LiveNote; guestId: string };
-
-/**
- * The notice's words. Authors still there are named exactly as Share names them ("Ann (2)"); one who has left is then
- * named around every name already given, so no two ever read alike.
- */
-function wording(said: readonly Said[], participants: Parameters<typeof distinctNames>[0]): string {
-  const authors = new Map(said.map((x) => [x.guestId, x.note.authorName]));
-  const names = distinctNames(participants);
-  for (const [guestId, displayName] of authors)
-    if (!names.has(guestId)) names.set(guestId, distinctNames([{ guestId, displayName }], names.values()).get(guestId)!);
-  // One name for each guest, not for each spelling: two going by one name are two.
-  const named = [...authors.keys()].map((id) => names.get(id)!);
-  if (said.length === 1) return `${named[0]} left a note: “${preview(said[0].note.text)}”`;
-  return `${said.length} new notes from ${namesOf(named)}`;
+function wording(notes: readonly LiveNote[]): string {
+  if (notes.length === 1) return `${notes[0].authorName} left a note: “${preview(notes[0].text)}”`;
+  // Counted without names: two guests may go by one name, which would read as one person's notes.
+  return `${notes.length} new guest notes`;
 }
 
 export function noteNotices() {
-  /** The notice last shown, what it is about and the session that was said in. */
-  let shown: { toast: number; said: Said[]; runId: string } | null = null;
+  /** The notice last shown, the notes it is about and the session they were left in. */
+  let shown: { toast: number; ids: string[]; runId: string } | null = null;
   const dismiss = () => {
     if (!shown) return;
     const { toast } = shown;
@@ -51,23 +39,19 @@ export function noteNotices() {
   };
   return {
     dismiss,
-    /** A guest left a note, one of `notes`: say so, while there is a session and Notes & tasks is closed. */
-    arrived(notes: readonly LiveNote[], { noteId, guestId }: NonNullable<NotesChangedEvent['added']>) {
-      const note = notes.find((n) => n.id === noteId);
+    /** A guest left the note `added`, one of `notes`: say so, while there is a session and Notes & tasks is closed. */
+    arrived(notes: readonly LiveNote[], added: string) {
+      const note = notes.find((n) => n.id === added);
       const s = getState();
       if (!note || note.resolved || note.authorRole === 'host') return;
       const live = liveFor(s.live, s.snapshot?.workspaceKey);
       if (s.notesOpen || !hasRoom(live)) return;
-      const before = shown?.runId === live.runId && s.toasts.some((t) => t.id === shown!.toast) ? shown.said : [];
-      const still = before.flatMap((x) => {
-        const now = notes.find((n) => n.id === x.note.id);
-        return now && !now.resolved ? [{ ...x, note: now }] : [];
-      });
-      const about = [{ note, guestId }, ...still];
+      const still = shown?.runId === live.runId && s.toasts.some((t) => t.id === shown!.toast) ? shown.ids : [];
+      const about = [note, ...notes.filter((n) => still.includes(n.id) && !n.resolved)];
       dismiss();
-      const id = toastWithId(wording(about, live.participants), 'info');
+      const id = toastWithId(wording(about), 'info');
       setState({ toasts: getState().toasts.map((t) => (t.id === id ? { ...t, guestNotes: true as const } : t)) });
-      shown = { toast: id, said: about, runId: live.runId };
+      shown = { toast: id, ids: about.map((n) => n.id), runId: live.runId };
     }
   };
 }

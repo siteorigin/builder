@@ -5,7 +5,7 @@ import type { LiveHostState, LiveRun } from '@shared/api';
 import type { GuestRole } from '@shared/live/limits';
 import { api, getState, setState, toast, useStore } from '../store';
 import { liveCommand, shownLive } from '../lib/live-host';
-import { admittedGuests, liveRun, namesOf, waitingGuests, type WaitingGuest } from '../lib/live-session';
+import { admittedGuests, liveRun, waitingGuests, type WaitingGuest } from '../lib/live-session';
 import { Tooltip } from './Tooltip';
 
 /** Commands in flight, by what they are for, so a second press of the same button does nothing until the first is back. */
@@ -181,6 +181,12 @@ export function JoinAnswers({
       </button>
     </span>
   );
+}
+
+/** Names in a sentence, at most `max` of them: "Ann, Mo and 3 more". */
+export function namesOf(names: string[], max = 2): string {
+  if (names.length <= max) return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+  return `${names.slice(0, max).join(', ')} and ${names.length - max} more`;
 }
 
 /**

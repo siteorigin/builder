@@ -48,13 +48,10 @@ const note = (id: string, extra: Partial<LiveNote> = {}): LiveNote => ({
 });
 
 const flush = () => vi.advanceTimersByTimeAsync(0);
-const changed = (notes: LiveNote[], added?: { noteId: string; guestId: string }) =>
+const changed = (notes: LiveNote[], added?: string) =>
   handlers.get('notes:changed')?.forEach((h) => h({ notes, guestNotes: true, ...(added ? { added } : {}) }));
-/** The guest `guestId` leaves `note`: the newest of the notes, as the main process says it. */
-const leftBy = (guestId: string, note: LiveNote, ...before: LiveNote[]) => changed([note, ...before], { noteId: note.id, guestId });
-/** The same, one guest to a name. */
-const left = (note: LiveNote, ...before: LiveNote[]) => leftBy(note.authorName, note, ...before);
-const guest = (guestId: string, displayName: string) => ({ guestId, displayName, status: 'admitted' });
+/** A guest leaves `note`: the newest of the notes, as the main process says it. */
+const left = (note: LiveNote, ...before: LiveNote[]) => changed([note, ...before], note.id);
 const said = () => store.getState().toasts.map((t) => t.text);
 const hosting = (workspaceKey: string) => ({ phase: 'active', workspaceKey, runId: 'run-1', participants: [] });
 const open = async (workspaceKey: string) => {
@@ -110,7 +107,7 @@ describe('a note a guest leaves while Notes & tasks is closed', () => {
     expect(said()).toEqual([`Ann left a note: “${'x'.repeat(58)}${family}…”`]);
   });
 
-  it('is not counted once resolved, and names only two of several guests', () => {
+  it('is not counted once resolved', () => {
     const a = note('a');
     const b = note('b', { authorName: 'Mo' });
     left(a, old);
@@ -119,60 +116,13 @@ describe('a note a guest leaves while Notes & tasks is closed', () => {
     const c = note('c', { authorName: 'Kit' });
     left(c, b, old);
     left(note('d', { authorName: 'Lou' }), c, b, old);
-    expect(said()).toEqual(['3 new notes from Lou, Kit and 1 more']);
+    expect(said()).toEqual(['3 new guest notes']);
   });
 
-  it('tells apart two guests going by one name, as Share does', () => {
-    store.setState({ live: { ...hosting('w1'), participants: [guest('g1', 'Ann'), guest('g2', 'Ann')] } });
-    const a = note('a');
-    const b = note('b');
-    leftBy('g2', a, old);
-    expect(said()).toEqual(['Ann (2) left a note: “Note a”']);
-    leftBy('g1', b, a, old);
-    expect(said()).toEqual(['2 new notes from Ann and Ann (2)']);
-    // Another from one of them counts the note, not another person.
-    leftBy('g1', note('c'), b, a, old);
-    expect(said()).toEqual(['3 new notes from Ann and Ann (2)']);
-  });
-
-  it('keeps them apart when the first has left before the second writes', () => {
-    store.setState({ live: { ...hosting('w1'), participants: [guest('g1', 'Ann'), guest('g2', 'Ann')] } });
-    const a = note('a');
-    leftBy('g1', a, old);
-    store.setState({ live: { ...hosting('w1'), participants: [guest('g2', 'Ann')] } });
-    leftBy('g2', note('b'), a, old);
-    expect(said()).toEqual(['2 new notes from Ann and Ann (2)']);
-  });
-
-  it('keeps them apart when the one who just wrote has already left', () => {
-    store.setState({ live: { ...hosting('w1'), participants: [guest('g1', 'Ann'), guest('g2', 'Ann')] } });
-    const a = note('a');
-    leftBy('g2', a, old);
-    store.setState({ live: { ...hosting('w1'), participants: [guest('g2', 'Ann')] } });
-    leftBy('g1', note('b'), a, old);
-    expect(said()).toEqual(['2 new notes from Ann (2) and Ann']);
-  });
-
-  it('names the ones still there as Share does now, never two alike', () => {
-    store.setState({ live: { ...hosting('w1'), participants: [guest('g1', 'Ann'), guest('g2', 'Ann'), guest('g3', 'Ann')] } });
-    const a = note('a');
-    leftBy('g2', a, old);
-    expect(said()).toEqual(['Ann (2) left a note: “Note a”']);
-    store.setState({ live: { ...hosting('w1'), participants: [guest('g2', 'Ann'), guest('g3', 'Ann')] } });
-    leftBy('g3', note('b'), a, old);
-    expect(said()).toEqual(['2 new notes from Ann (2) and Ann']);
-  });
-
-  it('never lets one who has left take a name Share gives someone still there', () => {
-    const typed = { authorName: 'Ann (2)' };
-    store.setState({
-      live: { ...hosting('w1'), participants: [guest('g1', 'Ann'), guest('g2', 'Ann'), guest('g3', 'Ann (2)')] }
-    });
-    const a = note('a', typed);
-    leftBy('g3', a, old);
-    store.setState({ live: { ...hosting('w1'), participants: [guest('g1', 'Ann'), guest('g2', 'Ann')] } });
-    leftBy('g2', note('b'), a, old);
-    expect(said()).toEqual(['2 new notes from Ann (2) and Ann (2) (2)']);
+  it('is never credited to one person when two guests go by one name', () => {
+    left(note('a'), old);
+    left(note('b'), note('a'), old);
+    expect(said()).toEqual(['2 new guest notes']);
   });
 
   it('is not counted with one left in an earlier session', () => {
@@ -187,11 +137,11 @@ describe('a note a guest leaves while Notes & tasks is closed', () => {
     const b = note('b');
     left(a, old);
     left(b, a, old);
-    expect(said()).toEqual(['2 new notes from Ann']);
+    expect(said()).toEqual(['2 new guest notes']);
     // The notice that took its place is shown its own full time.
     vi.advanceTimersByTime(3000);
     left(note('c', { authorName: 'Mo', authorRole: 'collaborator' }), b, a, old);
-    expect(said()).toEqual(['3 new notes from Mo and Ann']);
+    expect(said()).toEqual(['3 new guest notes']);
     vi.advanceTimersByTime(3000);
     expect(said()).toHaveLength(1);
     vi.advanceTimersByTime(1000);
@@ -243,8 +193,8 @@ describe('what brings no notice', () => {
     changed([]);
     changed([note('mine', { authorName: 'Host', authorRole: 'host' }), old]);
     // Nor were either marked as added.
-    changed([note('mine', { authorName: 'Host', authorRole: 'host' }), old], { noteId: 'mine', guestId: 'g1' });
-    changed([{ ...old, resolved: true }], { noteId: 'old', guestId: 'g1' });
+    changed([note('mine', { authorName: 'Host', authorRole: 'host' }), old], 'mine');
+    changed([{ ...old, resolved: true }], 'old');
     expect(said()).toEqual([]);
   });
 
