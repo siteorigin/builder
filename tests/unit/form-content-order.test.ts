@@ -11,5 +11,7 @@ describe("a form's Content", () => {
     // The Inspector lists a placement's properties in this order (heading levels last).
     const order = placementOrder(def);
     expect(order.slice(0, order.indexOf('provider'))).toEqual(['eyebrow', 'heading', 'lead', 'fields']);
+    // In no group of its own, so no Sending heading is drawn above it.
+    expect(def.properties.fields.group).toBeUndefined();
   });
 });
