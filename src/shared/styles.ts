@@ -2502,6 +2502,22 @@ export function cssRivals(prop: string): string[] {
 }
 
 /**
+ * The style property that wins over `prop` at one scope, when both write the same CSS: a rival set there that
+ * `prop` is unset beside or that comes later in the rule, or (for a value of `prop` the stylesheet never writes,
+ * such as a column count Column sizes for All sizes replace) its rival. A rival is read from the written styles,
+ * since one `withColumnSizes` leaves out wins nothing.
+ */
+export function winningRival(prop: string, scope: string, styles: ResponsiveStyles | undefined): string | undefined {
+  const at = (src: ResponsiveStyles | undefined) => (src as Record<string, Record<string, StyleValue> | undefined> | undefined)?.[scope];
+  const written = styles ? withColumnSizes(styles) : styles;
+  return (
+    cssRivals(prop).find(
+      (r) => at(written)?.[r] !== undefined && (at(styles)?.[prop] === undefined || styleDeclOrder(r) > styleDeclOrder(prop))
+    ) ?? (at(styles)?.[prop] !== undefined && at(written)?.[prop] === undefined ? cssRivals(prop)[0] : undefined)
+  );
+}
+
+/**
  * Where a property's declarations sit inside one rule: composite text styles and gaps first so the specific ones
  * win, custom CSS after the named properties, and visibility last so it can override the display a layout sets.
  */
