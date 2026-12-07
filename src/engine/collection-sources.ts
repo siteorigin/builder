@@ -1030,7 +1030,14 @@ export function starterArchiveLayout(state: ProjectState, collection: Collection
   }
   // The loop renders no element of its own: the section around it lays out the entries, in columns or one under another.
   const loop = add({ kind: 'repeat', name: `${collection.settings.name} on this page`, list: { $archive: true }, children: [card] });
-  const spacing = { paddingBlock: { token: 'space.2xl' }, paddingInline: { token: 'space.lg' } };
+  // Held to the page width the index's heading sits in, with the same gutter at every width.
+  const spacing = {
+    paddingBlock: { token: 'space.2xl' },
+    paddingInline: { token: 'container.gutter' },
+    maxWidth: { token: 'container.content' },
+    marginInline: 'auto',
+    width: 'fill'
+  };
   const columns = layout === 'grid' || layout === 'masonry' || layout === 'featured';
   const sectionStyles = columns
     ? {

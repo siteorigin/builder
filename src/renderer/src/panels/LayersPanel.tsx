@@ -559,7 +559,7 @@ function layerSections(
       key: 'layout',
       labelId: 'layers-sec-layout',
       icon: <LayoutTemplate />,
-      label: 'Layout of every entry',
+      label: templateMode.archive ? 'Layout of the index' : 'Layout of every entry',
       ...(layoutTree.rootIds.length
         ? { list: { owner: layoutOwner, tree: layoutTree, ids: layoutTree.rootIds, path: TOP } }
         : { empty: 'layout' as const })
