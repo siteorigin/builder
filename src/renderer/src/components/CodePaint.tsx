@@ -16,8 +16,6 @@ const SPARE = 20;
  */
 const LONG = 2000;
 const STEP = LONG / 4;
-/** About how wide a character of the code face is at 12px. */
-const CHAR = 7.2;
 
 /**
  * `text` between `from` and `to` as spans. `tokens` are in order and never overlap; `marks`, few and in order, add their
@@ -63,6 +61,10 @@ function CodePaint({ language, input, text }: { language: FieldLanguage; input: 
   const code = useMemo(() => text.replace(/\r\n?/g, '\n'), [text]);
   const parsed = useRef<EditorState>(undefined);
   const state = useMemo(() => (parsed.current = parseCode(language, code, parsed.current)), [language, code]);
+  // How many characters the longest line has: what the textarea's scroll width is the width of.
+  const longest = useMemo(() => code.split('\n').reduce((most, line) => Math.max(most, line.length), 1), [code]);
+  const measured = useRef(longest);
+  measured.current = longest;
   const clip = useRef<HTMLSpanElement>(null);
   const moved = useRef<HTMLSpanElement>(null);
   const [view, setView] = useState({ first: 0, count: 2 * SPARE, column: 0 });
@@ -80,7 +82,8 @@ function CodePaint({ language, input, text }: { language: FieldLanguage; input: 
     const first = Math.max(0, Math.floor(el.scrollTop / LINE) - SPARE);
     const count = Math.ceil(el.clientHeight / LINE) + 2 * SPARE;
     // The first character of a long line to colour, in steps, so scrolling along it draws only now and then.
-    const column = Math.max(0, Math.floor(el.scrollLeft / CHAR / STEP) - 1) * STEP;
+    // Measured from the field, so tabs and wide characters count for the room they take.
+    const column = Math.max(0, Math.floor(((el.scrollLeft / el.scrollWidth) * measured.current) / STEP) - 1) * STEP;
     setView((was) => (was.first === first && was.count === count && was.column === column ? was : { first, count, column }));
   };
   // After every draw too: typing scrolls the textarea, and a new line number can widen the gutter.

@@ -805,12 +805,13 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
   it('colours a minified line only around where it is scrolled to (#4122)', async () => {
     await mount('code', site());
     await styled();
-    await css().fill('a{top:0}'.repeat(8192));
+    // Wide characters take about twice a Latin one's room: where to colour is measured, not assumed.
+    await css().fill('a{--x:"漢字漢字漢字"}'.repeat(4000));
     await inCss('el.scrollLeft = 0;');
     const tokens = paintOf('site-global-css').locator('.code-paint-line span');
     await expect.poll(() => tokens.count()).toBeGreaterThan(100);
     expect(await tokens.count()).toBeLessThan(2000);
-    expect(await paintOf('site-global-css').textContent()).toHaveLength(65_536);
+    expect(await paintOf('site-global-css').textContent()).toHaveLength(60_000);
     // Scrolled to the far end, the colours are there.
     await inCss('el.scrollLeft = el.scrollWidth;');
     const end = () =>
