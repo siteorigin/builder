@@ -51,6 +51,7 @@ import { DraftInput, InfoTip } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { FontSelect } from './FontSelect';
+import { StyleParts } from './StyleParts';
 import { framedKey, framedRatio, getState, selectedRatio, setState, setViewport, useOverlay, useStore } from '../store';
 import { usePanelHidden } from '../lib/hideable';
 import { carriedStyleToken } from '../lib/component-contract';
@@ -1172,7 +1173,7 @@ function Control({
   /** The interactive state being edited, or null for the resting style. */
   state: StyleState | null;
   describedBy?: string;
-  onSet: (v: StyleValue | null) => void;
+  onSet: (v: StyleValue | null) => unknown;
   /** A colour picked, before its save is sent (see StyleControls). */
   onPreview?: (v: StyleValue) => void;
   /** False for a value the element started with (#4172): it shows in effect, untinted, as no change. */
@@ -1371,6 +1372,21 @@ function Control({
     }
     onSet({ token: strength!.token, alpha: Math.round(n * 10) / 1000 });
   };
+  // The field that takes the custom value as it is written.
+  const customField = (save: (v: StyleValue | null) => unknown, autoFocus: boolean) => (
+    <CustomValueInput
+      // Each size and state has its own field: text refused in one never shows, or saves, in another.
+      key={`${scope}:${styleState ?? ''}`}
+      def={def}
+      className={`input sm grow style-input${def.kind === 'color' ? ' mono' : ''}${literal ? (changed === false ? ' is-start' : ' is-set') : ''}`}
+      value={literal ? String(value) : ''}
+      placeholder={currentText ?? (def.kind === 'color' ? '#1c2742' : def.placeholder ? `For example ${def.placeholder}` : undefined)}
+      autoFocus={autoFocus}
+      onSet={save}
+      ariaLabel={project ? `${label} stack` : `${label} value`}
+      describedBy={[describedBy, literal ? undefined : draftId].filter(Boolean).join(' ') || undefined}
+    />
+  );
   return (
     <>
       <Tooltip state={linkedName}>
@@ -1510,18 +1526,30 @@ function Control({
               label={label}
             />
           )}
-          <CustomValueInput
-            // Each size and state has its own field: text refused in one never shows, or saves, in another.
-            key={`${scope}:${styleState ?? ''}`}
-            def={def}
-            className={`input sm grow style-input${def.kind === 'color' ? ' mono' : ''}${literal ? (changed === false ? ' is-start' : ' is-set') : ''}`}
-            value={literal ? String(value) : ''}
-            placeholder={currentText ?? (def.kind === 'color' ? '#1c2742' : def.placeholder ? `For example ${def.placeholder}` : undefined)}
-            autoFocus={!literal && !project}
-            onSet={onSet}
-            ariaLabel={project ? `${label} stack` : `${label} value`}
-            describedBy={[describedBy, literal ? undefined : draftId].filter(Boolean).join(' ') || undefined}
-          />
+          {def.kind === 'border' || def.kind === 'shadow' ? (
+            <StyleParts
+              // Each size and state has its own fields, as the CSS field below them does.
+              key={`${scope}:${styleState ?? ''}`}
+              kind={def.kind}
+              label={label}
+              value={literal ? String(value) : ''}
+              seed={currentText}
+              colors={tokens.filter((t) => t.group === 'color')}
+              paint={(id) => linkedColor(tokens, { token: id })}
+              autoFocus={!literal}
+              describedBy={[describedBy, literal ? undefined : draftId].filter(Boolean).join(' ') || undefined}
+              onSet={onSet}
+            >
+              {(save) => (
+                <label className="style-part-css">
+                  <span className="style-part-name">CSS</span>
+                  {customField(save, false)}
+                </label>
+              )}
+            </StyleParts>
+          ) : (
+            customField(onSet, !literal && !project)
+          )}
           {literal && def.kind === 'color' && opacityWords(String(value)) && (
             <p className="style-custom-hint">{opacityWords(String(value))}</p>
           )}
@@ -1539,7 +1567,9 @@ function Control({
                   ? 'Pick or type a color'
                   : project
                     ? 'Choose a font, or type a font stack and press Enter or leave the field'
-                    : 'Type a value'}
+                    : def.kind === 'border' || def.kind === 'shadow'
+                      ? 'Change a field, or type the CSS'
+                      : 'Type a value'}
                 {project ? '. Esc discards it.' : ', then press Enter or leave the field. Esc discards it.'}
               </span>{' '}
               {/* For the pointer, pressed without taking focus from the field, so it never commits what was typed. The

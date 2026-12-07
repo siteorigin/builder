@@ -1,0 +1,260 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import type { StyleValue, TokenDef } from '@shared/types';
+import {
+  BORDER_LINES,
+  formatBorder,
+  formatShadow,
+  parseBorder,
+  parseShadow,
+  partLength,
+  siteColorVar,
+  type BorderParts,
+  type ShadowParts
+} from '@shared/css-parts';
+import { tokenVar } from '@shared/styles';
+import { ColorPick } from '../components/ColorPick';
+import { DraftInput } from '../components/ui';
+
+type Parts = Partial<BorderParts> & Partial<ShadowParts>;
+
+/** Where the fields start when the value in effect is one they cannot show, or there is none. */
+const BORDER_START: BorderParts = { width: '1px', line: 'solid', color: 'currentcolor' };
+const SHADOW_START: ShadowParts = { inset: false, x: '0px', y: '4px', blur: '12px', spread: '0px', color: 'rgb(0 0 0 / 0.15)' };
+
+const LINE_WORDS = { solid: 'Solid', dashed: 'Dashed', dotted: 'Dotted', double: 'Double' } as const;
+
+/**
+ * The fields for a custom border's or shadow's parts (#4178), over the field that takes it as CSS. Each change saves the
+ * whole value. A value the fields cannot show in full is left to the CSS field, so editing it never loses any of it.
+ */
+export function StyleParts({
+  kind,
+  label,
+  value,
+  seed,
+  colors,
+  paint,
+  autoFocus,
+  describedBy,
+  onSet,
+  children
+}: {
+  kind: 'border' | 'shadow';
+  /** The style's name, as its own control is named. */
+  label: string;
+  /** The custom value saved here, or '' while one is only being drafted. */
+  value: string;
+  /** The value in effect, written out: where a draft's fields start. */
+  seed: string | undefined;
+  /** The site's colours. */
+  colors: TokenDef[];
+  /** The colour a site colour paints now. */
+  paint: (tokenId: string) => string;
+  autoFocus: boolean;
+  describedBy?: string;
+  onSet: (v: StyleValue | null) => unknown;
+  /** The CSS field, which saves through the same `onSet`. */
+  children: (onSet: (v: StyleValue | null) => unknown) => ReactNode;
+}) {
+  // What was sent and has not come back as the saved value yet, oldest first: the next change is made to the newest, so
+  // two fields changed before the first save lands both hold.
+  const sent = useRef<string[]>([]);
+  const [pending, setPending] = useState<string | null>(null);
+  useEffect(() => {
+    const at = sent.current.indexOf(value);
+    // A value that was never sent from here (an undo, another edit) replaces everything on its way.
+    sent.current = at < 0 ? [] : sent.current.slice(at + 1);
+    setPending(sent.current.at(-1) ?? null);
+  }, [value]);
+  const current = pending ?? value;
+  const latest = useRef(current);
+  latest.current = current;
+
+  const send = (next: StyleValue | null) => {
+    if (typeof next !== 'string') return onSet(next);
+    if (next === latest.current) return;
+    sent.current.push(next);
+    latest.current = next;
+    setPending(next);
+    const result = onSet(next);
+    const refused = () => {
+      const at = sent.current.indexOf(next);
+      if (at < 0) return;
+      sent.current.splice(at, 1);
+      setPending(sent.current.at(-1) ?? null);
+    };
+    void Promise.resolve(result).then((r) => (r === null || r === false ? refused() : undefined), refused);
+    return result;
+  };
+
+  const read = (text: string): Parts | null => (kind === 'border' ? parseBorder(text) : parseShadow(text));
+  const start: Parts = (seed ? read(seed) : null) ?? (kind === 'border' ? BORDER_START : SHADOW_START);
+  const parts = current ? read(current) : start;
+  const edit = (patch: Parts) => {
+    // Read when the change is made, not when its field was drawn: a colour picked can be sent after a later change.
+    const base = (latest.current ? read(latest.current) : start) ?? null;
+    if (!base) return;
+    const next = { ...base, ...patch };
+    return send(kind === 'border' ? formatBorder(next as BorderParts) : formatShadow(next as ShadowParts));
+  };
+
+  const length = (part: 'width' | 'x' | 'y' | 'blur' | 'spread', name: string, words: string, negative: boolean, first = false) => (
+    <PartLength
+      name={name}
+      ariaLabel={`${label} ${words}`}
+      value={parts![part]!}
+      negative={negative}
+      draft={!value}
+      autoFocus={first && autoFocus}
+      describedBy={describedBy}
+      onCommit={(next) => edit({ [part]: next })}
+    />
+  );
+
+  const color = () => {
+    const written = parts!.color!;
+    const variable = siteColorVar(written);
+    const site = variable ? colors.find((c) => tokenVar(c.id) === variable) : undefined;
+    const own = !variable && written.toLowerCase() !== 'currentcolor';
+    return (
+      <div className="style-part style-part-color">
+        <span className="style-part-name" aria-hidden="true">
+          Color
+        </span>
+        <ColorPick
+          className="md"
+          value={site ? paint(site.id) : written}
+          label={`${label} custom color`}
+          propId="color"
+          onPick={(next) => edit({ color: next })}
+        />
+        <select
+          className={`select sm grow style-select${value ? ' is-set' : ' is-inherited'}`}
+          value={own ? 'own' : site ? tokenVar(site.id) : (variable ?? 'currentcolor')}
+          aria-label={`${label} color`}
+          aria-describedby={describedBy}
+          onChange={(e) => {
+            const v = e.target.value;
+            edit({ color: v === 'currentcolor' ? v : `var(${v})` });
+          }}
+        >
+          <option value="currentcolor">Text color</option>
+          <optgroup label="Site styles">
+            {colors.map((c) => (
+              <option key={c.id} value={tokenVar(c.id)}>
+                {c.label}
+              </option>
+            ))}
+          </optgroup>
+          {variable && !site && <option value={variable}>{`${variable} (not in Site styles)`}</option>}
+          {own && (
+            <option value="own" disabled>
+              Custom color
+            </option>
+          )}
+        </select>
+      </div>
+    );
+  };
+
+  return (
+    <>
+      {!parts ? (
+        <p className="style-custom-hint">The fields can’t show this value. Edit it as CSS below.</p>
+      ) : kind === 'border' ? (
+        <div className="style-parts" role="group" aria-label={`${label} parts`}>
+          {length('width', 'Width', 'width', false, true)}
+          <label className="style-part">
+            <span className="style-part-name">Line</span>
+            <select
+              className={`select sm style-select${value ? ' is-set' : ' is-inherited'}`}
+              value={parts.line}
+              aria-label={`${label} line style`}
+              aria-describedby={describedBy}
+              onChange={(e) => edit({ line: e.target.value as BorderParts['line'] })}
+            >
+              {BORDER_LINES.map((l) => (
+                <option key={l} value={l}>
+                  {LINE_WORDS[l]}
+                </option>
+              ))}
+            </select>
+          </label>
+          {color()}
+        </div>
+      ) : (
+        <div className="style-parts" role="group" aria-label={`${label} parts`}>
+          {length('x', 'X', 'x offset', true, true)}
+          {length('y', 'Y', 'y offset', true)}
+          {length('blur', 'Blur', 'blur', false)}
+          {length('spread', 'Spread', 'spread', true)}
+          {color()}
+          <label className="style-part-check">
+            <input type="checkbox" checked={!!parts.inset} onChange={(e) => edit({ inset: e.target.checked })} />
+            Inside the box
+          </label>
+        </div>
+      )}
+      {children(send)}
+    </>
+  );
+}
+
+/** One length of a border or shadow: a bare number is pixels, and text it cannot take stays, with the reason. */
+function PartLength({
+  name,
+  ariaLabel,
+  value,
+  negative,
+  draft,
+  autoFocus,
+  describedBy,
+  onCommit
+}: {
+  name: string;
+  ariaLabel: string;
+  value: string;
+  negative: boolean;
+  draft: boolean;
+  autoFocus: boolean;
+  describedBy?: string;
+  onCommit: (v: string) => unknown;
+}) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const problemId = useId();
+  const read = (text: string) => {
+    const s = text.trim();
+    return partLength(/^-?(\d+(\.\d+)?|\.\d+)$/.test(s) ? `${s}px` : s, negative);
+  };
+  const refuse = (text: string) =>
+    !text.trim() || read(text) !== null
+      ? null
+      : { message: `Use ${negative ? 'a' : 'a positive'} length such as 2px or 0.25rem for ${name}.` };
+  return (
+    <>
+      <label className="style-part">
+        <span className="style-part-name">{name}</span>
+        <DraftInput
+          className={`input sm style-input${draft ? ' is-inherited' : ' is-set'}`}
+          value={value}
+          ariaLabel={ariaLabel}
+          autoFocus={autoFocus}
+          check={refuse}
+          onProblem={(p) => setProblem(p?.message ?? null)}
+          onCommit={(t) => {
+            const next = read(t);
+            if (next === null) return false;
+            onCommit(next);
+          }}
+          aria-invalid={problem ? true : undefined}
+          aria-describedby={[problem ? problemId : undefined, describedBy].filter(Boolean).join(' ') || undefined}
+        />
+      </label>
+      {problem && (
+        <div className="field-error style-custom-error" id={problemId} role="alert">
+          {problem} <span className="field-saved">Not saved.</span>
+        </div>
+      )}
+    </>
+  );
+}

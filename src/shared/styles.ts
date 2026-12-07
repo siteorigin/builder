@@ -1185,7 +1185,7 @@ function balanced(value: string): boolean {
 }
 
 /** Split at separators outside any brackets. */
-function splitTop(value: string, isSeparator: (ch: string) => boolean): string[] {
+export function splitTop(value: string, isSeparator: (ch: string) => boolean): string[] {
   const out: string[] = [];
   let depth = 0;
   let cur = '';
@@ -1202,7 +1202,7 @@ function splitTop(value: string, isSeparator: (ch: string) => boolean): string[]
 }
 
 /** One function call and nothing after it, with something between its brackets. */
-function wholeCall(value: string): boolean {
+export function wholeCall(value: string): boolean {
   const start = value.indexOf('(');
   if (start < 0 || !value.endsWith(')') || !value.slice(start + 1, -1).trim()) return false;
   let depth = 0;
