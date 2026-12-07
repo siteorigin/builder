@@ -458,4 +458,17 @@ describe('a shared part a page hides (#4159)', () => {
     const hiddenHeader = hide(s, pageIds[0], 'showHeader');
     expect(reachOf(hiddenHeader, [{ owner: header, label: 'Header', nodeIds: ['x'] }]).everyPage).toBe(false);
   });
+
+  it('counts a nested placement in the part once for each page that shows it', () => {
+    const { s, defId, home, pageIds } = made(['About', 'Contact']);
+    let r = applyOperations(s, [{ type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' }]);
+    const outer = r.results[0].nodeId as string;
+    r = applyOperations(r.state, [{ type: 'node.insert', owner: home, parentId: outer, slot: 'content', definitionId: defId }]);
+    r = applyOperations(r.state, [{ type: 'component.createFromNode', owner: home, nodeId: outer, name: 'Wrapper' }]);
+    const wrapperId = r.results[0].definitionId as string;
+    const inFooterToo = place(r.state, { kind: 'shell', id: 'footer' }, wrapperId);
+    const hidden = hide(inFooterToo, pageIds[1]);
+    // Promo on Home twice (alone, and inside Wrapper), and inside the footer’s Wrapper on Home and About.
+    expect(reachOf(hidden, placesOf(hidden, defId)).appears).toBe(2 + 2);
+  });
 });

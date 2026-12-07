@@ -118,18 +118,26 @@ export function reachOf(st: ProjectState, places: ReturnType<typeof placesOf>) {
     if (known !== undefined) return known;
     if (inside.has(id)) return 1;
     inside.add(id);
-    const n = shows(placesOf(st, id));
+    const n = shows(placesOf(st, id), true);
     inside.delete(id);
     counted.set(id, n);
     return n;
   };
-  const once = (owner: OwnerRef) =>
+  // A shared part shows once on every page, which "every page" says; with a page hiding it, once on each page showing it.
+  const shellCount = (part: string) => {
+    const r = shellReach(st, part);
+    return r.everyPage ? 1 : r.pages.length + r.routes.length;
+  };
+  const once = (owner: OwnerRef, nested: boolean) =>
     owner.kind === 'component'
       ? showsOf(owner.id)
       : owner.kind === 'template' || owner.kind === 'archive'
         ? layoutRoutes(st, owner).length
-        : 1;
-  const shows = (list: ReturnType<typeof placesOf>): number => list.reduce((n, p) => n + p.nodeIds.length * once(p.owner), 0);
+        : owner.kind === 'shell' && nested
+          ? shellCount(owner.id)
+          : 1;
+  const shows = (list: ReturnType<typeof placesOf>, nested = false): number =>
+    list.reduce((n, p) => n + p.nodeIds.length * once(p.owner, nested), 0);
   const appears = shows(places);
   // When nesting makes it show more often than it is placed, say how often, so a wide reach is never unexplained.
   const times = !everyPage && appears > placements ? `, shown ${appears} times` : '';
