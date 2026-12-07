@@ -72,6 +72,8 @@ export function ConvertFormatDialog({
           label="Format"
           value={target}
           onChange={(m) => {
+            // Only another format clears the reason the last one gave (Home on the chosen card changes nothing).
+            if (m === target) return;
             setTarget(m);
             onChoose();
           }}

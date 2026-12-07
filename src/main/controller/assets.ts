@@ -41,6 +41,7 @@ import {
 } from '../project/assets';
 import { editSourceOf, sameEdit, settleEdit, type ImageEdit } from '@shared/image-edit';
 import { CONVERT_LABELS, isConvertMime, type ConvertMime } from '@shared/picture-formats';
+import { CONTENT_MODE_UNLOCK, contentModeOn } from '@shared/content-mode';
 import { heicDecoder, type PhotoDecoder } from '../project/photo-convert';
 import { findMissingAssetFiles, missingFileDiagnostics, missingParts } from '../project/asset-files';
 import { safeJoin } from '../project/fsutil';
@@ -863,6 +864,8 @@ export class AssetCoordinator {
     if (opts.opening !== this.peers.lifecycle.workspaceKey)
       return { ok: false, message: 'The project was closed before the image could be converted.' };
     if (!isConvertMime(opts.target)) return { ok: false, message: 'An image can be converted to AVIF or WebP.' };
+    // A lossy copy of a design's picture, or a crop made permanent, is the site's design: refused before anything is made.
+    if (contentModeOn(s.state)) return { ok: false, message: `Converting an image changes how it looks. ${CONTENT_MODE_UNLOCK}` };
     const format = CONVERT_LABELS[opts.target];
     const first = s.state.assets.assets[assetId];
     if (first?.kind !== 'image') return { ok: false, message: 'That image is no longer in the library.' };

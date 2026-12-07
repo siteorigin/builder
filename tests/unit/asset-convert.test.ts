@@ -280,6 +280,7 @@ describe('which images can be converted', () => {
     // A WebP is at most 16,383 pixels on a side: a long panorama can only become an AVIF.
     expect(convertTargets(image({ width: 16_384, height: 100 }))).toEqual(['image/avif']);
     expect(convertTargets(image({ width: 16_383, height: 100 }))).toEqual(['image/avif', 'image/webp']);
+    expect(convertTargets(image({ width: 100, height: 16_384 }))).toEqual(['image/avif']);
     expect(convertTargets(image({ kind: 'document', mime: 'application/pdf', file: 'static/assets/a-1a2b3c4d.pdf' }))).toEqual([]);
   });
 });
@@ -340,16 +341,16 @@ describe('the asset.convert operation', () => {
     });
   });
 
-  it('waits for copies only when the op says so, leaves the project it was given alone, and is content in Content mode', () => {
+  it('waits for copies only when the op says so, leaves the project it was given alone, and is design in Content mode', () => {
     const before = state({ copiesPending: true });
     const was = structuredClone(before.assets.assets.a_photo);
     const { state: after } = applyOperations(before, [op({ copiesPending: undefined })]);
     expect(after.assets.assets.a_photo.copiesPending).toBeUndefined();
     expect(before.assets.assets.a_photo).toEqual(was);
-    // The same picture in a lighter format looks the same everywhere it is used: a client may convert it.
+    // A lossy copy of a design's picture, or a crop made permanent, is the site's design: Content mode refuses it.
     const content = state();
     content.manifest.editingMode = 'content';
-    expect(contentModeRefusal(content, [op()])).toBeNull();
+    expect(contentModeRefusal(content, [op()])).toMatchObject({ operationIndex: 0 });
   });
 
   it('refuses the same format, another size, a file named for another format, and anything but an image', () => {
@@ -587,6 +588,16 @@ describe('converting in Assets', () => {
       })
     ).toEqual({ ok: false, message: 'Another app has this project open.' });
     (s as unknown as { readOnly: null }).readOnly = null;
+    // Content mode protects how pictures look: refused before anything is made.
+    s.state.manifest.editingMode = 'content';
+    expect(
+      await c.convertImage(HERO, {
+        target: 'image/avif',
+        expected: { file: hero.file, hash: hero.hash },
+        opening: c.snapshot()!.workspaceKey
+      })
+    ).toEqual({ ok: false, message: expect.stringMatching(/^Converting an image changes how it looks\. Content mode protects/) });
+    delete s.state.manifest.editingMode;
     expect(s.state.assets.assets[HERO]).toEqual(hero);
   }, 60_000);
 });

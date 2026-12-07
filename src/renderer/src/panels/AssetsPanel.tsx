@@ -102,6 +102,7 @@ import { CONVERT_LABELS, convertTargets, isCopyMime, type ConvertMime } from '@s
 import { currentEdit, CropRotateDialog } from './CropRotateDialog';
 import { ConvertFormatDialog } from './ConvertFormatDialog';
 import { aiFeaturesOn } from '../lib/ai-features';
+import { contentMode } from '../lib/content-mode';
 import './AssetsPanel.css';
 
 /** Whether a library file is still in the project, for text kept for its fields (see DraftInput's keepWhile). */
@@ -2609,17 +2610,19 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                   state={
                     snap.readOnly
                       ? snap.readOnly.reason
-                      : gone?.original
-                        ? 'Locate the file to convert this image'
-                        : `Makes it ${convertTargets(sel)
-                            .map((m) => CONVERT_LABELS[m])
-                            .join(' or ')} to load faster, everywhere it is used.`
+                      : contentMode(snap)
+                        ? 'Content mode protects how pictures look: unlock design editing to convert one.'
+                        : gone?.original
+                          ? 'Locate the file to convert this image'
+                          : `Makes it ${convertTargets(sel)
+                              .map((m) => CONVERT_LABELS[m])
+                              .join(' or ')} to load faster, everywhere it is used.`
                   }
                 >
                   <button
                     className="btn btn-sm"
                     data-testid="asset-convert"
-                    disabled={!!snap.readOnly || !!gone?.original || convertBusy}
+                    disabled={!!snap.readOnly || contentMode(snap) || !!gone?.original || convertBusy}
                     onClick={() => setConverting({ asset: sel, opening: snap.workspaceKey })}
                   >
                     <FileType /> Convert format…
