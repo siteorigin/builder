@@ -3,7 +3,9 @@
  * snapshot and the change feed the editor is sent, the copy of the project guests are given, and the edits they make.
  */
 import type { WebContents } from 'electron';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { join } from 'node:path';
 import type { ProjectSnapshot } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import type { AdviceValidation, Diagnostic } from '@pipeline/validate';
@@ -139,7 +141,8 @@ export class SnapshotFeed {
       aiRunId: this.context.aiRunId(),
       assetUsage: safeUsages(s),
       missingAssets: s.missingAssets,
-      conflicts: s.shownConflicts,
+      // A file deleted outside the app is said so on its row from the start, not only once it is compared.
+      conflicts: s.shownConflicts.map((c) => (!existsSync(join(s.dir, c.path)) ? { ...c, diskMissing: true } : c)),
       savedCopies: s.savedCopies,
       cloudCopies: s.cloudCopies,
       keptPageModules: s.keptPageModules,

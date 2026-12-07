@@ -10,11 +10,11 @@ import { runSeoAudit } from '@pipeline/seo-audit';
 
 /** Each pillar by the name the author reads, in SEO_PILLARS order. */
 export const SEO_PILLAR_NAMES: Record<SeoPillar, string> = {
-  technical: 'Technical',
-  entity: 'Entity & structured data',
-  agentic: 'Agentic readiness',
+  technical: 'Address & indexing',
+  entity: 'Who publishes the site',
+  agentic: 'AI agents',
   content: 'Content & links',
-  social: 'Social & performance'
+  social: 'Sharing & site icon'
 };
 
 export type SeoSeverity = SeoFinding['severity'];

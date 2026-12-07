@@ -1,15 +1,20 @@
-// Design capture for Project health's file conflicts and Saved copies: each conflict kind (a project document, one an
-// AI request's rollback left, a page's generated file, a design's own file), comparing versions, a choice being made,
-// settling, the saved copies (several, from earlier days, one viewed, one loading, one being taken off the list),
+// Design capture for Project health as a whole, then its file conflicts and Saved copies. First the pre-publish review
+// a new business site opens with (its summary, the starter's sample contact details to review, Search & AI readiness
+// and the sample content), then every kind of finding at once (problems, a repeated warning, a cloud drive's copy,
+// notes, the last export's performance, theme updates and saved copies), then each conflict kind (a project document,
+// one an AI request's rollback left, a page's generated file, a design's own file), comparing versions, a choice being
+// made, settling, the saved copies (several, from earlier days, one viewed, one loading, one being taken off the list),
 // read-only, the narrowest window, and keyboard focus. Opt-in only, never part of `npm run test:e2e`:
 //
 //   npm run build && DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] node tests/e2e/design/health-saved-copies.mjs
 //
-// Everything is real: the conflicts are made on disk (held project documents written as an interrupted save leaves
-// them, generated files edited by hand), the choices go through the app, and the saved copies are the ones settling
-// makes, plus older ones written to the recovery folder before the project opens. Busy states hold the main process's
-// own handler for a moment. Writes `{state}--{theme}.png`; every capture checks its state on screen and throws rather
-// than writing a wrong image.
+// The conflicts are real: made on disk (held project documents written as an interrupted save leaves them, generated
+// files edited by hand), the choices go through the app, and the saved copies are the ones settling makes, plus older
+// ones written to the recovery folder before the project opens. What a real project cannot be made to show on demand
+// (a missing image, a cloud drive's copy, an export's measurements, a theme update) is pushed through the main
+// process's own `project:changed` broadcast and taken back after. Busy states hold the main process's own handler for
+// a moment. Writes `{state}--{theme}.png`; every capture checks its state on screen and throws rather than writing a
+// wrong image.
 import { _electron as electron } from 'playwright';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -29,6 +34,8 @@ const W = 1440;
 const H = 900;
 // Tall enough for the dialog (89vh at most) to hold the whole of the part captured, unscrolled.
 const TALL = 2200;
+// Tall enough to hold every group at once, for the whole review read top to bottom.
+const WHOLE = 5400;
 
 const app = await electron.launch({
   args: ['.'],
@@ -60,8 +67,13 @@ async function shot(state, check, { themes = BOTH, area = 'modal', text = null, 
     if (!keepPointer) await win.mouse.move(4, 4);
     await pause(200);
     const target = text ? win.locator(check, { hasText: text }).first() : win.locator(check).first();
-    if (!(await target.isVisible().catch(() => false)))
+    // A loaded machine can take a while to settle: wait for the state, and still refuse to write without it.
+    await target.waitFor({ state: 'visible', timeout: 20000 }).catch(() => {});
+    if (!(await target.isVisible().catch(() => false))) {
+      // What was on screen instead, beside the captures and never counted with them.
+      await win.screenshot({ path: join(OUT, `${state}--${theme}.failed.jpg`), type: 'jpeg' }).catch(() => {});
       throw new Error(`state "${state}" (${theme}) did not render "${check}"${text ? ` with "${text}"` : ''}; refusing to write`);
+    }
     const path = join(OUT, `${state}--${theme}.png`);
     if (area === 'window') await win.screenshot({ path });
     else if (area === 'modal') {
@@ -148,6 +160,188 @@ const releaseHandler = (channel) =>
   app.evaluate(({ ipcMain }, channel) => {
     ipcMain._invokeHandlers.set(channel, globalThis.__held[channel]);
   }, channel);
+/** Push a changed snapshot through the channel the main process announces every change on. */
+const broadcast = (snap) =>
+  app.evaluate(({ BrowserWindow }, s) => {
+    const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed());
+    w.webContents.send('project:changed', { seq: 0, base: null, revision: s.revision, snapshot: s });
+  }, snap);
+async function seed(mutate) {
+  const snap = await snapshot();
+  mutate(snap);
+  await broadcast(snap);
+  await pause(400);
+}
+const unseed = async () => {
+  await broadcast(await snapshot());
+  await pause(400);
+};
+/** Scroll a part of the open dialog to its top. */
+const scrollTo = async (sel) => {
+  await win
+    .locator(sel)
+    .first()
+    .evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  await pause(250);
+};
+
+const KB = 1024;
+/**
+ * Every kind of finding the project's own snapshot cannot be made to show on demand, added to it: an image missing its
+ * files (a problem) and one missing a copy (a warning), a button with no link in three sections of Contact (one row),
+ * a cloud drive's copy of the Home page, a note, the last export's measurements (one page over its budgets, one not
+ * measured, the rest fine, the export out of date) and a theme update with a component that stays as it is.
+ */
+function everything(s) {
+  const [used, spare] = Object.keys(s.state.assets.assets);
+  if (!used || !spare) throw new Error('the project needs two images');
+  const name = (id) => s.state.assets.assets[id].name;
+  const home = pageNamed(s, 'Home');
+  const contact = pageNamed(s, 'Contact');
+  const sections = Object.keys(contact.nodes).slice(0, 3);
+  if (sections.length < 3) throw new Error('Contact needs three elements to point the button warnings at');
+  s.assetUsage = { ...s.assetUsage, [used]: 3, [spare]: 0 };
+  s.diagnostics = [
+    {
+      severity: 'error',
+      code: 'ASSET_FILE_MISSING',
+      message: `${name(used)} is missing its original file and 2 smaller copies in the project folder. Locate the file or choose another image in Assets.`,
+      owner: { kind: 'asset', id: used }
+    },
+    ...sections.map((nodeId) => ({
+      severity: 'warning',
+      code: 'BUTTON_UNLINKED',
+      message: 'Contact: the “Start a project” button has no link, so visitors won’t see it. Choose where it goes, or hide the button.',
+      owner: { kind: 'page', id: contact.id },
+      nodeId
+    })),
+    {
+      severity: 'warning',
+      code: 'ASSET_FILE_MISSING',
+      message: `${name(spare)} is missing a smaller copy in the project folder. Make the copies again in Assets.`,
+      owner: { kind: 'asset', id: spare }
+    },
+    {
+      severity: 'info',
+      code: 'PAGE_NOTE',
+      message: 'Home: the page has no description, so search engines will write their own from its text.',
+      owner: { kind: 'page', id: home.id }
+    },
+    ...s.diagnostics
+  ];
+  s.cloudCopies = [
+    {
+      path: `siteorigin/pages/${home.id} (Harbour MacBook's conflicted copy).json`,
+      original: `siteorigin/pages/${home.id}.json`,
+      kind: 'page'
+    }
+  ];
+  const totals = (js, css, fonts, images, html) => ({
+    html: html * KB,
+    js: js * KB,
+    css: css * KB,
+    fonts: fonts * KB,
+    images: images * KB,
+    other: 0
+  });
+  const counts = { html: 1, js: 7, css: 2, fonts: 3, images: 6, other: 0 };
+  const font = { url: '/fonts/inter-var-latin.woff2', kind: 'fonts', bytes: 96 * KB, preloaded: true, own: true };
+  const fine = (route, title, pageId) => ({
+    route,
+    pageId,
+    title,
+    status: 'measured',
+    complete: true,
+    totals: totals(142, 38, 96, 412, 21),
+    counts,
+    largest: [{ url: '/_app/immutable/nodes/2.B7xk.js', kind: 'js', bytes: 64 * KB, preloaded: true, own: true }],
+    fonts: [font],
+    hero: { url: '/images/studio-desk-1280.webp', preloaded: true, from: 'browser' },
+    findings: []
+  });
+  s.performance = {
+    stale: true,
+    report: {
+      measuredAt: new Date(Date.now() - 2 * 3600000).toISOString(),
+      revision: Math.max(0, (s.revision ?? 1) - 1),
+      viewport: { width: 1280, height: 900, deviceScaleFactor: 1 },
+      budgets: { js: 300 * KB, css: 100 * KB, fonts: 200 * KB, images: 1024 * KB },
+      cache: { host: 'netlify', file: null, path: null, value: null, status: 'none' },
+      findings: [
+        {
+          code: 'PERF_CACHE_NO_RULE',
+          severity: 'warning',
+          message:
+            'No caching rule the website sets covers its hashed scripts and styles (/_app/immutable/), so Netlify uses its default for them, which has browsers check each one again on every visit. Add a long cache rule for them. Netlify reads it from a _headers file in the project’s static folder.'
+        }
+      ],
+      pages: [
+        {
+          route: '/',
+          pageId: home.id,
+          title: 'Home',
+          status: 'measured',
+          complete: true,
+          totals: totals(182, 41, 96, 1480, 18),
+          counts,
+          largest: [
+            { url: '/images/harbour-hero-2400.jpg', kind: 'images', bytes: 912 * KB, preloaded: false, own: true },
+            { url: '/images/team-at-work-1600.jpg', kind: 'images', bytes: 340 * KB, preloaded: false, own: true }
+          ],
+          fonts: [font],
+          hero: { url: '/images/harbour-hero-2400.jpg', preloaded: false, from: 'browser' },
+          findings: [
+            {
+              code: 'PERF_OVER_BUDGET',
+              severity: 'warning',
+              kind: 'images',
+              route: '/',
+              message:
+                'Images come to 1.4 MB over 6 files, past the 1 MB budget. Largest: harbour-hero-2400.jpg (912 KB), team-at-work-1600.jpg (340 KB).'
+            },
+            {
+              code: 'PERF_HERO_NOT_PRELOADED',
+              severity: 'warning',
+              route: '/',
+              message:
+                'The largest thing on the first screen is the picture harbour-hero-2400.jpg, and the page does not preload it, so it starts downloading only once the browser reaches it in the page.'
+            },
+            {
+              code: 'PERF_IMAGE_OVERSIZED',
+              severity: 'info',
+              route: '/',
+              message: 'harbour-hero-2400.jpg is 2400px wide for a space 1280px wide: a copy near that width would download far less.'
+            }
+          ]
+        },
+        fine('/about/', 'About', pageNamed(s, 'About').id),
+        fine('/services/', 'Services', Object.values(s.state.pages).find((p) => p.title === 'Services')?.id),
+        {
+          route: '/contact/',
+          pageId: contact.id,
+          title: 'Contact',
+          status: 'unmeasured',
+          detail: 'The page did not finish loading within 30 seconds.',
+          complete: false,
+          totals: totals(0, 0, 0, 0, 0),
+          counts: { html: 0, js: 0, css: 0, fonts: 0, images: 0, other: 0 },
+          largest: [],
+          fonts: [],
+          hero: null,
+          findings: []
+        }
+      ]
+    }
+  };
+  s.themeUpdates = {
+    available: [
+      { id: 'foundation.hero.centered', name: 'Hero' },
+      { id: 'foundation.content.text', name: 'Text' },
+      { id: 'foundation.contact.form', name: 'Contact form' }
+    ],
+    kept: [{ id: 'foundation.data.table', name: 'Table', reason: 'Its stored definition was changed outside the theme.' }]
+  };
+}
 
 // ---- A business site, then conflicts made on disk as an interrupted save and an AI rollback leave them ----
 const sites = join(WORK, 'sites');
@@ -159,6 +353,24 @@ if (!created?.ok) throw new Error(`project creation failed: ${created?.message}`
 await win.waitForSelector('.editor', { timeout: 120000 });
 await win.frameLocator('.frame-box iframe').locator('h1').first().waitFor({ timeout: 240000 });
 await pause(1500);
+
+// ---- The review a new business site opens with: nothing broken, its starter's contact details and sample content to
+// review before publishing, and Search & AI readiness ----
+await openHealth();
+await shot('preflight', '.modal .health-summary', { text: 'No problems' });
+await tall();
+await pause(300);
+await shot('preflight-review', '.modal [data-group="review"]', { area: '.modal [data-group="review"]' });
+await shot('preflight-seo', '.modal [data-group="seo"]', { area: '.modal [data-group="seo"]', themes: LIGHT });
+await closeHealth();
+await win.setViewportSize({ width: W, height: WHOLE });
+await pause(400);
+await openHealth();
+await shot('preflight-whole', '.modal [data-group="review"]', { themes: LIGHT });
+await closeHealth();
+await normal();
+await pause(300);
+
 const first = await snapshot();
 const dir = first.dir;
 const ABOUT_DOC = `siteorigin/pages/${pageNamed(first, 'About').id}.json`;
@@ -169,10 +381,12 @@ if (!HERO) throw new Error('the business starter has no generated hero file');
 const HERO_FILE = `src/lib/siteorigin/generated/${HERO}`;
 // Generated files edited by hand, found by the next save.
 writeFileSync(join(dir, ABOUT_PAGE), `${readFileSync(join(dir, ABOUT_PAGE), 'utf8')}\n<!-- edited by hand -->\n`);
-writeFileSync(
-  join(dir, HERO_FILE),
-  readFileSync(join(dir, HERO_FILE), 'utf8').replace(/(<section [^>]*>)/, '$1\n\t<p class="hand-badge">Made by hand</p>')
-);
+{
+  // A badge inside the design's first element when it has one, otherwise a line at the end: either way the file differs.
+  const hero = readFileSync(join(dir, HERO_FILE), 'utf8');
+  const badged = hero.replace(/(<(?:section|div|header)\b[^>]*>)/, '$1\n\t<p class="hand-badge">Made by hand</p>');
+  writeFileSync(join(dir, HERO_FILE), badged === hero ? `${hero}\n<!-- made by hand -->\n` : badged);
+}
 await apply([{ type: 'site.update', name: 'Harbour Lane Studio Ltd' }], 'Rename');
 await eventually(async () => (await snapshot()).conflicts.length === 2, 'two generated files in conflict');
 await win.evaluate(() => window.builder.projects.close());
@@ -255,6 +469,33 @@ await pause(300);
 await shot('conflicts-block', '.modal [data-group="problems"] .health-place', { area: '.modal [data-group="problems"] .health-place' });
 await shot('saved-list', '.modal [data-group="saved"]', { area: '.modal [data-group="saved"]' });
 
+// ---- Everything at once: the conflicts and saved copies above, with every other kind of finding beside them ----
+await closeHealth();
+await seed(everything);
+await normal();
+await pause(300);
+await openHealth();
+await shot('full-top', '.modal .health-summary.danger');
+await tall();
+await pause(300);
+await shot('full-warnings', '.modal [data-group="warnings"]', { area: '.modal [data-group="warnings"]' });
+await shot('full-notes', '.modal [data-group="notes"]', { area: '.modal [data-group="notes"]', themes: LIGHT });
+await scrollTo('.modal [data-group="performance"]');
+await shot('full-performance', '.modal [data-group="performance"]', { area: '.modal [data-group="performance"]' });
+await dialog().locator('[data-group="updates"] .health-details summary').first().click();
+await pause(250);
+await shot('full-updates', '.modal [data-group="updates"]', { area: '.modal [data-group="updates"]', themes: LIGHT });
+await closeHealth();
+await win.setViewportSize({ width: W, height: WHOLE });
+await pause(400);
+await openHealth();
+await shot('full-whole', '.modal .health-summary.danger', { themes: LIGHT });
+await closeHealth();
+await unseed();
+await tall();
+await pause(300);
+await openHealth();
+
 // ---- Comparing: a project document's two versions, and an AI rollback's three ----
 await row('About page').getByRole('button', { name: 'Compare versions' }).click();
 await dialog().locator('.version-pane').first().waitFor();
@@ -265,6 +506,8 @@ await shot('conflict-compare', '.modal .version-pane', {
 await row('About page').getByRole('button', { name: 'Hide versions' }).click();
 await row('Contact page').getByRole('button', { name: 'Compare versions' }).click();
 await dialog().locator('.version-pane').first().waitFor();
+// What the request tried to save is folded under the two choices: opened, to see all three.
+await row('Contact page').getByText('The version the AI request tried to save').click();
 await pause(300);
 await shot('conflict-compare-ai', '.modal .version-pane', {
   area: '.modal [data-group="problems"] .health-place .health-row:has(.version-pane)',
@@ -381,13 +624,7 @@ await win.locator('.status-bar .read-only').waitFor();
     ...snap.diagnostics,
     ...snap.conflicts.map((c) => ({ severity: 'error', code: 'CONFLICT', message: `${c.path}: ${c.reason}` }))
   ];
-  await app.evaluate(
-    ({ BrowserWindow }, s) =>
-      BrowserWindow.getAllWindows()
-        .find((x) => !x.isDestroyed())
-        .webContents.send('project:changed', s),
-    snap
-  );
+  await broadcast(snap);
   await pause(400);
 }
 await tall();
@@ -404,11 +641,16 @@ await reopen(dir);
 
 // ---- Everything settled: only the saved copies are left ----
 await openHealth();
-for (const text of ['Contact page', 'hero component file']) {
-  const r = row(text);
-  if (!(await r.count())) continue;
-  await r.getByRole('button', { name: /Use SiteOrigin Builder/ }).click();
-  await pause(1200);
+// Whatever is left, each put back to SiteOrigin Builder's version.
+for (let left = 4; left > 0 && (await snapshot()).conflicts.length; left--) {
+  const before = (await snapshot()).conflicts.length;
+  await dialog()
+    .locator('[data-group="problems"] .health-row')
+    .getByRole('button', { name: /Use SiteOrigin Builder/ })
+    .first()
+    .click();
+  await eventually(async () => (await snapshot()).conflicts.length < before, 'a conflict settled');
+  await pause(800);
 }
 await eventually(async () => (await snapshot()).conflicts.length === 0, 'every conflict settled', 60000);
 await pause(600);

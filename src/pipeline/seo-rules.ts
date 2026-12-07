@@ -929,7 +929,7 @@ const entityReadiness: SeoAuditRule = {
           code: 'SEO_ENTITY_IDENTITY_MISSING',
           message: who.chosen
             ? 'The site’s publisher has no name.'
-            : 'The site doesn’t say who publishes it: an organization, a local business or a person.',
+            : 'No publisher is named yet: choose an organization, a local business or a person.',
           site: 'identity',
           explanation:
             'Search engines and AI answer engines describe a site by the entity behind it. Saying who that is, by name, lets them connect the site to the business or person people ask about.',

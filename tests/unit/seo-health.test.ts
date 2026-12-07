@@ -73,11 +73,11 @@ describe('pillars', () => {
   it('are named in the order the audit lists them', () => {
     expect(Object.keys(SEO_PILLAR_NAMES)).toEqual([...SEO_PILLARS]);
     expect(SEO_PILLARS.map((p) => SEO_PILLAR_NAMES[p])).toEqual([
-      'Technical',
-      'Entity & structured data',
-      'Agentic readiness',
+      'Address & indexing',
+      'Who publishes the site',
+      'AI agents',
       'Content & links',
-      'Social & performance'
+      'Sharing & site icon'
     ]);
   });
 

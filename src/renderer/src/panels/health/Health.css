@@ -1,0 +1,1290 @@
+@layer components {
+  /* Project health: the versions of a file in conflict, or a saved copy, shown on request. One block per line, each
+     wrapping under its own indent; the lines that differ from the version compared carry an amber bar and tint (a
+     shape as well as a hue), and the caption counts them. */
+  .versions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 8px;
+  }
+  .version-pane {
+    margin: 0;
+    min-width: 0;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  /* Side by side outside the choice cards (read-only), the two share their rows too: a caption that wraps on one side
+     never starts its text lower than the other's. */
+  .versions > .version-pane {
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+    row-gap: 4px;
+    align-content: start;
+  }
+  .versions > .version-pane:has(> .version-fields) {
+    grid-row: span 3;
+  }
+  /* The fields the versions set differently, each with this version's value: what the choice comes down to, marked as
+     a changed line is. */
+  .version-fields {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+  }
+  .version-fields > div {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 8px;
+    padding-block: 6px;
+    padding-inline: 14px 10px;
+    border-radius: var(--r-sm);
+    background: var(--raised);
+  }
+  /* The changed line's bar, drawn straight inside the tile's rounded edge rather than bent around its corners. */
+  .version-fields > div::before {
+    content: '';
+    position: absolute;
+    inset-block: 5px;
+    inset-inline-start: 4px;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--amber);
+  }
+  .version-fields dt {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .version-fields dd {
+    margin: 0;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  :is(.health-choice.view-only, .versions.attempted, .health-below > .versions) .version-fields > div {
+    background: var(--panel-2);
+  }
+  /* The count always has its own line, so two compared panes start their text at the same height. */
+  .version-pane figcaption {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.45;
+    color: var(--text-2);
+  }
+  .version-count {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 8px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-2);
+  }
+  .version-pane .code-view {
+    position: relative;
+    height: auto;
+    /* A short window keeps room for the choices under the text. */
+    max-height: min(calc(12.5lh + 16px), 34vh);
+    padding: 8px 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: var(--raised);
+  }
+  .version-pane .code-view:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  /* A wrapped line hangs two characters past its own indent, so its continuation never reads as a line of its own. */
+  .version-line {
+    display: block;
+    padding: 0 12px 0 calc(12px + var(--indent, 0ch) + 2ch);
+    text-indent: calc(-1 * (var(--indent, 0ch) + 2ch));
+  }
+  /* Unchanged lines folded away between the differences shown: said in their place, quieter than code. */
+  .version-fold {
+    display: block;
+    margin: 3px 0;
+    padding: 1px 12px;
+    background: var(--hover);
+    font-family: var(--font);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 18px;
+    color: var(--text-2);
+  }
+  .version-fold:first-child {
+    margin-top: -4px;
+  }
+  .version-fold:last-child {
+    margin-bottom: -4px;
+  }
+  .version-line.changed {
+    background: var(--amber-soft);
+    box-shadow: inset 3px 0 0 var(--amber);
+  }
+  /* Beside lines only the other version has: an empty row, hatched, so the lines after it stay level. */
+  .version-line.filler {
+    min-height: 1lh;
+    background: repeating-linear-gradient(135deg, transparent 0 5px, var(--border) 5px 6px);
+    box-shadow: inset 3px 0 0 var(--amber);
+  }
+  /* The difference Previous and Next have reached, on both sides: labelled where it starts, a wider bar in the focus
+     hue and the focus tint, so it is told apart by its label and shape as well as its colour. */
+  .version-line.current {
+    box-shadow: inset 5px 0 0 var(--focus);
+  }
+  .version-line.changed.current {
+    background: var(--accent-soft);
+  }
+  .version-marker {
+    display: block;
+    padding: 1px 12px;
+    background: var(--accent-soft);
+    font-family: var(--font);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 18px;
+    color: var(--accent-text);
+  }
+  /* Where the other version has lines this one doesn't: a rule across the gap. */
+  .version-line.gap-before {
+    box-shadow: inset 0 2px 0 var(--amber);
+  }
+  .version-line.gap-after {
+    box-shadow: inset 0 -2px 0 var(--amber);
+  }
+  /* For a file changed in several places: the count's own way to the next one. */
+  .version-next {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin-inline-start: -4px;
+    padding: 0 4px;
+    height: 18px;
+    border: 0;
+    border-radius: var(--r-xs);
+    background: transparent;
+    color: var(--accent-text);
+    font: inherit;
+    font-weight: 600;
+  }
+  .version-next:hover {
+    background: var(--hover);
+  }
+  .version-next:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .version-next svg {
+    width: 12px;
+    height: 12px;
+  }
+  .version-step {
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  /* A compared pair says how the two differ once, above both, with the one way through their differences: each pane's
+     caption names its version only. */
+  .versions-bar {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 18px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  /* The bar's controls take a full-size target; inline in a caption they keep its line, the target overhanging it. */
+  .versions-bar .version-next {
+    margin-inline-start: 0;
+    height: 24px;
+    padding: 0 6px;
+    border-radius: var(--r-sm);
+  }
+  .version-count .version-next {
+    margin-block: -3px;
+    margin-inline: auto -4px;
+    height: 24px;
+    padding: 0 6px;
+    border-radius: var(--r-sm);
+  }
+  .version-count .version-next + .version-next {
+    margin-inline-start: 6px;
+  }
+  .versions-steps {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .versions-steps .version-step {
+    padding: 0 2px;
+    color: var(--text-2);
+  }
+  .versions-tools {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    margin-inline-start: auto;
+  }
+  .version-missing {
+    margin: 0;
+    padding: 8px 12px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--r-sm);
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+  }
+
+  /* ---------- Project health dialog: a summary, then one list per severity, most urgent first ----------
+     The summary's badge carries the overall state with its glyph (red problems, amber warnings, green fine), in the
+     shape of the confirmation badge. Group titles carry their count in the same hue. Problems sit in a card with a
+     red-tinted ring, warnings in a plain raised card, and the quiet groups (notes, updates, saved copies, the website
+     tools) flat on the panel, so the eye reaches what blocks work first and a healthy row never competes with it. */
+  .health-body {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    /* No word left alone on a line of its own, in any of the dialog's prose. */
+    text-wrap: pretty;
+  }
+  .health-summary {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+    border: 1px solid var(--border-strong);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text-2);
+    outline: none;
+  }
+  .modal .health-summary:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .health-badge {
+    width: 32px;
+    height: 32px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--green-soft);
+    color: var(--green);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 24%, transparent);
+  }
+  .health-summary.danger .health-badge {
+    background: var(--red-soft);
+    color: var(--red);
+  }
+  .health-summary.warn .health-badge {
+    background: var(--amber-soft);
+    color: var(--amber);
+  }
+  .health-summary.busy .health-badge {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+  }
+  .health-badge svg {
+    width: 17px;
+    height: 17px;
+  }
+  .health-badge .spinner {
+    width: 16px;
+    height: 16px;
+    border-color: color-mix(in srgb, var(--accent) 22%, transparent);
+    border-top-color: var(--accent);
+  }
+  .health-summary-text {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .health-summary-text p {
+    margin: 0;
+    text-wrap: pretty;
+  }
+  .health-summary strong {
+    display: block;
+    margin-bottom: 1px;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--text);
+  }
+  /* With several lists, the summary leads to each: a control, so it takes the 3:1 control edge. */
+  .health-jumps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    /* Clipped at its own edge, with just the room a focus ring takes (2px + 2px): a rule that wraps to a line's start
+       lies past that edge and is cut away. Its lines run 5px into the summary's padding, the room the rule's spacing
+       takes after the last check, so that spacing never wraps a check that fits onto a line of its own. */
+    overflow: clip;
+    margin-block: -4px;
+    margin-inline: -4px -9px;
+    padding: 4px;
+  }
+  .health-jump {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--border-control);
+    background: var(--raised);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+    transition: background 120ms;
+  }
+  /* A light hover fill, so the control edge holds 3:1 against it as well as against the summary around it. */
+  /* An opaque step from the resting fill, so the edge holds 3:1 against it in both themes. */
+  .health-jump:hover {
+    background: color-mix(in srgb, var(--raised), var(--text) 4%);
+  }
+  /* What is there for reference or recovery (notes, reports, updates, saved copies, the tools): after the lists to
+     check, quieter, with no edge of their own, set off by a rule. */
+  .health-jumps-more {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+  }
+  /* The rule sits in the gap before them, widened by the last check's margin; wrapped, they start flush with the row. */
+  .health-jump:has(+ .health-jumps-more.after) {
+    margin-inline-end: 5px;
+  }
+  .health-jumps-more.after {
+    position: relative;
+  }
+  .health-jumps-more.after::before {
+    content: '';
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    inset-inline-start: -6px;
+    border-inline-start: 1px solid var(--border-strong);
+  }
+  .health-jump.quiet {
+    border-color: transparent;
+    background: transparent;
+    color: var(--text-2);
+    padding: 0 6px;
+  }
+  .health-jump.quiet:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .health-jump:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .health-jump svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+  }
+  /* One family: how urgent a list is is said by its heading and rows, never by its way there. The count is the
+     heading's own count face, in neutral ink. */
+  .health-jump-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 16px;
+    padding: 0 5px;
+    border-radius: var(--r-xs);
+    background: var(--active);
+    color: var(--text-2);
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .health-jump svg.health-jump-go {
+    width: 12px;
+    height: 12px;
+    margin-inline-end: -2px;
+    color: var(--text-3);
+  }
+  .health-jump:hover svg.health-jump-go {
+    color: var(--text-2);
+  }
+  .health-callout {
+    align-items: flex-start;
+    padding: 10px 14px;
+    border-radius: var(--r-md);
+  }
+  .health-callout > svg {
+    margin-top: 2px;
+  }
+  .health-callout .btn {
+    flex: none;
+    align-self: center;
+  }
+  .health-group h3 {
+    display: flex;
+    width: fit-content;
+    max-width: 100%;
+    align-items: center;
+    gap: 7px;
+    margin: 0 0 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    scroll-margin-top: 8px;
+  }
+  /* A group whose heading carries an action for the whole group (Keep all), at the heading's end. */
+  .health-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0 0 8px;
+  }
+  .health-group-head > h3 {
+    margin: 0;
+  }
+  .health-group h3:focus {
+    outline: none;
+  }
+  .health-group h3:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: var(--r-xs);
+  }
+  .health-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: var(--r-sm);
+    background: var(--active);
+    color: var(--text-2);
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .health-group.danger .health-count {
+    background: var(--red-soft);
+    color: var(--red-ink);
+  }
+  .health-group.warn .health-count {
+    background: var(--amber-soft);
+    color: var(--amber);
+  }
+  .health-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-md);
+    background: var(--raised);
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+  }
+  .health-group.danger .health-list {
+    border-color: color-mix(in srgb, var(--red) 40%, var(--border-strong));
+  }
+  :root:where([data-appearance='dark']) .health-group.danger .health-list {
+    border-color: color-mix(in srgb, var(--red) 45%, transparent);
+  }
+  :is(.health-group.quiet, .seo-notes) .health-list {
+    background: transparent;
+    box-shadow: none;
+    border-color: var(--border-strong);
+  }
+  .health-list > li + li,
+  .health-place .health-row + .health-row {
+    border-top: 1px solid var(--border);
+  }
+  /* Items about one page or component (or one Search & AI area, or one day's saved copies) are listed under its name,
+     so the name is read once, not on every row: a quiet label over its rows, in the card itself, never a band. */
+  /* Its label lines up with the rows' text, its glyph in their icon column. */
+  .health-place > h4 {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    column-gap: 12px;
+    align-items: center;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    margin: 0;
+    padding: 10px 14px 0;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+    color: var(--text-2);
+  }
+  .health-place:has(> h4):not(:has(> .health-place-note)) > ul > li:first-child {
+    padding-top: 5px;
+  }
+  /* A decision the rows below share (files changed in two places, a cloud drive's copies) is a band with its note. */
+  .health-place:has(> .health-place-note) > h4 {
+    background: var(--panel-2);
+    padding: 6px 14px 2px;
+  }
+  .health-place > h4 svg {
+    width: 13px;
+    height: 13px;
+    justify-self: center;
+    color: var(--text-3);
+  }
+  .health-place > h4:not(:has(> svg)) {
+    display: block;
+    padding-inline-start: 42px;
+  }
+  .health-place > h4:focus {
+    outline: none;
+  }
+  .health-place > h4:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+    border-radius: var(--r-xs);
+  }
+  /* First in its card, its ring follows the card's corners rather than being cut by them; reached by Go to, it stops
+     short of the scroll edge so the card's top border shows. */
+  .health-place:first-child > h4:focus-visible {
+    border-top-left-radius: calc(var(--r-md) - 1px);
+    border-top-right-radius: calc(var(--r-md) - 1px);
+  }
+  .health-place > h4 {
+    scroll-margin-top: 8px;
+  }
+  /* Items about no one place, after a place's, start below a heavier rule, so they never read as that place's (#2821). */
+  .health-list > .health-place + .health-row {
+    border-top: 2px solid var(--border-strong);
+  }
+  .health-place > ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  /* Painted over the heading's band by a pixel, so no seam of the card shows between them at any offset. */
+  .health-place-note {
+    display: block;
+    margin: -1px 0 0;
+    padding-block: 1px 7px;
+    padding-inline: 42px 14px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--border);
+  }
+  .health-row {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    gap: 6px 12px;
+    align-items: start;
+    padding: 11px 14px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text);
+  }
+  .health-icon {
+    display: flex;
+    height: 20px;
+    align-items: center;
+    color: var(--text-3);
+  }
+  .health-icon svg {
+    width: 15px;
+    height: 15px;
+  }
+  .health-icon .spinner {
+    width: 13px;
+    height: 13px;
+  }
+  .health-row.danger .health-icon {
+    color: var(--red);
+  }
+  .health-row.warn .health-icon {
+    color: var(--amber);
+  }
+  .health-text {
+    min-width: 0;
+    max-width: 72ch;
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+  }
+  .health-text strong {
+    font-weight: 600;
+  }
+  .health-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px 6px;
+    margin-top: -3px;
+  }
+  :is(.health-actions, .health-choice, .health-copy) .btn svg {
+    width: 13px;
+    height: 13px;
+  }
+  .health-path {
+    display: block;
+    width: fit-content;
+    max-width: 100%;
+    margin-top: 5px;
+    padding: 1px 6px;
+    border-radius: var(--r-xs);
+    background: var(--panel-2);
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.6;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  .health-hint {
+    display: block;
+    margin: 4px 0 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .health-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    max-width: 72ch;
+    margin: -2px 0 8px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .health-note svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    margin-top: 2px;
+    color: var(--text-3);
+  }
+  .health-note.stale strong {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .health-below {
+    grid-column: 2 / -1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .health-below:empty {
+    display: none;
+  }
+  .health-below > .health-path {
+    margin-top: -2px;
+  }
+  .health-inline-result {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  .health-inline-result > .health-hint {
+    margin: 0;
+  }
+  .health-recheck {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    margin: 0;
+  }
+  /* A file conflict's two choices, each beside what it does, on equal footing: either version can be recovered. */
+  .health-choices {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 8px;
+  }
+  .health-choice {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 9px 10px 10px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+  }
+  .health-choice > span {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  /* A generated file has one way back: its button and what it does share a line rather than a half-empty card. */
+  .health-choices:has(> :only-child) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .health-choice:only-child {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+  }
+  .health-choice:only-child > .btn {
+    flex: none;
+  }
+  /* Compared: each version sits in the card of the choice that uses it, so the text read and the button under it
+     always belong together. A generated file's edit, with no choice of its own, is shown in a dashed card beside. */
+  .health-choices.compared {
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  }
+  /* The cards share their rows (caption, text, button, what it does, a refusal), so a longer caption on one side never
+     pushes its text and button out of step with the other's. */
+  .health-choices.compared > .health-choice {
+    display: grid;
+    grid-row: span 4;
+    grid-template-rows: subgrid;
+    row-gap: 6px;
+    justify-items: start;
+    align-content: start;
+  }
+  .health-choices.compared > .health-choice > .version-pane {
+    display: contents;
+  }
+  .health-choices.compared > .health-choice > .version-pane > * {
+    justify-self: stretch;
+  }
+  .health-choices.compared .version-pane > .code-view {
+    margin-bottom: 2px;
+  }
+  /* A choice with no version to show (removing a deleted component) puts its button level with the other's. */
+  .health-choices.compared > .health-choice:not(:has(> .version-pane)) > :first-child {
+    grid-row: 3;
+  }
+  /* A refusal beside a choice takes a fifth row, in both cards. */
+  .health-choices.compared:has(.health-refused) > .health-choice {
+    grid-row: span 5;
+  }
+  /* The fields, when their text is shown too, take a row of their own between the caption and the text. */
+  .health-choices.compared:has(.version-fields):has(.code-view) > .health-choice {
+    grid-row: span 5;
+  }
+  .health-choices.compared:has(.version-fields):has(.code-view):has(.health-refused) > .health-choice {
+    grid-row: span 6;
+  }
+  /* Its explanation stands where a choice's button and what it does would be. */
+  .health-choices.compared > .health-choice.view-only > span {
+    grid-row: 3 / 5;
+  }
+  .health-choices.compared:has(.version-fields):has(.code-view) > .health-choice.view-only > span {
+    grid-row: 4 / 6;
+  }
+  .health-choices.compared:has(.version-fields):has(.code-view) > .health-choice:not(:has(> .version-pane)) > :first-child {
+    grid-row: 4;
+  }
+  .health-choice.view-only {
+    background: transparent;
+    border-style: dashed;
+    border-color: var(--border-strong);
+  }
+  /* Text shown only to compare keeps the step from its frame that a choice's text has from its card. */
+  :is(.health-choice.view-only, .versions.attempted, .health-below > .versions) .code-view {
+    background: var(--panel-2);
+  }
+  /* What an AI request tried to save, to look at only: framed like the other version with no choice of its own. */
+  .versions.attempted {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    padding: 9px 10px 10px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--r-md);
+  }
+  .versions.attempted > .health-hint {
+    margin: 0;
+  }
+  .versions > .versions.attempted {
+    grid-column: 1 / -1;
+  }
+  .versions.attempted .health-details-body {
+    margin-top: 6px;
+    padding-inline-start: 0;
+  }
+  /* Beside a fold's name, what it holds is for: quieter than the name. */
+  .health-fold-aside {
+    font-weight: 400;
+    color: var(--text-2);
+  }
+  /* What an update leaves alone, and a site-wide finding's whole text, in a fold: plain reading text. */
+  .health-kept {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-2);
+    max-width: 72ch;
+  }
+  ul.health-kept > li + li {
+    margin-top: 4px;
+  }
+  /* A control that is working says so on itself: a small spinner in place of its glyph. */
+  :is(.health-actions, .health-choice, .health-inline-actions) .btn .spinner {
+    width: 12px;
+    height: 12px;
+    border-width: 1.5px;
+  }
+  .health-details {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .health-details-body {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding-inline-start: 20px;
+  }
+  .health-details pre {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+    max-height: 200px;
+    overflow: auto;
+    margin: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+    color: var(--text-2);
+  }
+  /* One block per log line: a long line wraps under its own start, never as if it were a new line. */
+  .health-log-line {
+    display: block;
+    padding-inline-start: 2ch;
+    text-indent: -2ch;
+  }
+  .health-terms {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 4px 14px;
+    margin: 0;
+    line-height: 1.45;
+  }
+  .health-terms dt {
+    grid-column: 1;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .health-terms dd {
+    grid-column: 2;
+    margin: 0;
+  }
+  /* Search & AI readiness: its own summary, its filters, then its findings under each pillar's name. */
+  .seo-readiness-summary.ok > svg {
+    color: var(--green);
+  }
+  .seo-readiness-summary.warn > svg {
+    color: var(--amber);
+  }
+  .seo-readiness-summary strong {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .seo-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    margin: 0 0 8px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .seo-filters label {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .seo-filters .select {
+    width: auto;
+    max-width: 100%;
+  }
+  .seo-filters .select + label {
+    margin-inline-start: 6px;
+  }
+  .seo-showing {
+    margin-inline-start: auto;
+    font-variant-numeric: tabular-nums;
+  }
+  /* One item about several elements of a page: the sections it is in, each leading to its own. */
+  .health-places {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    margin-top: -2px;
+  }
+  .health-places-label {
+    margin-inline-end: 2px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  /* Search & AI notes wait, folded, below what needs fixing. */
+  .seo-notes {
+    margin-top: 10px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .seo-notes > .health-note {
+    margin: 4px 0 8px;
+  }
+  .seo-readiness .health-details-body {
+    max-width: 72ch;
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+  /* Pages sharing one description: each page's own way to its fix, the names in one column and their actions lined
+     up beside them, however long a name is (to a point). */
+  .seo-shared-pages {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: fit-content(28ch) minmax(0, 1fr);
+    gap: 4px 10px;
+    align-items: center;
+  }
+  .seo-shared-pages > li {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+  }
+  .seo-shared-name {
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .seo-shared-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+  }
+  .seo-readiness .health-row .health-hint {
+    color: var(--text-2);
+  }
+  /* Performance: what the last export measured, its actions under its summary, each page's files below its row. */
+  .perf-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    margin: 0;
+  }
+  .performance-readiness .health-hint {
+    display: block;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .performance-readiness .health-details-body {
+    max-width: 80ch;
+    line-height: 1.45;
+  }
+  .performance-readiness .health-terms dd {
+    overflow-wrap: anywhere;
+  }
+  .perf-findings {
+    align-self: stretch;
+  }
+  .health-copy {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .health-inline-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    margin-top: 1px;
+  }
+  .health-inline-actions .btn svg:not(.disclosure-mark) {
+    width: 13px;
+    height: 13px;
+  }
+  /* Held while an action runs: it keeps focus, takes the shared unavailable face, and does nothing. */
+  .health-body .btn[aria-disabled='true'] {
+    cursor: not-allowed;
+  }
+  /* The choice running is held like the rest, but it is what is happening: it keeps its words' full ink. */
+  .health-body .btn.running[aria-disabled='true'] {
+    background: var(--raised);
+    border-color: var(--border-control);
+    color: var(--text);
+    cursor: progress;
+  }
+  .health-body .btn-ghost.running[aria-disabled='true'] {
+    background: transparent;
+    border-color: transparent;
+  }
+  .health-body .btn-primary.running[aria-disabled='true'] {
+    background: var(--accent-fill);
+    border-color: transparent;
+    color: var(--on-accent);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .health-jump {
+      transition: none;
+    }
+  }
+  @media (forced-colors: active) {
+    .health-badge,
+    .health-count {
+      box-shadow: none;
+      border: 1px solid CanvasText;
+    }
+    /* The diff marks are shadows, which forced colours drop: drawn as borders in system colours instead. */
+    /* Its width taken from the line's padding, so the text keeps its column; an empty row's border is dashed. */
+    .version-line.changed,
+    .version-line.filler {
+      box-shadow: none;
+      border-inline-start: 3px solid CanvasText;
+      padding-inline-start: calc(9px + var(--indent, 0ch) + 2ch);
+    }
+    .version-line.filler {
+      border-inline-start-style: dashed;
+    }
+    .version-line.current {
+      box-shadow: none;
+      border-inline-start: 5px solid Highlight;
+      padding-inline-start: calc(7px + var(--indent, 0ch) + 2ch);
+    }
+    .version-line.filler.current {
+      border-inline-start-style: dashed;
+    }
+    .version-marker,
+    .version-fields > div {
+      box-shadow: none;
+      border: 1px solid CanvasText;
+    }
+    .version-fields > div::before {
+      forced-color-adjust: none;
+      background: CanvasText;
+    }
+    .version-line.gap-before {
+      box-shadow: none;
+      border-top: 2px solid CanvasText;
+    }
+    .version-line.gap-after {
+      box-shadow: none;
+      border-bottom: 2px solid CanvasText;
+    }
+    .version-fold {
+      border-block: 1px solid GrayText;
+    }
+  }
+
+  /* ---------- Sample content: the author's to replace or keep, after everything that needs fixing ----------
+     A quiet group (flat on the panel, neutral ink, no hue): each place a whole-row fold with its count and its own Keep,
+     its items under the section that shows them, one line each: what holds it, then the words it still shows. */
+  .health-samples > .health-note {
+    margin-top: -4px;
+  }
+  /* Clipped without becoming a scroller, so an open place's row stays in view while its items scroll under it. */
+  .health-samples > .health-list {
+    overflow: clip;
+  }
+  .sample-area-head {
+    position: sticky;
+    top: -4px;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-block: 4px;
+    padding-inline: 6px 14px;
+    background: var(--panel);
+  }
+  /* The group's Keep all, each place's Keep and each item's Keep as is end on one line, the rows' own edge. */
+  .health-samples > .health-group-head > .btn {
+    margin-inline-end: 14px;
+  }
+  .sample-area:has(> .sample-area-body:not([hidden])) > .sample-area-head {
+    border-bottom: 1px solid var(--border);
+  }
+  .sample-area-head > h4 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font: inherit;
+  }
+  .sample-area-toggle {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    min-height: 30px;
+    padding: 4px 6px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    text-align: start;
+  }
+  .sample-area-toggle:hover {
+    background: var(--hover);
+  }
+  .sample-area-toggle:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  .sample-area-toggle > svg:not(.disclosure-mark) {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    color: var(--text-3);
+  }
+  .sample-area-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .sample-area-head > .btn {
+    flex: none;
+  }
+  .sample-section + .sample-section {
+    border-top: 1px solid var(--border);
+  }
+  .sample-section > h5 {
+    margin: 0;
+    padding-block: 8px 0;
+    padding-inline: 42px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .sample-section > ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .health-samples .health-row {
+    align-items: center;
+    padding: 7px 14px;
+  }
+  .health-samples .health-row .health-icon {
+    height: auto;
+  }
+  .health-samples .health-icon svg {
+    width: 14px;
+    height: 14px;
+  }
+  .health-samples .health-actions {
+    margin-top: 0;
+  }
+  /* What holds it, then the words it still shows on what is left of the line (all of them in its tooltip). */
+  .health-samples .health-text {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    max-width: none;
+  }
+  .sample-what {
+    flex: none;
+    max-width: 50%;
+    font-weight: 500;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .sample-words {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    white-space: nowrap;
+    color: var(--text-2);
+  }
+  .sample-quote {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* With focus in its row (tabbing through Go to field and Keep as is), the item shows all of its words. */
+  .health-samples .health-row:focus-within .sample-words {
+    display: block;
+    white-space: normal;
+  }
+  .health-samples .health-row:focus-within .sample-quote {
+    overflow: visible;
+  }
+  /* The last keep of sample content and its Undo, at the start of the dialog's footer, until undone or replaced. */
+  .health-receipt {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin-inline-end: auto;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
+  }
+  .health-receipt-line {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  .health-receipt-item:not(.empty) ~ .health-receipt-item:not(.empty) {
+    margin-top: 4px;
+  }
+  /* What the last action did (a file settled, a detail kept), with its way to where the result is. The check sits on
+     the first line, and the actions keep their size beside text that wraps. */
+  .health-receipt-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+  }
+  .health-receipt-item > svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    margin-top: 2px;
+    color: var(--green);
+  }
+  .health-receipt-line > .btn {
+    margin-block: -4px;
+    margin-inline: 6px 0;
+    vertical-align: baseline;
+  }
+  .health-receipt-line > .btn + .btn {
+    margin-inline-start: 2px;
+  }
+  .health-receipt-line > .btn svg {
+    width: 12px;
+    height: 12px;
+  }
+}
