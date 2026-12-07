@@ -90,7 +90,7 @@ describe('per-corner radius', () => {
   });
 
   it('defers a look’s corner to a stronger placement only where its rule applies', () => {
-    const overruled = (placement: object, scope: 'base' | 'phone' | 'cq-narrow', state: 'hover' | null = null) =>
+    const overruled = (placement: object, scope: 'base' | 'phone' | 'cq-narrow', state: 'hover' | 'selected' | null = null) =>
       cornerOverruled({
         layers: [
           { styles: { base: { radius: '12px' } }, strength: 1 },
@@ -107,6 +107,8 @@ describe('per-corner radius', () => {
     expect(overruled({ 'cq-narrow': { radiusStartStart: '2px' } }, 'cq-narrow')).toBe(true);
     expect(overruled({ base: { radiusStartStart: '2px' } }, 'base', 'hover')).toBe(true);
     expect(overruled({ base: { radiusEndEnd: '2px' } }, 'base')).toBe(false);
+    expect(overruled({ base: { radiusStartStart: '2px' } }, 'base', 'selected')).toBe(false);
+    expect(overruled({ 'base:selected': { radiusStartStart: '2px' } }, 'base', 'selected')).toBe(true);
   });
 
   it('drops a hover corner a stronger hover radius beats', () => {

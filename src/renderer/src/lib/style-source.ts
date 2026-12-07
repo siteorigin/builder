@@ -153,7 +153,9 @@ export function cornerOverruled({
 }): boolean {
   if (ownLayer < 0) return false;
   const scopes: StyleScope[] = ['base', ...(isContainerScope(scope) ? [preview, scope] : scope === 'base' ? [] : [scope])];
-  const keys = scopes.flatMap((s) => (state ? [styleScopeKey(s), styleScopeKey(s, state)] : [styleScopeKey(s)]));
+  // A selected rule is heavier than every resting rule, whatever layer either is in: only another selected rule beats it.
+  const states = state === 'selected' ? [state] : state ? [undefined, state] : [undefined];
+  const keys = scopes.flatMap((s) => states.map((st) => styleScopeKey(s, st)));
   return layers.some((l) => l.strength > layers[ownLayer].strength && keys.some((k) => l.styles?.[k]?.[prop] !== undefined));
 }
 
