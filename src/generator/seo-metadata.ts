@@ -99,6 +99,7 @@ export function pageMetadata(state: ProjectState, pageOrId: PageDoc | string): S
     title: text(sharing.title),
     socialTitle: text(sharing.title),
     description: text(sharing.description),
+    descriptionSource: sharing.descriptionSource === 'page' ? 'own' : 'site',
     language: pageLanguage(site, page),
     imageId: sharing.imageId,
     image: sharing.image,
@@ -163,6 +164,7 @@ export function entryMetadata(state: ProjectState, collectionId: string, entryId
     title: ownTitle || `${title} · ${siteNameIn(site, language)}`,
     socialTitle: ownTitle || title,
     description: set(seo.description) || text(entry.excerpt) || siteDescriptionIn(site, language),
+    descriptionSource: set(seo.description) ? 'own' : text(entry.excerpt) ? 'excerpt' : 'site',
     language,
     imageId,
     image,
@@ -191,7 +193,7 @@ export function entryMetadata(state: ProjectState, collectionId: string, entryId
 export function archiveMetadata(state: ProjectState, archive: ArchivePage): ArchiveSeo {
   const site = state.site;
   const base = publicUrl(site) ?? null;
-  const { title, description } = archiveWords(state, archive);
+  const { title, description, descriptionSource } = archiveWords(state, archive);
   const noindex = archiveNoindex(state, archive);
   const siteImage = text(site.socialImage) || null;
   const found = siteImage ? own(state.assets?.assets, siteImage) : undefined;
@@ -212,6 +214,7 @@ export function archiveMetadata(state: ProjectState, archive: ArchivePage): Arch
     title,
     socialTitle: title,
     description,
+    descriptionSource,
     language: collectionLanguage(state, own(state.collections, archive.collectionId)?.settings),
     imageId: siteImage,
     image,

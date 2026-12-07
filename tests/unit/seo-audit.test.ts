@@ -13,7 +13,7 @@ import { diagnosticKey, validateState } from '@pipeline/validate';
 import { treeFor } from '@shared/model';
 import { destinationLabel, noteState } from '../../src/renderer/src/lib/destinations';
 import { needsFixing } from '../../src/renderer/src/lib/seo-health';
-import { auditSite, copy, POST_BODY, run } from './fixtures/seo-site';
+import { AUDIT_SITE_URL, auditSite, copy, POST_BODY, run } from './fixtures/seo-site';
 import { withPublished } from '@shared/published';
 import { createStarterState } from '@catalogue/starters';
 
@@ -300,6 +300,22 @@ describe('baseline rules', () => {
     // A page's the AI can set.
     expect(only(run(state, { type: 'page.update', pageId: services, description: x(10) }), 'SEO_DESCRIPTION_LENGTH')).toEqual([
       expect.objectContaining({ owner: { kind: 'page', id: services }, aiFixable: true })
+    ]);
+  });
+
+  it('issue 4212: a page added without a description is the one flagged, never Home showing the site’s', () => {
+    const fresh = run(createStarterState('business', 'Riverside Studio', false), { type: 'site.update', baseUrl: AUDIT_SITE_URL });
+    const home = fresh.site.homePageId;
+    const s = run(fresh, { type: 'page.create', pageId: 'pg_pricing', title: 'Pricing', route: '/pricing/' });
+    const described = runSeoAudit(s).filter((f) => f.code.startsWith('SEO_DESCRIPTION_'));
+    expect(described.filter((f) => f.owner?.kind === 'page' && f.owner.id === home)).toEqual([]);
+    expect(described.filter((f) => f.owner?.kind === 'page' && f.owner.id === 'pg_pricing')).toEqual([
+      expect.objectContaining({
+        severity: 'warning',
+        message: expect.stringMatching(/^“Pricing” has no description of its own/),
+        destination: { kind: 'pageSeo', pageId: 'pg_pricing', field: 'description' },
+        aiFixable: true
+      })
     ]);
   });
 

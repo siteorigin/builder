@@ -128,7 +128,8 @@ function forEntryFinding(state: ProjectState, f: SeoFinding, collectionId: strin
   const words = FIELD_WORDS[what];
   const { min, max } = rangeOf(f, what);
   if (f.code.endsWith('_MISSING')) return at.edit(`Write a ${words} for ${at.name}`);
-  if (f.code.endsWith('_DUPLICATE')) return at.edit(`Give ${at.name} a ${words} of its own that no other page shares`);
+  if (f.code.endsWith('_DUPLICATE') || f.code.endsWith('_INHERITED'))
+    return at.edit(`Give ${at.name} a ${words} of its own that no other page shares`);
   if (f.code.endsWith('_LENGTH'))
     return at.edit(`Write a ${words} of ${min} to ${max} characters for ${at.name}, in its Search & sharing settings`);
   return null;
@@ -144,6 +145,8 @@ function forFinding(state: ProjectState, f: SeoFinding): SeoHandoff | null {
       `Add a link to the ${quoted(seoText(collection.settings.name) || collection.settings.id)} index in the site’s menu or on a page, so visitors and search engines can find it`
     );
   }
+  // A collection's index showing another's description (or the site's) is written in the SEO view, where the AI writes it too.
+  if (f.owner?.kind === 'collection' && f.code.startsWith('SEO_DESCRIPTION_')) return archiveHandoff(state, f.owner.id, undefined);
   if (!f.destination) return null;
   const d = f.destination;
   if (d.kind === 'entry') return forEntryFinding(state, f, d.collectionId, d.entryId, d.field);
@@ -157,7 +160,8 @@ function forFinding(state: ProjectState, f: SeoFinding): SeoHandoff | null {
     const what = FIELD_WORDS[d.field];
     const { min, max } = rangeOf(f, d.field);
     if (f.code.endsWith('_MISSING')) return edit(`Write a ${what} for the ${on} page`);
-    if (f.code.endsWith('_DUPLICATE')) return edit(`Give the ${on} page a ${what} of its own that no other page shares`);
+    if (f.code.endsWith('_DUPLICATE') || f.code.endsWith('_INHERITED'))
+      return edit(`Give the ${on} page a ${what} of its own that no other page shares`);
     if (f.code.endsWith('_LENGTH')) return edit(`Rewrite the ${what} of the ${on} page in ${min} to ${max} characters`);
     return null;
   }

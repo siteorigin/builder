@@ -21,12 +21,20 @@ import { lengthStatus, serpLength } from '@shared/serp';
 import type { ProjectState } from '@shared/types';
 import { archiveMetadata, createSeoResolver } from '@generator/seo-metadata';
 import { readableState } from '@pipeline/seo-audit';
-import { SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE, seoDuplicateKey } from '@pipeline/seo-rules';
-import { archiveOwnDescription, seoDocuments, seoSubjectKey, type SeoViewSubject } from './seo-view';
+import {
+  type DescriptionCandidate,
+  descriptionCandidate,
+  descriptionRepeats,
+  listedIndexes,
+  SEO_DESCRIPTION_RANGE,
+  SEO_TITLE_RANGE,
+  seoDocumentId,
+  seoDuplicateKey
+} from '@pipeline/seo-rules';
+import { seoDocuments, seoSubjectKey, type SeoViewSubject } from './seo-view';
 import type { ArchivePage } from '@shared/archives';
 import { auditOnce } from './seo-health';
 import { ownSettings } from './seo-preview';
-import { siteDescriptionIn } from '@shared/site-text';
 
 /** How a title or description measures up: none at all, shorter or longer than reads well, or within the range. */
 export type SeoTextStatus = 'missing' | 'short' | 'long' | 'good';
@@ -47,7 +55,11 @@ export interface SeoOverviewText {
    * the website writes for an archive (naming it, its collection and the site).
    */
   from?: 'name' | 'site' | 'excerpt' | 'written';
-  /** How many other documents search engines may list have the same words in the same language. */
+  /**
+   * How many other documents search engines may list have the same words in the same language. A description counts
+   * them as the audit does (descriptionRepeats): Home showing the site's description repeats none, and words written
+   * for a document never repeat a document left to the site's description, which is the one at fault.
+   */
   duplicates: number;
   /** Those documents by name, in the view's order, for a document's findings to say which they are. */
   peers: string[];
@@ -60,6 +72,8 @@ export type SeoOverviewProblem =
   | 'title-length'
   | 'description-missing'
   | 'description-duplicate'
+  /** Not Home, with no description of its own, it shows the site's, which another listed document shows too (#4212). */
+  | 'description-inherited'
   | 'description-length'
   | 'image-missing'
   | 'home-hidden'
@@ -100,6 +114,7 @@ const WARNINGS: ReadonlySet<SeoOverviewProblem> = new Set([
   'title-duplicate',
   'description-missing',
   'description-duplicate',
+  'description-inherited',
   'image-missing',
   'home-hidden',
   'archive-empty',
@@ -156,18 +171,23 @@ export function seoOverview(project: ProjectState): SeoOverviewRow[] {
       return null;
     }
   };
-  // The documents search engines may list, as the audit's duplicate rule groups them.
-  const counts = { title: new Map<string, number>(), description: new Map<string, number>() };
-  for (const d of resolver.published())
-    if (d.visibility.indexable)
-      for (const field of ['title', 'description'] as const) {
-        const key = seoDuplicateKey(d, field);
-        if (key) counts[field].set(key, (counts[field].get(key) ?? 0) + 1);
-      }
+  // The documents search engines may list, as the audit's duplicate rules weigh them: titles by how many share each,
+  // descriptions by who repeats whom, the collections' indexes among them.
+  const listedDocs = resolver.published().filter((d) => d.visibility.indexable);
+  const titles = new Map<string, number>();
+  for (const d of listedDocs) {
+    const key = seoDuplicateKey(d, 'title');
+    if (key) titles.set(key, (titles.get(key) ?? 0) + 1);
+  }
+  const repeats = descriptionRepeats(
+    [...listedDocs, ...listedIndexes(state)].map((d) => descriptionCandidate(state, seoDocumentId(d.subject), d))
+  );
+  /** The listed documents a description repeats, by key, to name once every row is known. */
+  const describedLike = new Map<SeoOverviewRow, Set<string>>();
 
   const rows: SeoOverviewRow[] = [];
-  // Each row's duplicate keys, to name the listed documents it shares words with once every row is known.
-  const keys = new Map<SeoOverviewRow, { title: string | null; description: string | null }>();
+  // Each row's title key, to name the listed documents it shares a title with once every row is known.
+  const keys = new Map<SeoOverviewRow, string | null>();
   const seen = new Set<string>();
   for (const group of seoDocuments(state))
     for (const doc of group.documents) {
@@ -175,28 +195,28 @@ export function seoOverview(project: ProjectState): SeoOverviewRow[] {
       if (seen.has(doc.key)) continue;
       seen.add(doc.key);
       if (doc.subject.kind === 'archive') {
-        if (doc.archive) rows.push(archiveRow(project, state, doc.subject, doc.archive, doc.title, group.label));
+        if (!doc.archive) continue;
+        const { row, like } = archiveRow(project, state, doc.subject, doc.archive, doc.title, group.label, repeats);
+        rows.push(row);
+        describedLike.set(row, new Set(like.map((p) => p.id)));
         continue;
       }
       const meta = resolve(doc.subject);
       if (!meta) continue;
       const listed = meta.visibility.website && meta.visibility.indexable;
       const own = ownSettings(state, doc.subject);
-      const field = (f: 'title' | 'description'): SeoOverviewText => {
-        const key = seoDuplicateKey(meta, f);
-        const same = key ? (counts[f].get(key) ?? 0) : 0;
-        // A listed document is counted among its own peers; any other is not one of them.
-        const from = own[f]
-          ? undefined
-          : f === 'title'
-            ? 'name'
-            : doc.subject.kind === 'entry' && entryExcerpt(state, doc.subject)
-              ? 'excerpt'
-              : 'site';
-        return { ...seoTextStatus(meta[f], f), fallback: !own[f], from, duplicates: listed ? Math.max(0, same - 1) : same, peers: [] };
+      const key = seoDuplicateKey(meta, 'title');
+      const same = key ? (titles.get(key) ?? 0) : 0;
+      // A listed document is counted among its own peers; any other is not one of them.
+      const title: SeoOverviewText = {
+        ...seoTextStatus(meta.title, 'title'),
+        fallback: !own.title,
+        from: own.title ? undefined : 'name',
+        duplicates: listed ? Math.max(0, same - 1) : same,
+        peers: []
       };
-      const title = field('title');
-      const description = field('description');
+      const like = repeats(descriptionCandidate(state, seoDocumentId(meta.subject), meta));
+      const description = describedText(meta, like.length);
       const image = imageStatus(meta);
       const problems: SeoOverviewProblem[] = [];
       for (const [f, t] of [
@@ -207,7 +227,7 @@ export function seoOverview(project: ProjectState): SeoOverviewRow[] {
           problems.push(`${f}-missing`);
           continue;
         }
-        if (t.duplicates > 0) problems.push(`${f}-duplicate`);
+        if (t.duplicates > 0) problems.push(f === 'description' && t.from === 'site' ? 'description-inherited' : `${f}-duplicate`);
         if (t.status !== 'good') problems.push(`${f}-length`);
       }
       if (image === 'none' || image === 'gone') problems.push('image-missing');
@@ -229,14 +249,15 @@ export function seoOverview(project: ProjectState): SeoOverviewRow[] {
         level: levelOf(problems, listed)
       };
       rows.push(row);
-      keys.set(row, { title: seoDuplicateKey(meta, 'title') || null, description: seoDuplicateKey(meta, 'description') || null });
+      keys.set(row, seoDuplicateKey(meta, 'title') || null);
+      describedLike.set(row, new Set(like.map((p) => p.id)));
     }
-  for (const row of rows)
-    for (const f of ['title', 'description'] as const) {
-      const key = keys.get(row)?.[f];
-      if (row[f].duplicates > 0 && key)
-        row[f].peers = rows.filter((o) => o !== row && o.listed && keys.get(o)?.[f] === key).map((o) => o.name);
-    }
+  for (const row of rows) {
+    const key = keys.get(row);
+    if (row.title.duplicates > 0 && key) row.title.peers = rows.filter((o) => o !== row && o.listed && keys.get(o) === key).map((o) => o.name);
+    const like = describedLike.get(row);
+    if (row.description.duplicates > 0 && like) row.description.peers = rows.filter((o) => o !== row && like.has(o.key)).map((o) => o.name);
+  }
   // A stable sort: each level keeps the view's order.
   return rows
     .map((row, i) => ({ row, i }))
@@ -248,11 +269,18 @@ export function seoOverview(project: ProjectState): SeoOverviewRow[] {
 export const seoOverviewProblems = (rows: readonly SeoOverviewRow[]): SeoOverviewRow[] =>
   rows.filter((r) => r.level === 'warning' || r.level === 'note');
 
+/** A description as the overview says it: its words, where they come from, and how many listed documents they repeat. */
+function describedText(meta: Pick<EffectiveSeo, 'description' | 'descriptionSource'>, duplicates: number): SeoOverviewText {
+  const own = meta.descriptionSource === 'own';
+  return { ...seoTextStatus(meta.description, 'description'), fallback: !own, from: own ? undefined : meta.descriptionSource, duplicates, peers: [] };
+}
+
 /**
  * A collection's index or a category's or tag's archive as the overview lists it, judged on what its first page says
- * (the rest of its series says the same). The audit judges no archive's words, so neither is ever counted as repeated:
- * a length is a note, a missing sharing image a warning as on every row, and what the audit finds about a collection's
- * index (nothing published to list, nothing linking to it) is its index's warning.
+ * (the rest of its series says the same), with the listed documents its description repeats. A collection's index is
+ * judged on its description as a page is, since it can show the site's (#4212); a term's archive is never counted as
+ * repeated, and no archive's title is. A length is a note, a missing sharing image a warning as on every row, and what
+ * the audit finds about a collection's index (nothing published to list, nothing linking to it) is its index's warning.
  */
 function archiveRow(
   project: ProjectState,
@@ -260,26 +288,26 @@ function archiveRow(
   subject: Extract<SeoViewSubject, { kind: 'archive' }>,
   archive: ArchivePage,
   name: string,
-  collection: string
-): SeoOverviewRow {
+  collection: string,
+  repeats: (d: DescriptionCandidate) => DescriptionCandidate[]
+): { row: SeoOverviewRow; like: DescriptionCandidate[] } {
   const meta = archiveMetadata(state, archive);
-  const ownDescription = !!archiveOwnDescription(state, subject);
+  const like = subject.term ? [] : repeats(descriptionCandidate(state, seoDocumentId(meta.subject), meta));
   const title: SeoOverviewText = { ...seoTextStatus(meta.title, 'title'), fallback: true, from: 'name', duplicates: 0, peers: [] };
-  const description: SeoOverviewText = {
-    ...seoTextStatus(meta.description, 'description'),
-    fallback: !ownDescription,
-    from: ownDescription ? undefined : !subject.term && seoText(siteDescriptionIn(state.site, meta.language)) ? 'site' : 'written',
-    duplicates: 0,
-    peers: []
-  };
+  const description = describedText(meta, like.length);
   const image = imageStatus(meta);
   const problems: SeoOverviewProblem[] = [];
   for (const [f, t] of [
     ['title', title],
     ['description', description]
-  ] as const)
-    if (t.status === 'missing') problems.push(`${f}-missing`);
-    else if (t.status !== 'good') problems.push(`${f}-length`);
+  ] as const) {
+    if (t.status === 'missing') {
+      problems.push(`${f}-missing`);
+      continue;
+    }
+    if (f === 'description' && t.duplicates > 0) problems.push(t.from === 'site' ? 'description-inherited' : 'description-duplicate');
+    if (t.status !== 'good') problems.push(`${f}-length`);
+  }
   if (image === 'none' || image === 'gone') problems.push('image-missing');
   if (!subject.term) {
     const audit = auditOnce(project);
@@ -290,7 +318,7 @@ function archiveRow(
           problems.push(problem);
       }
   }
-  return {
+  const row: SeoOverviewRow = {
     subject,
     key: seoSubjectKey(subject),
     name,
@@ -306,13 +334,7 @@ function archiveRow(
     problems,
     level: levelOf(problems, meta.visibility.website && meta.visibility.indexable)
   };
-}
-
-/** Whether an entry has an excerpt of its own, which a post's description falls back to before the site's. */
-function entryExcerpt(state: ProjectState, subject: Extract<SeoSubject, { kind: 'entry' }>): boolean {
-  const collection = Object.hasOwn(state.collections, subject.collectionId) ? state.collections[subject.collectionId] : undefined;
-  const entry = collection && Object.hasOwn(collection.entries, subject.entryId) ? collection.entries[subject.entryId] : undefined;
-  return typeof entry?.excerpt === 'string' && entry.excerpt.trim() !== '';
+  return { row, like };
 }
 
 const overviews = new WeakMap<ProjectState, SeoOverviewRow[]>();

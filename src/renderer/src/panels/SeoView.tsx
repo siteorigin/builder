@@ -294,10 +294,13 @@ function textNote(
   // The finding leads, in its tone; the count and where the words come from follow, quieter.
   const findings: string[] = [];
   let tone: 'warn' | 'note' | 'ok' = 'ok';
+  // A document search engines don't list repeats only the published ones they can: it would compete with them once listed.
+  const others = plural(t.duplicates, listed ? 'other' : 'published one', listed ? 'others' : 'published ones');
+  // Left to the site's description, a document is at fault for having no words of its own, not for repeating another (#4212).
+  const inherited = field === 'description' && t.duplicates > 0 && t.from === 'site';
   if (t.duplicates > 0) {
     tone = warn;
-    // A document search engines don't list repeats only the published ones they can: it would compete with them once listed.
-    findings.push(`Same as ${plural(t.duplicates, listed ? 'other' : 'published one', listed ? 'others' : 'published ones')}`);
+    findings.push(inherited ? 'No description of its own' : `Same as ${others}`);
   }
   // A length is a note: beside a repeat (a warning) it is said in the quieter detail, so it never takes the amber.
   const length = t.status === 'short' ? 'Too short' : t.status === 'long' ? 'Too long' : '';
@@ -305,8 +308,9 @@ function textNote(
   if (t.status !== 'good' && tone === 'ok') tone = 'note';
   const detail = [
     findings.length && length && findings[0] !== length ? length.toLowerCase() : '',
+    inherited ? `shows the site’s, as ${others} ${t.duplicates === 1 ? 'does' : 'do'}` : '',
     plural(t.chars, 'character'),
-    t.fallback
+    t.fallback && !inherited
       ? t.from === 'name'
         ? 'from its name'
         : t.from === 'excerpt'
@@ -336,6 +340,7 @@ const PROBLEM_LABELS: Record<SeoOverviewProblem, string> = {
   'title-duplicate': 'Search title repeated',
   'description-missing': 'No description',
   'description-duplicate': 'Description repeated',
+  'description-inherited': 'No description of its own',
   'image-missing': 'No sharing image',
   'archive-empty': 'Index lists nothing',
   'archive-unlinked': 'Nothing links to it',
@@ -349,6 +354,7 @@ const WARNING_PROBLEMS: ReadonlySet<SeoOverviewProblem> = new Set([
   'title-duplicate',
   'description-missing',
   'description-duplicate',
+  'description-inherited',
   'image-missing',
   'archive-empty',
   'archive-unlinked'
@@ -1114,7 +1120,7 @@ function SeoViewArchive({
           {/* Its description is the one of its words the AI writes: its title is its name, and its image the site's. */}
           {offersAi &&
             !locked &&
-            row?.problems.some((p) => p === 'description-missing' || p === 'description-length') &&
+            row?.problems.some((p) => p.startsWith('description-')) &&
             archiveHandoff(state, collectionId, term) && (
               <div className="seo-preview-ai">
                 <AiHandoffButton
@@ -1249,6 +1255,7 @@ const FINDING_FIELDS: Partial<Record<SeoOverviewProblem, FindingField>> = {
   'title-length': 'title',
   'description-missing': 'description',
   'description-duplicate': 'description',
+  'description-inherited': 'description',
   'description-length': 'description',
   'image-missing': 'image'
 };
@@ -1274,7 +1281,9 @@ function docFindings(r: SeoOverviewRow): Array<{ tone: 'warn' | 'note'; label: s
     'title-duplicate': `${others(r.title, true)} the same search title, so results can’t tell them apart.`,
     'title-length': `Its search title is ${r.title.status === 'short' ? 'short' : 'long'} at ${plural(r.title.chars, 'character')}.`,
     'description-missing': 'It has no description.',
-    'description-duplicate': `${others(r.description, true)} the same description${r.description.fallback ? `: this one uses ${r.description.from === 'excerpt' ? 'its excerpt' : 'the site’s description'}, so write one of its own` : ''}.`,
+    'description-duplicate': `${others(r.description, true)} the same description${r.description.from === 'excerpt' ? ': this one uses its excerpt, so write one of its own' : ''}.`,
+    // Said without naming the others: the site's description is Home's, and this one is what needs words (#4212).
+    'description-inherited': `It has no description of its own, so it shows the site’s, as ${plural(r.description.duplicates, `${r.listed ? 'other' : 'published'} page or post`, `${r.listed ? 'other' : 'published'} pages and posts`)} ${r.description.duplicates === 1 ? 'does' : 'do'}. Write one of its own.`,
     'description-length': `Its description is ${r.description.status === 'short' ? 'short' : 'long'} at ${plural(r.description.chars, 'character')}.`,
     'image-missing':
       r.image === 'gone' ? 'Its sharing image is missing from Assets.' : 'It has no sharing image, so shared links show no picture.',

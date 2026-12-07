@@ -51,6 +51,13 @@ export interface SeoVisibility {
 /** Where a document's sharing image comes from: a page's own choice, an entry's featured image, the site's, or nowhere. */
 export type SeoImageSource = 'own' | 'featured' | 'site' | 'none';
 
+/**
+ * Where a document's description comes from: words written for it (a page's or entry's own, a collection's or term's
+ * own description), an entry's excerpt, the site's description in its language, or a sentence the website writes for
+ * an archive that has none.
+ */
+export type SeoDescriptionSource = 'own' | 'excerpt' | 'site' | 'written';
+
 /** What one document says about itself, with every fallback applied, and where it is published. */
 export interface EffectiveSeo {
   subject: SeoSubject;
@@ -69,6 +76,8 @@ export interface EffectiveSeo {
   socialTitle: string;
   /** Its own description, else the one it falls back to; empty when there is none. */
   description: string;
+  /** Where that description comes from. */
+  descriptionSource: SeoDescriptionSource;
   /** The language it is written in, as a code. */
   language: string;
   /** The sharing image chosen for it, whether or not the library still has it. */
