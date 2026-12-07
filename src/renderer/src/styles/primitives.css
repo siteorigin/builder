@@ -2670,7 +2670,7 @@
     display: block;
     white-space: nowrap;
     /* The button's room, kept clear of the title: a broken word that fills its line still leaves the button its place. */
-    padding-right: 22px;
+    padding-inline-end: 22px;
   }
   .switch-row-head > .switch-row-title {
     display: inline;
@@ -2680,8 +2680,7 @@
     cursor: default;
   }
   .switch-row-head > .info-tip {
-    margin-left: 2px;
-    margin-right: -22px;
+    margin-inline: 2px -22px;
     vertical-align: -3px;
   }
   .switch-row-text > label {

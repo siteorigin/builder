@@ -11,7 +11,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const root = resolve('src/renderer/src');
-const source = (path: string) => JSON.stringify(resolve(root, path));
+// Written as a run-time renderer path, so PR CI runs this file for any renderer change (scripts/renderer-tests.mjs): any
+// stylesheet there can reach a switch row.
+const source = (path: string) => JSON.stringify(resolve(`src/renderer/src/${path}`));
 // The entry's stylesheet first (it declares the layer order), then every other one.
 const sheets = (readdirSync(root, { recursive: true, encoding: 'utf8' }) as string[]).filter(
   (f) => f.endsWith('.css') && !f.startsWith('styles')
@@ -36,9 +38,13 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { SwitchRow } from ${source('components/ui')};`,
   // The width of the Inspector's fields with its dock at its narrowest.
-  `const rows = ${JSON.stringify([...ROWS, ...SWEEP])}.map(({ id, label, info }) => h('div', { key: id, id, className: 'insp', style: { width: 240 } },`,
-  "  h(SwitchRow, { checked: false, onChange() {}, label, info, hint: 'Shown in the header.' })));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(rows));"
+  `const row = ({ id, label, info }) => h('div', { key: id, id }, h(SwitchRow, { checked: false, onChange() {}, label, info, hint: 'Shown in the header.' }));`,
+  // The width of the Inspector's fields with its dock at its narrowest.
+  "const column = (key, kids) => h('div', { key, className: 'insp', style: { width: 240 } }, kids);",
+  // The short rows are neighbours, as stacked settings are, so a border between two rows shows.
+  `const short = ${JSON.stringify(ROWS.slice(0, 2))}.map(({ id, label, info }) => h(SwitchRow, { key: id, id, checked: false, onChange() {}, label, info, hint: 'Shown in the header.' }));`,
+  `const rest = ${JSON.stringify([...ROWS.slice(2), ...SWEEP])}.map((r) => column(r.id, row(r)));`,
+  "flushSync(() => createRoot(document.getElementById('root')).render([column('short', short), ...rest]));"
 ].join('\n');
 
 async function bundle(): Promise<{ script: string; styles: string }> {
@@ -81,6 +87,15 @@ interface Box {
   top: number;
   bottom: number;
 }
+interface Row {
+  lines: Box[];
+  tip: Box | null;
+  hint: Box;
+  column: Box;
+  control: Box;
+  padding: string;
+  border: string;
+}
 
 describe.skipIf(!browserInstalled)('Switch rows with the editor’s stylesheets (#4059)', { timeout: 60_000 }, () => {
   let browser: Browser;
@@ -100,23 +115,25 @@ describe.skipIf(!browserInstalled)('Switch rows with the editor’s stylesheets 
     await browser?.close();
   }, 60_000);
 
-  /** Where a row's parts sit: its title as one box per line of text. */
+  /** Where a row's parts sit: its title as one box per line of text, and the column the title and hint share. */
   const measure = (id: string) =>
-    page.evaluate((row) => {
-      const el = document.querySelector(`#${row} .switch-row`)!;
-      const box = (r: DOMRect) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+    page.evaluate<Row>(`(() => {
+      const control = document.getElementById(${JSON.stringify(id)});
+      const el = control ? (control.matches('.switch') ? control.closest('.switch-row') : control.querySelector('.switch-row')) : null;
+      const box = (r) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+      const of = (selector) => box(el.querySelector(selector).getBoundingClientRect());
       const text = document.createRange();
-      text.selectNodeContents(el.querySelector('.switch-row-title')!);
-      const tip = el.querySelector('.info-tip');
+      text.selectNodeContents(el.querySelector('.switch-row-title'));
       return {
         lines: [...text.getClientRects()].map(box),
-        tip: tip ? box(tip.getBoundingClientRect()) : null,
-        hint: box(el.querySelector('.field-hint')!.getBoundingClientRect()),
-        control: box(el.querySelector('.switch')!.getBoundingClientRect()),
-        padding: getComputedStyle(el.querySelector('label')!).padding,
+        tip: el.querySelector('.info-tip') ? of('.info-tip') : null,
+        hint: of('.field-hint'),
+        column: of('.grow'),
+        control: of('.switch'),
+        padding: getComputedStyle(el.querySelector('label')).padding,
         border: getComputedStyle(el).borderTopWidth
       };
-    }, id);
+    })()`);
   const follows = (tip: Box, line: Box) => {
     const middle = (tip.top + tip.bottom) / 2;
     return middle > line.top && middle < line.bottom && tip.left >= line.right - 1;
@@ -137,10 +154,11 @@ describe.skipIf(!browserInstalled)('Switch rows with the editor’s stylesheets 
     for (const id of ['long', 'long-info']) {
       const row = await measure(id);
       expect(row.lines.length).toBeGreaterThan(1);
-      for (const line of row.lines) expect(line.right).toBeLessThanOrEqual(row.control.left);
+      for (const line of row.lines) expect(line.right).toBeLessThanOrEqual(row.column.right + 0.5);
+      expect(row.column.right).toBeLessThanOrEqual(row.control.left);
       if (row.tip) {
         expect(follows(row.tip, row.lines.at(-1)!)).toBe(true);
-        expect(row.tip.right).toBeLessThanOrEqual(row.control.left);
+        expect(row.tip.right).toBeLessThanOrEqual(row.column.right + 0.5);
       }
     }
   });
@@ -149,7 +167,7 @@ describe.skipIf(!browserInstalled)('Switch rows with the editor’s stylesheets 
     const astray: string[] = [];
     for (const { id } of SWEEP) {
       const row = await measure(id);
-      if (row.tip!.right > row.control.left || !follows(row.tip!, row.lines.at(-1)!)) astray.push(id);
+      if (row.tip!.right > row.column.right + 0.5 || !follows(row.tip!, row.lines.at(-1)!)) astray.push(id);
     }
     expect(astray).toEqual([]);
   });
