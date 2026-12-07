@@ -301,13 +301,7 @@ export type ImageDescription = { kind: 'alt'; text: string } | { kind: 'decorati
  * the provider has no key, or the saved keys can't be read; the local model can't be reached, or can't see pictures.
  */
 export type DescribeImageUnavailable =
-  | 'ai-off'
-  | 'no-vision-model'
-  | 'custom-model'
-  | 'no-key'
-  | 'keys-unreadable'
-  | 'local-unavailable'
-  | 'local-no-vision';
+  'ai-off' | 'no-vision-model' | 'custom-model' | 'no-key' | 'keys-unreadable' | 'local-unavailable' | 'local-no-vision';
 
 /**
  * A description, with the model that wrote it, or why there is none: `unavailable` (nothing was sent; `message` says

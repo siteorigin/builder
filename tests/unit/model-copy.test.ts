@@ -83,7 +83,9 @@ describe('a model’s copy of a library image', () => {
 
   it('keeps a small picture at its size, and see-through pixels in a PNG without its text chunks', async () => {
     const logo = await sharp({ create: { width: 200, height: 100, channels: 4, background: { r: 255, g: 255, b: 255, alpha: 0 } } })
-      .composite([{ input: { create: { width: 100, height: 50, channels: 4, background: { r: 255, g: 255, b: 255, alpha: 1 } } }, left: 50, top: 25 }])
+      .composite([
+        { input: { create: { width: 100, height: 50, channels: 4, background: { r: 255, g: 255, b: 255, alpha: 1 } } }, left: 50, top: 25 }
+      ])
       .withMetadata({ density: 300 })
       .png()
       .toBuffer();
@@ -126,8 +128,18 @@ describe('a model’s copy of a library image', () => {
         .toBuffer();
     const frames = [await frame(255, 0), await frame(0, 255)];
     for (const [mime, moving] of [
-      ['image/gif', await sharp(frames, { join: { animated: true } }).gif().toBuffer()],
-      ['image/webp', await sharp(frames, { join: { animated: true } }).webp({ lossless: true }).toBuffer()]
+      [
+        'image/gif',
+        await sharp(frames, { join: { animated: true } })
+          .gif()
+          .toBuffer()
+      ],
+      [
+        'image/webp',
+        await sharp(frames, { join: { animated: true } })
+          .webp({ lossless: true })
+          .toBuffer()
+      ]
     ] as const) {
       expect((await sharp(moving).metadata()).pages, mime).toBe(2);
       const copy = await renderModelCopy(moving, mime);
@@ -208,9 +220,16 @@ describe('the media client’s model copy', () => {
     const stop = new AbortController();
     const second = client.modelCopy('/p/static/assets/b.jpg', 'image/jpeg', 'def', 100, stop.signal);
     await new Promise((r) => setImmediate(r));
-    expect(workers[0].sent.map((m) => [m.kind, m.path, m.mime, m.hash])).toEqual([['model', '/p/static/assets/a.jpg', 'image/jpeg', 'abc']]);
+    expect(workers[0].sent.map((m) => [m.kind, m.path, m.mime, m.hash])).toEqual([
+      ['model', '/p/static/assets/a.jpg', 'image/jpeg', 'abc']
+    ]);
     stop.abort();
-    workers[0].reply({ id: workers[0].sent[0].id, ok: true, variants: [], model: { data: new Uint8Array([1, 2]), mime: 'image/jpeg', width: 2, height: 1 } });
+    workers[0].reply({
+      id: workers[0].sent[0].id,
+      ok: true,
+      variants: [],
+      model: { data: new Uint8Array([1, 2]), mime: 'image/jpeg', width: 2, height: 1 }
+    });
     expect(await first).toEqual({ ok: true, copy: { data: Buffer.from([1, 2]), mime: 'image/jpeg', width: 2, height: 1 } });
     expect(await second).toEqual({ ok: false, unreadable: false });
     expect(workers[0].sent).toHaveLength(1);

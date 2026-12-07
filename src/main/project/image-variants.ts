@@ -379,10 +379,7 @@ export async function renderModelCopy(buf: Buffer, mime: string, maxEdge = MODEL
     for (let i = info.channels - 1; i < data.length && !clear; i += info.channels) clear = data[i] < 255;
   const out = clear
     ? await sharp(data, raw).png().toBuffer({ resolveWithObject: true })
-    : await sharp(data, raw)
-        .removeAlpha()
-        .jpeg({ quality: 85 })
-        .toBuffer({ resolveWithObject: true });
+    : await sharp(data, raw).removeAlpha().jpeg({ quality: 85 }).toBuffer({ resolveWithObject: true });
   return { data: out.data, mime: clear ? 'image/png' : 'image/jpeg', width: out.info.width, height: out.info.height };
 }
 
@@ -693,7 +690,12 @@ async function handle(m: VariantRequest, tally?: Tally, post?: (early: VariantRe
       if (m.mime !== 'image/svg+xml' && imageProblem(read.buf, m.mime)) return unreadable;
       const copy = await smallModelCopy(read.buf, m.mime).catch(() => null);
       if (!copy) return unreadable;
-      return { id: m.id, ok: true, variants: [], model: { ...copy, data: new Uint8Array(copy.data.buffer, copy.data.byteOffset, copy.data.byteLength) } };
+      return {
+        id: m.id,
+        ok: true,
+        variants: [],
+        model: { ...copy, data: new Uint8Array(copy.data.buffer, copy.data.byteOffset, copy.data.byteLength) }
+      };
     }
     const buf = m.path ? await readFile(m.path) : Buffer.from(m.data.buffer, m.data.byteOffset, m.data.byteLength);
     if (tally && m.path) tally.readBytes += buf.length;

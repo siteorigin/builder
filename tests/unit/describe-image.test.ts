@@ -49,16 +49,32 @@ describe('which model describes an image', () => {
     ['fixed Anthropic', facts({ provider: 'anthropic' }), [{ provider: 'anthropic', model: 'claude-haiku-5-5' }]],
     // Fixed routing reaches the provider whatever automatic routing would name.
     ['fixed OpenAI, Anthropic named for routing', facts({ frontier: 'anthropic' }), [{ provider: 'openai', model: 'gpt-6-luna' }]],
-    ['automatic, OpenAI frontier', facts({ routing: 'automatic', provider: 'siteorigin', frontier: 'openai' }), [{ provider: 'openai', model: 'gpt-6-luna' }]],
+    [
+      'automatic, OpenAI frontier',
+      facts({ routing: 'automatic', provider: 'siteorigin', frontier: 'openai' }),
+      [{ provider: 'openai', model: 'gpt-6-luna' }]
+    ],
     [
       'automatic, Anthropic frontier, OpenAI left as the provider',
       facts({ routing: 'automatic', frontier: 'anthropic' }),
       [{ provider: 'anthropic', model: 'claude-haiku-5-5' }]
     ],
-    ['fixed local, a chosen model', facts({ provider: 'local', local: { model: 'qwen3.5:4b', server: 'http://127.0.0.1:11434' } }), [{ provider: 'local', model: 'qwen3.5:4b', fineTuned: false }]],
-    ['fixed local, the server’s first model', facts({ provider: 'local', local: { model: '', server: 'http://127.0.0.1:11434' } }), [{ provider: 'local', model: '', fineTuned: false }]],
+    [
+      'fixed local, a chosen model',
+      facts({ provider: 'local', local: { model: 'qwen3.5:4b', server: 'http://127.0.0.1:11434' } }),
+      [{ provider: 'local', model: 'qwen3.5:4b', fineTuned: false }]
+    ],
+    [
+      'fixed local, the server’s first model',
+      facts({ provider: 'local', local: { model: '', server: 'http://127.0.0.1:11434' } }),
+      [{ provider: 'local', model: '', fineTuned: false }]
+    ],
     // A general local model is the author's choice only with fixed routing: automatic routing never sends it a request.
-    ['automatic, local provider, no frontier', facts({ routing: 'automatic', provider: 'local', local: { model: 'qwen3.5:4b', server: 'http://127.0.0.1:11434' } }), null]
+    [
+      'automatic, local provider, no frontier',
+      facts({ routing: 'automatic', provider: 'local', local: { model: 'qwen3.5:4b', server: 'http://127.0.0.1:11434' } }),
+      null
+    ]
   ])('%s', (_name, f, tries) => {
     const plan = describerPlan(f);
     if (tries) expect(plan).toEqual({ tries });
@@ -111,9 +127,12 @@ describe('which model describes an image', () => {
     // A custom model ID, not known to see pictures (a deployment may serve nothing else).
     expect(describerPlan(facts({ models: { ...facts().models, openai: 'my-deployment' } }))).toEqual({
       unavailable: 'custom-model',
-      message: 'Builder can’t tell whether my-deployment can see images, so it can’t describe them with OpenAI. Choose one of the listed OpenAI models in Settings.'
+      message:
+        'Builder can’t tell whether my-deployment can see images, so it can’t describe them with OpenAI. Choose one of the listed OpenAI models in Settings.'
     });
-    expect(describerPlan(facts({ routing: 'automatic', frontier: 'anthropic', models: { ...facts().models, anthropic: 'claude-x' } }))).toMatchObject({
+    expect(
+      describerPlan(facts({ routing: 'automatic', frontier: 'anthropic', models: { ...facts().models, anthropic: 'claude-x' } }))
+    ).toMatchObject({
       unavailable: 'custom-model'
     });
   });
@@ -181,7 +200,16 @@ describe('what the answer becomes', () => {
 });
 
 const image = (id: string, over: Partial<AssetRecord> = {}): AssetRecord =>
-  ({ id, kind: 'image', name: 'Bakery', file: `static/assets/${id}.jpg`, mime: 'image/jpeg', bytes: 10, hash: 'h', ...over }) as AssetRecord;
+  ({
+    id,
+    kind: 'image',
+    name: 'Bakery',
+    file: `static/assets/${id}.jpg`,
+    mime: 'image/jpeg',
+    bytes: 10,
+    hash: 'h',
+    ...over
+  }) as AssetRecord;
 
 function state(): ProjectState {
   return {
@@ -204,7 +232,11 @@ describe('what an editor’s request names', () => {
       pageTitle: 'Accueil'
     });
     expect(
-      describeTarget(state(), '/p', { assetId: 'photo', pageId: 'home', context: { pageTitle: ' Our   story ', nearbyText: 'x'.repeat(5000) } })
+      describeTarget(state(), '/p', {
+        assetId: 'photo',
+        pageId: 'home',
+        context: { pageTitle: ' Our   story ', nearbyText: 'x'.repeat(5000) }
+      })
     ).toMatchObject({ language: 'en', pageTitle: 'Our story', nearbyText: 'x'.repeat(1000) });
   });
 
@@ -271,7 +303,10 @@ function deps(over: Partial<DescriberDeps> = {}, f: Partial<DescriberFacts> = {}
     aiOn: () => true,
     facts: async () => (log.push('facts'), facts(f)),
     key: async (p) => (log.push(`key:${p}`), `sk-${p}`),
-    openHosted: async (p, key, model) => (log.push(`open:${p}:${model}:${key}`), { adapter: (p === 'openai' ? openai : anthropic).adapter }),
+    openHosted: async (p, key, model) => (
+      log.push(`open:${p}:${model}:${key}`),
+      { adapter: (p === 'openai' ? openai : anthropic).adapter }
+    ),
     openLocal: async (model) => (log.push(`local:${model}`), { adapter: local.adapter, model: model || 'qwen3.5:4b' }),
     copy: async (dir, asset) => (log.push(`copy:${dir}:${asset.id}`), COPY),
     admit: () => null,
@@ -313,42 +348,77 @@ describe('describing an image', () => {
     const decorative = deps({ openHosted: async () => ({ adapter: adapter('DECORATIVE').adapter }) });
     expect(await createImageDescriber(decorative.d).describe(target)).toMatchObject({ ok: true, description: { kind: 'decorative' } });
     const long = deps({ openHosted: async () => ({ adapter: adapter(`ALT: ${'a'.repeat(301)}`).adapter }) });
-    expect(await createImageDescriber(long.d).describe(target)).toMatchObject({ ok: false, reason: 'failed', message: expect.stringContaining('longer than 300') });
-    const refused = deps({
-      openHosted: async () => ({ adapter: adapter([{ type: 'error', code: 'auth', message: 'The key was refused.', retryable: false }]).adapter })
+    expect(await createImageDescriber(long.d).describe(target)).toMatchObject({
+      ok: false,
+      reason: 'failed',
+      message: expect.stringContaining('longer than 300')
     });
-    expect(await createImageDescriber(refused.d).describe(target)).toEqual({ ok: false, reason: 'failed', message: 'The key was refused.' });
+    const refused = deps({
+      openHosted: async () => ({
+        adapter: adapter([{ type: 'error', code: 'auth', message: 'The key was refused.', retryable: false }]).adapter
+      })
+    });
+    expect(await createImageDescriber(refused.d).describe(target)).toEqual({
+      ok: false,
+      reason: 'failed',
+      message: 'The key was refused.'
+    });
     const sdk = deps({ openHosted: async () => ({ error: 'The OpenAI SDK could not be loaded.' }) });
-    expect(await createImageDescriber(sdk.d).describe(target)).toEqual({ ok: false, reason: 'failed', message: 'The OpenAI SDK could not be loaded.' });
+    expect(await createImageDescriber(sdk.d).describe(target)).toEqual({
+      ok: false,
+      reason: 'failed',
+      message: 'The OpenAI SDK could not be loaded.'
+    });
   });
 
   it('describes with the fine-tuned local model first, and the author’s provider when it can’t see the picture', async () => {
     const here = deps({ profiles: TUNED }, { local: tunedHere });
-    expect(await createImageDescriber(here.d).describe(target)).toMatchObject({ ok: true, by: { provider: 'local', model: 'builder-tuned' } });
+    expect(await createImageDescriber(here.d).describe(target)).toMatchObject({
+      ok: true,
+      by: { provider: 'local', model: 'builder-tuned' }
+    });
     expect([here.local.sent.length, here.openai.sent.length]).toEqual([1, 0]);
     expect(here.log).not.toContain('key:openai');
     // Its server says it was loaded without its vision part: OpenAI's light model describes it.
     const unseeing = adapter('ALT: x', { vision: false });
     const loadedBlind = deps({ profiles: TUNED, openLocal: async (m) => ({ adapter: unseeing.adapter, model: m }) }, { local: tunedHere });
-    expect(await createImageDescriber(loadedBlind.d).describe(target)).toMatchObject({ ok: true, by: { provider: 'openai', model: 'gpt-6-luna' } });
+    expect(await createImageDescriber(loadedBlind.d).describe(target)).toMatchObject({
+      ok: true,
+      by: { provider: 'openai', model: 'gpt-6-luna' }
+    });
     // Not running: likewise.
-    const notRunning = deps({ profiles: TUNED, openLocal: async () => ({ error: 'Could not reach the local server.' }) }, { local: tunedHere });
+    const notRunning = deps(
+      { profiles: TUNED, openLocal: async () => ({ error: 'Could not reach the local server.' }) },
+      { local: tunedHere }
+    );
     expect(await createImageDescriber(notRunning.d).describe(target)).toMatchObject({ ok: true, by: { provider: 'openai' } });
     // Alone, the reason it could not describe is the one given.
-    const alone = deps({ profiles: TUNED, openLocal: async () => ({ error: 'Could not reach the local server.' }) }, { provider: 'siteorigin', local: tunedHere });
+    const alone = deps(
+      { profiles: TUNED, openLocal: async () => ({ error: 'Could not reach the local server.' }) },
+      { provider: 'siteorigin', local: tunedHere }
+    );
     expect(await createImageDescriber(alone.d).describe(target)).toMatchObject({ reason: 'unavailable', unavailable: 'local-unavailable' });
     // A local model whose server says it takes no pictures, or that answers so: the next model describes it.
     const blind = adapter('ALT: x', { vision: false });
-    const fallback = deps({ openLocal: async (m) => ({ adapter: blind.adapter, model: m }) }, { provider: 'local', local: { model: 'qwen3:8b', server: 'http://127.0.0.1:1' } });
+    const fallback = deps(
+      { openLocal: async (m) => ({ adapter: blind.adapter, model: m }) },
+      { provider: 'local', local: { model: 'qwen3:8b', server: 'http://127.0.0.1:1' } }
+    );
     expect(await createImageDescriber(fallback.d).describe(target)).toEqual({
       ok: false,
       reason: 'unavailable',
       unavailable: 'local-no-vision',
-      message: 'qwen3:8b can’t see images, so it can’t describe them. Choose a local model that can see images, or add an OpenAI or Anthropic key in Settings.'
+      message:
+        'qwen3:8b can’t see images, so it can’t describe them. Choose a local model that can see images, or add an OpenAI or Anthropic key in Settings.'
     });
     expect(blind.sent).toHaveLength(0);
-    const refusing = adapter([{ type: 'error', code: 'invalid_request', message: 'image input is not supported', retryable: false, noVision: true }]);
-    const tries = deps({ openLocal: async (m) => ({ adapter: refusing.adapter, model: m }) }, { provider: 'local', local: { model: 'qwen3.5:4b', server: 'http://127.0.0.1:1' } });
+    const refusing = adapter([
+      { type: 'error', code: 'invalid_request', message: 'image input is not supported', retryable: false, noVision: true }
+    ]);
+    const tries = deps(
+      { openLocal: async (m) => ({ adapter: refusing.adapter, model: m }) },
+      { provider: 'local', local: { model: 'qwen3.5:4b', server: 'http://127.0.0.1:1' } }
+    );
     expect(await createImageDescriber(tries.d).describe(target)).toEqual({
       ok: false,
       reason: 'unavailable',
@@ -356,7 +426,10 @@ describe('describing an image', () => {
       message: 'image input is not supported'
     });
     // A server that isn't running says so.
-    const down = deps({ openLocal: async () => ({ error: 'Could not reach the local server.' }) }, { provider: 'local', local: { model: 'qwen3.5:4b', server: 'http://127.0.0.1:1' } });
+    const down = deps(
+      { openLocal: async () => ({ error: 'Could not reach the local server.' }) },
+      { provider: 'local', local: { model: 'qwen3.5:4b', server: 'http://127.0.0.1:1' } }
+    );
     expect(await createImageDescriber(down.d).describe(target)).toEqual({
       ok: false,
       reason: 'unavailable',
@@ -387,21 +460,42 @@ describe('describing an image', () => {
     for (const x of [none, locked]) expect(x.openai.sent).toHaveLength(0);
     // AI features off: Settings are not even read.
     const off = deps({ aiOn: () => false });
-    expect(await createImageDescriber(off.d).describe(target)).toEqual({ ok: false, reason: 'unavailable', unavailable: 'ai-off', message: AI_OFF_MESSAGE });
+    expect(await createImageDescriber(off.d).describe(target)).toEqual({
+      ok: false,
+      reason: 'unavailable',
+      unavailable: 'ai-off',
+      message: AI_OFF_MESSAGE
+    });
     expect(off.log).toEqual([]);
     // The free tier alone.
     const free = deps({}, { provider: 'siteorigin' });
-    expect(await createImageDescriber(free.d).describe(target)).toMatchObject({ ok: false, reason: 'unavailable', unavailable: 'no-vision-model' });
+    expect(await createImageDescriber(free.d).describe(target)).toMatchObject({
+      ok: false,
+      reason: 'unavailable',
+      unavailable: 'no-vision-model'
+    });
     expect(free.log).toEqual(['facts']);
   });
 
   it('describes nothing whose file has changed or can’t be read, and nothing a test’s cap refuses', async () => {
     const changed = deps({ copy: async () => ({ ok: false, unreadable: false, changed: true }) });
-    expect(await createImageDescriber(changed.d).describe(target)).toMatchObject({ ok: false, reason: 'image', message: expect.stringContaining('has changed') });
+    expect(await createImageDescriber(changed.d).describe(target)).toMatchObject({
+      ok: false,
+      reason: 'image',
+      message: expect.stringContaining('has changed')
+    });
     const unreadable = deps({ copy: async () => ({ ok: false, unreadable: true }) });
-    expect(await createImageDescriber(unreadable.d).describe(target)).toMatchObject({ ok: false, reason: 'image', message: expect.stringContaining('can’t be read as a picture') });
+    expect(await createImageDescriber(unreadable.d).describe(target)).toMatchObject({
+      ok: false,
+      reason: 'image',
+      message: expect.stringContaining('can’t be read as a picture')
+    });
     const capped = deps({ admit: () => 'This test session allows no more AI requests.' });
-    expect(await createImageDescriber(capped.d).describe(target)).toEqual({ ok: false, reason: 'failed', message: 'This test session allows no more AI requests.' });
+    expect(await createImageDescriber(capped.d).describe(target)).toEqual({
+      ok: false,
+      reason: 'failed',
+      message: 'This test session allows no more AI requests.'
+    });
     for (const x of [changed, unreadable, capped]) expect(x.openai.sent).toHaveLength(0);
   });
 });
