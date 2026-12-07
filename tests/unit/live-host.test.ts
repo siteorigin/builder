@@ -3,6 +3,7 @@ import type { AiEvent, ChatMessage, LiveHostState, LiveJoinRequest, LivePresence
 import type { RunDelegation } from '../../src/agent/orchestrator';
 import { LIVE_AI_SETUP_PROBLEM, type LiveAiAnswerValue, type LiveAiContext } from '../../src/shared/live/ai';
 import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
+import { KEEPALIVE_PONG } from '../../src/shared/live/keepalive';
 import { newNonce, newRoomId, verifyHostChallenge } from '../../src/shared/live/crypto';
 import { LIVE_PROTOCOL_VERSION, MAX_CURSOR_BYTES, MAX_FRAME_BYTES, MAX_SNAPSHOT_BYTES, type GuestRole } from '../../src/shared/live/limits';
 import { protocolErrorMessage, unsupportedVersionMessage } from '../../src/shared/live/protocol-error';
@@ -2780,5 +2781,72 @@ describe('collaborators’ pointers in the editor (#4645)', () => {
     // Away from the relay nothing is kept to send later: the next move says where it is.
     socket.drop(1006);
     expect(h.manager.setCursor(run, cursor)).toBe(false);
+
+describe('keepalive (#4649)', () => {
+  const PONG = JSON.parse(KEEPALIVE_PONG) as FrameOf<'relay-to-host'>;
+
+  it('pings while it holds the room and takes the room back once the relay falls silent, socket still open', async () => {
+    const h = editor({ timings: { keepaliveMs: 40, silenceMs: 300 } });
+    const { socket, roomId, publicKey, run } = await letIn(h);
+    socket.receive({ type: 'presence:changed', participant: { kind: 'guest', guestId: 'g1' }, presence: HERE });
+    expect(h.presence.at(-1)).toMatchObject({ guests: { g1: HERE } });
+    await until(() => socket.sent.some((f) => (f.type as string) === 'keepalive:ping'), 'a ping');
+    // A pong, or any frame at all, says the connection is alive: well past the silence allowed, it still holds the room.
+    for (let i = 0; i < 8; i++) {
+      await wait(50);
+      socket.receive(i % 2 ? PONG : roster('collaborator'));
+    }
+    expect(h.sockets).toHaveLength(1);
+    expect(h.manager.state.phase).toBe('active');
+    // Then nothing: the socket is never closed by the relay or the network, and is given up all the same.
+    const next = await until(() => h.sockets[1], 'the reconnect');
+    expect(socket.closedWith).toBe(4000);
+    expect(h.manager.state.phase).toBe('reconnecting');
+    // Where the guest was is no longer known.
+    expect(h.presence.at(-1)).toEqual({
+      workspaceKey: run.workspaceKey,
+      runId: run.runId,
+      guests: {},
+      spotlights: {},
+      activity: {},
+      cursors: {}
+    });
+    await reclaimed(next, roomId, publicKey);
+    expect(h.manager.state).toMatchObject({ phase: 'active', roomId, participants: [{ guestId: 'g1', status: 'admitted' }] });
+    // What the old socket still says changes nothing.
+    socket.receive(PONG);
+    socket.drop(LIVE_CLOSE_CODES.REPLACED);
+    await wait(20);
+    expect(h.manager.state.phase).toBe('active');
+    expect(h.sockets).toHaveLength(2);
+  });
+
+  it('keeps a connection that is busy sending while what it sends is still leaving', async () => {
+    const h = host({ timings: { keepaliveMs: 40, silenceMs: 200 } });
+    const { socket } = await opened(h);
+    socket.bufferedAmount = 1_000_000;
+    for (let i = 0; i < 8; i++) {
+      await wait(50);
+      socket.bufferedAmount -= 50_000;
+    }
+    expect(h.sockets).toHaveLength(1);
+    expect(h.manager.state.phase).toBe('active');
+    // Stuck: given up.
+    await until(() => h.sockets[1], 'the reconnect');
+    expect(socket.closedWith).toBe(4000);
+  });
+
+  it('stops watching a connection once the session ends', async () => {
+    const h = host({ timings: { keepaliveMs: 10, silenceMs: 40 } });
+    const { socket, run } = await opened(h);
+    const stopping = h.manager.stop(run);
+    await wait(80);
+    // Still waiting for the relay to confirm the end: the silence is not taken for a drop.
+    expect(h.sockets).toHaveLength(1);
+    socket.drop(LIVE_CLOSE_CODES.ENDED);
+    await stopping;
+    const sent = socket.sent.length;
+    await wait(60);
+    expect(socket.sent.length).toBe(sent);
   });
 });

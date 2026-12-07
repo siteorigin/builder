@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
+import { KEEPALIVE_INTERVAL_MS, KEEPALIVE_PING, KEEPALIVE_PONG, KEEPALIVE_TIMEOUT_MS } from '../../src/shared/live/keepalive';
 import { DISPLAY_NAME_MAX, LIVE_PROTOCOL_VERSION, MAX_ID_LENGTH, MAX_SELECTION_DEPTH } from '../../src/shared/live/limits';
 import { normalizeDisplayName, parseFrame } from '../../src/shared/live/messages';
 import { PREVIEW_CACHE_CONTROL } from '../../src/shared/live/preview';
@@ -128,6 +129,12 @@ describe('the viewer’s files', () => {
 
   it('keep to the contract they copy from src/shared', () => {
     expect(viewerShared.CLOSE_CODES).toEqual(LIVE_CLOSE_CODES);
+    expect(viewerShared.KEEPALIVE).toEqual({
+      ping: KEEPALIVE_PING,
+      pong: KEEPALIVE_PONG,
+      intervalMs: KEEPALIVE_INTERVAL_MS,
+      timeoutMs: KEEPALIVE_TIMEOUT_MS
+    });
     expect(viewerShared.PREVIEW_ADMISSION_PATH).toBe(PREVIEW_ADMISSION_PATH);
     expect(viewerShared.VIEWPORTS).toEqual({
       desktop: VIEWPORT_PRESETS.desktop,
