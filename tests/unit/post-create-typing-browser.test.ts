@@ -508,13 +508,21 @@ describe.skipIf(!browserInstalled)('typing straight on after Create draft (#1394
     await page.keyboard.type('Painted over a summer', { delay: 20 });
     await release();
     await expect.poll(open).toBe('Harbour Mural');
-    // Focus is in the first field, and the page is at its top, not on the text below.
-    await expect.poll(async () => await page.evaluate(() => document.activeElement?.closest('.post-record') !== null)).toBe(true);
-    expect(await page.locator('#writer .post-title-input').evaluate((el) => el.getBoundingClientRect().top >= 0)).toBe(true);
-    expect(await page.locator('#writer .post-scroll').evaluate((el) => el.scrollTop)).toBe(0);
+    // What was typed is in the text, which keeps the focus it was typed in; no field took any of it.
     expect(await page.locator('#writer .post-body').innerText()).toContain('Painted over a summer');
     for (const f of await page.locator('#writer .post-record .entry-value :is(input, textarea)').all())
       expect(await f.inputValue()).not.toContain('Painted over');
+  });
+
+  it('focuses the first field of a record with fields and text when nothing was typed (#4226)', async () => {
+    const projects = starterCollectionOps(start, 'projects')!;
+    await mount(run(start, ...projects.ops), null, projects.collectionId);
+    await typeTitle('Harbour Mural', 'project');
+    await page.keyboard.press('Enter');
+    await release();
+    await expect.poll(open).toBe('Harbour Mural');
+    await expect.poll(focused).toBe('Client');
+    expect(await page.locator('#writer .post-body').innerText()).not.toContain('Painted');
   });
 
   it('offers first-collection starters once in the centre for the host, without repeating the instruction in the sidebar', async () => {
