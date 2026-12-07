@@ -1096,10 +1096,25 @@ describe('attachments', () => {
       }
     });
     expect(blobs.keys()).toEqual([expect.stringMatching(new RegExp(`^staging/mailbox/${u.ref.uploadId}/0/0/[A-Za-z0-9_-]{22}$`))]);
-    // The same chunk again is answered as stored; other bytes in its place are refused. Neither is written, even when
-    // the same chunk arrives twice at once.
+    // The same chunk again is answered as stored; other bytes in its place are refused. Neither is written.
     expect((await send(u, 0, 0)).status).toBe(200);
-    expect((await Promise.all([send(u, 1, 0), send(u, 1, 0)])).map((r) => r.status)).toEqual([200, 200]);
+    // The same chunk sent again while its first write is still on its way is refused, to try again, and writes nothing.
+    const [p1, p2] = [await writer(), await writer()];
+    const place = { ...u.ref, attachmentId: attachmentId(u, 1), index: 0 };
+    blobs.holdPuts();
+    const first = attachments.putChunk(p1, place, u.sealed.attachments[1][0]);
+    await vi.waitFor(() => expect(blobs.heldPuts).toBe(1));
+    expect(await attachments.putChunk(p2, place, u.sealed.attachments[1][0])).toEqual({
+      ok: false,
+      status: 409,
+      error: 'upload_busy',
+      retryAfter: 2
+    });
+    expect(blobs.heldPuts).toBe(1);
+    blobs.release();
+    expect((await first).status).toBe(200);
+    expect((await send(u, 1, 0)).status).toBe(200);
+    expect(blobs.keys(`staging/mailbox/${u.ref.uploadId}/1/`)).toHaveLength(1);
     blobs.objects.delete(blobs.keys(`staging/mailbox/${u.ref.uploadId}/1/`)[0]);
     const other = Uint8Array.from(u.sealed.attachments[0][0]);
     other[5] ^= 1;
@@ -1239,13 +1254,18 @@ describe('attachments', () => {
     expect(blobs.keys('staging/')).toEqual([]);
   });
 
-  it('runs an upload’s commits one at a time: the second answers with the first’s receipt and writes nothing', async () => {
+  it('commits an upload one request at a time: another while one is under way is refused, to try again', async () => {
     const u = await open();
     await sendAll(u);
-    const [a, b] = await Promise.all([commit(u), commit(u)]);
-    expect([a.status, b.status]).toEqual([201, 200]);
-    expect(body(a)).toEqual(body(b));
-    // One set of objects was ever written: the second commit found the first's receipt before reading anything.
+    const [pa, pb] = [await writer(), await writer()];
+    blobs.holdNextGet();
+    const a = attachments.commit(pa, u.ref);
+    await vi.waitFor(() => expect(blobs.heldGets).toBe(1));
+    expect(await attachments.commit(pb, u.ref)).toEqual({ ok: false, status: 409, error: 'upload_busy', retryAfter: 2 });
+    blobs.release();
+    const receipt = body(await a);
+    expect(await commit(u)).toEqual({ ok: true, status: 200, body: receipt });
+    // One set of objects was ever written.
     expect(blobs.keys('committed/')).toHaveLength(2);
     await attachments.drain();
     expect(blobs.keys('committed/')).toHaveLength(2);
@@ -1255,6 +1275,43 @@ describe('attachments', () => {
     // Nor is one naming a submission sent with no attachments.
     const plain = body(await submit(m, await verified(await writerSubmission(m.world, clock)), clock));
     expect(await attachments.commit(await writer(), { submissionId: plain.messageId, uploadId: newId() })).toMatchObject({ status: 404 });
+  });
+
+  it('answers a commit that outlived its upload as gone, though a new upload has since queued the same submission', async () => {
+    const u = await open();
+    await sendAll(u);
+    blobs.holdNextGet(2);
+    const late = commit(u);
+    await vi.waitFor(() => expect(blobs.heldGets).toBe(1));
+    clock = T0 + HOUR;
+    // The writer sends the submission again: a new upload, which commits.
+    const again = body(m.store.openUpload(await writer(), u.submission, newId(), clock)) as UploadStatus;
+    const v = { ...u, status: again, ref: { submissionId: again.submissionId, uploadId: again.uploadId } };
+    await sendAll(v);
+    const receipt = body(await commit(v));
+    blobs.release();
+    // The receipt is the new upload's, not the late commit's.
+    expect(await late).toMatchObject({ status: 404, error: 'not_found' });
+    expect(await commit(v)).toEqual({ ok: true, status: 200, body: receipt });
+    await attachments.drain();
+    expect(blobs.keys('committed/')).toHaveLength(2);
+    expect(blobs.keys('committed/').every((key) => key.includes(v.ref.uploadId))).toBe(true);
+  });
+
+  it('answers a commit the bucket failed after its upload ended as gone, not as a fault to try again', async () => {
+    const u = await open();
+    await sendAll(u);
+    blobs.holdPuts(1);
+    blobs.putsLeft = 1;
+    const late = commit(u);
+    await vi.waitFor(() => expect(blobs.heldPuts).toBe(1));
+    clock = T0 + HOUR;
+    m.store.expireDue(clock);
+    await attachments.drain();
+    blobs.release();
+    expect(await late).toMatchObject({ status: 404, error: 'not_found' });
+    await attachments.drain();
+    expect(blobs.keys()).toEqual([]);
   });
 
   it('writes nothing for an upload that ended while its commit was reading, and answers that it is gone', async () => {

@@ -118,8 +118,9 @@ envelopes and their encrypted frames, attached photos' encrypted chunks, and dec
   any chunk is written; its chunks follow one request each (`submissions/chunk`) under `staging/`, each under a key
   of its own that the mailbox journals before writing it; and `submissions/commit` reads every chunk back, checks its
   size and digest and each photo's digest as the writer's device signed it, writes each photo as one object under
-  `committed/`, and only then queues the submission for the owner. An upload not committed within an hour is let
-  go and its room freed. The owner (`inbox/chunk`) and the Editors a submission names (`review/chunk`) fetch its
+  `committed/`, and only then queues the submission for the owner. One request at a time commits an upload or
+  writes any one of its chunks; another meanwhile is refused with `upload_busy`, to try again shortly. An upload not
+  committed within an hour is let go and its room freed. The owner (`inbox/chunk`) and the Editors a submission names (`review/chunk`) fetch its
   chunks one at a time. Whatever the mailbox lets go of (an acknowledged or expired submission, an abandoned upload, a
   commit's leftovers) it queues for deletion in the same transaction and deletes at once, or by its alarm, retrying,
   if the bucket fails; it refuses to serve a submission's chunks past its 30 days whether or not the bucket still

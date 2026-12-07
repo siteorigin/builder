@@ -494,6 +494,7 @@ export const MAILBOX_ERRORS = [
   'invalid_message',
   'attachments_unsupported',
   'upload_incomplete',
+  'upload_busy',
   'storage_unavailable',
   'quota_exceeded',
   'rate_limited',

@@ -13,6 +13,8 @@ import {
 
 /** How long a client is told to wait before trying again when the blob store could not be reached, in seconds. */
 const STORAGE_RETRY_AFTER = 5;
+/** How long a client is told to wait before trying again while another request does the same work, in seconds. */
+const BUSY_RETRY_AFTER = 2;
 
 const unavailable = () => refuse(503, 'storage_unavailable', { retryAfter: STORAGE_RETRY_AFTER });
 
@@ -26,9 +28,10 @@ const unavailable = () => refuse(503, 'storage_unavailable', { retryAfter: STORA
  * - A commit reads every chunk back, checks each one's size and digest and each attachment's digest as its envelope
  *   signed it, writes each attachment as one object while its upload is still open, and only then queues the
  *   submission, in one transaction.
- * - An upload's commits run one at a time, as do the writes of any one of its chunks, so racing requests never write
- *   more copies than one request would: the later one finds the earlier one's result. (Each attempt's keys are its
- *   own and the database decides between them, so this bounds storage; it is not what keeps them correct.)
+ * - One request at a time commits an upload, or writes any one of its chunks: another for the same work while it is
+ *   under way is refused at once, to try again shortly (upload_busy), so racing requests never write more copies than
+ *   one would, and none waits holding a proof that could lapse. (Each attempt's keys are its own and the database
+ *   decides between them, so this bounds storage; it is not what keeps them correct.)
  * - A read is served only for a submission its reader may see, before its deadline.
  * - Deletion is a queue in the database: whatever let objects go queued them in the same transaction, and drain()
  *   deletes them, putting off each one's next try before it starts, so one that fails or never reports back is tried
@@ -39,8 +42,8 @@ const unavailable = () => refuse(503, 'storage_unavailable', { retryAfter: STORA
 export class MailboxAttachments {
   /** Keys being written right now, which a deletion leaves for later: a delete racing its own write could lose. */
   private readonly writing = new Set<string>();
-  /** The work under way for each upload's commit and each chunk's write, which the next request for it waits on. */
-  private readonly running = new Map<string, Promise<void>>();
+  /** The commits and chunk writes under way, by upload and by chunk: another request for one is refused meanwhile. */
+  private readonly busy = new Set<string>();
 
   constructor(
     private readonly store: MailboxStore,
@@ -50,11 +53,16 @@ export class MailboxAttachments {
 
   /** One chunk of an open upload, from its device (its proof verified): stored, or why not. */
   async putChunk(proof: CheckedProof, ref: UploadRef & ChunkPlace, frame: Bytes): Promise<Outcome<UploadStatus>> {
-    return this.oneAtATime(`chunk ${ref.uploadId} ${ref.attachmentId} ${ref.index}`, () => this.putChunkNow(proof, ref, frame));
+    const arrived = { bytes: frame.length, digest: await digest64(frame) };
+    return this.exclusively(`chunk ${ref.uploadId} ${ref.attachmentId} ${ref.index}`, () => this.putChunkNow(proof, ref, frame, arrived));
   }
 
-  private async putChunkNow(proof: CheckedProof, ref: UploadRef & ChunkPlace, frame: Bytes): Promise<Outcome<UploadStatus>> {
-    const arrived = { bytes: frame.length, digest: await digest64(frame) };
+  private async putChunkNow(
+    proof: CheckedProof,
+    ref: UploadRef & ChunkPlace,
+    frame: Bytes,
+    arrived: { bytes: number; digest: string }
+  ): Promise<Outcome<UploadStatus>> {
     const target = this.store.chunkTarget(proof, ref, arrived, newId(), this.now());
     if (!target.ok) return target;
     if ('stored' in target.body) return { ok: true, status: 200, body: target.body.stored };
@@ -69,7 +77,7 @@ export class MailboxAttachments {
    * and the commit refused; one the blob store could not be reached for leaves the upload as it was.
    */
   async commit(proof: CheckedProof, ref: UploadRef): Promise<Outcome<Receipt>> {
-    return this.oneAtATime(`commit ${ref.uploadId}`, () => this.commitNow(proof, ref));
+    return this.exclusively(`commit ${ref.uploadId}`, () => this.commitNow(proof, ref));
   }
 
   private async commitNow(proof: CheckedProof, ref: UploadRef): Promise<Outcome<Receipt>> {
@@ -160,19 +168,17 @@ export class MailboxAttachments {
     }
   }
 
-  /** Run `work` after whatever is running under `name` has finished, and before anything that comes after it. */
-  private async oneAtATime<T>(name: string, work: () => Promise<T>): Promise<T> {
-    const before = this.running.get(name);
-    const result = (before ?? Promise.resolve()).then(work);
-    const settled = result.then(
-      () => {},
-      () => {}
-    );
-    this.running.set(name, settled);
+  /**
+   * Run `work` unless other work under `name` is under way, which refuses it. Taken in the same turn as `work` checks
+   * the request (its proof and its upload), so a request that is refused there holds nothing.
+   */
+  private async exclusively<T>(name: string, work: () => Promise<Outcome<T>>): Promise<Outcome<T>> {
+    if (this.busy.has(name)) return refuse(409, 'upload_busy', { retryAfter: BUSY_RETRY_AFTER });
+    this.busy.add(name);
     try {
-      return await result;
+      return await work();
     } finally {
-      if (this.running.get(name) === settled) this.running.delete(name);
+      this.busy.delete(name);
     }
   }
 

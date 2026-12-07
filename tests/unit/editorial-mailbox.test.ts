@@ -7,6 +7,7 @@ import {
   mailboxPath,
   MAILBOX_OPERATIONS,
   requestDigest,
+  UPLOAD_STATUS_SCHEMA,
   signChallengeRequest,
   signMailboxCreate,
   signOwnerChallenge,
@@ -16,6 +17,7 @@ import {
   type OwnerChallenge
 } from '../../src/shared/editorial/mailbox';
 import { generateSigningKeyPair, signingKeyId } from '../../src/shared/editorial/signatures';
+import { MAX_ATTACHMENT_CHUNKS, MAX_ATTACHMENTS } from '../../src/shared/editorial/limits';
 
 /**
  * The contributor mailbox's protocol (src/shared/editorial/mailbox.ts): its origin, self-certifying IDs, the owner's
@@ -35,6 +37,16 @@ describe('the mailbox origin', () => {
     expect(() => mailboxOrigin('http://127.0.0.1:8787')).toThrow(/IP address/);
     expect(() => mailboxOrigin('http://[::1]:8787')).toThrow(/IP address/);
     expect(() => mailboxOrigin('http://localhost:8787')).toThrow(/dot/);
+  });
+
+  it('bounds an upload’s status to what an envelope can describe', () => {
+    const entry = (indices: number[]) => ({ attachmentId: newId(), indices });
+    const status = (missing: ReturnType<typeof entry>[]) => ({ submissionId: newId(), uploadId: newId(), expiresAt: 1, missing });
+    expect(UPLOAD_STATUS_SCHEMA.safeParse(status([entry([0, MAX_ATTACHMENT_CHUNKS - 1])])).success).toBe(true);
+    expect(UPLOAD_STATUS_SCHEMA.safeParse(status(Array.from({ length: MAX_ATTACHMENTS }, () => entry([0])))).success).toBe(true);
+    expect(UPLOAD_STATUS_SCHEMA.safeParse(status([entry([MAX_ATTACHMENT_CHUNKS])])).success).toBe(false);
+    expect(UPLOAD_STATUS_SCHEMA.safeParse(status([entry([])])).success).toBe(false);
+    expect(UPLOAD_STATUS_SCHEMA.safeParse(status(Array.from({ length: MAX_ATTACHMENTS + 1 }, () => entry([0])))).success).toBe(false);
   });
 
   it('names each operation under one mailbox’s path, and the mailbox itself without one', () => {
