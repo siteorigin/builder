@@ -28,6 +28,9 @@ const FRAME = `<!doctype html><html><head><style>body{margin:0}section{height:10
 <section data-so-ctx="page:home" data-so-node="four">Four</section>
 <div style="display:flex;padding:10px 20px;height:50px"><b style="width:100px">A</b><div style="display:contents" data-so-ctx="page:home" data-so-node="inflex"></div><b style="width:100px">B</b></div>
 <div style="display:contents" data-so-ctx="page:home" data-so-node="text"></div>
+<section style="height:1500px">Long</section>
+<div style="display:contents" data-so-ctx="page:home" data-so-node="far"></div>
+<section style="height:1500px">End</section>
 </main>
 <script type="module" src="/bridge.js"></script></body></html>`;
 
@@ -116,6 +119,19 @@ describe.skipIf(!browserInstalled)('a selected element with no size (#4515)', ()
       await select(node);
       await expect.poll(() => selectedFor(node)).toEqual([]);
     }
+  });
+
+  it('brings the page to an empty wrapper picked below the frame, and leaves it where it is for a hidden one', async () => {
+    await frame.evaluate(`window.scrollTo(0, 0)`);
+    await select('gone');
+    await post('scrollTo', { desc: { ctx: 'page:home', node: 'gone', items: '' }, show: true });
+    await expect.poll(() => selectedFor('gone')).toEqual([]);
+    expect(await frame.evaluate(`scrollY`)).toBe(0);
+    await select('far');
+    await post('scrollTo', { desc: { ctx: 'page:home', node: 'far', items: '' }, show: true });
+    // Where its content goes (the end of the long section, at 2000 down the page) is in the middle of the frame.
+    await expect.poll(() => selectedFor('far')).toEqual([{ x: 0, y: 250, width: 700, height: 0, anchor: true }]);
+    await frame.evaluate(`window.scrollTo(0, 0)`);
   });
 
   it('reports the whole box again once the empty container is given content', async () => {
