@@ -125,6 +125,8 @@ describe.skipIf(!browserInstalled)('A link that opens as a web address (#4049)',
   const writes = () => page.evaluate<LinkValue[]>('window.writes');
   const kind = () => page.locator('select').first();
   const address = () => page.getByRole('textbox', { name: 'Profile web address' });
+  /** Whether the focus is in the address field. */
+  const focused = () => page.evaluate<boolean>(`document.activeElement?.getAttribute('aria-label') === 'Profile web address'`);
 
   it('opens a link that goes nowhere as a web address, ready to type in, and saves it once typed', async () => {
     await open(none, 'url');
@@ -132,7 +134,7 @@ describe.skipIf(!browserInstalled)('A link that opens as a web address (#4049)',
     expect(await address().isVisible()).toBe(true);
     expect(await address().inputValue()).toBe('');
     // Opening the field moves nothing: focus stays where the author was.
-    expect(await address().evaluate((el) => el === el.ownerDocument.activeElement)).toBe(false);
+    expect(await focused()).toBe(false);
     // Nothing is saved until there is an address.
     expect(await writes()).toEqual([]);
     await address().fill('https://instagram.com/studio');
@@ -150,7 +152,7 @@ describe.skipIf(!browserInstalled)('A link that opens as a web address (#4049)',
     expect(await writes()).toEqual([]);
     // Choosing Web address again opens its field, with the focus in it.
     await kind().selectOption('url');
-    await expect.poll(() => address().evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
+    await expect.poll(focused).toBe(true);
     await context.close();
     await open({ type: 'email', target: 'hello@example.com' }, 'url');
     expect(await kind().inputValue()).toBe('email');
@@ -171,7 +173,7 @@ describe.skipIf(!browserInstalled)('A link that opens as a web address (#4049)',
     await page.evaluate((v) => (globalThis as unknown as { resave(v: unknown): void }).resave(v), none as unknown);
     await expect.poll(() => address().inputValue()).toBe('');
     expect(await kind().inputValue()).toBe('url');
-    expect(await address().evaluate((el) => el === el.ownerDocument.activeElement)).toBe(true);
+    expect(await focused()).toBe(true);
     expect(await writes()).toEqual([]);
   });
 
