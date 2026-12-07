@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { bridge } from './state.js';
-import { chainFrom, pointedAt, sameDesc, send, textBindAt } from './dom.js';
+import { chainFrom, pinChain, pointedAt, sameDesc, send, textBindAt } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { toggleOverlayShown } from './overlays.js';
 import { occurrence, revealOpened } from './reveal.js';
@@ -88,6 +88,11 @@ export function installEditMode() {
       e.preventDefault();
       e.stopPropagation();
       if (bridge.editing) commitEdit();
+      // Comment pin mode (#4547): the click drops a pin where it landed, and nothing on the page answers it.
+      if (bridge.comment) {
+        send('commentPoint', { ...pinChain(e.target), x: e.clientX, y: e.clientY, scroll: [window.scrollX, window.scrollY] });
+        return;
+      }
       // A dialog or drawer's button of the editor's own shows it in place, or hides it, and selects nothing.
       const overlayButton = e.target.closest && e.target.closest('[data-so-overlay-peek]');
       if (overlayButton) {
@@ -125,6 +130,8 @@ export function installEditMode() {
       if (bridge.mode !== 'edit' || bridge.editing) return;
       e.preventDefault();
       e.stopPropagation();
+      // In Comment pin mode each click has dropped its pin: nothing is edited (#4547).
+      if (bridge.comment) return;
       // The shop section's way to its store is a button, with no text to edit: each of its clicks has answered.
       if (e.target.closest && e.target.closest('[data-so-shopify-settings]')) return;
       bridge.pendingHit = { id: String(++hitCount), target: new WeakRef(e.target), at: textAt(e.clientX, e.clientY) };
@@ -141,6 +148,8 @@ export function installEditMode() {
       // paste) opens for the word under the pointer, and the selection stays where it is.
       if (bridge.editing && bridge.editing.el.contains(e.target)) return;
       e.preventDefault();
+      // Comment pin mode has no menu for the page's elements (#4547).
+      if (bridge.comment) return;
       send('contextmenu', { chain: chainFrom(e.target, true), x: e.clientX, y: e.clientY });
     },
     true

@@ -7,6 +7,7 @@
  * and the workspace state kept for each opening are here too, since each is held to the opening it began in.
  */
 import { pruneChatScreenshots } from '../chat-screenshots';
+import { pinScreenshotIds } from '@shared/comment-pins';
 import { app, dialog, shell, type OpenDialogOptions } from 'electron';
 import { firstStepsStart } from '@shared/first-steps';
 import { sampleFixtures } from '@pipeline/sample-content';
@@ -2347,7 +2348,9 @@ export class ProjectLifecycle {
         (...parts) => session.local(...parts),
         workspaceUnread.has(session) ? null : (workspace.chatScreenshots ?? {}),
         {
-          own: (fn) => session.whileOwner(fn)
+          own: (fn) => session.whileOwner(fn),
+          // The crops of the comment pins not yet sent (#4547), whose files are in the same folder.
+          pinned: pinScreenshotIds(workspace.commentPins)
         }
       ).catch(() => undefined);
     // A live session belongs to the opening it was started in, never the next one (closing has already ended it).

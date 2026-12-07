@@ -92,6 +92,7 @@ import {
   withTextFiles
 } from '../lib/chatDrafts';
 import { CAPTURING, isCapturingScreenshot, startRegionCapture } from '../lib/canvas-capture';
+import { pinsSent, withoutCrops } from '../lib/comment-pins';
 import { ScreenshotChips } from '../components/ScreenshotChips';
 import {
   importAnswerImage,
@@ -2545,6 +2546,8 @@ export function Chat() {
     setState({ chatRequest: { ...req, held: true } });
     void send(req.text, req.context).then(
       (sent) => {
+        // A Send of comment pins (#4547): they leave the canvas once sent, in the project they were sent from.
+        if (sent && req.pins && getState().snapshot?.workspaceKey === req.workspaceKey) pinsSent(req.pins);
         if (sent && getState().chatRequest?.id === req.id) setState({ chatRequest: null });
       },
       () => undefined
@@ -2803,7 +2806,9 @@ export function Chat() {
             chatTextFiles: {},
             chatScreenshots: {},
             chatCopiedComponent: {},
-            chatQueue: {}
+            chatQueue: {},
+            // The comment pins stay, but their crops went with the chat folder (#4547).
+            commentPins: withoutCrops(getState().commentPins)
           });
           focusComposer();
         },

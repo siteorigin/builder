@@ -53,6 +53,11 @@ export const bridge = {
   trackedMarks: [],
   /** Whether the editor wants the pointer reported for the others in a live session (#4645, cursor.js). */
   cursorOn: false,
+  /**
+   * Comment pin mode (#4547), as the editor's `track` last said: a click on the page reports where it landed
+   * (`commentPoint`) instead of selecting, and nothing on the page is edited, opened or followed by it.
+   */
+  comment: false,
   /** The innermost element under the pointer, as last reported to the editor. */
   pointerAt: null,
   /** The element `pointerAt` describes. */

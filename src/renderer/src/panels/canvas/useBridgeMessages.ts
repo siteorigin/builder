@@ -24,6 +24,7 @@ import { PROTOCOL, acceptMessage, frameShowsOrigin, inPage, staleFor, viewAfter,
 import {
   bindDescOf,
   chainOf,
+  commentPointOf,
   descOrNull,
   selectedTextsOf,
   emptyAreaOf,
@@ -65,6 +66,7 @@ import { isRemoteShell, loadedRevision, shellRole } from '../../lib/remote-sessi
 import { canvasPickPanel, clickPickPanel, doubleClickPanel, rightSideKey } from '../../lib/right-rail';
 import { contentJumpsOffered, entryTitle, openEntryFrom, sectionOf } from '../../lib/collection-jumps';
 import { codeTextEntry, entryAt } from '../../lib/entry-source';
+import { dropPin } from '../../lib/comment-pins';
 import { isReadOnlyCollection } from '@shared/content';
 import { shownView, viewKey, type ShownView } from '@shared/template-view';
 import { addressPath, frameEntry, observe, type FrameEntry, type VisitorHistory } from '../../lib/preview-history';
@@ -1033,6 +1035,13 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // Enter or Escape ended an edit of the page's text, which keeps the focus: it comes back for the selection.
           if (keyboardLeavesPage(keyboardAt(s))) frameRef.current?.blur();
           break;
+        case 'commentPoint': {
+          // A click on the page in Comment pin mode (#4547): a pin dropped where it landed, on the page the editor shows.
+          if (!st || !s.frameReady || leavingForPage() || canvasCovered(activeWorkspace(s))) return;
+          const at = commentPointOf(p);
+          if (at) dropPin(at.chain, at.rects, at.at, at.scroll);
+          break;
+        }
         case 'contextmenu': {
           if (!st || !s.frameReady || leavingForPage() || canvasCovered(activeWorkspace(s))) return;
           pagePick();

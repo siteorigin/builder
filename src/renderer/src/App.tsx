@@ -36,6 +36,8 @@ import {
   restorePlan
 } from './lib/chatDrafts';
 import { readFirstSteps } from '@shared/first-steps';
+import { cleanCommentPins, NO_COMMENT_PINS } from '@shared/comment-pins';
+import { persistCommentPins } from './lib/comment-pins';
 import { Welcome } from './Welcome';
 import { DamagedProjectModal, DownloadingModal, UnpackingModal } from './components/ProjectDialogs';
 import { EditorSkeleton } from './components/EditorSkeleton';
@@ -250,6 +252,10 @@ export function App() {
           chatTextFiles: {},
           chatScreenshots: {},
           regionCapture: null,
+          commentPins: NO_COMMENT_PINS,
+          commentMode: null,
+          openPin: null,
+          pinCrops: {},
           chatCopiedComponent: {},
           chatAnswer: { key: '', text: '' },
           chatSiteGrants: {},
@@ -385,6 +391,7 @@ export function App() {
       }),
       useStore.subscribe(persistChatState),
       useStore.subscribe(persistPlaces),
+      useStore.subscribe(persistCommentPins),
       // The palette the canvas previews, which the AI's layout checks (measured in the main process) show too (#4279).
       followPreviewScheme(),
       // The live session this opening hosts, and where the host is for guests following it (#764).
@@ -563,6 +570,11 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     chatTextFiles: cleanTextFiles(local.chatTextFiles),
     chatScreenshots: cleanScreenshots(local.chatScreenshots),
     regionCapture: null,
+    // The comment pins not yet sent are this project's own too (#4547); the mode starts off.
+    commentPins: cleanCommentPins(local.commentPins),
+    commentMode: null,
+    openPin: null,
+    pinCrops: {},
     // A copied component attached to a draft (#3476) belongs to the project it was attached in, and is never kept.
     chatCopiedComponent: {},
     chatAnswer: { key: '', text: '' },

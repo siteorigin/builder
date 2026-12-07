@@ -7,6 +7,7 @@ import { ASKED_KEY, askedFor, leftBehind, shownPath } from './navigation.js';
 import {
   chainFrom,
   findAll,
+  pinChain,
   innermost,
   keepTyped,
   layoutItem,
@@ -143,6 +144,7 @@ export function installCommands() {
         const marksWere = bridge.trackedMarks;
         bridge.trackedMarks = marksOf(m.payload.marks);
         setCursorOn(m.payload.cursor === true);
+        bridge.comment = m.payload.comment === true;
         bridge.timeRects = m.payload.timed === true;
         bridge.rectsPosted = '';
         // Only what is hovered changed, and the next frame has nothing to do before it measures (a reveal to put in place, a
@@ -429,6 +431,8 @@ export function installCommands() {
           chain: hit ? chainFrom(hit) : [],
           rect: el ? rectOf(el) : null,
           picture,
+          // A comment pin let go here (#4547): every element at the point, parts too, with each one's box.
+          ...(m.payload.pin === true ? { pin: hit ? pinChain(hit) : { chain: [], rects: [] } } : {}),
           scroll: [window.scrollX, window.scrollY]
         });
         break;

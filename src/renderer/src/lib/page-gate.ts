@@ -40,14 +40,15 @@ export type PageGate = {
 
 /**
  * What the gate does with a message from the page while it is shut: a click is held and taken again once it opens; a
- * double-click (an inline edit on text about to be replaced) or a context menu (placed by where the old page drew the
- * element) is dropped. Everything else passes: an inline edit already open hands its text back as usual, and the
+ * double-click (an inline edit on text about to be replaced), a context menu (placed by where the old page drew the
+ * element) or a comment pin (placed in the old page's boxes) is dropped. Everything else passes: an inline edit already open hands its text back as usual, and the
  * visitor's own clicks in Preview are not picks.
  */
 export function gatedPick(type: string, mode: 'edit' | 'preview'): 'hold' | 'drop' | null {
   if (mode !== 'edit') return null;
   if (type === 'select') return 'hold';
-  if (type === 'dblclick' || type === 'contextmenu') return 'drop';
+  // A comment pin dropped on a page about to change is dropped too (#4547): its boxes are the old page's.
+  if (type === 'dblclick' || type === 'contextmenu' || type === 'commentPoint') return 'drop';
   return null;
 }
 

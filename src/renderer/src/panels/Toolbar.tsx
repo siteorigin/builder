@@ -24,6 +24,7 @@ import {
   LoaderCircle,
   LogOut,
   Monitor,
+  MessageSquarePlus,
   Moon,
   MousePointer2,
   Newspaper,
@@ -42,6 +43,7 @@ import {
   Tablet,
   Undo2
 } from 'lucide-react';
+import { commentModeOn, pagePins, toggleCommentMode } from '../lib/comment-pins';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { CANVAS_SHORTCUTS, shortcutHint, type CanvasCommand } from '@shared/shortcuts';
 import { VIEWPORT_PRESETS, VIEWPORT_PRESET_NAMES, presetForWidth, scopeForWidth, type ViewportPreset } from '@shared/styles';
@@ -155,6 +157,9 @@ export function Toolbar() {
   const previewScheme = useStore((s) => s.previewScheme);
   const reducedMotion = useStore((s) => s.previewReducedMotion);
   const mode = useStore((s) => s.mode);
+  // Comment pin mode (#4547), and the pins of the page shown.
+  const pinsOn = useStore(commentModeOn);
+  const pinCount = useStore((s) => pagePins(s.commentPins, s.pageId).length);
   // Where the Inspector's Style changes go: a preview size that is also the one size styled says so (#4139).
   const styleScope = useStore((s) => s.styleScope);
   // The Posts workspace in front: the toolbar names the post (or where its preview's visitor went), not the page under
@@ -1190,6 +1195,27 @@ export function Toolbar() {
                 }
               ]}
             />
+            {/* Comment pin mode (#4547): pins with comments for the AI, dropped on the page's elements. */}
+            {aiOn && !remoteShell && (
+              <Tooltip
+                label={pinsOn ? 'Leave Comment pin mode' : 'Comment pins'}
+                state={
+                  pinCount ? `${pinCount === 1 ? '1 pin' : `${pinCount} pins`} on this page` : 'Click the page to pin comments for the AI'
+                }
+              >
+                <button
+                  type="button"
+                  className={`icon-btn notes-btn comment-pins-btn${pinCount > 0 && roomForDetail ? ' counted' : ''}`}
+                  aria-pressed={pinsOn}
+                  aria-label="Comment pins"
+                  onClick={toggleCommentMode}
+                >
+                  <MessageSquarePlus aria-hidden="true" />
+                  {pinCount > 0 && roomForDetail && <span className="notes-count-total">{pinCount}</span>}
+                  {pinCount > 0 && !roomForDetail && <span className="notes-dot" aria-hidden="true" />}
+                </button>
+              </Tooltip>
+            )}
           </>
         )}
       </div>

@@ -164,8 +164,18 @@ import { rebuildBrief, rebuildCheckFindings, rebuildCheckSteps, type RebuildBrie
 import { rebuildRefusal } from '@shared/theme-rebuild';
 import { themeDefinition } from '@engine/install';
 import { attachedFileChars, attachedFileMap, attachedFilesContext, messageTextFiles } from './attached-files';
-import { messageScreenshots, replayedScreenshots, screenshotImages, screenshotsContext } from './screenshots';
-import { readScreenshots } from '@shared/chat-screenshots';
+import {
+  messagePins,
+  messageScreenshots,
+  pinsBelong,
+  pinsContext,
+  replayedPins,
+  replayedScreenshots,
+  screenshotImages,
+  screenshotsContext
+} from './screenshots';
+import { MAX_CHAT_SCREENSHOTS, readScreenshots } from '@shared/chat-screenshots';
+import { MAX_PIN_BATCH, readSentPins } from '@shared/comment-pins';
 import { checkTextFiles } from '@shared/chat-text-files';
 import {
   compactProjectSummary,
@@ -551,6 +561,7 @@ export class Orchestrator extends ConversationStore {
         context.task ||
         context.assetIds?.length ||
         context.screenshots !== undefined ||
+        context.pins !== undefined ||
         context.mentions !== undefined ||
         context.copiedComponent !== undefined)
     )
@@ -784,10 +795,19 @@ export class Orchestrator extends ConversationStore {
     // So are its text files (#1925): each a whole, readable text file, within what a message carries.
     const texts = checkTextFiles(context.textFiles);
     if ('error' in texts) return { ok: false, message: texts.error };
+    // And its comment pins (#4547), sent together from the canvas: each one the editor dropped, an edit of the page it
+    // was sent from (or its shared header or footer), with its crop among the message's screenshots and its images among
+    // those attached. A Send brings one crop for each pin, so such a message carries more screenshots than one written.
+    const pins = context.pins === undefined ? undefined : readSentPins(context.pins);
+    if (pins === null || (pins && !pinsBelong(pins, context, attached.images)))
+      return { ok: false, message: 'Your message could not be read. Try sending it again.' };
     // And its canvas screenshots (#4538): each one the editor captured, at most as many as a message carries. Their
     // pictures are read from the project's private folder when the run starts.
-    const screenshots = readScreenshots(context.screenshots);
+    const screenshots = readScreenshots(context.screenshots, pins ? MAX_PIN_BATCH : MAX_CHAT_SCREENSHOTS);
     if (context.screenshots !== undefined && (!Array.isArray(context.screenshots) || screenshots.length !== context.screenshots.length))
+      return { ok: false, message: 'Your message could not be read. Try sending it again.' };
+    // Each pin's crop is one of them.
+    if (pins?.some((p) => p.screenshotId !== undefined && !screenshots.some((x) => x.id === p.screenshotId)))
       return { ok: false, message: 'Your message could not be read. Try sending it again.' };
     const runId = newId('run');
     // The request keeps the IDs it was checked with, so "Continue" and "Edit and try again" carry the same images.
@@ -799,6 +819,8 @@ export class Orchestrator extends ConversationStore {
     else delete stored.textFiles;
     if (screenshots.length) stored.screenshots = screenshots;
     else delete stored.screenshots;
+    if (pins) stored.pins = pins;
+    else delete stored.pins;
     if (mentions?.length) stored.mentions = mentions;
     else delete stored.mentions;
     if (copiedComponent) stored.copiedComponent = copiedComponent;
@@ -843,6 +865,9 @@ export class Orchestrator extends ConversationStore {
       if (asked?.role === 'user' && canCarryOn(turnState(earlier[turnAt], session.historyInfo()))) {
         const carried = messageScreenshots(asked);
         if (carried.length) stored.screenshots = carried;
+        // And its comment pins (#4547), whose crops those are.
+        const carriedPins = messagePins(asked);
+        if (carriedPins.length) stored.pins = carriedPins;
       }
     }
     // Make it my own (#3478) is never carried on: told to continue, it would run as an ordinary request with its words.
@@ -1991,6 +2016,8 @@ export class Orchestrator extends ConversationStore {
      * later requests hear only what they showed.
      */
     const requestShots = messageScreenshots(userMsg);
+    /** The comment pins it sent (#4547), whose crops are among those screenshots. */
+    const requestPins = messagePins(userMsg);
     const shots = requestShots.length
       ? await screenshotImages((...parts) => session.local(...parts), requestShots)
       : { images: [], shown: new Set<string>() };
@@ -2200,7 +2227,10 @@ export class Orchestrator extends ConversationStore {
         if (!h || typeof h !== 'object') continue;
         if (h.role === 'user') {
           // A transcript is read back from disk: only text is replayed, never anything else a malformed one holds.
-          const said = withAttachments(typeof h.text === 'string' ? h.text : '', h.images, messageTextFiles(h), replayedScreenshots(h));
+          const said = withAttachments(typeof h.text === 'string' ? h.text : '', h.images, messageTextFiles(h), [
+            ...replayedScreenshots(h),
+            ...replayedPins(h)
+          ]);
           if (said) items.push({ kind: 'user', text: said });
         } else {
           // Questions asked during an earlier request, and their answers, are replayed in the order they were said.
@@ -2417,6 +2447,9 @@ export class Orchestrator extends ConversationStore {
           ...(requestFiles.length ? { attachedFiles: attachedFilesContext(requestFiles, fileChars) } : {}),
           // The canvas screenshots the user captured (#4538): what each was taken of, beside the pictures themselves.
           ...(requestShots.length ? { screenshots: screenshotsContext(requestShots, shots.shown) } : {}),
+          // The comment pins the user dropped on the canvas and sent together (#4547): the element each is on, by its IDs,
+          // where, and which picture is its crop. The message names each by number.
+          ...(requestPins.length ? { pins: pinsContext(requestPins, requestShots, shots.shown) } : {}),
           // A constrained edit run without code has no code tool to steer away from; a question may still be about code.
           ...(constrainedJson && !ask && !codeEnabled
             ? {}

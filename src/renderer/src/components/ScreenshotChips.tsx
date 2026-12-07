@@ -42,7 +42,17 @@ function useScreenshotUrl(s: ChatScreenshot): string | null | undefined {
   return url;
 }
 
-function ScreenshotChip({ shot, n, onRemove }: { shot: ChatScreenshot; n: number; onRemove?: () => void }) {
+function ScreenshotChip({
+  shot,
+  n,
+  onRemove,
+  removeLabel
+}: {
+  shot: ChatScreenshot;
+  n: number;
+  onRemove?: () => void;
+  removeLabel?: string;
+}) {
   const url = useScreenshotUrl(shot);
   const [open, setOpen] = useState(false);
   const name = `Screenshot ${n}`;
@@ -75,8 +85,13 @@ function ScreenshotChip({ shot, n, onRemove }: { shot: ChatScreenshot; n: number
         <span className="image-chip-open">{body}</span>
       )}
       {onRemove && (
-        <Tooltip label="Remove from message">
-          <button type="button" className="image-chip-remove" aria-label={`Remove ${name} from the message`} onClick={onRemove}>
+        <Tooltip label={removeLabel ?? 'Remove from message'}>
+          <button
+            type="button"
+            className="image-chip-remove"
+            aria-label={removeLabel ? `${removeLabel}: ${name}` : `Remove ${name} from the message`}
+            onClick={onRemove}
+          >
             <X />
           </button>
         </Tooltip>
@@ -110,17 +125,20 @@ function ScreenshotChip({ shot, n, onRemove }: { shot: ChatScreenshot; n: number
 export function ScreenshotChips({
   shots,
   onRemove,
-  label
+  label,
+  removeLabel
 }: {
   shots: readonly ChatScreenshot[];
   onRemove?: (id: string) => void;
   label: string;
+  /** What the remove button says, when it is not "Remove from message" (a comment pin's crop, #4547). */
+  removeLabel?: string;
 }) {
   if (!shots.length) return null;
   return (
     <div className="image-chips" role="group" aria-label={label}>
       {shots.map((s, i) => (
-        <ScreenshotChip key={s.id} shot={s} n={i + 1} onRemove={onRemove ? () => onRemove(s.id) : undefined} />
+        <ScreenshotChip key={s.id} shot={s} n={i + 1} onRemove={onRemove ? () => onRemove(s.id) : undefined} removeLabel={removeLabel} />
       ))}
     </div>
   );

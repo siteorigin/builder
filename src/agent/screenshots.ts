@@ -4,8 +4,9 @@
  * context. Later requests hear only what each showed, never the picture again.
  */
 import { promises as fs } from 'node:fs';
-import type { ChatMessage } from '@shared/api';
+import type { ChatContext, ChatImageRef, ChatMessage } from '@shared/api';
 import {
+  MAX_MESSAGE_SCREENSHOTS,
   readScreenshots,
   SCREENSHOT_MAX_BYTES,
   SCREENSHOTS_DIR,
@@ -13,6 +14,7 @@ import {
   screenshotFileName,
   type ChatScreenshot
 } from '@shared/chat-screenshots';
+import { pinFacts, readSentPins, type SentCommentPin } from '@shared/comment-pins';
 import { privateFolder } from './orchestrator-conversations';
 import type { ModelImage } from './types';
 
@@ -21,7 +23,7 @@ const MAX_FILE_BYTES = 2 * SCREENSHOT_MAX_BYTES;
 
 /** A message's screenshots, as saved with it: readable ones only. */
 export const messageScreenshots = (m: Pick<ChatMessage, 'context'> | null | undefined): ChatScreenshot[] =>
-  readScreenshots(m?.context?.screenshots);
+  readScreenshots(m?.context?.screenshots, MAX_MESSAGE_SCREENSHOTS);
 
 /** Whether `bytes` start as a file of `mediaType` does. */
 function looksLike(bytes: Buffer, mediaType: ChatScreenshot['mediaType']): boolean {
@@ -71,4 +73,37 @@ export function screenshotsContext(shots: readonly ChatScreenshot[], shown: Read
 /** An earlier request's screenshots as the conversation is replayed: what each showed, never the picture. */
 export function replayedScreenshots(m: Pick<ChatMessage, 'context'>): string[] {
   return messageScreenshots(m).map((s, i) => screenshotFacts(s, i + 1, 'earlier'));
+}
+
+/** A message's comment pins (#4547), as saved with it: none when it sent none, or they can't be read. */
+export const messagePins = (m: Pick<ChatMessage, 'context'> | null | undefined): SentCommentPin[] => readSentPins(m?.context?.pins) ?? [];
+
+/**
+ * Whether a request's pins are what a Send of pins makes: an edit of the page it names (no selection), each pin on that
+ * page or in its shared header or footer, its images among those the request attached.
+ */
+export function pinsBelong(pins: readonly SentCommentPin[], context: ChatContext, images: readonly ChatImageRef[]): boolean {
+  if (context.mode === 'ask' || context.scope !== 'page' || context.selection) return false;
+  const attached = new Set(images.map((i) => i.assetId));
+  return pins.every(
+    (p) =>
+      (p.target.owner.kind === 'shell' || (p.target.owner.kind === 'page' && p.target.owner.id === context.pageId)) &&
+      (p.assetIds ?? []).every((id) => attached.has(id))
+  );
+}
+
+/**
+ * What the request's context says of its pins, in number order, each with the number of the image its crop is shown
+ * as: the screenshots are shown in order, those whose picture could not be read left out (screenshotsContext).
+ */
+export function pinsContext(pins: readonly SentCommentPin[], shots: readonly ChatScreenshot[], shown: ReadonlySet<string>): string[] {
+  const image = new Map<string, number>();
+  let n = 0;
+  for (const s of shots) if (shown.has(s.id)) image.set(s.id, ++n);
+  return pins.map((p) => pinFacts(p, p.screenshotId === undefined ? null : (image.get(p.screenshotId) ?? 'missing')));
+}
+
+/** An earlier request's pins as the conversation is replayed: where each was, never its crop again. */
+export function replayedPins(m: Pick<ChatMessage, 'context'>): string[] {
+  return messagePins(m).map((p) => pinFacts(p, p.screenshotId === undefined ? null : 'earlier'));
 }
