@@ -190,7 +190,7 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     ['Zoom in', 0.75],
     ['Zoom out', 0.5],
     ['Zoom to 100%', 1]
-  ] as const)('"%s" zooms the canvas from Fit at 63%%, as its key does (#4198)', async (query, zoom) => {
+  ] as const)('"%s" zooms the canvas from Fit at 63%% to %s, as its key does (#4198)', async (query, zoom) => {
     expect((await pick(query)).zoom).toBe(zoom);
     expect(errors).toEqual([]);
   });
@@ -200,7 +200,11 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
       await page.evaluate('window.__reopen()');
       await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill(query);
       const row = page.locator('[role="option"]', { has: page.locator('.cmdk-label', { hasText: new RegExp(`^\\s*${label}\\s*$`) }) });
-      return ((await row.first().locator('kbd').textContent()) ?? '').replace(/\s+/g, '');
+      const kbd = ((await row.first().locator('kbd').textContent()) ?? '').replace(/\s+/g, '');
+      // Closed again, so the next search starts from an empty box.
+      await page.keyboard.press('Escape');
+      await expect.poll(async () => ((await page.evaluate('window.__store()')) as Seen).modal).toBeNull();
+      return kbd;
     };
     expect(await keys('Zoom in', 'Zoom in')).toMatch(/9$/);
     expect(await keys('Zoom out', 'Zoom out')).toMatch(/8$/);
