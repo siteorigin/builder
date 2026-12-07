@@ -6546,7 +6546,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
       // The app deleted in cPanel meanwhile: coming back to the window reads it again, and until the server answers the
       // row says it is being checked rather than what the last read found. A second focus joins the read under way.
-      const reads = await page.evaluate("window.__calls.filter((c) => c[0] === 'env').length");
+      const reads = await page.evaluate<number>("window.__calls.filter((c) => c[0] === 'env').length");
       await page.evaluate('window.__envHold = true; window.dispatchEvent(new Event("focus")); window.dispatchEvent(new Event("focus"))');
       await expect.poll(() => page.evaluate('(window.__envReads ?? []).length')).toBe(1);
       expect(await page.evaluate("window.__calls.filter((c) => c[0] === 'env').length")).toBe(reads + 1);
@@ -6554,6 +6554,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await row('API_KEY').getByTestId('publish-env-place').innerText()).toBe('Checking…');
       expect(await section().getByTestId('publish-env-checking').innerText()).toBe('Checking your web server…');
       expect(await section().getByText('it is set').count()).toBe(0);
+      // Nor is it said to stay set while that is what is being checked.
+      expect(await page.getByTestId('publish-env-changed').count()).toBe(0);
 
       // It finds no app of the site's there: the names alone, with where to set them, and nothing said to stay set.
       await page.evaluate(
@@ -6597,7 +6599,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await open({ state: full(), setup: `${APP} window.__env = [{ name: 'API_KEY', host: true, local: false }];` });
       await expect.poll(() => row('API_KEY').getAttribute('data-place')).toBe('host');
       await expect.poll(() => row('API_KEY').getAttribute('data-checking')).toBeNull();
-      const envReads = () => page.evaluate("window.__calls.filter((c) => c[0] === 'env').length");
+      const envReads = () => page.evaluate<number>("window.__calls.filter((c) => c[0] === 'env').length");
       const before = await envReads();
       // A focus read already on its way may have asked before the app went: asking again doesn't join it.
       await page.evaluate('window.__envHold = true; window.dispatchEvent(new Event("focus"))');
@@ -6605,9 +6607,14 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await page.evaluate("window.__env[0].host = false; window.__openPublishDialog('env')");
       await expect.poll(envReads).toBe(before + 2);
       expect(await page.evaluate('window.__store.getState().modal')).toEqual({ kind: 'export', focus: 'env' });
-      await page.evaluate('window.__envHold = false; window.__envReads.splice(0).forEach((r) => r())');
+      // The fresh read answers that the app no longer has it; the focus read, asked before, answers afterwards that it
+      // does, and is dropped.
+      await page.evaluate('window.__envHold = false; window.__envReads[1]()');
       await expect.poll(() => row('API_KEY').getAttribute('data-place')).toBe('none');
       await expect.poll(() => row('API_KEY').getAttribute('data-checking')).toBeNull();
+      await page.evaluate('window.__env[0].host = true; window.__envReads[0]()');
+      await page.waitForTimeout(100);
+      expect(await row('API_KEY').getAttribute('data-place')).toBe('none');
     });
   });
 

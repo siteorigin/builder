@@ -1372,7 +1372,8 @@ export function PublishEnvSection({ env, disabled }: { env: HostingEnvState; dis
           </ul>
         )
       )}
-      {(env.changed.length > 0 || env.removed.length > 0) && (
+      {/* Not while the host is read again: that is what is being checked (#4729). */}
+      {(env.changed.length > 0 || env.removed.length > 0) && !env.checking && (
         <p className="publish-env-changed" role="status" data-testid="publish-env-changed">
           <NamedText text={changedText(env.changed, host, env.removed)} names={[...env.changed, ...env.removed]} />
         </p>
