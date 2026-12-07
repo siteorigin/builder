@@ -7,7 +7,7 @@ import { anchorOf, findAll, sameDesc } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { applyOverlaysShown, overlaysRevealed } from './overlays.js';
 import { occurrence } from './reveal.js';
-import { REVISION_WAIT_MS } from './scroll-to.js';
+import { REVISION_WAIT_MS, SCROLL_WAIT_MS } from './scroll-to.js';
 
 // An element the editor asks the page to show (`scrollTo`: picked in Layers, found with Find, jumped to from Project
 // health) inside something that hides it (an inactive tab's panel, another option's content, a closed disclosure, a
@@ -37,9 +37,22 @@ const declined = new Set();
 /**
  * The element asked to be shown, and then the selection inside what was shown for it: { desc, pending, until, after }.
  * `pending` while it is still to be looked for: asked, but not on the page yet (inserted, or a hot update on its way,
- * up to `until`), or asked about a revision the page does not have yet (`after`), or rendered afresh hidden.
+ * up to `until`), or asked about a revision the page does not have yet (`after`), or rendered afresh hidden; `held`
+ * while what is shown for it is kept as it is meanwhile (the selection rendered again inside it).
  */
 let asked = null;
+/** The end of the wait for the element asked for, checked then whether or not the page changes. */
+let expiry = 0;
+
+/** The element asked for is waited for, up to `ms` from now (and for revision `after`, when given). */
+function pend(ms, after = 0, held = false) {
+  Object.assign(asked, { pending: true, until: performance.now() + ms, after, held });
+  clearTimeout(expiry);
+  expiry = setTimeout(() => {
+    bridge.hiddenDirty = true;
+    scheduleRects();
+  }, ms + 20);
+}
 
 /** Whether a change to the page may need something shown, or put back. */
 export const hiddenWatched = () => revealed.size > 0 || !!(asked && asked.pending);
@@ -125,6 +138,7 @@ function keepShown(a, r) {
   if (r.kind === 'dialog' && !a.open) a.setAttribute('open', '');
   else if ((r.kind === 'class' || r.kind === 'details') && !a.hasAttribute(SHOWN_ATTR)) a.setAttribute(SHOWN_ATTR, '');
   else if (r.kind === 'hidden' && a.hasAttribute('hidden')) a.removeAttribute('hidden');
+  else if (r.kind === 'overlay' && !a.hasAttribute('data-so-peek')) applyOverlaysShown();
 }
 
 /** Puts back one way `a` was shown, unless the page has since taken it over. */
@@ -167,10 +181,10 @@ function watchShown() {
   for (const a of revealed.keys()) if (a.isConnected) watcher.observe(a, { attributes: true, attributeFilter: WATCHED });
 }
 
-/** The copies of `desc` inside what is shown here, the one that shows first. */
-function insideOf(desc) {
+/** A copy of `desc` inside what is shown here, one that shows first (only one that shows, when `showing`). */
+function insideOf(desc, showing = false) {
   const copies = findAll(desc).filter((el) => chainOf(el).some((a) => revealed.has(a)));
-  return copies.find(shows) || copies[0] || null;
+  return copies.find(shows) || (showing ? null : copies[0]) || null;
 }
 
 /**
@@ -186,12 +200,14 @@ export function reconcileHidden() {
   // Asked for an element that never came: the request is over, as the scroll it came with is.
   if (asked && asked.pending && now > asked.until) asked = null;
   // A hot update rendered what was shown afresh: the selection inside is looked for again.
-  if (asked && !asked.pending && [...revealed.keys()].some((a) => !a.isConnected))
-    Object.assign(asked, { pending: true, until: now + REVISION_WAIT_MS, after: 0 });
+  if (asked && !asked.pending && [...revealed.keys()].some((a) => !a.isConnected)) pend(REVISION_WAIT_MS);
   // Asked about a revision the page does not have yet: what it shows now is not what the request is about.
   if (asked && asked.pending && asked.after > bridge.revision) return;
+  // The page has it now: the element is waited for as long as a scroll waits for one, from now.
+  if (asked && asked.pending && asked.after) pend(SCROLL_WAIT_MS);
   let inside = null;
-  if (asked && asked.pending) inside = insideOf(asked.desc);
+  // Asked for: a copy inside what is shown already is taken only if it shows there; otherwise each copy is tried.
+  if (asked && asked.pending) inside = insideOf(asked.desc, true);
   else if (bridge.mode === 'edit')
     for (const desc of [bridge.selected, asked && asked.desc]) {
       inside = desc ? insideOf(desc) : null;
@@ -207,7 +223,8 @@ export function reconcileHidden() {
     show(need);
   } else if (asked && asked.pending) {
     const els = findAll(asked.desc);
-    release();
+    // Not on the page yet: what is shown stays shown while it is waited for, if it is being rendered again inside.
+    if (els.length || !asked.held) release();
     if (els.length) {
       asked.pending = false;
       // Each copy in turn (one in each row of a list) until one shows; what shows none is put back.
@@ -223,7 +240,7 @@ export function reconcileHidden() {
   } else if (asked && revealed.size && !findAll(asked.desc).length) {
     // The selection is taken off the page for a moment (rendered again elsewhere in what is shown): it is waited for,
     // with what is shown kept as it is.
-    Object.assign(asked, { pending: true, until: now + REVISION_WAIT_MS, after: 0 });
+    pend(REVISION_WAIT_MS, 0, true);
   } else {
     release();
     if (!asked) declined.clear();
@@ -236,7 +253,9 @@ export function reconcileHidden() {
  * is at `revision` or later: it is shown where the page hides it, whatever the author closed there before.
  */
 export function askHidden(desc, revision) {
-  asked = { desc, pending: true, until: performance.now() + REVISION_WAIT_MS, after: revision };
+  // Waited for as the scroll it comes with is.
+  asked = { desc };
+  pend(revision > bridge.revision ? REVISION_WAIT_MS : SCROLL_WAIT_MS, revision);
   declined.clear();
   bridge.hiddenDirty = true;
 }
@@ -263,11 +282,19 @@ export function declineHidden(a, kind) {
 }
 
 /**
- * The bridge itself hid something the element asked for may be in (the inspector's reveal closing a disclosure it
- * opened, reveal.js): looked for again, as one rendered afresh is. The page hiding it by itself is not.
+ * The bridge itself closed a disclosure the element asked for is in (the inspector's reveal closing one it opened,
+ * reveal.js): it is looked for again, as one rendered afresh is. The page hiding it by itself is not.
  */
-export function lookAgain() {
-  if (!asked || asked.pending) return;
-  Object.assign(asked, { pending: true, until: performance.now() + REVISION_WAIT_MS, after: 0 });
+export function lookAgain(d) {
+  if (!asked || asked.pending || !findAll(asked.desc).some((el) => d.contains(el))) return;
+  pend(SCROLL_WAIT_MS);
   bridge.hiddenDirty = true;
+}
+
+/** The author took the page over (scrolled it, pressed in it): an element still waited for is no longer shown. */
+export function endHiddenWait() {
+  if (!asked || !asked.pending) return;
+  asked = null;
+  bridge.hiddenDirty = true;
+  scheduleRects();
 }

@@ -28,13 +28,14 @@ body{margin:0} section{height:100px} p{margin:0;height:20px}
 <div ${at('tabs')}>
   <div role="tablist"><button ${at('tab-a')}>A</button><button ${at('tab-b')}>B</button></div>
   <div role="tabpanel" class="panel" ${at('panel-a')}><p ${at('in-a')}>In A</p></div>
-  <div role="tabpanel" class="panel so-state-off" ${at('panel-b')}><p ${at('in-b')}>In B</p><p ${at('in-b2')}>Also in B</p>
+  <div role="tabpanel" class="panel so-state-off" ${at('panel-b')}><p ${at('in-b')}>In B</p><p ${at('in-b2')}>Also in B</p><div style="display:none"><p ${at('dup')}>Dup in B, hidden at this size</p></div>
     <details ${at('faq')}><summary>Q</summary><p ${at('in-faq-b')}>Answer</p></details></div>
-  <div role="tabpanel" class="panel so-state-off" ${at('panel-c')}><p ${at('in-c')}>In C</p></div>
+  <div role="tabpanel" class="panel so-state-off" ${at('panel-c')}><p ${at('in-c')}>In C</p><p ${at('dup')}>Dup in C</p></div>
   <div class="panel so-state-off" ${at('panel-d')}><div style="display:none"><p ${at('copy')}>Copy, hidden at this size</p></div>
     <details ${at('copy-holder')}><summary>S</summary><p ${at('copy')}>Copy</p></details></div>
 </div>
 <details ${at('more')}><summary>More</summary><p ${at('in-details')}>Inside</p></details>
+<details ${at('wrapped')}><summary>Wrapped</summary><div style="display:contents" ${at('in-wrapper')}><p>A code component</p></div></details>
 <details name="faqs" open ${at('faq-1')}><summary>One</summary><p ${at('in-faq-1')}>First</p></details>
 <details name="faqs" ${at('faq-2')}><summary>Two</summary><p ${at('in-faq-2')}>Second</p></details>
 <button type="button" data-so-overlay-peek aria-controls="dlg" aria-expanded="false">Dialog: Signup</button>
@@ -150,6 +151,18 @@ describe.skipIf(!browserInstalled)('an element selected inside something that hi
     await expect.poll(() => displayOf('panel-b')).toBe('none');
     expect(await marked('panel-b')).toBe(false);
     await expect.poll(() => shows('tab-a')).toBe(true);
+    // And so does nothing selected.
+    await jump('in-b');
+    await expect.poll(() => marked('panel-b')).toBe(true);
+    await select(null);
+    await expect.poll(() => marked('panel-b')).toBe(false);
+  });
+
+  it('shows a closed disclosure for a component wrapper laid out as its content, directly inside it', async () => {
+    await jump('in-wrapper');
+    await expect.poll(() => shows('in-wrapper')).toBe(true);
+    expect(await marked('wrapped')).toBe(true);
+    expect(await isOpen('wrapped')).toBe(false);
   });
 
   it('shows what a closed disclosure holds without opening it, and hides it again once the selection leaves', async () => {
@@ -199,6 +212,9 @@ describe.skipIf(!browserInstalled)('an element selected inside something that hi
     await expect.poll(() => shows('in-dialog')).toBe(true);
     expect(await peeked('dlg')).toBe(true);
     expect(await expanded('dlg')).toBe('true');
+    // The page hiding it again in place: shown again.
+    await frame.evaluate(`document.getElementById('dlg').removeAttribute('data-so-peek')`);
+    await expect.poll(() => peeked('dlg')).toBe(true);
     await select('top');
     await expect.poll(() => peeked('dlg')).toBe(false);
     expect(await expanded('dlg')).toBe('false');
@@ -220,8 +236,9 @@ describe.skipIf(!browserInstalled)('an element selected inside something that hi
     await frame.evaluate(`document.querySelector('[aria-controls="dlg"]').click()`);
     await expect.poll(() => peeked('dlg')).toBe(false);
     expect(await expanded('dlg')).toBe('false');
-    // The page changing, or another selection inside it, does not show it again; asking for it again does.
+    // The page changing, or the same selection sent again, does not show it again; asking for it again does.
     await frame.evaluate(`${q('in-dialog')}.append(document.createElement('i'))`);
+    await post('track', { selected: desc('in-dialog'), hovered: null, slots: [] });
     await settle();
     expect(await peeked('dlg')).toBe(false);
     await jump('in-dialog');
@@ -270,10 +287,15 @@ describe.skipIf(!browserInstalled)('an element selected inside something that hi
     await jump('annual');
     await expect.poll(() => shows('annual')).toBe(true);
     expect(await classOf('annual')).toBe('so-choice-off');
-    await frame.evaluate(`${q('hidden-attr')}.setAttribute('hidden', 'until-found')`);
     await jump('in-hidden-attr');
     await expect.poll(() => shows('in-hidden-attr')).toBe(true);
     await expect.poll(() => marked('annual')).toBe(false);
+    await select('top');
+    await expect.poll(() => frame.evaluate(`${q('hidden-attr')}.getAttribute('hidden')`)).toBe('');
+    // Its value, whatever it was, is the one put back.
+    await frame.evaluate(`${q('hidden-attr')}.setAttribute('hidden', 'until-found')`);
+    await jump('in-hidden-attr');
+    await expect.poll(() => shows('in-hidden-attr')).toBe(true);
     await select('top');
     await expect.poll(() => frame.evaluate(`${q('hidden-attr')}.getAttribute('hidden')`)).toBe('until-found');
     await frame.evaluate(`${q('hidden-attr')}.setAttribute('hidden', '')`);
@@ -320,6 +342,10 @@ describe.skipIf(!browserInstalled)('an element selected inside something that hi
     const html = (await frame.evaluate(`${q('in-c')}.outerHTML`)) as string;
     await frame.evaluate(`${q('in-c')}.remove()`);
     await settle();
+    // Other changes to the page meanwhile do not end the wait.
+    await frame.evaluate(`document.body.append(document.createElement('i'))`);
+    await settle();
+    expect(await marked('panel-c')).toBe(true);
     await frame.evaluate(`${q('panel-c')}.insertAdjacentHTML('beforeend', ${JSON.stringify(html)})`);
     await expect.poll(() => shows('in-c')).toBe(true);
     expect(await marked('panel-c')).toBe(true);
@@ -370,6 +396,25 @@ describe.skipIf(!browserInstalled)('an element selected inside something that hi
     await expect.poll(() => marked('panel-b')).toBe(false);
   });
 
+  it('shows the copy another hidden container holds over one in what is shown already that cannot show', async () => {
+    await jump('in-b');
+    await expect.poll(() => marked('panel-b')).toBe(true);
+    await post('scrollTo', { desc: desc('dup'), show: true });
+    await post('track', { selected: desc('dup'), hovered: null, slots: [] });
+    await expect.poll(() => marked('panel-c')).toBe(true);
+    await expect.poll(() => shows('dup')).toBe(true);
+    expect(await marked('panel-b')).toBe(false);
+  });
+
+  it('shows nothing for an element still awaited once the author takes the page over', async () => {
+    await jump('later');
+    await frame.evaluate(`window.dispatchEvent(new WheelEvent('wheel'))`);
+    await frame.evaluate(`${q('panel-c')}.insertAdjacentHTML('beforeend', ${JSON.stringify(`<p ${at('later')}>Later</p>`)})`);
+    await settle();
+    expect(await marked('panel-c')).toBe(false);
+    await frame.evaluate(`${q('later')}.remove()`);
+  });
+
   it('waits for the revision a request is about before it shows anything', async () => {
     const revision = (await frame.evaluate(`Number(document.documentElement.dataset.soRevision || 0)`)) as number;
     await post('revision', { revision: revision + 1 });
@@ -391,6 +436,19 @@ describe.skipIf(!browserInstalled)('an element selected inside something that hi
     await frame.evaluate(`${q('panel-a')}.className = 'panel so-state-off'`);
     await frame.evaluate(`${q('in-a')}.append(document.createElement('i'))`);
     await expect.poll(() => selectedFor('in-a')).toEqual([]);
+    expect(await marked('panel-a')).toBe(false);
+    // Nor when the inspector closes a disclosure elsewhere on the page.
+    const item = (on: boolean) =>
+      post('reveal', {
+        target: on
+          ? { ctx: 'page:home|faq', list: 'items', items: 'q1', nodes: ['item'], within: { item: 0, summary: 0, answer: 0 } }
+          : null
+      });
+    await item(true);
+    await expect.poll(() => frame.evaluate(`document.querySelector('[data-so-node="item"]').open`)).toBe(true);
+    await item(false);
+    await expect.poll(() => frame.evaluate(`document.querySelector('[data-so-node="item"]').open`)).toBe(false);
+    await settle();
     expect(await marked('panel-a')).toBe(false);
     await frame.evaluate(`${q('panel-a')}.className = 'panel'`);
   });
@@ -418,25 +476,44 @@ describe.skipIf(!browserInstalled)('an element selected inside something that hi
           : null
       });
     const seen = () => frame.evaluate(`document.querySelector('[data-so-node="answer"]').checkVisibility()`);
-    // The inspector's first, then the selection's: the inspector lets go, the selection still shows it.
+    const open = () => frame.evaluate(`document.querySelector('[data-so-node="item"]').open`);
+    const shownMark = () => frame.evaluate(`document.querySelector('[data-so-node="item"]').hasAttribute('data-so-shown')`);
+    const jumpAnswer = async () => {
+      await post('track', { selected: answer, hovered: null, slots: [] });
+      await post('scrollTo', { desc: answer, show: true });
+    };
+    // The inspector's first, then the selection's: the inspector lets go (closes it), the selection still shows it.
     await item(true);
-    await expect.poll(seen).toBe(true);
-    await post('track', { selected: answer, hovered: null, slots: [] });
-    await post('scrollTo', { desc: answer, show: true });
+    await expect.poll(open).toBe(true);
+    await jumpAnswer();
     await item(false);
-    await settle();
+    await expect.poll(open).toBe(false);
+    await expect.poll(shownMark).toBe(true);
     expect(await seen()).toBe(true);
     await select('top');
     await expect.poll(seen).toBe(false);
-    // The selection's first, then the inspector's: the selection leaves, the inspector still shows it.
-    await post('track', { selected: answer, hovered: null, slots: [] });
-    await post('scrollTo', { desc: answer, show: true });
+    // The selection's first, then the inspector's: the selection leaves, the inspector still has it open.
+    await jumpAnswer();
     await expect.poll(seen).toBe(true);
+    expect(await open()).toBe(false);
     await item(true);
+    await expect.poll(open).toBe(true);
     await select('top');
-    await settle();
+    await expect.poll(shownMark).toBe(false);
+    expect(await open()).toBe(true);
     expect(await seen()).toBe(true);
     await item(false);
     await expect.poll(seen).toBe(false);
+    // Both at once, and the author presses its summary: it closes, for both.
+    await jumpAnswer();
+    await expect.poll(shownMark).toBe(true);
+    await item(true);
+    await expect.poll(open).toBe(true);
+    await frame.evaluate(`document.querySelector('[data-so-node="summary"]').click()`);
+    await expect.poll(seen).toBe(false);
+    expect(await open()).toBe(false);
+    expect(await shownMark()).toBe(false);
+    await item(false);
+    await select('top');
   });
 });

@@ -128,7 +128,7 @@ export function reconcileReveal() {
     // A detached one too: it may be put back.
     d.open = false;
     // The element the editor last asked to show may be in it: shown there for the moment instead (#4516).
-    lookAgain();
+    lookAgain(d);
   }
   for (const d of need) {
     if (d.open) continue;

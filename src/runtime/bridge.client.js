@@ -26,6 +26,7 @@ import { installCommands } from './bridge/commands.js';
 import { livenessPort } from './bridge/liveness.js';
 import { endMove, MOVE_INTO, settleMove } from './bridge/move-preview.js';
 import { installPageWatch } from './bridge/page-watch.js';
+import { hiddenWatched } from './bridge/hidden-reveal.js';
 import { installReporting, reportError, reportHistory, reportRenderErrors, retryRenderErrors } from './bridge/reporting.js';
 import { EDITOR_FRAME_NAME } from '../shared/preview-frame.ts';
 
@@ -58,6 +59,8 @@ if (import.meta.hot) {
     const applied = data.revision;
     const batch = data.batch;
     bridge.revision = applied;
+    // An element asked for at this revision is looked for now (#4516).
+    if (hiddenWatched()) bridge.hiddenDirty = true;
     // A move shown before its save gives way to the page, which has rendered the update by now (Vite applies an update
     // before it passes on what was sent after it).
     settleMove();

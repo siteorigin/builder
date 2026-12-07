@@ -7,6 +7,7 @@ import { anchorOf, findAll, rectOf } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { stopKeeping } from './keep-in-view.js';
 import { coveredTop, heldInFrame } from './header.js';
+import { endHiddenWait } from './hidden-reveal.js';
 
 /** How long a scroll waits for its element: long enough for the site to build and mount a new section. */
 export const SCROLL_WAIT_MS = 3000;
@@ -386,6 +387,7 @@ export function installScrollTo() {
     tookOverAt = Date.now();
     revealUntil = 0;
     stopShowing();
+    endHiddenWait();
   };
   for (const type of ['wheel', 'touchstart', 'pointerdown']) window.addEventListener(type, tookOver, { capture: true, passive: true });
   window.addEventListener(

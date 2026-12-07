@@ -115,8 +115,9 @@ export function installEditMode() {
       const summary = e.target.closest && e.target.closest('summary');
       const details = summary && summary.parentElement;
       if (details && details.tagName === 'DETAILS') {
-        // Shown for the selection without being opened (#4516): the press closes it, as it shows open.
-        if (!details.open && declineHidden(details, 'details')) {
+        // Shown for the selection without being opened (#4516): the press closes it, as it shows open, and so does a
+        // press on one the inspector opened as well.
+        if (declineHidden(details, 'details') && !details.open) {
           scheduleRects();
           return;
         }
