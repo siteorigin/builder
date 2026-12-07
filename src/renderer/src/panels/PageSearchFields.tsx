@@ -152,7 +152,6 @@ export function PageSearchFields({
               <button
                 type="button"
                 className="link-btn"
-                aria-label={sharing.imageSource === 'none' ? undefined : 'Change the site’s sharing image'}
                 onClick={() => openSiteSharing('socialImage')}
               >
                 {sharing.imageSource === 'none' ? 'Set a site image' : 'Change site image'}

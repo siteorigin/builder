@@ -712,10 +712,11 @@ describe('the SEO view\u2019s search and filter (#2302)', () => {
 
 describe('what the SEO view calls its documents (#4111)', () => {
   it('speaks of pages while the site has no collection, and of pages and posts once it has one', () => {
-    expect(docWords({ collections: {} })).toEqual({ one: 'page', many: 'pages' });
+    expect(docWords({ collections: {} })).toEqual({ one: 'page', many: 'pages', any: 'pages' });
     expect(docWords({ collections: { posts: {} } as unknown as ProjectState['collections'] })).toEqual({
       one: 'page or post',
-      many: 'pages and posts'
+      many: 'pages and posts',
+      any: 'pages or posts'
     });
   });
 });

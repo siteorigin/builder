@@ -476,7 +476,7 @@ function SeoOverview({
         ? `No ${noun.one} matches`
         : matching
           ? `Nothing to fix among the ${noun.many} that match`
-          : `No ${noun.many} need a fix`
+          : `No ${noun.any} need a fix`
     : restored
       ? `All ${all.length} listed`
       : '';
@@ -538,10 +538,10 @@ function SeoOverview({
         </span>
       </div>
       {rows.length ? (
-        <table className="seo-ov-table" aria-label="Search status of every page and post">
+        <table className="seo-ov-table" aria-label={`Search status of every ${noun.one.replace(' or ', ' and ')}`}>
           <thead>
             <tr>
-              <th scope="col">Page or post</th>
+              <th scope="col">{noun.one === 'page' ? 'Page' : 'Page or post'}</th>
               <th scope="col">Search title</th>
               <th scope="col">Description</th>
               <th scope="col">Sharing image</th>
@@ -611,9 +611,9 @@ function SeoOverview({
               </button>
             </>
           ) : problemsOnly && excluded ? (
-            `No ${noun.many} need a fix. Those kept out of search are left out of this list.`
+            `No ${noun.any} need a fix. Those kept out of search are left out of this list.`
           ) : siteNoindex(state.site) ? (
-            `No ${noun.many} need a fix. Site visibility hides the whole site from search engines until it is turned off.`
+            `No ${noun.any} need a fix. Site visibility hides the whole site from search engines until it is turned off.`
           ) : (
             `Nothing to fix: every ${noun.one === 'page' ? 'page' : 'page and post'} reads well in search results and when shared.`
           )}
