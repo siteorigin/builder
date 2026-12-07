@@ -82,7 +82,7 @@ export interface AppMenuOptions {
 export function menuCommandsOffered({
   projectOpen,
   remoteActive = false,
-  dialogOpen = false
+  dialogOpen = false,
   recentsListed = false
 }: Pick<AppMenuOptions, 'projectOpen' | 'remoteActive' | 'dialogOpen'> & {
   /** Any project is on the recent list: Open Recent has something to offer. */
