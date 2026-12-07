@@ -15,7 +15,7 @@
  * so a change made anywhere (the workspace, a package change, another code editor) is seen at the next one, with no
  * watcher to keep.
  */
-import { closeSync, constants, fstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readlinkSync, readSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import type * as TS from 'typescript';
 import {
@@ -67,6 +67,9 @@ const GRAPH_FILES = [
   'node_modules/.package-lock.json',
   '.siteorigin/cache/deps.json'
 ];
+
+/** The most links followed on the way to one file: more is a loop. */
+const MAX_LINKS = 40;
 
 /** The project's own script files, for a project with no config: everything under src/ TypeScript reads. */
 const SCRIPT_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
@@ -134,8 +137,8 @@ interface Graph {
   roots: string[];
   /** When `roots` was last read from the disk. */
   scannedAt: number;
-  /** Every file the graph is built from, and how each stood when it was built. */
-  stampFiles: string[];
+  /** How the files the graph is built from stand now, and how they stood when it was built. */
+  restamp: () => string;
   stamps: string;
   /** Lists the project's files again, as `roots` was listed. */
   rescan: () => string[];
@@ -168,8 +171,8 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
   let graph: Graph | null = null;
   let asked: Asked | null = null;
   let askedVersion = 0;
-
-  const graphStamps = (files: string[]) => files.map(stamp).join('|');
+  /** Counts the questions: what the disk said about the folders on the way to a file holds for one question. */
+  let questions = 0;
 
   function build(project: CodeIntelProject, key: string): Graph {
     // The folders files may be read from, as the disk resolves them: a project opened through a link, and packages
@@ -185,12 +188,65 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
     const named = [...given.map((p) => slashes(resolve(p))), ...roots].map(fold);
     /** Whether `p` is named as inside the folders above: the disk has not been asked. */
     const namedInside = (p: string) => under(fold(slashes(resolve(p))), named);
-    /** `p` as the disk resolves it, when that is inside the folders above. */
+    /** How much of `path` names the folder it is in, or -1 when it is in none. */
+    const rootLength = (path: string) => {
+      const f = fold(path);
+      return named.find((r) => f === r || f.startsWith(r.endsWith('/') ? r : `${r}/`))?.length ?? -1;
+    };
+    // The folders on the way to files, as the disk had them this question: plain ('') or a link to where ('...').
+    const folders = new Map<string, string>();
+    let foldersOf = -1;
+    /**
+     * `p` with every link below its folder followed by name: where each leads is checked by its name before the disk is
+     * asked about it, so a link in the project to a network share or an automounted folder is never followed there.
+     * Null when one leads outside, or the links go round.
+     */
+    const followed = (p: string): string | null => {
+      if (foldersOf !== questions) {
+        folders.clear();
+        foldersOf = questions;
+      }
+      let path = slashes(resolve(p));
+      for (let hops = 0; hops <= MAX_LINKS; hops++) {
+        const n = rootLength(path);
+        if (n < 0) return null;
+        const rest = path.slice(n).split('/').filter(Boolean);
+        let at = path.slice(0, n).replace(/\/$/, '');
+        let link: string | null = null;
+        for (let i = 0; i < rest.length && link === null; i++) {
+          const next = `${at}/${rest[i]}`;
+          let to = i < rest.length - 1 ? folders.get(next) : undefined;
+          if (to === undefined) {
+            try {
+              to = lstatSync(next).isSymbolicLink() ? slashes(resolve(dirname(next), readlinkSync(next))) : '';
+            } catch {
+              // Not there: nothing past it is a link either.
+              return path;
+            }
+            if (i < rest.length - 1) folders.set(next, to);
+          }
+          if (to)
+            link =
+              to +
+              rest
+                .slice(i + 1)
+                .map((r) => `/${r}`)
+                .join('');
+          else at = next;
+        }
+        if (link === null) return path;
+        path = link;
+      }
+      return null;
+    };
+    /** `p` as the disk resolves it, when that is inside the folders above, every link on the way included. */
     const inside = (p: string): string | null => {
-      if (!namedInside(p)) return null;
-      const real = canonical(p);
+      const path = followed(p);
+      const real = path === null ? null : canonical(path);
       return real !== null && under(real, roots) ? real : null;
     };
+    /** Where each file read is, as the disk resolved it then: its version is taken there, never through a link. */
+    const admitted = new Map<string, string>();
     const kind = (p: string): 'file' | 'dir' | null => {
       const real = inside(p);
       if (!real) return null;
@@ -203,15 +259,17 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
     };
     /** A plain file's text, read from the handle that was checked: what is read is what was found inside. */
     const readFile = (p: string): string | undefined => {
-      if (!inside(p)) return undefined;
+      const where = inside(p);
+      if (!where) return undefined;
       let fd: number | undefined;
       try {
-        fd = openSync(p, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+        fd = openSync(where, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
         const st = fstatSync(fd);
         if (!st.isFile() || st.size > MAX_READ_BYTES) return undefined;
         const real = inside(p);
         const at = real ? statSync(real) : null;
         if (!at || at.dev !== st.dev || at.ino !== st.ino) return undefined;
+        admitted.set(p, where);
         const buf = Buffer.alloc(st.size);
         let n = 0;
         while (n < buf.length) {
@@ -230,10 +288,11 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
     const entries = (p: string) => {
       const files: string[] = [];
       const directories: string[] = [];
-      if (!inside(p)) return { files, directories };
+      const where = inside(p);
+      if (!where) return { files, directories };
       let found: import('node:fs').Dirent[];
       try {
-        found = readdirSync(p, { withFileTypes: true });
+        found = readdirSync(where, { withFileTypes: true });
       } catch {
         return { files, directories };
       }
@@ -272,7 +331,8 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
       options = { ...parsed.options };
       listed = parsed.fileNames.map(slashes);
       rescan = () => parse().parsed.fileNames.map(slashes);
-      const chain = [config, ...(source.extendedSourceFiles ?? []).map(slashes)];
+      // TypeScript lists a config it was refused (one named outside) among those extended: it is never looked at.
+      const chain = [config, ...(source.extendedSourceFiles ?? []).map(slashes).filter(namedInside)];
       extended.push(...chain.slice(1));
       // A config that one in the chain extends but that is not there yet (SvelteKit writes its own when it first runs) is
       // looked at too, so the graph is made again once it is. One in a package is seen through the packages' records.
@@ -330,7 +390,9 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
       getScriptVersion: (name) => {
         if (asked?.name === name && asked.text !== undefined) return `o${asked.version}`;
         // The standard library is the app's own and never changes while it runs.
-        return name.startsWith(`${libDir}/`) ? 'lib' : stamp(name);
+        if (name.startsWith(`${libDir}/`)) return 'lib';
+        const real = admitted.get(name);
+        return real ? stamp(real) : '-';
       },
       getScriptSnapshot: (name) => {
         if (asked?.name === name && asked.text !== undefined) return ts.ScriptSnapshot.fromString(asked.text);
@@ -342,13 +404,21 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
       ...fsHost,
       useCaseSensitiveFileNames: () => caseSensitive
     };
+    // Each looked at where its links lead, and only inside: one leading elsewhere reads as missing.
+    const restamp = () =>
+      stampFiles
+        .map((f) => {
+          const path = followed(f);
+          return path === null ? '-' : stamp(path);
+        })
+        .join('|');
     return {
       key,
       options,
       roots: listed,
       scannedAt: now(),
-      stampFiles,
-      stamps: graphStamps(stampFiles),
+      restamp,
+      stamps: restamp(),
       rescan,
       service: ts.createLanguageService(host, registry)
     };
@@ -357,7 +427,7 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
   /** The graph for `project`, made again when the project or what it is built from has changed. */
   function graphFor(project: CodeIntelProject): Graph {
     const key = `${project.dir}\0${project.modules ?? ''}\0${project.tools ?? ''}`;
-    if (graph && (graph.key !== key || graphStamps(graph.stampFiles) !== graph.stamps)) drop();
+    if (graph && (graph.key !== key || graph.restamp() !== graph.stamps)) drop();
     if (!graph) {
       // Building takes a while: whoever is waiting is told first.
       opts.onBuild?.();
@@ -380,6 +450,7 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
 
   return {
     answer(project, query) {
+      questions++;
       const ls = graphFor(project).service;
       const name = `${slashes(project.dir)}/${query.file}`;
       // Only the file asked about is taken as the editor holds it: every other file is read as it is saved.

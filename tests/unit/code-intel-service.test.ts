@@ -326,4 +326,83 @@ describe('code intelligence service', () => {
     write('later.json', JSON.stringify({ compilerOptions: { noImplicitAny: true } }));
     expect(codes()).toContain(7006);
   });
+
+  it('reads packages kept outside the project through the project’s link to them', () => {
+    const store = mkdtempSync(join(tmpdir(), 'so-code-intel-store-'));
+    try {
+      const modules = join(store, 'node_modules');
+      mkdirSync(join(modules, 'kept'), { recursive: true });
+      writeFileSync(join(modules, 'kept', 'package.json'), JSON.stringify({ name: 'kept', version: '1.0.0', types: 'index.d.ts' }));
+      writeFileSync(join(modules, 'kept', 'index.d.ts'), 'export declare const kept: string;\n');
+      write('tsconfig.json', TSCONFIG);
+      symlinkSync(modules, join(dir, 'node_modules'), 'junction');
+      write('src/lib/main.ts', "import { kept } from 'kept';\nexport const n: number = kept;\n");
+      const svc = createCodeIntelService(ts);
+      const codes = (project: { dir: string; modules?: string }) => {
+        const d = svc.answer(project, { kind: 'diagnostics', file: 'src/lib/main.ts' });
+        return d.kind === 'diagnostics' ? d.diagnostics.map((x) => x.code) : [];
+      };
+      // Found and checked: a string is not a number.
+      expect(codes({ dir, modules })).toEqual([2322]);
+      // Not named as the project's packages, the folder is outside, and the link to it leads nowhere.
+      expect(codes({ dir })).toEqual([2307]);
+    } finally {
+      rmSync(store, { recursive: true, force: true });
+    }
+  });
+
+  it('never follows a link in the project that leads outside it, not even to look', () => {
+    const elsewhere = join(tmpdir(), `so-code-intel-beyond-${process.pid}`);
+    mkdirSync(elsewhere, { recursive: true });
+    try {
+      writeFileSync(join(elsewhere, 'globals.d.ts'), 'declare function fromBeyond(): void;\n');
+      write('tsconfig.json', TSCONFIG);
+      mkdirSync(join(dir, 'src', 'lib'), { recursive: true });
+      symlinkSync(join(elsewhere, 'globals.d.ts'), join(dir, 'src', 'beyond.d.ts'));
+      symlinkSync(elsewhere, join(dir, 'src', 'beyond'), 'junction');
+      write('src/lib/main.ts', '/// <reference path="../beyond/globals.d.ts" />\nfromBeyond();\nexport {};\n');
+      const looked: string[] = [];
+      const native = realpathSync.native;
+      const spy = vi.spyOn(realpathSync, 'native').mockImplementation(((p: string) => {
+        looked.push(String(p));
+        return native(p);
+      }) as typeof native);
+      try {
+        const svc = createCodeIntelService(ts);
+        const d = svc.answer({ dir }, { kind: 'diagnostics', file: 'src/lib/main.ts' });
+        expect(d.kind === 'diagnostics' && d.diagnostics.map((x) => x.code)).toEqual([6053, 2304]);
+        // Neither link is resolved by the disk: where each leads was read from the link itself, and refused by name.
+        expect(looked.filter((p) => /\/src\/beyond/.test(p) || p.includes('so-code-intel-beyond'))).toEqual([]);
+      } finally {
+        spy.mockRestore();
+      }
+    } finally {
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  it('never looks again at a config named outside that the project extends', () => {
+    const elsewhere = mkdtempSync(join(tmpdir(), 'so-code-intel-base-'));
+    try {
+      writeFileSync(join(elsewhere, 'base.json'), JSON.stringify({ compilerOptions: { noImplicitAny: true } }));
+      write(
+        'tsconfig.json',
+        JSON.stringify({ extends: join(elsewhere, 'base.json'), compilerOptions: { strict: false }, include: ['src/**/*'] })
+      );
+      write('src/lib/x.ts', 'export function f(a) { return a; }\n');
+      let builds = 0;
+      const svc = createCodeIntelService(ts, { onBuild: () => builds++ });
+      const codes = () => {
+        const d = svc.answer({ dir }, { kind: 'diagnostics', file: 'src/lib/x.ts' });
+        return d.kind === 'diagnostics' ? d.diagnostics.map((x) => x.code) : [];
+      };
+      expect(codes()).not.toContain(7006);
+      // Changed, it is still not looked at: the graph stands.
+      writeFileSync(join(elsewhere, 'base.json'), JSON.stringify({ compilerOptions: { noImplicitAny: true, target: 'ES5' } }));
+      codes();
+      expect(builds).toBe(1);
+    } finally {
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
 });
