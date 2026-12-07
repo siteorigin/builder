@@ -613,6 +613,7 @@ function FilterEditor({
   // A date picked from the calendar is kept as it is picked, without waiting for the field to be left; one typed is
   // kept once the author pauses on a whole date, so each digit of a year is not an edit of its own.
   const dateWait = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const dateInput = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   useEffect(() => () => clearTimeout(dateWait.current), []);
   const liveDate = (v: string) => {
     clearTimeout(dateWait.current);
@@ -739,8 +740,11 @@ function FilterEditor({
             onDirty={(dirty) => {
               if (!dirty) clearTimeout(dateWait.current);
             }}
+            inputRef={dateInput}
             onCommit={(v) => {
               clearTimeout(dateWait.current);
+              // A date or time half cleared reads as blank: it is unfinished, never a filter on no date.
+              if (v === '' && dateInput.current instanceof HTMLInputElement && dateInput.current.validity.badInput) return false;
               value(typedValue(v, kind, c.op));
             }}
           />

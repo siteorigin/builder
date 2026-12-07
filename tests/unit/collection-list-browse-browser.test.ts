@@ -289,4 +289,27 @@ describe.skipIf(!browserInstalled)("a collection list's visitor browsing switch"
       }
     ]);
   });
+
+  it('shows a date and time filter to the minute, and keeps it when its time is half cleared (#4228)', async () => {
+    const { s, owner, grid, loop } = project(false);
+    s.collections.homes.settings.fields!.opens = { type: 'date', label: 'Opens', time: true };
+    const fixed = { ...QUERY, where: [{ field: 'field.opens', op: 'gte', value: '2026-05-01T19:30' }] };
+    s.pages[owner.id].nodes[loop] = {
+      ...s.pages[owner.id].nodes[loop],
+      list: { $query: fixed }
+    } as (typeof s.pages)[string]['nodes'][string];
+    await page.evaluate(`window.show(${JSON.stringify(s)}, ${JSON.stringify(owner)}, ${JSON.stringify(grid)}, ${JSON.stringify(loop)})`);
+    const filter = page.getByRole('region', { name: 'Loop' }).getByRole('group', { name: 'Filter 1' });
+    await filter.locator('.list-editor-head > button.title').click();
+    const when = filter.getByLabel('Filter 1 value', { exact: true });
+    await expect(when.getAttribute('type')).resolves.toBe('datetime-local');
+    await expect(when.inputValue()).resolves.toBe('2026-05-01T19:30');
+    // One part cleared reads as blank to the page: unfinished, never a filter on no date.
+    await when.focus();
+    await page.keyboard.press('Backspace');
+    await expect(when.inputValue()).resolves.toBe('');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(800);
+    expect(await saved()).toEqual([]);
+  });
 });

@@ -150,7 +150,7 @@ describe('a date field that includes a time', () => {
     row.schema = { ...(row.schema as object), time: undefined } as unknown as typeof row.schema;
     row.schema = { ...(row.schema as object), time: true } as unknown as typeof row.schema;
     expect(row.schema).toMatchObject({ default: '2027-05-14T19:30' });
-    expect(toggled(true)).toBeNull();
+    expect(toggled(true)?.fields?.starts ?? c.settings.fields.starts).toMatchObject({ time: true, default: '2027-05-14T19:30' });
     const off = toggled(false)!;
     expect(off.fields!.starts).toEqual({ type: 'date', label: 'Starts', default: '2027-05-14' });
     expect(apply(s, [off]).collections.events.settings.fields.starts).toEqual({ type: 'date', label: 'Starts', default: '2027-05-14' });
@@ -305,11 +305,16 @@ describe('a date and time a source’s converter script reads', () => {
       async () => [{ v: '2027-05-14T22:30:45+0000', bad: '2027-05-14T9:30', local: '2027-05-14T19:30' }]
     );
     const impossible = await runConverter(
-      "export function convert(items, helpers) { return items.map(() => ({ externalId: '1', title: 'Fair', values: { a: helpers.dateTime('2027-02-30T19:30:00Z', 'Africa/Johannesburg') ?? 'none', b: helpers.dateTime('2027-02-30') ?? 'none' } })); }",
+      "export function convert(items, helpers) { return items.map(() => ({ externalId: '1', title: 'Fair', values: { a: helpers.dateTime('2027-02-30T19:30:00Z', 'Africa/Johannesburg'), b: helpers.dateTime('2027-02-30T19:30'), c: helpers.dateTime('2027-02-30') } })); }",
       { richText: () => [] },
       async () => [{}]
     );
-    expect((impossible.records as Array<{ values: unknown }>)[0].values).toEqual({ a: 'none', b: 'none' });
+    // A day the calendar lacks is kept as written, for the collection's check to refuse, never rolled into March or dropped.
+    expect((impossible.records as Array<{ values: unknown }>)[0].values).toEqual({
+      a: '2027-02-30T19:30',
+      b: '2027-02-30T19:30',
+      c: '2027-02-30'
+    });
     expect((zoned.records as Array<{ values: unknown }>)[0].values).toEqual({
       a: '2027-05-15T00:30',
       b: '2027-05-14T22:30',
