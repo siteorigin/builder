@@ -142,7 +142,16 @@ export const RANGE_PROBLEM = 'Maximum must be at least the minimum.';
 export function settingProblems(row: SchemaRow): string[] {
   const s = row.schema;
   const out = Object.values(row.drafts ?? {}).map((d) => d.message);
-  if (s.type === 'number' && typeof s.min === 'number' && typeof s.max === 'number' && s.min > s.max) out.push(RANGE_PROBLEM);
+  // A range is judged on the values it holds; while a minimum or maximum holds refused text, that text is the problem.
+  if (
+    s.type === 'number' &&
+    !row.drafts?.min &&
+    !row.drafts?.max &&
+    typeof s.min === 'number' &&
+    typeof s.max === 'number' &&
+    s.min > s.max
+  )
+    out.push(RANGE_PROBLEM);
   return out;
 }
 
@@ -157,7 +166,7 @@ function fieldProblems(row: SchemaRow, at: string): string[] {
     const n = f.name.trim();
     try {
       checkPropName(n, 'Field');
-      if (seen.has(n)) out.push(`${at}: the field name "${n}" is used twice.`);
+      if (seen.has(n)) out.push(`${at}: the field name “${n}” is used twice.`);
     } catch (e) {
       out.push(`${at}: ${(e as Error).message}`);
     }
@@ -167,7 +176,7 @@ function fieldProblems(row: SchemaRow, at: string): string[] {
   const teaser = listSettings(row).pageTeaser as Record<string, string> | undefined;
   for (const what of ['link', 'title'])
     if (teaser && !seen.has(teaser[what]))
-      out.push(`${at}: its items show pages, using the field "${teaser[what]}" as the ${what}. Keep that field as it was, or revert.`);
+      out.push(`${at}: its items show pages, using the field “${teaser[what]}” as the ${what}. Keep that field as it was, or revert.`);
   return out;
 }
 
@@ -179,7 +188,7 @@ export function schemaProblems(rows: SchemaRow[]): string[] {
     const n = r.name.trim();
     try {
       checkPropName(n);
-      if (seen.has(n)) out.push(`The property name "${n}" is used twice.`);
+      if (seen.has(n)) out.push(`The property name “${n}” is used twice.`);
     } catch (e) {
       out.push((e as Error).message);
     }
@@ -204,7 +213,8 @@ export function retype(row: SchemaRow, choice: TypeChoice, tokens: ReadonlyArray
     const first = tokens.find((t) => t.group === group);
     if (first) schema.default = { token: first.id };
   }
-  if (type === 'enum')
+  // A choice, or several choices (an item field), starts with two options to edit rather than none.
+  if (type === 'enum' || type === 'choices')
     schema.options = [
       { value: 'one', label: 'One' },
       { value: 'two', label: 'Two' }
