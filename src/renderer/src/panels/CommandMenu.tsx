@@ -962,7 +962,7 @@ export function CommandMenu() {
       {
         id: 'change-history',
         label: 'Change history…',
-        keywords: 'history changes undo redo steps',
+        keywords: 'history changes undo steps',
         action: 'Open History at Changes',
         group: 'Project',
         icon: <Undo2 />,

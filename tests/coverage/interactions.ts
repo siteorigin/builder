@@ -3389,8 +3389,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/list-history.mjs', kind: 'e2e', step: 'the entries are told apart' },
       { test: 'tests/unit/history-steps.test.ts', kind: 'unit' },
       { test: 'tests/unit/edit-labels.test.ts', kind: 'unit' }
-    ],
-    gaps: [{ missing: 'History… from the command menu is never chosen by a test', owner: 'history' }]
+    ]
   },
   {
     id: 'history.versions',

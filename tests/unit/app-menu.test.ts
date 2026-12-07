@@ -451,6 +451,7 @@ describe('the menu while a dialog is open (#4119)', () => {
         expect(item, p).toMatchObject({ label, enabled: true });
         click(item);
         expect(a.command).toHaveBeenLastCalledWith(id);
+        expect(file({ projectOpen: false }).find((i) => i.id === id)?.visible, p).not.toBe(false);
         // Shown but unavailable with no project, and in another computer's live session, whose versions are the host's.
         for (const options of [{ projectOpen: false }, { remoteActive: true }, { dialogOpen: true }])
           expect(
