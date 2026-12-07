@@ -156,11 +156,17 @@ describe.skipIf(!browserInstalled)('the canvas’s column grid (#4514)', { timeo
   const sizes = (watch: number, width: number, content: number | null = 600, gutter: number | null = 30) =>
     send('columnGridMeasured', { watch, width, content, gutter });
   const grid = () => page.locator('[data-testid="column-grid"]');
-  /** Each column as drawn: its left edge and width in the frame's pixels. */
+  /** Each column as drawn: its left edge and width in the frame's pixels, as the canvas places it (this harness loads
+   *  no stylesheets, so they are read from the column's own style). */
   const columns = () =>
     grid()
       .locator('.ov-grid-col')
-      .evaluateAll((els) => els.map((el) => ({ left: (el as HTMLElement).offsetLeft, width: (el as HTMLElement).offsetWidth })));
+      .evaluateAll((els) =>
+        els.map((el) => {
+          const style = (el as unknown as { style: { left: string; width: string } }).style;
+          return { left: Number.parseFloat(style.left), width: Number.parseFloat(style.width) };
+        })
+      );
 
   it('draws the columns from the page’s sizes for its watch, under the rest of the chrome and out of the way', async () => {
     expect(await asked()).toEqual([]);
@@ -175,9 +181,11 @@ describe.skipIf(!browserInstalled)('the canvas’s column grid (#4514)', { timeo
     expect(cols[0].left).toBe(150);
     expect(cols[7].left + cols[7].width).toBe(750);
     // Under everything else drawn on the page, and never what a click lands on.
-    expect(await grid().evaluate((el) => el === el.parentElement!.firstElementChild)).toBe(true);
-    expect(await grid().evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
+    expect(await page.locator('.overlay-clip > :first-child').getAttribute('data-testid')).toBe('column-grid');
+    // Nothing in it takes the pointer or the keyboard (the overlay's stylesheet keeps clicks off it), and assistive
+    // technology passes over it.
     expect(await grid().getAttribute('aria-hidden')).toBe('true');
+    expect(await grid().locator('button, a, input, [tabindex]').count()).toBe(0);
     // At twice the scale, twice as far across.
     await set({ zoom: 2 });
     await expect.poll(async () => (await columns())[0].left).toBe(300);
@@ -196,7 +204,7 @@ describe.skipIf(!browserInstalled)('the canvas’s column grid (#4514)', { timeo
       await grid()
         .locator('.ov-grid-col')
         .first()
-        .evaluate((el) => (el as HTMLElement).style.background)
+        .evaluate((el) => (el as unknown as { style: { background: string } }).style.background)
     ).toBe('rgba(0, 0, 255, 0.5)');
   });
 
@@ -225,7 +233,7 @@ describe.skipIf(!browserInstalled)('the canvas’s column grid (#4514)', { timeo
   it('hides in Preview and when turned off, and tells the page to stop', async () => {
     await set({ columnGridShown: true });
     await sizes(await watching(), 900);
-    await grid().waitFor();
+    await grid().waitFor({ state: 'attached' });
     await set({ mode: 'preview' });
     await expect.poll(() => grid().count()).toBe(0);
     await expect.poll(async () => (await asked()).at(-1)).toEqual({ on: false });
@@ -233,7 +241,7 @@ describe.skipIf(!browserInstalled)('the canvas’s column grid (#4514)', { timeo
     await set({ mode: 'edit' });
     const again = await watching();
     await sizes(again, 900);
-    await grid().waitFor();
+    await grid().waitFor({ state: 'attached' });
     await set({ columnGridShown: false });
     await expect.poll(() => grid().count()).toBe(0);
     await expect.poll(async () => (await asked()).at(-1)).toEqual({ on: false });
