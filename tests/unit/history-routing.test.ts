@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { focusedSurface, forwardedKeyRuns, historyOwner, menuHistoryOwner, type HistoryContext } from '../../src/renderer/src/lib/history';
-import { historyExpectation, menuKeyCopy } from '../../src/main/history-keys';
+import { COMMAND_MENU_ECHO_MS, commandMenuKeyCopy, historyExpectation, isCommandMenuKey, menuKeyCopy } from '../../src/main/history-keys';
 import { keyboardLeavesPage } from '../../src/renderer/src/lib/clip-keys';
 
 const ctx = (over: Partial<HistoryContext> = {}): HistoryContext => ({
@@ -237,5 +237,39 @@ describe('what History showed for a press that waited behind another (#4058), as
     expect(historyExpectation({ ...shown, workspaceKey: 3 })).toBeNull();
     expect(historyExpectation('h3')).toBeNull();
     expect(historyExpectation(12)).toBeNull();
+  });
+});
+
+describe('View > Command Menu and Cmd/Ctrl+K (#4195)', () => {
+  it('knows the key: Command on macOS, Ctrl elsewhere, without Alt, with or without Shift held', () => {
+    expect(isCommandMenuKey({ key: 'k', meta: true, ctrl: false }, true)).toBe(true);
+    expect(isCommandMenuKey({ key: 'K', meta: true, ctrl: false }, true)).toBe(true);
+    expect(isCommandMenuKey({ key: 'k', meta: false, ctrl: true }, false)).toBe(true);
+    expect(isCommandMenuKey({ key: 'k', meta: false, ctrl: true }, true)).toBe(false);
+    expect(isCommandMenuKey({ key: 'k', meta: true, ctrl: false }, false)).toBe(false);
+    expect(isCommandMenuKey({ key: 'k', meta: true, ctrl: false, alt: true }, true)).toBe(false);
+    expect(isCommandMenuKey({ key: 'j', meta: true, ctrl: false }, true)).toBe(false);
+  });
+
+  it('takes the key itself for the press, never a second toggle', () => {
+    for (const mac of [true, false])
+      expect(commandMenuKeyCopy({ triggeredByAccelerator: true, [mac ? 'metaKey' : 'ctrlKey']: true }, mac, Infinity)).toBe(true);
+  });
+
+  it('takes a macOS key equivalent handed on by a slow page after Command is let go for the press too', () => {
+    expect(commandMenuKeyCopy({ triggeredByAccelerator: true }, true, 0)).toBe(true);
+    expect(commandMenuKeyCopy({ triggeredByAccelerator: true }, true, COMMAND_MENU_ECHO_MS - 1)).toBe(true);
+    // Return in the menu worked with the keyboard, long after any press, is a choice.
+    expect(commandMenuKeyCopy({ triggeredByAccelerator: true }, true, COMMAND_MENU_ECHO_MS)).toBe(false);
+    expect(commandMenuKeyCopy({ triggeredByAccelerator: true }, true, Infinity)).toBe(false);
+    // Windows and Linux never register the key, so the menu runs only for a choice.
+    expect(commandMenuKeyCopy({ triggeredByAccelerator: true }, false, 0)).toBe(false);
+  });
+
+  it('counts a click as a choice, however soon after the key', () => {
+    for (const mac of [true, false]) {
+      expect(commandMenuKeyCopy({ triggeredByAccelerator: false }, mac, 0)).toBe(false);
+      expect(commandMenuKeyCopy(undefined, mac, 0)).toBe(false);
+    }
   });
 });

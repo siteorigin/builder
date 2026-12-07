@@ -6197,8 +6197,9 @@ export const INTERACTIONS: Interaction[] = [
     area: 'settings',
     intent: 'Find any command by typing its name',
     start: 'A project open',
-    routes: ['key:k'],
-    outcome: 'Cmd/Ctrl+K opens the command menu; a partial command name leads with the command, not a search of the content',
+    routes: ['key:k', 'menu:View > Command Menu'],
+    outcome:
+      'Cmd/Ctrl+K and View > Command Menu open the command menu and close it again, never over another dialog, and rich text keeps the key for Link; a partial command name leads with the command, not a search of the content',
     scenario: 'Business starter · none',
     proof: [
       {
@@ -6207,7 +6208,10 @@ export const INTERACTIONS: Interaction[] = [
         step: 'a partial command name leads with the command, not a search of the content'
       },
       { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'the preview width and zoom are remembered wherever they are chosen' },
-      { test: 'tests/e2e/tour.mjs', kind: 'design', step: 'settings, command menu and export' }
+      { test: 'tests/e2e/tour.mjs', kind: 'design', step: 'settings, command menu and export' },
+      { test: 'tests/unit/app-menu.test.ts', kind: 'unit' },
+      { test: 'tests/unit/view-menu.test.ts', kind: 'unit' },
+      { test: 'tests/unit/menu-dialogs.test.ts', kind: 'unit' }
     ]
   },
   // ---- desktop ----

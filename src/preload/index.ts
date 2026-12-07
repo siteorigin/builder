@@ -138,7 +138,7 @@ const api: BuilderApi = {
   menuReady: () => ipcRenderer.send('menu:ready'),
   menuReceived: (id) => ipcRenderer.send('menu:received', id),
   menuViewState: (state) => ipcRenderer.send('menu:view-state', state),
-  menuDialogState: (open) => ipcRenderer.send('menu:dialog-state', open),
+  menuDialogState: (state) => ipcRenderer.send('menu:dialog-state', state),
   leaveResult: (requestId, answer) => ipcRenderer.send('lifecycle:result', requestId, answer),
   pathForFile: (file: File) => webUtils.getPathForFile(file)
 };

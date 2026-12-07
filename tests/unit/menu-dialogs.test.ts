@@ -15,8 +15,14 @@ let handleShortcut: (key: string, mod: boolean, shift: boolean) => boolean;
 let getState: () => { modal: unknown; toasts: { text: string; kind: string }[] };
 let setState: (patch: Record<string, unknown>) => void;
 let openDialogs: unknown[];
-let followDialogsForMenu: (send: (open: boolean) => void, watch: (fn: () => void) => () => void, isOpen: () => boolean) => () => void;
-let refusedUnderDialog: () => boolean;
+type DialogState = 'none' | 'command-menu' | 'other';
+let followDialogsForMenu: (
+  send: (state: DialogState) => void,
+  watch: (fn: () => void) => () => void,
+  current: () => DialogState
+) => () => void;
+let currentMenuDialogState: (dialogs?: readonly unknown[]) => DialogState;
+let refusedUnderDialog: (commandMenu?: boolean) => boolean;
 let CLOSE_DIALOG_FIRST: string;
 
 beforeAll(async () => {
@@ -25,7 +31,9 @@ beforeAll(async () => {
   ({ handleShortcut } = await import(/* @vite-ignore */ EDITOR));
   ({ getState, setState } = await import(/* @vite-ignore */ STORE));
   ({ openDialogs } = await import(/* @vite-ignore */ UI));
-  ({ followDialogsForMenu, refusedUnderDialog, CLOSE_DIALOG_FIRST } = await import(/* @vite-ignore */ MENU_DIALOGS));
+  ({ followDialogsForMenu, currentMenuDialogState, refusedUnderDialog, CLOSE_DIALOG_FIRST } = await import(
+    /* @vite-ignore */ MENU_DIALOGS
+  ));
 });
 
 beforeEach(() => setState({ modal: null, leaving: false, toasts: [] }));
@@ -34,50 +42,73 @@ afterEach(() => void openDialogs.splice(0));
 describe('the dialog state the menu follows', () => {
   it('is said at once and then once per change, and no dialog is left once it stops', () => {
     const watchers = new Set<() => void>();
-    let open = false;
-    const said: boolean[] = [];
+    let open: DialogState = 'none';
+    const said: DialogState[] = [];
     const stop = followDialogsForMenu(
       (o) => said.push(o),
       (fn) => (watchers.add(fn), () => void watchers.delete(fn)),
       () => open
     );
-    const change = (to: boolean) => {
+    const change = (to: DialogState) => {
       open = to;
       watchers.forEach((fn) => fn());
     };
-    expect(said).toEqual([false]);
-    change(true);
+    expect(said).toEqual(['none']);
+    change('other');
     // A second dialog over the first changes nothing the menu shows.
-    change(true);
-    change(false);
-    change(true);
-    expect(said).toEqual([false, true, false, true]);
+    change('other');
+    change('none');
+    // The Command menu alone, then a dialog over it, and back (#4195).
+    change('command-menu');
+    change('other');
+    change('command-menu');
+    expect(said).toEqual(['none', 'other', 'none', 'command-menu', 'other', 'command-menu']);
     stop();
-    expect(said).toEqual([false, true, false, true, false]);
+    expect(said).toEqual(['none', 'other', 'none', 'command-menu', 'other', 'command-menu', 'none']);
     expect(watchers.size).toBe(0);
   });
 
   it('says a dialog already open at once', () => {
-    const said: boolean[] = [];
-    const stop = followDialogsForMenu(
-      (o) => said.push(o),
-      () => () => undefined,
-      () => true
-    );
-    expect(said).toEqual([true]);
-    stop();
-    expect(said).toEqual([true, false]);
+    for (const state of ['other', 'command-menu'] as const) {
+      const said: DialogState[] = [];
+      const stop = followDialogsForMenu(
+        (o) => said.push(o),
+        () => () => undefined,
+        () => state
+      );
+      expect(said).toEqual([state]);
+      stop();
+      expect(said).toEqual([state, 'none']);
+    }
   });
 
   it('says nothing more when it stops with no dialog open', () => {
-    const said: boolean[] = [];
+    const said: DialogState[] = [];
     const stop = followDialogsForMenu(
       (o) => said.push(o),
       () => () => undefined,
-      () => false
+      () => 'none'
     );
     stop();
-    expect(said).toEqual([false]);
+    expect(said).toEqual(['none']);
+  });
+
+  it('tells the Command menu open alone from any other dialog (#4195)', () => {
+    const dialog = (...classes: string[]) => ({ classList: { contains: (c: string) => classes.includes(c) } });
+    const cmdk = dialog('cmdk');
+    expect(currentMenuDialogState([])).toBe('none');
+    expect(currentMenuDialogState([cmdk])).toBe('command-menu');
+    expect(currentMenuDialogState([dialog('modal')])).toBe('other');
+    // Another dialog over it, or one it sits over, keeps the menu's commands until it closes.
+    expect(currentMenuDialogState([cmdk, dialog('modal')])).toBe('other');
+    expect(currentMenuDialogState([dialog('modal'), cmdk])).toBe('other');
+    expect(currentMenuDialogState([{}])).toBe('other');
+    expect(currentMenuDialogState([cmdk, dialog('modal'), dialog('modal')])).toBe('other');
+    expect(currentMenuDialogState([cmdk, cmdk])).toBe('other');
+    // It reads the dialogs open now by default.
+    expect(currentMenuDialogState()).toBe('none');
+    openDialogs.push(cmdk);
+    expect(currentMenuDialogState()).toBe('command-menu');
   });
 });
 
@@ -90,7 +121,28 @@ describe('a menu command that arrives while a dialog is open', () => {
 
   it('goes ahead with no dialog open, saying nothing', () => {
     expect(refusedUnderDialog()).toBe(false);
+    expect(refusedUnderDialog(true)).toBe(false);
     expect(getState().toasts).toEqual([]);
+  });
+
+  it('lets View > Command Menu through to the Command menu open alone, and only to it (#4195)', () => {
+    const dialog = (...classes: string[]) => ({ classList: { contains: (c: string) => classes.includes(c) } });
+    openDialogs.push(dialog('cmdk'));
+    expect(refusedUnderDialog(true)).toBe(false);
+    expect(getState().toasts).toEqual([]);
+    // Any other command is still refused over it.
+    expect(refusedUnderDialog()).toBe(true);
+    // Another dialog on its own refuses the item, with a word.
+    openDialogs.splice(0, openDialogs.length, dialog('modal'));
+    setState({ toasts: [] });
+    expect(refusedUnderDialog(true)).toBe(true);
+    expect(getState().toasts.map((t) => [t.text, t.kind])).toEqual([[CLOSE_DIALOG_FIRST, 'info']]);
+    openDialogs.splice(0, openDialogs.length, dialog('cmdk'));
+    // A dialog over it refuses the item too, with a word.
+    openDialogs.push(dialog('modal'));
+    setState({ toasts: [] });
+    expect(refusedUnderDialog(true)).toBe(true);
+    expect(getState().toasts.map((t) => [t.text, t.kind])).toEqual([[CLOSE_DIALOG_FIRST, 'info']]);
   });
 });
 

@@ -27,6 +27,29 @@ export function menuKeyCopy(
   return !!event?.triggeredByAccelerator && !!(mac ? event.metaKey : event.ctrlKey);
 }
 
+/** How long after a Cmd+K press a keyboard activation of View > Command Menu is still taken for that press (#4195). */
+export const COMMAND_MENU_ECHO_MS = 1000;
+
+/**
+ * Whether an activation of View > Command Menu is Cmd/Ctrl+K itself rather than a choice of the item (#4195), pressed
+ * `sinceKey` milliseconds ago (Infinity: never). The editor hears the key itself, so the press must not toggle the
+ * Command menu a second time. On macOS a slow page (the preview frame) can hand the key to the menu after Command is let
+ * go, when it no longer looks like the key (menuKeyCopy): an activation without a mouse button that soon after the
+ * press is taken for it too. Return in a menu worked with the keyboard comes long after.
+ */
+export function commandMenuKeyCopy(
+  event: { triggeredByAccelerator?: boolean; metaKey?: boolean; ctrlKey?: boolean } | undefined,
+  mac: boolean,
+  sinceKey: number
+): boolean {
+  return menuKeyCopy(event, mac) || (mac && !!event?.triggeredByAccelerator && sinceKey >= 0 && sinceKey < COMMAND_MENU_ECHO_MS);
+}
+
+/** Whether a key press is Cmd/Ctrl+K, the Command menu's key (#4195): Command on macOS, Ctrl elsewhere, without Alt. */
+export function isCommandMenuKey(k: { key: string; meta: boolean; ctrl: boolean; alt?: boolean }, mac: boolean): boolean {
+  return k.key.toLowerCase() === 'k' && (mac ? k.meta : k.ctrl) && !k.alt;
+}
+
 /**
  * Whether the main process hands a real key press to the editor as a shortcut (it may have been pressed with the
  * preview frame focused, where the editor cannot see it). `askAi` is the Edit with AI binding in use (#750), so a moved

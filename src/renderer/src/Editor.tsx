@@ -210,7 +210,14 @@ import { Hideable, RevealPanel, ShownOnce } from './lib/hideable';
 import { PanelFailure } from './components/PanelFailure';
 import { canFocus, cyclePane, notePaneFocus, paneTarget } from './lib/pane-cycle';
 import { sameEditorViewMenuSnapshot, type EditorViewMenuSnapshot } from '@shared/view-menu';
-import { cancelPendingAiFocus, editorViewMenuSnapshot, openFindReplace, runViewMenuAction, watchViewMenuHolders } from './lib/view-menu';
+import {
+  cancelPendingAiFocus,
+  editorViewMenuSnapshot,
+  openFindReplace,
+  runViewMenuAction,
+  toggleCommandMenu,
+  watchViewMenuHolders
+} from './lib/view-menu';
 import { refusedUnderDialog } from './lib/menu-dialogs';
 import { openProjectSettings } from './lib/site-settings';
 import { useWordPressStart } from './lib/wordpress-start';
@@ -287,8 +294,7 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     return true;
   }
   if (mod && key.toLowerCase() === 'k') {
-    if (s.modal?.kind !== 'cmdk') perfMark('cmdk.requested');
-    setState({ modal: s.modal?.kind === 'cmdk' ? null : { kind: 'cmdk' } });
+    toggleCommandMenu();
     return true;
   }
   // Notes & tasks (#2890), open at a new task, from anywhere in the editor. Never over another dialog or an open menu.
@@ -1229,8 +1235,8 @@ export function Editor() {
     };
     const offViewCmd = api.on('menu:view-command', ({ action, target }) => {
       // A dialog takes no View command (#4119): the menu shows them unavailable meanwhile, and one that slips through is
-      // said, not dropped without a word.
-      if (refusedUnderDialog() || openMenus.count || getState().leaving) return;
+      // said, not dropped without a word. The Command menu takes its own item, which closes it, as Cmd/Ctrl+K does (#4195).
+      if (refusedUnderDialog(action === 'command-menu') || openMenus.count || getState().leaving) return;
       runViewMenuAction(action, target);
     });
     publishView(editorViewMenuSnapshot(getState()));
