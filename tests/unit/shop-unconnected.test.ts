@@ -90,10 +90,10 @@ describe('a shop section on a site with no store', () => {
     const [[owner, nodeId]] = placements(s, 'shop.product-grid');
     const grid = s.pages[owner.id].nodes[nodeId];
     if (grid.kind !== 'instance') throw new Error('The grid is not a placement.');
-    // A collection chosen before the store was disconnected; the grid may no longer even read it ("Products I choose").
+    // A collection chosen before the store was disconnected, which the grid reads while its source is a collection.
     grid.props = {
       ...grid.props,
-      source: 'manual',
+      source: 'collection',
       collection: { kind: 'collection', connectionId: 'demo', id: 'gid://shopify/Collection/616', handle: 'candles' }
     };
     const at = (x: ProjectState) =>
@@ -183,7 +183,6 @@ describe('the finding', () => {
     const without = all.filter((d) => d.code !== SHOPIFY_UNCONNECTED);
     const counted = healthNotes({ seo: [], diagnostics: all, shown: [] });
     const before = healthNotes({ seo: [], diagnostics: without, shown: [] });
-    expect(counted.other - before.other).toBe(SECTIONS.length);
-    expect(counted.otherDue - before.otherDue).toBe(SECTIONS.length);
+    expect(counted.warnings - before.warnings).toBe(SECTIONS.length);
   });
 });
