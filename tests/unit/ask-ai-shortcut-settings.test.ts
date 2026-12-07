@@ -3,6 +3,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import ts from 'typescript';
 
 const userData = mkdtempSync(join(tmpdir(), 'so-shortcuts-'));
 vi.mock('electron', () => ({ app: { getPath: () => userData, isPackaged: false } }));
@@ -70,6 +71,35 @@ describe('the Ask AI shortcut in Settings', () => {
     const disk = JSON.parse(readFileSync(settingsFile, 'utf8')).settings;
     expect(disk.shortcuts.askAi).toBe('Mod+L');
     expect(disk.developerMode).toBe(false);
+  });
+
+  it('is asked of a change before anything else, refusing one Settings would refuse, so nothing under way stops for it (#4566)', async () => {
+    const m = await restart();
+    expect(m.askedShortcut({ developerMode: true })).toBeUndefined();
+    expect(m.askedShortcut({ shortcuts: { askAi: 'Mod+Shift+L' } })).toBe('Mod+Shift+L');
+    expect(() => m.askedShortcut({ ai: { enabled: false }, shortcuts: { askAi: 'Alt+J' } })).toThrow(/not a shortcut/);
+    expect(() => m.askedShortcut({ shortcuts: { askAi: 'Mod+K' } })).toThrow(/command menu/);
+    // The Settings request asks it first thing, before turning AI off stops anything (src/main/index.ts): nothing in the
+    // handler comes before it but reading the patch it checks.
+    const file = 'src/main/index.ts';
+    const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+    let body: ts.Block | undefined;
+    const visit = (node: ts.Node) => {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === 'handle' &&
+        ts.isStringLiteral(node.arguments[0]) &&
+        node.arguments[0].text === 'app:setSettings'
+      ) {
+        const fn = node.arguments[1];
+        if (fn && ts.isArrowFunction(fn) && ts.isBlock(fn.body)) body = fn.body;
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    const statements = body?.statements.map((st) => st.getText(source)) ?? [];
+    expect(statements.slice(0, 2)).toEqual(['const patch = settingsPatch(raw);', 'askedShortcut(patch);']);
   });
 
   it('leaves the shortcut alone when another setting changes', async () => {

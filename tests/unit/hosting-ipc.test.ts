@@ -1,11 +1,12 @@
 /**
  * Publishing straight to a hosting provider (#2492) reaches the main process on channels of its own: each method the
- * preload offers invokes the channel named for it, which the main process hands to the controller method of the same
- * name. Its progress events reach the editor of this computer's project only, never while a live session's remote
- * project is shown.
+ * preload offers invokes the channel the IPC contract names for it, which the main process hands to the controller
+ * method of the same name. Its progress events reach the editor of this computer's project only, never while a live
+ * session's remote project is shown.
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { IPC } from '@shared/ipc-contract';
 
 const preload = readFileSync('src/preload/index.ts', 'utf8');
 const main = readFileSync('src/main/index.ts', 'utf8');
@@ -50,7 +51,7 @@ describe('the hosting IPC', () => {
     'publishingFormer',
     'publishingAdopt'
   ])('project.%s invokes its own channel, which the main process hands to the controller', (method) => {
-    expect(preload).toContain(`    ${method}: invoke('project:${method}'),`);
+    expect(IPC[`project:${method}` as keyof typeof IPC]?.api).toBe(`project.${method}`);
     const at = main.indexOf(`handle('project:${method}'`);
     expect(at).toBeGreaterThan(-1);
     expect(main.indexOf(`handle('project:${method}'`, at + 1)).toBe(-1);
@@ -80,9 +81,7 @@ describe('the hosting IPC', () => {
       const body = main.slice(at, main.indexOf('handle(', at + 1));
       // Read-only answers the refusal; only a writable project reaches the controller.
       expect(body.replace(/\s+/g, ' ')).toMatch(
-        new RegExp(
-          `=> \\(?readOnlyReason\\(\\) \\? \\{ ok: false, code: 'read-only', message: readOnlyReason\\(\\)[^}]*\\} : controller\\.${method}\\(`
-        )
+        new RegExp(`=> unlessReadOnly\\((READ_ONLY|\\{ \\.\\.\\.READ_ONLY, warnings: \\[\\] \\}), \\(\\) => controller\\.${method}\\(`)
       );
     }
   });

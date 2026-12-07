@@ -1,10 +1,11 @@
 /**
  * The client review's calls (#1134) reach the main process on their own channels: each method the preload offers
- * invokes the channel named for it, and the main process handles that channel. The Export dialog's tests stand in for
- * the bridge, so a method wired to another channel would pass them all.
+ * invokes the channel the IPC contract names for it, and the main process handles that channel. The Export dialog's
+ * tests stand in for the bridge, so a method wired to another channel would pass them all.
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { IPC } from '@shared/ipc-contract';
 
 const preload = readFileSync('src/preload/index.ts', 'utf8');
 const main = readFileSync('src/main/index.ts', 'utf8');
@@ -15,12 +16,9 @@ describe('the client review’s IPC', () => {
     ['captureReviewEdition', 'controller.captureReviewEdition('],
     ['stopReviewCapture', 'controller.stopReviewCapture(id)'],
     ['exportReviewSheet', 'controller.exportReviewSheet('],
-    [
-      'deleteReviewEdition',
-      'readOnlyReason() ? { ok: false, message: readOnlyReason() } : controller.deleteReviewEdition(editionId, opening)'
-    ]
+    ['deleteReviewEdition', 'unlessReadOnly({}, () => controller.deleteReviewEdition(editionId, opening))']
   ])('project.%s invokes project:%s, which the main process hands to the controller', (method, call) => {
-    expect(preload).toContain(`    ${method}: invoke('project:${method}'),`);
+    expect(IPC[`project:${method}` as keyof typeof IPC]?.api).toBe(`project.${method}`);
     const at = main.indexOf(`handle('project:${method}'`);
     expect(at).toBeGreaterThan(-1);
     expect(main.indexOf(`handle('project:${method}'`, at + 1)).toBe(-1);
