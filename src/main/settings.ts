@@ -316,17 +316,26 @@ export function settingsPatch(raw: unknown): SettingsPatch {
   return patch as SettingsPatch;
 }
 
+/**
+ * The shortcut `patch` asks for, in its normal form, or undefined when it asks for none. Throws, with the reason, for
+ * one that cannot be used or that another shortcut has: asked before anything changes, so a refused one leaves every
+ * setting, and everything under way, as it was.
+ */
+export function askedShortcut(patch: SettingsPatch): string | undefined {
+  if (!patch.shortcuts || !('askAi' in patch.shortcuts)) return undefined;
+  const askAi = normalShortcut(patch.shortcuts.askAi);
+  const problem = shortcutConflict(askAi ?? '', process.platform);
+  if (problem || !askAi) throw new Error(problem ?? 'That is not a shortcut SiteOrigin Builder can use.');
+  return askAi;
+}
+
 export async function updateSettings(raw: SettingsPatch): Promise<AppSettings> {
   let patch = settingsPatch(raw);
   const s = await loadSettings();
   // A shortcut is checked before anything changes, so a refused one leaves every setting as it was.
   let shortcuts = s.settings.shortcuts;
-  if (patch.shortcuts && 'askAi' in patch.shortcuts) {
-    const askAi = normalShortcut(patch.shortcuts.askAi);
-    const problem = shortcutConflict(askAi ?? '', process.platform);
-    if (problem || !askAi) throw new Error(problem ?? 'That is not a shortcut SiteOrigin Builder can use.');
-    shortcuts = { ...shortcuts, askAi };
-  }
+  const askAi = askedShortcut(patch);
+  if (askAi !== undefined) shortcuts = { ...shortcuts, askAi };
   // Null clears the context size back to automatic; any other value that is not a usable size is refused, so a
   // bad value never erases the one in use.
   const asked = patch.ai?.local;

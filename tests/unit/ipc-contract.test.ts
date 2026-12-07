@@ -1,0 +1,398 @@
+/**
+ * The editor's requests to the main process, held to one contract (src/shared/ipc-contract.ts, #4566): every channel
+ * the main process answers is in it once, the preload's bridge calls each method's own channel, and a request whose
+ * arguments aren't what its method takes is refused at the boundary with a structured error, before its handler runs
+ * or it waits for the theme packs, without the main process throwing anywhere else.
+ */
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import ts from 'typescript';
+import { describe, expect, it, vi } from 'vitest';
+import type { IpcMainInvokeEvent } from 'electron';
+import { checkIpcArgs, IPC, IpcPayloadError, isIpcChannel, type IpcChannel } from '@shared/ipc-contract';
+import { createBridge } from '../../src/preload/bridge';
+import { createHandle } from '../../src/main/ipc-handle';
+import { createPacksGate } from '../../src/main/packs/gate';
+
+type Listener = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown;
+
+/** The main process's end with a fake ipcMain: the listeners it registers, what it traced, and its gate. */
+function boundary({ authorized = true, verified = true } = {}) {
+  const listeners = new Map<string, Listener>();
+  const traced: string[] = [];
+  const waited: string[] = [];
+  let release: () => void = () => undefined;
+  const handle = createHandle({
+    ipcMain: { handle: (channel: string, listener: Listener) => void listeners.set(channel, listener) } as never,
+    authorize: () => {
+      if (!authorized) throw new Error('Unauthorized sender');
+    },
+    after: (authorize, run) => {
+      waited.push('after');
+      if (verified) return run();
+      // As PacksGate.after: once the packs are verified, the sender is authorized again before the request runs.
+      return new Promise((resolve, reject) => {
+        release = () => {
+          try {
+            authorize();
+            resolve(run());
+          } catch (e) {
+            reject(e);
+          }
+        };
+      });
+    },
+    trace: (area, message) => void traced.push(`${area}: ${message}`),
+    traced: (e) => String(e),
+    quiet: new Set(['live:presence'])
+  });
+  const event = {} as IpcMainInvokeEvent;
+  /** Send a request as Electron does: its arguments copied by the structured clone algorithm, its throw a rejection. */
+  const invoke = async (channel: string, ...args: unknown[]) => {
+    const listener = listeners.get(channel);
+    if (!listener) throw new Error(`No handler registered for '${channel}'`);
+    return listener(event, ...structuredClone(args));
+  };
+  return {
+    handle,
+    listeners,
+    traced,
+    waited,
+    invoke,
+    release: () => release()
+  };
+}
+
+/** Every `handle('channel', …)` call in the main process's entry, in order. */
+function registered(): string[] {
+  const file = 'src/main/index.ts';
+  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const out: string[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'handle') {
+      const [channel] = node.arguments;
+      out.push(channel && ts.isStringLiteral(channel) ? channel.text : `<not a literal: ${channel?.getText(source)}>`);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return out;
+}
+
+describe('the IPC contract', () => {
+  it('names every channel the main process registers, each registered once, and no other', () => {
+    const channels = registered();
+    expect(channels.length).toBeGreaterThan(250);
+    expect(channels.filter((c, i) => channels.indexOf(c) !== i)).toEqual([]);
+    expect([...channels].sort()).toEqual(Object.keys(IPC).sort());
+  });
+
+  it('is the only way the main process answers a request: nothing calls ipcMain.handle on its own', () => {
+    const files = readdirSync('src/main', { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'));
+    const direct = files.filter((f) => f !== 'ipc-handle.ts' && /ipcMain\.handle(Once)?\(/.test(readFileSync(join('src/main', f), 'utf8')));
+    expect(direct).toEqual([]);
+  });
+
+  it('gives each bridge method one channel, named for it', () => {
+    const paths = Object.values(IPC).map((c) => c.api);
+    expect(paths.filter((p, i) => paths.indexOf(p) !== i)).toEqual([]);
+    // A channel is `namespace:method` for the method `namespace.method`, but for these, named before the contract. So two
+    // methods of one type whose channels were swapped (Undo's and Redo's) fail here, not in the editor.
+    const named: Record<string, string> = {
+      'packs:preview': 'app.packPreview',
+      'packs:installFile': 'app.installTheme',
+      'packs:remove': 'app.removeTheme',
+      'packs:reloadDev': 'app.reloadDevThemes',
+      'packs:licenses': 'app.themeLicenses',
+      'packs:addLicense': 'app.addThemeLicense',
+      'packs:removeLicense': 'app.removeThemeLicense',
+      'packs:store': 'app.themeStore',
+      'ai:test': 'ai.testProvider',
+      'preview:setReducedMotion': 'setPreviewReducedMotion',
+      'menu:popup': 'popupMenu'
+    };
+    for (const [channel, { api }] of Object.entries(IPC)) expect(api, channel).toBe(named[channel] ?? channel.replace(':', '.'));
+  });
+
+  it('passes well-formed arguments through as they were sent', () => {
+    const batch = { operations: [{ type: 'site.update', name: 'Harbour' }], label: 'Rename' };
+    const opts = { opening: 'w1', steps: ['a'] };
+    const checked = checkIpcArgs('project:apply', [batch, opts]);
+    expect(checked[0]).toBe(batch);
+    expect(checked[1]).toBe(opts);
+    // Optional arguments may be left out, or sent as undefined, as a left-out argument is.
+    expect(checkIpcArgs('packs:preview', ['foundation', 'hero.webp'])).toEqual(['foundation', 'hero.webp']);
+    expect(checkIpcArgs('packs:preview', ['foundation', 'hero.webp', undefined, undefined])).toHaveLength(4);
+    expect(checkIpcArgs('ai:setKey', ['anthropic', null])).toEqual(['anthropic', null]);
+    expect(checkIpcArgs('ai:answer', ['r', 'q', { assetId: 'a1' }])).toEqual(['r', 'q', { assetId: 'a1' }]);
+    expect(checkIpcArgs('project:stagePastedImages', [[{ type: 'image/png', bytes: new Uint8Array([1, 2]) }]])).toHaveLength(1);
+    expect(checkIpcArgs('app:info', [])).toEqual([]);
+    expect(checkIpcArgs('app:setSettings', [{ ai: { models: { local: undefined }, local: { contextWindow: null } } }])).toHaveLength(1);
+    expect(checkIpcArgs('app:setSettings', [{ ai: { local: { contextWindow: 32_768 } } }])).toHaveLength(1);
+    expect(checkIpcArgs('project:changePackage', [{ add: 'marked' }, 'w1'])).toHaveLength(2);
+    expect(checkIpcArgs('project:changePackage', [{ remove: 'marked', add: undefined }, 'w1'])).toHaveLength(2);
+    const headers = [['Accept', 'application/json']];
+    expect(checkIpcArgs('project:sendEndpointRequest', [{ method: 'GET', path: '/api/x', headers }, 'w1'])).toHaveLength(2);
+    // The editor's workspace state, as it saves it, with every field the editor reads back.
+    const ref = { owner: { kind: 'page', id: 'home' }, instancePath: [], nodeId: 'n1' };
+    const state = {
+      pageId: 'home',
+      viewport: 1280,
+      zoom: 'fit',
+      chatTextFiles: { c1: [{ id: 'f1', name: 'notes.md', text: '# Notes' }] },
+      chatSiteGrants: { c1: true },
+      keptPublicUrl: null,
+      pagePlaces: { home: ref },
+      firstSteps: {
+        start: { themeId: 'foundation', colorIds: ['c'], colors: 'x', pages: ['home'], heading: undefined, headings: [] },
+        previewed: true,
+        online: false,
+        folded: false,
+        hidden: false
+      },
+      altReviews: [
+        {
+          entryId: 'e1',
+          assetId: 'a1',
+          withId: 'w',
+          review: [
+            { owner: ref.owner, nodeId: 'n1', path: ['image', 0], reason: 'missing', alt: '' },
+            { definitionId: 'card', path: ['image'], reason: 'custom', alt: 'A boat' },
+            { collectionId: 'posts', entryId: 'p1', path: ['cover'], reason: 'custom', alt: 'A dock' }
+          ]
+        }
+      ]
+    };
+    expect(checkIpcArgs('project:saveLocalState', [state, 'w1'])[0]).toBe(state);
+  });
+
+  it('refuses arguments of the wrong kind, missing ones and extra ones, saying which and never repeating a value', () => {
+    const refusal = (channel: IpcChannel, args: unknown[]) => {
+      try {
+        checkIpcArgs(channel, args);
+      } catch (e) {
+        return e;
+      }
+      throw new Error(`${channel} took ${JSON.stringify(args)}`);
+    };
+    const e = refusal('ai:connect', ['openai', 42, 'secret-model']) as IpcPayloadError;
+    expect(e).toBeInstanceOf(IpcPayloadError);
+    expect(e).toMatchObject({
+      name: 'IpcPayloadError',
+      code: 'invalid-payload',
+      channel: 'ai:connect',
+      issues: [{ index: 1, expects: 'a string', got: 'a number' }]
+    });
+    expect(e.message).toBe('The request ai:connect was refused: argument 2 must be a string (it was a number).');
+    // A value is never repeated: a key or password sent where it doesn't belong stays out of the message.
+    const leaked = refusal('ai:setKey', ['sk-live-secret', null]) as IpcPayloadError;
+    expect(leaked).toMatchObject({ issues: [{ index: 0, got: 'a string' }] });
+    expect(`${leaked.message} ${JSON.stringify(leaked.issues)}`).not.toContain('sk-live-secret');
+    expect(String(refusal('ai:connect', ['openai', { key: 'sk-live-secret' }]))).not.toContain('sk-live-secret');
+    expect(refusal('projects:removeRecent', [])).toMatchObject({ issues: [{ index: 0, got: 'left out' }] });
+    expect(refusal('projects:removeRecent', ['/a', '/b'])).toMatchObject({ issues: [{ index: 1, expects: 'left out', got: 'a string' }] });
+    expect(refusal('app:info', [{}])).toMatchObject({ issues: [{ index: 0, expects: 'left out', got: 'an object' }] });
+    for (const batch of [null, 'x', [], { operations: 'x' }, new Date(0)])
+      expect(refusal('project:apply', [batch])).toMatchObject({ channel: 'project:apply', issues: [{ index: 0 }] });
+    expect(refusal('live:stop', [{ workspaceKey: 'w' }])).toMatchObject({ issues: [{ index: 0 }] });
+    expect(refusal('project:hostingConnect', ['geocities', 'token'])).toMatchObject({ issues: [{ index: 0 }] });
+    expect(refusal('project:stagePastedImages', [[{ type: 'image/png', bytes: [1, 2] }]])).toMatchObject({ issues: [{ index: 0 }] });
+    expect(refusal('project:saveLocalState', [{ pageId: 42 }, 'w1'])).toMatchObject({ issues: [{ index: 0 }] });
+    // What is kept on disk is checked in full: Get started's record without its start, a text file that isn't one, a
+    // place that isn't an element, a viewport that isn't a number JSON keeps, a value JSON can't write at all.
+    for (const state of [
+      { firstSteps: { hidden: true } },
+      { chatTextFiles: { c1: [{ id: 'f1', name: 'n', text: 1n }] } },
+      { pagePlaces: { home: { nodeId: 'n1' } } },
+      { viewport: Number.NaN },
+      { altReviews: [{ entryId: 'e1', assetId: 'a1', withId: 'w', review: [{ path: [], reason: 'missing', alt: '' }] }] },
+      { chatDrafts: { c1: 'Hi' }, extra: 1n }
+    ])
+      expect(refusal('project:saveLocalState', [state, 'w1'])).toMatchObject({ issues: [{ index: 0 }] });
+    // An argument its method needs is sent, even one whose check lets anything through.
+    expect(refusal('project:fontLibraryPreview', [])).toMatchObject({ issues: [{ index: 0, got: 'left out' }] });
+    // Numbers are finite, revisions whole, and a list has no holes.
+    expect(refusal('menu:popup', [{ x: Number.NaN, y: 0 }])).toMatchObject({ issues: [{ index: 0 }] });
+    expect(refusal('project:redo', [{ workspaceKey: 'w1', entryId: 'e', revision: 1.5 }])).toMatchObject({ issues: [{ index: 0 }] });
+    expect(refusal('project:downloadImages', ['w1', Array(1)])).toMatchObject({ issues: [{ index: 1 }] });
+    // An object read before anything else checks it is of its method's type: one form or the other, not both or neither.
+    for (const change of [{ add: 'marked', remove: 42 }, { add: 'a', remove: 'b' }, {}])
+      expect(refusal('project:changePackage', [change, 'w1'])).toMatchObject({ issues: [{ index: 0 }] });
+    expect(refusal('project:sendEndpointRequest', [{ method: 'GET', path: '/api/x', headers: [['X-Test']] }, 'w1'])).toMatchObject({
+      issues: [{ index: 0 }]
+    });
+    expect(refusal('projects:create', [{ name: 'Harbour', parentDir: '/sites', starter: 'blank' }])).toMatchObject({
+      issues: [{ index: 0 }]
+    });
+    expect(refusal('project:shopifyTest', [{ draft: {} }, 'w1'])).toMatchObject({ issues: [{ index: 0 }] });
+    const from = { kind: 'product', connectionId: 'c1', id: 'gid://shopify/Product/1', handle: 'mug' };
+    for (const path of [[], ['a', 1.5], ['a', -1]])
+      expect(
+        refusal('project:shopifyRemap', [{ connectionId: 'c1', place: { definitionId: 'card', path }, from, id: from.id }, 'w1'])
+      ).toMatchObject({ issues: [{ index: 0 }] });
+    expect(
+      checkIpcArgs('project:shopifyRemap', [
+        { connectionId: 'c1', place: { definitionId: 'card', path: ['product'] }, from, id: from.id },
+        'w1'
+      ])
+    ).toHaveLength(2);
+    expect(refusal('project:hostingSetWebServer', [{}])).toMatchObject({ issues: [{ index: 0 }] });
+    expect(refusal('project:apply', [{ operations: [], scope: { kind: 42 } }])).toMatchObject({ issues: [{ index: 0 }] });
+    expect(refusal('app:setSettings', [{ ai: { enabled: false, provider: 42 } }])).toMatchObject({ issues: [{ index: 0 }] });
+    for (const contextWindow of [1.5, 512, 2e7])
+      expect(refusal('app:setSettings', [{ ai: { enabled: false, local: { contextWindow } } }])).toMatchObject({
+        issues: [{ index: 0 }]
+      });
+    expect(refusal('project:keepDraftCopies', ['w1', 't', 1, [{}]])).toMatchObject({ issues: [{ index: 3 }] });
+    expect(refusal('app:setSettings', [{ ai: { enabled: false }, shortcuts: { askAi: 42 } }])).toMatchObject({ issues: [{ index: 0 }] });
+    // Every issue is named, not only the first.
+    expect(refusal('project:readCodeFile', [1, 2])).toMatchObject({ issues: [{ index: 0 }, { index: 1 }] });
+    // A channel that isn't one: refused as such.
+    expect(isIpcChannel('app:nope')).toBe(false);
+    expect(isIpcChannel('toString')).toBe(false);
+    expect(refusal('app:nope' as IpcChannel, [])).toMatchObject({ channel: 'app:nope', issues: [] });
+  });
+});
+
+describe('the main process’s end of a request (src/main/ipc-handle.ts)', () => {
+  it('answers a well-formed request with its handler, once the packs are verified', async () => {
+    const b = boundary();
+    const fn = vi.fn((dir: string, pinned: boolean) => ({ ok: true as const, dir, pinned }));
+    b.handle('projects:pinRecent', fn as never);
+    await expect(b.invoke('projects:pinRecent', '/sites/harbour', true)).resolves.toEqual({
+      ok: true,
+      dir: '/sites/harbour',
+      pinned: true
+    });
+    expect(fn).toHaveBeenCalledWith('/sites/harbour', true);
+    expect(b.waited).toEqual(['after']);
+    expect(b.traced).toEqual([expect.stringMatching(/^ipc: #1 projects:pinRecent asked$/), expect.stringMatching(/answered in/)]);
+  });
+
+  it('refuses a malformed request with an IpcPayloadError before its handler runs or it waits for the packs', async () => {
+    const b = boundary({ verified: false });
+    const fn = vi.fn(() => undefined);
+    b.handle('projects:removeRecent', fn);
+    const refused = b.invoke('projects:removeRecent', { dir: '/sites' });
+    await expect(refused).rejects.toBeInstanceOf(IpcPayloadError);
+    await expect(refused).rejects.toMatchObject({ code: 'invalid-payload', channel: 'projects:removeRecent' });
+    expect(fn).not.toHaveBeenCalled();
+    expect(b.waited).toEqual([]);
+    expect(b.traced).toEqual(['ipc: #1 projects:removeRecent asked', expect.stringContaining('#1 projects:removeRecent threw after')]);
+    // The boundary is still there for the next request: a refusal throws nothing more.
+    const ok = b.invoke('projects:removeRecent', '/sites/harbour');
+    b.release();
+    await expect(ok).resolves.toBeUndefined();
+    expect(fn).toHaveBeenCalledWith('/sites/harbour');
+  });
+
+  it('authorizes a request again once it has waited for the packs, refusing one whose sender changed meanwhile', async () => {
+    // The main process's own gate (src/main/packs/gate.ts), its verification held until the sender has changed.
+    let verified: () => void = () => undefined;
+    const gate = createPacksGate(() => new Promise<void>((resolve) => (verified = resolve)));
+    const listeners = new Map<string, Listener>();
+    const sender = { editor: true };
+    const handle = createHandle({
+      ipcMain: { handle: (channel: string, listener: Listener) => void listeners.set(channel, listener) } as never,
+      authorize: () => {
+        if (!sender.editor) throw new Error('Unauthorized frame');
+      },
+      after: (authorize, run) => gate.after(authorize, run),
+      trace: () => undefined,
+      traced: String,
+      quiet: new Set()
+    });
+    const fn = vi.fn(() => undefined);
+    handle('projects:removeRecent', fn);
+    const send = (dir: string) => listeners.get('projects:removeRecent')!({} as IpcMainInvokeEvent, dir);
+    const waiting = send('/sites/harbour');
+    sender.editor = false;
+    verified();
+    await expect(waiting).rejects.toThrow('Unauthorized frame');
+    expect(fn).not.toHaveBeenCalled();
+    // The editor's page again: answered at once, the packs being verified.
+    sender.editor = true;
+    expect(send('/sites/harbour')).toBeUndefined();
+    expect(fn).toHaveBeenCalledWith('/sites/harbour');
+  });
+
+  it('traces a refusal without the value refused', async () => {
+    const b = boundary();
+    b.handle('ai:setKey', vi.fn() as never);
+    await expect(b.invoke('ai:setKey', 'sk-live-secret', null)).rejects.toBeInstanceOf(IpcPayloadError);
+    expect(b.traced.join('\n')).toContain('ai:setKey threw');
+    expect(b.traced.join('\n')).not.toContain('sk-live-secret');
+  });
+
+  it('authorizes the sender before reading anything it sent', async () => {
+    const b = boundary({ authorized: false });
+    const fn = vi.fn(() => undefined);
+    b.handle('projects:removeRecent', fn);
+    await expect(b.invoke('projects:removeRecent', 42)).rejects.toThrow('Unauthorized sender');
+    expect(fn).not.toHaveBeenCalled();
+    expect(b.traced).toEqual([]);
+  });
+
+  it('answers an anytime request at once, and keeps quiet ones out of the trace', async () => {
+    const b = boundary({ verified: false });
+    b.handle('app:info', () => ({ version: '1', platform: 'darwin', dev: true }), { anytime: true });
+    await expect(b.invoke('app:info')).resolves.toEqual({ version: '1', platform: 'darwin', dev: true });
+    expect(b.waited).toEqual([]);
+    b.handle('live:presence', () => ({ ok: true }), { anytime: true });
+    await expect(b.invoke('live:presence', { workspaceKey: 'w', runId: 'r' }, {})).resolves.toEqual({ ok: true });
+    await expect(b.invoke('live:presence', 'w', {})).rejects.toBeInstanceOf(IpcPayloadError);
+    expect(b.traced.filter((t) => t.includes('live:presence'))).toEqual([]);
+  });
+});
+
+describe('the preload’s bridge, through to the main process (src/preload/bridge.ts)', () => {
+  it('calls the channel the contract names for each method, with what it was given', async () => {
+    const sent: unknown[][] = [];
+    const bridge = createBridge(async (channel, ...args) => void sent.push([channel, ...args]));
+    for (const [channel, { api }] of Object.entries(IPC)) {
+      const [namespace, method] = api.includes('.') ? api.split('.') : ['', api];
+      const methods = (namespace ? bridge.namespace(namespace as 'app') : bridge.top()) as Record<string, (...a: unknown[]) => unknown>;
+      expect(typeof methods[method], api).toBe('function');
+      await methods[method]('first', 2);
+      expect(sent.at(-1), api).toEqual([channel, 'first', 2]);
+    }
+    expect(sent).toHaveLength(Object.keys(IPC).length);
+  });
+
+  it('round-trips requests to their handlers, bytes and null included, and rejects a malformed one unanswered', async () => {
+    const b = boundary();
+    const chooser = vi.fn(async (title: string, defaultPath?: string) => (defaultPath ? `${defaultPath}/${title}` : null));
+    b.handle('dialogs:chooseFolder', chooser);
+    const staged = vi.fn((files: Array<{ type: string; bytes: Uint8Array }>) => ({
+      ok: true as const,
+      batch: files.map((f) => `${f.type}:${[...f.bytes].join(',')}`).join(';'),
+      count: files.length
+    }));
+    b.handle('project:stagePastedImages', staged as never);
+    const setKey = vi.fn(async (_p: string, key: string | null) => [{ id: 'anthropic' as const, hasKey: key !== null }]);
+    b.handle('ai:setKey', setKey as never);
+    const stop = vi.fn(async (runId: string) => ({ stopped: runId === 'run-1' }));
+    b.handle('ai:stop', stop);
+
+    const bridge = createBridge(b.invoke);
+    const dialogs = bridge.namespace('dialogs');
+    await expect(dialogs.chooseFolder('Sites', '/home')).resolves.toBe('/home/Sites');
+    await expect(dialogs.chooseFolder('Sites')).resolves.toBeNull();
+    await expect(
+      bridge.namespace('project').stagePastedImages([{ type: 'image/png', bytes: new Uint8Array([7, 9]) }])
+    ).resolves.toMatchObject({
+      batch: 'image/png:7,9'
+    });
+    await expect(bridge.namespace('ai').setKey('anthropic', null)).resolves.toEqual([{ id: 'anthropic', hasKey: false }]);
+    await expect(bridge.namespace('ai').stop('run-1')).resolves.toEqual({ stopped: true });
+    expect(chooser).toHaveBeenCalledTimes(2);
+
+    // What the type check can't see — a renderer bug, or a page that isn't the editor's — is refused unanswered.
+    const call = dialogs.chooseFolder as (...args: unknown[]) => Promise<unknown>;
+    await expect(call(42)).rejects.toMatchObject({ code: 'invalid-payload', issues: [{ index: 0, got: 'a number' }] });
+    await expect(call('Sites', '/home', 'extra')).rejects.toMatchObject({ issues: [{ index: 2, expects: 'left out' }] });
+    await expect((bridge.namespace('ai').stop as (...a: unknown[]) => Promise<unknown>)()).rejects.toBeInstanceOf(IpcPayloadError);
+    expect(chooser).toHaveBeenCalledTimes(2);
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+});

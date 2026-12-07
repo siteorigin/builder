@@ -15,12 +15,12 @@ import type {
   HistoryExpectation,
   ThemeOrigin
 } from '@shared/api';
-import type { ApplyResult, EditBatch, EditOperation } from '@shared/ops';
+import type { ApplyResult, EditBatch, EditOperation, ToolError } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { componentCopy, type ComponentCapture } from '../app-clipboard';
 import { findTheme } from '@catalogue/index';
 import { heldSummary } from '@shared/held';
-import { ProjectSession } from '../project/session';
+import { ProjectSession, operationsRefusal } from '../project/session';
 import type { CommitOptions } from '../project/session-types';
 import { written } from '../project/save-error';
 import type { AuthorSave } from '@agent/orchestrator';
@@ -96,7 +96,7 @@ export class EditingCoordinator {
     this.peers = peers;
   }
 
-  apply(batch: EditBatch, opts: { label?: string; coalesceKey?: string; steps?: string[]; opening?: string } = {}): Promise<ApplyResult> {
+  apply(batch: unknown, opts: { label?: string; coalesceKey?: string; steps?: string[]; opening?: string } = {}): Promise<ApplyResult> {
     if (!editBatch(batch)) return Promise.resolve(badBatch(this.context.session));
     const checked = editOptions(opts);
     if (!checked) return Promise.resolve(otherOpening(this.context.session));
@@ -198,7 +198,7 @@ export class EditingCoordinator {
    * save, and the request hears what it changed with the answer; one given before it refuses the save.
    */
   async saveWhileAsking(
-    batch: EditBatch,
+    batch: unknown,
     opts: { runId?: unknown; base?: unknown; label?: string; opening?: string } = {}
   ): Promise<ApplyResult> {
     if (!editBatch(batch)) return badBatch(this.context.session);
@@ -225,6 +225,14 @@ export class EditingCoordinator {
           recoverable: false
         }
       };
+    // One the session will refuse is refused before it is admitted, so an answer given meanwhile never waits for it:
+    // operations it can't read, or a field's earlier value missing for one of them (heldRefusal).
+    const refused: ToolError | null =
+      operationsRefusal(batch.operations) ??
+      (base.length === batch.operations.length
+        ? null
+        : { code: 'INVALID_ARGUMENT', message: 'Only a typed edit can be saved while the AI waits for your answer.', recoverable: false });
+    if (refused) return { ok: false, revision: session.revision, error: refused };
     const admitted = this.context.admitSave(runId);
     if (!admitted)
       return {

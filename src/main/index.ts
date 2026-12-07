@@ -33,7 +33,6 @@ import type {
   ExportNotesConsent,
   ImportChoices,
   InspectLayoutOptions,
-  LocalWorkspaceState,
   PostImportChoices,
   ProviderConnectResult,
   ProviderId,
@@ -41,6 +40,7 @@ import type {
   SourceSettingsDraft
 } from '@shared/api';
 import { POST_IMPORT_SETTING_KEYS } from '@shared/api';
+import type { ApplyResult } from '@shared/ops';
 import type { LibraryFontRef } from '@catalogue/font-library';
 import {
   PREVIEW_NODE_ID,
@@ -91,6 +91,7 @@ import { DEFAULT_WINDOW, opensMenuKey, popupPoint, titleBarOverlay, windowChrome
 import { buildDetailsText, buildLabel, buildVersion, type BuildStamp } from './build-info';
 import { captureMainErrors, createMainLog } from './main-log';
 import { startTrace, stopTrace, trace, traced, tracing } from './trace';
+import { createHandle } from './ipc-handle';
 import { writingMenuTemplate } from './writing-menu';
 import {
   credentialProtection,
@@ -117,6 +118,7 @@ import {
   removeRecent,
   setKey,
   settingsPatch,
+  askedShortcut,
   siteOriginOrigin,
   siteOriginSession,
   updateSettings,
@@ -1148,6 +1150,16 @@ controller.onSessionOpened = async (s) => {
 };
 /** A read-only project (newer format, or another app is editing it) refuses anything that writes to it. */
 const readOnlyReason = () => controller.session?.readOnly?.reason ?? null;
+/** The `code` of a hosting or Git answer refused because the project is read-only. */
+const READ_ONLY = { code: 'read-only' } as const;
+/**
+ * `change()`, unless the open project is read-only: then its refusal, the reason as its message, with `extra` beside it
+ * (the code or warnings its answer's type carries), before anything is asked of the controller.
+ */
+function unlessReadOnly<R, E extends object>(extra: E, change: () => R): R | ({ ok: false; message: string } & E) {
+  const message = readOnlyReason();
+  return message ? { ok: false, message, ...extra } : change();
+}
 
 /**
  * Send a request to the assistant: the author's from the editor, or a live-session collaborator's (`delegation`,
@@ -1306,44 +1318,25 @@ function isEditorUrl(url: string): boolean {
 }
 
 /**
- * Answer the editor's requests on `channel`. A request made while the theme packs are still being verified waits for
- * them and is authorized again; `anytime` is for the few that never reach a pack (the failure screens' Quit, build
- * details and links, and what Welcome shows: the recent projects, and the open project, of which there is none until a
- * request that waited has opened one), which answer at once, and also when verification failed.
+ * Answer the editor's requests on a channel of the IPC contract (ipc-handle.ts). A request made while the theme packs
+ * are still being verified waits for them and is authorized again; `anytime` is for the few that never reach a pack (the
+ * failure screens' Quit, build details and links, and what Welcome shows: the recent projects, and the open project, of
+ * which there is none until a request that waited has opened one), which answer at once, and also when verification
+ * failed.
  */
-function handle(channel: string, fn: (...args: never[]) => unknown, { anytime = false }: { anytime?: boolean } = {}) {
-  ipcMain.handle(channel, (event, ...args) => {
-    const authorize = () => {
-      if (!win || event.sender !== win.webContents) throw new Error('Unauthorized sender');
-      // Only the editor's main frame may use privileged IPC (never the preview iframe).
-      if (event.senderFrame !== win.webContents.mainFrame || !isEditorUrl(event.senderFrame.url)) throw new Error('Unauthorized frame');
-    };
-    authorize();
-    const run = () => (fn as (...a: unknown[]) => unknown)(...args);
-    // Each request and its answer are traced (trace.ts), so one that never answers shows as asked and nothing more.
-    const id = ++ipcAsked;
-    const asked = Date.now();
-    const quiet = QUIET_IPC.has(channel);
-    if (!quiet) trace('ipc', `#${id} ${channel} asked`);
-    let answer: unknown;
-    try {
-      answer = anytime ? run() : packs.after(authorize, run);
-    } catch (e) {
-      if (!quiet) trace('ipc', `#${id} ${channel} threw after ${Date.now() - asked}ms: ${traced(e)}`);
-      throw e;
-    }
-    if (!quiet)
-      void Promise.resolve(answer).then(
-        () => trace('ipc', `#${id} ${channel} answered in ${Date.now() - asked}ms`),
-        (e: unknown) => trace('ipc', `#${id} ${channel} failed after ${Date.now() - asked}ms: ${traced(e)}`)
-      );
-    return answer;
-  });
-}
-
-/** The requests made so often that tracing each would crowd out the steps around them. */
-const QUIET_IPC = new Set(['live:presence', 'remote:presence', 'live:cursor', 'remote:cursor', 'menu:popup']);
-let ipcAsked = 0;
+const handle = createHandle({
+  ipcMain,
+  authorize: (event) => {
+    if (!win || event.sender !== win.webContents) throw new Error('Unauthorized sender');
+    // Only the editor's main frame may use privileged IPC (never the preview iframe).
+    if (event.senderFrame !== win.webContents.mainFrame || !isEditorUrl(event.senderFrame.url)) throw new Error('Unauthorized frame');
+  },
+  after: (authorize, run) => packs.after(authorize, run),
+  trace,
+  traced,
+  // The requests made so often that tracing each would crowd out the steps around them.
+  quiet: new Set(['live:presence', 'remote:presence', 'live:cursor', 'remote:cursor', 'menu:popup'])
+});
 
 /** The window's pages and frames in the trace: their loads, failures, console output and crashes. */
 function traceWindow(self: BrowserWindow) {
@@ -1484,6 +1477,8 @@ function registerIpc() {
   });
   handle('app:setSettings', async (raw: unknown) => {
     const patch = settingsPatch(raw);
+    // A shortcut that will be refused is refused before anything under way is stopped for this change.
+    askedShortcut(patch);
     const before = (await loadSettings()).settings.ai;
     const aiBefore = aiFeaturesOn;
     // Turning AI features off (#3385) closes admission first, then ends whatever was under way: nothing more goes to
@@ -1759,7 +1754,7 @@ function registerIpc() {
   handle('edit:plainText', () => clipboard.readText());
   handle('edit:pasteAndMatchStyle', () => win?.webContents.pasteAndMatchStyle());
   // A request still running holds History, even once its changes are kept while it captures a review edition (#1984).
-  const aiHolds = (direction: 'undo' | 'redo') => ({
+  const aiHolds = (direction: 'undo' | 'redo'): ApplyResult => ({
     ok: false,
     revision: controller.session?.revision ?? 0,
     error: { code: 'BUSY' as const, message: `Stop the AI before ${direction === 'undo' ? 'undoing' : 'redoing'}.`, recoverable: true }
@@ -1776,7 +1771,7 @@ function registerIpc() {
       : undefined;
   };
   // What History showed for a press that waited behind another (#4058); one that cannot be read is refused.
-  const unreadStep = (direction: 'undo' | 'redo') => ({
+  const unreadStep = (direction: 'undo' | 'redo'): ApplyResult => ({
     ok: false,
     revision: controller.session?.revision ?? 0,
     error: { code: 'INVALID_ARGUMENT' as const, message: `Nothing to ${direction}.`, recoverable: false }
@@ -2219,21 +2214,21 @@ function registerIpc() {
   handle('project:exportSource', (format?: unknown, notes?: unknown, options?: unknown) => {
     const opts = sourceExportOptions(options);
     if (!opts) return { ok: false, message: BAD_SOURCE_EXPORT_OPTIONS, warnings: [] };
-    return readOnlyReason()
-      ? { ok: false, message: readOnlyReason(), warnings: [] }
-      : controller.exportSource(format === 'zip' ? 'zip' : 'folder', exportNotesConsent(notes), opts);
+    return unlessReadOnly({ warnings: [] }, () =>
+      controller.exportSource(format === 'zip' ? 'zip' : 'folder', exportNotesConsent(notes), opts)
+    );
   });
   handle('project:exportStatic', (format?: unknown, published?: unknown, id?: unknown, options?: unknown) =>
-    readOnlyReason()
-      ? { ok: false, message: readOnlyReason(), warnings: [] }
-      : controller.exportStatic(
-          format === 'zip' ? 'zip' : 'folder',
-          Array.isArray(published) ? published.filter((id): id is string => typeof id === 'string') : undefined,
-          typeof id === 'string' ? id : undefined,
-          {
-            cloudflarePages: !!options && typeof options === 'object' && (options as { cloudflarePages?: unknown }).cloudflarePages === true
-          }
-        )
+    unlessReadOnly({ warnings: [] }, () =>
+      controller.exportStatic(
+        format === 'zip' ? 'zip' : 'folder',
+        Array.isArray(published) ? published.filter((id): id is string => typeof id === 'string') : undefined,
+        typeof id === 'string' ? id : undefined,
+        {
+          cloudflarePages: !!options && typeof options === 'object' && (options as { cloudflarePages?: unknown }).cloudflarePages === true
+        }
+      )
+    )
   );
   // The author calls a website export off from its dialog (#1891): only the one asked for with that ID.
   handle('project:stopExport', (id: unknown) => controller.stopExport(id));
@@ -2255,87 +2250,61 @@ function registerIpc() {
   );
   handle('project:hostingBinding', (mode: unknown) => controller.hostingBinding(mode));
   handle('project:hostingSetBinding', (target: unknown, options?: unknown) =>
-    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetBinding(target, options)
+    unlessReadOnly(READ_ONLY, () => controller.hostingSetBinding(target, options))
   );
   handle('project:hostingProductionUrl', (bindingId: unknown) => controller.hostingProductionUrl(undefined, bindingId));
   handle('project:hostingVisitorAccess', (mode: unknown, bindingId: unknown) => controller.hostingVisitorAccess(mode, bindingId));
   // A web server folder (#2659): its password or key comes from the editor only here, and never goes back.
-  handle('project:hostingSetWebServer', (request: unknown) =>
-    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetWebServer(request)
-  );
+  handle('project:hostingSetWebServer', (request: unknown) => unlessReadOnly(READ_ONLY, () => controller.hostingSetWebServer(request)));
   // Its folders, to choose one (#2660): read-only on the server, but signed in with the password the editor gives.
   handle('project:hostingBrowseWebServer', (request: unknown) =>
-    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingBrowseWebServer(request)
+    unlessReadOnly(READ_ONLY, () => controller.hostingBrowseWebServer(request))
   );
   handle('project:hostingTrustServer', (bindingId: unknown, fingerprint: unknown) =>
-    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingTrustServer(bindingId, fingerprint)
+    unlessReadOnly(READ_ONLY, () => controller.hostingTrustServer(bindingId, fingerprint))
   );
   handle('project:hostingConfirmWebServerApp', (bindingId: unknown, setup: unknown) =>
-    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingConfirmWebServerApp(bindingId, setup)
+    unlessReadOnly(READ_ONLY, () => controller.hostingConfirmWebServerApp(bindingId, setup))
   );
   handle('project:hostingPublish', (request: unknown) =>
-    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason(), warnings: [] } : controller.hostingPublish(request)
+    unlessReadOnly({ ...READ_ONLY, warnings: [] }, () => controller.hostingPublish(request))
   );
   handle('project:hostingCancel', (id: unknown) => controller.hostingCancel(id));
-  handle('project:hostingDiscardPreview', (request: unknown) =>
-    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingDiscardPreview(request)
-  );
+  handle('project:hostingDiscardPreview', (request: unknown) => unlessReadOnly(READ_ONLY, () => controller.hostingDiscardPreview(request)));
   // A web server's Node.js app that didn't answer as the release published (#3340): restarted, and checked again.
   handle('project:hostingRestartApp', (request: unknown) =>
-    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason(), warnings: [] } : controller.hostingRestartApp(request)
+    unlessReadOnly({ ...READ_ONLY, warnings: [] }, () => controller.hostingRestartApp(request))
   );
   // A target's earlier deployments (#3880), and one put back live in place of what it serves: checked, and recorded.
   handle('project:hostingDeployments', (bindingId: unknown) => controller.hostingDeployments(bindingId));
   handle('project:hostingRollback', (request: unknown) =>
-    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason(), warnings: [] } : controller.hostingRollback(request)
+    unlessReadOnly({ ...READ_ONLY, warnings: [] }, () => controller.hostingRollback(request))
   );
   // What the target serves now (#2656), after an upload whose outcome was unknown: recorded when it is that publish.
-  handle('project:hostingCheckLive', (bindingId: unknown) =>
-    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingCheckLive(bindingId)
-  );
+  handle('project:hostingCheckLive', (bindingId: unknown) => unlessReadOnly(READ_ONLY, () => controller.hostingCheckLive(bindingId)));
   // Where the project published to from the folder it was in before (#2654), and the author's yes to keep publishing there.
   handle('project:publishingFormer', () => controller.publishingFormer());
-  handle('project:publishingAdopt', (request: unknown) =>
-    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.publishingAdopt(request)
-  );
+  handle('project:publishingAdopt', (request: unknown) => unlessReadOnly(READ_ONLY, () => controller.publishingAdopt(request)));
   // A full site's variables on its host (#2522): names and whether each is set, never a value, which goes one way only.
   handle('project:hostingEnv', (bindingId: unknown) => controller.hostingEnv(bindingId));
-  handle('project:hostingSetEnv', (request: unknown) =>
-    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetEnv(request)
-  );
-  handle('project:hostingRemoveEnv', (request: unknown) =>
-    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingRemoveEnv(request)
-  );
+  handle('project:hostingSetEnv', (request: unknown) => unlessReadOnly(READ_ONLY, () => controller.hostingSetEnv(request)));
+  handle('project:hostingRemoveEnv', (request: unknown) => unlessReadOnly(READ_ONLY, () => controller.hostingRemoveEnv(request)));
   // The author's own domains on the target (#2645): listed by anyone, changed only by the editor holding the project. A
   // check is a change too: Netlify adds a domain waiting for its TXT record again when it is asked after it.
   handle('project:hostingDomains', (bindingId: unknown) => controller.hostingDomains(bindingId));
   handle('project:hostingDnsManager', (names: unknown) => controller.hostingDnsManager(names));
-  handle('project:hostingAddDomain', (request: unknown) =>
-    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingAddDomain(request)
-  );
-  handle('project:hostingCheckDomain', (request: unknown) =>
-    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingCheckDomain(request)
-  );
+  handle('project:hostingAddDomain', (request: unknown) => unlessReadOnly(READ_ONLY, () => controller.hostingAddDomain(request)));
+  handle('project:hostingCheckDomain', (request: unknown) => unlessReadOnly(READ_ONLY, () => controller.hostingCheckDomain(request)));
   handle('project:hostingDomainDns', (request: unknown) => controller.hostingDomainDns(request));
-  handle('project:hostingRemoveDomain', (request: unknown) =>
-    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingRemoveDomain(request)
-  );
+  handle('project:hostingRemoveDomain', (request: unknown) => unlessReadOnly(READ_ONLY, () => controller.hostingRemoveDomain(request)));
   // Publishing to a Git repository over HTTPS (#2289). A token comes from the editor only to connect, and never goes back.
   // Checking only reads (the host's branches and the project's publications), so a project open read-only can be checked.
   handle('project:gitRemoteStatus', () => controller.gitRemoteStatus());
-  handle('project:gitRemoteConnect', (request: unknown) =>
-    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.gitRemoteConnect(request)
-  );
-  handle('project:gitRemoteDisconnect', () =>
-    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.gitRemoteDisconnect()
-  );
+  handle('project:gitRemoteConnect', (request: unknown) => unlessReadOnly(READ_ONLY, () => controller.gitRemoteConnect(request)));
+  handle('project:gitRemoteDisconnect', () => unlessReadOnly(READ_ONLY, () => controller.gitRemoteDisconnect()));
   handle('project:gitRemoteCheck', (bindingId: unknown) => controller.gitRemoteCheck(bindingId));
-  handle('project:gitRemotePublish', (request: unknown) =>
-    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.gitRemotePublish(request)
-  );
-  handle('project:gitRemotePull', (request: unknown) =>
-    readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.gitRemotePull(request)
-  );
+  handle('project:gitRemotePublish', (request: unknown) => unlessReadOnly(READ_ONLY, () => controller.gitRemotePublish(request)));
+  handle('project:gitRemotePull', (request: unknown) => unlessReadOnly(READ_ONLY, () => controller.gitRemotePull(request)));
   handle('project:gitRemoteCancel', () => controller.gitRemoteCancel());
   // Who the user publishes as (#2662): kept in the app's settings for every project, so a project open read-only can show it too.
   handle('project:gitPublicationAuthor', () => controller.gitPublicationAuthor());
@@ -2348,7 +2317,8 @@ function registerIpc() {
   // saving one as its offline sheet only reads the project.
   handle('project:reviewEditions', () => controller.reviewEditions());
   handle('project:captureReviewEdition', (request: unknown) => {
-    if (readOnlyReason()) return { ok: false, message: readOnlyReason() };
+    const reason = readOnlyReason();
+    if (reason) return { ok: false, message: reason };
     const r =
       request && typeof request === 'object'
         ? (request as {
@@ -2374,7 +2344,7 @@ function registerIpc() {
   handle('project:stopReviewCapture', (id: unknown) => controller.stopReviewCapture(id));
   handle('project:exportReviewSheet', (editionId: unknown) => controller.exportReviewSheet(editionId));
   handle('project:deleteReviewEdition', (editionId: unknown, opening: unknown) =>
-    readOnlyReason() ? { ok: false, message: readOnlyReason() } : controller.deleteReviewEdition(editionId, opening)
+    unlessReadOnly({}, () => controller.deleteReviewEdition(editionId, opening))
   );
   handle('project:retryPreview', (attempt?: unknown) => controller.retryPreview(attempt));
   handle('project:prepareComponentPreview', (spec: unknown) => controller.prepareComponentPreview(spec));
@@ -2436,7 +2406,7 @@ function registerIpc() {
   handle('project:unlock', () => controller.unlock());
   handle('project:setEditingMode', (opening: unknown, mode: unknown) => controller.setEditingMode(opening, mode));
   handle('project:setPublishPostsLive', (opening: unknown, on: unknown) => controller.setPublishPostsLive(opening, on));
-  handle('project:saveLocalState', (s: LocalWorkspaceState, key: string) => controller.saveLocalState(s, String(key ?? '')));
+  handle('project:saveLocalState', (s, key) => controller.saveLocalState(s, key));
   handle('project:keptDrafts', (opening: unknown) => controller.keptDraftsOf(opening));
   handle('project:keepDraft', (opening: unknown, draft: unknown) => controller.keepDraft(opening, draft));
   handle('project:dropDraft', (opening: unknown, id: unknown, upTo: unknown) => controller.dropDraft(opening, id, upTo));
@@ -2825,7 +2795,7 @@ function registerIpc() {
     sendAi(text, ctx, typeof conversationId === 'string' ? conversationId : undefined, recipient)
   );
   // With a request ID, stop exactly that request and answer once it has ended and its changes are rolled back.
-  handle('ai:stop', (runId?: unknown) => (typeof runId === 'string' ? orchestrator.stopRun(runId) : orchestrator.stop()));
+  handle('ai:stop', (runId) => orchestrator.stopRun(runId));
   handle('ai:answer', (runId: string, questionId: string, answer: string | { assetId: string }) =>
     orchestrator.answer(runId, questionId, answer)
   );

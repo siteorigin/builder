@@ -78,9 +78,12 @@ export async function launch(WORK, env = {}, { viewport = { width: 1440, height:
   return { app, win, errors };
 }
 
-/** Create a project through the same IPC call the New project dialog uses, and wait for its preview. */
+/**
+ * Create a project through the same IPC call the New project dialog uses, and wait for its preview. Without sample
+ * pictures unless `opts` asks for them: the call takes the choice as the dialog makes it.
+ */
 export async function createProject(win, opts) {
-  const res = await win.evaluate((o) => window.builder.projects.create(o), opts);
+  const res = await win.evaluate((o) => window.builder.projects.create(o), { sampleImages: false, ...opts });
   if (!res.ok) throw new Error(`Project creation failed: ${res.message ?? JSON.stringify(res)}`);
   await win.waitForSelector('.editor');
   const frame = win.frameLocator('.frame-box iframe');

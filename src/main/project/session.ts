@@ -77,7 +77,7 @@ import {
   stateToAuthoredSources,
   stateToDocs
 } from './documents';
-import { perf, timed } from '../perf';
+import { perf, perfNow, timed } from '../perf';
 import { svelteCompiler } from '../lazy-packages';
 import { checkHeld, readFields, sameValue } from '@shared/held';
 import { archiveCloudCopy, cloudCopyFiles, comparedDigest, comparedText } from './cloud-copies';
@@ -909,7 +909,12 @@ export class ProjectSession extends EventEmitter {
     await s.loadSavedCopies();
     const local = await readIfExists(s.local('state.json'));
     // The later of the two records: a save that records History records its revision there instead (HistoryFile.revision).
-    s.revision = Math.max(local ? (JSON.parse(local).revision ?? 0) : s.revision, historyRevision(historyFile));
+    // One recorded that isn't a whole number is none, as a reload takes it: the editor sends it back with each edit.
+    const recorded: unknown = local ? JSON.parse(local).revision : s.revision;
+    s.revision = Math.max(
+      Number.isSafeInteger(recorded) && (recorded as number) >= 0 ? (recorded as number) : 0,
+      historyRevision(historyFile)
+    );
     s.savedRevision = s.revision;
     return s;
   }
@@ -959,7 +964,12 @@ export class ProjectSession extends EventEmitter {
       s.manifestRead = { text: manifest.text, stamp: stampOf(manifest.st) };
     const local = await readIfExists(s.local('state.json'));
     // The later of the two records: a save that records History records its revision there instead (HistoryFile.revision).
-    s.revision = Math.max(local ? (JSON.parse(local).revision ?? 0) : s.revision, historyRevision(historyFile));
+    // One recorded that isn't a whole number is none, as a reload takes it: the editor sends it back with each edit.
+    const recorded: unknown = local ? JSON.parse(local).revision : s.revision;
+    s.revision = Math.max(
+      Number.isSafeInteger(recorded) && (recorded as number) >= 0 ? (recorded as number) : 0,
+      historyRevision(historyFile)
+    );
     s.savedRevision = s.revision;
     loading();
     // Validate the final state (after any rollback) before generating anything from it.
@@ -1863,6 +1873,27 @@ export class ProjectSession extends EventEmitter {
   ): Promise<ApplyResult> {
     // A form routing grant is good for one call at most, whichever way it goes, even one that never gets its turn.
     const routingGrant = opts.formRouting ? this.routingGrants.take(opts.formRouting) : null;
+    // A batch the engine can't read is refused at once (#4566): it never waits its turn, or takes the project's files
+    // from another instance that holds them. Operations that cannot be written as JSON (a cycle, a BigInt) could never
+    // be saved, and are refused before anything reads them.
+    const checking = perf.on ? perfNow() : 0;
+    let fingerprint: string;
+    try {
+      fingerprint = sha(JSON.stringify(batch.operations));
+    } catch {
+      return Promise.resolve({
+        ok: false,
+        revision: this.revision,
+        error: { code: 'INVALID_ARGUMENT', message: 'That change could not be read, so nothing was saved.', recoverable: false }
+      });
+    }
+    const decoding = perf.span('session.validateOperations', { operations: batch.operations.length });
+    const read = readOperations(batch.operations);
+    decoding();
+    if (!read.ok) return Promise.resolve({ ok: false, revision: this.revision, error: read.error });
+    const ops = read.ops;
+    // Reading it is the edit's own work too, though done before it waits (edits.queueWait).
+    const checkMs = perf.on ? perfNow() - checking : 0;
     // An edit's own work, once it is its turn (src/shared/perf.ts): the wait for that is the rest of controller.apply.
     return this.serialize(
       timed(
@@ -1870,17 +1901,6 @@ export class ProjectSession extends EventEmitter {
         async (): Promise<ApplyResult> => {
           const refused = opts.guard?.(null);
           if (refused) return { ok: false, revision: this.revision, error: refused };
-          // Operations that cannot be written as JSON (a cycle, a BigInt) could never be saved: refused before anything reads them.
-          let fingerprint: string;
-          try {
-            fingerprint = sha(JSON.stringify(batch.operations));
-          } catch {
-            return {
-              ok: false,
-              revision: this.revision,
-              error: { code: 'INVALID_ARGUMENT', message: 'That change could not be read, so nothing was saved.', recoverable: false }
-            };
-          }
           if (opts.idempotencyKey && this.idempotency.has(opts.idempotencyKey)) {
             const prior = this.idempotency.get(opts.idempotencyKey)!;
             if (prior.fingerprint === fingerprint) return prior.result;
@@ -1921,27 +1941,6 @@ export class ProjectSession extends EventEmitter {
             };
           const blocked = await this.writeBlocked();
           if (blocked) return blocked;
-          const ops = [];
-          const decoding = perf.span('session.validateOperations', { operations: batch.operations.length });
-          for (const raw of batch.operations) {
-            const v = validateOperation(raw);
-            // A source's settings may hold the very credential they should only name: the problem is said in fixed words.
-            const settings = (raw as { type?: unknown })?.type === 'source.upsert';
-            if (!v.ok)
-              return {
-                ok: false,
-                revision: this.revision,
-                error: {
-                  code: 'INVALID_ARGUMENT',
-                  message: settings
-                    ? 'A source’s settings are not valid: name each credential it signs in with as { "$secret": "<name>" }, never its value.'
-                    : v.message,
-                  recoverable: true
-                }
-              };
-            ops.push(v.op);
-          }
-          decoding();
           // Content mode (#2403) lets through only the site's content, from every way into the project. A sync writes its
           // collection's entries alone (sourceSyncRefusal), which is content.
           const protectedDesign = opts.sourceSync ? null : contentModeRefusal(this.state, ops);
@@ -2724,7 +2723,7 @@ export class ProjectSession extends EventEmitter {
           if (opts.idempotencyKey) this.idempotency.set(opts.idempotencyKey, { fingerprint, result });
           return result;
         },
-        (r) => ({ ok: r?.ok ?? false, revision: this.revision })
+        (r) => ({ ok: r?.ok ?? false, revision: this.revision, checkMs })
       )
     );
   }
@@ -3673,6 +3672,47 @@ function usableHistory(file: HistoryFile | null): HistoryFile {
 }
 
 /** What opening a project says of the cloud drives' conflict copies it found beside its documents (#3836). */
+/**
+ * A batch's operations as the engine reads them, or why it refuses one: the same for every way into the project, and
+ * asked of a batch before anything waits on it (#4566) as well as when it is applied.
+ */
+export function readOperations(operations: readonly unknown[]): { ok: true; ops: EditOperation[] } | { ok: false; error: ToolError } {
+  const ops: EditOperation[] = [];
+  for (const raw of operations) {
+    const v = validateOperation(raw);
+    // A source's settings may hold the very credential they should only name: the problem is said in fixed words.
+    const settings = (raw as { type?: unknown })?.type === 'source.upsert';
+    if (!v.ok)
+      return {
+        ok: false,
+        error: {
+          code: 'INVALID_ARGUMENT',
+          message: settings
+            ? 'A source’s settings are not valid: name each credential it signs in with as { "$secret": "<name>" }, never its value.'
+            : v.message,
+          recoverable: true
+        }
+      };
+    ops.push(v.op);
+  }
+  return { ok: true, ops };
+}
+
+/**
+ * Why the session would refuse a batch of `operations` whatever the project holds (they can't be written as JSON, or
+ * one isn't an operation), or null: for a way into the project that has work to do before it applies the batch, such as
+ * holding an AI request's answer for it or writing the pictures it shows (#4566).
+ */
+export function operationsRefusal(operations: readonly unknown[]): ToolError | null {
+  try {
+    JSON.stringify(operations);
+  } catch {
+    return { code: 'INVALID_ARGUMENT', message: 'That change could not be read, so nothing was saved.', recoverable: false };
+  }
+  const read = readOperations(operations);
+  return read.ok ? null : read.error;
+}
+
 export function cloudCopiesNote(count: number): string {
   return `A cloud drive kept ${count === 1 ? 'a second copy of a file' : `second copies of ${count} files`} in this project. It opened with the originals, and the ${count === 1 ? 'copy is' : 'copies are'} still there: compare and choose in Project health.`;
 }

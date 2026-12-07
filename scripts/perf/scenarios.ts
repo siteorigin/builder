@@ -1141,17 +1141,18 @@ export const edits: Scenario = {
     const target = outMain?.attrs?.revision;
     if (outMain && typeof target !== 'number') m.need('edits.outside (with the revision the edits left)', undefined);
     // Each edit by the revision it made: the edits made the EDITS revisions up to the one the outside mark names.
-    const applies: Array<{ whole: number; own: number }> = [];
+    const applies: Array<{ whole: number; own: number; check: number }> = [];
     if (typeof target === 'number')
       for (let rev = target - EDITS + 1; rev <= target; rev++) {
         const made = (r: PerfRecord) => r.proc === 'main' && r.attrs?.revision === rev && r.attrs?.ok === true;
         const whole = m.need(`controller.apply (revision ${rev})`, trace.first('controller.apply', made, from, to));
         const own = m.need(`session.apply (revision ${rev})`, trace.first('session.apply', made, from, to));
-        if (whole && own) applies.push({ whole: whole.ms ?? NaN, own: own.ms ?? NaN });
+        // Reading the batch, done before it waits, is its own work too (session.apply's checkMs).
+        if (whole && own) applies.push({ whole: whole.ms ?? NaN, own: own.ms ?? NaN, check: Number(own.attrs?.checkMs ?? 0) });
       }
     if (applies.length === EDITS) {
-      // An edit's wait for its turn: its time in the main process less its own work once its turn came.
-      const waits = applies.map((a) => a.whole - a.own);
+      // An edit's wait for its turn: its time in the main process less its own work, before it waited and once its turn came.
+      const waits = applies.map((a) => a.whole - a.check - a.own);
       m.ms('edits.queueWait', median(waits.slice(1)));
       m.ms(
         'edits.queueWaitTotal',
