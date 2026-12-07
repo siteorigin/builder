@@ -381,7 +381,7 @@ async function readSiteItems(open: () => DumpFiles, options: DumpSiteOptions): P
 
 /** readDumpSite's second read: the site, of the items its first kept. */
 async function readSiteRows(open: () => DumpFiles, { kept, any }: SiteItems, options: DumpSiteOptions): Promise<WordPressSite> {
-  const { addresses, network } = options;
+  const { addresses, active, network } = options;
   // A network's site shares the network's users, under its base prefix (#3710).
   await readFiles(open(), {
     tables: TABLES,
