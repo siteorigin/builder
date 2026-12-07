@@ -326,14 +326,15 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     await page.setViewportSize({ width: 1440, height: 800 });
     expect(await checked()).toBe('Edit');
     await radio('Preview').click();
-    expect(await store()).toMatchObject({ leftTab: 'layers', mode: 'preview' });
+    // Preview puts the sidebar away for the canvas, and Edit gives it back (#4051).
+    expect(await store()).toMatchObject({ leftTab: null, mode: 'preview' });
     expect(await checked()).toBe('Preview');
     // One radio group: one tab stop, and the arrow keys step between the two and wrap.
     await radio('Preview').focus();
     await page.keyboard.press('ArrowRight');
     expect(await store()).toMatchObject({ leftTab: 'layers', mode: 'edit' });
     await page.keyboard.press('ArrowLeft');
-    expect(await store()).toMatchObject({ leftTab: 'layers', mode: 'preview' });
+    expect(await store()).toMatchObject({ leftTab: null, mode: 'preview' });
     for (const role of ['collaborator', 'copy-editor', 'viewer'] as const) {
       await guest(role);
       for (const width of [1600, 1200, 1000]) {

@@ -28,11 +28,20 @@ export type PreviewPanelState = Parameters<typeof activeWorkspace>[0] & {
   aiOpen: boolean;
   dockSteppedAside: boolean;
   runStatus: string | null;
+  /** A collaborator's own request to the host's AI (#769), as the live session mirrors it. */
+  remoteAi: { activeRunId?: string | null; turns: readonly { runId?: string; result?: unknown }[] } | null;
   previewPanels: PreviewPanels | null;
 };
 
+/** Whether a request to the AI runs or waits on an answer: this computer's, or a collaborator's own to the host's AI. */
+const aiBusy = (s: Pick<PreviewPanelState, 'runStatus' | 'remoteAi'>): boolean => {
+  if (s.runStatus) return true;
+  const ai = s.remoteAi;
+  return !!ai?.activeRunId && !ai.turns.find((t) => t.runId === ai.activeRunId)?.result;
+};
+
 /** Whether the site's Preview shows on the canvas: not Component Studio's, and not under the SEO view, Site settings or the writer. */
-export const sitePreviewShown = (s: Omit<PreviewPanelState, 'previewPanels'>): boolean =>
+export const sitePreviewShown = (s: Omit<PreviewPanelState, 'previewPanels' | 'remoteAi'>): boolean =>
   s.screen === 'editor' && !!s.snapshot && s.mode === 'preview' && !s.definitionMode?.studio && !canvasCovered(activeWorkspace(s));
 
 /** The sidebar's list as the author last chose it: while Preview has it put away, the one it put away. */
@@ -42,12 +51,13 @@ export const chosenLeftTab = (s: Pick<PreviewPanelState, 'leftTab' | 'previewPan
 /**
  * The update `p` made to `before`, with site Preview's panels put away as it shows and given back as it ends. `fresh`:
  * a project opening, which starts with none put away. `layout`: a move the window's room makes, which is no choice of
- * the author's. `compact`: the window holds one side panel.
+ * the author's. `compact`: the window holds one side panel. `named`: the sides the caller's own update named, before
+ * the store added its own moves to it (the dock given back as a workspace is left, #2899), which are no choice either.
  */
 export function previewPutsPanelsAway<P extends Partial<PreviewPanelState>>(
   before: PreviewPanelState,
   p: P,
-  o: { fresh: boolean; layout: boolean; compact: boolean }
+  o: { fresh: boolean; layout: boolean; compact: boolean; named: { left: boolean; right: boolean } }
 ): P & Partial<PreviewPanelState> {
   const at = <K extends keyof PreviewPanelState>(k: K): PreviewPanelState[K] =>
     k in p ? (p as Partial<PreviewPanelState>)[k]! : before[k];
@@ -62,12 +72,12 @@ export function previewPutsPanelsAway<P extends Partial<PreviewPanelState>>(
     leftTab: at('leftTab'),
     dockOpen: at('dockOpen'),
     aiOpen: at('aiOpen'),
-    dockSteppedAside: at('dockSteppedAside'),
-    runStatus: at('runStatus')
+    runStatus: at('runStatus'),
+    remoteAi: at('remoteAi')
   };
   const shown = sitePreviewShown(after);
   const opening = after.snapshot?.workspaceKey;
-  const named = { left: 'leftTab' in p && !o.layout, right: ('dockOpen' in p || 'aiOpen' in p) && !o.layout };
+  const named = { left: o.named.left && !o.layout, right: o.named.right && !o.layout };
   // Another project, or this one opened again, starts from its own panels: nothing is owed from the last.
   const was = o.fresh || before.previewPanels?.opening !== opening ? null : before.previewPanels;
   if (!was) {
@@ -75,7 +85,7 @@ export function previewPutsPanelsAway<P extends Partial<PreviewPanelState>>(
     if (!shown || !opening) return dropped;
     const right = after.aiOpen ? 'ai' : after.dockOpen ? 'dock' : null;
     // A request running, or waiting on an answer, keeps the AI column it shows in.
-    const aiStays = right === 'ai' && !!after.runStatus;
+    const aiStays = right === 'ai' && aiBusy(after);
     return {
       ...dropped,
       previewPanels: { opening, leftTab: after.leftTab, right, chose: named },
@@ -84,10 +94,20 @@ export function previewPutsPanelsAway<P extends Partial<PreviewPanelState>>(
     };
   }
   const chose = { left: was.chose.left || named.left, right: was.chose.right || named.right };
-  if (shown) return chose.left === was.chose.left && chose.right === was.chose.right ? p : { ...p, previewPanels: { ...was, chose } };
-  // Leaving: each side the author left alone comes back as it was.
+  if (shown) {
+    const record = chose.left === was.chose.left && chose.right === was.chose.right ? p : { ...p, previewPanels: { ...was, chose } };
+    // A request starting (or a collaborator's reaching this window) while the AI column it was asked in is put away
+    // brings the column back, for as long as Preview lasts: it is not the author's choice.
+    if (!chose.right && was.right === 'ai' && !after.aiOpen && aiBusy(after) && !aiBusy(before)) return { ...record, aiOpen: true };
+    return record;
+  }
+  // Leaving: each side the author left alone comes back as it was. In a one-panel window (#3008), a side the author
+  // chose while previewing keeps the room, and the right side's panel comes back before the sidebar, as when the window
+  // narrowed: the sidebar's list is still the author's (it is not saved away), for a wider window.
   const back: Partial<PreviewPanelState> = { previewPanels: null };
-  if (!chose.right) {
+  const leftShown = chose.left ? !!after.leftTab : !!was.leftTab;
+  const restoreRight = !chose.right && !(o.compact && chose.left && leftShown);
+  if (restoreRight) {
     if (canvasCovered(activeWorkspace(after))) {
       // Back to the writer (or under the SEO view or Site settings), which the dock steps aside for (#2899): it is owed
       // for when they are left, as it was before the post's preview.
@@ -99,8 +119,7 @@ export function previewPutsPanelsAway<P extends Partial<PreviewPanelState>>(
       back.aiOpen = was.right === 'ai';
     }
   }
-  // In a one-panel window the right side's panel shown now keeps the room (#3008): the sidebar is not brought over it.
-  const rightShown = 'dockOpen' in back ? back.dockOpen || back.aiOpen : after.dockOpen || after.aiOpen;
-  if (!chose.left && !(o.compact && rightShown && was.leftTab)) back.leftTab = was.leftTab;
+  const rightShown = restoreRight ? !!(back.dockOpen || back.aiOpen) : !!(after.dockOpen || after.aiOpen);
+  if (!chose.left && !(o.compact && rightShown)) back.leftTab = was.leftTab;
   return { ...p, ...back };
 }

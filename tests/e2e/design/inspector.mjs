@@ -198,6 +198,8 @@ await clearSelection();
 
 // ---- Preview mode, nothing selected ----
 await win.getByRole('radio', { name: 'Preview' }).first().click();
+// Preview puts the side panels away for the canvas (#4051): the Inspector shows again from its rail.
+await win.locator('.rail-right [data-rail="inspect"]').click();
 await pause(600);
 await shot('page-preview', '.insp-head', LIGHT);
 await win.getByRole('radio', { name: 'Edit' }).first().click();

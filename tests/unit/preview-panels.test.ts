@@ -20,7 +20,10 @@ vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 0));
 
 type Store = { getState: () => Record<string, any>; setState: (p: Record<string, unknown>) => void };
 const load = (path: string) => import(/* @vite-ignore */ path);
-const store = (await load('../../src/renderer/src/store')) as Store & { layoutChange: (p: Record<string, unknown>) => void };
+const store = (await load('../../src/renderer/src/store')) as Store & {
+  layoutChange: (p: Record<string, unknown>) => void;
+  leaveSeoView: () => void;
+};
 const actions = (await load('../../src/renderer/src/lib/actions')) as {
   openComponentStudio: (id: string) => boolean;
   setMode: (mode: 'edit' | 'preview') => void;
@@ -55,6 +58,7 @@ beforeEach(() => {
     dockOpen: true,
     aiOpen: false,
     runStatus: null,
+    remoteAi: null,
     post: null,
     postView: 'write',
     selection: null,
@@ -128,6 +132,69 @@ describe('site Preview and the editor panels', () => {
     store.setState({ leftTab: null, dockOpen: true });
     actions.setMode('preview');
     expect(panels()).toEqual({ leftTab: null, dockOpen: false, aiOpen: false });
+    actions.setMode('edit');
+    expect(panels()).toEqual({ leftTab: null, dockOpen: true, aiOpen: false });
+  });
+
+  it('keeps the AI column for a request still running, or a collaborator’s own request', () => {
+    store.setState({ aiOpen: true, dockOpen: false, runStatus: 'running' });
+    actions.setMode('preview');
+    expect(panels()).toEqual({ leftTab: null, dockOpen: false, aiOpen: true });
+    actions.setMode('edit');
+    store.setState({ runStatus: null, remoteAi: { activeRunId: 'r1', turns: [{ runId: 'r1' }] } });
+    actions.setMode('preview');
+    expect(panels()).toEqual({ leftTab: null, dockOpen: false, aiOpen: true });
+  });
+
+  it('brings the AI column back when a request it was asked in starts during Preview, and keeps an empty side empty', () => {
+    store.setState({ aiOpen: true, dockOpen: false });
+    actions.setMode('preview');
+    expect(store.getState().aiOpen).toBe(false);
+    store.setState({ runStatus: 'preparing' });
+    expect(panels()).toEqual({ leftTab: null, dockOpen: false, aiOpen: true });
+    store.setState({ runStatus: null });
+    actions.setMode('edit');
+    expect(panels()).toEqual({ leftTab: 'layers', dockOpen: false, aiOpen: true });
+
+    store.setState({ aiOpen: false, dockOpen: false });
+    actions.setMode('preview');
+    store.setState({ runStatus: 'preparing' });
+    expect(store.getState().aiOpen).toBe(false);
+    store.setState({ runStatus: null });
+    actions.setMode('edit');
+    expect(panels()).toEqual({ leftTab: 'layers', dockOpen: false, aiOpen: false });
+  });
+
+  it('takes the AI column chosen on its rail while previewing as the right side’s choice', () => {
+    actions.setMode('preview');
+    store.setState({ aiOpen: true });
+    actions.setMode('edit');
+    expect(panels()).toEqual({ leftTab: 'layers', dockOpen: false, aiOpen: true });
+  });
+
+  it('takes no dock the store gives back as the SEO view closes for the author’s choice, and Edit restores the list', () => {
+    actions.setMode('preview');
+    store.setState({ leftTab: 'seo' });
+    expect(store.getState().workspace).toBe('seo');
+    store.leaveSeoView();
+    // Back on the preview: the list the SEO view replaced is the one the author had, and the dock stays put away.
+    expect(panels()).toEqual({ leftTab: 'layers', dockOpen: false, aiOpen: false });
+    actions.setMode('edit');
+    expect(panels()).toEqual({ leftTab: 'layers', dockOpen: true, aiOpen: false });
+  });
+
+  it('keeps the list the author opened in a one-panel window, rather than the right panel it would take the room of', () => {
+    win.innerWidth = 900;
+    store.setState({ leftTab: null, dockOpen: true });
+    actions.setMode('preview');
+    store.setState({ leftTab: 'layers' });
+    actions.setMode('edit');
+    expect(panels()).toEqual({ leftTab: 'layers', dockOpen: false, aiOpen: false });
+  });
+
+  it('gives the right side back first when both were put away and the window has room for one', () => {
+    actions.setMode('preview');
+    win.innerWidth = 900;
     actions.setMode('edit');
     expect(panels()).toEqual({ leftTab: null, dockOpen: true, aiOpen: false });
   });

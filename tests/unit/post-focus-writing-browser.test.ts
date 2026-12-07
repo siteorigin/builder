@@ -397,12 +397,12 @@ describe.skipIf(!browserInstalled)('focus writing mode in the article writer (#3
     await expect.poll(() => page!.locator('.post-writer-holder .post-title-input').inputValue()).toBe('Winter hours');
     expect(await layout()).toMatchObject({ leftRail: true, rightRail: true, sidebar: true, ai: true });
     expect(await toggle().getAttribute('aria-pressed')).toBe('false');
-    // Its preview on the canvas: the writer goes, the panels show as they were.
+    // Its preview on the canvas: the writer goes, and Preview puts the side panels away for the canvas (#4051).
     await toggle().click();
     expect(await focusing()).toBe(true);
     await set({ postView: 'preview', mode: 'preview' });
     await expect.poll(focusing).toBe(false);
-    expect(await store()).toEqual(panels);
+    expect(await store()).toEqual({ ...panels, leftTab: null, dockOpen: false, aiOpen: false });
     expect(await inPage<boolean>(`return document.querySelector('.post-writer-holder').hidden;`)).toBe(true);
     expect(await inPage<boolean>(`return document.querySelector('.workspace').classList.contains('focus-writing');`)).toBe(false);
   });

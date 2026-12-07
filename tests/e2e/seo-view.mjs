@@ -1364,12 +1364,19 @@ await win.keyboard.press('Escape');
 await cmdk.waitFor({ state: 'detached' });
 // Left alone, the writer's Preview in site previews the post once the writer has saved it, with the canvas's controls.
 await win.getByRole('button', { name: 'Preview in site' }).click();
-await eventually(async () => assert.equal(await win.locator('.posts-previewing').isVisible(), true, 'the post is previewed'));
+// Preview puts the sidebar away for the canvas (#4051): the Previewing bar has the way back to writing.
+await eventually(async () =>
+  assert.equal(
+    await win.locator('.preview-pill').getByRole('button', { name: 'Back to writing' }).isVisible(),
+    true,
+    'the post is previewed'
+  )
+);
 await eventually(async () =>
   assert.deepEqual(await canvasControls(), { mode: 1, presets: 1, width: 1, zoom: 1 }, 'the canvas’s controls are back for the preview')
 );
 assert.equal(await modeButton('Preview').getAttribute('aria-checked'), 'true');
-await win.locator('.posts-previewing').getByRole('button', { name: 'Back to writing' }).click();
+await win.locator('.preview-pill').getByRole('button', { name: 'Back to writing' }).click();
 await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), true, 'back in the writer'));
 // Now both in one task, so the view opens while the writer's save for the preview is still on its way.
 const writingAtClick = await win.evaluate(() => {

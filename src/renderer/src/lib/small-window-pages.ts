@@ -20,7 +20,8 @@ export function keepingPages(move: () => void) {
 export function followSmallWindowEdits(): () => void {
   let userReopened = false;
   return useStore.subscribe((s, prev) => {
-    if (s.leftTab && !prev.leftTab) userReopened = true;
+    // The list site Preview gives back as it ends (#4051) is not one reopened.
+    if (s.leftTab && !prev.leftTab && !(prev.previewPanels && !s.previewPanels)) userReopened = true;
     if (!held && !userReopened && s.selection && !prev.selection && s.leftTab === 'pages' && window.innerWidth < 1360)
       setState({ leftTab: null });
   });
