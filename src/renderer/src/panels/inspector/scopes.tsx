@@ -19,7 +19,7 @@ import { Tooltip } from '../../components/Tooltip';
 import { useMenu } from '../../components/ui';
 import { StyleControls } from '../StyleControls';
 import type { SharedReach } from '../../lib/component-reach';
-import { shellReach, shellPageNames, ownerLabel } from '@shared/model';
+import { shellReach, shellPageNames, sharedPagesPhrase, ownerLabel } from '@shared/model';
 import { planLayers, groupCount, followChange } from '../../lib/actions';
 import { siteLanguage, collectionLanguage, pageLanguage, languageKey } from '@shared/languages';
 import { LEVEL, Scope, Section, type Tokens } from './chrome';
@@ -145,11 +145,6 @@ function ShellLanguageAction({
       )}
     </div>
   );
-}
-
-/** The pages a shared part reaches, as the Inspector's note says them: "the 1 page that uses it", "all 4 pages that use it". */
-export function sharedPagesPhrase(n: number): string {
-  return n === 1 ? 'the 1 page that uses it' : `all ${n} pages that use it`;
 }
 
 /**

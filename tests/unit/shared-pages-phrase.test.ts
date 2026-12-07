@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sharedPagesPhrase } from '../../src/renderer/src/panels/inspector/scopes';
+import { sharedPagesPhrase } from '../../src/shared/model';
 
 describe('sharedPagesPhrase', () => {
   it('uses the singular verb for one page', () => {
