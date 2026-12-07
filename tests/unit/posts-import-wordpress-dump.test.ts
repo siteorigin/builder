@@ -685,7 +685,9 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     const opts = { label: 'riverside', pictures: folderLookup(dir, realpathSync(dir)), pages, withPages: true };
     const site = { home: 'https://riverside.example', siteurl: 'https://riverside.example' };
     const redirectsOf = async (structure: string, options: Array<[string, string]>) => {
-      const source = await wordpressSource(await readDumpSite(chunks(dumpOf({ ...site, structure }, 'wp_', options))), opts);
+      // No posts page, whose address goes to the index too (#4102): only the archives' are told of here.
+      const dump = dumpOf({ ...site, structure }, 'wp_', [['page_for_posts', '0'], ...options]);
+      const source = await wordpressSource(await readDumpSite(chunks(dump)), opts);
       const plan = planPostImport(state, source, '2026-12-07');
       const kept = plan.archiveRedirects.map((r) => [r.from, r.to]);
       // The review's choice keeps the same ones.
