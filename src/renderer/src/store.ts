@@ -3497,12 +3497,13 @@ export function shownAt(revision: number, workspaceKey: string, ms = 3000): Prom
 // ---------------------------------------------------------------------------
 
 /**
- * A deletion made in this window: its History entry (null while it is on its way), what it took, and what stood for
- * that as selected.
+ * A deletion made in this window: its History entry and the revision it landed at (null while it is on its way), what
+ * it took, and what stood for that as selected.
  */
 interface Deletion {
   workspaceKey: string;
   entryId: string | null;
+  revision: number | null;
   owner: OwnerRef;
   ids: string[];
   selection: ElementRef;
@@ -3514,20 +3515,27 @@ let deletions: Deletion[] = [];
 /**
  * Note a deletion as it is sent (lib/actions deleteSelection, deleteLayers): an Undo of it selects what it brings back,
  * as `selection` and `layerSet` (the layers selected together, the same one leading). It is noted before it lands, since
- * the editor can show it, and the author press Undo, before its reply comes. Call what this returns with its reply's
- * History entry once it lands, or with nothing when it does not.
+ * the editor can show it, and the author press Undo, before its reply comes. Call what this returns with its reply once
+ * it lands, or with nothing when it does not.
  */
-export function noteDeletion(workspaceKey: string, what: Omit<Deletion, 'workspaceKey' | 'entryId'>): (entryId?: string) => void {
-  const mine: Deletion = { workspaceKey, entryId: null, ...what };
+export function noteDeletion(
+  workspaceKey: string,
+  what: Omit<Deletion, 'workspaceKey' | 'entryId' | 'revision'>
+): (landed?: { entryId?: string; revision: number }) => void {
+  const mine: Deletion = { workspaceKey, entryId: null, revision: null, ...what };
   deletions.push(mine);
-  return (entryId) => {
-    if (!entryId) return void (deletions = deletions.filter((d) => d !== mine));
-    mine.entryId = entryId;
-    // What History has let go of (a redo branch replaced, the oldest past its limit), or another opening's, goes.
+  return (landed) => {
+    if (!landed?.entryId) return void (deletions = deletions.filter((d) => d !== mine));
+    mine.entryId = landed.entryId;
+    mine.revision = landed.revision;
+    // What History has let go of (a redo branch replaced, the oldest past its limit), or another opening's, goes: judged
+    // only by a History shown since it landed, which one still catching up has not heard of.
     const snap = getState().snapshot;
     const held = new Set(snap?.history?.entries.map((e) => e.id));
     deletions = deletions.filter(
-      (d) => d === mine || (d.workspaceKey === snap?.workspaceKey && (d.entryId === null || held.has(d.entryId)))
+      (d) =>
+        d.workspaceKey === snap?.workspaceKey &&
+        (d.entryId === null || d.revision === null || snap.revision < d.revision || held.has(d.entryId))
     );
   };
 }
@@ -3553,33 +3561,37 @@ const deletedBack = (d: Deletion, state: ProjectState) => {
 
 /**
  * Follow an Undo of History entry `entryId`, sent with `before` shown, when it takes back a deletion made here: noted
- * with that entry, or still on its way with what it took gone from `before` (an Undo pressed as soon as it showed, the
- * newest change). It shows as what was deleted coming back, which can come before its reply: an Undo of an older
- * deletion from its notice puts it back as a new change, which History knows only by its revision. One that brings
- * nothing back is let go once its reply's revision shows.
+ * with that entry, or else any still on its way with what it took gone from `before` (an Undo pressed as soon as one
+ * showed, the newest change). It shows as what was deleted coming back, which can come before its reply: an Undo of an
+ * older deletion from its notice puts it back as a new change, which History knows only by its revision. One that
+ * brings nothing back is let go once its reply's revision shows.
  */
 function followRestore(before: ProjectSnapshot | null, entryId: string | undefined, run: Promise<ApplyResult | null | undefined>) {
   if (!before) return;
   const here = deletions.filter((d) => d.workspaceKey === before.workspaceKey && !deletedBack(d, before.state));
-  const deletion = here.find((d) => entryId !== undefined && d.entryId === entryId) ?? here.findLast((d) => d.entryId === null);
-  if (!deletion) return;
+  const noted = here.find((d) => entryId !== undefined && d.entryId === entryId);
+  // Several on their way are each followed, the newest first: those an Undo brings back together are selected in turn,
+  // so the one sent first, which took all of it (a later one asked for what it was already taking), is what stays.
+  const followed = noted ? [noted] : here.filter((d) => d.entryId === null).reverse();
   const s = getState();
-  const mine: Restoring = {
-    deletion,
-    picked: { selection: s.selection, layerSet: s.layerSet, slotTarget: s.slotTarget },
-    sent: before.revision,
-    revision: null
-  };
-  restoring.push(mine);
-  const drop = () => void (restoring = restoring.filter((r) => r !== mine));
-  void run.then((r) => {
-    if (!restoring.includes(mine)) return;
-    if (!r?.ok) return drop();
-    mine.revision = r.revision;
-    // Shown already without bringing it back (what came back is selected as it shows), or its project left: done.
-    const now = getState().snapshot;
-    if (now?.workspaceKey !== deletion.workspaceKey || now.revision >= r.revision) drop();
-  }, drop);
+  for (const deletion of followed) {
+    const mine: Restoring = {
+      deletion,
+      picked: { selection: s.selection, layerSet: s.layerSet, slotTarget: s.slotTarget },
+      sent: before.revision,
+      revision: null
+    };
+    restoring.push(mine);
+    const drop = () => void (restoring = restoring.filter((r) => r !== mine));
+    void run.then((r) => {
+      if (!restoring.includes(mine)) return;
+      if (!r?.ok) return drop();
+      mine.revision = r.revision;
+      // Shown already without bringing it back (what came back is selected as it shows), or its project left: done.
+      const now = getState().snapshot;
+      if (now?.workspaceKey !== deletion.workspaceKey || now.revision >= r.revision) drop();
+    }, drop);
+  }
 }
 
 /**

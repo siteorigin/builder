@@ -318,13 +318,15 @@ describe('an Undo of a delete', () => {
     expect(getState().selection).toBeNull();
   });
 
-  it('selects nothing when it brings the section back on a page that is not shown', async () => {
+  it('leaves the selection alone when it brings the section back on a page that is not shown', async () => {
     const id = home().rootIds[1];
     await deleteSection(id);
-    setState({ pageId: otherPage() });
+    const other = otherPage();
+    const there: ElementRef = { owner: { kind: 'page', id: other }, instancePath: [], nodeId: session.state.pages[other].rootIds[0] };
+    setState({ pageId: other, selection: there, layerSet: null });
     await undo();
     expect(home().rootIds).toContain(id);
-    expect(getState().selection).toBeNull();
+    expect(getState().selection).toBe(there);
   });
 
   it('lets the section go again when the delete is redone', async () => {
@@ -335,6 +337,9 @@ describe('an Undo of a delete', () => {
     await redo();
     expect(home().rootIds).not.toContain(id);
     expect(getState().selection).toBeNull();
+    // Undone again, it comes back selected again.
+    await undo();
+    expect(getState().selection).toEqual(ref(id));
   });
 
   it('keeps what the author selects while the Undo is on its way', async () => {

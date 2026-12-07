@@ -296,7 +296,7 @@ export async function deleteSelection() {
   };
   // An Undo of it selects it again (#4199): noted as it is sent, since it can show, and be undone, before its reply.
   const noted = noteDeletion(opening, { owner: t.owner, ids: [t.nodeId], selection: t, layerSet: null });
-  let entry: string | undefined;
+  let entry: { entryId?: string; revision: number } | undefined;
   try {
     for (let tries = 0; ; tries++) {
       const st = snap.state;
@@ -323,7 +323,7 @@ export async function deleteSelection() {
         continue;
       }
       if (!landed(r)) return;
-      entry = r.entryId;
+      entry = r;
       // What went with it goes, also picked again meanwhile; what the author selected elsewhere (another page) stays.
       // Not once a later change is shown, which kept the selection valid already: an Undo shown before this reply has
       // brought it back, selected.
@@ -593,7 +593,7 @@ export async function deleteLayers(plan = planLayers()) {
   try {
     r = await commitOps(removeOps(plan.group), groupLabel(plan.snap.state, 'Delete', plan.group), undefined, plan.snap.revision);
   } finally {
-    noted(r?.ok ? r.entryId : undefined);
+    noted(r?.ok ? r : undefined);
   }
   if (!r || getState().snapshot?.workspaceKey !== r.workspaceKey) return;
   if (stillOn(plan)) setState({ selection: null });
