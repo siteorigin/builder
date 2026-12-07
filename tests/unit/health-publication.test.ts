@@ -415,6 +415,28 @@ describe('the starter’s sample contact details in Project health', () => {
     expect(all.every((g) => g.matches.length > 0)).toBe(true);
   });
 
+  it('marks the publisher field with no value of its own, until the detail is entered there (#4114)', () => {
+    const starter = createStarterState('business', 'Riverside Studio', true);
+    const marks = (s: ProjectState) => sampleContactMatches(s).map((g) => [g.kind, g.unset, g.identity]);
+    expect(marks(starter)).toEqual([
+      ['email', 'email', undefined],
+      ['phone', 'telephone', undefined],
+      ['address', 'address', undefined]
+    ]);
+    // Entered in Site details, the sections showing the sample follow it and the row goes.
+    const entered = run(starter, { type: 'site.update', identity: { email: 'studio@riverside.example' } } as EditOperation);
+    expect(sampleContactMatches(entered).map((g) => g.kind)).toEqual(['phone', 'address']);
+    // Held by the publisher, as the sample or as another value, its field is not empty.
+    expect(marks(withIdentity()).map(([, unset]) => unset)).toEqual([undefined, undefined, undefined]);
+    const own = structuredClone(starter);
+    own.site.identity = { email: 'studio@riverside.example' };
+    expect(marks(own)[0]).toEqual(['email', undefined, undefined]);
+    // A value edited in by hand that the website leaves out is none.
+    const unusable = structuredClone(starter);
+    unusable.site.identity = { email: 'not an address', telephone: '   ', address: 12 as unknown as string };
+    expect(marks(unusable).map(([, unset]) => unset)).toEqual(['email', 'telephone', 'address']);
+  });
+
   it('is one warning for each detail not kept, and keeping one takes its warning away', () => {
     const s = withIdentity();
     const groups = sampleContactMatches(s);

@@ -86,7 +86,7 @@ import { aiHandoffOffered, guestReaches, guestReachesOwner, shellRole } from '..
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { goToShellPart, groupCount, liveGroup, openAsset, openOutline, pageOutOfSight, selectPage } from '../lib/actions';
 import { destinationForDiagnostic, destinationLabel, diagnosticTarget } from '../lib/destinations';
-import { openEditorDestination } from '../lib/open-destination';
+import { GO_TO_SITE_DETAILS, openEditorDestination, openPublisherField } from '../lib/open-destination';
 import { PostReadStatus } from './PostReadStatus';
 import {
   healthDiagnostics,
@@ -746,9 +746,9 @@ function showHeadings(of: string | { kind: 'template' | 'archive'; id: string },
 }
 
 /**
- * A sample contact detail's choices in Project health, as the Export dialog offers them: replace it everywhere it is
- * on a page (Find and Replace), change it where Site settings names the publisher, or keep it on purpose, which this
- * project remembers and the Export dialog respects.
+ * A sample contact detail's choices in Project health, as the Export dialog offers them: enter it in Site details while
+ * the publisher has none, replace it everywhere it is on a page (Find and Replace), change it where Site settings names
+ * the publisher, or keep it on purpose, which this project remembers and the Export dialog respects.
  */
 function SampleActions({
   kind,
@@ -768,6 +768,12 @@ function SampleActions({
   const identity = reachable({ kind: 'site', field: 'identity' } as const, role, state);
   return (
     <>
+      {/* First: entering the detail in Site details also gives it to search engines (#4114). */}
+      {g.unset && identity && (
+        <button className="btn btn-sm" onClick={() => openPublisherField(g.unset!)}>
+          {GO_TO_SITE_DETAILS}
+        </button>
+      )}
       {g.matches.length > 0 && (
         <button
           className="btn btn-sm"

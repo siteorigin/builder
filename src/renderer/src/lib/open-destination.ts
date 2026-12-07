@@ -8,6 +8,7 @@ import {
   SITE_TYPE_CONTROL,
   siteSectionShown
 } from './site-settings';
+import type { SampleIdentityField } from '@shared/find-content';
 import type { ElementRef, GraphNode, ProjectState, StyleScope } from '@shared/types';
 import { getState, inspectorFocusRequest, saveSettings, setState, toast, type InspectorFocus, type PostTextAt } from '../store';
 import { claimDialogFocus, openSection } from '../components/ui';
@@ -167,6 +168,12 @@ export function openEditorDestination(dest: EditorDestination, sidebar: Destinat
     inspectorFocus: inspectorFocusRequest({ opening: snap.workspaceKey, owner, nodeId, prop: field.prop, ...at, label: field.label })
   });
 }
+
+/** What the way to a publisher's contact field still empty says, beside a sample detail the pages show. */
+export const GO_TO_SITE_DETAILS = 'Go to Site details';
+
+/** Open Site details at the publisher's input for this detail, where entering it replaces the sample (#1368, #4114). */
+export const openPublisherField = (field: SampleIdentityField) => void openSiteSettings('identity', { control: `#site-identity-${field}` });
 
 /** What each section reached by a `siteSection` destination is called, as its heading in Site settings says. */
 export const SITE_SECTION_NAMES: Record<Extract<EditorDestination, { kind: 'siteSection' }>['section'], string> = {

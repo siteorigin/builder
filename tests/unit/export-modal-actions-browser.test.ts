@@ -1681,6 +1681,21 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await expect.poll(() => page.evaluate(`window.__modal`)).toEqual({ kind: 'health', section: 'seo' });
   });
 
+  it('offers Site details for each sample contact detail the publisher has none of (#4114)', async () => {
+    const state = createStarterState('business', 'Test Studio', false);
+    state.site.identity = { email: 'studio@example.org' };
+    await open(1480, 920, { quiet: true, state });
+    await openChecks(page);
+    const choices = (kind: string) => page.getByTestId(`export-sample-${kind}`).locator('.export-review-actions button').allInnerTexts();
+    // The publisher's own email leaves its row as before; the empty telephone and address lead to Site details.
+    expect(await choices('email')).toEqual(['Replace everywhere…', 'Keep it']);
+    expect(await choices('phone')).toEqual(['Go to Site details', 'Replace everywhere…', 'Keep it']);
+    expect(await choices('address')).toEqual(['Go to Site details', 'Replace everywhere…', 'Keep it']);
+    await page.getByTestId('export-sample-phone').getByRole('button', { name: 'Go to Site details' }).click();
+    await expect.poll(() => page.evaluate('[window.__modal, window.__store.getState().leftTab]')).toEqual([null, 'site']);
+    expect(await page.evaluate('window.__store.getState().siteSettingsGroup')).toBe('details');
+  });
+
   it('leads Before you publish with Project health’s warnings, as warnings, and opens Project health at them (#4050)', async () => {
     await open(1480, 920, { quiet: true, bridge: CANCEL_BRIDGE });
     // Findings as the project's snapshot brings them, for the issue's kind of case: a blank page and two empty

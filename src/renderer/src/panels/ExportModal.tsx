@@ -86,7 +86,7 @@ import { destinationLabel, entryTextDestination } from '../lib/destinations';
 import { todayDate } from '@shared/dates';
 import { showProjectTasks } from '../lib/project-tasks';
 import { unexportedSentences } from '../lib/unexported';
-import { openEditorDestination, SITE_SECTION_NAMES } from '../lib/open-destination';
+import { GO_TO_SITE_DETAILS, openEditorDestination, openPublisherField, SITE_SECTION_NAMES } from '../lib/open-destination';
 import { siteSectionShown } from '../lib/site-settings';
 import {
   browserCheckByHand,
@@ -624,6 +624,17 @@ function VisitorReview({
                             </button>
                           </div>
                           <div className="export-review-actions">
+                            {/* First: entering the detail in Site details also gives it to search engines (#4114). */}
+                            {g.unset && (
+                              <button
+                                className="btn btn-sm"
+                                disabled={disabled}
+                                aria-describedby={nameId}
+                                onClick={() => openPublisherField(g.unset!)}
+                              >
+                                {GO_TO_SITE_DETAILS}
+                              </button>
+                            )}
                             {/* Site settings' Published by is changed there, not by Find and Replace. */}
                             {g.matches.length > 0 && (
                               <button

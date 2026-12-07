@@ -169,6 +169,21 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     expect(await page.evaluate('window.__saved.at(-1)')).toEqual([{ keptSampleContent: [] }, 'w1']);
   });
 
+  it('offers Site details for each contact detail the publisher has none of, and not once it has its own (#4114)', async () => {
+    await open();
+    const buttons = () => review().evaluateAll((rows) => rows.map((r) => [...r.querySelectorAll('button')].map((b) => b.textContent)));
+    const choices = ['Go to Site details', 'Replace everywhere…', 'Keep it'];
+    expect(await buttons()).toEqual([choices, choices, choices]);
+    // The publisher gives an email of its own while the pages still show the sample: that row is as before.
+    await page.evaluate(
+      `window.__project = { ...window.__project, site: { ...window.__project.site, identity: { email: 'studio@example.org' } } }`
+    );
+    await page.evaluate(`window.__send(${json(found)})`);
+    await expect.poll(buttons).toEqual([['Replace everywhere…', 'Keep it'], choices, choices]);
+    await review().nth(1).getByRole('button', { name: 'Go to Site details' }).click();
+    expect(await page.evaluate('window.__where()')).toEqual([null, 'site']);
+  });
+
   it('opens a large file’s asset from its warning (#2173)', async () => {
     await open();
     await page.evaluate(
