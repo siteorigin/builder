@@ -122,7 +122,7 @@ describe('the breadcrumb shows every layer the selection sits in', () => {
     const fg = t.insertGrid();
     const item = ((t.node(fg) as InstanceNode).props.items as Array<{ id: string }>)[1].id;
     const crumbs = breadcrumb(t.s, { owner: t.owner, instancePath: [fg], nodeId: 'card-title', partId: 'cardTitle', itemPath: [item] });
-    expect(labels(crumbs)).toEqual(['Home', 'Services grid · Services shaped around your project', 'Card grid', 'Card', 'Card title']);
+    expect(labels(crumbs)).toEqual(['Home', 'Services grid “Services shaped around your project”', 'Card grid', 'Card', 'Card title']);
     expect(crumbs.map((c) => c.ref?.itemPath ?? null)).toEqual([null, null, null, [item], [item]]);
     expect(crumbs[2].ref).toEqual({ owner: t.owner, instancePath: [fg], nodeId: 'grid', partId: 'grid' });
     expect(crumbs[3].ref).toEqual({ owner: t.owner, instancePath: [fg], nodeId: 'card', partId: 'card', itemPath: [item] });
@@ -165,7 +165,11 @@ describe('layer names', () => {
     const t = nested();
     t.run([{ type: 'node.insert', owner: t.owner, parentId: t.grid, primitive: 'button', text: 'Book a call' }]);
     const button = (t.node(t.grid) as { children: string[] }).children.at(-1)!;
-    expect(layerLabel(t.s, t.tree, t.node(button))).toMatchObject({ label: 'Button “Book a call”', kind: 'Button', excerpt: 'Book a call' });
+    expect(layerLabel(t.s, t.tree, t.node(button))).toMatchObject({
+      label: 'Button “Book a call”',
+      kind: 'Button',
+      excerpt: 'Book a call'
+    });
     const long = 'word '.repeat(80).trim();
     t.run([{ type: 'node.setContent', owner: t.owner, nodeId: t.para, field: 'text', value: long }]);
     const full = layerLabel(t.s, t.tree, t.node(t.para)).full;
@@ -365,8 +369,8 @@ describe('visibility at the previewed size', () => {
     expect(title.hiddenBy).toEqual({
       id: fg,
       part: { id: 'grid', nodeId: 'grid' },
-      name: 'Services grid · Services shaped around your project › Card grid',
-      target: 'Services grid · Services shaped around your project › Card grid',
+      name: 'Services grid “Services shaped around your project” › Card grid',
+      target: 'Services grid “Services shaped around your project” › Card grid',
       sizes: ['phone']
     });
     expect(row(t, fg, 'desktop', 'cardTitle').hiddenBy).toBeNull();
@@ -379,8 +383,8 @@ describe('visibility at the previewed size', () => {
     def.tree!.nodes['card-icon-wrap'].styles = { ...def.tree!.nodes['card-icon-wrap'].styles, phone: { hidden: true } };
     expect(row(t, fg, 'phone', 'cardIcon').hiddenBy).toEqual({
       id: fg,
-      name: 'Services grid · Services shaped around your project › Icon badge',
-      target: 'Services grid · Services shaped around your project',
+      name: 'Services grid “Services shaped around your project” › Icon badge',
+      target: 'Services grid “Services shaped around your project”',
       sizes: ['phone']
     });
   });
@@ -652,12 +656,12 @@ describe('placed section names (#4171)', () => {
     set(t, first, 'heading', heading);
     set(t, second, 'heading', 'Kind words');
     expect(label(t, first)).toEqual({
-      label: 'Testimonials · What clients say once the doors open…',
+      label: 'Testimonials “What clients say once the doors open…”',
       kind: 'Testimonials',
       excerpt: 'What clients say once the doors open…',
       full: `Testimonials: ${heading}`
     });
-    expect(label(t, second).label).toBe('Testimonials · Kind words');
+    expect(label(t, second).label).toBe('Testimonials “Kind words”');
     const crumb = breadcrumb(t.s, t.at(first)).at(-1)!;
     expect(crumb).toMatchObject({ label: label(t, first).label, full: `Testimonials: ${heading}, component` });
   });
@@ -676,7 +680,7 @@ describe('placed section names (#4171)', () => {
     const t = nested();
     const card = t.insert('block.feature');
     set(t, card, 'title', 'Fast delivery');
-    expect(label(t, card).label).toBe('Feature card · Fast delivery');
+    expect(label(t, card).label).toBe('Feature card “Fast delivery”');
     // The compact video has a title and no heading: its title names the player.
     const video = t.insert('block.video');
     set(t, video, 'title', 'Studio tour');
@@ -689,11 +693,11 @@ describe('placed section names (#4171)', () => {
     for (const text of ['Our makers', 'A later heading'])
       t.run([{ type: 'node.insert', owner: t.owner, parentId: t.grid, primitive: 'heading', text }]);
     // The grid sits in the section's content: its first heading names the section.
-    expect(label(t, t.section).label).toBe('Section · Our makers');
+    expect(label(t, t.section).label).toBe('Section “Our makers”');
     // A copy made unique is filed as custom, and still holds what it holds.
     const def = t.s.components[(t.node(t.section) as InstanceNode).definitionId];
     const as = (change: Partial<typeof def>) => ({ ...t.s, components: { ...t.s.components, [def.id]: { ...def, ...change } } });
-    expect(layerLabel(as({ category: 'custom' }), t.tree, t.node(t.section)).label).toBe('Section · Our makers');
+    expect(layerLabel(as({ category: 'custom' }), t.tree, t.node(t.section)).label).toBe('Section “Our makers”');
     // Code with a heading level of its own heads itself, whatever its slots hold.
     const headed = { ...def.properties, headingLevel: { type: 'string' as const, label: 'Heading level', default: 'h2' } };
     expect(layerLabel(as({ properties: headed }), t.tree, t.node(t.section)).label).toBe('Section');
@@ -720,18 +724,18 @@ describe('placed section names (#4171)', () => {
     m.def.properties.headline = { type: 'string', label: 'Headline', default: 'From the default' };
     m.heading.text = { $prop: 'headline' };
     delete instance.props.headline;
-    expect(m.named()).toBe('Maker grid · From the default');
+    expect(m.named()).toBe('Maker grid “From the default”');
     instance.props.headline = 'From the placement';
-    expect(m.named()).toBe('Maker grid · From the placement');
+    expect(m.named()).toBe('Maker grid “From the placement”');
     // Hidden by the design's own rule, it names nothing.
     m.def.properties.show = { type: 'boolean', label: 'Show heading', default: false };
     m.heading.when = { $prop: 'show' };
     expect(m.named()).toBe('Maker grid');
     instance.props.show = true;
-    expect(m.named()).toBe('Maker grid · From the placement');
+    expect(m.named()).toBe('Maker grid “From the placement”');
     // A number a heading shows is read as its digits.
     instance.props.headline = 2027;
-    expect(m.named()).toBe('Maker grid · 2027');
+    expect(m.named()).toBe('Maker grid “2027”');
   });
 
   it('names the setting inside the design of the component being edited', () => {
@@ -740,7 +744,7 @@ describe('placed section names (#4171)', () => {
     m.heading.text = { $prop: 'headline' };
     const outer: InstanceNode = { id: 'outer', kind: 'instance', definitionId: m.def.id, props: { headline: { $prop: 'title' } } };
     const around = { ...m.def, id: 'around', properties: { title: { type: 'string' as const, label: 'Title', default: 'x' } } };
-    expect(layerLabel(m.state, m.def.tree!, outer, around).label).toBe('Maker grid · Title');
+    expect(layerLabel(m.state, m.def.tree!, outer, around).label).toBe('Maker grid (Title)');
   });
 
   it('reads a slot’s own heading until the placement fills it, however the slot is handed on', () => {
@@ -748,12 +752,12 @@ describe('placed section names (#4171)', () => {
     const root = m.def.tree!.nodes[m.def.tree!.rootIds[0]] as { children: string[] };
     m.def.tree!.nodes.outlet = { id: 'outlet', kind: 'slot', slot: 'extra', children: [m.heading.id] };
     root.children = ['outlet'];
-    expect(m.named()).toBe('Maker grid · Our makers');
+    expect(m.named()).toBe('Maker grid “Our makers”');
     const page = m.state.pages[m.pageId];
     const instance = page.nodes[m.placed] as InstanceNode;
     page.nodes.mine = { id: 'mine', kind: 'text', tag: 'h2', text: 'Put here by the page' };
     instance.slots = { extra: ['mine'] };
-    expect(m.named()).toBe('Maker grid · Put here by the page');
+    expect(m.named()).toBe('Maker grid “Put here by the page”');
     // A design around it that only hands its own empty slot on leaves the inner slot's heading showing.
     m.state.components.wrapper = {
       ...m.def,
@@ -768,7 +772,7 @@ describe('placed section names (#4171)', () => {
       }
     };
     page.nodes[m.placed] = { id: m.placed, kind: 'instance', definitionId: 'wrapper', props: {} };
-    expect(m.named()).toBe('Wrapper · Our makers');
+    expect(m.named()).toBe('Wrapper “Our makers”');
   });
 
   it('gives up on a design that places others too many times over to read', () => {
