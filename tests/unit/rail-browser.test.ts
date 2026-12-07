@@ -367,6 +367,13 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
     await page.keyboard.press('Tab');
     expect(await focused()).toBe('after');
   });
+  it('leaves focus where it is on a modified arrow, Home or End (#4152)', async () => {
+    await item('Layers').focus();
+    for (const key of ['Shift+Meta+ArrowUp', 'Shift+Control+ArrowDown', 'Alt+ArrowDown', 'Shift+ArrowUp', 'Meta+Home', 'Control+End']) {
+      await page.keyboard.press(key);
+      expect(await focused(), key).toBe('Layers');
+    }
+  });
   const tip = () => page.locator('.tip');
   const tipText = () => tip().innerText();
   const awayFromRail = () => page.mouse.move(800, 400, { steps: 3 });
