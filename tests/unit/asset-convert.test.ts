@@ -378,7 +378,9 @@ describe('storing the converted picture', () => {
     await expect(storeImageConversion(dir, record, 'image/avif')).rejects.toThrow(/is missing from the project folder/);
     // The project could not be written: nothing is.
     writeFileSync(join(dir, record.file), jpeg);
-    await expect(storeImageConversion(dir, record, 'image/avif', async () => false)).rejects.toThrow(/was not converted because the project was closed/);
+    await expect(storeImageConversion(dir, record, 'image/avif', async () => false)).rejects.toThrow(
+      /was not converted because the project was closed/
+    );
     expect(files()).toEqual(was);
     // A tiny picture: AVIF's own container outweighs it.
     const tiny = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#808080' } })
@@ -448,7 +450,9 @@ describe('converting in Assets', () => {
       message: 'Hero interior changed while it was being converted, so it was left as it is. Try again.'
     });
     // A project opened again since.
-    expect(await c.convertImage(HERO, { target: 'image/avif', expected: { file: hero.file, hash: hero.hash }, opening: 'other' })).toMatchObject({
+    expect(
+      await c.convertImage(HERO, { target: 'image/avif', expected: { file: hero.file, hash: hero.hash }, opening: 'other' })
+    ).toMatchObject({
       ok: false
     });
     expect(s.state.assets.assets[HERO]).toEqual(hero);
@@ -457,7 +461,10 @@ describe('converting in Assets', () => {
     expect(r).toMatchObject({ ok: true, entryId: expect.any(String), revision: s.revision, before: hero.bytes });
     expect(r.after).toBeLessThan(hero.bytes);
     expect(c.snapshot()!.history.entries.length).toBe(steps + 1);
-    expect(c.snapshot()!.history.entries.find((e) => e.id === r.entryId)).toMatchObject({ applied: true, label: 'Convert Hero interior to AVIF' });
+    expect(c.snapshot()!.history.entries.find((e) => e.id === r.entryId)).toMatchObject({
+      applied: true,
+      label: 'Convert Hero interior to AVIF'
+    });
     const converted = s.state.assets.assets[HERO];
     expect(converted).toMatchObject({
       id: HERO,
@@ -521,7 +528,11 @@ describe('converting in Assets', () => {
     const hero = s.state.assets.assets[HERO];
     (s as unknown as { readOnly: { reason: string } | null }).readOnly = { reason: 'Another app has this project open.' };
     expect(
-      await c.convertImage(HERO, { target: 'image/avif', expected: { file: hero.file, hash: hero.hash }, opening: c.snapshot()!.workspaceKey })
+      await c.convertImage(HERO, {
+        target: 'image/avif',
+        expected: { file: hero.file, hash: hero.hash },
+        opening: c.snapshot()!.workspaceKey
+      })
     ).toEqual({ ok: false, message: 'Another app has this project open.' });
     (s as unknown as { readOnly: null }).readOnly = null;
     expect(s.state.assets.assets[HERO]).toEqual(hero);

@@ -51,13 +51,7 @@ export const isConvertMime = (mime: unknown): mime is ConvertMime => mime === 'i
  * or AVIF picture of a known size directly in static/assets/, within the pixels the library decodes, offered every
  * modern format but its own. Whether it is a still picture is only known from its bytes, which the conversion checks.
  */
-export function convertTargets(a: {
-  kind?: string;
-  mime: string;
-  file: string;
-  width?: number;
-  height?: number;
-}): ConvertMime[] {
+export function convertTargets(a: { kind?: string; mime: string; file: string; width?: number; height?: number }): ConvertMime[] {
   if (
     a.kind !== 'image' ||
     !isCopyMime(a.mime) ||

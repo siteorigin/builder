@@ -56,8 +56,8 @@ export function ConvertFormatDialog({
     >
       <div className="convert-format" data-testid="asset-convert-dialog">
         <p id={lead}>
-          The {formatBytes(asset.bytes)} file becomes the same picture in a lighter format, wherever it’s used. Its alt text and
-          credits stay.{cropped ? ' The crop becomes part of the picture; Undo brings back the editable original.' : ''}
+          The {formatBytes(asset.bytes)} file becomes the same picture in a lighter format, wherever it’s used. Its alt text and credits
+          stay.{cropped ? ' The crop becomes part of the picture; Undo brings back the editable original.' : ''}
         </p>
         <Segmented
           cards

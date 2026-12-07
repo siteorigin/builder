@@ -513,7 +513,6 @@ export interface ConvertedPicture {
   height: number;
 }
 
-
 /**
  * A library image converted in place to AVIF or WebP (#4635): the same picture at its full size, turned the way its
  * orientation says, in sRGB or, for a wide-gamut picture, in its own colours with its cleaned profile (keptProfile),
@@ -529,10 +528,12 @@ export interface ConvertedPicture {
  */
 export function holdsMorePictures(buf: Buffer, mime: string): boolean {
   if (mime === 'image/webp')
-    return buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 12, 16) === 'VP8X' && buf.length > 20 && (buf[20] & 0x02) !== 0;
+    return (
+      buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 12, 16) === 'VP8X' && buf.length > 20 && (buf[20] & 0x02) !== 0
+    );
   if (mime !== 'image/jpeg' || buf[0] !== 0xff || buf[1] !== 0xd8) return false;
   // The markers before the image data: an APP2 segment starting "MPF\0" is the index of the pictures after it.
-  for (let i = 2; i + 4 <= buf.length; ) {
+  for (let i = 2; i + 4 <= buf.length;) {
     if (buf[i] !== 0xff) return false;
     const marker = buf[i + 1];
     if (marker === 0xff) {
@@ -552,7 +553,12 @@ export function holdsMorePictures(buf: Buffer, mime: string): boolean {
   return false;
 }
 
-export async function renderConvert(buf: Buffer, mime: string, target: 'image/avif' | 'image/webp', tally?: Tally): Promise<ConvertedPicture> {
+export async function renderConvert(
+  buf: Buffer,
+  mime: string,
+  target: 'image/avif' | 'image/webp',
+  tally?: Tally
+): Promise<ConvertedPicture> {
   if (!isCopyMime(mime) || (mime === 'image/png' && isAnimatedPng(buf)) || (mime === 'image/avif' && avifBrands(buf).includes('avis')))
     throw new Error(CONVERT_NOT_STILL);
   if (holdsMorePictures(buf, mime)) throw new Error(CONVERT_MORE_PICTURES);

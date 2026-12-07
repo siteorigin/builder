@@ -888,8 +888,7 @@ export class AssetCoordinator {
             at.revision = s.revision;
           });
           const stored = await storeImageConversion(s.dir, record, opts.target, fence);
-          if ('lighter' in stored)
-            return { ok: false, message: `${name} would be no lighter as ${format}, so it was left as it is.` };
+          if ('lighter' in stored) return { ok: false, message: `${name} would be no lighter as ${format}, so it was left as it is.` };
           // Copies that could not be made of these bytes before (their file went missing) are made of the file written now.
           this.copiesFailed.delete(`${assetId}:${stored.hash}`);
           const apply = (expectedRevision: number) =>
