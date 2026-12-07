@@ -163,6 +163,18 @@ describe.skipIf(!browserInstalled)('vertical margins that collapse into a larger
         `<style>details::details-content{overflow:hidden;margin-top:-12px}</style><details open style="display:block"><summary style="display:block;margin:0 0 40px">Q</summary><div id="sel" style="margin:12px 0 0;height:20px">A</div></details>`
       )
     ).toBeNull();
+    // Laid out as its children, it still lays the answer out in that box of its own: from the answer, or from before it.
+    const contents = `<style>details{display:contents}details::details-content{overflow:hidden;margin-top:-12px}summary{display:block;margin:0 0 40px}</style>`;
+    expect(
+      await read(
+        `${contents}<main style="display:flow-root"><details open><summary>Q</summary><div id="sel" style="height:20px;margin:12px 0 0">A</div></details></main>`
+      )
+    ).toBeNull();
+    expect(
+      await read(
+        `${contents}<main style="display:flow-root"><div id="sel" style="height:20px;margin:0 0 12px">Before</div><details open><summary style="margin:40px 0 0">Q</summary><div>A</div></details></main>`
+      )
+    ).toBeNull();
     // A fieldset's legend sits apart from the content beside it, which scrolls on its own.
     expect(
       await read(

@@ -114,11 +114,15 @@ function reader() {
   return r;
 }
 
+/** A fieldset lays out its legend apart from the rest, which scrolls on its own, and a details element its summary
+ *  apart from the rest, in a box the page may style, whatever display they have: what they hold is left alone. */
+const APART = new Set(['fieldset', 'details']);
+
 /** The element that lays a box out, past any laid out as their own children; null where that cannot be told. */
 function layoutParent(r, el) {
   let p = parentOf(el);
   for (let i = 0; p && r.style(p).display === 'contents'; i++) {
-    if (i >= MOST_WRAPPERS) {
+    if (i >= MOST_WRAPPERS || APART.has(LOCAL_NAME.call(p))) {
       r.unknown = true;
       return null;
     }
@@ -179,10 +183,7 @@ function inFlowBlock(r, el) {
   if (s.writingMode !== 'horizontal-tb') return false;
   const p = layoutParent(r, el);
   if (!p) return false;
-  // A fieldset lays out its legend apart from the rest, which scrolls on its own, and a details element its summary
-  // apart from the rest, in a box the page may style: their children are left alone.
-  const tag = LOCAL_NAME.call(p);
-  if (tag === 'fieldset' || tag === 'details') {
+  if (APART.has(LOCAL_NAME.call(p))) {
     r.unknown = true;
     return false;
   }
@@ -257,8 +258,9 @@ function flowOf(r, box) {
       if (type !== 1) continue;
       const s = r.style(n);
       if (s.display === 'contents') {
-        // A wrapper's zoom scales the margins inside it, which the walk reads unscaled.
-        if (s.zoom && s.zoom !== '1') {
+        // A wrapper's zoom scales the margins inside it, which the walk reads unscaled; a fieldset or details lays its
+        // children out apart.
+        if ((s.zoom && s.zoom !== '1') || APART.has(LOCAL_NAME.call(n))) {
           r.unknown = true;
           return false;
         }
