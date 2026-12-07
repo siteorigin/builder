@@ -22,7 +22,7 @@ import {
 import { publicUrl } from '@shared/public-url';
 import { inspectPageStructuredData, PAGE_STRUCTURED_TYPE_LABELS } from '@shared/page-structured-data';
 import type { Collection, EntryDoc, ProjectState } from '@shared/types';
-import { siteNoindex, type SeoSubject } from '@shared/seo';
+import { siteNoindex, type SeoFinding, type SeoSubject } from '@shared/seo';
 import { commitOps, getState, leaveSeoView, setState, useStore } from '../store';
 import { openSiteSettings, siteSettingsGroups } from '../lib/site-settings';
 import {
@@ -393,6 +393,13 @@ const WARNING_PROBLEMS: ReadonlySet<SeoOverviewProblem> = new Set([
   'readiness'
 ]);
 
+/**
+ * The problems that are the audit's own findings (#4109), said in its words, one line each: Project health's warning
+ * about the document, word for word. A page type's details are said by structuredFinding where it finds them.
+ */
+type AuditProblem = 'canonical' | 'structured-data' | 'readiness';
+const AUDIT_PROBLEMS: ReadonlySet<SeoOverviewProblem> = new Set<AuditProblem>(['canonical', 'structured-data', 'readiness']);
+
 /** The column a problem shows in, when it has one: the cell then leaves it to the row's name when that leads with it. */
 type ProblemCell = 'title' | 'description' | 'image' | 'engines';
 const problemCell = (p: SeoOverviewProblem): ProblemCell | null =>
@@ -421,7 +428,10 @@ function rowSummary(r: SeoOverviewRow): {
   cell: ProblemCell | null;
 } | null {
   if (r.level === 'excluded') return null;
-  const problems = PROBLEM_ORDER.filter((p) => r.problems.includes(p));
+  // The audit's own problems once per finding (two placeholder links are two warnings, as Project health counts them).
+  const problems = PROBLEM_ORDER.filter((p) => r.problems.includes(p)).flatMap((p) =>
+    AUDIT_PROBLEMS.has(p) ? (r.findings.filter((f) => auditProblem(f.code) === p).map(() => p) as SeoOverviewProblem[]) : [p]
+  );
   if (!problems.length) return null;
   const first = problems[0];
   // What follows the first: more to fix, or notes, said as such so a note never borrows a warning's weight.
@@ -1094,7 +1104,8 @@ function SeoViewDocument({
   // The page type's own details, as its field checks them and in its words (the overview counts the audit's warning
   // about them as `structured-data`), so the all-clear never stands over a Service or Product the page can't describe
   // yet. Warnings first, then notes, each in its own order.
-  const findings = [...(row ? docFindings(row, docWords(seen)) : []), ...(page && row?.listed ? structuredFinding(seen, page) : [])]
+  const structured = page && row?.listed ? structuredFinding(seen, page) : [];
+  const findings = [...(row ? docFindings(row, docWords(seen), structured.length > 0) : []), ...structured]
     .map((f, i) => ({ f, i }))
     .sort((a, b) => (a.f.tone === b.f.tone ? a.i - b.i : a.f.tone === 'warn' ? -1 : 1))
     .map(({ f }) => f);
@@ -1192,8 +1203,8 @@ function SeoViewDocument({
               )}
               {(findings.length > 0 || noAddress) && (
                 <ul className="seo-findings" aria-label="What to fix">
-                  {findings.map((f) => (
-                    <li key={f.label} className={`seo-finding ${f.tone}`}>
+                  {findings.map((f, i) => (
+                    <li key={`${i}:${f.label}`} className={`seo-finding ${f.tone}`}>
                       {f.tone === 'warn' ? <TriangleAlert aria-hidden="true" /> : <Info aria-hidden="true" />}
                       <span className="seo-finding-text">{f.label}</span>
                       {f.field && (
@@ -1372,8 +1383,8 @@ function SeoViewArchive({
             </p>
             {(findings.length > 0 || noAddress) && (
               <ul className="seo-findings" aria-label="What to fix">
-                {findings.map((f) => (
-                  <li key={f.label} className={`seo-finding ${f.tone}`}>
+                {findings.map((f, i) => (
+                  <li key={`${i}:${f.label}`} className={`seo-finding ${f.tone}`}>
                     {f.tone === 'warn' ? <TriangleAlert aria-hidden="true" /> : <Info aria-hidden="true" />}
                     <span className="seo-finding-text">{f.label}</span>
                     {f.field === 'description' && (
@@ -1576,16 +1587,14 @@ const FINDING_FIELDS: Partial<Record<SeoOverviewProblem, FindingField>> = {
 };
 
 /**
- * The problems that are the audit's own findings, said in its words, one line each: Project health's warning about the
- * document, word for word. A page type's details are said by structuredFinding, with the field that fixes them.
+ * A document's findings in full sentences, the ones that count in search results first, each with the field that fixes
+ * it. `structuredSaid`: structuredFinding already says what its page type's details lack, in the view's own words; the
+ * audit's words stand in where it says nothing (a Product with every fact but no page title to name it by).
  */
-type AuditProblem = 'canonical' | 'structured-data' | 'readiness';
-const AUDIT_PROBLEMS: ReadonlySet<SeoOverviewProblem> = new Set<AuditProblem>(['canonical', 'structured-data', 'readiness']);
-
-/** A document's findings in full sentences, the ones that count in search results first, each with the field that fixes it. */
 function docFindings(
   r: SeoOverviewRow,
-  noun: { one: string; many: string }
+  noun: { one: string; many: string },
+  structuredSaid = false
 ): Array<{ tone: 'warn' | 'note'; label: string; field?: FindingField }> {
   // Amber only for what counts in search results now: anything a document search engines can't list would need is a
   // note, Home hidden aside, which is the problem itself, and the audit's own warnings, which Project health lists as
@@ -1619,14 +1628,23 @@ function docFindings(
       'No link on the rest of the site leads to it or to any of its entries, so visitors and search engines may never find it. Link to it from a menu or a page.'
   };
   return PROBLEM_ORDER.filter((p) => r.problems.includes(p)).flatMap((p) =>
-    p === 'structured-data'
+    p === 'structured-data' && structuredSaid
       ? []
       : AUDIT_PROBLEMS.has(p)
-        ? r.findings
-            .filter((f) => auditProblem(f.code) === p)
-            .map((f) => ({ tone: 'warn' as const, label: f.message, field: FINDING_FIELDS[p] }))
+        ? r.findings.filter((f) => auditProblem(f.code) === p).map((f) => auditFinding(p, f))
         : [{ tone: tone(p) as 'warn' | 'note', label: said[p as Exclude<SeoOverviewProblem, AuditProblem>], field: FINDING_FIELDS[p] }]
   );
+}
+
+/**
+ * One of the audit's warnings, in its words: with the field here that fixes it, or, with nowhere in the editor to send
+ * the author (nothing links to the page), what to do about it, as Project health says it. A finding fixed elsewhere
+ * (a link in the text, a picture's alt text) is reached through Open in editor.
+ */
+function auditFinding(p: SeoOverviewProblem, f: SeoFinding): { tone: 'warn'; label: string; field?: FindingField } {
+  const field: FindingField | undefined =
+    p === 'canonical' ? 'canonical' : p === 'structured-data' ? 'structured' : f.code === 'SEO_SOCIAL_IMAGE_MISSING' ? 'image' : undefined;
+  return { tone: 'warn', label: field || f.destination || !f.explanation ? f.message : `${f.message} ${f.explanation}`, field };
 }
 
 /**

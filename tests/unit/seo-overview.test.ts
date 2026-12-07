@@ -229,9 +229,20 @@ describe('seoOverview', () => {
       ).toEqual(code ? [code] : []);
       expect(r.level, url).toBe(code ? 'warning' : 'ok');
     }
+    // One naming a draft, or a page that asks search engines not to list it.
+    const target = run(state, { type: 'page.create', pageId: 'pg_kilns', title: 'Kiln hire', route: '/kilns/' });
+    for (const [patch, code] of [
+      [{ draft: true }, 'SEO_CANONICAL_TARGET_DRAFT'],
+      [{ noindex: true }, 'SEO_CANONICAL_TARGET_NOINDEX']
+    ] as const) {
+      const r = row(seoOverview(canonical(run(target, { type: 'page.update', pageId: 'pg_kilns', ...patch }), `${site}/kilns/`)), SERVICES);
+      expect(r.findings.map((f) => f.code)).toEqual([code]);
+      expect(r).toMatchObject({ level: 'warning', problems: ['canonical'] });
+    }
+    // A draft's canonical URL is never judged: it is not on the website.
     const drafted = run(state, { type: 'page.update', pageId: 'pg_services', draft: true });
     expect(row(seoOverview(canonical(drafted, `${site}/nowhere/`)), SERVICES)).toMatchObject({ level: 'excluded', findings: [] });
-    // A post's is its own, never a page's with the same id.
+    // A post's is its own.
     const post = copy(state);
     post.collections.posts.entries.en_spring.seo = { canonical: `${site}/nowhere/` };
     const rows = seoOverview(post);
@@ -270,6 +281,65 @@ describe('seoOverview', () => {
     expect(kilns.problems).toContain('readiness');
     // What the overview works out itself is never said twice: a page with no description is that, not a readiness finding.
     expect(kilns.findings.map((f) => f.code).filter((c) => /^SEO_(TITLE|DESCRIPTION|SOCIAL_IMAGE|HOME)_/.test(c))).toEqual([]);
+    // Every warning on it is carried, a note never: two placeholder links and a link that says only “Read more”.
+    const links = run(state, {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      body: [
+        ...POST_BODY,
+        { type: 'p', spans: [{ text: 'Book the kilns', link: { type: 'url', target: 'https://example.com/kilns/' } }] },
+        { type: 'p', spans: [{ text: 'See the glazes', link: { type: 'url', target: 'https://shop.test/glazes/' } }] },
+        { type: 'p', spans: [{ text: 'Read more', link: { type: 'url', target: 'https://magazine.co.za/classes/' } }] }
+      ]
+    });
+    const audited = runSeoAudit(links).filter((f) => f.owner?.kind === 'entry' && f.owner.id === 'en_spring');
+    expect(audited.map((f) => [f.code, f.severity])).toEqual(
+      expect.arrayContaining([
+        ['SEO_LINK_PLACEHOLDER', 'warning'],
+        ['SEO_LINK_TEXT_GENERIC', 'info']
+      ])
+    );
+    const spring = row(seoOverview(links), SPRING);
+    expect(spring.problems).toEqual(['readiness']);
+    expect(spring.findings.map((f) => f.code)).toEqual(['SEO_LINK_PLACEHOLDER', 'SEO_LINK_PLACEHOLDER']);
+  });
+
+  it('warns of a post’s sharing image gone from the library as the audit does, listed or not, in any collection (#4109)', () => {
+    const { state } = auditSite();
+    const made = run(
+      state,
+      { type: 'collection.create', collectionId: 'news', name: 'News', route: '/news/' },
+      {
+        type: 'entry.create',
+        collectionId: 'news',
+        entryId: 'en_kiln',
+        title: 'The new kiln is lit',
+        publishedAt: '2026-06-01',
+        draft: false
+      }
+    );
+    const gone = (s: ProjectState, noindex: boolean) => {
+      const c = copy(s);
+      c.collections.news.entries.en_kiln.seo = { ...c.collections.news.entries.en_kiln.seo, socialImage: 'img_gone', noindex };
+      return c;
+    };
+    const key = 'entry:news:en_kiln';
+    // Listed, it is the overview's own warning, said once.
+    const listed = gone(made, false);
+    const own = runSeoAudit(listed).filter((f) => f.code === 'SEO_SOCIAL_IMAGE_MISSING' && f.owner?.id === 'en_kiln');
+    expect(own).toHaveLength(1);
+    expect(own[0].destination).toBeUndefined();
+    expect(row(seoOverview(listed), key)).toMatchObject({ image: 'gone', level: 'warning', findings: [] });
+    expect(row(seoOverview(listed), key).problems).toContain('image-missing');
+    // Hidden from search engines, the audit still warns of it: the overview takes its warning in place of its own note.
+    const hidden = gone(made, true);
+    expect(runSeoAudit(hidden).filter((f) => f.code === 'SEO_SOCIAL_IMAGE_MISSING' && f.owner?.id === 'en_kiln')).toHaveLength(1);
+    const r = row(seoOverview(hidden), key);
+    expect(r).toMatchObject({ listed: false, level: 'warning' });
+    expect(r.problems).toContain('readiness');
+    expect(r.problems).not.toContain('image-missing');
+    expect(r.findings.map((f) => f.code)).toEqual(['SEO_SOCIAL_IMAGE_MISSING']);
   });
 
   it('measures titles and descriptions on the ranges the audit and the length meters use', () => {

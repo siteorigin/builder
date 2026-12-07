@@ -10,7 +10,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
-import { run, seoSite } from './fixtures/seo-site';
+import { auditSite, run, seoSite } from './fixtures/seo-site';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://seo-workflows.test';
@@ -318,8 +318,13 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
   });
 
   it('warns of a canonical URL Project health warns of, in the sidebar, the overview and the page, with the way to the field (#4109)', async () => {
-    const base = seoSite().state;
+    const base = auditSite().state;
     const site = base.site.baseUrl!.replace(/\/$/, '');
+    // The well set-up site has nothing to fix to begin with.
+    const clean = await open(null, base);
+    await clean.locator('.seo-ov-row[data-seo-row="page:pg_services"]').waitFor();
+    expect(await clean.locator('aside').textContent()).toContain('Nothing to fix');
+    await clean.context().close();
     const project = structuredClone(base);
     project.pages.pg_services.seo = { ...project.pages.pg_services.seo, canonical: `${site}/nowhere/` };
     project.collections.posts.entries.en_spring.seo = {
@@ -334,7 +339,7 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     const mark = (key: string) => page.locator(`aside .seo-list [data-seo="${key}"] .seo-mark.warn`);
     expect(await mark('page:pg_services').count()).toBe(1);
     expect(await mark('entry:posts:en_spring').count()).toBe(1);
-    expect(await page.locator('aside').textContent()).not.toContain('Nothing to fix');
+    expect(await page.locator('aside').textContent()).toContain('2 pages and posts to fix');
     for (const [subject, key, url] of [
       [services, 'page:pg_services', `${site}/nowhere/`],
       [spring, 'entry:posts:en_spring', `${site}/elsewhere/`]
@@ -344,10 +349,35 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
       const findings = doc.locator('.seo-findings');
       await findings.waitFor();
       expect(await findings.textContent()).toContain(`names ${url} as its canonical URL: an address where the website has no page.`);
+      expect(await findings.locator('li', { hasText: 'as its canonical URL' }).locator('.seo-ov-status.warn').count()).toBe(1);
       expect(await doc.locator('.seo-clear').count()).toBe(0);
       await findings.getByRole('button', { name: 'Edit the canonical URL' }).click();
       expect(await page.evaluate(() => document.activeElement?.id)).toBe('seo-view-canonical');
     }
+    await page.context().close();
+  });
+
+  it('never clears a page the audit warns of for its page type, and lists its warnings before its notes (#4109)', async () => {
+    const project = structuredClone(auditSite().state);
+    // A Product with every fact, but no page title for its structured data to name it by: the view's own check of the
+    // facts finds nothing, the audit warns. A short search title is a note.
+    project.pages.pg_services.title = '';
+    project.pages.pg_services.seo = {
+      ...project.pages.pg_services.seo,
+      title: 'Classes',
+      structuredData: { type: 'Product', price: '129', currency: 'ZAR' }
+    } as never;
+    const page = await open(services, project);
+    const doc = page.locator('[data-seo-doc="page:pg_services"]');
+    const items = doc.locator('.seo-findings > li');
+    await items.first().waitFor();
+    const texts = await items.allTextContents();
+    expect(texts[0]).toMatch(/is marked as a Product/);
+    expect(await items.first().locator('.seo-ov-status.warn').count()).toBe(1);
+    expect(await items.last().locator('.seo-ov-status.note').count()).toBe(1);
+    expect(texts.some((t) => /Its search title is short/.test(t))).toBe(true);
+    expect(await doc.locator('.seo-clear').count()).toBe(0);
+    expect(await page.locator('aside .seo-list [data-seo="page:pg_services"] .seo-mark.warn').count()).toBe(1);
     await page.context().close();
   });
 

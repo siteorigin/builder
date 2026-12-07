@@ -149,8 +149,17 @@ const WARNINGS: ReadonlySet<SeoOverviewProblem> = new Set([
  */
 export const ALWAYS_WARNINGS: ReadonlySet<SeoOverviewProblem> = new Set(['home-hidden', 'canonical', 'structured-data', 'readiness']);
 
-/** The audit's findings about a page or post that the overview works out itself, from the same rules. */
-const OWN_FINDINGS = /^SEO_(TITLE|DESCRIPTION)_|^SEO_SOCIAL_IMAGE_MISSING$|^SEO_HOME_NOINDEX$/;
+/**
+ * The audit's findings about a page or post that the overview works out itself, from the same rules. A missing sharing
+ * image is one of them only while search engines may list the document (see IMAGE_FINDING).
+ */
+const OWN_FINDINGS = /^SEO_(TITLE|DESCRIPTION)_|^SEO_HOME_NOINDEX$/;
+/**
+ * The audit warns of a document's own sharing image gone from the library whether or not search engines may list it.
+ * On a listed document that is the overview's own `image-missing` warning; on one they can't list, where the overview's
+ * is only a note, the audit's warning takes its place.
+ */
+const IMAGE_FINDING = 'SEO_SOCIAL_IMAGE_MISSING';
 
 /** The problem an audit finding about one document is, among those the overview doesn't work out itself. */
 export const auditProblem = (code: string): SeoOverviewProblem =>
@@ -296,7 +305,9 @@ export function seoOverview(project: ProjectState): SeoOverviewRow[] {
       }
       if (image === 'none' || image === 'gone') problems.push('image-missing');
       if (doc.home && meta.noindex) problems.push('home-hidden');
-      const findings = audited.get(doc.key) ?? [];
+      const findings = (audited.get(doc.key) ?? []).filter((f) => !(listed && f.code === IMAGE_FINDING));
+      const imageAt = findings.some((f) => f.code === IMAGE_FINDING) ? problems.indexOf('image-missing') : -1;
+      if (imageAt >= 0) problems.splice(imageAt, 1);
       for (const f of findings) {
         const problem = auditProblem(f.code);
         if (!problems.includes(problem)) problems.push(problem);
