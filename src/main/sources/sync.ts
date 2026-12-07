@@ -252,15 +252,15 @@ export function termNames(state: ProjectState, collectionId: string): TermNames 
 }
 
 /**
- * What a sync's validators are good for (#4558): a digest of what the worker is asked (the source's settings, its
- * mapping or converter, its collection's fields and groupings), the secrets it signs in with, and its collection as it
- * is. A `304` says the source has what it had; this says the project still holds what the sync made of it. A change to
+ * What a sync's validators are good for (#4558): a digest of the source's whole settings (how it reads, maps and
+ * removes records), what the worker is asked (its collection's fields and groupings), the secrets it signs in with, and
+ * its collection as it is. A `304` says the source has what it had; this says the project still holds what the sync made of it. A change to
  * any of them (an entry changed or restored, a secret replaced, a field added) reads the source whole again.
  */
 function syncBasis(state: ProjectState, source: SourceDoc, secrets: Readonly<Record<string, string>>): string {
   const collection = Object.hasOwn(state.collections ?? {}, source.collectionId) ? state.collections[source.collectionId] : null;
   return createHash('sha256')
-    .update(canonical({ source: source.id, request: sourceRequest(state, source), secrets, collection }))
+    .update(canonical({ source, request: sourceRequest(state, source), secrets, collection }))
     .digest('hex');
 }
 
@@ -687,6 +687,8 @@ async function syncWithSpool(
   // Not modified since the last sync (#4558): its entries are as it left them, so nothing is read or written.
   if (result.notModified) {
     if (!cache || !conditional) return { ok: false, code: 'invalid', message: syncFailureMessage(source.name, 'invalid') };
+    // The project as it is now, not only its revision: a reload from disk holds its new state before its revision moves.
+    if (syncBasis(session.state, source, secrets) !== basis) return stale;
     return {
       ok: true,
       revision,

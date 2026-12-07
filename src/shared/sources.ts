@@ -903,7 +903,7 @@ export const SOURCE_SYNC_COOLDOWN_MS = 30_000;
 /** What a sync from the editor asked again within its cooldown says (#4558), `seconds` before it may be. */
 export function syncCooldownMessage(name: string, seconds: number): string {
   const n = Math.max(1, Math.ceil(seconds));
-  return `“${name}” was synced moments ago. Sync it again in ${n} ${n === 1 ? 'second' : 'seconds'}.`;
+  return `Wait ${n} ${n === 1 ? 'second' : 'seconds'} before syncing “${name}” again.`;
 }
 
 /** The code a failed sync is kept under: its own when SOURCE_SYNC_FAILURES has words for it, else `failed`. */

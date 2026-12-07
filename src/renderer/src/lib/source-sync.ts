@@ -34,14 +34,15 @@ export function useSyncCooldown(sourceId: string | undefined): number {
   const left = () => Math.max(0, Math.ceil((until - Date.now()) / 1000));
   const [seconds, setSeconds] = useState(left);
   useEffect(() => {
-    setSeconds(left());
-    if (until <= Date.now()) return;
-    const timer = setInterval(() => {
-      const n = left();
-      setSeconds(n);
-      if (n === 0) clearInterval(timer);
-    }, 1000);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Each tick lands as a whole second runs out, so the last ends as the cooldown does.
+    const tick = () => {
+      setSeconds(left());
+      const rest = until - Date.now();
+      if (rest > 0) timer = setTimeout(tick, rest % 1000 || 1000);
+    };
+    tick();
+    return () => clearTimeout(timer);
     // `left` reads only `until`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [until]);

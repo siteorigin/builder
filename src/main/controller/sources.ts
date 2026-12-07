@@ -140,21 +140,28 @@ export class SourceCoordinator {
   syncStatusUnread = new WeakSet<ProjectSession>();
 
   /**
-   * Source `sourceId`'s status once its settings are saved (`was`: as they were before, null for a new connection):
-   * new or changed settings start with no syncs, whatever the source synced under that ID or those settings before; the
-   * same settings saved again keep their last success, and drop a failure, as the save tested them first. Made in the
-   * same turn as the save, so no sync of the new settings can end before it.
+   * Source `sourceId`'s status once its settings are saved (`was`: as they were before, null for a new connection). The
+   * same settings saved again keep it whole, a failure too. Changed settings of a collection that holds the source's
+   * entries keep when those entries last came in and a failure since, as they are still that sync's until another
+   * succeeds (#4558), but never what the next sync asked the old settings with. A new connection starts with no syncs,
+   * whatever the source synced under that ID before. Made in the same turn as the save, so no sync of the new settings
+   * can end before it.
    */
   private syncStatusAfterSave(s: ProjectSession, sourceId: string, was: SourceDoc | null): Promise<void> {
     // Also for a project that began closing as the save landed, while this app still holds its folder.
     const statuses = this.context.session === s ? this.sourceSyncStatus : this.closedSyncStatus(s);
     if (!statuses || !Object.hasOwn(statuses, sourceId)) return Promise.resolve();
     const saved = s.state.sources?.[sourceId];
-    // The same settings saved again keep how the source last synced, a failure too: its entries are still those of the
-    // last sync that succeeded until another does (#4558).
     if (!!was && !!saved && sourceFingerprint(was) === sourceFingerprint(saved)) return Promise.resolve();
     const next = { ...statuses };
-    delete next[sourceId];
+    const collections = s.state.collections ?? {};
+    const attached =
+      !!was && !!saved && Object.hasOwn(collections, saved.collectionId) && collections[saved.collectionId].settings.sourceId === sourceId;
+    if (attached) {
+      const kept = { ...statuses[sourceId] };
+      delete kept.cache;
+      next[sourceId] = kept;
+    } else delete next[sourceId];
     if (this.context.session === s) this.sourceSyncStatus = next;
     const written = this.writeSyncStatus(s, next);
     if (this.context.session === s && !this.peers.lifecycle.closing) this.peers.snapshots.sendSnapshot();
@@ -561,15 +568,16 @@ export class SourceCoordinator {
     if (until !== undefined)
       return { ok: false, code: 'cooldown', cooldownUntil: until, message: syncCooldownMessage(name, (until - now) / 1000) };
     this.syncsAsked.add(key);
-    let asked = false;
+    let asked: number | null = null;
     try {
-      const r = await this.syncBound(sourceId, opening, undefined, undefined, () => (asked = true));
-      if (!asked) return shownResult(r);
-      const next = Date.now() + this.syncCooldownMs;
-      this.syncCooldowns.set(key, next);
-      return { ...shownResult(r), cooldownUntil: next };
+      const r = await this.syncBound(sourceId, opening, undefined, undefined, () => {
+        asked = Date.now() + this.syncCooldownMs;
+      });
+      return asked === null ? shownResult(r) : { ...shownResult(r), cooldownUntil: asked };
     } finally {
+      // However the sync ended, a thrown error too, once it asked the source.
       this.syncsAsked.delete(key);
+      if (asked !== null) this.syncCooldowns.set(key, asked);
     }
   }
 

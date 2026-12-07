@@ -57,6 +57,9 @@ export function validators(v: { etag?: unknown; lastModified?: unknown } | null 
   return etag || lastModified ? { ...(etag ? { etag } : {}), ...(lastModified ? { lastModified } : {}) } : undefined;
 }
 
+/** Whether `headers` hold a condition of their own (`If-None-Match`, `If-Modified-Since` and the rest), in any case. */
+const ownCondition = (headers: Record<string, string> | undefined) => Object.keys(headers ?? {}).some((k) => /^if-/i.test(k));
+
 /**
  * Thrown by a read whose first request was answered `304 Not Modified` to the validators it was sent with: what the
  * source has is what the last sync read, so nothing more is read.
@@ -170,8 +173,9 @@ export function createTransport(
         accept: init.lines !== undefined ? 'application/x-ndjson' : 'application/json',
         ...(init.headers ?? {})
       };
-      // Only the read's very first request, as it was asked: never a redirect's next address, nor a later page.
-      const asking = requests === 1 && method === 'GET' && conditional ? conditional : undefined;
+      // Only the read's very first request, as it was asked: never a redirect's next address, nor a later page, nor one
+      // whose settings send a condition of their own, which a 304 could answer instead.
+      const asking = requests === 1 && method === 'GET' && conditional && !ownCondition(init.headers) ? conditional : undefined;
       if (asking?.etag) headers['if-none-match'] = asking.etag;
       if (asking?.lastModified) headers['if-modified-since'] = asking.lastModified;
       if (method === 'POST' && init.body !== undefined) headers['content-type'] ??= 'application/json';
@@ -215,7 +219,7 @@ export function createTransport(
     const text = await readCapped(res, Math.min(MAX_REPLY_BYTES, MAX_TOTAL_BYTES - total));
     total += Buffer.byteLength(text);
     first =
-      requests === 1 && method === 'GET' && address === url
+      requests === 1 && method === 'GET' && address === url && !ownCondition(init.headers)
         ? validators({ etag: res.headers.get('etag'), lastModified: res.headers.get('last-modified') })
         : undefined;
     if (init.lines !== undefined) {

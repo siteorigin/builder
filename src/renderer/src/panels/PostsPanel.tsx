@@ -1220,6 +1220,8 @@ export function PostsPanel() {
   // and sorts and finds them; the collections themselves, imports, groupings, publishing and deleting are the host's.
   const role = useStore(shellRole);
   const held = useStore(guestHeld);
+  /** The seconds before its source may be synced from here again (#4558): asked before anything can return early. */
+  const cooldown = useSyncCooldown(state && collection ? sourceOfCollection(state, collection.settings.id)?.id : undefined);
   if (!snap || !state) return null;
   const all = collection ? Object.keys(collection.entries).length : 0;
   // The status filter counts what the other filters leave (the words found, the term chosen), so a pill never
@@ -1960,8 +1962,6 @@ export function PostsPanel() {
   const orphaned = !!collection && !source && collection.settings.sourceId !== undefined;
   /** Syncing this collection from its source: not once it was detached meanwhile. */
   const syncingHere = !!collection && syncing === collection.settings.id && !!source && !orphaned;
-  /** The seconds before its source may be synced from here again (#4558). */
-  const cooldown = useSyncCooldown(orphaned ? undefined : source?.id);
   /** Connected to a source whose first sync hasn't brought entries in: the entries come from the source, so no manual Add or Import is offered (#3187). */
   const connectedUnsynced = !!source && !orphaned && !synced;
   /** The head's New button resumes a titled form typed for another collection, and says so. */

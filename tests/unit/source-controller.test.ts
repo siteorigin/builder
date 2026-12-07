@@ -354,8 +354,8 @@ describe('how a source last synced (#1859)', () => {
     });
     expect(Date.parse(again.lastSuccessAt!)).toBeGreaterThanOrEqual(Date.parse(failed.lastFailure!.at));
 
-    // The same settings saved again keep how they last synced, a failure too, until a sync succeeds (#4558); other
-    // settings start with none, as nothing synced them yet.
+    // The same settings saved again keep how they last synced, a failure too, until a sync succeeds (#4558); so do
+    // other settings of a collection that holds the source's entries, as they are still that last success's.
     const saved = c.session!.state.sources!.team;
     env.syncReply = { ok: false, code: 'network' };
     await c.syncSource('team', c.openingKey!);
@@ -371,9 +371,9 @@ describe('how a source last synced (#1859)', () => {
         sourceFingerprint(c.session!.state.sources!.team)
       )
     ).toMatchObject({ ok: true });
-    expect(c.snapshot()!.sourceSyncStatus).toEqual({});
+    expect(c.snapshot()!.sourceSyncStatus).toEqual({ team: down });
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
-    expect(c.snapshot()!.sourceSyncStatus).toEqual({});
+    expect(c.snapshot()!.sourceSyncStatus).toEqual({ team: down });
   });
 
   it('keeps a failed first sync, nothing from a sync the project refused before it began, and starts a reconnected source afresh', async () => {
@@ -428,6 +428,18 @@ describe('how a source last synced (#1859)', () => {
     env.syncReply = { ok: true, records: [], images: [], notModified: true };
     expect(await c.syncSource('team', c.openingKey!)).toMatchObject({ ok: true, notModified: true, unchanged: 2 });
     expect(c.snapshot()!.sourceSyncStatus!.team.lastFailure).toBeUndefined();
+
+    // Other settings never ask with what the old ones were answered: the status stays, its validators go.
+    env.syncReply = undefined;
+    expect(
+      await c.saveSource(
+        { ...plain, config: { url: 'https://api.example/people' } },
+        c.openingKey!,
+        sourceFingerprint(c.session!.state.sources!.team)
+      )
+    ).toMatchObject({ ok: true });
+    expect(file()).toMatchObject({ lastSuccessAt: expect.any(String) });
+    expect(file().cache).toBeUndefined();
   });
 
   it('holds back a sync from the editor asked again within its cooldown, without asking the source or keeping a failure (#4558)', async () => {
@@ -445,7 +457,7 @@ describe('how a source last synced (#1859)', () => {
 
     const again = await c.syncSource('team', c.openingKey!);
     expect(again).toMatchObject({ ok: false, code: 'cooldown', cooldownUntil: first.cooldownUntil });
-    expect(!again.ok && again.message).toMatch(/^“Team API” was synced moments ago\. Sync it again in (2\d|30) seconds\.$/);
+    expect(!again.ok && again.message).toMatch(/^Wait (2\d|30) seconds before syncing “Team API” again\.$/);
     expect(env.syncs).toEqual([]);
     expect(c.snapshot()!.sourceSyncStatus!.team).toEqual(status);
 

@@ -139,7 +139,7 @@ describe('a conditional read, as the worker runs it', () => {
     });
     const paged = await run({
       adapter: 'rest',
-      config: { url: `${api.origin}/people`, itemsPath: 'items', pagination: { type: 'page', param: 'page' } },
+      config: { url: `${api.origin}/people`, itemsPath: 'items', pagination: { type: 'page', param: 'page', size: 1 } },
       mapping,
       conditional: { etag: ETAG }
     });
@@ -177,6 +177,31 @@ describe('a conditional read, as the worker runs it', () => {
     ]);
   });
 
+  it('asks with Last-Modified alone when that is all a reply came with', async () => {
+    const api = await server((req, res) =>
+      req.headers['if-modified-since'] === MODIFIED
+        ? (res.writeHead(304), res.end())
+        : send(res, { items: [{ id: 1, name: 'Ana' }] }, { 'last-modified': MODIFIED })
+    );
+    const config = { url: `${api.origin}/people`, itemsPath: 'items' };
+    const first = await run({ adapter: 'rest', config, mapping });
+    expect(first).toMatchObject({ ok: true, validators: { lastModified: MODIFIED } });
+    expect(first.ok && first.validators?.etag).toBeUndefined();
+    const again = await run({ adapter: 'rest', config, mapping, conditional: { lastModified: MODIFIED } });
+    expect(again).toMatchObject({ ok: true, notModified: true });
+    expect(api.seen[1].headers['if-none-match']).toBeUndefined();
+  });
+
+  it('never adds its own condition to settings that send one, nor keeps validators for them', async () => {
+    const api = await conditionalServer();
+    const config = { url: `${api.origin}/people`, itemsPath: 'items', headers: { 'If-None-Match': '"v2"' } };
+    const r = await run({ adapter: 'rest', config, mapping, conditional: { etag: ETAG, lastModified: MODIFIED } });
+    expect(r).toMatchObject({ ok: true });
+    expect(r.ok && (r.notModified || r.validators)).toBeFalsy();
+    expect(api.seen[0].headers['if-none-match']).toBe('"v2"');
+    expect(api.seen[0].headers['if-modified-since']).toBeUndefined();
+  });
+
   it('fails a 304 nobody asked for', async () => {
     const api = await server((_req, res) => (res.writeHead(304), res.end()));
     const r = await run({ adapter: 'rest', config: { url: `${api.origin}/people`, itemsPath: 'items' }, mapping });
@@ -190,6 +215,7 @@ describe('a conditional read, as the worker runs it', () => {
     expect(validators({ etag: `"${'a'.repeat(200)}"` })).toBeUndefined();
     expect(validators({ etag: '"a"\r\nx-evil: 1' })).toBeUndefined();
     expect(validators({ lastModified: 'yesterday' })).toBeUndefined();
+    expect(validators({ lastModified: 'Tue, 01 Dec 2026 99:00:00 GMT' })).toBeUndefined();
     expect(validators({ etag: 'nope', lastModified: MODIFIED })).toEqual({ lastModified: MODIFIED });
     expect(validators(null)).toBeUndefined();
   });
@@ -197,7 +223,7 @@ describe('a conditional read, as the worker runs it', () => {
 
 describe('the sync worker client', () => {
   /** A runner whose worker answers every request with `reply`. */
-  const answering = (reply: Partial<SyncReply>) =>
+  const answering = (reply: Record<string, unknown>) =>
     createSyncRunner((): SyncHandle => {
       const e = new EventEmitter();
       return {
@@ -209,7 +235,7 @@ describe('the sync worker client', () => {
   const req = { adapter: 'rest', config: {}, secrets: {}, known: {} };
 
   it('takes not modified only from a sync it sent validators, with nothing in it', async () => {
-    const notModified = { ok: true, records: [], images: [], notModified: true } as const;
+    const notModified = { ok: true, records: [], images: [], notModified: true };
     await expect(answering(notModified).run('People', { ...req, conditional: { etag: ETAG } })).resolves.toEqual({
       records: [],
       images: [],
