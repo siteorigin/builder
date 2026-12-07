@@ -11,7 +11,7 @@ import {
   type FirstPageWait,
   type StartupProgress
 } from '../../src/renderer/src/lib/first-page';
-import { PREVIEW_START_STEPS, type PreviewStartMark } from '../../src/shared/preview-start';
+import { PREVIEW_START_LABELS, PREVIEW_START_STEPS, type PreviewStartMark } from '../../src/shared/preview-start';
 import type { KeptFrame, KeptPageInfo } from '../../src/shared/kept-page';
 
 const wait = (over: Partial<FirstPageWait>): FirstPageWait => ({
@@ -188,10 +188,17 @@ describe('the progress shown over a project’s first page (#4403)', () => {
       phase: 'first-page',
       label: 'Waiting for the home page'
     });
-    // A start that skips a step (natives, off macOS) passes over its place.
+    // Every step its process reports, in the start's own words (the card's list, PreviewStatus StartSteps).
+    for (const step of PREVIEW_START_STEPS)
+      expect(startupProgress(wait({ runtime: 'starting' }), marks('process', step))).toMatchObject({
+        phase: step,
+        label: PREVIEW_START_LABELS[step]
+      });
+    // A start that skips a step (natives, off macOS) passes over its place: the same step is as far along either way.
     const skipped = startupProgress(wait({ runtime: 'starting' }), marks('process', 'loading'));
     const natives = startupProgress(wait({ runtime: 'starting' }), marks('process', 'natives'));
     expect(skipped!.done).toBeGreaterThan(natives!.done);
+    expect(skipped!.done).toBe(startupProgress(wait({ runtime: 'starting' }), marks('process', 'natives', 'loading'))!.done);
     // Steps belong to a start: a preview not started yet, or a ready one, never reads them.
     expect(phase(startupProgress(wait({ runtime: 'idle' }), marks('process', 'loading')))).toBe('starting');
     expect(phase(startupProgress(wait({ runtime: 'ready', frameShown: true }), marks('process')))).toBe('opening');
@@ -225,7 +232,7 @@ describe('the progress shown over a project’s first page (#4403)', () => {
     expect(done.at(-1)).toBeLessThan(1);
   });
 
-  it('gives way to the card for a wait with something to say, and is gone for a retry, another mode or a guest’s view', () => {
+  it('gives way to the card for a wait with something to say, and is gone once the wait is no longer pending or on the page', () => {
     for (const w of [
       wait({ runtime: 'starting', slow: true }),
       wait({ runtime: 'idle', slow: true }),
@@ -239,7 +246,8 @@ describe('the progress shown over a project’s first page (#4403)', () => {
       // `pending`), and Preview, a layout or Studio (`onPage`).
       wait({ runtime: 'ready', frameShown: true, pending: false }),
       wait({ runtime: 'starting', pending: false }),
-      wait({ runtime: 'starting', onPage: false })
+      wait({ runtime: 'starting', onPage: false }),
+      wait({ runtime: 'ready', frameShown: true, onPage: false })
     ])
       expect(startupProgress(w, marks('process'))).toBeNull();
   });

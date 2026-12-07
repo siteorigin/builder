@@ -145,7 +145,7 @@ import { outlinesFirstPage, showsKeptPage, startupProgress } from '../lib/first-
 import { releaseKeptPage, releaseStarterPicture, useKeptPicture, useStarterPicture } from '../lib/kept-page';
 import { placeOn } from '../lib/page-place';
 import { KeptPage } from './KeptPage';
-import { StartupProgress } from './StartupProgress';
+import { PROGRESS_LEAST, StartupProgress } from './StartupProgress';
 import { keptPageFits, keptPlaceFits, type KeptFrame } from '@shared/kept-page';
 import { useTransitionAnnouncement } from '../lib/announce';
 import { runPhase } from '../lib/savestate';
@@ -4073,11 +4073,14 @@ export function Canvas() {
       chipShown && !reorder && !resizing && !insertDrop && !imageDrop && firstSel
         ? chipLeft(firstSel.left, chipW, frameW, chipView) + chipW + 12
         : 0;
-    const leftEnd = chipEnd || (stripLeftW ? stripLeftW + 12 : 0);
+    // The first page's progress over the picture standing in for it keeps its least room (StartupProgress).
+    const leftEnd = chipEnd || (stripLeftW ? stripLeftW + 12 : 0) || (keptShown && progress ? PROGRESS_LEAST + 12 : 0);
     const labelMode = resizing ? 'full' : customWidth && leftEnd + labelW.note <= frameW ? 'note' : 'gone';
     const stripRoom = Math.max(80, frameW - (resizing ? labelW.short : customWidth ? labelW.note : 0) - 12);
+    // Not while the first page is on its way: its actions would be out of reach (the frame is inert under the outline).
     const stripStart =
       !staleFrame &&
+      !outlined &&
       !resizing &&
       !reorder &&
       !insertDrop &&
@@ -4495,8 +4498,15 @@ export function Canvas() {
           viewport={viewport}
           zoom={zoomSetting}
           // The frame holding the picture's place is measured; its width label, for a width between the presets, keeps
-          // the strip's right-hand end.
-          at={keptShown && scrollView ? { left: Math.max(0, -scrollView.left), room: frameW - (customWidth ? labelW.note + 12 : 0) } : null}
+          // the strip's right-hand end when both fit (the chrome's labelMode).
+          at={
+            keptShown && scrollView
+              ? {
+                  left: Math.max(0, -scrollView.left),
+                  room: frameW - (customWidth && PROGRESS_LEAST + 12 + labelW.note <= frameW ? labelW.note + 12 : 0)
+                }
+              : null
+          }
         />
       )}
       {/* Said in the strip above the page (see frame-status below), and here for screen readers. The project's first

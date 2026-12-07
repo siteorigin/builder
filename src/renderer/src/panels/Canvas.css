@@ -2504,13 +2504,14 @@
   /* A project's first page on its way (StartupProgress, #4403): a short bar, then the phase it is in, in the strip above
      the page's top-left corner, where another page opening says so (frame-status). Placed as the outline places the
      page (EditorSkeleton.css), over the canvas and the outline, so the frame's geometry and what can be picked never
-     change; the bar comes first, at a fixed width, so a longer phase never moves it. */
+     change; the bar comes first, so a longer phase never moves it. Over a narrow page it keeps its least room (120px,
+     StartupProgress PROGRESS_LEAST) on the pasteboard, the bar shortening before the words are cut. */
   .startup-progress {
     --sp-page-w: min(1280px, 100% - 56px);
     position: absolute;
     top: 8px;
     left: max(28px, calc(50% - var(--sp-page-w) / 2));
-    max-width: min(360px, var(--sp-page-w));
+    max-width: min(360px, max(120px, var(--sp-page-w)));
     height: 28px;
     display: flex;
     align-items: center;
@@ -2522,9 +2523,9 @@
     white-space: nowrap;
   }
   .startup-progress-track {
-    flex: none;
+    flex: 0 1000 64px;
+    min-width: 24px;
     position: relative;
-    width: 64px;
     height: 4px;
     border-radius: 2px;
     overflow: hidden;
@@ -2551,7 +2552,7 @@
       content: '';
       position: absolute;
       inset: 0;
-      background: linear-gradient(90deg, rgb(255 255 255 / 0) 30%, rgb(255 255 255 / 0.55) 50%, rgb(255 255 255 / 0) 70%);
+      background: linear-gradient(90deg, rgb(255 255 255 / 0) 30%, rgb(255 255 255 / 0.3) 50%, rgb(255 255 255 / 0) 70%);
       animation: startup-progress-sheen 1800ms linear infinite;
     }
   }

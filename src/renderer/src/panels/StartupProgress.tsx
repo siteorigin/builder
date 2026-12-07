@@ -12,6 +12,10 @@
 import type { CSSProperties } from 'react';
 import type { StartupProgress as Progress } from '../lib/first-page';
 
+/** The least of the strip the progress takes, however narrow the page: the bar, shortened, and a few words of its
+ *  phase (Canvas.css `.startup-progress`). */
+export const PROGRESS_LEAST = 120;
+
 export function StartupProgress({
   progress,
   viewport,
@@ -31,7 +35,7 @@ export function StartupProgress({
   const style = {
     ['--sp-page-w' as string]: zoom === 'fit' ? `min(${viewport}px, 100% - 56px)` : `${viewport * zoom}px`,
     ['--sp-done' as string]: String(progress.done),
-    ...(at ? { left: at.left, maxWidth: Math.max(0, Math.min(360, at.room)) } : {})
+    ...(at ? { left: at.left, maxWidth: Math.min(360, Math.max(PROGRESS_LEAST, at.room)) } : {})
   } as CSSProperties;
   return (
     <div className="startup-progress" style={style} aria-hidden="true" data-testid="startup-progress" data-phase={progress.phase}>
