@@ -8764,7 +8764,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await link.waitFor();
       await cf.getByRole('button', { name: 'Paste a token instead' }).click();
       await cf.getByLabel('API token', { exact: true }).fill('cf-token-0123456789abcdef');
-      await cf.getByRole('button', { name: 'Connect', exact: true }).click();
+      await cf.getByRole('button', { name: 'Test and connect' }).click();
       await expect.poll(() => cf.getByTestId('cloudflare-method').innerText()).toBe('using a token');
       expect(await link.count()).toBe(0);
     });
