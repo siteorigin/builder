@@ -142,6 +142,11 @@ describe('a dictation in the main process', () => {
     expect(t.workers[0]!.sent.findLast((m) => m.type === 'start')).toMatchObject({ session: 2, previews: true });
     expect(await t.d.start({ previews: 'yes' })).toEqual({ ok: true, session: 3 });
     expect(t.workers[0]!.sent.findLast((m) => m.type === 'start')).toMatchObject({ session: 3, previews: false });
+    // The composer names the tier it saw ready (#4536): that one is used, whatever Settings says now.
+    expect(await t.d.start({ previews: false, tier: 'best' })).toEqual({ ok: true, session: 4 });
+    expect(t.workers[0]!.sent.findLast((m) => m.type === 'start')).toMatchObject({ session: 4, tier: 'best', previews: false });
+    expect(await t.d.start({ tier: 'loud' })).toEqual({ ok: true, session: 5 });
+    expect(t.workers[0]!.sent.findLast((m) => m.type === 'start')).toMatchObject({ session: 5, tier: 'fast' });
     await t.d.dispose();
   });
 

@@ -144,6 +144,11 @@ export type DictationStart =
 export interface DictationStartOptions {
   /** Say what the stretch being spoken says so far, as `partial` events (the chat's composer, #4536). */
   previews?: boolean;
+  /**
+   * The tier to dictate with, in place of the one in Settings: the one the editor saw ready (or downloaded for this
+   * dictation), so a tier chosen in Settings meanwhile is not used without being checked.
+   */
+  tier?: DictationTier;
 }
 
 /** The dictation settings: the tier used and the language spoken ('' detects it). */

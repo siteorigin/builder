@@ -34,23 +34,22 @@ const normal = (text: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-/** A clause ends at these: what a pause becomes in Whisper's text. */
-const CLAUSE_END = /[.!?;:,…。！？]+/u;
+/**
+ * A clause ends at these: what a pause becomes in Whisper's text. Only before a space or the end, so a decimal ("0.5")
+ * or an address ("example.com") stays whole.
+ */
+const CLAUSE_END = /(?:[.!?;:,…]+(?=\s|$)|[。！？]+)/u;
 
 /**
- * One stretch's words, as words and commands in the order they were said. Words between commands keep Whisper's own
- * punctuation; a command's own punctuation goes with it.
+ * One stretch's words, as words and commands in the order they were said. Words between commands are kept exactly as
+ * Whisper wrote them; a command's own punctuation goes with it, and so does the comma of the pause before it.
+ *
+ * "Send" ends the dictation and sends the message, so it is the one command that must come last and stand apart: the
+ * whole stretch ("Send."), or its last sentence after one that ended ("Make it blue. Send."). Anywhere else ("Use the
+ * label: Send. Keep it blue.") it is words, and nothing said is dropped.
  */
 export function parseDictation(text: string): DictationPart[] {
-  const parts: DictationPart[] = [];
-  const pushText = (t: string) => {
-    const trimmed = t.trim();
-    if (!trimmed) return;
-    const last = parts.at(-1);
-    if (last?.kind === 'text') last.text = `${last.text} ${trimmed}`;
-    else parts.push({ kind: 'text', text: trimmed });
-  };
-  // Clauses with the punctuation that ends each, so the words keep it.
+  // Clauses with the punctuation that ends each, as they were written.
   const clauses: string[] = [];
   let rest = text;
   for (let m = CLAUSE_END.exec(rest); m; m = CLAUSE_END.exec(rest)) {
@@ -58,15 +57,24 @@ export function parseDictation(text: string): DictationPart[] {
     rest = rest.slice(m.index + m[0].length);
   }
   if (rest.trim()) clauses.push(rest);
-  for (const clause of clauses) {
+  const parts: DictationPart[] = [];
+  /** The words since the last command, as written. */
+  let words = '';
+  const flush = (beforeCommand: boolean) => {
+    // The pause before a command is no comma in the words: "Make it blue, send." writes "Make it blue".
+    const kept = (beforeCommand ? words.replace(/[,;:]+\s*$/u, '') : words).trim();
+    if (kept) parts.push({ kind: 'text', text: kept });
+    words = '';
+  };
+  clauses.forEach((clause, i) => {
     const command = COMMANDS.get(normal(clause));
-    if (command) {
-      // The pause before a command is no comma in the words: "Make it blue, send." writes "Make it blue".
-      const last = parts.at(-1);
-      if (last?.kind === 'text') last.text = last.text.replace(/[,;:]+$/u, '');
+    const sends = command === 'send' && i === clauses.length - 1 && (i === 0 || /[.!?…。！？]\s*$/u.test(clauses[i - 1]!));
+    if (command && (command !== 'send' || sends)) {
+      flush(true);
       parts.push({ kind: 'command', command });
-    } else pushText(clause);
-  }
+    } else words += clause;
+  });
+  flush(false);
   return parts;
 }
 

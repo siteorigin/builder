@@ -559,10 +559,17 @@ export function Chat() {
   } | null>(null);
   /** Dictation is writing into the box: the edit is not the author's own. */
   const dictationWriting = useRef(false);
+  /**
+   * The draft as dictation's last edit left it, and where its words ended: the place for the next ones while the box
+   * has yet to show that draft, and the proof that nothing else has changed the draft since (`scratch that`).
+   */
+  const dictatedTo = useRef<{ draft: string; at: number } | null>(null);
+  /** The interim words put away by a click in the box, so what is clicked is the box's own words where they are. */
+  const [interimHidden, setInterimHidden] = useState<string | null>(null);
   const [dictation] = useState(
     () =>
       new ComposerDictation({
-        start: (handlers, signal) => startDictation(handlers, signal, { previews: true }),
+        start: (handlers, signal, tier) => startDictation(handlers, signal, { previews: true, tier }),
         status: () => api.dictation.status(),
         download: (tier) => api.dictation.download(tier),
         onModels: (cb) => api.on('dictation:models', cb),
@@ -584,8 +591,9 @@ export function Chat() {
       })
   );
   useEffect(() => () => dictation.dispose(), [dictation]);
-  // Another conversation, project or question: what was being dictated was for the message that was in front of them.
-  useEffect(() => dictation.cancel(), [dictation, conversation?.id, askingKey, snap?.workspaceKey]);
+  // Another conversation, project or question, or the AI column closed: what was being dictated was for the message
+  // that was in front of them.
+  useEffect(() => dictation.cancel(), [dictation, conversation?.id, askingKey, snap?.workspaceKey, aiOpen]);
   const dictationState = useDictationState(dictation);
   // An `@` put away with Escape belongs to the message it was typed in: a message sent or cleared, or another
   // conversation, starts with the menu ready again.
@@ -3247,44 +3255,76 @@ export function Chat() {
     else if (action === 'clear') void clearCommand();
   };
   /** Write into the message box as the author would: at the caret (after a selection), never inside a mention. */
+  /** Whether dictation may write into the message box now: it is in front of the author, for this conversation. */
+  const dictationWritable = () => !!taRef.current && !!conversation && !asking && getState().aiOpen;
+  /**
+   * Where dictation's next words go in what the box shows: the caret (after a selection) while the box shows the draft,
+   * else just after dictation's last words while the draft is as they left it, else the end; never inside a mention.
+   */
+  const dictationPoint = (shown: { text: string; mentions: Array<{ start: number; end: number }> }): number => {
+    const box = taRef.current;
+    const last = dictatedTo.current;
+    let at =
+      box && box.value === shown.text ? box.selectionEnd : last && last.draft === selectChatDraft(getState()) ? last.at : shown.text.length;
+    at = Math.min(at, shown.text.length);
+    return shown.mentions.find((m) => at > m.start && at < m.end)?.end ?? at;
+  };
+  /** Write into the message box as the author would, its caret left after the words: whether it could. */
   const dictatedEdit = (start: number, end: number, words: string): boolean => {
     const box = taRef.current;
-    if (!box || !conversation || asking) return false;
+    if (!box || !conversation || !dictationWritable()) return false;
     const edit = { start, end, shown: words, draft: words };
+    const caretAt = start + words.length;
     dictationWriting.current = true;
+    let native = false;
     try {
-      if (document.activeElement === box && mentionBox.write(box, edit)) return true;
+      native = document.activeElement === box && mentionBox.write(box, edit);
     } finally {
       dictationWriting.current = false;
     }
-    // Out of the box's focus (or it could not take the edit so): the draft is changed, without a step of the box's Undo.
-    const now = selectChatDraft(getState());
-    const shown = shownDraft(now).text;
-    setChatDraft(conversation.id, editedDraft(now, shown.slice(0, start) + words + shown.slice(end), { known: edit }).draft);
+    if (!native) {
+      // Out of the box's focus (or it could not take the edit so): the draft is changed, without a step of the box's
+      // Undo, and once the box shows it, its caret goes after the words and it is sized to them.
+      const now = selectChatDraft(getState());
+      const shown = shownDraft(now).text;
+      const next = editedDraft(now, shown.slice(0, start) + words + shown.slice(end), { known: edit }).draft;
+      setChatDraft(conversation.id, next);
+      const want = shownDraft(next).text;
+      requestAnimationFrame(() => {
+        const ta = taRef.current;
+        if (!ta || ta.value !== want) return;
+        if (document.activeElement !== ta) ta.setSelectionRange(caretAt, caretAt);
+        sizeToFit(ta);
+      });
+    }
+    dictatedTo.current = { draft: selectChatDraft(getState()), at: caretAt };
     return true;
   };
   dictationEdits.current = {
     write: (make) => {
-      const box = taRef.current;
-      if (!box || !conversation || asking) return null;
+      if (!dictationWritable()) return null;
       // The draft as it is now: the words just written may not have been shown yet.
       const shown = shownDraft(selectChatDraft(getState()));
-      let at = box.value === shown.text ? box.selectionEnd : shown.text.length;
-      at = shown.mentions.find((m) => at > m.start && at < m.end)?.end ?? at;
+      const at = dictationPoint(shown);
       const words = make(shown.text.slice(0, at), shown.text.slice(at));
       if (!words || !dictatedEdit(at, at, words)) return null;
       return { start: at, end: at + words.length, text: words };
     },
     erase: (range) => {
-      const shown = shownDraft(selectChatDraft(getState())).text;
-      if (shown.slice(range.start, range.end) !== range.text) return false;
+      const now = selectChatDraft(getState());
+      // Changed since dictation last wrote (by hand, or replaced whole): what it wrote can't be told from the rest.
+      if (dictatedTo.current?.draft !== now) return false;
+      if (shownDraft(now).text.slice(range.start, range.end) !== range.text) return false;
       return dictatedEdit(range.start, range.end, '');
     },
     submit: () => {
       const from = conversation?.id;
-      // Once the words just written are the composer's, and only for the conversation they were written in.
+      const words = selectChatDraft(getState());
+      // Once the words just written are the composer's, and only the message as dictation left it, in the conversation
+      // it was written in: anything changed meanwhile is the author's to send.
       setTimeout(() => {
-        if (getState().conversation?.id !== from) return;
+        const now = getState();
+        if (now.conversation?.id !== from || !now.aiOpen || selectChatDraft(now) !== words) return;
         dictationEdits.current?.submitNow();
       });
     },
@@ -3296,9 +3336,9 @@ export function Chat() {
   };
   /** What is being dictated, painted at the caret until its words are written (#4536). */
   const interim =
-    !asking && dictationState.partial
+    !asking && dictationState.partial && dictationState.partial !== interimHidden
       ? (() => {
-          const at = Math.min(caret ?? boxText.length, boxText.length);
+          const at = dictationPoint(mentionBox.shown);
           return { at, text: joinDictated(boxText.slice(0, at), dictationState.partial, boxText.slice(at)) };
         })()
       : null;
@@ -4148,6 +4188,9 @@ export function Chat() {
               ref={taRef}
               // Dictation's words still being spoken are painted by the layer behind, with the box's own around them.
               className={interim ? 'has-interim' : undefined}
+              // A click in the box while interim words show puts them away until the next ones, so the words clicked
+              // and selected are where the box has them.
+              onPointerDown={() => interim && setInterimHidden(dictationState.partial)}
               value={boxText}
               // Emptied by the editor (a message sent, nothing typed yet), it holds no draft to undo: Cmd/Ctrl+Z and Edit → Undo
               // undo the project, such as the turn just sent (#2758). Emptied by the author's own edit, its Undo and Redo stay

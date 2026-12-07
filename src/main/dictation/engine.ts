@@ -129,6 +129,12 @@ interface Session {
 
 export class DictationEngine {
   private recognizer: { key: string; r: RecognizerLike } | null = null;
+  /**
+   * Decodes run one at a time, a session's after the one before it ended too: a discarded session's decode still
+   * running in the native module finishes before the next starts.
+   */
+  private decoding: Promise<unknown> = Promise.resolve();
+  private decodes = 0;
   private vad: { model: string; v: VadLike } | null = null;
   private session: Session | null = null;
   /** Sessions finishing: what they said is still being decoded, and a discard stops it. */
@@ -238,7 +244,7 @@ export class DictationEngine {
         const tooLong = ++s.heldFrames * FRAME - TRIMMED_SAMPLES > SEGMENT_MERGE_MAX_SAMPLES - s.held.samples.length;
         if (s.heldQuiet > CONTINUATION_FRAMES || tooLong) this.release(s);
       }
-      if (s.previews) this.follow(s, frame, detected && !split);
+      if (s.previews) this.follow(s, frame, detected && !split, split);
     }
     s.pending = all.slice(at);
   }
@@ -305,10 +311,11 @@ export class DictationEngine {
           whole.set(speech, held.samples.length);
           // Whisper may fail on the two together, or write what cleanTranscript refuses: each is then decoded alone,
           // so the first never goes with the second.
+          // A preview shown is taken away only once none of them said anything.
           this.queueFinal(s, async () => {
-            if (await this.decode(s, whole, Math.min(held.floorDb, floorDb))) return;
-            await this.decode(s, held.samples, held.floorDb);
-            await this.decode(s, speech, floorDb);
+            if (await this.decode(s, whole, Math.min(held.floorDb, floorDb), false)) return;
+            const first = await this.decode(s, held.samples, held.floorDb, false);
+            await this.decode(s, speech, floorDb, !first);
           });
           continue;
         }
@@ -357,9 +364,11 @@ export class DictationEngine {
    * Keep the open stretch's audio for previews (the frames just before it too), and preview it once enough more of it
    * has been heard, when nothing else is being decoded and no split stretch waits for what carries on from it.
    */
-  private follow(s: Session, frame: Float32Array, speaking: boolean): void {
+  private follow(s: Session, frame: Float32Array, speaking: boolean, split: boolean): void {
     if (!speaking) {
       if (s.open) this.seal(s);
+      // The frame a stretch was split at is that stretch's: what carries on from it never starts with it.
+      if (split) return void (s.preroll = []);
       s.preroll.push(frame.slice());
       if (s.preroll.length > PREROLL_FRAMES) s.preroll.shift();
       return;
@@ -369,7 +378,7 @@ export class DictationEngine {
       s.sincePreview = 0;
     }
     s.open.push(frame.slice());
-    if (++s.sincePreview < PREVIEW_EVERY_FRAMES || s.previewing || s.finals > 0 || s.held) return;
+    if (++s.sincePreview < PREVIEW_EVERY_FRAMES || s.previewing || s.finals > 0 || s.held || this.decodes > 0) return;
     s.sincePreview = 0;
     const speech = new Float32Array(s.open.length * FRAME);
     s.open.forEach((f, i) => speech.set(f, i * FRAME));
@@ -380,16 +389,16 @@ export class DictationEngine {
     s.previewing = (async () => {
       const gate = speechGate(speech, floorDb);
       if (!gate.pass) return;
-      const started = this.now();
       let result: { text: string; ys_log_probs?: number[] };
+      const started = this.now();
       try {
-        const stream = s.recognizer.createStream();
-        stream.acceptWaveform({ samples: speech, sampleRate: DICTATION_SAMPLE_RATE });
-        result = await s.recognizer.decodeAsync(stream);
+        result = (await this.native(s.recognizer, speech)).result;
       } catch {
         return;
+      } finally {
+        // A slow preview ends previews for the session, one that failed too.
+        if (this.now() - started > PREVIEW_BUDGET_MS) s.previews = false;
       }
-      if (this.now() - started > PREVIEW_BUDGET_MS) s.previews = false;
       // Ended, or its stretch finished, while it was decoded: its final words are on their way.
       if (!s.live || s.sealed !== sealed) return;
       const durationMs = (speech.length / DICTATION_SAMPLE_RATE) * 1000;
@@ -403,12 +412,34 @@ export class DictationEngine {
   }
 
   /**
+   * One decode in the native module, after any still running (another session's too), timed from when it starts. With
+   * `still`, it is skipped (rejected) when the session has ended by the time its turn comes.
+   */
+  private native(
+    recognizer: RecognizerLike,
+    samples: Float32Array,
+    still: () => boolean = () => true
+  ): Promise<{ result: { text: string; ys_log_probs?: number[] }; tookMs: number }> {
+    this.decodes++;
+    const run = this.decoding.then(async () => {
+      if (!still()) throw new Error('ended');
+      const started = this.now();
+      const stream = recognizer.createStream();
+      stream.acceptWaveform({ samples, sampleRate: DICTATION_SAMPLE_RATE });
+      const result = await recognizer.decodeAsync(stream);
+      return { result, tookMs: this.now() - started };
+    });
+    this.decoding = run.catch(() => {}).finally(() => this.decodes--);
+    return run;
+  }
+
+  /**
    * Decode one stretch, and say its words when they are to be believed: whether it said any. A preview still shown
    * that this stretch's words do not replace is taken away.
    */
-  private async decode(s: Session, speech: Float32Array, floorDb: number): Promise<boolean> {
+  private async decode(s: Session, speech: Float32Array, floorDb: number, clear = true): Promise<boolean> {
     const said = await this.decodeOnce(s, speech, floorDb);
-    if (!said && s.live && s.previewShown) {
+    if (!said && clear && s.live && s.previewShown) {
       s.previewShown = false;
       this.emit({ session: s.id, type: 'partial', text: '' });
     }
@@ -422,11 +453,9 @@ export class DictationEngine {
     if (!gate.pass) return false;
     const durationMs = (speech.length / DICTATION_SAMPLE_RATE) * 1000;
     let result: { text: string; ys_log_probs?: number[] };
-    const started = this.now();
+    let tookMs: number;
     try {
-      const stream = recognizer.createStream();
-      stream.acceptWaveform({ samples: speech, sampleRate: DICTATION_SAMPLE_RATE });
-      result = await recognizer.decodeAsync(stream);
+      ({ result, tookMs } = await this.native(recognizer, speech, () => s.live));
     } catch {
       // One stretch that could not be decoded is lost; the session carries on with the next.
       return false;
@@ -434,7 +463,7 @@ export class DictationEngine {
     if (!s.live) return false;
     if (!s.decoded) {
       s.decoded = true;
-      const realTimeFactor = (this.now() - started) / durationMs;
+      const realTimeFactor = tookMs / durationMs;
       // Too slow for its final words: too slow for previews as well, the Fast tier's too.
       if (realTimeFactor > SLOW_REAL_TIME_FACTOR) s.previews = false;
       if (realTimeFactor > SLOW_REAL_TIME_FACTOR && s.tier !== 'fast')

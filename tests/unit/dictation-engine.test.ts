@@ -535,7 +535,7 @@ describe('previews of the stretch being spoken (#4536)', () => {
   });
 
   it('says no previews for a session that did not ask for them', async () => {
-    const { sherpa } = fakeSherpa();
+    const { sherpa, made } = fakeSherpa();
     const events: DictationEvent[] = [];
     const engine = new DictationEngine(sherpa, (e) => events.push(e));
     start(engine, 1);
@@ -546,6 +546,8 @@ describe('previews of the stretch being spoken (#4536)', () => {
     }
     await engine.finish(1);
     expect(events.map((e) => e.type)).toEqual(['listening', 'text', 'ended']);
+    // Nor decodes any: Whisper hears the stretch once, whole.
+    expect(made.decoded).toHaveLength(1);
   });
 
   it('decodes one thing at a time: the final words wait for a preview under way, which then says nothing', async () => {
@@ -610,5 +612,57 @@ describe('previews of the stretch being spoken (#4536)', () => {
     // One preview, which took too long, then only the final decode.
     expect(made.decoded).toHaveLength(2);
     expect(events.filter((e) => e.type === 'text')).toHaveLength(1);
+  });
+
+  it('never decodes two things at once, a discarded session’s decode still running included', async () => {
+    let release: () => void = () => {};
+    const first = new Promise<void>((resolve) => (release = resolve));
+    let held = false;
+    const { sherpa, made } = fakeSherpa({ hold: () => (held ? undefined : ((held = true), first)) });
+    const events: DictationEvent[] = [];
+    const engine = new DictationEngine(sherpa, (e) => events.push(e));
+    previewing(engine, 1);
+    feed(engine, 1, join(speech(1500), tone(600, -80)));
+    await settle();
+    // Session 1's decode is still running when it is discarded and session 2 starts and hears a stretch.
+    engine.discard(1);
+    previewing(engine, 2);
+    feed(engine, 2, join(speech(1500), tone(600, -80)));
+    const finishing = engine.finish(2);
+    await settle();
+    expect(made.mostAtOnce).toBe(1);
+    release();
+    await finishing;
+    expect(made.mostAtOnce).toBe(1);
+    expect(events.filter((e) => e.session === 1 && e.type !== 'listening' && e.type !== 'ended')).toEqual([]);
+    expect(events.filter((e) => e.session === 2 && e.type === 'text')).toHaveLength(1);
+  });
+
+  it('stops previews after one that failed slowly', async () => {
+    const clock = { t: 0 };
+    let decodes = 0;
+    const { sherpa, made } = fakeSherpa({ clock, decodeMs: 2000 });
+    const failing = sherpa.OfflineRecognizer;
+    sherpa.OfflineRecognizer = class extends (failing as unknown as new (c: object) => { decodeAsync(s: unknown): Promise<unknown> }) {
+      async decodeAsync(stream: unknown) {
+        const r = await super.decodeAsync(stream);
+        if (decodes++ === 0) throw new Error('decode failed');
+        return r;
+      }
+    } as unknown as SherpaLike['OfflineRecognizer'];
+    const engine = new DictationEngine(
+      sherpa,
+      () => {},
+      () => clock.t
+    );
+    previewing(engine, 1);
+    const said = join(speech(5000), tone(600, -80));
+    for (let at = 0; at < said.length; at += RATE / 2) {
+      feed(engine, 1, said.slice(at, at + RATE / 2));
+      await settle();
+    }
+    await engine.finish(1);
+    // The failed preview, then only the final decode.
+    expect(made.decoded).toHaveLength(2);
   });
 });

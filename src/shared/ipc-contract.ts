@@ -420,7 +420,7 @@ export const IPC = {
   'dictation:revealFolder': ch('dictation.revealFolder'),
   'dictation:openMicrophoneSettings': ch('dictation.openMicrophoneSettings'),
   'dictation:check': ch('dictation.check'),
-  'dictation:start': ch('dictation.start', opt(shape({ previews: opt(bool) }))),
+  'dictation:start': ch('dictation.start', opt(shape({ previews: opt(bool), tier: opt(dictationTier) }))),
   'dictation:stop': ch('dictation.stop', int, oneOf('finish', 'discard')),
   'app:setSettings': ch('app.setSettings', settingsPatch),
   'app:openExternal': ch('app.openExternal', str),

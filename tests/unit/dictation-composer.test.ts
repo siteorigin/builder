@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { DictationEvent, DictationModelChange, DictationStatus, DictationTier } from '@shared/dictation';
 import { joinDictated, parseDictation } from '../../src/renderer/src/lib/dictation/commands';
 import { ComposerDictation, HOLD_MS, type ComposerDictationHost, type DictatedRange } from '../../src/renderer/src/lib/dictation/composer';
-import type { DictationHandlers, DictationStarted } from '../../src/renderer/src/lib/dictation/session';
+import type { DictationHandlers, DictationStarted } from '../../src/renderer/src/lib/dictation/types';
 
 describe('spoken commands', () => {
   it('finds a command said on its own, whatever punctuation Whisper gives it', () => {
@@ -26,9 +26,32 @@ describe('spoken commands', () => {
       { kind: 'command', command: 'newline' },
       { kind: 'text', text: 'make it blue.' }
     ]);
-    expect(parseDictation('Make it blue, send.')).toEqual([
-      { kind: 'text', text: 'Make it blue' },
+    expect(parseDictation('Make it blue. Send.')).toEqual([
+      { kind: 'text', text: 'Make it blue.' },
       { kind: 'command', command: 'send' }
+    ]);
+    expect(parseDictation('Make it blue. Next line. Scratch that.')).toEqual([
+      { kind: 'text', text: 'Make it blue.' },
+      { kind: 'command', command: 'newline' },
+      { kind: 'command', command: 'scratch' }
+    ]);
+  });
+
+  it('sends only for “send” said last and apart, never dropping words said with it', () => {
+    // Words after it, or a label it ends: it is words.
+    expect(parseDictation('Use the label: Send. Keep it blue.')).toEqual([{ kind: 'text', text: 'Use the label: Send. Keep it blue.' }]);
+    expect(parseDictation('Use the label: Send.')).toEqual([{ kind: 'text', text: 'Use the label: Send.' }]);
+    expect(parseDictation('Make it blue, send.')).toEqual([{ kind: 'text', text: 'Make it blue, send.' }]);
+    expect(parseDictation('Send. Make it blue.')).toEqual([{ kind: 'text', text: 'Send. Make it blue.' }]);
+  });
+
+  it('keeps the words between commands exactly as written: decimals, addresses and spacing', () => {
+    expect(parseDictation('Set opacity to 0.5 and link to example.com.')).toEqual([
+      { kind: 'text', text: 'Set opacity to 0.5 and link to example.com.' }
+    ]);
+    expect(parseDictation('Make it blue.  Then, add a button. New line.')).toEqual([
+      { kind: 'text', text: 'Make it blue.  Then, add a button.' },
+      { kind: 'command', command: 'newline' }
     ]);
   });
 
@@ -45,10 +68,14 @@ describe('spoken commands', () => {
     expect(joinDictated('Make the ', 'heading')).toBe('heading');
     expect(joinDictated('First\n\n', 'add a button')).toBe('Add a button');
     expect(joinDictated('Call it (', 'the hero')).toBe('the hero');
+    expect(joinDictated('Call it “', 'the hero')).toBe('the hero');
     expect(joinDictated('Make the', 'heading', 'bigger')).toBe(' heading ');
     expect(joinDictated('Make the', 'heading', '.')).toBe(' heading');
   });
 });
+
+/** An event as the session says it, without its session's number. */
+type Said = DictationEvent extends infer E ? (E extends DictationEvent ? Omit<E, 'session'> : never) : never;
 
 /** A composer box as text and a caret, with dictation's writes as the host makes them. */
 function stand(opts: { models?: Partial<Record<DictationTier, DictationStatus['models'][DictationTier]>> } = {}) {
@@ -59,12 +86,14 @@ function stand(opts: { models?: Partial<Record<DictationTier, DictationStatus['m
     downloads: [] as DictationTier[],
     starts: 0,
     stops: [] as string[],
-    switched: 0
+    switched: 0,
+    tiers: [] as DictationTier[]
   };
   let handlers: DictationHandlers | null = null;
   let answer: ((r: DictationStarted) => void) | null = null;
   const modelListeners = new Set<(c: DictationModelChange) => void>();
   let t = 0;
+  let timers: Array<{ at: number; run: () => void }> = [];
   const insert = (text: string): DictatedRange => {
     const start = box.caret;
     box.text = box.text.slice(0, start) + text + box.text.slice(start);
@@ -72,8 +101,9 @@ function stand(opts: { models?: Partial<Record<DictationTier, DictationStatus['m
     return { start, end: box.caret, text };
   };
   const host: ComposerDictationHost = {
-    start: (h, signal) => {
+    start: (h, signal, tier) => {
       log.starts++;
+      log.tiers.push(tier);
       handlers = h;
       return new Promise<DictationStarted>((resolve) => {
         answer = resolve;
@@ -103,7 +133,12 @@ function stand(opts: { models?: Partial<Record<DictationTier, DictationStatus['m
     submit: () => void log.submitted.push(box.text),
     toast: (text, kind, action) => void log.toasts.push({ text, kind, action: action?.label }),
     switchToFast: () => void log.switched++,
-    now: () => t
+    now: () => t,
+    setTimer: (run, ms) => {
+      const timer = { at: t + ms, run };
+      timers.push(timer);
+      return () => void (timers = timers.filter((x) => x !== timer));
+    }
   };
   const d = new ComposerDictation(host);
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -113,7 +148,12 @@ function stand(opts: { models?: Partial<Record<DictationTier, DictationStatus['m
     box,
     log,
     settle,
-    advance: (ms: number) => void (t += ms),
+    advance: (ms: number) => {
+      t += ms;
+      const due = timers.filter((x) => x.at <= t);
+      timers = timers.filter((x) => x.at > t);
+      for (const x of due) x.run();
+    },
     /** The session answers that it is listening. */
     listening: async () => {
       await settle();
@@ -134,7 +174,7 @@ function stand(opts: { models?: Partial<Record<DictationTier, DictationStatus['m
       answer?.(r);
       await settle();
     },
-    say: (e: Omit<DictationEvent, 'session'>) => handlers?.onEvent({ session, ...e } as DictationEvent),
+    say: (e: Said) => handlers?.onEvent({ session, ...e } as DictationEvent),
     level: (l: number) => handlers?.onLevel?.(l),
     model: (change: DictationModelChange) => {
       for (const cb of [...modelListeners]) cb(change);
@@ -174,7 +214,11 @@ describe('the composer’s microphone', () => {
     const s = stand();
     s.d.press();
     await s.listening();
+    expect(s.d.state.mode).toBe(null);
     s.advance(HOLD_MS);
+    // Held long enough: it says so while still held.
+    expect(s.d.state).toMatchObject({ phase: 'listening', mode: 'hold' });
+    expect(s.log.tiers).toEqual(['balanced']);
     s.say({ type: 'text', text: 'New line.' });
     s.d.release();
     expect(s.d.state).toMatchObject({ phase: 'finishing', mode: 'hold' });
@@ -395,6 +439,34 @@ describe('a dictation’s model and problems', () => {
     ended.say({ type: 'ended', error: 'The microphone was disconnected. Connect it again, then try again.' });
     expect(ended.log.toasts).toEqual([{ text: 'The microphone was disconnected. Connect it again, then try again.', kind: 'error' }]);
     expect(ended.d.state.phase).toBe('idle');
+  });
+
+  it('downloads a missing model even when the press was released while it was looked for', async () => {
+    const s = stand({ models: { balanced: { state: 'none' } } });
+    s.d.press();
+    s.advance(HOLD_MS + 100);
+    s.d.release();
+    await s.settle();
+    expect(s.log.downloads).toEqual(['balanced']);
+    expect(s.d.state).toMatchObject({ phase: 'downloading', mode: 'hands-free' });
+    // A ready model is not listened with after a hold already released: nothing was said into it.
+    const ready = stand();
+    ready.d.press();
+    ready.advance(HOLD_MS + 100);
+    ready.d.release();
+    await ready.settle();
+    expect(ready.d.state.phase).toBe('idle');
+    expect(ready.log.starts).toBe(0);
+  });
+
+  it('never starts a download again that stopped while the model was being looked for', async () => {
+    const s = stand({ models: { balanced: { state: 'downloading', received: 10, total: 100 } } });
+    s.d.toggle();
+    // Cancelled from Settings before the status came back.
+    s.model({ tier: 'balanced', status: { state: 'paused', received: 12, total: 100 } });
+    await s.settle();
+    expect(s.log.downloads).toEqual([]);
+    expect(s.d.state.phase).toBe('idle');
   });
 
   it('offers the Fast model once when decoding is slow, as a toast', async () => {

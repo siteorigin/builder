@@ -8,30 +8,7 @@
 import workletUrl from './capture-worklet.ts?worker&url';
 import { DICTATION_SAMPLE_RATE, type DictationEvent, type DictationStart, type DictationStartOptions } from '@shared/dictation';
 import { api } from '../../store';
-
-export interface DictationHandlers {
-  /**
-   * The session's events, once it is listening to the microphone: `listening`, words, a slow-decode notice, and its
-   * end, always last and exactly once.
-   */
-  onEvent: (event: DictationEvent) => void;
-  /** The microphone's level, about eight times a second (0 to 1, RMS). */
-  onLevel?: (level: number) => void;
-}
-
-export interface DictationSession {
-  readonly id: number;
-  /**
-   * Stop listening: `finish` (the default) decodes what was said first; `discard` ends at once, saying nothing more,
-   * a session already finishing too.
-   */
-  stop(mode?: 'finish' | 'discard'): Promise<void>;
-}
-
-export type DictationStarted =
-  | { ok: true; session: DictationSession }
-  /** `stopped`: given up through `signal` before it was listening. Nothing of it is heard by `handlers`. */
-  | { ok: false; reason: 'model' | 'microphone' | 'engine' | 'stopped'; message: string };
+import type { DictationHandlers, DictationStarted } from './types';
 
 /** Why the microphone could not be opened, in words for the author. */
 function microphoneProblem(e: unknown): string {

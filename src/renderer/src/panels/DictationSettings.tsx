@@ -20,7 +20,8 @@ import {
 } from '@shared/dictation';
 import { api, confirmDialog, saveSettings, toast, useStore } from '../store';
 import { formatBytes } from '../lib/storage';
-import { startDictation, type DictationSession } from '../lib/dictation/session';
+import { startDictation } from '../lib/dictation/session';
+import type { DictationSession } from '../lib/dictation/types';
 import { Disclosure } from '../components/Disclosure';
 import { InlineRow } from './LocalModelSettings';
 

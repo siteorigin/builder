@@ -92,6 +92,12 @@ export function DictationButton({ dictation, state }: { dictation: ComposerDicta
         onKeyDown={(e) => {
           // A held key repeats: it turns dictation on or off once.
           if ((e.key === ' ' || e.key === 'Enter') && e.repeat) e.preventDefault();
+          // Escape stops at once, as it does from the message box: what is still being said is never written.
+          if (e.key === 'Escape' && dictation.active) {
+            e.preventDefault();
+            e.stopPropagation();
+            dictation.cancel();
+          }
         }}
       >
         <Mic aria-hidden="true" />

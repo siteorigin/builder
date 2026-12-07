@@ -117,13 +117,16 @@ export function createDictation(opts: DictationOptions) {
     check: (): Promise<EngineCheck> => engine.check(),
     /**
      * Start a dictation with the tier and language in Settings: its session, or why it cannot start. With `previews`, it
-     * also says what the stretch being spoken says so far.
+     * also says what the stretch being spoken says so far; with `tier`, it uses that tier rather than Settings' one.
      */
     async start(options?: unknown): Promise<DictationStart> {
-      const previews = !!(options && typeof options === 'object' && (options as { previews?: unknown }).previews === true);
+      const wanted = (options && typeof options === 'object' ? options : {}) as { previews?: unknown; tier?: unknown };
+      const previews = wanted.previews === true;
       const mine = ++starts;
       const lifetime = editor;
-      const { tier, language } = await opts.settings();
+      const settings = await opts.settings();
+      const { language } = settings;
+      const tier = isDictationTier(wanted.tier) ? wanted.tier : settings.tier;
       const removed = removals[tier] ?? 0;
       /** Given up since it was asked for (a newer start, or the editor gone): said before anything else. */
       const stopped = (): DictationStart | null =>

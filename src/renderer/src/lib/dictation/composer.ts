@@ -19,7 +19,7 @@ import {
   type DictationTier
 } from '@shared/dictation';
 import { parseDictation, type DictationPart } from './commands';
-import type { DictationHandlers, DictationSession, DictationStarted } from './session';
+import type { DictationHandlers, DictationSession, DictationStarted } from './types';
 
 /** A press held at least this long is hold-to-talk; a shorter one is a tap, which latches hands-free. */
 export const HOLD_MS = 300;
@@ -44,7 +44,8 @@ export interface DictatedRange {
 }
 
 export interface ComposerDictationHost {
-  start(handlers: DictationHandlers, signal: AbortSignal): Promise<DictationStarted>;
+  /** Start a session with `tier`'s model (the one seen ready), listening with previews. */
+  start(handlers: DictationHandlers, signal: AbortSignal, tier: DictationTier): Promise<DictationStarted>;
   status(): Promise<DictationStatus>;
   download(tier: DictationTier): Promise<void>;
   onModels(cb: (change: DictationModelChange) => void): () => void;
@@ -62,12 +63,17 @@ export interface ComposerDictationHost {
   /** Use the Fast tier from the next dictation, downloading it when it is not here. */
   switchToFast(): void;
   now?: () => number;
+  setTimer?: (run: () => void, ms: number) => () => void;
 }
 
 interface Attempt {
   abort: AbortController;
   session: DictationSession | null;
   offModels: (() => void) | null;
+  /** The model is still being checked for: a stop now only says whether to listen once it is found ready. */
+  checking: boolean;
+  /** Stopped (a hold released) while the model was checked for. */
+  released: boolean;
   slowSaid: boolean;
 }
 
@@ -81,6 +87,8 @@ export class ComposerDictation {
   private attempt: Attempt | null = null;
   /** When the press still down began: its release decides hold or hands-free. */
   private pressedAt: number | null = null;
+  /** Says it is hold-to-talk once the press has been held long enough. */
+  private holdTimer: (() => void) | null = null;
   /** Words this attempt wrote that are still in the box as written, oldest first: "scratch that" takes the last. */
   private ranges: DictatedRange[] = [];
   private readonly listeners = new Set<() => void>();
@@ -115,6 +123,11 @@ export class ComposerDictation {
     if (phase === 'idle') {
       this.pressedAt = this.now();
       void this.begin(null);
+      const a = this.attempt;
+      this.holdTimer = this.timer(() => {
+        this.holdTimer = null;
+        if (this.attempt === a && this.pressedAt !== null && this.st.mode === null) this.set({ mode: 'hold' });
+      }, HOLD_MS);
     } else if (phase === 'downloading') this.cancel();
     else if (phase !== 'finishing') this.stop();
   }
@@ -124,8 +137,9 @@ export class ComposerDictation {
     if (this.pressedAt === null) return;
     const held = this.now() - this.pressedAt;
     this.pressedAt = null;
-    if (!this.attempt || this.st.mode !== null) return;
-    if (held < HOLD_MS) this.set({ mode: 'hands-free' });
+    this.clearHold();
+    if (!this.attempt || (this.st.mode !== null && this.st.mode !== 'hold')) return;
+    if (held < HOLD_MS && this.st.mode === null) this.set({ mode: 'hands-free' });
     else {
       this.set({ mode: 'hold' });
       this.stop();
@@ -145,6 +159,8 @@ export class ComposerDictation {
   stop(): void {
     const a = this.attempt;
     if (!a) return;
+    // Released while the model is looked for: a missing one is still downloaded, then listens hands-free.
+    if (a.checking) return void (a.released = true);
     // Nothing has been heard yet (the model downloading, or the microphone still opening): it is given up on.
     if (!a.session) return this.cancel();
     // The preview shown stays until the stretch's final words replace it.
@@ -156,6 +172,7 @@ export class ComposerDictation {
   cancel(): void {
     const a = this.attempt;
     this.pressedAt = null;
+    this.clearHold();
     if (!a) return;
     this.attempt = null;
     a.offModels?.();
@@ -177,6 +194,17 @@ export class ComposerDictation {
 
   private now(): number {
     return this.host.now?.() ?? Date.now();
+  }
+
+  private timer(run: () => void, ms: number): () => void {
+    if (this.host.setTimer) return this.host.setTimer(run, ms);
+    const t = setTimeout(run, ms);
+    return () => clearTimeout(t);
+  }
+
+  private clearHold(): void {
+    this.holdTimer?.();
+    this.holdTimer = null;
   }
 
   private set(patch: Partial<ComposerDictationState>): void {
@@ -205,7 +233,14 @@ export class ComposerDictation {
   }
 
   private async begin(mode: 'hands-free' | null): Promise<void> {
-    const a: Attempt = { abort: new AbortController(), session: null, offModels: null, slowSaid: false };
+    const a: Attempt = {
+      abort: new AbortController(),
+      session: null,
+      offModels: null,
+      checking: true,
+      released: false,
+      slowSaid: false
+    };
     this.attempt = a;
     this.ranges = [];
     this.set({ phase: 'starting', mode, download: null, partial: '' });
@@ -227,15 +262,21 @@ export class ComposerDictation {
       return this.end(a);
     }
     if (!this.current(a)) return;
+    a.checking = false;
     const model: DictationModelStatus = heard ?? status.models[tier];
     if (model.state === 'ready') {
       a.offModels();
       a.offModels = null;
-      return this.listen(a);
+      // A hold already released: nothing was said into it.
+      if (a.released) return this.end(a);
+      return this.listen(a, tier);
     }
+    // A download that stopped, or a model removed, while it was looked for: nothing to wait for.
+    if (heard && model.state !== 'downloading') return this.end(a);
     // Not on this computer yet: downloaded first, then dictation starts hands-free, however long the press was.
     waiting = true;
     this.pressedAt = null;
+    this.clearHold();
     this.set({ phase: 'downloading', mode: 'hands-free', download: { tier, progress: progressOf(model) } });
     if (model.state !== 'downloading')
       this.host.download(tier).catch((e: unknown) => {
@@ -254,13 +295,13 @@ export class ComposerDictation {
     if (s.state === 'ready') {
       a.offModels?.();
       a.offModels = null;
-      void this.listen(a);
+      void this.listen(a, tier);
     } else if (s.state === 'downloading') this.set({ download: { tier, progress: progressOf(s) } });
     // Failed, cancelled from Settings, or removed: nothing to listen with.
     else this.end(a);
   }
 
-  private async listen(a: Attempt): Promise<void> {
+  private async listen(a: Attempt, tier: DictationTier): Promise<void> {
     this.set({ phase: 'starting', download: null });
     const r = await this.host.start(
       {
@@ -270,7 +311,8 @@ export class ComposerDictation {
           for (const cb of [...this.levelListeners]) cb(level);
         }
       },
-      a.abort.signal
+      a.abort.signal,
+      tier
     );
     if (!this.current(a)) {
       if (r.ok) void r.session.stop('discard');

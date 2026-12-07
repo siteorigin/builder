@@ -468,18 +468,17 @@ export function MentionMarks({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `follow` reads only refs
   }, [box]);
-  // The interim words can need more lines than the box's own: it grows for them (to its cap), and back once they go.
+  // The interim words can need more lines than the box's own: it grows for them (to its cap), and back once they go,
+  // the layer going with them too.
   const interimText = interim?.text ?? '';
   const grown = useRef(false);
   useLayoutEffect(() => {
     const ta = box.current;
     const el = layer.current;
     if (!ta || !el) return;
-    if (!interimText) {
-      if (grown.current) sizeToFit(ta);
-      grown.current = false;
-      return;
-    }
+    if (grown.current) sizeToFit(ta);
+    grown.current = false;
+    if (!interimText) return;
     const cap = parseFloat(getComputedStyle(ta).maxHeight) || 240;
     const need = el.offsetHeight + (ta.offsetHeight - ta.clientHeight);
     if (need > ta.offsetHeight) {
@@ -489,6 +488,12 @@ export function MentionMarks({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `follow` reads only refs
   }, [box, interimText, interim?.at]);
+  useLayoutEffect(
+    () => () => {
+      if (grown.current && box.current) sizeToFit(box.current);
+    },
+    [box]
+  );
   // Where the interim words go: never inside a mention, which shows as one name.
   const place = interim ? (shown.mentions.find((m) => interim.at > m.start && interim.at < m.end)?.end ?? interim.at) : -1;
   const text = shown.text;
