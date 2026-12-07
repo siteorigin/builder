@@ -643,9 +643,9 @@ describe('the rest of Project health, as one counted line (#1288)', () => {
     });
     expect(mixed).toEqual({ seo: 0, other: 0, problems: 1, warnings: 2, samples: 0, atSeo: false, atWarnings: false });
     expect(healthNotesText(mixed)).toBe('1 problem and 2 warnings.');
-    // Notes alone are still notes, and lead nowhere in particular.
+    // A note of the project's own alone is still a note: Project health opens at its summary, as before.
     const quiet = healthNotes({ seo: [], diagnostics: [diag('IMAGE_ALT', 'info')], shown: [] });
-    expect(quiet).toEqual({ seo: 0, other: 1, problems: 0, warnings: 0, samples: 0, atSeo: true, atWarnings: false });
+    expect(quiet).toEqual({ seo: 0, other: 1, problems: 0, warnings: 0, samples: 0, atSeo: false, atWarnings: false });
     expect(dialogFixes({ samples: [], seo: quiet.seo, problems: quiet.problems, warnings: quiet.warnings })).toEqual([]);
   });
 });
