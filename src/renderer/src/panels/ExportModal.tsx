@@ -64,11 +64,9 @@ import {
 import { contentMode } from '../lib/content-mode';
 import { Modal, Segmented, Spinner, SwitchRow, Tabs, claimDialogFocus, openSection } from '../components/ui';
 import {
-  contentChoiceCount,
   goToShellPart,
-  noteContentChoice,
   openAsset,
-  openCollectionList,
+  openCollectionFromDialog,
   pageOutOfSight,
   selectPage,
   openLayout,
@@ -98,6 +96,7 @@ import {
   failedExportLayout,
   failedExportPage,
   editableExtrasText,
+  emptyCollectionIndexes,
   healthNotes,
   healthNotesText,
   nothingToFix,
@@ -791,31 +790,8 @@ function FailedSyncs({
 }) {
   const baseId = useId();
   if (!syncs.length) return null;
-  // As the command menu goes to a collection: the entry open now is saved first, and whatever the author goes to
-  // meanwhile (another page, panel, entry or dialog, or another project) takes its place.
-  const open = (collectionId: string) => {
-    setState({ modal: null });
-    noteContentChoice();
-    const choice = contentChoiceCount();
-    const start = getState();
-    // The held workspace, whether or not its list shows; outside one, the sidebar's list.
-    const view = (s: State) => JSON.stringify([s.snapshot?.workspaceKey, s.workspace ?? s.leftTab, s.mode, s.post?.entryId, s.postView]);
-    const from = view(start);
-    // Another page chosen, not one that stands in for a page removed meanwhile.
-    const moved = () => getState().pageId !== start.pageId && Object.hasOwn(getState().snapshot?.state.pages ?? {}, start.pageId ?? '');
-    // A dialog opened since (the writer's own picture dialog, say) is in the way; this one, still closing, is not.
-    const modals = () => [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')];
-    const closing = new Set(modals());
-    void openCollectionList(
-      collectionId,
-      () =>
-        view(getState()) === from &&
-        !moved() &&
-        contentChoiceCount() === choice &&
-        !getState().modal &&
-        modals().every((d) => closing.has(d))
-    );
-  };
+  // As the command menu goes to a collection (openCollectionFromDialog).
+  const open = (collectionId: string) => void openCollectionFromDialog(collectionId);
   return (
     <section
       className={`export-review${flat ? ' is-flat' : ''}`}
@@ -1270,9 +1246,11 @@ export function ExportModal() {
   );
   // The addresses the website's own content holds, as the build gives them the place of the store's pages.
   const ownRoutes = useMemo(() => (state && hasStorefront(state.site) ? siteOwnRoutes(publishedState(state)) : []), [state]);
+  // The collection indexes the website publishes with no entry on them (#4213), said with what else it publishes.
+  const emptyIndexes = useMemo(() => (state ? emptyCollectionIndexes(publishedState(state)) : []), [state]);
   const pagesText = useMemo(
-    () => (plan ? pagesSummaryText(plan, site ? storePagesOf(site, ownRoutes, catalogue) : null) : null),
-    [plan, site, ownRoutes, catalogue]
+    () => (plan ? pagesSummaryText(plan, site ? storePagesOf(site, ownRoutes, catalogue) : null, emptyIndexes) : null),
+    [plan, site, ownRoutes, catalogue, emptyIndexes]
   );
   // What the website shows now, read once for every note about an earlier export.
   const liveTrees = useMemo(() => (state ? websiteTrees(publishedState(state)) : []), [state]);

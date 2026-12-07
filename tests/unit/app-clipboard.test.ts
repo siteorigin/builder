@@ -4,6 +4,7 @@ import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import { AppClipboard, componentCopy } from '../../src/main/app-clipboard';
 import { definitionHash } from '@shared/definition-hash';
+import { applyOperations } from '@pipeline/apply';
 
 // The app's one clipboard for the editor's Copy (#3467): the latest Copy wins, of content or of a component, in the
 // order the Copies were asked for, and a refused one leaves what was held.
@@ -159,6 +160,26 @@ describe('a component as the app’s clipboard holds it', () => {
     // Each copy is one of its own, which a Paste into another project names (#3475).
     const [a, b] = [componentCopy(state, '/sites/studio', gallery.id), componentCopy(state, '/sites/studio', gallery.id)];
     expect(a.ok && b.ok && a.copy.id !== b.copy.id).toBe(true);
+  });
+
+  it('says when everything it renders is inline, so a Paste elsewhere puts it inside a selected Badge (#4135)', () => {
+    const owner = { kind: 'page' as const, id: state.site.homePageId };
+    const section = applyOperations(state, [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }]);
+    const sectionId = section.results[0].nodeId as string;
+    const badged = applyOperations(section.state, [
+      { type: 'node.insert', owner, parentId: sectionId, slot: 'content', primitive: 'badge' },
+      { type: 'node.insert', owner, parentId: sectionId, slot: 'content', primitive: 'stack' }
+    ]);
+    const [badge, stack] = badged.results.map((r) => r.nodeId as string);
+    const made = applyOperations(badged.state, [
+      { type: 'component.createFromNode', owner, nodeId: badge, name: 'Pill' },
+      { type: 'component.createFromNode', owner, nodeId: stack, name: 'Panel' }
+    ]);
+    const [pill, panel] = made.results.map((r) => r.definitionId as string);
+    expect(componentCopy(made.state, '/sites/studio', pill)).toMatchObject({ ok: true, copy: { inline: true, role: 'element' } });
+    const block = componentCopy(made.state, '/sites/studio', panel);
+    expect(block.ok && 'inline' in block.copy).toBe(false);
+    expect(block.ok).toBe(true);
   });
 
   it('keeps one changed outside its theme to its own project: it is no longer the theme’s original (#3480)', () => {

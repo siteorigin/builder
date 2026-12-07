@@ -47,7 +47,7 @@ import { installedThemeNote, installedThemeRequirement } from '@catalogue/index'
 import { isFileAddress, routeUrl, slugify } from '@shared/routes';
 import { formNameNotes, searchSocketNote, websiteFormNotes } from '@pipeline/validate';
 import { hostFormNotes, withHostFormNotes } from '@pipeline/website-forms';
-import { builtStore, exportedCounts, siteOwnRoutes } from '@shared/export-summary';
+import { builtStore, emptyCollectionIndexes, exportedCounts, siteOwnRoutes } from '@shared/export-summary';
 import { holdingState, HOLDING_PAGE_CLASS } from '@generator/holding';
 import { basePath, nodeRedirectAnswer, notFoundLanguageSections } from '@generator/index';
 import { siteEntries } from '@shared/collections';
@@ -2559,7 +2559,8 @@ export class ExportCoordinator {
         return { ok: false, message: `Editor-only markup was found in ${route}. Export aborted.`, warnings: warnings() };
     }
     // So is each page of every collection's index and category archives.
-    for (const { route } of archivePages(live)) {
+    const archives = archivePages(live);
+    for (const { route } of archives) {
       const file = join(pagesRoot, route, 'index.html');
       if (!existsSync(file)) return { ok: false, message: `The build is missing ${route}.`, warnings: warnings() };
       const shadow = shadowing(route);
@@ -2729,8 +2730,9 @@ export class ExportCoordinator {
         )
       : [];
     const store = builtStore(live.site, siteOwnRoutes(live), madePages);
-    // In the Export dialog's words: "3 pages and 3 entries from Posts", "3 pages and the shop, with pages for 48 products".
-    const exported = exportedCounts(pages, siteEntries(live), store);
+    // In the Export dialog's words: "3 pages and 3 entries from Posts", "3 pages and the shop, with pages for 48 products",
+    // with a collection index built with nothing on it named too, "4 pages and an empty index for Posts at /blog/" (#4213).
+    const exported = exportedCounts(pages, siteEntries(live), store, emptyCollectionIndexes(live, archives));
     // A page can fail only in a browser (a code component's $effect that writes what it reads never runs while the site
     // is built), when SvelteKit puts the site's error page in place of all of it: each page is opened as a visitor's
     // browser opens it, before anything is delivered (#1534). A review build is pictured, and shows it there.

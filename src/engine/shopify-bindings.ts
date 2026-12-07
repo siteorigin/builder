@@ -15,6 +15,7 @@ import {
   type ShopifyConnection
 } from '@shared/shopify/connection';
 import type { ShopifyWriteGrant } from '@shared/shopify-setup';
+import { productGridHiddenProps } from '@shared/product-grid';
 import type { EditOperation } from '@shared/ops';
 import type { CheckedTree } from './validation-cache';
 import type { GraphNode, OwnerRef, ProjectState, ValuePlace } from '@shared/types';
@@ -86,6 +87,24 @@ export function unresolvedShopifyBindings(
   uses: readonly ShopifyBindingUse[] = shopifyBindingUses(state)
 ): ShopifyBindingUse[] {
   return uses.filter((u) => !resolvesBinding(state, u.binding));
+}
+
+/**
+ * Whether a binding sits in a placement's property that its other settings leave unused, so it shows nothing whichever
+ * store it is from: the source a Product grid is not reading (#4225), which its Content leaves out too. It is kept for a
+ * switch back (and a store switch still remaps it), but nothing asks for it to be chosen again while it does nothing.
+ */
+export function unusedShopifyPlace(state: ProjectState, place: ValuePlace): boolean {
+  if ('definitionId' in place || place.path[0] !== 'props' || typeof place.path[1] !== 'string') return false;
+  let node: GraphNode | null = null;
+  try {
+    node = nodeAt(state, place.owner, place.nodeId);
+  } catch {
+    return false;
+  }
+  if (node?.kind !== 'instance') return false;
+  const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+  return productGridHiddenProps(def, node.props).includes(place.path[1]);
 }
 
 /** A place said for telling one finding from another: the same while the binding stays where it is. */

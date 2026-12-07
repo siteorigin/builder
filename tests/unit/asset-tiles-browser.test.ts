@@ -275,6 +275,38 @@ describe.skipIf(!browserInstalled)(
       expect(await inView()).toContain(id);
     });
 
+    it('keeps the way back to the grid and the image’s name in view however far the details are scrolled (#4095)', async () => {
+      const id = (await inView())[0];
+      await page.locator(`[data-asset="${id}"]`).focus();
+      await page.keyboard.press('Enter');
+      await page.locator('.asset-detail .asset-back').waitFor();
+      const seen = () =>
+        page.evaluate<{ scrolled: number; gap: number; name: string; nameShown: boolean }>(`(() => {
+          const body = document.querySelector('.asset-host .panel-body');
+          const top = document.querySelector('.asset-detail-top');
+          return {
+            scrolled: body.scrollTop,
+            gap: Math.abs(top.getBoundingClientRect().top - body.getBoundingClientRect().top),
+            name: top.querySelector('.asset-detail-name').textContent ?? '', nameShown: top.querySelector('.asset-detail-name').getBoundingClientRect().width > 0
+          };
+        })()`);
+      // Make the details long enough to scroll, whatever the viewport, and scroll to the end.
+      await page.evaluate(`(() => {
+        const body = document.querySelector('.asset-host .panel-body');
+        const spacer = document.createElement('div');
+        spacer.style.height = '3000px';
+        document.querySelector('.asset-detail').append(spacer);
+        body.scrollTop = body.scrollHeight;
+      })()`);
+      const after = await seen();
+      expect(after.scrolled).toBeGreaterThan(100);
+      expect(after.gap).toBeLessThan(2);
+      expect(after.name).toMatch(/Picture \d+/);
+      expect(after.nameShown).toBe(true);
+      await page.locator('.asset-detail .asset-back').click();
+      expect(await page.locator('[data-asset]').count()).toBeGreaterThan(0);
+    });
+
     it('walks the whole grid with the keyboard, then returns from an image’s details to it', async () => {
       const ids = order();
       // As the benchmark does: to the end and back, then End, Home, a step right and a row down, Enter and Back.
