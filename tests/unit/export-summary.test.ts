@@ -922,8 +922,12 @@ describe('what an export says of its browser check (#1890)', () => {
 
   it('puts pages found showing an error page first, and says when every page is checked', () => {
     expect(browserCheckHeadline(check(0, 1))).toBe(
-      '1 page shows an error page in a browser, so visitors would see it. Fix it, then export again.'
+      '/broken/0/ shows an error page in a browser, so visitors would see it. Fix it, then export again.'
     );
+    // One page is named by its title and address, under the base path, so the author knows what to fix.
+    expect(
+      browserCheckHeadline(check(0, 0, { basePath: '/studio', failed: [{ route: '/pricing/', title: 'Pricing', detail: 'x' }] }))
+    ).toBe('Pricing (/studio/pricing/) shows an error page in a browser, so visitors would see it. Fix it, then export again.');
     expect(browserCheckHeadline(check(3, 2))).toBe(
       '2 pages show an error page in a browser, so visitors would see it. Fix them, then export again. 3 pages still haven’t been checked.'
     );

@@ -19,7 +19,9 @@ const fileSize = (b: number) =>
 /** "HEIC", "3,024 × 4,032", "2.1 MB": shown as a line of facts, since the sizes hold commas of their own. */
 const describe = (r: ImportReviewRow) =>
   // A file that can't be added and could not be read as a picture is not named by the format its name claims.
-  [r.action === 'refuse' && !r.width ? '' : r.format, size(r.width, r.height), r.format || r.bytes ? fileSize(r.bytes) : ''].filter(Boolean);
+  [r.action === 'refuse' && !r.width ? '' : r.format, size(r.width, r.height), r.format || r.bytes ? fileSize(r.bytes) : ''].filter(
+    Boolean
+  );
 /** "JPEG at 1,920 × 2,560", or the most it can be when the photo's size could not be read ("JPEG up to 2,560 px"). */
 const describeCopy = (c: NonNullable<ImportReviewRow['copy']>) =>
   `${c.format} ${c.width ? `at ${size(c.width, c.height)}` : 'up to 2,560 px'}`;

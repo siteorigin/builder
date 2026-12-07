@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { CircleCheck } from 'lucide-react';
+import { ChevronRight, CircleCheck } from 'lucide-react';
 import type { ExportNote } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import type { websiteTrees } from '@pipeline/validate';
@@ -65,6 +65,7 @@ export function ExportNoteLine({
             }}
           >
             {destinationLabel(note.destination)}
+            <ChevronRight size={13} aria-hidden />
           </button>
         </>
       )}

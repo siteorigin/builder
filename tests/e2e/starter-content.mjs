@@ -108,8 +108,8 @@ try {
   assert.match(await kept.innerText(), /12 Harbor Lane, Millbrook is kept as you chose\./);
   assert.equal((await email.count()) + (await phone.count()), 2, 'the email and number are still under review');
 
-  step('Show where lists each place, and Open goes to that field in the inspector');
-  await email.getByRole('button', { name: 'Show where' }).click();
+  step('Where it appears lists each place, and Open goes to that field in the inspector');
+  await email.getByRole('button', { name: 'Where it appears' }).click();
   const places = email.locator('.export-samples-places li span');
   assert.deepEqual(await places.allInnerTexts(), [
     'Contact › Contact details › Contact methods › Email › Value',
@@ -142,19 +142,19 @@ try {
   await phone.getByRole('button', { name: 'Replace everywhere…' }).click();
   await replaceAll('+27 21 555 0199', 4);
 
-  step('a kept detail can be reviewed again, and kept again');
+  step('a kept detail can be put back under review, and kept again');
   await openExport();
   await openPublishChecks(exportDialog);
   await kept.waitFor();
   assert.equal(await review.count(), 0, 'nothing else is under review');
-  await kept.getByRole('button', { name: 'Review it again' }).click();
+  await kept.getByRole('button', { name: 'Stop keeping it' }).click();
   await address.waitFor();
   await address.getByRole('button', { name: 'Keep it' }).click();
   await review.waitFor({ state: 'detached' });
   await eventually(async () =>
     assert.equal(
       await win.evaluate(() => document.activeElement?.textContent?.trim()),
-      'Review it again',
+      'Stop keeping it',
       'focus moves to what took the kept detail’s place'
     )
   );

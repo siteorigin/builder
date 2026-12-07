@@ -347,9 +347,7 @@ export function EndpointTester({
               {size(answer.body, answer.truncated)}
               {shown?.json ? 'JSON' : ''}
             </Facts>
-            <code className="ep-asked">
-              {asked}
-            </code>
+            <code className="ep-asked">{asked}</code>
           </div>
         ) : null}
       </div>

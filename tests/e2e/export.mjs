@@ -21,8 +21,7 @@ import {
   scratch,
   step,
   withTimeout,
-  showRightPanel,
-  openPublishChecks
+  showRightPanel
 } from './harness.mjs';
 
 // ---------------------------------------------------------------------------
@@ -1512,9 +1511,8 @@ for (let open = 0; open < 2; open++) {
     'the summary counts the published posts'
   );
   const heldPhrase = held === 1 ? '1 draft entry from Posts is' : `${held} draft entries from Posts are`;
-  // Counted on the card, the pages themselves are one click away in the body (#1288).
-  await openPublishChecks(modal);
-  const allPages = modal.getByTestId('export-page-lists').getByRole('button', { name: 'Review all pages' });
+  // Counted on the card, the pages themselves are one click away under it (#1288).
+  const allPages = modal.getByTestId('export-page-lists').getByRole('button', { name: /^Published pages/ });
   assert.equal(await allPages.getAttribute('aria-expanded'), 'false', 'the full lists start folded');
   await allPages.click();
   assert.equal(
@@ -1573,8 +1571,13 @@ await intoFolder();
 await modal.getByRole('button', { name: /^Editable project/ }).click();
 await modal.getByRole('status').filter({ hasText: 'Source project exported.' }).waitFor({ timeout: 120000 });
 const sourceOut2 = join(exportsDir, 'harbour-lane-studio-source-2');
-assert.equal(await history.getByRole('listitem').count(), recent.length + 1, 'the new export is listed');
-assert.ok((await history.getByRole('listitem').first().innerText()).includes(sourceOut2), 'the newest export is listed first');
+// The export just made is the result, with its way to the files; the ones before it stay in Recent exports.
+assert.ok(
+  (await modal.locator('.export-result .export-path').innerText()).replace(/\s/g, '').includes(sourceOut2.replace(/\s/g, '')),
+  'the result says where the new export went'
+);
+assert.equal(await history.getByRole('listitem').count(), recent.length, 'the exports before it are still listed');
+assert.equal((await history.getByRole('listitem').first().innerText()).includes(sourceOut2), false, 'the new export is not listed twice');
 await closeDialog();
 
 step('issue 55: keyboard focus stays in the dialog while exporting and lands on the result');
@@ -1610,25 +1613,37 @@ const next = () =>
     name: document.activeElement?.textContent?.trim(),
     row: [...document.querySelectorAll('.export-history li')].indexOf(document.activeElement?.closest('li'))
   }));
-assert.deepEqual(await next(), { name: 'Review contact details', row: -1 }, 'Tab from the result reaches the contact details review');
+// The way to the files comes first, as Publish to web's live address does, then what is worth reviewing.
+assert.deepEqual(await next(), { name: 'Show in folder', row: -1 }, 'Tab from the result reaches its own Show in folder');
 await win.keyboard.press('Tab');
 let nextFocus = await next();
+if (nextFocus.name === 'Preview in browser') {
+  await win.keyboard.press('Tab');
+  nextFocus = await next();
+}
+assert.deepEqual(nextFocus, { name: 'Review contact details', row: -1 }, 'then the contact details review');
+await win.keyboard.press('Tab');
+nextFocus = await next();
 let reviews = 0;
-for (let i = 0; i < 12 && nextFocus.name !== 'Show in folder'; i++) {
-  assert.equal(nextFocus.row, -1, 'focus stays on review actions before export history');
-  // The hosting note's disclosure (#4115) sits in the tab order too, before the export's own actions.
-  if (nextFocus.name?.startsWith('Show every host')) {
+for (let i = 0; i < 12 && nextFocus.row === -1; i++) {
+  // The export's own notes fold and the hosting note's disclosure (#4115) sit in the tab order too, before Recent
+  // exports.
+  if (/^(Steps for each host|\d+ notes? about this export)/.test(nextFocus.name ?? '')) {
     await win.keyboard.press('Tab');
     nextFocus = await next();
     continue;
   }
-  assert.match(nextFocus.name ?? '', /^Review(?: sample content)?$/, 'the intermediate action reviews sample content');
+  assert.match(
+    nextFocus.name ?? '',
+    /^Review(?: sample content| in Project health| search and sharing)?$/,
+    'the intermediate action reviews the site'
+  );
   reviews++;
   await win.keyboard.press('Tab');
   nextFocus = await next();
 }
 assert.ok(reviews > 0, 'sample content review actions are in the tab order');
-assert.deepEqual(nextFocus, { name: 'Show in folder', row: 0 }, 'Tab reaches Show in folder of the newest export');
+assert.equal(nextFocus.row, 0, 'Tab goes on to the newest of the earlier exports');
 await closeDialog();
 assert.deepEqual(
   readdirSync(join(exportsDir, 'harbour-lane-studio-site')),
@@ -1949,7 +1964,7 @@ step('#817, #884: a site exports with nothing to fix only once the dialog lists 
     /Cloudflare Pages, Netlify and Vercel need nothing.*any other host needs \/404\.html set as its 404 error document/s,
     'the guidance summarises the hosts the Redirects setting offers (#4115)'
   );
-  await guide.getByText('Show every host’s steps').click();
+  await guide.getByText('Steps for each host').click();
   assert.match(
     await guide.innerText(),
     /Cloudflare Pages, Netlify and Vercel use it automatically.*set the 404 error document to \/404\.html.*Show Hidden Files/s,

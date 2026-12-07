@@ -93,7 +93,14 @@ export async function fetchRegistryJson(
   };
   let res: Response;
   try {
-    res = await fetcher(u.href, { signal: both, redirect: 'manual', credentials: 'omit', headers: { accept: 'application/json' }, maxBytes, timeoutMs: ms });
+    res = await fetcher(u.href, {
+      signal: both,
+      redirect: 'manual',
+      credentials: 'omit',
+      headers: { accept: 'application/json' },
+      maxBytes,
+      timeoutMs: ms
+    });
   } catch (e) {
     throw failed(e);
   }

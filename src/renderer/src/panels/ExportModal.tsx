@@ -1,18 +1,6 @@
 import { projectTasks } from '@shared/tasks';
 import { choosesDeployTarget, runsOnNode, settledDeployTarget, type ServerCode } from '@shared/deploy-target';
-import {
-  Fragment,
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type CSSProperties,
-  type ReactNode
-} from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import {
   ChevronRight,
@@ -23,7 +11,6 @@ import {
   Globe,
   HardDriveDownload,
   Info,
-  ListChecks,
   MapPin,
   MapPinOff,
   TriangleAlert,
@@ -63,6 +50,8 @@ import {
 } from '../store';
 import { contentMode } from '../lib/content-mode';
 import { Facts, Modal, Segmented, Spinner, SwitchRow, Tabs, claimDialogFocus, openSection } from '../components/ui';
+import { Disclosure, DisclosureMark } from '../components/Disclosure';
+import { ExportPath } from './ExportPath';
 import {
   goToShellPart,
   openAsset,
@@ -340,48 +329,6 @@ function finishedAt(iso: string): string {
   return `${d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) })}, ${time}`;
 }
 
-/**
- * A full path that wraps at its separators, with the file or folder it ends in standing out. `compact` keeps it to one
- * line for an earlier export: the folder gives way from its start, the name always shows whole, and the text (selected,
- * copied, or read aloud) is still the full path.
- */
-function ExportPath({ path, id, compact }: { path: string; id?: string; compact?: boolean }) {
-  const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1;
-  if (compact)
-    return (
-      <Tooltip label={path}>
-        <span
-          className="export-path is-compact"
-          id={id}
-          // A path reads left to right, its file name last, whichever way the editor reads (#4564).
-          dir="ltr"
-          style={{ '--name': `${path.length - cut + 0.5}ch` } as CSSProperties}
-        >
-          {cut > 0 && (
-            <span className="export-path-dir">
-              <bdi dir="ltr">{path.slice(0, cut)}</bdi>
-            </span>
-          )}
-          <strong>{path.slice(cut)}</strong>
-        </span>
-      </Tooltip>
-    );
-  return (
-    <span className="export-path" id={id} dir="ltr">
-      {path
-        .slice(0, cut)
-        .split(/(?<=[/\\])/)
-        .map((part, i) => (
-          <Fragment key={i}>
-            {part}
-            <wbr />
-          </Fragment>
-        ))}
-      <strong>{path.slice(cut)}</strong>
-    </span>
-  );
-}
-
 function PageList({ title, pages }: { title: string; pages: PageDoc[] }) {
   return (
     <div>
@@ -406,14 +353,9 @@ function PageLists({ published, drafts }: { published: PageDoc[]; drafts: PageDo
   const [open, setOpen] = useState(false);
   return (
     <div className="export-pages" data-testid="export-page-lists">
-      <button
-        type="button"
-        className="btn btn-sm btn-ghost export-pages-toggle"
-        aria-expanded={open}
-        aria-controls={listId}
-        onClick={() => setOpen(!open)}
-      >
-        <ChevronRight size={14} /> Review all pages
+      <button type="button" className="disclosure-trigger" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
+        <DisclosureMark />
+        {drafts.length > 0 ? 'Published pages and drafts' : 'Published pages'}
       </button>
       <div id={listId} className="export-pages-all" hidden={!open}>
         <PageList title="Published" pages={published} />
@@ -508,7 +450,8 @@ function VisitorReview({
             )
           )}
         >
-          Review {kept.length === 1 ? 'it' : 'them'} again
+          {/* Says what it does: the choice to keep is undone, and the details are listed to decide again. */}
+          {kept.length === 1 ? 'Stop keeping it' : 'Stop keeping them'}
         </button>
       </span>
     </p>
@@ -618,19 +561,7 @@ function VisitorReview({
                               <span className="export-review-where">
                                 {g.matches.length ? 'is in' : 'is'} {sampleWhere(g)}.
                               </span>
-                            </span>{' '}
-                            {/* Beside the places it reveals, so the row stays one decision wide. */}
-                            <button
-                              type="button"
-                              className="export-inline-toggle"
-                              aria-expanded={shown}
-                              aria-controls={listId}
-                              aria-describedby={nameId}
-                              onClick={() => setOpen(shown ? null : g.kind)}
-                            >
-                              Show where
-                              <ChevronRight size={13} aria-hidden />
-                            </button>
+                            </span>
                           </div>
                           <div className="export-review-actions">
                             {/* First: entering the detail in Site details also gives it to search engines (#4114). */}
@@ -676,6 +607,22 @@ function VisitorReview({
                             </button>
                           </div>
                         </div>
+                        {/* Under the row, right before the places it opens, led by the house mark like every fold in the
+                            dialog. */}
+                        {/* Only a detail that is on the pages has places to show; one missing from Site details has none. */}
+                        {g.matches.length > 0 && (
+                          <button
+                            type="button"
+                            className="disclosure-trigger export-where-toggle"
+                            aria-expanded={shown}
+                            aria-controls={listId}
+                            aria-describedby={nameId}
+                            onClick={() => setOpen(shown ? null : g.kind)}
+                          >
+                            <DisclosureMark />
+                            Where it appears
+                          </button>
+                        )}
                         <ul className="export-samples-places" id={listId} hidden={!shown}>
                           {g.matches.map((m) => {
                             const f = m.field;
@@ -688,12 +635,13 @@ function VisitorReview({
                               <li key={m.id}>
                                 <span className="grow">{name}</span>
                                 <button
-                                  className="btn btn-sm btn-ghost"
+                                  className="link-btn export-health-go"
                                   disabled={disabled}
                                   aria-label={`Open ${name} in the inspector`}
                                   onClick={() => openContentMatch(f)}
                                 >
                                   Open
+                                  <ChevronRight size={13} aria-hidden />
                                 </button>
                               </li>
                             );
@@ -702,12 +650,13 @@ function VisitorReview({
                             <li key="identity">
                               <span className="grow">Site settings › Published by › {IDENTITY_NAMES[g.identity]}</span>
                               <button
-                                className="btn btn-sm btn-ghost"
+                                className="link-btn export-health-go"
                                 disabled={disabled}
                                 aria-label={`Open Site settings › Published by › ${IDENTITY_NAMES[g.identity]}`}
                                 onClick={() => openEditorDestination(IDENTITY)}
                               >
                                 Open
+                                <ChevronRight size={13} aria-hidden />
                               </button>
                             </li>
                           )}
@@ -928,7 +877,18 @@ const FEW_PAGES = 3;
  * open, which can be copied as addresses and, from a folder's preview, checked again, and those a later check found
  * showing the site's error page. Without a preview, it says how to check them by hand.
  */
-function BrowserCheckPages({ check, record, disabled }: { check: ExportBrowserCheck; record?: RecentExport; disabled: boolean }) {
+function BrowserCheckPages({
+  check,
+  record,
+  disabled,
+  sitePages
+}: {
+  check: ExportBrowserCheck;
+  record?: RecentExport;
+  disabled: boolean;
+  /** The project's pages, so a page that showed the error page can be opened to fix it. */
+  sitePages?: Record<string, PageDoc>;
+}) {
   const listId = useId();
   const pages = [...check.failed.map((p) => ({ ...p, failed: true })), ...check.unchecked.map((p) => ({ ...p, failed: false }))];
   const [open, setOpen] = useState(pages.length <= FEW_PAGES);
@@ -964,52 +924,87 @@ function BrowserCheckPages({ check, record, disabled }: { check: ExportBrowserCh
     }
   };
   const fromPreview = !!record?.previewUrl;
+  const left = check.unchecked.length;
+  const row = (p: { route: string; title?: string; detail: string; failed?: boolean }) => {
+    // A page that showed the error page is opened from its row, as the failed build's page is: the way to fix it.
+    const page = p.failed && sitePages ? Object.values(sitePages).find((pg) => pg.route === p.route) : undefined;
+    return (
+      <li key={p.route}>
+        {/* The page, its address and what the check found, told apart by type and spacing (docs/ui-copy.md). */}
+        <Facts className="export-browser-check-page">
+          {p.title && p.title !== p.route ? <span>{p.title}</span> : ''}
+          <code>{`${check.basePath}${p.route}`}</code>
+          <span className="export-browser-check-why">{p.detail}</span>
+        </Facts>
+        {page && (
+          <>
+            {' '}
+            <button
+              type="button"
+              className="link-btn export-health-go"
+              disabled={disabled}
+              aria-label={`Open the ${page.title || p.title || 'failed'} page`}
+              onClick={() => openFailedPage(page.id)}
+            >
+              Open
+              <ChevronRight size={13} aria-hidden />
+            </button>
+          </>
+        )}
+      </li>
+    );
+  };
   return (
     <div className="export-browser-check" data-testid="export-browser-check" ref={rootRef} tabIndex={-1}>
-      <div className="row wrap" style={{ gap: 6 }}>
-        {pages.length > 0 && (
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost export-details-toggle"
-            aria-expanded={open}
-            aria-controls={listId}
-            onClick={() => setOpen(!open)}
-          >
-            <ChevronRight size={14} /> {`${open ? 'Hide' : 'Show'} ${pages.length === 1 ? 'the page' : `the ${pages.length} pages`}`}
-          </button>
-        )}
-        {check.unchecked.length > 0 && fromPreview && (
-          <button type="button" className="btn btn-sm btn-primary" disabled={disabled || checking} onClick={() => void again()}>
-            {checking ? 'Checking…' : check.unchecked.length === 1 ? 'Check it again' : 'Check these pages again'}
-          </button>
-        )}
-        {check.unchecked.length > 0 && (
-          <button type="button" className="btn btn-sm" onClick={() => void copy()}>
-            <Copy size={13} /> {check.unchecked.length === 1 ? 'Copy page path' : 'Copy page paths'}
-          </button>
-        )}
-        <span className="faint" role="status" style={{ fontSize: 12 }}>
-          {said}
-        </span>
-      </div>
-      {check.unchecked.length > 0 && !fromPreview && record && (
-        <p className="export-browser-check-how">{browserCheckByHand(check, record.format)}</p>
+      {pages.length > 0 && (
+        <button type="button" className="disclosure-trigger" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
+          <DisclosureMark />
+          {pages.length === 1 ? 'The page' : `The ${pages.length} pages`}
+        </button>
       )}
-      {/* A stop of its own while open, so a long list scrolls from the keyboard. */}
-      <ul
+      {/* The page visitors would see fail first, then those the check never reached, each under what it means. A stop
+          of its own while open, so a long list scrolls from the keyboard. */}
+      <div
         id={listId}
         hidden={!open || !pages.length}
         className="export-browser-check-list"
         tabIndex={open ? 0 : -1}
+        role="group"
         aria-label="Pages to check"
       >
-        {pages.map((p) => (
-          <li key={`${p.failed ? 'failed' : 'unchecked'}${p.route}`} className={p.failed ? 'is-failed' : undefined}>
-            <code>{`${check.basePath}${p.route}`}</code> {p.title && <span>{p.title}</span>}{' '}
-            <span className="faint">({p.failed ? p.detail : `not checked: ${p.detail}`})</span>
-          </li>
-        ))}
-      </ul>
+        {check.failed.length > 0 && (
+          <section>
+            <h4>
+              <TriangleAlert aria-hidden /> {check.failed.length === 1 ? 'Shows an error page' : 'Show an error page'}
+            </h4>
+            <ul>{check.failed.map((p) => row({ ...p, failed: true }))}</ul>
+          </section>
+        )}
+        {left > 0 && (
+          <section>
+            <h4>Still to check</h4>
+            <ul>{check.unchecked.map(row)}</ul>
+          </section>
+        )}
+      </div>
+      {(left > 0 || said) && (
+        <div className="row wrap export-browser-check-actions">
+          {left > 0 && fromPreview && (
+            <button type="button" className="btn btn-sm" disabled={disabled || checking} onClick={() => void again()}>
+              {checking ? 'Checking…' : left === 1 ? 'Check it again' : 'Check these pages again'}
+            </button>
+          )}
+          {left > 0 && (
+            <button type="button" className="btn btn-sm" onClick={() => void copy()}>
+              <Copy size={13} /> {left === 1 ? 'Copy the path still to check' : `Copy the ${left} paths still to check`}
+            </button>
+          )}
+          <span className="faint" role="status" style={{ fontSize: 12 }}>
+            {said}
+          </span>
+        </div>
+      )}
+      {left > 0 && !fromPreview && record && <p className="export-browser-check-how">{browserCheckByHand(check, record.format)}</p>}
     </div>
   );
 }
@@ -1381,6 +1376,9 @@ export function ExportModal() {
       ? 'the to-do list'
       : '';
   const notesHintId = useId();
+  // Each export card is named by its title and status alone; what it holds is its description, so the two cards can be
+  // compared by name without listening through their paragraphs.
+  const cardId = useId();
   const linksId = useId();
   const whyId = useId();
   const [linksOpen, setLinksOpen] = useState(false);
@@ -1399,7 +1397,9 @@ export function ExportModal() {
   const shown = !busy && result?.message ? result : null;
   const succeeded = !!shown?.ok;
   // A success's notes go with the export they describe, under its actions, so the result stays a short verdict.
-  const notesInRow = succeeded && shown!.warnings.length > 0 && recent[0]?.path === shown!.path;
+  // The record of the export just made, which the result shows with its way to the files instead of Recent exports.
+  const receipt = succeeded && recent[0]?.path === shown!.path ? recent[0] : undefined;
+  const notesInRow = !!receipt && shown!.warnings.length > 0;
   // The newest export's notes: all of them just after it finishes; once the dialog is opened again, those that lead to
   // something to fix, so a fix made since says the files need exporting again.
   const rowNotes: ExportNote[] = notesInRow
@@ -1411,7 +1411,8 @@ export function ExportModal() {
   const notesId = useId();
   const hostingId = useId();
   // What the shown export's browser check left to do (#1890), as it is now: checking its pages again updates its record.
-  const shownRecord = succeeded && shown!.browserCheck ? recent.find((e) => e.browserCheck?.id === shown!.browserCheck!.id) : undefined;
+  const shownRecord =
+    succeeded && shown!.browserCheck ? (recent.find((e) => e.browserCheck?.id === shown!.browserCheck!.id) ?? receipt) : undefined;
   const shownCheck = succeeded ? (shownRecord?.browserCheck ?? shown!.browserCheck) : undefined;
   // The page a failed build was working on: the author's way back to fix it.
   const failedPage = useMemo(() => {
@@ -2099,14 +2100,14 @@ export function ExportModal() {
   const formatWords = format === 'zip' ? 'in one ZIP file' : 'as a folder';
   /** What the end of a card says it will do: start, work, or nothing until its blocker is cleared. Its name says the rest. */
   const cardEnd = (kind: ExportKind, unavailable: boolean) => (
-    <span className={`export-card-end${!busy && !unavailable ? ' is-ready' : ''}`}>
+    <span id={`${cardId}-${kind}-end`} className={`export-card-end${!busy && !sideBusy && !unavailable ? ' is-ready' : ''}`}>
       {busy === kind ? (
         kind === 'static' ? (
           'Building…'
         ) : (
           'Copying…'
         )
-      ) : busy ? null : unavailable ? (
+      ) : busy || sideBusy ? null : unavailable ? (
         'Unavailable'
       ) : (
         <>
@@ -2187,16 +2188,41 @@ export function ExportModal() {
     return lines;
   };
 
-  const history = recent.length > 0 && (
+  const notesBlock = (
+    <>
+      {foldNotes ? (
+        <button
+          type="button"
+          className="disclosure-trigger"
+          aria-expanded={notesOpen}
+          aria-controls={notesId}
+          onClick={() => setNotesOpen(!notesOpen)}
+        >
+          <DisclosureMark />
+          {rowNotes.length} notes about this export
+        </button>
+      ) : (
+        <h4 className="export-row-notes-title">{rowNotes.length === 1 ? 'A note about this export' : 'Notes about this export'}</h4>
+      )}
+      {/* Not a list: the history's list items are its exports, one each. */}
+      <div className="export-row-notes" id={notesId} hidden={foldNotes && !notesOpen}>
+        {rowNotes.map((note, n) => (
+          <ExportNoteLine key={n} note={note} project={state} forms={formNotes} trees={liveTrees} disabled={locked} />
+        ))}
+      </div>
+    </>
+  );
+  const rowNotesBlock = rowNotes.length > 0 && notesBlock;
+  const listed = receipt ? recent.slice(1) : recent;
+  const history = listed.length > 0 && (
     <section className="export-history" aria-labelledby="export-history-title">
       <div className="export-history-title">
         <h3 id="export-history-title">Recent exports</h3>
       </div>
       <ul>
-        {recent.map((e, i) => {
-          const latest = succeeded && i === 0 && e.path === shown?.path;
+        {listed.map((e, i) => {
           return (
-            <li key={`${e.path}\n${e.exportedAt}`} className={latest ? 'is-latest' : undefined}>
+            <li key={`${e.path}\n${e.exportedAt}`}>
               <div className="export-history-head">
                 <strong>
                   {e.kind === 'site' ? 'Website' : 'Editable project'}
@@ -2214,10 +2240,10 @@ export function ExportModal() {
                     'newer changes not exported'}
                 </Facts>
               </div>
-              <ExportPath path={e.path} id={`export-history-path-${i}`} compact={!latest} />
+              <ExportPath path={e.path} id={`export-history-path-${i}`} compact />
               <div className="export-history-actions">
                 <button
-                  className={`btn btn-sm${latest ? ' btn-primary' : ''}`}
+                  className="btn btn-sm"
                   aria-describedby={`export-history-path-${i}`}
                   onClick={() => void api.projects.reveal(e.path)}
                 >
@@ -2244,35 +2270,14 @@ export function ExportModal() {
               {/* An earlier export's browser check, still to finish: the shown result already lists its own. */}
               {e.browserCheck && e.browserCheck.id !== shownCheck?.id && (
                 <div className="export-row-notes-wrap">
-                  <h4 className="export-row-notes-title">{browserCheckHeadline(e.browserCheck)}</h4>
-                  <BrowserCheckPages key={e.browserCheck.id} check={e.browserCheck} record={e} disabled={locked} />
+                  <h4 className={`export-row-notes-title${browserCheckOpen(e.browserCheck) ? ' warn' : ''}`}>
+                    {browserCheckOpen(e.browserCheck) && <TriangleAlert aria-hidden />}
+                    {browserCheckHeadline(e.browserCheck)}
+                  </h4>
+                  <BrowserCheckPages key={e.browserCheck.id} check={e.browserCheck} record={e} disabled={locked} sitePages={state?.pages} />
                 </div>
               )}
-              {i === 0 && rowNotes.length > 0 && (
-                <div className="export-row-notes-wrap">
-                  {foldNotes ? (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-ghost export-note-toggle"
-                      aria-expanded={notesOpen}
-                      aria-controls={notesId}
-                      onClick={() => setNotesOpen(!notesOpen)}
-                    >
-                      <ChevronRight size={14} /> Review {rowNotes.length} export notes
-                    </button>
-                  ) : (
-                    <h4 className="export-row-notes-title">
-                      {rowNotes.length === 1 ? 'A note about this export' : 'Notes about this export'}
-                    </h4>
-                  )}
-                  {/* Not a list: the history's list items are its exports, one each. */}
-                  <div className="export-row-notes" id={notesId} hidden={foldNotes && !notesOpen}>
-                    {rowNotes.map((note, n) => (
-                      <ExportNoteLine key={n} note={note} project={state} forms={formNotes} trees={liveTrees} disabled={locked} />
-                    ))}
-                  </div>
-                </div>
-              )}
+              {i === 0 && !notesInRow && rowNotes.length > 0 && <div className="export-row-notes-wrap">{rowNotesBlock}</div>}
             </li>
           );
         })}
@@ -2333,75 +2338,86 @@ export function ExportModal() {
           )}
         </div>
       ))}
-      <button
-        ref={(el) => void (buttons.current.static = el)}
-        className={`action-card export-card${cardState('static')}`}
-        aria-disabled={!!busy || sideBusy || websiteUnavailable || undefined}
-        aria-describedby={
-          [...websiteBlockedBy, ...(serverEndpoints.length && !succeeded ? ['export-server-endpoints-summary'] : [])].join(' ') || undefined
-        }
-        onClick={() => void run('static')}
-      >
-        <span className="ico">
-          <Globe size={18} />
-        </span>
-        <span className="grow">
-          <span className="export-card-title">
-            <strong>{node ? 'Node.js server, ready to run' : 'Website files, ready to upload'}</strong>
-            {cardEnd('static', websiteUnavailable)}
+      {/* The website's column: its card, every page it counts by name, and its own switch, kept together in one column
+          however the cards are laid out, in reading and Tab order. */}
+      <div className="export-site-group">
+        <button
+          ref={(el) => void (buttons.current.static = el)}
+          className={`action-card export-card${cardState('static')}`}
+          aria-disabled={!!busy || sideBusy || websiteUnavailable || undefined}
+          aria-labelledby={`${cardId}-static-title ${cardId}-static-end`}
+          aria-describedby={[
+            ...websiteBlockedBy,
+            ...(serverEndpoints.length && !succeeded ? ['export-server-endpoints-summary'] : []),
+            `${cardId}-static-body`
+          ].join(' ')}
+          onClick={() => void run('static')}
+        >
+          <span className="ico">
+            <Globe size={18} />
           </span>
-          {held ? (
-            <span className="export-card-line" data-testid="export-pages">
-              The holding page alone, at every address, while {SITE_VISIBILITY_LABELS[held]} is on.
+          <span className="grow">
+            <span className="export-card-title">
+              <strong id={`${cardId}-static-title`}>{node ? 'Node.js server, ready to run' : 'Website files, ready to upload'}</strong>
+              {cardEnd('static', websiteUnavailable)}
             </span>
-          ) : pagesText ? (
-            <>
-              <span className="export-card-line" data-testid="export-pages">
-                {pagesText.published.lead}
-                {pagesText.published.rest}
-              </span>
-              {pagesText.drafts && (
-                <span className="export-card-line export-card-drafts" data-testid="export-drafts">
-                  {pagesText.drafts.lead}
-                  {pagesText.drafts.rest}
+            <span className="export-card-body" id={`${cardId}-static-body`}>
+              {held ? (
+                <span className="export-card-line" data-testid="export-pages">
+                  The holding page alone, at every address, while {SITE_VISIBILITY_LABELS[held]} is on.
+                </span>
+              ) : pagesText ? (
+                <>
+                  <span className="export-card-line" data-testid="export-pages">
+                    {pagesText.published.lead}
+                    {pagesText.published.rest}
+                  </span>
+                  {pagesText.drafts && (
+                    <span className="export-card-line export-card-drafts" data-testid="export-drafts">
+                      {pagesText.drafts.lead}
+                      {pagesText.drafts.rest}
+                    </span>
+                  )}
+                </>
+              ) : (
+                <span className="export-card-line">
+                  {node
+                    ? `Every published page and your API endpoints, as a server for any Node.js host, ${formatWords}.`
+                    : `Every published page as a finished website for any web host, ${formatWords}.`}
                 </span>
               )}
-            </>
-          ) : (
-            <span className="export-card-line">
-              {node
-                ? `Every published page and your API endpoints, as a server for any Node.js host, ${formatWords}.`
-                : `Every published page as a finished website for any web host, ${formatWords}.`}
-            </span>
-          )}
-          <span className="export-card-line export-card-photos" data-testid="export-photo-privacy">
-            <MapPinOff aria-hidden />{' '}
-            <span>
-              Removes where photos, videos and recordings were made, and the camera and device details. Credits, copyright, orientation and
-              color stay.
+              <span className="export-card-line export-card-photos" data-testid="export-photo-privacy">
+                <MapPinOff aria-hidden />{' '}
+                <span>
+                  Removes where photos, videos and recordings were made, and the camera and device details. Credits, copyright, orientation
+                  and color stay.
+                </span>
+              </span>
             </span>
           </span>
-        </span>
-      </button>
-      {/* Password protected (#3101): the website's files leave the password to the host unless they carry the check
+        </button>
+        {plan && pagesText?.long && !held && <PageLists published={plan.published} drafts={plan.drafts} />}
+        {/* Password protected (#3101): the website's files leave the password to the host unless they carry the check
           Cloudflare Pages runs, which holds the password's hash, so they go only there. */}
-      {pagesGateOffer && (
-        <div className="export-pages-gate" data-testid="export-pages-gate">
-          <SwitchRow
-            checked={forPages}
-            onChange={setForPages}
-            label="Check the password on Cloudflare Pages"
-            hint="Adds _worker.js, which asks for the password on Cloudflare Pages. It holds the password’s hash, so upload these files only there. Without it, the files check no password: turn on your host’s own protection."
-            disabled={!!busy || sideBusy || blocked}
-          />
-        </div>
-      )}
+        {pagesGateOffer && (
+          <div className="export-pages-gate" data-testid="export-pages-gate">
+            <SwitchRow
+              checked={forPages}
+              onChange={setForPages}
+              label="Check the password on Cloudflare Pages"
+              hint="Adds _worker.js, which asks for the password on Cloudflare Pages. It holds the password’s hash, so upload these files only there. Without it, the files check no password: turn on your host’s own protection."
+              disabled={!!busy || sideBusy || blocked}
+            />
+          </div>
+        )}
+      </div>
       <div className="export-source-group">
         <button
           ref={(el) => void (buttons.current.source = el)}
           className={`action-card export-card secondary${cardState('source')}`}
           aria-disabled={!!busy || sideBusy || sourceUnavailable || undefined}
-          aria-describedby={[...sourceBlockedBy, ...(includeNotes ? [`${notesHintId}-title`] : [])].join(' ') || undefined}
+          aria-labelledby={`${cardId}-source-title ${cardId}-source-end`}
+          aria-describedby={[...sourceBlockedBy, `${cardId}-source-body`, ...(includeNotes ? [`${notesHintId}-title`] : [])].join(' ')}
           onClick={() => void run('source')}
         >
           <span className="ico">
@@ -2409,37 +2425,39 @@ export function ExportModal() {
           </span>
           <span className="grow">
             <span className="export-card-title">
-              <strong>Editable project</strong>
+              <strong id={`${cardId}-source-title`}>Editable project</strong>
               {cardEnd('source', sourceUnavailable)}
             </span>
-            {publishedOnly ? (
-              <>
-                <span className="export-card-line">
-                  Your site’s published pages and entries as an editable project, {formatWords}. Edit visually in SiteOrigin Builder, or
-                  edit and build the source code with standard developer tools. Drafts, unused library files and the originals of cropped
-                  images are left out.
-                </span>
-                <span className="export-card-line export-card-photos" data-testid="export-source-photo-privacy">
-                  <MapPinOff aria-hidden />{' '}
-                  <span>Removes where photos, videos and recordings were made, and the camera and device details.</span>
-                </span>
-              </>
-            ) : (
-              <>
-                <span className="export-card-line">
-                  Your site’s editable project, {formatWords}. Edit visually in SiteOrigin Builder, or edit and build the source code with
-                  standard developer tools.
-                </span>
-                {extrasText && (
-                  <span className="export-card-line" data-testid="export-source-extras">
-                    {extrasText}
+            <span className="export-card-body" id={`${cardId}-source-body`}>
+              {publishedOnly ? (
+                <>
+                  <span className="export-card-line">
+                    Your site’s published pages and entries as an editable project, {formatWords}. Edit visually in SiteOrigin Builder, or
+                    edit and build the source code with standard developer tools. Drafts, unused library files and the originals of cropped
+                    images are left out.
                   </span>
-                )}
-                <span className="export-card-line export-card-photos" data-testid="export-source-photo-privacy">
-                  <MapPin aria-hidden /> <span>Photos stay exactly as imported, including any location they record.</span>
-                </span>
-              </>
-            )}
+                  <span className="export-card-line export-card-photos" data-testid="export-source-photo-privacy">
+                    <MapPinOff aria-hidden />{' '}
+                    <span>Removes where photos, videos and recordings were made, and the camera and device details.</span>
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="export-card-line">
+                    Your site’s editable project, {formatWords}. Edit visually in SiteOrigin Builder, or edit and build the source code with
+                    standard developer tools.
+                  </span>
+                  {extrasText && (
+                    <span className="export-card-line" data-testid="export-source-extras">
+                      {extrasText}
+                    </span>
+                  )}
+                  <span className="export-card-line export-card-photos" data-testid="export-source-photo-privacy">
+                    <MapPin aria-hidden /> <span>Photos stay exactly as imported, including any location they record.</span>
+                  </span>
+                </>
+              )}
+            </span>
           </span>
         </button>
         <div className="export-source-options" role="group" aria-labelledby="export-source-options-title">
@@ -2498,7 +2516,7 @@ export function ExportModal() {
       </p>
       {shown && (
         // A failure and its report read as one card; the report stays outside the alert itself.
-        <div className={shown.ok ? 'export-outcome' : 'export-outcome export-failure'}>
+        <div className={shown.ok ? 'export-outcome export-done' : 'export-outcome export-failure'}>
           <div
             ref={resultRef}
             tabIndex={-1}
@@ -2528,17 +2546,63 @@ export function ExportModal() {
                   </button>
                 </span>
               )}
-              {/* On success the newest recent export, directly below, already shows this path. */}
-              {shown.path && recent[0]?.path !== shown.path && <ExportPath path={shown.path} />}
-              {/* What the browser check left to do, apart from what was delivered (#1890). */}
-              {shownCheck && (
-                <span
-                  className={`export-note-line export-browser-check-line${browserCheckOpen(shownCheck) ? ' warn' : ''}`}
-                  data-testid="export-browser-check-status"
-                >
-                  {browserCheckOpen(shownCheck) && <TriangleAlert aria-hidden />}
-                  <strong>{browserCheckHeadline(shownCheck)}</strong>
+              {/* Where it went and the way to it, with the verdict, as Publish to web's live address is: the export it
+                  just made leaves Recent exports for here. */}
+              {shown.path && <ExportPath path={shown.path} id={`${hostingId}-path`} />}
+              {shown.ok && shown.path && (
+                <span className="export-receipt">
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    aria-describedby={`${hostingId}-path`}
+                    onClick={() => void api.projects.reveal(shown.path!)}
+                  >
+                    Show in folder
+                  </button>
+                  {receipt?.previewUrl && (
+                    <>
+                      <Tooltip state={receipt.previewUrl}>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          aria-describedby={`${hostingId}-path ${hostingId}-preview`}
+                          onClick={() => void api.app.openExternal(receipt.previewUrl!)}
+                        >
+                          Preview in browser
+                        </button>
+                      </Tooltip>
+                      <span className="export-history-hint" id={`${hostingId}-preview`}>
+                        Runs until you close this project.
+                        {receipt.netlifyForms &&
+                          ' It can’t send Netlify forms: to test delivery, send them from the site published on Netlify.'}
+                      </span>
+                    </>
+                  )}
                 </span>
+              )}
+              {/* What the browser check left to do, apart from what was delivered (#1890): a section of its own after the
+                  receipt, so a page visitors would see fail never reads as part of the green verdict. Its pages, and the
+                  ways to copy or check them again, sit with it, outside the result's announcement: opening the list or
+                  copying it must not make the result announce itself again. */}
+              {shownCheck && (
+                <div className={`export-result-browser${browserCheckOpen(shownCheck) ? ' is-open' : ''}`}>
+                  <span
+                    className={`export-note-line export-browser-check-line${browserCheckOpen(shownCheck) ? ' warn' : ''}`}
+                    data-testid="export-browser-check-status"
+                  >
+                    {browserCheckOpen(shownCheck) && <TriangleAlert aria-hidden />}
+                    <strong>{browserCheckHeadline(shownCheck)}</strong>
+                  </span>
+                  <div aria-live="off" className="export-result-check">
+                    <BrowserCheckPages
+                      key={shownCheck.id}
+                      check={shownCheck}
+                      record={shownRecord}
+                      disabled={locked}
+                      sitePages={state?.pages}
+                    />
+                  </div>
+                </div>
               )}
               {/* What is still to check, in Project health's words and weights: the sample contact details keep their
                   warning glyph, and each line in Project health leads there. */}
@@ -2568,13 +2632,21 @@ export function ExportModal() {
                             })
                       }
                     >
-                      {line.kind === 'contacts' ? 'Review contact details' : line.kind === 'samples' ? 'Review sample content' : 'Review'}
+                      {line.kind === 'contacts'
+                        ? 'Review contact details'
+                        : line.kind === 'samples'
+                          ? 'Review sample content'
+                          : line.kind === 'seo'
+                            ? 'Review search and sharing'
+                            : 'Review in Project health'}
                       <ChevronRight size={13} aria-hidden />
                     </button>
                   </span>
                 ))}
               {notesInRow ? (
-                <span>{shown.warnings.length === 1 ? '1 note to review below.' : `${shown.warnings.length} notes to review below.`}</span>
+                <span className="sr-only">
+                  {shown.warnings.length === 1 ? '1 note to review below.' : `${shown.warnings.length} notes to review below.`}
+                </span>
               ) : nothingToFix({ ...shown, browserCheck: shownCheck }) ? (
                 <span className="export-clean">Nothing to fix.</span>
               ) : (
@@ -2595,28 +2667,8 @@ export function ExportModal() {
               )}
             </div>
           </div>
-          {/* Outside the status: what the check left to do, to copy or check again, without the result announcing itself again. */}
-          {shownCheck && <BrowserCheckPages key={shownCheck.id} check={shownCheck} record={shownRecord} disabled={locked} />}
-          {/* Guidance for the host, not a note about the website: it is never counted among the notes to review. */}
-          {shown.ok && shown.hosting && (
-            <div className="scope-note info export-hosting-guide" id={hostingId} data-testid="export-hosting">
-              <Info aria-hidden />
-              <span className="export-note-body">
-                <strong>Publishing it</strong>
-                {shown.hostingSummary ? (
-                  <>
-                    <span id={`${hostingId}-summary`}>{shown.hostingSummary}</span>
-                    <details className="export-hosting-steps">
-                      <summary>Show every host’s steps</summary>
-                      <span>{shown.hosting}</span>
-                    </details>
-                  </>
-                ) : (
-                  <span>{shown.hosting}</span>
-                )}
-              </span>
-            </div>
-          )}
+          {/* This export's own notes, in its card rather than a list below it. */}
+          {notesInRow && <div className="export-outcome-notes">{rowNotesBlock}</div>}
           {/* Outside the alert: opening the report or copying it must not make the result announce itself again. The fix,
               when there is one, leads the row as the dialog's primary action, and is the next stop after the result. */}
           {!shown.ok &&
@@ -2631,10 +2683,29 @@ export function ExportModal() {
             ))}
         </div>
       )}
+      {/* Guidance for the host, not a note about the website: it is never counted among the notes to review. */}
+      {shown?.ok && shown.hosting && (
+        <div className="scope-note info export-hosting-guide" id={hostingId} data-testid="export-hosting">
+          <Info aria-hidden />
+          <div className="export-note-body">
+            <strong>Uploading it to a web host</strong>
+            {shown.hostingSummary ? (
+              <>
+                <span id={`${hostingId}-summary`}>{shown.hostingSummary}</span>
+                <Disclosure summary="Steps for each host" className="export-hosting-steps">
+                  <span>{shown.hosting}</span>
+                </Disclosure>
+              </>
+            ) : (
+              <span>{shown.hosting}</span>
+            )}
+          </div>
+        </div>
+      )}
       {succeeded ? (
         <>
           {/* An editable-project export, or an edit saved since a website export's receipt (which says one saved during it). */}
-          {unexported && !shown!.laterEdits && <UnexportedNote changes={unexported} again={!readOnly} />}
+          {unexported && !shown!.laterEdits && <UnexportedNote changes={unexported} again={false} />}
           {history}
         </>
       ) : (
@@ -2679,7 +2750,7 @@ export function ExportModal() {
         publishing={tab === 'publish'}
         onPublish={(resume) => publishLatest.current({}, resume)}
       />
-      {!locked && (checks.kinds > 0 || samplesKept.length > 0 || (plan && pagesText?.long && !held)) ? (
+      {!locked && (checks.kinds > 0 || samplesKept.length > 0 || (plan && pagesText?.long && !held && tab === 'publish')) ? (
         <section
           className={`publish-checks${checks.advisory ? ' is-advisory' : ''}`}
           data-testid="publish-checks"
@@ -2690,16 +2761,15 @@ export function ExportModal() {
             className="publish-checks-toggle"
             aria-expanded={checksShown}
             aria-controls="publish-checks-body"
-            aria-labelledby="publish-checks-title publish-checks-go"
+            aria-labelledby="publish-checks-title"
             aria-describedby={checksShown ? undefined : 'publish-checks-line'}
             disabled={locked}
             onClick={() => setChecksOpen(!checksShown)}
           >
-            {checks.advisory ? (
-              <TriangleAlert className="publish-checks-mark" aria-hidden />
-            ) : (
-              <ListChecks className="publish-checks-mark" aria-hidden />
-            )}
+            {/* A whole-row fold led by the house mark, as every fold in the dialog is; the title stays the same open or
+                closed, and an advisory keeps its amber mark beside it. */}
+            <DisclosureMark />
+            {checks.advisory && <TriangleAlert className="publish-checks-mark" aria-hidden />}
             <span className="publish-checks-text">
               <strong id="publish-checks-title">{publishedOnce ? 'Worth checking on your website' : 'Before you publish'}</strong>
               <span id="publish-checks-line" hidden={checksShown}>
@@ -2718,10 +2788,6 @@ export function ExportModal() {
                   </span>
                 )}
               </span>
-            </span>
-            <span className="publish-checks-go" id="publish-checks-go">
-              {checksShown ? 'Hide' : 'Review'}
-              <ChevronRight size={14} aria-hidden />
             </span>
           </button>
           <div className="publish-checks-body" id="publish-checks-body" hidden={!checksShown}>
@@ -2783,7 +2849,7 @@ export function ExportModal() {
               </p>
             )}
             {health && <HealthSummary notes={health} disabled={locked} />}
-            {plan && pagesText?.long && !held && <PageLists published={plan.published} drafts={plan.drafts} />}
+            {plan && pagesText?.long && !held && tab === 'publish' && <PageLists published={plan.published} drafts={plan.drafts} />}
           </div>
         </section>
       ) : null}
@@ -3009,20 +3075,22 @@ export function ExportModal() {
                             : ' The editable project can still be exported.')}
                       </span>
                     </span>
-                    {/* Only a folded list has a disclosure, so nothing hidden can take focus. It sits before the list it opens. */}
-                    {longLinks && (
-                      <button
-                        type="button"
-                        className="btn btn-sm export-blocker-toggle"
-                        aria-expanded={linksOpen}
-                        aria-controls={linksId}
-                        aria-describedby="export-draft-links-summary"
-                        onClick={() => setLinksOpen(!linksOpen)}
-                      >
-                        <ChevronRight size={14} aria-hidden /> Review links to drafts
-                      </button>
-                    )}
                   </div>
+                  {/* Only a folded list has a disclosure, so nothing hidden can take focus. It sits before the list it opens,
+                      led by the house mark as every fold in the dialog is. */}
+                  {longLinks && (
+                    <button
+                      type="button"
+                      className="disclosure-trigger export-blocker-toggle"
+                      aria-expanded={linksOpen}
+                      aria-controls={linksId}
+                      aria-describedby="export-draft-links-summary"
+                      onClick={() => setLinksOpen(!linksOpen)}
+                    >
+                      <DisclosureMark />
+                      The {draftLinks.length} links
+                    </button>
+                  )}
                   <ul className="export-draft-links" id={linksId} hidden={longLinks && !linksOpen}>
                     {draftLinks.map((l, i) => {
                       const fixing = draftLinkFix(l);

@@ -506,7 +506,14 @@ const pagesCount = (n: number) => `${n} page${n === 1 ? '' : 's'}`;
 export function browserCheckHeadline(check: ExportBrowserCheck): string {
   const { unchecked, failed, total } = check;
   if (failed.length) {
-    const shows = `${failed.length === 1 ? '1 page shows' : `${failed.length} pages show`} an error page in a browser, so visitors would see it. Fix ${failed.length === 1 ? 'it' : 'them'}, then export again.`;
+    // One page is named, so the author knows what to fix without opening the list: by its title and address, or by its
+    // address alone when that is all the title is.
+    const one = failed.length === 1 ? failed[0] : null;
+    const at = one && `${check.basePath}${one.route}`;
+    const which = one
+      ? `${one.title && one.title !== one.route && one.title !== at ? `${one.title} (${at})` : at} shows`
+      : `${failed.length} pages show`;
+    const shows = `${which} an error page in a browser, so visitors would see it. Fix ${failed.length === 1 ? 'it' : 'them'}, then export again.`;
     return unchecked.length
       ? `${shows} ${pagesCount(unchecked.length)} still ${unchecked.length === 1 ? 'hasn’t' : 'haven’t'} been checked.`
       : shows;

@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Camera, ChevronRight, CircleAlert, CircleCheck, CircleStop, Info, Trash2, TriangleAlert } from 'lucide-react';
+import { Camera, CircleAlert, CircleCheck, CircleStop, Info, Trash2, TriangleAlert } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
 import {
   DEFAULT_REVIEW_WIDTHS,
@@ -23,10 +23,12 @@ import {
 import { publishedState } from '@engine/published-state';
 import { draftTarget, publicationPlan, type DraftLink } from '@generator/checks';
 import { api, confirmDialog, getState, withdrawConfirm } from '../store';
-import { Spinner } from '../components/ui';
+import { Facts, Spinner } from '../components/ui';
 import { settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
 import { Tooltip } from '../components/Tooltip';
+import { DisclosureMark } from '../components/Disclosure';
+import { ExportPath } from './ExportPath';
 
 /** What the review section is doing: picturing pages, saving an edition as one file, or deleting one. */
 export type ReviewBusy = 'capture' | 'save' | 'delete';
@@ -68,7 +70,7 @@ function chosenWidths(ticked: readonly number[], custom: string): ReviewWidth[] 
 
 /** An edition as a button on it names it. */
 const editionName = (m: ReviewEditionManifest): string =>
-  `${m.round ? `${m.round}, ` : ''}the edition of ${madeAt(m.createdAt)}, ${m.editionId}`;
+  `${m.round ? `${m.round}, ` : ''}the edition of ${madeAt(m.createdAt)}, ${editionSummary(m)}`;
 
 /** When an edition was made: the time today, or the date and time on an earlier day. */
 function madeAt(iso: string): string {
@@ -85,7 +87,7 @@ function madeAt(iso: string): string {
  */
 export function captureStatus(p: ReviewCaptureStep | null, stopping: boolean): string {
   if (stopping) return 'Stopping the capture…';
-  if (!p || p.phase === 'build') return 'Building the website…';
+  if (!p || p.phase === 'build') return 'Building the pages for this review…';
   if (p.phase === 'saving') return `Keeping the edition of ${p.total} ${p.total === 1 ? 'picture' : 'pictures'}…`;
   return `Picturing ${p.title || p.route} at ${p.label}, ${p.done} of ${p.total} done`;
 }
@@ -110,7 +112,7 @@ function MissingPictures({ missing }: { missing: readonly ReviewMissingPicture[]
     >
       {missing.map((p, i) => (
         <li key={`${p.route} ${p.width} ${i}`}>
-          <CircleAlert size={12} aria-hidden />
+          <TriangleAlert size={12} aria-hidden />
           <span>{missingPictureWords(p)}</span>
         </li>
       ))}
@@ -160,6 +162,9 @@ export function ClientReview({
   );
   const [widthsTicked, setWidthsTicked] = useState<number[]>(() => DEFAULT_REVIEW_WIDTHS.map((w) => w.width));
   const [customWidth, setCustomWidth] = useState('');
+  // While a width is being typed, a number below the least one is on its way to a valid width, not yet wrong; once said,
+  // the error stays until the width is changed again.
+  const [typingWidth, setTypingWidth] = useState(false);
   const [round, setRound] = useState('');
   const [note, setNote] = useState('');
   const [editions, setEditions] = useState<ReviewEditionManifest[] | null>(null);
@@ -204,6 +209,9 @@ export function ClientReview({
   const hintId = useId();
   const widths = chosenWidths(widthsTicked, customWidth);
   const widthsError = 'error' in widths ? widths.error : null;
+  const typedWidth = customWidth.trim();
+  const shownWidthsError =
+    widthsError && !(typingWidth && /^\d+$/.test(typedWidth) && Number(typedWidth) < MIN_REVIEW_WIDTH) ? widthsError : null;
   const cannot = blocked || !!draftLink || !!widthsError;
   // What the hint says of it: the draft linked to, and whether it can be chosen here (one at an address the website
   // answers with something else cannot).
@@ -343,7 +351,8 @@ export function ClientReview({
       title: 'Delete review edition?',
       body: 'Its pictures are removed from the project.',
       subject: m.round ?? made,
-      subjectNote: m.round ? `Edition ${m.editionId}, made ${made.replace(/^Today/, 'today')}` : m.editionId,
+      // What it holds and when it was made, said as a phrase: the dialog has no layout to lean on.
+      subjectNote: m.round ? `${editionSummary(m)}, made ${made.replace(/^Today/, 'today')}` : editionSummary(m),
       details: [
         { kind: 'keep', text: 'Review files already saved from it stay where they are.' },
         { kind: 'final', text: 'This can’t be undone.' }
@@ -371,23 +380,28 @@ export function ClientReview({
   };
 
   const hasPublished = pages.some((p) => !p.draft);
+  // The edition a capture just kept, for the outcome's way to save it.
+  const captured = outcome?.editionId ? editions?.find((m) => m.editionId === outcome.editionId) : undefined;
+  const allPublished = hasPublished && pages.every((p) => p.draft || picked.includes(choiceKey(p)));
   // Every published page, in the list's order, keeping any draft ticked (the website may link to it).
   const selectPublished = () => setChosen(pages.filter((p) => !p.draft || picked.includes(choiceKey(p))).map(choiceKey));
 
   return (
     <section className="client-review" ref={sectionRef} aria-labelledby={`${bodyId}-title`}>
-      <h3 className="client-review-title" id={`${bodyId}-title`}>
-        {/* Kept open while it works, so its progress and outcome stay where the author is reading. */}
+      <h3 className="client-review-title disclosure-row" id={`${bodyId}-title`}>
+        {/* A whole-row fold led by the house mark. Kept open while it works, so its progress and outcome stay where the
+            author is reading. */}
         <button
           type="button"
-          className="btn btn-sm btn-ghost client-review-toggle"
+          className="disclosure-trigger client-review-toggle"
           data-autofocus={startOpen || undefined}
           aria-expanded={open}
           aria-controls={bodyId}
           aria-disabled={(open && !!busy) || undefined}
           onClick={() => !(open && busy) && setOpen(!open)}
         >
-          <ChevronRight size={14} aria-hidden /> Client review pages
+          <DisclosureMark />
+          Client review pages
         </button>
       </h3>
       <div className="client-review-body" id={bodyId} hidden={!open}>
@@ -405,8 +419,8 @@ export function ClientReview({
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost"
-                    aria-disabled={!hasPublished || undefined}
-                    onClick={() => hasPublished && selectPublished()}
+                    aria-disabled={!hasPublished || allPublished || undefined}
+                    onClick={() => hasPublished && !allPublished && selectPublished()}
                   >
                     Select all published
                   </button>
@@ -418,7 +432,7 @@ export function ClientReview({
                   >
                     Clear
                   </button>
-                  <span className="client-review-count">
+                  <span className="client-review-count" role="status">
                     {picked.length} of {pages.length} chosen
                   </span>
                 </div>
@@ -457,22 +471,32 @@ export function ClientReview({
                       setWidthsTicked(e.target.checked ? [...widthsTicked, w.width] : widthsTicked.filter((x) => x !== w.width))
                     }
                   />
-                  {w.label} ({w.width} px)
+                  {w.label} <span className="client-review-px">{w.width} px</span>
                 </label>
               ))}
-              <label>
-                Custom width
-                <input
-                  className="input sm client-review-custom"
-                  type="text"
-                  inputMode="numeric"
-                  value={customWidth}
-                  placeholder="px"
-                  aria-invalid={(!!customWidth.trim() && !!widthsError) || undefined}
-                  aria-describedby={widthsError ? hintId : undefined}
-                  onChange={(e) => setCustomWidth(e.target.value)}
-                />
+              <label className="client-review-custom-field">
+                <span className="client-review-custom-label">Custom width (optional)</span>
+                <span className="client-review-custom-input">
+                  <input
+                    className="input sm client-review-custom"
+                    type="text"
+                    inputMode="numeric"
+                    value={customWidth}
+                    placeholder={`${MIN_REVIEW_WIDTH}–${MAX_REVIEW_WIDTH}`}
+                    aria-invalid={(!!typedWidth && !!shownWidthsError) || undefined}
+                    aria-describedby={shownWidthsError ? `${hintId}-widths` : undefined}
+                    onBlur={() => setTypingWidth(false)}
+                    onChange={(e) => (setTypingWidth(true), setCustomWidth(e.target.value))}
+                  />
+                  <span className="client-review-px">px</span>
+                </span>
               </label>
+              {/* Said under the widths it is about, not beside Capture three fields further down. */}
+              {shownWidthsError && (
+                <p className="client-review-error" id={`${hintId}-widths`}>
+                  <CircleAlert aria-hidden /> {shownWidthsError}
+                </p>
+              )}
             </fieldset>
             <fieldset className="client-review-round" disabled={anyBusy}>
               <legend className="sr-only">Review round</legend>
@@ -502,14 +526,15 @@ export function ClientReview({
             <div className="client-review-actions">
               <button
                 type="button"
-                className="btn btn-sm"
+                className="btn"
                 aria-disabled={anyBusy || cannot || !picked.length || undefined}
+                aria-describedby={[...(shownWidthsError ? [`${hintId}-widths`] : []), hintId].join(' ')}
                 onClick={() => void capture()}
               >
-                <Camera size={13} aria-hidden /> {picked.length > 1 ? `Capture ${picked.length} pages` : 'Capture page'}
+                <Camera size={14} aria-hidden /> {picked.length > 1 ? `Capture ${picked.length} pages` : 'Capture page'}
               </button>
               {busy === 'capture' && stoppable && (
-                <button type="button" className="btn btn-sm" aria-disabled={stopping || undefined} onClick={stop}>
+                <button type="button" className="btn" aria-disabled={stopping || undefined} onClick={stop}>
                   <CircleStop size={13} aria-hidden /> Stop capture
                 </button>
               )}
@@ -528,8 +553,8 @@ export function ClientReview({
                   </>
                 ) : blocked ? (
                   'Capturing waits until the website can be exported. Earlier editions can still be saved.'
-                ) : widthsError ? (
-                  widthsError
+                ) : shownWidthsError ? (
+                  'Check the widths above.'
                 ) : draftLink ? (
                   linkedChoosable ? (
                     `The website links to ${linked}, a draft this review leaves out. Choose it too, or change the link, to capture. Earlier editions can still be saved.`
@@ -555,10 +580,29 @@ export function ClientReview({
                 <div className="export-note-body">
                   <strong>{outcome.message}</strong>
                   {outcome.missing && <MissingPictures missing={outcome.missing} />}
-                  {outcome.path && <span className="client-review-path">{outcome.path}</span>}
+                  {outcome.path && <ExportPath path={outcome.path} id={`${hintId}-path`} />}
+                  {/* Captured is not yet sendable: the way to the one file a client opens follows the outcome. */}
+                  {outcome.ok && !outcome.path && !outcome.stopped && outcome.editionId && captured && (
+                    <span className="client-review-reveal">
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        aria-disabled={anyBusy || undefined}
+                        aria-label={`Save as one file: ${editionName(captured)}`}
+                        onClick={(e) => void save(captured.editionId, e.currentTarget)}
+                      >
+                        Save as one file
+                      </button>
+                    </span>
+                  )}
                   {outcome.path && (
-                    <span>
-                      <button type="button" className="btn btn-sm" onClick={() => void api.projects.reveal(outcome.path!)}>
+                    <span className="client-review-reveal">
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        aria-describedby={`${hintId}-path`}
+                        onClick={() => void api.projects.reveal(outcome.path!)}
+                      >
                         Show in folder
                       </button>
                     </span>
@@ -575,20 +619,22 @@ export function ClientReview({
               ) : (
                 <ul>
                   {editions.map((m) => (
+                    // The edition the outcome above is about.
                     <li key={m.editionId} className={outcome?.editionId === m.editionId ? 'is-latest' : undefined}>
                       <div className="grow">
                         <strong>
                           {m.round ? <span dir="auto">{m.round}</span> : <time dateTime={m.createdAt}>{madeAt(m.createdAt)}</time>}
                         </strong>
-                        {m.round && <time dateTime={m.createdAt}>{madeAt(m.createdAt)}</time>}
-                        <span>{editionSummary(m)}</span>
+                        <Facts className="client-review-meta">
+                          {m.round && <time dateTime={m.createdAt}>{madeAt(m.createdAt)}</time>}
+                          {editionSummary(m)}
+                        </Facts>
                         {m.note && (
                           <p className="client-review-note" dir="auto">
                             {m.note}
                           </p>
                         )}
                         <MissingPictures missing={reviewMissingPictures(m)} />
-                        <code>{m.editionId}</code>
                       </div>
                       <button
                         type="button"
@@ -604,7 +650,7 @@ export function ClientReview({
                           type="button"
                           className="icon-btn md"
                           aria-disabled={anyBusy || readOnly || undefined}
-                          aria-label={`Delete: ${editionName(m)}`}
+                          aria-label={`Delete edition: ${editionName(m)}`}
                           onClick={() => void remove(m)}
                         >
                           <Trash2 aria-hidden />
