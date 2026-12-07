@@ -95,6 +95,7 @@ import {
   retargetDrops
 } from '../lib/chat-drop';
 import { chatNotice, modelLines, nextRecipient, recipientText, sameRecipient, switchNoticeText, turnRecipient } from '../lib/chatRecipient';
+import { spokenText } from '../lib/spoken-text';
 import { fullModelId, providerLabel, remoteServerHost, turnModelText } from '@shared/turn-model';
 import { SITEORIGIN_AI_DISCLOSURE, SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { localServerKey } from '@shared/local';
@@ -688,7 +689,10 @@ export function Chat() {
       run && !announced.current.has(`${run}:done`) ? msgs.find((m) => m.role === 'assistant' && m.runId === run && m.result) : undefined;
     // The outcome, with the same check counts the card shows beside it.
     if (done?.result)
-      sayOnce(`${run}:done`, `${[outcome(done.result).label, ...checkCounts(done.result)].join(', ')}. ${summaryOf(done.result)}`);
+      sayOnce(
+        `${run}:done`,
+        `${[outcome(done.result).label, ...checkCounts(done.result)].join(', ')}. ${spokenText(summaryOf(done.result))}`
+      );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runStatus, activeRunId, conversation, capturing]);
 
