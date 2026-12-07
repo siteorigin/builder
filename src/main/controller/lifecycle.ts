@@ -673,7 +673,9 @@ export async function readManifestSummary(
       damaged
     };
   }
-  const name = (parsed as { name?: unknown }).name;
+  // What the author calls it: its own name (#4144) when it has one, as Recent projects shows it.
+  const { name, workingCopyName: own } = parsed as { name?: unknown; workingCopyName?: unknown };
+  if (typeof own === 'string' && own.trim()) return { ok: true, name: own.trim() };
   return { ok: true, name: typeof name === 'string' && name.trim() ? name : basename(dir) };
 }
 
@@ -2121,6 +2123,19 @@ export class ProjectLifecycle {
     if (typeof on !== 'boolean') return { ok: false, message: 'That setting can only be on or off.' };
     const r = await s.setPublishPostsLive(on);
     return r.ok ? { ok: true } : { ok: false, message: r.error?.message ?? 'The setting could not be changed.' };
+  }
+
+  /**
+   * Give the project `opening` names a name of its own (#4144), never another opened since, or clear it with an empty
+   * name: the site's name is left as it is. Recent projects follows on the change (see the session's `changed` listener).
+   */
+  async setProjectName(opening: unknown, name: unknown): Promise<{ ok: boolean; message?: string }> {
+    const s = this.context.session;
+    if (!s || typeof opening !== 'string' || opening !== this.workspaceKey)
+      return { ok: false, message: 'The project was closed, so nothing was changed.' };
+    if (typeof name !== 'string') return { ok: false, message: 'A project’s name is text.' };
+    const r = await s.setProjectName(name);
+    return r.ok ? { ok: true } : { ok: false, message: r.error?.message ?? 'The project could not be renamed.' };
   }
 
   /** Both versions of a file in conflict, for the author to compare before choosing. */
@@ -5315,6 +5330,8 @@ export class ProjectLifecycle {
       return { ok: false, field: 'location', message: `The copy could not be made in ${opts.parentDir}: ${(e as Error).message}` };
     }
     const tmp = `${dest}.${randomUUID()}.tmp`;
+    // The site's name in the copy, which its manifest keeps as its name: never the copy's own, which is private (#4144).
+    let siteName = s.state.site.name;
     // The claim is this attempt's to remove until the move begins: Windows lets go of it then, and a folder made in
     // its place meanwhile is someone else's.
     let claimed = true;
@@ -5351,6 +5368,7 @@ export class ProjectLifecycle {
           await writeChangedDocs(tmp, staged, fresh);
           kept = fresh;
         }
+        siteName = kept.site.name;
         // Not the files kept only for the original's undo and saved versions, which the copy doesn't take (#1378): by
         // everything the copy holds, its sources' settings and converters too.
         await leaveOutRetiredAssets(tmp, kept);
@@ -5358,7 +5376,7 @@ export class ProjectLifecycle {
       const manifestPath = join(tmp, MANIFEST_FILE);
       const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
       manifest.projectId = projectId;
-      manifest.name = name;
+      manifest.name = siteName;
       manifest.workingCopyName = name;
       // Whether the writer's Publish updates the live site (#3069) was the first client's choice: a fresh site's host,
       // once one is connected, publishes from the writer only when its author turns that on.

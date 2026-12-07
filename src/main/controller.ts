@@ -143,7 +143,6 @@ import { ComponentThumbs, writeThumb, writeThumbReads, type CaptureFrame, type C
 import { TurnCaptures, writeTurnCapture } from './runtime/ai-turn-captures';
 import type { ComponentThumb } from '@shared/component-thumbs';
 import { loadSettings, usableProjectParent } from './settings';
-import { projectDisplayName } from '@shared/project-name';
 import { RELAY_URL_ENV, resolveRelayUrl } from '@shared/live/relay-url';
 import type { LiveEditBatch } from '@shared/live/capabilities';
 import type { LiveApplyResult, LiveProjectSnapshot } from '@shared/live/snapshot';
@@ -360,7 +359,8 @@ export class Controller {
   readonly live = new LiveHostManager({
     opening: () =>
       this.session && this.lifecycle.workspaceKey
-        ? { workspaceKey: this.lifecycle.workspaceKey, projectName: projectDisplayName(this.session.state) }
+        ? // The room is named after the site its guests see, never the author's own name for the project (#4144).
+          { workspaceKey: this.lifecycle.workspaceKey, projectName: this.session.state.site.name }
         : null,
     preview: () => (this.session && this.lifecycle.workspaceKey ? loopbackPreview(this.dev?.url) : null),
     publishing: () => !!this.dev?.holding,
@@ -798,6 +798,10 @@ export class Controller {
 
   setPublishPostsLive(opening: unknown, on: unknown): Promise<{ ok: boolean; message?: string }> {
     return this.lifecycle.setPublishPostsLive(opening, on);
+  }
+
+  setProjectName(opening: unknown, name: unknown): Promise<{ ok: boolean; message?: string }> {
+    return this.lifecycle.setProjectName(opening, name);
   }
 
   compareConflict(path: string): Promise<{ ok: boolean; builder?: FileText; disk?: FileText; attempted?: FileText; message?: string }> {

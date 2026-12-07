@@ -22,6 +22,8 @@ import { CONTENT_MODE_HINT } from '../lib/content-mode';
 import { handoverNote, handoverPublication } from '@shared/handover-note';
 import { markHandoverDocSeen } from '../lib/handover-seen';
 import { TurnedOffRulesCard } from './health/HealthRules';
+import { canRenameProject, PROJECT_NAME_HINT, renameProject } from '../lib/project-name';
+import { MAX_COPY_NAME } from '@shared/project-name';
 
 /** One line under each field: where the summary shows, and the one rule for notes worth knowing before writing them. */
 const HINTS = {
@@ -79,6 +81,8 @@ function ProjectFields() {
       <BlockedStatus block={block} lifted="You can edit the project’s settings again." />
       {/* Said before anything is typed, so nothing typed here is lost to a save that cannot happen. */}
       {block && <BlockedNote block={block} id={HELD_NOTE} live={false} />}
+      {/* The project's own name (#4144): what the author calls it, never what visitors see. */}
+      <ProjectNameField locked={locked} held={held} />
       <section className="ssv-card brief-fields" aria-labelledby="project-brief-title">
         <h3 className="ssv-card-title" id="project-brief-title">
           Brief
@@ -156,6 +160,43 @@ function ProjectFields() {
       {/* The Project health checks this project has turned off (#4553), each turned on again here as in Project health. */}
       <TurnedOffRulesCard />
     </div>
+  );
+}
+
+/**
+ * The project's own name (#4144), as Recent projects, the toolbar and the window title show it: empty while the project
+ * goes by its site's name, which the placeholder shows. Saving it never renames the site.
+ */
+function ProjectNameField({ locked, held }: { locked: boolean; held: string | undefined }) {
+  const own = useStore((s) => s.snapshot?.state.manifest.workingCopyName ?? '');
+  const siteName = useStore((s) => s.snapshot?.state.site.name ?? '');
+  const shown = useStore((s) => canRenameProject(s.snapshot));
+  // Held while the AI works, whose checkpoint holds the manifest as it was: the rename would only be refused.
+  const aiBusy = useStore((s) => !!s.snapshot?.aiBusy);
+  if (!shown) return null;
+  return (
+    <section className="ssv-card brief-fields" aria-labelledby="project-name-title">
+      <h3 className="ssv-card-title" id="project-name-title">
+        Project name
+      </h3>
+      <Field label="Name in Recent projects" hint={PROJECT_NAME_HINT}>
+        {locked ? (
+          <input id="project-name" className="input" readOnly value={own} placeholder={siteName} aria-describedby={held} />
+        ) : (
+          <DraftInput
+            id="project-name"
+            placeholder={siteName}
+            limit={MAX_COPY_NAME}
+            quietCount
+            keep="project:name"
+            value={own}
+            readOnly={aiBusy}
+            aria-describedby={held}
+            onCommit={(v) => void renameProject(v)}
+          />
+        )}
+      </Field>
+    </section>
   );
 }
 

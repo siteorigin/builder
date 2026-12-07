@@ -80,6 +80,14 @@ const BRIDGE = `
         window.__store.setState({ snapshot: { ...s, state: { ...s.state, manifest: args[1] ? { ...manifest, publishPostsLive: true } : manifest } } });
         return Promise.resolve({ ok: true });
       }
+      // The project's own name (#4144): saved, and the project sent on with it.
+      if (path === 'project.setProjectName') {
+        window.calls.push({ setProjectName: args });
+        const s = window.__store.getState().snapshot;
+        const { workingCopyName: _was, ...manifest } = s.state.manifest;
+        window.__store.setState({ snapshot: { ...s, state: { ...s.state, manifest: args[1] ? { ...manifest, workingCopyName: args[1] } : manifest } } });
+        return Promise.resolve({ ok: true });
+      }
       // The API endpoints section's lists, empty.
       if (path === 'project.listEndpoints') return Promise.resolve({ ok: true, endpoints: [] });
       if (path === 'project.endpointEnvironment') return Promise.resolve({ ok: true, environment: { variables: [] } });
@@ -516,6 +524,29 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await expect
       .poll(() => page.evaluate('window.offered()'))
       .toEqual(['details', 'visibility', 'search', 'redirects', 'text', 'project', 'code', 'commerce']);
+  });
+
+  it('gives the project a name of its own, and clears it, without touching the site’s name (#4144)', async () => {
+    await page.evaluate("window.project('projectName')");
+    await landed('project-name');
+    const field = page.locator('#project-name');
+    // Empty while the project goes by its site's name, which it shows in its place.
+    expect(await field.inputValue()).toBe('');
+    expect(await field.getAttribute('placeholder')).toBe(await page.evaluate('window.__store.getState().snapshot.state.site.name'));
+    await page.keyboard.type('Client draft');
+    await page.keyboard.press('Tab');
+    await expect
+      .poll(() => page.evaluate('window.calls.filter((c) => c.setProjectName).map((c) => c.setProjectName)'))
+      .toEqual([['w1', 'Client draft']]);
+    await field.fill('');
+    await page.keyboard.press('Tab');
+    await expect
+      .poll(() => page.evaluate('window.calls.filter((c) => c.setProjectName).map((c) => c.setProjectName)'))
+      .toEqual([
+        ['w1', 'Client draft'],
+        ['w1', '']
+      ]);
+    expect(await page.evaluate('window.calls.flatMap((c) => c.operations ?? [])')).toEqual([]);
   });
 
   for (const role of ['viewer', 'collaborator']) {

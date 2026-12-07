@@ -60,6 +60,7 @@ export const SITE_SECTION_CONTROLS: Record<OtherSiteField, { section: SiteSettin
  * focus: the design lock's switch waits while the project can't save it, and its row, which says why, is reached then.
  */
 export const PROJECT_SETTINGS_CONTROLS: Record<ProjectSettingsField, string | string[]> = {
+  projectName: '#project-name',
   description: '#project-summary',
   notes: '#project-notes',
   handover: '#project-handover',

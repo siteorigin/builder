@@ -119,11 +119,11 @@ describe('updating the live site when publishing posts, in a project session', (
     await s.setPublishPostsLive(true);
     await s.close();
     // A key that reads as absent, but is not the manifest the rename left.
-    writeFileSync(join(dir, 'siteorigin.project.json'), JSON.stringify({ ...manifestOn(dir), workingCopyName: null }, null, 2) + '\n');
+    writeFileSync(join(dir, 'siteorigin.project.json'), JSON.stringify({ ...manifestOn(dir), starterSiteName: null }, null, 2) + '\n');
     const again = await ProjectSession.open(dir, 'test');
     const undo = await again.undo();
     expect(undo.ok).toBe(false);
-    expect(manifestOn(dir)).toHaveProperty('workingCopyName', null);
+    expect(manifestOn(dir)).toHaveProperty('starterSiteName', null);
     await again.close();
   });
 

@@ -432,6 +432,8 @@ export function previewFsPolicy(dir: string, tools?: string) {
       '**/.siteorigin/**',
       // A sync tool's copy of it (`.siteorigin 2`, `.siteorigin (Someone's conflicted copy)`), staged proposals and all.
       '**/.siteorigin */**',
+      // The project's manifest: the author's own name for it (#4144) and settings that are theirs alone.
+      '**/siteorigin.project.json*',
       '**/siteorigin/brief.json*',
       '**/siteorigin/.brief.json*',
       '**/siteorigin/#brief.json#',

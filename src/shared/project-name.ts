@@ -26,6 +26,9 @@ export function windowTitle(projectName: string | null): string {
 
 const APP_NAME = 'SiteOrigin Builder';
 
+/** A project's own name as it is kept (#4144): its runs of white space made one space, and trimmed. Empty: none. */
+export const ownProjectName = (name: string): string => name.replace(/\s+/g, ' ').trim();
+
 /** The longest name a working copy takes. */
 export const MAX_COPY_NAME = 80;
 

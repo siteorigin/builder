@@ -153,7 +153,8 @@ describe('a duplicated project (#176)', () => {
     // A project of its own, with the site as it was: visitors still see Storefront.
     const manifest = read(copy, 'siteorigin.project.json');
     expect(manifest.projectId).not.toBe(read(original, 'siteorigin.project.json').projectId);
-    expect(manifest).toMatchObject({ name: 'Fall Campaign', workingCopyName: 'Fall Campaign' });
+    // Its own name is private (#4144): the manifest's name is the site's, as visitors and live guests may see it.
+    expect(manifest).toMatchObject({ name: 'Storefront', workingCopyName: 'Fall Campaign' });
     expect(siteName(copy)).toBe('Storefront');
     expect(readdirSync(sites).sort()).toEqual(['fall-campaign', 'storefront']);
 
