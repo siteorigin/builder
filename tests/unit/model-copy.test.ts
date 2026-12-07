@@ -209,7 +209,7 @@ describe('a model’s copy of a library image', () => {
     for (const [root, growth] of [
       ['<svg width="1in" height="2.5cm">', { width: 2, height: 2 }],
       ["<svg height = '12pt' width='40'>", { width: 1, height: 2 }],
-      ['<svg width="100%" height="10mm" viewBox="0 0 10 10">', { width: 1, height: 2 }],
+      ['<svg width="100%" height="10mm" viewBox="0 0 10 10">', { width: 2, height: 2 }],
       ['<svg viewBox="0 0 10 10">', { width: 1, height: 1 }],
       // A side not given, or a percentage, is taken from the other through the viewBox.
       ['<svg height="1in" viewBox="0 0 2 1">', { width: 2, height: 2 }],
