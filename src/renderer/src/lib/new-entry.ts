@@ -97,7 +97,7 @@ export function newEntryAsk(s: State, collectionId: string, at: 'sidebar' | 'lis
  * Whether a new entry can be made in `collection` here: never in one synced from a source, nor one connected to a
  * source whose first sync brings its entries in (#3187). A form shown for one stays, to cancel, with Create held.
  */
-export const takesNewEntry = (state: ProjectState, collection: Collection | undefined): collection is Collection =>
+export const takesNewEntry = (state: ProjectState, collection: Collection | undefined): boolean =>
   !!collection && !isReadOnlyCollection(collection) && !sourceOfCollection(state, collection.settings.id);
 
 /** New ‹entry› from the sidebar or the main list (newEntryAsk), now. */
