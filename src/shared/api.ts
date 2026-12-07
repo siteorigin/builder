@@ -4460,6 +4460,15 @@ export interface BuilderApi {
     snapshot(joinId: string, fresh?: boolean): Promise<LiveProjectSnapshot | null>;
     /** Make a collaborator's edit in the host's project, through the host's own pipeline. */
     apply(joinId: string, batch: LiveEditBatch): Promise<LiveApplyResult>;
+    /**
+     * What the guest typed for the host's project that the host does not have yet (#4650): kept for the join named, in
+     * the main process's memory only, while the guest may edit, and gone with the join. None for any other join.
+     */
+    drafts(joinId: string): Promise<KeptDraft[]>;
+    /** Keep a draft for the join named, replacing an older version of it: whether it was kept. */
+    keepDraft(joinId: string, draft: KeptDraft): Promise<boolean>;
+    /** Let a draft kept for the join go, up to version `upTo` (all when not given). */
+    dropDraft(joinId: string, id: string, upTo?: number): Promise<void>;
     /** Where this app is in the editor, for the others: shared while a collaborator. False when it could not be. */
     presence(joinId: string, presence: Presence): Promise<boolean>;
     /** Where this app's pointer is on its canvas (#4645), or null: sent at once while a collaborator, never kept. */

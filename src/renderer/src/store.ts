@@ -119,6 +119,7 @@ import {
   typedText,
   whereOf
 } from '@shared/held';
+import { liveDelivery } from '@shared/remote-snapshot';
 import type { RevealedItem, TypedText } from './lib/reveal';
 import { withoutAltReview, type AltReviewRecord } from './lib/alt-review-saved';
 import type { StyleCopy } from './lib/style-copy';
@@ -331,9 +332,15 @@ export interface HeldEdit {
   attempt?: number;
   /**
    * elsewhere: not typed while the AI was working, but into a field that changed somewhere else (a file edited
-   * outside the app, say) while the author typed. Absent: typed while the AI was working.
+   * outside the app, say) while the author typed. offline: typed in a live session's host's project while the
+   * connection was down (the host away, this computer reconnecting, #4650): sent once it is back, while its fields still
+   * hold what they did when typing began. Absent: typed while the AI was working.
    */
-  cause?: 'elsewhere';
+  cause?: 'elsewhere' | 'offline';
+  /** For `offline`: the revision of the host's project typing began at. */
+  revision?: number;
+  /** For `offline`: it was on its way as the connection dropped, so the host may have it; it is never sent again. */
+  uncertain?: boolean;
   /** For a page rename: the labels to offer once it is saved (see renamePage). Discarding the edit drops them. */
   rename?: PendingRename;
   /**
@@ -2775,6 +2782,23 @@ export async function commitOps(
       return { ...r, workspaceKey };
     }
     if (!r.ok && typed?.tentative) return drop();
+    // Refused because a live session's connection let it down (#4650): a typed field edit is held, to send once the
+    // connection is back, rather than offered only to copy.
+    const delivery = r.ok ? null : liveDelivery(r.error);
+    if (delivery && typed?.base) {
+      const held = holdEdit(typed.base, operations, label, {
+        text: typed.text,
+        seq: typed.seq,
+        cause: 'offline',
+        rename: typed.rename,
+        kept: typed.kept,
+        uncertain: delivery === 'uncertain'
+      });
+      if (held) {
+        landed(held.id === null ? { ok: true } : { ok: false, message: HELD_MESSAGE });
+        return null;
+      }
+    }
     if (!r.ok) {
       // The AI started between the last snapshot and this edit.
       const message =
@@ -3219,6 +3243,7 @@ export function holdEdit(
     rename?: PendingRename | null;
     save?: HeldSave;
     kept?: KeptDraftRef;
+    uncertain?: boolean;
   } = {}
 ): { id: number | null } | null {
   // A reply that arrives after its project closed has nothing to be held in.
@@ -3241,6 +3266,7 @@ export function holdEdit(
     text: opts.text !== undefined && opts.text !== null ? opts.text : typedText(operations[0]),
     phase: opts.phase ?? 'waiting',
     ...(opts.cause ? { cause: opts.cause } : {}),
+    ...(opts.cause === 'offline' ? { revision: base.revision, ...(opts.uncertain ? { uncertain: true } : {}) } : {}),
     ...(opts.current ? { current: opts.current, currentText: shownField(operations[0], opts.current[0]) } : {}),
     ...(opts.note !== undefined ? { note: opts.note } : {}),
     ...(opts.save ? { save: opts.save } : {}),
@@ -3356,7 +3382,7 @@ export async function applyHeld(id: number, opts: { replace?: boolean; stopRunId
     held.phase === 'applying' ||
     held.save === 'unfinished' ||
     held.save === 'blocked' ||
-    (opts.replace && held.phase !== 'changed')
+    (opts.replace && (held.phase !== 'changed' || held.cause === 'offline'))
   )
     return;
   const attempt = ++attemptSeq;
@@ -3396,7 +3422,7 @@ export async function applyHeld(id: number, opts: { replace?: boolean; stopRunId
   }
   // The toolbar tells how an AI request ended and what became of an edit held for it. An edit held because its
   // field changed somewhere else has nothing to do with the AI: it leaves that alone.
-  const aiHeld = held.cause !== 'elsewhere';
+  const aiHeld = !held.cause;
   const outcome = (edit: AiOutcome['edit']): Partial<State> =>
     aiHeld ? { aiOutcome: { run, ...(run && opts.stopRunId ? { runId: opts.stopRunId } : {}), edit } } : {};
   for (let tries = 0; ; tries++) {
@@ -3447,6 +3473,11 @@ export async function applyHeld(id: number, opts: { replace?: boolean; stopRunId
         ...landedRename(id, r, shownField(h.operations[0], expected[0]))
       });
     setState({ pendingSave });
+    // The live session's connection let it down (#4650): it waits for the connection again, and one that may have reached
+    // the host is never sent again.
+    const delivery = liveDelivery(r.error);
+    if (delivery)
+      return settle({ phase: 'waiting', cause: 'offline', uncertain: h.uncertain || delivery === 'uncertain', note: undefined });
     // Something else changed the project between the check and the write: check again.
     if (r.error?.code === 'STALE_REVISION' && tries < 2) {
       patchHeld(id, { writing: false });
@@ -3473,6 +3504,61 @@ export async function applyHeld(id: number, opts: { replace?: boolean; stopRunId
   }
 }
 
+/** The edits typed in `opening` while a live session's connection was down (#4650), still waiting for it. */
+export const offlineHeld = (s: Pick<State, 'heldEdits'>, opening: string | undefined): HeldEdit[] =>
+  opening ? s.heldEdits.filter((h) => h.workspace === opening && h.cause === 'offline' && h.phase === 'waiting') : [];
+
+/**
+ * Put back edits typed in `opening` while a live session's connection was down (#4650), as the main process kept them
+ * for the join (the editor was loaded again meanwhile): each one the editor holds no edit of the same fields for, as it
+ * stood, but waiting again where it was being sent.
+ */
+export function restoreOfflineHeld(opening: string, edits: Array<Omit<HeldEdit, 'id' | 'workspace'>>): void {
+  const s = getState();
+  if (s.snapshot?.workspaceKey !== opening) return;
+  const fresh = edits
+    .filter((e) => !s.heldEdits.some((h) => h.workspace === opening && h.key === e.key))
+    .map((e): HeldEdit => ({
+      ...e,
+      id: ++heldSeq,
+      workspace: opening,
+      cause: 'offline',
+      ...(e.phase === 'applying' ? { phase: 'waiting' } : {})
+    }));
+  if (fresh.length) setState({ heldEdits: [...s.heldEdits, ...fresh] });
+}
+
+/**
+ * Send the edits typed in `opening` while a live session's connection was down, once it is back (#4650), one at a time
+ * and against the host's project as just read: each whose fields still hold what they did when typing began is sent,
+ * and goes; any other is kept to copy or discard, never written over what the host has there now. One that was on its
+ * way as the connection dropped is never sent again: it goes if the host's project already holds all it writes, and
+ * otherwise it too is kept to copy or discard.
+ */
+export async function replayOfflineHeld(opening: string): Promise<void> {
+  for (const { id } of offlineHeld(getState(), opening)) {
+    const h = heldById(id);
+    if (!h || h.phase !== 'waiting' || h.cause !== 'offline' || getState().snapshot?.workspaceKey !== opening) continue;
+    if (!h.uncertain) {
+      await applyHeld(id);
+      continue;
+    }
+    const snap = await api.project.snapshot().catch(() => null);
+    if (heldById(id) !== h) continue;
+    if (snap?.workspaceKey !== opening) return;
+    if (heldInProject(snap.state, h)) {
+      setState({ heldEdits: removeHeld(id) });
+      continue;
+    }
+    const check = checkHeld(snap.state, h.operations, h.base);
+    if (check.kind === 'gone') patchHeld(id, { phase: 'gone', note: check.what });
+    else {
+      const current = (readFields(snap.state, h.operations) ?? []).map((r) => (r.found ? r.value : undefined));
+      patchHeld(id, { phase: 'changed', current, currentText: shownField(h.operations[0], current[0]) });
+    }
+  }
+}
+
 /**
  * Save a held edit now, while the AI waits for the author's answer, without stopping it (#1281). It lands only while
  * every field it writes holds what the author edited, both in the project and where the request started: refused, the
@@ -3482,7 +3568,7 @@ export async function saveHeldNow(id: number): Promise<void> {
   const held = heldById(id);
   const s = getState();
   const runId = s.activeRunId;
-  if (!held || held.phase !== 'waiting' || held.cause === 'elsewhere' || held.waitsForEnd || !runId || !s.runSaveable) return;
+  if (!held || held.phase !== 'waiting' || held.cause || held.waitsForEnd || !runId || !s.runSaveable) return;
   const attempt = ++attemptSeq;
   patchHeld(id, { phase: 'applying', attempt, stopping: false, writing: true, note: undefined });
   const live = () => {

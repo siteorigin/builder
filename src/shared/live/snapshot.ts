@@ -101,7 +101,15 @@ export type LiveProjectChanged =
  * IDs of what it made (a new node or page), so the guest can go on editing it; or why nothing was changed.
  */
 export type LiveApplyResult =
-  { ok: true; revision: number; results: Array<Record<string, string | string[]>> } | { ok: false; error: RpcError };
+  | { ok: true; revision: number; results: Array<Record<string, string | string[]>> }
+  | { ok: false; error: RpcError; delivery?: LiveDelivery };
+
+/**
+ * What became of an edit the live session's connection let down (#4650): `unsent`, it never left this computer (the
+ * host away, the socket down); `uncertain`, it left and its answer never came (the connection dropped, the host did not
+ * answer in time), so the host may have made it. Absent for an answer the host gave.
+ */
+export type LiveDelivery = 'unsent' | 'uncertain';
 
 /** What the host's snapshot is built from. */
 export interface LiveSnapshotSource {

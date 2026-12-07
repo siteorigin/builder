@@ -5,7 +5,7 @@ import { getState, useStore } from '../store';
 import { Tooltip } from '../components/Tooltip';
 import { useMenu, type MenuItem } from '../components/ui';
 import { selectPage } from '../lib/actions';
-import { admittedRemote, confirmLeaveLive } from '../lib/remote-session';
+import { admittedRemote, confirmLeaveLive, offlineUnsent } from '../lib/remote-session';
 import { remoteLeftMs, remotePill, remoteRoster } from '../lib/remote-view';
 
 /**
@@ -19,6 +19,8 @@ export function RemoteSessionControl({ compact }: { compact?: boolean }) {
   const presence = useStore((s) => s.remotePresence);
   const state = useStore((s) => s.snapshot?.state ?? null);
   const pageId = useStore((s) => s.pageId);
+  // Edits typed while the connection is down (#4650): the pill says they wait for it.
+  const unsent = useStore(offlineUnsent);
   const menu = useMenu();
   const pillRef = useRef<HTMLButtonElement>(null);
   /** The menu's rows as of this render: the open menu reads them from here, so it follows the session. */
@@ -44,7 +46,7 @@ export function RemoteSessionControl({ compact }: { compact?: boolean }) {
     return () => clearTimeout(timer);
   });
   if (!remote || !state) return null;
-  const pill = remotePill(remote);
+  const pill = remotePill(remote, Date.now(), unsent);
   // While this guest's own connection is down it cannot know who is there, so it claims nobody.
   const roster = pill.kind === 'reconnecting' ? [] : remoteRoster(state, remote, presence);
   const others = roster.length;
