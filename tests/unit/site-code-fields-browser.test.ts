@@ -761,11 +761,11 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     });
   const css = () => page.locator('#site-global-css');
   const paintOf = (id: string) => page.locator(`.code-body:has(#${id}) > .code-paint`);
-  const colourOf = (selector: string) =>
-    paintOf('site-global-css')
-      .locator(selector)
-      .first()
-      .evaluate((el) => getComputedStyle(el).color);
+  /** `body` run in the page, with `el` the CSS field. */
+  const inCss = <T>(body: string) => page.evaluate<T>(`((el) => { ${body} })(document.getElementById('site-global-css'))`);
+  const colourOf = (token: string) =>
+    page.evaluate<string>(`getComputedStyle(document.querySelector('.code-body:has(#site-global-css) > .code-paint ${token}')).color`);
+  const caretAt = (at: number) => inCss(`el.setSelectionRange(${at}, ${at});`);
 
   it('highlights HTML and CSS as typed, in the code editor’s colours, light and dark (#4122)', async () => {
     await mount('code', site({ headCode: '<link rel="preconnect" href="https://a.example">' }));
@@ -776,7 +776,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await paintOf('site-global-css').textContent()).toBe('a { margin: 2px }');
     expect(await colourOf('.tok-attr')).toBe('rgb(138, 90, 12)');
     // The textarea's own text gives way to the coloured copy; its caret stays.
-    expect(await css().evaluate((el) => getComputedStyle(el).color)).toBe('rgba(0, 0, 0, 0)');
+    expect(await inCss('return getComputedStyle(el).color;')).toBe('rgba(0, 0, 0, 0)');
     await page.evaluate("document.documentElement.dataset.appearance = 'dark'");
     expect(await colourOf('.tok-attr')).toBe('rgb(240, 192, 104)');
   });
@@ -786,16 +786,13 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await styled();
     const long = `${'/* note */ .a { color: red }\n'.repeat(200)}\t.last { content: "${'x'.repeat(300)}" }`;
     await css().fill(long);
-    await css().evaluate((el) => {
-      el.scrollTop = el.scrollHeight;
-      el.scrollLeft = el.scrollWidth;
-    });
+    await inCss('el.scrollTop = el.scrollHeight; el.scrollLeft = el.scrollWidth;');
     const last = paintOf('site-global-css').locator('.code-paint-line').filter({ hasText: '.last' });
     await last.waitFor();
-    const where = await css().evaluate((el: HTMLTextAreaElement) => {
+    const where = await inCss<{ top: number; left: number; width: number }>(`
       const box = el.getBoundingClientRect();
       return { top: box.top + 8 + 200 * 18 - el.scrollTop, left: box.left + 6 - el.scrollLeft, width: el.scrollWidth - 6 };
-    });
+    `);
     const painted = (await last.boundingBox())!;
     expect(Math.abs(painted.y - where.top)).toBeLessThan(1);
     expect(Math.abs(painted.x - where.left)).toBeLessThan(1);
@@ -805,12 +802,34 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await paintOf('site-global-css').locator('.code-paint-line').count()).toBeLessThan(80);
   });
 
+  it('colours a minified line only around where it is scrolled to (#4122)', async () => {
+    await mount('code', site());
+    await styled();
+    await css().fill('a{top:0}'.repeat(8192));
+    await inCss('el.scrollLeft = 0;');
+    const tokens = paintOf('site-global-css').locator('.code-paint-line span');
+    await expect.poll(() => tokens.count()).toBeGreaterThan(100);
+    expect(await tokens.count()).toBeLessThan(2000);
+    expect(await paintOf('site-global-css').textContent()).toHaveLength(65_536);
+    // Scrolled to the far end, the colours are there.
+    await inCss('el.scrollLeft = el.scrollWidth;');
+    const end = () =>
+      page.evaluate<boolean>(`(() => {
+        const field = document.getElementById('site-global-css').getBoundingClientRect();
+        return [...document.querySelectorAll('.code-body:has(#site-global-css) .code-paint-line span')].some((s) => {
+          const x = s.getBoundingClientRect().left;
+          return x > field.right - 100 && x < field.right;
+        });
+      })()`);
+    await expect.poll(end).toBe(true);
+  });
+
   it('marks the matching bracket at the caret, only while the field has it (#4122)', async () => {
     await mount('code', site({ globalCss: 'a { color: red }' }));
     const marks = paintOf('site-global-css').locator('.code-match');
     expect(await marks.count()).toBe(0);
     await css().focus();
-    await css().evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(3, 3));
+    await caretAt(3);
     await expect.poll(() => marks.allTextContents()).toEqual(['{', '}']);
     await page.locator('#elsewhere').click();
     await expect.poll(() => marks.count()).toBe(0);
@@ -838,10 +857,10 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
   it('takes an Enter back with Undo (#4122)', async () => {
     await mount('code', site({ globalCss: 'a {}' }));
     await css().focus();
-    await css().evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(3, 3));
+    await caretAt(3);
     await page.keyboard.press('Enter');
     expect(await css().inputValue()).toBe('a {\n  \n}');
-    await page.evaluate(() => document.execCommand('undo'));
+    await page.evaluate("document.execCommand('undo')");
     expect(await css().inputValue()).toBe('a {}');
   });
 

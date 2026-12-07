@@ -932,8 +932,9 @@
   .code-body:has(> .code-paint:not([data-composing])) .code-input::selection {
     color: transparent;
   }
+  /* Light enough that the colours over it keep their contrast. */
   .code-body:has(> .code-paint) .code-input::selection {
-    background: color-mix(in srgb, var(--focus) 22%, transparent);
+    background: color-mix(in srgb, var(--focus) 12%, transparent);
   }
   .code-paint[data-composing] {
     visibility: hidden;
@@ -950,9 +951,10 @@
   .code-paint .tok-kw {
     color: var(--cm-kw);
   }
+  /* Upright, unlike the editor's: an italic face can take a symbol from a font of another width, and the copy would
+     part from the text under it. */
   .code-paint .tok-comment {
     color: var(--text-3);
-    font-style: italic;
   }
   .code-paint .tok-num {
     color: var(--cm-num);

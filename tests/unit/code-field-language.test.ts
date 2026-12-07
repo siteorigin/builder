@@ -78,6 +78,8 @@ describe('matching at the caret', () => {
     expect(marked('html', '<me|ta charset="utf-8">').map((r) => r[2])).not.toContain('code-unmatched');
     expect(marked('html', '<di|v>').map((r) => r[2])).not.toContain('code-unmatched');
     expect(marked('html', '<style>a {| }</style>').map((r) => r[0])).toEqual(['{', '}']);
+    expect(marked('html', '<meta style="width: calc(|1px)">').map((r) => r[0])).toEqual(['(', ')']);
+    expect(marked('html', '<p style="width: calc(|1px)">a</p>').map((r) => r[0])).toEqual(['(', ')']);
   });
 });
 
@@ -97,15 +99,25 @@ describe('Enter in a field of code', () => {
     expect(entered('html', '<style>\n    a {}\n</style>\n<noscript>|')).toBe('<style>\n    a {}\n</style>\n<noscript>\n    |');
   });
 
+  it('indents inside the style and script elements head code takes', () => {
+    expect(entered('html', '<style>|</style>')).toBe('<style>\n  |\n</style>');
+    expect(entered('html', '<script>| </SCRIPT>')).toBe('<script>\n  |\n</SCRIPT>');
+    expect(entered('html', '<style>\n  a {|}\n</style>')).toBe('<style>\n  a {\n    |\n  }\n</style>');
+    // Only the opened tag's own closer moves down.
+    expect(entered('html', '<div>|</span>')).toBe('<div>\n  |</span>');
+  });
+
   it('takes no step after a void tag, a closed tag, or a bracket in a comment or string', () => {
     expect(entered('html', '<meta name="a">|')).toBe('<meta name="a">\n|');
     expect(entered('html', '<br/>|')).toBe('<br/>\n|');
     expect(entered('html', '<title>a</title>|')).toBe('<title>a</title>\n|');
     expect(entered('css', '/* { |*/')).toBe('/* { \n|*/');
     expect(entered('css', 'a::after { content: "(|" }')).toBe('a::after { content: "(\n|" }');
+    expect(entered('css', '--x: \\{| }')).toBe('--x: \\{\n| }');
   });
 
   it('replaces what is selected', () => {
     expect(entered('css', '  color: |red|;')).toBe('  color: \n  |;');
+    expect(entered('css', 'a {| color: red |}')).toBe('a {\n  |\n}');
   });
 });

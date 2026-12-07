@@ -58,7 +58,9 @@ function tagMatch(state: EditorState, pos: number): CodeRange[] | null {
   let alone = false;
   for (const side of [-1, 1] as const) {
     let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, side);
-    while (node && !TAGS.has(node.name) && node.name !== 'Element') node = node.parent;
+    // In an attribute's value (a style's calc()), the brackets are what is matched.
+    while (node && !TAGS.has(node.name) && node.name !== 'Element' && node.name !== 'AttributeValue') node = node.parent;
+    if (node?.name === 'AttributeValue') return null;
     if (!node || node.name === 'Element' || !node.parent) continue;
     const mismatched = node.name === 'MismatchedCloseTag';
     const open = node.parent.getChild('OpenTag');
@@ -103,12 +105,17 @@ function indentStep(text: string): string {
 
 const CLOSERS: Record<string, string> = { '{': '}', '(': ')', '[': ']' };
 
-/** What the code ending at `end` opens, as what would close it: a bracket's partner or "</" for a tag. */
+/** What the code ending at `end` opens, as what would close it: a bracket's partner or "</name" for a tag. */
 function opened(language: FieldLanguage, state: EditorState, end: number): string | null {
   const char = state.doc.sliceString(end - 1, end);
   const node = syntaxTree(state).resolveInner(end, -1);
-  if (char in CLOSERS) return /comment|string|AttributeValue/i.test(node.name) ? null : CLOSERS[char];
-  return language === 'html' && node.name === 'EndTag' && node.parent?.name === 'OpenTag' ? '</' : null;
+  if (char in CLOSERS) {
+    // An escaped brace is part of a name or value.
+    const escaped = state.doc.sliceString(end - 2, end - 1) === '\\';
+    return escaped || /comment|string|AttributeValue/i.test(node.name) ? null : CLOSERS[char];
+  }
+  const name = language === 'html' && node.name === 'EndTag' && node.parent?.name === 'OpenTag' && node.parent.getChild('TagName');
+  return name ? `</${state.doc.sliceString(name.from, name.to)}` : null;
 }
 
 export interface EnterEdit {
@@ -129,10 +136,11 @@ export function enterEdit(language: FieldLanguage, text: string, from: number, t
   const before = text.slice(lineStart, from);
   const indent = /^[ \t]*/.exec(before)![0];
   const code = before.trimEnd();
-  const closer = code ? opened(language, parseCode(language, text), lineStart + code.length) : null;
+  // Parsed only where something could have been opened.
+  const closer = /[{([>]$/.test(code) ? opened(language, parseCode(language, text), lineStart + code.length) : null;
   if (!closer) return { from, to, insert: `\n${indent}`, caret: 1 + indent.length };
   const deeper = `\n${indent}${indentStep(text)}`;
   const gap = /^[ \t]*/.exec(text.slice(to))![0].length;
-  const closes = text.startsWith(closer, to + gap);
+  const closes = text.slice(to + gap, to + gap + closer.length).toLowerCase() === closer.toLowerCase();
   return { from, to: closes ? to + gap : to, insert: closes ? `${deeper}\n${indent}` : deeper, caret: deeper.length };
 }
