@@ -81,6 +81,23 @@ await gray.fill('80');
 await gray.press('Enter');
 await eventually(async () => assert.equal(await computed('filter'), 'grayscale(0.8)'), 30000);
 
+step('a drop shadow typed with a site color there is none of is refused where it was typed');
+await add.selectOption('drop-shadow');
+await eventually(async () => assert.match(await computed('filter'), /drop-shadow/), 30000);
+const shadow = async () => (await styles()).base.filter.layers.find((l) => l.kind === 'drop-shadow');
+const before = (await shadow()).color;
+await row('filter')
+  .getByRole('button', { name: /custom color/ })
+  .click();
+const typed = win.getByRole('dialog').getByRole('textbox').last();
+await typed.fill('var(--so-color-nope)');
+await typed.press('Enter');
+await row('filter').getByRole('alert').getByText('That is not one of the site’s colors.').waitFor();
+await win.keyboard.press('Escape');
+assert.equal((await shadow()).color, before);
+await win.getByRole('button', { name: 'Remove Drop shadow' }).click();
+await eventually(async () => assert.equal(await computed('filter'), 'grayscale(0.8)'), 30000);
+
 step('blend mode, and an outline whose bad width is refused');
 await row('mixBlendMode').locator('select').selectOption('multiply');
 await eventually(async () => assert.equal(await computed('mixBlendMode'), 'multiply'), 30000);

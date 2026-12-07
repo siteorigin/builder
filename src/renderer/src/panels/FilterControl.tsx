@@ -14,7 +14,7 @@ import {
   startingFilterLayer,
   type FilterKind
 } from '@shared/filters';
-import { isStrictColor } from '@shared/styles';
+import { isStrictColor, scrimVars, tokenVar } from '@shared/styles';
 import { DraftInput } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { PartColor, PartLength } from './StyleParts';
@@ -92,6 +92,13 @@ export function FilterControl({
   // Colours picked whose saves are still waiting for the one before them (see ColorPick), by layer: any change made
   // meanwhile takes them along, so none is written over or lost.
   const picked = useRef(new Map<number, string>());
+  // The layer whose typed colour names a site colour there is none of: refused here, before any list can carry it.
+  const [unknown, setUnknown] = useState<number | null>(null);
+  const holds = (key: number, color: string) => {
+    const known = scrimVars(color).every((v) => colors.some((t) => tokenVar(t.id) === v));
+    setUnknown(known ? null : key);
+    return known && isStrictColor(color);
+  };
 
   // `restructured`: layers were added, moved or removed, so a refusal leaves no layer's key known to be its own.
   const save = (changed: FilterLayer[], restructured = false) => {
@@ -185,16 +192,21 @@ export function FilterControl({
             propId="outlineColor"
             onPreview={(next) => {
               // Only a colour the layer can hold is ever taken along by another change.
-              if (isStrictColor(next)) picked.current.set(key, next);
+              if (holds(key, next)) picked.current.set(key, next);
               else picked.current.delete(key);
             }}
             // False for a pick another change has already taken along, or replaced.
             onPick={(next) => (picked.current.get(key) === next ? change(key, { color: next }) : false)}
             onChoose={(next) => {
               picked.current.delete(key);
-              return change(key, { color: next });
+              return holds(key, next) ? change(key, { color: next }) : false;
             }}
           />
+          {unknown === key && (
+            <p className="style-custom-error" role="alert">
+              That is not one of the site’s colors.
+            </p>
+          )}
         </div>
       );
     }
@@ -212,7 +224,8 @@ export function FilterControl({
           {layers.map((layer, i) => {
             const key = keys.current[i];
             const problem = filterLayerError(layer, isStrictColor);
-            const kind = Object.hasOwn(FILTER_NAMES, String(layer?.kind)) ? FILTER_NAMES[layer.kind] : 'Unknown filter';
+            const kind =
+              typeof layer?.kind === 'string' && Object.hasOwn(FILTER_NAMES, layer.kind) ? FILTER_NAMES[layer.kind] : 'Unknown filter';
             // Two of a kind are told apart by their place.
             const name = layers.filter((l) => l?.kind === layer?.kind).length > 1 ? `${kind} ${i + 1}` : kind;
             return (
