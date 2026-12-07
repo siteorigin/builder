@@ -338,6 +338,23 @@ export async function renderWebCopy(buf: Buffer | string, maxEdge = WEB_EDGE, ta
 /** The longest side of the copy of a library image a model reads to describe it (#4262). */
 export const MODEL_COPY_EDGE = 1024;
 
+/** A length in physical units (inches, centimetres, millimetres, points, picas). */
+const PHYSICAL_LENGTH = /^\+?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?\s*(?:in|cm|mm|pt|pc)$/i;
+
+/**
+ * How each side of an SVG grows with the density libvips draws it at, read from its root element: with it (1) for a
+ * side in pixels or none (its viewBox's), with its square (2) for one in physical units, which librsvg draws at the
+ * density before libvips scales it again.
+ */
+export function svgSideGrowth(markup: string): { width: 1 | 2; height: 1 | 2 } {
+  const root = /<svg\b[^>]*>/i.exec(markup)?.[0] ?? '';
+  const side = (name: string): 1 | 2 => {
+    const value = new RegExp(`\\s${name}\\s*=\\s*(["'])(.*?)\\1`, 'i').exec(root)?.[2]?.trim() ?? '';
+    return PHYSICAL_LENGTH.test(value) ? 2 : 1;
+  };
+  return { width: side('width'), height: side('height') };
+}
+
 /** A small copy of a picture for a model to read: its bytes, its format and its size. */
 export interface ModelCopy {
   data: Buffer;
@@ -356,26 +373,34 @@ export interface ModelCopy {
  */
 export async function renderModelCopy(buf: Buffer, mime: string, maxEdge = MODEL_COPY_EDGE): Promise<ModelCopy> {
   let density: number | undefined;
+  /** An SVG drawn at the shape a browser gives it, then scaled to the copy's size: enlarged too. */
+  let fitDrawn = false;
   if (mime === 'image/svg+xml') {
-    buf = Buffer.from(sanitizeSvg(buf));
+    const markup = sanitizeSvg(buf);
+    buf = Buffer.from(markup);
     const svg = buf;
     const sizeAt = async (d: number) => {
       const meta = await sharp(svg, { limitInputPixels: MAX_VARIANT_PIXELS, failOn: 'error', density: d }).metadata();
       return { width: meta.width ?? 0, height: meta.height ?? 0 };
     };
-    // 72 dpi draws the SVG at its own size; it is drawn at the copy's size instead, so a small icon is read sharp. A side
-    // sized in pixels (or by the viewBox alone) grows with the density, one in physical units (inches, points) with its
-    // square, so a second reading says which: toward the copy's size, never past the pixel limit the first kept to.
+    // 72 dpi draws the SVG at its own size; it is drawn at the copy's size instead, so a small icon is read sharp.
     const own = await sizeAt(72);
-    if (own.width > 0 && own.height > 0) {
-      const probe = Math.max(own.width, own.height) > maxEdge ? 36 : 144;
-      const other = await sizeAt(probe);
-      const power = (a: number, b: number) => (b > 0 && Math.log(b / a) / Math.log(probe / 72) > 1.5 ? 2 : 1);
-      const pw = power(own.width, other.width);
-      const ph = power(own.height, other.height);
-      // A side of each kind has the shape a browser draws only at 96 dpi (96 pixels to the inch): drawn there, and
-      // scaled after. librsvg takes no more than 2400.
-      density = pw === ph ? Math.min(2400, Math.max(1, 72 * (maxEdge / Math.max(own.width, own.height)) ** (1 / pw))) : 96;
+    const grows = svgSideGrowth(markup);
+    if (own.width > 0 && own.height > 0 && grows.width === grows.height) {
+      // Each side grows as the density does, or as its square: solved for the copy's longest side, and solved once more
+      // from what that drew, since the size at 72 dpi is rounded. librsvg takes no more than 2400.
+      const p = grows.width;
+      const solve = (d: number, edge: number) => Math.min(2400, Math.max(1, d * (maxEdge / edge) ** (1 / p)));
+      density = solve(72, Math.max(own.width, own.height));
+      const drawn = await sizeAt(density).catch(() => null);
+      const edge = drawn ? Math.max(drawn.width, drawn.height) : 0;
+      if (edge > 0 && Math.abs(edge - maxEdge) > 2) density = solve(density, edge);
+    } else if (own.width > 0 && own.height > 0) {
+      // A side of each kind has the shape a browser draws only at 96 dpi (96 pixels to the inch): drawn there (at 72 when
+      // that is over the pixel limit) and scaled to the copy's size.
+      const at96 = (side: number, p: 1 | 2) => side * (96 / 72) ** p;
+      density = at96(own.width, grows.width) * at96(own.height, grows.height) <= MAX_VARIANT_PIXELS ? 96 : 72;
+      fitDrawn = true;
     }
   }
   const open = () =>
@@ -383,7 +408,10 @@ export async function renderModelCopy(buf: Buffer, mime: string, maxEdge = MODEL
   const meta = await open().metadata();
   const shown = { width: meta.autoOrient?.width ?? meta.width ?? 0, height: meta.autoOrient?.height ?? meta.height ?? 0 };
   if (!shown.width || !shown.height) throw new Error('The picture has no size.');
-  const size = webCopySize(shown.width, shown.height, maxEdge);
+  const scale = maxEdge / Math.max(shown.width, shown.height);
+  const size = fitDrawn
+    ? { width: Math.max(1, Math.round(shown.width * scale)), height: Math.max(1, Math.round(shown.height * scale)) }
+    : webCopySize(shown.width, shown.height, maxEdge);
   let img = open().autoOrient();
   if (size.width !== shown.width || size.height !== shown.height) img = img.resize({ width: size.width, height: size.height, fit: 'fill' });
   // 8 bits a channel in sRGB, as plain samples: nothing of the file's own travels with them.

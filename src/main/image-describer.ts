@@ -103,8 +103,8 @@ export function createImageDescriber<L>(deps: DescriberDeps<L>) {
   const running = new Map<AbortController, { provider: ProviderId | null }>();
   /** The editor's requests under way, by their IDs. */
   const byRequest = new Map<string, AbortController>();
-  /** Providers whose key is being removed: none of their keys is read meanwhile. */
-  const removing = new Map<ProviderId, number>();
+  /** Providers whose key is being changed: none of their keys is read meanwhile. */
+  const changing = new Map<ProviderId, number>();
   /**
    * How many times each provider has been withdrawn (its key removed, a local server's permission taken back): what a
    * description read of it before then (a key, a server's address) is never used after.
@@ -125,7 +125,7 @@ export function createImageDescriber<L>(deps: DescriberDeps<L>) {
     const signal = ctl.signal;
     /** Whether `provider` has been withdrawn since this description was asked for, or its key is being removed now. */
     const withdrawn = (provider: ProviderId) =>
-      (removing.get(provider) ?? 0) > 0 || (revoked.get(provider) ?? 0) !== (revokedAt.get(provider) ?? 0);
+      (changing.get(provider) ?? 0) > 0 || (revoked.get(provider) ?? 0) !== (revokedAt.get(provider) ?? 0);
     const { facts, local } = await deps.facts();
     if (signal.aborted) return CANCELLED;
     const plan = describerPlan(facts, deps.profiles);
@@ -224,7 +224,7 @@ export function createImageDescriber<L>(deps: DescriberDeps<L>) {
       // A provider whose key is being removed as this is asked for never counts as still there, even once the removal
       // is saved: what this description reads of it (Settings, read next) may be from before.
       const revokedAt = new Map(revoked);
-      for (const [provider, n] of removing) if (n > 0) revokedAt.set(provider, -1);
+      for (const [provider, n] of changing) if (n > 0) revokedAt.set(provider, -1);
       if (requestId !== undefined) byRequest.set(requestId, ctl);
       const stop = () => ctl.abort();
       if (opts.signal?.aborted) ctl.abort();
@@ -260,20 +260,21 @@ export function createImageDescriber<L>(deps: DescriberDeps<L>) {
       stopWhere((p) => p === provider);
     },
     /**
-     * `provider`'s key is being removed: every description that reached for it stops, and none reads it until the
-     * returned function is called once the removal has been saved (or failed). A key read before is never used.
+     * `provider`'s key is being changed (removed, or a local server's replaced): every description that reached for it
+     * stops, and none reads it until the returned function is called once the change has been saved (or failed). A key
+     * read before is never used, nor anything read with it.
      */
-    removingKey(provider: ProviderId): () => void {
-      removing.set(provider, (removing.get(provider) ?? 0) + 1);
+    changingKey(provider: ProviderId): () => void {
+      changing.set(provider, (changing.get(provider) ?? 0) + 1);
       revoked.set(provider, (revoked.get(provider) ?? 0) + 1);
       stopWhere((p) => p === provider);
       let done = false;
       return () => {
         if (done) return;
         done = true;
-        const n = (removing.get(provider) ?? 1) - 1;
-        if (n > 0) removing.set(provider, n);
-        else removing.delete(provider);
+        const n = (changing.get(provider) ?? 1) - 1;
+        if (n > 0) changing.set(provider, n);
+        else changing.delete(provider);
       };
     },
     /** How many descriptions are under way. */

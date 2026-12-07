@@ -2364,15 +2364,14 @@ function registerIpc() {
   }
   handle('ai:providers', () => providerStatuses());
   handle('ai:setKey', async (p: unknown, key: unknown) => {
-    // A key removed stops the descriptions under way with it, and none reads it again while it is being removed (#4262).
-    const removed =
-      (p === 'openai' || p === 'anthropic' || p === 'local') && (key === null || (typeof key === 'string' && !key.trim()))
-        ? imageDescriber.removingKey(p)
-        : null;
+    // A key removed stops the descriptions under way with it, and none reads it while it is being saved (#4262). So does
+    // any new local key: it may be for another server than the one a description has read from Settings.
+    const removal = key === null || (typeof key === 'string' && !key.trim());
+    const changing = p === 'local' || ((p === 'openai' || p === 'anthropic') && removal) ? imageDescriber.changingKey(p) : null;
     try {
       await setKey(p, key);
     } finally {
-      removed?.();
+      changing?.();
     }
     return providerStatuses();
   });

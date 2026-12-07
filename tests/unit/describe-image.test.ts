@@ -613,7 +613,7 @@ describe('stopping a description', () => {
     const other = describer.describe({ ...target, asset: image('other') });
     while (!log.includes('open:anthropic:claude-haiku-5-5:sk-anthropic')) await tick();
     provider = 'openai';
-    const removed = describer.removingKey('openai');
+    const removed = describer.changingKey('openai');
     // A second, asked while the removal is being saved, never reads the key.
     const second = describer.describe(target);
     expect(await second).toEqual({
@@ -672,7 +672,7 @@ describe('stopping a description', () => {
     // Asked while the key's removal is being saved.
     const { d, log, local } = deps({}, remote);
     const describer = createImageDescriber(d);
-    const removed = describer.removingKey('local');
+    const removed = describer.changingKey('local');
     expect(await describer.describe(target)).toMatchObject({ ok: false, reason: 'cancelled' });
     expect(log.filter((l) => l.startsWith('local:'))).toEqual([]);
     removed();
@@ -683,7 +683,7 @@ describe('stopping a description', () => {
     const first = createImageDescriber(early.d);
     const asked = first.describe(target);
     while (!early.log.some((l) => l.startsWith('local:'))) await tick();
-    const done = first.removingKey('local');
+    const done = first.changingKey('local');
     done();
     copying.resolve(COPY);
     expect(await asked).toMatchObject({ ok: false, reason: 'cancelled' });
@@ -693,10 +693,10 @@ describe('stopping a description', () => {
       const reading = deferred<void>();
       const slow = deps({ facts: async () => (await reading.promise, { facts: facts(remote), local: 'as read' }) }, remote);
       const describer = createImageDescriber(slow.d);
-      let release = removalStarts === 'before it is asked for' ? describer.removingKey('local') : null;
+      let release = removalStarts === 'before it is asked for' ? describer.changingKey('local') : null;
       const asked = describer.describe(target);
       await tick();
-      release ??= describer.removingKey('local');
+      release ??= describer.changingKey('local');
       release();
       reading.resolve();
       expect(await asked, removalStarts).toMatchObject({ ok: false, reason: 'cancelled' });

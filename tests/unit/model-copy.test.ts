@@ -14,7 +14,8 @@ import {
   MODEL_COPY_EDGE,
   MODEL_COPY_MAX_BYTES,
   renderModelCopy,
-  smallModelCopy
+  smallModelCopy,
+  svgSideGrowth
 } from '../../src/main/project/image-variants';
 import { createVariantClient, type VariantReply, type VariantRequest, type WorkerHandle } from '../../src/main/project/media-client';
 import { modelCopyOfLibraryImage } from '../../src/main/project/assets';
@@ -163,35 +164,30 @@ describe('a model’s copy of a library image', () => {
     const side = big.ok ? big.model!.width : 0;
     expect(side).toBeGreaterThanOrEqual(1000);
     expect(side).toBeLessThanOrEqual(1024);
-    // In points, as a design tool writes them: the same.
-    const points = await renderModelCopy(
-      Buffer.from(
-        '<svg xmlns="http://www.w3.org/2000/svg" width="24pt" height="12pt" viewBox="0 0 24 12"><rect width="24" height="12"/></svg>'
-      ),
-      'image/svg+xml'
-    );
-    expect([points.width, points.height]).toEqual([1024, 512]);
-    // Larger than the copy, and too large to read at twice its size: drawn small instead.
-    const poster = await renderModelCopy(
-      Buffer.from(
-        '<svg xmlns="http://www.w3.org/2000/svg" width="6000" height="3000"><rect width="6000" height="3000" fill="#00f"/></svg>'
-      ),
-      'image/svg+xml'
-    );
-    expect([poster.width, poster.height]).toEqual([1024, 512]);
-    // A side in pixels beside one in inches: the shape a browser gives it (40 × 24 CSS pixels), filled to its edges.
-    const mixed = await renderModelCopy(
-      Buffer.from(
-        '<svg xmlns="http://www.w3.org/2000/svg" width="40px" height="0.25in" viewBox="0 0 160 96"><rect width="160" height="96" fill="#f00"/></svg>'
-      ),
-      'image/svg+xml'
-    );
-    expect(mixed.width / mixed.height).toBeCloseTo(40 / 24, 1);
-    for (const [x, y] of [
-      [1, 1],
-      [mixed.width - 2, mixed.height - 2]
-    ])
-      expect((await pixel(mixed.data, x, y)).r).toBeGreaterThan(240);
+    // Whatever its size and units, its longest side is the copy's, and its shape the one a browser gives it.
+    const longest = (c: { width: number; height: number }) => Math.max(c.width, c.height);
+    const svgOf = (attrs: string, fill = '#f00') =>
+      Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" ${attrs}><rect width="100%" height="100%" fill="${fill}"/></svg>`);
+    for (const [attrs, shape] of [
+      // In points, as a design tool writes them.
+      ['width="24pt" height="12pt" viewBox="0 0 24 12"', 2],
+      // Too large to read at twice its size.
+      ['width="6000" height="6000"', 1],
+      // A side under a pixel once drawn small: kept at one.
+      ['width="1200" height="0.75"', 1024],
+      // Physical, and so small its size at 72 dpi is rounded.
+      ['width="0.021in" height="0.021in" viewBox="0 0 10 10"', 1],
+      // A side in pixels beside one in inches: 40 × 24 CSS pixels, and 40 × 0.672.
+      ['width="40px" height="0.25in" viewBox="0 0 160 96"', 40 / 24],
+      ['width="40px" height="0.007in" viewBox="0 0 160 3"', 40 / 0.672]
+    ] as const) {
+      const copy = await renderModelCopy(svgOf(attrs), 'image/svg+xml');
+      expect(Math.abs(longest(copy) - 1024), attrs).toBeLessThanOrEqual(2);
+      expect(copy.width / copy.height, attrs).toBeCloseTo(shape, shape > 100 ? -2 : 1);
+      // Filled to its edges: drawn at its own shape, with no bands from a viewport of another.
+      expect((await pixel(copy.data, 0, 0)).r, attrs).toBeGreaterThan(200);
+      expect((await pixel(copy.data, copy.width - 1, copy.height - 1)).r, attrs).toBeGreaterThan(200);
+    }
     // Markup the cleaner refuses is no picture to describe.
     const broken = '<svg xmlns="http://www.w3.org/2000/svg"><!ENTITY x "y"></svg>';
     const bad = project({ 'bad.svg': broken });
@@ -199,6 +195,19 @@ describe('a model’s copy of a library image', () => {
       ok: false,
       unreadable: true
     });
+  });
+
+  it('reads how each side of an SVG grows from the units its root gives it', () => {
+    for (const [root, growth] of [
+      ['<svg width="1in" height="2.5cm">', { width: 2, height: 2 }],
+      ["<svg height = '12pt' width='40'>", { width: 1, height: 2 }],
+      ['<svg width="100%" height="10mm" viewBox="0 0 10 10">', { width: 1, height: 2 }],
+      ['<svg viewBox="0 0 10 10">', { width: 1, height: 1 }],
+      ['<svg width="3PC" height="1.5e1px">', { width: 2, height: 1 }],
+      // Another attribute ending in its name is not its size, nor a size inside the picture.
+      ['<svg stroke-width="2in" viewBox="0 0 10 10"><rect width="1in" height="1in"/>', { width: 1, height: 1 }]
+    ] as const)
+      expect(svgSideGrowth(`<?xml version="1.0"?>${root}</svg>`), root).toEqual(growth);
   });
 
   it('describes a moving GIF or WebP from its first frame', async () => {
