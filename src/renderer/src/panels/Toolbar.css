@@ -425,6 +425,7 @@
     height: 5px;
     border-radius: 50%;
     background: var(--text-3);
+    box-shadow: 0 0 0 1.5px var(--panel);
     pointer-events: none;
   }
   .toolbar .version-reminder.due {
@@ -435,9 +436,12 @@
     background: var(--accent);
     box-shadow: 0 0 0 1.5px var(--panel);
   }
+  /* The mark's face is pale in both appearances: the pending dot takes its ink there. */
   .toolbar-mark .version-reminder {
     top: 1px;
     inset-inline-end: 1px;
+    background: var(--mark-dot);
+    box-shadow: none;
   }
   .toolbar-mark .version-reminder.due {
     top: 0;
@@ -448,10 +452,10 @@
     .toolbar .version-reminder {
       forced-color-adjust: none;
       background: CanvasText;
+      box-shadow: 0 0 0 1.5px Canvas;
     }
     .toolbar .version-reminder.due {
       background: Highlight;
-      box-shadow: 0 0 0 1.5px Canvas;
     }
   }
   button:is(.toolbar-project, .toolbar-page):hover {

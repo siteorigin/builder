@@ -2736,7 +2736,7 @@ describe('the reminder to save a version (#4621)', () => {
   });
 
   both('clears after restoring an older version, though the newest is the way back from that restore', async () => {
-    const { s } = await make();
+    const { dir, s } = await make();
     await describe1(s, 'Approved.', 'Describe site');
     const saved = await ok(s.saveVersion('Approved'));
     await describe1(s, 'Redesign.', 'Describe site again');
@@ -2747,7 +2747,39 @@ describe('the reminder to save a version (#4621)', () => {
     expect(s.versionsInfo().list[0].name).not.toBe('Approved');
     expect(s.unversionedWork()).toBeNull();
     // The work after the restore is counted from it, not from the version saved before it.
+    const restoredAt = Date.now();
     await describe1(s, 'After the restore.', 'Describe site once more');
+    const after = s.unversionedWork();
+    expect(after).toMatchObject({ edits: 1 });
+    expect(Date.parse(after!.since)).toBeGreaterThanOrEqual(restoredAt - 1000);
+    // Reopened, nothing says where the site last matched: the restore is left out, as what it put back is a version's.
+    await s.close();
+    const again = await reopen(dir);
+    expect(again.unversionedWork()).toMatchObject({ edits: 1 });
+  });
+
+  it('counts every step Redo puts back after Undo went back to a saved version, from when it was first made', async () => {
+    const { s } = await make();
+    await ok(s.saveVersion('Start'));
+    for (let i = 1; i <= 3; i++) await describe1(s, `Draft ${i}.`, `Edit ${i}`);
+    const first = s.historyInfo().entries.find((e) => e.label === 'Edit 1')!.time;
+    for (let i = 0; i < 3; i++) await ok(s.undo());
+    expect(s.unversionedWork()).toBeNull();
+    for (let i = 0; i < 3; i++) await ok(s.redo());
+    expect(s.unversionedWork()).toEqual({ since: first, edits: 3 });
+  });
+
+  it('compares the AI’s checkpoint while it runs, not its provisional work', async () => {
+    const { s } = await make();
+    await describe1(s, 'Saved.', 'Describe site');
+    await ok(s.saveVersion('Saved'));
+    const checkpoint = new Map((s as unknown as { docs: Map<string, string> }).docs);
+    await describe1(s, 'Unsaved.', 'Describe site again');
+    const session = s as unknown as { activeRun: { before: Map<string, string> } | null };
+    // The run's checkpoint is the saved site: the provisional work in the documents is not the author's yet.
+    session.activeRun = { before: checkpoint } as never;
+    expect(s.unversionedWork()).toBeNull();
+    session.activeRun = null;
     expect(s.unversionedWork()).toMatchObject({ edits: 1 });
   });
 

@@ -104,7 +104,7 @@ import { openProjectSettings } from '../lib/site-settings';
 import { shownLive } from '../lib/live-host';
 import { PublishControls } from './PublishChanges';
 import { ProjectName } from './ProjectName';
-import { useVersionReminder } from '../lib/version-reminder';
+import { useVersionReminder } from '../lib/use-version-reminder';
 
 /** Each preview width preset's glyph: Wide desktop is Desktop's monitor made wider (#4730). */
 const PRESET_GLYPHS: Record<ViewportPreset, ReactNode> = {
