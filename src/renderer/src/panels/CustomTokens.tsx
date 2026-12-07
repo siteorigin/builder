@@ -4,7 +4,9 @@ import type { ProjectState, TokenDef, TokenGroup } from '@shared/types';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { cssVarTexts, darkBlocksKeep, literalTokenUses, tokenPropUsageCounts, tokenUsageCounts } from '@engine/tokens';
 import { followedText, isSafeCssValue, isTokenLength, linkOf, textMetrics, tokenVar } from '@shared/styles';
-import { applyOps, commitOps, toast, undoAction, useStore } from '../store';
+import { applyOps, commitOps, getState, toast, undoAction, useStore } from '../store';
+import { previewTokens, sendTokens, showTyped, tokenPreviewId } from '../lib/token-preview';
+import type { Op } from '@shared/ops';
 import { ColorPick, opacityWords, type ColorPreset } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { colorFieldProblem } from '@shared/color';
@@ -414,10 +416,15 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
   // A link to a style that is gone shows nothing to keep, so a value can be typed over it instead.
   const broken = !!ref && !literal;
   /** A picker's changes merge with each other, never with a typed value: undo returns to what was typed. */
-  const set = (value: unknown, by?: 'picker') =>
-    applyOps([{ type: 'token.set', tokenId: t.id, value }], `Change ${t.label}`, by ? `token:${t.id}:${by}` : `token:${t.id}`);
+  // Each change shows on the canvas at once and is handed to its save (lib/token-preview); a picker shows its own picks.
+  const opOf = (value: unknown): Op<'token.set'> => ({ type: 'token.set', tokenId: t.id, value });
+  const send = (value: unknown, key?: string, by?: 'picker') =>
+    sendTokens(getState().snapshot?.state, [opOf(value)], () => commitOps([opOf(value)], `Change ${t.label}`, key), by !== 'picker');
+  const set = (value: unknown, by?: 'picker') => send(value, by ? `token:${t.id}:${by}` : `token:${t.id}`, by);
   /** Linking and unlinking are steps of their own, so undo always returns to the link before. */
-  const relink = (value: unknown) => applyOps([{ type: 'token.set', tokenId: t.id, value }], `Change ${t.label}`);
+  const relink = (value: unknown) => send(value);
+  /** A value being typed, shown on the canvas as it is typed (null: nothing to show). */
+  const live = (value: string | null) => showTyped(getState().snapshot?.state, opOf(value), value);
   const remove = async () => {
     if (written.length || (used && !replacement)) return;
     // Where focus goes once this row is gone: the next style, the one before, or the Add a style form.
@@ -507,6 +514,7 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
             className="md"
             value={literal}
             onPick={(next) => set(next, 'picker')}
+            onPreview={(next) => previewTokens(tokenPreviewId(opOf(next)), getState().snapshot?.state, [opOf(next)])}
             presets={sitePresets(tokens, t.id)}
             label={`Pick a color for ${t.label}`}
           />
@@ -516,6 +524,7 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
             value={literal}
             placeholder={spec?.placeholder}
             onSave={(v) => set(v)}
+            onLive={live}
           />
         </span>
       ) : (
@@ -533,6 +542,9 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
           }}
           onProblem={(p) => setValueRefused(p?.message ?? null)}
           onCommit={(v) => (!v.trim() || valueProblem(t.group, v) ? false : set(v.trim()))}
+          // Shown as typed only once it is a value the save would take.
+          onLive={(v) => live(v.trim() && !valueProblem(t.group, v) ? v.trim() : null)}
+          onRevert={() => live(null)}
         />
       );
     fields = (

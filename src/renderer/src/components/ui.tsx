@@ -2883,6 +2883,8 @@ function DraftField({
     // Text of its place a newer control has taken up is that control's: only this one's own text goes, and the kept
     // text, its reason and its mark stay with the other.
     const theirs = !!field && !mine();
+    // Whatever showed the typed text as it came (a live preview) is told it is gone, as the saved text comes back.
+    if (draftRef.current !== valueRef.current) onRevertRef.current?.();
     stopAutosave();
     inflight.current = null;
     forget();

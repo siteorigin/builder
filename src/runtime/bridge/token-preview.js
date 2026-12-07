@@ -5,13 +5,13 @@
 import { bridge } from './state.js';
 
 /**
- * The token changes being shown, by control. Each is a stylesheet of the page's own: the custom properties the saved
- * token stylesheet will declare, under the same selectors and media queries it writes them in (the light palette on
- * :root, the dark palette's under its own), every one !important so it wins over the saved sheet whatever order the
- * page's stylesheets come in, until the page shows the save. Rules of one change keep the saved sheet's order among
- * themselves, so its dark palette still wins over its light one where it applies, and a section that sets a property
- * for itself (a dark section's own colours) still does, as it does over the saved value.
- * { seq, el (its <style>), names, until, landed, deadline, raf }
+ * The token changes being shown, by control. Each is a stylesheet of the page's own, last in its <head>: the custom
+ * properties the saved token stylesheet will declare, under the same selectors and media queries it writes them in
+ * (the light palette on :root, the dark palette's under its own). Written after the saved sheet and as strong as it,
+ * each wins over it by coming later, and loses to what beats it: a theme's rule for a language or a writing direction
+ * (Foundation's `:root:dir(rtl)`), a section that sets a property for itself (a dark section's own colours). Rules of
+ * one change keep the saved sheet's order among themselves, so its dark palette still wins over its light one where it
+ * applies. { seq, el (its <style>), names, until, landed, timer, raf }
  */
 const tokensShown = new Map();
 /** The most changes shown at once: a newer one takes the oldest's place. */
@@ -25,7 +25,7 @@ const TOKEN_RULES = new Set([
   'screen and (prefers-color-scheme: dark)|:root:not([data-so-theme="light"])',
   'screen|:root[data-so-theme="dark"]'
 ]);
-const TOKEN_NAME = /^--so-[a-z0-9-]+$/;
+const TOKEN_NAME = /^--so-[a-zA-Z0-9-]+$/;
 /** A value as the token stylesheet writes one: words, numbers, units, var(), calc(), clamp(), color-mix() and colours. */
 const TOKEN_VALUE = /^[a-zA-Z0-9 #%.,()+\-*/_]+$/;
 /** How long after the save is on the page a change that still differs from it is kept: then the page shows the save. */
@@ -60,6 +60,7 @@ export function clearTokens(id) {
   for (const [key, p] of tokensShown) {
     if (id !== undefined && key !== id) continue;
     if (p.raf) cancelAnimationFrame(p.raf);
+    clearTimeout(p.timer);
     p.el.remove();
     tokensShown.delete(key);
   }
@@ -68,7 +69,7 @@ export function clearTokens(id) {
 function tokenCss(rules) {
   return rules
     .map(({ media, selector, decls }) => {
-      const body = decls.map(([name, value]) => `${name}: ${value} !important;`).join(' ');
+      const body = decls.map(([name, value]) => `${name}: ${value};`).join(' ');
       return media === 'all' ? `${selector} { ${body} }` : `@media ${media} { ${selector} { ${body} } }`;
     })
     .join('\n');
@@ -85,40 +86,47 @@ function showTokens(id, seq, rules) {
   el.setAttribute('data-so-token-preview', '');
   el.textContent = tokenCss(list);
   const names = [...new Set(list.flatMap((r) => r.decls.map(([name]) => name)))];
-  const p = { seq, el, names, until: null, landed: false, deadline: Date.now() + TOKEN_SHOW_MS, raf: 0 };
+  const p = { seq, el, names, until: null, landed: false, timer: 0, raf: 0 };
+  // A change whose save never answers goes at last.
+  p.timer = setTimeout(() => clearTokens(id), TOKEN_SHOW_MS);
   tokensShown.set(id, p);
-  // Last in the document: it wins over an earlier change of the same property, as the later save will.
+  // Last in the document, after the saved sheet and any change shown before: shown in the same frame.
   document.head.appendChild(el);
-  p.raf = requestAnimationFrame(() => settleTokens(id));
 }
 
 /**
- * Hand a change over to its save: once the page has the revision the save made, the change steps aside as soon as the
- * page's root has the same custom properties without it, read with every transition held within one task, so the
- * page never paints without either and nothing animates back. One that still differs is kept at most TOKEN_HANDOFF_MS
- * (a stylesheet still on its way), then the page shows its save. A later revision, the page's own next change, ends it
- * at once, as does a change shown longer than TOKEN_SHOW_MS.
+ * Every transition held while the page is read without a change, however strong the element's own (a part's motion
+ * styles mark theirs important): each :not() of an id no element has adds an id's strength and matches every element.
+ */
+const HOLD = ['', '::before', '::after'].map((pseudo) => `*:not(#so-tp-hold):not(#so-tp-hold):not(#so-tp-hold)${pseudo}`).join(', ');
+
+/**
+ * Hand a change over to its save: once the page has the revision the save made (or a later one), the change steps aside
+ * as soon as the page's root has the same custom properties without it, read with every transition held within one
+ * task, so the page never paints without either and nothing animates back. One that still differs is kept at most
+ * TOKEN_HANDOFF_MS from then (a stylesheet still on its way), then the page shows its save; one whose save never
+ * reaches the page goes TOKEN_SHOW_MS after it was shown.
  */
 function settleTokens(id) {
   const p = tokensShown.get(id);
   if (!p) return;
   p.raf = 0;
-  if (Date.now() > p.deadline || (p.until !== null && bridge.revision > p.until)) return clearTokens(id);
-  if (p.until !== null && bridge.revision === p.until) {
+  if (p.until !== null && bridge.revision >= p.until) {
     if (!p.landed) {
       p.landed = true;
-      p.deadline = Date.now() + TOKEN_HANDOFF_MS;
+      clearTimeout(p.timer);
+      p.timer = setTimeout(() => clearTokens(id), TOKEN_HANDOFF_MS);
     }
     const root = document.documentElement;
     const read = () => {
       const cs = getComputedStyle(root);
       return p.names.map((name) => cs.getPropertyValue(name).trim());
     };
-    // Every element follows the site's styles, so every transition is held while the page is read without the change.
     const hold = document.createElement('style');
-    hold.textContent = '*, *::before, *::after { transition: none !important; }';
+    hold.textContent = `${HOLD} { transition: none !important; }`;
     document.head.appendChild(hold);
     const shown = read();
+    // Only this change is set aside: another still shown stays, as it will over this save.
     p.el.disabled = true;
     const own = read();
     p.el.disabled = false;

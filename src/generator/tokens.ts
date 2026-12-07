@@ -206,7 +206,11 @@ export type TokenDecl = [name: string, value: string];
  * safe to write (safeDecl). The editor's live token preview reads it too, so what it shows before a save is what the
  * save writes.
  */
-export function tokenDeclarations(state: ProjectState): { mode: 'single' | 'system' | 'toggle'; root: TokenDecl[]; dark: TokenDecl[] | null } {
+export function tokenDeclarations(state: ProjectState): {
+  mode: 'single' | 'system' | 'toggle';
+  root: TokenDecl[];
+  dark: TokenDecl[] | null;
+} {
   const root: TokenDecl[] = [];
   const push = (name: string, value: string) => {
     if (safeDecl(`${name}: ${value}`)) root.push([name, value]);
@@ -225,7 +229,8 @@ export function tokenDeclarations(state: ProjectState): { mode: 'single' | 'syst
     }
     if (link) {
       // Text styles are read metric by metric, so one that follows another follows each metric.
-      for (const k of ['family', 'size', 'line-height', 'weight', 'tracking', 'transform']) push(`${name}-${k}`, `var(${tokenVar(link)}-${k})`);
+      for (const k of ['family', 'size', 'line-height', 'weight', 'tracking', 'transform'])
+        push(`${name}-${k}`, `var(${tokenVar(link)}-${k})`);
     } else if (t.group === 'text' && value && typeof value === 'object') {
       // A stray `token` beside the metrics (written by an older version) is ignored: the metrics are the style.
       const ts = value as TextStyleValue;

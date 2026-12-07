@@ -90,6 +90,7 @@ import {
 import { askFrame, newFrameNav, samePath, sendsFrame } from '../lib/frame-nav';
 import { revealTarget, sameTarget, typedTarget, type RevealTarget } from '../lib/reveal';
 import { setStylePreviewSink } from '../lib/style-preview';
+import { setTokenPreviewSink } from '../lib/token-preview';
 import { ARRIVAL_MS } from '../lib/arrival';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { marksAnnouncement, marksNow, PeerMarks, SpotlightPrompts, trackedMarks, useCanvasMarks } from './CanvasMarks';
@@ -2164,6 +2165,21 @@ export function Canvas() {
     });
     return () => setStylePreviewSink(null);
   });
+  // A site style changed in Site styles, shown on the page before its save (lib/token-preview): on the canvas in Edit,
+  // never in Preview or Component Studio. Site-wide, so not tied to the page shown: it goes on the same port.
+  useEffect(() => {
+    setTokenPreviewSink({
+      show: (id, seq, rules) => {
+        const s = getState();
+        if (!ready || s.mode !== 'edit' || s.definitionMode) return false;
+        sendStyle({ tokens: true, id, seq, rules }, 'tokenPreview');
+        return true;
+      },
+      handoff: (id, seq, revision) => sendStyle({ tokens: true, id, seq, handoff: revision }, 'tokenPreview'),
+      clear: (id, seq) => sendStyle({ tokens: true, id, seq, clear: true }, 'tokenPreview')
+    });
+    return () => setTokenPreviewSink(null);
+  });
   useEffect(
     () => () => {
       stylePort.current?.close();
@@ -2171,12 +2187,12 @@ export function Canvas() {
     },
     []
   );
-  /** A style preview's message, on the frame's own port when it has one (see openFramePort). */
-  function sendStyle(payload: Record<string, unknown>) {
+  /** A style or token preview's message, on the frame's own port when it has one (see openFramePort). */
+  function sendStyle(payload: Record<string, unknown>, type: 'stylePreview' | 'tokenPreview' = 'stylePreview') {
     // Stamped with the page the editor knows the frame to show, so a pick reaching a page it has since left shows nothing.
     const stamped = { ...payload, navigationId: viewNow()?.navigationId ?? '' };
     if (stylePort.current) stylePort.current.postMessage(stamped);
-    else post('stylePreview', stamped);
+    else post(type, stamped);
   }
   useEffect(() => {
     setFrameVisit((path, fullReload = false) => {
