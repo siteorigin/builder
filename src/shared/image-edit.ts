@@ -133,10 +133,14 @@ export function fitEdit(edit: ImageEdit, from: Size, to: Size): { edit: ImageEdi
   const now = turnedSize(to, edit.rotate);
   const kx = now.width / was.width;
   const ky = now.height / was.height;
-  // Another shape: its sides, scaled as one, would disagree by more than a pixel.
-  if (Math.abs(was.height * kx - now.height) > 1 || Math.abs(was.width * ky - now.width) > 1) return null;
+  // The same shape: one side, scaled as the other is, lands within a pixel of it (either way round, as an export rounds
+  // its shorter side). Another shape is no fit.
+  if (Math.abs(was.height * kx - now.height) > 1 && Math.abs(was.width * ky - now.width) > 1) return null;
   const c = edit.crop;
-  const crop = roundRect({ x: c.x * kx, y: c.y * ky, width: c.width * kx, height: c.height * ky }, now);
+  // Its edges are scaled, then rounded, so the crop never takes in a pixel past where it ended.
+  const [x0, x1] = [Math.round(c.x * kx), Math.round((c.x + c.width) * kx)];
+  const [y0, y1] = [Math.round(c.y * ky), Math.round((c.y + c.height) * ky)];
+  const crop = roundRect({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, now);
   if (crop.width < Math.min(MIN_CROP, c.width) || crop.height < Math.min(MIN_CROP, c.height)) return null;
   const fitted = { rotate: edit.rotate, crop };
   return editProblem(fitted, to) ? null : { edit: settleEdit(fitted, to) };

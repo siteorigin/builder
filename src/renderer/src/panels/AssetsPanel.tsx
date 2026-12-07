@@ -1788,6 +1788,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     if (fixing) return;
     setFixing(true);
     const from = stay && document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // Focus goes back only to the image the run began on: another opened meanwhile may have taken over its button.
+    const shown = selectedNow.current;
     try {
       const r: { ok: boolean; message?: string; action?: Toast['action'] } = await run().catch((e: Error) => ({
         ok: false,
@@ -1800,7 +1802,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       setFixing(false);
       if (from)
         requestAnimationFrame(() => {
-          if (from.isConnected && (!document.activeElement || document.activeElement === document.body)) from.focus();
+          if (from.isConnected && selectedNow.current === shown && (!document.activeElement || document.activeElement === document.body))
+            from.focus();
         });
     }
   };
@@ -2727,7 +2730,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               <div className="asset-missing-actions">
                 {gone.original ? (
                   <>
-                    <button className="btn btn-sm btn-primary" disabled={fixing} onClick={() => void locateFile(sel)}>
+                    <button
+                      className="btn btn-sm btn-primary"
+                      disabled={fixing || editing || !!snap.readOnly}
+                      onClick={() => void locateFile(sel)}
+                    >
                       <FileSearch /> Locate file…
                     </button>
                     {used > 0 && (
@@ -2739,7 +2746,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 ) : (
                   <button
                     className="btn btn-sm btn-primary"
-                    disabled={fixing}
+                    disabled={fixing || editing || !!snap.readOnly}
                     onClick={() => void fixFiles(() => api.project.regenerateAssetCopies(sel.id))}
                   >
                     <RefreshCw /> {copies === 1 ? 'Make the copy again' : 'Make copies again'}

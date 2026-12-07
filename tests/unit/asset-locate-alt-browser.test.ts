@@ -49,11 +49,13 @@ const ENTRY = [
 const BRIDGE = `
   window.saved = {};
   window.lookups = 0;
+  window.locatedFor = [];
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
       if (path === 'project.saveLocalState') window.saved = { ...window.saved, ...args[0] };
       if (path === 'pathForFile') return (window.lookups++, '');
+      if (path === 'project.locateAsset') window.locatedFor.push(args[0]);
       return path === 'on' ? () => {} : path === 'project.locateAsset' ? Promise.resolve(window.located) : Promise.resolve(undefined);
     }
   });
@@ -286,20 +288,30 @@ describe.skipIf(!browserInstalled)('Locate file with a different picture, in the
     await receive(relinked.state, { revision: 2, assetUsage: { a_tide: 3 }, history: history(true) });
     await page.getByTestId('asset-alt-review').waitFor();
     // The button stays, and has focus again once the reply is in.
-    await expect.poll(() => page.evaluate(() => document.activeElement?.textContent?.trim() ?? '')).toBe('Replace file…');
+    await expect.poll(() => page.evaluate<string>("document.activeElement?.textContent?.trim() ?? ''")).toBe('Replace file…');
+    // The image's own file was asked for, by its ID.
+    expect(await page.evaluate('window.locatedFor')).toEqual(['a_tide']);
   });
 
   it('refuses a drop of more than 100 files at once, before looking at any of them', async () => {
     await mount(tidePools(), { revision: 1, assetUsage: { a_tide: 3 } });
+    // Files dragged over the panel (its overlay shows), then dropped.
     const drop = (n: number) =>
-      page.evaluate((count) => {
+      page.evaluate(`(() => {
         const data = new DataTransfer();
-        for (let i = 0; i < count; i++) data.items.add(new File(['x'], `photo-${i}.jpg`, { type: 'image/jpeg' }));
-        document
-          .querySelector('.asset-host')!
-          .dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
-      }, n);
+        for (let i = 0; i < ${n}; i++) data.items.add(new File(['x'], 'photo-' + i + '.jpg', { type: 'image/jpeg' }));
+        const host = document.querySelector('.asset-host');
+        host.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: data }));
+        return new Promise((done) => requestAnimationFrame(() => {
+          window.overlaid = !!document.querySelector('.asset-drop-overlay');
+          host.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
+          done();
+        }));
+      })()`);
     await drop(101);
+    // The overlay showed while dragging, and goes with the refused drop.
+    expect(await page.evaluate('window.overlaid')).toBe(true);
+    await expect.poll(() => page.locator('.asset-drop-overlay').count()).toBe(0);
     await expect
       .poll(toasts)
       .toContainEqual({ text: 'Drop up to 100 files at a time. 101 files were dropped, so none were added.', action: null });

@@ -35,6 +35,7 @@ import {
   restoreEditSource,
   reviewAudioFile,
   reviewImportFile,
+  MovingPicture,
   storeImageEdit,
   storeImageConversion,
   storeLibraryWebCopy,
@@ -57,6 +58,13 @@ import type { LibraryImport } from './support';
 
 /** The image a recovery was made for changed (relinked, removed) before its files could be written. */
 class AssetChanged extends Error {}
+
+/**
+ * A library record is still as it was: its file and hash, and for an image its crop and turn and the source they are
+ * made of (#4640): two crops of one picture can make the very same file.
+ */
+const asItWas = (now: AssetRecord, was: AssetRecord) =>
+  now.file === was.file && now.hash === was.hash && sameEdit(now.edit, was.edit) && now.edit?.source.hash === was.edit?.source.hash;
 
 const sameFontSource = (a: FontSource | undefined, b: FontSource) =>
   !!a && a.package === b.package && a.license === b.license && a.notice === b.notice && a.unicodeRange === b.unicodeRange;
@@ -1046,7 +1054,7 @@ export class AssetCoordinator {
         const record = s.state.assets.assets[assetId];
         if (record?.kind !== before.kind) return gone;
         const name = record.name.trim() || `The ${what}`;
-        if (record.file !== before.file || record.hash !== before.hash)
+        if (!asItWas(record, before))
           return { ok: false, message: `${name} changed while the file was being chosen. Look at it again in Assets.` };
         try {
           const at = { revision: -1 };
@@ -1074,7 +1082,8 @@ export class AssetCoordinator {
           const carried = await this.carryEdit(s, record, found.stored, this.assetFence(s, record, at));
           if (carried.unchanged) {
             await this.peers.external.checkAssetFiles(s);
-            this.copyPending(s);
+            // Copies its file's absence kept from being made are made now that it is back.
+            if (this.copiesFailed.delete(`${record.id}:${record.hash}`)) this.copyPending(s);
             return { ok: true, message: `${name} already shows that picture.` };
           }
           const op = carried.op;
@@ -1087,7 +1096,7 @@ export class AssetCoordinator {
           let r = await relink(at.revision);
           // An unrelated change that landed meanwhile is no reason to fail, as long as the image itself is as it was.
           const still = s.state.assets.assets[assetId];
-          if (r.error?.code === 'STALE_REVISION' && still?.file === record.file && still.hash === record.hash) r = await relink(s.revision);
+          if (r.error?.code === 'STALE_REVISION' && still && asItWas(still, record)) r = await relink(s.revision);
           if (r.error?.code === 'STALE_REVISION')
             return {
               ok: false,
@@ -1170,7 +1179,14 @@ export class AssetCoordinator {
     if (!fitted) return cleared(`they don’t fit the new picture, which is ${source.width} × ${source.height}`);
     // The new picture cropped to the whole of itself: shown as it is.
     if (!fitted.edit) return { op: plain, note: '.' };
-    const made = await storeImageEdit(s.dir, { ...record, ...source, variants: undefined, edit: undefined }, fitted.edit, fence);
+    let made;
+    try {
+      made = await storeImageEdit(s.dir, { ...record, ...source, variants: undefined, edit: undefined }, fitted.edit, fence);
+    } catch (e) {
+      // A new picture that moves is still a picture the library takes: it shows as it is.
+      if (e instanceof MovingPicture) return cleared('the new picture moves, and only a still picture can be cropped or turned');
+      throw e;
+    }
     const op = {
       type: 'asset.relink' as const,
       assetId: record.id,
@@ -1209,7 +1225,7 @@ export class AssetCoordinator {
   private assetFence(s: ProjectSession, record: AssetRecord, at?: { revision: number }) {
     return this.writeFence(s, () => {
       const now = s.state.assets.assets[record.id];
-      if (now?.file !== record.file || now.hash !== record.hash) throw new AssetChanged();
+      if (!now || !asItWas(now, record)) throw new AssetChanged();
       // What the record change that follows the writes expects to build on: anything landing between is a conflict.
       if (at) at.revision = s.revision;
     });

@@ -313,6 +313,8 @@ export function assetRelink(state: ProjectState, op: Op<'asset.relink'>): OpResu
     if (op.width !== shown.width || op.height !== shown.height)
       fail(`The edited picture of ${name} is not the size its crop and turn make.`);
     if (op.variants?.length) fail(`The copies of the edited picture of ${name} are made once it lands.`);
+    if (!Number.isSafeInteger(op.bytes) || op.bytes < 0 || !/^[a-f0-9]{64}$/.test(op.hash))
+      fail(`The edited picture of ${name} is not a file the library stored.`);
   }
   // An SVG shown as an icon (#2112) keeps being one: its new file must be an SVG too.
   if (a.kind === 'image' && !isSvgIconAsset({ kind: 'image', mime: op.mime, file: op.file })) {

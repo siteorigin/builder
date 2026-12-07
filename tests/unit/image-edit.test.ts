@@ -193,6 +193,7 @@ describe('an edit carried over to a new picture (#4640)', () => {
   const from = { width: 4000, height: 3000 };
   it('keeps a turn on any picture, and a crop on one of the same size as it is', () => {
     expect(fitEdit({ rotate: 90 }, from, { width: 17, height: 900 })).toEqual({ edit: { rotate: 90 } });
+    expect(fitEdit({ rotate: 270 }, from, { width: 17, height: 900 })).toEqual({ edit: { rotate: 270 } });
     const crop = { rotate: 0 as const, crop: { x: 100, y: 200, width: 1600, height: 900 } };
     expect(fitEdit(crop, from, from)).toEqual({ edit: crop });
   });
@@ -207,8 +208,26 @@ describe('an edit carried over to a new picture (#4640)', () => {
     expect(fitEdit(turned, from, { width: 2000, height: 1500 })).toEqual({
       edit: { rotate: 90, crop: { x: 150, y: 500, width: 600, height: 1000 } }
     });
-    // A side a pixel off from the exact scale (an export rounded down) is still the same shape.
-    expect(fitEdit(crop, from, { width: 1333, height: 1000 })?.edit?.crop).toEqual({ x: 33, y: 67, width: 533, height: 300 });
+    // Below the unturned picture's height, inside the turned one's: the turned sizes are what it is held to.
+    expect(fitEdit({ rotate: 90, crop: { x: 0, y: 3200, width: 1000, height: 600 } }, from, { width: 2000, height: 1500 })).toEqual({
+      edit: { rotate: 90, crop: { x: 0, y: 1600, width: 500, height: 300 } }
+    });
+    // A side a pixel off from the exact scale (an export rounded down) is still the same shape, either way round, and
+    // the crop's edges are rounded, not its corner and size.
+    expect(fitEdit(crop, from, { width: 1333, height: 1000 })?.edit?.crop).toEqual({ x: 33, y: 67, width: 534, height: 300 });
+    expect(
+      fitEdit({ rotate: 0, crop: { x: 0, y: 0, width: 2000, height: 1001 } }, { width: 4000, height: 1001 }, { width: 2000, height: 501 })
+    ).toEqual({
+      edit: { rotate: 0, crop: { x: 0, y: 0, width: 1000, height: 501 } }
+    });
+    expect(
+      fitEdit({ rotate: 0, crop: { x: 101, y: 0, width: 101, height: 300 } }, from, { width: 2000, height: 1500 })?.edit?.crop
+    ).toEqual({
+      x: 51,
+      y: 0,
+      width: 50,
+      height: 150
+    });
   });
 
   it('no longer fits a picture of another shape, or one so small the crop would be under the smallest crop', () => {
@@ -217,6 +236,8 @@ describe('an edit carried over to a new picture (#4640)', () => {
     expect(fitEdit(crop, from, { width: 3000, height: 4000 })).toBeNull();
     expect(fitEdit({ rotate: 0, crop: { x: 0, y: 0, width: 200, height: 150 } }, from, { width: 40, height: 30 })).toBeNull();
     expect(fitEdit(crop, from, { width: 0, height: 0 })).toBeNull();
+    // Only its height would fall under the smallest crop.
+    expect(fitEdit({ rotate: 0, crop: { x: 0, y: 0, width: 4000, height: 100 } }, from, { width: 400, height: 300 })).toBeNull();
   });
 
   it('settles what it makes: a crop that covers the whole new picture is none', () => {
@@ -225,6 +246,9 @@ describe('an edit carried over to a new picture (#4640)', () => {
     });
     expect(fitEdit({ rotate: 180, crop: { x: 0, y: 0, width: 4000, height: 3000 } }, from, { width: 800, height: 600 })).toEqual({
       edit: { rotate: 180 }
+    });
+    expect(fitEdit({ rotate: 90, crop: { x: 0, y: 0, width: 3000, height: 4000 } }, from, { width: 2000, height: 1500 })).toEqual({
+      edit: { rotate: 90 }
     });
   });
 });
