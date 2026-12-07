@@ -145,9 +145,12 @@ describe.skipIf(!browserInstalled)('the offer of a rename while the author is ou
       await so('view', PAGE_EDITOR);
       await card().waitFor();
     }
-    // A post's preview is on the canvas, with the Pages list beside it: the page editor still.
-    await so('view', { workspace: null, post: { collectionId: 'posts', entryId: 'p1' }, postView: 'preview', mode: 'preview' });
-    await card().waitFor();
+    // A post's preview is on the canvas, with the Pages list beside it: the page editor still, whether it was opened
+    // from the Posts workspace or from the page.
+    for (const workspace of ['posts', null]) {
+      await so('view', { workspace, post: { collectionId: 'posts', entryId: 'p1' }, postView: 'preview', mode: 'preview' });
+      await card().waitFor();
+    }
   });
 
   it('keeps what the author ticked across a visit to Site settings', async () => {
@@ -155,6 +158,7 @@ describe.skipIf(!browserInstalled)('the offer of a rename while the author is ou
     await card().getByRole('checkbox', { name: 'Footer link' }).uncheck();
     await so('view', { workspace: 'site' });
     expect(await card().count()).toBe(0);
+    expect(await so('offer')).toMatchObject(OFFER);
     await so('view', PAGE_EDITOR);
     await card().waitFor();
     expect(await card().getByRole('checkbox', { name: 'Header menu link' }).isChecked()).toBe(true);
@@ -196,6 +200,7 @@ describe.skipIf(!browserInstalled)('the offer of a rename while the author is ou
       await expect.poll(() => so('offer')).toBeNull();
       await so('view', PAGE_EDITOR);
       expect(await card().count()).toBe(0);
+      expect(await so('offer')).toBeNull();
     }
   });
 
