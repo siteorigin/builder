@@ -829,7 +829,14 @@ describe('reviewing, following, checking and rolling back a change to the packag
   it('updates every package of the project’s own to its latest version as one change, never a website tool', async () => {
     const { c, opening, read } = await opened({
       pkg: (m) => {
-        m.dependencies = { ...m.dependencies, zod: '4.1.0', marked: '^9.0.0', formatter: 'npm:actual-formatter@^1.0.0' };
+        m.dependencies = {
+          ...m.dependencies,
+          zod: '4.1.0',
+          marked: '^9.0.0',
+          formatter: 'npm:actual-formatter@^1.0.0',
+          local: 'file:../local',
+          forked: 'github:someone/forked'
+        };
         m.devDependencies = { ...m.devDependencies, 'my-dev': '1.0.0' };
       }
     });
@@ -871,6 +878,19 @@ describe('reviewing, following, checking and rolling back a change to the packag
     // No tools were ever set up for the new files.
     expect(npm.installs).toBe(installs + 1);
     expect((await c.projectPackages()).locked).toBeNull();
+  });
+
+  it('stops a change still being worked out when Packages closes, and lets one waiting for review go', async () => {
+    const { c, opening } = await opened();
+    npm.answer = addZod;
+    let release = () => {};
+    npm.hold = new Promise<void>((r) => (release = r));
+    const reviewing = c.reviewPackageChange({ add: 'zod@4.1.0' }, opening, 'r1');
+    await until(() => npm.runs.length === 1);
+    c.cancelPackageChange(opening);
+    expect(await reviewing).toEqual({ ok: false, message: 'Stopped. Nothing was changed.' });
+    expect(npm.aborted).toBe(1);
+    release();
   });
 
   it('refuses package work while other package work runs', async () => {

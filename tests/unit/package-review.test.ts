@@ -108,6 +108,13 @@ describe('cleanLogLine', () => {
     expect(cleanLogLine('GET https://me:a-very-long-password-npm-cut-off…')).toBe('GET https://…');
   });
 
+  it('cleans addresses run together, each as its own', () => {
+    expect(cleanLogLine("tried 'https://a.example/x','https://u:pw@b.example/y?t=1'")).toBe(
+      "tried 'https://a.example/x','https://…@b.example/y?…"
+    );
+    expect(cleanLogLine('git+ssh://git:token@host.example/repo')).toBe('git+ssh://…@host.example/repo');
+  });
+
   it('takes out what follows an apostrophe inside an address', () => {
     expect(cleanLogLine("GET https://registry.example/pkg#opaque'secret done")).toBe('GET https://registry.example/pkg done');
     expect(cleanLogLine("GET https://o'brien:pw@registry.example/pkg")).toBe('GET https://…@registry.example/pkg');
@@ -165,6 +172,10 @@ describe('exported', () => {
     // An ESM-only release withholds `require`: the build imports it, so it is found.
     expect(exported({ '.': { require: null, import: './index.js' } }, '.')).toBe('./index.js');
     expect(exported({ '.': { import: null, require: './index.cjs' } }, '.')).toBeNull();
+    // A condition that applies and withholds it decides, as Node.js reads it, whatever comes after.
+    expect(exported({ '.': { import: null, default: './fallback.js' } }, '.')).toBeNull();
+    // Found for the server alone is found.
+    expect(exported({ '.': { browser: null, node: './server.js' } }, '.')).toBe('./server.js');
     // The longest pattern wins wherever it is written.
     expect(exported({ './a/b/*': './specific/*.js', './a/*': './general/*.js' }, './a/b/x')).toBe('./specific/x.js');
     expect(exported({ import: './a.mjs' }, '.')).toBe('./a.mjs');

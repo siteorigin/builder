@@ -878,10 +878,12 @@ export function PackagesDialog() {
       }
       setResult({ ok: r.ok, message: r.message ?? 'Nothing was changed.' });
       setFlow({ stage: 'idle' });
+      refocus();
       return r.ok;
     } catch (e) {
       setResult({ ok: false, message: (e as Error).message || String(e) });
       setFlow({ stage: 'idle' });
+      refocus();
       return false;
     }
   };
