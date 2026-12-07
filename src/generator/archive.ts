@@ -290,7 +290,8 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   // when it offers them (only with a control that does something: a filter whose grouping has lost its last term
   // offers none), each working over the whole collection, so a visitor who follows Next or opens a shared later page
   // can still browse (#1894). Until a visitor uses one, the page shows what is written below, its page links too.
-  const controls = isIndexArchive(here) && ids.length > 0 && browsesIndex(state, collectionId) ? browseControls(state, collectionId) : undefined;
+  const controls =
+    isIndexArchive(here) && ids.length > 0 && browsesIndex(state, collectionId) ? browseControls(state, collectionId) : undefined;
   const browsing = controlsAct(controls);
   const load = js(relImport(file, `${RUNTIME_DIR}/${browseIndexFile(collectionId)}`));
   // Its address names the view a visitor chose, so copying it shares that view (#1895).
@@ -719,14 +720,8 @@ flex: 1 1 16rem;
 flex-direction: column;
 gap: var(--so-space-xs, 0.5rem);`
   ],
-  [
-    [['.so-archive__role', 'role']],
-    `font-weight: 600;`
-  ],
-  [
-    [['.so-archive__bio', 'bio']],
-    `white-space: pre-line;`
-  ],
+  [[['.so-archive__role', 'role']], `font-weight: 600;`],
+  [[['.so-archive__bio', 'bio']], `white-space: pre-line;`],
   [
     [['.so-archive__links', 'links']],
     `display: flex;
@@ -1087,11 +1082,19 @@ function authorIntro(state: ProjectState, authorId: string, uses: Set<ArchivePar
   const author = Object.hasOwn(authors, authorId) ? authors[authorId] : undefined;
   if (!author) return [];
   const asset =
-    typeof author.avatar === 'string' && Object.hasOwn(state.assets?.assets ?? {}, author.avatar) ? state.assets.assets[author.avatar] : undefined;
+    typeof author.avatar === 'string' && Object.hasOwn(state.assets?.assets ?? {}, author.avatar)
+      ? state.assets.assets[author.avatar]
+      : undefined;
   // The name beside it says whose it is: the portrait is decorative.
   const image = asset?.kind === 'image' ? resolveImage({ assetId: asset.id, alt: '', decorative: true }, { state }) : null;
   const role = typeof author.role === 'string' ? author.role.trim() : '';
-  const bio = typeof author.bio === 'string' ? author.bio.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean) : [];
+  const bio =
+    typeof author.bio === 'string'
+      ? author.bio
+          .split(/\n\s*\n/)
+          .map((p) => p.trim())
+          .filter(Boolean)
+      : [];
   const links = authorLinks(author);
   if (!image && !role && !bio.length && !links.length) return [];
   uses.add('author');

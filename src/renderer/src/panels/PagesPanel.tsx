@@ -2108,7 +2108,9 @@ function CollectionArchive(props: {
           label="Author pages"
           hint="One page per author credited on a published entry."
           info={`At ${route}author/ and the author’s slug. A name written out in a byline gets none.`}
-          onChange={(on) => void update({ authorArchives: on }, on ? 'Give authors their own pages' : 'Stop giving authors their own pages')}
+          onChange={(on) =>
+            void update({ authorArchives: on }, on ? 'Give authors their own pages' : 'Stop giving authors their own pages')
+          }
         />
       </section>
       <div className="pages-index-group">

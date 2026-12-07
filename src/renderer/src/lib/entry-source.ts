@@ -114,7 +114,9 @@ function firstIndexPage(state: ProjectState, owner: OwnerRef): readonly string[]
   if (!firsts)
     firstIndexPages.set(
       state,
-      (firsts = new Map(archivePages(state).flatMap((p) => (isIndexArchive(p) && p.page === 1 ? [[p.collectionId, p.entryIds] as const] : []))))
+      (firsts = new Map(
+        archivePages(state).flatMap((p) => (isIndexArchive(p) && p.page === 1 ? [[p.collectionId, p.entryIds] as const] : []))
+      ))
     );
   return firsts.get(owner.id);
 }

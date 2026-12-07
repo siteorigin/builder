@@ -106,18 +106,59 @@ describe("an author's archive", () => {
     const s = blog();
     expect(hasAuthorArchives(s.collections.posts.settings)).toBe(true);
     expect(authorPages(s)).toEqual([
-      { authorId: 'au_ana1', route: '/blog/author/ana/', page: 1, pages: 2, entryIds: ['en_ana'], prev: undefined, next: '/blog/author/ana/page/2/' },
-      { authorId: 'au_ana1', route: '/blog/author/ana/page/2/', page: 2, pages: 2, entryIds: ['en_both'], prev: '/blog/author/ana/', next: undefined },
-      { authorId: 'au_sam1', route: '/blog/author/sam/', page: 1, pages: 2, entryIds: ['en_sam'], prev: undefined, next: '/blog/author/sam/page/2/' },
-      { authorId: 'au_sam1', route: '/blog/author/sam/page/2/', page: 2, pages: 2, entryIds: ['en_both'], prev: '/blog/author/sam/', next: undefined }
+      {
+        authorId: 'au_ana1',
+        route: '/blog/author/ana/',
+        page: 1,
+        pages: 2,
+        entryIds: ['en_ana'],
+        prev: undefined,
+        next: '/blog/author/ana/page/2/'
+      },
+      {
+        authorId: 'au_ana1',
+        route: '/blog/author/ana/page/2/',
+        page: 2,
+        pages: 2,
+        entryIds: ['en_both'],
+        prev: '/blog/author/ana/',
+        next: undefined
+      },
+      {
+        authorId: 'au_sam1',
+        route: '/blog/author/sam/',
+        page: 1,
+        pages: 2,
+        entryIds: ['en_sam'],
+        prev: undefined,
+        next: '/blog/author/sam/page/2/'
+      },
+      {
+        authorId: 'au_sam1',
+        route: '/blog/author/sam/page/2/',
+        page: 2,
+        pages: 2,
+        entryIds: ['en_both'],
+        prev: '/blog/author/sam/',
+        next: undefined
+      }
     ]);
     // The category with Ana's slug as its ID keeps its own archive, and the index stays the collection's.
     expect(archivePages(s).some((p) => p.term?.id === 'ana' && p.route === '/blog/category/ana/')).toBe(true);
     expect(collectionIndexRoutes(s)).toEqual({ posts: '/blog/' });
-    expect(archivePages(s).filter((p) => isIndexArchive(p)).map((p) => p.route)).toEqual(['/blog/', '/blog/page/2/', '/blog/page/3/', '/blog/page/4/']);
+    expect(
+      archivePages(s)
+        .filter((p) => isIndexArchive(p))
+        .map((p) => p.route)
+    ).toEqual(['/blog/', '/blog/page/2/', '/blog/page/3/', '/blog/page/4/']);
     // An author's archive is no link of the term kind: a page reading its address back finds nothing there.
     expect(Object.hasOwn(linkRoutes(s), '/blog/author/ana/')).toBe(false);
-    expect(archiveWords(s, archivePages(s).find((p) => p.authorId === 'au_ana1' && p.page === 2)!)).toMatchObject({
+    expect(
+      archiveWords(
+        s,
+        archivePages(s).find((p) => p.authorId === 'au_ana1' && p.page === 2)!
+      )
+    ).toMatchObject({
       heading: 'Ana Ruiz',
       name: 'Ana Ruiz – Page 2 of 2',
       description: 'Posts by Ana Ruiz, from Riverside Bakery.'
@@ -130,12 +171,21 @@ describe("an author's archive", () => {
       { type: 'entry.reorder', collectionId: 'posts', entryIds: ['en_both', 'en_ana', 'en_sam', 'en_guest', 'en_draft'] } as EditOperation,
       { type: 'author.update', authorId: 'au_sam1', retired: true } as EditOperation
     );
-    expect(authorPages(s).filter((p) => p.authorId === 'au_ana1').map((p) => p.entryIds)).toEqual([['en_both'], ['en_ana']]);
+    expect(
+      authorPages(s)
+        .filter((p) => p.authorId === 'au_ana1')
+        .map((p) => p.entryIds)
+    ).toEqual([['en_both'], ['en_ana']]);
     expect(authorPages(s).some((p) => p.authorId === 'au_sam1')).toBe(true);
     // Publishing the draft gives Dee an archive; taking the credit away takes it.
     const dee = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_draft', draft: false } as EditOperation);
     expect(authorPages(dee).find((p) => p.authorId === 'au_dee1')?.route).toBe('/blog/author/dee/');
-    const gone = run(dee, { type: 'entry.update', collectionId: 'posts', entryId: 'en_draft', authors: [{ credit: 'Dee' }] } as EditOperation);
+    const gone = run(dee, {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_draft',
+      authors: [{ credit: 'Dee' }]
+    } as EditOperation);
     expect(authorPages(gone).some((p) => p.authorId === 'au_dee1')).toBe(false);
   });
 
@@ -161,11 +211,13 @@ describe("an author's archive", () => {
   it('keeps the author/ folder for the archive: no grouping, page or other collection can take it', () => {
     expect(RESERVED_GROUPING_IDS.has('author')).toBe(true);
     expect(() =>
-      run(blog(), { type: 'collection.update', collectionId: 'posts', taxonomies: { author: { label: 'Writers', terms: {} } } } as EditOperation)
+      run(blog(), {
+        type: 'collection.update',
+        collectionId: 'posts',
+        taxonomies: { author: { label: 'Writers', terms: {} } }
+      } as EditOperation)
     ).toThrow(/"author" can't be a grouping ID/);
-    expect(() => run(blog(), { type: 'page.create', title: 'Ana', route: '/blog/author/ana/' } as EditOperation)).toThrow(
-      /archive pages/
-    );
+    expect(() => run(blog(), { type: 'page.create', title: 'Ana', route: '/blog/author/ana/' } as EditOperation)).toThrow(/archive pages/);
     expect(() => run(blog(), { type: 'collection.create', collectionId: 'writers', route: '/blog/author/' } as EditOperation)).toThrow(
       /archive pages/
     );
@@ -204,7 +256,9 @@ describe("an author's archive", () => {
     expect(ana).toContain(
       '<ul class="so-archive__links"><li><a href="https://ana.example/" rel="me">{"ana.example"}</a></li><li><a href="https://bsky.app/profile/ana" rel="me">{"bsky.app"}</a></li></ul>'
     );
-    expect(ana).toMatch(/<SoImage image=\{\{"src":"\/assets\/ana-1a2b3c4d\.jpg","alt":"",[^}]*"decorative":true\}\} sizes="6rem" eager class="so-archive__avatar" \/>/);
+    expect(ana).toMatch(
+      /<SoImage image=\{\{"src":"\/assets\/ana-1a2b3c4d\.jpg","alt":"",[^}]*"decorative":true\}\} sizes="6rem" eager class="so-archive__avatar" \/>/
+    );
     expect(ana).toContain('import SoImage from');
     expect(ana.indexOf('so-archive__author"')).toBeLessThan(ana.indexOf('so-archive__card'));
     // It leads back to the collection's index, and its page links stay within the author's pages.
@@ -310,7 +364,10 @@ describe("an author's archive's old addresses", () => {
     // Back to the first slug, the archive takes its address back; the delivered ones between lead to it.
     const back = run(again, rename('ana'));
     expect((back.site.redirects ?? []).some((r) => r.from === '/blog/author/ana/')).toBe(false);
-    expect(sent(back)).toEqual({ '/blog/author/ana-ruiz/': '/blog/author/ana/', '/blog/author/ana-ruiz/page/2/': '/blog/author/ana/page/2/' });
+    expect(sent(back)).toEqual({
+      '/blog/author/ana-ruiz/': '/blog/author/ana/',
+      '/blog/author/ana-ruiz/page/2/': '/blog/author/ana/page/2/'
+    });
   });
 
   it('are not kept when no export ever delivered them', () => {

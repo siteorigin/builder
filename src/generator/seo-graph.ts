@@ -196,8 +196,7 @@ export function trail(state: ProjectState, resolver: SeoResolver, meta: GraphDoc
     const subject = meta.subject;
     const { collectionId, page } = subject;
     const own = (a: ArchivePage) =>
-      a.collectionId === collectionId &&
-      (isIndexArchive(a) || (!isIndexArchive(subject) && sameArchiveSeries(a, subject) && page > 1));
+      a.collectionId === collectionId && (isIndexArchive(a) || (!isIndexArchive(subject) && sameArchiveSeries(a, subject) && page > 1));
     const outer = (a: ArchivePage) => a.collectionId !== collectionId && isIndexArchive(a) && route.startsWith(a.route.toLowerCase());
     for (const a of archives()) {
       const r = a.route.toLowerCase();

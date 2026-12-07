@@ -404,10 +404,10 @@ export function archiveWords(
   const own = authorId
     ? ''
     : term
-    ? found
-      ? ownText(settings!.taxonomies[term.taxonomy].terms[found.id]?.description)
-      : ''
-    : ownText(settings?.description);
+      ? found
+        ? ownText(settings!.taxonomies[term.taxonomy].terms[found.id]?.description)
+        : ''
+      : ownText(settings?.description);
   return {
     heading,
     name,
