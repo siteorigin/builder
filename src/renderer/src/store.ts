@@ -753,6 +753,8 @@ export interface State {
   livePresence: LivePresence | null;
   /** The Share popover is open. */
   shareOpen: boolean;
+  /** Why the last live session started from the open Share popover did not start (#4207), until Share closes or starts again. */
+  shareStartFailure: string | null;
   /** The publish to a host under way, or the last one's outcome until it is seen (lib/hosting-run.ts, #2650). */
   hostingRun: HostingRunView | null;
   /** The external source syncing now, in the project opening it was asked in (lib/source-sync.ts, #3064). */
@@ -1082,6 +1084,7 @@ const live = create<State>((set) => ({
   liveNotice: { id: 0, text: '' },
   livePresence: null,
   shareOpen: false,
+  shareStartFailure: null,
   hostingRun: null,
   sourceSyncing: null,
   postRead: null,

@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
 import { generateHostKeyPair, signHostChallenge } from '../../src/shared/live/crypto';
 import { SESSION_DURATIONS } from '../../src/shared/live/expiry';
-import { ROOM_ID_RE } from '../../src/shared/live/limits';
+import { LIVE_PROTOCOL_VERSION, ROOM_ID_RE } from '../../src/shared/live/limits';
+import { relayProtocolVersion, unsupportedVersionMessage } from '../../src/shared/live/protocol-error';
 import {
   admittedGuest,
   joinGuest,
@@ -61,8 +62,14 @@ describe('opening a room', () => {
     const keys = await generateHostKeyPair();
     const host = await relay.socket<'relay-to-host', 'host-to-relay'>('/ws/host');
     host.sendRaw(JSON.stringify({ type: 'room:create', version: 2, publicKey: keys.publicKey, duration: '2h', projectName: 'Site' }));
-    expect((await host.next('protocol:error')).code).toBe('UNSUPPORTED_VERSION');
-    await host.closed();
+    // The refusal names the version this relay speaks, in words the app reads to say which side to update (#4207).
+    expect(await host.next('protocol:error')).toMatchObject({ code: 'UNSUPPORTED_VERSION', message: unsupportedVersionMessage() });
+    expect(relayProtocolVersion(unsupportedVersionMessage())).toBe(LIVE_PROTOCOL_VERSION);
+    expect((await host.closed()).code).toBe(LIVE_CLOSE_CODES.POLICY);
+    const guest = await relay.socket<'relay-to-guest', 'guest-to-relay'>(`/s/${(await openRoom(relay)).roomId}/ws`);
+    guest.sendRaw(JSON.stringify({ type: 'guest:join', version: LIVE_PROTOCOL_VERSION + 1, displayName: 'Sam' }));
+    expect(await guest.next('protocol:error')).toMatchObject({ code: 'UNSUPPORTED_VERSION', message: unsupportedVersionMessage() });
+    expect((await guest.closed()).code).toBe(LIVE_CLOSE_CODES.POLICY);
   });
 
   it('turns away malformed requests before any room is touched', async () => {

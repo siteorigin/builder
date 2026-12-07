@@ -34,6 +34,7 @@ import {
 } from '@shared/live/ai';
 import { checkRpcRequest, type LiveCall, type LiveEditBatch } from '@shared/live/capabilities';
 import { LIVE_CLOSE_CODES } from '@shared/live/close-codes';
+import { protocolErrorMessage } from '@shared/live/protocol-error';
 import { generateHostKeyPair, signHostChallenge, type HostKeyPair } from '@shared/live/crypto';
 import {
   checkGuestExpiry,
@@ -922,7 +923,10 @@ export class LiveHostManager {
         // Proving itself with a key the room was not made with, or for a room that has changed, never comes right.
         if (frame.code === 'AUTH_FAILED' && conn.stage !== 'host')
           return this.lost(conn, LIVE_CLOSE_CODES.POLICY, 'The relay did not accept this computer as the live session’s host.');
-        run.lastError = frame.message;
+        // Nor does a relay on another protocol version (#4207): no retry or reconnect gets past it.
+        if (frame.code === 'UNSUPPORTED_VERSION' && conn.stage !== 'host')
+          return this.lost(conn, LIVE_CLOSE_CODES.POLICY, protocolErrorMessage(frame));
+        run.lastError = protocolErrorMessage(frame);
         if (conn.stage === 'host' && run.phase !== 'stopping') this.publish();
         return;
     }
@@ -1081,7 +1085,8 @@ export class LiveHostManager {
     run.conn = null;
     if (this.run !== run || run.ended || run.phase === 'stopping') return;
     const ended = fatal ?? endedBy(code);
-    if (!run.room) return this.finish(run, run.lastError ?? ended ?? `The live session relay at ${run.relayUrl} could not be reached.`);
+    if (!run.room)
+      return this.finish(run, fatal ?? run.lastError ?? ended ?? `The live session relay at ${run.relayUrl} could not be reached.`);
     if (ended) return this.finish(run, ended);
     if (run.phase === 'active') {
       run.phase = 'reconnecting';

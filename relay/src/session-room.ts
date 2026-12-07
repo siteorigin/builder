@@ -21,6 +21,7 @@ import {
   type ProtocolErrorCode
 } from '../../src/shared/live/messages';
 import { isPreviewHeaderName, isPreviewHeaderValue, isPreviewTarget } from '../../src/shared/live/preview';
+import { unsupportedVersionMessage } from '../../src/shared/live/protocol-error';
 import { canCall } from '../../src/shared/live/roles';
 import {
   MAX_ADMISSION_BODY_BYTES,
@@ -99,6 +100,9 @@ const backedUp = (ws: WebSocket) => ws.bufferedAmount > MAX_QUEUED_BYTES;
 const expiryCode = (problem: ExpiryProblem): ProtocolErrorCode => (problem.code === 'ENDED' ? 'WRONG_STATE' : 'INVALID_FRAME');
 const frameErrorCode = (error: FrameError): ProtocolErrorCode =>
   error.code === 'TOO_LARGE' ? 'TOO_LARGE' : error.code === 'INVALID' && error.path === 'version' ? 'UNSUPPORTED_VERSION' : 'INVALID_FRAME';
+/** What a refused frame is told: a version it cannot speak names the one this relay does (#4207), whatever the schema says. */
+const frameErrorMessage = (error: FrameError): string =>
+  frameErrorCode(error) === 'UNSUPPORTED_VERSION' ? unsupportedVersionMessage() : error.message;
 
 /**
  * One live session: its host, its guests and its preview tunnel. Each room ID names one object. Sockets use the
@@ -338,7 +342,7 @@ export class SessionRoom extends DurableObject<Env> {
           ws,
           'relay-to-host',
           checked.ok ? 'INVALID_FRAME' : frameErrorCode(checked.error),
-          checked.ok ? 'Not a reconnect.' : checked.error.message,
+          checked.ok ? 'Not a reconnect.' : frameErrorMessage(checked.error),
           true
         );
       if (checked.frame.roomId !== room.roomId) return this.refuse(ws, 'relay-to-host', 'AUTH_FAILED', 'That is not this room.', true);
@@ -354,7 +358,7 @@ export class SessionRoom extends DurableObject<Env> {
           ws,
           'relay-to-guest',
           checked.ok ? 'INVALID_FRAME' : frameErrorCode(checked.error),
-          checked.ok ? 'Not a join request.' : checked.error.message,
+          checked.ok ? 'Not a join request.' : frameErrorMessage(checked.error),
           true
         );
       return this.join(ws, attachment, checked.frame);
@@ -1063,7 +1067,7 @@ export class SessionRoom extends DurableObject<Env> {
     if (parsed.ok) return parsed.frame;
     const reply = direction === 'host-to-relay' ? 'relay-to-host' : 'relay-to-guest';
     if (parsed.error.code === 'TOO_LARGE') this.tooLarge(ws, reply, parsed.error.message);
-    else this.refuse(ws, reply, frameErrorCode(parsed.error), parsed.error.message, closeOnError);
+    else this.refuse(ws, reply, frameErrorCode(parsed.error), frameErrorMessage(parsed.error), closeOnError);
     return null;
   }
 
