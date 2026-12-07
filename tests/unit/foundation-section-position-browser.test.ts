@@ -1,12 +1,14 @@
 /**
  * Foundation's Section, made taller with Style > Min height rather than a named Height (#4067), in a real browser as
  * the exported Home page ships it: its Content position places the content (Middle in the middle, Bottom at the foot),
- * and a Section given only a minimum height keeps its content at the top, where the author left it.
+ * at the sizes its Min height applies, and a Section given only a minimum height keeps its content at the top, where
+ * the author left it, as a named Height does with no Content position chosen.
  */
 import { existsSync } from 'node:fs';
 import { chromium, type Browser } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
+import type { StyleScope } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { STYLES_DIR, generateProject } from '@generator/index';
@@ -16,13 +18,16 @@ import { scopedStyles } from './fixtures/split-layout-styles';
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'https://section-position.test';
 
-/** A blank site whose Home page holds one Section 560px tall from its Min height, with a heading and a line of text. */
-function site(variants: Record<string, string>): Map<string, string> {
+/**
+ * A blank site whose Home page holds one Section with a heading and a line of text, 560px tall from its Min height at
+ * `scope` (none: no Min height).
+ */
+function site(variants: Record<string, string>, scope: StyleScope | null = 'base'): Map<string, string> {
   const s = createStarterState('blank', 'Position', false);
   const owner = { kind: 'page' as const, id: s.site.homePageId };
   const placed = applyOperations(s, [
     { type: 'node.insert', newNodeId: 'n_band', owner, componentId: 'layout.section', variants },
-    { type: 'node.setStyle', owner, nodeId: 'n_band', scope: 'base', property: 'minHeight', value: '560px' },
+    ...(scope ? [{ type: 'node.setStyle', owner, nodeId: 'n_band', scope, property: 'minHeight', value: '560px' }] : []),
     { type: 'node.insert', newNodeId: 'n_heading', owner, parentId: 'n_band', slot: 'content', primitive: 'heading', text: 'Visit us' },
     { type: 'node.insert', newNodeId: 'n_line', owner, parentId: 'n_band', slot: 'content', primitive: 'paragraph', text: 'Open daily' }
   ] as EditOperation[]);
@@ -55,9 +60,9 @@ describe.skipIf(!browserInstalled)('Foundation’s Section made tall by its Min 
     await browser?.close();
   });
 
-  async function placement(variants: Record<string, string>): Promise<Placement> {
-    const body = await pageHtml(site(variants));
-    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  async function placement(variants: Record<string, string>, scope?: StyleScope | null, width = 1280): Promise<Placement> {
+    const body = await pageHtml(site(variants, scope));
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
     try {
       await page.route(`${ORIGIN}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body }));
       await page.goto(`${ORIGIN}/`);
@@ -98,5 +103,25 @@ describe.skipIf(!browserInstalled)('Foundation’s Section made tall by its Min 
     expect(p.height).toBeGreaterThanOrEqual(559);
     expect(p.above).toBeLessThanOrEqual(1);
     expect(p.below).toBeGreaterThan(40);
+  }, 60_000);
+
+  it('keeps a named Height’s content at the top when no Content position is chosen, and moves it when one is', async () => {
+    const top = await placement({ height: 'tall' }, null);
+    expect(top.above).toBeLessThanOrEqual(1);
+    expect(top.below).toBeGreaterThan(40);
+    const foot = await placement({ height: 'tall', position: 'end' }, null);
+    expect(foot.below).toBeLessThanOrEqual(1);
+    expect(foot.above).toBeGreaterThan(40);
+  }, 60_000);
+
+  it('centres its content where a desktop-only Min height makes room, and changes nothing at phone width', async () => {
+    const desktop = await placement({ position: 'center' }, 'desktop', 1280);
+    expect(desktop.height).toBeGreaterThanOrEqual(559);
+    expect(desktop.above).toBeGreaterThan(40);
+    expect(Math.abs(desktop.above - desktop.below)).toBeLessThanOrEqual(1);
+    const phone = await placement({ position: 'center' }, 'desktop', 390);
+    expect(phone.height).toBeLessThan(559);
+    expect(Math.abs(phone.above)).toBeLessThanOrEqual(1);
+    expect(Math.abs(phone.below)).toBeLessThanOrEqual(1);
   }, 60_000);
 });
