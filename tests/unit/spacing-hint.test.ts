@@ -36,6 +36,7 @@ describe('Style panel spacing hints (#4512)', () => {
     // A side shows its own value before its pair's.
     expect(hintSides('paddingBlock', false)[1].properties).toEqual(['paddingBlockEnd', 'paddingBlock']);
     expect(hintSides('marginBlockEnd', false)[0].properties).toEqual(['marginBlockEnd']);
+    expect(hintSides('marginInlineStart', false)[0].properties).toEqual(['marginInlineStart', 'marginInline']);
     // Placement is margin-inline: auto, not a size.
     expect(isSpacingRow('marginInline')).toBe(false);
     expect(hintSides('marginInline', false)).toEqual([]);
@@ -70,6 +71,21 @@ describe('Style panel spacing hints (#4512)', () => {
     // Custom CSS or a container width could set it instead: no style is named.
     expect(shownSide(st, on({ base: { paddingBlock: sm, customCss: 'padding-block-start: 32px' } }), 'tablet', top)).toBeUndefined();
     expect(shownSide(st, on({ base: { paddingBlock: sm }, 'cq-narrow': { paddingBlockStart: lg } }), 'tablet', top)).toBeUndefined();
+    // Custom CSS in another size's rule still applies where that rule's own styles do not reach.
+    expect(
+      shownSide(
+        st,
+        on({ base: { paddingBlock: sm, customCss: 'padding-top: 1px; padding-block-start: 32px' }, desktop: { customCss: 'opacity: .5' } }),
+        'desktop',
+        top
+      )
+    ).toBeUndefined();
+    // Placement centres it on desktop: the side's own style no longer sets it there.
+    const left = hintSides('marginInlineStart', false)[0];
+    const placed = on({ base: { marginInlineStart: lg }, desktop: { marginInline: 'auto' } });
+    expect(shownSide(st, placed, 'desktop', left)).toBe('auto');
+    expect(shownSide(st, placed, 'phone', left)).toEqual(lg);
+    expect(hintText('auto', 120, [{ token: 'space.lg', label: 'Large' }])).toBe('120px');
     // Custom CSS on the other side leaves this one named.
     expect(shownSide(st, on({ base: { paddingBlock: sm, customCss: 'padding-block-end: 32px' } }), 'tablet', top)).toEqual(sm);
   });

@@ -67,8 +67,9 @@ const ROWS: Record<string, { box: SpacingBox; sides: Logical[]; pair: string | n
   paddingInlineEnd: { box: 'padding', sides: ['inlineEnd'], pair: 'paddingInline' },
   marginBlockStart: { box: 'margin', sides: ['blockStart'], pair: null },
   marginBlockEnd: { box: 'margin', sides: ['blockEnd'], pair: null },
-  marginInlineStart: { box: 'margin', sides: ['inlineStart'], pair: null },
-  marginInlineEnd: { box: 'margin', sides: ['inlineEnd'], pair: null }
+  // Placement (margin-inline: auto) sets both inline margins, and beats a side's own value where it is written later.
+  marginInlineStart: { box: 'margin', sides: ['inlineStart'], pair: 'marginInline' },
+  marginInlineEnd: { box: 'margin', sides: ['inlineEnd'], pair: 'marginInline' }
 };
 
 /** Whether a Style panel row sets padding or margin, and so marks its sides on the canvas. */
@@ -185,15 +186,16 @@ export function shownSide(
   s: Pick<HintSide, 'properties' | 'css'>
 ): StyleValue | undefined {
   const layers = targetLayers(state, target);
-  const at = cascadeStyles(layers)[shown] ?? {};
-  if (customSets(at.customCss, s.css)) return undefined;
+  // Extra CSS is written as rules of its own, which this cascade does not rank: any that sets the side leaves it unnamed.
+  if (layers.some((l) => Object.values(l.styles ?? {}).some((r) => customSets(r?.customCss, s.css)))) return undefined;
   const ranged = layers.some((l) =>
     CONTAINER_SCOPES.some((c) => {
       const r = l.styles?.[c];
-      return !!r && (s.properties.some((p) => r[p] !== undefined) || customSets(r.customCss, s.css));
+      return !!r && s.properties.some((p) => r[p] !== undefined);
     })
   );
   if (ranged) return undefined;
+  const at = cascadeStyles(layers)[shown] ?? {};
   const [own, pair] = s.properties;
   if (pair === undefined || at[pair] === undefined) return at[own];
   if (at[own] === undefined) return at[pair];
