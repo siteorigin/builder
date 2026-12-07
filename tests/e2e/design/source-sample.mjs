@@ -4,9 +4,11 @@
 //
 //   npm run build && DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] node tests/e2e/design/source-sample.mjs
 //
-// A Business site gets an empty Staff collection with four fields, opened in the Connect source dialog from the
+// A Business site gets an empty Staff collection with five fields (one a list), opened in the Connect source dialog from the
 // Content panel the way a person opens it. Every Test reads a small API this script serves on 127.0.0.1, so the
-// sample, the empty fields and the errors are what a real source and a real converter give. A capture checks the
+// sample, the empty fields and the errors are what a real source and a real converter give. The connection itself is
+// captured too: a header that signs in with a secret, a query parameter, the secret's row, and a GraphQL source's
+// query and variables editors. A capture checks the
 // state's own marker is on screen and throws rather than write an image of anything else. Files are
 // `{state}--{theme}.png`, cropped to the dialog with a margin of the window.
 import { createServer } from 'node:http';
@@ -36,6 +38,10 @@ const PEOPLE = [
     years: 12,
     updated: '2026-10-02T09:30:00Z',
     photo: { url: 'https://cdn.example.com/people/ana-ruiz.jpg', alt: 'Ana at the drawing board' },
+    projects: [
+      { title: 'Calder Mill', year: 2024 },
+      { title: 'Riverside Library', year: 2022 }
+    ],
     bio: 'Leads the residential studio. Before Riverside she spent eight years restoring listed mills along the Calder.'
   },
   {
@@ -47,6 +53,8 @@ const PEOPLE = [
     years: 4,
     updated: '2026-09-18T14:05:00Z',
     photo: { url: 'https://cdn.example.com/people/ben-okafor.jpg', alt: 'Ben on site' },
+    // A row with a cell the record lacks: the breakdown shows it empty.
+    projects: [{ title: 'Leeds Footbridge' }],
     bio: 'Structural engineer.'
   },
   {
@@ -139,7 +147,14 @@ await apply(
         role: { type: 'string', label: 'Role' },
         office: { type: 'string', label: 'Office' },
         years: { type: 'number', label: 'Years with the studio' },
-        email: { type: 'string', label: 'Email' }
+        email: { type: 'string', label: 'Email' },
+        projects: {
+          type: 'list',
+          label: 'Projects',
+          itemLabel: 'Project',
+          fields: { name: { type: 'string', label: 'Name' }, year: { type: 'number', label: 'Year' } },
+          default: []
+        }
       }
     }
   ],
@@ -165,6 +180,8 @@ async function clip(sel, margin = 24) {
 async function shot(state, check, { themes = BOTH } = {}) {
   const box = win.locator('.modal').last();
   await box.waitFor({ timeout: 15000 });
+  // The field last typed in would show its focus ring in every state: nothing is focused in a capture.
+  await win.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
   for (const theme of themes) {
     await win.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
     await win.mouse.move(4, 4);
@@ -247,19 +264,48 @@ await dialog().getByLabel('Name', { exact: true }).fill('Team API');
 await dialog().getByLabel('Address', { exact: true }).fill(`${API}/team`);
 await dialog().getByLabel('Where the records are in a reply').fill('data.items');
 
+// ---- The connection as it is filled in: a header that signs in with a secret, and a query parameter ----
+const pair = async (list, add, name, value) => {
+  await dialog().getByRole('button', { name: add }).click();
+  await dialog().getByLabel(`${list} 1 name`, { exact: true }).fill(name);
+  await dialog().getByLabel(`${list} 1 value`, { exact: true }).fill(value);
+};
+await pair('Headers', 'Add a header', 'Authorization', 'Bearer ${secret:api-token}');
+await pair('Query parameters', 'Add a parameter', 'status', 'published');
+await pause(400);
+await body().evaluate((el) => el.scrollTo(0, 0));
+await shot('connection', 'input[aria-label="Headers 1 name"]');
+await into('[role="group"][aria-label="Secrets"]', 'center');
+await shot('connection-secret', '[role="group"][aria-label="Secrets"]');
+// Taken off again: every Test below reads the API with nothing to sign in with.
+await dialog().getByRole('button', { name: 'Remove headers 1' }).click();
+await dialog().getByRole('button', { name: 'Remove query parameters 1' }).click();
+await pause(200);
+
 // ---- Detail by detail: one path that finds nothing, one field a record key matches, one with no match ----
 for (const [label, path] of [
   ['Title', 'name'],
   ['Address (slug)', 'slug'],
   ['Updated', 'updated'],
   ['Role', 'role'],
-  ['Office', 'location']
+  ['Office', 'location'],
+  ['Projects', 'projects'],
+  ['Project › Name', 'title'],
+  ['Project › Year', 'year']
 ]) {
   await dialog().getByLabel(label, { exact: true }).first().fill(path);
 }
 await pause(200);
 await test('[data-testid="source-sample"]');
 await shot('mapping-sample', '[data-testid="source-sample"]');
+// A list's rows, cell by cell, with the path each cell is read by: opened, captured, closed again.
+const cells = dialog().locator('[data-testid="source-sample"] .sd-cells > summary').first();
+await cells.click();
+await into('[data-testid="source-sample"] .sd-cells[open]', 'center');
+await pause(200);
+await shot('mapping-sample-cells', '[data-testid="source-sample"] .sd-record', { themes: LIGHT });
+await cells.click();
+await pause(200);
 await into('[data-testid="source-sample"] details >> nth=-1', 'end');
 await pause(200);
 await shot('mapping-sample-records', '[data-testid="source-sample"] details');
@@ -272,6 +318,9 @@ await shot('mapping-sample-stale', '[data-testid="source-sample"]', { themes: LI
 await dialog().getByLabel('Address', { exact: true }).fill(`${API}/broken`);
 await test('[data-testid="source-status"] .field-error');
 await shot('mapping-failed', '[data-testid="source-status"] .field-error', { themes: LIGHT });
+// What the last passing Test read stays on show, as that test's, while the source cannot be reached.
+await into('[data-testid="source-sample"]');
+await shot('mapping-failed-kept', '[data-testid="source-sample"]', { themes: LIGHT });
 await dialog().getByLabel('Address', { exact: true }).fill(`${API}/team`);
 
 // ---- By a script ----
@@ -300,6 +349,29 @@ if (await last.count()) {
 await writeScript(SCRIPT);
 await test('[data-testid="source-sample"]');
 await shot('script-sample', '[data-testid="source-sample"]');
+
+// ---- A GraphQL source: its header and the secret it names, then the query and its variables in editors ----
+await dialog().getByLabel('Kind of source', { exact: true }).selectOption('graphql');
+await pause(300);
+await dialog().getByLabel('Address', { exact: true }).fill(`${API}/graphql`);
+await pair('Headers', 'Add a header', 'Authorization', 'Bearer ${secret:api-token}');
+async function writeCode(name, code) {
+  const box = dialog().getByRole('textbox', { name, exact: true });
+  await box.click();
+  await win.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A');
+  await win.keyboard.insertText(code);
+}
+await writeCode(
+  'Query',
+  'query Team($first: Int) {\n  people(first: $first) {\n    items { id name slug role office years updated bio }\n  }\n}'
+);
+await writeCode('Variables (JSON, optional)', '{ "first": 100 }');
+await dialog().getByLabel('Where the records are in a reply').fill('data.people.items');
+await win.mouse.move(4, 4);
+await body().evaluate((el) => el.scrollTo(0, 0));
+await into('[data-testid="source-graphql"]', 'center');
+await pause(300);
+await shot('graphql', '[data-testid="source-graphql"]');
 
 await win.keyboard.press('Escape');
 await pause(300);

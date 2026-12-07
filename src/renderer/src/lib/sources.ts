@@ -224,7 +224,8 @@ function valuesLines(fields: ConverterField[]): string[] {
     const at = read('item', f.key);
     const about = `${oneLine(f.label)} (${FIELD_KIND_WORDS[f.type] ?? f.type}${f.options?.length ? `: ${optionsText(f.options)}` : ''})`;
     if (f.cells) {
-      lines.push(`    //   ${prop(f.key, `(Array.isArray(${at}) ? ${at} : []).map((row) => ({ // ${about}`)}`);
+      // Said on a line of its own: the line that opens the rows is long enough already.
+      lines.push(`    //   // ${about}`, `    //   ${prop(f.key, `(Array.isArray(${at}) ? ${at} : []).map((row) => ({`)}`);
       for (const c of f.cells)
         lines.push(
           `    //     ${prop(c.key, valueExpression(c.type, read('row', c.key)))}, // ${oneLine(c.label)} (${FIELD_KIND_WORDS[c.type] ?? c.type})`
@@ -245,17 +246,11 @@ export function converterTemplate(collection: CollectionDoc): string {
   const groupings = converterGroupings(collection);
   const lines = [
     '// convert gets every record the source sent, and gives back one entry for each.',
-    '// helpers: get(value, "a.b[0]"), image(url, { alt }), date(value), and',
-    '// richText.fromText / fromHtml / fromMarkdown / fromContentful / fromPortableText /',
-    '// fromStrapiBlocks.',
-    '//',
-    '// To read the records yourself (several addresses joined, or pages the source settings',
-    '// cannot follow), also export async function fetchAll(helpers): it returns the records',
-    '// convert gets, and its helpers add fetchJson(url, { method, headers, query, body }),',
-    "// which asks the source's own server.",
+    "// The keys and helpers it can use are listed in the source's settings. To read",
+    '// the records yourself, also export async function fetchAll(helpers).',
     'export function convert(items, helpers) {',
     '  return items.map((item) => ({',
-    '    // The key that names each record for good: its ID, uuid or slug, whatever the source calls it.',
+    '    // The key that names each record for good: its ID, uuid or slug.',
     '    externalId: item.id,',
     '    title: item.title,',
     '    // slug: item.slug,',
