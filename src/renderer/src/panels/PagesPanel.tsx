@@ -35,6 +35,7 @@ import {
   archivePageSize,
   collectionRoutes,
   hasArchivePages,
+  hasAuthorArchives,
   hasTermArchives,
   hasDetailPages,
   importBlogName,
@@ -2017,7 +2018,7 @@ function CollectionArchive(props: {
   // The text the field shows, so the default is named as soon as the description is cleared, before it is saved.
   const [shown, setShown] = useState(description);
   useEffect(() => setShown(description), [description]);
-  const update = (patch: { pageSize?: number; termArchives?: boolean; description?: string }, label: string) =>
+  const update = (patch: { pageSize?: number; termArchives?: boolean; authorArchives?: boolean; description?: string }, label: string) =>
     commitOps([{ type: 'collection.update', collectionId, ...patch }], label);
   // Term pages list the entries of each term of the collection's groupings: with none yet, there are none to give.
   const taxonomies = settings.taxonomies ?? {};
@@ -2101,6 +2102,15 @@ function CollectionArchive(props: {
           }
           info="The terms of its other groupings get a page each as well, listing their entries."
           onChange={(on) => void update({ termArchives: on }, on ? 'Give terms their own pages' : 'Stop giving terms their own pages')}
+        />
+        <SwitchRow
+          checked={hasAuthorArchives(settings)}
+          label="Author pages"
+          hint="One page per author credited on a published entry."
+          info={`At ${route}author/ and the author’s slug. A name written out in a byline gets none.`}
+          onChange={(on) =>
+            void update({ authorArchives: on }, on ? 'Give authors their own pages' : 'Stop giving authors their own pages')
+          }
         />
       </section>
       <div className="pages-index-group">

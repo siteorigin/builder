@@ -24,7 +24,7 @@ import type { Viewport } from './report';
 import { isNotFoundTextKey } from '@shared/visitor-text';
 import { POSTS_COLLECTION_ID, hasArchivePages, hasDetailPages, isDraftEntry, siteEntries } from '@shared/collections';
 import { sampleEntry } from '@shared/inspect-target';
-import { archivePages, collectionIndexRoutes } from '@shared/archives';
+import { archivePages, collectionIndexRoutes, isIndexArchive } from '@shared/archives';
 
 /**
  * The preview check a changed run passes before it may finish (#742). The application, not the model, measures the
@@ -963,7 +963,7 @@ export class PreviewCheck {
     // removed since has nothing left to check.
     const indexPages: string[] = [];
     const archives = this.unreachable.size ? archivePages(state) : [];
-    const routes = Object.fromEntries(archives.filter((p) => !p.term && p.page === 1).map((p) => [p.collectionId, p.route]));
+    const routes = Object.fromEntries(archives.filter((p) => isIndexArchive(p) && p.page === 1).map((p) => [p.collectionId, p.route]));
     const indexes = layoutsChanged(this.unreachable, 'index')
       .filter((id) => Object.hasOwn(state.collections, id))
       .sort((a, b) => state.collections[a].settings.name.localeCompare(state.collections[b].settings.name) || a.localeCompare(b));

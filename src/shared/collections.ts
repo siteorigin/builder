@@ -31,6 +31,15 @@ export function hasTermArchives(settings: { termArchives?: unknown } | undefined
   return settings?.termArchives !== false;
 }
 
+/**
+ * Whether a collection's credited authors get archive pages of their own (#4333), at `author/<slug>/` under its
+ * address: as it says, otherwise yes for dated articles and no for records, and never without archive pages.
+ */
+export function hasAuthorArchives(settings: { pages?: unknown; kind?: unknown; authorArchives?: unknown } | undefined): boolean {
+  if (!hasArchivePages(settings)) return false;
+  return typeof settings?.authorArchives === 'boolean' ? settings.authorArchives : collectionKind(settings) === 'editorial';
+}
+
 /** What a collection holds: structured records when it says so, otherwise dated articles, as every blog is. */
 export function collectionKind(settings: { kind?: unknown } | undefined): CollectionKind {
   return settings?.kind === 'structured' ? 'structured' : 'editorial';
@@ -408,15 +417,19 @@ export function routeOwners(state: ProjectState): RouteOwner[] {
 
 /**
  * The folders under a collection's address that its archive pages live in: `page/` for the later pages of its index
- * (`/blog/page/2/`), `category/` for each category's archive (`/blog/category/news/`, `/blog/category/news/page/2/`)
- * and `tag/` for each tag's (`/blog/tag/nitrogen/`). Each other grouping's terms have theirs in a folder named after
+ * (`/blog/page/2/`), `category/` for each category's archive (`/blog/category/news/`, `/blog/category/news/page/2/`),
+ * `tag/` for each tag's (`/blog/tag/nitrogen/`) and `author/` for each credited author's (`/blog/author/ana/`, #4333),
+ * kept whether its author archives are on or not. Each other grouping's terms have theirs in a folder named after
  * the grouping (`/routes/massif/valais/`; see archiveFolders). Everything under them belongs to the collection, so no
  * page, old address or other collection can sit there. An imported alias owned by that collection can use an address
  * with a different shape. The folder's own address stays free (an entry may be called "page").
  */
-export const ARCHIVE_FOLDERS = ['page', 'category', 'tag'] as const;
+export const ARCHIVE_FOLDERS = ['page', 'category', 'tag', 'author'] as const;
 
-/** The grouping IDs no grouping can take: their folders are the index's later pages and the built-in groupings' archives. */
+/** The folder under a collection's address its authors' archives are in (#4333). */
+export const AUTHOR_ARCHIVE_FOLDER = 'author';
+
+/** The grouping IDs no grouping can take: their folders are the index's later pages, the built-in groupings' archives and the authors'. */
 export const RESERVED_GROUPING_IDS: ReadonlySet<string> = new Set(ARCHIVE_FOLDERS);
 
 /** Whether a grouping ID names one whose terms can have archives: categories, tags, and every other a folder can be named after. */
@@ -427,7 +440,7 @@ export const isArchiveGrouping = (id: unknown): id is string =>
 export const groupingFolder = (id: string): string => (id === 'categories' ? 'category' : id === 'tags' ? 'tag' : id);
 
 /**
- * Every archive folder of a collection of these settings (see ARCHIVE_FOLDERS): `page`, `category` and `tag`, then
+ * Every archive folder of a collection of these settings (see ARCHIVE_FOLDERS): `page`, `category`, `tag` and `author`, then
  * the folder of each other grouping it has, in its order, whether its terms' archives are on or not, as the built-in
  * ones are.
  */

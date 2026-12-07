@@ -815,6 +815,12 @@ const COLLECTION_SETTINGS = {
     .describe(
       "Whether each category and tag with a published entry gets an archive page under the collection's address, at category/<term ID>/ or tag/<term ID>/. Default true."
     ),
+  authorArchives: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether each author of the site's directory credited on a published entry gets an archive page under the collection's address, at author/<author slug>/. Default: true for an editorial collection, false for a structured one."
+    ),
   archiveTemplate: z
     .union([z.object({ rootIds: z.array(z.string()), nodes: z.record(z.string(), z.unknown()) }), z.literal('start'), z.null()])
     .optional()

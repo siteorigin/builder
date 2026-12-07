@@ -482,7 +482,8 @@ function resolveRouteLink(v: unknown, state: ProjectState): { value: unknown; pe
   // A collection's index (the blog at /blog/), or one of its terms' archive (#3140), is no page still to come: the link
   // goes to it. Neither has sections, so one sent with an anchor is left for the value normalizer to refuse.
   const { anchor, newTab } = (v && typeof v === 'object' ? v : {}) as Partial<LinkValue>;
-  const archive = archivePages(state).find((p) => p.page === 1 && p.route.toLowerCase() === route.toLowerCase());
+  // An author's archive (#4333) has no link kind of its own yet: its address is never taken for the collection's index.
+  const archive = archivePages(state).find((p) => p.page === 1 && !p.authorId && p.route.toLowerCase() === route.toLowerCase());
   if (archive && anchor) return { value: v };
   if (archive)
     return {

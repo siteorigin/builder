@@ -15,7 +15,7 @@ import { lengthStatus, rangeFor, serpLength } from '@shared/serp';
 import type { Collection, EntryDoc, GraphNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { slotChildren } from '@shared/types';
 import { isImageBlock, isRichBlock } from '@shared/richtext';
-import { archiveNoindex, archivePages } from '@shared/archives';
+import { archiveNoindex, archivePages, isIndexArchive } from '@shared/archives';
 import { isDraftEntry, isSyncedCollection, siteEntries } from '@shared/collections';
 import { checkSiteUrl, placeholderHost, publicUrl } from '@shared/public-url';
 import { agentDiscovery } from '@shared/llms';
@@ -309,7 +309,7 @@ export function descriptionRepeats(listed: readonly DescriptionCandidate[]): (d:
  */
 export function listedIndexes(state: ProjectState): ArchiveSeo[] {
   return archivePages(publishedState(state))
-    .filter((p) => p.page === 1 && p.term === undefined)
+    .filter((p) => p.page === 1 && isIndexArchive(p))
     .map((p) => archiveMetadata(state, p))
     .filter((m) => m.visibility.website && m.visibility.indexable);
 }
@@ -1346,7 +1346,7 @@ const collectionArchives: SeoAuditRule = {
   check({ state, links }) {
     const live = publishedState(state);
     const pages = archivePages(live);
-    const indexes = pages.filter((p) => p.page === 1 && p.term === undefined);
+    const indexes = pages.filter((p) => p.page === 1 && isIndexArchive(p));
     if (!indexes.length) return [];
     const name = (id: string) => `“${seoText(state.collections[id]?.settings.name) || id}”`;
     const out: SeoFinding[] = [];

@@ -23,7 +23,7 @@ import { siteDescriptionIn, siteNameIn } from '@shared/site-text';
 import { isCalendarDate } from '@shared/dates';
 import { entryRoute, isDraftEntry, siteEntries } from '@shared/collections';
 import { entryTermLabels } from '@shared/entry-fields';
-import { archiveNoindex, archiveWords, type ArchivePage } from '@shared/archives';
+import { archiveNoindex, archiveWords, isIndexArchive, type ArchivePage } from '@shared/archives';
 import { isDraftPage } from '@engine/published-state';
 import { publishedState } from '@engine/published-state';
 
@@ -207,6 +207,7 @@ export function archiveMetadata(state: ProjectState, archive: ArchivePage): Arch
       kind: 'archive',
       collectionId: archive.collectionId,
       ...(archive.term ? { term: archive.term } : {}),
+      ...(archive.authorId ? { authorId: archive.authorId } : {}),
       page: archive.page,
       pages: archive.pages,
       route: archive.route
@@ -238,7 +239,7 @@ export function archiveMetadata(state: ProjectState, archive: ArchivePage): Arch
       website: true,
       indexable: !noindex,
       sitemap: !!base && !noindex && !routeClosed(state, archive.route),
-      siteSearch: !archive.term && archive.page === 1,
+      siteSearch: isIndexArchive(archive) && archive.page === 1,
       jsonLd: !!base && !noindex,
       llms: !noindex && !routeClosed(state, archive.route)
     }

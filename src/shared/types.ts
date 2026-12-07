@@ -2695,6 +2695,11 @@ export interface CollectionDoc {
   /** Whether each category and tag with a published entry gets an archive at `category/<term ID>/` or `tag/<term ID>/`. Absent: it does. */
   termArchives?: boolean;
   /**
+   * Whether each author of the site's directory credited on a published entry gets an archive at `author/<slug>/`
+   * (#4333). Absent: as its kind says, so a blog's authors do and a structured collection's do not.
+   */
+  authorArchives?: boolean;
+  /**
    * Whether its published entries with pages of their own are listed in the website's RSS feed. Absent: as its kind
    * says, so a blog's posts are and a structured collection's records (staff, listings) are not.
    */
@@ -2915,6 +2920,11 @@ export interface PublishedDoc {
    * working when the collection moves. An address is in one of the three maps, never more.
    */
   archives?: Record<string, string>;
+  /**
+   * Each of those addresses that was a page of an author's archive (#4333), lowercased, and the ID of the author it
+   * was then, so the address follows that author when their slug changes, and no other who has the slug later.
+   */
+  archiveAuthors?: Record<string, string>;
 }
 
 // ---------------------------------------------------------------------------

@@ -1,5 +1,5 @@
 /**
- * A collection's index and its category and tag archive pages (see shared/archives.ts), written as static pages inside the site's
+ * A collection's index and its category, tag and author archive pages (see shared/archives.ts), written as static pages inside the site's
  * own header and footer. Each lists its share of the collection's published entries in the collection's order
  * (`entryOrder` when set, otherwise newest first), in the ready-made
  * layout the collection chooses (shared/archive-presets.ts): cards (featured picture, categories, title, date and
@@ -11,7 +11,19 @@
  */
 import type { ArchivePage } from '@shared/archives';
 import { resolveArchivePreset, type ArchiveImageShape, type ResolvedArchivePreset } from '@shared/archive-presets';
-import { archivePages, archiveTerms, archiveWords, fillWords as fill, groupingName, hasArchiveLayout, sameTerm } from '@shared/archives';
+import {
+  archivePages,
+  archiveTerms,
+  archiveVersionKey,
+  archiveWords,
+  fillWords as fill,
+  groupingName,
+  hasArchiveLayout,
+  isIndexArchive,
+  sameArchiveSeries
+} from '@shared/archives';
+import { projectAuthors } from '@shared/authors';
+import { checkProfileUrl } from '@shared/site-identity';
 import { entryRow, recordFacts, type EntryRow } from '@shared/entry-feed';
 import { archivePageSize, collectionKind } from '@shared/collections';
 import {
@@ -25,7 +37,7 @@ import {
 import { collectionDirection, collectionLanguage, translationGroup } from '@shared/languages';
 import { routeDir } from '@shared/routes';
 import { visitorTextFor } from '@shared/visitor-text';
-import type { EntryDoc, NodeTree, ProjectState } from '@shared/types';
+import type { AuthorProfile, EntryDoc, NodeTree, ProjectState } from '@shared/types';
 import { derived } from './cache';
 import {
   ARTICLE_BODY_CLASS,
@@ -129,8 +141,8 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   const archives = new Map(series.filter((p) => p.term?.taxonomy === 'categories' && p.page === 1).map((p) => [p.term!.id, p.route]));
   const terms = new Map(archiveTerms(collection, 'categories').map((t) => [t.id, t.label]));
   const { heading } = archiveWords(state, here);
-  // A category's or tag's pages lead back to the whole collection's index, by its own heading.
-  const index = here.term ? series.find((p) => !p.term && p.page === 1) : undefined;
+  // A category's, tag's or author's pages lead back to the whole collection's index, by its own heading.
+  const index = isIndexArchive(here) ? undefined : series.find((p) => isIndexArchive(p) && p.page === 1);
   const rctx = { state };
   // A collection of records lists them as records (#1857): each card shows the record's facts where an article's shows
   // its date and author, as its page does.
@@ -278,7 +290,8 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   // when it offers them (only with a control that does something: a filter whose grouping has lost its last term
   // offers none), each working over the whole collection, so a visitor who follows Next or opens a shared later page
   // can still browse (#1894). Until a visitor uses one, the page shows what is written below, its page links too.
-  const controls = !here.term && ids.length > 0 && browsesIndex(state, collectionId) ? browseControls(state, collectionId) : undefined;
+  const controls =
+    isIndexArchive(here) && ids.length > 0 && browsesIndex(state, collectionId) ? browseControls(state, collectionId) : undefined;
   const browsing = controlsAct(controls);
   const load = js(relImport(file, `${RUNTIME_DIR}/${browseIndexFile(collectionId)}`));
   // Its address names the view a visitor chose, so copying it shares that view (#1895).
@@ -286,7 +299,7 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   const layout = hasArchiveLayout(collection.settings)
     ? emitArchiveLayout(state, collectionId, ids, file, opts, browsing ? { matches: 'so_matches' } : undefined)
     : null;
-  const lead = !layout && preset.layout === 'featured' && !here.term && here.page === 1 && ids.length ? ids[0] : undefined;
+  const lead = !layout && preset.layout === 'featured' && isIndexArchive(here) && here.page === 1 && ids.length ? ids[0] : undefined;
   const rest = layout ? [] : lead ? ids.slice(1) : ids;
   const body: string[] = [];
   if (lead) body.push(`\t\t${card(lead, true, 0)}`);
@@ -328,7 +341,7 @@ export function generateArchive(state: ProjectState, collectionId: string, route
     const numbers = links
       .map((n) => {
         if (n === null) return `\t\t\t\t<li aria-hidden="true">…</li>`;
-        const to = series.find((p) => sameTerm(p.term, here.term) && p.page === n)!.route;
+        const to = series.find((p) => sameArchiveSeries(p, here) && p.page === n)!.route;
         // Wording that leaves the number out still names each link apart.
         const name = words.archivePage.includes('{page}') ? fill(words.archivePage, { page: n }) : `${words.archivePage} ${n}`;
         return `\t\t\t\t<li><a href=${href(to)} aria-label={${js(name)}}${n === here.page ? ' aria-current="page"' : ''}>${n}</a></li>`;
@@ -363,15 +376,17 @@ export function generateArchive(state: ProjectState, collectionId: string, route
 
   // What it says when it is found or shared, as a page does: its title and description, its sharing tags, its own
   // address and, once the site has a public URL, the site's structured data with its trail from Home.
-  // A linked collection's index names its versions in other languages, the first page of each: a later page or a
+  // A linked collection's index names its versions in other languages, the first page of each, and so does the first
+  // page of an author's archive, naming the author's in the other versions that have one (#4333): a later page or a
   // term's archive lists other entries than any page of another version would.
-  const first = !here.term && here.page === 1 && !!translationGroup(collection.settings);
-  const versions = first ? (collectionVersionsOf(state)[`collection:${collectionId}`] ?? []) : [];
+  const versionKey = archiveVersionKey(here);
+  const first = !!versionKey && !!translationGroup(collection.settings);
+  const versions = versionKey && first ? (collectionVersionsOf(state)[versionKey] ?? []) : [];
   const head = seoHead(state, archiveMetadata(state, here), { article: false, alternates: versions.map((v) => v.language) });
-  if (first) head.push(...collectionAlternateTags(state, `collection:${collectionId}`));
+  if (versionKey && first) head.push(...collectionAlternateTags(state, versionKey));
   // A collection's index has a Markdown copy beside it for AI agents, while the site writes them (see generator/llms.ts).
   if (
-    !here.term &&
+    isIndexArchive(here) &&
     here.page === 1 &&
     hasMarkdownMirror(state, { kind: 'archive', collectionId, page: here.page, pages: here.pages, route })
   )
@@ -384,9 +399,11 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   if (here.prev) head.push(`\t<link rel="prev" href=${href(here.prev)} />`);
   if (here.next) head.push(`\t<link rel="next" href=${href(here.next)} />`);
 
+  // An author's archive introduces the author under its heading: portrait, role, bio and profile links (#4333).
+  const author = here.authorId ? authorIntro(state, here.authorId, uses) : [];
   const imports = [
     `\timport { resolve } from '$app/paths';`,
-    ...(uses.has('image') || uses.has('photo') || uses.has('postPhoto')
+    ...(uses.has('image') || uses.has('photo') || uses.has('postPhoto') || uses.has('avatar')
       ? [`\timport SoImage from ${js(relImport(file, `${RUNTIME_DIR}/Image.svelte`))};`]
       : []),
     ...(uses.has('body') ? [`\timport SoRichText from ${js(relImport(file, `${RUNTIME_DIR}/RichText.svelte`))};`] : []),
@@ -407,16 +424,17 @@ export function generateArchive(state: ProjectState, collectionId: string, route
   const script = [imports.join('\n'), browsing ? `\tconst so_address = browseAddress();` : '', crumbs?.script ?? '', layout?.script ?? '']
     .filter(Boolean)
     .join('\n\n');
-  if (here.term) uses.add('eyebrow');
+  if (here.term || here.authorId) uses.add('eyebrow');
   if (index) uses.add('trail');
   if (here.page > 1) uses.add('count');
   // While a later page lists matches from the whole collection, which page this is says nothing about them.
   if (here.page > 1 && browsing) uses.add('browseCount');
   const intro = [
-    here.term
-      ? `\t\t\t<p class="so-archive__eyebrow">${index ? `<a href=${href(index.route)}>{${js(archiveWords(state, index).heading)}}</a><span aria-hidden="true">/</span>` : ''}{${js(here.term.taxonomy === 'tags' ? words.archiveTag : here.term.taxonomy === 'categories' ? words.archiveCategory : groupingName(collection, here.term.taxonomy))}}</p>`
+    here.term || here.authorId
+      ? `\t\t\t<p class="so-archive__eyebrow">${index ? `<a href=${href(index.route)}>{${js(archiveWords(state, index).heading)}}</a><span aria-hidden="true">/</span>` : ''}{${js(here.authorId ? words.archiveAuthor : here.term!.taxonomy === 'tags' ? words.archiveTag : here.term!.taxonomy === 'categories' ? words.archiveCategory : groupingName(collection, here.term!.taxonomy))}}</p>`
       : '',
     `\t\t\t<h1 class="so-archive__heading">{${js(heading)}}</h1>`,
+    ...author,
     here.page > 1 ? `\t\t\t<p class="so-archive__count">{${js(fill(words.archivePageOf, { page: here.page, count: here.pages }))}}</p>` : ''
   ].filter(Boolean);
   const header = `\t\t<header class="so-archive__header">\n${intro.join('\n')}\n\t\t</header>`;
@@ -573,6 +591,12 @@ function browseResults(
 /** The parts of an archive page that not every one has, each with rules of its own. */
 type ArchivePart =
   | 'eyebrow'
+  | 'author'
+  | 'about'
+  | 'avatar'
+  | 'role'
+  | 'bio'
+  | 'links'
   | 'trail'
   | 'count'
   | 'browseCount'
@@ -671,6 +695,50 @@ line-height: var(--so-text-h1-line-height, 1.1);
 font-weight: var(--so-text-h1-weight, 600);
 letter-spacing: var(--so-text-h1-tracking, normal);
 text-transform: var(--so-text-h1-transform, none);`
+  ],
+  [
+    // An author's introduction (#4333): the portrait beside the words, each as wide as the reading measure allows.
+    [['.so-archive__author', 'author']],
+    `display: flex;
+flex-wrap: wrap;
+align-items: flex-start;
+gap: var(--so-space-md, 1rem) var(--so-space-lg, 1.5rem);
+max-inline-size: 48rem;`
+  ],
+  [
+    [['.so-archive__author :global(.so-archive__avatar)', 'avatar']],
+    `flex: none;
+inline-size: 6rem;
+block-size: 6rem;
+object-fit: cover;
+border-radius: 50%;`
+  ],
+  [
+    [['.so-archive__about', 'about']],
+    `display: flex;
+flex: 1 1 16rem;
+flex-direction: column;
+gap: var(--so-space-xs, 0.5rem);`
+  ],
+  [[['.so-archive__role', 'role']], `font-weight: 600;`],
+  [[['.so-archive__bio', 'bio']], `white-space: pre-line;`],
+  [
+    [['.so-archive__links', 'links']],
+    `display: flex;
+flex-wrap: wrap;
+gap: var(--so-space-xs, 0.5rem) var(--so-space-md, 1rem);
+margin: 0;
+padding: 0;
+list-style: none;`
+  ],
+  [
+    // Each profile link at least 44px tall to hit.
+    [['.so-archive__links a', 'links']],
+    `display: inline-flex;
+align-items: center;
+min-height: 2.75rem;
+color: inherit;
+text-underline-offset: 0.2em;`
   ],
   [
     [
@@ -984,6 +1052,77 @@ color: var(--so-color-background, #fff);`
  * picture shapes it crops to other than the cards' own, and a page showing whole posts takes an entry page's rules for
  * their text.
  */
+/** The addresses an author's profile links to: their own website, then their profiles elsewhere, each once. */
+function authorLinks(author: AuthorProfile): string[] {
+  const out: string[] = [];
+  for (const raw of [author.url, ...(Array.isArray(author.sameAs) ? author.sameAs : [])]) {
+    const checked = typeof raw === 'string' ? checkProfileUrl(raw) : undefined;
+    if (checked?.ok && checked.value && !out.includes(checked.value)) out.push(checked.value);
+  }
+  return out;
+}
+
+/** What a profile link says: the site it goes to, without its `www.` ("bsky.app", "example.com"). */
+function linkHost(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '') || url;
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * The markup that introduces author `authorId` under their archive's heading (#4333): their portrait when it is a
+ * picture in the library, their role, their bio (a paragraph for each run of text between blank lines) and their
+ * profile links. Nothing for an author the directory no longer has, or one with none of these. `uses` learns which
+ * parts it holds, so the page is styled for those alone.
+ */
+function authorIntro(state: ProjectState, authorId: string, uses: Set<ArchivePart>): string[] {
+  const authors = projectAuthors(state);
+  const author = Object.hasOwn(authors, authorId) ? authors[authorId] : undefined;
+  if (!author) return [];
+  const asset =
+    typeof author.avatar === 'string' && Object.hasOwn(state.assets?.assets ?? {}, author.avatar)
+      ? state.assets.assets[author.avatar]
+      : undefined;
+  // The name beside it says whose it is: the portrait is decorative.
+  const image = asset?.kind === 'image' ? resolveImage({ assetId: asset.id, alt: '', decorative: true }, { state }) : null;
+  const role = typeof author.role === 'string' ? author.role.trim() : '';
+  const bio =
+    typeof author.bio === 'string'
+      ? author.bio
+          .split(/\n\s*\n/)
+          .map((p) => p.trim())
+          .filter(Boolean)
+      : [];
+  const links = authorLinks(author);
+  if (!image && !role && !bio.length && !links.length) return [];
+  uses.add('author');
+  const text: string[] = [];
+  if (role) {
+    uses.add('role');
+    text.push(`\t\t\t\t\t<p class="so-archive__role">{${js(role)}}</p>`);
+  }
+  if (bio.length) {
+    uses.add('bio');
+    for (const p of bio) text.push(`\t\t\t\t\t<p class="so-archive__bio">{${js(p)}}</p>`);
+  }
+  if (links.length) {
+    uses.add('links');
+    text.push(
+      `\t\t\t\t\t<ul class="so-archive__links">${links.map((url) => `<li><a href={${js(url)}} rel="me">{${js(linkHost(url))}}</a></li>`).join('')}</ul>`
+    );
+  }
+  if (image) uses.add('avatar');
+  if (text.length) uses.add('about');
+  return [
+    `\t\t\t<div class="so-archive__author">`,
+    ...(image ? [`\t\t\t\t<SoImage image={${js(image)}} sizes="6rem" eager class="so-archive__avatar" />`] : []),
+    ...(text.length ? [`\t\t\t\t<div class="so-archive__about">`, ...text, `\t\t\t\t</div>`] : []),
+    `\t\t\t</div>`
+  ];
+}
+
 function archiveStyle(uses: ReadonlySet<ArchivePart>, shapes: ReadonlySet<ArchiveImageShape>): string {
   const indent = (text: string) => text.replace(/^/gm, '\t');
   const rules = ARCHIVE_RULES.flatMap(([selectors, declarations, media]) => {

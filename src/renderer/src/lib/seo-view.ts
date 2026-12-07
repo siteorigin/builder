@@ -106,13 +106,14 @@ const archivesByState = new WeakMap<ProjectState, ArchivePage[]>();
 
 /**
  * The first page of every archive series the website publishes (each collection's index, each term's archive), in the website's order, worked out once per saved state: drafts are left out as the website leaves them out.
+ * An author's archive (#4333) says what its author's profile says, which the view has no settings for, and is not listed.
  */
 function publishedArchives(state: ProjectState): ArchivePage[] {
   let found = archivesByState.get(state);
   if (!found) {
     try {
       // Read as the overview and the audit read it: a record too damaged to read (a page with no address) never hides the rest.
-      found = archivePages(publishedState(readableState(state))).filter((p) => p.page === 1);
+      found = archivePages(publishedState(readableState(state))).filter((p) => p.page === 1 && !p.authorId);
     } catch {
       // A project too damaged to work out its archives (written by hand) lists its pages and entries still.
       found = [];

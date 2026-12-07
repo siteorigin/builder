@@ -132,7 +132,7 @@ describe("a collection's own groupings", () => {
 
   it('keep their folders for the collection, leave other addresses under it free, and keep working when it moves', () => {
     const s = exported(run(guide(), { type: 'collection.update', collectionId: 'routes', pageSize: 2 } as EditOperation));
-    expect(archiveFolders(s.collections.routes.settings)).toEqual(['page', 'category', 'tag', 'massif', 'region']);
+    expect(archiveFolders(s.collections.routes.settings)).toEqual(['page', 'category', 'tag', 'author', 'massif', 'region']);
     expect(() =>
       run(s, { type: 'page.create', pageId: 'pg_m', title: 'Massif', route: '/routes/massif/valais/' } as EditOperation)
     ).toThrow(/archive pages/);
@@ -227,7 +227,7 @@ describe("a collection's own groupings", () => {
 
   it('count a hand-edited grouping with a reserved ID as damaged', () => {
     const s = structuredClone(guide());
-    for (const id of ['page', 'category', 'tag']) {
+    for (const id of ['page', 'category', 'tag', 'author']) {
       const bad = structuredClone(s);
       (bad.collections.routes.settings.taxonomies as Record<string, unknown>)[id] = { label: 'X', terms: {} };
       expect(
@@ -241,7 +241,7 @@ describe("a collection's own groupings", () => {
   it('refuse a grouping ID whose folder the archive pages already use, or a new grouping over addresses something else has', () => {
     const s = guide();
     const taxonomies = (extra: Record<string, unknown>) => ({ ...structuredClone(s.collections.routes.settings.taxonomies), ...extra });
-    for (const id of ['page', 'category', 'tag'])
+    for (const id of ['page', 'category', 'tag', 'author'])
       expect(() =>
         run(s, { type: 'collection.update', collectionId: 'routes', taxonomies: taxonomies({ [id]: { label: 'X' } }) } as EditOperation)
       ).toThrow(new RegExp(`"${id}" can't be a grouping ID`));
@@ -249,6 +249,7 @@ describe("a collection's own groupings", () => {
     expect(taxonomyIdFor('Page', [])).toBe('page-2');
     expect(taxonomyIdFor('Category', ['category-2'])).toBe('category-3');
     expect(taxonomyIdFor('Tag', [])).toBe('tag-2');
+    expect(taxonomyIdFor('Author', [])).toBe('author-2');
     expect(taxonomyIdFor('Massif', [])).toBe('massif');
     const withPage = run(s, { type: 'page.create', pageId: 'pg_alps', title: 'Alps', route: '/routes/range/alps/' } as EditOperation);
     expect(() =>

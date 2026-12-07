@@ -109,11 +109,20 @@ export interface EffectiveSeo {
 }
 
 /**
- * One page of a collection's index or of a category's or tag's archive (shared/archives.ts), at its address. It is no
- * document of its own: what it says comes from its collection, its category or tag and the site, and nothing in the editor resolves or audits
+ * One page of a collection's index or of a category's, tag's or author's archive (shared/archives.ts), at its address. It is no
+ * document of its own: what it says comes from its collection, its category or tag, its author and the site, and nothing in the editor resolves or audits
  * it as a page or an entry. The generator writes its `<head>` and structured data from it (generator/seo-metadata.ts).
  */
-export type ArchiveSubject = { kind: 'archive'; collectionId: string; term?: ArchiveTerm; page: number; pages: number; route: string };
+export type ArchiveSubject = {
+  kind: 'archive';
+  collectionId: string;
+  term?: ArchiveTerm;
+  /** The author whose archive it is (#4333); absent on an index and a term's archive. */
+  authorId?: string;
+  page: number;
+  pages: number;
+  route: string;
+};
 
 /** What an archive page says about itself, as EffectiveSeo says it of a page or an entry. */
 export type ArchiveSeo = Omit<EffectiveSeo, 'subject'> & { subject: ArchiveSubject };

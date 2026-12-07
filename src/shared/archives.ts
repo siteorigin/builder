@@ -4,7 +4,8 @@
  * Each collection has an index at its own address (`/blog/`, then `/blog/page/2/`, `/blog/page/3/`...) and, unless it
  * says otherwise, each term of its groupings with a published entry has an archive (`/blog/category/news/`, then
  * `/blog/category/news/page/2/`...; `/blog/tag/nitrogen/`...; `/routes/massif/valais/` for a grouping of its own, in
- * a folder named after it). They are static pages the generator writes from these lists: nothing is looked up
+ * a folder named after it), and each author of the site's directory credited on a published entry has one too
+ * (`/blog/author/ana/`, #4333). They are static pages the generator writes from these lists: nothing is looked up
  * in the visitor's browser. Which pages exist is decided here, once, so every file, Previous/Next link and sitemap
  * line agrees about it.
  */
@@ -15,10 +16,12 @@ import { isLinkedFileKind } from './document-files';
 import { isShopifyConnection } from './shopify/connection';
 import {
   ARCHIVE_FOLDERS,
+  AUTHOR_ARCHIVE_FOLDER,
   archivePageSize,
   findEntry,
   groupingFolder,
   hasArchivePages,
+  hasAuthorArchives,
   hasTermArchives,
   isArchiveGrouping,
   isDraftEntry,
@@ -27,7 +30,8 @@ import {
 } from './collections';
 import { hasTerm } from './entry-feed';
 import { archiveEntries } from './archive-sort';
-import { validateRoute } from './routes';
+import { validateRoute, validateSegment } from './routes';
+import { entryAuthorIds, projectAuthors } from './authors';
 import { collectionLanguage } from './languages';
 import { visitorTextFor } from './visitor-text';
 import { siteDescriptionIn, siteNameIn } from './site-text';
@@ -48,11 +52,41 @@ export interface ArchiveTerm {
 export const sameTerm = (a: ArchiveTerm | undefined, b: ArchiveTerm | undefined): boolean =>
   a && b ? a.taxonomy === b.taxonomy && a.id === b.id : !a && !b;
 
-/** One page of a collection's index or of one of its terms' archives. */
-export interface ArchivePage {
-  collectionId: string;
-  /** The term the page lists; absent on the collection's index. */
+/**
+ * Which of a collection's archives a page is of: its index (neither), one term's (`term`) or one author's (`authorId`,
+ * an author of the site's directory, #4333). Never both.
+ */
+export interface ArchiveSeries {
   term?: ArchiveTerm;
+  authorId?: string;
+}
+
+/** Whether an archive page is of the collection's index: of no term and no author. */
+export const isIndexArchive = (archive: ArchiveSeries): boolean => !archive.term && !archive.authorId;
+
+/**
+ * What an archive page is a version of in another language (#4333): the first page of a collection's index is the
+ * collection's (`collection:<id>`), the first page of an author's archive the author's in that collection
+ * (`author:<collection ID>:<author ID>`). Later pages and terms' archives are none: they list other entries than any
+ * page of another version would.
+ */
+export function archiveVersionKey(archive: Pick<ArchivePage, 'collectionId' | 'term' | 'authorId' | 'page'>): string | undefined {
+  if (archive.page !== 1) return undefined;
+  if (isIndexArchive(archive)) return `collection:${archive.collectionId}`;
+  return archive.authorId ? `author:${archive.collectionId}:${archive.authorId}` : undefined;
+}
+
+/** Whether two archive pages are of the same series of one collection: its index, one term's or one author's. */
+export const sameArchiveSeries = (a: ArchiveSeries, b: ArchiveSeries): boolean =>
+  a.authorId || b.authorId ? a.authorId === b.authorId : sameTerm(a.term, b.term);
+
+/** One page of a collection's index or of one of its terms' or authors' archives. */
+export interface ArchivePage extends ArchiveSeries {
+  collectionId: string;
+  /** The term the page lists; absent on the collection's index and an author's archive. */
+  term?: ArchiveTerm;
+  /** The author of the site's directory whose entries the page lists (#4333); absent on the index and a term's archive. */
+  authorId?: string;
   /** Its number in its series, from 1. */
   page: number;
   /** How many pages its series has. */
@@ -71,14 +105,32 @@ export function archiveRoute(prefix: string, term: ArchiveTerm | undefined, n: n
   return n <= 1 ? first : `${first}page/${n}/`;
 }
 
+/** The address of page `n` of the archive of the author whose slug is `slug`, in a collection at `prefix` (#4333). */
+export function authorArchiveRoute(prefix: string, slug: string, n: number): string {
+  const first = `${prefix}${AUTHOR_ARCHIVE_FOLDER}/${slug}/`;
+  return n <= 1 ? first : `${first}page/${n}/`;
+}
+
+/** The slug and page number an address of an author's archive under `prefix` names (`author/ana/page/2/`), or null for any other. */
+export function authorArchiveTail(prefix: string, route: string): { slug: string; page: number } | null {
+  if (!route.toLowerCase().startsWith(prefix.toLowerCase())) return null;
+  // A later page as the archive numbers one: from 2, written without leading zeros, and a number it can reach.
+  const m = /^author\/([^/]+)\/(?:page\/([2-9]|[1-9]\d{1,8})\/)?$/.exec(route.slice(prefix.length).toLowerCase());
+  return m && !validateSegment(m[1]) ? { slug: m[1], page: m[2] ? Number(m[2]) : 1 } : null;
+}
+
 /**
  * The path after the collection's prefix in a possible generated archive address, for a collection with these archive
- * `folders` (archiveFolders of its settings; the built-in ones unless given).
+ * `folders` (archiveFolders of its settings; the built-in ones unless given). An author's slug may be in any script
+ * an address part can be (`author/ана/`), as validateSegment has it.
  */
 export function archivePathTail(prefix: string, route: string, folders: readonly string[] = ARCHIVE_FOLDERS): string | null {
   if (!route.toLowerCase().startsWith(prefix.toLowerCase())) return null;
   const tail = route.slice(prefix.length).toLowerCase();
   if (/^(?:page\/\d+\/)?$/.test(tail)) return route.slice(prefix.length);
+  // An author's, read one way whatever script its slug is in.
+  if (tail.startsWith(`${AUTHOR_ARCHIVE_FOLDER}/`))
+    return folders.includes(AUTHOR_ARCHIVE_FOLDER) && authorArchiveTail(prefix, route) ? route.slice(prefix.length) : null;
   const m = /^([a-z0-9-]+)\/[a-z0-9-]+\/(?:page\/\d+\/)?$/.exec(tail);
   return m && m[1] !== 'page' && folders.includes(m[1]) ? route.slice(prefix.length) : null;
 }
@@ -119,8 +171,11 @@ export const groupingName = (collection: Collection | undefined, taxonomy: strin
 
 /**
  * Every archive page of the site, collections by ID, each one's index first, then its categories, its tags and its
- * other groupings' terms (archiveGroupings), each in the order they are offered. A collection's index always has its first page, even with nothing to list yet;
- * a term's archive exists only while it has a published entry. An archive page never takes an address something the website
+ * other groupings' terms (archiveGroupings), each in the order they are offered, then its authors' by ID (#4333). A
+ * collection's index always has its first page, even with nothing to list yet; a term's archive exists only while it
+ * has a published entry, and an author's only while the author is in the site's directory, with a slug an address can
+ * have, and a published entry of the collection credits them (a name written out in a byline has none). An entry
+ * crediting several authors is listed in each one's archive, once. An archive page never takes an address something the website
  * has holds (a page, an entry, an old address kept working, another collection's own address, another archive page,
  * as a project made before archives or edited by hand may have): its series stops before it, so no Previous or Next
  * link leads somewhere else. A draft holds nothing here: the website leaves it out, and its archive page shows there.
@@ -167,34 +222,53 @@ export function archivePages(state: ProjectState): ArchivePage[] {
       continue;
     const size = archivePageSize(collection.settings);
     const all = archiveEntries(state, collection);
-    const series = (term: ArchiveTerm | undefined, entries: EntryDoc[]) => {
+    const series = (which: ArchiveSeries, at: (n: number) => string, entries: EntryDoc[]) => {
       const wanted = Math.max(1, Math.ceil(entries.length / size));
       // The series ends before the first address something else holds.
       let pages = 0;
       const free = (route: string) =>
         !held.has(route.toLowerCase()) && (!indexes.has(route.toLowerCase()) || route.toLowerCase() === prefix.toLowerCase());
-      while (pages < wanted && free(archiveRoute(prefix, term, pages + 1))) pages++;
+      while (pages < wanted && free(at(pages + 1))) pages++;
       for (let n = 1; n <= pages; n++) {
-        const route = archiveRoute(prefix, term, n);
+        const route = at(n);
         held.add(route.toLowerCase());
         out.push({
           collectionId: id,
-          ...(term ? { term } : {}),
+          ...(which.term ? { term: which.term } : {}),
+          ...(which.authorId ? { authorId: which.authorId } : {}),
           page: n,
           pages,
           route,
-          ...(n > 1 ? { prev: archiveRoute(prefix, term, n - 1) } : {}),
-          ...(n < pages ? { next: archiveRoute(prefix, term, n + 1) } : {}),
+          ...(n > 1 ? { prev: at(n - 1) } : {}),
+          ...(n < pages ? { next: at(n + 1) } : {}),
           entryIds: entries.slice((n - 1) * size, n * size).map((e) => e.id)
         });
       }
     };
-    series(undefined, all);
-    if (!hasTermArchives(collection.settings)) continue;
-    for (const taxonomy of archiveGroupings(collection)) {
-      for (const { id: term } of archiveTerms(collection, taxonomy)) {
-        const listed = all.filter((e) => hasTerm(e, taxonomy, term));
-        if (listed.length) series({ taxonomy, id: term }, listed);
+    series({}, (n) => archiveRoute(prefix, undefined, n), all);
+    if (hasTermArchives(collection.settings))
+      for (const taxonomy of archiveGroupings(collection)) {
+        for (const { id: term } of archiveTerms(collection, taxonomy)) {
+          const listed = all.filter((e) => hasTerm(e, taxonomy, term));
+          const which = { taxonomy, id: term };
+          if (listed.length) series({ term: which }, (n) => archiveRoute(prefix, which, n), listed);
+        }
+      }
+    if (hasAuthorArchives(collection.settings)) {
+      // Each author's entries in the collection's order, an entry once however often its byline names them.
+      const authors = projectAuthors(state);
+      const credited = new Map<string, EntryDoc[]>();
+      for (const e of all)
+        for (const authorId of new Set(entryAuthorIds(e))) {
+          const slug: unknown = Object.hasOwn(authors, authorId) ? authors[authorId]?.slug : undefined;
+          if (typeof slug !== 'string' || validateSegment(slug)) continue;
+          const list = credited.get(authorId);
+          if (list) list.push(e);
+          else credited.set(authorId, [e]);
+        }
+      for (const authorId of [...credited.keys()].sort()) {
+        const slug = authors[authorId].slug;
+        series({ authorId }, (n) => authorArchiveRoute(prefix, slug, n), credited.get(authorId)!);
       }
     }
   }
@@ -270,21 +344,29 @@ const ownText = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : 
  * description in it too, shared/site-text.ts).
  */
 export function defaultArchiveDescription(
-  state: Pick<ProjectState, 'site' | 'pages' | 'collections'>,
+  state: Pick<ProjectState, 'site' | 'pages' | 'collections' | 'authors'>,
   collectionId: string,
-  term?: ArchiveTerm
+  term?: ArchiveTerm,
+  authorId?: string
 ): string {
   const site = state.site;
   const collection = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
   const language = collectionLanguage(state, collection?.settings);
   const words = visitorTextFor(site, language);
   const fills = { collection: ownText(collection?.settings?.name) || collectionId, site: siteNameIn(site, language) };
+  if (authorId) return fillWords(words.archiveAuthorDescription, { ...fills, author: archiveAuthorName(state, authorId) });
   if (!term) return ownText(siteDescriptionIn(site, language)) || fillWords(words.archiveDescription, fills);
   const found = collection ? archiveTerms(collection, term.taxonomy).find((t) => t.id === term.id) : undefined;
   const label = found?.label ?? term.id;
   if (term.taxonomy === 'tags') return fillWords(words.archiveTagDescription, { ...fills, tag: label });
   if (term.taxonomy === 'categories') return fillWords(words.archiveCategoryDescription, { ...fills, category: label });
   return fillWords(words.archiveTermDescription, { ...fills, term: label, grouping: groupingName(collection, term.taxonomy) });
+}
+
+/** The name an author's archive is headed with (#4333): the author's as the directory has it, else their ID. */
+export function archiveAuthorName(state: Pick<ProjectState, 'authors'>, authorId: string): string {
+  const authors = projectAuthors(state);
+  return (Object.hasOwn(authors, authorId) && ownText(authors[authorId]?.name).replace(/\s+/g, ' ')) || authorId;
 }
 
 /** Whether an archive asks search engines not to list it, by its term's own setting. An index has no such setting. */
@@ -298,14 +380,14 @@ export function archiveNoindex(state: Pick<ProjectState, 'collections'>, archive
 }
 
 /**
- * What one archive page is called and says of itself, in the site's language: its heading (the collection's name, or
- * the term's), its name in a trail (the heading, then its page number after the first), its browser title (that name
+ * What one archive page is called and says of itself, in the site's language: its heading (the collection's name, the
+ * term's or the author's), its name in a trail (the heading, then its page number after the first), its browser title (that name
  * and the site's), and its description for search engines and link previews: the collection's or the term's own,
  * else the default (defaultArchiveDescription), with where it comes from. Every page of a series says the same.
  */
 export function archiveWords(
-  state: Pick<ProjectState, 'site' | 'pages' | 'collections'>,
-  archive: Pick<ArchivePage, 'collectionId' | 'term' | 'page' | 'pages'>
+  state: Pick<ProjectState, 'site' | 'pages' | 'collections' | 'authors'>,
+  archive: Pick<ArchivePage, 'collectionId' | 'term' | 'authorId' | 'page' | 'pages'>
 ): { heading: string; name: string; title: string; description: string; descriptionSource: SeoDescriptionSource } {
   const site = state.site;
   const collection = Object.hasOwn(state.collections ?? {}, archive.collectionId) ? state.collections[archive.collectionId] : undefined;
@@ -313,21 +395,29 @@ export function archiveWords(
   const words = visitorTextFor(site, language);
   const settings = collection?.settings;
   const term = archive.term;
+  const authorId = archive.authorId;
   const found = term && collection ? archiveTerms(collection, term.taxonomy).find((t) => t.id === term.id) : undefined;
-  const heading = term ? (found?.label ?? term.id) : ownText(settings?.name) || archive.collectionId;
+  const heading = authorId
+    ? archiveAuthorName(state, authorId)
+    : term
+      ? (found?.label ?? term.id)
+      : ownText(settings?.name) || archive.collectionId;
   const name = `${heading}${archive.page > 1 ? ` – ${fillWords(words.archivePageOf, { page: archive.page, count: archive.pages })}` : ''}`;
-  const own = term
-    ? found
-      ? ownText(settings!.taxonomies[term.taxonomy].terms[found.id]?.description)
-      : ''
-    : ownText(settings?.description);
+  // An author's archive says what the default does: the author's bio is on the page itself.
+  const own = authorId
+    ? ''
+    : term
+      ? found
+        ? ownText(settings!.taxonomies[term.taxonomy].terms[found.id]?.description)
+        : ''
+      : ownText(settings?.description);
   return {
     heading,
     name,
     title: `${name} · ${siteNameIn(site, language)}`,
-    description: own || defaultArchiveDescription(state, archive.collectionId, term),
+    description: own || defaultArchiveDescription(state, archive.collectionId, term, authorId),
     // As defaultArchiveDescription chooses: an index shows the site's description when there is one.
-    descriptionSource: own ? 'own' : !term && ownText(siteDescriptionIn(site, language)) ? 'site' : 'written'
+    descriptionSource: own ? 'own' : !term && !authorId && ownText(siteDescriptionIn(site, language)) ? 'site' : 'written'
   };
 }
 
@@ -338,7 +428,7 @@ export function archiveWords(
  */
 export function collectionIndexRoutes(state: ProjectState): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const p of archivePages(state)) if (p.term === undefined && p.page === 1) out[p.collectionId] = p.route;
+  for (const p of archivePages(state)) if (isIndexArchive(p) && p.page === 1) out[p.collectionId] = p.route;
   return out;
 }
 
@@ -402,6 +492,6 @@ export function linkableIndexes(state: ProjectState): Array<{ id: string; name: 
 }
 
 /** The archive pages an export of `live` (the published project) delivers, by address and collection, for its record (#3093). */
-export function deliveredArchives(live: ProjectState): Array<{ collectionId: string; route: string }> {
-  return archivePages(live).map((p) => ({ collectionId: p.collectionId, route: p.route }));
+export function deliveredArchives(live: ProjectState): Array<{ collectionId: string; route: string; authorId?: string }> {
+  return archivePages(live).map((p) => ({ collectionId: p.collectionId, route: p.route, ...(p.authorId ? { authorId: p.authorId } : {}) }));
 }

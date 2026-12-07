@@ -1841,6 +1841,10 @@ export const DEFINE_COLLECTION_ARGS = z
     description: z.string().max(TEXT_LIMITS.pageDescription).optional().describe('Index search description; "" removes it.'),
     pageSize: z.number().int().min(1).max(100).optional().describe('Entries per page of its index and archives. Default 10.'),
     termArchives: z.boolean().optional().describe('Archive pages of its terms. Default true.'),
+    authorArchives: z
+      .boolean()
+      .optional()
+      .describe('Archive pages of its credited authors, at author/<author slug>/. Default true for editorial, false for structured.'),
     categoryDescriptions: z
       .array(z.object({ termId: z.string().min(1).max(60), description: z.string().max(TEXT_LIMITS.pageDescription) }).strict())
       .max(50)
@@ -2077,6 +2081,7 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
     description: args.description,
     pageSize: args.pageSize,
     termArchives: args.termArchives,
+    authorArchives: args.authorArchives,
     language: args.language?.trim(),
     linkTranslationTo: args.translationOf
   });

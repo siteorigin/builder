@@ -67,7 +67,7 @@ import {
   type RouteOwner
 } from '@shared/collections';
 import { isCalendarDate, todayDate } from '@shared/dates';
-import { archivePages, archivePathTail, archiveRoute, type ArchivePage } from '@shared/archives';
+import { archivePages, archivePathTail, archiveRoute, authorArchiveRoute, authorArchiveTail, type ArchivePage } from '@shared/archives';
 import { publishedArchiveAt, publishedOwnerAt } from '@shared/published';
 import { customFieldName, entryFieldLabel, entryFieldSchema, linkedTermsGrouping } from '@shared/entry-fields';
 import { cellFills, cellFitProblem, entryListField, listBindingMap } from '@shared/entry-list-binding';
@@ -77,7 +77,7 @@ import { archivePresetProblem, type ArchivePreset } from '@shared/archive-preset
 import { archiveSortOf, archiveSortProblem } from '@shared/archive-sort';
 import { checkCollectionStructuredData, isEntryStructuredType, prunedStructuredData } from '@shared/entry-structured-data';
 import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
-import { AUTHOR_ID_RE, entryCreditsProblem, storedCredits } from '@shared/authors';
+import { AUTHOR_ID_RE, entryCreditsProblem, projectAuthors, storedCredits } from '@shared/authors';
 import { addressSlug, isDeviceName, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
 import { articleOnly, isImageBlock, isRichBlock, type RichImageBlock } from '@shared/richtext';
 import { newId } from '@shared/ids';
@@ -260,7 +260,10 @@ function refuseFolderClash(state: ProjectState, route: string, collectionId: str
   const key = route.toLowerCase();
   const mine = (o: RouteOwner) =>
     ((o.kind === 'collection' || o.kind === 'entry') && o.collectionId === collectionId) ||
-    (o.kind === 'redirect' && 'archiveOf' in o && o.archiveOf === collectionId && archivePathTail(route, o.route, folders) === null);
+    (o.kind === 'redirect' &&
+      'archiveOf' in o &&
+      o.archiveOf === collectionId &&
+      (archivePathTail(route, o.route, folders) === null || authorArchiveTail(route, o.route) !== null));
   // Another collection may not sit at an archive folder itself either: its entries would be in it.
   const inFolder = (o: RouteOwner) =>
     underArchiveFolder(route, o.route, folders) ||
@@ -408,8 +411,11 @@ function releaseArchiveAddresses(
   const takes = (from: string, to: unknown) => {
     const tail = archivePathTail(prefix, from, folders);
     if (tail === null) return false;
-    if (!only) return true;
     const t = tail.toLowerCase();
+    // An author's old address leading to the author's archive at another slug (#4333) still sends visitors on: only
+    // one leading to the same author address is taken back.
+    if (authorArchiveTail(prefix, from)) return typeof to === 'string' && redirectTargetKey(to).endsWith(`/${t}`);
+    if (!only) return true;
     return only.some((f) => t.startsWith(`${f}/`)) && typeof to === 'string' && redirectTargetKey(to).endsWith(`/${t}`);
   };
   const rest = list.filter((r) => !(r?.archiveOf === collectionId && typeof r.from === 'string' && takes(r.from, r.to)));
@@ -520,21 +526,202 @@ function keepArchiveAddresses(
   const holder = routeIndex({ ...state, site: { ...state.site, redirects: list } });
   const visited = before.length ? atStart?.get() : undefined;
   for (const p of before) {
+    if (p.authorId) continue;
     const to = archiveRoute(prefix, p.term, p.page);
     if (!after.has(to.toLowerCase()) || (visited && !visited.has(archiveAddressKey(collectionId, p.route)))) continue;
     // Only an address an export delivered for this collection's archive (#3093): one it only had in the editor, before
     // the website was ever exported with it there, was never given to anyone.
     if (publishedArchiveAt(state, p.route) !== collectionId) continue;
-    if (
-      after.has(p.route.toLowerCase()) ||
-      underArchiveFolder(prefix, p.route, folders) ||
-      holder(p.route) ||
-      archiveRouteOwner(state, p.route, collectionId)
-    )
+    if (after.has(p.route.toLowerCase()) || underArchiveFolder(prefix, p.route, folders) || archiveRouteOwner(state, p.route, collectionId))
       continue;
+    if (holder(p.route)) continue;
     list.push({ from: p.route, to, archiveOf: collectionId });
   }
-  if (list.length !== keptAddresses(state).length || list.some((r, i) => r !== keptAddresses(state)[i])) setKeptAddresses(state, list);
+  // Each address an export delivered for an author's archive page (#4333) follows that author, by the author the
+  // record names, to the same page at the new address: where it is, or, while the author has no archive here (author
+  // pages off, their entries drafts), where it will be. Whoever else has the slug since is not who visitors had there,
+  // and an old address kept at the delivered one gives way.
+  const directory = projectAuthors(state);
+  const series = new Set(
+    archivePages(state)
+      .filter((p) => p.collectionId === collectionId && p.authorId)
+      .map((p) => p.authorId!)
+  );
+  const moves: SiteRedirect[] = [];
+  let destination: ReturnType<typeof routeIndex> | undefined;
+  const others = new Set(
+    archivePages(state)
+      .filter((p) => p.collectionId !== collectionId)
+      .map((p) => p.route.toLowerCase())
+  );
+  const delivered = state.published?.archiveAuthors;
+  for (const [route, authorId] of Object.entries(delivered && typeof delivered === 'object' ? delivered : {})) {
+    const at = publishedArchiveAt(state, route) === collectionId ? authorArchiveTail(from, route) : null;
+    const author = at && Object.hasOwn(directory, authorId) ? directory[authorId] : undefined;
+    if (!at || typeof author?.slug !== 'string' || validateSegment(author.slug)) continue;
+    const to = authorArchiveRoute(prefix, author.slug, at.page);
+    if (series.has(authorId) && !after.has(to.toLowerCase())) continue;
+    if (after.has(route) || underArchiveFolder(prefix, route, folders) || archiveRouteOwner(state, route, collectionId)) continue;
+    // While the author's archive was there as the batch began, only an address it began with as the collection's (its
+    // archive's, or an old one it kept), as an index's or term's: one the author stopped keeping stays gone. With no
+    // archive of theirs there (author pages off, their entries drafts) the address was waiting for it, not removed.
+    const started = visited?.has(archiveAddressKey(collectionId, authorArchiveRoute(from, author.slug, 1)));
+    if (started && !visited!.has(archiveAddressKey(collectionId, route))) continue;
+    // Never on to other content at the new address while the archive is not there: only an old address the collection
+    // keeps there leads on, to its own archive.
+    const held = after.has(to.toLowerCase()) ? undefined : (destination ??= routeIndex(state))(to, { collectionId });
+    const ownAlias = held?.kind === 'redirect' && 'archiveOf' in held && held.archiveOf === collectionId;
+    if ((held && !ownAlias) || others.has(to.toLowerCase())) continue;
+    // An old address kept there before keeps how it was sent on (temporary, a query, a section).
+    const was = list.find((r) => isKeptAlias(r) && r.archiveOf === collectionId && r.from.toLowerCase() === route);
+    const target = was ? splitRedirectTarget(was.to as string) : { query: '', hash: '' };
+    moves.push({
+      from: route,
+      to: to + target.query + target.hash,
+      archiveOf: collectionId,
+      ...(was?.temporary ? { temporary: true as const } : {})
+    });
+  }
+  const replaced = new Set(moves.map((m) => m.from));
+  const rest = list.filter((r) => !(r?.archiveOf === collectionId && typeof r.to === 'string' && replaced.has(r.from?.toLowerCase())));
+  const owner = routeIndex({ ...state, site: { ...state.site, redirects: rest } });
+  const taken = moves.filter((m) => !owner(m.from));
+  if (taken.length) {
+    const freed = new Set(taken.map((m) => m.from));
+    list.splice(
+      0,
+      list.length,
+      ...list.filter((r) => !(r?.archiveOf === collectionId && typeof r.to === 'string' && freed.has(r.from?.toLowerCase()))),
+      ...taken
+    );
+  }
+  // Old addresses that now lead round into each other (authors who swapped slugs, a move back while the archive was
+  // off) give way, an author's own address first: the archive answers there, or will.
+  const slugs = new Set(Object.values(directory).map((a) => (typeof a?.slug === 'string' ? a.slug.toLowerCase() : '')));
+  const authorsOwn = (r: KeptAlias) => r.archiveOf === collectionId && slugs.has(authorArchiveTail(prefix, r.from)?.slug ?? '');
+  const shadowed = (r: KeptAlias) => after.has(r.from.toLowerCase());
+  const unlooped = breakAliasLoops(state, list, [(r) => shadowed(r) && authorsOwn(r), shadowed, authorsOwn]);
+  if (unlooped.length !== keptAddresses(state).length || unlooped.some((r, i) => r !== keptAddresses(state)[i]))
+    setKeptAddresses(state, unlooped);
+}
+
+/** A kept old address that leads to a collection's archive (SiteRedirect.archiveOf). */
+type KeptAlias = SiteRedirect & { from: string; to: string; archiveOf: string };
+const isKeptAlias = (r: SiteRedirect | undefined): r is KeptAlias =>
+  typeof r?.archiveOf === 'string' && typeof r.to === 'string' && typeof r.from === 'string';
+
+/**
+ * `list` with no old addresses leading round into each other through one a collection keeps in its author folder
+ * (#4333), which an author's archive page may hide only until author pages are off: in each such loop the first of
+ * the collections' old addresses in it that a test of `prefer`, tried in order, picks out is dropped (else the first
+ * of them), so the loop ends where that one was. Any other loop is left as it is.
+ */
+function breakAliasLoops(state: ProjectState, list: SiteRedirect[], prefer: ReadonlyArray<(r: KeptAlias) => boolean>): SiteRedirect[] {
+  const inAuthorFolder = (r: KeptAlias) => {
+    const prefix = Object.hasOwn(state.collections, r.archiveOf) ? state.collections[r.archiveOf].settings.route : undefined;
+    return (
+      typeof prefix === 'string' &&
+      prefix !== '/' &&
+      (authorArchiveTail(prefix, r.from) !== null || authorArchiveTail(prefix, splitRedirectTarget(r.to).path) !== null)
+    );
+  };
+  const next = new Map<string, string>();
+  const ours = new Map<string, KeptAlias>();
+  for (const r of list)
+    if (typeof r?.from === 'string' && typeof r.to === 'string') {
+      next.set(r.from.toLowerCase(), splitRedirectTarget(r.to).path.toLowerCase());
+      if (isKeptAlias(r)) ours.set(r.from.toLowerCase(), r);
+    }
+  const done = new Set<string>();
+  const drop = new Set<SiteRedirect>();
+  for (const start of next.keys()) {
+    const path: string[] = [];
+    const on = new Map<string, number>();
+    let at: string | undefined = start;
+    while (at !== undefined && !done.has(at) && !on.has(at)) {
+      on.set(at, path.length);
+      path.push(at);
+      at = next.get(at);
+    }
+    for (const key of path) done.add(key);
+    if (at === undefined || !on.has(at)) continue;
+    const members = path
+      .slice(on.get(at))
+      .map((key) => ours.get(key))
+      .filter((r): r is KeptAlias => r !== undefined);
+    if (!members.some(inAuthorFolder)) continue;
+    const gone = prefer.reduce<KeptAlias | undefined>((found, test) => found ?? members.find(test), undefined) ?? members[0];
+    if (gone) drop.add(gone);
+  }
+  return drop.size ? list.filter((r) => !drop.has(r)) : list;
+}
+
+/**
+ * Keeps author `authorId`'s archive pages working at their old addresses now their slug is `now` instead of `was`
+ * (#4333), as a collection's move keeps its archive's (keepArchiveAddresses). Each address an export last delivered
+ * for one of the author's archive pages (PublishedDoc.archiveAuthors) sends visitors on to the same page at the new
+ * slug, replacing an old address kept there for whoever had it before: where the page is, or, while the author has no
+ * archive in the collection (author archives off, their entries drafts), where it will be once they do. A page number
+ * their archive no longer reaches is left. The old addresses kept for the author before are sent straight to the new
+ * one. An old address kept at one of the author's new addresses for someone who had it before stays, behind the
+ * archive page, unless it now leads round into itself (two authors who swapped slugs): then the archive has it.
+ */
+export function keepAuthorArchiveAddresses(state: ProjectState, authorId: string, was: string, now: string): void {
+  if (was.toLowerCase() === now.toLowerCase()) return;
+  const all = archivePages(state);
+  const pages = new Set(all.map((p) => p.route.toLowerCase()));
+  const prefixOf = (collectionId: string) => {
+    const c = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
+    const prefix = c?.settings.route;
+    return typeof prefix === 'string' && prefix !== '/' ? prefix : undefined;
+  };
+  const alias = (r: SiteRedirect | undefined): r is SiteRedirect & { from: string; to: string; archiveOf: string } =>
+    typeof r?.archiveOf === 'string' && typeof r.to === 'string' && typeof r.from === 'string';
+  let list = keptAddresses(state).flatMap((r): SiteRedirect[] => {
+    if (!alias(r)) return [r];
+    const prefix = prefixOf(r.archiveOf);
+    const target = splitRedirectTarget(r.to);
+    const at = prefix === undefined ? null : authorArchiveTail(prefix, target.path);
+    if (!at || at.slug !== was.toLowerCase()) return [r];
+    const to = authorArchiveRoute(prefix!, now, at.page);
+    if (to.toLowerCase() === r.from.toLowerCase()) return [];
+    return [{ ...r, to: to + target.query + target.hash }];
+  });
+  // The author's delivered addresses, and where each now leads.
+  const listed = new Set(all.filter((p) => p.authorId === authorId).map((p) => p.collectionId));
+  const moves: SiteRedirect[] = [];
+  let destination: ReturnType<typeof routeIndex> | undefined;
+  const delivered = state.published?.archiveAuthors;
+  for (const [route, id] of Object.entries(delivered && typeof delivered === 'object' ? delivered : {})) {
+    const collectionId = id === authorId ? publishedArchiveAt(state, route) : undefined;
+    const prefix = collectionId === undefined ? undefined : prefixOf(collectionId);
+    const at = prefix === undefined ? null : authorArchiveTail(prefix, route);
+    if (!at || pages.has(route)) continue;
+    const to = authorArchiveRoute(prefix!, now, at.page);
+    if (to.toLowerCase() === route || (listed.has(collectionId!) && !pages.has(to.toLowerCase()))) continue;
+    // Never on to other content at the new address while the archive is not there, as on a move
+    // (keepArchiveAddresses): only an old address the collection keeps there leads on, to its own archive.
+    if (!pages.has(to.toLowerCase())) {
+      const held = (destination ??= routeIndex(state))(to, { collectionId: collectionId! });
+      if (held && !(held.kind === 'redirect' && 'archiveOf' in held && held.archiveOf === collectionId)) continue;
+    }
+    moves.push({ from: route, to, archiveOf: collectionId! });
+  }
+  const replaced = new Set(moves.map((m) => `${m.archiveOf}\n${m.from}`));
+  list = list.filter((r) => !(alias(r) && replaced.has(`${r.archiveOf}\n${r.from.toLowerCase()}`)));
+  const owner = routeIndex({ ...state, site: { ...state.site, redirects: list } });
+  for (const m of moves) if (!owner(m.from!)) list.push(m);
+  // Old addresses that now lead round into each other (two authors who swapped slugs) give way: one an archive page
+  // has now first, since visitors never reach it while the page is there, and one at the author's new address before
+  // another.
+  const atNew = (r: KeptAlias) => {
+    const prefix = prefixOf(r.archiveOf);
+    return prefix !== undefined && authorArchiveTail(prefix, r.from)?.slug === now.toLowerCase();
+  };
+  const shadowed = (r: KeptAlias) => pages.has(r.from.toLowerCase());
+  list = breakAliasLoops(state, list, [(r) => shadowed(r) && atNew(r), shadowed, atNew]);
+  const kept = keptAddresses(state);
+  if (list.length !== kept.length || list.some((r, i) => r !== kept[i])) setKeptAddresses(state, list);
 }
 
 // ---------------------------------------------------------------------------
@@ -1023,6 +1210,7 @@ export function collectionCreate(state: ProjectState, op: Op<'collection.create'
   if (pages) settings.pages = pages;
   if (op.pageSize !== undefined) settings.pageSize = pageSizeOf(op.pageSize);
   if (op.termArchives !== undefined) settings.termArchives = op.termArchives;
+  if (op.authorArchives !== undefined) settings.authorArchives = op.authorArchives;
   if (typeof op.rss === 'boolean') settings.rss = op.rss;
   if (op.rssContent === 'full') settings.rssContent = op.rssContent;
   if (op.browse) setBrowse(settings, browseOf(settings, op.browse));
@@ -1164,6 +1352,7 @@ export function collectionUpdate(
   else if (op.archivePreset !== undefined) setArchivePreset(c, op.archivePreset);
   if (op.pageSize !== undefined) c.settings.pageSize = pageSizeOf(op.pageSize);
   if (op.termArchives !== undefined) c.settings.termArchives = op.termArchives;
+  if (op.authorArchives !== undefined) c.settings.authorArchives = op.authorArchives;
   // In or out of the site's RSS feed, or back to what its kind says.
   if (op.rss === null) delete c.settings.rss;
   else if (op.rss !== undefined) c.settings.rss = op.rss;
@@ -2726,11 +2915,12 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
     if (!archive || archive.kind !== 'collection' || (o.kind === 'entry' && o.collectionId === archive.collectionId)) continue;
     // Nor an imported alias the collection owns at an address its archive pages never have (see refuseFolderClash).
     const owner = state.collections[archive.collectionId].settings;
+    // And an author's old address the collection keeps (#4333): an archive page there takes the address from it.
     if (
       o.kind === 'redirect' &&
       'archiveOf' in o &&
       o.archiveOf === archive.collectionId &&
-      archivePathTail(owner.route!, o.route, archiveFolders(owner)) === null
+      (archivePathTail(owner.route!, o.route, archiveFolders(owner)) === null || authorArchiveTail(owner.route!, o.route) !== null)
     )
       continue;
     // A draft is left out of the website, where an archive page can show at its address instead; anything else there
@@ -2896,6 +3086,8 @@ function collectionSettingProblem(s: CollectionDoc): string | null {
     return 'its default author is not an author’s ID.';
   if (s.hasBody !== undefined && typeof s.hasBody !== 'boolean') return 'whether entries have text is not true or false.';
   if (s.rss !== undefined && typeof s.rss !== 'boolean') return 'whether its entries are in the RSS feed is not true or false.';
+  if (s.authorArchives !== undefined && typeof s.authorArchives !== 'boolean')
+    return 'whether its authors have archive pages is not true or false.';
   if (s.rssContent !== undefined && !RSS_CONTENTS.includes(s.rssContent))
     return `what its RSS feed items carry is not ${RSS_CONTENTS.join(' or ')}.`;
   const p = s.pages as Partial<CollectionPages> | undefined;

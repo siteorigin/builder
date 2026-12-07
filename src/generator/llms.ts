@@ -13,7 +13,7 @@
  * folder of a host, or opened from disk).
  */
 import { siteNoindex, type ArchiveSubject, type EffectiveSeo, type SeoSubject } from '@shared/seo';
-import { archivePages, archiveWords, hasArchiveLayout } from '@shared/archives';
+import { archivePages, archiveWords, hasArchiveLayout, isIndexArchive } from '@shared/archives';
 import type { PageDoc, ProjectState } from '@shared/types';
 import { agentDiscovery, LLMS_FULL_FILE, markdownMirrorRoute, oneLine } from '@shared/llms';
 import { publicUrl } from '@shared/public-url';
@@ -39,7 +39,7 @@ export const subjectKey = (s: ListedSubject) =>
     ? `page\n${s.pageId}`
     : s.kind === 'entry'
       ? `entry\n${s.collectionId}\n${s.entryId}`
-      : `archive\n${s.collectionId}${s.term || s.page > 1 ? `\n${s.term?.taxonomy}\n${s.term?.id}\n${s.page}` : ''}`;
+      : `archive\n${s.collectionId}${s.term || s.page > 1 ? `\n${s.term?.taxonomy}\n${s.term?.id}\n${s.page}` : ''}${s.authorId ? `\nauthor\n${s.authorId}` : ''}`;
 
 /** A document agents are told of: what its page says of itself, and where it is. */
 type ListedDocument = Omit<EffectiveSeo, 'subject'> & { subject: ListedSubject };
@@ -66,7 +66,7 @@ function listingOf(state: ProjectState): Listing {
       .filter((d) => d.visibility.llms);
     // A published collection's index is a page of the website too: it sits after the pages, before the entries.
     const indexes = archivePages(state)
-      .filter((a) => !a.term && a.page === 1)
+      .filter((a) => isIndexArchive(a) && a.page === 1)
       .map((a) => archiveMetadata(state, a))
       .filter((d) => d.visibility.llms);
     const lastPage = listed.findLastIndex((d) => d.subject.kind === 'page');

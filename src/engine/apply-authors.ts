@@ -8,6 +8,7 @@ import type { Op } from '@shared/ops';
 import { authorWithSlug, freeAuthorSlug, newAuthorId, projectAuthors, withAuthors } from '@shared/authors';
 import { checkProfileUrl } from '@shared/site-identity';
 import type { OpResult } from './apply-types';
+import { keepAuthorArchiveAddresses } from './collections';
 import { own } from './apply-helpers';
 import { fail } from './tree';
 
@@ -29,8 +30,11 @@ export function authorOp(state: ProjectState, op: Op<'author.create' | 'author.u
     case 'author.update': {
       const { type: _type, authorId, ...fields } = op;
       if (Object.values(fields).every((v) => v === undefined)) fail('author.update needs a field to change.');
-      authors[authorId] = withFields(state, authors, found(authors, authorId), fields);
+      const was = found(authors, authorId);
+      authors[authorId] = withFields(state, authors, was, fields);
       withAuthors(state, authors);
+      // A new slug moves the author's archive pages (#4333): the addresses an export delivered keep working.
+      if (fields.slug !== undefined) keepAuthorArchiveAddresses(state, authorId, was.slug, authors[authorId].slug);
       return {};
     }
     case 'author.remove':

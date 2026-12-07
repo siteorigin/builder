@@ -19,6 +19,7 @@ import {
 import { RSS_HREF } from '@shared/rss-files';
 import { keptOwnerAt } from '@shared/published';
 import { isArchiveAddressOf, type EntryAddress } from './collections';
+import { authorArchiveTail } from '@shared/archives';
 import { fail } from './tree';
 import type { OpResult } from './apply-types';
 import { dropAddress, keptPublishedAt, own, redirectIndex } from './apply-helpers';
@@ -121,10 +122,18 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
   const page = Object.values(state.pages).find((p) => p.route.toLowerCase() === from.toLowerCase());
   if (page) fail(`${from} is the address of the page “${page.title}”. Move the page first, or choose another address.`);
   const owner = collectionRouteOwner(state, from);
-  // Imported category aliases within their own archive folder can use paths the collection never generates.
+  // Imported category aliases within their own archive folder can use paths the collection never generates, and an
+  // imported author's old address can sit in its author folder (#4333): an author's archive there takes it back.
+  const ownPrefix = owner?.kind === 'collection' ? state.collections[owner.collectionId]?.settings.route : undefined;
   const ownedAlias =
-    owner?.kind === 'collection' && owner.collectionId === op.archiveOf && !isArchiveAddressOf(state.collections[owner.collectionId], from);
+    owner?.kind === 'collection' &&
+    owner.collectionId === op.archiveOf &&
+    (!isArchiveAddressOf(state.collections[owner.collectionId], from) ||
+      (typeof ownPrefix === 'string' && authorArchiveTail(ownPrefix, from) !== null));
   if (owner && !ownedAlias) fail(`${from} is the address of ${owner.label}. Choose another address.`);
+  // One in the author folder leads out of it, never on to another author's address, so no chain of them can loop
+  // once the collection's author pages are off.
+  const authorAlias = owner?.kind === 'collection' && typeof ownPrefix === 'string' && authorArchiveTail(ownPrefix, from) !== null;
   const asset = libraryFileAt(state, from);
   if (asset) fail(`${from} is the address of “${asset.name}” in Assets. Choose another address.`);
   if (redirectIndex(state, from) >= 0 || keptPublishedAt(state, from))
@@ -138,6 +147,12 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
     const c = own(state.collections, op.archiveOf) ?? fail('The collection whose archive the old address leads to does not exist.');
     if (target.to === undefined || !isArchiveAddressOf(c, splitRedirectTarget(target.to).path))
       fail(`${target.to ?? 'That'} is not an address of the ${c.settings.name} collection's archive pages.`);
+    if (
+      authorAlias &&
+      typeof c.settings.route === 'string' &&
+      authorArchiveTail(c.settings.route, splitRedirectTarget(target.to).path) !== null
+    )
+      fail(`${from} can lead to the ${c.settings.name} collection's index or a category's or tag's archive, not an author's.`);
     archiveOf = { archiveOf: c.settings.id };
   }
   const temporary = op.temporary ? { temporary: true as const } : {};
@@ -191,6 +206,16 @@ export function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, e
   ) {
     fail(`${was.from} is inside the collection's archive folders. Choose an address in that archive, or remove the redirect.`);
   }
+  // One in the author folder leads out of it, as redirect.add has it (#4333).
+  const ownPrefix = ownFolder ? state.collections[owner.collectionId].settings.route : undefined;
+  if (
+    typeof ownPrefix === 'string' &&
+    target.to !== undefined &&
+    (was.to === undefined || redirectTargetKey(target.to) !== redirectTargetKey(was.to)) &&
+    authorArchiveTail(ownPrefix, was.from) !== null &&
+    authorArchiveTail(ownPrefix, splitRedirectTarget(target.to).path) !== null
+  )
+    fail(`${was.from} can lead to the collection's index or a category's or tag's archive, not an author's.`);
   const sameArchivePage = target.to !== undefined && was.to !== undefined && redirectTargetKey(target.to) === redirectTargetKey(was.to);
   const archiveOf =
     was.archiveOf !== undefined && target.to !== undefined && (sameArchivePage || ownFolder) ? { archiveOf: was.archiveOf } : {};

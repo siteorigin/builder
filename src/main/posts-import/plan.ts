@@ -40,7 +40,7 @@ import {
   underArchiveFolder,
   type RouteOwner
 } from '@shared/collections';
-import { archivePathTail, archiveRoute, collectionIndexRoutes } from '@shared/archives';
+import { archivePathTail, archiveRoute, authorArchiveTail, collectionIndexRoutes } from '@shared/archives';
 import { hasTerm, publishedEntries } from '@shared/entry-feed';
 import { isCalendarDate, todayDate } from '@shared/dates';
 import { addressSlug, normalizeRoute, numberedSlug, slugify, validateRoute, validateSegment, isFileAddress } from '@shared/routes';
@@ -2141,7 +2141,12 @@ export function planPostImport(
       if (lower(to) === k) return null;
       // The collection's own index, which the import makes there or which is there already.
       if (tax && k === lower(route).replace(/\/?$/, '/')) return lose(`it is the address of the ${name} collection`);
-      const reserved = underArchiveFolder(route, from, folders) && archivePathTail(route, from, folders) !== null;
+      // An author's old archive address can stay in the collection's own author folder (#4333): an author's archive
+      // there, once one is, takes the address from it.
+      const reserved =
+        underArchiveFolder(route, from, folders) &&
+        archivePathTail(route, from, folders) !== null &&
+        !(!tax && authorArchiveTail(route, from));
       const holder = taken.get(k) ?? archiveRouteOwner(state, from, collectionId);
       if (!holder && reserved) return lose(`it is the address of the ${name} collection's archive pages`);
       if (holder) return lose(heldBy(holder));
