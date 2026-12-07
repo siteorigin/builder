@@ -33,7 +33,7 @@ const NOT_CONTENT = [
 /** Its search settings that are not words: whether it is listed, and the address search engines are told it has. */
 const NOT_CONTENT_SEO = ['noindex', 'searchHidden', 'canonical'];
 /** An element's look, lock state and name in Layers, which one version may change without the words it shows changing. */
-const NOT_CONTENT_NODE = ['name', 'locked', 'styles', 'overrides', 'itemOverrides', 'appear'];
+const NOT_CONTENT_NODE = ['name', 'locked', 'styles', 'startStyles', 'overrides', 'itemOverrides', 'appear'];
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 

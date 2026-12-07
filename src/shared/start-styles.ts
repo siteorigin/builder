@@ -1,0 +1,83 @@
+/**
+ * An element's style changes, told apart from the styles it arrived with (#4172). A basic element from Insert, and
+ * theme content as placed, keep a copy of their first styles in `startStyles`; `styles` stays every rule in effect.
+ * A change is a rule set, changed or taken away since: one equal to its starting value is none.
+ */
+import { canonicalStyleValue } from './styles';
+import type { GraphNode, ResponsiveStyles, StyleScopeKey, StyleValue } from './types';
+
+/** One rule: the size-and-state key it is stored under, and its property. */
+export interface StyleRule {
+  key: StyleScopeKey;
+  prop: string;
+}
+
+const same = (a: StyleValue | undefined, b: StyleValue | undefined) =>
+  a === b || (a !== undefined && b !== undefined && JSON.stringify(canonicalStyleValue(a)) === JSON.stringify(canonicalStyleValue(b)));
+
+const own = (rs: ResponsiveStyles | undefined, key: string, prop: string): StyleValue | undefined => {
+  const sc = rs && Object.hasOwn(rs, key) ? rs[key as StyleScopeKey] : undefined;
+  return sc && typeof sc === 'object' && Object.hasOwn(sc, prop) ? sc[prop] : undefined;
+};
+
+/** Whether the rule at `key` and `prop` differs from how the element started: set, changed or taken away. */
+export function styleRuleChanged(styles: ResponsiveStyles | undefined, start: ResponsiveStyles | undefined, key: string, prop: string) {
+  return !same(own(styles, key, prop), own(start, key, prop));
+}
+
+/** Every rule changed since the element started, in the order `styles` then `start` hold them. */
+export function styleChanges(styles: ResponsiveStyles | undefined, start: ResponsiveStyles | undefined): StyleRule[] {
+  const out: StyleRule[] = [];
+  const seen = new Set<string>();
+  for (const rs of [styles, start])
+    for (const [key, sc] of Object.entries(rs ?? {}))
+      for (const prop of Object.keys(sc ?? {})) {
+        const id = `${key}\u0000${prop}`;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        if (styleRuleChanged(styles, start, key, prop)) out.push({ key: key as StyleScopeKey, prop });
+      }
+  return out;
+}
+
+/**
+ * The changed rules as styles: each changed rule's value now, or `null` where a starting rule was taken away. Keyed
+ * as `styles` is, so anything that counts or marks rules by size and state reads it in place of the stored styles.
+ */
+export function changedStyles(
+  styles: ResponsiveStyles | undefined,
+  start: ResponsiveStyles | undefined
+): Partial<Record<StyleScopeKey, Record<string, StyleValue | null>>> | undefined {
+  if (!start) return styles;
+  const out: Partial<Record<StyleScopeKey, Record<string, StyleValue | null>>> = {};
+  for (const { key, prop } of styleChanges(styles, start)) (out[key] ??= {})[prop] = own(styles, key, prop) ?? null;
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** How many rules changed since the element started. */
+export function countStyleChanges(styles: ResponsiveStyles | undefined, start: ResponsiveStyles | undefined): number {
+  return styleChanges(styles, start).length;
+}
+
+/** A node's starting styles, if it keeps any. */
+export function startStylesOf(node: GraphNode | undefined): ResponsiveStyles | undefined {
+  return node && 'startStyles' in node ? node.startStyles : undefined;
+}
+
+/**
+ * Marks `node`'s styles as the ones it starts with, as a copy of their own: a node with no styles keeps none. A
+ * placement is styled by its design and its overrides, a loop and a slot outlet by nothing, so none of them keeps any.
+ */
+export function withStartStyles<N extends GraphNode>(node: N): N {
+  if (node.kind === 'instance' || node.kind === 'repeat' || node.kind === 'slot') return node;
+  const styles = node.styles;
+  if (styles && Object.values(styles).some((sc) => sc && Object.keys(sc).length)) node.startStyles = structuredClone(styles);
+  else delete node.startStyles;
+  return node;
+}
+
+/** Marks every node of a tree as starting with the styles it has (see withStartStyles). */
+export function withStartTree<T extends { nodes: Record<string, GraphNode> }>(tree: T): T {
+  for (const n of Object.values(tree.nodes)) withStartStyles(n);
+  return tree;
+}

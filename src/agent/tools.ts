@@ -1377,7 +1377,7 @@ function offeredOperations(
       t === 'page.create'
         ? OPERATION_SCHEMAS[t].omit({ pageId: true, liveAddress: true })
         : t === 'node.insert'
-          ? OPERATION_SCHEMAS[t].omit({ newNodeId: true, samplePrices: true })
+          ? OPERATION_SCHEMAS[t].omit({ newNodeId: true, startStyles: true, samplePrices: true })
           : t === 'instance.setProp'
             ? OPERATION_SCHEMAS[t].omit({ samplePrices: true })
             : t === 'node.duplicate'
@@ -4621,6 +4621,9 @@ async function runTool(
       // Node IDs too: the result of each node.insert names the node it made.
       if (ops.some((o) => o.type === 'node.insert' && o.newNodeId !== undefined))
         return toolError('INVALID_ARGUMENT', 'node.insert does not take a newNodeId.');
+      // Styles set with node.setStyle are the model's own changes, never part of how an element starts (#4172).
+      if (ops.some((o) => o.type === 'node.insert' && o.startStyles !== undefined))
+        return toolError('INVALID_ARGUMENT', 'node.insert does not take startStyles: set styles with node.setStyle.');
       // Sample prices are named through upsert_page_with_sections alone (#3961).
       if (ops.some((o) => (o.type === 'node.insert' || o.type === 'instance.setProp') && o.samplePrices !== undefined))
         return toolError(
@@ -5676,6 +5679,8 @@ async function runEditLayout(
   // As apply_operations holds them: the app allocates node IDs, a copy goes right after its original, and a swap keeps every piece of content.
   if (ops.some((o) => o.type === 'node.insert' && o.newNodeId !== undefined))
     return toolError('INVALID_ARGUMENT', 'node.insert does not take a newNodeId.');
+  if (ops.some((o) => o.type === 'node.insert' && o.startStyles !== undefined))
+    return toolError('INVALID_ARGUMENT', 'node.insert does not take startStyles: set styles with node.setStyle.');
   if (ops.some((o) => (o.type === 'node.insert' || o.type === 'instance.setProp') && o.samplePrices !== undefined))
     return toolError('INVALID_ARGUMENT', 'Operations do not take samplePrices.');
   if (ops.some((o) => o.type === 'node.duplicate' && o.index !== undefined))

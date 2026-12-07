@@ -1187,6 +1187,12 @@ export const OPERATION_SCHEMAS = {
       .regex(/^n_[a-z0-9]{4,32}$/)
       .optional()
       .describe('Internal: lets one batch insert a node and fill it. Not offered to the model.'),
+    startStyles: z
+      .record(z.string(), z.record(z.string(), STYLE_VALUE))
+      .optional()
+      .describe(
+        "Internal: a basic element's styles beyond its own as Insert makes it (a column layout's grid and cells), by size and state, part of how it starts rather than changes. Not offered to the model."
+      ),
     samplePrices: SAMPLE_PRICES_ARG,
     owner,
     parentId: z

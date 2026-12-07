@@ -439,12 +439,15 @@ export function tokenReplace(state: ProjectState, fromId: string, toId: string):
       site.kind === 'style' && site.property && Object.hasOwn(STYLE_PROP_MAP, site.property)
         ? STYLE_PROP_MAP[site.property].containerTokens
         : undefined;
-    if (only && to.group === 'container' && !only.includes(to.id))
+    if (only && to.group === 'container' && !only.includes(to.id)) {
+      // A starting style the element no longer shows keeps its own: a reset brings back what it started with.
+      if (site.start) return;
       fail(
         `"${to.label}" is a page width, and ${STYLE_PROP_MAP[site.property!].label} uses "${from.label}" in ${site.label}: padding of that size would push the page sideways. Replace it with another spacing size or the page gutter.`
       );
+    }
     site.replace({ token: to.id });
-    replaced++;
+    if (!site.start) replaced++;
   });
   assertNoTokenCycles(state);
   return { replaced };

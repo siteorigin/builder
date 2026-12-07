@@ -587,6 +587,7 @@ export function DefinitionNodeInspector({
             <StyleControls
               styles={changed}
               inherited={original}
+              start={original ? undefined : node.startStyles}
               designSizesWin
               stored={node.styles}
               tokens={tokens}
@@ -639,7 +640,7 @@ export function DefinitionNodeInspector({
                         forLabel(state, resetWords('Clear styles', states), refTo(owner, node.id))
                       )
               }
-              resetLabel={original ? 'Restore original design' : 'Clear styles on this element'}
+              resetLabel={original ? 'Restore original design' : node.startStyles ? undefined : 'Clear styles on this element'}
             />
           )}
         </Section>

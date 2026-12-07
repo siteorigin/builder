@@ -17,6 +17,7 @@ import type {
 import { conditionRef, isEntryBinding } from '@shared/types';
 import { collectionHasBody, collectionKind } from '@shared/collections';
 import { newId } from '@shared/ids';
+import { withStartTree } from '@shared/start-styles';
 import { entryLayoutFor, catalogueComponent, getTheme } from '@catalogue/index';
 import { placeTree } from './theme-content';
 import { declaredTokens } from './tokens';
@@ -41,7 +42,8 @@ export function themeArticleTemplate(state: ProjectState): NodeTree {
   // Placed as any theme content is: new IDs, and the components it places installed from the theme that ships it.
   const tree = placeTree(state, source.pack, source.layout.tree, { siteName: state.site.name }, `Collection layout ${source.layout.name}`);
   for (const n of Object.values(tree.nodes)) if (n.styles) n.styles = keptStyles(n.styles, tokens);
-  return tree;
+  // What a new collection's layout starts as is no change of the author's (#4172).
+  return withStartTree(tree);
 }
 
 /** Styles without the values that name a site style the site lacks (a theme pack's template written for others). */

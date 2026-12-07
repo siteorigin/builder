@@ -2640,6 +2640,14 @@ interface StyleContext {
   groupOf: ReadonlyMap<string, string>;
 }
 
+/** Whether a node's starting styles are rules a reset can bring back: sets of rules by size and state, on a node styled itself. */
+function startStylesShape(n: GraphNode): boolean {
+  if (n.kind === 'instance' || n.kind === 'repeat' || n.kind === 'slot') return false;
+  const rs = (n as { startStyles?: unknown }).startStyles;
+  const plain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+  return plain(rs) && Object.entries(rs).every(([key, sc]) => parseStyleScopeKey(key) !== null && plain(sc));
+}
+
 /**
  * A check of style rules, adding what it finds to `out`. `design`: the managed design whose own node the rules belong
  * to, whose site style properties they may follow (see styleBindingProblem); without it no rule may follow one.
@@ -2930,6 +2938,16 @@ function nodeStructure(
         owner,
         nodeId: n.id,
         site: `${n.id}|styles`
+      });
+    // What an element started with (#4172) is kept for its reset: a placement, a list and a slot start with no styles.
+    if (Object.hasOwn(n, 'startStyles') && !startStylesShape(n))
+      out.push({
+        severity: 'error',
+        code: 'START_STYLES_INVALID',
+        message: `${label}: ${nodeLabel(n)} keeps the styles it started with in a form a reset can't bring back. Remove its "startStyles".`,
+        owner,
+        nodeId: n.id,
+        site: `${n.id}|startStyles`
       });
     if (n.kind === 'slot' && !def)
       out.push({

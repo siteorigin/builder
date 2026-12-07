@@ -736,6 +736,13 @@ interface NodeBase {
   name?: string;
   styles?: ResponsiveStyles;
   /**
+   * The styles the element arrived with (#4172): a basic element's starting look from Insert, or theme content's
+   * as placed. Editor only: the site renders `styles` alone, which still holds every rule in effect. Only where
+   * `styles` differs from these is an author's change, which a reset takes back to these. Absent: every rule in
+   * `styles` is a change.
+   */
+  startStyles?: ResponsiveStyles;
+  /**
    * Render only when the bound value is truthy (non-empty string, true, non-empty list, link with target), or,
    * for a comparison, when the bound value equals (`eq`) or differs from (`ne`) the given literal.
    */
