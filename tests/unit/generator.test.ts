@@ -1077,6 +1077,116 @@ describe('SEO and performance', () => {
     ]);
   });
 
+  // Issue #4220: Foundation's Section is code, so the walk outward stops at its slot, but an image's own pixel bound
+  // caps it wherever it sits.
+  it("keeps an image's own pixel bound in a code Section's slot, where the layout around it cannot be read", () => {
+    const s = fresh();
+    const owner = { kind: 'page' as const, id: s.site.homePageId };
+    const section = addToHome(s, 'layout.section');
+    expect(s.components[section.definitionId].kind).toBe('code');
+    let r = applyOperations(s, [
+      {
+        type: 'asset.add',
+        asset: {
+          id: 'a_tall',
+          name: 'Tall',
+          file: 'static/assets/tall-1a2b3c4d.jpg',
+          mime: 'image/jpeg',
+          bytes: 10,
+          width: 1024,
+          height: 1280,
+          hash: 'h',
+          kind: 'image',
+          createdAt: 'now',
+          variants: [320, 640, 1024].map((w) => ({ width: w, file: `static/assets/tall-1a2b3c4d-${w}w.jpg` }))
+        }
+      },
+      { type: 'node.insert', owner, parentId: section.id, slot: 'content', primitive: 'image' }
+    ]);
+    const image = r.results[1].nodeId as string;
+    r = applyOperations(r.state, [
+      { type: 'node.setContent', owner, nodeId: image, field: 'image', value: { assetId: 'a_tall', alt: '' } }
+    ]);
+    const sizesOf = (styles: StyleProps, range: 'base' | 'desktop' = 'base') => {
+      home(r.state).nodes[image].styles = { [range]: styles };
+      const tag = generateProject(r.state)
+        .get('src/routes/+page.svelte')!
+        .match(/<SoImage [^\n]*tall-1a2b3c4d[^\n]*/)![0];
+      return tag.match(/ sizes="([^"]*)"/)?.[1] ?? null;
+    };
+    // Reading width, a token: never wider than 720px.
+    expect(sizesOf({ maxWidth: { token: 'container.reading' } } as StyleProps)).toBe('720px');
+    expect(sizesOf({ width: '400px' })).toBe('400px');
+    // Cropped to a wider shape than the 4:5 picture, it needs the width the crop scales it to.
+    expect(sizesOf({ maxWidth: '720px', aspectRatio: '1/2' })).toBe('1152px');
+    // With no bound of its own, the runtime default, as before.
+    expect(sizesOf({})).toBe(null);
+    expect(sizesOf({ maxWidth: '50%' })).toBe(null);
+    // A bound for desktops only leaves smaller screens unknown.
+    expect(sizesOf({ maxWidth: '720px' }, 'desktop')).toBe(null);
+    // Growing from its width, it can leave that width behind.
+    expect(sizesOf({ width: '400px', flexGrow: 1 })).toBe(null);
+    // Laid out in a row by the placement, a cropped picture stretches to the row's height, which is not known.
+    const placed = home(r.state).nodes[section.id] as InstanceNode;
+    placed.overrides = { container: { base: { layout: 'row' } } };
+    expect(sizesOf({ maxWidth: '720px' })).toBe(null);
+    expect(sizesOf({ maxWidth: '720px', objectFit: 'contain' })).toBe('720px');
+    // Values saved with spaces around them read as the stylesheet writes them.
+    placed.overrides = { container: { base: { layout: ' row ' } } } as never;
+    expect(sizesOf({ maxWidth: '720px', objectFit: ' cover ' } as never)).toBe(null);
+    // A grid can stretch it to a row height of its own too.
+    placed.overrides = { container: { base: { layout: 'grid', columns: 2, gridAutoRows: '1200px', align: 'stretch' } } };
+    expect(sizesOf({ maxWidth: '720px' })).toBe(null);
+    // So can custom CSS, or styles for a container width range, on the Container.
+    placed.overrides = { container: { base: { customCss: 'flex-direction: row' } } };
+    expect(sizesOf({ maxWidth: '720px' })).toBe(null);
+    placed.overrides = { container: { 'cq-wide': { customCss: 'flex-direction: row' } } } as never;
+    expect(sizesOf({ maxWidth: '720px' })).toBe(null);
+    // A column, said outright, is still the Section's own; growing in it is not read.
+    placed.overrides = { container: { base: { layout: 'stack', maxWidth: '900px' } } };
+    expect(sizesOf({ maxWidth: '720px' })).toBe('720px');
+    expect(sizesOf({ maxWidth: '720px', flexGrow: 1 })).toBe(null);
+    delete placed.overrides;
+    // Inside a wrapper in the slot, the wrapper is the parent the walk reads.
+    const page = home(r.state);
+    page.nodes.n_wrap = { id: 'n_wrap', kind: 'element', tag: 'div', children: [image], styles: { base: { layout: 'row' } } };
+    placed.slots = { ...placed.slots, content: ['n_wrap'] };
+    expect(sizesOf({ maxWidth: '720px' })).toBe(null);
+    page.nodes.n_wrap.styles = { base: { customCss: 'display: flex' } };
+    expect(sizesOf({ maxWidth: '720px' })).toBe(null);
+    // Scaled, by the wrapper or by itself, the picture shows wider than its cap.
+    page.nodes.n_wrap.styles = { base: { customCss: 'transform: scale(2)' } };
+    expect(sizesOf({ maxWidth: '720px', objectFit: 'contain' })).toBe(null);
+    page.nodes.n_wrap.styles = {};
+    expect(sizesOf({ maxWidth: '720px', scale: 2 })).toBe(null);
+    page.nodes.n_wrap.styles = { base: { customCss: 'opacity: 0.9' } };
+    expect(sizesOf({ maxWidth: '720px' })).toBe('720px');
+    // Flow is a block, which never stretches the image either.
+    page.nodes.n_wrap.styles = { base: { layout: 'block' } };
+    expect(sizesOf({ maxWidth: '720px' })).toBe('720px');
+    // A wrapper wider than the screen can hold the image wider than the screen: the cap holds at every size.
+    page.nodes.n_wrap.styles = { base: { width: '1100px' } };
+    expect(sizesOf({ maxWidth: '1000px' })).toBe('1000px');
+    // A viewport width of its own is the screen's wherever it sits.
+    expect(sizesOf({ width: '25vw', maxWidth: '1000px' })).toBe('(min-width: 1024px) 1000px, (min-width: 768px) 25vw, 25vw');
+    // A picture of unknown shape (one a collection binds, say) may need any width to fill a box of another shape.
+    const tall = r.state.assets.assets.a_tall;
+    const [w, h] = [tall.width, tall.height];
+    delete tall.width;
+    delete tall.height;
+    expect(sizesOf({ maxWidth: '720px' })).toBe('720px');
+    expect(sizesOf({ maxWidth: '720px', aspectRatio: '1/1' })).toBe(null);
+    expect(sizesOf({ maxWidth: '720px', height: '400px' })).toBe(null);
+    expect(sizesOf({ maxWidth: '720px', aspectRatio: '1/1', objectFit: 'contain' })).toBe('720px');
+    Object.assign(tall, { width: w, height: h });
+    // Any other code component's styles may resize what its slot holds: the default, as before.
+    const split = addToHome(r.state, 'layout.split');
+    expect(r.state.components[split.definitionId].kind).toBe('code');
+    placed.slots = { ...placed.slots, content: [] };
+    split.slots = { ...split.slots, primary: [image] };
+    expect(sizesOf({ maxWidth: '720px' })).toBe(null);
+  });
+
   it('passes the header logo its small copies, so its sizes hint can pick one', () => {
     const { s } = manualGrid(fresh());
     const header = Object.values(s.site.shell.header.nodes).find((n) => n.kind === 'instance') as InstanceNode;
