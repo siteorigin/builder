@@ -439,7 +439,20 @@ export interface PostSummary {
  */
 export function postSummaries(state: ProjectState, collection: Collection, ids: readonly string[]): Map<string, PostSummary> {
   const out = new Map<string, PostSummary>();
-  if (collectionKind(collection.settings) !== 'structured') return out;
+  const summary = postSummarizer(state, collection);
+  for (const id of ids) {
+    const s = summary(id);
+    if (s) out.set(id, s);
+  }
+  return out;
+}
+
+/**
+ * postSummaries for one entry at a time, as a list asks for the rows it draws: the collection's rules are read once,
+ * and each entry's facts only when it is asked for.
+ */
+export function postSummarizer(state: ProjectState, collection: Collection): (id: string) => PostSummary | undefined {
+  if (collectionKind(collection.settings) !== 'structured') return () => undefined;
   const { settings } = collection;
   const read =
     settings.cardFields === undefined
@@ -451,14 +464,14 @@ export function postSummaries(state: ProjectState, collection: Collection, ids: 
           }
         }
       : collection;
-  for (const id of ids) {
+  return (id) => {
     const entry = Object.hasOwn(collection.entries, id) ? collection.entries[id] : undefined;
-    if (!entry || typeof entry !== 'object') continue;
+    if (!entry || typeof entry !== 'object') return undefined;
     const facts = recordFacts(state, read, entry);
-    if (facts.length)
-      out.set(id, { text: facts.map((f) => f.value).join(' · '), spoken: facts.map((f) => `${f.label}: ${f.value}`).join(', ') });
-  }
-  return out;
+    return facts.length
+      ? { text: facts.map((f) => f.value).join(' · '), spoken: facts.map((f) => `${f.label}: ${f.value}`).join(', ') }
+      : undefined;
+  };
 }
 
 /**
