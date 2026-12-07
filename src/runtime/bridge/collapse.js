@@ -136,6 +136,8 @@ function sharesContext(r, el) {
   if (s.contentVisibility && s.contentVisibility !== 'visible') return false;
   if (s.columnCount !== 'auto' || s.columnWidth !== 'auto' || s.columnSpan === 'all') return false;
   if (s.alignContent && s.alignContent !== 'normal') return false;
+  // Margin trimming takes its children's margins away at its edges, though their computed margins still say them.
+  if (s.marginTrim && s.marginTrim !== 'none') return false;
   return s.writingMode === 'horizontal-tb';
 }
 
@@ -255,6 +257,11 @@ function selfCollapses(r, el, depth = 0) {
   if (!autoHeight(r, el) && px(s.height) > 0) return false;
   const flow = flowOf(r, el);
   if (!flow || !flow.every((f) => f.kind === 'block' && selfCollapses(r, f.node, depth + 1))) return false;
+  // A custom element may draw from a shadow tree the page keeps closed: what it holds cannot be read.
+  if (LOCAL_NAME.call(el).includes('-')) {
+    r.unknown = true;
+    return false;
+  }
   // An empty box still sits where the margins before it end, so whatever it draws (an outline, a shadow, a box placed
   // inside it) moves with them: the walk says nothing past one.
   const paints = (s.outlineStyle !== 'none' && px(s.outlineWidth) > 0) || (s.boxShadow && s.boxShadow !== 'none') || flow.placed;

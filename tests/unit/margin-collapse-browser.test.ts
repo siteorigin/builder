@@ -120,6 +120,12 @@ describe.skipIf(!browserInstalled)('vertical margins that collapse into a larger
     expect(await parent('overflow:hidden')).toBeNull();
     expect(await parent('display:flow-root')).toBeNull();
     expect(await parent('contain:layout')).toBeNull();
+    // Margin trimming takes the child's margin away, though its computed margin still says 12px.
+    expect(
+      await read(
+        `<main style="display:flow-root"><section id="sel" style="margin-top:12px;margin-trim:block-start"><h2 style="margin-top:40px">x</h2></section></main>`
+      )
+    ).toBeNull();
     expect(await read(`<section style="margin-top:48px">Text first<div id="sel" style="margin-top:12px">x</div></section>`)).toBeNull();
     // A clearfix's generated box at the start of its parent.
     expect(
@@ -321,6 +327,13 @@ describe.skipIf(!browserInstalled)('vertical margins that collapse into a larger
     // An empty divider drawn by its outline or shadow.
     expect(await between('', 'outline:2px solid red')).toBeNull();
     expect(await between('', 'box-shadow:0 0 0 2px red')).toBeNull();
+    // An empty custom element, which may draw from a closed shadow tree.
+    expect(
+      await read(`<main style="display:flow-root">
+        <div id="sel" style="height:20px;margin-bottom:12px">A</div>
+        <x-badge style="display:block;position:relative"></x-badge>
+        <div style="height:20px;margin-top:40px">B</div></main>`)
+    ).toBeNull();
     // An empty box that draws nothing passes the walk on.
     expect((await between(''))?.bottom).toMatchObject({ px: 40, relation: 'below' });
   });
