@@ -198,6 +198,21 @@ describe('the application menu (#810)', () => {
     }
   });
 
+  it('offers a new project from a WordPress site only while no project is open (#4201)', () => {
+    for (const p of PLATFORMS) {
+      const a = actions();
+      const find = (state: { projectOpen: boolean; remoteActive?: boolean }) =>
+        (
+          appMenuTemplate(p, { ...state, developer: false }, a).find((m) => m.label === 'File')!.submenu as MenuItemConstructorOptions[]
+        ).find((i) => i.id === 'start-from-wordpress');
+      expect(find({ projectOpen: false }), p).toMatchObject({ label: 'New Project from WordPress Site…', enabled: true });
+      click(find({ projectOpen: false }));
+      expect(a.command).toHaveBeenCalledWith('start-from-wordpress');
+      expect(find({ projectOpen: true })?.enabled, p).toBe(false);
+      expect(find({ projectOpen: false, remoteActive: true })?.enabled, p).toBe(false);
+    }
+  });
+
   it('offers Reload and the developer tools only to developers', () => {
     const dev = ['reload', 'forceReload', 'toggleDevTools'];
     for (const p of PLATFORMS) {
