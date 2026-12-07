@@ -4,7 +4,16 @@
  * it, keeps what is folded under it with it.
  */
 import { describe, expect, it } from 'vitest';
-import { ancestorsOf, blockOf, dropOn, movesWithHint, moved, outline, stepped, visiblePages } from '../../src/renderer/src/lib/page-outline';
+import {
+  ancestorsOf,
+  blockOf,
+  dropOn,
+  movesWithHint,
+  moved,
+  outline,
+  stepped,
+  visiblePages
+} from '../../src/renderer/src/lib/page-outline';
 
 const routes: Record<string, string> = {
   home: '/',

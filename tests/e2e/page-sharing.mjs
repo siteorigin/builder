@@ -380,7 +380,9 @@ await win.keyboard.press('Enter');
 await eventually(() => assert.equal(pageFile(kitchens).seo.socialImage, undefined, 'the page’s own image is gone from its file'));
 await eventually(async () => assert.equal(await imageName().innerText(), 'Studio table', 'Kitchens now shows the site’s image'));
 await loaded(cardImage(), /studio/);
-await eventually(async () => assert.equal(await focusedLabel(), 'Choose for this page…', 'focus lands on the chooser when the button goes'));
+await eventually(async () =>
+  assert.equal(await focusedLabel(), 'Choose for this page…', 'focus lands on the chooser when the button goes')
+);
 assert.equal(pageFile(about).seo.socialImage, sampleAsset('bedroom'), 'About keeps Bedroom');
 assert.equal(siteFile().socialImage, sampleAsset('studio'), 'the site keeps its image');
 const undone = await win.evaluate(() => window.builder.project.undo());

@@ -1290,7 +1290,10 @@ const FINDING_FIELDS: Partial<Record<SeoOverviewProblem, FindingField>> = {
 };
 
 /** A document's findings in full sentences, the ones that count in search results first, each with the field that fixes it. */
-function docFindings(r: SeoOverviewRow, noun: { one: string; many: string }): Array<{ tone: 'warn' | 'note'; label: string; field?: FindingField }> {
+function docFindings(
+  r: SeoOverviewRow,
+  noun: { one: string; many: string }
+): Array<{ tone: 'warn' | 'note'; label: string; field?: FindingField }> {
   // Amber only for what counts in search results now: anything a document search engines can't list would need is a
   // note, Home hidden aside, which is the problem itself.
   const tone = (p: SeoOverviewProblem) => (p === 'home-hidden' ? 'warn' : !r.listed || !WARNING_PROBLEMS.has(p) ? 'note' : 'warn');

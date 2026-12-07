@@ -922,7 +922,7 @@ export class PreviewCheck {
     if (this.shared && (showing?.beyond || (showing?.pages ?? state.site.pageOrder).some((id) => live(id) && !pages.includes(id))))
       unchecked.push({
         status: 'unverified',
-        text: "Some pages that show this change were not checked in the preview."
+        text: 'Some pages that show this change were not checked in the preview.'
       });
     // Each collection whose entry layout changed and still has entry pages, by its own name, in the Pages panel's
     // order: the page of its first published entry is measured, by its address (#2738), and the others are said to be

@@ -48,7 +48,8 @@ export function CanonicalUrlField({
     const c = checkCanonicalUrl(draft);
     typedTo.current?.(d && c.ok ? c.url : undefined);
   }, []);
-  const info = 'If this content is also at another address, enter the one search engines should list. Naming another address also leaves this out of the sitemap and the files for AI agents.';
+  const info =
+    'If this content is also at another address, enter the one search engines should list. Naming another address also leaves this out of the sitemap and the files for AI agents.';
   // What is wrong with the saved value describes the field only while it shows that value.
   const stored = !problem && value && !dirty ? canonicalProblem(value) : null;
   const error = problem && (

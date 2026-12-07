@@ -415,7 +415,12 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
             {/* Its first action, in the form's place while its own form shows; beside another collection's. */}
             {!adding && newButton(firstEntryLabel(collection))}
             {needsFields && !adding && (
-              <button type="button" className="btn" data-testid="entry-list-add-fields" onClick={() => void openSaved().then((ok) => ok && setSchema(true))}>
+              <button
+                type="button"
+                className="btn"
+                data-testid="entry-list-add-fields"
+                onClick={() => void openSaved().then((ok) => ok && setSchema(true))}
+              >
                 <Settings2 aria-hidden="true" /> Add fields
               </button>
             )}

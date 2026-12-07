@@ -31,7 +31,7 @@ function expectLinked(g: SeoGraph) {
 }
 
 describe('buildSeoGraph WebPage url (#4108)', () => {
-  it('names the canonical URL when it names another address, and the page\'s own address otherwise', () => {
+  it("names the canonical URL when it names another address, and the page's own address otherwise", () => {
     const { state, home } = seoSite();
     const own = node(graphOf(state, { kind: 'page', pageId: home })!, 'https://example.com/studio/#webpage');
     expect(own.url).toBe('https://example.com/studio/');

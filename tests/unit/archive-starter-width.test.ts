@@ -15,7 +15,8 @@ describe('starter index layout width', () => {
     ] as unknown as EditOperation[];
     const s = applyOperations(createStarterState('business', 'Test Studio', false), ops).state;
     const tree = s.collections.notes.settings.archiveTemplate!;
-    const node = (id: string) => tree.nodes[id] as GraphNode & { name: string; children: string[]; styles: { base: Record<string, unknown> } };
+    const node = (id: string) =>
+      tree.nodes[id] as GraphNode & { name: string; children: string[]; styles: { base: Record<string, unknown> } };
     const section = node(tree.rootIds[0]);
     expect(section.name).toBe('Entries');
     expect(section.styles.base).toMatchObject({ paddingInline: { token: 'container.gutter' } });

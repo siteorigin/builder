@@ -21,7 +21,9 @@ const setup = async () => {
   const node = Object.values(page.nodes).find((n): n is InstanceNode => n.kind === 'instance')!;
   const ref: ElementRef = { owner: { kind: 'page', id: page.id }, instancePath: [], nodeId: node.id };
   const enter = (returnSelection?: ElementRef, drop = false) => {
-    const st = drop ? { ...state, pages: { ...state.pages, [page.id]: { ...page, nodes: { ...page.nodes, [node.id]: undefined } } } } : state;
+    const st = drop
+      ? { ...state, pages: { ...state.pages, [page.id]: { ...page, nodes: { ...page.nodes, [node.id]: undefined } } } }
+      : state;
     setState({
       snapshot: { state: st, revision: 1, workspaceKey: 'w' } as unknown as ProjectSnapshot,
       pageId: page.id,

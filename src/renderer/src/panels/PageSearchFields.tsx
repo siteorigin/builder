@@ -149,11 +149,7 @@ export function PageSearchFields({
             {hostLocked ? (
               <InfoTip label="Sharing image">{imageInfo}</InfoTip>
             ) : (
-              <button
-                type="button"
-                className="link-btn"
-                onClick={() => openSiteSharing('socialImage')}
-              >
+              <button type="button" className="link-btn" onClick={() => openSiteSharing('socialImage')}>
                 {sharing.imageSource === 'none' ? 'Set a site image' : 'Change site image'}
               </button>
             )}
