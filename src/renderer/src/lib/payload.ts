@@ -75,7 +75,7 @@ export interface FrameSpacing {
 }
 
 /** How the box whose margin wins stands to the selected one: its own other side, around it, inside it, or beside it. */
-export const COLLAPSE_RELATIONS = ['self', 'parent', 'ancestor', 'child', 'descendant', 'previous', 'above', 'next', 'below'] as const;
+const COLLAPSE_RELATIONS = ['self', 'parent', 'ancestor', 'child', 'descendant', 'previous', 'above', 'next', 'below'] as const;
 export type CollapseRelation = (typeof COLLAPSE_RELATIONS)[number];
 
 /**
