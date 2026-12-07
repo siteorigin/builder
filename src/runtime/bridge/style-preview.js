@@ -278,19 +278,26 @@ function settleStyle(id) {
       p.raf = requestAnimationFrame(() => settleStyle(id));
       return;
     }
-    // Read with every other pick off too: one on the same element (a max width under a width) could make the two
-    // reads agree before the save is on the page. Their elements held as well, while they are off.
-    const others = [...stylesShown.values()].filter((q) => q !== p && !q.el.disabled);
+    // Read as the page is, and again with every other pick showing at this width off: either alone can agree before
+    // the save is on the page (a max width over a width; a parent's width under a child's full width). Their elements
+    // are held as well while they are off, each at the width it shows at.
+    const others = [...stylesShown.values()].filter((q) => q !== p && !q.el.disabled && matchMedia(q.media).matches);
     const hold = document.createElement('style');
-    hold.textContent = [p, ...others].map((q) => `${holdOf(q)} { transition: none !important; }`).join('\n');
+    hold.textContent = [p, ...others].map((q) => `@media ${q.media} { ${holdOf(q)} { transition: none !important; } }`).join('\n');
     document.head.appendChild(hold);
-    for (const q of others) q.el.disabled = true;
-    const shown = read();
-    p.el.disabled = true;
-    const own = read();
-    p.el.disabled = false;
-    for (const q of others) q.el.disabled = false;
-    const same = own.every((v, i) => v === shown[i]);
+    const agrees = () => {
+      const shown = read();
+      p.el.disabled = true;
+      const own = read();
+      p.el.disabled = false;
+      return own.every((v, i) => v === shown[i]);
+    };
+    let same = agrees();
+    if (same && others.length) {
+      for (const q of others) q.el.disabled = true;
+      same = agrees();
+      for (const q of others) q.el.disabled = false;
+    }
     // Back as they were before the hold lets go, so no transition starts from a value read without a pick.
     read();
     hold.remove();

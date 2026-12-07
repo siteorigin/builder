@@ -20,6 +20,7 @@ body{margin:0;font:16px/20px sans-serif;color:rgb(0, 0, 0)}
   <section id="root" class="so-code-root"><h1 id="h" class="hero__heading so-part--heading">Hi</h1><h2 id="marked" data-so-part="heading">Marked</h2><p id="p" class="so-part--lede" style="color: rgb(9, 9, 9)">Lede</p><a id="two" class="so-part--link so-part--linkCurrent">Here</a><a id="one" class="so-part--link">There</a><span id="slow" class="slow so-part--slow">Slow</span><span id="motion" class="so-part--motion">Motion</span><b id="both" class="so-part--both so-o-hero-root">Both</b><i id="card-a" class="so-part--card so-oi-aaaa">A</i><i id="card-b" class="so-part--card so-oi-bbbb">B</i></section>
 </div>
 <div id="outer" style="--_so-translate-y: 30px"><div id="box" class="so-n-box" data-so-ctx="page:p" data-so-node="box">Box</div></div>
+<div id="wrap" class="so-n-wrap" data-so-ctx="page:p" data-so-node="wrap"><div id="kid" class="so-n-kid" data-so-ctx="page:p" data-so-node="kid">Kid</div></div>
 <div id="item-a" class="so-n-item" data-so-ctx="page:p" data-so-node="item" data-so-items="a">A</div><div id="item-b" class="so-n-item" data-so-ctx="page:p" data-so-node="item" data-so-items="b">B</div>
 <script type="module" src="/bridge.js"></script></body></html>`;
 
@@ -209,6 +210,23 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
     await settle();
     expect(await shown()).toBe(0);
     expect(await css('box', 'width')).toBe('300px');
+  });
+
+  it('hands a pick over only once its save shows with the other picks shown too, not just without them', async () => {
+    await inFrame(`doc.getElementById('site').textContent = '.so-n-wrap{width:300px}';`);
+    // A child picked as wide as its parent is, then the parent picked wider: the child, filling it, would follow.
+    await showOwn('k', 1, 'kid', [['width', '300px']]);
+    await showOwn('w', 1, 'wrap', [['width', '400px']]);
+    await send('stylePreview', { id: 'k', seq: 1, handoff: revision + 1 });
+    await send('revision', { revision: revision + 1 });
+    await settle();
+    // The child's save is not on the page yet: it keeps its width rather than grow with the parent's pick.
+    expect(await css('kid', 'width')).toBe('300px');
+    expect(await shown()).toBe(4);
+    await inFrame(`doc.getElementById('site').textContent = '.so-n-wrap{width:300px} .so-n-kid{width:300px}';`);
+    await settle();
+    expect(await shown()).toBe(2);
+    expect(await css('kid', 'width')).toBe('300px');
   });
 
   it('starts a shift’s other axis at zero beneath every rule, as the saved stylesheet does', async () => {
@@ -403,7 +421,8 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
       [10, { ...strong, desc: part('heading'), decls: [['color', 'red']], media: WIDE, base: [['color', '0px']] }],
       [11, { ...strong, desc: part('heading'), decls: [['padding', '5px']], media: WIDE }],
       [12, { ...strong, desc: part('heading'), decls: [['color', 'red']], media: WIDE, important: 'yes' }],
-      [13, { ...strong, desc: part('heading'), decls: [['--_so-translate-x', '1px /*']], media: WIDE }]
+      [13, { ...strong, desc: part('heading'), decls: [['--_so-translate-x', '1px /*']], media: WIDE }],
+      [14, { ...strong, desc: part('heading'), decls: [['--_so-translate-x', '1px */']], media: WIDE }]
     ];
     for (const [seq, p] of rejected) {
       await send('stylePreview', { id: `x${seq}`, seq, ...(p as object) });

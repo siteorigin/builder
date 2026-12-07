@@ -171,8 +171,8 @@ interface Target {
   cls: string;
   /** The code whose own important values beat the saved rule, when the rule reaches what a code component renders. */
   code?: ReturnType<typeof codeAt>;
-  /** How the stylesheet frames the element's box, which rewrites some of its declarations (see framedDecls). */
-  frame: ReturnType<typeof ruleFrame>;
+  /** How the stylesheet frames the element's box, which rewrites an auto width (see framedDecls): read only for one. */
+  frame: () => ReturnType<typeof ruleFrame>;
 }
 
 function previewTarget(p: StylePick): Target | null {
@@ -190,7 +190,7 @@ function previewTarget(p: StylePick): Target | null {
       times: 1,
       important: false,
       cls: pageNodeClass(node.id),
-      frame: ruleFrame(p.state, undefined, node)
+      frame: () => ruleFrame(p.state, undefined, node)
     };
   }
   const partId = p.partId;
@@ -217,7 +217,7 @@ function previewTarget(p: StylePick): Target | null {
           important,
           cls: overrideClass(node.id, partId),
           code: def,
-          frame: ruleFrame(p.state, def, undefined, node, partId)
+          frame: () => ruleFrame(p.state, def, undefined, node, partId)
         }
       : null;
   }
@@ -233,7 +233,7 @@ function previewTarget(p: StylePick): Target | null {
     important,
     cls: overrideClass(node.id, partId),
     code: important ? codeAt(p.state, at) : undefined,
-    frame: ruleFrame(p.state, def, at, node, partId)
+    frame: () => ruleFrame(p.state, def, at, node, partId)
   };
 }
 
@@ -263,7 +263,8 @@ export function stylePreview(p: StylePick): StyleShow | null {
   if (wideOnlyStyle(p.property, value, true) || (fallback.length && !shift) || styleReducedMotionCss(p.property, value).length) return null;
   // As the stylesheet writes them for the element's box: a picture in a frame of its own is laid out at its content's
   // width where it would be auto (see framedDecls).
-  const decls = framedDecls(t.frame, styleToCss(p.property, value)).map(split);
+  const css = styleToCss(p.property, value);
+  const decls = (css.includes('width: auto') ? framedDecls(t.frame(), css) : css).map(split);
   const base = fallback.map(split);
   if (!decls.length || decls.length > MAX_PREVIEW_DECLS || decls.some((d) => !d) || base.some((d) => !d)) return null;
   const pairs = decls as Array<[string, string]>;
