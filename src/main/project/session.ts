@@ -904,7 +904,7 @@ export class ProjectSession extends EventEmitter {
     if (await cliChangeCutShort(dir)) throw new ProjectFormatError(CLI_CHANGE_CUT_SHORT);
     const mark = await cliJournalMark(dir);
     const read = await readProject(dir);
-    if ((await cliJournalMark(dir)) !== mark) throw new ProjectFormatError(CLI_CHANGE_DURING_READ);
+    if ((await cliJournalMark(dir)) !== mark || (await cliChangeCutShort(dir))) throw new ProjectFormatError(CLI_CHANGE_DURING_READ);
     s.state = read.state;
     s.cloudCopies = read.cloudCopies;
     if (read.cloudCopies.length) s.openNotes.push(cloudCopiesNote(read.cloudCopies.length));

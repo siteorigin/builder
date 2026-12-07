@@ -148,12 +148,21 @@ export function refuseAppPending(dir: string): void {
     );
 }
 
+/**
+ * Whether `pending` is a record with nothing left to put back: its change completed (the history has it), or every one
+ * of its files holds what it held before (a change rolled back whole by a process that had lost the lock, and so left
+ * its record). The next transaction writes its own record over it.
+ */
+async function settled(dir: string, pending: Pending): Promise<boolean> {
+  if ((await readHistory(dir)).lastTransactionId === pending.id) return true;
+  for (const f of pending.files) if (shaOf(await diskBytes(dir, f.path).catch(() => UNREADABLE)) !== f.beforeSha256) return false;
+  return true;
+}
+
 /** A change of the CLI's own that was cut short: nothing else is written until `undo --apply` has put its files back. */
 export async function refusePending(dir: string): Promise<void> {
   const pending = await readPending(dir);
-  if (!pending) return;
-  // It completed, and only its record is left: that goes, as the next transaction would remove it anyway.
-  if ((await readHistory(dir)).lastTransactionId === pending.id) return;
+  if (!pending || (await settled(dir, pending))) return;
   throw new CliError(
     'INTERRUPTED',
     'An earlier change made with the CLI was cut short. Run `siteorigin undo --apply` to put its files back first.',
@@ -213,7 +222,10 @@ async function removePending(dir: string, id: string, owned: () => Promise<boole
     if (strict) throw new CliError('LOCKED', 'Another app took the project over, so the record of the change was left.');
     return;
   }
-  const now = await readPending(dir).catch(() => null);
+  const now = await readPending(dir).catch((e: unknown) => {
+    if (strict) throw e;
+    return null;
+  });
   if (now?.id !== id) return;
   await fs.rm(journalPath(dir, PENDING_FILE), { force: true }).catch((e: unknown) => {
     if (strict) throw e;
@@ -370,8 +382,7 @@ async function restoring(dir: string, journal: readonly JournalFile[], strict: b
 export async function planUndo(dir: string): Promise<UndoPlan> {
   const pending = await readPending(dir);
   const history = await readHistory(dir);
-  if (pending && history.lastTransactionId !== pending.id)
-    return { kind: 'recover', pending, files: await restoring(dir, pending.files, false) };
+  if (pending && !(await settled(dir, pending))) return { kind: 'recover', pending, files: await restoring(dir, pending.files, false) };
   const entry = history.entries.at(-1);
   if (!entry) return { kind: 'nothing' };
   const files = await restoring(dir, entry.files, true);
@@ -432,7 +443,7 @@ export async function cliChangeCutShort(dir: string): Promise<boolean> {
     return true;
   }
   if (!pending) return false;
-  return (await readHistory(dir).catch(() => null))?.lastTransactionId !== pending.id;
+  return !(await settled(dir, pending).catch(() => false));
 }
 
 /**
@@ -440,9 +451,15 @@ export async function cliChangeCutShort(dir: string): Promise<boolean> {
  * not hold the lock of (read-only) between two of these: if they differ, a CLI change ran while it read.
  */
 export async function cliJournalMark(dir: string): Promise<string> {
+  // The folder's own time moves with every record made or removed in it, so a change that started and was put back
+  // between the two reads is seen too.
+  const folder = await fs.stat(join(dir, JOURNAL_DIR), { bigint: true }).then(
+    (st) => String(st.mtimeNs),
+    () => null
+  );
   const pending = await readPending(dir).catch(() => ({ id: '\0damaged' }));
   const history = await readHistory(dir).catch(() => ({ lastTransactionId: '\0damaged' }));
-  return JSON.stringify([pending?.id ?? null, history.lastTransactionId]);
+  return JSON.stringify([folder, pending?.id ?? null, history.lastTransactionId]);
 }
 
 /** What the app says when a CLI change ran while it read the project without its lock. */

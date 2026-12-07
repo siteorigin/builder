@@ -36,6 +36,7 @@ import {
   commit,
   JOURNAL_DIR,
   MAX_ENTRIES,
+  cliJournalMark,
   pushEntry,
   readHistory,
   recover
@@ -681,6 +682,8 @@ describe('project CLI: review fixes', () => {
   it('the app will not open, or start a preview for, a project with a CLI change cut short', async () => {
     const { dir } = project();
     const site = readFileSync(join(dir, 'siteorigin/site.json'));
+    // Written by the change: the same document, laid out differently.
+    const written = Buffer.from(JSON.stringify(JSON.parse(site.toString('utf8'))) + '\n');
     mkdirSync(join(dir, JOURNAL_DIR), { recursive: true });
     writeFileSync(
       join(dir, JOURNAL_DIR, 'pending.json'),
@@ -688,9 +691,10 @@ describe('project CLI: review fixes', () => {
         schemaVersion: 1,
         id: 'cafef00d',
         action: 'apply',
-        files: [{ path: 'siteorigin/site.json', before: site.toString('base64'), beforeSha256: sha(site), afterSha256: sha(site) }]
+        files: [{ path: 'siteorigin/site.json', before: site.toString('base64'), beforeSha256: sha(site), afterSha256: sha(written) }]
       })
     );
+    writeFileSync(join(dir, 'siteorigin/site.json'), written);
     expect(await ProjectSession.previewBeforeOpen(dir)).toMatch(/CLI/);
     await expect(ProjectSession.open(dir, 'test')).rejects.toThrow(CLI_CHANGE_CUT_SHORT);
     // Put back, it opens.
@@ -698,7 +702,39 @@ describe('project CLI: review fixes', () => {
       CLI_CHANGE_CUT_SHORT
     );
     expect((await cli(['undo', '--project', dir, '--apply'])).code).toBe(0);
+    expect(readFileSync(join(dir, 'siteorigin/site.json'))).toEqual(site);
     expect(await ProjectSession.previewBeforeOpen(dir)).toBeNull();
+  });
+
+  it('a record whose files all hold what they held before is settled: nothing waits on it', async () => {
+    const { dir } = project();
+    const site = readFileSync(join(dir, 'siteorigin/site.json'));
+    mkdirSync(join(dir, JOURNAL_DIR), { recursive: true });
+    // Left by a process that lost the lock and put its one file back.
+    writeFileSync(
+      join(dir, JOURNAL_DIR, 'pending.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'feedf00d',
+        action: 'apply',
+        files: [{ path: 'siteorigin/site.json', before: site.toString('base64'), beforeSha256: sha(site), afterSha256: sha('{}') }]
+      })
+    );
+    expect((await cli(['doctor', '--project', dir])).code).toBe(0);
+    expect(await ProjectSession.previewBeforeOpen(dir)).toBeNull();
+    expect((await cli(['undo', '--project', dir, '--json'])).env).toMatchObject({ result: { status: 'nothingToUndo' } });
+    expect((await cli(['site', 'update', '--name', 'Settled', '--project', dir, '--apply'])).code).toBe(0);
+    expect(existsSync(join(dir, JOURNAL_DIR, 'pending.json'))).toBe(false);
+  });
+
+  it('the journal mark moves when a record is made and removed again', async () => {
+    const { dir } = project();
+    mkdirSync(join(dir, JOURNAL_DIR), { recursive: true });
+    const before = await cliJournalMark(dir);
+    await new Promise((r) => setTimeout(r, 20));
+    writeFileSync(join(dir, JOURNAL_DIR, 'pending.json'), '{}');
+    rmSync(join(dir, JOURNAL_DIR, 'pending.json'));
+    expect(await cliJournalMark(dir)).not.toBe(before);
   });
 
   it('recovery lets go of its own record only, never one a later change wrote', async () => {
@@ -715,7 +751,10 @@ describe('project CLI: review fixes', () => {
     await recover(dir, record('a0a0a0a0'), async () => true);
     expect(JSON.parse(readFileSync(join(dir, JOURNAL_DIR, 'pending.json'), 'utf8')).id).toBe('b0b0b0b0');
     // Nor its own once the lock has gone; with the lock, its own it lets go of.
-    await expect(recover(dir, record('b0b0b0b0'), async () => false)).rejects.toMatchObject({ code: 'LOCKED' });
+    // Lost after the files were looked at: at the record's own cleanup.
+    let asked = 0;
+    await expect(recover(dir, record('b0b0b0b0'), async () => asked++ === 0)).rejects.toMatchObject({ code: 'LOCKED' });
+    expect(asked).toBe(2);
     expect(existsSync(join(dir, JOURNAL_DIR, 'pending.json'))).toBe(true);
     await recover(dir, record('b0b0b0b0'), async () => true);
     expect(existsSync(join(dir, JOURNAL_DIR, 'pending.json'))).toBe(false);
