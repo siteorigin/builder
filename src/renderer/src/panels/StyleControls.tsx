@@ -2930,6 +2930,9 @@ function TokenValueInput({
   // Where the caret was in the typed text when the picker opened: a style goes in there, in this field or in the chip
   // field that takes over once the text is saved with a style in it.
   const caret = useRef<{ from: number; to: number; lead: number } | null>(null);
+  // The saved value as of the latest render, for a handle kept from an earlier one.
+  const saved = useRef(field.value);
+  saved.current = field.value;
   // The chip field's code loads as soon as a field that can hand over to it shows, so a style picked into typed text
   // never finds it still loading (and the handle still pointing at this field).
   useEffect(() => {
@@ -2971,8 +2974,16 @@ function TokenValueInput({
   };
   handle.current = {
     insert: (text) => {
-      const now = input.current?.value ?? field.value;
-      const { from, to } = at();
+      // The typed field gone (its text saved, the chip field still loading): the saved text as it is now, the selection
+      // shifted by the whitespace the save trimmed.
+      const el = input.current;
+      const now = el?.value ?? saved.current;
+      let { from, to } = at();
+      if (!el && caret.current) {
+        const by = caret.current.lead - (now.length - now.trimStart().length);
+        from = Math.max(0, from - by);
+        to = Math.max(0, to - by);
+      }
       caret.current = null;
       setDraft({ text: now.slice(0, from) + text + now.slice(to), at: from + text.length });
     },

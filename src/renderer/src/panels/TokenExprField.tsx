@@ -333,7 +333,9 @@ export function TokenExprField({
     });
     view.current = v;
     if (initial) checkText(initial.text);
-    if (autoFocus || initial) v.focus();
+    // A draft handed over takes focus, unless the author has gone on to something else meanwhile.
+    const elsewhere = document.activeElement && document.activeElement !== document.body;
+    if (autoFocus || (initial && !elsewhere)) v.focus();
     // A field that goes while focused saves nothing, as a typed field: Cancel takes its draft away.
     return () => {
       destroyed.current = true;
