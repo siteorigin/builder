@@ -63,6 +63,8 @@ export interface WordPressTerm {
   /** As WordPress keeps it, percent-encoded. */
   slug: string;
   name: string;
+  /** The term ID of the category this one is under, when it is under another (#4103): a nested category's archive address names it. */
+  parent?: string;
 }
 
 export interface WordPressAuthor {

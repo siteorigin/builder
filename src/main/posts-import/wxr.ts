@@ -124,13 +124,25 @@ function wxrTerms(channel: XmlElement): WordPressTerm[] {
     name: childText(c, name)
   });
   const out: WordPressTerm[] = [];
+  // Each category's parent, by its slug as the export names it, found once every category is read (#4103).
+  const parents = new Map<WordPressTerm, string>();
   for (const c of childElements(channel)) {
-    if (c.name === 'wp:category') out.push(term(c, 'category', 'wp:category_nicename', 'wp:cat_name'));
+    if (c.name === 'wp:category') {
+      const t = term(c, 'category', 'wp:category_nicename', 'wp:cat_name');
+      const parent = childText(c, 'wp:category_parent').trim();
+      if (parent) parents.set(t, parent);
+      out.push(t);
+    }
     else if (c.name === 'wp:tag') out.push(term(c, 'post_tag', 'wp:tag_slug', 'wp:tag_name'));
     else if (c.name === 'wp:term') {
       const taxonomy = childText(c, 'wp:term_taxonomy').trim();
       if (taxonomy && taxonomy !== 'category' && taxonomy !== 'post_tag') out.push(term(c, taxonomy, 'wp:term_slug', 'wp:term_name'));
     }
+  }
+  const bySlug = new Map(out.filter((t) => t.taxonomy === 'category').map((t) => [t.slug, t.id]));
+  for (const [t, slug] of parents) {
+    const id = bySlug.get(slug);
+    if (id && id !== t.id) t.parent = id;
   }
   return out;
 }

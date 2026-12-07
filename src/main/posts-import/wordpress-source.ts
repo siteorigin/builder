@@ -41,6 +41,7 @@ import {
   importedPageId,
   overLimit,
   type KnownPosts,
+  type WordPressFolders,
   type ParsedSource,
   type ReportProgress,
   type SourcePage,
@@ -262,6 +263,8 @@ export async function wordpressSource(
     site.authors.map((a) => [a.login, (slugCounts.get(a.slug || authorSlug(a.login)) ?? 0) > 1 ? '' : a.slug || authorSlug(a.login)])
   );
   const categorySlugs = new Map(site.terms.filter((t) => t.taxonomy === 'category').map((t) => [t.id, decodeSlug(t.slug)]));
+  const folders = wordpressFolders(site.options);
+  const nested = categoryPaths(site.terms);
   const listedSlugs = new Set(categorySlugs.values());
   const language = site.language.slice(0, 40);
   // The site's own settings (#3705): only a source that keeps its options (a database) knows them.
@@ -1011,6 +1014,8 @@ export async function wordpressSource(
     ...(siteOrigin ? { site: siteOrigin } : {}),
     ...(siteKey ? { siteKey } : {}),
     ...(categorySlugs.size ? { categorySlugs: Object.fromEntries(categorySlugs) } : {}),
+    ...(folders !== undefined ? { wordpressFolders: folders } : {}),
+    ...(Object.keys(nested).length ? { categoryPaths: nested } : {}),
     posts,
     ...(withPages ? { pages: sourcePages } : {}),
     ...(typeList.length ? { postTypes: typeList } : {}),
@@ -1085,7 +1090,7 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
     language: site.language,
     terms: site.terms
       .filter((t) => KEPT_TAXONOMIES.has(t.taxonomy) || linked.has(`${t.taxonomy}\n${t.id}`))
-      .map(({ id, taxonomy, slug, name }) => ({ id, taxonomy, slug, name })),
+      .map(({ id, taxonomy, slug, name, parent }) => ({ id, taxonomy, slug, name, ...(parent ? { parent } : {}) })),
     authors: site.authors.map((a) => ({ login: a.login, name: a.name, ...(a.slug !== undefined ? { slug: a.slug } : {}) })),
     ...(site.menus
       ? {
@@ -1108,8 +1113,20 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
   };
 }
 
-/** The options wordpressSource reads of a site that keeps them (#3705): its tagline, front page, icon and logo. */
-const SETTING_OPTIONS: ReadonlySet<string> = new Set(['blogdescription', 'show_on_front', 'page_on_front', 'site_icon', 'custom_logo']);
+/**
+ * The options wordpressSource reads of a site that keeps them (#3705): its tagline, front page, icon and logo, and
+ * what its archives' addresses are made from (#4103).
+ */
+const SETTING_OPTIONS: ReadonlySet<string> = new Set([
+  'blogdescription',
+  'show_on_front',
+  'page_on_front',
+  'site_icon',
+  'custom_logo',
+  'permalink_structure',
+  'category_base',
+  'tag_base'
+]);
 
 /** The taxonomies whose terms a review keeps: categories, which posts' addresses and links name, and tags and menus, which menus link to and are (#3706). */
 const KEPT_TAXONOMIES: ReadonlySet<string> = new Set(['category', 'post_tag', 'nav_menu']);
@@ -1296,6 +1313,55 @@ function failedPost(item: WordPressItem, key: string, why: string, oldPath: stri
     notes: [`Its text could not be read: ${why}`],
     ...(oldPath ? { oldPath } : {})
   };
+}
+
+/**
+ * The folders WordPress serves a site's category, tag and author archives from under its installation (#4103), from
+ * its permalink settings: a base the site chose (`/thema`) on its own, or else WordPress's own (`category`, `tag`)
+ * after the structure's front (`/blog/` of `/blog/%postname%/`), as create_initial_taxonomies' `with_front` has it; a
+ * chosen base after the front too while the addresses go through `index.php`. An author's is always after the front.
+ * Undefined for a source that keeps no settings (an export: WordPress's own folders), and null for plain addresses.
+ */
+function wordpressFolders(options: ReadonlyMap<string, string> | undefined): WordPressFolders | null | undefined {
+  if (!options) return undefined;
+  const structure = options.get('permalink_structure')?.trim() ?? '';
+  if (!structure) return null;
+  const at = structure.indexOf('%');
+  const front = at < 0 ? '' : structure.slice(0, at);
+  const indexed = /^\/*index\.php/.test(structure);
+  // WP_Rewrite's root: what an address without the front starts with.
+  const root = indexed ? 'index.php/' : '';
+  const folder = (base: string, own: string): string | null => {
+    const chosen = base.trim();
+    const parts = `${chosen && !indexed ? root : front}/${chosen || own}`.split('/').filter(Boolean).map(decodeSlug);
+    return parts.length && parts.every((p) => !p.includes('/') && p !== '.' && p !== '..') ? parts.join('/') : null;
+  };
+  const category = folder(options.get('category_base') ?? '', 'category');
+  const tag = folder(options.get('tag_base') ?? '', 'tag');
+  const author = folder('', 'author');
+  return category && tag && author ? { category, tag, author } : null;
+}
+
+/**
+ * Each category under another, by its slug as an address spells it: its address under the category folder, its
+ * parents' slugs before its own (`essen/kuchen`), as WordPress makes a hierarchical term's link (#4103).
+ */
+function categoryPaths(terms: readonly WordPressSite['terms'][number][]): Record<string, string> {
+  const byId = new Map(terms.filter((t) => t.taxonomy === 'category').map((t) => [t.id, t]));
+  const out: Record<string, string> = {};
+  for (const t of byId.values()) {
+    if (!t.parent) continue;
+    const path = [decodeSlug(t.slug)];
+    const seen = new Set([t.id]);
+    for (let up = byId.get(t.parent); up && !seen.has(up.id); up = up.parent ? byId.get(up.parent) : undefined) {
+      seen.add(up.id);
+      path.unshift(decodeSlug(up.slug));
+    }
+    // A slug that reads as two parts of an address once decoded is no one part of one.
+    if (path.length > 1 && path.every((p) => p && !p.includes('/')) && !Object.hasOwn(out, path[path.length - 1]))
+      out[path[path.length - 1]] = path.join('/');
+  }
+  return out;
 }
 
 function decodeSlug(s: string): string {

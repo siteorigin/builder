@@ -591,9 +591,14 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
       postTypes: ['post', 'project']
     };
     const fromExport = await wordpressSource(readWxr(wxrOf(at), 'export.xml'), opts);
-    const { settings, ...fromDump } = await wordpressSource(await readDumpSite(chunks(dumpOf(at))), opts);
+    const { settings, wordpressFolders, ...fromDump } = await wordpressSource(await readDumpSite(chunks(dumpOf(at))), opts);
     // Only the database knows the site's own settings (#3705): its icon and logo are the picture its posts show.
     expect(fromExport.settings).toBeUndefined();
+    // And which folders its archives are in (#4103): its own category base, and WordPress's for its tags.
+    expect(fromExport.wordpressFolders).toBeUndefined();
+    expect(wordpressFolders).toEqual({ category: 'topics', tag: 'tag', author: 'author' });
+    // A category under another is at its parent's address in both.
+    expect(fromExport.categoryPaths).toEqual({ events: 'news/events' });
     expect(settings).toEqual({
       name: 'Riverside & Co',
       tagline: 'Bread and cakes',
@@ -655,6 +660,59 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
       ['Main menu', [['About us', 'page']]]
     ]);
     expect(fromDump.skipped).toEqual([]);
+  });
+
+  it('keeps each archive at the address the site’s settings give it: its own bases, a category’s parents, the structure’s front (#4103)', async () => {
+    const dir = uploadsFolder();
+    const opts = { label: 'riverside', pictures: folderLookup(dir, realpathSync(dir)), pages, withPages: true };
+    const site = { home: 'https://riverside.example', siteurl: 'https://riverside.example' };
+    const redirectsOf = async (structure: string, options: Array<[string, string]>) => {
+      const source = await wordpressSource(await readDumpSite(chunks(dumpOf({ ...site, structure }, 'wp_', options))), opts);
+      const plan = planPostImport(state, source, '2026-12-07');
+      const kept = plan.archiveRedirects.map((r) => [r.from, r.to]);
+      // The review's choice keeps the same ones.
+      expect(selectPlan(plan, 'skip').archiveRedirects.map((r) => [r.from, r.to])).toEqual(kept);
+      return { kept, lost: plan.archiveRedirectsLost.map((r) => r.from) };
+    };
+    const bases: Array<[string, string]> = [
+      ['category_base', '/thema'],
+      ['tag_base', '/schlagwort']
+    ];
+    // The site's own bases, a category under another at its parents' address and at its own slug, which WordPress
+    // sends on there; an author's archive after the structure's front.
+    const own = await redirectsOf('/%category%/%postname%/', bases);
+    expect(own.kept).toEqual([
+      ['/thema/news/events/', '/blog/category/events/'],
+      ['/thema/events/', '/blog/category/events/'],
+      ['/thema/news/', '/blog/category/news/'],
+      ['/schlagwort/bread/', '/blog/tag/bread/'],
+      ['/author/sam/', '/blog/']
+    ]);
+    expect(own.lost).toEqual([]);
+    // No base of its own: WordPress's folders after the structure's front.
+    const front = await redirectsOf('/journal/%postname%/', [['category_base', '']]);
+    expect(front.kept).toEqual([
+      ['/journal/category/news/events/', '/blog/category/events/'],
+      ['/journal/category/events/', '/blog/category/events/'],
+      ['/journal/category/news/', '/blog/category/news/'],
+      ['/journal/tag/bread/', '/blog/tag/bread/'],
+      ['/journal/author/sam/', '/blog/']
+    ]);
+    // A base of its own leaves the front off, as WordPress does.
+    expect((await redirectsOf('/journal/%postname%/', bases)).kept.map(([from]) => from)).toEqual([
+      '/thema/news/events/',
+      '/thema/events/',
+      '/thema/news/',
+      '/schlagwort/bread/',
+      '/journal/author/sam/'
+    ]);
+    // Addresses through index.php keep it before a base of their own, where no website can answer: each is said to be lost.
+    const indexed = await redirectsOf('/index.php/%postname%/', bases);
+    expect(indexed.kept).toEqual([]);
+    expect(indexed.lost).toEqual(['/index.php/thema/news/events/', '/index.php/thema/events/', '/index.php/thema/news/', '/index.php/schlagwort/bread/', '/index.php/author/sam/']);
+    // Plain addresses (`/?cat=2`) have no archive addresses to keep.
+    const plain = await redirectsOf('', bases);
+    expect([plain.kept, plain.lost]).toEqual([[], []]);
   });
 
   it('keeps the site’s settings, menus and each item’s address in the model', async () => {

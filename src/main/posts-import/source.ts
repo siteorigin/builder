@@ -346,6 +346,13 @@ export interface SourceSettings {
   front?: 'page' | 'posts';
 }
 
+/** The folders of a WordPress site's archives under its installation, each its parts joined by `/`, never empty. */
+export interface WordPressFolders {
+  category: string;
+  tag: string;
+  author: string;
+}
+
 export interface ParsedSource {
   kind: SourceKind;
   /** The chosen file or folder, as the author sees it named. */
@@ -362,6 +369,15 @@ export interface ParsedSource {
   siteKey?: string;
   /** A WordPress export's categories' slugs by their IDs, which a link to a category's archive by its query names (`/?cat=3`). */
   categorySlugs?: Record<string, string>;
+  /**
+   * The folders a WordPress site's category, tag and author archives are in under its installation (#4103), as the
+   * site's permalink settings make them (`thema`, `blog/category`): WordPress's own `category`, `tag` and `author` when
+   * left out (an export, which names no settings), and null for a site with plain addresses (`/?cat=3`), whose archives
+   * have no address of their own to keep.
+   */
+  wordpressFolders?: WordPressFolders | null;
+  /** Each WordPress category under another, by its slug: its address under the category folder, its parents' slugs first (`essen/kuchen`). */
+  categoryPaths?: Record<string, string>;
   posts: SourcePost[];
   /**
    * A WordPress export's post types an import can bring as posts (#2132): `post` and the site's own custom types, each
