@@ -1267,8 +1267,6 @@ export function SettingsModal() {
       <select
         id="settings-default-model-select"
         className="select settings-model-select"
-        // A long model ID is clipped in the closed menu: the whole of it shows on hover.
-        title={routingOn || noneReady ? undefined : defaultName}
         aria-describedby="settings-default-model-note"
         aria-invalid={defaultError ? true : undefined}
         disabled={noneReady}

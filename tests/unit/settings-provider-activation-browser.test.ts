@@ -461,7 +461,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     await page.evaluate("bridge.test = { ok: true, message: 'Connected. claude-a replied.' }");
     await status.getByRole('button', { name: 'Check again' }).click();
     await status.filter({ hasText: 'Connected to Anthropic' }).waitFor();
-    await defaultRow().filter({ hasText: 'New chats start with this model.' }).waitFor();
+    await defaultRow().filter({ hasText: 'New chats start with this model, or choose Automatic routing' }).waitFor();
     await toggle('anthropic').filter({ hasText: 'Connected' }).waitFor();
   });
 
