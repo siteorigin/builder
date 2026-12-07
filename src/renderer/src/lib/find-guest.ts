@@ -4,14 +4,16 @@ import type { ProjectState, RichText } from '@shared/types';
 import { isTextBlock } from '@shared/richtext';
 import type { GuestRole } from '@shared/live/limits';
 import { checkEditBatch } from '@shared/live/capabilities';
+import { HOST_PUBLISHED_ENTRY, publishedEntryEdit } from '@engine/guest-edits';
 import { copyBatchProblem } from './copy-only';
 import type { ContentField, ContentMatch } from '@shared/find-content';
 
 /**
  * Find and replace for a live session's guest (#2189): which matches its role lets it change. A match outside the role
  * (the site's details, a design, or for a copy editor anything but the words and pictures on a page, the header or the
- * footer, a page's search text, and an entry's words: #2187) is held, unticked, with why, so it never goes to the host in a batch the host refuses whole. The host checks
- * every batch again; this only keeps the editor from offering what it would refuse.
+ * footer, a page's search text, and an entry's words: #2187), and anything in a published entry (#4323), is held, unticked,
+ * with why, so it never goes to the host in a batch the host refuses whole. The host checks every batch again; this only
+ * keeps the editor from offering what it would refuse.
  */
 
 export const HOST_SITE_DETAILS = 'Only the host can change the site’s details.';
@@ -101,6 +103,9 @@ export function guestHold(
   grant: CopyOnlyGrant | null
 ): string | undefined {
   if (role === 'viewer') return undefined;
+  // What visitors read of a published entry is the host's: a guest opens it to read, and leaves a note (#4323). One
+  // synced from a source keeps saying so: nobody changes it here.
+  if (f.entry && !f.entry.draft && !f.entry.synced) return HOST_PUBLISHED_ENTRY;
   const op = fieldOperation(f);
   if (!op) return f.owner.kind === 'site' || f.owner.kind === 'entry' ? HOST_ONLY : HOST_DESIGN;
   const checked = checkEditBatch(role, { operations: [op] });
@@ -165,6 +170,7 @@ export function guestBatchProblem(
   if (!role || role === 'viewer' || !operations.length) return null;
   const checked = checkEditBatch(role, { operations });
   if (!checked.ok) return checked.error.message;
+  if (publishedEntryEdit(state, operations) >= 0) return HOST_PUBLISHED_ENTRY;
   if (role !== 'copy-editor') return null;
   if (!grant) return HOST_ONLY;
   const refused = copyBatchProblem(state, grant, operations);

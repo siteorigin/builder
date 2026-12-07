@@ -669,16 +669,29 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
   });
 
   it('keeps a copy editor to search text: no page address, post slug or archive switch to change', async () => {
-    const copyEditor = async (subject: unknown): Promise<Page> => {
-      const page = await open(subject);
+    const copyEditor = async (subject: unknown, project: unknown = state): Promise<Page> => {
+      const page = await open(subject, project);
       await page.evaluate(() => (globalThis as unknown as Win).copyEditor());
       return page;
     };
     const pageView = await copyEditor(services);
     expect(await pageView.locator('#seo-view-address').getAttribute('readonly')).not.toBeNull();
     expect(await pageView.locator('#seo-view-title').getAttribute('readonly')).toBeNull();
+    // A draft's search text is the copy editor's to write.
+    const draftView = await copyEditor(
+      spring,
+      run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', draft: true })
+    );
+    expect(await draftView.locator('#seo-view-address').getAttribute('readonly')).not.toBeNull();
+    expect(await draftView.locator('#seo-view-title').getAttribute('readonly')).toBeNull();
+    expect(await draftView.getByTestId('seo-host-published').count()).toBe(0);
+    // A published post's is the host's (#4323): read here, and said why.
     const postView = await copyEditor(spring);
     expect(await postView.locator('#seo-view-address').getAttribute('readonly')).not.toBeNull();
+    expect(await postView.locator('#seo-view-title').getAttribute('readonly')).not.toBeNull();
+    expect(await postView.getByTestId('seo-host-published').innerText()).toBe(
+      'Read-only: this post is published, so only the host can change it.'
+    );
     const archive = await copyEditor(category);
     expect(await toggle(archive).isDisabled()).toBe(true);
   });
