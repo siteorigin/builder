@@ -85,6 +85,7 @@ import {
   getState,
   markDraft,
   projectHistory,
+  historyInterruptions,
   setState,
   toast,
   toggleFocusWriting,
@@ -692,6 +693,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const unreadable = articleProblem(entry.body);
   /** The text the writer and the project last agreed on: what it showed from the project, or what it saved. */
   const agreed = useRef<RichText>(Array.isArray(entry.body) ? entry.body : []);
+  /** The writer's own text saves, each a change started (it drops Undo and Redo presses waiting): an Undo pressed here
+   *  saves the typing first, and that save is no reason to drop the press itself (#4058). */
+  const ownSaves = useRef(0);
   /** Where the caret was when Undo or Redo was asked for, to put it back once the text is shown again. */
   const caretAfterHistory = useRef<ArticleCaret | null>(null);
   const [status, setStatus] = useState<{ dirty: boolean; saving: boolean; problem: DraftProblem | null }>({
@@ -855,6 +859,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           );
           // Followed as a save in flight: Save and leaving the project wait for it. Several steps refused together are
           // saved again one at a time, which says which one could not be.
+          ownSaves.current++;
           trackApply(
             outcome.then((o) =>
               o.kind === 'applied' || o.kind === 'unchanged' || (o.kind === 'failed' && o.refused && steps.length > 1)
@@ -927,7 +932,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       }
       if (e.inputType !== 'historyUndo' && e.inputType !== 'historyRedo') return;
       e.preventDefault();
-      void history(e.inputType === 'historyRedo' ? 'redo' : 'undo');
+      // It cannot say whether a key held down sent it: taken as a repeat may be, dropped while a step is on its way.
+      void history(e.inputType === 'historyRedo' ? 'redo' : 'undo', true);
     };
     el.addEventListener('beforeinput', onBeforeInput);
     if (!unreadable) {
@@ -993,7 +999,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       (typed) => startRef.current(typed)
     );
     const offHistory = setWriterHistory(
-      (action) => void history(action),
+      (action, repeat) => void history(action, repeat),
       () => draft.dirty
     );
     return () => {
@@ -1145,16 +1151,23 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     return false;
   };
 
-  /** Undo or Redo the project, with what was typed saved first as its own step. */
-  async function history(action: 'undo' | 'redo') {
+  /** Undo or Redo the project, with what was typed saved first as its own step. `repeat` as projectHistory's. */
+  async function history(action: 'undo' | 'redo', repeat = false) {
     // Saving typed text makes it the newest step, which ends what Redo could bring back.
     if (draft.isComposing || (action === 'redo' && draft.dirty)) return;
     const el = root.current;
     caretAfterHistory.current = el ? caretIn(el) : null;
+    const typed = draft.changes;
+    // Changes started anywhere but in this writer's own saves of its text.
+    const elsewhere = () => historyInterruptions() - ownSaves.current;
+    const before = elsewhere();
     const saved = await draft.flush();
     if (!saved && draft.dirty) return;
+    // A change made after the press (typing saved with what came before it, a change started elsewhere, the project
+    // being left) is never what the press takes back (#4058).
+    if (draft.changes !== typed || elsewhere() !== before) return;
     draft.newStep();
-    projectHistory(action);
+    projectHistory(action, repeat);
   }
 
   /**
@@ -1786,7 +1799,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     if (mod && !e.altKey && (k === 'z' || k === 'y')) {
       e.preventDefault();
       e.stopPropagation();
-      void history(k === 'y' || e.shiftKey ? 'redo' : 'undo');
+      void history(k === 'y' || e.shiftKey ? 'redo' : 'undo', e.repeat);
       return;
     }
     if (mod && !e.shiftKey && !e.altKey && k === 'b') return void (e.preventDefault(), command(() => document.execCommand('bold')));

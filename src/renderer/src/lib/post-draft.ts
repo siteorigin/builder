@@ -85,6 +85,10 @@ export class PostDraft {
   get dirty(): boolean {
     return this.gen !== this.saved;
   }
+  /** Counts every change to the text: one made after a moment read here is a change made since then. */
+  get changes(): number {
+    return this.gen;
+  }
   get problem(): DraftProblem | null {
     return this.problemNow;
   }
@@ -396,13 +400,13 @@ export function flushOpenPost(): Promise<boolean> {
   return openWriter ? openWriter.flush() : Promise.resolve(true);
 }
 
-/** Undo and Redo as the writer runs them: its unsaved text first, then the project's history. */
-let writerHistory: ((action: 'undo' | 'redo') => void) | null = null;
+/** Undo and Redo as the writer runs them: its unsaved text first, then the project's history. `repeat` as projectHistory's. */
+let writerHistory: ((action: 'undo' | 'redo', repeat?: boolean) => void) | null = null;
 /** Whether the writer's text holds typing not saved yet, which its Undo saves and then undoes. */
 let writerTyping: (() => boolean) | null = null;
 
 /** The writer registers its Undo and Redo while it is open (the app header's run them while it is in front); returns the unregister. */
-export function setWriterHistory(run: (action: 'undo' | 'redo') => void, typing?: () => boolean): () => void {
+export function setWriterHistory(run: (action: 'undo' | 'redo', repeat?: boolean) => void, typing?: () => boolean): () => void {
   writerHistory = run;
   writerTyping = typing ?? null;
   return () => {
@@ -420,8 +424,8 @@ export const writerHasTyping = () => !!writerTyping?.();
  * Edit → Undo or Redo while the writer's text has focus: the writer's own, never the browser's text history (which
  * would undo something else and save that as a new change). False when no writer takes it.
  */
-export function runWriterHistory(action: 'undo' | 'redo'): boolean {
+export function runWriterHistory(action: 'undo' | 'redo', repeat = false): boolean {
   if (!writerHistory) return false;
-  writerHistory(action);
+  writerHistory(action, repeat);
   return true;
 }

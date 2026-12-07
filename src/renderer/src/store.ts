@@ -38,7 +38,8 @@ import type {
   RunStatus,
   RuntimeState,
   SavedAltReview,
-  SourceSettingsDraft
+  SourceSettingsDraft,
+  HistoryExpectation
 } from '@shared/api';
 import type { LiveNotes } from '@shared/live/notes';
 import type { FrameEmptyArea, FrameSpacing, SlotBox } from './lib/payload';
@@ -86,6 +87,7 @@ import {
   refusedDraftNote,
   registerUnsent,
   sendTyped,
+  onEditBegun,
   setDraft,
   trackApply,
   type ApplyOutcome,
@@ -1745,11 +1747,19 @@ export function setViewport(width: number) {
 
 /** Send an Undo or Redo (`start`) and follow it like an edit, so Save (and leaving) waits for it and hears if it failed.
  *  One refused before writing anything (nothing left to undo) is no failure. A colour picked before it reaches the
- *  project first (lib/pick-gate), so an Undo right after a drag takes back the whole drag. */
-export function trackHistory<T extends ApplyResult | null | undefined>(start: () => Promise<T>): Promise<T> {
+ *  project first (lib/pick-gate), so an Undo right after a drag takes back the whole drag. `press`: a press of Undo or
+ *  Redo (projectHistory), which is no change the author started; `guarded` when it waited behind another, so the
+ *  project refusing it once History has moved on (STALE_REVISION) is no failure either. */
+export function trackHistory<T extends ApplyResult | null | undefined>(start: () => Promise<T>, press?: { guarded: boolean }): Promise<T> {
   sendPicksAhead();
   const run = start();
-  trackApply(run.then((r) => ({ ok: !r || r.ok || r.error?.code === 'INVALID_ARGUMENT', message: r?.error?.message })));
+  trackApply(
+    run.then((r) => ({
+      ok: !r || r.ok || r.error?.code === 'INVALID_ARGUMENT' || (!!press?.guarded && r.error?.code === 'STALE_REVISION'),
+      message: r?.error?.message
+    })),
+    !press
+  );
   return run;
 }
 
@@ -1775,31 +1785,94 @@ export function setEditorOpener(open: (opening: EditorOpening, still: () => bool
 
 /** How long a saved Undo or Redo waits for the editor to show it before asking for the whole project again (projectHistory). */
 const HISTORY_SHOWN_MS = 3000;
-/** An Undo or Redo is on its way (projectHistory): sent, and not shown yet. */
+/** An Undo or Redo is on its way (projectHistory): sent, and not shown yet, or a guest's change is being asked about. */
 let historyBusy = false;
+/**
+ * Separate presses of Undo and Redo made while a step is on its way (#4058), in the order they were made, each sent in
+ * turn once the editor shows the step before it. Null while presses are dropped instead: no step is on its way, or a
+ * guest's change is being asked about.
+ */
+let historyQueue: Array<'undo' | 'redo'> | null = null;
+/** Lands the presses waiting, followed as a change on its way (lib/pending) so Save and leaving wait for them too. */
+let pressesLanded: (() => void) | null = null;
+
+/** The presses waiting are let go of, unsent: Save and leaving no longer wait for them. */
+function dropPresses() {
+  if (historyQueue) historyQueue.length = 0;
+  pressesLanded?.();
+  pressesLanded = null;
+}
+
+/** Counts interruptHistory: a press made before a count moved (one still saving the writer's typing first) is dropped. */
+let interruptions = 0;
+export const historyInterruptions = () => interruptions;
+
+/**
+ * The author started a change (an edit on its way, text typed, a control changed), or the project is being left: the
+ * presses waiting are dropped, and so are presses made until the step on its way is done, so none made before the
+ * change is taken after it (#4058). The next press after that step starts from History as it then stands.
+ */
+export function interruptHistory() {
+  interruptions++;
+  dropPresses();
+  historyQueue = null;
+}
+onEditBegun(interruptHistory);
+
+/** The author typed into a field or changed a control (an `input` event they made: one the editor dispatches itself,
+ *  filling a search box, is none). */
+export function noteInput(e?: Event) {
+  if (e && !e.isTrusted) return;
+  interruptHistory();
+}
+
+/** Nothing is on its way any more: the next press is sent at once. */
+function releaseHistory() {
+  dropPresses();
+  historyQueue = null;
+  historyBusy = false;
+}
 
 /**
  * Undo or redo the project, from any button, shortcut or menu. A failure is said at once. One whose change is not on
  * the page shown says what it changed and where, and offers that page (#903): the author sees nothing happen otherwise.
  *
  * One step goes at a time, until the editor shows it (#1452). Held down, the key repeats far faster than a step is
- * saved and shown: a press made meanwhile, in either direction, is dropped, never kept for later, so letting go stops
- * within a step of what the editor shows instead of undoing on for seconds, and nothing pressed before an edit is
- * taken after it.
+ * saved and shown: a repeat made meanwhile (`repeat`: a held key's, or a press that may be one), in either direction,
+ * is dropped, never kept for later, so letting go stops within a step of what the editor shows instead of undoing on
+ * for seconds. A separate press made meanwhile (a key pressed again, a click, a menu choice) is not dropped (#4058):
+ * the presses wait their turn and each takes one step, in the order made. Each goes only once the step before it is
+ * saved and shown, and only while History is just as that step left it: a change the author starts meanwhile drops
+ * the presses still waiting, so nothing pressed before an edit is taken after it, and the project refuses one sent
+ * after a change it has not shown yet (a guest's, say), changing nothing.
  *
  * An Undo that would take back a live-session guest's change (#2192) asks first, naming it, and sends nothing unless
  * the author confirms; it then takes back only that step as it was shown, and the project refuses it once History has
- * moved on. Presses made while the question is open are dropped, as above.
+ * moved on. A press waiting that reaches a guest's change asks the same, and the presses after it are dropped, as
+ * are presses made while the question is open.
  */
-export function projectHistory(action: 'undo' | 'redo') {
-  if (historyBusy) return;
-  const shown = getState();
+export function projectHistory(action: 'undo' | 'redo', repeat = false) {
+  if (historyBusy) {
+    if (repeat || !historyQueue) return;
+    if (!historyQueue.length) trackApply(new Promise<ApplyOutcome>((r) => (pressesLanded = () => r({ ok: true }))), false);
+    historyQueue.push(action);
+    return;
+  }
+  startHistory(action, getState().snapshot);
+}
+
+/**
+ * Take a step from History as `shown` shows it (projectHistory), asking first when it is a guest's change (#2192).
+ * `expected`: the press waited behind another, and goes only while the project is as `shown` shows it.
+ */
+function startHistory(action: 'undo' | 'redo', shown: ProjectSnapshot | null, expected?: HistoryExpectation) {
   const guest =
-    action === 'undo' && shown.snapshot
-      ? guestUndo(shown.snapshot.history?.entries ?? [], hasRoom(liveFor(shown.live, shown.snapshot.workspaceKey)))
-      : null;
-  if (!guest) return sendHistory(action, shown.snapshot);
-  const workspaceKey = shown.snapshot!.workspaceKey;
+    action === 'undo' && shown ? guestUndo(shown.history?.entries ?? [], hasRoom(liveFor(getState().live, shown.workspaceKey))) : null;
+  if (!guest) return sendHistory(action, shown, undefined, expected);
+  const workspaceKey = shown!.workspaceKey;
+  // The question takes no presses: those waiting go, and those made while it is open are dropped.
+  dropPresses();
+  historyQueue = null;
   historyBusy = true;
   // The project it was asked about closing takes the question with it.
   const stop = useStore.subscribe((s) => void (s.snapshot?.workspaceKey !== workspaceKey && withdrawConfirm(GUEST_UNDO_KEY)));
@@ -1830,22 +1903,33 @@ const GUEST_UNDO_KEY = 'guest-undo';
 /**
  * Send an Undo or Redo (projectHistory), followed until the editor shows it. A guest's change taken back as confirmed
  * is said even when nothing on the page shown changes (an SEO title, say), as long as no notice says so already.
+ * `expected`: a press that waited behind another (#4058), which the project takes only while History is as the editor
+ * showed it; refused once it has moved on, it is dropped unsaid, as a press made too late.
  */
 function sendHistory(
   action: 'undo' | 'redo',
   before: ProjectSnapshot | null,
-  confirmed?: { workspaceKey: string; entryId: string; revision: number; label: string }
+  confirmed?: { workspaceKey: string; entryId: string; revision: number; label: string },
+  expected?: HistoryExpectation
 ) {
-  const run = trackHistory(() =>
-    action === 'redo'
-      ? api.project.redo()
-      : confirmed
-        ? api.project.undo({ workspaceKey: confirmed.workspaceKey, entryId: confirmed.entryId, revision: confirmed.revision })
-        : api.project.undo()
+  const run = trackHistory(
+    () =>
+      action === 'redo'
+        ? expected
+          ? api.project.redo(expected)
+          : api.project.redo()
+        : expected
+          ? api.project.undo(undefined, expected)
+          : confirmed
+            ? api.project.undo({ workspaceKey: confirmed.workspaceKey, entryId: confirmed.entryId, revision: confirmed.revision })
+            : api.project.undo(),
+    { guarded: !!expected }
   );
   historyBusy = true;
+  historyQueue ??= [];
   void run.then(
     (r) => {
+      if (expected && r?.error?.code === 'STALE_REVISION') return;
       if (r && !r.ok && r.error) toast(r.error.message, 'error');
       else if (r?.ok && before)
         void noticeElsewhere(action, r, before).then((said) => {
@@ -1856,7 +1940,48 @@ function sendHistory(
     (e: unknown) => toast(errorText(e), 'error')
   );
   // It settles once, and only then can the next go.
-  void stepShown(action, before, run, HISTORY_SHOWN_MS).then(() => void (historyBusy = false));
+  stepShown(
+    action,
+    before,
+    run,
+    HISTORY_SHOWN_MS,
+    () => !!historyQueue?.length,
+    (r) => takeNext(action, before, r)
+  );
+}
+
+/**
+ * The step `action` took from History as `before` showed it is shown, or let go of (stepShown, with its reply `r` when
+ * that came first). The next press waiting goes now, while the editor shows just what the step left: the same opening at
+ * the step's own revision, the next after the one it was sent at, with the entry it was sent for taken. Anything else
+ * (another change saved or shown since, a refusal, the project left or being left) drops the presses waiting.
+ */
+function takeNext(action: 'undo' | 'redo', before: ProjectSnapshot | null, r: ApplyResult | null) {
+  const s = getState();
+  const now = s.snapshot;
+  const entry = before ? historyEntryFor(action, before) : undefined;
+  const exact =
+    !!r?.ok &&
+    !!now &&
+    !s.leaving &&
+    now.workspaceKey === before?.workspaceKey &&
+    // Nothing saved between what the editor showed when the step was sent and the step itself (a setting, say).
+    r.revision === before.revision + 1 &&
+    now.revision === r.revision &&
+    entry !== undefined &&
+    now.history?.entries.find((e) => e.id === entry)?.applied === (action === 'redo');
+  while (exact && historyQueue?.length) {
+    const next = historyQueue.shift()!;
+    const entryId = historyEntryFor(next, now);
+    // Nothing left to take that way: pressed on its own just then, it would change nothing either.
+    if (entryId === undefined) continue;
+    const last = !historyQueue.length;
+    startHistory(next, now, { workspaceKey: now.workspaceKey, revision: now.revision, entryId });
+    // Followed by the step itself from here on.
+    if (last && historyQueue?.length === 0) dropPresses();
+    return;
+  }
+  releaseHistory();
 }
 
 /** The History entry an Undo takes back, or a Redo brings back, by History as `snap` shows it. */
@@ -1868,63 +1993,71 @@ function historyEntryFor(action: 'undo' | 'redo', snap: ProjectSnapshot): string
 }
 
 /**
- * Resolves once the editor shows the step `run` takes, that opening is no longer shown, or the step was refused or
- * failed. A step shows before its reply comes: the project announces it as soon as its journal is on disk
- * (ProjectSession.persist), while the rest of its save goes on. Until the reply it is known by its History entry
- * changing (another change shown meanwhile, an edit saved ahead of it, says nothing about it); once saved, by its own
- * revision. Saved and still not shown after `ms`, it asks for the whole project again, every `ms` until it shows: an
- * update lost on its way never lets a step go that the editor has not shown, nor holds Undo and Redo back once the
- * editor has caught up.
+ * Calls `done` once the editor shows the step `run` takes, that opening is no longer shown, or the step was refused or
+ * failed, with the step's reply when it has come. A step shows before its reply comes: the project announces it as
+ * soon as its journal is on disk (ProjectSession.persist), while the rest of its save goes on. Until the reply it is
+ * known by its History entry changing (another change shown meanwhile, an edit saved ahead of it, says nothing about
+ * it); once saved, by its own revision. While presses wait behind it (`holding`), only the reply says where it left
+ * the project, so it waits for that too. Saved and still not shown after `ms`, it asks for the whole project again,
+ * every `ms` until it shows: an update lost on its way never lets a step go that the editor has not shown, nor holds
+ * Undo and Redo back once the editor has caught up.
  */
 function stepShown(
   action: 'undo' | 'redo',
   before: ProjectSnapshot | null,
   run: Promise<ApplyResult | null | undefined>,
-  ms: number
-): Promise<void> {
+  ms: number,
+  holding: () => boolean,
+  done: (r: ApplyResult | null) => void
+): void {
   // With no project shown there is nothing to see: the reply is enough.
-  if (!before)
-    return run.then(
-      () => undefined,
-      () => undefined
+  if (!before) {
+    void run.then(
+      (r) => done(r ?? null),
+      () => done(null)
     );
+    return;
+  }
   const { workspaceKey } = before;
   const entry = historyEntryFor(action, before);
   /** The step's own revision, once its reply has come. */
   let saved: number | null = null;
-  return new Promise((resolve) => {
-    let timer: ReturnType<typeof setInterval> | undefined;
-    let over = false;
-    const shown = () => {
-      const s = getState().snapshot;
-      if (!s || s.workspaceKey !== workspaceKey) return true;
-      if (saved !== null && s.revision >= saved) return true;
-      return entry !== undefined && s.history?.entries.find((e) => e.id === entry)?.applied === (action === 'redo');
-    };
-    const finish = () => {
-      over = true;
-      stop();
-      clearInterval(timer);
-      resolve();
-    };
-    const stop = useStore.subscribe(() => void (shown() && finish()));
-    void run.then(
-      (r) => {
-        if (over) return;
-        if (!r?.ok) return finish();
-        saved = r.revision;
-        if (shown()) return finish();
-        timer = setInterval(
-          () =>
-            void Promise.resolve()
-              .then(() => api.project.resync())
-              .catch(() => undefined),
-          ms
-        );
-      },
-      () => finish()
-    );
-  });
+  let reply: ApplyResult | null = null;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let over = false;
+  const shown = () => {
+    const s = getState().snapshot;
+    if (!s || s.workspaceKey !== workspaceKey) return true;
+    if (saved !== null && s.revision >= saved) return true;
+    return !holding() && entry !== undefined && s.history?.entries.find((e) => e.id === entry)?.applied === (action === 'redo');
+  };
+  const finish = () => {
+    // Once: a reply that fails after the step was shown must not let go of the step that came after it.
+    if (over) return;
+    over = true;
+    stop();
+    clearInterval(timer);
+    done(reply);
+  };
+  const stop = useStore.subscribe(() => void (shown() && finish()));
+  void run.then(
+    (r) => {
+      if (over) return;
+      reply = r ?? null;
+      if (!r?.ok) return finish();
+      saved = r.revision;
+      if (shown()) return finish();
+      timer = setInterval(() => {
+        // The editor has fallen behind the project: presses waiting would go on from a History it has not shown, and
+        // Save would wait on them for as long as it stays behind. They are dropped.
+        dropPresses();
+        void Promise.resolve()
+          .then(() => api.project.resync())
+          .catch(() => undefined);
+      }, ms);
+    },
+    () => finish()
+  );
 }
 
 /** The notice for an Undo or Redo that changed a page out of sight (see projectHistory). `label` stands in for a step

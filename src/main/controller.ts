@@ -55,6 +55,7 @@ import type {
   ShopifyCatalogueResult,
   SourceReply,
   SourceSettingsDraft,
+  HistoryExpectation,
   WordPressStart
 } from '@shared/api';
 import type { ApplyResult, EditBatch, EditOperation } from '@shared/ops';
@@ -986,8 +987,15 @@ export class Controller {
     return this.editing.saveWhileAsking(batch, opts);
   }
 
-  undo(confirmed?: { workspaceKey: string; entryId: string; revision: number }): Promise<ApplyResult> | undefined {
-    return this.editing.undo(confirmed);
+  undo(
+    confirmed?: { workspaceKey: string; entryId: string; revision: number },
+    expected?: HistoryExpectation
+  ): Promise<ApplyResult> | undefined {
+    return this.editing.undo(confirmed, expected);
+  }
+
+  redo(expected?: HistoryExpectation): Promise<ApplyResult> | undefined {
+    return this.editing.redo(expected);
   }
 
   undoEntry(entryId: string, key: string): Promise<ApplyResult> {

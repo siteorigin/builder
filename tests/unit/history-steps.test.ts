@@ -263,6 +263,80 @@ describe('stepping History to a chosen entry', () => {
   });
 });
 
+describe('Undo and Redo pressed while another was on its way (#4058)', () => {
+  const refused = { ok: false, error: { code: 'STALE_REVISION' } };
+
+  it('takes the step only while History stands at the revision and entry the editor showed', async () => {
+    const { s, ids } = await fourChanges();
+    // As shown: the project's revision now, with "Title Contact" next to undo.
+    expect((await s.undo(undefined, undefined, { revision: s.revision, entryId: ids[3] })).ok).toBe(true);
+    expect(applied(s)).toEqual([true, true, true, false]);
+    const before = unchanged(s);
+    // Sent with History as it stood before that Undo, or naming an entry that is not the next: refused, changing nothing.
+    expect(await s.undo(undefined, undefined, { revision: s.revision - 1, entryId: ids[2] })).toMatchObject(refused);
+    expect(await s.undo(undefined, undefined, { revision: s.revision, entryId: ids[3] })).toMatchObject(refused);
+    expect(await s.redo({ revision: s.revision - 1, entryId: ids[3] })).toMatchObject(refused);
+    expect(await s.redo({ revision: s.revision, entryId: ids[2] })).toMatchObject(refused);
+    expect(unchanged(s)).toEqual(before);
+    expect((await s.redo({ revision: s.revision, entryId: ids[3] })).ok).toBe(true);
+    expect(applied(s)).toEqual([true, true, true, true]);
+    await s.close();
+  });
+
+  it.each(['undo', 'redo'] as const)(
+    'refuses a %s sent while an edit is ahead of it in the project’s queue, though History matched when it was sent',
+    async (direction) => {
+      const { s, home, ids } = await fourChanges();
+      if (direction === 'redo') expect((await s.undo()).ok).toBe(true);
+      const shownAs = { revision: s.revision, entryId: ids[3] };
+      // The edit is on its way first; the step is sent before it has been saved.
+      const edit = s.apply({ operations: [{ type: 'page.update', pageId: home, seoTitle: 'Typed first' }] }, { label: 'Title Home again' });
+      const step = direction === 'undo' ? s.undo(undefined, undefined, shownAs) : s.redo(shownAs);
+      expect((await edit).ok).toBe(true);
+      expect(await step).toMatchObject(refused);
+      expect(s.state.pages[home].seo.title).toBe('Typed first');
+      expect(s.historyInfo().entries.at(-1)).toMatchObject({ label: 'Title Home again', applied: true });
+      await s.close();
+    }
+  );
+
+  it('refuses one sent before an edit the project has saved since, never undoing that edit in its place', async () => {
+    const { s, home, ids } = await fourChanges();
+    const shownAs = { revision: s.revision, entryId: ids[3] };
+    expect(
+      (await s.apply({ operations: [{ type: 'page.update', pageId: home, seoTitle: 'Typed since' }] }, { label: 'Title Home again' })).ok
+    ).toBe(true);
+    const before = unchanged(s);
+    expect(await s.undo(undefined, undefined, shownAs)).toMatchObject(refused);
+    expect(unchanged(s)).toEqual(before);
+    expect(s.state.pages[home].seo.title).toBe('Typed since');
+    await s.close();
+  });
+
+  it('refuses one sent before an AI turn recorded since, at the same revision', async () => {
+    const { s, ids } = await fourChanges();
+    expect(await s.beginRun('run_pressed')).toBeNull();
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'site.update', name: 'By the AI' }] },
+          { label: 'AI', source: 'ai', runId: 'run_pressed', history: false }
+        )
+      ).ok
+    ).toBe(true);
+    const shownAs = { revision: s.revision, entryId: ids[3] };
+    expect(s.historyInfo().entries.at(-1)!.id).toBe(ids[3]);
+    expect(await s.completeRun('AI: rename the site')).toBe(true);
+    expect(s.revision).toBe(shownAs.revision);
+    expect(s.historyInfo().entries.at(-1)!.id).not.toBe(ids[3]);
+    const before = unchanged(s);
+    expect(await s.undo(undefined, undefined, shownAs)).toMatchObject(refused);
+    expect(unchanged(s)).toEqual(before);
+    expect(s.state.site.name).toBe('By the AI');
+    await s.close();
+  });
+});
+
 describe('what choosing a row in History does', () => {
   const entry = (label: string, applied: boolean) => ({
     id: label,

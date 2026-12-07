@@ -12,6 +12,7 @@ import type {
   StorageInfo,
   VersionReview,
   ComponentCopy,
+  HistoryExpectation,
   ThemeOrigin
 } from '@shared/api';
 import type { ApplyResult, EditBatch, EditOperation } from '@shared/ops';
@@ -50,6 +51,13 @@ const otherOpening = (session: ProjectSession | null): ApplyResult => ({
   ok: false,
   revision: session?.revision ?? 0,
   error: { code: 'CONFLICT', message: 'The project was closed before this change could be saved.', recoverable: false }
+});
+
+/** A press that waited behind another (#4058) for an opening no longer open: History moved on, and it is dropped. */
+const historyElsewhere = (session: ProjectSession | null): ApplyResult => ({
+  ok: false,
+  revision: session?.revision ?? 0,
+  error: { code: 'STALE_REVISION', message: 'Nothing was changed: the project was closed since that was pressed.', recoverable: true }
 });
 
 /**
@@ -234,22 +242,40 @@ export class EditingCoordinator {
   /**
    * Undo the latest History step (see ProjectSession.undo). A live-session guest's step is taken back only as the
    * author confirmed it (`confirmed`, in the opening `confirmed.workspaceKey`), and the guest is told (#2192).
+   * `expected`: a press that waited behind another (#4058), taken only while History is as the editor showed it.
    */
-  undo(confirmed?: { workspaceKey: string; entryId: string; revision: number }): Promise<ApplyResult> | undefined {
+  undo(
+    confirmed?: { workspaceKey: string; entryId: string; revision: number },
+    expected?: HistoryExpectation
+  ): Promise<ApplyResult> | undefined {
     const session = this.context.session;
-    if (!session) return undefined;
+    if (!session) return expected ? Promise.resolve(historyElsewhere(null)) : undefined;
     if (confirmed && this.peers.lifecycle.workspaceKey !== confirmed.workspaceKey)
       return Promise.resolve({
         ok: false,
         revision: session.revision,
         error: { code: 'CONFLICT', message: 'That change was made in a project that is no longer open.', recoverable: false }
       });
-    return session.undo(confirmed && { entryId: confirmed.entryId, revision: confirmed.revision }, (entry) => {
-      // Named for the guest without the name History adds for the host: it is their own change.
-      const suffix = ` (${entry.guestName})`;
-      const label = entry.label.endsWith(suffix) ? entry.label.slice(0, -suffix.length) : entry.label;
-      if (entry.guestGrant && this.context.session === session) this.context.live.historyUndone(entry.guestGrant, label);
-    });
+    if (expected && this.peers.lifecycle.workspaceKey !== expected.workspaceKey) return Promise.resolve(historyElsewhere(session));
+    const guard = expected && { revision: expected.revision, entryId: expected.entryId };
+    return session.undo(
+      confirmed && { entryId: confirmed.entryId, revision: confirmed.revision },
+      (entry) => {
+        // Named for the guest without the name History adds for the host: it is their own change.
+        const suffix = ` (${entry.guestName})`;
+        const label = entry.label.endsWith(suffix) ? entry.label.slice(0, -suffix.length) : entry.label;
+        if (entry.guestGrant && this.context.session === session) this.context.live.historyUndone(entry.guestGrant, label);
+      },
+      guard
+    );
+  }
+
+  /** Redo the next History step (see ProjectSession.redo). `expected` as for undo. */
+  redo(expected?: HistoryExpectation): Promise<ApplyResult> | undefined {
+    const session = this.context.session;
+    if (!session) return expected ? Promise.resolve(historyElsewhere(null)) : undefined;
+    if (expected && this.peers.lifecycle.workspaceKey !== expected.workspaceKey) return Promise.resolve(historyElsewhere(session));
+    return session.redo(expected && { revision: expected.revision, entryId: expected.entryId });
   }
 
   undoEntry(entryId: string, key: string): Promise<ApplyResult> {

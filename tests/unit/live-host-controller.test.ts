@@ -409,6 +409,20 @@ describe('a live session hosted by the open project', () => {
       ok: false,
       error: { code: 'CONFLICT' }
     });
+    // A press that waited behind another (#4058) never takes a guest's step it was not asked about, though History is
+    // as it was shown, nor goes once the opening it was shown for has closed.
+    expect(await c.undo(undefined, { workspaceKey: run.workspaceKey, revision, entryId: top.id })).toMatchObject({
+      ok: false,
+      error: { code: 'STALE_REVISION', message: expect.stringContaining('“Rename Home (Ann)”') }
+    });
+    expect(await c.undo(undefined, { workspaceKey: 'elsewhere#1', revision, entryId: top.id })).toMatchObject({
+      ok: false,
+      error: { code: 'STALE_REVISION' }
+    });
+    expect(await c.redo({ workspaceKey: 'elsewhere#1', revision, entryId: top.id })).toMatchObject({
+      ok: false,
+      error: { code: 'STALE_REVISION' }
+    });
     expect(c.session!.revision).toBe(revision);
     expect(c.session!.state.pages[home].title).toBe('Guest title');
     expect(c.session!.state.site.name).toBe('Host name');

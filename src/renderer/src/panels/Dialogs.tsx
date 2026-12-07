@@ -75,6 +75,7 @@ import {
   type Blocked
 } from '../components/BlockedNote';
 import { isImeComposing } from '../lib/ime';
+import { historyKeyRepeat } from '../lib/history';
 import { configuredThemeSection, createComponentTarget, resolveRef, treeFor } from '@shared/model';
 import { aiFeaturesOn, aiUnconnected, NO_PROVIDER_NOTE } from '../lib/ai-features';
 import { goToShellPart, insertionPoint, openComponentStudio, selectPage, setMode } from '../lib/actions';
@@ -3970,7 +3971,12 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
                 : 'Takes back the last change'
         }
       >
-        <button className="btn" disabled={!snap?.history.canUndo || locked} onClick={() => (setSaid(null), projectHistory('undo'))}>
+        <button
+          className="btn"
+          disabled={!snap?.history.canUndo || locked}
+          onClick={() => (setSaid(null), projectHistory('undo'))}
+          onKeyDown={(e) => historyKeyRepeat(e, (repeat) => (setSaid(null), projectHistory('undo', repeat)))}
+        >
           <Undo2 /> Undo
         </button>
       </Tooltip>
@@ -3986,7 +3992,12 @@ function ChangesPanel({ active, foot, holding }: { active: boolean; foot: HTMLEl
                 : 'Brings back the last change'
         }
       >
-        <button className="btn" disabled={!snap?.history.canRedo || locked} onClick={() => (setSaid(null), projectHistory('redo'))}>
+        <button
+          className="btn"
+          disabled={!snap?.history.canRedo || locked}
+          onClick={() => (setSaid(null), projectHistory('redo'))}
+          onKeyDown={(e) => historyKeyRepeat(e, (repeat) => (setSaid(null), projectHistory('redo', repeat)))}
+        >
           <Redo2 /> Redo
         </button>
       </Tooltip>

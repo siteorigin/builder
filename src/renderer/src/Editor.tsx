@@ -35,6 +35,7 @@ import {
   leaveSeoView,
   leaveSiteSettings,
   projectHistory,
+  noteInput,
   RIGHT_TABS,
   saveLocal,
   setState,
@@ -231,9 +232,9 @@ const textSelected = () => {
 /**
  * Global editor shortcuts. Also called for keys forwarded from the preview frame. `askAi`: the press is Edit with AI's,
  * on the key the author gave it in Settings (#750). It is looked at first, so a binding such as Cmd/Ctrl+Shift+K
- * never also opens what Cmd/Ctrl+K does.
+ * never also opens what Cmd/Ctrl+K does. `repeat`: the key is held down, and this is its repeat (projectHistory).
  */
-export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi = false): boolean {
+export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi = false, repeat = false): boolean {
   const s = getState();
   // While the project is being left, nothing may change it any more (the editor itself is inert then).
   if (s.leaving) return true;
@@ -259,11 +260,11 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     return true;
   }
   if (mod && key.toLowerCase() === 'z') {
-    projectHistory(shift ? 'redo' : 'undo');
+    projectHistory(shift ? 'redo' : 'undo', repeat);
     return true;
   }
   if (mod && key.toLowerCase() === 'y') {
-    projectHistory('redo');
+    projectHistory('redo', repeat);
     return true;
   }
   if (mod && key.toLowerCase() === 'k') {
@@ -1047,7 +1048,7 @@ export function Editor() {
         !clipKeyIsEditors(e.key.toLowerCase() === 'c' ? 'copy' : 'paste', e.target as HTMLElement, document.body, getState().selection)
       )
         return;
-      if (handleShortcut(e.key, mod, e.shiftKey, askAi)) e.preventDefault();
+      if (handleShortcut(e.key, mod, e.shiftKey, askAi, e.repeat)) e.preventDefault();
     };
     const onCmd = (e: Event) => {
       if (openDialogs.length || openMenus.count || getState().leaving) return;
@@ -1108,6 +1109,9 @@ export function Editor() {
     window.addEventListener('keydown', onPaneKey, true);
     document.addEventListener('focusin', onFocusIn);
     window.addEventListener('keydown', onKey);
+    // Typing or changing a control anywhere in the editor is a change started: Undo and Redo pressed before it and not
+    // sent yet are dropped (#4058).
+    window.addEventListener('input', noteInput, true);
     window.addEventListener('builder-command', onCmd);
     // A File menu command chosen while there was no window (macOS) is sent now that the editor can act on it.
     api.menuReady();
@@ -1134,6 +1138,7 @@ export function Editor() {
       window.removeEventListener('keydown', onPaneKey, true);
       document.removeEventListener('focusin', onFocusIn);
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('input', noteInput, true);
       window.removeEventListener('builder-command', onCmd);
       offClosed();
       window.removeEventListener(REDESIGN_EVENT, onRedesign);

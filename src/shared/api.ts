@@ -365,6 +365,17 @@ export const copiesWrong = (m: Pick<MissingAssetFiles, 'variants' | 'damaged'>):
 /** How many steps History keeps: past this, each new step lets the oldest go. */
 export const HISTORY_LIMIT = 100;
 
+/**
+ * History as the editor showed it when it sent an Undo or Redo pressed while another was on its way (#4058): the
+ * opening, the project's revision, and the entry the step takes. The project takes the step only while it still
+ * stands so, so a change saved meanwhile (the author's, a guest's, the AI's) is never undone in its place.
+ */
+export interface HistoryExpectation {
+  workspaceKey: string;
+  revision: number;
+  entryId: string;
+}
+
 export interface HistoryInfo {
   canUndo: boolean;
   canRedo: boolean;
@@ -3210,9 +3221,11 @@ export interface BuilderApi {
     /**
      * Undo the latest History step. A live-session guest's step is taken back only with `confirmed`: the opening it
      * was confirmed in, and that step's id and revision as History showed it (#2192). Without it, or once History has
-     * moved past it, a guest's step is refused with STALE_REVISION, changing nothing.
+     * moved past it, a guest's step is refused with STALE_REVISION, changing nothing. `expected`: History as the
+     * editor showed it for a press that waited behind another (#4058); refused with STALE_REVISION, changing nothing,
+     * once the project is not as it was shown.
      */
-    undo(confirmed?: { workspaceKey: string; entryId: string; revision: number }): Promise<ApplyResult>;
+    undo(confirmed?: { workspaceKey: string; entryId: string; revision: number }, expected?: HistoryExpectation): Promise<ApplyResult>;
     /**
      * Undo one history entry (`ApplyResult.entryId`) of the opening `workspaceKey`, for an Undo offered beside that
      * change. The newest entry is undone like Undo; an older one is reversed on its own as a new change when later
@@ -3225,7 +3238,8 @@ export interface BuilderApi {
     aiTurnCaptures(entryId: string, workspaceKey: string): Promise<AiTurnCaptures>;
     /** Take an AI turn back on its own, keeping every later change, as reviewed at `expected.revision` (issue 164). */
     revertAiTurn(entryId: string, expected: { revision: number; history: string }, workspaceKey: string): Promise<ApplyResult>;
-    redo(): Promise<ApplyResult>;
+    /** Redo the next History step. `expected` as for undo. */
+    redo(expected?: HistoryExpectation): Promise<ApplyResult>;
     /**
      * Step History of the opening `workspaceKey` to an entry chosen in it, in one change: `undo` undoes that entry and
      * every applied one after it, `redo` redoes every undone entry up to and including it. Refused with CONFLICT when
@@ -4173,7 +4187,8 @@ export interface BuilderApi {
   on(channel: 'menu:open', cb: () => void): () => void;
   on(
     channel: 'input:key',
-    cb: (k: { key: string; code?: string; meta: boolean; ctrl: boolean; shift: boolean; alt: boolean }) => void
+    /** `repeat`: the key is held down, and this press is its repeat. */
+    cb: (k: { key: string; code?: string; meta: boolean; ctrl: boolean; shift: boolean; alt: boolean; repeat?: boolean }) => void
   ): () => void;
   /** The host's live session changed: started, a guest joined or left, it dropped or came back, or it ended. */
   on(channel: 'live:state', cb: (state: LiveHostState) => void): () => void;

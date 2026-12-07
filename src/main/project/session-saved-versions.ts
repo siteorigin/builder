@@ -1942,17 +1942,35 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
 }
 
 /**
+ * A step sent with what History showed (`expected`, #4058) goes only while the project stands at that revision with
+ * that entry next to take: otherwise it is refused, changing nothing.
+ */
+function historyMoved(
+  session: SavedVersionsHost,
+  entry: HistoryEntry | undefined,
+  expected: { revision: number; entryId: string } | undefined
+): ApplyResult | null {
+  if (!expected || (session.revision === expected.revision && entry?.id === expected.entryId)) return null;
+  return {
+    ok: false,
+    revision: session.revision,
+    error: { code: 'STALE_REVISION', message: 'Nothing was changed: History moved on since that was pressed.', recoverable: true }
+  };
+}
+
+/**
  * Undo the latest applied History step. A live-session guest's step (#2192) is taken back only when the author
  * confirmed that very step as it stands (`confirmedGuest`: its id and revision, as History showed it): a guest's
  * change saved after the author pressed Undo, or one that grew since they confirmed, is refused, changing nothing,
  * so Undo never takes back someone else's change unasked. A confirmed Undo takes back the step it names or nothing:
  * any change saved on top of it meanwhile (the author's own, or one from outside the app) is refused too, never
- * undone in its place. `undone` hears of a guest's step once it is taken back.
+ * undone in its place. `undone` hears of a guest's step once it is taken back. `expected`: see historyMoved.
  */
 export function undo(
   session: SavedVersionsHost,
   confirmedGuest?: { entryId: string; revision: number },
-  undone?: (entry: { label: string; guestName: string; guestGrant?: string }) => void
+  undone?: (entry: { label: string; guestName: string; guestGrant?: string }) => void,
+  expected?: { revision: number; entryId: string }
 ): Promise<ApplyResult> {
   return session.serialize(async () => {
     if (session.activeRun)
@@ -1960,6 +1978,8 @@ export function undo(
     const blocked = await session.writeBlocked();
     if (blocked) return blocked;
     const entry = session.history.entries[session.history.cursor - 1];
+    const moved = historyMoved(session, entry, expected);
+    if (moved) return moved;
     if (!entry)
       return { ok: false, revision: session.revision, error: { code: 'INVALID_ARGUMENT', message: 'Nothing to undo.', recoverable: true } };
     const guestName = entry.guestName;
@@ -1990,13 +2010,16 @@ export function undo(
   });
 }
 
-export function redo(session: SavedVersionsHost): Promise<ApplyResult> {
+/** Redo the next History step. `expected`: see historyMoved. */
+export function redo(session: SavedVersionsHost, expected?: { revision: number; entryId: string }): Promise<ApplyResult> {
   return session.serialize(async () => {
     if (session.activeRun)
       return { ok: false, revision: session.revision, error: { code: 'BUSY', message: 'Stop the AI before redoing.', recoverable: true } };
     const blocked = await session.writeBlocked();
     if (blocked) return blocked;
     const entry = session.history.entries[session.history.cursor];
+    const moved = historyMoved(session, entry, expected);
+    if (moved) return moved;
     if (!entry)
       return { ok: false, revision: session.revision, error: { code: 'INVALID_ARGUMENT', message: 'Nothing to redo.', recoverable: true } };
     return session.travel(session.history.cursor + 1);

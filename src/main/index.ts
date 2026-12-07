@@ -67,7 +67,7 @@ import { addLicense, listLicenses, OFFLINE_STORE, removeLicense } from './packs/
 import { createPacksGate } from './packs/gate';
 import { createCloudProviders } from './cloud-providers';
 import { createLeaveGate, type LeaveAnswer } from './leave-gate';
-import { forwardsKey, menuKeyCopy } from './history-keys';
+import { forwardsKey, historyExpectation, menuKeyCopy } from './history-keys';
 import { createMenuCommands, type MenuCommand } from './menu-commands';
 import { appMenuTemplate, noticesFile, offersDeveloperItems, viewMenuAiAvailable } from './app-menu';
 import { replaceAppImage, startAfterExit, startAppUpdates, type AppUpdates, type Updater } from './app-updates';
@@ -1593,9 +1593,17 @@ function registerIpc() {
       ? { workspaceKey: o.workspaceKey, entryId: o.entryId, revision: o.revision as number }
       : undefined;
   };
-  handle('project:undo', (confirmed?: unknown) =>
-    controller.aiBusy() ? aiHolds('undo') : learnHistory('undo', () => controller.undo(confirmedUndo(confirmed)))
-  );
+  // What History showed for a press that waited behind another (#4058); one that cannot be read is refused.
+  const unreadStep = (direction: 'undo' | 'redo') => ({
+    ok: false,
+    revision: controller.session?.revision ?? 0,
+    error: { code: 'INVALID_ARGUMENT' as const, message: `Nothing to ${direction}.`, recoverable: false }
+  });
+  handle('project:undo', (confirmed?: unknown, expected?: unknown) => {
+    const guard = historyExpectation(expected);
+    if (guard === null) return unreadStep('undo');
+    return controller.aiBusy() ? aiHolds('undo') : learnHistory('undo', () => controller.undo(confirmedUndo(confirmed), guard));
+  });
   handle('project:undoEntry', (entryId: unknown, key: unknown) =>
     typeof entryId === 'string' && typeof key === 'string'
       ? learnHistory('history', () => controller.undoEntry(entryId, key))
@@ -1625,7 +1633,11 @@ function registerIpc() {
           error: { code: 'INVALID_ARGUMENT', message: 'Nothing to undo.', recoverable: false }
         };
   });
-  handle('project:redo', () => (controller.aiBusy() ? aiHolds('redo') : learnHistory('redo', () => controller.session?.redo())));
+  handle('project:redo', (expected?: unknown) => {
+    const guard = historyExpectation(expected);
+    if (guard === null) return unreadStep('redo');
+    return controller.aiBusy() ? aiHolds('redo') : learnHistory('redo', () => controller.redo(guard));
+  });
   // What History showed: the revision it stood at and how many changes the step takes.
   const shown = (v: unknown): v is { revision: number; count: number } => {
     const o = v as Record<string, unknown> | null;
@@ -2830,8 +2842,10 @@ async function createWindow() {
     if (input.type !== 'keyDown') return;
     const chord = { key: input.key, code: input.code, meta: input.meta, ctrl: input.control, shift: input.shift, alt: input.alt };
     // Edit with AI's key is no editor shortcut while AI features are off (#3385): it goes where it was pressed.
+    // With whether the key is held down repeating: a held Undo's repeats are dropped while a step is on its way, where
+    // separate presses each take one (#4058).
     if (forwardsKey(chord, aiFeaturesOn ? currentShortcuts().askAi : '', process.platform === 'darwin'))
-      controller.send('input:key', chord);
+      controller.send('input:key', { ...chord, repeat: input.isAutoRepeat });
     // F10 opens the application menu where the menu button stands in for a menu bar, as it opens a menu bar, from
     // the editor or the preview alike: the button opens it (WindowMenuButton.tsx), so Edit acts on the field that had
     // focus, as a press of the button does. Not while a shortcut is recorded.

@@ -79,6 +79,7 @@ import { closeProject, goToRefused } from '../lib/leave';
 import { runPhase, saveFailureNotice, settledState } from '../lib/savestate';
 import { listedCollection, postShown } from '../lib/posts';
 import { runWriterHistory, writerHasTyping } from '../lib/post-draft';
+import { historyKeyRepeat } from '../lib/history';
 import { entryNoun, isArticleCollection } from '@shared/content';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { shortcutLabel } from '../lib/shortcut-keys';
@@ -547,7 +548,8 @@ export function Toolbar() {
   // The post writer in front has no Undo and Redo of its own: these are its, run as it runs them (its text typed and not
   // saved yet is saved first, as a step of its own, lib/post-draft), so Undo is there for that text too.
   const writing = workspace === 'write';
-  const history = (action: 'undo' | 'redo') => (writing && runWriterHistory(action)) || projectHistory(action);
+  const history = (action: 'undo' | 'redo', repeat = false) =>
+    (writing && runWriterHistory(action, repeat)) || projectHistory(action, repeat);
   // Typing not saved yet is what Undo takes back first, and saving it ends what Redo could bring back.
   const typed = writing && writerTyped;
   const canUndo = snap.history.canUndo || typed;
@@ -1059,6 +1061,7 @@ export function Toolbar() {
             aria-disabled={!canUndo || undefined}
             aria-label={undoName}
             onClick={() => canUndo && history('undo')}
+            onKeyDown={(e) => historyKeyRepeat(e, (repeat) => canUndo && history('undo', repeat))}
           >
             <Undo2 />
           </button>
@@ -1069,6 +1072,7 @@ export function Toolbar() {
             aria-disabled={!canRedo || undefined}
             aria-label={redoName}
             onClick={() => canRedo && history('redo')}
+            onKeyDown={(e) => historyKeyRepeat(e, (repeat) => canRedo && history('redo', repeat))}
           >
             <Redo2 />
           </button>

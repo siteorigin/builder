@@ -3118,12 +3118,13 @@ export class ProjectSession extends EventEmitter {
   }
   undo(
     confirmedGuest?: { entryId: string; revision: number },
-    undone?: (entry: { label: string; guestName: string; guestGrant?: string }) => void
+    undone?: (entry: { label: string; guestName: string; guestGrant?: string }) => void,
+    expected?: { revision: number; entryId: string }
   ): Promise<ApplyResult> {
-    return savedVersions.undo(this.host, confirmedGuest, undone);
+    return savedVersions.undo(this.host, confirmedGuest, undone, expected);
   }
-  redo(): Promise<ApplyResult> {
-    return savedVersions.redo(this.host);
+  redo(expected?: { revision: number; entryId: string }): Promise<ApplyResult> {
+    return savedVersions.redo(this.host, expected);
   }
   stepTo(entryId: string, direction: 'undo' | 'redo', expected: { revision?: number; count?: number } = {}): Promise<ApplyResult> {
     return savedVersions.stepTo(this.host, entryId, direction, expected);
