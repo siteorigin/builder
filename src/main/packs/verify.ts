@@ -171,44 +171,49 @@ const isWebp = (b: Buffer) =>
   b.subarray(8, 12).toString('latin1') === 'WEBP' &&
   b.readUInt32LE(4) + 8 === b.length;
 
+/** How many of a batch's files are checked at once: enough to keep the disk busy while each is hashed. */
+const FILES_AT_ONCE = 4;
+
 /**
- * Check that each file is the one listed, one after another, stopping at the first that is not: a real file inside the
- * pack (its top folder and the file itself no links), the size and SHA-256 the manifest lists, and the type its name
- * says. A file's declared size has already been held to the pack's limits (loader.ts loadPackDir).
+ * Check that each file is the one listed, a few at a time, and give the first in their order that is not: a real file
+ * inside the pack (its top folder and the file itself no links), the size and SHA-256 the manifest lists, and the
+ * type its name says. A file's declared size has already been held to the pack's limits (loader.ts loadPackDir).
  */
 export async function checkPackFiles({ dir, files }: FilesInput): Promise<FilesResult> {
-  const done: Omit<FilesResult, 'failure'> = { reads: 0, hashed: 0, hashedBytes: 0 };
-  const fail = (at: number, refusal: string): FilesResult => ({ ...done, failure: { at, refusal } });
-  for (let at = 0; at < files.length; at++) {
-    const { rel, size, sha256: want } = files[at];
+  const done: FilesResult = { reads: 0, hashed: 0, hashedBytes: 0 };
+  /** Why the file is not the one listed, or null when it is. */
+  const check = async ({ rel, size, sha256: want }: ListedFile): Promise<string | null> => {
     const [sub] = rel.split('/');
     const top = await plainPath(join(dir, sub), 'dir');
-    if (typeof top === 'string') return fail(at, top);
+    if (typeof top === 'string') return top;
     const abs = join(dir, ...rel.split('/'));
     const inside = relative(dir, abs);
-    if (inside.startsWith('..') || isAbsolute(inside)) return fail(at, `${rel} is outside the pack.`);
+    if (inside.startsWith('..') || isAbsolute(inside)) return `${rel} is outside the pack.`;
     const fst = await plainPath(abs, 'file');
-    if (typeof fst === 'string') return fail(at, fst);
+    if (typeof fst === 'string') return fst;
     if (fst.size !== size)
-      return fail(at, `${rel} is ${fst.size} bytes, but the pack lists ${size}. The pack is damaged or was changed after it was built.`);
+      return `${rel} is ${fst.size} bytes, but the pack lists ${size}. The pack is damaged or was changed after it was built.`;
     let bytes: Buffer;
     try {
       bytes = await readRegularBytes(abs, size);
       done.reads++;
     } catch (e) {
-      return fail(at, `${rel} could not be read: ${(e as Error).message}`);
+      return `${rel} could not be read: ${(e as Error).message}`;
     }
     if (bytes.length !== size)
-      return fail(
-        at,
-        `${rel} is ${bytes.length} bytes, but the pack lists ${size}. The pack is damaged or was changed after it was built.`
-      );
+      return `${rel} is ${bytes.length} bytes, but the pack lists ${size}. The pack is damaged or was changed after it was built.`;
     done.hashed++;
     done.hashedBytes += bytes.length;
     if (sha256(bytes) !== want)
-      return fail(at, `${rel} does not match the hash the pack lists. The pack is damaged or was changed after it was built.`);
-    if (rel.endsWith('.woff2') && !isWoff2(bytes)) return fail(at, `${rel} is not a WOFF2 font.`);
-    if (rel.endsWith('.webp') && !isWebp(bytes)) return fail(at, `${rel} is not a WebP image.`);
+      return `${rel} does not match the hash the pack lists. The pack is damaged or was changed after it was built.`;
+    if (rel.endsWith('.woff2') && !isWoff2(bytes)) return `${rel} is not a WOFF2 font.`;
+    if (rel.endsWith('.webp') && !isWebp(bytes)) return `${rel} is not a WebP image.`;
+    return null;
+  };
+  for (let start = 0; start < files.length; start += FILES_AT_ONCE) {
+    const problems = await Promise.all(files.slice(start, start + FILES_AT_ONCE).map(check));
+    const i = problems.findIndex((p) => p !== null);
+    if (i >= 0) return { ...done, failure: { at: start + i, refusal: problems[i]! } };
   }
   return done;
 }

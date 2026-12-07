@@ -533,6 +533,36 @@ describe('failures', () => {
   });
 });
 
+describe('trim', () => {
+  it('ends only the threads with nothing to do, keeps a running task’s, and starts a thread again for the next task', async () => {
+    const { pool, threads, spawn, run } = setup({ size: 3 });
+    const first = run('a');
+    const second = run('b');
+    await tick();
+    threads[0].reply('a');
+    await expect(first).resolves.toBe('a');
+    pool.trim();
+    // The thread that answered ends; the one still running its task does not, nor does a thread that was never started.
+    expect(threads.map((t) => t.terminated)).toEqual([true, false]);
+    threads[0].emit('exit', 1);
+    threads[1].reply('b');
+    await expect(second).resolves.toBe('b');
+    // The running thread is free again and takes the next task, so nothing new starts.
+    const third = run('c');
+    await tick();
+    expect(spawn).toHaveBeenCalledTimes(2);
+    threads[1].reply('c');
+    await expect(third).resolves.toBe('c');
+    pool.trim();
+    threads[1].emit('exit', 1);
+    const fourth = run('d');
+    await tick();
+    expect(spawn).toHaveBeenCalledTimes(3);
+    threads[2].reply('d');
+    await expect(fourth).resolves.toBe('d');
+  });
+});
+
 describe('stop', () => {
   it('refuses every task, waiting, being made or running, ends every thread, and starts nothing after', async () => {
     const { pool, threads, spawn, run } = setup({ size: 2 });

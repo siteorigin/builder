@@ -665,8 +665,8 @@ async function checkFiles(dir: string, files: ListedFile[]): Promise<PackProblem
     while (next < stop) {
       const i = next++;
       const batch = batches[i];
-      // Read one after another, each read whole (and one byte past it, to tell a file that grew), with room for the
-      // batch as it is handed over and answered.
+      // A few of its files read at once, each whole (and one byte past it, to tell a file that grew), with room for
+      // the batch as it is handed over and answered.
       const held = batch.reduce((n, f) => n + f.size + 1, 64 * 1024);
       try {
         const done = await runPackTask('pack-files', packFiles, { dir, files: batch }, held);
