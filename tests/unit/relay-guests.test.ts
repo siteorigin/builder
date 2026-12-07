@@ -216,30 +216,33 @@ describe('admitted guests', () => {
     const room = await openRoom(relay);
     const ann = await admittedGuest(relay, room, 'Ann', 'viewer');
 
-    ann.guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'snap', method: 'project.snapshot', args: [] });
+    ann.guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'notes', method: 'notes.list', args: [] });
     expect(await room.host.next('rpc:request')).toEqual({
       type: 'rpc:request',
       guestId: ann.guestId,
-      requestId: 'snap',
-      method: 'project.snapshot',
+      requestId: 'notes',
+      method: 'notes.list',
       args: []
     });
     room.host.send('host-to-relay', {
       type: 'rpc:response',
       guestId: ann.guestId,
-      requestId: 'snap',
-      method: 'project.snapshot',
+      requestId: 'notes',
+      method: 'notes.list',
       ok: true,
-      result: { pages: 3 }
+      result: { notes: 3 }
     });
     expect(await ann.guest.next('rpc:response')).toEqual({
       type: 'rpc:response',
-      requestId: 'snap',
-      method: 'project.snapshot',
+      requestId: 'notes',
+      method: 'notes.list',
       ok: true,
-      result: { pages: 3 }
+      result: { notes: 3 }
     });
 
+    // A viewer is never sent the host's project (#4324): it cannot ask for it, nor edit it.
+    ann.guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'snap', method: 'project.snapshot', args: [] });
+    expect(await ann.guest.next('rpc:response')).toMatchObject({ requestId: 'snap', ok: false, error: { code: 'PERMISSION_DENIED' } });
     ann.guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'edit', method: 'project.apply', args: [] });
     expect(await ann.guest.next('rpc:response')).toMatchObject({ requestId: 'edit', ok: false, error: { code: 'PERMISSION_DENIED' } });
     ann.guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'secret', method: 'settings.get', args: [] });
@@ -253,11 +256,12 @@ describe('admitted guests', () => {
     expect(room.host.has('rpc:request')).toBe(false);
 
     // Two guests may use the same request ID: each answer reaches only the guest it names.
-    const bea = await admittedGuest(relay, room, 'Bea', 'viewer');
-    for (const g of [ann, bea])
+    const bea = await admittedGuest(relay, room, 'Bea', 'copy-editor');
+    const cy = await admittedGuest(relay, room, 'Cy', 'collaborator');
+    for (const g of [bea, cy])
       g.guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'same', method: 'project.snapshot', args: [g.guestId] });
     const asked = [await room.host.next('rpc:request'), await room.host.next('rpc:request')];
-    expect(asked.map((r) => [r.guestId, r.args[0]]).sort()).toEqual([ann.guestId, bea.guestId].sort().map((id) => [id, id]));
+    expect(asked.map((r) => [r.guestId, r.args[0]]).sort()).toEqual([bea.guestId, cy.guestId].sort().map((id) => [id, id]));
     room.host.send('host-to-relay', {
       type: 'rpc:response',
       guestId: bea.guestId,
@@ -274,6 +278,7 @@ describe('admitted guests', () => {
       result: 'for bea'
     });
     await wait(100);
+    expect(cy.guest.has('rpc:response')).toBe(false);
     expect(ann.guest.has('rpc:response')).toBe(false);
     room.host.close();
   });
@@ -319,8 +324,27 @@ describe('admitted guests', () => {
       ok: false,
       error: { code: 'PERMISSION_DENIED' }
     });
+    // Made a viewer, it is sent the host's project no more (#4324): not when it asks, and not as the answer, in parts or
+    // whole, to a request it made while it still read it.
     ann.guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'look', method: 'project.snapshot', args: [] });
-    expect(await room.host.next('rpc:request')).toMatchObject({ requestId: 'look', guestId: ann.guestId });
+    expect(await ann.guest.next('rpc:response')).toMatchObject({ requestId: 'look', ok: false, error: { code: 'PERMISSION_DENIED' } });
+    for (const seq of [0, 1])
+      room.host.send('host-to-relay', {
+        type: 'rpc:response',
+        guestId: ann.guestId,
+        requestId: 'asked-before',
+        method: 'project.snapshot',
+        ok: true,
+        result: { kind: 'chunk', revision: 4, seq, count: 2, bytes: 10, data: 'secret-draft' }
+      });
+    for (const _ of [0, 1])
+      expect(await ann.guest.next('rpc:response')).toEqual({
+        type: 'rpc:response',
+        requestId: 'asked-before',
+        method: 'project.snapshot',
+        ok: false,
+        error: { code: 'PERMISSION_DENIED', message: 'A viewer is not sent the host’s project.', recoverable: false }
+      });
 
     // Setting the role it already has changes nothing: the latest cookie keeps working.
     const current = await redeemTicket(relay, room.roomId, (demoted as { previewTicket?: string }).previewTicket);
@@ -369,11 +393,19 @@ describe('admitted guests', () => {
     const bea = await admittedGuest(relay, room, 'Bea');
     const waiting = await joinGuest(relay, room.roomId, 'Cy');
 
+    const dee = await admittedGuest(relay, room, 'Dee', 'copy-editor');
+
+    // The project's documents go to the guests that read them, never to a viewer (#4324), whether the host sends them to
+    // everyone or to the viewer by name.
     room.host.send('host-to-relay', { type: 'rpc:event', event: 'project:changed', payload: { revision: 7 } });
-    for (const g of [ann, bea])
+    for (const g of [ann, dee])
       expect(await g.guest.next('rpc:event')).toEqual({ type: 'rpc:event', event: 'project:changed', payload: { revision: 7 } });
+    room.host.send('host-to-relay', { type: 'rpc:event', guestId: bea.guestId, event: 'project:changed', payload: { revision: 8 } });
     room.host.send('host-to-relay', { type: 'rpc:event', guestId: bea.guestId, event: 'runtime:status', payload: 'ready' });
-    expect((await bea.guest.next('rpc:event')).event).toBe('runtime:status');
+    expect(await bea.guest.next('rpc:event')).toEqual({ type: 'rpc:event', event: 'runtime:status', payload: 'ready' });
+    // Everything else the host sends everyone reaches a viewer too.
+    room.host.send('host-to-relay', { type: 'rpc:event', event: 'runtime:status', payload: 'starting' });
+    for (const g of [ann, bea, dee]) expect((await g.guest.next('rpc:event')).event).toBe('runtime:status');
 
     const hostPresence = { pageId: 'home', viewportWidth: 1024, selection: null, previewPath: '/' };
     const annPresence = { pageId: 'about', viewportWidth: 390, selection: null, previewPath: null };
@@ -405,6 +437,7 @@ describe('admitted guests', () => {
     await bea.guest.next('preview:reload');
     await wait(100);
     expect(ann.guest.has('rpc:event')).toBe(false);
+    expect(bea.guest.has('rpc:event')).toBe(false);
     expect(ann.guest.has('presence:changed')).toBe(false);
     for (const type of ['rpc:event', 'presence:changed', 'preview:reload', 'room:roster'] as const)
       expect(waiting.guest.has(type)).toBe(false);

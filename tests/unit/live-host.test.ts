@@ -765,17 +765,17 @@ const answerTo = (socket: FakeSocket, requestId: string) =>
   );
 
 describe('guests’ editor calls', () => {
-  it('gives a viewer the project, and refuses its edits before the editor sees them', async () => {
+  it('gives a viewer neither the project nor its edits, before the editor sees either (#4324)', async () => {
     const h = editor();
     const { socket } = await letIn(h, 'viewer');
     call(socket, 'q1', 'project.snapshot');
-    expect(await answerTo(socket, 'q1')).toEqual({
+    expect(await answerTo(socket, 'q1')).toMatchObject({
       type: 'rpc:response',
       guestId: 'g1',
       requestId: 'q1',
       method: 'project.snapshot',
-      ok: true,
-      result: SNAPSHOT
+      ok: false,
+      error: { code: 'PERMISSION_DENIED' }
     });
     call(socket, 'q2', 'project.apply', [EDIT]);
     expect(await answerTo(socket, 'q2')).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
@@ -1139,7 +1139,7 @@ describe('guests’ editor calls', () => {
 
   it('sends guests each change once, however many come together, and the preview’s state when it changes', async () => {
     const h = editor({ timings: { eventsMs: 20 } });
-    const { socket } = await letIn(h, 'viewer');
+    const { socket } = await letIn(h, 'copy-editor');
     const events = () => socket.sent.filter((f) => f.type === 'rpc:event');
     for (let i = 0; i < 5; i++) h.manager.editorChanged();
     await until(() => events().length === 2, 'the first events');
@@ -1352,15 +1352,89 @@ describe('guests’ editor calls', () => {
       { guestId: 'g1', displayName: 'Ann', status: 'pending' },
       { guestId: 'g2', displayName: 'Bea', status: 'pending' }
     ]);
-    h.manager.admit(run, 'g1', 'viewer');
-    h.manager.admit(run, 'g2', 'viewer');
-    socket.receive({ type: 'room:roster', participants: [admittedAs('g1', 'Ann', 'viewer'), admittedAs('g2', 'Bea', 'viewer')] });
+    h.manager.admit(run, 'g1', 'collaborator');
+    h.manager.admit(run, 'g2', 'collaborator');
+    socket.receive({
+      type: 'room:roster',
+      participants: [admittedAs('g1', 'Ann', 'collaborator'), admittedAs('g2', 'Bea', 'collaborator')]
+    });
     expect(h.manager.kick(run, 'g2')).toEqual({ ok: true });
     h.manager.editorChanged();
     await until(() => socket.sent.some((f) => f.type === 'rpc:event' && f.event === 'project:changed'), 'the event');
     const events = socket.sent.filter((f) => f.type === 'rpc:event');
     expect(events.length).toBeGreaterThan(0);
     for (const e of events) expect(e).toMatchObject({ guestId: 'g1' });
+  });
+
+  it('sends the project’s documents only to guests that read them, never to a viewer, in a room of every role (#4324)', async () => {
+    const h = editor({ timings: { eventsMs: 5 } });
+    const { socket, run } = await opened(h, [
+      { guestId: 'g1', displayName: 'Ann', status: 'pending' },
+      { guestId: 'g2', displayName: 'Bea', status: 'pending' },
+      { guestId: 'g3', displayName: 'Cy', status: 'pending' }
+    ]);
+    h.manager.admit(run, 'g1', 'viewer');
+    h.manager.admit(run, 'g2', 'collaborator');
+    h.manager.admit(run, 'g3', 'copy-editor');
+    const everyone = (roles: [GuestRole, GuestRole, GuestRole]): FrameOf<'relay-to-host'> => ({
+      type: 'room:roster',
+      participants: [admittedAs('g1', 'Ann', roles[0]), admittedAs('g2', 'Bea', roles[1]), admittedAs('g3', 'Cy', roles[2])]
+    });
+    socket.receive(everyone(['viewer', 'collaborator', 'copy-editor']));
+    const sentSince = (from: number, event: string) =>
+      socket.sent.slice(from).filter((f): f is Extract<FrameOf<'host-to-relay'>, { type: 'rpc:event' }> => f.type === 'rpc:event' && f.event === event);
+    const changedTo = (from: number) => sentSince(from, 'project:changed').map((f) => f.guestId);
+
+    let from = socket.sent.length;
+    h.manager.editorChanged();
+    await until(() => sentSince(from, 'project:changed').length === 2, 'the change');
+    // The preview's state goes to everyone, in one frame; the documents to each guest that reads them, by name.
+    expect(sentSince(from, 'runtime:status').map((f) => f.guestId)).toEqual([undefined]);
+    expect(changedTo(from)).toEqual(['g2', 'g3']);
+
+    // A change too large for one frame goes in parts, each to the readers alone.
+    from = socket.sent.length;
+    h.env.snapshot = { ...SNAPSHOT, revision: 9, state: { pad: 'é'.repeat(700 * 1024) } as never };
+    h.manager.editorChanged();
+    await until(() => sentSince(from, 'project:changed').length === 6, 'every part of the change');
+    expect(new Set(changedTo(from))).toEqual(new Set(['g2', 'g3']));
+
+    // Made a viewer, Bea is sent nothing more of the project from the moment the host decides it, before the relay
+    // confirms, and cannot ask for it either.
+    expect(h.manager.setRole(run, 'g2', 'viewer')).toEqual({ ok: true });
+    from = socket.sent.length;
+    h.env.snapshot = { ...SNAPSHOT, revision: 10 };
+    h.manager.editorChanged();
+    await until(() => sentSince(from, 'project:changed').length === 1, 'the next change');
+    await wait(20);
+    expect(changedTo(from)).toEqual(['g3']);
+    socket.receive({ type: 'rpc:request', guestId: 'g2', requestId: 'b1', method: 'project.snapshot', args: [] });
+    expect(
+      await until(() => socket.sent.find((f) => f.type === 'rpc:response' && f.requestId === 'b1'), 'the refusal')
+    ).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+
+    // Nobody left who reads it: the preview's state still goes to everyone, and no documents to anybody.
+    socket.receive(everyone(['viewer', 'viewer', 'copy-editor']));
+    expect(h.manager.setRole(run, 'g3', 'viewer')).toEqual({ ok: true });
+    socket.receive(everyone(['viewer', 'viewer', 'viewer']));
+    from = socket.sent.length;
+    h.env.snapshot = { ...SNAPSHOT, revision: 11, runtime: { state: 'starting' } };
+    h.manager.editorChanged();
+    await until(() => sentSince(from, 'runtime:status').length === 1, 'the preview’s state');
+    await wait(20);
+    expect(sentSince(from, 'runtime:status')[0]).toEqual({ type: 'rpc:event', event: 'runtime:status', payload: { state: 'starting' } });
+    expect(changedTo(from)).toEqual([]);
+
+    // Made a collaborator again once the relay confirms it, Ann reads the project: she asks for it, and is sent changes.
+    expect(h.manager.setRole(run, 'g1', 'collaborator')).toEqual({ ok: true });
+    socket.receive(everyone(['collaborator', 'viewer', 'viewer']));
+    call(socket, 'a1', 'project.snapshot');
+    expect(await answerTo(socket, 'a1')).toMatchObject({ ok: true, result: { revision: 11 } });
+    from = socket.sent.length;
+    h.env.snapshot = { ...SNAPSHOT, revision: 12 };
+    h.manager.editorChanged();
+    await until(() => sentSince(from, 'project:changed').length === 1, 'the change to Ann');
+    expect(changedTo(from)).toEqual(['g1']);
   });
 
   it('tells guests each time the preview’s state changes', async () => {

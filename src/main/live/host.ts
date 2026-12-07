@@ -33,6 +33,7 @@ import {
   type LiveAiTurnEvent
 } from '@shared/live/ai';
 import { checkRpcRequest, type LiveCall, type LiveEditBatch } from '@shared/live/capabilities';
+import { readsProject } from '@shared/live/roles';
 import { LIVE_CLOSE_CODES } from '@shared/live/close-codes';
 import { protocolErrorMessage } from '@shared/live/protocol-error';
 import { generateHostKeyPair, signHostChallenge, type HostKeyPair } from '@shared/live/crypto';
@@ -1843,7 +1844,12 @@ export class LiveHostManager {
     // Only to guests the host still lets in. When the relay lists one the host has removed, or whose access has ended
     // on the host's reckoning (a command the relay has not had yet, or refused), each of the others is sent its own.
     const listed = run.room!.participants.filter((p) => p.status === 'admitted');
-    const granted = listed.filter((p) => !('code' in this.grantOf(run, p.guestId)));
+    const roles = new Map<string, GuestRole>();
+    for (const p of listed) {
+      const grant = this.grantOf(run, p.guestId);
+      if (!('code' in grant)) roles.set(p.guestId, grant.role);
+    }
+    const granted = listed.filter((p) => roles.has(p.guestId));
     // Nobody to tell: a guest let in later asks for the project itself.
     if (!granted.length) return;
     // Still sending what went before (a large project goes in parts, to each guest in turn when not all are sent it):
@@ -1865,10 +1871,15 @@ export class LiveHostManager {
     }
     const snapshot = this.ctx.guestSnapshot?.(run.workspaceKey);
     if (!snapshot || snapshot === run.sentSnapshot) return;
-    const to: Array<string | undefined> = granted.length === listed.length ? [undefined] : granted.map((p) => p.guestId);
+    // The preview's state goes to every guest let in; the project's documents only to those that read them, never to a
+    // viewer (#4324), by the least role it holds as the host reckons it (grantOf): one being made a viewer is sent
+    // nothing more from the moment the host decides it.
+    const readers = granted.filter((p) => readsProject(roles.get(p.guestId)!));
+    const everyone = (among: Participant[]): Array<string | undefined> =>
+      among.length === listed.length ? [undefined] : among.map((p) => p.guestId);
     const send = (event: 'runtime:status' | 'project:changed', payload: unknown): boolean | FrameError => {
       let sent = true;
-      for (const guestId of to) {
+      for (const guestId of everyone(event === 'project:changed' ? readers : granted)) {
         const encoded = encodeFrame('host-to-relay', { type: 'rpc:event', event, payload, ...(guestId ? { guestId } : {}) });
         if (!encoded.ok) return encoded.error;
         sent = this.write(conn, encoded.frame) && sent;
@@ -1877,6 +1888,8 @@ export class LiveHostManager {
     };
     if (snapshot.runtime.state !== run.sentRuntime && send('runtime:status', snapshot.runtime) === true)
       run.sentRuntime = snapshot.runtime.state;
+    // Nobody to send the documents to: a guest made a reader later asks for the project itself.
+    if (!readers.length) return;
     const tooLarge = (sent: boolean | FrameError) => typeof sent === 'object' && sent.code === 'TOO_LARGE';
     let sent: boolean | FrameError = true;
     // A project:changed payload already written as JSON (#4296), to every guest: each guest's frame is made before any is

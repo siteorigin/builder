@@ -22,7 +22,7 @@ import {
 } from '../../src/shared/live/messages';
 import { isPreviewHeaderName, isPreviewHeaderValue, isPreviewTarget } from '../../src/shared/live/preview';
 import { unsupportedVersionMessage } from '../../src/shared/live/protocol-error';
-import { canCall } from '../../src/shared/live/roles';
+import { canCall, readsProject } from '../../src/shared/live/roles';
 import {
   MAX_ADMISSION_BODY_BYTES,
   PREVIEW_TICKET_TTL_MS,
@@ -540,6 +540,16 @@ export class SessionRoom extends DurableObject<Env> {
         const { guestId, ...reply } = frame;
         const target = this.admittedSocket(guestId);
         if (!target) return;
+        // The project's documents never reach a viewer (#4324), even as the answer to a request it made before the host
+        // made it one: each part of the answer is refused instead, and the guest's call ends at the first.
+        if (reply.method === 'project.snapshot' && reply.ok && !this.readsProject(guestId))
+          return void this.send(target, 'relay-to-guest', {
+            type: 'rpc:response',
+            requestId: reply.requestId,
+            method: reply.method,
+            ok: false,
+            error: { code: 'PERMISSION_DENIED', message: 'A viewer is not sent the host’s project.', recoverable: false }
+          });
         // A guest too far behind to take a whole project, or the whole list of notes, is told so instead, in a few bytes.
         // Any other answer is small and goes as it is: an edit's says it was saved, and so does a note's.
         if (backedUp(target) && reply.ok && (reply.method === 'project.snapshot' || reply.method === 'notes.list'))
@@ -555,13 +565,17 @@ export class SessionRoom extends DurableObject<Env> {
       }
       case 'rpc:event': {
         const { guestId, ...event } = frame;
-        const targets =
-          guestId === undefined ? this.admittedSockets() : [this.admittedSocket(guestId)].filter((t): t is WebSocket => t !== null);
+        const documents = event.event === 'project:changed';
+        // The project's documents (a snapshot, a part of one, or word of one) go to guests that read them, never to a
+        // viewer (#4324), whether the host sent them to everyone or to that guest alone.
+        const targets = (guestId === undefined ? this.admittedGuestIds() : [guestId]).flatMap((id) => {
+          const ws = documents && !this.readsProject(id) ? null : this.admittedSocket(id);
+          return ws ? [ws] : [];
+        });
         // A guest too far behind to take another whole project is told, in a few bytes, that it missed one, and asks
         // for the project once it has caught up: its queue never grows by a snapshot per change.
         const missed = { ...event, payload: { kind: 'missed' } };
-        for (const target of targets)
-          this.send(target, 'relay-to-guest', event.event === 'project:changed' && backedUp(target) ? missed : event);
+        for (const target of targets) this.send(target, 'relay-to-guest', documents && backedUp(target) ? missed : event);
         return;
       }
       case 'presence:update': {
@@ -1007,6 +1021,17 @@ export class SessionRoom extends DurableObject<Env> {
   private admittedSocket(guestId: string): WebSocket | null {
     const guest = this.room?.guests.find((g) => g.guestId === guestId);
     return guest?.status === 'admitted' && guest.connectionId ? this.socket(guest.connectionId) : null;
+  }
+
+  /** The guests let in, by ID. */
+  private admittedGuestIds(): string[] {
+    return (this.room?.guests ?? []).flatMap((guest) => (guest.status === 'admitted' ? [guest.guestId] : []));
+  }
+
+  /** Whether the guest let in as `guestId` is sent the host's project documents now: not a viewer (#4324). */
+  private readsProject(guestId: string): boolean {
+    const guest = this.room?.guests.find((g) => g.guestId === guestId);
+    return guest?.status === 'admitted' && readsProject(guest.role);
   }
 
   private admittedSockets(): WebSocket[] {

@@ -7,32 +7,28 @@ import type { GuestRole } from './limits';
  */
 
 /**
- * A viewer reads the project as it is now, and its pinned notes, and leaves notes of its own; the preview, the others' presence and the editor events come with admission.
- * The host answers `project.snapshot`, and sends `project:changed`, with a copy made safe to share (snapshot.ts),
- * never the editor's own snapshot, which names the project's folder and holds private state.
+ * A viewer follows the host's preview, reads the project's pinned notes and leaves notes of its own; the preview, the
+ * others' presence and the editor events that carry no documents come with admission. It is never sent the project's
+ * documents (#4324): those hold every collection entry, drafts not yet published among them, and a viewer has nothing
+ * to edit them with.
  */
-export const VIEWER_METHODS = ['project.snapshot', 'notes.list', 'notes.add'] as const;
+export const VIEWER_METHODS = ['notes.list', 'notes.add'] as const;
+/**
+ * A copy editor edits through the same method as a collaborator: which edits it may make is the host's to check, with
+ * the arguments (capabilities.ts) and against the project the edit would leave (engine/copy-editor.ts). It never asks
+ * the host's AI. Like a viewer, it reads and leaves notes, but resolving and deleting them stays with the host and
+ * collaborators. It reads the project to edit it: the host answers `project.snapshot`, and sends `project:changed`,
+ * with a copy made safe to share (snapshot.ts), never the editor's own snapshot, which names the project's folder and
+ * holds private state.
+ */
+export const COPY_EDITOR_METHODS = ['project.snapshot', ...VIEWER_METHODS, 'project.apply'] as const;
 /**
  * A collaborator also makes visual edits, resolves and deletes the project's pinned notes (#770), and shares its own
- * presence (the relay passes on no viewer's). A viewer only reads and leaves notes. A collaborator may also ask the
- * host's AI to edit, and stop or answer its own request (#769): the relay passes those on for any collaborator, and the
- * host refuses each one unless it has allowed that collaborator AI editing, which it never does by itself.
+ * presence (the relay passes on no viewer's). A collaborator may also ask the host's AI to edit, and stop or answer its
+ * own request (#769): the relay passes those on for any collaborator, and the host refuses each one unless it has
+ * allowed that collaborator AI editing, which it never does by itself.
  */
-export const COLLABORATOR_METHODS = [
-  ...VIEWER_METHODS,
-  'project.apply',
-  'notes.resolve',
-  'notes.delete',
-  'ai.send',
-  'ai.stop',
-  'ai.answer'
-] as const;
-/**
- * A copy editor edits through the same method: which edits it may make is the host's to check, with the arguments
- * (capabilities.ts) and against the project the edit would leave (engine/copy-editor.ts). It never asks the host's AI.
- * Like a viewer, it reads and leaves notes, but resolving and deleting them stays with the host and collaborators.
- */
-export const COPY_EDITOR_METHODS = [...VIEWER_METHODS, 'project.apply'] as const;
+export const COLLABORATOR_METHODS = [...COPY_EDITOR_METHODS, 'notes.resolve', 'notes.delete', 'ai.send', 'ai.stop', 'ai.answer'] as const;
 /** Every method any guest may call: all a forwarded call or the host's answer can name. */
 export const LIVE_METHODS = COLLABORATOR_METHODS;
 export type LiveMethod = (typeof LIVE_METHODS)[number];
@@ -47,3 +43,9 @@ const METHODS: Record<GuestRole, readonly string[]> = {
 export function canCall(role: GuestRole, method: string): method is LiveMethod {
   return Object.hasOwn(METHODS, role) && METHODS[role].includes(method);
 }
+
+/**
+ * Whether a guest holding `role` is sent the host's project documents (#4324): it may ask for them (`project.snapshot`)
+ * and is sent each change of them (`project:changed`). A viewer is not: it follows the preview and the notes alone.
+ */
+export const readsProject = (role: GuestRole): boolean => canCall(role, 'project.snapshot');
