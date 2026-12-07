@@ -31,6 +31,7 @@ import { startersFor, starterTakesSamples, type StarterId, type StarterOption } 
 import { showcaseHome, showcasePages } from '@catalogue/showcase';
 import { kitSheetPages, sheetPreviewFile, type SheetSection } from '@catalogue/kit-sheets';
 import { isImeComposing } from '../lib/ime';
+import { rowStep } from '../lib/row-keys';
 import { endEditingHold, settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
 import { api, errorText, getState, memoryRelease, setState, toast, useStore } from '../store';
@@ -1180,7 +1181,7 @@ function ThemeSwitcher({ themes, value, onChange }: { themes: ThemePack[]; value
             ? 0
             : e.key === 'End'
               ? themes.length - 1
-              : (at + (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1) + themes.length) % themes.length;
+              : (at + (rowStep(e.key, e.currentTarget) || (e.key === 'ArrowUp' ? -1 : 1)) + themes.length) % themes.length;
         onChange(themes[next].id);
         const row = e.currentTarget;
         // The row has already scrolled sideways to it; focusing reveals it in the dialog's body if that has scrolled away.
@@ -1773,7 +1774,7 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
               if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
               e.preventDefault();
               const group = e.currentTarget;
-              const step = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1;
+              const step = rowStep(e.key, group) || (e.key === 'ArrowUp' ? -1 : 1);
               const at = STARTERS.findIndex((s) => s.id === starter);
               setStarter(STARTERS[(at + step + STARTERS.length) % STARTERS.length].id);
               requestAnimationFrame(() => group.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
@@ -1817,7 +1818,7 @@ function NewProjectForm({ onClose, redesign, wordpress }: { onClose: () => void;
                 aria-label="Style"
                 onKeyDown={(e) => {
                   const ids = ['', ...theme.styleVariations!.map((v) => v.id)];
-                  const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+                  const step = rowStep(e.key, e.currentTarget) || (e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0);
                   if (!step) return;
                   e.preventDefault();
                   const next = ids[(ids.indexOf(chosenVariation) + step + ids.length) % ids.length];

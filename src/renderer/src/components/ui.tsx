@@ -714,11 +714,22 @@ export function Menu({
           aria-label={label}
           aria-labelledby={undefined}
           aria-describedby={described || undefined}
-          // Beside: past the sidebar's edge, level with what opened it, using the window's height (a row's menu).
-          side={beside ? 'right' : above ? 'top' : 'bottom'}
+          // Beside: past the sidebar's edge, level with what opened it, using the window's height (a row's menu). The sidebar
+          // is at the window's right as the editor reads right to left, so the menu opens to its left (#4564).
+          side={beside ? (direction === 'rtl' ? 'left' : 'right') : above ? 'top' : 'bottom'}
           align={alignEnd && !beside ? 'end' : 'start'}
-          sideOffset={beside && trigger && sidebar ? Math.max(4, sidebar.right + 6 - anchor.left - anchor.width) : trigger ? 4 : 0}
-          collisionPadding={{ top: 8, right: 8, bottom: 8, left: (sidebar?.left ?? 0) + 8 }}
+          sideOffset={
+            beside && trigger && sidebar
+              ? Math.max(4, direction === 'rtl' ? anchor.left - sidebar.left + 6 : sidebar.right + 6 - anchor.left - anchor.width)
+              : trigger
+                ? 4
+                : 0
+          }
+          collisionPadding={
+            direction === 'rtl'
+              ? { top: 8, right: (sidebar ? innerWidth - sidebar.right : 0) + 8, bottom: 8, left: 8 }
+              : { top: 8, right: 8, bottom: 8, left: (sidebar?.left ?? 0) + 8 }
+          }
           loop
           // Focus goes back to the opener in the cleanup above, and only when nothing else claimed it.
           onCloseAutoFocus={(e) => e.preventDefault()}
