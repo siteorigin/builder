@@ -64,6 +64,7 @@ export interface AiRunsHost {
   docs: Map<string, string>;
   emit: (eventName: string | symbol, ...args: unknown[]) => boolean;
   emitNotes: (pending: PendingNotes[]) => void;
+  tickResolutions: (before: ProjectState, after: ProjectState) => NoteChange[];
   gcCountdown: number;
   readonly history: HistoryFile;
   holdConflict: (
@@ -469,7 +470,11 @@ export async function commitRun(
           after: f.after === null ? null : await session.putBlob(f.after)
         };
     // The pinned notes the run changed (#2000) are its step's too, made once it is kept: a run that changed only them
-    // still has a step, so its turn can be undone.
+    // still has a step, so its turn can be undone. So are the notes whose tasks it ticked off (#4040), resolved with it.
+    const ticked = session.tickResolutions(run.beforeState, session.state).filter(
+      (t) => !notes.some((c) => c.kind === 'resolve' && c.id === t.id)
+    );
+    if (ticked.length) notes = [...notes, ...ticked];
     const pending = notes.length ? [{ id: pendingId(), changes: notes, direction: 'forward' as const }] : [];
     // The components it changed in place, pictured before and after it once it is kept (#3466).
     const after = session.state;

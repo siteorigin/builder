@@ -53,6 +53,11 @@ export class NotesStore {
     private readonly whileOwner: (fn: () => Promise<unknown>) => Promise<boolean>
   ) {}
 
+  /** The notes as last read or kept, newest first; null until they are first read. */
+  known(): readonly LiveNote[] | null {
+    return this.notes;
+  }
+
   /** The notes, newest first. A file that cannot be read is set aside, so the next note starts a new list. */
   list(): Promise<readonly LiveNote[]> {
     return this.turn(() => this.load());

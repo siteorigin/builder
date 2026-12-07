@@ -2113,6 +2113,8 @@ export class ProjectLifecycle {
     });
     // The pinned notes AI turns changed follow their History steps (#2000); a move a crash cut short is finished now.
     session.on('notes', () => void this.peers.notes.notesFollow(session));
+    // Ticking off a task made from a note resolves the note only while it is open (#4040).
+    session.notesKnown = () => this.peers.notes.notesKnown(session);
     if (!session.readOnly && (session.notesPending().length || session.notesPendingUnreadable().length))
       void this.peers.notes.notesFollow(session);
     // An AI turn that changed components has them pictured before and after it (#3466), in the opening it was made in.

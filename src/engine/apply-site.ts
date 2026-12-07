@@ -524,10 +524,14 @@ export function taskOp(
     case 'task.add': {
       if (items.some((t) => t.id === op.taskId)) fail(`The to-do list already has a task ${op.taskId}.`);
       if (items.length >= MAX_TASKS) fail(`The to-do list holds at most ${MAX_TASKS} tasks. Remove or clear some first.`);
+      // A note is made a task once (#4040): its task, done or not, stands for it until it is removed.
+      if (op.sourceNoteId !== undefined && items.some((t) => t.sourceNoteId === op.sourceNoteId))
+        fail('That note is already a task on the to-do list.');
       const task: ProjectTask = { id: op.taskId, title: op.title, done: false };
       if (op.note) task.note = op.note;
       if (op.target) task.target = op.target;
       if (op.queued) task.queued = true;
+      if (op.sourceNoteId !== undefined) task.sourceNoteId = op.sourceNoteId;
       items.splice(op.beforeId === undefined ? items.length : at(op.beforeId), 0, task);
       break;
     }

@@ -12,6 +12,7 @@ import type { ProjectState, ProjectTask, ProjectTaskTarget, TaskSiteField } from
 import { TEXT_LIMITS, tooLongMessage } from './text-limits';
 import { newId } from './ids';
 import { findEntry } from './collections';
+import { NOTE_ID_RE } from './live/notes';
 
 /** Where the to-do list is kept, relative to the project folder. */
 export const TASKS_FILE = 'siteorigin/tasks.json';
@@ -62,6 +63,8 @@ export const TASK_TITLE = limited(TEXT_LIMITS.taskTitle)
   .refine((t) => !/[\r\n]/.test(t), 'A task’s title is one line.');
 /** A task's note: any text, '' for none. */
 export const TASK_NOTE = limited(TEXT_LIMITS.taskNote);
+/** The pinned note a task was made from (#4040), by its ID. */
+export const TASK_SOURCE_NOTE = z.string().regex(NOTE_ID_RE);
 
 const STORED_TASK = z
   .object({
@@ -70,7 +73,8 @@ const STORED_TASK = z
     done: z.boolean(),
     note: TASK_NOTE.refine((t) => t !== '', 'An empty note is left out.').optional(),
     target: TASK_TARGET.optional(),
-    queued: z.literal(true).optional()
+    queued: z.literal(true).optional(),
+    sourceNoteId: TASK_SOURCE_NOTE.optional()
   })
   .strict();
 
@@ -88,11 +92,28 @@ export function tasksDocProblem(doc: unknown): string | null {
     return `is not a project to-do list (${at}${issue.message})`;
   }
   const seen = new Set<string>();
+  const notes = new Set<string>();
   for (const t of parsed.data.items) {
     if (seen.has(t.id)) return `has two tasks with the ID ${t.id}`;
     seen.add(t.id);
+    if (t.sourceNoteId === undefined) continue;
+    if (notes.has(t.sourceNoteId)) return `has two tasks made from the note ${t.sourceNoteId}`;
+    notes.add(t.sourceNoteId);
   }
   return null;
+}
+
+/** The task made from the pinned note `noteId` (#4040), done or not, if the list has one. */
+export const taskFromNote = (state: Pick<ProjectState, 'tasks'>, noteId: string): ProjectTask | undefined =>
+  projectTasks(state).find((t) => t.sourceNoteId === noteId);
+
+/**
+ * The notes whose tasks a change ticked off (#4040): each task made from a note that is done in `after` and was open,
+ * or not there, in `before`. Ticking one resolves its note.
+ */
+export function notesTickedOff(before: Pick<ProjectState, 'tasks'>, after: Pick<ProjectState, 'tasks'>): string[] {
+  const was = new Map(projectTasks(before).map((t) => [t.id, t.done]));
+  return projectTasks(after).flatMap((t) => (t.sourceNoteId !== undefined && t.done && was.get(t.id) === false ? [t.sourceNoteId] : []));
 }
 
 /** The operations that change the to-do list: the editor's, and an AI run's only as its task tool composed them. */
