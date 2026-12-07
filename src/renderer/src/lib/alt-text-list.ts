@@ -71,8 +71,9 @@ function altRow(state: ProjectState, f: ContentField): AltRow {
 }
 
 /** Every image the site shows, with its alt text: decorative ones and those without words too. */
-export function altRows(state: ProjectState): AltRow[] {
-  return contentFields(state, { alts: 'all' }).flatMap((f) => (f.alt ? [altRow(state, f)] : []));
+export function altRows(state: ProjectState, { wholeText = false }: { wholeText?: boolean } = {}): AltRow[] {
+  // `wholeText`: a live session's copy editor changes a picture in an entry's text with the text (contentFields).
+  return contentFields(state, { alts: 'all', wholeText }).flatMap((f) => (f.alt ? [altRow(state, f)] : []));
 }
 
 /** The rows in groups by where they are, in the order the site reads; `missing` keeps only those with no alt text. */

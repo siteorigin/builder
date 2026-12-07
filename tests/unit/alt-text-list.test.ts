@@ -174,7 +174,8 @@ describe('listing every image’s alt text', () => {
         // A second row with the first one's ID is left out, as the writer and the site leave it out.
         steps: [
           { id: 's1', photo: { assetId: b, alt: '' } },
-          { id: 's1', photo: { assetId: a, alt: 'A repeat' } }
+          { id: 's1', photo: { assetId: a, alt: 'A repeat' } },
+          { id: 's2', photo: { assetId: a, alt: 'A second step' } }
         ]
       }
     } as unknown as (typeof s.collections.work.entries)[string];
@@ -182,15 +183,17 @@ describe('listing every image’s alt text', () => {
     expect(rows.map(brief)).toEqual([
       ['Kitchen refit', 'Shots › Photo 1', 'described', 'The finished kitchen'],
       ['Kitchen refit', 'Shots › Photo 2', 'none', ''],
-      ['Kitchen refit', 'Steps › Step 1 › Photo', 'none', '']
+      ['Kitchen refit', 'Steps › Step 1 › Photo', 'none', ''],
+      ['Kitchen refit', 'Steps › Step 2 › Photo', 'described', 'A second step']
     ]);
     expect(rows.map((r) => r.held)).toEqual([
       'A gallery photo: change its alt text in the entry’s gallery.',
       'A gallery photo: change its alt text in the entry’s gallery.',
+      'In a list row: change its alt text in the entry’s list.',
       'In a list row: change its alt text in the entry’s list.'
     ]);
-    expect(rows.map((r) => r.field.entry?.valueName)).toEqual(['shots', 'shots', 'steps']);
-    expect(new Set(rows.map((r) => r.key)).size).toBe(3);
+    expect(rows.map((r) => r.field.entry?.valueName)).toEqual(['shots', 'shots', 'steps', 'steps']);
+    expect(new Set(rows.map((r) => r.key)).size).toBe(4);
     expect(planAltText(s, rows[1].field, 'A tiled splashback').operations).toEqual([]);
     // Find is as it was: none of them.
     expect(contentFields(s).filter((f) => f.entry?.collectionId === 'work' && f.alt)).toEqual([]);
@@ -303,23 +306,28 @@ describe('changing one image’s alt text from the list', () => {
     ]);
   });
 
-  it('reads past a damaged block of an entry’s text, and lets a copy editor change one picture of it', () => {
+  it('holds the pictures of text with a damaged block, saying why, and gives a copy editor the whole text to change', () => {
     const s = withPost();
     (s.collections.posts.entries.en_linen.body as unknown[]).splice(2, 0, null);
     const rows = altRows(s).filter((r) => r.label.startsWith('Picture'));
-    expect(rows.map((r) => [r.label, r.field.alt?.block])).toEqual([
-      ['Picture 1 in the text', 1],
-      ['Picture 2 in the text', 4]
-    ]);
-    // The project refuses to store the damaged text again: the save says why, and changes nothing.
+    expect(rows.map((r) => r.label)).toEqual(['Picture 1 in the text', 'Picture 2 in the text']);
+    expect(rows[1].held).toBeTruthy();
     const damaged = planAltText(s, rows[1].field, 'Curtains drawn at dusk');
     expect(damaged.operations).toEqual([]);
-    expect(damaged.error).toBeTruthy();
-    // Whole, the one picture's change is one a copy editor may send.
+    expect(damaged.error).toBe(rows[1].held);
+    // One picture alone also says whether it is decorative, which is not a copy editor's to say (#2786): theirs is
+    // changed with the text, as Find changes it.
     const clean = withPost();
-    const picture = altRows(clean).find((r) => r.label === 'Picture 2 in the text')!;
-    const plan = planAltText(clean, picture.field, 'Curtains drawn at dusk');
+    const alone = altRows(clean).find((r) => r.label === 'Picture 2 in the text')!;
+    expect(copyEditorOperationProblem(planAltText(clean, alone.field, 'Curtains drawn at dusk').operations[0])).toBeTruthy();
+    const whole = altRows(clean, { wholeText: true }).find((r) => r.label === 'Picture 2 in the text')!;
+    const plan = planAltText(clean, whole.field, 'Curtains drawn at dusk');
     expect(plan.operations.map((op) => copyEditorOperationProblem(op))).toEqual([null]);
+    const body = clean.collections.posts.entries.en_linen.body as RichText;
+    expect(applyOperations(clean, plan.operations).state.collections.posts.entries.en_linen.body).toEqual([
+      ...body.slice(0, 3),
+      { ...(body[3] as object), alt: 'Curtains drawn at dusk' }
+    ]);
   });
 
   it('changes a picture in text Find holds, every other block exactly as stored', () => {

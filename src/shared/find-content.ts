@@ -50,6 +50,7 @@ import {
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { featuredPicture, storedPicture } from '@shared/entry-fields';
 import { galleryRows } from '@shared/gallery-field';
+import { listFieldRows } from '@shared/list-field';
 import { brandLabel, brandPlacements, followsSiteName, siteNameText, BRAND_PROP } from '@shared/site-name';
 import { patchIdentity, sitePublisher, type IdentityPatch } from '@shared/site-identity';
 import { walkCount } from '@shared/perf-walks';
@@ -322,9 +323,16 @@ function fieldLabel(state: ProjectState, tree: NodeTree, c: RenderedContent): { 
  * Every field of the site that shows content, in reading order: the site's name and description, the shared header,
  * each page (its search title and description after its content), the shared footer, then each collection's entries,
  * by their title, excerpt, text and search settings. The header or footer is left out when no page shows it.
+ * `wholeText`, with `alts: 'all'`: a picture in an entry's text is changed with the text, as Find changes it, for a
+ * live session's copy editor, who may write the text but not one picture of it alone (that says whether it is
+ * decorative, #2786).
  */
-export function contentFields(state: ProjectState, { alts = true }: { alts?: true | 'all' } = {}): ContentField[] {
-  return [...siteFields(state), ...pageFields(state, true, true, alts), ...entryFields(state, alts === 'all')];
+export function contentFields(
+  state: ProjectState,
+  { alts = true, wholeText = false }: { alts?: true | 'all'; wholeText?: boolean } = {}
+): ContentField[] {
+  const all = alts === 'all';
+  return [...siteFields(state), ...pageFields(state, true, true, alts), ...entryFields(state, all, all && !wholeText)];
 }
 
 /** A setting's field: plain text, changed by a site or page edit and opened where it is set by hand. */
@@ -577,9 +585,10 @@ const ENTRY_LABELS: Record<EntryField, string> = {
  * The title, excerpt, text and own search title and description of every collection entry, collection by collection in the order their entries are listed.
  * Drafts are included, as draft pages are; a synced collection's entries are found but changed only at their source.
  * An entry's text is left out where its collection shows none (the writer hides it, and the website leaves it out).
- * `allAlts`: every picture's alt text, a decorative one's and one without words too (#4143).
+ * `allAlts`: every picture's alt text, a decorative one's and one without words too (#4143). `alone`: a picture in the
+ * text is changed by itself (`alt.block`), not with the text.
  */
-function entryFields(state: ProjectState, allAlts = false): ContentField[] {
+function entryFields(state: ProjectState, allAlts = false, alone = false): ContentField[] {
   const out: ContentField[] = [];
   const imageOf = allAlts ? pictureImage : describedImage;
   // By name, as the Content panel lists them.
@@ -691,12 +700,9 @@ function entryFields(state: ProjectState, allAlts = false): ContentField[] {
           const rows: Array<{ id: string; label: string; raw: unknown }> =
             schema.type === 'gallery'
               ? galleryRows(value).map((r, i) => ({ id: r.id, label: `${name_} › Photo ${i + 1}`, raw: r.image }))
-              : (Array.isArray(value) ? value : []).flatMap((row: unknown, i, all) => {
-                  if (!row || typeof row !== 'object' || typeof (row as ListItem).id !== 'string') return [];
-                  const item = row as ListItem;
-                  // A row repeating an earlier one's ID is one the writer and the site leave out.
-                  if (all.findIndex((r) => !!r && typeof r === 'object' && (r as ListItem).id === item.id) !== i) return [];
-                  return Object.entries(schema.fields).flatMap(([cell, cs]) =>
+              : // The rows the writer and the site show, numbered as they are.
+                listFieldRows(schema, value).flatMap((item, i) =>
+                  Object.entries(schema.fields).flatMap(([cell, cs]) =>
                     cs.type === 'image'
                       ? [
                           {
@@ -706,8 +712,8 @@ function entryFields(state: ProjectState, allAlts = false): ContentField[] {
                           }
                         ]
                       : []
-                  );
-                });
+                  )
+                );
           for (const r of rows) {
             const shown = imageOf(storedPicture(state, r.raw));
             if (shown)
@@ -780,11 +786,12 @@ function entryFields(state: ProjectState, allAlts = false): ContentField[] {
       const featured = imageOf(featuredPicture(state, e));
       if (featured) alt(['featured'], 'featuredImageAlt', featured.alt, ENTRY_LABELS.featuredImageAlt, allAlts ? { image: featured } : {});
       // Each picture's in its text, numbered as the writer shows them: changed with the text, so held as its words are.
-      // Listing every picture (#4143), each is changed alone by its block, the text around it kept as stored, so text
-      // the writer can't show, or would tidy, holds none of its pictures.
+      // Changed alone (#4143), by its block, the text around it kept as stored, a picture is held only by text the
+      // project can't store again (a damaged block), not by text the writer would tidy or can't show.
       if (bodied && Array.isArray(e.body) && e.body.length) {
-        const held = allAlts ? null : textProblem(state, e.body);
-        if (held?.unreadable) continue;
+        const damaged = (e.body as unknown[]).some((b) => !b || typeof b !== 'object');
+        const held = !alone ? textProblem(state, e.body) : damaged ? (textProblem(state, e.body) ?? { problem: DAMAGED_TEXT }) : null;
+        if (held?.unreadable && !alone) continue;
         let n = 0;
         (e.body as unknown[]).forEach((b, block) => {
           if (!b || typeof b !== 'object' || !isImageBlock(b as RichText[number])) return;
@@ -796,7 +803,7 @@ function entryFields(state: ProjectState, allAlts = false): ContentField[] {
               'pictureAlt',
               typeof shown.alt === 'string' ? shown.alt : '',
               `Picture ${n} in the text › Alt text`,
-              { picture: n, ...(allAlts ? { image: shown, block } : {}) },
+              { picture: n, ...(allAlts ? { image: shown } : {}), ...(alone ? { block } : {}) },
               held ?? undefined
             );
         });
@@ -1738,6 +1745,7 @@ const ENTRY_AUTHOR_MAX = TEXT_LIMITS.entryCredit;
 
 /** Why a byline that credits an author of the site's directory, or several names, is not replaced as words (#4327). */
 /** Why a gallery's photo (#4143) or a list row's picture is described where the entry shows the row, not from a list of every image. */
+const DAMAGED_TEXT = 'Part of this text is damaged. Change it in the writer.';
 const GALLERY_PHOTO_HELD = 'A gallery photo: change its alt text in the entry’s gallery.';
 const LIST_PICTURE_HELD = 'In a list row: change its alt text in the entry’s list.';
 const CREDITS_HELD = 'Its byline credits an author of the site’s directory or several names, so change it in the post’s details.';

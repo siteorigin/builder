@@ -85,7 +85,7 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
   // A live session's guest: what its role can't change is held, with why.
   const rows = useMemo(() => {
     if (!state) return [];
-    const all = altRows(state);
+    const all = altRows(state, { wholeText: role === 'copy-editor' });
     if (!role || role === 'viewer') return all;
     return all.map((r) => {
       const hold = r.held ? undefined : guestHold(state, r.field, 'text', role, grant);
@@ -102,10 +102,11 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
   useEffect(() => {
     if (workspace) kept = { workspaceKey: workspace, filter };
   }, [workspace, filter]);
-  // An image the editor was open for that has gone (removed, or the project closed) takes the editor with it.
+  // An image the editor was open for that the list no longer shows (removed, given words under No alt text, the
+  // project closed) takes the editor with it.
   useEffect(() => {
-    if (editing && !rows.some((r) => r.key === editing.key)) setEditing(null);
-  }, [rows, editing]);
+    if (editing && !groups.some((g) => g.rows.some((r) => r.key === editing.key))) setEditing(null);
+  }, [groups, editing]);
   // After a save, focus goes back to the row's Edit, or, when the row left the list, to the next row, or the filter.
   useEffect(() => {
     const field = focusField.current;
@@ -159,7 +160,7 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
         return setError('The post open in the writer could not be saved, so this was not changed. Try again.');
       const now = getState().snapshot;
       if (!now || now.workspaceKey !== workspace) return;
-      const row = altRows(now.state).find((r) => r.key === at.key);
+      const row = altRows(now.state, { wholeText: role === 'copy-editor' }).find((r) => r.key === at.key);
       if (!row) return setError('That image is no longer on the site.');
       // Checked against the image as the editor opened on it: one changed since is shown again before anything is saved.
       // A picture in a post's text is known by its place among the text's pictures, which an edit there can move.
@@ -225,11 +226,7 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
   const choose = (v: Filter) => {
     setFilter(v);
     setSaid('');
-    // An image being given words that the filter hides leaves its editor.
-    if (editing && v === 'missing' && rows.find((r) => r.key === editing.key)?.status !== 'none') {
-      setEditing(null);
-      setError(null);
-    }
+    setError(null);
   };
 
   const summary = !state
