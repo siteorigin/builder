@@ -12,7 +12,6 @@ import {
   fittedSize,
   isScreenshotId,
   MIN_SCREENSHOT_SIDE,
-  readScreenshots,
   SCREENSHOT_MAX_BYTES,
   SCREENSHOTS_DIR,
   screenshotFileName,
@@ -197,13 +196,18 @@ export async function pruneChatScreenshots(
   drafts: Record<string, unknown> | null,
   { now = Date.now(), own = anyway }: { now?: number; own?: WhileOwner } = {}
 ): Promise<number> {
-  if (!drafts) return 0;
+  if (!drafts || typeof drafts !== 'object' || Array.isArray(drafts)) return 0;
   const chat = local('sessions', 'chat');
   const dir = local(...SCREENSHOTS_DIR);
   const files = await fs.readdir(dir).catch(() => [] as string[]);
   if (!files.length || !(await privateFolder(local(), '', [...SCREENSHOTS_DIR]))) return 0;
+  // Every id a saved list names keeps its file, a descriptor that no longer reads in full included: what is removed
+  // is only what nothing names.
   const named = new Set<string>();
-  for (const list of Object.values(drafts)) for (const s of readScreenshots(list)) named.add(s.id);
+  const name = (list: unknown) => {
+    if (Array.isArray(list)) for (const s of list) if (typeof s?.id === 'string') named.add(s.id);
+  };
+  for (const list of Object.values(drafts)) name(list);
   const stored = await fs.readdir(chat).catch(() => null);
   if (!stored) return 0;
   for (const f of stored) {
@@ -211,8 +215,7 @@ export async function pruneChatScreenshots(
     try {
       const conv = JSON.parse(await fs.readFile(join(chat, f), 'utf8')) as { messages?: unknown } | null;
       if (!conv || typeof conv !== 'object' || !Array.isArray(conv.messages)) return 0;
-      for (const m of conv.messages as Array<{ context?: { screenshots?: unknown } } | null>)
-        for (const s of readScreenshots(m?.context?.screenshots)) named.add(s.id);
+      for (const m of conv.messages as Array<{ context?: { screenshots?: unknown } } | null>) name(m?.context?.screenshots);
     } catch {
       return 0;
     }

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { chooseMenu, createProject, eventually, launch, menuTree, scratch, step } from './harness.mjs';
 import { MockOpenAIServer, envelopeReply } from '../unit/mock-openai-server.ts';
 
 const { WORK, SHOTS, cleanup } = scratch('ai-screenshots');
@@ -101,6 +101,27 @@ try {
   await selector().waitFor({ state: 'detached' });
   assert.equal(await chips().count(), 0, 'nothing attached');
   assert.equal(existsSync(folder), false, 'nothing kept');
+
+  step('the application menu closes it too: Settings opens with the selector gone');
+  await win.keyboard.press(`${MOD}+Shift+S`);
+  await selector().waitFor();
+  const settingsAt = (nodes) => {
+    for (const n of nodes ?? []) {
+      if (n.label === 'Settings…') return n.path;
+      const found = settingsAt(n.items);
+      if (found) return found;
+    }
+    return null;
+  };
+  const settingsPath = settingsAt(await menuTree(app));
+  assert.ok(settingsPath, 'a Settings… item in the application menu');
+  await chooseMenu(app, settingsPath);
+  await selector().waitFor({ state: 'detached' });
+  const settings = win.getByRole('dialog', { name: /settings/i });
+  await settings.waitFor();
+  await win.keyboard.press('Escape');
+  await settings.waitFor({ state: 'detached' });
+  assert.equal(await chips().count(), 0, 'nothing attached');
 
   step('with the hero heading selected, the shortcut pressed in the page opens the selector over it');
   await frame.locator('h1').first().click();

@@ -1758,8 +1758,16 @@ export class ProjectLifecycle {
       // Workspace layout and recents are conveniences: a broken file or a failed save never blocks opening.
       let workspace: LocalWorkspaceState = {};
       try {
-        // Only an object is saved state: anything else in the file (`null`, a list) is read as none.
-        const saved: unknown = JSON.parse((await readIfExists(session.local('workspace.json'))) ?? '{}');
+        // Only an object is saved state: anything else in the file (`null`, a list) is read as none. A file that is
+        // there but can't be read (EACCES, EISDIR) is none too, and unread: only a missing one is no saved state.
+        const text = await fs.readFile(session.local('workspace.json'), 'utf8').then(
+          (t) => (perf.count('files.read'), t),
+          (e: NodeJS.ErrnoException) => {
+            if (e?.code === 'ENOENT') return '{}';
+            throw e;
+          }
+        );
+        const saved: unknown = JSON.parse(text);
         if (saved && typeof saved === 'object' && !Array.isArray(saved)) workspace = saved as LocalWorkspaceState;
         else workspaceUnread.add(session);
       } catch {

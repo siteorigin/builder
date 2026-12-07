@@ -1,12 +1,13 @@
 /**
  * The region selector of a canvas screenshot (#4538), opened by lib/canvas-capture: it covers the window, outlines the
- * page on the canvas, and takes the region dragged out over it. Escape, a right click or a press of the shortcut again
- * closes it without a capture; a click without a drag takes nothing and leaves it open.
+ * page on the canvas, and takes the region dragged out over it. Escape, a right click, a press of the shortcut again,
+ * leaving the window or using the application menu closes it without a capture; a click without a drag takes nothing
+ * and leaves it open.
  */
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { clipRect, dragRect, takesRegion, type ScreenshotRect } from '@shared/chat-screenshots';
-import { useStore } from '../store';
+import { api, useStore } from '../store';
 import { cancelRegionCapture, canvasArea, captureRegion } from '../lib/canvas-capture';
 import './RegionCapture.css';
 
@@ -42,10 +43,14 @@ function Selector() {
     window.addEventListener('resize', measure);
     window.addEventListener('keydown', key, true);
     window.addEventListener('blur', blur);
+    // So does the application menu, whose keys and bar never come through here (F10's menu, a menu bar command or
+    // shortcut, Undo and Redo): what it does, it does with the selector gone, as after a click elsewhere.
+    const off = [api.on('menu:command', blur), api.on('menu:open', blur), api.on('menu:history', blur)];
     return () => {
       window.removeEventListener('resize', measure);
       window.removeEventListener('keydown', key, true);
       window.removeEventListener('blur', blur);
+      for (const stop of off) stop();
     };
   }, []);
 

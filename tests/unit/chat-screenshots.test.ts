@@ -4,7 +4,7 @@
  * the request that attached it and named in words after, kept with the unsent message as it moves, and removed once
  * no message or draft names it.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -77,6 +77,7 @@ const shot = (id: string, over: Partial<ChatScreenshot> = {}): ChatScreenshot =>
 describe('the region dragged out over the window', () => {
   it('spans the drag whichever way it went, and is clipped to the page shown on the canvas', () => {
     expect(dragRect({ x: 300, y: 200 }, { x: 100, y: 50 })).toEqual({ x: 100, y: 50, width: 200, height: 150 });
+    expect(dragRect({ x: 100, y: 50 }, { x: 300, y: 200 })).toEqual({ x: 100, y: 50, width: 200, height: 150 });
     const canvas = { x: 200, y: 100, width: 600, height: 400 };
     expect(clipRect({ x: 100, y: 50, width: 200, height: 150 }, canvas)).toEqual({ x: 200, y: 100, width: 100, height: 100 });
     // Wholly over the sidebar, or touching the page only along an edge: nothing of the page.
@@ -91,6 +92,7 @@ describe('the region dragged out over the window', () => {
     expect(takesRegion({ x: 0, y: 0, width: 3, height: 300 })).toBe(false);
     expect(takesRegion({ x: 0, y: 0, width: 300, height: 3 })).toBe(false);
     expect(takesRegion({ x: 0, y: 0, width: 8, height: 8 })).toBe(true);
+    expect(takesRegion({ x: 0, y: 0, width: 7.5, height: 300 })).toBe(false);
   });
 
   it('names the region in the page’s own pixels, through the canvas’s zoom and the page’s scroll', () => {
@@ -212,6 +214,23 @@ describe('a capture kept in the project’s private chat folder', () => {
     expect(await screenshotDataUrl(local, { ...r.screenshot, id: 's_zzzzzzzz' })).toBeNull();
   });
 
+  it('names the part of the page left once the window cuts a region’s left and top', async () => {
+    const dir = tempDir('so-shots-');
+    const local = (...parts: string[]) => join(dir, '.siteorigin', ...parts);
+    const asked: unknown[] = [];
+    const r = await captureChatScreenshot(
+      {
+        zoomFactor: 1,
+        size: { width: 700, height: 900 },
+        capture: async (rect) => (asked.push(rect), captured({ width: 300, height: 100 }))
+      },
+      { ...request, rect: { x: -100, y: -50, width: 400, height: 200 } },
+      local
+    );
+    expect(asked).toEqual([{ x: 0, y: 0, width: 300, height: 150 }]);
+    expect(r.ok && r.screenshot.region).toEqual({ x: 100, y: 350, width: 300, height: 150 });
+  });
+
   it('keeps nothing for a region outside the window, an empty capture, or an opening that has ended', async () => {
     const dir = tempDir('so-shots-');
     const local = (...parts: string[]) => join(dir, '.siteorigin', ...parts);
@@ -277,32 +296,42 @@ describe('a capture kept in the project’s private chat folder', () => {
     const folder = local('sessions', 'chat', 'screenshots');
     mkdirSync(folder, { recursive: true });
     const old = (Date.now() - UNNAMED_SCREENSHOT_MS - 60_000) / 1000;
-    for (const id of ['s_sentsent', 's_draftsss', 's_orphanss', 's_youngggg']) {
+    for (const id of ['s_sentsent', 's_draftsss', 's_orphanss', 's_youngggg', 's_oddoddod', 's_odddraft']) {
       writeFileSync(join(folder, `${id}.png`), PNG);
       if (id !== 's_youngggg') utimesSync(join(folder, `${id}.png`), old, old);
     }
     writeFileSync(join(folder, 'notes.txt'), 'not a screenshot');
     utimesSync(join(folder, 'notes.txt'), old, old);
+    // A descriptor that no longer reads in full still names its file.
+    const odd = { id: 's_oddoddod', page: 5 };
     writeFileSync(
       local('sessions', 'chat', 'c_one.json'),
-      JSON.stringify({ id: 'c_one', messages: [{ role: 'user', text: 'Fix this', context: { screenshots: [shot('s_sentsent')] } }] })
+      JSON.stringify({
+        id: 'c_one',
+        messages: [
+          { role: 'user', text: 'Fix this', context: { screenshots: [shot('s_sentsent')] } },
+          { role: 'user', text: 'And this', context: { screenshots: [odd] } }
+        ]
+      })
     );
-    expect(await pruneChatScreenshots(local, { c_two: [shot('s_draftsss')] })).toBe(1);
-    expect(readdirSync(folder).sort()).toEqual(['notes.txt', 's_draftsss.png', 's_sentsent.png', 's_youngggg.png']);
+    expect(await pruneChatScreenshots(local, { c_two: [shot('s_draftsss'), { id: 's_odddraft' }] })).toBe(1);
+    const kept = ['notes.txt', 's_draftsss.png', 's_odddraft.png', 's_oddoddod.png', 's_sentsent.png', 's_youngggg.png'];
+    expect(readdirSync(folder).sort()).toEqual(kept);
     // A conversation that can't be read keeps every screenshot.
     writeFileSync(local('sessions', 'chat', 'c_bad.json'), '{');
     expect(await pruneChatScreenshots(local, {})).toBe(0);
-    expect(readdirSync(folder)).toHaveLength(4);
     // Nor one that reads but is not a conversation.
     writeFileSync(local('sessions', 'chat', 'c_bad.json'), '{}');
     expect(await pruneChatScreenshots(local, {})).toBe(0);
     rmSync(local('sessions', 'chat', 'c_bad.json'));
-    // Nor when the unsent messages could not be read, or another app owns the project now.
+    // Nor when the unsent messages could not be read, or are not a list per conversation, or another app owns the
+    // project now.
     expect(await pruneChatScreenshots(local, null)).toBe(0);
+    expect(await pruneChatScreenshots(local, [] as never)).toBe(0);
     expect(await pruneChatScreenshots(local, {}, { own: async () => false })).toBe(0);
-    expect(readdirSync(folder)).toHaveLength(4);
-    expect(await pruneChatScreenshots(local, {})).toBe(1);
-    expect(readdirSync(folder).sort()).toEqual(['notes.txt', 's_sentsent.png', 's_youngggg.png']);
+    expect(readdirSync(folder).sort()).toEqual(kept);
+    expect(await pruneChatScreenshots(local, {})).toBe(2);
+    expect(readdirSync(folder).sort()).toEqual(['notes.txt', 's_oddoddod.png', 's_sentsent.png', 's_youngggg.png']);
   });
 });
 
@@ -369,13 +398,19 @@ async function setup() {
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, `${s.id}.png`), bytes);
   };
-  /** The request messages as the conversation was saved. */
-  const saved = () =>
+  /** The request messages as the conversation was saved, once `n` are: the save follows the run's end. */
+  const requests = () =>
     readdirSync(session.local('sessions', 'chat'))
       .filter((f) => /^c_[a-z0-9]+\.json$/.test(f))
       .flatMap((f) => JSON.parse(readFileSync(session.local('sessions', 'chat', f), 'utf8')).messages)
       .filter((m: { role: string }) => m.role === 'user');
-  return { session, adapter, send, run, keep, saved };
+  const saved = async (n: number) => {
+    await vi.waitFor(() => expect(requests()).toHaveLength(n));
+    return requests();
+  };
+  /** Leave the last turn unfinished, as a request that stopped part way leaves it. */
+  const unfinished = () => (orch.conversation!.messages.at(-1)!.result!.incomplete = true);
+  return { session, adapter, send, run, keep, saved, unfinished };
 }
 
 describe('a request that attaches canvas screenshots', () => {
@@ -406,21 +441,35 @@ describe('a request that attaches canvas screenshots', () => {
     expect(replayed.text).toContain(screenshotFacts(two, 2, 'earlier'));
   });
 
-  it('carries its pictures on into a typed “continue”, as the result card’s Continue sends them', async () => {
+  it('carries its pictures on into a typed “continue” of an unfinished turn, as the result card’s Continue sends them', async () => {
     const env = await setup();
     const one = shot('s_oneoneon');
+    const two = shot('s_twotwotw');
     env.keep(one);
+    env.keep(two);
     await env.run('Tighten the gap here', { screenshots: [{ ...one, note: 'not kept' } as ChatScreenshot] });
-    expect(env.saved()[0].context.screenshots).toEqual([one]);
+    // Saved as the editor made them, and nothing else the message said of them.
+    expect((await env.saved(1))[0].context.screenshots).toEqual([one]);
+    env.unfinished();
+    // A "continue" that attaches its own keeps them.
+    await env.run('Continue', { screenshots: [two] });
+    expect((await env.saved(2))[1].context.screenshots).toEqual([two]);
+    env.unfinished();
+    // Typed with none, it brings those of the request right before the turn it carries on, as the card does.
     const before = env.adapter.requests.length;
     await env.run('Continue');
     const req = env.adapter.requests[before];
     expect(userItems(req).at(-1)!.images).toHaveLength(1);
-    expect(editorContext(req).screenshots).toEqual([screenshotFacts(one, 1, 1)]);
-    expect(env.saved()[1].context.screenshots).toEqual([one]);
-    // A request of its own carries nothing on.
-    await env.run('Now the footer');
-    expect(env.saved()[2].context.screenshots).toBeUndefined();
+    expect(editorContext(req).screenshots).toEqual([screenshotFacts(two, 1, 1)]);
+    expect((await env.saved(3))[2].context.screenshots).toEqual([two]);
+    // After a finished turn it carries nothing on: it is a request of its own.
+    await env.run('Continue');
+    expect((await env.saved(4))[3].context.screenshots).toBeUndefined();
+    // Nor does a question, which carries no turn on.
+    await env.run('Look here', { screenshots: [one] });
+    env.unfinished();
+    await env.run('continue', { mode: 'ask' });
+    expect((await env.saved(6))[5].context.screenshots).toBeUndefined();
   });
 
   it('says so when a picture can’t be read, and keeps the others’ numbers', async () => {

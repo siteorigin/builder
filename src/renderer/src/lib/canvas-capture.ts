@@ -78,13 +78,20 @@ export function captureRefusal(): string | null {
 }
 
 /**
- * Whether the page's frame is what the window shows in the middle of its area: not under another view (the post
- * writer, say) or the picture kept of a page while the next one loads. The editor's own marks over it count as it.
+ * Whether the page's frame shows the page the canvas names: not one leaving while the next loads, which takes no
+ * pointer then (Canvas's `staleFrame`), nor one mid-drag.
+ */
+const frameLive = (frame: HTMLIFrameElement | null | undefined): frame is HTMLIFrameElement =>
+  !!frame?.isConnected && frame.style.pointerEvents !== 'none';
+
+/**
+ * Whether the page's frame is what the window shows in the middle of its area: live, and not under another view (the
+ * post writer, say) or the picture kept of a page while the next one loads. The editor's own marks over it count as it.
  */
 function canvasUncovered(): boolean {
   const frame = surface?.frame();
   const area = canvasArea();
-  if (!frame || !area) return false;
+  if (!frameLive(frame) || !area) return false;
   const hit = document.elementFromPoint(area.x + area.width / 2, area.y + area.height / 2);
   const wrap = frame.closest('.frame-wrap');
   return !!hit && (hit === frame || (!!wrap && wrap.contains(hit) && !hit.closest('.kept-page')));
@@ -135,6 +142,16 @@ function shownPage(): ChatScreenshot['page'] {
 }
 
 const DROPPED = 'The conversation changed, so the screenshot was not added.';
+const MOVED = 'The canvas changed while the screenshot was being taken, so nothing was taken. Try again.';
+/** How long a capture may take, from the window's pixels to the file kept of them, before the selector gives up on it. */
+export const CAPTURE_TIMEOUT_MS = 15_000;
+const TOO_SLOW = 'The screenshot took too long to keep, so nothing was added. Try again.';
+
+/** `p`, or what `late` says once `ms` have passed without it. */
+function within<T>(p: Promise<T>, ms: number, late: () => T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([p, new Promise<T>((resolve) => (timer = setTimeout(() => resolve(late()), ms)))]).finally(() => clearTimeout(timer));
+}
 
 /**
  * Capture `drag` (a region of the window, in its CSS pixels) for the conversation the selector was opened for: the
@@ -162,7 +179,7 @@ export async function captureRegion(drag: ScreenshotRect, hide: () => void, show
     const area = canvasArea();
     const rect = area && clipRect(drag, area);
     const frame = surface?.frame();
-    if (!frame || !takesRegion(rect)) return false;
+    if (!frameLive(frame) || !takesRegion(rect)) return false;
     const f = frame.getBoundingClientRect();
     // The page's own width and height, and the scale the canvas draws it at.
     const width = frame.offsetWidth || getState().viewport;
@@ -181,10 +198,30 @@ export async function captureRegion(drag: ScreenshotRect, hide: () => void, show
       await nextFrame();
       await nextFrame();
       if (!current()) return false;
-      r = await api.ai.captureScreenshot(request, asked.workspaceKey).catch((e: unknown) => ({
-        ok: false as const,
-        message: e instanceof Error && e.message ? e.message : 'The screenshot couldn’t be taken.'
-      }));
+      // What is taken is what was measured: the same frame, where it was, at its width, showing the same page. An AI
+      // turn showing another page or width, or the window resized, meanwhile takes nothing.
+      const now = surface?.frame();
+      const g = now?.getBoundingClientRect();
+      if (
+        now !== frame ||
+        !frameLive(now) ||
+        !g ||
+        g.x !== f.x ||
+        g.y !== f.y ||
+        g.width !== f.width ||
+        g.height !== f.height ||
+        (now.offsetWidth || getState().viewport) !== width ||
+        shownPage()?.id !== request.page?.id
+      )
+        return (toast(MOVED, 'info'), false);
+      r = await within(
+        api.ai.captureScreenshot(request, asked.workspaceKey).catch((e: unknown) => ({
+          ok: false as const,
+          message: e instanceof Error && e.message ? e.message : 'The screenshot couldn’t be taken.'
+        })),
+        CAPTURE_TIMEOUT_MS,
+        () => ({ ok: false as const, message: TOO_SLOW })
+      );
     } finally {
       showChrome();
       show();
