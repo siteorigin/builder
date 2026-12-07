@@ -152,6 +152,7 @@ export const FIELD_KIND_WORDS: Readonly<Record<string, string>> = {
   link: 'link',
   richtext: 'rich text',
   date: 'date',
+  datetime: 'date and time',
   reference: 'links to entries',
   gallery: 'gallery',
   audio: 'recording',
@@ -167,6 +168,8 @@ function valueExpression(kind: string, at: string): string {
       return `helpers.image(${at}?.url ?? ${at}, { alt: ${at}?.alt })`;
     case 'date':
       return `helpers.date(${at})`;
+    case 'datetime':
+      return `helpers.dateTime(${at})`;
     default:
       return at;
   }
@@ -189,7 +192,8 @@ export function converterFields(collection: CollectionDoc): ConverterField[] {
   return Object.entries(collection.fields ?? {}).map(([key, f]) => ({
     key,
     label: f.label || key,
-    type: f.type,
+    // A date that includes a time is read with its time (#4228).
+    type: f.type === 'date' && f.time ? 'datetime' : f.type,
     ...(Object.hasOwn(UNSYNCED_FIELDS, f.type) ? { unsynced: UNSYNCED_FIELDS[f.type] } : {}),
     ...(f.type === 'enum' ? { options: f.options.map((o) => o.value) } : {}),
     ...(f.type === 'list'

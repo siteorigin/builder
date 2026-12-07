@@ -1523,6 +1523,12 @@
   .entry-values .entry-date.empty {
     color: var(--text-3);
   }
+  /* A date that includes a time: the day, then its time of day beside it. */
+  .entry-when {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    gap: 8px;
+  }
 
   /* A collection's settings. */
   .schema-dialog {

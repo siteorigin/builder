@@ -66,7 +66,7 @@ import {
   underArchiveFolder,
   type RouteOwner
 } from '@shared/collections';
-import { isCalendarDate, todayDate } from '@shared/dates';
+import { isCalendarDate, isCalendarDateTime, isDateFieldValue, todayDate } from '@shared/dates';
 import { archivePages, archivePathTail, archiveRoute, authorArchiveRoute, authorArchiveTail, type ArchivePage } from '@shared/archives';
 import { publishedArchiveAt, publishedOwnerAt } from '@shared/published';
 import { customFieldName, entryFieldLabel, entryFieldSchema, linkedTermsGrouping } from '@shared/entry-fields';
@@ -825,10 +825,16 @@ function normalizeField(name: string, raw: Record<string, unknown>, state: Proje
   const group = words(raw.group, 40);
   const base = { label: words(raw.label, 80) ?? name, ...(description ? { description } : {}), ...(group ? { group } : {}) };
   if (type === 'date') {
+    if (raw.time !== undefined && typeof raw.time !== 'boolean') fail(`${what}: "time" is true for a date with a time of day, or false.`);
+    const time = raw.time === true;
     const d = raw.default ?? '';
-    if (d !== '' && !(typeof d === 'string' && isCalendarDate(d)))
-      fail(`${what}: its default must be a calendar date written YYYY-MM-DD, or "" for none.`);
-    return { type: 'date', ...base, default: d as string };
+    if (d !== '' && !isDateFieldValue(d, time))
+      fail(
+        time
+          ? `${what}: its default must be a date written YYYY-MM-DD or a date and time written YYYY-MM-DDTHH:MM, or "" for none.`
+          : `${what}: its default must be a calendar date written YYYY-MM-DD, or "" for none.`
+      );
+    return { type: 'date', ...base, ...(time ? { time: true as const } : {}), default: d as string };
   }
   if (type === 'gallery') {
     // Which photos it shows is each entry's own, as a reference's entries are: a default would follow every new entry.
@@ -940,8 +946,14 @@ export function fieldValue(
   const unchanged = stored !== undefined && JSON.stringify(v) === JSON.stringify(stored);
   switch (schema.type) {
     case 'date':
-      if (v !== '' && !(typeof v === 'string' && isCalendarDate(v)))
-        fail(`${label}: ${JSON.stringify(v)?.slice(0, 40)} is not a calendar date written YYYY-MM-DD.`);
+      if (v !== '' && !isDateFieldValue(v, schema.time))
+        fail(
+          schema.time
+            ? `${label}: ${JSON.stringify(v)?.slice(0, 40)} is not a date written YYYY-MM-DD or a date and time written YYYY-MM-DDTHH:MM, such as 2027-05-14T19:30.`
+            : isCalendarDateTime(v)
+              ? `${label}: ${JSON.stringify(v)?.slice(0, 40)} has a time of day, and the field holds a date alone. Turn on Include a time in its settings, or give the date alone.`
+              : `${label}: ${JSON.stringify(v)?.slice(0, 40)} is not a calendar date written YYYY-MM-DD.`
+        );
       return v as string;
     case 'reference':
       return referenceValue(state, schema, v, label);
@@ -997,6 +1009,12 @@ function settleEntries(
       } catch {
         kept = undefined;
       }
+      // A date's time is the entry's own: turning Include a time off never drops one without the author's say.
+      const field = fields[name];
+      if (kept === undefined && field.type === 'date' && !field.time && isCalendarDateTime(v))
+        fail(
+          `“${entry.title}” has a time in ${fields[name].label}, so the field still needs Include a time. Give that entry its date alone first.`
+        );
       if (kept === undefined || JSON.stringify(kept) !== JSON.stringify(v))
         fail(
           `“${entry.title}” has a value for ${fields[name].label} that the changed field would not keep as it is. Change that entry first, or remove the field and add it again.`
@@ -2892,7 +2910,7 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
               : f.type === 'boolean'
                 ? typeof v === 'boolean'
                 : f.type === 'date'
-                  ? v === '' || (typeof v === 'string' && isCalendarDate(v))
+                  ? v === '' || isDateFieldValue(v, f.time)
                   : f.options?.some((o) => o.value === v);
         if (!fits)
           out.push({
@@ -3127,7 +3145,7 @@ function fieldDamaged(state: ProjectState, f: CollectionFieldSchema | undefined)
       !Object.hasOwn(state.collections, f.collection) ||
       JSON.stringify(f.default) !== JSON.stringify(f.multiple ? [] : '')
     );
-  if (f.type === 'date') return f.default !== '' && !(typeof f.default === 'string' && isCalendarDate(f.default));
+  if (f.type === 'date') return (f.time !== undefined && f.time !== true) || (f.default !== '' && !isDateFieldValue(f.default, f.time));
   // A gallery holds no photo by default (see normalizeField).
   if (f.type === 'gallery') return !Array.isArray(f.default) || f.default.length > 0;
   // Nor does a list, whose rows hold single values (see engine/list-field.ts).

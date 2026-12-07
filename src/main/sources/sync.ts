@@ -200,7 +200,10 @@ export function pictureName(given: string | undefined, url: string): string {
   return (given ?? file.replace(/\.[A-Za-z0-9]+$/, '')).replace(/[-_]+/g, ' ').trim().slice(0, 80) || 'Image';
 }
 
-/** The kinds of value the collection's custom fields hold, by name: how a mapping reads a record's values. */
+/**
+ * The kinds of value the collection's custom fields hold, by name: how a mapping reads a record's values. A date that
+ * includes a time is `datetime`, so its time is kept (#4228).
+ */
 export function fieldKinds(state: ProjectState, collectionId: string): FieldKinds {
   const c = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
   return Object.fromEntries(
@@ -212,7 +215,9 @@ export function fieldKinds(state: ProjectState, collectionId: string): FieldKind
             cells: Object.fromEntries(Object.entries(f.fields ?? {}).map(([cell, cf]) => [cell, cf.type])),
             max: Math.min(f.max ?? MAX_LIST_FIELD_ROWS, MAX_LIST_FIELD_ROWS)
           }
-        : f.type
+        : f.type === 'date' && f.time
+          ? 'datetime'
+          : f.type
     ])
   );
 }

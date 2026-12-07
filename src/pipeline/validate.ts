@@ -1,7 +1,7 @@
 import type { ExportNote } from '@shared/api';
 import { ASSET_ALT_UNCHECKED, altUnchecked } from '@shared/asset-alt';
 import { isLinkedFileKind } from '@shared/document-files';
-import { isCalendarDate } from '@shared/dates';
+import { isCalendarDate, isDateFieldValue } from '@shared/dates';
 import { danglingAuthorReferences, projectAuthors } from '@shared/authors';
 import { isLocalHostname, localAddressIn } from '@shared/local-address';
 import { storedCanonical } from '@shared/seo';
@@ -3081,12 +3081,13 @@ function nodeStructure(
       n.kind === 'text' &&
       n.datetime !== undefined &&
       (n.rich ||
-        (!isBinding(n.datetime) && (typeof n.datetime !== 'string' || (n.datetime.trim() !== '' && !isCalendarDate(n.datetime.trim())))))
+        (!isBinding(n.datetime) &&
+          (typeof n.datetime !== 'string' || (n.datetime.trim() !== '' && !isDateFieldValue(n.datetime.trim(), true)))))
     )
       out.push({
         severity: 'error',
         code: 'DATETIME_INVALID',
-        message: `${label}: ${nodeLabel(n)} ${n.rich ? 'is rich text, which cannot state a date' : 'states a date that is not written YYYY-MM-DD'}.`,
+        message: `${label}: ${nodeLabel(n)} ${n.rich ? 'is rich text, which cannot state a date' : 'states a date that is not written YYYY-MM-DD, or YYYY-MM-DDTHH:MM with a time'}.`,
         owner,
         nodeId: n.id
       });

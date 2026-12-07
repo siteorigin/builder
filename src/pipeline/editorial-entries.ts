@@ -394,8 +394,10 @@ function descriptorOf(
     case 'image':
     case 'link':
     case 'richtext':
-    case 'date':
       d = { ...base, kind: f.type };
+      break;
+    case 'date':
+      d = { ...base, kind: 'date', ...(f.time ? { time: true } : {}) };
       break;
     case 'enum':
       d = {
@@ -840,7 +842,9 @@ function fieldDrift(state: ProjectState, d: FieldDescriptor, f: CollectionFieldS
       ? { kind: x.kind, collectionId: x.collectionId, multiple: !!x.multiple }
       : x.kind === 'list'
         ? { kind: x.kind, cells: x.fields.map((c) => `${c.name}:${c.kind}`).sort() }
-        : { kind: x.kind };
+        : x.kind === 'date'
+          ? { kind: x.kind, time: 'time' in x && !!x.time }
+          : { kind: x.kind };
   return now && same(shape(now), shape(d)) ? null : `The field “${d.label}” has changed since the brief was written.`;
 }
 

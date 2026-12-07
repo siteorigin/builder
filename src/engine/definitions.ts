@@ -24,7 +24,7 @@ import type {
 } from '@shared/types';
 import { slotDecl, slotDeclProblem, slotFill } from './slots';
 import { propBindingName, propBindingSchema } from '@shared/bindings';
-import { isCalendarDate } from '@shared/dates';
+import { isDateFieldValue } from '@shared/dates';
 import {
   repeatProp,
   ELEMENT_ACTIONS,
@@ -1114,7 +1114,7 @@ function literalFor(field: BindField, node: GraphNode, schema: PropSchema | unde
       return typeof d === 'string' && d.trim() ? d : undefined;
     // The date the text stated by default stays its date; anything else leaves the text undated.
     case 'datetime':
-      return isCalendarDate(typeof d === 'string' ? d.trim() : d) ? (d as string).trim() : undefined;
+      return isDateFieldValue(typeof d === 'string' ? d.trim() : d, true) ? (d as string).trim() : undefined;
     case 'iconPosition':
       return (ICON_POSITIONS as unknown[]).includes(d) ? d : undefined;
     case 'action':

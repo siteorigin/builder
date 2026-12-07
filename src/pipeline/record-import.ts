@@ -406,7 +406,7 @@ function formattedNumber(s: string): number | null {
 const YES = /^(true|yes|y|1)$/i;
 const NO = /^(false|no|n|0)$/i;
 /** A day, alone or with a time of day after it ("2026-11-18", "2026-11-18T09:00:00Z", "2026-11-18 09:00+13:00"). */
-const DAY = /^(\d{4}-\d{2}-\d{2})(?:[Tt ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:[Zz]|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?$/;
+const DAY = /^(\d{4}-\d{2}-\d{2})(?:[Tt ]((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d(?:\.\d+)?)?(?:[Zz]|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?$/;
 
 class CellProblem extends Error {}
 const refuse = (message: string): never => {
@@ -501,8 +501,15 @@ function cellValue(state: ProjectState, schema: CollectionFieldSchema, cell: unk
     }
     case 'date': {
       const m = DAY.exec(s);
-      if (!m || !isCalendarDate(m[1])) return refuse(`“${s.slice(0, 40)}” is not a date written YYYY-MM-DD, such as 2026-11-18`);
-      return m[1];
+      if (!m || !isCalendarDate(m[1]))
+        return refuse(
+          schema.time
+            ? `“${s.slice(0, 40)}” is not a date written YYYY-MM-DD, or a date and time written YYYY-MM-DDTHH:MM, such as 2026-11-18T19:30`
+            : `“${s.slice(0, 40)}” is not a date written YYYY-MM-DD, such as 2026-11-18`
+        );
+      // A field that includes a time keeps the clock time the cell is written with (#4228), seconds and any time zone
+      // left out: the time is the wall-clock time where it happens. One that doesn't keeps the day, as it always has.
+      return schema.time && m[2] ? `${m[1]}T${m[2]}` : m[1];
     }
     case 'link':
       // A link to an entry is written as the editor's link fields write it: `entry:` and its ID.

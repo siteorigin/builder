@@ -38,7 +38,7 @@ import { fieldFitProblem, normalizeConnection, rowFieldSchemas } from '@shared/c
 import { requiredGap, requiredKindFits } from '@shared/required';
 import { isEntryDateField, isLinkedForm } from '@shared/entry-fields';
 import { hasArchivePages } from '@shared/collections';
-import { formatCalendarDate, todayDate } from '@shared/dates';
+import { formatDateFieldValue, isCalendarDateTime, todayDate } from '@shared/dates';
 import { connectionProblem, loopCollection, loopProblem, queryCollectionOf } from '@engine/collection-sources';
 import { collectionBrowse } from '@shared/collection-browse';
 import { TEXT_LIMITS } from '@shared/text-limits';
@@ -231,7 +231,7 @@ function sentenceOf(c: QueryClause, field: FilterField | undefined, label: strin
     if (option) return option.label;
     // A value deleted from its field (an office, a department, an entry): said, never its stored key.
     if (field?.options) return 'a value no longer available';
-    if (field?.kind === 'date') return s === TODAY ? 'today' : formatCalendarDate(s, 'en');
+    if (field?.kind === 'date') return s === TODAY ? 'today' : formatDateFieldValue(s, 'en');
     return field?.kind === 'number' ? s : `“${s}”`;
   };
   const values = valuesOf(c).filter((v) => String(v ?? '').trim() !== '');
@@ -613,6 +613,7 @@ function FilterEditor({
   // A date picked from the calendar is kept as it is picked, without waiting for the field to be left; one typed is
   // kept once the author pauses on a whole date, so each digit of a year is not an edit of its own.
   const dateWait = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const dateInput = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   useEffect(() => () => clearTimeout(dateWait.current), []);
   const liveDate = (v: string) => {
     clearTimeout(dateWait.current);
@@ -728,7 +729,8 @@ function FilterEditor({
         {c.value !== TODAY && (
           <DraftInput
             className="input sm"
-            type="date"
+            // A date and time the filter already compares with (one the assistant wrote) is shown, and kept, to the minute.
+            type={isCalendarDateTime(typed) ? 'datetime-local' : 'date'}
             ariaLabel={`Filter ${n} value`}
             aria-describedby={described}
             aria-invalid={invalid}
@@ -738,8 +740,11 @@ function FilterEditor({
             onDirty={(dirty) => {
               if (!dirty) clearTimeout(dateWait.current);
             }}
+            inputRef={dateInput}
             onCommit={(v) => {
               clearTimeout(dateWait.current);
+              // A date or time half cleared reads as blank: it is unfinished, never a filter on no date.
+              if (v === '' && dateInput.current instanceof HTMLInputElement && dateInput.current.validity.badInput) return false;
               value(typedValue(v, kind, c.op));
             }}
           />

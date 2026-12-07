@@ -30,7 +30,8 @@ import {
   isEntryListLoop,
   isRowLoop
 } from '@shared/types';
-import { CURRENT_COLLECTION, ENTRY_ORDER_FIELD, normalizeCollectionQuery, type CollectionQuery } from '@shared/collection-query';
+import { CURRENT_COLLECTION, ENTRY_ORDER_FIELD, TODAY, normalizeCollectionQuery, type CollectionQuery } from '@shared/collection-query';
+import { isDateFieldValue } from '@shared/dates';
 import { fieldFitProblem, listEmptyMessage, normalizeConnection, rowFieldSchema } from '@shared/collection-rows';
 import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
 import {
@@ -136,6 +137,15 @@ export function queryProblem(state: ProjectState, owner: OwnerRef, raw: unknown)
     if (listRows(collection, c.field))
       return `filters by "${c.field.slice(0, 60)}", a list of rows, which a query does not filter by: test whether it has any rows with a condition instead.`;
     if (!queryable(collection, c.field)) return `filters by "${c.field.slice(0, 60)}", which entries of ${name} do not have.`;
+    // A custom date compares with a date it can hold (a day, or a day and time when it includes one), or today: any
+    // other text would be compared letter by letter and pick entries by accident (#4228).
+    const date = c.field.startsWith('field.') ? own(collection.settings.fields, c.field.slice(6)) : undefined;
+    if (date?.type === 'date' && c.op !== 'exists' && c.op !== 'contains') {
+      const values = Array.isArray(c.value) ? c.value : [c.value];
+      const odd = values.find((v) => v !== '' && !(v === TODAY && c.op !== 'in') && !isDateFieldValue(v, date.time));
+      if (odd !== undefined)
+        return `filters ${date.label} by ${JSON.stringify(odd)?.slice(0, 40)}, which is not ${date.time ? 'a date written YYYY-MM-DD or a date and time written YYYY-MM-DDTHH:MM' : 'a date written YYYY-MM-DD'}.`;
+    }
     // A grouping's terms are named by ID or label: one it no longer has would leave the list empty.
     const taxonomy = filterTaxonomy(c.field);
     if (taxonomy === undefined || c.op === 'exists') continue;

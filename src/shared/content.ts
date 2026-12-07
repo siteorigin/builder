@@ -53,6 +53,7 @@ import {
   orderedEntries,
   withArticle
 } from '@shared/collections';
+import { calendarDayOf } from '@shared/dates';
 import { numberedSlug, slugify, suggestRoute } from '@shared/routes';
 import { canReplaceEntry, entryReferenceUses } from '@engine/collections';
 import { checkPropName } from '@engine/schema';
@@ -866,6 +867,8 @@ function settleSchema<T extends CollectionFieldSchema | ListFieldCellSchema>(
     const at = out.options.findIndex((o) => o.value === out.default);
     Object.assign(out, { options, default: options[Math.max(0, at)].value });
   }
+  // A date saved without a time keeps a default's day: its time goes with the setting (#4228).
+  if (out.type === 'date' && !out.time && typeof out.default === 'string') out.default = calendarDayOf(out.default);
   if (out.type === 'number') out.default = Math.min(out.max ?? Infinity, Math.max(out.min ?? -Infinity, out.default));
   return out as T;
 }

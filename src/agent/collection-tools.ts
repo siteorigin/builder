@@ -178,7 +178,7 @@ const FIELD_VALUE = z.union([
   z.null()
 ]);
 const VALUE_FORMAT =
-  'Each value as its field\'s type takes it: text, number or true/false; an enum field one of its options; a date "YYYY-MM-DD" ("" for none); an image field a library image\'s assetId ("" for none; the one it shows, sent back, keeps its alt text); a link "https://…", a page route, "mailto:…", "tel:…", "entry:en_…", "collection:<ID>" (a category\'s or tag\'s archive "collection:<ID>/<grouping>/<termId>"), "/rss.xml" (the site\'s RSS feed) or "document:<assetId>", or { link, newTab? (not for a document), rel?, count? }; richtext Markdown; a reference an entry ID of its collection ("" for none), a list of them when it takes several; a gallery every photo in order, each { id?, assetId, alt?, caption? } ([] for none); a list field every row in order, each { id?, cells?: [{ field, value }] } with each cell\'s value as its own type takes it (a row sent with its id keeps its place and every cell not sent; one without an id is new; null for a cell keeps it; [] for no rows); an audio field a library recording\'s assetId or a recording\'s "https://…" address ("" for none), or { assetId } or { url } as values shows it, which the RSS feed carries as the entry\'s enclosure. null goes back to the field\'s default.';
+  'Each value as its field\'s type takes it: text, number or true/false; an enum field one of its options; a date "YYYY-MM-DD" ("" for none), or for a date field with time: true also "YYYY-MM-DDTHH:MM" (24-hour, the local time where it happens, no time zone); an image field a library image\'s assetId ("" for none; the one it shows, sent back, keeps its alt text); a link "https://…", a page route, "mailto:…", "tel:…", "entry:en_…", "collection:<ID>" (a category\'s or tag\'s archive "collection:<ID>/<grouping>/<termId>"), "/rss.xml" (the site\'s RSS feed) or "document:<assetId>", or { link, newTab? (not for a document), rel?, count? }; richtext Markdown; a reference an entry ID of its collection ("" for none), a list of them when it takes several; a gallery every photo in order, each { id?, assetId, alt?, caption? } ([] for none); a list field every row in order, each { id?, cells?: [{ field, value }] } with each cell\'s value as its own type takes it (a row sent with its id keeps its place and every cell not sent; one without an id is new; null for a cell keeps it; [] for no rows); an audio field a library recording\'s assetId or a recording\'s "https://…" address ("" for none), or { assetId } or { url } as values shows it, which the RSS feed carries as the entry\'s enclosure. null goes back to the field\'s default.';
 const entryId = z.string().min(1).max(40).describe('en_… from list_collection_entries.');
 const offset = z.number().int().min(0).optional().describe('Go on from the next a previous call returned.');
 
@@ -820,7 +820,7 @@ export function runReadEntry(args: ReadEntryArgs, host: ToolHost): ToolOutcome {
             ...(Object.keys(collection.settings.fields ?? {}).length
               ? {
                   fields: Object.entries(collection.settings.fields ?? {}).flatMap(([name, f]) =>
-                    f && typeof f === 'object' ? [{ name, type: f.type }] : []
+                    f && typeof f === 'object' ? [{ name, type: f.type, ...(f.type === 'date' && f.time ? { time: true } : {}) }] : []
                   )
                 }
               : {}),
@@ -1155,7 +1155,9 @@ function entryValue(
             schema.type === 'enum'
               ? `send one of its options (${schema.options.map((o) => o.value).join(', ')})`
               : schema.type === 'date'
-                ? 'send a date written YYYY-MM-DD ("" for none)'
+                ? schema.time
+                  ? 'send a date written YYYY-MM-DD or a date and time written YYYY-MM-DDTHH:MM ("" for none)'
+                  : 'send a date written YYYY-MM-DD ("" for none)'
                 : 'send text'
           );
   }
@@ -1715,6 +1717,12 @@ const FIELD_ROW = z
       .optional()
       .describe('reference only: the ID of the collection whose entries it names (this one, or another).'),
     multiple: z.boolean().optional().describe('reference only: a list of entries rather than one.'),
+    time: z
+      .boolean()
+      .optional()
+      .describe(
+        'date only, for a new field: it holds a time of day with its date ("YYYY-MM-DDTHH:MM"), such as when an event starts; entries sort by it to the minute.'
+      ),
     itemLabel: z.string().min(1).max(40).optional().describe('list only: what one row is called ("Question", "Step"). Default "Item".'),
     titleField: z.string().min(1).max(40).optional().describe('list only: the cell that titles a row, by name.'),
     min: z.number().int().min(0).max(MAX_LIST_FIELD_ROWS).optional().describe('list only: the fewest rows an entry holds.'),
@@ -1955,6 +1963,7 @@ function fieldSchema(
   at: string
 ): Record<string, unknown> | null {
   if (row.options !== undefined && row.type !== 'enum') issues.push({ field: `${at}.options`, message: 'only an enum field has options' });
+  if (row.time !== undefined && row.type !== 'date') issues.push({ field: `${at}.time`, message: 'only a date field has a time of day' });
   if ((row.collection !== undefined || row.multiple !== undefined) && row.type !== 'reference')
     issues.push({ field: `${at}.collection`, message: 'only a reference field names a collection' });
   if (
@@ -1980,6 +1989,7 @@ function fieldSchema(
       label: row.label?.trim() || row.name,
       ...(row.type === 'enum' ? { options: (row.options ?? []).map((v) => ({ value: v.trim(), label: v.trim() })) } : {}),
       ...(row.type === 'reference' ? { collection: row.collection, ...(row.multiple ? { multiple: true } : {}) } : {}),
+      ...(row.type === 'date' && row.time ? { time: true } : {}),
       ...(row.type === 'list'
         ? {
             fields: listCells(row.cells ?? [], undefined, issues, at),
@@ -2003,6 +2013,14 @@ function fieldSchema(
     issues.push({
       field: `${at}.collection`,
       message: `“${row.name}” names entries of ${was.collection}${was.multiple ? ', several at a time' : ''}, and that stays: add a new field instead`
+    });
+    return null;
+  }
+  // Whether a saved date includes a time is the author's to change, in the collection's settings, where entries are seen.
+  if (was.type === 'date' && row.time !== undefined && row.time !== !!was.time) {
+    issues.push({
+      field: `${at}.time`,
+      message: `whether “${row.name}” holds a time of day stays as it is here: the author changes it in the collection's settings, or add a new field instead`
     });
     return null;
   }

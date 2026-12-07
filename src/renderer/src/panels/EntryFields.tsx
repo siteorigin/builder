@@ -434,7 +434,9 @@ function EntryShowRule({ owner, node, reader }: { owner: OwnerRef; node: GraphNo
     !compared || !input || !current
       ? undefined
       : !list && isEntryDateField(collection, current.field)
-        ? 'A date is compared as written: YYYY-MM-DD.'
+        ? timedField(collection, current.field)
+          ? 'A date is compared as written: YYYY-MM-DD, or YYYY-MM-DDTHH:MM with its time.'
+          : 'A date is compared as written: YYYY-MM-DD.'
         : terms(current.field)
           ? 'Compared with all its names, in the order they were given, separated by commas: “Craft, News”.'
           : undefined;
@@ -521,4 +523,12 @@ export function EntryBoundNote({
       {(reader.fields[field]?.label ?? entryFieldLabel(reader.collection, field)).toLowerCase()}.
     </p>
   );
+}
+
+/** Whether a binding reads a custom date field that includes a time (#4228). */
+function timedField(collection: { settings: { fields?: Record<string, unknown> } }, field: string): boolean {
+  if (!field.startsWith('field.')) return false;
+  const fields = collection.settings.fields ?? {};
+  const f = Object.hasOwn(fields, field.slice(6)) ? (fields[field.slice(6)] as { type?: unknown; time?: unknown }) : undefined;
+  return f?.type === 'date' && f.time === true;
 }

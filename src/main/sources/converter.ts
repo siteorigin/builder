@@ -234,6 +234,34 @@ const HELPERS = String.raw`(function (bridge) {
     const m = /^(\d{4}-\d{2}-\d{2})/.exec($String(v ?? '').trim());
     return m ? m[1] : undefined;
   };
+  // A date and its time of day (YYYY-MM-DDTHH:MM), for a date field that includes a time: the clock time the value is
+  // written with, seconds left out, or a day alone when it gives none. Given a time zone ("Europe/Paris"), a moment that
+  // names its own offset (or a number) is the clock time there, for a source that sends every time in UTC.
+  const $Date = Date, $DTF = Intl.DateTimeFormat, $isNaN = Number.isNaN;
+  const STAMP = /^(\d{4}-\d{2}-\d{2})(?:[Tt ]((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d(?:\.\d+)?)?([Zz]|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?$/;
+  const inZone = (t, timeZone) => {
+    if ($isNaN(t.getTime())) return undefined;
+    const p = {};
+    for (const x of new $DTF('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(t)) p[x.type] = x.value;
+    return $String(p.year).padStart(4, '0') + '-' + p.month + '-' + p.day + 'T' + p.hour + ':' + p.minute;
+  };
+  const dateTime = (v, timeZone) => {
+    const zone = typeof timeZone === 'string' && timeZone ? timeZone : undefined;
+    if (typeof v === 'number' && Number.isFinite(v) && Number.isFinite(new $Date(v).getTime()))
+      return zone ? inZone(new $Date(v), zone) : new $Date(v).toISOString().slice(0, 16);
+    const s = $String(v ?? '').trim();
+    const m = STAMP.exec(s);
+    if (!m) return undefined;
+    // As written, a day the calendar lacks (30 February) is kept for the collection's check to refuse, stopping the sync.
+    const written = m[2] ? m[1] + 'T' + m[2] : m[1];
+    if (!(zone && m[2] && m[3])) return written;
+    // Converted, it is never rolled into the next month.
+    const [y, mo, d] = m[1].split('-').map(Number);
+    const day = new $Date(0);
+    day.setUTCFullYear(y, mo - 1, d);
+    if (!(y > 0 && day.getUTCFullYear() === y && day.getUTCMonth() === mo - 1 && day.getUTCDate() === d)) return written;
+    return inZone(new $Date(s.replace(' ', 'T').replace(/([+-]\d{2})(\d{2})$/, '$1:$2')), zone);
+  };
   const text = (s) => $String(s ?? '').split(/\n\s*\n/).map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean).map((p) => ({ type: 'p', spans: [{ text: p }] }));
   const richText = $freeze({
     fromText: text,
@@ -266,7 +294,7 @@ const HELPERS = String.raw`(function (bridge) {
         reject(new $Error('The source could not be asked.'));
       }
     });
-  const helpers = (fetching) => $freeze({ get, image, date, richText, ...(fetching ? { fetchJson } : {}) });
+  const helpers = (fetching) => $freeze({ get, image, date, dateTime, richText, ...(fetching ? { fetchJson } : {}) });
   /** convert, given the records as text: what it gave, as text. */
   const runConvert = (f, items) => {
     const out = f($parse(items), helpers(false));

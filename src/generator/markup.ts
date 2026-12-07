@@ -62,7 +62,7 @@ import { axesOf, codeAxisProps, selectedVariants, selectedVariantStyles } from '
 import { photoVariants } from './photo-tone';
 import { itemOverrideClass, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { propBindingSchema } from '@shared/bindings';
-import { isCalendarDate } from '@shared/dates';
+import { isDateFieldValue } from '@shared/dates';
 import { codeEntryQueries, entryQuery, entryQueryKey, feedLimit, feedRowFields, type EntryQuery } from '@shared/entry-feed';
 import { withChoiceSources } from '@shared/form-choice-sources';
 // collection-loops, search and collection-browse import ./index, which imports this module: what they export is read only at generation time, never while loading.
@@ -2514,15 +2514,15 @@ export function overlayScript(ctx: EmitCtx): string {
 }
 
 /**
- * A plain text's words, inside a `<time>` element while it states a date: its `datetime` (a YYYY-MM-DD date, bound
- * or literal) is the machine-readable form of the words. A date that is empty or not a calendar day leaves the words
+ * A plain text's words, inside a `<time>` element while it states a date: its `datetime` (a YYYY-MM-DD date, or a
+ * YYYY-MM-DDTHH:MM date and time, bound or literal) is the machine-readable form of the words. A date that is empty or not a calendar day leaves the words
  * as they are.
  */
 function timeContent(ctx: EmitCtx, node: GraphNode & { kind: 'text' }, val: string): string {
   const dt = node.datetime;
   if (dt === undefined || node.rich) return `{${val}}`;
   if (!isBinding(dt))
-    return typeof dt === 'string' && isCalendarDate(dt.trim()) ? `<time datetime={${js(dt.trim())}}>{${val}}</time>` : `{${val}}`;
+    return typeof dt === 'string' && isDateFieldValue(dt.trim(), true) ? `<time datetime={${js(dt.trim())}}>{${val}}</time>` : `{${val}}`;
   // A bound value is only a date when it is one: a placement's text that is not leaves the words plain.
   useImport(ctx, '{ isDate }', `${RUNTIME_DIR}/util.js`);
   const expr = bindExpr(ctx, dt);
