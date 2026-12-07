@@ -1935,7 +1935,7 @@ export class LiveHostManager {
     // sent, so a guest is never sent a snapshot whole and then in parts too.
     const sendJson = (text: string, bytes: number): boolean | FrameError => {
       const frames: string[] = [];
-      for (const guestId of to) {
+      for (const guestId of everyone(readers)) {
         const encoded = encodeWith(
           { type: 'rpc:event', event: 'project:changed', payload: null, ...(guestId ? { guestId } : {}) },
           'payload',
