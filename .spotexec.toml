@@ -21,7 +21,7 @@ pool = ["aws"]
 env_allow = ["NODE_OPTIONS", "TZ"]
 
 # The same fleet Daintree uses: 8-vCPU AMD VMs with at least 32 GiB, up to six
-# jobs to a VM (exclusive tasks take a whole one), and at most twelve VMs per
+# jobs to a VM (exclusive tasks take a whole one), and at most twenty VMs per
 # machine. Builds on the machine's global runner named aws, or else its first
 # aws-spot runner.
 [runners.aws]
@@ -31,7 +31,7 @@ vcpus = 8
 min_memory_gib = 32
 instance_types = ["m6a.*", "m7a.*", "m8a.*", "r6a.*", "r7a.*", "r8a.*"]
 max_slots = 6
-max_instances = 12
+max_instances = 20
 idle_timeout = "10m"
 
 [sync]
