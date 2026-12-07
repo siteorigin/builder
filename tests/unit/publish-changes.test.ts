@@ -461,6 +461,25 @@ describe('Publish changes', () => {
     expect(store.getState().modal).toBeNull();
   });
 
+  it('asks an open dialog to read its variables again, and only an open one (#4729)', () => {
+    open();
+    const asked = () => store.getState().publishAskedAgain as number;
+    const was = asked();
+    changes.openPublishDialog();
+    expect(store.getState().modal).toEqual({ kind: 'export' });
+    expect(asked()).toBe(was);
+    // Already open: it goes to what was asked for, keeping the rest, and its variables are read again.
+    store.setState({ modal: { kind: 'export', tab: 'files' } });
+    changes.openPublishDialog('env');
+    expect(store.getState().modal).toEqual({ kind: 'export', tab: 'files', focus: 'env' });
+    expect(asked()).toBe(was + 1);
+    // Another dialog in front: nothing opens, and nothing is asked of a Publish dialog that isn't there.
+    store.setState({ modal: { kind: 'settings', tab: 'general' } });
+    changes.openPublishDialog('env');
+    expect(store.getState().modal).toEqual({ kind: 'settings', tab: 'general' });
+    expect(asked()).toBe(was + 1);
+  });
+
   it('opens the dialog, as before, without a host to publish to', async () => {
     open(clean, { publishStatus: null });
     expect(changes.publishesInOneClick(store.getState())).toBe(false);

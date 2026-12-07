@@ -2131,6 +2131,13 @@
   .publish-env-place.is-host > svg {
     color: var(--green);
   }
+  /* Being read again (#4729): the mark's place holds a small spinner, so the row doesn't move when the answer comes. */
+  .publish-env-place.is-checking > .spinner {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    margin-top: 1.5px;
+  }
   /* What the host lacks is what the list is read for: its words at full strength, with the warning mark. */
   .publish-env-place:is(.is-local, .is-none) {
     color: var(--text);

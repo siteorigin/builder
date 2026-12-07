@@ -26,14 +26,17 @@ export const boundSite = (s: Pick<State, 'snapshot'>): string | null => s.snapsh
 
 /**
  * Open the Publish dialog, at `focus` when there is something there to see to. Already open (from the shortcut while
- * a publish from the toolbar was being checked, say), it goes there.
+ * a publish from the toolbar was being checked, say), it goes there, and its variables are read again (#4729): what the
+ * host had when it opened may be gone since.
  */
 export const openPublishDialog = (focus?: PublishFocus): void => {
-  const open = getState().modal;
+  const s = getState();
+  const open = s.modal;
   if (open && open.kind !== 'export') return;
   setState({
     publishOpen: false,
-    modal: { ...(open?.kind === 'export' ? open : { kind: 'export' as const }), ...(focus ? { focus } : {}) }
+    modal: { ...(open?.kind === 'export' ? open : { kind: 'export' as const }), ...(focus ? { focus } : {}) },
+    ...(open ? { publishAskedAgain: s.publishAskedAgain + 1 } : {})
   });
 };
 
