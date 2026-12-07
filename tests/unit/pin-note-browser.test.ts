@@ -1,0 +1,223 @@
+/**
+ * Pinned notes where the editor works (#4041), on the real Canvas, Pages and Notes & tasks in a real browser: an
+ * element's More actions offers Pin a note…, which opens Notes at its composer pinning to that element; and a page's
+ * row says how many open notes it has, following them as they are pinned and resolved.
+ */
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Frame, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { listThemes } from '@catalogue/index';
+import { createStarterState } from '@catalogue/starters';
+import type { ElementRef } from '@shared/types';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://pin-note.test';
+const PREVIEW = 'http://preview.pin-note.test';
+const src = (path: string) => JSON.stringify(resolve('src', path));
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { Canvas } from ${src('renderer/src/panels/Canvas')};`,
+  `import { PagesPanel } from ${src('renderer/src/panels/PagesPanel')};`,
+  `import { NotesControl } from ${src('renderer/src/panels/NotesPopover')};`,
+  `import { useStore } from ${src('renderer/src/store')};`,
+  `import { registerPacks } from ${src('catalogue/index')};`,
+  'window.mount = (state, packs) => {',
+  '  registerPacks(packs);',
+  '  flushSync(() => useStore.setState({',
+  `    screen: 'editor', mode: 'edit', leftTab: 'pages', zoom: 1, viewport: 900, runtime: { state: 'ready', url: ${JSON.stringify(PREVIEW)} }, pageId: state.site.homePageId,`,
+  "    snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], conflicts: [], diagnostics: [], recentExports: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null },",
+  "    notes: { notes: [], guestNotes: true, opening: 'w' }",
+  '  }));',
+  "  const root = createRoot(document.getElementById('root'));",
+  "  flushSync(() => root.render(h('div', { className: 'editor', style: { display: 'flex', height: '100%', width: '100%' } },",
+  "    h('header', { className: 'toolbar' }, h(NotesControl)),",
+  "    h('aside', { style: { width: 280 } }, h(PagesPanel)),",
+  "    h('div', { className: 'canvas-holder', style: { flex: 1, display: 'flex' } }, h(Canvas)))));",
+  '};',
+  'window.so = {',
+  '  select: (ref) => flushSync(() => useStore.setState({ selection: ref })),',
+  '  selection: () => useStore.getState().selection,',
+  '  readOnly: () => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: "locked" } } })))',
+  '};'
+].join('\n');
+
+/** The preload bridge: the notes are kept here, as the host keeps them; every other call answers a promise of nothing. */
+const BRIDGE = `
+  window.added = [];
+  let notes = [];
+  const answer = (path, args) => {
+    if (path === 'notes.add') {
+      const { text, pageId, target } = args[1];
+      window.added.push(args[1]);
+      notes = [{ id: 'n' + window.added.length, text, authorName: 'Host', authorRole: 'host', createdAt: Date.now(), pageId, target, resolved: false }, ...notes];
+    } else if (path === 'notes.resolve') notes = notes.map((n) => (n.id === args[1] ? { ...n, resolved: args[2] } : n));
+    else return undefined;
+    return { ok: true, notes: { notes, guestNotes: true } };
+  };
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: (_, __, args) => (path === 'on' || path.endsWith('.on') ? () => {} : Promise.resolve(answer(path, args)))
+  });
+  window.builder = any('');
+`;
+
+const PAGE = `<!doctype html><meta charset="utf-8"><title>Home</title><body><script>
+  window.got = [];
+  addEventListener('message', (e) => window.got.push(e.data));
+  window.send = (type, payload) => parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: 'nav-1', revision: 1, type, payload }, '*');
+</script></body>`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'pin-note',
+        enforce: 'pre',
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The editor did not bundle');
+  return chunk.code;
+}
+
+describe.skipIf(!browserInstalled)('pinning a note from the canvas, and a page’s open notes (#4041)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let frame: Frame;
+  let errors: string[];
+  const state = createStarterState('business', 'Pins', false);
+  const home = state.pages[state.site.homePageId];
+  const section: ElementRef = { owner: { kind: 'page', id: home.id }, instancePath: [], nodeId: home.rootIds[1] };
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  beforeEach(async () => {
+    context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${PREVIEW}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: PAGE }));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root" style="height: 900px; display: flex"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
+    );
+    await page.goto(`${SITE}/`);
+    await page.evaluate(([s, packs]) => (globalThis as unknown as { mount(s: unknown, p: unknown): void }).mount(s, packs), [
+      state,
+      listThemes()
+    ] as unknown[]);
+    await expect.poll(() => page.frames().some((f) => f.url().startsWith(PREVIEW + '/'))).toBe(true);
+    frame = page.frames().find((f) => f.url().startsWith(PREVIEW + '/'))!;
+    await frame.waitForFunction("typeof window.send === 'function'");
+    await send('ready', { path: home.route, title: 'Home' });
+    await page.locator('main.canvas[data-frame="ready"]').waitFor();
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  const send = (type: string, payload: Record<string, unknown>) =>
+    frame.evaluate(([t, p]) => (globalThis as unknown as { send(t: string, p: unknown): void }).send(t as string, p), [
+      type,
+      payload
+    ] as const);
+  const tracks = async () =>
+    (await frame.evaluate<{ type: string; payload: Record<string, unknown> }[]>('window.got')).filter((m) => m.type === 'track');
+  /** Select `ref` and draw its toolbar where the page says it is. */
+  const selectDrawn = async (ref: ElementRef) => {
+    const seen = (await tracks()).length;
+    await page.evaluate((r) => (globalThis as unknown as { so: { select(r: unknown): void } }).so.select(r), ref);
+    await expect.poll(async () => (await tracks()).length).toBeGreaterThan(seen);
+    await send('rects', {
+      hovered: [],
+      selected: [{ x: 20, y: 200, width: 400, height: 120 }],
+      revealed: [],
+      headers: [],
+      hoveredDesc: null,
+      selectedDesc: (await tracks()).at(-1)!.payload.selected
+    });
+    await page.locator('.ov-chip[data-selection]:not([data-stale])').waitFor();
+  };
+  const openMore = async () => {
+    await page.locator('.ov-chip button.more').focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('menu').waitFor();
+  };
+  const row = () => page.locator(`.page-row[data-page="${home.id}"]`);
+
+  it('opens Notes at its composer for the selected element, and the page’s row follows its open notes', async () => {
+    const others = () => page.locator(`.page-row:not([data-page="${home.id}"])`).allInnerTexts();
+    const before = await others();
+    expect(await row().locator('.page-notes').count()).toBe(0);
+    expect(await row().getAttribute('aria-label')).toBe(`${home.title}, home page`);
+
+    await selectDrawn(section);
+    await openMore();
+    await page.getByRole('menuitem', { name: 'Pin a note…' }).focus();
+    await page.keyboard.press('Enter');
+    const composer = page.getByRole('textbox', { name: 'New note' });
+    await composer.waitFor();
+    await expect.poll(() => page.getByRole('menu').count()).toBe(0);
+    expect(await page.getByRole('tab', { name: /^Notes/ }).getAttribute('aria-selected')).toBe('true');
+    // Still there once the menu has finished closing, so what is typed goes into the note.
+    await page.waitForTimeout(200);
+    expect(await page.evaluate("document.activeElement?.getAttribute('aria-label')")).toBe('New note');
+
+    await page.keyboard.type('Swap this photo');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => row().locator('.page-notes').allInnerTexts()).toEqual(['1']);
+    expect(await page.evaluate<unknown[]>('window.added')).toMatchObject([{ pageId: home.id, target: section }]);
+    expect(await row().getAttribute('aria-label')).toBe(`${home.title}, home page, 1 open note`);
+
+    await page.keyboard.type('And the heading');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => row().locator('.page-notes').allInnerTexts()).toEqual(['2']);
+    expect(await row().getAttribute('aria-label')).toBe(`${home.title}, home page, 2 open notes`);
+    expect(await others()).toEqual(before);
+
+    await page.getByRole('button', { name: 'Resolve: Swap this photo' }).click();
+    await expect.poll(() => row().locator('.page-notes').allInnerTexts()).toEqual(['1']);
+    await page.getByRole('button', { name: 'Resolve: And the heading' }).click();
+    await expect.poll(() => row().locator('.page-notes').count()).toBe(0);
+    expect(await row().getAttribute('aria-label')).toBe(`${home.title}, home page`);
+  });
+
+  it('offers no Pin a note… in a read-only project', async () => {
+    await page.evaluate('window.so.readOnly()');
+    await selectDrawn(section);
+    await openMore();
+    expect(await page.getByRole('menuitem', { name: 'Inspect' }).count()).toBe(1);
+    expect(await page.getByRole('menuitem', { name: 'Pin a note…' }).count()).toBe(0);
+  });
+});

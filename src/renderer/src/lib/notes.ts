@@ -1,4 +1,5 @@
-import type { ElementRef, ProjectState } from '@shared/types';
+import { sameRef, type ElementRef, type ProjectState } from '@shared/types';
+import { refExists } from '@shared/model';
 import type { LiveNote, LiveNoteResult, NoteDraft } from '@shared/live/notes';
 import { VIEWPORT_PRESET_NAMES, presetForWidth } from '@shared/styles';
 import { api, getState, setState, setViewport, showLayer, toast, type State } from '../store';
@@ -13,6 +14,8 @@ import { previewAddress } from './preview-place';
 import { noteTargetShown as targetShown, placeAtPath } from '@shared/noteHandoff';
 export { notePlaceLabel } from '@shared/noteHandoff';
 import { dayAndTime } from './when';
+import { refreshNotes } from './notes-feed';
+import { afterOverlaysClose } from '../components/ui';
 
 /**
  * The shown project's pinned notes (#770): short feedback a live session's participants leave on a page or one of its
@@ -35,6 +38,13 @@ export function noteRights(s: Pick<State, 'snapshot' | 'remote' | 'notes'>): Not
 
 /** The notes not yet resolved. */
 export const openNotes = (notes: readonly LiveNote[]) => notes.filter((n) => !n.resolved);
+
+/** How many open notes each page has (#4041); a note on a collection's page counts for none. */
+export function openNotesByPage(notes: readonly LiveNote[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const { pageId } of openNotes(notes)) if (pageId !== undefined) counts.set(pageId, (counts.get(pageId) ?? 0) + 1);
+  return counts;
+}
 
 /** Take a call's answer: the notes it left, or what went wrong, said once. False when nothing changed. */
 function took(result: LiveNoteResult, opening: string): boolean {
@@ -113,6 +123,42 @@ export async function addNote(text: string): Promise<boolean> {
       ? { text, previewPath: place.previewPath, target: null, viewportWidth: s.viewport }
       : { text, ...place, viewportWidth: s.viewport };
   return took(await api.notes.add(opening, draft).catch(failed), opening);
+}
+
+/**
+ * The page a note would be on if pinned to this element of the canvas now (#4041), or null where it can't be: outside
+ * Edit, in a collection's layout or a component's design, in a read-only project, or where this person leaves no notes.
+ */
+export function notePinPage(s: State, ref: ElementRef): string | null {
+  const snap = s.snapshot;
+  if (!snap || s.mode !== 'edit' || s.templateMode || s.definitionMode || !noteRights(s).add) return null;
+  // A guest's rights say what it may leave; its snapshot is read-only for roles that still leave notes.
+  if (snap.readOnly && !isRemoteShell(s)) return null;
+  const place = notePlaceNow({ ...s, selection: ref });
+  return place && 'pageId' in place && place.target && refExists(snap.state, ref) ? place.pageId : null;
+}
+
+/**
+ * Open Notes at its composer with this element selected, so the note typed is pinned to it (#4041). Once the menu that
+ * asked has closed: its focus trap would take the composer's focus, which puts the window away. Nothing happens if the
+ * project, the page or the element changed meanwhile.
+ */
+export function pinNoteOn(ref: ElementRef): void {
+  const asked = getState();
+  const opening = asked.snapshot?.workspaceKey;
+  const pageId = notePinPage(asked, ref);
+  if (!opening || !pageId) return;
+  afterOverlaysClose(() => {
+    const s = getState();
+    if (s.snapshot?.workspaceKey !== opening || notePinPage(s, ref) !== pageId) return;
+    refreshNotes();
+    setState({
+      // As the rest of the element's menu: layers selected with it are let go, so the note is about this one.
+      ...(!sameRef(s.selection, ref) || s.layerSet ? { selection: ref } : {}),
+      notesOpen: true,
+      notesFocusRequest: { opening, target: 'notes' }
+    });
+  });
 }
 
 export async function resolveNote(id: string, resolved: boolean): Promise<boolean> {

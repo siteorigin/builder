@@ -13,6 +13,8 @@ export interface ElementMenuParts {
    */
   entry?: MenuItem[];
   inspect: MenuItem;
+  /** Pin a note… (#4041), where a note left now would be pinned to this element (lib/notes notePinPage). */
+  pin?: MenuItem[];
   ask: MenuItem;
   /** Copy style and Paste style. */
   style: MenuItem[];
@@ -35,6 +37,7 @@ export function elementMenu(offer: { ai: boolean; structure: boolean }, p: Eleme
     ...(p.entry ?? []),
     ...p.selectParent,
     p.inspect,
+    ...(p.pin ?? []),
     ...(offer.ai ? [p.ask] : []),
     ...(offer.structure ? [...(p.style.length ? [{ separator: true }, ...p.style] : []), ...p.structure] : []),
     ...p.lock

@@ -2,6 +2,7 @@
 import type { RefObject } from 'react';
 import {
   Lock,
+  MapPin,
   LockOpen,
   ArrowDown,
   Repeat,
@@ -52,6 +53,7 @@ import { styleCopyItems } from '../StylePaste';
 import type { MenuItem, useMenu } from '../../components/ui';
 import { editWithAiOffered, structureOffered } from '../../lib/remote-session';
 import { elementMenu } from '../../lib/element-menu';
+import { notePinPage, pinNoteOn } from '../../lib/notes';
 import { contentJumpsOffered, entryTitle, openEntryFrom, openSourceCollection, sectionOf } from '../../lib/collection-jumps';
 import { entryAt, sectionSources } from '../../lib/entry-source';
 import { isReadOnlyCollection } from '@shared/content';
@@ -237,6 +239,7 @@ export function openCanvasContextMenu(
           ]
         : [],
       inspect: { label: 'Inspect', icon: <PanelRight />, onSelect: () => inspectElement(ref) },
+      pin: notePinPage(shown, ref) ? [{ label: 'Pin a note…', icon: <MapPin />, onSelect: () => pinNoteOn(ref) }] : [],
       ask: { label: 'Edit with AI…', icon: <Sparkles />, shortcut: keys(askAiHint()), onSelect: live(ref, () => askAiAbout(ref)) },
       style: styleItems,
       structure: [

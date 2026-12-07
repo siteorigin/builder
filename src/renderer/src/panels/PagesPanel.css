@@ -177,6 +177,21 @@
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
+  /* A page's open pinned notes (#4041): a pin and their number, quieter than the fold's count, with no ground. */
+  .page-notes {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-size: 11px;
+    line-height: 16px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .page-notes svg {
+    width: 11px;
+    height: 11px;
+  }
   .pages-list .page-fold.holds-current {
     color: var(--accent-text);
   }
@@ -520,6 +535,7 @@
   .pages-list .page-row.renaming .page-title,
   .pages-list .page-row.renaming .page-fold-count,
   .pages-list .page-row.renaming .page-language,
+  .pages-list .page-row.renaming .page-notes,
   .pages-list .page-row.renaming .actions,
   .pages-list .page-row.dragging .actions,
   .pages-list .page-row.renaming .page-fold {
