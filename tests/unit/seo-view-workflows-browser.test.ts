@@ -317,6 +317,37 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await page.context().close();
   });
 
+  it('warns of a canonical URL Project health warns of, in the sidebar, the overview and the page, with the way to the field (#4109)', async () => {
+    const base = seoSite().state;
+    const site = base.site.baseUrl!.replace(/\/$/, '');
+    const project = structuredClone(base);
+    project.pages.pg_services.seo = { ...project.pages.pg_services.seo, canonical: `${site}/nowhere/` };
+    project.collections.posts.entries.en_spring.seo = { ...project.collections.posts.entries.en_spring.seo, canonical: `${site}/elsewhere/` };
+    const page = await open(null, project);
+    const servicesRow = page.locator('.seo-ov-row[data-seo-row="page:pg_services"]');
+    await servicesRow.waitFor();
+    expect(await servicesRow.getAttribute('data-level')).toBe('warning');
+    expect(await servicesRow.textContent()).toContain('Canonical URL sends search engines wrong');
+    const mark = (key: string) => page.locator(`aside .seo-list [data-seo="${key}"] .seo-mark.warn`);
+    expect(await mark('page:pg_services').count()).toBe(1);
+    expect(await mark('entry:posts:en_spring').count()).toBe(1);
+    expect(await page.locator('aside').textContent()).not.toContain('Nothing to fix');
+    for (const [subject, key, url] of [
+      [services, 'page:pg_services', `${site}/nowhere/`],
+      [spring, 'entry:posts:en_spring', `${site}/elsewhere/`]
+    ] as const) {
+      await page.evaluate((s) => (globalThis as unknown as Win).choose(s), subject);
+      const doc = page.locator(`[data-seo-doc="${key}"]`);
+      const findings = doc.locator('.seo-findings');
+      await findings.waitFor();
+      expect(await findings.textContent()).toContain(`names ${url} as its canonical URL: an address where the website has no page.`);
+      expect(await doc.locator('.seo-clear').count()).toBe(0);
+      await findings.getByRole('button', { name: 'Edit the canonical URL' }).click();
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe('seo-view-canonical');
+    }
+    await page.context().close();
+  });
+
   it('lets the overview read each name, title and description in its own direction (#3123)', async () => {
     const arabic = run(seoSite().state, {
       type: 'entry.update',

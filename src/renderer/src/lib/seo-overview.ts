@@ -121,8 +121,9 @@ export interface SeoOverviewRow {
    */
   findings: SeoFinding[];
   /**
-   * The most its problems ask: `warning` (missing, repeated, no image, Home hidden), `note` (only a length), else
-   * `ok`; `excluded` for a document search engines can't list, whatever its words would need once they can.
+   * The most its problems ask: `warning` (missing, repeated, no image, Home hidden, a warning of the audit's), `note`
+   * (only a length), else `ok`; `excluded` for a document search engines can't list, whatever its words would need
+   * once they can, unless Home is hidden or the audit warns of it (ALWAYS_WARNINGS).
    */
   level: SeoOverviewLevel;
 }
