@@ -1,5 +1,4 @@
 import { sameRef, type ElementRef, type ProjectState } from '@shared/types';
-import { refExists } from '@shared/model';
 import type { LiveNote, LiveNoteResult, NoteDraft } from '@shared/live/notes';
 import { VIEWPORT_PRESET_NAMES, presetForWidth } from '@shared/styles';
 import { api, getState, setState, setViewport, showLayer, toast, type State } from '../store';
@@ -135,7 +134,8 @@ export function notePinPage(s: State, ref: ElementRef): string | null {
   // A guest's rights say what it may leave; its snapshot is read-only for roles that still leave notes.
   if (snap.readOnly && !isRemoteShell(s)) return null;
   const place = notePlaceNow({ ...s, selection: ref });
-  return place && 'pageId' in place && place.target && refExists(snap.state, ref) ? place.pageId : null;
+  // Still on the page as it shows it: not removed, nor in a header or footer the page has stopped showing.
+  return place && 'pageId' in place && targetShown(snap.state, place) ? place.pageId : null;
 }
 
 /**

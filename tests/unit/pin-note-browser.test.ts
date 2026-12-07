@@ -25,6 +25,7 @@ const ENTRY = [
   `import { PagesPanel } from ${src('renderer/src/panels/PagesPanel')};`,
   `import { NotesControl } from ${src('renderer/src/panels/NotesPopover')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
+  `import { notePinPage } from ${src('renderer/src/lib/notes')};`,
   `import { registerPacks } from ${src('catalogue/index')};`,
   'window.mount = (state, packs) => {',
   '  registerPacks(packs);',
@@ -42,6 +43,13 @@ const ENTRY = [
   'window.so = {',
   '  select: (ref) => flushSync(() => useStore.setState({ selection: ref })),',
   '  selection: () => useStore.getState().selection,',
+  '  layers: (layerSet) => flushSync(() => useStore.setState({ layerSet })),',
+  '  layerSet: () => useStore.getState().layerSet,',
+  '  notesOpen: () => useStore.getState().notesOpen,',
+  '  notes: (notes, opening) => flushSync(() => useStore.setState({ notes: { notes, guestNotes: true, opening } })),',
+  '  state: (state) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state, revision: s.snapshot.revision + 1 } }))),',
+  // Whether Pin a note would be offered with the store changed by `patch`.
+  '  pinPage: (ref, patch) => { const s = useStore.getState(); return notePinPage({ ...s, ...patch, snapshot: { ...s.snapshot, ...patch.snapshot } }, ref); },',
   '  readOnly: () => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: "locked" } } })))',
   '};'
 ].join('\n');
@@ -173,7 +181,15 @@ describe.skipIf(!browserInstalled)('pinning a note from the canvas, and a pageâ€
     await page.locator('.ov-chip button.more').focus();
     await page.keyboard.press('Enter');
     await page.getByRole('menu').waitFor();
+    // Once the menu has put focus on its first item, so a later focus() on another is not taken back.
+    await expect.poll(() => page.evaluate("document.activeElement?.getAttribute('role')"), { timeout: 5_000 }).toBe('menuitem');
   };
+  const so = <T>(call: string, ...args: unknown[]) =>
+    page.evaluate(([c, a]) => (globalThis as unknown as { so: Record<string, (...a: unknown[]) => unknown> }).so[c](...a), [
+      call,
+      args
+    ] as const) as Promise<T>;
+  const pin = () => page.getByRole('menuitem', { name: 'Pin a noteâ€¦' });
   const row = () => page.locator(`.page-row[data-page="${home.id}"]`);
 
   it('opens Notes at its composer for the selected element, and the pageâ€™s row follows its open notes', async () => {
@@ -184,12 +200,13 @@ describe.skipIf(!browserInstalled)('pinning a note from the canvas, and a pageâ€
 
     await selectDrawn(section);
     await openMore();
-    await page.getByRole('menuitem', { name: 'Pin a noteâ€¦' }).focus();
+    await pin().focus();
     await page.keyboard.press('Enter');
     const composer = page.getByRole('textbox', { name: 'New note' });
     await composer.waitFor();
     await expect.poll(() => page.getByRole('menu').count()).toBe(0);
     expect(await page.getByRole('tab', { name: /^Notes/ }).getAttribute('aria-selected')).toBe('true');
+    await expect.poll(() => page.evaluate("document.activeElement?.getAttribute('aria-label')")).toBe('New note');
     // Still there once the menu has finished closing, so what is typed goes into the note.
     await page.waitForTimeout(200);
     expect(await page.evaluate("document.activeElement?.getAttribute('aria-label')")).toBe('New note');
@@ -211,6 +228,90 @@ describe.skipIf(!browserInstalled)('pinning a note from the canvas, and a pageâ€
     await page.getByRole('button', { name: 'Resolve: And the heading' }).click();
     await expect.poll(() => row().locator('.page-notes').count()).toBe(0);
     expect(await row().getAttribute('aria-label')).toBe(`${home.title}, home page`);
+  });
+
+  it('pins to the element its menu names, letting go of what was selected meanwhile', async () => {
+    await selectDrawn(section);
+    await openMore();
+    const other = { ...section, nodeId: home.rootIds[2] };
+    await so('select', other);
+    await so('layers', { owner: section.owner, ids: [other.nodeId, home.rootIds[3]] });
+    await pin().click();
+    await page.getByRole('textbox', { name: 'New note' }).waitFor();
+    expect(await so('selection')).toEqual(section);
+    expect(await so('layerSet')).toBeNull();
+  });
+
+  it('opens nothing when the element has gone while its menu was open', async () => {
+    await selectDrawn(section);
+    await openMore();
+    const gone = structuredClone(state);
+    const gonePage = gone.pages[home.id];
+    gonePage.rootIds = gonePage.rootIds.filter((id) => id !== section.nodeId);
+    delete gonePage.nodes[section.nodeId];
+    // Chosen in the same turn as the element goes, before the menu could be put away.
+    await page.evaluate(
+      ([next]) => {
+        const g = globalThis as unknown as {
+          so: { state(s: unknown): void };
+          document: { querySelectorAll(q: string): Iterable<{ textContent: string; click(): void }> };
+        };
+        const item = [...g.document.querySelectorAll('[role="menuitem"]')].find((n) => n.textContent.includes('Pin a note'))!;
+        g.so.state(next);
+        item.click();
+      },
+      [gone] as const
+    );
+    await page.waitForTimeout(200);
+    expect(await so('notesOpen')).toBe(false);
+  });
+
+  it('offers it only where a note would be pinned to the element', async () => {
+    const header: ElementRef = { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: state.site.shell.header.rootIds[0] };
+    const hidden = structuredClone(state);
+    hidden.pages[home.id].showHeader = false;
+    const guest = (role: string, guestNotes: boolean) => ({
+      remote: { phase: 'admitted', role, joinId: 'j' },
+      notes: { notes: [], guestNotes, opening: 'remote:j' },
+      snapshot: { workspaceKey: 'remote:j', readOnly: { reason: 'guest' } }
+    });
+    expect(await so('pinPage', section, {})).toBe(home.id);
+    expect(await so('pinPage', header, {})).toBe(home.id);
+    expect(await so('pinPage', header, { snapshot: { state: hidden } })).toBeNull();
+    expect(await so('pinPage', section, { mode: 'preview' })).toBeNull();
+    expect(await so('pinPage', section, { templateMode: { collectionId: 'posts' } })).toBeNull();
+    expect(await so('pinPage', section, { definitionMode: { definitionId: 'd' } })).toBeNull();
+    expect(await so('pinPage', { ...section, nodeId: 'gone' }, {})).toBeNull();
+    // A guest whose snapshot is read-only still leaves notes while the host allows them.
+    expect(await so('pinPage', section, guest('viewer', true))).toBe(home.id);
+    expect(await so('pinPage', section, guest('viewer', false))).toBeNull();
+  });
+
+  it('counts each pageâ€™s own open notes, from this opening of the project only', async () => {
+    const about = Object.values(state.pages).find((p) => p.id !== home.id)!;
+    const note = (id: string, place: object, resolved = false) => ({
+      id,
+      text: id,
+      authorName: 'Ann',
+      authorRole: 'viewer',
+      createdAt: 1,
+      target: null,
+      resolved,
+      ...place
+    });
+    const list = [
+      note('a', { pageId: home.id }),
+      note('b', { pageId: about.id }),
+      note('c', { pageId: about.id }),
+      note('d', { pageId: about.id }, true),
+      note('e', { collectionId: 'posts' })
+    ];
+    await so('notes', list, 'earlier');
+    expect(await page.locator('.page-notes').count()).toBe(0);
+    await so('notes', list, 'w');
+    expect(await row().locator('.page-notes').innerText()).toBe('1');
+    expect(await page.locator(`.page-row[data-page="${about.id}"] .page-notes`).innerText()).toBe('2');
+    expect(await page.locator('.page-notes').count()).toBe(2);
   });
 
   it('offers no Pin a noteâ€¦ in a read-only project', async () => {
