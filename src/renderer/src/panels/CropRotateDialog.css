@@ -20,10 +20,10 @@
     align-items: center;
     gap: 6px;
   }
-  /* The shapes and their direction stay together when the row wraps. */
+  /* The shapes and their direction stay together when the row wraps, and part only when the two are wider than it. */
   .crop-dialog-shapes {
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
   }

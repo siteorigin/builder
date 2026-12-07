@@ -260,6 +260,46 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
     await page.getByRole('button', { name: 'Rotate right' }).click();
     expect(await page.getByRole('radio', { name: 'Tall' }).getAttribute('aria-checked')).toBe('true');
     await expect.poll(size).toBe('225 × 400');
+    // Rotated back, nothing is pinned: with the shape let go, there is nothing left to start over.
+    await page.getByRole('button', { name: 'Rotate left' }).click();
+    await page.getByRole('radio', { name: 'Original' }).click();
+    await page.getByRole('radio', { name: 'Free', exact: true }).click();
+    expect(await page.getByRole('button', { name: 'Start over' }).isDisabled()).toBe(true);
+  });
+
+  it('keeps following the picture when Home or End lands on the direction already chosen (#4091)', async () => {
+    await open(photo({ width: 300, height: 400 }));
+    await page.getByRole('radio', { name: 'Tall' }).focus();
+    await page.keyboard.press('End');
+    expect(await page.getByRole('button', { name: 'Start over' }).isDisabled()).toBe(true);
+    await page.getByRole('button', { name: 'Rotate right' }).click();
+    expect(await page.getByRole('radio', { name: 'Wide' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('keeps a framing through a change of direction (#4091)', async () => {
+    await open(photo());
+    const width = page.getByRole('spinbutton', { name: 'Width in pixels' });
+    await width.fill('200');
+    await width.press('Enter');
+    await page.getByRole('radio', { name: 'Tall' }).click();
+    await expect.poll(size).toBe('200 × 300');
+    await page.getByRole('radio', { name: '9:16' }).click();
+    await expect.poll(size).toBe('169 × 300');
+    await page.getByRole('radio', { name: 'Wide' }).click();
+    await expect.poll(size).toBe('200 × 113');
+  });
+
+  it('reopens a saved wide crop of a portrait picture as Wide (#4091)', async () => {
+    const source = { file: 'static/assets/team-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 40_000, hash: '1'.repeat(64) };
+    await open(
+      photo({
+        width: 1024,
+        height: 576,
+        edit: { rotate: 0, crop: { x: 0, y: 352, width: 1024, height: 576 }, source: { ...source, width: 1024, height: 1280 } }
+      })
+    );
+    expect(await page.getByRole('radio', { name: 'Wide' }).getAttribute('aria-checked')).toBe('true');
+    expect(await page.getByRole('radio', { name: '16:9' }).getAttribute('aria-checked')).toBe('true');
   });
 
   it('drags a corner and the box within the picture, and Escape puts a drag back without closing', async () => {

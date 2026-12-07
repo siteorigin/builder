@@ -330,7 +330,9 @@ export function CropRotateDialog({
     setRotate((r) => nextTurn(r, dir));
     // A held shape rotates with the picture: a wide crop rotated is a tall one. A direction that follows the picture
     // does that by itself, except on a square one, which has no direction to follow.
-    if (directional && (tall !== null || turned.width === turned.height)) setTall(!way);
+    // There, wide is what following it gives, so turned back it follows again.
+    const square = turned.width === turned.height;
+    if (directional && (tall !== null || square)) setTall(square && way ? null : !way);
   };
   const chooseShape = (id: string, tallNow = way) => {
     finish();
@@ -355,6 +357,8 @@ export function CropRotateDialog({
   };
   /** Wide or Tall: a held shape takes it at once; otherwise the crop stays, and the shapes are listed that way. */
   const chooseWay = (next: boolean) => {
+    // Home or End on the option already chosen is no pick: a direction following the picture goes on following it.
+    if (next === way) return;
     setTall(next);
     if (directional) chooseShape(shape, next);
   };
