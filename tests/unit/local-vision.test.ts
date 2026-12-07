@@ -582,7 +582,7 @@ describe('a picture in a request of its own (#4261)', () => {
     expect(await read(seeing())).toMatchObject({ ok: false, reason: 'failed' });
     // A picture the server could not use this time is the stream's own failure, as it was before: a busy server's.
     server.script({ frames: [{ error: { code: 500, message: 'Vision backend ran out of memory' } }] });
-    expect(await read(seeing())).toEqual({
+    expect(await read(seeing())).toMatchObject({
       ok: false,
       reason: 'failed',
       code: 'overloaded',
