@@ -35,6 +35,7 @@ import { loadSettings, trust, untrust } from '../../src/main/settings';
 import { NOT_A_PROJECT_ZIP, WEBSITE_ZIP } from '../../src/main/unzip';
 import { zipDirectory } from '../../src/main/zip';
 import { NEITHER_ZIP } from '../../src/main/wordpress-start';
+import { siteFiles, wpress } from './fixtures/wpress';
 
 /** A character the preview refuses in a folder's path that this system lets a folder's name have: Windows allows no “?”. */
 const ODD = process.platform === 'win32' ? '#' : '?';
@@ -646,6 +647,29 @@ describe('starting a new project from a WordPress site given to Welcome (#3698)'
     expect(NEITHER_ZIP).toMatch(/new project from a WordPress export/);
     expect(await c.open(zip)).toEqual({ ok: false, message: NOT_A_PROJECT_ZIP });
     expect(dialog.showOpenDialog).not.toHaveBeenCalled();
+  });
+
+  it('refuses a backup or dump cut short, chosen or dropped on Welcome, before a project is made for it (#4106)', async () => {
+    const dir = tmp('so-wp-cut-');
+    const backup = wpress(siteFiles({ '2019/03/loaf.jpg': Buffer.from('loaf') }));
+    const dump = `-- MySQL dump 10.13  Distrib 8.0.36\n\nINSERT INTO \`wp_posts\` VALUES (1,'Welcome to Riverside`;
+    const files = { 'cut.wpress': backup.subarray(0, backup.length - 100), 'cut.sql': dump, 'cut.zip': backup.subarray(0, 5000) };
+    const looks = {
+      'cut.wpress': '“cut.wpress” is an All-in-One WP Migration backup that is damaged or incomplete. Download or copy it again, then try again.',
+      'cut.sql':
+        '“cut.sql” is a database dump that is damaged or incomplete: it stops partway through a statement. Download or copy it again, then try again.',
+      'cut.zip': '“cut.zip” is an All-in-One WP Migration backup that is damaged or incomplete. Download or copy it again, then try again.'
+    };
+    const c = new Controller(() => ({}) as never);
+    for (const [name, bytes] of Object.entries(files)) {
+      const file = join(dir, name);
+      writeFileSync(file, bytes);
+      const said = looks[name as keyof typeof looks];
+      expect(await c.open(file, { dropped: true }), name).toEqual({ ok: false, message: said });
+      answer([file]);
+      expect(await c.chooseWordPress(), name).toEqual({ ok: false, message: expect.stringMatching(new RegExp(`^${said.replace(/[.()]/g, '\\$&')} To start from a WordPress site`)) });
+    }
+    expect(dialog.showOpenDialog).toHaveBeenCalledTimes(Object.keys(files).length);
   });
 
   it('answers any other file dropped on Welcome as before', async () => {

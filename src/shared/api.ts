@@ -948,6 +948,11 @@ export interface CreateProjectOptions {
    * project is never made inside it.
    */
   source?: string;
+  /**
+   * Made to start from a WordPress site on Welcome (#3698): when its site then can't be read, the project may be deleted
+   * again (projects.discardWordPressStart, #4106), if this attempt made its folder.
+   */
+  wordpressStart?: boolean;
 }
 
 /** A copy of the open project, made in `parentDir` in a folder named after `name` (#176). */
@@ -3392,6 +3397,13 @@ export interface BuilderApi {
     repair(dir: string, version: string): Promise<RepairProjectResult>;
     /** ok is false when the author chose to keep editing a change that could not be saved. */
     close(): Promise<{ ok: boolean }>;
+    /**
+     * Delete the project just made from a WordPress site on Welcome, open as `opening`, whose site couldn't be read
+     * (#4106): it is closed and its folder moved to the Trash, as long as this app made that folder for it and it is
+     * still the one open. Not ok, with a message, when anything else is asked or the Trash refuses; no message when the
+     * author kept editing.
+     */
+    discardWordPressStart(opening: string): Promise<{ ok: boolean; message?: string }>;
     /** Copy the open project's source to a new folder, which is trusted and listed in Recent projects; the open project stays open. */
     duplicate(opts: DuplicateProjectOptions): Promise<DuplicateProjectResult>;
     reveal(path?: string): Promise<void>;

@@ -42,9 +42,10 @@ export type ImportKind =
   | { kind: 'records'; format: RecordFormat }
   /**
    * Something Import takes none of. `looks`: a sentence saying what it looks like (“notes.pdf” looks like a PDF.);
-   * `instead`: what to do with it instead, when something else takes it.
+   * `instead`: what to do with it instead, when something else takes it. `damaged`: a ZIP file, backup or dump that is
+   * damaged or cut short, told before anything is made for it (#4106).
    */
-  | { kind: 'other'; looks: string; instead?: string };
+  | { kind: 'other'; looks: string; instead?: string; damaged?: true };
 
 /** How much of a file is read to tell what it is. A WordPress export says so in its first lines. */
 export const SNIFF_BYTES = 256 * 1024;
@@ -132,7 +133,8 @@ export async function identifyImport(path: string, platform: NodeJS.Platform = p
   if (wpress && !wpress.whole)
     return {
       kind: 'other',
-      looks: `${name} is an All-in-One WP Migration backup that is damaged or incomplete. Download or copy it again, then try again.`
+      looks: `${name} is an All-in-One WP Migration backup that is damaged or incomplete. Download or copy it again, then try again.`,
+      damaged: true
     };
   if (wpress) return { kind: 'wordpress', backup: { format: 'wpress', stamp: wpress.stamp } };
   const bytes = await readHead(path, SNIFF_BYTES);
@@ -142,39 +144,44 @@ export async function identifyImport(path: string, platform: NodeJS.Platform = p
   // gzipped one's end can't be told without unpacking all of it, and one in UTF-16 isn't looked at byte by byte: their
   // reads say what is wrong with them.
   const utf16 = startsWith(bytes, 0xff, 0xfe) || startsWith(bytes, 0xfe, 0xff);
-  if (kind.kind === 'wordpress' && kind.dump && !startsWith(bytes, 0x1f, 0x8b) && !utf16 && !dumpEndsWhole(await readTail(path, DUMP_TAIL)))
+  if (kind.kind === 'wordpress' && kind.dump && !startsWith(bytes, 0x1f, 0x8b) && !utf16 && !(await dumpEndsAt(path)))
     return {
       kind: 'other',
-      looks: `${name} is a database dump that is damaged or incomplete: it stops partway through a statement. Download or copy it again, then try again.`
+      looks: `${name} is a database dump that is damaged or incomplete: it stops partway through a statement. Download or copy it again, then try again.`,
+      damaged: true
     };
   return kind;
 }
 
-/** The last `max` bytes of the regular file at `path` (all of it when it is shorter), opened as readHead opens it. */
-async function readTail(path: string, max: number): Promise<Buffer> {
+/** Whether the dump at `path` ends as a whole one does (dumpEndsWhole), by its last DUMP_TAIL bytes alone. */
+async function dumpEndsAt(path: string): Promise<boolean> {
   const { handle, stat } = await openRegularFile(path);
   try {
     const size = Number(stat.size);
-    const buf = Buffer.alloc(Math.min(max, size));
+    const buf = Buffer.alloc(Math.min(DUMP_TAIL, size));
     const from = size - buf.length;
     let read = 0;
     for (let n = -1; n !== 0 && read < buf.length; read += n) n = (await handle.read(buf, read, buf.length - read, from + read)).bytesRead;
-    return buf.subarray(0, read);
+    return dumpEndsWhole(buf.subarray(0, read), from === 0);
   } finally {
     await handle.close();
   }
 }
 
-/** How much of a dump's end is read to tell whether it stops partway through a statement. */
-const DUMP_TAIL = 16 * 1024;
+/**
+ * How much of a dump's end is read to tell whether it stops partway through a statement: more than the longest line
+ * mysqldump writes by default (an INSERT of many rows, up to its 1 MB `net_buffer_length`), so its start is seen.
+ */
+const DUMP_TAIL = 2 * 1024 * 1024;
 
 /**
- * Whether a MySQL dump's last bytes (`tail`) end where a statement or a comment does, as a whole dump's do: false only
- * when they plainly stop partway through a statement, as a dump cut short almost always does (in a row of its INSERT).
- * Anything that can't be told from its end alone (a DELIMITER of its own, a comment too long to see the start of) is
- * taken as whole: the dump's reader reads it all, and says what is wrong with it.
+ * Whether a MySQL dump's last bytes (`tail`, all of it when `whole`) end where a statement or a comment does, as a whole
+ * dump's do: false only when they plainly stop partway through a statement, as a dump cut short almost always does (in
+ * a row of its INSERT, on a letter, a digit, a quote, a comma or a bracket). Anything that can't be told from its end
+ * alone (a DELIMITER of its own, a comment whose start wasn't read, any other last character) is taken as whole: the
+ * dump's reader reads it all, and says what is wrong with it.
  */
-export function dumpEndsWhole(tail: Buffer): boolean {
+export function dumpEndsWhole(tail: Buffer, whole: boolean): boolean {
   // Only the ASCII of SQL's punctuation and comments is looked at: whatever else a byte is, it is one character here.
   let text = tail.toString('latin1');
   // A statement may end in a delimiter of the dump's own choosing (a stored routine's), which isn't followed here.
@@ -182,21 +189,21 @@ export function dumpEndsWhole(tail: Buffer): boolean {
   for (;;) {
     text = text.replace(/\s+$/, '');
     if (!text) return true;
-    const line = text.slice(text.lastIndexOf('\n') + 1).trim();
+    const nl = text.lastIndexOf('\n');
+    const line = text.slice(nl + 1).trim();
+    // A last line whose start wasn't read may be a comment that began before it: longer than any line mysqldump writes.
+    if (nl < 0 && !whole) return true;
     // A comment to the end of its line, on a line of its own (mysqldump's "-- Dump completed"), or after a statement's end.
     if (/^(?:--(?:\s|$)|#)/.test(line)) {
-      text = text.slice(0, Math.max(0, text.lastIndexOf('\n')));
+      text = text.slice(0, Math.max(0, nl));
       continue;
     }
     if (/;[ \t]*(?:--(?:[ \t]|$)|#)/.test(line)) return true;
-    // A comment closed at the end: what comes before it is what ends the dump. One opened before what was read is unclear.
-    if (text.endsWith('*/')) {
-      const open = text.lastIndexOf('/*');
-      if (open < 0) return true;
-      text = text.slice(0, open);
-      continue;
-    }
-    return text.endsWith(';');
+    // A comment closed at the end (MySQL's never nest): what is before it is whatever ends the dump, and it isn't told
+    // apart here from a statement cut just after one.
+    if (text.endsWith('*/')) return true;
+    // Cut partway through a row, a value or a statement's words. A byte past ASCII is a character of a value's text.
+    return !/[\p{L}\p{N}'"`,(\\\x80-\xff]$/u.test(text);
   }
 }
 
@@ -323,7 +330,7 @@ async function zipKind(path: string): Promise<ImportKind> {
   } catch (e) {
     // The system's own reasons (gone, not allowed) are said as for any file; a ZIP file that can't be listed is one.
     if (!(e instanceof ZipError)) throw e;
-    if (/damaged or incomplete/.test(e.message)) return { kind: 'other', looks: `${name} is a ZIP file that is damaged or incomplete.` };
+    if (/damaged or incomplete/.test(e.message)) return { kind: 'other', looks: `${name} is a ZIP file that is damaged or incomplete.`, damaged: true };
     // Too many files, or split into parts: the reader's own words, of this file.
     return { kind: 'other', looks: e.message.replace(/^That ZIP file/, name), instead: ZIP_TAKES };
   }
@@ -396,7 +403,7 @@ async function dafKind(path: string): Promise<ImportKind> {
     await handle.close();
   }
   const header = await dupArchiveHeader(head);
-  if (header === 'damaged') return { kind: 'other', ...damagedBackup(name) };
+  if (header === 'damaged') return { kind: 'other', ...damagedBackup(name), damaged: true };
   return { kind: 'wordpress', backup: { format: 'duplicator', stamp } };
 }
 

@@ -974,6 +974,10 @@ export class Controller {
     return this.lifecycle.closeProject();
   }
 
+  discardWordPressStart(opening: string): Promise<{ ok: boolean; message?: string }> {
+    return this.lifecycle.discardWordPressStart(opening);
+  }
+
   close(): Promise<void> {
     return this.lifecycle.close();
   }

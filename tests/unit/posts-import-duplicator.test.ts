@@ -225,14 +225,16 @@ describe('telling a Duplicator backup by its files', () => {
     expect(await identifyImport(hashed)).toEqual({
       kind: 'other',
       looks: '“hashed.daf” is a Duplicator backup that is damaged, so it can’t be read.',
-      instead: 'Download or copy the backup again, then try again.'
+      instead: 'Download or copy the backup again, then try again.',
+      damaged: true
     });
     const garbled = join(scratch, 'garbled.daf');
     writeFileSync(garbled, '<A><V>5.0.0</V><X>\u0000</X><P></P></A>');
     expect(await identifyImport(garbled)).toEqual({
       kind: 'other',
       looks: '“garbled.daf” is a Duplicator backup that is damaged, so it can’t be read.',
-      instead: 'Download or copy the backup again, then try again.'
+      instead: 'Download or copy the backup again, then try again.',
+      damaged: true
     });
   });
 

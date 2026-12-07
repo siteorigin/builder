@@ -248,7 +248,8 @@ describe('identifyImport (#3695)', () => {
     });
     expect(await identifyImport(write('broken.zip', Buffer.concat([Buffer.from('PK\x03\x04'), Buffer.alloc(40)])))).toEqual({
       kind: 'other',
-      looks: '“broken.zip” is a ZIP file that is damaged or incomplete.'
+      looks: '“broken.zip” is a ZIP file that is damaged or incomplete.',
+      damaged: true
     });
     // An archive listed by its ZIP64 end record is whole, though not one a project opens from: what it holds is named.
     expect(await identifyImport(write('large.zip', asZip64(readFileSync(at('misc.zip')))))).toEqual({
@@ -480,7 +481,8 @@ describe('identifyImport (#3695)', () => {
     // Cut short, it is refused here, before a project is made for it (#4106): it doesn't end in its end-of-file block.
     const DAMAGED = {
       kind: 'other',
-      looks: '“cut.wpress” is an All-in-One WP Migration backup that is damaged or incomplete. Download or copy it again, then try again.'
+      looks: '“cut.wpress” is an All-in-One WP Migration backup that is damaged or incomplete. Download or copy it again, then try again.',
+      damaged: true
     };
     expect(await identifyImport(write('cut.wpress', backup.subarray(0, 5000)))).toEqual(DAMAGED);
     expect(await identifyImport(write('cut.wpress', backup.subarray(0, backup.length - 1)))).toEqual(DAMAGED);
@@ -668,7 +670,8 @@ describe('identifyImport (#3695)', () => {
     // Not gzipped, one that stops partway through a statement is refused before a project is made for it (#4106).
     const CUT = {
       kind: 'other',
-      looks: '“cut.sql” is a database dump that is damaged or incomplete: it stops partway through a statement. Download or copy it again, then try again.'
+      looks: '“cut.sql” is a database dump that is damaged or incomplete: it stops partway through a statement. Download or copy it again, then try again.',
+      damaged: true
     };
     expect(await identifyImport(write('cut.sql', long.slice(0, 600_000)))).toEqual(CUT);
     expect(await identifyImport(write('cut.sql', long.slice(0, long.length - 3)))).toEqual(CUT);
@@ -685,7 +688,13 @@ describe('identifyImport (#3695)', () => {
       `${long.trimEnd()}  -- the last row\n\n`,
       `${long}# done\n/* closed */\n`,
       `${long}DELIMITER ;;\nCREATE TRIGGER t BEFORE INSERT ON x FOR EACH ROW BEGIN END ;;\nDELIMITER ;\n`,
-      `${dump}/* a comment opened before the end was read${' x'.repeat(10_000)} */\n`
+      `${dump}/* a comment opened before the end was read${' x'.repeat(1_100_000)} */\n`,
+      // A closed comment that quotes a comment's start (comments never nest), and one to its line's end that began before
+      // the end that is read.
+      `${long}/* see /* above */\n`,
+      `${long}# ${'x'.repeat(2_200_000)}\n`,
+      // A delimiter of its own, chosen before the end that is read.
+      `DELIMITER $$\n${long}${long}CREATE PROCEDURE p() BEGIN END$$\n`
     ])
       expect(await identifyImport(write('whole.sql', whole))).toEqual({ kind: 'wordpress', dump: true });
     // Any other file gzipped is extracted first, whatever it unpacks to.

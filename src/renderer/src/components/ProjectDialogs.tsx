@@ -1546,6 +1546,7 @@ function NewProjectForm({
         ...(variation && starter !== 'showcase' && theme.styleVariations?.some((v) => v.id === variation) ? { variation } : {}),
         ...(redesign ? { redesign: true } : {}),
         ...(source ? { source } : {}),
+        ...(wordpress ? { wordpressStart: true } : {}),
         attempt: id
       });
     } catch (e) {
