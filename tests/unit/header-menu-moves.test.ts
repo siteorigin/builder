@@ -102,7 +102,16 @@ describe('moving a header menu link with its submenu (#4084)', () => {
     const promote = planRowMove(items, true, 1, 0)!;
     expect(promote.top).toEqual(['A']);
     expect(() =>
-      applyOperations(s, moveOperations(header, headerMenu(s)!.node.id, 'links', items.map((x) => x.id), promote))
+      applyOperations(
+        s,
+        moveOperations(
+          header,
+          headerMenu(s)!.node.id,
+          'links',
+          items.map((x) => x.id),
+          promote
+        )
+      )
     ).toThrow(/at most 10 items at the top level/);
   });
 

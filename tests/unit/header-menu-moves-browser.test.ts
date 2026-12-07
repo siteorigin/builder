@@ -111,7 +111,8 @@ function project(more = 0): { s: ProjectState; nodeId: string } {
     link('contact', 'Contact'),
     link('services', 'Services'),
     link('web', 'Web', true),
-    link('about', 'About')
+    link('about', 'About'),
+    ...Array.from({ length: more }, (_, k) => link(`more${k + 1}`, `More ${k + 1}`))
   ];
   return { s, nodeId: menu.node.id };
 }
@@ -163,6 +164,12 @@ describe.skipIf(!browserInstalled)('moving a header menu link in the Inspector (
   const applies = () => page.evaluate(() => (globalThis as unknown as Win).applies);
   const list = () => page.locator('[data-list="links"]');
   const said = () => list().locator('[role="status"]').textContent();
+  const focused = () => page.evaluate<string | undefined>('document.activeElement?.id');
+  const showMenu = (st: ProjectState) =>
+    page.evaluate(
+      ([state, selection]) => (globalThis as unknown as { show: (s: unknown, p: unknown) => void }).show(state, { selection }),
+      [st, { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId }] as const
+    );
 
   it('moves Services up with Web still under it, as one change', async () => {
     await list().getByRole('button', { name: 'Move Services up' }).click();
@@ -174,7 +181,21 @@ describe.skipIf(!browserInstalled)('moving a header menu link in the Inspector (
     await expect.poll(said).toBe('Services moved to position 2 of 5, with the link under it');
     // The row shows under Services still, and Move up keeps the focus.
     expect(await list().locator('.list-editor-item.nested').textContent()).toContain('Under Services');
-    await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe('list-up-services');
+    await expect.poll(focused).toBe('list-up-services');
+  });
+
+  it('moves Services down past About with Web, and back up past it, tail first going down', async () => {
+    await list().getByRole('button', { name: 'Move Services down' }).click();
+    await expect.poll(menu).toEqual(['Home', 'Contact', 'About', 'Services', '  Web']);
+    // Already last: focus goes to its disclosure.
+    await expect.poll(focused).toBe('list-head-services');
+    await list().getByRole('button', { name: 'Move Services up' }).click();
+    await expect.poll(menu).toEqual(['Home', 'Contact', 'Services', '  Web', 'About']);
+    const [down] = await applies();
+    expect(down.operations).toMatchObject([
+      { itemId: 'web', index: 4 },
+      { itemId: 'services', index: 3 }
+    ]);
   });
 
   it('moves Contact down past Services and its submenu, and back up past them', async () => {
@@ -188,11 +209,24 @@ describe.skipIf(!browserInstalled)('moving a header menu link in the Inspector (
     await list().getByRole('button', { name: 'Move Web down' }).click();
     await expect.poll(menu).toEqual(['Home', 'Contact', 'Services', 'About', '  Web']);
     await expect.poll(said).toBe('Web moved to position 5 of 5 Web now shows under About.');
+    await expect.poll(focused).toBe('list-head-web');
   });
 
   it('drops a link dragged into a submenu after that submenu, never inside it', async () => {
     await page.locator('#list-head-contact').dragTo(page.locator('#list-head-web'), { targetPosition: { x: 20, y: 2 } });
     await expect.poll(menu).toEqual(['Home', 'Services', '  Web', 'Contact', 'About']);
+  });
+
+  it('drags Services above Contact with Web still under it', async () => {
+    await page.locator('#list-head-services').dragTo(page.locator('#list-head-contact'), { targetPosition: { x: 20, y: 2 } });
+    await expect.poll(menu).toEqual(['Home', 'Services', '  Web', 'Contact', 'About']);
+  });
+
+  it('adds a link under Services once the top level is full too', async () => {
+    await showMenu(project(6).s);
+    await expect.poll(() => list().getByRole('button', { name: 'Add link', exact: true }).getAttribute('aria-disabled')).toBe('true');
+    await list().getByRole('button', { name: 'Add a link under Services' }).click();
+    await expect.poll(async () => (await menu()).slice(0, 6)).toEqual(['Home', 'Contact', 'Services', '  Web', '  Page', 'About']);
   });
 
   it('adds a link under Services with room at the top level, at the end of its submenu', async () => {
