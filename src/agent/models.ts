@@ -95,6 +95,15 @@ export function modelSees(provider: ProviderId, id: string): boolean {
 }
 
 /**
+ * Why a model can't read a picture it was sent (#4261): the free SiteOrigin tier serves a text-only model, and any
+ * other model the app can't tell sees pictures is named.
+ */
+export function noVisionMessage(provider: ProviderId, id: string): string {
+  if (provider === 'siteorigin') return 'The free SiteOrigin AI model reads text only, so it can’t read images.';
+  return `${modelInfo(provider, id).label || 'This model'} can’t read images.`;
+}
+
+/**
  * How a provider's model was trained to be asked (#3861): the free SiteOrigin tier is fine-tuned for a minimal system
  * message and a short list of the tools relevant to each turn; the frontier providers take the whole prompt and every
  * tool. The prompt profile (#3862), tool selection (#3863) and routing between tiers (#3866) read this.

@@ -6,7 +6,7 @@
  */
 import type { ProviderTestResult, TokenUsage } from '@shared/api';
 import { SITEORIGIN_AI_MODEL, type ServiceCheck, type ServiceCheckCause } from '@shared/siteorigin-ai';
-import { modelProfile } from './models';
+import { modelProfile, noVisionMessage } from './models';
 import { safeJson, SseParser } from './sse';
 import {
   isAbort,
@@ -315,6 +315,12 @@ export class SiteOriginAdapter implements AgentModelAdapter {
     // Only the model the tier serves: anything else is refused before a session is asked for.
     if (req.model !== SITEORIGIN_AI_MODEL.id) {
       yield { type: 'error', code: 'invalid_request', message: `SiteOrigin AI serves ${SITEORIGIN_AI_MODEL.label} only.` };
+      return;
+    }
+    // The tier's model reads text only: a picture the message shows is refused before a session is asked for (#4261),
+    // never sent as its text alone.
+    if (req.items.some((it) => it.kind === 'user' && it.image)) {
+      yield { type: 'error', code: 'invalid_request', message: noVisionMessage('siteorigin', req.model), noVision: true };
       return;
     }
     const body = JSON.stringify(this.body(req));
