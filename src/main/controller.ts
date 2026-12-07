@@ -358,6 +358,7 @@ export class Controller {
     publishedRevision: () => (this.dev ? this.lifecycle.publishedRevision : null),
     relay: async () => resolveRelayUrl({ env: process.env[RELAY_URL_ENV], setting: (await loadSettings()).settings.liveRelayUrl }),
     guestSnapshot: (opening) => this.snapshots.guestSnapshot(opening),
+    guestPageTitle: (opening, pageId) => this.snapshots.guestPageTitle(opening, pageId),
     applyGuest: (opening, guest, batch) => this.snapshots.applyGuest(opening, guest, batch),
     hostPaths: () => (this.session ? [this.session.dir, homedir()] : [homedir()]),
     notes: {

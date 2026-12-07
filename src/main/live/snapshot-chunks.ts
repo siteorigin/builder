@@ -24,14 +24,21 @@ const pieceLength = (seq: number, count: number, bytes: number) =>
  * frame's to say.
  */
 export function snapshotChunks(value: unknown, revision: number, limit = MAX_SNAPSHOT_BYTES): LiveSnapshotChunk[] | null {
-  const most = Math.min(limit, MAX_SNAPSHOT_BYTES);
   let text: string | undefined;
   try {
     text = JSON.stringify(value);
   } catch {
     return null;
   }
-  if (typeof text !== 'string') return null;
+  return typeof text === 'string' ? snapshotChunksOf(text, revision, limit) : null;
+}
+
+/**
+ * JSON already written, `text`, in parts as snapshotChunks makes them: for a snapshot whose JSON is kept to be sent
+ * again (snapshot-wire.ts), so it is never written twice (#4296).
+ */
+export function snapshotChunksOf(text: string, revision: number, limit = MAX_SNAPSHOT_BYTES): LiveSnapshotChunk[] | null {
+  const most = Math.min(limit, MAX_SNAPSHOT_BYTES);
   // Every UTF-16 unit is at least one byte, so a string longer than the limit is too large without encoding it.
   if (text.length > most) return null;
   // Counted before it is encoded, so one too large is never copied.
