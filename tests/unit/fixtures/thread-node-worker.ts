@@ -1,9 +1,9 @@
 /**
- * A task thread run from source (tests/unit/thread-worker.test.ts): the app's own service and handshake task, with
- * tasks of the tests' own in place of the built thread-tasks/ folder.
+ * A task thread run from source (tests/unit/thread-worker.test.ts): set up as thread-worker.ts sets one up, with the
+ * app's own service and handshake task, and tasks of the tests' own in place of the built thread-tasks/ folder.
  */
 import { parentPort } from 'node:worker_threads';
-import { serveTasks } from '../../../src/main/thread-service';
+import { serveTasks, silenceConsole } from '../../../src/main/thread-service';
 import handshake from '../../../src/main/thread-tasks/handshake';
 import type { ThreadTask } from '../../../src/main/thread-protocol';
 
@@ -34,4 +34,5 @@ const tasks: Record<string, ThreadTask<never, unknown>> = {
   }
 };
 
+silenceConsole();
 serveTasks(parentPort!, (name) => (Object.hasOwn(tasks, name) ? Promise.resolve(tasks[name] as ThreadTask<unknown, unknown>) : undefined));

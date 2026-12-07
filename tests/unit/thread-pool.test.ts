@@ -6,7 +6,15 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { createThreadPool, ThreadTaskError, type ThreadHandle, type ThreadRun } from '../../src/main/thread-pool';
-import { dedicatedBytes, movable, transferList, type Payload, type ThreadReply, type ThreadRequest, type ThreadTask } from '../../src/main/thread-protocol';
+import {
+  dedicatedBytes,
+  movable,
+  transferList,
+  type Payload,
+  type ThreadReply,
+  type ThreadRequest,
+  type ThreadTask
+} from '../../src/main/thread-protocol';
 
 class FakeThread implements ThreadHandle {
   posted: Array<{ request: ThreadRequest; transfer: ArrayBuffer[] }> = [];

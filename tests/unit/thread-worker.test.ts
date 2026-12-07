@@ -1,8 +1,8 @@
 /**
  * The main process's task threads (#4276) as real `worker_threads`, started with the app's own options
  * (thread-pool.ts spawnThread) on the service run from source: memory moves without breaking Node's shared Buffer pool,
- * a thread sees no environment, a failure lets nothing of the task out, an aborted task's thread is ended and the next
- * task gets a new one, and an idle thread does not keep its process alive.
+ * a thread sees no environment, a failure or a task's logging lets nothing of the task out, an aborted task's thread is
+ * ended and the next task gets a new one, and an idle thread does not keep its process alive.
  */
 import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
@@ -99,12 +99,13 @@ describe('task threads', () => {
     expect(started).toHaveLength(2);
   });
 
-  it('lets its process exit while a thread waits for work', async () => {
+  it('lets its process exit while a thread waits for work, with nothing a task logged in its output', async () => {
     const script = `
       import { createThreadPool, spawnThread } from ${JSON.stringify(resolve('src/main/thread-pool.ts'))};
       const pool = createThreadPool(() => spawnThread(${JSON.stringify(FIXTURE)}, { execArgv: ['--import', 'tsx'] }), { size: 2 });
       const bytes = new Uint8Array([1, 2]);
       const out = await pool.run('handshake', { bytes: 4, prepare: () => ({ value: { bytes }, transfer: [bytes] }) });
+      await pool.run('log', { bytes: 1, prepare: () => ({ value: null }) });
       console.log('sum', out.sum);
     `;
     const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'pipe'] });

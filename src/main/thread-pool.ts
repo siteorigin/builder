@@ -28,15 +28,14 @@ export const THREAD_IDLE_MS = 30_000;
 export const THREAD_QUEUE_LIMIT = 256;
 
 /**
- * What every task thread starts with: no environment (so nothing of the app's settings or keys), none of the main
- * process's flags, and its console's output dropped (spawnThread). Its heap is capped, so a task that runs away fails
- * alone rather than taking the main process's memory with it.
+ * What every task thread starts with: no environment (so nothing of the app's settings or keys) and none of the main
+ * process's flags. Its heap is capped, so a task that runs away fails alone rather than taking the main process's
+ * memory with it. Its console writes nowhere (thread-service.ts silenceConsole); not by taking its output here
+ * (`stdout: true`), which would keep a process holding even an idle thread from ever exiting.
  */
 export const THREAD_OPTIONS = {
   env: {},
   execArgv: [],
-  stdout: true,
-  stderr: true,
   resourceLimits: { maxOldGenerationSizeMb: 128 },
   name: 'SiteOrigin task'
 } satisfies WorkerOptions;
@@ -55,12 +54,7 @@ export interface ThreadHandle {
 
 /** A thread of `file` (the built thread-worker.js) with THREAD_OPTIONS, overridden by `options`. */
 export function spawnThread(file: string, options: WorkerOptions = {}): ThreadHandle {
-  const worker = new Worker(file, { ...THREAD_OPTIONS, ...options });
-  // Read and dropped: unread, it would collect in memory; passed on, a task's logging could put what it was given in
-  // the app's log.
-  worker.stdout.resume();
-  worker.stderr.resume();
-  return worker;
+  return new Worker(file, { ...THREAD_OPTIONS, ...options });
 }
 
 export type ThreadTaskErrorCode = 'too-large' | 'queue-full' | 'stopped' | 'invalid-input' | 'worker-failed' | ThreadFailure;
@@ -322,7 +316,9 @@ export function createThreadPool(
         if (!Number.isSafeInteger(bytes) || bytes <= 0)
           return reject(new ThreadTaskError('invalid-input', `The task ${task} must name its bytes, a whole number above 0.`));
         if (bytes > budget)
-          return reject(new ThreadTaskError('too-large', `The task ${task} needs ${bytes} bytes, more than the ${budget} task threads have.`));
+          return reject(
+            new ThreadTaskError('too-large', `The task ${task} needs ${bytes} bytes, more than the ${budget} task threads have.`)
+          );
         if (waiting.length >= queueLimit)
           return reject(new ThreadTaskError('queue-full', `The task ${task} cannot wait: ${queueLimit} tasks are already waiting.`));
         const job: Job = {
