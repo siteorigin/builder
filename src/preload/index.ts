@@ -355,7 +355,8 @@ const api: BuilderApi = {
     runCheck: invoke('project:runCheck'),
     stopCheck: invoke('project:stopCheck'),
     checks: invoke('project:checks'),
-    previewLog: invoke('project:previewLog')
+    previewLog: invoke('project:previewLog'),
+    codeIntel: invoke('project:codeIntel')
   } as BuilderApi['project'],
   ai: {
     providers: invoke('ai:providers'),

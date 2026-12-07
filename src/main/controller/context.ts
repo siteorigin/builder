@@ -7,6 +7,7 @@
 import type { BrowserWindow } from 'electron';
 import type { HostingProviderId } from '@shared/hosting';
 import type { CompiledBatch } from '../compile-client';
+import type { CodeIntelClient } from '../code-intel/client';
 import type { DevServer } from '../runtime/manager';
 import type { runProjectTests } from '../runtime/project-tests';
 import type { ProjectSession } from '../project/session';
@@ -100,6 +101,8 @@ export interface ControllerContext {
   readonly runtimeQueue: Promise<unknown>;
   /** Compiles Svelte files in the app's compile workers, once the app has set it up. */
   readonly compileSvelte: ((files: Array<[string, string]>) => Promise<CompiledBatch>) | null;
+  /** Answers the code workspace's code intelligence questions in a worker of its own, once the app has set it up. */
+  readonly codeIntelClient: CodeIntelClient | null;
   /** Runs a project's own tests (a stand-in in tests). */
   readonly projectTestRunner: typeof runProjectTests;
   /** Hand the private copy of project `s` the changes it has not yet had. */

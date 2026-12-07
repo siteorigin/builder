@@ -151,6 +151,7 @@ import { readInsertPlace } from './saved-components';
 import { stopPostReads } from './posts-import/process';
 import { sourceSpoolRoot, stopSourceSyncs } from './sources/process';
 import { gitClient, gitRuntime, stopGitWorker } from './git/process';
+import { codeIntelClient, stopCodeIntel } from './code-intel/process';
 import { useVersionsGit } from './project/versions-git';
 import {
   canvasPreviewUrl,
@@ -976,6 +977,10 @@ const compileCacheFor = (session: object): CompileCache => {
   if (!cache) compileCaches.set(session, (cache = new CompileCache()));
   return cache;
 };
+
+// The code workspace's code intelligence (#4627): a TypeScript language service in a utility process, started with the
+// first question.
+controller.codeIntelClient = codeIntelClient;
 
 /**
  * The code workspace's Svelte check compiles in the same workers (#1483), from the same cache as the AI's checks: a file
@@ -2391,6 +2396,7 @@ function registerIpc() {
   handle('project:stopCheck', (opening: string, runId: string) => controller.stopProjectCheck(opening, runId));
   handle('project:checks', (opening: string) => controller.projectChecks(opening));
   handle('project:previewLog', (opening: string, since: number) => controller.previewLog(opening, since));
+  handle('project:codeIntel', (opening: unknown, query: unknown) => controller.codeIntel(opening, query));
   handle('project:generatedSource', (kind: unknown, id: unknown) => controller.generatedSource(kind, id));
   handle('project:restoreGenerated', (p: unknown) => controller.restoreGenerated(p));
   handle('project:resolveConflict', (p: string, choice: ConflictChoice, opts?: { expect?: unknown; opening?: unknown }) =>
@@ -3967,6 +3973,7 @@ app.on('will-quit', () => {
   void dictationService?.dispose();
   stopSourceSyncs();
   stopGitWorker();
+  stopCodeIntel();
   stopToolsChecks();
   // A new project's native modules still loading would outlive the app.
   stopWarmers();

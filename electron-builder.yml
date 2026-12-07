@@ -38,6 +38,11 @@ extraResources:
   - from: resources/packs
     to: resources/packs
     filter: ["**/*", "!.staging*", "!.staging*/**"]
+  # TypeScript's standard library, for code intelligence (src/main/code-intel/process.ts): the archive leaves every .d.ts
+  # file out of the packages it holds, the app's own TypeScript among them.
+  - from: node_modules/typescript/lib
+    to: typescript/lib
+    filter: ["lib*.d.ts"]
 
 mac:
   category: public.app-category.graphics-design
