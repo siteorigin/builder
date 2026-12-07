@@ -38,7 +38,7 @@ const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
-      if (path === 'project.apply') window.sent.push(args[0]);
+      if (path === 'project.apply') window.sent.push({ ...args[0], opts: args[1] });
       return any('');
     }
   });
@@ -152,6 +152,39 @@ describe.skipIf(!browserInstalled)('setting up a Map section in the Inspector (#
     expect(await sent()).toEqual([
       { type: 'instance.setProp', owner: placed.owner, nodeId: placed.nodeId, prop: 'provider', value: 'google' }
     ]);
+    // Its own step in History, named for what it does.
+    const batches = await page.evaluate(
+      () => (globalThis as unknown as { sent: Array<{ opts?: { label?: string; coalesceKey?: string } }> }).sent
+    );
+    expect(batches).toHaveLength(1);
+    expect(batches[0].opts?.label).toMatch(/^Show .+ with Google Maps$/);
+    expect(batches[0].opts?.coalesceKey).toBeUndefined();
+  });
+
+  it('offers no switch where the placement can’t choose Google Maps: in Content mode, or a design that offers only OpenStreetMap', async () => {
+    const addressOnly = { provider: 'openstreetmap', address: '12 Harbour Street, Bristol' };
+    const content = project(addressOnly);
+    await show({ ...content, state: { ...content.state, manifest: { ...content.state.manifest, editingMode: 'content' } } });
+    const problem = page.locator('.insp-scope.danger', { hasText: 'Visitors see no map yet.' });
+    expect(await problem.getByRole('button', { name: 'Use Google Maps' }).count()).toBe(0);
+    const only = project(addressOnly);
+    const node = only.state.pages[only.owner.id].nodes[only.nodeId] as { definitionId: string };
+    const def = only.state.components[node.definitionId];
+    const provider = def.properties.provider as Extract<(typeof def.properties)[string], { type: 'enum' }>;
+    const osmOnly = {
+      ...only.state,
+      components: {
+        ...only.state.components,
+        [def.id]: {
+          ...def,
+          properties: { ...def.properties, provider: { ...provider, options: provider.options.filter((o) => o.value !== 'google') } }
+        }
+      }
+    };
+    await show({ ...only, state: osmOnly });
+    expect(await problem.getByRole('button', { name: 'Use Google Maps' }).count()).toBe(0);
+    expect(await problem.getByRole('button', { name: 'Go to the setting' }).count()).toBe(1);
+    expect(await sent()).toEqual([]);
   });
 
   it('offers no switch when Google Maps couldn’t show the place either', async () => {

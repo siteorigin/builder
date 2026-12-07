@@ -843,8 +843,18 @@ export function InstanceInspector({
     return applyWith(edit, ops, `Set the place of ${subjectWords(state, here)}`);
   };
   const mapError = map && Object.entries(map).find(([, n]) => n?.error)?.[0];
-  // An OpenStreetMap map given only an address shows it once Google Maps draws it: offered here in one step (#4048).
-  const mapToGoogle = !!map && !readOnly && showsWithGoogle(node.props);
+  // An OpenStreetMap map given only an address shows it once Google Maps draws it: offered here in one step (#4048),
+  // where the placement can choose Google Maps (Content mode protects the choice, and a design may not offer it).
+  const providerSchema = def.properties.provider;
+  const offersGoogle = providerSchema?.type === 'enum' && providerSchema.options.some((o) => o?.value === 'google');
+  const mapToGoogle = !!map && !readOnly && !inContentMode && offersGoogle && showsWithGoogle(node.props);
+  // Its own step in History, never merged with a choice of Map from made just before.
+  const useGoogleMaps = () =>
+    applyWith(
+      undefined,
+      [{ type: 'instance.setProp', owner, nodeId: node.id, prop: 'provider', value: 'google' }],
+      `Show ${subjectWords(state, here)} with Google Maps`
+    );
   const embedEmpty = !!embed && !String(node.props.url ?? '').trim();
   // A renamed section still says what it is: the name is the author's, the kind line the component's.
   const what =
@@ -915,7 +925,7 @@ export function InstanceInspector({
           <Problem
             onGo={
               mapToGoogle
-                ? () => void claim('provider', {}, () => set('provider', 'google'))
+                ? () => void claim('provider', {}, useGoogleMaps)
                 : () => goToField(mapError ?? (mapEmpty ? 'address' : 'latitude'))
             }
             go={mapToGoogle ? 'Use Google Maps' : mapEmpty ? 'Add the place' : 'Go to the setting'}
