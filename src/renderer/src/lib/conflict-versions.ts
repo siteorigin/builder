@@ -20,10 +20,16 @@ export interface VersionPane {
  * is there to look at only. Every other conflict shows the two it always has.
  */
 export function conflictPanes(kind: 'canonical' | 'generated', v: ConflictVersions): VersionPane[] {
+  // A file deleted outside is named as deleted, not edited: its pane says there is no file.
+  const gone = v.disk?.state === 'missing';
   if (v.attempted !== undefined)
     return [
       { key: 'builder', label: 'SiteOrigin Builder’s version, from before the AI request', version: v.builder },
-      { key: 'disk', label: 'The file on disk now, edited outside SiteOrigin Builder', version: v.disk },
+      {
+        key: 'disk',
+        label: gone ? 'The file on disk, deleted outside SiteOrigin Builder' : 'The file on disk now, edited outside SiteOrigin Builder',
+        version: v.disk
+      },
       { key: 'attempted', label: 'The version the AI request tried to save (shown only, not a choice)', version: v.attempted }
     ];
   return [
@@ -32,7 +38,11 @@ export function conflictPanes(kind: 'canonical' | 'generated', v: ConflictVersio
       label: kind === 'generated' ? 'SiteOrigin Builder’s version, made from your pages' : 'SiteOrigin Builder’s version',
       version: v.builder
     },
-    { key: 'disk', label: 'The file on disk, edited outside SiteOrigin Builder', version: v.disk }
+    {
+      key: 'disk',
+      label: gone ? 'The file on disk, deleted outside SiteOrigin Builder' : 'The file on disk, edited outside SiteOrigin Builder',
+      version: v.disk
+    }
   ];
 }
 
@@ -68,13 +78,29 @@ export interface LineDiff {
   approximate: boolean;
 }
 
+/** One difference between two versions: where it starts on each side, and how many lines it holds there (0: a gap). */
+export interface DiffHunk {
+  a: number;
+  aLines: number;
+  b: number;
+  bLines: number;
+}
+
+/** Two versions compared once, line by line: how each differs from the other, and the differences they share, in order. */
+export interface PairDiff {
+  a: LineDiff;
+  b: LineDiff;
+  hunks: DiffHunk[];
+}
+
 /**
- * How `text` differs from `against`, line by line, so Compare can mark what differs on each side: the lines the two
- * share at the start and end are matched first, the rest by their longest common subsequence.
+ * How two versions differ, line by line, matched once so both sides mark the same differences: the lines the two share
+ * at the start and end are matched first, the rest by their longest common subsequence. Each difference is a run of
+ * lines on one side, the other, or both; a side with none there gets a gap (a rule where the other's lines would go).
  */
-export function lineDiff(text: string, against: string): LineDiff {
-  const a = text.split('\n');
-  const b = against.split('\n');
+export function pairDiff(textA: string, textB: string): PairDiff {
+  const a = textA.split('\n');
+  const b = textB.split('\n');
   let start = 0;
   while (start < a.length && start < b.length && a[start] === b[start]) start++;
   let endA = a.length;
@@ -83,50 +109,230 @@ export function lineDiff(text: string, against: string): LineDiff {
     endA--;
     endB--;
   }
-  const diff: LineDiff = { changed: new Set(), gaps: new Set(), missing: 0, approximate: false };
   const n = endA - start;
   const m = endB - start;
-  if (!n || !m || n * m > DIFF_LIMIT) {
-    for (let i = start; i < endA; i++) diff.changed.add(i);
-    if (m && !n) diff.gaps.add(start);
-    diff.missing = n ? 0 : m;
-    diff.approximate = !!n && !!m;
-    return diff;
+  const hunks: DiffHunk[] = [];
+  const approximate = !!n && !!m && n * m > DIFF_LIMIT;
+  if (!n || !m || approximate) {
+    if (n || m) hunks.push({ a: start, aLines: n, b: start, bLines: m });
+  } else {
+    // lcs[i][j]: the longest common subsequence of a[start + i..] and b[start + j..], in one flat array.
+    const w = m + 1;
+    const lcs = new Uint32Array((n + 1) * w);
+    for (let i = n - 1; i >= 0; i--)
+      for (let j = m - 1; j >= 0; j--)
+        lcs[i * w + j] = a[start + i] === b[start + j] ? lcs[(i + 1) * w + j + 1] + 1 : Math.max(lcs[(i + 1) * w + j], lcs[i * w + j + 1]);
+    // Walked as hunks between matching lines.
+    let i = 0;
+    let j = 0;
+    let hunk: DiffHunk | null = null;
+    const close = () => {
+      if (hunk) hunks.push(hunk);
+      hunk = null;
+    };
+    while (i < n || j < m) {
+      if (i < n && j < m && a[start + i] === b[start + j]) {
+        close();
+        i++;
+        j++;
+        continue;
+      }
+      hunk ??= { a: start + i, aLines: 0, b: start + j, bLines: 0 };
+      if (i < n && (j >= m || lcs[(i + 1) * w + j] >= lcs[i * w + j + 1])) {
+        hunk.aLines++;
+        i++;
+      } else {
+        hunk.bLines++;
+        j++;
+      }
+    }
+    close();
   }
-  // lcs[i][j]: the longest common subsequence of a[start + i..] and b[start + j..], in one flat array.
-  const w = m + 1;
-  const lcs = new Uint32Array((n + 1) * w);
-  for (let i = n - 1; i >= 0; i--)
-    for (let j = m - 1; j >= 0; j--)
-      lcs[i * w + j] = a[start + i] === b[start + j] ? lcs[(i + 1) * w + j + 1] + 1 : Math.max(lcs[(i + 1) * w + j], lcs[i * w + j + 1]);
-  // Walked as hunks between matching lines: one with lines on both sides is a change (its lines here are marked);
-  // one with lines only in the other version is a gap here, before the line that follows it.
+  const side = (key: 'a' | 'b'): LineDiff => {
+    const other = key === 'a' ? 'bLines' : 'aLines';
+    const own = key === 'a' ? 'aLines' : 'bLines';
+    const diff: LineDiff = { changed: new Set(), gaps: new Set(), missing: 0, approximate };
+    for (const h of hunks) {
+      for (let k = 0; k < h[own]; k++) diff.changed.add(h[key] + k);
+      if (!h[own] && h[other]) {
+        diff.gaps.add(h[key]);
+        diff.missing += h[other];
+      }
+    }
+    return diff;
+  };
+  return { a: side('a'), b: side('b'), hunks };
+}
+
+/**
+ * How `text` differs from `against`, line by line, so Compare can mark what differs on each side: the lines the two
+ * share at the start and end are matched first, the rest by their longest common subsequence.
+ */
+export const lineDiff = (text: string, against: string): LineDiff => pairDiff(text, against).a;
+
+/** Where each difference starts on one side of a pair, in order: its first line, or the line a gap sits before. */
+export function hunkStarts(d: PairDiff, key: 'a' | 'b', lineCount: number): number[] {
+  return d.hunks.map((h) => Math.max(0, Math.min(h[key], lineCount - 1)));
+}
+
+/** What a compared pair's bar says of how the two differ, once for both (`which`: what the two are called). */
+export function pairCaption(d: PairDiff, which = 'The versions'): string {
+  if (d.a.approximate) return `${which} differ from line ${d.hunks[0].a + 1}`;
+  const n = d.hunks.length;
+  return n ? `${which} differ in ${n === 1 ? 'one place' : `${n} places`}` : `${which} are the same`;
+}
+
+/** A project field two versions of a document set differently, by its name in the editor, with each version's value. */
+export interface FieldChange {
+  label: string;
+  a: string;
+  b: string;
+}
+
+/** The document fields a comparison can name, by where they sit in a project document, with their names in the editor. */
+const FIELD_NAMES: Record<string, string> = {
+  title: 'Title',
+  route: 'Address',
+  name: 'Name',
+  description: 'Description',
+  'seo.title': 'Search title',
+  'seo.description': 'Search description'
+};
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * How two versions of a project document differ, said in the editor's own terms when it can be: up to three fields it
+ * names (a page's title, address or description, a component's name), each with both values. Null when either is not
+ * a JSON document, when they differ anywhere else (or only in how the text is laid out), or in more than three fields:
+ * the text itself says those.
+ */
+export function fieldChanges(a: string, b: string): FieldChange[] | null {
+  let ja: unknown;
+  let jb: unknown;
+  try {
+    ja = JSON.parse(a);
+    jb = JSON.parse(b);
+  } catch {
+    return null;
+  }
+  const paths: string[] = [];
+  const walk = (x: unknown, y: unknown, at: string): void => {
+    if (paths.length > 3) return;
+    if (isRecord(x) && isRecord(y)) {
+      for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) walk(x[k], y[k], at ? `${at}.${k}` : k);
+    } else if (JSON.stringify(x) !== JSON.stringify(y)) paths.push(at);
+  };
+  walk(ja, jb, '');
+  if (!paths.length || paths.length > 3 || !paths.every((p) => Object.hasOwn(FIELD_NAMES, p))) return null;
+  const valueAt = (v: unknown, path: string) => path.split('.').reduce<unknown>((o, k) => (isRecord(o) ? o[k] : undefined), v);
+  const shown = (v: unknown) =>
+    v === undefined || v === null ? 'Not set' : typeof v === 'string' ? (v.trim() ? v : 'Empty') : typeof v === 'number' ? String(v) : null;
+  const changes = paths.map((p) => ({ label: FIELD_NAMES[p], a: shown(valueAt(ja, p)), b: shown(valueAt(jb, p)) }));
+  return changes.every((c): c is FieldChange => c.a !== null && c.b !== null) ? changes : null;
+}
+
+/** What a pair's bar says when the fields that differ are named: "The versions have a different title". */
+export function fieldsCaption(fields: FieldChange[], which = 'The versions'): string {
+  const names = [...new Set(fields.map((f) => f.label.toLowerCase()))];
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+  return `${which} have a different ${list}`;
+}
+
+/**
+ * One row of a pair laid side by side: the line on each side, or null where only the other side has lines there (a
+ * filler, so the lines after it stay level), and the difference the row belongs to (null: unchanged).
+ */
+export interface AlignedRow {
+  a: number | null;
+  b: number | null;
+  hunk: number | null;
+}
+
+/** A pair's lines as rows side by side: the unchanged lines matched, each difference padded to its longer side. */
+export function alignedRows(d: PairDiff, linesA: number, linesB: number): AlignedRow[] {
+  const rows: AlignedRow[] = [];
   let i = 0;
   let j = 0;
-  let here = 0;
-  let there = 0;
-  const close = () => {
-    if (!here && there) {
-      diff.gaps.add(start + i);
-      diff.missing += there;
-    }
-    here = there = 0;
-  };
-  while (i < n || j < m) {
-    if (i < n && j < m && a[start + i] === b[start + j]) {
-      close();
-      i++;
-      j++;
-    } else if (i < n && (j >= m || lcs[(i + 1) * w + j] >= lcs[i * w + j + 1])) {
-      diff.changed.add(start + i++);
-      here++;
-    } else {
-      j++;
-      there++;
-    }
+  d.hunks.forEach((h, k) => {
+    while (i < h.a && j < h.b) rows.push({ a: i++, b: j++, hunk: null });
+    for (let t = 0; t < Math.max(h.aLines, h.bLines); t++)
+      rows.push({ a: t < h.aLines ? h.a + t : null, b: t < h.bLines ? h.b + t : null, hunk: k });
+    i = h.a + h.aLines;
+    j = h.b + h.bLines;
+  });
+  while (i < linesA || j < linesB) rows.push({ a: i < linesA ? i++ : null, b: j < linesB ? j++ : null, hunk: null });
+  return rows;
+}
+
+/** Where each difference starts among a pair's rows. */
+export const hunkRows = (rows: AlignedRow[]): number[] =>
+  rows.flatMap((r, k) => (r.hunk !== null && (k === 0 || rows[k - 1].hunk !== r.hunk) ? [k] : []));
+
+/** What one version says of how it differs from another it is compared with, named (`versus`), in the pair's terms. */
+export function versusCaption(d: PairDiff, versus: string): string {
+  if (d.a.approximate) return `Differs from ${versus} from line ${d.hunks[0].a + 1}`;
+  const n = d.hunks.length;
+  return n ? `Differs from ${versus} in ${n === 1 ? 'one place' : `${n} places`}` : `Same as ${versus}`;
+}
+
+/** A part of a version as a comparison shows it: a run of lines (`from` up to `to`), or unchanged lines folded away. */
+export type ShownPart = { from: number; to: number } | { fold: number; at: number };
+
+/** Lines shown around each difference, before and after it. */
+export const DIFF_CONTEXT = 3;
+
+/**
+ * The parts of one side of a pair a comparison shows: each difference with a few lines either side, and the unchanged
+ * lines between folded to a count. A fold shorter than three lines is shown instead. Both sides of a pair fold the
+ * same runs (the lines between two differences are the same on each), so their parts line up.
+ */
+export function shownParts(d: PairDiff, key: 'a' | 'b', lineCount: number, context = DIFF_CONTEXT): ShownPart[] {
+  const own = key === 'a' ? 'aLines' : 'bLines';
+  return foldAround(
+    d.hunks.map((h) => [h[key], h[key] + h[own]]),
+    lineCount,
+    context
+  );
+}
+
+/** The rows of a pair side by side a comparison shows: each difference with a few rows either side, the rest folded. */
+export function alignedParts(rows: AlignedRow[], context = DIFF_CONTEXT): ShownPart[] {
+  const starts = hunkRows(rows);
+  return foldAround(
+    starts.map((from) => {
+      let to = from;
+      while (to < rows.length && rows[to].hunk === rows[from].hunk) to++;
+      return [from, to];
+    }),
+    rows.length,
+    context
+  );
+}
+
+/** Runs `[from, to)` shown with `context` lines either side, and the lines between folded to a count (three or more). */
+function foldAround(ranges: number[][], lineCount: number, context: number): ShownPart[] {
+  if (!ranges.length) return [{ from: 0, to: lineCount }];
+  const spans: Array<[number, number]> = [];
+  for (const [start, end] of ranges) {
+    const from = Math.max(0, start - context);
+    const to = Math.min(lineCount, end + context);
+    const last = spans[spans.length - 1];
+    if (last && from - last[1] < 3) last[1] = Math.max(last[1], to);
+    else spans.push([from, to]);
   }
-  close();
-  return diff;
+  if (spans[0][0] < 3) spans[0][0] = 0;
+  const end = spans[spans.length - 1];
+  if (lineCount - end[1] < 3) end[1] = lineCount;
+  const parts: ShownPart[] = [];
+  let at = 0;
+  for (const [from, to] of spans) {
+    if (from > at) parts.push({ fold: from - at, at });
+    parts.push({ from, to });
+    at = to;
+  }
+  if (at < lineCount) parts.push({ fold: lineCount - at, at });
+  return parts;
 }
 
 /** What a pane's caption says of how it differs from the version it is compared with (`versus`, when named). */

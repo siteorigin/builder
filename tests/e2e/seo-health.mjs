@@ -195,7 +195,8 @@ for (const [places, want, what] of [
 const notesFold = seo.locator('.seo-notes');
 assert.match(await notesFold.locator('> summary').innerText(), /^4 notes, optional$/, 'the notes wait, folded, below the warnings');
 assert.equal(await notesFold.getAttribute('open'), null, 'folded until asked for');
-assert.equal(await seo.locator('.seo-readiness-summary').innerText(), '7 warnings and 4 notes. 4 of 5 areas need attention.');
+// With warnings to fix, the heading's count and the folded notes say it: no summary line restates them.
+assert.equal(await seo.locator('.seo-readiness-summary').count(), 0, 'no summary line over findings to fix');
 assert.equal(await row('No public site URL is set.').getByRole('button', { name: 'Go to Public URL' }).count(), 1);
 assert.equal(
   await row('The Home page asks search engines not to list it.').getByRole('button', { name: 'Go to Search & sharing' }).count(),
@@ -214,7 +215,7 @@ assert.equal(await unlinked.getByRole('button').count(), 0, 'an unlinked page ha
 assert.match(await unlinked.innerText(), /Link to it from a menu or a related page\./, 'the row says why it matters and what to do');
 // The status bar's count stays the project's own: the readiness findings are not in it. It has the starter's sample
 // contact details beside the project's own warnings, as the Export dialog reviews them (#1633).
-const samples = await health.locator('[data-group="review"] .health-row', { hasText: 'came with the starter' }).count();
+const samples = await health.locator('[data-group="review"] .health-row[data-item^="contact:"]').count();
 assert.equal(samples, 3, 'the sample email, phone and street address are each listed to review before publishing (#4080)');
 // Sample content findings have their own section; the three starter contact details remain ordinary warnings.
 const ownWarnings = (await snapshot()).diagnostics.filter((d) => d.severity === 'warning' && !d.code.startsWith('SAMPLE_')).length;
@@ -243,11 +244,11 @@ const severitySelect = seo.getByLabel('Severity', { exact: true });
 const options = (select) => select.locator('option').allInnerTexts();
 assert.deepEqual(await options(pillarSelect), [
   'All areas (11)',
-  'Technical (2)',
-  'Entity & structured data (0)',
-  'Agentic readiness (1)',
+  'Address & indexing (2)',
+  'Who publishes the site (0)',
+  'AI agents (1)',
   'Content & links (6)',
-  'Social & performance (2)'
+  'Sharing & site icon (2)'
 ]);
 assert.deepEqual(await options(severitySelect), ['All (11)', 'Warnings (7)', 'Notes (4)']);
 await pillarSelect.selectOption('content');
@@ -266,18 +267,18 @@ assert.equal(await row('A link says only “Click here!”').count(), 1, 'the li
 // The pillars, counted among the notes.
 assert.deepEqual(await options(pillarSelect), [
   'All areas (4)',
-  'Technical (0)',
-  'Entity & structured data (0)',
-  'Agentic readiness (0)',
+  'Address & indexing (0)',
+  'Who publishes the site (0)',
+  'AI agents (0)',
   'Content & links (3)',
-  'Social & performance (1)'
+  'Sharing & site icon (1)'
 ]);
 await pillarSelect.selectOption('social');
 await eventually(async () => assert.equal(await rows.count(), 1));
-assert.match(await rows.first().innerText(), /The site has no icon of its own/, 'Social & performance’s one note is the site icon');
+assert.match(await rows.first().innerText(), /The site has no icon of its own/, 'Sharing & site icon’s one note is the site icon');
 await pillarSelect.selectOption('entity');
 await eventually(async () => assert.equal(await rows.count(), 0));
-assert.match(await seo.locator('.seo-empty').innerText(), /No notes in Entity & structured data\./);
+assert.match(await seo.locator('.seo-empty').innerText(), /No notes in Who publishes the site\./);
 await seo.getByRole('button', { name: 'Clear filters' }).click();
 await eventually(async () => assert.equal(await rows.count(), total, 'clearing the filters shows every finding again'));
 assert.equal(await isFocused(pillarSelect), true, 'focus moves to the pillar filter');

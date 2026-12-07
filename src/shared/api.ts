@@ -761,6 +761,8 @@ export interface ProjectSnapshot {
     reason: string;
     kind: 'canonical' | 'generated';
     builderMissing?: boolean;
+    /** The file was deleted outside the app: keeping the file on disk keeps it deleted. */
+    diskMissing?: boolean;
     aiRun?: boolean;
     convert?: { definitionId: string };
     deletedCode?: { definitionId: string };

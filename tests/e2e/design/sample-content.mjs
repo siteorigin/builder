@@ -184,7 +184,7 @@ await pause(300);
 
 // ---- The real warnings dealt with: the starter's sample contact details kept on purpose, as an author can (#1633) ----
 await openHealth();
-const contactRow = win.locator('.modal .health-row', { hasText: 'came with the starter' });
+const contactRow = win.locator('.modal .health-row[data-item^="contact:"]');
 for (let kept = 0; (await contactRow.count()) && kept < 3; kept++) {
   await contactRow.first().getByRole('button', { name: 'Keep it' }).click();
   await pause(250);
