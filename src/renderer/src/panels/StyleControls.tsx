@@ -34,6 +34,7 @@ import {
   CONTAINER_SCOPE_RANGE,
   STATE_WORDS,
   containerStyleError,
+  cssCovers,
   cssNames,
   styleWinnerInRange,
   STYLE_GROUP_LABELS,
@@ -1078,7 +1079,11 @@ export function StyleControls({
         trace.find((e) => e.prop === p.id && (!e.loss || e.loss.kind === 'beaten')) ??
         trace.find((e) => e.prop === p.id);
       const own = mine ? cssNames(p.id, mine.value) : [];
-      const names = (own.length ? own : shown ? cssNames(shown.prop, shown.value) : []).slice(0, 8);
+      // With no value of its own, the CSS property named after it where the winner writes it (Row gap read as row-gap
+      // where Gap supplies it), else whatever the winner writes.
+      const fromShown = shown ? cssNames(shown.prop, shown.value) : [];
+      const kebab = p.id.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
+      const names = (own.length ? own : fromShown.some((c) => cssCovers(c, kebab)) ? [kebab] : fromShown).slice(0, 8);
       setComputed(measured && names.length ? null : { prop: p.id, values: null });
       if (measured && names.length)
         void readComputedStyle(names).then((got) => {

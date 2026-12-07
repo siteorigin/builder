@@ -197,7 +197,12 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview,
   const applies = all.filter((e) => !e.loss);
   const strongest = (list: Ranked[]) =>
     list.reduce<Ranked | undefined>((best, e) => (!best || rankAfter(e.rank, best.rank) ? e : best), undefined);
-  const holder = new Map(atoms.map((a) => [a, strongest(applies.filter((e) => touches(e, a)))]));
+  // The property's own rules and its rivals' replace one another whole, as the generator writes one of them: only the
+  // strongest takes part per atom (a Horizontal stack under a Desktop Grid keeps no flex-direction of its own there).
+  const wholeProps = new Set([prop, ...cssRivals(prop)]);
+  const lead = strongest(applies.filter((e) => wholeProps.has(e.prop)));
+  const contenders = applies.filter((e) => !wholeProps.has(e.prop) || e === lead);
+  const holder = new Map(atoms.map((a) => [a, strongest(contenders.filter((e) => touches(e, a)))]));
   const held = atoms.filter((a) => holder.get(a));
   // How one rule beats another that applies here too.
   const how = (e: Ranked, by: Ranked): Extract<ProvenanceLoss, { kind: 'beaten' }>['how'] => {
@@ -209,7 +214,7 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview,
     if (by.rank[4] !== e.rank[4]) return 'narrower';
     return 'later';
   };
-  for (const e of applies) {
+  for (const e of contenders) {
     const mine = touched(e);
     const won = mine.filter((a) => holder.get(a) === e);
     const takers = [...new Set(mine.filter((a) => holder.get(a) !== e).map((a) => holder.get(a)!))];
@@ -223,6 +228,12 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview,
     else e.winsSide = true;
     if (takers.length) e.losesSides = [...new Set(takers.map((t) => t.prop))];
   }
+  // Every other rule of the property loses to the one that leads, or to whatever takes all of it from that one.
+  for (const e of applies)
+    if (e !== lead && wholeProps.has(e.prop) && lead) {
+      const by = lead.loss?.kind === 'beaten' ? (lead.loss.by as Ranked) : lead;
+      e.loss = { kind: 'beaten', by, how: how(e, by) };
+    }
   return all
     .sort((a, b) => (rankAfter(a.rank, b.rank) ? -1 : rankAfter(b.rank, a.rank) ? 1 : 0))
     .map(({ rank: _rank, css: _css, ...e }) => e);

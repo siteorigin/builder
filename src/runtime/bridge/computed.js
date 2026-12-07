@@ -23,6 +23,19 @@ function boxInside(box) {
 }
 
 /**
+ * The element a code placement's own styles land on: the one inside its wrapper carrying the placement's node class (a
+ * page's `so-n-…`, or a design's `so-…__{node}`), hidden or not.
+ */
+function styledRoot(wrapper) {
+  const id = wrapper.getAttribute('data-so-node') ?? '';
+  if (!id) return null;
+  const page = `so-n-${id}`.replace(/[^a-zA-Z0-9_-]/g, '-');
+  for (const c of wrapper.querySelectorAll('[class]'))
+    for (const name of c.classList) if (name === page || (name.startsWith('so-') && name.endsWith(`__${id}`))) return c;
+  return null;
+}
+
+/**
  * The computed value of each CSS property named, on the element `desc` finds where it first shows (one hidden at this
  * width is still read), or null when the page has no such element. A name that is not a plain CSS property is skipped,
  * and a value too long to show is left out.
@@ -33,7 +46,7 @@ export function computedOf(desc, names) {
   if (!el) return null;
   // A code placement's wrapper (the generator's display: contents box around it) draws nothing: its styles show on the
   // box the component lays out as. Any other element is read as it is, display: contents included.
-  if (el.getAttribute('data-so-code') === 'true') el = boxInside(el) ?? el;
+  if (el.getAttribute('data-so-code') === 'true') el = styledRoot(el) ?? boxInside(el) ?? el;
   const cs = getComputedStyle(el);
   const out = {};
   for (const name of (Array.isArray(names) ? names : []).slice(0, MAX_NAMES)) {

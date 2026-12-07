@@ -324,6 +324,52 @@ describe('styleProvenance, rules that take part together', () => {
     expect(entries).toContain('0 phone customCss size');
   });
 
+  it('lets a stronger Layout replace a weaker one whole, flex direction included', () => {
+    const own: ResponsiveStyles = { base: { layout: 'row' }, desktop: { layout: 'grid' } };
+    expect(summary(trace('layout', [{ styles: own, strength: OWN }], { scope: 'desktop' }))).toEqual([
+      '0 desktop layout wins current',
+      '0 base layout beaten:narrower'
+    ]);
+  });
+
+  it('takes Border out of effect once a rule for each of its four sides beats it', () => {
+    const side = '2px solid blue';
+    const own: ResponsiveStyles = {
+      base: { border: '1px solid red' },
+      desktop: { borderBlockStart: side, borderBlockEnd: side, borderInlineStart: side, borderInlineEnd: side }
+    };
+    const entries = trace('border', [{ styles: own, strength: OWN }], { scope: 'desktop' });
+    expect(entries.find((e) => e.prop === 'border')?.loss?.kind).toBe('beaten');
+    expect(entries.filter((e) => e.winsSide)).toHaveLength(4);
+    // Three sides leave Border in effect on the fourth.
+    const three = trace(
+      'border',
+      [{ styles: { ...own, desktop: { borderBlockStart: side, borderBlockEnd: side, borderInlineStart: side } }, strength: OWN }],
+      {
+        scope: 'desktop'
+      }
+    );
+    expect(three.find((e) => e.prop === 'border')).toMatchObject({
+      wins: true,
+      losesSides: ['borderBlockStart', 'borderBlockEnd', 'borderInlineStart']
+    });
+  });
+
+  it('reads Row gap under Gap alone, and names the rule that took the most when a whole property is beaten', () => {
+    expect(
+      summary(
+        trace('rowGap', [{ styles: { base: { gap: 'md' }, desktop: { customCss: 'column-gap: 8px;' } }, strength: OWN }], {
+          scope: 'desktop'
+        })
+      )
+    ).toEqual(['0 base gap wins']);
+    const split = trace('gap', [
+      { styles: { base: { gap: 'md', customCss: 'row-gap: 24px;' }, desktop: { customCss: 'column-gap: 8px;' } }, strength: OWN }
+    ]);
+    const gap = split.find((e) => e.prop === 'gap')!;
+    expect(gap.loss?.kind === 'beaten' && gap.loss.by.scope).toBe('desktop');
+  });
+
   it('orders rules for other states the same way whatever order they were stored in', () => {
     const a = { base: { opacity: 0.5 }, 'base:hover': { opacity: 0.7 }, 'base:focus': { opacity: 0.9 } } as ResponsiveStyles;
     const b = { 'base:focus': { opacity: 0.9 }, 'base:hover': { opacity: 0.7 }, base: { opacity: 0.5 } } as ResponsiveStyles;

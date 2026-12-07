@@ -3109,6 +3109,8 @@ export const cssCovers = (a: string, b: string) => a === b || covers(a, b);
 /** The longhands a CSS shorthand sets, where they are all it sets and each can be told apart (`gap`, `padding-block`). */
 export function cssParts(short: string): readonly string[] | null {
   if (Object.hasOwn(SHORTHAND_SETS, short)) return SHORTHAND_SETS[short];
+  // A border's image reset is left out: the Border control never sets one, so its sides are all it shows.
+  if (short === 'border') return ['border-block-start', 'border-block-end', 'border-inline-start', 'border-inline-end'];
   if (/^(padding|margin|inset|border)-(block|inline)$/.test(short)) return [`${short}-start`, `${short}-end`];
   return null;
 }
