@@ -1,5 +1,6 @@
 import './LayersPanel.css';
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   Lock,
   LockOpen,
@@ -11,6 +12,8 @@ import {
   Download,
   ChevronDown,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Columns3,
   Component,
   Copy,
@@ -34,6 +37,7 @@ import {
   Plus,
   Repeat,
   Rows3,
+  Search,
   Shapes,
   Smartphone,
   Sparkles,
@@ -147,6 +151,9 @@ import { askAiHint } from '../lib/ask-ai-key';
 import { perfCount } from '../lib/perf';
 import { pageMenuItems } from '../lib/page-switch';
 import {
+  countLayers,
+  expandableKeys,
+  findLayers,
   flattenLayers,
   holdingKeys,
   insideKeys,
@@ -380,6 +387,8 @@ function Guides({ depth, ends, dark }: { depth: number; ends: number; dark: numb
 
 /** The layers selected together, while they are: every row in it shows as selected. */
 const Picked = createContext<Group | null>(null);
+/** Whether Layers is finding (#4168): its rows are then not dragged, since a drop could land beside layers not shown. */
+const Finding = createContext(false);
 
 /** The additive pick: Cmd-click on macOS (Ctrl-click there opens the context menu), Ctrl-click elsewhere. */
 const additive = (e: { metaKey: boolean; ctrlKey: boolean }) => (api.platform === 'darwin' ? e.metaKey : e.ctrlKey);
@@ -391,6 +400,16 @@ function ownerOfRow(row: HTMLElement): OwnerRef | null {
   const kind = v.slice(0, at);
   return kind === 'page' || kind === 'shell' || kind === 'component' || kind === 'template' ? { kind, id: v.slice(at + 1) } : null;
 }
+
+/** Whether Layers is finding (#4168), as the panel last drew. */
+let findOn = false;
+const HIDDEN_BY_FIND = 'Clear the find to select these together: some of the layers between them are not shown.';
+/** While finding, whether every one of these layers has a row in the tree: a pick is never wider than what is shown. */
+const allShown = (owner: OwnerRef, ids: readonly string[]) => {
+  if (!findOn) return true;
+  const shown = new Set(nav.items().map((r) => r.key));
+  return ids.every((id) => shown.has(layerKey(owner, id)));
+};
 
 /** Shift (a range) or Cmd/Ctrl (one more, or one less) pick of a layer; a pick that can't join says why. */
 function pickRow(how: 'range' | 'toggle', ref: ElementRef) {
@@ -410,6 +429,15 @@ function pickRow(how: 'range' | 'toggle', ref: ElementRef) {
         ? `Only layers side by side can be selected together. Pick another layer ${where.startsWith('the top level') ? 'at' : 'in'} ${clip(where, 40)}.`
         : r.refused);
     refuse(why);
+    return false;
+  }
+  // A layer left out by a find is never picked, alone or with the ones shown: a Delete would take it too.
+  if (
+    r.layerSet
+      ? !allShown(r.layerSet.owner, r.layerSet.ids)
+      : !!r.selection && !r.selection.instancePath.length && !allShown(r.selection.owner, [r.selection.nodeId])
+  ) {
+    refuse(HIDDEN_BY_FIND);
     return false;
   }
   setState({ selection: r.selection, layerSet: r.layerSet });
@@ -628,24 +656,51 @@ export function LayersPanel() {
     () => (snap ? holdingKeys(snap.state, lists, selection, slotTarget).join('\n') : ''),
     [snap, lists, selection, slotTarget]
   );
+  // Collapse all closes the branches holding the selection too: they stay closed until the next pick (#4168).
+  const [holdOff, setHoldOff] = useState<{ selection: typeof selection; slotTarget: typeof slotTarget } | null>(null);
+  const holdingNow = !holdOff || holdOff.selection !== selection || holdOff.slotTarget !== slotTarget ? holdKey : '';
   const size = useStore((s) => scopeForWidth(s.viewport));
+  // Find (#4168): every layer whose name, type or words have the query's words, with the layers holding it, opened for
+  // it while the branches opened by hand are left as they are for when the find clears. A branch closed while finding
+  // is the find's own, forgotten once the words change.
+  const [query, setQuery] = useState('');
+  const [findShut, setFindShut] = useState<{ query: string; ids: ReadonlySet<string> }>(() => ({ query: '', ids: new Set() }));
+  if (findShut.query !== query && findShut.ids.size) setFindShut({ query: '', ids: new Set() });
+  const found = useMemo(() => (snap && query.trim() ? findLayers(snap.state, lists, query, size) : null), [snap, lists, query, size]);
+  const finding = !!found;
+  const layerCount = useMemo(() => countLayers(lists.flatMap((l) => (l.tree ? [{ tree: l.tree, ids: l.ids }] : []))), [lists]);
+  const findInput = useRef<HTMLInputElement>(null);
+  const shut = findShut.query === query ? findShut.ids : null;
   const paths = useRef<PathCache>(new Map());
   const flat = useMemo(() => {
-    const holding = new Set(holdKey ? holdKey.split('\n') : []);
-    const isOpen = (key: string) => opened.has(key) || holding.has(key);
+    const holding = new Set(holdingNow ? holdingNow.split('\n') : []);
+    const isOpen = found
+      ? (key: string) => found.holders.has(key) && !shut?.has(key)
+      : (key: string) => opened.has(key) || holding.has(key);
     const next: PathCache = new Map();
     const out = new Map<string, LayerRowItem[]>();
     for (const s of sections)
       if (s.list && snap)
-        out.set(s.key, flattenLayers({ state: snap.state, ...s.list, isOpen, size, paths: { last: paths.current, next } }));
+        out.set(
+          s.key,
+          flattenLayers({ state: snap.state, ...s.list, isOpen, size, paths: { last: paths.current, next }, find: found ?? undefined })
+        );
     paths.current = next;
     return out;
-  }, [sections, opened, holdKey, size, snap]);
+  }, [sections, opened, holdingNow, size, snap, found, shut]);
   const items = useMemo(() => [...flat.values()].flat().filter(isItem), [flat]);
-  // A branch opened to show the selection stays open once the selection moves on (back to the layer itself, say).
+  // A find cleared shows the selection's row again, a branch Collapse all closed over it included.
   useEffect(() => {
-    if (holdKey) setOpened((prev) => (holdKey.split('\n').every((k) => prev.has(k)) ? prev : new Set([...prev, ...holdKey.split('\n')])));
-  }, [holdKey]);
+    if (!finding) setHoldOff(null);
+  }, [finding]);
+  // A branch opened to show the selection stays open once the selection moves on (back to the layer itself, say).
+  // Not while finding: what is picked among the matches leaves the tree as it was, and only the selection that stands when
+  // the find clears is opened then (#4168). Nor while Collapse all holds the selection's branches closed.
+  useEffect(() => {
+    if (finding || !holdingNow) return;
+    const keys = holdingNow.split('\n');
+    setOpened((prev) => (keys.every((k) => prev.has(k)) ? prev : new Set([...prev, ...keys])));
+  }, [holdingNow, finding]);
   // Branches are remembered only for what the panel shows: another page's are closed again, as they always were.
   const ownerKeys = lists.map((l) => `${l.owner.kind}:${l.owner.id}:`).join('\n');
   useEffect(() => {
@@ -666,18 +721,38 @@ export function LayersPanel() {
     });
   }, [lists]);
   const flatRef = useRef(flat);
+  // The find a row's chevron opens or closes in, read when it is pressed.
+  const findNow = useRef<{ query: string; finding: boolean }>({ query: '', finding: false });
+  useLayoutEffect(() => {
+    findNow.current = { query, finding };
+    findOn = finding;
+  });
+  useEffect(
+    () => () => {
+      findOn = false;
+    },
+    []
+  );
   const [dragKey, setDragKey] = useState<string | null>(null);
   const rowActions = useMemo(
     () => ({
       setOpen: (key: string, open: boolean) =>
-        setOpened((prev) => {
-          if (open) return prev.has(key) ? prev : new Set([...prev, key]);
-          // Closing a branch closes the ones inside it too, as it always has.
-          const rows = [...flatRef.current.values()].find((rs) => rs.some((r) => r.key === key)) ?? [];
-          const gone = new Set([key, ...insideKeys(rows, key)]);
-          const kept = [...prev].filter((k) => !gone.has(k));
-          return kept.length === prev.size ? prev : new Set(kept);
-        }),
+        findNow.current.finding
+          ? setFindShut((prev) => {
+              const q = findNow.current.query;
+              const ids = new Set(prev.query === q ? prev.ids : []);
+              if (open) ids.delete(key);
+              else ids.add(key);
+              return { query: q, ids };
+            })
+          : setOpened((prev) => {
+              if (open) return prev.has(key) ? prev : new Set([...prev, key]);
+              // Closing a branch closes the ones inside it too, as it always has.
+              const rows = [...flatRef.current.values()].find((rs) => rs.some((r) => r.key === key)) ?? [];
+              const gone = new Set([key, ...insideKeys(rows, key)]);
+              const kept = [...prev].filter((k) => !gone.has(k));
+              return kept.length === prev.size ? prev : new Set(kept);
+            }),
       pinDrag: setDragKey
     }),
     []
@@ -804,7 +879,8 @@ export function LayersPanel() {
   const holder = useMemo(() => {
     const holding = new Set(holdKey ? holdKey.split('\n') : []);
     let best: ItemRow | null = null;
-    for (const it of items) if (holding.has(it.key) && (!best || it.depth > best.depth)) best = it;
+    // Only an open one draws a guide: a find can list a layer holding the selection closed.
+    for (const it of items) if (holding.has(it.key) && (it.kind !== 'layer' || it.open) && (!best || it.depth > best.depth)) best = it;
     return best?.key ?? null;
   }, [items, holdKey]);
   const rowsApi = useRef<WindowedRowsApi | null>(null);
@@ -833,7 +909,8 @@ export function LayersPanel() {
     }, 60);
     return () => clearTimeout(t);
     // Returning from the headings outline shows the selected row again: it may have changed while the tree was hidden.
-  }, [selection, visible, view]);
+    // So does a find cleared: the tree is back as it was, the selection's row in view.
+  }, [selection, visible, view, finding]);
   // Rows mount and unmount as branches open on their own (revealing a canvas selection) and as the tree scrolls (only
   // the rows near the view are drawn): keep exactly one tabbable row whenever the rows change.
   // If a change removes the focused row, focus goes to the row now in its place in the tree.
@@ -868,7 +945,13 @@ export function LayersPanel() {
       }
       if (!any) {
         // Nothing left to focus in the tree (the last layer went): the empty page's Add sections takes it.
-        if (lost) (el.querySelector<HTMLElement>('.layers-empty button')?.focus(), (last = null));
+        // A find left with no match: the find field, to change its words.
+        if (lost) {
+          (
+            el.querySelector<HTMLElement>('.layers-empty button') ?? el.parentElement?.querySelector<HTMLElement>('.layers-find input')
+          )?.focus();
+          last = null;
+        }
         return;
       }
       if (lost) {
@@ -1019,6 +1102,64 @@ export function LayersPanel() {
   if (!snap || !pageId) return null;
   const st = snap.state;
   const page = st.pages[pageId];
+  const treeLists = lists.flatMap((l) => (l.tree ? [{ ...l, tree: l.tree }] : []));
+  /** Open every layer that holds anything; while finding, every layer holding a match. */
+  const expandAll = () => {
+    if (finding) setFindShut({ query, ids: new Set() });
+    else {
+      setHoldOff(null);
+      setOpened(new Set(expandableKeys(st, treeLists, size)));
+    }
+    announce('All layers expanded');
+  };
+  /** Close every open branch, those holding the selection too: the selection stays as it is. */
+  const collapseAll = () => {
+    if (found) setFindShut({ query, ids: new Set(found.holders) });
+    else {
+      setOpened(new Set());
+      setHoldOff({ selection, slotTarget });
+    }
+    announce('All layers collapsed');
+  };
+  const anyBranch = [...flat.values()].some((rows) => rows.some((r) => r.kind === 'layer' && r.expandable));
+  const layerOptions: MenuItem[] = anyBranch
+    ? [
+        { label: 'Expand all', icon: <ChevronsUpDown />, onSelect: expandAll },
+        { label: 'Collapse all', icon: <ChevronsDownUp />, onSelect: collapseAll }
+      ]
+    : [];
+  /** Clear the find: the tree is back as it was, with the branches open that were. */
+  // Collapse all's hold on the selection's branches goes in the same update, so its row is there to focus.
+  const clearFind = () => {
+    setHoldOff(null);
+    setQuery('');
+  };
+  const onFindKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (isImeComposing(e)) return;
+    // The first match the tree shows (one in a branch closed while finding is not), selected as an arrow selects.
+    const first = found ? items.find((it) => found.matches.has(it.key)) : undefined;
+    if (e.key === 'ArrowDown' && first) {
+      e.preventDefault();
+      const to = nav.reveal(first.key);
+      if (to) (to.focus(), to.click());
+    } else if (e.key === 'Escape' && query) {
+      // Clears the find and gives focus back to the tree, on the selection's row (or its tab stop), in view.
+      e.preventDefault();
+      e.stopPropagation();
+      e.nativeEvent.stopPropagation();
+      flushSync(clearFind);
+      // The selection's row is always drawn, wherever the tree is scrolled (WindowedRows' keep).
+      const tree = treeRef.current;
+      const to =
+        tree?.querySelector<HTMLElement>('[role="treeitem"][data-primary="true"]') ??
+        tree?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]');
+      to?.focus();
+      to?.scrollIntoView({ block: 'nearest' });
+    }
+  };
+  const matchCount = found ? `${found.matches.size} ${found.matches.size === 1 ? 'match' : 'matches'}` : '';
+  // Said with the words found, so a new find with as many matches is still heard.
+  const findSaid = found ? (found.matches.size ? `${matchCount} for “${query.trim()}”` : `No layer matches “${query.trim()}”`) : '';
   const defOwner: OwnerRef | null = componentOwner;
   // A collection's layout being edited: its layers, between the shared header and footer every entry shows.
   const layoutTree = templateMode
@@ -1637,6 +1778,7 @@ export function LayersPanel() {
         return;
       }
       const ref = layerRef(owner, id);
+      if (list.length > 1 && !allShown(owner, list)) return void refuse(HIDDEN_BY_FIND);
       setState(
         list.length > 1 ? { selection: ref, layerSet: { owner, ids: [...list], anchor: list[0] } } : { selection: ref, layerSet: null }
       );
@@ -1727,12 +1869,29 @@ export function LayersPanel() {
         <PasteHere className="btn btn-sm" follow />
       </div>
     );
-  const blocks: Array<RowBlock<LayerRowItem>> = sections.flatMap((s) => [
-    { key: `${s.key}-label`, node: <SectionLabel id={s.labelId} icon={s.icon} label={s.label} /> },
-    s.list
-      ? { key: s.key, rows: flat.get(s.key) ?? [], props: { className: 'list', role: 'group', 'aria-labelledby': s.labelId } }
-      : { key: `${s.key}-empty`, node: emptyOf(s.empty) }
-  ]);
+  // While finding, only the sections with a match are listed; with none anywhere, the tree says so.
+  const blocks: Array<RowBlock<LayerRowItem>> =
+    found && !found.matches.size
+      ? [
+          {
+            key: 'find-none',
+            node: (
+              <div className="layers-empty layers-find-none" role="none">
+                <p>No layer has “{query.trim()}” in its name, type or words.</p>
+              </div>
+            )
+          }
+        ]
+      : sections.flatMap((s) =>
+          found && !flat.get(s.key)?.length
+            ? []
+            : [
+                { key: `${s.key}-label`, node: <SectionLabel id={s.labelId} icon={s.icon} label={s.label} /> },
+                s.list
+                  ? { key: s.key, rows: flat.get(s.key) ?? [], props: { className: 'list', role: 'group', 'aria-labelledby': s.labelId } }
+                  : { key: `${s.key}-empty`, node: emptyOf(s.empty) }
+              ]
+        );
   /** One row of the tree, as the windowed list draws it. */
   const drawRow = (r: LayerRowItem) => {
     // Its guide for the branch holding the selection (the deepest open one) is the darker one.
@@ -1796,6 +1955,7 @@ export function LayersPanel() {
         onMenu={onMenu}
         path={r.path}
         inSlot={r.inSlot}
+        expandable={r.expandable}
       />
     );
   };
@@ -1825,6 +1985,19 @@ export function LayersPanel() {
             </button>
           </Tooltip>
         </h3>
+        {/* Opening and closing branches is the viewer's own, so a project that cannot be changed offers it too. */}
+        {!outline && layerOptions.length > 0 && (
+          <Tooltip side="right" label="Layers options">
+            <button
+              className="icon-btn sm layers-head-options"
+              aria-label="Layers options"
+              {...menu.triggerProps('options')}
+              onClick={(e) => menu.openAt(e.currentTarget, layerOptions, 'Layers options')}
+            >
+              <Ellipsis />
+            </button>
+          </Tooltip>
+        )}
       </div>
       {!defOwner && (
         <div className="layers-views">
@@ -1852,6 +2025,46 @@ export function LayersPanel() {
       <span className="sr-only" role="status">
         {note}
       </span>
+      {/* Find among the layers (#4168), and while finding, how many match. */}
+      {!outline && (layerCount > 0 || finding) && (
+        <div className="layers-find-band">
+          <div className={`search layers-find${query ? ' has-query' : ''}`}>
+            <Search aria-hidden="true" />
+            <input
+              ref={findInput}
+              className="input"
+              placeholder={`Find among ${layerCount} ${layerCount === 1 ? 'layer' : 'layers'}`}
+              aria-label="Find a layer by name, type or words"
+              aria-controls="layers-view-tree"
+              value={query}
+              spellCheck={false}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={onFindKey}
+            />
+            {query && (
+              <Tooltip side="right" label="Clear find" shortcut="clearSearch">
+                <button
+                  className="icon-btn sm search-clear layers-find-clear"
+                  aria-label="Clear find"
+                  onClick={() => (clearFind(), findInput.current?.focus())}
+                >
+                  <X />
+                </button>
+              </Tooltip>
+            )}
+          </div>
+          {found && found.matches.size > 0 && (
+            <p className="layers-find-count" aria-hidden="true">
+              <span>{matchCount}</span>
+              {/* A drop beside a layer the find leaves out would land where it cannot be seen. */}
+              {structure && <span className="layers-find-note">Clear the find to drag layers.</span>}
+            </p>
+          )}
+        </div>
+      )}
+      <span className="sr-only" aria-live="polite">
+        {found && !outline ? findSaid : ''}
+      </span>
       {/* The tree stays mounted while the outline shows, so its single tab stop is kept for when it returns. */}
       <Picked.Provider value={picked}>
         <MenuTriggers.Provider value={menu.triggerProps}>
@@ -1866,16 +2079,18 @@ export function LayersPanel() {
             hidden={outline}
           >
             <RowActions.Provider value={rowActions}>
-              <WindowedRows
-                role="tree"
-                aria-label="Layers"
-                aria-multiselectable="true"
-                data-group={groupNow && groupNow.ids.length > 1 ? '' : undefined}
-                blocks={blocks}
-                row={drawRow}
-                keep={keep}
-                api={rowsApi}
-              />
+              <Finding.Provider value={finding}>
+                <WindowedRows
+                  role="tree"
+                  aria-label="Layers"
+                  aria-multiselectable="true"
+                  data-group={groupNow && groupNow.ids.length > 1 ? '' : undefined}
+                  blocks={blocks}
+                  row={drawRow}
+                  keep={keep}
+                  api={rowsApi}
+                />
+              </Finding.Provider>
             </RowActions.Provider>
           </div>
         </MenuTriggers.Provider>
@@ -2170,8 +2385,9 @@ function LayerRowBody({
   depth,
   onMenu,
   path,
-  inSlot
-}: ListProps & Placed & { id: string; open: boolean; parentKey: string | null; inSlot?: string }) {
+  inSlot,
+  expandable
+}: ListProps & Placed & { id: string; open: boolean; parentKey: string | null; inSlot?: string; expandable: boolean }) {
   // Each render of a row, for the performance harness (scripts/perf/README.md); nothing while timing marks are off.
   perfCount('layers.rows');
   const hover = useRowHover();
@@ -2199,9 +2415,7 @@ function LayerRowBody({
   // element has one unnamed list).
   const slotLists: Array<{ slot?: string; label?: string; ids: string[]; shown?: boolean }> =
     n?.kind === 'instance' ? layerSlots(state, n) : n ? childLists(n) : [];
-  const childCount = slotLists.reduce((c, l) => c + l.ids.length, 0);
-  // An empty slot is a row of its own, except in a shared header or footer (see SlotRow), where it opens nothing.
-  const expandable = parts.length > 0 || childCount > 0 || (owner.kind !== 'shell' && slotLists.some((l) => l.shown));
+  // Whether it opens onto anything is the tree's (lib/layer-rows): while finding, only onto the matches it holds.
   // The slot a layer dropped onto a placed component's own row goes into: the first it shows, as Insert fills.
   const into = n?.kind === 'instance' ? slotLists.find((l) => l.shown) : undefined;
   const intoSlot = into?.slot;
@@ -2279,7 +2493,10 @@ function LayerRowBody({
   const lockedHere = locks.locked.has(id);
   // Dragging one of several layers selected together moves them all: none of them may be locked either.
   const fixedRow = (r: string) => locks.locked.has(r) || locks.holds.has(r);
-  const draggable = structure && owner.kind !== 'shell' && !isDefRoot && !fixedRow(id) && !(member && picked?.ids.some(fixedRow));
+  // While finding, nothing is dragged: a drop could land beside layers the find leaves out (#4168).
+  const finding = useContext(Finding);
+  const draggable =
+    structure && !finding && owner.kind !== 'shell' && !isDefRoot && !fixedRow(id) && !(member && picked?.ids.some(fixedRow));
   const canToggleHidden = structure && owner.kind !== 'shell' && !isDefRoot && !lockedHere && hideable(state, n);
   // What the eye shows; what a click on it changes is planned when it is clicked.
   const eye = canToggleHidden ? eyeFace(vis.own, size) : null;
@@ -2301,7 +2518,7 @@ function LayerRowBody({
   // it is. The dragged layers land together, in their order, before the first layer after the drop point that is not
   // one of them.
   const dropMove = (where: Drop['where']): EditOperation[] | null => {
-    if (!dragging) return null;
+    if (!dragging || finding) return null;
     const moving = dragging.ids;
     // Nothing is dropped into a locked layer, or anything inside one (#2404).
     if (where === 'inside' || where === 'first' ? lockedHere : locks.locked.has(findParent(tree, id)?.parentId ?? '')) return null;
@@ -2368,6 +2585,8 @@ function LayerRowBody({
           dragging && dragging.owner.kind === owner.kind && dragging.owner.id === owner.id && dragging.ids.includes(id) ? '' : undefined
         }
         onDragStart={(e) => {
+          // Nothing starts a drag while finding, not a drag from inside the row (a rename's text) either.
+          if (finding) return void e.preventDefault();
           // Dragging one of several layers selected together moves all of them, as one change; any other row, itself.
           const ids = member && picked ? picked.ids : [id];
           dragging = { owner, nodeId: id, ids };
@@ -2930,11 +3149,13 @@ function SlotRowBody({
   const placement = tree.nodes[placementId];
   const outlet = placement?.kind === 'instance' ? slotHiddenBy(state, tree, placement, slot, size) : null;
   const picked = useContext(Picked);
+  // Nothing is dropped while finding (#4168).
+  const finding = useContext(Finding);
   const [drop, setDrop] = useState(false);
   const empty = ids.length === 0;
   // The moves a drop here makes (the dragged layers, in their order, to the end of the slot); null when it takes none.
   const dropMove = (): EditOperation[] | null => {
-    if (!dragging || dragging.owner.kind !== owner.kind || dragging.owner.id !== owner.id) return null;
+    if (!dragging || finding || dragging.owner.kind !== owner.kind || dragging.owner.id !== owner.id) return null;
     // Never into the component itself, or into one inside a layer being dragged.
     if (dragging.ids.some((m) => m === placementId || subtreeIds(tree, m).includes(placementId))) return null;
     // A locked placement (#2404), or one inside a locked layer, takes nothing.

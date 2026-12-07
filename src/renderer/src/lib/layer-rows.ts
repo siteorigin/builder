@@ -9,6 +9,7 @@ import { childLists, displayName } from '@engine/tree';
 import { layerSlots } from './layer-drop';
 import { hiddenAncestor, layerLabel, nodesHolding, rowVisibility, type Size } from '@shared/layers';
 import { showsPart } from '@shared/page-shell';
+import { fold } from '@shared/fold';
 import { collectionLanguage, pageLanguage, siteLanguage } from '@shared/languages';
 import { shownShellRoots } from '@shared/shell-languages';
 import type { TemplateMode } from '@shared/template-view';
@@ -205,10 +206,12 @@ export interface FlattenInput {
   size: Size;
   /** Paths made by the last flattening, reused; and the ones made now, for the next. */
   paths?: { last: PathCache; next: PathCache };
+  /** While finding (#4168): only these rows are listed, and only the layers holding a match open. */
+  find?: Pick<LayerFind, 'keep' | 'holders'>;
 }
 
 /** A section's rows (a page's content, the shared header…), every open branch's included. */
-export function flattenLayers({ state, owner, tree, ids, path, isOpen, size, paths }: FlattenInput): LayerRowItem[] {
+export function flattenLayers({ state, owner, tree, ids, path, isOpen, size, paths, find }: FlattenInput): LayerRowItem[] {
   const out: LayerRowItem[] = [];
   const intern = (p: string[]): string[] => {
     if (!paths) return p;
@@ -234,6 +237,7 @@ export function flattenLayers({ state, owner, tree, ids, path, isOpen, size, pat
     const n = tree.nodes[id];
     if (!n) return null;
     const key = layerKey(owner, id);
+    if (find && !find.keep.has(key)) return null;
     const def = n.kind === 'instance' ? state.components[n.definitionId] : undefined;
     const parts = def ? Object.entries(def.parts).filter(([pid, p]) => pid !== 'root' && !!p) : [];
     // Slot content, per slot in the definition's order, each slot the component shows listed even while empty (an
@@ -242,7 +246,10 @@ export function flattenLayers({ state, owner, tree, ids, path, isOpen, size, pat
       n.kind === 'instance' ? layerSlots(state, n) : childLists(n);
     const childCount = slotLists.reduce((c, l) => c + l.ids.length, 0);
     // An empty slot is a row of its own, except in a shared header or footer, where it opens nothing.
-    const expandable = parts.length > 0 || childCount > 0 || (owner.kind !== 'shell' && slotLists.some((l) => l.shown));
+    // While finding, a layer opens only onto the matches it holds.
+    const expandable = find
+      ? find.holders.has(key)
+      : parts.length > 0 || childCount > 0 || (owner.kind !== 'shell' && slotLists.some((l) => l.shown));
     const open = expandable && isOpen(key);
     const row: LayerItem = {
       kind: 'layer',
@@ -285,6 +292,8 @@ export function flattenLayers({ state, owner, tree, ids, path, isOpen, size, pat
     let last: 'label' | 'row' | null = null;
     // Keyed by what it heads, not its text: two slots can each say "Hidden by Wrapper".
     const label = (what: string, text: string, hiddenTip?: string) => {
+      // A find lists the matches and the layers holding them, nothing that only heads what it leaves out.
+      if (find) return;
       into.push({
         kind: 'label',
         key: `${row.key}:label:${what}`,
@@ -305,6 +314,7 @@ export function flattenLayers({ state, owner, tree, ids, path, isOpen, size, pat
       );
     if (parts.length) label('parts', 'Parts');
     for (const [pid] of parts) {
+      if (find && !find.keep.has(partKey(row.owner, id, pid))) continue;
       const item: PartItem = {
         kind: 'part',
         key: partKey(row.owner, id, pid),
@@ -331,28 +341,31 @@ export function flattenLayers({ state, owner, tree, ids, path, isOpen, size, pat
       // what it holds, which is never seen.
       if (n.kind === 'instance' && l.slot && l.label) {
         if (l.shown && row.owner.kind !== 'shell') {
-          const item: SlotItem = {
-            kind: 'slot',
-            key: slotKey(row.owner, id, l.slot),
-            depth: d,
-            anc,
-            ends: 0,
-            owner: row.owner,
-            tree,
-            setsize: 0,
-            posinset: 0,
-            id,
-            name,
-            slot: l.slot,
-            label: l.label,
-            ids: l.ids,
-            dimmed: hidden || !!vis.hiddenBy,
-            spaced: last === 'row',
-            size: last === 'row' ? 'slot-spaced' : 'slot'
-          };
-          into.push(item);
-          items.push(item);
-          last = 'row';
+          // While finding, a slot is listed only as a match (what it holds is listed either way).
+          if (!find || find.keep.has(slotKey(row.owner, id, l.slot))) {
+            const item: SlotItem = {
+              kind: 'slot',
+              key: slotKey(row.owner, id, l.slot),
+              depth: d,
+              anc,
+              ends: 0,
+              owner: row.owner,
+              tree,
+              setsize: 0,
+              posinset: 0,
+              id,
+              name,
+              slot: l.slot,
+              label: l.label,
+              ids: l.ids,
+              dimmed: hidden || !!vis.hiddenBy,
+              spaced: last === 'row',
+              size: last === 'row' ? 'slot-spaced' : 'slot'
+            };
+            into.push(item);
+            items.push(item);
+            last = 'row';
+          }
         } else label(`slot:${list}`, l.shown ? (l.ids.length ? l.label : `${l.label} (empty)`) : `${l.label} (not in the design)`);
       } else if ((parts.length > 0 || slotLists.length > 1) && l.label) label(`slot:${list}`, l.label);
       // Slot content hidden by a part of this component (a wrapper with no row of its own here), asked of the layers
@@ -381,6 +394,95 @@ export function flattenLayers({ state, owner, tree, ids, path, isOpen, size, pat
   // Where each row's guides end: a branch's guide stops at the last row inside it.
   for (let i = 0; i < out.length; i++) out[i].ends = Math.min(out[i].depth, out[i + 1]?.depth ?? 0);
   return out;
+}
+
+/** What a find needs (#4168): the rows that match, and every row it lists (the matches and the layers holding them). */
+interface LayerFind {
+  /** The rows whose label has every word found. */
+  matches: ReadonlySet<string>;
+  /** The matches and the layers holding them: everything the find lists. */
+  keep: ReadonlySet<string>;
+  /** The layers holding a match, which the find opens. */
+  holders: ReadonlySet<string>;
+  /** The first match, in the tree's order. */
+  first: string | null;
+}
+
+/** The words of a query, as a find compares them. */
+const findWords = (query: string) => fold(query).split(/\s+/).filter(Boolean);
+
+/**
+ * What a row is found by: a layer's own name, its type and the words it shows (all of them, not only the excerpt its
+ * row has room for); a part's or a slot's name.
+ */
+function rowFindText(state: ProjectState, r: ItemRow): string {
+  if (r.kind === 'slot') return r.label;
+  const n = r.tree.nodes[r.id];
+  if (!n) return '';
+  if (r.kind === 'part') return n.kind === 'instance' ? (state.components[n.definitionId]?.parts[r.pid]?.label ?? '') : '';
+  const ownerDef = r.owner.kind === 'component' ? state.components[r.owner.id] : undefined;
+  // The component being edited is its root's name; a layer's own name. Its type and words are found either way: a
+  // named layer's are what it would show unnamed (a section renamed "Intro" is still found by its component and heading).
+  const own = ownerDef?.tree?.rootIds[0] === r.id ? (ownerDef.name ?? '') : (n.name ?? '');
+  const shown = layerLabel(state, r.tree, n.name ? ({ ...n, name: undefined } as GraphNode) : n, ownerDef);
+  return [own, shown.full].join(' ');
+}
+
+/**
+ * Find among every layer of the lists shown, closed branches included (#4168): each row whose text has every word of
+ * the query, and the layers holding them. Null when the query has no words.
+ */
+export function findLayers(
+  state: ProjectState,
+  lists: ReadonlyArray<Pick<FlattenInput, 'owner' | 'tree' | 'ids' | 'path'>>,
+  query: string,
+  size: Size
+): LayerFind | null {
+  const words = findWords(query);
+  if (!words.length) return null;
+  const matches = new Set<string>();
+  const keep = new Set<string>();
+  const holders = new Set<string>();
+  let first: string | null = null;
+  for (const list of lists)
+    for (const r of flattenLayers({ state, ...list, isOpen: () => true, size })) {
+      if (!isItem(r)) continue;
+      const hay = fold(rowFindText(state, r));
+      if (!words.every((w) => hay.includes(w))) continue;
+      first ??= r.key;
+      matches.add(r.key);
+      keep.add(r.key);
+      for (const a of r.anc) (keep.add(a), holders.add(a));
+    }
+  return { matches, keep, holders, first };
+}
+
+/** Every layer of the lists that has something to open: what Expand all opens. */
+export function expandableKeys(
+  state: ProjectState,
+  lists: ReadonlyArray<Pick<FlattenInput, 'owner' | 'tree' | 'ids' | 'path'>>,
+  size: Size
+): string[] {
+  return lists.flatMap((list) =>
+    flattenLayers({ state, ...list, isOpen: () => true, size }).flatMap((r) => (r.kind === 'layer' && r.expandable ? [r.key] : []))
+  );
+}
+
+/** How many layers the lists hold, closed branches included. */
+export function countLayers(lists: ReadonlyArray<{ tree: NodeTree; ids: readonly string[] }>): number {
+  let n = 0;
+  for (const { tree, ids } of lists) {
+    const seen = new Set<string>();
+    const walk = (id: string) => {
+      const node = tree.nodes[id];
+      if (!node || seen.has(id)) return;
+      seen.add(id);
+      n++;
+      for (const l of childLists(node)) l.ids.forEach(walk);
+    };
+    ids.forEach(walk);
+  }
+  return n;
 }
 
 /** The row's parent row (its layer's row, for a part or a slot too), or null at the top of its section. */
