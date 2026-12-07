@@ -468,6 +468,19 @@ describe('the project folder in a clone', () => {
     expect(await projectFolder(clone, 'real/nested')).toBe(join(clone, 'real', 'nested'));
   });
 
+  it('keeps a clone whose own start can’t be removed, and says where it is', async () => {
+    const destination = join(tmp(), 'bakery');
+    const git = fakeGit((run) => {
+      // Something stands where the clone's attributes would be removed from, and can't go.
+      mkdirSync(join(destination, '.git', 'info', 'attributes', 'held'), { recursive: true });
+      exit(run, 0);
+    });
+    const r = await cloneRepository({ git: 'git', link: repoLink(), destination, signal: new AbortController().signal, spawn: git.spawn });
+    expect(r).toMatchObject({ ok: false, kept: destination });
+    expect(!r.ok && r.message).toContain(`The repository was cloned into ${destination}, but it couldn’t be finished: `);
+    expect(existsSync(join(destination, '.git', 'info', 'attributes', 'held'))).toBe(true);
+  });
+
   it('keeps a clone that worked when the folder asked for is not in it, and says where it is', async () => {
     const destination = join(tmp(), 'bakery');
     const git = fakeGit((run) => {
