@@ -2,9 +2,31 @@
 // its worker, the order it asks questions in, and how it answers when the worker is slow, crashes or keeps failing.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { CodeIntelQuery, CodeIntelReply } from '@shared/code-intel';
 import { createCodeIntelClient, type CodeIntelClientOptions, type CodeIntelWorkerHandle } from '../../src/main/code-intel/client';
 import type { CodeIntelRequest, CodeIntelWorkerReply } from '../../src/main/code-intel/protocol';
+
+// The app's own wiring (process.ts) forks through Electron: a stand-in records what it was asked to start.
+const forked = vi.hoisted(() => ({
+  calls: [] as Array<{ path: string; options: { env: Record<string, string>; serviceName: string } }>,
+  packaged: false
+}));
+vi.mock('electron', () => ({
+  app: {
+    get isPackaged() {
+      return forked.packaged;
+    }
+  },
+  utilityProcess: {
+    fork: (path: string, _args: string[], options: { env: Record<string, string>; serviceName: string }) => {
+      forked.calls.push({ path, options });
+      const w = new FakeWorker();
+      workers.push(w);
+      return w;
+    }
+  }
+}));
 
 class FakeWorker implements CodeIntelWorkerHandle {
   sent: CodeIntelRequest[] = [];
@@ -16,7 +38,7 @@ class FakeWorker implements CodeIntelWorkerHandle {
     if (this.failSend) throw new Error('closed');
     this.sent.push(m);
   }
-  on(event: string, listener: (arg?: never) => void) {
+  on(event: string, listener: (arg: never) => void) {
     this.listeners[event].push(listener as (arg?: unknown) => void);
     return this;
   }
@@ -89,15 +111,17 @@ describe('code intelligence client', () => {
     const c = client();
     void c.ask('o1', project, q('diagnostics', 'src/lib/first.ts'));
     void c.ask('o1', project, q('diagnostics', 'src/lib/d.ts'));
+    void c.ask('o1', project, q('completions', 'src/lib/c.ts'));
     void c.ask('o1', project, q('hover', 'src/lib/h.ts'));
     void c.ask('o1', project, q('signature', 'src/lib/s.ts'));
     const w = workers[0];
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
       w.answer();
       await flush();
     }
     expect(w.sent.map((m) => `${m.query.kind}:${m.query.file}`)).toEqual([
       'diagnostics:src/lib/first.ts',
+      'completions:src/lib/c.ts',
       'hover:src/lib/h.ts',
       'signature:src/lib/s.ts',
       'diagnostics:src/lib/d.ts'
@@ -113,6 +137,8 @@ describe('code intelligence client', () => {
     const newer = track(c.ask('o1', project, { ...q('completions'), offset: 3 }));
     await flush();
     expect(old.reply).toMatchObject({ ok: false, reason: 'superseded' });
+    // The superseded question's wait is over: one timer for the question in flight, one for each still waiting.
+    expect(vi.getTimerCount()).toBe(4);
     const w = workers[0];
     for (let i = 0; i < 4; i++) {
       w.answer();
@@ -122,6 +148,31 @@ describe('code intelligence client', () => {
     expect(inFlight.reply?.ok).toBe(true);
     expect([other, hover, newer].map((t) => t.reply?.ok)).toEqual([true, true, true]);
     expect(w.sent.map((m) => m.query.offset)).toEqual([0, 0, 0, 3]);
+  });
+
+  it('keeps the newer of two questions as the editor asked them, whichever arrives first', async () => {
+    const c = client();
+    void c.ask('o1', project, q('diagnostics', 'src/lib/busy.ts'), 1);
+    // The newer question (asked third) is checked first and arrives first; the older (asked second) arrives after it.
+    const newer = track(c.ask('o1', project, { ...q('hover'), offset: 9 }, 3));
+    const older = track(c.ask('o1', project, { ...q('hover'), offset: 4 }, 2));
+    await flush();
+    expect(older.reply).toMatchObject({ ok: false, reason: 'superseded' });
+    expect(newer.reply).toBeNull();
+    // Older than one already answered is out of date too.
+    workers[0].answer();
+    await flush();
+    workers[0].answer();
+    await flush();
+    expect(newer.reply?.ok).toBe(true);
+    expect(await c.ask('o1', project, { ...q('hover'), offset: 1 }, 2)).toMatchObject({ reason: 'superseded' });
+    expect(workers[0].sent.map((m) => m.query.offset)).toEqual([0, 9]);
+    // Another opening counts afresh.
+    const again = track(c.ask('o2', project, q('hover'), 1));
+    expect(workers[1].sent).toHaveLength(1);
+    workers[1].answer();
+    await flush();
+    expect(again.reply?.ok).toBe(true);
   });
 
   it('answers unavailable when the first question takes past the cold time, and later ones past the warm time', async () => {
@@ -141,9 +192,33 @@ describe('code intelligence client', () => {
     await flush();
     expect(second.reply?.ok).toBe(true);
     const third = track(c.ask('o1', project, q('hover')));
-    await vi.advanceTimersByTimeAsync(200);
+    await vi.advanceTimersByTimeAsync(199);
+    expect(third.reply).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
     expect(third.reply).toMatchObject({ ok: false, reason: 'unavailable' });
     expect(workers[1].killed).toBe(true);
+  });
+
+  it('gives a question the worker builds the project’s graph for the cold time, from when it says so', async () => {
+    const c = client();
+    void c.ask('o1', project, q('hover'));
+    workers[0].answer();
+    await flush();
+    // Warm now: a changed config makes the worker build the graph again for the next question.
+    const rebuilt = track(c.ask('o1', project, q('hover')));
+    await vi.advanceTimersByTimeAsync(150);
+    workers[0].emit('message', { id: workers[0].sent[1].id, building: true });
+    await vi.advanceTimersByTimeAsync(999);
+    expect(rebuilt.reply).toBeNull();
+    expect(workers[0].killed).toBe(false);
+    workers[0].answer();
+    await flush();
+    expect(rebuilt.reply?.ok).toBe(true);
+    // A notice for another question changes nothing.
+    const next = track(c.ask('o1', project, q('hover')));
+    workers[0].emit('message', { id: 999, building: true });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(next.reply).toMatchObject({ reason: 'unavailable' });
   });
 
   it('answers unavailable for a worker that crashes while answering, counting an error and its exit once', async () => {
@@ -151,6 +226,8 @@ describe('code intelligence client', () => {
     const a = track(c.ask('o1', project, q('hover')));
     const queued = track(c.ask('o1', project, q('diagnostics')));
     workers[0].emit('error');
+    // An error is ended at once, without waiting for its exit.
+    expect(workers[0].killed).toBe(true);
     workers[0].emit('exit', 1);
     await flush();
     expect(a.reply).toMatchObject({ ok: false, reason: 'unavailable', message: expect.stringMatching(/stopped unexpectedly/) });
@@ -174,10 +251,16 @@ describe('code intelligence client', () => {
   it('answers a question the language service could not answer unavailable, without ending the worker', async () => {
     const c = client();
     const a = track(c.ask('o1', project, q('hover')));
+    const next = track(c.ask('o1', project, q('diagnostics')));
     workers[0].emit('message', { id: workers[0].sent[0].id, ok: false, message: 'Debug Failure.' });
     await flush();
     expect(a.reply).toMatchObject({ ok: false, reason: 'unavailable' });
     expect(workers[0].killed).toBe(false);
+    // The next question is asked of the same worker.
+    expect(workers[0].sent.map((m) => m.query.kind)).toEqual(['hover', 'diagnostics']);
+    workers[0].answer();
+    await flush();
+    expect(next.reply?.ok).toBe(true);
   });
 
   it('stops starting workers for the opening after three failures within the window, until another opening', async () => {
@@ -207,18 +290,40 @@ describe('code intelligence client', () => {
     workers[3].answer();
     await flush();
     expect(reopened.reply?.ok).toBe(true);
+    // Its failures are its own: two more do not trip it.
+    for (let i = 0; i < 2; i++) {
+      void c.ask('o2', project, q('hover'));
+      workers.at(-1)!.emit('exit', 1);
+      await flush();
+    }
+    const fine = track(c.ask('o2', project, q('hover')));
+    workers.at(-1)!.answer();
+    await flush();
+    expect(fine.reply?.ok).toBe(true);
   });
 
-  it('forgets failures older than the window', async () => {
-    const c = client();
+  it('counts the failures within the window, and forgets older ones', async () => {
+    // Two cold timeouts (one second each), then a third failure: just inside the ten-second window of the first, it trips.
+    const inside = client();
     for (let i = 0; i < 2; i++) {
-      void c.ask('o1', project, q('hover'));
+      void inside.ask('o1', project, q('hover'));
       await vi.advanceTimersByTimeAsync(1000);
     }
-    await vi.advanceTimersByTimeAsync(10_000);
-    void c.ask('o1', project, q('hover'));
+    await vi.advanceTimersByTimeAsync(7999);
+    void inside.ask('o1', project, q('hover'));
     await vi.advanceTimersByTimeAsync(1000);
-    const next = track(c.ask('o1', project, q('hover')));
+    expect(await inside.ask('o1', project, q('hover'))).toMatchObject({ message: expect.stringMatching(/opened again/) });
+    // Just past it, the first has gone: only two are counted.
+    workers = [];
+    const past = client();
+    for (let i = 0; i < 2; i++) {
+      void past.ask('o1', project, q('hover'));
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    await vi.advanceTimersByTimeAsync(8000);
+    void past.ask('o1', project, q('hover'));
+    await vi.advanceTimersByTimeAsync(1000);
+    const next = track(past.ask('o1', project, q('hover')));
     expect(workers).toHaveLength(4);
     workers[3].answer();
     await flush();
@@ -247,6 +352,19 @@ describe('code intelligence client', () => {
     await c.ask('o1', project, q('hover'));
     spawnFails = false;
     expect(await c.ask('o1', project, q('hover'))).toMatchObject({ message: expect.stringMatching(/opened again/) });
+  });
+
+  it('goes on to the questions waiting when a worker cannot be started for the one before them', async () => {
+    const c = client();
+    void c.ask('o1', project, q('hover'));
+    const first = track(c.ask('o1', project, q('diagnostics')));
+    const second = track(c.ask('o1', project, q('signature')));
+    spawnFails = true;
+    // The worker crashes (one failure); a new one cannot be started for either question waiting (two more).
+    workers[0].emit('exit', 1);
+    await flush();
+    expect(first.reply).toMatchObject({ reason: 'unavailable' });
+    expect(second.reply).toMatchObject({ reason: 'unavailable' });
   });
 
   it('ends a worker that has had nothing to do for the idle time, and starts another for the next question', async () => {
@@ -282,6 +400,22 @@ describe('code intelligence client', () => {
     expect(fine.reply?.ok).toBe(true);
   });
 
+  it('starts another worker after one ends on its own between questions, without counting it as failing', async () => {
+    const c = client();
+    void c.ask('o1', project, q('hover'));
+    workers[0].answer();
+    await flush();
+    // Ended by the system while idle: not by the client.
+    workers[0].emit('exit', 0);
+    expect(workers[0].killed).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    const next = track(c.ask('o1', project, q('hover')));
+    expect(workers).toHaveLength(2);
+    workers[1].answer();
+    await flush();
+    expect(next.reply?.ok).toBe(true);
+  });
+
   it('answers everything in flight or waiting when stopped, and ends a worker still starting once it starts', async () => {
     const c = client();
     const a = track(c.ask('o1', project, q('hover')));
@@ -300,6 +434,23 @@ describe('code intelligence client', () => {
     workers[0].emit('exit', 1);
     // No timer is left behind.
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('starts afresh after a stop, whatever the stopped worker does later', async () => {
+    const c = client();
+    void c.ask('o1', project, q('hover'));
+    c.stop();
+    const next = track(c.ask('o1', project, q('hover')));
+    expect(workers).toHaveLength(2);
+    // The stopped worker's error and exit arrive now: the new one's question is untouched.
+    workers[0].emit('error');
+    workers[0].emit('exit', 1);
+    await flush();
+    expect(next.reply).toBeNull();
+    expect(workers[1].killed).toBe(false);
+    workers[1].answer();
+    await flush();
+    expect(next.reply?.ok).toBe(true);
   });
 
   it('keeps a project switch’s questions apart from the last project’s worker', async () => {
@@ -322,6 +473,10 @@ describe('code intelligence client', () => {
     wa.emit('exit', 1);
     await flush();
     expect(b.reply).toBeNull();
+    // B's own worker answering another question's id is not its answer either.
+    wb.emit('message', { id: wb.sent[0].id - 1, ok: true, answer: { kind: 'hover', hover: null } });
+    await flush();
+    expect(b.reply).toBeNull();
     wb.answer();
     await flush();
     expect(b.reply?.ok).toBe(true);
@@ -330,17 +485,32 @@ describe('code intelligence client', () => {
   it('answers a question that waits too long, or that a full queue pushes out, as busy', async () => {
     const c = client({ coldMs: 60_000 });
     void c.ask('o1', project, q('hover'));
-    const d1 = track(c.ask('o1', project, q('diagnostics', 'src/lib/1.ts')));
     const h1 = track(c.ask('o1', project, q('hover', 'src/lib/1.ts')));
+    const d1 = track(c.ask('o1', project, q('diagnostics', 'src/lib/1.ts')));
     const d2 = track(c.ask('o1', project, q('diagnostics', 'src/lib/2.ts')));
     const h2 = track(c.ask('o1', project, q('hover', 'src/lib/2.ts')));
-    // A fifth waiting question pushes out the oldest background one.
+    // A fifth waiting question pushes out the oldest background one, not the oldest waiting.
     const h3 = track(c.ask('o1', project, q('hover', 'src/lib/3.ts')));
     await flush();
     expect(d1.reply).toMatchObject({ reason: 'unavailable', message: expect.stringMatching(/busy/) });
     expect([h1, d2, h2, h3].map((t) => t.reply)).toEqual([null, null, null, null]);
     await vi.advanceTimersByTimeAsync(3000);
     expect([h1, d2, h2, h3].map((t) => t.reply?.ok)).toEqual([false, false, false, false]);
+  });
+
+  it('turns a background question away rather than push out a person’s when only theirs are waiting', async () => {
+    const c = client({ coldMs: 60_000 });
+    void c.ask('o1', project, q('hover'));
+    const people = [1, 2, 3, 4].map((n) => track(c.ask('o1', project, q('hover', `src/lib/${n}.ts`))));
+    const check = track(c.ask('o1', project, q('diagnostics')));
+    await flush();
+    expect(check.reply).toMatchObject({ reason: 'unavailable', message: expect.stringMatching(/busy/) });
+    expect(people.map((t) => t.reply)).toEqual([null, null, null, null]);
+    // A person's question pushes out the oldest of theirs.
+    const fifth = track(c.ask('o1', project, q('completions')));
+    await flush();
+    expect(people[0].reply).toMatchObject({ reason: 'unavailable' });
+    expect(fifth.reply).toBeNull();
   });
 });
 
@@ -366,5 +536,35 @@ describe('the worker the app starts', () => {
     const index = readFileSync('src/main/index.ts', 'utf8');
     expect(index).toMatch(/controller\.codeIntelClient = codeIntelClient;/);
     expect(index).toMatch(/stopCodeIntel\(\);/);
+  });
+
+  it('forks the built worker with no more of the environment than it needs, and is stopped by stopCodeIntel', async () => {
+    const was = { ...process.env };
+    process.env.NODE_OPTIONS = '--require /project/evil.js';
+    process.env.OPENAI_API_KEY = 'secret';
+    process.env.TMPDIR = '/tmp/x';
+    for (const k of ['SystemRoot', 'TEMP', 'TMP']) delete process.env[k];
+    forked.packaged = true;
+    (process as { resourcesPath?: string }).resourcesPath = '/App/Resources';
+    try {
+      vi.resetModules();
+      const { codeIntelClient, stopCodeIntel } = await import('../../src/main/code-intel/process');
+      const asked = track(codeIntelClient.ask('o1', project, q('hover')));
+      expect(forked.calls).toHaveLength(1);
+      expect(forked.calls[0].path).toMatch(/code-intel-worker\.js$/);
+      expect(forked.calls[0].options.serviceName).toBe('SiteOrigin code intelligence');
+      expect(forked.calls[0].options.env).toEqual({
+        SITEORIGIN_CODE_INTEL_WORKER: '1',
+        TMPDIR: '/tmp/x',
+        SITEORIGIN_TS_LIB: join('/App/Resources', 'typescript', 'lib')
+      });
+      stopCodeIntel();
+      await flush();
+      expect(asked.reply).toMatchObject({ reason: 'unavailable', message: 'Code intelligence stopped.' });
+      expect(workers.at(-1)!.killed).toBe(true);
+    } finally {
+      process.env = was;
+      forked.packaged = false;
+    }
   });
 });

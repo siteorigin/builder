@@ -19,10 +19,18 @@ const port = (
   }
 ).parentPort;
 
+/** The request being answered: the one a graph being built is for. */
+let answering = 0;
+
 // A packaged app keeps TypeScript's standard library among its resources (process.ts): the archive leaves it out.
-const service = createCodeIntelService(ts, { libDir: process.env.SITEORIGIN_TS_LIB || undefined });
+const service = createCodeIntelService(ts, {
+  libDir: process.env.SITEORIGIN_TS_LIB || undefined,
+  // Sent at once, while this process is still busy building: the main process gives the answer more time.
+  onBuild: () => port.postMessage({ id: answering, building: true })
+});
 
 port.on('message', ({ data }) => {
+  answering = data.id;
   let reply: CodeIntelWorkerReply;
   try {
     reply = { id: data.id, ok: true, answer: service.answer(data.project, data.query) };

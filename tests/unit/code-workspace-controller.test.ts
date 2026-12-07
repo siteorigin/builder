@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectCheckRun } from '@shared/code-workspace';
-import type { CodeIntelQuery } from '@shared/code-intel';
+import type { CodeIntelQuery, CodeIntelReply } from '@shared/code-intel';
 import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '', trusted: true, toolsReady: true, trashed: [] as string[] }));
@@ -100,7 +100,7 @@ async function ended(sent: Array<[string, unknown]>, runId: string): Promise<Pro
 
 describe('the code workspace in the controller', () => {
   it('asks code intelligence only about the project’s own scripts, in Developer mode and the opening that asked, and ends it with the checks (#4627)', async () => {
-    const { c, dir, opening } = await opened({ 'src/lib/util.ts': 'export const a = 1;\n' });
+    const { c, dir, opening } = await opened({ 'src/lib/util.ts': 'export const a = 1;\n', 'src/lib/Card.svelte': '<p>card</p>\n' });
     const asked: Array<{ opening: string; project: unknown; query: unknown }> = [];
     let stops = 0;
     c.codeIntelClient = {
@@ -112,15 +112,16 @@ describe('the code workspace in the controller', () => {
     };
     const q: CodeIntelQuery = { kind: 'hover', file: 'src/lib/util.ts', text: 'export const a = 1;\n', offset: 13 };
     expect(await c.codeIntel(opening, q)).toEqual({ ok: true, answer: { kind: 'hover', hover: null } });
-    expect(asked).toEqual([{ opening, project: { dir }, query: q }]);
+    expect(asked).toEqual([{ opening, project: { dir, tools: expect.any(Number) }, query: q }]);
     // Diagnostics carry no place; the editor's text is optional.
     await c.codeIntel(opening, { kind: 'diagnostics', file: 'src/lib/util.ts' });
     expect(asked[1].query).toEqual({ kind: 'diagnostics', file: 'src/lib/util.ts' });
-    // Refused before anything is asked: another opening, a file that is not there, a Svelte file, one the app writes,
-    // one outside src/, a place outside the text, a kind there is none of.
+    // Refused before anything is asked: another opening, a file that is not there, a Svelte file (the project's own, or
+    // a page the app writes), one the app writes, one outside src/, a place outside the text, a kind there is none of.
     for (const [at, query] of [
       ['another-opening', q],
       [opening, { ...q, file: 'src/lib/missing.ts' }],
+      [opening, { ...q, file: 'src/lib/Card.svelte' }],
       [opening, { ...q, file: 'src/routes/+page.svelte' }],
       [opening, { ...q, file: 'src/hooks.server.js' }],
       [opening, { ...q, file: '../outside.ts' }],
@@ -146,6 +147,44 @@ describe('the code workspace in the controller', () => {
     // Closing the project ends it too.
     await c.close();
     expect(stops).toBeGreaterThan(1);
+  });
+
+  it('asks code intelligence nothing while the website tools are set up, and gives no answer begun before they were (#4627)', async () => {
+    const { c, dir, opening } = await opened({ 'src/lib/util.ts': 'export const a = 1;\n' });
+    const toolsWork = (c as unknown as { lifecycle: { toolsWork: { running: number; begun: number } } }).lifecycle.toolsWork;
+    const ok: CodeIntelReply = { ok: true, answer: { kind: 'diagnostics', diagnostics: [] } };
+    let during: (() => void) | null = null;
+    const asked: Array<{ project: unknown; text?: string; order?: number }> = [];
+    c.codeIntelClient = {
+      ask: async (_at, project, query, order) => {
+        asked.push({ project, text: query.text, order });
+        during?.();
+        return ok;
+      },
+      stop: () => undefined
+    };
+    const q: CodeIntelQuery = { kind: 'diagnostics', file: 'src/lib/util.ts' };
+    // Set up now: nothing is asked.
+    toolsWork.running = 1;
+    toolsWork.begun = 7;
+    expect(await c.codeIntel(opening, q)).toMatchObject({ ok: false, reason: 'unavailable', message: expect.stringMatching(/set up/) });
+    expect(asked).toHaveLength(0);
+    // Done: asked, with the setup it follows, so the worker builds again after each.
+    toolsWork.running = 0;
+    expect(await c.codeIntel(opening, q)).toEqual(ok);
+    expect(asked.at(-1)!.project).toEqual({ dir, tools: 7 });
+    // Begun again while the question was being answered: what was read meanwhile is not given.
+    during = () => void toolsWork.begun++;
+    expect(await c.codeIntel(opening, q)).toMatchObject({ ok: false, reason: 'unavailable', message: expect.stringMatching(/set up/) });
+    during = null;
+    // The order is when the editor asked, counted before anything is checked.
+    const replies = await Promise.all([c.codeIntel(opening, { ...q, text: 'first' }), c.codeIntel(opening, { ...q, text: 'second' })]);
+    expect(replies).toEqual([ok, ok]);
+    const order = (text: string) => asked.find((a) => a.text === text)!.order!;
+    expect(order('second')).toBe(order('first') + 1);
+    // Stopped while the worker answers: the answer is not given.
+    during = () => void c.stopProjectChecks();
+    expect(await c.codeIntel(opening, q)).toMatchObject({ ok: false, reason: 'refused' });
   });
 
   it('lists, reads and saves the project’s own code in Developer mode, in the opening that asked, outside History', async () => {

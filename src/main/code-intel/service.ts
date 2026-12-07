@@ -5,17 +5,18 @@
  * files and installed packages' declarations as text, and nothing it installed is loaded. The TypeScript that answers is
  * the one passed in, SiteOrigin Builder's own, with its own standard library: a `plugins` list in the project's options
  * is dropped (only TypeScript's own server loads plugins, and this is not it), and so is `libReplacement`, which would
- * take the standard library from the project's packages instead. Files are read only inside the project, the folder its
- * packages are installed in, and the standard library's, and only plain files: a config naming anything else reads as
- * missing, and a pipe or device never holds the worker up.
+ * take the standard library from the project's packages instead. Files are read, and folders listed, only inside the
+ * project, the folder its packages are installed in, and the standard library's, wherever links lead: each path is
+ * compared as the disk resolves it, and a file is read from the very handle that was checked, so a config, an import or
+ * a link naming anything else reads as missing. Only plain files are read, so a pipe or device never holds the worker up.
  *
  * The project's graph is made again whenever what it is built from changes: the config and every file it extends,
  * `package.json`, and the installed packages, as npm and the app record them. Those are looked at before each question,
  * so a change made anywhere (the workspace, a package change, another code editor) is seen at the next one, with no
  * watcher to keep.
  */
-import { realpathSync, statSync } from 'node:fs';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { closeSync, constants, fstatSync, openSync, readdirSync, readSync, realpathSync, statSync } from 'node:fs';
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import type * as TS from 'typescript';
 import {
   MAX_COMPLETIONS,
@@ -36,6 +37,11 @@ export interface CodeIntelProject {
   dir: string;
   /** The folder its packages are installed in, when that is outside the project (runtime/project-tools.ts). */
   modules?: string;
+  /**
+   * Moves on whenever the app changes the project's packages (an install, a repair, setting them up from the app's
+   * store): the graph is made again for a new one, so packages linked into place without a lockfile changing are seen.
+   */
+  tools?: number;
 }
 
 /** The most diagnostics one answer holds. */
@@ -65,7 +71,42 @@ const GRAPH_FILES = [
 /** The project's own script files, for a project with no config: everything under src/ TypeScript reads. */
 const SCRIPT_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
 
-const slashes = (p: string) => p.replace(/\\/g, '/');
+/** A path with the separators TypeScript uses: only Windows writes them as backslashes, which elsewhere are part of a name. */
+const slashes = (p: string) => (sep === '\\' ? p.replace(/\\/g, '/') : p);
+
+/** A path as the disk resolves it (links followed, each name spelled as the disk spells it), or null when it is not there. */
+function canonical(p: string): string | null {
+  try {
+    return slashes(realpathSync.native(p));
+  } catch {
+    return null;
+  }
+}
+
+/** Text as TypeScript's own reader decodes it: UTF-8, or UTF-16 when the file says so with its byte order mark. */
+function decode(buf: Buffer): string {
+  if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
+    const swapped = Buffer.from(buf.subarray(2));
+    swapped.swap16();
+    return swapped.toString('utf16le');
+  }
+  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) return buf.subarray(2).toString('utf16le');
+  if (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) return buf.subarray(3).toString('utf8');
+  return buf.toString('utf8');
+}
+
+/** TypeScript's own matcher for a config's `include` and `exclude`, walking folders through the reader it is given. */
+type MatchFiles = (
+  path: string,
+  extensions: readonly string[] | undefined,
+  excludes: readonly string[] | undefined,
+  includes: readonly string[] | undefined,
+  useCaseSensitiveFileNames: boolean,
+  currentDirectory: string,
+  depth: number | undefined,
+  getFileSystemEntries: (path: string) => { files: readonly string[]; directories: readonly string[] },
+  realpath: (path: string) => string
+) => string[];
 
 /** A file's identity for the graph: changed, made, replaced or deleted, it reads otherwise. */
 function stamp(file: string): string {
@@ -111,10 +152,15 @@ export interface CodeIntelService {
  * The service, answering with `ts`. `libDir` is where TypeScript's standard library is, when it is not beside `ts`
  * itself (a packaged app keeps it among its resources, since the package's own copy is left out of the archive).
  */
-export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: () => number } = {}): CodeIntelService {
+export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: () => number; onBuild?: () => void } = {}): CodeIntelService {
   const now = opts.now ?? Date.now;
   const caseSensitive = ts.sys.useCaseSensitiveFileNames;
-  const fold = (p: string) => (caseSensitive ? p : p.toLowerCase());
+  // TypeScript's own `readDirectory` walks wherever a link leads before anything could look: its matcher is given a
+  // reader that never leaves the folders allowed. It is not part of TypeScript's declared API, so a TypeScript without it
+  // fails here, where the tests see it, rather than answering from a project it could not list.
+  const internal = (ts as unknown as { matchFiles?: MatchFiles }).matchFiles;
+  if (typeof internal !== 'function') throw new Error('This TypeScript cannot list a project’s files within its folder.');
+  const matchFiles: MatchFiles = internal;
   const registry = ts.createDocumentRegistry(caseSensitive);
   const libDir = slashes(opts.libDir ?? dirname(ts.getDefaultLibFilePath({})));
   const libFile = (o: TS.CompilerOptions) => `${libDir}/${ts.getDefaultLibFileName(o)}`;
@@ -125,42 +171,77 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
   const graphStamps = (files: string[]) => files.map(stamp).join('|');
 
   function build(project: CodeIntelProject, key: string): Graph {
-    // The folders files may be read from, each as given and as the disk resolves it: a project opened through a link,
-    // and packages reached through the project's view of them, are both read where they really are.
-    const real = (p: string) => {
+    // The folders files may be read from, as the disk resolves them: a project opened through a link, and packages
+    // reached through the project's view of them, are read where they really are, and every path is compared the same
+    // way, so neither a link nor another spelling of a name leads outside.
+    const roots = [project.dir, project.modules, libDir].flatMap((p) => (p ? [canonical(p)] : [])).filter((p): p is string => !!p);
+    const within = (real: string) => roots.some((r) => real === r || real.startsWith(r.endsWith('/') ? r : `${r}/`));
+    /** `p` as the disk resolves it, when that is inside the folders above. */
+    const inside = (p: string): string | null => {
+      const real = canonical(p);
+      return real !== null && within(real) ? real : null;
+    };
+    const kind = (p: string): 'file' | 'dir' | null => {
+      const real = inside(p);
+      if (!real) return null;
       try {
-        return slashes(realpathSync.native(p));
+        const st = statSync(real);
+        return st.isFile() ? (st.size <= MAX_READ_BYTES ? 'file' : null) : st.isDirectory() ? 'dir' : null;
       } catch {
-        return slashes(resolve(p));
+        return null;
       }
     };
-    const roots = [project.dir, project.modules, libDir]
-      .filter((p): p is string => !!p)
-      .flatMap((p) => [slashes(resolve(p)), real(p)])
-      .map(fold);
-    const inside = (p: string) => {
-      const f = fold(slashes(resolve(p)));
-      return roots.some((r) => f === r || f.startsWith(r.endsWith('/') ? r : `${r}/`));
-    };
-    /** A plain file inside the folders above, wherever links lead, and not too large to read. */
-    const readable = (p: string) => {
-      if (!inside(p)) return false;
+    /** A plain file's text, read from the handle that was checked: what is read is what was found inside. */
+    const readFile = (p: string): string | undefined => {
+      let fd: number | undefined;
       try {
-        const st = statSync(p);
-        return st.isFile() && st.size <= MAX_READ_BYTES && inside(realpathSync.native(p));
+        fd = openSync(p, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+        const st = fstatSync(fd);
+        if (!st.isFile() || st.size > MAX_READ_BYTES) return undefined;
+        const real = inside(p);
+        const at = real ? statSync(real) : null;
+        if (!at || at.dev !== st.dev || at.ino !== st.ino) return undefined;
+        const buf = Buffer.alloc(st.size);
+        let n = 0;
+        while (n < buf.length) {
+          const read = readSync(fd, buf, n, buf.length - n, n);
+          if (!read) break;
+          n += read;
+        }
+        return decode(buf.subarray(0, n));
       } catch {
-        return false;
+        return undefined;
+      } finally {
+        if (fd !== undefined) closeSync(fd);
       }
+    };
+    /** What a folder inside holds, leaving out whatever a link there leads outside to. */
+    const entries = (p: string) => {
+      const files: string[] = [];
+      const directories: string[] = [];
+      if (!inside(p)) return { files, directories };
+      let found: import('node:fs').Dirent[];
+      try {
+        found = readdirSync(p, { withFileTypes: true });
+      } catch {
+        return { files, directories };
+      }
+      for (const e of found) {
+        const k = e.isSymbolicLink() ? kind(join(p, e.name)) : e.isFile() ? 'file' : e.isDirectory() ? 'dir' : null;
+        if (k === 'file') files.push(e.name);
+        else if (k === 'dir') directories.push(e.name);
+      }
+      return { files: files.sort(), directories: directories.sort() };
     };
     const fsHost = {
       useCaseSensitiveFileNames: caseSensitive,
-      fileExists: (p: string) => readable(p),
-      readFile: (p: string) => (readable(p) ? ts.sys.readFile(p) : undefined),
-      directoryExists: (p: string) => inside(p) && ts.sys.directoryExists(p),
-      getDirectories: (p: string) => (inside(p) ? ts.sys.getDirectories(p) : []),
+      fileExists: (p: string) => kind(p) === 'file',
+      readFile,
+      directoryExists: (p: string) => kind(p) === 'dir',
+      getDirectories: (p: string) => entries(p).directories,
       readDirectory: (p: string, ext?: readonly string[], exclude?: readonly string[], include?: readonly string[], depth?: number) =>
-        inside(p) ? ts.sys.readDirectory(p, ext, exclude, include, depth).filter(readable) : [],
-      realpath: (p: string) => (inside(p) && ts.sys.realpath ? ts.sys.realpath(p) : p)
+        matchFiles(p, ext, exclude, include, caseSensitive, slashes(project.dir), depth, entries, (q) => inside(q) ?? q),
+      realpath: (p: string) => inside(p) ?? p
     };
 
     const dir = slashes(project.dir);
@@ -180,15 +261,18 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
       options = { ...parsed.options };
       listed = parsed.fileNames.map(slashes);
       rescan = () => parse().parsed.fileNames.map(slashes);
-      extended.push(...(source.extendedSourceFiles ?? []).map(slashes));
-      // A config the root one extends that is not there yet (SvelteKit writes its own when it first runs) is looked at
-      // too, so the graph is made again once it is. One in a package is seen through the packages' records above.
-      const raw = (ts.parseConfigFileTextToJson(config, fsHost.readFile(config) ?? '').config ?? {}) as { extends?: unknown };
-      for (const e of [raw.extends].flat())
-        if (typeof e === 'string' && (e.startsWith('.') || isAbsolute(e))) {
-          const at = slashes(resolve(dir, e));
-          extended.push(at, `${at}.json`);
-        }
+      const chain = [config, ...(source.extendedSourceFiles ?? []).map(slashes)];
+      extended.push(...chain.slice(1));
+      // A config that one in the chain extends but that is not there yet (SvelteKit writes its own when it first runs) is
+      // looked at too, so the graph is made again once it is. One in a package is seen through the packages' records.
+      for (const file of chain) {
+        const raw = (ts.parseConfigFileTextToJson(file, readFile(file) ?? '').config ?? {}) as { extends?: unknown };
+        for (const e of [raw.extends].flat())
+          if (typeof e === 'string' && (e.startsWith('.') || isAbsolute(e))) {
+            const at = slashes(resolve(dirname(file), e));
+            extended.push(at, `${at}.json`);
+          }
+      }
       // Options a config leaves to TypeScript's defaults, or to a file it extends that could not be read, are a module
       // project's: what SvelteKit's own config sets.
       if (options.module === undefined && options.moduleResolution === undefined) {
@@ -257,10 +341,13 @@ export function createCodeIntelService(ts: Ts, opts: { libDir?: string; now?: ()
 
   /** The graph for `project`, made again when the project or what it is built from has changed. */
   function graphFor(project: CodeIntelProject): Graph {
-    const key = `${project.dir}\0${project.modules ?? ''}`;
+    const key = `${project.dir}\0${project.modules ?? ''}\0${project.tools ?? ''}`;
     if (graph && (graph.key !== key || graphStamps(graph.stampFiles) !== graph.stamps)) drop();
-    if (!graph) graph = build(project, key);
-    else if (now() - graph.scannedAt >= RESCAN_MS) {
+    if (!graph) {
+      // Building takes a while: whoever is waiting is told first.
+      opts.onBuild?.();
+      graph = build(project, key);
+    } else if (now() - graph.scannedAt >= RESCAN_MS) {
       // A file made or removed since: the list is read again, and the language service sees the new list.
       graph.roots = graph.rescan();
       graph.scannedAt = now();

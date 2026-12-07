@@ -71,6 +71,8 @@ export class CodeWorkspace {
    * project taken over, the editor gone): a save or a hand-off begun before then does nothing.
    */
   codeEpoch = 0;
+  /** Code intelligence questions asked so far, numbered in the order the editor asked them. */
+  private codeIntelAsked = 0;
 
   // -------------------------------------------------------------------------
   // Code workspace (#1483)
@@ -500,6 +502,9 @@ export class CodeWorkspace {
    * disk, with the editor's text of the file asked about in place of the saved one.
    */
   async codeIntel(opening: unknown, query: unknown): Promise<CodeIntelReply> {
+    // When the editor asked, among its questions: checking one can take longer than checking the next, and the newer
+    // question of a kind about a file is the one answered whichever is checked first (client.ts).
+    const order = ++this.codeIntelAsked;
     const problem = codeIntelQueryProblem(query);
     if (problem) return { ok: false, reason: 'refused', message: problem };
     const client = this.context.codeIntelClient;
@@ -520,19 +525,30 @@ export class CodeWorkspace {
       message: 'The project was closed, so its code can’t be reached from here.'
     };
     if (gone()) return closed;
+    // While the app is changing the project's packages, what is installed is half one thing and half another: nothing is
+    // asked until it is done, and an answer read while it started is not given. Each change moves the graph on (tools).
+    const settingUp: CodeIntelReply = {
+      ok: false,
+      reason: 'unavailable',
+      message: 'Code intelligence waits while the website tools are being set up.'
+    };
+    const begun = this.context.toolsWork.begun;
+    if (this.context.toolsWork.running > 0) return settingUp;
     // Packages kept outside the project are read where they are (runtime/project-tools.ts).
     const tools = toolsLocation(s.dir);
     const reply = await client.ask(
       opening as string,
-      { dir: s.dir, ...(tools.placement === 'external' ? { modules: tools.modules } : {}) },
+      { dir: s.dir, ...(tools.placement === 'external' ? { modules: tools.modules } : {}), tools: begun },
       {
         kind: q.kind,
         file: q.file,
         ...(q.text !== undefined ? { text: q.text } : {}),
         ...(q.kind !== 'diagnostics' ? { offset: q.offset } : {})
-      }
+      },
+      order
     );
-    return gone() ? closed : reply;
+    if (gone()) return closed;
+    return this.context.toolsWork.begun !== begun ? settingUp : reply;
   }
 
   /** What the preview's server logged after line `since`, secrets masked, for the workspace's Preview log. */

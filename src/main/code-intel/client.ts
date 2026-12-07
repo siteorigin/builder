@@ -6,8 +6,10 @@
  * The worker starts with the first question and ends once it has had nothing to do for a while, or when the code
  * workspace stops (the project closing or switching, Developer mode turned off, the editor gone). Questions wait their
  * turn, a person's (completions, hover, signature help) ahead of the background check (diagnostics), and a newer
- * question of the same kind about the same file takes the place of one still waiting. Nothing is ever thrown: a question
- * the worker cannot answer in time, or one asked as it fails, is answered `unavailable`, and the worker is ended. A
+ * question of the same kind about the same file takes the place of one still waiting (newer as the editor asked them,
+ * whatever order they arrive in). Nothing is ever thrown: a question the worker cannot answer in time, or one asked as it
+ * fails, is answered `unavailable`, and the worker is ended. Building the project's graph gets a new worker's time,
+ * whenever it happens (a changed config or package makes it again). A
  * worker that keeps failing (crashing or timing out several times within a minute) is not started again for that
  * opening of the project: the editor carries on without code intelligence until the project is opened again.
  */
@@ -30,9 +32,10 @@ export interface CodeIntelClient {
   /**
    * Ask `query` about a file of `project`, in the opening `opening` of it (the code workspace's key for one opening of
    * a project). A question in another opening than the last ends the worker and forgets the last opening's failures.
-   * Never rejects.
+   * `order` is when the editor asked, among the opening's questions (by default, when it arrives here): a question older
+   * than one already asked of the same kind about the same file is superseded by it. Never rejects.
    */
-  ask(opening: string, project: CodeIntelProject, query: CodeIntelQuery): Promise<CodeIntelReply>;
+  ask(opening: string, project: CodeIntelProject, query: CodeIntelQuery, order?: number): Promise<CodeIntelReply>;
   /** End the worker, answering every question in flight or waiting `unavailable`. The opening's failures are kept. */
   stop(): void;
 }
@@ -72,6 +75,7 @@ const UNAVAILABLE = {
 } as const;
 
 const unavailable = (message: string): CodeIntelReply => ({ ok: false, reason: 'unavailable', message });
+const superseded: CodeIntelReply = { ok: false, reason: 'superseded', message: 'A newer question took this one’s place.' };
 
 interface Waiting {
   /** The kind and file: a newer question with the same key takes this one's place. */
@@ -109,6 +113,9 @@ export function createCodeIntelClient(spawn: () => CodeIntelWorkerHandle, opts: 
   const queue: Waiting[] = [];
   let idle: ReturnType<typeof setTimeout> | null = null;
   let nextId = 0;
+  /** The newest question asked of each kind about each file, in this opening: an older one arriving later is stale. */
+  const newest = new Map<string, number>();
+  let arrived = 0;
 
   const clearIdle = () => {
     if (idle) clearTimeout(idle);
@@ -172,6 +179,14 @@ export function createCodeIntelClient(spawn: () => CodeIntelWorkerHandle, opts: 
       // Only the answer to the question asked of this worker now: one from a worker since ended, or to a question
       // since given up on, belongs to nothing.
       if (worker !== w || !current || current.worker !== w || m.id !== current.id) return;
+      if ('building' in m) {
+        // The graph is being built for it (a changed config or package, or the worker's first): it gets the time a new
+        // worker's first question does, from now.
+        const c = current;
+        clearTimeout(c.timer);
+        c.timer = setTimeout(() => failed(w, UNAVAILABLE.slow), coldMs);
+        return;
+      }
       w.warm = true;
       // A question the language service could not answer is answered so: the worker itself is well.
       settleCurrent(m.ok ? { ok: true, answer: m.answer } : unavailable(UNAVAILABLE.failed));
@@ -181,13 +196,19 @@ export function createCodeIntelClient(spawn: () => CodeIntelWorkerHandle, opts: 
       if (worker !== w) return;
       // Ended between questions (by the system, say): only a worker lost while answering counts as failing.
       if (current?.worker === w) failed(w, UNAVAILABLE.crashed);
-      else worker = null;
+      else {
+        worker = null;
+        clearIdle();
+      }
     });
     // Unhandled, an 'error' event would be thrown in the main process.
     handle.on('error', () => {
       if (worker !== w) return;
       if (current?.worker === w) failed(w, UNAVAILABLE.crashed);
-      else end(w);
+      else {
+        end(w);
+        clearIdle();
+      }
     });
     return w;
   };
@@ -237,33 +258,42 @@ export function createCodeIntelClient(spawn: () => CodeIntelWorkerHandle, opts: 
   }
 
   return {
-    ask(at, project, query) {
+    ask(at, project, query, order) {
       if (at !== opening) {
         // Another opening: what the last one asked, and how often its worker failed, are nothing to this one.
         stop();
         opening = at;
         failures = [];
         tripped = false;
+        newest.clear();
+        arrived = 0;
       }
       if (tripped) return Promise.resolve(unavailable(UNAVAILABLE.tripped));
+      const key = `${query.kind}\0${query.file}`;
+      const when = order ?? ++arrived;
+      // A question the editor asked before one already here is out of date before it is asked.
+      if (when < (newest.get(key) ?? -Infinity)) return Promise.resolve(superseded);
+      newest.set(key, when);
+      const interactive = INTERACTIVE_KINDS.has(query.kind);
       return new Promise<CodeIntelReply>((resolve) => {
-        const key = `${query.kind}\0${query.file}`;
         const stale = queue.findIndex((w) => w.key === key);
         if (stale !== -1) {
           const [old] = queue.splice(stale, 1);
           clearTimeout(old.expiry);
-          old.resolve({ ok: false, reason: 'superseded', message: 'A newer question took this one’s place.' });
+          old.resolve(superseded);
         }
         if (queue.length >= maxQueued) {
-          // The oldest background question gives way first, then the oldest of a person's.
+          // The oldest background question gives way first, then the oldest of a person's; a background question never
+          // pushes out a person's, so it is the one turned away when only theirs are waiting.
           const background = queue.findIndex((w) => !w.interactive);
+          if (background === -1 && !interactive) return resolve(unavailable(UNAVAILABLE.busy));
           const [old] = queue.splice(background === -1 ? 0 : background, 1);
           clearTimeout(old.expiry);
           old.resolve(unavailable(UNAVAILABLE.busy));
         }
         const waiting: Waiting = {
           key,
-          interactive: INTERACTIVE_KINDS.has(query.kind),
+          interactive,
           project,
           query,
           resolve,

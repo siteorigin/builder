@@ -209,4 +209,78 @@ describe('code intelligence service', () => {
     expect(codes("export const n: number = 'one';\n")).toEqual([2322]);
     expect(codes()).toEqual([]);
   });
+
+  it('builds the graph again once a config further down the extends chain is written', () => {
+    write('tsconfig.json', JSON.stringify({ extends: './base.json', compilerOptions: { strict: false }, include: ['src/**/*'] }));
+    write('base.json', JSON.stringify({ extends: './later' }));
+    write('src/lib/x.ts', 'export function f(a) { return a; }\n');
+    const svc = createCodeIntelService(ts);
+    const codes = () => {
+      const d = svc.answer({ dir }, { kind: 'diagnostics', file: 'src/lib/x.ts' });
+      return d.kind === 'diagnostics' ? d.diagnostics.map((x) => x.code) : [];
+    };
+    expect(codes()).not.toContain(7006);
+    write('later.json', JSON.stringify({ compilerOptions: { noImplicitAny: true } }));
+    expect(codes()).toContain(7006);
+  });
+
+  it('builds the graph again when the app has changed the packages, and says so before it does', () => {
+    write('tsconfig.json', TSCONFIG);
+    write('src/lib/y.ts', "import { thing } from 'linked';\nexport const y: number = thing;\n");
+    let builds = 0;
+    const svc = createCodeIntelService(ts, { onBuild: () => builds++ });
+    const codes = (tools: number) => {
+      const d = svc.answer({ dir, tools }, { kind: 'diagnostics', file: 'src/lib/y.ts' });
+      return d.kind === 'diagnostics' ? d.diagnostics.map((x) => x.code) : [];
+    };
+    expect(codes(1)).toEqual([2307]);
+    expect(builds).toBe(1);
+    // A package linked into place by the app, with no lockfile of npm's changing: the same tools see nothing new.
+    write('node_modules/linked/package.json', JSON.stringify({ name: 'linked', version: '1.0.0', types: 'index.d.ts' }));
+    write('node_modules/linked/index.d.ts', 'export declare const thing: string;\n');
+    expect(codes(1)).toEqual([2307]);
+    expect(builds).toBe(1);
+    // The app's change moved them on.
+    expect(codes(2)).toEqual([2322]);
+    expect(builds).toBe(2);
+  });
+
+  it('lists nothing a link inside the project leads outside to', () => {
+    const outside = mkdtempSync(join(tmpdir(), 'so-code-intel-linked-'));
+    try {
+      writeFileSync(join(outside, 'globals.d.ts'), 'declare function fromOutside(): void;\n');
+      write('tsconfig.json', TSCONFIG);
+      mkdirSync(join(dir, 'src'), { recursive: true });
+      symlinkSync(outside, join(dir, 'src', 'linked'), 'dir');
+      write('src/lib/main.ts', 'fromOutside();\n');
+      const svc = createCodeIntelService(ts);
+      const d = svc.answer({ dir }, { kind: 'diagnostics', file: 'src/lib/main.ts' });
+      expect(d.kind === 'diagnostics' && d.diagnostics.map((x) => x.code)).toEqual([2304]);
+      // Nor is the folder offered as a place to import from.
+      const text = "import {} from './../';\n";
+      const c = svc.answer({ dir }, { kind: 'completions', file: 'src/lib/main.ts', text, offset: text.indexOf("'") + 6 });
+      expect(c.kind === 'completions' && c.completions?.entries.map((e) => e.name)).not.toContain('linked');
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('takes a backslash in a name as part of the name, not a folder', () => {
+    // A folder beside the project whose name is the project's and a backslash: on this system it is a sibling, outside,
+    // and a link inside the project to a file there reads as missing.
+    const sibling = `${dir}\\evil`;
+    mkdirSync(sibling);
+    try {
+      writeFileSync(join(sibling, 'globals.d.ts'), 'declare function fromSibling(): void;\n');
+      write('tsconfig.json', TSCONFIG);
+      mkdirSync(join(dir, 'src'), { recursive: true });
+      symlinkSync(join(sibling, 'globals.d.ts'), join(dir, 'src', 'globals.d.ts'));
+      write('src/lib/main.ts', 'fromSibling();\n');
+      const svc = createCodeIntelService(ts);
+      const d = svc.answer({ dir }, { kind: 'diagnostics', file: 'src/lib/main.ts' });
+      expect(d.kind === 'diagnostics' && d.diagnostics.map((x) => x.code)).toEqual([2304]);
+    } finally {
+      rmSync(sibling, { recursive: true, force: true });
+    }
+  });
 });
