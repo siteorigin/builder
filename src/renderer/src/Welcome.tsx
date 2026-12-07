@@ -17,7 +17,6 @@ import {
   Folder,
   FolderOpen,
   FolderX,
-  Import,
   Moon,
   PanelsTopLeft,
   Pin,
@@ -48,14 +47,15 @@ import { useRecentPicture } from './lib/recent-picture';
 import starterRoom from './assets/starter-room.webp';
 import './Welcome.css';
 import { prefetchKeptPage, releaseKeptPage } from './lib/kept-page';
-import { WORDPRESS_SOURCE_KINDS, WORDPRESS_SOURCE_WHERE } from '@shared/wordpress-sources';
+import { WORDPRESS_SOURCE_KINDS, WORDPRESS_SOURCE_SHORT, WORDPRESS_SOURCE_WHERE } from '@shared/wordpress-sources';
+import { SourceMark } from './components/SourceMark';
 import { droppedProject, isFileDrag } from './lib/welcome-drop';
 import { Tooltip } from './components/Tooltip';
 
 export function BrandMark() {
   return (
     <div className="brand-mark" aria-hidden="true">
-      <AppMark size={48} />
+      <AppMark size={24} />
     </div>
   );
 }
@@ -121,11 +121,12 @@ const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** macOS's picker takes a folder or a file; Windows and Linux pickers take one or the other. */
 const pickerTakesFolders = api.platform === 'darwin';
-/** The File menu's accelerators for the two actions (src/main/index.ts), shown beside them. */
+/** The menu accelerators of the rail's actions (src/main/app-menu.ts), shown beside them. */
 const mac = api.platform === 'darwin';
 const keys = {
   newProject: { label: mac ? '⇧⌘N' : 'Ctrl+Shift+N', aria: mac ? 'Shift+Meta+N' : 'Control+Shift+N' },
-  open: { label: mac ? '⌘O' : 'Ctrl+O', aria: mac ? 'Meta+O' : 'Control+O' }
+  open: { label: mac ? '⌘O' : 'Ctrl+O', aria: mac ? 'Meta+O' : 'Control+O' },
+  settings: { label: mac ? '⌘,' : 'Ctrl+,', aria: mac ? 'Meta+,' : 'Control+,' }
 };
 /** Spelled-out keys (Windows and Linux) are set untracked so they share the title's line (Welcome.css). */
 const keyWords = mac ? undefined : 'words';
@@ -804,145 +805,138 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   return (
     <div className="welcome" hidden={covered || undefined} onDragEnter={dragInto} onDragOver={dragInto} onDragLeave={dragOut} onDrop={drop}>
       <aside className="welcome-side drag">
+        {/* The app's name, set the way a window's title is: a small mark and the name, no pitch. On first run the main
+            pane says what the app is for. */}
         <div className="brand">
           <BrandMark />
-          <div>
-            <h1>
-              SiteOrigin <span>Builder</span>
-            </h1>
-            <p>Websites you own, built visually</p>
-          </div>
+          <h1>SiteOrigin Builder</h1>
         </div>
-        <div className="welcome-actions no-drag">
-          {/* With recent projects this is the screen's one primary action; on first run the main pane's button is. */}
-          <button
-            className={`action-card welcome-action${recents?.length ? ' primary' : ' secondary'}`}
-            disabled={!!opening}
-            aria-keyshortcuts={keys.newProject.aria}
-            onClick={() => {
-              perfMark('newProject.requested', { from: 'welcome' });
-              setCreating({});
-            }}
-          >
-            <span className="ico">
-              <Plus size={18} />
-            </span>
-            <span className="grow">
-              <span className="title">
-                <strong>New project…</strong>
-                <kbd className="kbd" aria-hidden="true" data-keys={keyWords}>
-                  {keys.newProject.label}
-                </kbd>
-              </span>
-              <span>Start from a ready-made site</span>
-            </span>
-          </button>
-          {/* A new project from a WordPress site's export (#3698), opening on its import review. */}
-          <button
-            className="action-card welcome-action secondary"
-            disabled={!!opening}
-            aria-busy={opening === WORDPRESS_CHOOSER || undefined}
-            onClick={() => void startFromWordPress()}
-          >
-            <span className="ico">{opening === WORDPRESS_CHOOSER ? <Spinner decorative /> : <Import size={18} />}</span>
-            <span className="grow">
-              <strong>Start from a WordPress site…</strong>
-              <span>Bring its posts and pages into a new project</span>
-              <span>
-                From {WORDPRESS_SOURCE_KINDS}. {WORDPRESS_SOURCE_WHERE}
-              </span>
-            </span>
-          </button>
-          {/* One project opens at a time: a second open while one is on its way would not close the first. */}
-          <button
-            className="action-card welcome-action secondary"
-            disabled={!!opening}
-            aria-busy={opening === 'dialog' || undefined}
-            aria-keyshortcuts={keys.open.aria}
-            onClick={() => void open()}
-          >
-            <span className="ico">{opening === 'dialog' ? <Spinner decorative /> : <FolderOpen size={18} />}</span>
-            <span className="grow">
-              <span className="title">
-                <strong>Open project…</strong>
+        <div className="welcome-rail-body">
+          <div className="welcome-actions no-drag">
+            {/* With recent projects this is the screen's one primary action; on first run the main pane's button is. */}
+            <button
+              className={`welcome-action${recents?.length ? ' primary' : ''}`}
+              disabled={!!opening}
+              aria-keyshortcuts={keys.newProject.aria}
+              onClick={() => {
+                perfMark('newProject.requested', { from: 'welcome' });
+                setCreating({});
+              }}
+            >
+              <Plus className="ico" aria-hidden="true" />
+              <span className="label">New project…</span>
+              <kbd className="kbd" aria-hidden="true" data-keys={keyWords}>
+                {keys.newProject.label}
+              </kbd>
+            </button>
+            {/* One project opens at a time: a second open while one is on its way would not close the first. */}
+            <button
+              className="welcome-action"
+              disabled={!!opening}
+              aria-busy={opening === 'dialog' || undefined}
+              aria-keyshortcuts={keys.open.aria}
+              onClick={() => void open()}
+            >
+              {opening === 'dialog' ? <Spinner decorative /> : <FolderOpen className="ico" aria-hidden="true" />}
+              <span className="label">Open project…</span>
+              {opening === 'dialog' ? (
+                <span className="busy">Opening…</span>
+              ) : (
                 <kbd className="kbd" aria-hidden="true" data-keys={keyWords}>
                   {keys.open.label}
                 </kbd>
-              </span>
-              <span>
-                {opening === 'dialog' ? 'Opening…' : pickerTakesFolders ? 'A project folder or ZIP file' : 'A project file or ZIP file'}
-              </span>
-            </span>
-          </button>
-          {/* Windows and Linux pickers take files or folders, not both: a project folder has its own. */}
-          {!pickerTakesFolders && (
+              )}
+            </button>
+            {/* Windows and Linux pickers take files or folders, not both: a project folder has its own. */}
+            {!pickerTakesFolders && (
+              <button
+                className="welcome-action"
+                disabled={!!opening}
+                aria-busy={opening === 'folder-dialog' || undefined}
+                onClick={() => void open(undefined, { folder: true })}
+              >
+                {opening === 'folder-dialog' ? <Spinner decorative /> : <Folder className="ico" aria-hidden="true" />}
+                <span className="label">Open project folder…</span>
+                {opening === 'folder-dialog' && <span className="busy">Opening…</span>}
+              </button>
+            )}
+            {/* Another computer's project, edited with its host over a live session (#766): nothing is opened here. */}
+            <button className="welcome-action join-live-action" disabled={!!opening} onClick={() => setState({ joinOpen: true })}>
+              <Users className="ico" aria-hidden="true" />
+              <span className="label">Join live session…</span>
+            </button>
+          </div>
+          {/* Sites brought in from another platform, each a new project opening on its import review (#3698). WordPress is
+              the first; the kinds of file it takes are said on the row, and in full (with where to get one) in its
+              tooltip, its description and the chooser (#4201). */}
+          <section className="welcome-import no-drag" aria-labelledby="welcome-import-title">
+            <h2 id="welcome-import-title" className="welcome-rail-title">
+              Import
+            </h2>
+            <Tooltip state={`Starts a project from ${WORDPRESS_SOURCE_KINDS}. ${WORDPRESS_SOURCE_WHERE}`} side="right" offset={18}>
+              <button
+                className="welcome-action two-line"
+                disabled={!!opening}
+                aria-busy={opening === WORDPRESS_CHOOSER || undefined}
+                onClick={() => void startFromWordPress()}
+              >
+                {opening === WORDPRESS_CHOOSER ? <Spinner decorative /> : <SourceMark source="wordpress" className="ico" />}
+                <span className="label">
+                  WordPress site…
+                  <span className="sub">{opening === WORDPRESS_CHOOSER ? 'Choosing a file…' : WORDPRESS_SOURCE_SHORT}</span>
+                </span>
+              </button>
+            </Tooltip>
+          </section>
+          {devThemeDirs.length > 0 && (
+            // Development theme folders named at launch (#3781): plainly said, so no project is taken for one on the shipped themes.
             <button
-              className="action-card welcome-action secondary"
+              type="button"
+              className="welcome-dev-themes no-drag"
               disabled={!!opening}
-              aria-busy={opening === 'folder-dialog' || undefined}
-              onClick={() => void open(undefined, { folder: true })}
+              onClick={() => setState({ modal: { kind: 'settings', tab: 'themes' } })}
             >
-              <span className="ico">{opening === 'folder-dialog' ? <Spinner decorative /> : <Folder size={18} />}</span>
-              <span className="grow">
-                <strong>Open project folder…</strong>
-                <span>{opening === 'folder-dialog' ? 'Opening…' : 'The folder a project is in'}</span>
+              <Wrench className="welcome-packs-icon" aria-hidden="true" />
+              <span>
+                <strong>Development themes</strong> are read from {devThemeDirs.join(', ')}. A release there takes the place of the theme
+                that comes with SiteOrigin Builder under its ID.
               </span>
             </button>
           )}
-          {/* Another computer's project, edited with its host over a live session (#766): nothing is opened here. */}
-          <button
-            className="action-card welcome-action secondary join-live-action"
-            disabled={!!opening}
-            onClick={() => setState({ joinOpen: true })}
-          >
-            <span className="ico">
-              <Users size={18} />
-            </span>
-            <span className="grow">
-              <strong>Join live session…</strong>
-              <span>Edit with an invite link</span>
-            </span>
-          </button>
+          {refusedPacks.length > 0 && (
+            <Disclosure
+              className="welcome-packs no-drag"
+              summary={
+                <>
+                  <CircleAlert className="welcome-packs-icon" aria-hidden="true" />
+                  {refusedPacks.length === 1 ? '1 theme pack' : `${refusedPacks.length} theme packs`} could not be loaded
+                </>
+              }
+            >
+              <ul>
+                {refusedPacks.map((r) => (
+                  <li key={r.dir}>
+                    <strong>{r.packId ?? r.dir.split(/[\\/]/).pop()}</strong>
+                    {r.dev && ` (development release in ${r.dir})`}: {r.reason}
+                  </li>
+                ))}
+              </ul>
+            </Disclosure>
+          )}
         </div>
-        <div className="spacer" />
-        {devThemeDirs.length > 0 && (
-          // Development theme folders named at launch (#3781): plainly said, so no project is taken for one on the shipped themes.
-          <button
-            type="button"
-            className="welcome-dev-themes no-drag"
-            disabled={!!opening}
-            onClick={() => setState({ modal: { kind: 'settings', tab: 'themes' } })}
-          >
-            <Wrench className="welcome-packs-icon" aria-hidden="true" />
-            <span>
-              <strong>Development themes</strong> are read from {devThemeDirs.join(', ')}. A release there takes the place of the theme that
-              comes with SiteOrigin Builder under its ID.
-            </span>
-          </button>
-        )}
-        {refusedPacks.length > 0 && (
-          <Disclosure
-            className="welcome-packs no-drag"
-            summary={
-              <>
-                <CircleAlert className="welcome-packs-icon" aria-hidden="true" />
-                {refusedPacks.length === 1 ? '1 theme pack' : `${refusedPacks.length} theme packs`} could not be loaded
-              </>
-            }
-          >
-            <ul>
-              {refusedPacks.map((r) => (
-                <li key={r.dir}>
-                  <strong>{r.packId ?? r.dir.split(/[\\/]/).pop()}</strong>
-                  {r.dev && ` (development release in ${r.dir})`}: {r.reason}
-                </li>
-              ))}
-            </ul>
-          </Disclosure>
-        )}
+        {/* Outside the part that scrolls, so Settings stays in its place however much the notices above it say. */}
         <footer className="welcome-foot no-drag">
-          <button className="btn btn-ghost" disabled={!!opening} onClick={() => setState({ modal: { kind: 'settings' } })}>
-            <Settings /> App settings
+          <button
+            className="welcome-action"
+            disabled={!!opening}
+            aria-keyshortcuts={keys.settings.aria}
+            onClick={() => setState({ modal: { kind: 'settings' } })}
+          >
+            <Settings className="ico" aria-hidden="true" />
+            <span className="label">App settings</span>
+            <kbd className="kbd" aria-hidden="true" data-keys={keyWords}>
+              {keys.settings.label}
+            </kbd>
           </button>
           <p>Free and open source, from the makers of SiteOrigin Page Builder.</p>
         </footer>

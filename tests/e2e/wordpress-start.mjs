@@ -16,7 +16,7 @@ const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 const wp = join(WORK, 'wordpress');
 cpSync(join(FIXTURES, 'wordpress'), wp, { recursive: true });
 const wxr = join(wp, 'export.xml');
-const entry = win.locator('.welcome-action', { hasText: 'Start from a WordPress site' });
+const entry = win.locator('.welcome-action', { hasText: 'WordPress site' });
 const form = win.getByRole('dialog', { name: 'New project from WordPress' });
 const review = win.locator('.modal').filter({ has: win.getByRole('heading', { name: /^Import 3 posts and 1 page$/ }) });
 

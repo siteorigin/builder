@@ -162,7 +162,7 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
     expect(errors).toEqual([]);
   });
 
-  const entry = () => page.getByRole('button', { name: /Start from a WordPress site/ });
+  const entry = () => page.getByRole('button', { name: /WordPress site/ });
   const calls = (name: string) =>
     page.evaluate((n) => (globalThis as unknown as Dom).calls.filter((c) => Array.isArray(c) && c[0] === n), name);
   const answer = (name: string, r: unknown) =>
@@ -208,11 +208,15 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
   });
 
   it('names the kinds of file and where to get one before anything is chosen, and starts from the File menu (#4201)', async () => {
+    // The rail's row names the kinds in a line; its description (said by a screen reader, shown in its tooltip on
+    // hover and keyboard focus) names them in full and where to get one.
     const text = (await entry().innerText()).replace(/\s+/g, ' ');
-    expect(text).toContain('database dump (.sql or .sql.gz)');
-    expect(text).toContain('Duplicator');
-    expect(text).toContain('All-in-One WP Migration');
-    expect(text).toContain('Tools → Export');
+    expect(text).toContain('Export, database dump or backup');
+    const described = (await entry().getAttribute('aria-description')) ?? '';
+    expect(described).toContain('database dump (.sql or .sql.gz)');
+    expect(described).toContain('Duplicator');
+    expect(described).toContain('All-in-One WP Migration');
+    expect(described).toContain('Tools → Export');
     expect(await calls('chooseWordPress')).toHaveLength(0);
     await page.evaluate(() =>
       (globalThis as unknown as { dispatchEvent: (e: unknown) => void }).dispatchEvent(

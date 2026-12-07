@@ -5,6 +5,8 @@
 
 /** The kinds of file, as a name. */
 export const WORDPRESS_SOURCE_NAME = 'A WordPress export, database dump or backup';
+/** The kinds of file, as few words as a row under its name has room for (Welcome's Import). */
+export const WORDPRESS_SOURCE_SHORT = 'Export, database dump or backup';
 /** The kinds of file, in a sentence's middle. */
 export const WORDPRESS_SOURCE_KINDS =
   'a WordPress export, a database dump (.sql or .sql.gz), or a Duplicator (.zip or .daf) or All-in-One WP Migration (.wpress) backup';
