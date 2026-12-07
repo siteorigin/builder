@@ -1439,3 +1439,25 @@ describe('undoing one history entry', () => {
     await s.close();
   });
 });
+
+it("undoes a language's own header, links led on and all, in one step (#4162)", async () => {
+  const start = createStarterState('business', 'Persist', false);
+  const about = Object.values(start.pages).find((p) => p.title === 'About')!.id;
+  const { s } = await make(start);
+  const made = await s.apply(
+    { operations: [{ type: 'page.duplicate', pageId: about, title: 'Sobre nosotros' }] },
+    { label: 'Add', source: 'user' }
+  );
+  const es = (made.results![0] as { pageId: string }).pageId;
+  await s.apply(
+    { operations: [{ type: 'page.update', pageId: es, language: 'es', linkTranslationTo: about }] },
+    { label: 'Link', source: 'user' }
+  );
+  const before = structuredClone(s.state.site.shell);
+  const res = await s.apply({ operations: [{ type: 'shell.localize', part: 'header', language: 'es' }] }, { label: 'Own', source: 'user' });
+  expect(res.error).toBeUndefined();
+  expect(JSON.stringify(s.state.site.shell.header)).toContain(es);
+  expect(JSON.stringify(s.state.site.shell.header)).toContain('"label":"Sobre nosotros"');
+  await s.undo();
+  expect(s.state.site.shell).toEqual(before);
+});

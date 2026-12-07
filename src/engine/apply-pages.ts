@@ -52,6 +52,7 @@ import { remapSamplePrices } from './sample-prices';
 import { clone, freshListIds } from './install';
 import { normalizeItem, normalizeScalar } from './values';
 import { addPageLayout, contentPack } from './theme-content';
+import { translateShellLinks } from './shell-translate';
 import type { ApplyContext, OpResult } from './apply-types';
 import {
   autoRoute,
@@ -476,9 +477,11 @@ export function leaveTranslations(state: ProjectState, page: PageDoc) {
 
 /**
  * Give a shared part a version of its own for a language (src/shared/shell-languages.ts): a copy of the top-level nodes
- * that language's pages show now, marked with it. The copy keeps their anchors, as no page shows both.
+ * that language's pages show now, marked with it. The copy keeps their anchors, as no page shows both, and its page
+ * links lead to the language's own versions of those pages (shell-translate.ts). `idsOf` gives the element IDs a page
+ * renders.
  */
-export function shellLocalize(state: ProjectState, op: Op<'shell.localize'>): OpResult {
+export function shellLocalize(state: ProjectState, op: Op<'shell.localize'>, idsOf: (pageId: string) => ReadonlySet<string>): OpResult {
   const tree = state.site.shell[op.part];
   const language = shellLanguageMark(op.language);
   if (!isShellLanguageMark(language)) fail(LANGUAGE_CODE_ERROR);
@@ -507,6 +510,7 @@ export function shellLocalize(state: ProjectState, op: Op<'shell.localize'>): Op
     return copy;
   });
   tree.rootIds.push(...nodeIds);
+  translateShellLinks(tree, { kind: 'shell', id: op.part }, copies.values(), { state, language, idsOf, listsPlaced: remapListIds });
   return { nodeIds, copies: Object.fromEntries(copies) };
 }
 
@@ -590,15 +594,20 @@ export function copySubtree(
       if (def) {
         const before = n.props;
         n.props = freshListIds(def.properties, n.props);
-        remapItemStyles(n, before);
-        remapDetailKeeps(n, before);
-        remapChoiceSources(n, before);
-        remapSamplePrices(n, before);
+        remapListIds(n, before);
       }
     }
     to.nodes[nid] = n;
   }
   return idMap.get(nodeId)!;
+}
+
+/** What a placement keeps by list item ID follows its items from `before`'s IDs to the ones they have now. */
+function remapListIds(n: InstanceNode, before: Record<string, unknown>) {
+  remapItemStyles(n, before);
+  remapDetailKeeps(n, before);
+  remapChoiceSources(n, before);
+  remapSamplePrices(n, before);
 }
 
 /**
