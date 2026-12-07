@@ -1874,7 +1874,7 @@ export function LayersPanel() {
           <div className="layers-picked" role="group" aria-label="Layers selected together">
             {/* "selected" gives way first in a narrow sidebar; the count never truncates. */}
             <span className="layers-picked-count grow">
-              {groupCount(picked)}
+              <span className="layers-picked-noun">{groupCount(picked)}</span>
               <span className="layers-picked-word"> selected</span>
             </span>
             {structure && (

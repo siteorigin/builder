@@ -628,21 +628,18 @@
     font-weight: 600;
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
   }
+  /* One line tall with the overflow clipped: when "selected" doesn't fit beside Actions it wraps to a second line
+     and is clipped (still read out), so the count and its noun stay whole at any width and any digit count. */
   .layers-picked-count {
     min-width: 0;
-    white-space: nowrap;
+    height: 20px;
+    line-height: 20px;
     overflow: hidden;
-    text-overflow: ellipsis;
   }
-  /* Too narrow for "3 sections selected" beside Actions: "selected" goes (still read out), the count stays whole. */
-  @container picked (max-width: 210px) {
-    .layers-picked-word {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip: rect(0 0 0 0);
-    }
+  .layers-picked-noun,
+  .layers-picked-word {
+    display: inline-block;
+    white-space: nowrap;
   }
   /* Actions is a button at rest (a raised face and the control edge), not a second word beside the count. */
   .layers-picked-actions {
