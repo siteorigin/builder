@@ -25,7 +25,7 @@ const MAX_NAME = 80;
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
 /** Text as XML writes it, read back: a CDATA section's as it is, entities spelled out. */
-function xmlText(raw: string): string {
+export function xmlText(raw: string): string {
   const cdata = /^\s*<!\[CDATA\[([^]*?)\]\]>\s*$/.exec(raw);
   if (cdata) return cdata[1];
   return raw.replace(

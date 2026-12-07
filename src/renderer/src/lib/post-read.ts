@@ -29,7 +29,7 @@ export function postReadProgressText(p: PostReadProgress | null, kind: PostImpor
     case 'folder':
       return `Looking through the folder · ${count(p.done)} ${p.done === 1 ? 'file or folder' : 'files and folders'}`;
     case 'files':
-      return `Reading post files · ${outOf(p)}`;
+      return `Reading ${kind === 'static-site' ? 'pages' : 'post files'} · ${outOf(p)}`;
     case 'index':
       return `Sorting out what is there · ${outOf(p)}`;
     case 'pictures':

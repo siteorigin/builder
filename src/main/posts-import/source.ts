@@ -429,6 +429,11 @@ export interface SiteFile {
   stamp?: string;
 }
 
+/** The ZIP file in Assets that keeps a plain website's stylesheets (#4562), as the review and the summary name it. */
+export const WEBSITE_STYLESHEETS = 'Website stylesheets.zip';
+/** The largest stylesheet of a plain website kept. */
+export const MAX_STYLESHEET_BYTES = 1024 * 1024;
+
 /** A plain website's stylesheets, and the fonts and pictures they use (#4562). */
 export interface SourceSiteFiles {
   stylesheets: SiteFile[];

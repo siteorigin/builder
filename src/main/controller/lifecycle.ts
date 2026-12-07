@@ -12,7 +12,7 @@ import { sampleFixtures } from '@pipeline/sample-content';
 import { constants as fsConstants, existsSync, promises as fs, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { WordPressStart } from '@shared/api';
+import type { WebsiteStart, WordPressStart } from '@shared/api';
 import type {
   ConflictChoice,
   CreateProjectOptions,
@@ -170,6 +170,7 @@ import {
 } from './shared';
 import { defaultProjectsFolder, type CreateResult, type OpenResult } from './support';
 import { NEITHER_ZIP, wordpressStart } from '../wordpress-start';
+import { websiteStart } from '../website-start';
 
 const INSTANCE_ID = randomUUID();
 
@@ -457,6 +458,8 @@ function findFolderDialog(name: string | undefined): OpenDialogOptions {
  * anything else, or one that can't be looked at (what it is then is said as it was before).
  */
 const droppedWordPress = (path: string): Promise<WordPressStart | null> => wordpressStart(path).catch(() => null);
+/** A folder dropped on Welcome that Import reads as a plain website starts a new project from it too (#4562). */
+const droppedWebsite = (path: string): Promise<WebsiteStart | null> => websiteStart(path).catch(() => null);
 
 /** Is `path` a ZIP file (a folder that happens to end in .zip is still a folder)? */
 async function isZipFile(path: string): Promise<boolean> {
@@ -558,6 +561,7 @@ function createOptions(opts: unknown): opts is CreateProjectOptions {
     (o.sampleImages === undefined || typeof o.sampleImages === 'boolean') &&
     optionalText(o.themeId) &&
     optionalText(o.attempt) &&
+    optionalText(o.source) &&
     (o.redesign === undefined || typeof o.redesign === 'boolean')
   );
 }
@@ -567,6 +571,35 @@ function createOptions(opts: unknown): opts is CreateProjectOptions {
 async function occupied(dir: string): Promise<boolean> {
   const st = await fs.stat(dir).catch(() => null);
   return !!st && (!st.isDirectory() || (await fs.readdir(dir)).length > 0);
+}
+
+/** A path by its real place on disk: the nearest part of it that is there, by its real path, and the rest as written. */
+async function realPlace(path: string): Promise<string> {
+  let at = path;
+  const rest: string[] = [];
+  for (;;) {
+    const real = await fs.realpath(at).catch(() => null);
+    if (real !== null) return join(real, ...rest.reverse());
+    const up = dirname(at);
+    if (up === at) return path;
+    rest.push(basename(at));
+    at = up;
+  }
+}
+
+/**
+ * Why a new project can't be made at `dir` because it would be inside `source`, the folder or file it starts from
+ * (#4562), or null: that folder is only read, and the project's own files would be read back into it as the website.
+ */
+async function insideSource(dir: string, source: string): Promise<string | null> {
+  const from = await fs.realpath(source).catch(() => null);
+  if (from === null) return null;
+  const to = await realPlace(dir);
+  // macOS and Windows tell no case apart in a folder's name.
+  const fold = (p: string) => (process.platform === 'linux' ? p : p.toLowerCase());
+  const rel = relative(fold(from), fold(to));
+  if (rel.startsWith('..') || isAbsolute(rel)) return null;
+  return `The project can’t be made inside ${basename(from)}, the folder it starts from: that folder is only read, never changed. Choose another folder.`;
 }
 
 /** The new project's folder was found taken: told as written, never mistaken for another failure by its wording. */
@@ -874,6 +907,48 @@ export class ProjectLifecycle {
     await Promise.all([...this.creations.keys()].map((run) => run.catch(() => undefined)));
   }
 
+  /**
+   * Why a new project named `name` can't be made in `parentDir`, as Create would say it, or null (#4562): checked as the
+   * author types, so the form says so before Create is pressed; Create checks it all again. `about` is what to change: the
+   * name for a folder of that name already taken, the folder otherwise. `source`, a folder or file the project starts
+   * from, is only read, so the project is never made inside it. Nothing is written.
+   */
+  async destinationProblem(
+    name: string,
+    parentDir: string,
+    source?: string
+  ): Promise<{ about: 'name' | 'location'; message: string } | null> {
+    if (typeof name !== 'string' || typeof parentDir !== 'string' || (source !== undefined && typeof source !== 'string')) return null;
+    const trimmed = name.trim();
+    if (!trimmed || !parentDir || !isAbsolute(parentDir)) return null;
+    const { folder, fallback } = projectFolder(trimmed);
+    const dir = join(parentDir, folder);
+    const unservable = unservableLocation(dir);
+    if (unservable) return { about: 'location', message: unservable };
+    const inside = source ? await insideSource(dir, source) : null;
+    if (inside) return { about: 'location', message: inside };
+    const parent = await fs.stat(parentDir).catch(() => null);
+    if (!parent?.isDirectory())
+      return { about: 'location', message: `${parentDir} is no longer there. Choose another folder.` };
+    if (await occupied(dir).catch(() => false))
+      return {
+        about: 'name',
+        message: fallback
+          ? `“${trimmed}” has no letters or numbers to name its folder, so it would go in ${dir}, which already exists and is not empty. Add a letter or number to the name, or choose another folder.`
+          : `${dir} already exists and is not empty. Choose another name or folder.`
+      };
+    const writable = await fs.access(parentDir, fsConstants.W_OK).then(
+      () => true,
+      () => false
+    );
+    if (!writable)
+      return {
+        about: 'location',
+        message: 'SiteOrigin Builder does not have permission to write to that folder. Choose a folder in your projects folder and try again.'
+      };
+    return null;
+  }
+
   private async createProject(opts: CreateProjectOptions, abort: AbortController): Promise<CreateResult> {
     const signal = abort.signal;
     const progress = (p: ProgressEvent) => this.progress({ ...p, attempt: opts.attempt });
@@ -907,6 +982,8 @@ export class ProjectLifecycle {
     // the project would really be, so an empty folder of its name that links elsewhere is judged by where it leads.
     const unservable = unservableLocation(dir);
     if (unservable) return { ok: false, message: unservable };
+    const inside = opts.source ? await insideSource(dir, opts.source) : null;
+    if (inside) return { ok: false, message: inside };
     // Told the same way whenever the folder turns out to be taken. A name with nothing a folder can keep ("🌸🌸") always
     // leads to the same folder, so then the name is what to change, and the message says how.
     const taken = () =>
@@ -1316,6 +1393,10 @@ export class ProjectLifecycle {
       // Its window went while the file was looked at: nothing is offered.
       if (abort.signal.aborted) return { ok: false };
       if (wordpress) return { ok: false, wordpress };
+      // A plain website's folder (#4562), never one SiteOrigin Builder exported (notAProject says what that is).
+      const website = dropped ? await droppedWebsite(dir) : null;
+      if (abort.signal.aborted) return { ok: false };
+      if (website) return { ok: false, website };
       // A chosen folder that is not a project is most often one beside it: the project is named and offered (#1433).
       // A folder or file dropped on Welcome (#2406) was chosen too, by hand rather than in the picker.
       if (dirArg === undefined || dropped) return { ok: false, ...(await notAProject(dir)) };

@@ -56,6 +56,7 @@ import type {
   SourceReply,
   SourceSettingsDraft,
   HistoryExpectation,
+  WebsiteStart,
   WordPressStart
 } from '@shared/api';
 import type { ApplyResult, EditBatch, EditOperation } from '@shared/ops';
@@ -691,6 +692,10 @@ export class Controller {
     return this.lifecycle.create(opts);
   }
 
+  checkCreateDestination(name: string, parentDir: string, source?: string): Promise<{ about: 'name' | 'location'; message: string } | null> {
+    return this.lifecycle.destinationProblem(name, parentDir, source);
+  }
+
   get isCreating(): boolean {
     return this.lifecycle.isCreating;
   }
@@ -1256,6 +1261,10 @@ export class Controller {
 
   chooseWordPress(): Promise<{ ok: true; wordpress: WordPressStart } | { ok: false; message?: string }> {
     return this.posts.chooseWordPress();
+  }
+
+  chooseWebsiteFolder(): Promise<{ ok: true; website: WebsiteStart } | { ok: false; message?: string }> {
+    return this.posts.chooseWebsiteFolder();
   }
 
   reviewContentImport(

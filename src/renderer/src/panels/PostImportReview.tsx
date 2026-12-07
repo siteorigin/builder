@@ -386,7 +386,7 @@ const listed = (froms: string[]) =>
 
 /** "From export.xml (https://riverside.example)" names a file; a folder, and a database dump (#3701), are named as one. */
 const sourceOf = (p: PostImportPreview) =>
-  `${p.kind === 'markdown' ? `The folder “${p.source}”` : p.dump ? `The database dump “${p.source}”` : p.source}${p.site ? ` (${p.site})` : ''}`;
+  `${p.kind === 'markdown' || p.kind === 'static-site' ? `The folder “${p.source}”` : p.dump ? `The database dump “${p.source}”` : p.source}${p.site ? ` (${p.site})` : ''}`;
 
 /**
  * What importing the chosen posts would do, before anything changes: the facts first (where they go, how many are
@@ -807,7 +807,13 @@ export function PostImportReviewModal({
     const notDownloaded = downloadFailed > 0;
     // So does an import that brought somewhere to go next (#3779): its pages, the posts and pages that show without a
     // picture, and the redirects it kept, each opened from the result.
-    const goesOn = !!(r.pages?.length || r.pictureIssues?.length || r.redirects);
+    const goesOn = !!(
+      r.pages?.length ||
+      r.pictureIssues?.length ||
+      r.redirects ||
+      r.siteFiles ||
+      (preview.kind === 'static-site' && preview.skipped.length)
+    );
     const stays = !!r.notes?.length || notDownloaded || goesOn;
     if (stays) setDone(r);
     else close();
@@ -876,6 +882,10 @@ export function PostImportReviewModal({
     const lacking = new Set(pictureless.filter((d) => d.kind === 'page').map((d) => d.id));
     const postsLacking = pictureless.filter((d) => d.kind === 'post');
     const redirectCount = done.redirects ?? 0;
+    // A website's own files that came into Assets or could not, and what its import left out (#4562).
+    const siteAdded = done.siteFiles?.added ?? [];
+    const siteFailed = done.siteFiles?.failed ?? [];
+    const siteLeft = preview.kind === 'static-site' ? preview.skipped : [];
     /**
      * Open what the import brought (#3779): a page in the editor, a post in the writer once the one open is saved, or
      * Site settings at Redirects. Only while the project it was imported into is the one open; one gone since says so.
@@ -1022,9 +1032,13 @@ export function PostImportReviewModal({
               not imported
             </ReviewHeading>
             <p className="import-result-steps">
-              {linkedLost.length === 1
-                ? 'Its links still go to the old site. To keep the file on the new site, add it to Assets and link to it there.'
-                : 'Their links still go to the old site. To keep a file on the new site, add it to Assets and link to it there.'}
+              {preview.kind === 'static-site'
+                ? linkedLost.length === 1
+                  ? 'Its links are plain words. To offer the file on the new site, add it to Assets and link to it there.'
+                  : 'Their links are plain words. To offer a file on the new site, add it to Assets and link to it there.'
+                : linkedLost.length === 1
+                  ? 'Its links still go to the old site. To keep the file on the new site, add it to Assets and link to it there.'
+                  : 'Their links still go to the old site. To keep a file on the new site, add it to Assets and link to it there.'}
             </p>
             <ul className="import-review post-import-checks">
               {linkedLost.map((note, i) => (
@@ -1115,6 +1129,40 @@ export function PostImportReviewModal({
           </section>
         )}
         {menuSaid && <p className="import-result-steps import-result-menu">{menuSaid}</p>}
+        {siteAdded.length + siteFailed.length > 0 && (
+          // A website's own files (#4562): its stylesheets' ZIP file, and the fonts and pictures they use.
+          <section className="import-review-group" aria-labelledby="post-import-site-files" data-testid="post-import-site-files">
+            <ReviewHeading id="post-import-site-files">
+              {siteFailed.length > 0 && <TriangleAlert className="import-review-warn" aria-hidden="true" />} The site’s own files
+            </ReviewHeading>
+            {siteAdded.length > 0 && <p className="import-result-steps">Added to Assets: {siteAdded.join(', ')}.</p>}
+            {siteFailed.length > 0 && (
+              <ul className="import-review post-import-checks">
+                {siteFailed.map((f, i) => (
+                  <li key={i} className="import-review-row post-import-row">
+                    <div className="import-review-name">
+                      <b>{f.file}</b>
+                    </div>
+                    <p className="import-review-what">
+                      <span>{f.reason.charAt(0).toUpperCase() + f.reason.slice(1)}</span>
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+        {siteLeft.length > 0 && (
+          // What a website's import left out, as the review said (#4562): kept here once it is done, to act on.
+          <section className="import-review-group" aria-labelledby="post-import-site-left" data-testid="post-import-site-left">
+            <ReviewHeading id="post-import-site-left">Not imported</ReviewHeading>
+            <ul className="import-names single">
+              {siteLeft.map((x, i) => (
+                <li key={i}>{x}</li>
+              ))}
+            </ul>
+          </section>
+        )}
       </Modal>
     );
   }
@@ -1137,7 +1185,13 @@ export function PostImportReviewModal({
   const missingLabel = `${plural(lostCount, 'picture', 'pictures')} ${blocked ? 'would be' : 'will be'} left out`;
   const unread = already.filter((p) => p.unread).length;
   const fromSource =
-    preview.kind === 'markdown' ? 'the folder' : preview.dump ? 'the database dump' : preview.backup ? 'the backup' : 'the export';
+    preview.kind === 'markdown' || preview.kind === 'static-site'
+      ? 'the folder'
+      : preview.dump
+        ? 'the database dump'
+        : preview.backup
+          ? 'the backup'
+          : 'the export';
   const here = `${plural(already.length, 'post is', 'posts are')} already in the project`;
   const leftAs = (k: number) => `left as ${k === 1 ? 'it is' : 'they are'}`;
   // The posts and pages already here go the same way (#2276).

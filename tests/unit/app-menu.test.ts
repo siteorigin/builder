@@ -238,19 +238,24 @@ describe('the application menu (#810)', () => {
     }
   });
 
-  it('offers a new project from a WordPress site only while no project is open (#4201)', () => {
-    for (const p of PLATFORMS) {
-      const a = actions();
-      const find = (state: { projectOpen: boolean; remoteActive?: boolean }) =>
-        (
-          appMenuTemplate(p, { ...state, developer: false }, a).find((m) => m.label === 'File')!.submenu as MenuItemConstructorOptions[]
-        ).find((i) => i.id === 'start-from-wordpress');
-      expect(find({ projectOpen: false }), p).toMatchObject({ label: 'New Project from WordPress Site…', enabled: true });
-      click(find({ projectOpen: false }));
-      expect(a.command).toHaveBeenCalledWith('start-from-wordpress');
-      expect(find({ projectOpen: true })?.enabled, p).toBe(false);
-      expect(find({ projectOpen: false, remoteActive: true })?.enabled, p).toBe(false);
-    }
+  it('offers a new project from a WordPress site, or a website folder, only while no project is open (#4201, #4562)', () => {
+    for (const [id, label] of [
+      ['start-from-wordpress', 'New Project from WordPress Site…'],
+      ['start-from-website-folder', 'New Project from Website Folder…']
+    ])
+      for (const p of PLATFORMS) {
+        const a = actions();
+        const find = (state: { projectOpen: boolean; remoteActive?: boolean }) =>
+          (
+            appMenuTemplate(p, { ...state, developer: false }, a).find((m) => m.label === 'File')!
+              .submenu as MenuItemConstructorOptions[]
+          ).find((i) => i.id === id);
+        expect(find({ projectOpen: false }), p).toMatchObject({ label, enabled: true });
+        click(find({ projectOpen: false }));
+        expect(a.command).toHaveBeenCalledWith(id);
+        expect(find({ projectOpen: true })?.enabled, p).toBe(false);
+        expect(find({ projectOpen: false, remoteActive: true })?.enabled, p).toBe(false);
+      }
   });
 
   it('offers Reload and the developer tools only to developers', () => {
@@ -506,6 +511,7 @@ describe('the menu while a dialog is open (#4119)', () => {
   const COMMANDS = [
     'new-project',
     'start-from-wordpress',
+    'start-from-website-folder',
     'open-project',
     'open-project-folder',
     'join-live',

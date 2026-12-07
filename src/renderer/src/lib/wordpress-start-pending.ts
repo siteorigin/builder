@@ -5,7 +5,10 @@
  */
 import { setState } from '../store';
 
-/** Remember that opening `opening`, just made from the WordPress site at `path`, opens on its review. */
-export function importOnceOpen(path: string, opening: string): void {
-  setState({ wordpressImport: { path, opening } });
+/**
+ * Remember that opening `opening`, just made from the WordPress site at `path`, opens on its review; `static-site`: from
+ * the plain website's folder there (#4562).
+ */
+export function importOnceOpen(path: string, opening: string, kind?: 'static-site'): void {
+  setState({ wordpressImport: { path, opening, ...(kind ? { kind } : {}) } });
 }

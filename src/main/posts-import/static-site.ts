@@ -27,6 +27,8 @@ import {
   MAX_EXPORT_BYTES,
   MAX_IMPORT_PAGES,
   MAX_PICTURE_BYTES,
+  MAX_STYLESHEET_BYTES,
+  WEBSITE_STYLESHEETS,
   importedFolderId,
   overLimit,
   type ParsedSource,
@@ -44,9 +46,8 @@ const INDEX = /^index\.html?$/i;
 const MAX_DEPTH = 8;
 /** The most files and folders looked through: a folder with more is no hand-made site, and is read only so far. */
 const MAX_ENTRIES = 20_000;
-/** The largest page read, and the largest stylesheet. */
+/** The largest page read. */
 const MAX_PAGE_BYTES = 2 * 1024 * 1024;
-const MAX_STYLESHEET_BYTES = 1024 * 1024;
 /** The most stylesheets kept, and fonts and pictures brought from them. */
 const MAX_SITE_FILES = 200;
 /** The most files a line of the review names. */
@@ -533,6 +534,3 @@ async function readSiteFiles(
     );
   return { stylesheets, fonts, pictures };
 }
-
-/** The ZIP file in Assets that keeps a website's stylesheets (#4562), as the review and the summary name it. */
-export const WEBSITE_STYLESHEETS = 'Website stylesheets.zip';

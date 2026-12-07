@@ -115,7 +115,7 @@ export async function identifyImport(path: string, platform: NodeJS.Platform = p
       };
     // A plain website's folder, by its home page at its top (#4562); any other folder is read for Markdown posts, where a
     // site keeps them, and one without says so as it is read.
-    return (await isStaticSite(path)) ? { kind: 'static-site' } : { kind: 'markdown' };
+    return (await staticSiteIndex(path)) !== null ? { kind: 'static-site' } : { kind: 'markdown' };
   }
   if (!stat.isFile()) return { kind: 'other', looks: `${name} isn’t a file or a folder.` };
   // An All-in-One WP Migration backup (.wpress), by its first header alone: nothing of what it holds is read before its
@@ -145,9 +145,10 @@ const NOTES_FILE = /^(?:readme|license|licence|changelog|contributing|code_of_co
  * Whether the folder at `path` is a plain static HTML website (#4562): a home page (`index.html` or `index.htm`, in any
  * case) at its top that is a file of its own (never a link), written as a finished page rather than a generator's
  * template (which starts with its settings, `---` or `+++`), and nothing at the top a site generator keeps its source
- * in, nor Markdown posts. Only the folder's top and the start of its home page are looked at.
+ * in, nor Markdown posts. Only the folder's top and the start of its home page are looked at. Its home page's name when
+ * it is one, else null.
  */
-async function isStaticSite(path: string): Promise<boolean> {
+export async function staticSiteIndex(path: string): Promise<string | null> {
   const indexes: string[] = [];
   const names = new Set<string>();
   let markdown = false;
@@ -163,15 +164,15 @@ async function isStaticSite(path: string): Promise<boolean> {
   } finally {
     await dir.close().catch(() => undefined);
   }
-  if (!indexes.length || markdown) return false;
-  if ([...names].some((n) => GENERATOR_SOURCE.test(n))) return false;
-  if ((names.has('config.toml') || names.has('config.yaml') || names.has('config.yml')) && names.has('content')) return false;
+  if (!indexes.length || markdown) return null;
+  if ([...names].some((n) => GENERATOR_SOURCE.test(n))) return null;
+  if ((names.has('config.toml') || names.has('config.yaml') || names.has('config.yml')) && names.has('content')) return null;
   // `index.html` first when there are several, as a web server takes it.
   const index = indexes.find((n) => n === 'index.html') ?? indexes.sort()[0];
   const head = await readHead(join(path, index), 4096).catch(() => null);
-  if (!head) return false;
+  if (!head) return null;
   const text = (decodeHead(head) ?? '').replace(/^\uFEFF/, '').trimStart();
-  return !/^(?:---|\+\+\+)/.test(text);
+  return /^(?:---|\+\+\+)/.test(text) ? null : index;
 }
 
 /** What a file is by the bytes it starts with, for the formats that say so; null for text, or anything else. */

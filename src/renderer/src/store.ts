@@ -518,7 +518,7 @@ export interface State {
    * A WordPress site a new project was made from on Welcome (#3698), whose import review opens once that project is open:
    * its file, and the opening the creation made, the only one that takes it; `reading` while it is read.
    */
-  wordpressImport: { path: string; opening: string; reading?: true } | null;
+  wordpressImport: { path: string; opening: string; reading?: true; kind?: 'static-site' } | null;
   /** The Recent projects entry that dialog last removed, for Welcome to read its list again. */
   removedRecent: { dir: string } | null;
   /** When the opening on its way began (performance.now()): the click on a recent project, or the project's arrival for

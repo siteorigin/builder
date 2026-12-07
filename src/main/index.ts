@@ -1474,6 +1474,7 @@ function registerIpc() {
     return pinRecent(dir, pinned);
   });
   handle('projects:create', (opts) => controller.create(opts));
+  handle('projects:checkCreateDestination', (name, parentDir, source) => controller.checkCreateDestination(name, parentDir, source));
   handle('projects:cancelCreate', () => controller.cancelCreate());
   handle('projects:websiteTools', () => controller.websiteTools());
   // The missing recent entry a chosen project may take over (#217): a folder path, or nothing.
@@ -1488,6 +1489,7 @@ function registerIpc() {
   });
   // Start from a WordPress site on Welcome (#3698): a file chosen for a new project to start from.
   handle('projects:chooseWordPress', () => controller.chooseWordPress());
+  handle('projects:chooseWebsiteFolder', () => controller.chooseWebsiteFolder());
   // The picture kept of a project's first page, decoded while it opens (#1766): asked for with the click on its card.
   handle('projects:keptPicture', (dir: unknown) => controller.keptPicture(dir));
   // The same picture on the newest project's card on Welcome, read as it is: asked for once the list is up.
