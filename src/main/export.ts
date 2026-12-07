@@ -80,7 +80,7 @@ import {
 } from '@generator/index';
 import { siteEntries, isDraftEntry } from '@shared/collections';
 import { liveRedirects } from '@shared/redirects';
-import { publishedState } from '@engine/published-state';
+import { creditedAuthorsOnly, publishedState } from '@engine/published-state';
 import { GENERATED_DIR, defFile } from '@shared/component-paths';
 import { isFileAddress } from '@shared/routes';
 import { SEARCH_INDEX_FILE } from '@generator/search';
@@ -1077,7 +1077,8 @@ export async function pruneWebsiteAssets(project: string, state: ProjectState, k
  * library.
  */
 export async function draftOnlyAssetFiles(project: string, state: ProjectState, drafts: ReadonlyMap<string, string>): Promise<string[]> {
-  const live = publishedState(state);
+  // The portrait of an author no published entry credits is no more the website's than a draft's picture (#4327).
+  const live = creditedAuthorsOnly(publishedState(state));
   if (live === state) return [];
   const site = await websiteFiles(project, state);
   const candidates = site.files.filter(site.candidate);

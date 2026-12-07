@@ -19,7 +19,7 @@ import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { guestEditProblem } from '@engine/guest-edits';
 import { startFreshSite } from '@engine/fresh-site';
-import { publishedState } from '@engine/published-state';
+import { creditedAuthorsOnly, publishedState } from '@engine/published-state';
 import { assetUsages } from '@engine/apply-helpers';
 import { collectionSheet, planRecordImport, suggestMapping } from '@pipeline/record-import';
 import { buildKit } from '@pipeline/site-kits';
@@ -386,20 +386,22 @@ describe('the published site’s authors', () => {
     expect(published.authors?.authors[A]).toEqual(s.authors?.authors[A]);
     expect(published.collections.posts.settings.defaultAuthorId).toBeUndefined();
     expect(published.collections.posts.entries.en_live.authors).toEqual([{ authorId: A }, { credit: 'Guest Writer' }]);
-    // So the website's own state says: a full export holds back the portrait only Cy, the default, shows, as it does a
-    // draft's pictures, and a site with nothing to leave out is itself.
-    const live = publishedState(s);
+    // A full export holds back the portrait only Cy, the default, shows, as it does a draft's pictures: by the published
+    // state with the directory its entries credit. The published state itself keeps the whole directory and every
+    // default, so a site without drafts stays itself for everything that reads it (its exports' fast paths, caches).
+    const live = creditedAuthorsOnly(publishedState(s));
     expect(Object.keys(live.authors!.authors)).toEqual([A]);
-    expect(live.collections.posts.settings.defaultAuthorId).toBeUndefined();
     expect(assetUsages(s).a_cy).toBe(1);
     expect(assetUsages(live).a_cy ?? 0).toBe(0);
-    const plain = apply(createStarterState('business', 'Plain', false), [{ type: 'author.create', authorId: A, name: 'Ana Ruiz' }]);
-    expect(publishedState(plain).authors).toBeUndefined();
-    const all = apply(plain, [
+    const plain = apply(createStarterState('business', 'Plain', false), [
+      { type: 'author.create', authorId: A, name: 'Ana Ruiz' },
       { type: 'collection.create', collectionId: 'posts' },
-      post('en_a', { draft: false, authors: [{ authorId: A }] })
+      { type: 'collection.update', collectionId: 'posts', defaultAuthorId: A }
     ]);
-    expect(publishedState(all)).toBe(all);
+    expect(publishedState(plain)).toBe(plain);
+    expect(creditedAuthorsOnly(publishedState(plain)).authors).toBeUndefined();
+    const all = apply(plain, [post('en_a', { draft: false, authors: [{ authorId: A }] })]);
+    expect(creditedAuthorsOnly(publishedState(all))).toBe(all);
     // No published post credits anyone: no directory at all.
     const none = publicationState(apply(s, [update('en_live', { authors: [{ credit: 'Guest Writer' }] })]));
     expect(none.authors).toBeUndefined();
@@ -413,6 +415,7 @@ describe('the published site’s authors', () => {
     expect(websitePrint(apply(s, [{ type: 'author.update', authorId: A, name: 'Ana Ruiz-Bell' }]))['entry:en_live']).not.toEqual(
       print['entry:en_live']
     );
+    expect(websitePrint(apply(s, [update('en_live', { title: 'Retitled' })]))['entry:en_live']).not.toEqual(print['entry:en_live']);
     // Nor does anything of an author no published post credits, nor who new posts are credited to.
     expect(websitePrint(apply(s, [{ type: 'author.update', authorId: C, name: 'Cy Park-Lee' }]))).toEqual(print);
     expect(websitePrint(apply(s, [{ type: 'collection.update', collectionId: 'posts', defaultAuthorId: B }]))).toEqual(print);
@@ -432,41 +435,55 @@ describe('the published site’s authors', () => {
 });
 
 describe('a spreadsheet of a collection’s records', () => {
-  /** Posts with a name written with two spaces, one crediting Ana and a long name, and none; Cy the blog's default. */
-  const posts = () =>
-    apply(site(), [
-      post('en_spaced', { slug: 'spaced', authors: [{ credit: 'Ana  Ruiz' }] }),
-      post('en_mixed', { slug: 'mixed', authors: [{ authorId: A }, { credit: 'x'.repeat(80) }] }),
-      post('en_unsigned', { slug: 'unsigned', authors: null }),
-      { type: 'collection.update', collectionId: 'posts', defaultAuthorId: C }
+  /** Talks, a collection of records: a name written with two spaces, one crediting Ana and a long name, and none; Cy the default. */
+  const talks = () => {
+    const talk = (entryId: string, slug: string, authors: unknown): EditOperation =>
+      ({ type: 'entry.create', collectionId: 'talks', entryId, title: `Talk ${slug}`, slug, authors }) as EditOperation;
+    return apply(site(), [
+      { type: 'collection.create', collectionId: 'talks', name: 'Talks', kind: 'structured', hasBody: false },
+      talk('en_spaced', 'spaced', [{ credit: 'Ana  Ruiz' }]),
+      talk('en_mixed', 'mixed', [{ authorId: A }, { credit: 'x'.repeat(80) }]),
+      talk('en_unsigned', 'unsigned', null),
+      { type: 'collection.update', collectionId: 'talks', defaultAuthorId: C }
     ]);
+  };
   const plan = (s: ProjectState, rows: string[][]) => {
-    const table = readCsvTable('posts.csv', csvText(rows));
-    return planRecordImport(s, 'posts', table, suggestMapping(s.collections.posts, table.columns), 'update');
+    const table = readCsvTable('talks.csv', csvText(rows));
+    return planRecordImport(s, 'talks', table, suggestMapping(s.collections.talks, table.columns), 'update');
   };
   const authorColumn = (rows: string[][]) => rows[0].indexOf('author');
 
   it('reads back its own export as no change to anyone’s byline, however long or credited', () => {
-    const s = posts();
-    const sheet = collectionSheet(s, 'posts');
+    const s = talks();
+    const sheet = collectionSheet(s, 'talks');
     expect(sheet.slice(1).map((r) => r[authorColumn(sheet)])).toEqual(
       expect.arrayContaining(['Ana Ruiz', `Ana Ruiz, ${'x'.repeat(80)}`, ''])
     );
     const p = plan(s, sheet);
     expect(p.problems).toEqual([]);
     expect(p.records.filter((r) => 'authors' in r.op)).toEqual([]);
+    // A name changed in its cell is written as one name.
+    const col = authorColumn(sheet);
+    const row = sheet.findIndex((r) => r.includes('spaced'));
+    const renamed = plan(
+      s,
+      sheet.map((r, i) => (i === row ? r.map((c, j) => (j === col ? 'Ana Ruiz-Bell' : c)) : r))
+    );
+    expect(renamed.records.flatMap((r) => ('authors' in r.op ? [r.op] : []))).toMatchObject([
+      { entryId: 'en_spaced', authors: [{ credit: 'Ana Ruiz-Bell' }] }
+    ]);
   });
 
   it('refuses a changed or emptied byline that credits an author, and credits a new record only as it says', () => {
-    const s = posts();
-    const sheet = collectionSheet(s, 'posts');
+    const s = talks();
+    const sheet = collectionSheet(s, 'talks');
     const col = authorColumn(sheet);
     const row = sheet.findIndex((r) => r.includes('mixed'));
     for (const cell of ['Ana Ruiz', '']) {
       const edited = sheet.map((r, i) => (i === row ? r.map((c, j) => (j === col ? cell : c)) : r));
       expect(plan(s, edited).problems.join(' '), JSON.stringify(cell)).toMatch(/credits an author of the site’s author directory/);
     }
-    // A new record with no author cell is credited to no one, never to the collection's default.
+    // A new record with no author is credited to no one, never to the collection's default.
     const fresh = [sheet[0], sheet[0].map((h) => (h === 'title' ? 'Fresh record' : h === 'slug' ? 'fresh-record' : ''))];
     const made = plan(s, fresh);
     expect(made.problems).toEqual([]);
@@ -474,7 +491,8 @@ describe('a spreadsheet of a collection’s records', () => {
       s,
       made.records.map((r) => r.op)
     ).state;
-    const created = Object.values(after.collections.posts.entries).find((e) => e.slug === 'fresh-record')!;
+    const created = Object.values(after.collections.talks.entries).find((e) => e.slug === 'fresh-record')!;
+    expect(created).toBeDefined();
     expect(created.authors).toBeUndefined();
   });
 });
@@ -489,7 +507,7 @@ describe('a starter’s site kit', () => {
     };
     expect(() =>
       buildKit(createStarterState('blank', 'Harbour', false), pack, named, { siteName: 'Harbour', withSampleImages: false })
-    ).toThrow(/no author au_missing0, who would be the default author of /);
+    ).toThrow(/no author au_missing0, who would be credited by “[^”]+”.* and the default author of /);
     // The kit as it ships names none.
     expect(() =>
       buildKit(createStarterState('blank', 'Harbour', false), pack, kit, { siteName: 'Harbour', withSampleImages: false })

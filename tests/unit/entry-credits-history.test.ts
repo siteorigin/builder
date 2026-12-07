@@ -71,7 +71,13 @@ describe('entries’ credits through History (#4327)', () => {
     await ok(
       s.apply(
         { operations: [{ type: 'entry.remove', collectionId: 'posts', entryId: 'en_open01' }] },
-        { label: 'AI', source: 'ai', runId: 'run_tidy', history: false }
+        {
+          label: 'AI',
+          source: 'ai',
+          runId: 'run_tidy',
+          history: false,
+          collectionWrite: { kind: 'entry', collectionId: 'posts', entryId: 'en_open01', remove: true }
+        }
       )
     );
     expect(await s.completeRun('AI: Delete the open day post')).toBe(true);

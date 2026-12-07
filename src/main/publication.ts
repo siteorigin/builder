@@ -31,7 +31,7 @@ import { authorAvatarIds } from '@shared/authors';
 import { getTheme } from '@catalogue/index';
 import { redirectKey } from '@generator/checks';
 import { webMcpFormFile } from '@generator/index';
-import { publishedState } from '@engine/published-state';
+import { creditedAuthorsOnly, publishedState } from '@engine/published-state';
 import { defFile } from '@shared/component-paths';
 import { runsOnNode } from '@shared/deploy-target';
 import { holdsSecret } from './sources/sync';
@@ -176,8 +176,8 @@ export function generatedWithSources(projected: ProjectState, live: ProjectState
  * The project as it is published: the published pages and entries alone (publishedState), every collection detached
  * from its external source as Detach does it (no `sourceId`, no entry's `source`), so its entries read as the site's
  * own and nothing names a connector the publication does not carry; no sources, no brief; the author directory as
- * its published entries credit it, with no collection's default author for new posts (publishedState, #4327); and the
- * library without the records `omitted` names (asset IDs none of whose files the website uses).
+ * its published entries credit it, with no collection's default author for new posts (#4327); and the library without
+ * the records `omitted` names (asset IDs none of whose files the website uses).
  */
 export function publicationState(state: ProjectState): ProjectState {
   // The author's own name for this copy, and the addresses earlier exports delivered, are the project's, not the site's.
@@ -186,7 +186,8 @@ export function publicationState(state: ProjectState): ProjectState {
   void _workingCopyName;
   void _editingMode;
   void _publishPostsLive;
-  const live = publishedState(state);
+  // The author directory as the published site credits it (#4327), the rest staying in the project.
+  const live = creditedAuthorsOnly(publishedState(state));
   // A reference field naming an entry kept back names none: the entry is not in the publication.
   const shown = new Set(Object.values(live.collections ?? {}).flatMap((c) => Object.keys(c.entries)));
   const withheld = new Set(
@@ -196,8 +197,10 @@ export function publicationState(state: ProjectState): ProjectState {
   const unnamed = <T>(v: T): T => (typeof v === 'string' ? ('' as T) : ((v as unknown[]).filter((x) => !withheld.has(x as string)) as T));
   const collections = Object.fromEntries(
     Object.entries(live.collections ?? {}).map(([id, c]) => {
-      const { sourceId: _sourceId, ...settings } = c.settings;
+      // Nor who new posts are credited to (#4327): a setting of the editor's, naming an author no post may credit.
+      const { sourceId: _sourceId, defaultAuthorId: _defaultAuthorId, ...settings } = c.settings;
       void _sourceId;
+      void _defaultAuthorId;
       const refs = Object.entries(settings.fields ?? {}).flatMap(([k, f]) => (f?.type === 'reference' ? [k] : []));
       if (refs.some((k) => named((settings.fields[k] as { default: unknown }).default)))
         settings.fields = Object.fromEntries(

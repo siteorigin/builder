@@ -13,45 +13,9 @@ export function isDraftPage(state: ProjectState, page: PageDoc): boolean {
  * The site as visitors get it: every draft page and draft entry left out, with the old addresses that lead to one.
  * The old addresses are worked out as the website has them: an old address kept at a draft page's address keeps
  * sending visitors on until the draft is published (#1363), and one leading there goes on through it. Links to a draft
- * resolve as links to a missing page. Its author directory holds only the authors its entries credit, and no collection
- * names a default author for new posts (publishedAuthors). A site without drafts, whose directory is all credited, is
- * returned as it is.
+ * resolve as links to a missing page. A site without drafts is returned as it is.
  */
 export function publishedState(state: ProjectState): ProjectState {
-  return publishedAuthors(publishedContent(state));
-}
-
-/**
- * `live` with its author directory as its entries credit it (#4327), and no collection's default author for new posts:
- * an author only a draft or a default names is no one's byline on the website yet, so neither their profile nor the
- * portrait only they show is the website's (a publication or a published-only export leaves them out, and a full
- * export holds that portrait back from its own build as it does a draft's pictures). `live` itself when nothing goes.
- */
-function publishedAuthors(live: ProjectState): ProjectState {
-  const settingsOf = (c: Collection | undefined) => (c?.settings && typeof c.settings === 'object' ? c.settings : undefined);
-  const defaults = Object.values(live.collections ?? {}).some((c) => settingsOf(c)?.defaultAuthorId !== undefined);
-  const directory = projectAuthors(live);
-  const credited = creditedAuthorIds(live);
-  const uncredited = Object.keys(directory).some((id) => !credited.has(id));
-  if (!defaults && !uncredited) return live;
-  const collections = !defaults
-    ? live.collections
-    : Object.fromEntries(
-        Object.entries(live.collections).map(([id, c]) => {
-          const settings = settingsOf(c);
-          if (settings?.defaultAuthorId === undefined) return [id, c];
-          const { defaultAuthorId: _defaultAuthorId, ...rest } = settings;
-          void _defaultAuthorId;
-          return [id, { ...c, settings: rest }];
-        })
-      );
-  const { authors: was, ...rest } = live;
-  const authors = Object.fromEntries(Object.entries(directory).filter(([id]) => credited.has(id)));
-  return { ...rest, collections, ...(was && Object.keys(authors).length ? { authors: { ...was, authors } } : {}) };
-}
-
-/** The site's published pages and entries, with the old addresses as the website keeps them (see publishedState). */
-function publishedContent(state: ProjectState): ProjectState {
   const drafts = new Set(
     Object.values(state.pages)
       .filter((p) => isDraftPage(state, p))
@@ -105,4 +69,20 @@ function publishedContent(state: ProjectState): ProjectState {
   const { published: _published, ...rest } = state;
   void _published;
   return { ...rest, site, collections, pages: Object.fromEntries(Object.entries(state.pages).filter(([id]) => !drafts.has(id))) };
+}
+
+/**
+ * A published state (`live`, from publishedState) with its author directory as its entries credit it (#4327): an
+ * author only a draft or a collection's default names is no one's byline on the website yet, so neither their profile
+ * nor the portrait only they show is the website's. A publication or a published-only export leaves them out, and a
+ * full export holds that portrait back from its own build, as it does a draft's pictures. `live` itself when every
+ * author is credited, as publishedState keeps the whole directory, for everything else that reads the site as published.
+ */
+export function creditedAuthorsOnly(live: ProjectState): ProjectState {
+  const directory = projectAuthors(live);
+  const credited = creditedAuthorIds(live);
+  if (Object.keys(directory).every((id) => credited.has(id))) return live;
+  const { authors: was, ...rest } = live;
+  const authors = Object.fromEntries(Object.entries(directory).filter(([id]) => credited.has(id)));
+  return { ...rest, ...(was && Object.keys(authors).length ? { authors: { ...was, authors } } : {}) };
 }
