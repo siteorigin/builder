@@ -2530,6 +2530,8 @@ const refusalNote = (error: { code: string; message?: string } | undefined, othe
 
 /** Each opening's typed saves still to finish: the last one's settling, which the next one waits for (see inTurn). */
 const typedTurns = new Map<string, Promise<unknown>>();
+/** Resolves once every typed save of `opening` committed so far has been answered and recorded (ownSaves, ownRevisions). */
+export const typedLanded = (opening: string): Promise<unknown> => typedTurns.get(opening) ?? Promise.resolve();
 /**
  * Run an opening's typed saves one at a time, in the order they were committed (#2177). Fields left one after another
  * (tabbing down a form, across a table's cells) would otherwise all be sent on the revision the window had when the

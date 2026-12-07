@@ -66,6 +66,7 @@ const remote = (await load('@shared/remote-snapshot')) as { remoteOpening: (join
 const parts = (await load('../../src/renderer/src/lib/part-delete')) as {
   partDeletable: (s: EditorState, ref: ElementRef) => string | null;
   partOffer: (s: EditorState, ref: ElementRef) => { seen: string; revision: number } | null;
+  sameField: (a: string, b: string) => boolean;
   partDelete: (s: EditorState, ref: ElementRef) => { why?: string } | null;
 };
 
@@ -372,9 +373,12 @@ describe('deleting an optional part of a placed section (#3356)', () => {
       await new Promise((r) => setTimeout(r, 20));
       // Nothing is deleted before the text lands.
       expect(sent).toHaveLength(1);
+      // The placement still shows the component's own heading: it has none of its own yet.
+      expect(nodeOf('cards').props).not.toHaveProperty('heading');
       release();
       await Promise.all([typed, deleted]);
     } finally {
+      release();
       bridge.project.apply = apply;
     }
     expect(sent).toHaveLength(2);
@@ -386,28 +390,35 @@ describe('deleting an optional part of a placed section (#3356)', () => {
     expect(nodeOf('cards').props.heading).toBe('Typed on the page');
   });
 
-  it('waits to the end for the author’s own text the project shows already before saying the part changed (#4099)', async () => {
+  it('waits for the author’s own text the project shows already to be answered, however long that takes (#4099)', async () => {
     const ref = part('cards', 'heading');
     const base = store.getState().snapshot;
     const offer = parts.partOffer(store.getState(), ref);
-    // The project shows the text typed, and its answer is slow to come back: longer than an edit waits for earlier ones.
+    // The project shows the text typed, and its answer is slow to come back: longer than an edit waits for earlier ones
+    // (1.5 seconds).
     const apply = bridge.project.apply;
+    const sent: string[] = [];
     let release!: () => void;
     const answered = new Promise<void>((r) => (release = r));
     bridge.project.apply = async (batch, opts = {}) => {
+      sent.push(opts.label ?? '');
       const r = await apply(batch, opts);
-      bridge.project.apply = apply;
-      await answered;
+      if (sent.length === 1) await answered;
       return r;
     };
+    store.setState({ toasts: [] });
     try {
       const typed = store.commitDraft(base, () => actions.commitText(ref, 'Typed on the page', base), 'Typed on the page');
       const deleted = actions.deletePart(ref, offer);
       await new Promise((r) => setTimeout(r, 1700));
       expect(nodeOf('cards').props.heading).toBe('Typed on the page');
+      // Neither deleted nor refused yet.
+      expect(sent).toHaveLength(1);
+      expect(store.getState().toasts).toEqual([]);
       release();
       await Promise.all([typed, deleted]);
     } finally {
+      release();
       bridge.project.apply = apply;
     }
     expect(nodeOf('cards').props.heading).toBe('');
@@ -417,11 +428,124 @@ describe('deleting an optional part of a placed section (#3356)', () => {
     expect(nodeOf('cards').props.heading).toBe('Typed on the page');
   });
 
+  it('waits for the author’s own text held up behind an earlier save of theirs, however long that takes (#4099)', async () => {
+    const ref = part('cards', 'heading');
+    const offer = parts.partOffer(store.getState(), ref);
+    // Another field left just before, whose save is slow to be answered: the text typed on the canvas waits its turn.
+    const apply = bridge.project.apply;
+    const sent: string[] = [];
+    let release!: () => void;
+    const answered = new Promise<void>((r) => (release = r));
+    bridge.project.apply = async (batch, opts = {}) => {
+      sent.push(opts.label ?? '');
+      const r = await apply(batch, opts);
+      if (sent.length === 1) await answered;
+      return r;
+    };
+    try {
+      const eyebrow = part('cards', 'eyebrow');
+      const first = store.getState().snapshot;
+      const before = store.commitDraft(first, () => actions.commitText(eyebrow, 'Left just before', first), 'Left just before');
+      const base = store.getState().snapshot;
+      const typed = store.commitDraft(base, () => actions.commitText(ref, 'Typed on the page', base), 'Typed on the page');
+      const deleted = actions.deletePart(ref, offer);
+      await new Promise((r) => setTimeout(r, 1700));
+      // The text is still waiting its turn, and nothing has gone ahead of it.
+      expect(sent).toHaveLength(1);
+      // The placement still shows the component's own heading: it has none of its own yet.
+      expect(nodeOf('cards').props).not.toHaveProperty('heading');
+      release();
+      await Promise.all([before, typed, deleted]);
+    } finally {
+      release();
+      bridge.project.apply = apply;
+    }
+    expect(sent).toHaveLength(3);
+    expect(sent[2]).toMatch(/^Delete Heading/);
+    expect(nodeOf('cards').props.heading).toBe('');
+    await session.undo();
+    refresh(null);
+    expect(nodeOf('cards').props.heading).toBe('Typed on the page');
+  });
+
+  it('holds to what was offered from the revision it was offered at, whatever came before (#4099)', async () => {
+    const ref = part('cards', 'heading');
+    // Another window's change, before the menu opened: the author saw it.
+    await session.apply(
+      { operations: [{ type: 'instance.setProp', owner: home(), nodeId: placed.hero.id, prop: 'eyebrow', value: 'Seen first' }] },
+      { label: 'Edit', source: 'user' }
+    );
+    refresh(null);
+    const base = store.getState().snapshot;
+    const offer = parts.partOffer(store.getState(), ref);
+    await store.commitDraft(base, () => actions.commitText(ref, 'Typed on the page', base), 'Typed on the page');
+    await actions.deletePart(ref, offer);
+    expect(nodeOf('cards').props.heading).toBe('');
+  });
+
+  it('refuses a part someone else changed, even when the author saved something else after (#4099)', async () => {
+    const ref = part('cards', 'heading');
+    const offer = parts.partOffer(store.getState(), ref);
+    await session.apply(
+      { operations: [{ type: 'instance.setProp', owner: home(), nodeId: placed.cards.id, prop: 'heading', value: 'From elsewhere' }] },
+      { label: 'Edit', source: 'user' }
+    );
+    refresh(null);
+    // The author's own save of another field is the latest change, not the only one.
+    const eyebrow = part('cards', 'eyebrow');
+    const base = store.getState().snapshot;
+    await store.commitDraft(base, () => actions.commitText(eyebrow, 'Typed elsewhere', base), 'Typed elsewhere');
+    expect(nodeOf('cards').props.eyebrow).toBe('Typed elsewhere');
+    await actions.deletePart(ref, offer);
+    expect(nodeOf('cards').props.heading).toBe('From elsewhere');
+    expect(lastToast()?.text).toMatch(/changed before it could be deleted/);
+  });
+
+  it('plans again on what the author last saw once their own text has landed (#4099)', async () => {
+    const ref = part('cards', 'heading');
+    const base = store.getState().snapshot;
+    const offer = parts.partOffer(store.getState(), ref);
+    await store.commitDraft(base, () => actions.commitText(ref, 'Typed on the page', base), 'Typed on the page');
+    // Another window's change to another section reaches the project just ahead of the deletion: it is planned again.
+    const apply = bridge.project.apply;
+    const sent: string[] = [];
+    bridge.project.apply = async (batch, opts = {}) => {
+      sent.push(opts.label ?? '');
+      if (sent.length === 1)
+        await session.apply(
+          { operations: [{ type: 'instance.setProp', owner: home(), nodeId: placed.hero.id, prop: 'eyebrow', value: 'Other' }] },
+          { label: 'Edit', source: 'user' }
+        );
+      return apply(batch, opts);
+    };
+    try {
+      await actions.deletePart(ref, offer);
+    } finally {
+      bridge.project.apply = apply;
+    }
+    expect(sent).toHaveLength(2);
+    expect(nodeOf('cards').props.heading).toBe('');
+    expect(nodeOf('hero').props.eyebrow).toBe('Other');
+  });
+
+  it('keeps an offer to one field, whatever the same part shows after (#4099)', async () => {
+    const seen = (ref: ElementRef) => parts.partDeletable(store.getState(), ref)!;
+    const heading = seen(part('cards', 'heading'));
+    const rows = [seen(part('cards', 'role', 0)), seen(part('cards', 'role', 1))];
+    const base = store.getState().snapshot;
+    await store.commitDraft(base, () => actions.commitText(part('cards', 'heading'), 'Typed on the page', base), 'Typed on the page');
+    expect(parts.sameField(heading, seen(part('cards', 'heading')))).toBe(true);
+    expect(parts.sameField(heading, seen(part('cards', 'eyebrow')))).toBe(false);
+    // The same field of another row of the same list is another field.
+    expect(parts.sameField(rows[0], rows[1])).toBe(false);
+  });
+
   it('still refuses a part changed by someone else after its own inline edit landed (#4099)', async () => {
     const ref = part('cards', 'heading');
     const base = store.getState().snapshot;
     const seen = parts.partOffer(store.getState(), ref);
     await store.commitDraft(base, () => actions.commitText(ref, 'Typed on the page', base), 'Typed on the page');
+    expect(nodeOf('cards').props.heading).toBe('Typed on the page');
     // Another window, or the file saved outside the app, changes it after: never this window's own.
     await session.apply(
       { operations: [{ type: 'instance.setProp', owner: home(), nodeId: placed.cards.id, prop: 'heading', value: 'From elsewhere' }] },
