@@ -39,13 +39,21 @@ export function lockMenu(state: ProjectState, selection: ElementRef | null): Men
     : [];
 }
 
-/** Delete for a part of a placed section that shows an optional property (#3356), as the canvas's menu offers it. */
+/** Delete for a part of a placed section that shows an optional property (#3356), as the canvas's menu offers it: what
+ *  it offers is read with the revision it was read at, so the author's own text landing as the menu opens keeps it (#4099). */
 export function useDeletePartItems(selection: ElementRef): MenuItem[] {
   const seen = useStore((s) => partDeletable(s, selection));
-  return seen !== null
+  const revision = useStore((s) => s.snapshot?.revision);
+  return seen !== null && revision !== undefined
     ? [
         { separator: true },
-        { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => void deletePart(selection, seen) }
+        {
+          label: 'Delete',
+          icon: <Trash2 />,
+          shortcut: '⌫',
+          danger: true,
+          onSelect: () => void deletePart(selection, { seen, revision })
+        }
       ]
     : [];
 }

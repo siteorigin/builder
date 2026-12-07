@@ -254,3 +254,22 @@ export function partDeletable(s: Parameters<typeof partDelete>[0], ref: ElementR
   const found = partDelete(s, ref);
   return found && 'op' in found ? found.seen : null;
 }
+
+/** What a menu offered to delete (partDeletable) and the revision it read that at: only the author's own changes since,
+ *  such as text typed on the canvas that lands as the menu opens (#4099), leave it on offer. */
+export interface PartOffer {
+  seen: string;
+  revision: number;
+}
+
+/** Whether two of partDeletable's `seen` empty the same field of the same component, whatever it holds now. */
+export function sameField(a: string, b: string): boolean {
+  const field = (seen: string) => JSON.stringify((JSON.parse(seen) as unknown[]).slice(0, 3));
+  return field(a) === field(b);
+}
+
+/** The offer a menu opening now makes for the part `ref` names (see PartOffer); null when it offers no Delete. */
+export function partOffer(s: Parameters<typeof partDelete>[0], ref: ElementRef | null): PartOffer | null {
+  const seen = partDeletable(s, ref);
+  return seen === null || !s.snapshot ? null : { seen, revision: s.snapshot.revision };
+}
