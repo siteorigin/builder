@@ -5,13 +5,13 @@
  * while the box shows it by its name (#4187).
  * The real Chat panel and store run in a real browser over a fake preload bridge that records what it is asked.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ChatContext } from '@shared/api';
-import type { AssetRecord, ProjectState } from '@shared/types';
+import type { AssetRecord, ComponentDefinition, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { mentionToken } from '@shared/chat-mentions';
 
@@ -97,6 +97,24 @@ function project(): ProjectState {
     }) as AssetRecord;
   state.assets.assets.a_roof1 = img('a_roof1');
   state.assets.assets.a_roof2 = img('a_roof2');
+  // A component of the project's own with a prop, a variant axis and a slot, for its chip's popover (#4544).
+  state.components.def_calc = {
+    schemaVersion: 1,
+    id: 'def_calc',
+    componentId: 'def_calc',
+    contractVersion: 1,
+    kind: 'managed',
+    owner: 'project',
+    name: 'Solar Calculator',
+    description: '',
+    category: 'content',
+    tags: [],
+    properties: { heading: { type: 'string', label: 'Heading', default: '' } },
+    variantAxes: { tone: { label: 'Tone', default: 'light', options: { light: { label: 'Light' }, dark: { label: 'Dark' } } } },
+    slots: { actions: { label: 'Actions' } },
+    parts: {},
+    tree: { rootIds: ['n_root'], nodes: { n_root: { id: 'n_root', kind: 'element', tag: 'div', children: [] } } }
+  } as unknown as ComponentDefinition;
   return state;
 }
 
@@ -142,7 +160,7 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
       path
     );
   const box = () => page.getByRole('textbox', { name: 'Message', exact: true });
-  const menu = () => page.getByRole('listbox', { name: 'Mention a page, section, component, entry or asset' });
+  const menu = () => page.getByRole('listbox', { name: 'Mention a page, section, component, entry, asset or design token' });
   const draft = () => page.evaluate<string>('so.draft()');
 
   beforeEach(() => {
@@ -698,5 +716,143 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     await chip.hover();
     await page.locator('.tip').waitFor();
     expect(await page.locator('.tip').innerText()).toBe('Page');
+  });
+
+  /**
+   * The composer laid out as the app lays it out, so the chips painted behind the box sit under its words and a click on
+   * a name lands on its chip (#4544). The bundle leaves stylesheets out.
+   */
+  const styled = () =>
+    page.addStyleTag({
+      content: `${readFileSync(resolve('src/renderer/src/panels/Chat.css'), 'utf8')}\ntextarea, .composer-marks > div { font-family: Arial, sans-serif; }\ntextarea { box-sizing: border-box; }`
+    });
+  /** Click the middle of the `i`th chip in the box. */
+  const clickChip = async (i: number) => {
+    const b = await page.locator('.composer-marks mark').nth(i).boundingBox();
+    if (!b) throw new Error('No chip there');
+    await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  };
+  const focusedIsBox = () => page.evaluate<boolean>("document.activeElement === document.querySelector('textarea')");
+  const caret = () => page.evaluate<number>("document.querySelector('textarea').selectionStart");
+
+  describe('design tokens and the popovers of chips (#4544)', () => {
+    const brand = mentionToken({ kind: 'token', tokenId: 'color.brand', label: 'Brand' });
+    const accent = mentionToken({ kind: 'token', tokenId: 'color.accent', label: 'Accent' });
+    const calc = mentionToken({ kind: 'component', definitionId: 'def_calc', label: 'Solar Calculator' });
+
+    it('lists design tokens in the @ menu with a swatch for a colour, and sends one with its ID', async () => {
+      await mount();
+      await box().click();
+      await box().pressSequentially('Make it @Accen');
+      await menu().waitFor();
+      const row = menu().getByRole('option', { name: /^Accent/ });
+      expect(await row.innerText()).toMatch(/Color · #/);
+      expect(await row.locator('.mention-swatch').count()).toBe(1);
+      expect(await page.getByRole('group', { name: 'Design tokens' }).count()).toBe(1);
+      await row.click();
+      await expect.poll(draft).toBe(`Make it ${accent} `);
+      await box().press('Enter');
+      await expect.poll(async () => (await calls('ai.send')).length).toBe(1);
+      const [[, ctx]] = (await calls('ai.send')) as Array<[string, ChatContext]>;
+      expect(ctx.mentions).toEqual([{ kind: 'token', tokenId: 'color.accent', label: 'Accent' }]);
+    });
+
+    it('swaps a token chip for another of its group from a click, searched, as one Undo step, with the cursor back after it', async () => {
+      await mount(`Use ${brand} and ${brand} here`);
+      await styled();
+      await box().click();
+      // The second of two chips that read the same: the one clicked is the one swapped.
+      await clickChip(1);
+      const pop = page.getByRole('dialog', { name: 'Color tokens' });
+      await pop.waitFor();
+      // Fifteen colours: a search, which has the keys, and the current one checked.
+      const search = pop.getByRole('combobox');
+      expect(await search.evaluate((el) => el === document.activeElement)).toBe(true);
+      expect(await pop.getByRole('option', { selected: true }).innerText()).toMatch(/^Brand\s*\(current\)/);
+      await search.pressSequentially('accent');
+      expect((await pop.getByRole('option').allInnerTexts()).map((t) => t.split('\n')[0])).toEqual(['Accent']);
+      await search.press('Enter');
+      await expect.poll(draft).toBe(`Use ${brand} and ${accent} here`);
+      expect(await pop.count()).toBe(0);
+      expect(await focusedIsBox()).toBe(true);
+      expect(await caret()).toBe('Use @Brand and @Accent'.length);
+      expect(await marks()).toEqual(['@Brand', '@Accent']);
+      await undo();
+      await expect.poll(draft).toBe(`Use ${brand} and ${brand} here`);
+      await redo();
+      await expect.poll(draft).toBe(`Use ${brand} and ${accent} here`);
+    });
+
+    it('opens from Alt+Down at a chip, moves with the arrows, and Escape changes nothing', async () => {
+      const md = mentionToken({ kind: 'token', tokenId: 'radius.md', label: 'Medium' });
+      await mount(`Round it ${md}`);
+      await styled();
+      await caretTo('Round it @Medium'.length);
+      await box().press('Alt+ArrowDown');
+      const pop = page.getByRole('dialog', { name: 'Corner tokens' });
+      await pop.waitFor();
+      // Five corners: no search, the list has the keys, starting at the current one.
+      expect(await pop.getByRole('combobox').count()).toBe(0);
+      const list = pop.getByRole('listbox');
+      expect(await list.evaluate((el) => el === document.activeElement)).toBe(true);
+      expect(await pop.getByRole('option', { selected: true }).innerText()).toMatch(/^Medium/);
+      await page.keyboard.press('Escape');
+      expect(await pop.count()).toBe(0);
+      expect(await focusedIsBox()).toBe(true);
+      expect(await draft()).toBe(`Round it ${md}`);
+      await box().press('Alt+ArrowDown');
+      await pop.waitFor();
+      await page.keyboard.press('ArrowDown');
+      expect(await pop.getByRole('option', { selected: true }).innerText()).toMatch(/^Large/);
+      await page.keyboard.press('Enter');
+      await expect.poll(draft).toBe(`Round it ${mentionToken({ kind: 'token', tokenId: 'radius.lg', label: 'Large' })}`);
+      expect(await focusedIsBox()).toBe(true);
+    });
+
+    it('closes on a press outside, and never opens for a page chip or a click beside a chip', async () => {
+      const page1 = mentionToken({ kind: 'page', pageId: other.id, label: other.title });
+      await mount(`Fix ${page1} with ${brand} now`);
+      await styled();
+      await box().click();
+      await clickChip(0);
+      expect(await page.getByRole('dialog').count()).toBe(0);
+      await clickChip(1);
+      await page.getByRole('dialog', { name: 'Color tokens' }).waitFor();
+      await page.mouse.click(5, 5);
+      expect(await page.getByRole('dialog').count()).toBe(0);
+      expect(await draft()).toBe(`Fix ${page1} with ${brand} now`);
+    });
+
+    it('attaches a component’s variant, slot and prop value after its chip, each one Undo step', async () => {
+      await mount(`Add ${calc} here`);
+      await styled();
+      await box().click();
+      await clickChip(0);
+      const pop = page.getByRole('dialog', { name: 'Solar Calculator: attach a prop, variant or slot' });
+      await pop.waitFor();
+      expect(await pop.getByRole('group').allInnerTexts()).toEqual([
+        expect.stringMatching(/^Props\s+Heading/),
+        expect.stringMatching(/^Variants\s+Tone: Light[\s\S]*Tone: Dark/),
+        expect.stringMatching(/^Slots\s+Actions/)
+      ]);
+      await pop.getByRole('option', { name: /^Tone: Dark/ }).click();
+      await expect.poll(draft).toBe(`Add ${calc} (variant "tone" = "dark") here`);
+      expect(await focusedIsBox()).toBe(true);
+      await clickChip(0);
+      await pop.waitFor();
+      await pop.getByRole('option', { name: /^Actions/ }).click();
+      await expect.poll(draft).toBe(`Add ${calc} (variant "tone" = "dark") (slot "actions") here`);
+      await clickChip(0);
+      await pop.waitFor();
+      await pop.getByRole('option', { name: /^Heading/ }).click();
+      const value = page.getByRole('textbox', { name: 'Heading value' });
+      await value.waitFor();
+      await value.pressSequentially('Summer offers');
+      await value.press('Enter');
+      await expect.poll(draft).toBe(`Add ${calc} (variant "tone" = "dark") (slot "actions") (prop "heading" = "Summer offers") here`);
+      expect(await focusedIsBox()).toBe(true);
+      await undo();
+      await expect.poll(draft).toBe(`Add ${calc} (variant "tone" = "dark") (slot "actions") here`);
+    });
   });
 });
