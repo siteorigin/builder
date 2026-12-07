@@ -283,7 +283,11 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     const added = run(
       base,
       { type: 'page.update', pageId: home, description: '' } as EditOperation,
-      { type: 'collection.update', collectionId: 'posts', description: 'Notes from the studio: classes, firings and new work for sale.' } as EditOperation,
+      {
+        type: 'collection.update',
+        collectionId: 'posts',
+        description: 'Notes from the studio: classes, firings and new work for sale.'
+      } as EditOperation,
       { type: 'page.create', pageId: 'pg_pricing', title: 'Pricing', route: '/pricing/' } as EditOperation
     );
     const page = await open(null, added);

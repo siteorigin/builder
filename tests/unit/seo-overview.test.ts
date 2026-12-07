@@ -33,7 +33,11 @@ function auditText(s: ProjectState): string[] {
     .filter((f) => TEXT_CODES.test(f.code))
     .map((f) => {
       const key =
-        f.owner!.kind === 'page' ? `page:${f.owner!.id}` : f.owner!.kind === 'collection' ? `archive:${f.owner!.id}` : `entry:posts:${f.owner!.id}`;
+        f.owner!.kind === 'page'
+          ? `page:${f.owner!.id}`
+          : f.owner!.kind === 'collection'
+            ? `archive:${f.owner!.id}`
+            : `entry:posts:${f.owner!.id}`;
       return `${key} ${f.code}`;
     })
     .sort();
@@ -272,7 +276,11 @@ describe('seoOverview', () => {
     // Words written alike are a repeat on both, and words written to match what Home shows repeat Home alone.
     const written = 'Wheel classes, glazing workshops and commissioned tableware, all by the river.';
     const twins = seoOverview(
-      run(state, { type: 'page.update', pageId: home, description: written }, { type: 'page.update', pageId: services, description: written })
+      run(
+        state,
+        { type: 'page.update', pageId: home, description: written },
+        { type: 'page.update', pageId: services, description: written }
+      )
     );
     expect([HOME(state), SERVICES].map((k) => [row(twins, k).description.peers, row(twins, k).problems])).toEqual([
       [['Services'], ['description-duplicate']],

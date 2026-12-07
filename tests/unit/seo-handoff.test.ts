@@ -285,7 +285,9 @@ describe('the request for a finding', () => {
     // A synced collection's index is written at its source.
     const synced = structuredClone(s);
     (synced.collections.posts.settings as { sourceId?: string }).sourceId = 'src_posts';
-    expect(runSeoAudit(synced).find((f) => f.code === 'SEO_DESCRIPTION_INHERITED' && f.owner?.kind === 'collection')?.aiFixable).toBe(false);
+    expect(runSeoAudit(synced).find((f) => f.code === 'SEO_DESCRIPTION_INHERITED' && f.owner?.kind === 'collection')?.aiFixable).toBe(
+      false
+    );
     expect(findingHandoff(synced, { ...inherited[1], aiFixable: true })).toBeNull();
     // A published category has one of its own to write.
     const filed = applyOperations(s, [

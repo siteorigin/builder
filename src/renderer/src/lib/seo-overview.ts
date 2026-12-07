@@ -254,7 +254,8 @@ export function seoOverview(project: ProjectState): SeoOverviewRow[] {
     }
   for (const row of rows) {
     const key = keys.get(row);
-    if (row.title.duplicates > 0 && key) row.title.peers = rows.filter((o) => o !== row && o.listed && keys.get(o) === key).map((o) => o.name);
+    if (row.title.duplicates > 0 && key)
+      row.title.peers = rows.filter((o) => o !== row && o.listed && keys.get(o) === key).map((o) => o.name);
     const like = describedLike.get(row);
     if (row.description.duplicates > 0 && like) row.description.peers = rows.filter((o) => o !== row && like.has(o.key)).map((o) => o.name);
   }

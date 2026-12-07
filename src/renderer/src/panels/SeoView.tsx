@@ -1118,17 +1118,14 @@ function SeoViewArchive({
             </ul>
           )}
           {/* Its description is the one of its words the AI writes: its title is its name, and its image the site's. */}
-          {offersAi &&
-            !locked &&
-            row?.problems.some((p) => p.startsWith('description-')) &&
-            archiveHandoff(state, collectionId, term) && (
-              <div className="seo-preview-ai">
-                <AiHandoffButton
-                  label="Fix with AI"
-                  request={() => archiveHandoff(getState().snapshot?.state ?? state, collectionId, term)}
-                />
-              </div>
-            )}
+          {offersAi && !locked && row?.problems.some((p) => p.startsWith('description-')) && archiveHandoff(state, collectionId, term) && (
+            <div className="seo-preview-ai">
+              <AiHandoffButton
+                label="Fix with AI"
+                request={() => archiveHandoff(getState().snapshot?.state ?? state, collectionId, term)}
+              />
+            </div>
+          )}
           {clear && (
             <p className="seo-clear">
               <Status tone="ok">Nothing to fix for search or sharing.</Status>

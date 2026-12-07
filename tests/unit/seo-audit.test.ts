@@ -338,7 +338,11 @@ describe('baseline rules', () => {
     ]);
     expect(only(more, 'SEO_DESCRIPTION_DUPLICATE')).toEqual([]);
     // Its own words fix it.
-    const fixed = run(s, { type: 'page.update', pageId: 'pg_pricing', description: 'Fixed fees for rooms, whole homes and small workplaces, with what each includes.' });
+    const fixed = run(s, {
+      type: 'page.update',
+      pageId: 'pg_pricing',
+      description: 'Fixed fees for rooms, whole homes and small workplaces, with what each includes.'
+    });
     expect(repeats(fixed)).toEqual([]);
   });
 
@@ -363,7 +367,13 @@ describe('baseline rules', () => {
     // Two pages written alike are both flagged, as before.
     const sentence = 'Wheel classes, glazing workshops and commissioned tableware, all by the river.';
     expect(
-      own(run(state, { type: 'page.update', pageId: home, description: sentence }, { type: 'page.update', pageId: services, description: sentence }))
+      own(
+        run(
+          state,
+          { type: 'page.update', pageId: home, description: sentence },
+          { type: 'page.update', pageId: services, description: sentence }
+        )
+      )
     ).toEqual([`page:${home} SEO_DESCRIPTION_DUPLICATE`, `page:${services} SEO_DESCRIPTION_DUPLICATE`]);
     // Words written to match what Home shows (the site's) repeat Home, which is not at fault.
     const matched = run(
@@ -432,7 +442,9 @@ describe('baseline rules', () => {
         aiFixable: true
       })
     ]);
-    expect(runSeoAudit(s).filter((f) => f.owner?.kind === 'page' && f.owner.id === home && f.code.startsWith('SEO_DESCRIPTION_'))).toEqual([]);
+    expect(runSeoAudit(s).filter((f) => f.owner?.kind === 'page' && f.owner.id === home && f.code.startsWith('SEO_DESCRIPTION_'))).toEqual(
+      []
+    );
     // Words of its own fix it; the same words as a page's are a repeat on both, as two pages' are.
     const words = 'Notes from the studio: classes, firings and new work for sale.';
     const described = run(s, { type: 'collection.update', collectionId: 'posts', description: words });
@@ -445,8 +457,21 @@ describe('baseline rules', () => {
     // Only its first page is judged: the rest of its series says the same. A term's archive never shows the site's.
     const paged = run(
       s,
-      { type: 'collection.update', collectionId: 'posts', pageSize: 1, taxonomies: { categories: { label: 'Categories', terms: { classes: { label: 'Classes' } } } } },
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_autumn', title: 'Autumn', publishedAt: '2027-09-01', draft: false, excerpt: 'Autumn classes: glazing, trimming and a firing night with the whole studio.' },
+      {
+        type: 'collection.update',
+        collectionId: 'posts',
+        pageSize: 1,
+        taxonomies: { categories: { label: 'Categories', terms: { classes: { label: 'Classes' } } } }
+      },
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_autumn',
+        title: 'Autumn',
+        publishedAt: '2027-09-01',
+        draft: false,
+        excerpt: 'Autumn classes: glazing, trimming and a firing night with the whole studio.'
+      },
       { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', terms: { categories: ['classes'] } }
     );
     expect(only(paged, 'SEO_DESCRIPTION_INHERITED').map((f) => f.owner)).toEqual([{ kind: 'collection', id: 'posts' }]);
@@ -996,7 +1021,8 @@ describe('baseline rules', () => {
     for (const f of found) expect(f.explanation.length, f.code).toBeGreaterThan(20);
     expect(JSON.stringify(runSeoAudit(structuredClone(s)))).toBe(JSON.stringify(found));
     // Findings that say where they are fixed do. A collection's index is written in the SEO view, which its finding names.
-    for (const f of found) if (!['SEO_PAGE_UNLINKED'].includes(f.code) && f.owner?.kind !== 'collection') expect(f.destination, f.code).toBeTruthy();
+    for (const f of found)
+      if (!['SEO_PAGE_UNLINKED'].includes(f.code) && f.owner?.kind !== 'collection') expect(f.destination, f.code).toBeTruthy();
     expect(found.filter((f) => f.owner?.kind === 'collection')).toEqual([
       expect.objectContaining({
         code: 'SEO_DESCRIPTION_INHERITED',
