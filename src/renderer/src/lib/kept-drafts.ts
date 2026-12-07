@@ -125,6 +125,11 @@ export function goneReport(name: string): string {
   return `${name ? `What you typed in ${name}` : 'Something you typed'} was not saved, and what it belonged to has been removed.`;
 }
 
+/** The notice for kept text whose place has gone, or null when nothing was typed (empty or blank text is nothing lost). */
+export function goneNotice(name: string, text: string): string | null {
+  return text.trim() ? goneReport(name) : null;
+}
+
 /**
  * What is said about text a live session ended before the host had it (#1462), `why` being how it ended ("The host
  * ended the live session."): "Not sent: the host ended the live session. Copy it to keep it." Text that was on its way
