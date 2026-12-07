@@ -69,7 +69,7 @@ const columnHtml = (html: string, which: 'primary' | 'secondary') =>
 afterAll(removeRendered);
 
 describe('Split layout (#669)', () => {
-  it('ships in Foundation and its fixture with two named slots and its four choices', () => {
+  it('ships in Foundation and its fixture with two named slots and its five choices', () => {
     // Foundation's contract: another bundled theme offers the layouts it declares.
     for (const theme of listThemes().filter((t) => ['foundation', 'foundation-alt'].includes(t.id))) {
       const def = theme.components.find((c) => c.componentId === 'layout.split')!;
@@ -85,7 +85,8 @@ describe('Split layout (#669)', () => {
         ratio: ['Equal (1:1)', 'Wide left (2:1)', 'Wide right (1:2)', 'Wider left (3:2)', 'Wider right (2:3)'],
         tone: ['Default', 'Soft background', 'Dark'],
         divider: ['None', 'Hairline between'],
-        sticky: ['Scrolls with the page', 'Stays in view (sticky)']
+        sticky: ['Scrolls with the page', 'Stays in view (sticky)'],
+        side: ['First on wide screens', 'Last on wide screens']
       });
     }
   });
@@ -139,6 +140,16 @@ describe('Split layout (#669)', () => {
     p.run([{ type: 'instance.setVariant', owner: p.owner, nodeId: p.id, axis: 'sticky', variant: 'pin-secondary' }]);
     expect(exported(p.state()).page).toContain('variant_sticky="pin-secondary"');
     expect(exported(p.state()).page).not.toContain('variant_sticky="flow"');
+  });
+
+  it('passes the side Primary takes from tablet up to the placement, keeping the slot content (#4072)', () => {
+    const p = placed();
+    const content = fill(p);
+    expect(exported(p.state()).page).toContain('variant_side="start"');
+    p.run([{ type: 'instance.setVariant', owner: p.owner, nodeId: p.id, axis: 'side', variant: 'end' }]);
+    expect(p.node().slots).toEqual(content);
+    expect(exported(p.state()).page).toContain('variant_side="end"');
+    expect(exported(p.state()).page).not.toContain('variant_side="start"');
   });
 
   it('exports both columns as plain elements with no Builder runtime, and marks empty slots only in the editor', async () => {
@@ -211,11 +222,22 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Split layout in a brows
       const node = el('split__' + which);
       const box = node.getBoundingClientRect();
       const style = getComputedStyle(node);
-      return { shown: style.display !== 'none', position: style.position, x: box.x, y: box.y, width: box.width, bottom: box.bottom };
+      return {
+        shown: style.display !== 'none', position: style.position, x: box.x, y: box.y, width: box.width, bottom: box.bottom,
+        border: { left: parseFloat(style.borderLeftWidth), right: parseFloat(style.borderRightWidth), bottom: parseFloat(style.borderBottomWidth) }
+      };
     };
     return { primary: column('primary'), secondary: column('secondary'), inner: el('split__inner').getBoundingClientRect().width, ground: getComputedStyle(el('split')).backgroundColor };
   })()`;
-  type Column = { shown: boolean; position: string; x: number; y: number; width: number; bottom: number };
+  type Column = {
+    shown: boolean;
+    position: string;
+    x: number;
+    y: number;
+    width: number;
+    bottom: number;
+    border: { left: number; right: number; bottom: number };
+  };
   const measure = (page: Page) => page.evaluate<{ primary: Column; secondary: Column; inner: number; ground: string }>(MEASURE);
   const at = async (page: Page, width: number) => {
     await page.setViewportSize({ width, height: 800 });
@@ -285,6 +307,128 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Split layout in a brows
       expect((await at(page, 834)).secondary.position, `${sticky} in print`).toBe('static');
       await page.close();
     }
+  }, 60_000);
+
+  /** Primary's column is on the left of Secondary's, in the same row. */
+  const primaryLeft = (m: { primary: Column; secondary: Column }) =>
+    m.secondary.x >= m.primary.x + m.primary.width ? true : m.primary.x >= m.secondary.x + m.secondary.width ? false : null;
+
+  it.each(['foundation', 'foundation-alt'])(
+    'puts Primary on the end side from tablet up with every ratio, the wide column keeping its side, and on top on phones in %s (#4072)',
+    async (themeId) => {
+      // Left column's width over the right one's, whichever slot is in it.
+      for (const [ratio, leftOverRight] of [
+        ['equal', 1],
+        ['wide-left', 2],
+        ['wide-right', 0.5],
+        ['wider-left', 1.5],
+        ['wider-right', 2 / 3]
+      ] as const) {
+        const p = placed(themeId);
+        fill(p);
+        p.run([
+          { type: 'instance.setVariant', owner: p.owner, nodeId: p.id, axis: 'ratio', variant: ratio },
+          { type: 'instance.setVariant', owner: p.owner, nodeId: p.id, axis: 'side', variant: 'end' }
+        ]);
+        const page = await open(p.state());
+        const phone = await at(page, 390);
+        expect(phone.secondary.y, ratio).toBeGreaterThan(phone.primary.bottom);
+        for (const width of [834, 1280]) {
+          const wide = await at(page, width);
+          expect(primaryLeft(wide), `${ratio} at ${width}`).toBe(false);
+          expect(Math.abs(wide.primary.y - wide.secondary.y), `${ratio} at ${width}`).toBeLessThan(1);
+          expect(wide.secondary.width / wide.primary.width, `${ratio} at ${width}`).toBeCloseTo(leftOverRight, 1);
+        }
+        await page.close();
+      }
+    },
+    120_000
+  );
+
+  it('keeps Primary on the start side by default, and on the end side when chosen, in a right-to-left site (#4072)', async () => {
+    const p = placed();
+    fill(p);
+    const sides = [];
+    for (const side of ['start', 'end']) {
+      p.run([{ type: 'instance.setVariant', owner: p.owner, nodeId: p.id, axis: 'side', variant: side }]);
+      const page = await open(p.state());
+      await page.evaluate("document.documentElement.dir = 'rtl'");
+      sides.push(primaryLeft(await at(page, 1280)));
+      const phone = await at(page, 390);
+      expect(phone.secondary.y, side).toBeGreaterThan(phone.primary.bottom);
+      await page.close();
+    }
+    expect(sides).toEqual([false, true]);
+  }, 60_000);
+
+  it('draws the hairline between the columns whichever side Primary takes, and under Primary on phones (#4072)', async () => {
+    const p = placed();
+    fill(p);
+    p.run([{ type: 'instance.setVariant', owner: p.owner, nodeId: p.id, axis: 'divider', variant: 'line' }]);
+    const lines: Record<string, unknown> = {};
+    for (const side of ['start', 'end']) {
+      p.run([{ type: 'instance.setVariant', owner: p.owner, nodeId: p.id, axis: 'side', variant: side }]);
+      const page = await open(p.state());
+      const phone = await at(page, 390);
+      const wide = await at(page, 1280);
+      lines[side] = { phone: phone.primary.border, wide: wide.primary.border, primaryLeft: primaryLeft(wide) };
+      // The hairline faces Secondary: Primary's right edge when it is on the left, its left edge when it is on the right.
+      const between = primaryLeft(wide) ? wide.primary.border.right : wide.primary.border.left;
+      expect(between, side).toBe(1);
+      await page.close();
+    }
+    expect(lines).toEqual({
+      start: { phone: { left: 0, right: 0, bottom: 1 }, wide: { left: 0, right: 1, bottom: 0 }, primaryLeft: true },
+      end: { phone: { left: 0, right: 0, bottom: 1 }, wide: { left: 1, right: 0, bottom: 0 }, primaryLeft: false }
+    });
+  }, 60_000);
+
+  it('pins Secondary with Primary on the end side too, from tablet up', async () => {
+    const p = placed();
+    fill(p);
+    p.run([
+      { type: 'instance.setVariant', owner: p.owner, nodeId: p.id, axis: 'sticky', variant: 'pin-secondary' },
+      { type: 'instance.setVariant', owner: p.owner, nodeId: p.id, axis: 'side', variant: 'end' }
+    ]);
+    const page = await open(p.state());
+    const positions = [];
+    for (const width of [390, 834, 1280]) positions.push((await at(page, width)).secondary.position);
+    expect(positions).toEqual(['static', 'sticky', 'sticky']);
+    expect(primaryLeft(await at(page, 1280))).toBe(false);
+    await page.close();
+  }, 60_000);
+
+  it('reads picture then text on phones in alternating rows, with the picture in Primary each time (#4072)', async () => {
+    let state: ProjectState = createStarterState('blank', 'Rows', false, 'foundation');
+    const owner: OwnerRef = { kind: 'page', id: state.site.homePageId };
+    const run = (ops: EditOperation[]) => {
+      const out = applyOperations(state, ops);
+      state = out.state;
+      return out.results;
+    };
+    const rows = [0, 1].map(
+      (index) => run([{ type: 'node.insert', owner, parentId: null, index, componentId: 'layout.split' }])[0].nodeId as string
+    );
+    rows.forEach((row, i) => {
+      run([
+        { type: 'node.insert', owner, parentId: row, slot: 'primary', primitive: 'paragraph', text: `Picture ${i + 1}` } as EditOperation,
+        { type: 'node.insert', owner, parentId: row, slot: 'secondary', primitive: 'paragraph', text: `Text ${i + 1}` } as EditOperation
+      ]);
+    });
+    run([{ type: 'instance.setVariant', owner, nodeId: rows[1], axis: 'side', variant: 'end' }]);
+    const page = await open(state);
+    const READ = `(() => [...document.querySelectorAll('#app .split')].map((s) => {
+      const box = (c) => s.querySelector('.split__' + c).getBoundingClientRect();
+      return { primary: box('primary'), secondary: box('secondary') };
+    }).map(({ primary, secondary }) => ({ pictureFirst: primary.bottom <= secondary.y, pictureLeft: primary.x + primary.width <= secondary.x, side: primary.y === secondary.y })))()`;
+    await page.setViewportSize({ width: 390, height: 800 });
+    expect((await page.evaluate<{ pictureFirst: boolean }[]>(READ)).map((r) => r.pictureFirst)).toEqual([true, true]);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    expect((await page.evaluate<{ pictureLeft: boolean; side: boolean }[]>(READ)).map((r) => [r.side, r.pictureLeft])).toEqual([
+      [true, true],
+      [true, false]
+    ]);
+    await page.close();
   }, 60_000);
 
   it('paints each tone its own ground', async () => {
