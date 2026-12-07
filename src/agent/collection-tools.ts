@@ -1518,7 +1518,7 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
           field: 'author',
           message: `this entry's byline credits an author of the site's directory or several names ("${entryByline(state, entry)}"), which only the author changes, in the post's details: leave author out`
         });
-    } else if (!entry || author !== soleWrittenCredit(entry)) fields.authors = writtenCredits(author);
+    } else if (!entry || author !== entryByline(state, entry)) fields.authors = writtenCredits(author);
   }
   if (fields.slug !== undefined) fields.slug = String(fields.slug).trim();
   const terms = termsValue(collection, categories, groupings, issues);

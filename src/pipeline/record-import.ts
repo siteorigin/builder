@@ -843,16 +843,17 @@ export function planRecordImport(
     if (authorCell !== undefined) {
       const read = isBlank(authorCell) ? '' : reading(columnOf('author'), () => textCell(authorCell, 'the author is text'));
       const author = read?.replace(/\s+/g, ' ').trim();
-      const was = entry ? soleWrittenCredit(entry) : '';
-      if (author !== undefined && was === null) {
-        if (author !== entryByline(state, entry))
+      // Compared as the sheet shows it: its byline as one line, so a cell exported unchanged reads back as no change.
+      const shown = entry ? entryByline(state, entry) : '';
+      if (author !== undefined && entry && soleWrittenCredit(entry) === null) {
+        if (author !== shown)
           problem(
             columnOf('author'),
             'the entry credits an author of the site’s author directory or several names, which the Author column cannot change. Leave the cell as it was exported, or leave the column out'
           );
       } else if (author !== undefined && author.length > AUTHOR_MAX)
         problem(columnOf('author'), `the author is longer than ${AUTHOR_MAX} characters`);
-      else if (author !== undefined && author !== was!.trim()) op.authors = writtenCredits(author);
+      else if (author !== undefined && author !== shown) op.authors = writtenCredits(author);
     }
     // A new entry from a record is credited only as the record says, never to its collection's default author.
     if (!entry && op.authors === undefined) op.authors = null;

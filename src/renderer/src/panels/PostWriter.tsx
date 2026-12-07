@@ -2445,15 +2445,17 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       {/* One name written out is typed here; a byline that credits an author of the site's directory, or several
           names, reads as its names and is changed with the authors themselves (#4327). */}
       <div data-entry-field="author" style={{ display: 'contents' }}>
+        {/* Keyed apart, so a draft typed in one never carries into the other when the credits change under it. */}
         {soleWrittenCredit(entry) === null ? (
           <Field
+            key="credited"
             label="Author"
             hint="It credits an author of the site’s author directory or several names, so it is shown here as visitors read it."
           >
             <DraftInput value={entryByline(state, entry)} readOnly onCommit={() => undefined} />
           </Field>
         ) : (
-          <Field label="Author">
+          <Field key="written" label="Author">
             <DraftInput
               autosave
               value={soleWrittenCredit(entry) ?? ''}

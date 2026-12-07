@@ -1,4 +1,4 @@
-import { authorReferenceKey, danglingAuthorReferences, danglingAuthorsMessage } from '@shared/authors';
+import { newAuthorReferencesProblem } from '@shared/authors';
 import type { ProjectState, ListItem, ValuePlace, OwnerRef } from '@shared/types';
 import { type EditOperation, propertiesHash } from '@shared/ops';
 import { parentFirstOrder, type RouteMove } from '@shared/page-tree';
@@ -774,14 +774,8 @@ export function applyOperations(
   // a batch that removes one credits their posts elsewhere, whichever order its operations take, or is refused whole.
   // Names the project already had of authors it lacks (a hand edit) are left to validation to report.
   step = span('apply.authorReferences');
-  if (draft.authors !== state.authors || draft.collections !== state.collections) {
-    const dangling = danglingAuthorReferences(draft);
-    if (dangling.length) {
-      const had = new Set(danglingAuthorReferences(state).map(authorReferenceKey));
-      const added = dangling.filter((r) => !had.has(authorReferenceKey(r)));
-      if (added.length) throw new EngineError('VALIDATION_FAILED', danglingAuthorsMessage(state, added));
-    }
-  }
+  const unnamed = newAuthorReferencesProblem(state, draft);
+  if (unnamed) throw new EngineError('VALIDATION_FAILED', unnamed);
   step();
   // Linked collections, and linked entries, stay one version a language, whichever operation would put two in one: a
   // collection's own language or address, or a translated Home (whose language collections under it take) drafted,

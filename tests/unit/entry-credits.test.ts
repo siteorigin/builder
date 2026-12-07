@@ -9,6 +9,8 @@ import type { EditOperation } from '@shared/ops';
 import type { AssetRecord, EntryDoc, ProjectState } from '@shared/types';
 import { validateOperation } from '@shared/ops';
 import { ENTRY_AUTHORS, entryByline, entryCreditsProblem, soleWrittenCredit, writtenCredits } from '@shared/authors';
+import { csvText } from '@shared/csv';
+import { readCsvTable } from '@shared/record-table';
 import { entryFieldValue } from '@shared/entry-fields';
 import { checkEditBatch } from '@shared/live/capabilities';
 import { liveSnapshot } from '@shared/live/snapshot';
@@ -17,9 +19,14 @@ import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { guestEditProblem } from '@engine/guest-edits';
 import { startFreshSite } from '@engine/fresh-site';
-import { generateRssFeed } from '@generator/rss';
+import { publishedState } from '@engine/published-state';
+import { assetUsages } from '@engine/apply-helpers';
+import { collectionSheet, planRecordImport, suggestMapping } from '@pipeline/record-import';
+import { buildKit } from '@pipeline/site-kits';
+import { getTheme } from '@catalogue/index';
+import { generateRssFeed, xmlText } from '@generator/rss';
 import { entryMetadata } from '@generator/seo-metadata';
-import { entryMarkdown } from '@generator/entry-markdown';
+import { entryMarkdown, yamlString } from '@generator/entry-markdown';
 import { publicationState } from '../../src/main/publication';
 import { websitePrint } from '../../src/main/later-edits';
 
@@ -84,14 +91,27 @@ describe('an entry’s credits', () => {
     expect(ok([{ authorId: A, credit: 'Ana' }])).toBe(false);
     expect(ok([{ authorId: 'ana' }])).toBe(false);
     expect(ok([{ name: 'Ana' }])).toBe(false);
-    // The old free-text field is no part of an entry operation now.
-    expect(validateOperation(update('en_one', { authors: [{ credit: 'Ana' }] })).ok).toBe(true);
-    expect(validateOperation(update('en_one', { authors: null })).ok).toBe(true);
+    // An operation carries them as given; the old free-text field is no part of one now.
+    const valid = (op: EditOperation) => {
+      const r = validateOperation(op);
+      return r.ok ? (r.op as Record<string, unknown>) : r.message;
+    };
+    expect(valid(post('en_onex', { authors: [{ authorId: A }, { credit: 'Ana' }] }))).toMatchObject({
+      authors: [{ authorId: A }, { credit: 'Ana' }]
+    });
+    expect(valid(update('en_one', { authors: [{ credit: 'Ana' }] }))).toMatchObject({ authors: [{ credit: 'Ana' }] });
+    expect(valid(update('en_one', { authors: null }))).toMatchObject({ authors: null });
+    expect(valid(update('en_one', { authors: [{ credit: 'Ana' }, { credit: 'ana' }] }))).toMatch(/twice/);
+    expect(valid(update('en_one', { title: 'T', author: 'Ana' }))).not.toHaveProperty('author');
   });
 
   it('are stored in their order, trimmed, replaced whole, and taken away with null', () => {
     const s = apply(site(), [post('en_one', { authors: [{ credit: '  Guest Writer ' }, { authorId: B }, { authorId: A }] })]);
     expect(entry(s, 'en_one').authors).toEqual([{ credit: 'Guest Writer' }, { authorId: B }, { authorId: A }]);
+    expect(entry(apply(s, [update('en_one', { authors: [{ authorId: A }, { credit: ' Intro by Sam  ' }] })]), 'en_one').authors).toEqual([
+      { authorId: A },
+      { credit: 'Intro by Sam' }
+    ]);
     const reordered = apply(s, [update('en_one', { authors: [{ authorId: A }, { authorId: B }] })]);
     expect(entry(reordered, 'en_one').authors).toEqual([{ authorId: A }, { authorId: B }]);
     // Left out, they stay; null takes them away, leaving no field at all.
@@ -148,13 +168,14 @@ describe('removing an author a post or a collection names', () => {
   /** Ana credits a published post and a draft, and is the blog's default. */
   const credited = () =>
     apply(site(), [
-      post('en_live', { draft: false, authors: [{ authorId: A }, { credit: 'Guest Writer' }] }),
+      post('en_live', { draft: false, authors: [{ credit: 'Guest Writer' }, { authorId: A }] }),
       post('en_draft', { authors: [{ authorId: A }] }),
       { type: 'collection.update', collectionId: 'posts', defaultAuthorId: A }
     ]);
 
   it('is refused while anything still names them, drafts and the collection’s default included, saying where', () => {
     const s = credited();
+    const was = structuredClone(s);
     const remove: EditOperation = { type: 'author.remove', authorId: A };
     expect(() => apply(s, [remove])).toThrow(
       new RegExp(
@@ -166,13 +187,13 @@ describe('removing an author a post or a collection names', () => {
       apply(s, [remove, update('en_live', { authors: [{ credit: 'Ana Ruiz' }] }), update('en_draft', { authors: [{ authorId: B }] })])
     ).toThrow(/Ana Ruiz is still the default author of /);
     // Nothing of a refused batch is applied.
-    expect(s.authors?.authors[A]?.name).toBe('Ana Ruiz');
+    expect(s).toEqual(was);
   });
 
   it('goes through when the same batch credits their posts elsewhere, before or after the removal', () => {
     const s = credited();
     const reassign: EditOperation[] = [
-      update('en_live', { authors: [{ credit: 'Ana Ruiz' }, { credit: 'Guest Writer' }] }),
+      update('en_live', { authors: [{ credit: 'Guest Writer' }, { credit: 'Ana Ruiz' }] }),
       update('en_draft', { authors: [{ authorId: B }] }),
       { type: 'collection.update', collectionId: 'posts', defaultAuthorId: null }
     ];
@@ -182,7 +203,7 @@ describe('removing an author a post or a collection names', () => {
     ]) {
       const done = apply(s, ops);
       expect(done.authors?.authors[A]).toBeUndefined();
-      expect(entry(done, 'en_live').authors).toEqual([{ credit: 'Ana Ruiz' }, { credit: 'Guest Writer' }]);
+      expect(entry(done, 'en_live').authors).toEqual([{ credit: 'Guest Writer' }, { credit: 'Ana Ruiz' }]);
       expect(entry(done, 'en_draft').authors).toEqual([{ authorId: B }]);
       expect(done.collections.posts.settings.defaultAuthorId).toBeUndefined();
     }
@@ -198,8 +219,11 @@ describe('removing an author a post or a collection names', () => {
       [{ kind: 'entry', id: 'en_live' }, `authors:${A}`],
       [{ kind: 'entry', id: 'en_draft' }, `authors:${A}`]
     ]);
-    // An edit that leaves what the hand edit did as it was is not refused for it.
+    // An edit that leaves what the hand edit did as it was is not refused for it; one naming the missing author anew is.
     expect(entry(apply(edited, [update('en_live', { title: 'Still here' })]), 'en_live').title).toBe('Still here');
+    expect(() => apply(edited, [post('en_newer', { authors: [{ authorId: A }] })])).toThrow(
+      /no author au_aaaa1111, who would be credited by “Post en_newer”/
+    );
     // A damaged list of credits is named too.
     const damaged = structuredClone(s);
     damaged.collections.posts.entries.en_live.authors = [{ credit: '' }];
@@ -226,21 +250,31 @@ describe('an entry’s byline', () => {
       entryFieldValue({ state: renamed, collection: renamed.collections.posts, entry: entry(renamed, id), neighbours: {} }, 'author');
     expect(read('en_one')).toBe('Ben Ong, the Harbour Trust, Ana Ruiz-Bell');
     expect(read('en_none')).toBe('');
+    // An author missing from the directory (a hand edit) is left out, leaving no empty name between commas.
+    const lost = structuredClone(renamed);
+    delete lost.authors!.authors[B];
+    expect(entryByline(lost, entry(lost, 'en_one'))).toBe('the Harbour Trust, Ana Ruiz-Bell');
   });
 
-  it('is what the feed, the page’s search metadata and the Markdown copy say', () => {
-    let s = apply(site(), [post('en_one', { draft: false, authors: [{ authorId: A }, { credit: 'Guest Writer' }] })]);
+  it('is what the feed, the page’s search metadata and the Markdown copy say, each escaped as it writes text', () => {
+    let s = apply(site(), [post('en_one', { draft: false, authors: [{ authorId: A }, { credit: 'Bell & "Co" <Studio>' }] })]);
     s = apply(s, [{ type: 'site.update', baseUrl: 'https://harbour.example' }]);
-    expect(generateRssFeed(s)).toContain('<dc:creator>Ana Ruiz, Guest Writer</dc:creator>');
-    expect(entryMetadata(s, 'posts', 'en_one')?.author).toBe('Ana Ruiz, Guest Writer');
-    expect(entryMarkdown(s, 'posts', 'en_one')?.text).toContain('author: "Ana Ruiz, Guest Writer"');
+    const byline = 'Ana Ruiz, Bell & "Co" <Studio>';
+    expect(generateRssFeed(s)).toContain(`<dc:creator>${xmlText(byline)}</dc:creator>`);
+    expect(generateRssFeed(s)).not.toContain('<Studio>');
+    expect(entryMetadata(s, 'posts', 'en_one')?.author).toBe(byline);
+    expect(entryMarkdown(s, 'posts', 'en_one')?.text).toContain(`author: ${yamlString(byline)}`);
   });
 
   it('is written as one name from a single line, and read back as one only when it is one name written out', () => {
     expect(writtenCredits('  Smith,   Jane \n')).toEqual([{ credit: 'Smith, Jane' }]);
     expect(writtenCredits('')).toBeNull();
     expect(writtenCredits(null)).toBeNull();
+    expect(writtenCredits('Smith,\nJane')).toEqual([{ credit: 'Smith, Jane' }]);
     expect(writtenCredits('x'.repeat(90))![0]).toEqual({ credit: 'x'.repeat(80) });
+    // Cut at a whole character: an emoji the limit would split goes whole.
+    expect(writtenCredits(`${'x'.repeat(79)}😀 and more`)).toEqual([{ credit: 'x'.repeat(79) }]);
+    expect(writtenCredits(`${'x'.repeat(78)}😀`)).toEqual([{ credit: `${'x'.repeat(78)}😀` }]);
     expect(soleWrittenCredit({})).toBe('');
     expect(soleWrittenCredit({ authors: [{ credit: 'Ana' }] })).toBe('Ana');
     expect(soleWrittenCredit({ authors: [{ authorId: A }] })).toBeNull();
@@ -269,9 +303,7 @@ describe('a live session’s guests', () => {
       expect(
         checkEditBatch(role, { operations: [update('en_draft', { authors: [{ authorId: A }, { credit: 'Sam' }] })] }),
         role
-      ).toMatchObject({
-        ok: true
-      });
+      ).toMatchObject({ ok: true, value: { operations: [{ authors: [{ authorId: A }, { credit: 'Sam' }] }] } });
   });
 
   it('never add, take away or reorder the directory’s authors an entry credits, nor give a new one any', () => {
@@ -292,7 +324,14 @@ describe('a live session’s guests', () => {
         ok: false,
         error: { code: 'PERMISSION_DENIED', operationIndex: 0, message: expect.stringMatching(host) }
       });
-      expect(checkEditBatch(role, { operations: [draft([{ credit: 'Sam' }])] }), role).toMatchObject({ ok: true });
+      expect(checkEditBatch(role, { operations: [draft([{ authorId: C }, { credit: 'Sam' }])] }), role).toMatchObject({
+        ok: false,
+        error: { code: 'PERMISSION_DENIED', operationIndex: 0 }
+      });
+      expect(checkEditBatch(role, { operations: [draft([{ credit: 'Sam' }])] }), role).toMatchObject({
+        ok: true,
+        value: { operations: [{ authors: [{ credit: 'Sam' }] }] }
+      });
     }
     // And a published post's byline is the host's, as the rest of it is (#4323).
     expect(guest(s, [update('en_live', { authors: [{ authorId: B }, { credit: 'Sam' }] })])).toMatch(
@@ -302,13 +341,30 @@ describe('a live session’s guests', () => {
 
   it('are given each author’s public fields, never where an import found them', () => {
     const s = apply(shared(), [
-      { type: 'author.update', authorId: A, role: 'Editor', imported: { kind: 'wordpress', site: 'https://old.example', authorId: '7' } }
+      {
+        type: 'author.update',
+        authorId: A,
+        role: 'Editor',
+        bio: 'Writes about glaze.',
+        url: 'https://ana.example/',
+        sameAs: ['https://social.example/@ana'],
+        imported: { kind: 'wordpress', site: 'https://old.example', authorId: '7' }
+      }
     ]);
     const snap = liveSnapshot(
       { state: s, revision: 1, readOnly: false, aiBusy: false, runtime: 'starting', copyEditable: {}, shipped: {}, diagnostics: [] },
       []
     );
-    expect(snap.state.authors?.authors[A]).toEqual({ id: A, name: 'Ana Ruiz', slug: 'ana-ruiz', role: 'Editor', retired: false });
+    expect(snap.state.authors?.authors[A]).toEqual({
+      id: A,
+      name: 'Ana Ruiz',
+      slug: 'ana-ruiz',
+      role: 'Editor',
+      bio: 'Writes about glaze.',
+      url: 'https://ana.example/',
+      sameAs: ['https://social.example/@ana'],
+      retired: false
+    });
     expect(JSON.stringify(snap.state)).not.toContain('old.example');
     expect(snap.state.authors?.authors[C]).toEqual({ id: C, name: 'Cy Park', slug: 'cy-park', avatar: 'a_cy', retired: false });
   });
@@ -327,7 +383,23 @@ describe('the published site’s authors', () => {
     const s = credited();
     const published = publicationState(s);
     expect(Object.keys(published.authors?.authors ?? {})).toEqual([A]);
+    expect(published.authors?.authors[A]).toEqual(s.authors?.authors[A]);
     expect(published.collections.posts.settings.defaultAuthorId).toBeUndefined();
+    expect(published.collections.posts.entries.en_live.authors).toEqual([{ authorId: A }, { credit: 'Guest Writer' }]);
+    // So the website's own state says: a full export holds back the portrait only Cy, the default, shows, as it does a
+    // draft's pictures, and a site with nothing to leave out is itself.
+    const live = publishedState(s);
+    expect(Object.keys(live.authors!.authors)).toEqual([A]);
+    expect(live.collections.posts.settings.defaultAuthorId).toBeUndefined();
+    expect(assetUsages(s).a_cy).toBe(1);
+    expect(assetUsages(live).a_cy ?? 0).toBe(0);
+    const plain = apply(createStarterState('business', 'Plain', false), [{ type: 'author.create', authorId: A, name: 'Ana Ruiz' }]);
+    expect(publishedState(plain).authors).toBeUndefined();
+    const all = apply(plain, [
+      { type: 'collection.create', collectionId: 'posts' },
+      post('en_a', { draft: false, authors: [{ authorId: A }] })
+    ]);
+    expect(publishedState(all)).toBe(all);
     // No published post credits anyone: no directory at all.
     const none = publicationState(apply(s, [update('en_live', { authors: [{ credit: 'Guest Writer' }] })]));
     expect(none.authors).toBeUndefined();
@@ -341,18 +413,86 @@ describe('the published site’s authors', () => {
     expect(websitePrint(apply(s, [{ type: 'author.update', authorId: A, name: 'Ana Ruiz-Bell' }]))['entry:en_live']).not.toEqual(
       print['entry:en_live']
     );
-    expect(websitePrint(apply(s, [{ type: 'collection.update', collectionId: 'posts', defaultAuthorId: B }]))['collection:posts']).toEqual(
-      print['collection:posts']
-    );
+    // Nor does anything of an author no published post credits, nor who new posts are credited to.
+    expect(websitePrint(apply(s, [{ type: 'author.update', authorId: C, name: 'Cy Park-Lee' }]))).toEqual(print);
+    expect(websitePrint(apply(s, [{ type: 'collection.update', collectionId: 'posts', defaultAuthorId: B }]))).toEqual(print);
   });
 
   it('are none of a fresh site’s: its posts keep the names they wrote out, credited to no author or default', () => {
-    const copy = structuredClone(credited());
+    const copy = structuredClone(
+      apply(credited(), [update('en_live', { authors: [{ authorId: A }, { credit: 'Guest Writer' }, { authorId: B }] })])
+    );
     expect(startFreshSite(copy, 'Second Client')).toBeNull();
     expect(copy.authors).toBeUndefined();
     expect(copy.collections.posts.settings.defaultAuthorId).toBeUndefined();
     expect(copy.collections.posts.entries.en_live.authors).toEqual([{ credit: 'Guest Writer' }]);
     expect(copy.collections.posts.entries.en_draft.authors).toBeUndefined();
     expect(validateState(copy).filter((d) => d.code === 'AUTHOR_MISSING')).toEqual([]);
+  });
+});
+
+describe('a spreadsheet of a collection’s records', () => {
+  /** Posts with a name written with two spaces, one crediting Ana and a long name, and none; Cy the blog's default. */
+  const posts = () =>
+    apply(site(), [
+      post('en_spaced', { slug: 'spaced', authors: [{ credit: 'Ana  Ruiz' }] }),
+      post('en_mixed', { slug: 'mixed', authors: [{ authorId: A }, { credit: 'x'.repeat(80) }] }),
+      post('en_unsigned', { slug: 'unsigned', authors: null }),
+      { type: 'collection.update', collectionId: 'posts', defaultAuthorId: C }
+    ]);
+  const plan = (s: ProjectState, rows: string[][]) => {
+    const table = readCsvTable('posts.csv', csvText(rows));
+    return planRecordImport(s, 'posts', table, suggestMapping(s.collections.posts, table.columns), 'update');
+  };
+  const authorColumn = (rows: string[][]) => rows[0].indexOf('author');
+
+  it('reads back its own export as no change to anyone’s byline, however long or credited', () => {
+    const s = posts();
+    const sheet = collectionSheet(s, 'posts');
+    expect(sheet.slice(1).map((r) => r[authorColumn(sheet)])).toEqual(
+      expect.arrayContaining(['Ana Ruiz', `Ana Ruiz, ${'x'.repeat(80)}`, ''])
+    );
+    const p = plan(s, sheet);
+    expect(p.problems).toEqual([]);
+    expect(p.records.filter((r) => 'authors' in r.op)).toEqual([]);
+  });
+
+  it('refuses a changed or emptied byline that credits an author, and credits a new record only as it says', () => {
+    const s = posts();
+    const sheet = collectionSheet(s, 'posts');
+    const col = authorColumn(sheet);
+    const row = sheet.findIndex((r) => r.includes('mixed'));
+    for (const cell of ['Ana Ruiz', '']) {
+      const edited = sheet.map((r, i) => (i === row ? r.map((c, j) => (j === col ? cell : c)) : r));
+      expect(plan(s, edited).problems.join(' '), JSON.stringify(cell)).toMatch(/credits an author of the site’s author directory/);
+    }
+    // A new record with no author cell is credited to no one, never to the collection's default.
+    const fresh = [sheet[0], sheet[0].map((h) => (h === 'title' ? 'Fresh record' : h === 'slug' ? 'fresh-record' : ''))];
+    const made = plan(s, fresh);
+    expect(made.problems).toEqual([]);
+    const after = applyOperations(
+      s,
+      made.records.map((r) => r.op)
+    ).state;
+    const created = Object.values(after.collections.posts.entries).find((e) => e.slug === 'fresh-record')!;
+    expect(created.authors).toBeUndefined();
+  });
+});
+
+describe('a starter’s site kit', () => {
+  it('stops before making a site whose collection defaults to an author it does not have', () => {
+    const pack = getTheme('foundation');
+    const kit = pack.siteKits!.find((k) => k.collections?.length)!;
+    const named = {
+      ...kit,
+      collections: kit.collections!.map((c, i) => (i === 0 ? { ...c, settings: { ...c.settings, defaultAuthorId: 'au_missing0' } } : c))
+    };
+    expect(() =>
+      buildKit(createStarterState('blank', 'Harbour', false), pack, named, { siteName: 'Harbour', withSampleImages: false })
+    ).toThrow(/no author au_missing0, who would be the default author of /);
+    // The kit as it ships names none.
+    expect(() =>
+      buildKit(createStarterState('blank', 'Harbour', false), pack, kit, { siteName: 'Harbour', withSampleImages: false })
+    ).not.toThrow();
   });
 });

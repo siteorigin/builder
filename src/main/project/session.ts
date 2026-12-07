@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { type ComponentDefinition, type ProjectState, SCHEMA_VERSION } from '@shared/types';
 import { type BriefWriteGrant, briefWriteRefusal } from '@shared/brief';
 import { isTaskOp, type TaskWriteGrant, taskWriteRefusal } from '@shared/tasks';
-import { isAuthorOp } from '@shared/authors';
+import { isAuthorOp, isProfileCredit } from '@shared/authors';
 import { isShopifyOp, type ShopifyWriteGrant } from '@shared/shopify-setup';
 import { shopifyGrantRefusal, unverifiedShopifyBindings } from '@engine/shopify-bindings';
 import { collectionGrantRefusal, type CollectionWriteGrant } from '@shared/collection-grant';
@@ -394,10 +394,19 @@ function readsWholeProject(o: EditOperation, state: ProjectState): boolean {
       return true;
     // So is turning pages on (their addresses), entry text off (every entry's text), a field that names entries of
     // another collection, or a grouping removed with the terms lists anywhere choose.
+    // Or a default author for new posts, who must be in the author directory, in a file of its own (#4327).
     case 'collection.update':
       return (
-        o.route !== undefined || o.pages !== undefined || o.hasBody !== undefined || o.fields !== undefined || o.taxonomies !== undefined
+        o.route !== undefined ||
+        o.pages !== undefined ||
+        o.hasBody !== undefined ||
+        o.fields !== undefined ||
+        o.taxonomies !== undefined ||
+        typeof o.defaultAuthorId === 'string'
       );
+    // An author's removal is refused while any entry or collection names them, each in its own file (#4327).
+    case 'author.remove':
+      return true;
     // A rebuild is checked against every placement of the component, in files it may leave as they are.
     case 'component.upsert':
       return o.definitionId !== undefined;
@@ -418,12 +427,13 @@ function readsWholeProject(o: EditOperation, state: ProjectState): boolean {
     // So is a container turned into a slot: what it held moves into placements in other files, and must nest there.
     case 'component.containerToSlot':
       return true;
-    // A reference names entries of another collection, in their own files.
+    // A reference names entries of another collection, in their own files; a credit, an author of the directory (#4327).
     case 'entry.update':
       return (
         o.slug !== undefined ||
         (o.values !== undefined &&
-          Object.keys(o.values).some((k) => state.collections[o.collectionId]?.settings.fields?.[k]?.type === 'reference'))
+          Object.keys(o.values).some((k) => state.collections[o.collectionId]?.settings.fields?.[k]?.type === 'reference')) ||
+        !!o.authors?.some(isProfileCredit)
       );
     default:
       return false;

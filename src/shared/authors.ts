@@ -323,7 +323,10 @@ export function soleWrittenCredit(entry: Pick<EntryDoc, 'authors'> | undefined):
 export function writtenCredits(text: string | null | undefined): EntryAuthorCredit[] | null {
   const t = (text ?? '').replace(/\s+/g, ' ').trim();
   if (!t) return null;
-  return [{ credit: [...t].slice(0, TEXT_LIMITS.entryCredit).join('').slice(0, TEXT_LIMITS.entryCredit).trim() }];
+  // Cut to the limit, which counts UTF-16 units as the field does, never through a character those units pair up for.
+  let cut = t.slice(0, TEXT_LIMITS.entryCredit);
+  if (cut.length < t.length && /[\uD800-\uDBFF]$/.test(cut)) cut = cut.slice(0, -1);
+  return [{ credit: cut.trim() }];
 }
 
 /** Where a project names an author of its directory: an entry's byline, or a collection's default for new entries. */
@@ -353,7 +356,7 @@ export const danglingAuthorReferences = (state: Pick<ProjectState, 'collections'
 };
 
 /** A reference's key, the same for the same place naming the same author. */
-export const authorReferenceKey = (r: AuthorReference): string =>
+const authorReferenceKey = (r: AuthorReference): string =>
   r.kind === 'entry' ? `entry:${r.collectionId}:${r.entryId}:${r.authorId}` : `default:${r.collectionId}:${r.authorId}`;
 
 /** The authors the entries in `state` credit, by ID: those of the published site, given the published state. */
@@ -393,6 +396,24 @@ export function danglingAuthorsMessage(before: Pick<ProjectState, 'authors'>, re
     return `${name} is still ${named}.`;
   });
   return `${sentences.join(' ')} ${removed ? 'Credit those to someone else in the same change, then remove the author.' : 'Add the author first, or credit someone who is there.'}`;
+}
+
+/**
+ * Why `after` names authors its directory lacks that `before` did not (#4327), for the author, or null: a post's
+ * credit or a collection's default naming an author the change removes or never had. What `before` already named of
+ * authors it lacks (a hand edit) is left to validation to report, so an edit elsewhere still goes through. Every way a
+ * change reaches the project checks it: a batch of operations, an Undo or Redo, undoing an AI run on its own.
+ */
+export function newAuthorReferencesProblem(
+  before: Pick<ProjectState, 'authors' | 'collections'>,
+  after: Pick<ProjectState, 'authors' | 'collections'>
+): string | null {
+  if (after.authors === before.authors && after.collections === before.collections) return null;
+  const dangling = danglingAuthorReferences(after);
+  if (!dangling.length) return null;
+  const had = new Set(danglingAuthorReferences(before).map(authorReferenceKey));
+  const added = dangling.filter((r) => !had.has(authorReferenceKey(r)));
+  return added.length ? danglingAuthorsMessage(before, added) : null;
 }
 
 /** Why a live session guest may not give an entry an author of the directory, take one away or reorder them (#4327). */
