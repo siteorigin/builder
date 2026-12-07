@@ -366,7 +366,13 @@ describe('copies of the project', () => {
       await removePreviewStage(stage);
     }
     expect(previewFsPolicy('/p').deny).toEqual(
-      expect.arrayContaining(['**/siteorigin/brief.json*', '**/siteorigin/.brief.json*', '**/siteorigin/#brief.json#'])
+      expect.arrayContaining([
+        '**/siteorigin/brief.json*',
+        '**/siteorigin/.brief.json*',
+        '**/siteorigin/#brief.json#',
+        // The manifest, with the author's own name for the project (#4144).
+        '**/siteorigin.project.json*'
+      ])
     );
   });
 });

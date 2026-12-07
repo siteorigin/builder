@@ -100,6 +100,9 @@ describe('a project’s own name, in a project session', () => {
     expect(r.ok).toBe(false);
     expect(r.error?.message).toContain(String(MAX_COPY_NAME));
     expect(manifestOn(dir)).not.toHaveProperty('workingCopyName');
+    // The longest name it takes is kept whole.
+    expect(await s.setProjectName('y'.repeat(MAX_COPY_NAME))).toMatchObject({ ok: true });
+    expect(manifestOn(dir).workingCopyName).toBe('y'.repeat(MAX_COPY_NAME));
     await s.close();
   });
 
@@ -202,6 +205,8 @@ describe('a project’s own name, through the Controller', () => {
     const opening = c.openingKey!;
     expect(projectDisplayName(c.snapshot()!.state)).toBe('Fall Campaign');
 
+    // The copy's manifest names the site, never its private name, which a live guest's snapshot would carry.
+    expect(manifestOn(copy).name).toBe('Storefront');
     expect(await c.setProjectName(opening, 'Winter Campaign')).toEqual({ ok: true });
     expect(manifestOn(copy).workingCopyName).toBe('Winter Campaign');
     expect(await c.setProjectName(opening, '')).toEqual({ ok: true });

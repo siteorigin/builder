@@ -5328,6 +5328,8 @@ export class ProjectLifecycle {
       return { ok: false, field: 'location', message: `The copy could not be made in ${opts.parentDir}: ${(e as Error).message}` };
     }
     const tmp = `${dest}.${randomUUID()}.tmp`;
+    // The site's name in the copy, which its manifest keeps as its name: never the copy's own, which is private (#4144).
+    let siteName = s.state.site.name;
     // The claim is this attempt's to remove until the move begins: Windows lets go of it then, and a folder made in
     // its place meanwhile is someone else's.
     let claimed = true;
@@ -5364,6 +5366,7 @@ export class ProjectLifecycle {
           await writeChangedDocs(tmp, staged, fresh);
           kept = fresh;
         }
+        siteName = kept.site.name;
         // Not the files kept only for the original's undo and saved versions, which the copy doesn't take (#1378): by
         // everything the copy holds, its sources' settings and converters too.
         await leaveOutRetiredAssets(tmp, kept);
@@ -5371,7 +5374,7 @@ export class ProjectLifecycle {
       const manifestPath = join(tmp, MANIFEST_FILE);
       const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
       manifest.projectId = projectId;
-      manifest.name = name;
+      manifest.name = siteName;
       manifest.workingCopyName = name;
       // Whether the writer's Publish updates the live site (#3069) was the first client's choice: a fresh site's host,
       // once one is connected, publishes from the writer only when its author turns that on.

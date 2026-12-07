@@ -171,6 +171,8 @@ function ProjectNameField({ locked, held }: { locked: boolean; held: string | un
   const own = useStore((s) => s.snapshot?.state.manifest.workingCopyName ?? '');
   const siteName = useStore((s) => s.snapshot?.state.site.name ?? '');
   const shown = useStore((s) => canRenameProject(s.snapshot));
+  // Held while the AI works, whose checkpoint holds the manifest as it was: the rename would only be refused.
+  const aiBusy = useStore((s) => !!s.snapshot?.aiBusy);
   if (!shown) return null;
   return (
     <section className="ssv-card brief-fields" aria-labelledby="project-name-title">
@@ -188,6 +190,7 @@ function ProjectNameField({ locked, held }: { locked: boolean; held: string | un
             quietCount
             keep="project:name"
             value={own}
+            readOnly={aiBusy}
             aria-describedby={held}
             onCommit={(v) => void renameProject(v)}
           />
