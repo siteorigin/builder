@@ -2705,3 +2705,69 @@ describe('looking at a saved version (#4062)', () => {
     expect((await site(viewer, saved.id!)).state.pages[home].title).toBe(title);
   });
 });
+
+describe('the reminder to save a version (#4621)', () => {
+  both('says what no saved version holds, and clears when a version is saved or Undo goes back to one', async () => {
+    const { s } = await make();
+    // A new project as it was made holds nothing to keep.
+    expect(s.unversionedWork()).toBeNull();
+    const before = Date.now();
+    await describe1(s, 'First draft.', 'Describe site');
+    const first = s.unversionedWork();
+    expect(first).toMatchObject({ edits: 1 });
+    expect(Date.parse(first!.since)).toBeGreaterThanOrEqual(before - 1000);
+    // Asked again with nothing changed, it is the same answer, so the editor's feed sends nothing new.
+    expect(s.unversionedWork()).toBe(first);
+    await describe1(s, 'Second draft.', 'Describe site again');
+    expect(s.unversionedWork()).toMatchObject({ edits: 2, since: first!.since });
+
+    const revision = s.revision;
+    await ok(s.saveVersion('Drafts'));
+    expect(s.unversionedWork()).toBeNull();
+    expect(s.revision).toBe(revision);
+
+    await describe1(s, 'Third draft.', 'Describe site a third time');
+    expect(s.unversionedWork()).toMatchObject({ edits: 1 });
+    await ok(s.undo());
+    expect(s.unversionedWork()).toBeNull();
+    // Redone, it is work no version holds again.
+    await ok(s.redo());
+    expect(s.unversionedWork()).toMatchObject({ edits: 1 });
+  });
+
+  both('clears after restoring an older version, though the newest is the way back from that restore', async () => {
+    const { s } = await make();
+    await describe1(s, 'Approved.', 'Describe site');
+    const saved = await ok(s.saveVersion('Approved'));
+    await describe1(s, 'Redesign.', 'Describe site again');
+    await ok(s.apply({ operations: [{ type: 'page.create', title: 'Experiments' }] }, { label: 'Add page' }));
+    expect(s.unversionedWork()).toMatchObject({ edits: 2 });
+    const { review } = await ok(s.reviewVersion(saved.id!));
+    await ok(s.restoreVersion(saved.id!, review!.revision));
+    expect(s.versionsInfo().list[0].name).not.toBe('Approved');
+    expect(s.unversionedWork()).toBeNull();
+    // The work after the restore is counted from it, not from the version saved before it.
+    await describe1(s, 'After the restore.', 'Describe site once more');
+    expect(s.unversionedWork()).toMatchObject({ edits: 1 });
+  });
+
+  it('counts the steps made since the newest version, and when the oldest of them was made, across a reopen', async () => {
+    const { dir, s } = await make();
+    await ok(s.saveVersion('Start'));
+    await describe1(s, 'One.', 'Edit 1');
+    const oldest = s.historyInfo().entries.at(-1)!.time;
+    await describe1(s, 'Two.', 'Edit 2');
+    await describe1(s, 'Three.', 'Edit 3');
+    await s.close();
+    const again = await reopen(dir);
+    expect(again.unversionedWork()).toEqual({ since: oldest, edits: 3 });
+  });
+
+  it('says nothing of a project whose saved versions cannot be read', async () => {
+    const { s } = await make();
+    await describe1(s, 'One.', 'Edit 1');
+    expect(s.unversionedWork()).not.toBeNull();
+    (s as unknown as { versions: VersionStore }).versions.problem = 'The saved versions could not be read.';
+    expect(s.unversionedWork()).toBeNull();
+  });
+});
