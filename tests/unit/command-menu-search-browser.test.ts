@@ -337,6 +337,28 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     expect(errors).toEqual([]);
   });
 
+  it('finds commands despite a typo, exact matches first, and never for a short word (#4197)', async () => {
+    const box = page.getByRole('combobox', { name: 'Search pages, sections, content and commands' });
+    const options = page.locator('[role="option"]');
+    await page.evaluate('window.__reopen()');
+    for (const [typo, name] of [
+      ['stlyes', 'Site styles'],
+      ['pubish', 'Publish'],
+      ['seting', 'ettings']
+    ]) {
+      await box.fill(typo);
+      await expect.poll(async () => (await options.allTextContents()).some((t) => t.includes(name))).toBe(true);
+      expect(await page.getByText(`No matches for “${typo}”`).count()).toBe(0);
+    }
+    // A word of three letters or fewer matches exactly or not at all.
+    await box.fill('sxy');
+    await expect.poll(() => page.getByText('No matches for “sxy”').count()).toBeGreaterThan(0);
+    // The exact match leads its near misses.
+    await box.fill('styles');
+    await expect.poll(() => options.first().textContent()).toMatch(/style/i);
+    expect(errors).toEqual([]);
+  });
+
   it('takes a nested address typed without its closing slash as just that page (#2296)', async () => {
     await page.evaluate('window.__reopen()');
     await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('/departments/transport');

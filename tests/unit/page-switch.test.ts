@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { validateState } from '@pipeline/validate';
-import { commandText, exactDetailFirst, isAddress, matchesWords, pageChoices, pageMenuItems } from '../../src/renderer/src/lib/page-switch';
+import {
+  commandText,
+  exactDetailFirst,
+  isAddress,
+  matchesNear,
+  matchesWords,
+  pageChoices,
+  pageMenuItems
+} from '../../src/renderer/src/lib/page-switch';
 
 /** The issue's studio site: two pages titled Portfolio, at /lookbook/ and /portfolio-archive/. */
 function twoPortfolios() {
@@ -84,6 +92,22 @@ describe('page switchers', () => {
     expect(matchesWords('   ', 'Undo')).toBe(true);
     expect(matchesWords('PAGE go', 'Go to page')).toBe(true);
     expect(matchesWords('go nowhere', 'Go to page')).toBe(false);
+  });
+
+  it('matches a word with one letter wrong, missing, extra or swapped, but never a short word', () => {
+    expect(matchesNear('stlyes', 'Site styles')).toBe(true);
+    expect(matchesNear('pubish', 'Publish')).toBe(true);
+    expect(matchesNear('seting', 'Open settings')).toBe(true);
+    expect(matchesNear('settinfgs', 'Open settings')).toBe(true);
+    expect(matchesNear('publsh site', 'Publish this site')).toBe(true);
+    // Exact matches are matches too, and every word still has to be found.
+    expect(matchesNear('styles', 'Site styles')).toBe(true);
+    expect(matchesNear('stlyes zzzz', 'Site styles')).toBe(false);
+    // Two slips, or a word of three letters or fewer, never match near.
+    expect(matchesNear('sttyels', 'Site styles')).toBe(false);
+    expect(matchesNear('fqa', 'FAQ')).toBe(false);
+    expect(matchesNear('hx', 'hr')).toBe(false);
+    expect(matchesNear('', 'Undo')).toBe(true);
   });
 
   it('puts an exact address first so a result cap cannot drop it', () => {

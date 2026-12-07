@@ -114,7 +114,7 @@ import { copiedHere, copySelection, pasteFromMenu } from '../lib/clipboard';
 import { activeWorkspace, canvasCovered, viewChoice, workspaceFor } from '../lib/workspace';
 import { keepingPages } from '../lib/small-window-pages';
 import { platformKeys } from './CopyPaste';
-import { pageChoices, matchesWords, commandText, exactDetailFirst, isAddress } from '../lib/page-switch';
+import { pageChoices, matchesWords, matchesNear, commandText, exactDetailFirst, isAddress } from '../lib/page-switch';
 import { fold, folded } from '@shared/fold';
 import { Runs } from '../components/ListText';
 import { VIEWPORT_PRESETS } from '@shared/styles';
@@ -1366,6 +1366,7 @@ export function CommandMenu() {
   };
   // A page answers by its title, its whole label, or the last part of its address ("faq" is the page at /faq/). A
   // command that cannot run now never outranks one that can.
+  let nearIds = new Set<string>();
   const rankOf = (c: Cmd) => {
     if (c.rank !== undefined) return c.rank;
     // With AI features off, a search for AI finds the way to turn them back on first (#3385).
@@ -1373,6 +1374,8 @@ export function CommandMenu() {
     // A command Content mode locks still answers a search that names it, so the reason shows where the author looks;
     // every other command that cannot run now never outranks one that can.
     if (unavailable(c) && !c.locked) return 4;
+    // A near miss ("stlyes") answers after everything that matched as typed.
+    if (nearIds.has(c.id)) return 3.5;
     // A tie goes to the command that can run.
     const own = strength(nameOf(c), folds) + (c.locked ? 0.05 : 0);
     if (!c.id.startsWith('page:')) return own;
@@ -1400,14 +1403,12 @@ export function CommandMenu() {
       .slice(0, LOCKED_INSERTS)
       .map((x) => x.c)
   );
-  const byName = exactDetailFirst(
-    cmds.filter((c) =>
-      c.locked
-        ? namesLocked(c) && (!c.inserts || insertCut.has(c))
-        : matchesWords(q, `${commandText(c.label, c.detail)} ${c.keywords ?? ''}`)
-    ),
-    q
-  );
+  const searchedBy = (c: Cmd) => `${commandText(c.label, c.detail)} ${c.keywords ?? ''}`;
+  const exactNames = cmds.filter((c) => (c.locked ? namesLocked(c) && (!c.inserts || insertCut.has(c)) : matchesWords(q, searchedBy(c))));
+  // A slip of the fingers still finds a command, page, section or Insert item by name or keyword, after the exact ones.
+  const nearNames = typed ? cmds.filter((c) => !c.locked && !exactNames.includes(c) && matchesNear(q, searchedBy(c))) : [];
+  nearIds = new Set(nearNames.map((c) => c.id));
+  const byName = [...exactDetailFirst(exactNames, q), ...nearNames];
   const unlock = cmds.find((c) => c.id === 'content-mode');
   const searched = [...byName, ...contentRows];
   // With nothing typed, a few pages (not the one already open) and a few things to insert, each with a row that opens

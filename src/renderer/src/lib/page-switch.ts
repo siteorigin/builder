@@ -52,6 +52,49 @@ export function matchesWords(query: string, text: string): boolean {
   return words.length ? words.every((w) => hay.includes(w)) : !query.trim();
 }
 
+/** Whether `a` and `b` differ by at most one letter wrong, missing or extra, or two neighbouring letters swapped. */
+function withinOneEdit(a: string, b: string): boolean {
+  if (a === b) return true;
+  const la = a.length;
+  const lb = b.length;
+  if (Math.abs(la - lb) > 1) return false;
+  let i = 0;
+  while (i < la && i < lb && a[i] === b[i]) i++;
+  if (la === lb) {
+    if (a.slice(i + 1) === b.slice(i + 1)) return true;
+    return a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2);
+  }
+  return la > lb ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+}
+
+/** A word this short must match exactly: one slip would pull in unrelated rows ("faq", "hr"). */
+export const NEAR_MIN_LENGTH = 4;
+
+/**
+ * Whether every word of the query is in the text, as `matchesWords` finds it, or is a near miss of one of its words (or of
+ * the start of one, as the word is typed): one letter wrong, missing or extra, or two neighbouring letters swapped
+ * ("stlyes" for Site styles). Words under four letters match only exactly. A query that matches exactly is a match here too;
+ * callers keep the exact ones first.
+ */
+export function matchesNear(query: string, text: string): boolean {
+  const hay = fold(text);
+  const words = fold(query.trim()).split(/\s+/).filter(Boolean);
+  if (!words.length) return !query.trim();
+  const tokens = hay.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return words.every(
+    (w) =>
+      hay.includes(w) ||
+      (w.length >= NEAR_MIN_LENGTH &&
+        tokens.some(
+          (t) =>
+            withinOneEdit(w, t) ||
+            withinOneEdit(w, t.slice(0, w.length)) ||
+            withinOneEdit(w, t.slice(0, w.length + 1)) ||
+            withinOneEdit(w, t.slice(0, w.length - 1))
+        ))
+  );
+}
+
 /** The text a command is searched by: its label, then its detail (a page's address) when it has one. */
 export const commandText = (label: string, detail?: string): string => (detail ? `${label} ${detail}` : label);
 
