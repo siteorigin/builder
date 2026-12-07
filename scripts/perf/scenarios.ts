@@ -10197,7 +10197,7 @@ export function toolCallsReply(calls: Array<{ id: string; name: string; args: un
   };
 }
 
-/** A measurement of a page for the assistant: main's request and answer, and the editor's loads of the page for it. */
+/** A measurement of a page for the assistant: main's request and answer, and the loads of the page for it (its hidden windows', #4279). */
 export interface AiMeasurement {
   start: number;
   end: number;
@@ -10206,7 +10206,7 @@ export interface AiMeasurement {
   revision: number;
   /** When the page answered its last load. */
   answered: number;
-  /** Before the first load: getting the request to the editor and any wait for the preview. */
+  /** Before the first load: any wait for the preview, and for a window to load the page in. */
   settleMs: number;
   /** Each load's frame set going until the page said it was ready, added up. */
   loadMs: number;
@@ -10221,13 +10221,13 @@ export interface AiMeasurement {
   retryWaitMs: number;
 }
 
-/** Every measurement main asked the editor for in [from, to], each with the editor's loads for it; null when a load's marks are missing. */
+/** Every measurement main made in [from, to], each with its loads; null when a load's marks are missing. */
 export function aiMeasurements(trace: Trace, from: number, to: number): AiMeasurement[] | null {
   const out: AiMeasurement[] = [];
   for (const r of trace.all('ai.inspect', inProc('main'), from, to)) {
     const req = r.attrs?.req;
     const start = r.t - (r.ms ?? NaN);
-    const mine = (name: string) => trace.all(name, (x) => x.proc === 'renderer' && x.attrs?.req === req);
+    const mine = (name: string) => trace.all(name, (x) => x.proc === 'main' && x.attrs?.req === req);
     const loads = mine('inspect.load');
     const ready = mine('inspect.ready');
     const done = mine('inspect.done');
@@ -11128,7 +11128,7 @@ export function windowPictures(
 ): { measured: number; pictures: number; pixels: number } | null {
   const marks =
     window === 'layout'
-      ? trace.all('inspect.done', inProc('renderer'), from, to)
+      ? trace.all('inspect.done', inProc('main'), from, to)
       : window === 'component'
         ? trace.all('componentPreview.measured', inProc('renderer'), from, to)
         : trace.all('livePreview.measured', inProc('renderer'), from, to);

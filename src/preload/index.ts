@@ -50,7 +50,6 @@ const ALLOWED_EVENTS = new Set([
   'appearance',
   'dictation:models',
   'dictation:event',
-  'inspect:request',
   'component-preview:request',
   'component-preview:cancel',
   'preview-control:request',
@@ -414,10 +413,10 @@ const api: BuilderApi = {
     ipcRenderer.on(channel, listener);
     return () => ipcRenderer.removeListener(channel, listener);
   }) as BuilderApi['on'],
-  inspectResult: (requestId, report) => ipcRenderer.send('inspect:result', requestId, report),
   componentPreviewResult: (requestId, results) => ipcRenderer.send('component-preview:result', requestId, results),
   previewControlResult: (requestId, result) => ipcRenderer.send('preview-control:result', requestId, result),
   setPreviewReducedMotion: (on) => ipcRenderer.invoke('preview:setReducedMotion', on),
+  setPreviewScheme: (scheme) => ipcRenderer.send('preview:scheme', scheme),
   trace: (area, message) => ipcRenderer.send('app:trace', area, message),
   menuReady: () => ipcRenderer.send('menu:ready'),
   menuReceived: (id) => ipcRenderer.send('menu:received', id),

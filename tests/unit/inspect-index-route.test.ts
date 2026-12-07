@@ -12,7 +12,7 @@ import { executeTool, type ToolHost } from '@agent/tools';
 import { InspectionLog } from '@agent/report';
 import { activityLabel } from '@agent/activity-label';
 import { collectionIndexAt, indexName, indexRoute } from '@shared/inspect-target';
-import { measuredTree, missingSections, notIndex } from '../../src/renderer/src/lib/inspect-check';
+import { measuredTree, missingSections, notIndex } from '../../src/shared/inspect-check';
 
 /** A site with a Studies collection whose index is at /studies/, a Team collection with no index, and the blog. */
 function site(): ProjectState {

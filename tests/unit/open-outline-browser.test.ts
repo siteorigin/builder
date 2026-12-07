@@ -102,7 +102,7 @@ const BRIDGE = `
       menuReceived: (id) => window.calls.push('menuReceived:' + id),
       menuDialogState() {},
       leaveResult() {},
-      inspectResult() {},
+      setPreviewScheme() {},
       componentPreviewResult() {},
       project: ns({ feed: async () => null, retryPreview: (attempt) => void window.calls.push(['retryPreview', attempt ?? null]) }),
       app: ns({ releaseMemory: () => void window.calls.push('releaseMemory') }),

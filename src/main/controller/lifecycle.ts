@@ -3448,8 +3448,8 @@ export class ProjectLifecycle {
 
   /**
    * Nobody can see or use the preview: no editor window is open, and no live session's guests are being shown it. (The
-   * assistant measures pages in the editor's own frames: with no window it has none to measure in.) The project stays
-   * open, its lock held and its folder watched.
+   * assistant's layout checks measure a running preview only: with it at rest, they say it is not running.) The project
+   * stays open, its lock held and its folder watched.
    */
   private previewUnseen(): boolean {
     return this.windowless && !this.context.live.running;

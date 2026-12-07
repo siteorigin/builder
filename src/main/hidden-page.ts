@@ -51,6 +51,11 @@ export interface HiddenPageOptions {
   open?: Set<BrowserWindow>;
   /** Set the new window's page up before it loads anything (a website's inspection keeps WebRTC off the network). */
   prepare?: (wc: WebContents) => void;
+  /**
+   * Rules every window of the job's kind keeps, set once on each new one: unlike `prepare`, a window held for the next
+   * job of the kind (with the same `guard`) has them already, so it may still be held.
+   */
+  guard?: (wc: WebContents) => void;
 }
 
 /**
@@ -179,6 +184,7 @@ export async function inHiddenPage<T>(
     // Only the job opens the page; the page itself goes nowhere and opens nothing.
     w.webContents.on('will-navigate', (e) => e.preventDefault());
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    opts.guard?.(w.webContents);
   }
   opts.open?.add(w);
   const wc = w.webContents;
@@ -196,8 +202,9 @@ export async function inHiddenPage<T>(
   // Called off while the window was being made: an abort listened for only now would never be heard.
   if (signal?.aborted) stop();
   else signal?.addEventListener('abort', stop, { once: true });
-  const listeners = new Set<(method: string, params: Record<string, unknown>) => void>();
-  const onMessage = (_e: unknown, method: string, params: Record<string, unknown>) => listeners.forEach((l) => l(method, params));
+  const listeners = new Set<(method: string, params: Record<string, unknown>, sessionId?: string) => void>();
+  const onMessage = (_e: unknown, method: string, params: Record<string, unknown>, sessionId?: string) =>
+    listeners.forEach((l) => l(method, params, sessionId || undefined));
   let done: { value: T } | null = null;
   try {
     // Inside the try: a window whose preparation threw is destroyed with the rest.
@@ -209,7 +216,7 @@ export async function inHiddenPage<T>(
     wc.debugger.attach('1.3');
     wc.debugger.on('message', onMessage);
     const page: CdpPage = {
-      send: (method, params) => wc.debugger.sendCommand(method, params),
+      send: (method, params, sessionId) => wc.debugger.sendCommand(method, params, sessionId),
       listen: (l) => (listeners.add(l), () => void listeners.delete(l))
     };
     const value = await job(page, gone.signal);

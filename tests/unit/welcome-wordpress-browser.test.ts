@@ -63,7 +63,7 @@ const BRIDGE = `
       menuReceived() {},
       menuDialogState() {},
       leaveResult() {},
-      inspectResult() {},
+      setPreviewScheme() {},
       componentPreviewResult() {},
       project: ns({
         feed: async () => null,

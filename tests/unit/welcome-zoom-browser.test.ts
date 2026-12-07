@@ -51,7 +51,7 @@ const BRIDGE = `
       menuReceived() {},
       menuDialogState() {},
       leaveResult() {},
-      inspectResult() {},
+      setPreviewScheme() {},
       componentPreviewResult() {},
       project: ns({ feed: async () => null }),
       projects: ns({ recents: async () => recents, warm: async () => {} })

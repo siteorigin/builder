@@ -20,16 +20,7 @@ import {
   type OverlayState,
   type Rect
 } from '../../store';
-import {
-  PROTOCOL,
-  acceptMessage,
-  frameShowsOrigin,
-  inPage,
-  staleFor,
-  viewAfter,
-  type BridgeMessage,
-  type FrameView
-} from '../../lib/bridge';
+import { PROTOCOL, acceptMessage, frameShowsOrigin, inPage, staleFor, viewAfter, type BridgeMessage, type FrameView } from '@shared/bridge';
 import {
   bindDescOf,
   chainOf,

@@ -18,8 +18,8 @@ import { TriangleAlert } from 'lucide-react';
 import type { ComponentPreviewSpec } from '@shared/component-preview';
 import type { PaletteScheme } from '@shared/color-scheme';
 import { api } from '../store';
-import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '../lib/bridge';
-import { MEASURING_SESSION_PREFIX } from '../lib/measuring-frame';
+import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
+import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
 import { STUDIO_SETTLE_MS, StudioLoads } from '@shared/studio';
 import { Spinner } from './ui';
 

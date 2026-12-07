@@ -62,7 +62,7 @@ import { OPEN_SECTION_EVENT } from '../lib/open-section';
 import { Disclosure, DisclosureMark, DraftInput, Field, InfoTip, Segmented, Tabs, openSection } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { SHOW_COLORS_EVENT, type ShowColors } from '../lib/open-destination';
-import { measuringScheme } from '../lib/measuring-frame';
+import { measuringScheme } from '@shared/measuring-frame';
 import { useDeviceDark } from '../lib/appearance';
 import { usePanelHidden, useShownValue } from '../lib/hideable';
 import { CustomTokens } from './CustomTokens';

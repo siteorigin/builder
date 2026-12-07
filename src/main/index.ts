@@ -49,7 +49,9 @@ import {
   type ComponentPreviewResult,
   type ComponentPreviewStep
 } from '@shared/component-preview';
-import type { PreviewControlRequest, PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
+import type { PreviewControlRequest, PreviewControlResult, PreviewControlSettings, PreviewSchemeChoice } from '@shared/preview-control';
+import { measuringScheme } from '@shared/measuring-frame';
+import { hasDarkPalette } from '@shared/color-scheme';
 import { editorBackground, editorScheme } from '@shared/appearance';
 import { externalLink } from '@shared/links';
 import { parseImageEdit } from '@shared/image-edit';
@@ -161,6 +163,8 @@ import { createThumbCapturer } from './thumb-capture';
 import { createReviewShooter } from './review-capture';
 import { createKeptPageCamera } from './kept-page-capture';
 import { createMotionChecker } from './motion-check-window';
+import { createLayoutInspector } from './layout-inspection-window';
+import { measureWhenPublished } from './layout-inspection';
 import { KeptPageStore } from './kept-page-store';
 import { KeptDraftStore } from './kept-drafts';
 import { buildIdentity } from './kept-page-inputs';
@@ -403,6 +407,56 @@ const websiteInspector = createWebsiteInspector({ site: () => controller.session
 const keptCamera = createKeptPageCamera();
 /** Loads a page the AI's changed code component shows, with motion and with reduced motion (#3512), in a hidden window of its own. */
 const motionChecker = createMotionChecker();
+/** The palette the editor's canvas previews (#4279), as the editor last said: the AI's layout checks show pages in it. */
+let canvasScheme: PreviewSchemeChoice = 'system';
+/**
+ * Measures the AI's layout checks of the project's pages (#4279), each in a hidden window of its own, in a frame of the
+ * editor's own empty page as the editor's measuring frames were: the preview's page in the palette the canvas shows, with
+ * reduced motion when the canvas has it, its frames kept to where the canvas's may go.
+ */
+const layoutInspector = createLayoutInspector({
+  state: () => controller.session?.state,
+  preview: () => controller.previewServerUrl(),
+  scheme: (requested) =>
+    measuringScheme(requested, hasDarkPalette(controller.session?.state.tokens), canvasScheme, nativeTheme.shouldUseDarkColors),
+  host: () => new URL('measure.html', editorUrl()).href,
+  reduceMotion: () => !!win && !win.isDestroyed() && !!motionPreviews.get(win.webContents)?.isOn(),
+  guard: (wc) => {
+    wc.on('will-frame-navigate', (e) => {
+      if (e.isMainFrame) return;
+      const preview = controller.previewServerUrl();
+      // A video section's player or a map, which a press of Play or Show map adds to the page, as on the canvas.
+      if (playerFrameAllowed(e.url, e.frame, wc.mainFrame, preview)) return;
+      if (!navigationAllowed(e.url, preview)) e.preventDefault();
+    });
+    // A server-side redirect is a navigation too: the preview cannot bounce a frame to another origin.
+    wc.on('will-redirect', (e) => {
+      if (e.isMainFrame ? !isEditorUrl(e.url) : !navigationAllowed(e.url, controller.previewServerUrl())) e.preventDefault();
+    });
+  },
+  get timing() {
+    return perf.on;
+  },
+  // Each load of a measurement, by the request it is for (scripts/perf: the ai scenario): how long the page waited for
+  // its images, fonts and a frame before it was measured, and the pictures it held then.
+  mark: (name, load, report) => {
+    if (!perf.on) return;
+    const at = { req: load.requestId, attempt: load.attempt };
+    if (name !== 'inspect.done') return perf.mark(name, at);
+    const waited = (report as { settled?: Record<string, unknown> } | null)?.settled;
+    const ms = (k: string) => (typeof waited?.[k] === 'number' ? (waited[k] as number) : null);
+    const held = (report as { pictures?: { pictures?: unknown; pixels?: unknown } } | null)?.pictures;
+    const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    perf.mark(name, {
+      ...at,
+      images: ms('images'),
+      fonts: ms('fonts'),
+      frame: ms('frame'),
+      pictures: n(held?.pictures),
+      pixels: n(held?.pixels)
+    });
+  }
+});
 controller.keepPages({
   store: new KeptPageStore(join(app.getPath('userData'), 'kept-pages')),
   shoot: (server, route, frame, signal, headers) =>
@@ -430,6 +484,9 @@ controller.onSessionClosed = () => {
   reviewShooter.dispose();
   pageChecker.dispose();
   websiteInspector.dispose();
+  layoutInspector.dispose();
+  // The next project's canvas says its own palette as it opens.
+  canvasScheme = 'system';
   toolsChecker.release();
 };
 
@@ -485,13 +542,11 @@ protocol.registerSchemesAsPrivileged([
 // AI
 // ---------------------------------------------------------------------------
 
-const pendingInspections = new Map<string, (report: unknown) => void>();
 /**
  * The longest a page check (or a component preview) waits for the preview to publish the change it is about: past that
  * it is a check that could not run, never one of the page from before the change.
  */
 const PUBLISH_WAIT_MS = 5000;
-const NOT_CAUGHT_UP = 'The preview has not caught up with the latest changes to this page.';
 
 /** The revision the preview serves (null without one), once it has published it; `caughtUp` false when it did not in time. */
 async function publishedPreview(): Promise<{ previewRevision: number | null; caughtUp: boolean }> {
@@ -557,58 +612,29 @@ function controlPreview(settings: PreviewControlSettings, signal?: AbortSignal):
 }
 
 /**
- * Measure a page in the editor's hidden preview frame at `width` CSS px (see the renderer's runInspection). A report
+ * Measure a page for the AI at `width` CSS px, in a hidden window of the main process's own (layoutInspector). A report
  * says which project revision the preview served when the page was loaded for it (`previewRevision`). `targets`: measure
  * only these elements; `focus`: only findings on these elements are listed.
  */
 function inspectLayout(pageId: string, width: number, opts: InspectLayoutOptions = {}): Promise<unknown> {
   const requestId = Math.random().toString(36).slice(2);
-  // One measurement, from the request to its answer (scripts/perf: the ai scenario); the editor marks its load by `req`.
+  // One measurement, from the request to its answer (scripts/perf: the ai scenario); each load of it is marked by `req`.
   const end = perf.on ? perf.span('ai.inspect', { req: requestId, width, revision: controller.session?.revision ?? null }) : null;
-  const answer = new Promise<unknown>((resolve, reject) => {
-    let done = false;
-    const timer = setTimeout(() => {
-      done = true;
-      pendingInspections.delete(requestId);
-      reject(new Error('The preview did not respond in time.'));
-    }, 50000); // The renderer may load the page twice (two 20s attempts plus a pause) before answering.
-    // The deadline covers waiting for a private copy of the project to catch up too.
-    // The page is loaded once the preview has published what it is measured at: at once when nothing was just
-    // written, else as soon as the change's files are in the preview's hands.
-    const revision = controller.session?.revision ?? null;
-    publishedPreview()
-      .then(({ previewRevision, caughtUp }) => {
-        if (done) return;
-        if (!caughtUp) {
-          done = true;
-          clearTimeout(timer);
-          resolve({ error: NOT_CAUGHT_UP });
-          return;
-        }
-        pendingInspections.set(requestId, (r) => {
-          clearTimeout(timer);
-          resolve(
-            r && typeof r === 'object' && !(r as { error?: unknown }).error && previewRevision !== null ? { ...r, previewRevision } : r
-          );
-        });
-        controller.send('inspect:request', {
-          requestId,
-          pageId,
-          width,
-          ...(revision !== null ? { revision } : {}),
-          ...(opts.targets ? { targets: opts.targets } : {}),
-          ...(opts.focus ? { focus: opts.focus } : {}),
-          ...(opts.scheme ? { scheme: opts.scheme } : {})
-        });
-      })
-      .catch((e: unknown) => {
-        // A request that could not be made is answered now, not at the deadline.
-        clearTimeout(timer);
-        pendingInspections.delete(requestId);
-        if (!done) reject(e instanceof Error ? e : new Error(String(e)));
-        done = true;
-      });
-  });
+  // The deadline covers waiting for a window to be free too, and then for a private copy of the project to catch up.
+  const answer = measureWhenPublished(publishedPreview, (signal, admitted) =>
+    layoutInspector.inspect(
+      {
+        requestId,
+        pageId,
+        width,
+        ...(opts.targets ? { targets: opts.targets } : {}),
+        ...(opts.focus ? { focus: opts.focus } : {}),
+        ...(opts.scheme ? { scheme: opts.scheme } : {})
+      },
+      signal,
+      admitted
+    )
+  );
   if (end)
     answer.then(
       (r) => end({ ok: !!r && typeof r === 'object' && !(r as { error?: unknown }).error }),
@@ -1179,6 +1205,8 @@ function importChoices(v: unknown): ImportChoices | undefined {
 controller.onSessionClosing = () => {
   // A picture's description is the project's: none is waited for, or kept, once it closes.
   imageDescriber.stopAll();
+  // A run's layout check under way ends now, so the run can: the project it measures is going.
+  layoutInspector.dispose();
   return orchestrator.close();
 };
 
@@ -2909,10 +2937,17 @@ function registerIpc() {
     if (event.sender !== win?.webContents || event.senderFrame !== win.webContents.mainFrame || !isEditorUrl(event.senderFrame.url)) return;
     dictationService?.audio(session, samples);
   });
-  ipcMain.on('inspect:result', (event, requestId: string, report: unknown) => {
-    if (event.sender !== win?.webContents || event.senderFrame !== win.webContents.mainFrame) return;
-    pendingInspections.get(requestId)?.(report);
-    pendingInspections.delete(requestId);
+  // The palette the canvas previews (#4279): the AI's layout checks show the page in it too.
+  ipcMain.on('preview:scheme', (event, scheme: unknown) => {
+    if (
+      !win ||
+      event.sender !== win.webContents ||
+      !event.senderFrame ||
+      event.senderFrame !== win.webContents.mainFrame ||
+      !isEditorUrl(event.senderFrame.url)
+    )
+      return;
+    if (scheme === 'system' || scheme === 'light' || scheme === 'dark') canvasScheme = scheme;
   });
   ipcMain.on('preview-control:result', (event, requestId: unknown, result: unknown) => {
     if (event.sender !== win?.webContents || event.senderFrame !== win.webContents.mainFrame || typeof requestId !== 'string') return;
@@ -3248,6 +3283,11 @@ async function createWindow() {
     reviewShooter.dispose();
     pageChecker.dispose();
     websiteInspector.dispose();
+    // The AI's layout checks belong to the project, which stays open without a window on macOS; elsewhere the app is
+    // about to quit, and no window of theirs may keep it running.
+    if (process.platform !== 'darwin') layoutInspector.dispose();
+    // A window opened again says its own palette.
+    if (win === null) canvasScheme = 'system';
     menuCommands.closed(self);
     clearViewState(self);
     leaveGate.editorGone();
@@ -3865,8 +3905,9 @@ app.whenReady().then(async () => {
   // With Appearance on System, the window's backing color follows this computer's setting (the editor follows it itself).
   nativeTheme.on('updated', () => applyWindowAppearance());
   // Registered before the first window loads: a first load that fails must not leave macOS without a way to open one.
+  // Only the editor counts: the hidden windows of the AI's checks are never one to show.
   app.on('activate', () => {
-    if (!BrowserWindow.getAllWindows().length) void createWindow();
+    if (!win || win.isDestroyed()) void createWindow();
   });
   await createWindow();
 });
@@ -3877,6 +3918,7 @@ app.on('window-all-closed', () => {
 
 // The media worker would be ended with the app anyway; stopping it first settles any import still waiting on it.
 app.on('will-quit', () => {
+  layoutInspector.dispose();
   perf.stop();
   updates?.dispose();
   // A sign-in through the browser still waiting for it leaves nothing listening on loopback.

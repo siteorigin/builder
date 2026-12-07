@@ -1,13 +1,30 @@
 // The layout inspection's readability checks against the real app (#361): a page built through operations gets
 // low-contrast text in one card, overlapping boxes, text cut off by its box and a small tap target; the inspection
-// the assistant runs (main process → hidden preview frame → bridge → editor) reports each one with the reference
-// operations take, an operation given that reference fixes it, and the page inspected again reports nothing.
+// the assistant runs (main process → a hidden window of its own → measuring frame → bridge → main) reports each one
+// with the reference operations take, an operation given that reference fixes it, and the page inspected again reports
+// nothing. The page is measured outside the editor (#4279): its windows never show or take focus, the editor's own page
+// never holds a measuring frame, and closing the project closes them.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { createProject, launch, scratch, step, withTimeout } from './harness.mjs';
+import { createProject, eventually, launch, scratch, step, withTimeout } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('inspect-layout');
 const { app, win, errors } = await launch(WORK);
+// Every window made from here on, as main makes it: the ones a page was measured in, and any time one was shown or took
+// focus, however briefly (a sample of the windows now and then would miss that).
+await app.evaluate(({ app: electron }) => {
+  const seen = (globalThis.__layoutWindows = { measuring: [], shown: [] });
+  electron.on('browser-window-created', (_e, w) => {
+    const id = w.id;
+    w.webContents.on('did-navigate', (_e, url) => {
+      if (url.endsWith('/measure.html') && !seen.measuring.includes(id)) seen.measuring.push(id);
+    });
+    w.on('show', () => seen.shown.push(['show', id]));
+    w.on('focus', () => seen.shown.push(['focus', id]));
+  });
+});
+/** The windows pages were measured in so far, and every show or focus of any window made since launch. */
+const layoutWindows = () => app.evaluate(() => globalThis.__layoutWindows);
 await createProject(win, { name: 'Readable Rooms', parentDir: join(WORK, 'sites'), starter: 'blank', sampleImages: false });
 
 const snapshot = () => win.evaluate(async () => (await window.builder.project.snapshot()).state);
@@ -47,6 +64,40 @@ const inspectUntil = async (check, what) => {
   throw new Error(`${what}: ${JSON.stringify(last)}`);
 };
 const findings = (report) => report.issues.filter((i) => READABILITY.includes(i.kind));
+/** The windows measuring a page right now: whether each is shown, can take focus, or has it. */
+const measuringWindows = () =>
+  app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()
+      .filter((w) => w.webContents.getURL().endsWith('/measure.html'))
+      .map((w) => ({ id: w.id, visible: w.isVisible(), focusable: w.isFocusable(), focused: w.isFocused() }))
+  );
+const measuringFramesInEditor = () => win.evaluate(() => document.querySelectorAll('iframe[name^="so-measure-"]').length);
+/**
+ * What was seen while `work` ran: the most measuring frames in the editor's page at once, each measuring window, and
+ * the most of them measuring at once.
+ */
+async function watchMeasuring(work) {
+  const seen = new Map();
+  let frames = 0;
+  let together = 0;
+  let done = false;
+  const watching = (async () => {
+    while (!done) {
+      frames = Math.max(frames, await measuringFramesInEditor());
+      const now = await measuringWindows();
+      together = Math.max(together, now.length);
+      for (const w of now) seen.set(w.id, w);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  })();
+  try {
+    const result = await work();
+    return { result, frames, together: () => together, windows: () => [...seen.values()] };
+  } finally {
+    done = true;
+    await watching;
+  }
+}
 const summary = (report) => JSON.stringify({ checks: report.checks, findings: findings(report) }, null, 1);
 
 const pageId = (await snapshot()).site.homePageId;
@@ -96,8 +147,29 @@ try {
   const card = cards[1].id;
 
   // The current Foundation shell gives its links full tap targets, so it should start clean too.
-  const withShell = await inspectUntil((r) => assert.ok(r.checks, 'the report counts the readability checks'), 'with the shell');
+  // Measured in hidden windows of the app's own, never in the editor's page: watched while it is measured.
+  const watched = await watchMeasuring(() =>
+    inspectUntil((r) => assert.ok(r.checks, 'the report counts the readability checks'), 'with the shell')
+  );
+  const withShell = watched.result;
   assert.deepEqual(findings(withShell), [], `the shared shell starts readable:\n${summary(withShell)}`);
+  assert.equal(watched.frames, 0, 'no measuring frame in the editor’s page');
+  const measured = watched.windows();
+  assert.ok(measured.length >= 1, 'the page was measured in a window of its own');
+  for (const w of measured) assert.deepEqual([w.visible, w.focusable, w.focused], [false, false, false], 'never shown or focused');
+  // Four checks at once, at the assistant's three widths: measured side by side, at most three at a time, each at its own
+  // width.
+  const widths = [390, 834, 1280, 390];
+  const parallel = await watchMeasuring(() =>
+    Promise.all(widths.map((w) => win.evaluate(([id, w]) => window.builderTest.inspectLayout(id, w), [pageId, w])))
+  );
+  parallel.result.forEach((r, i) => {
+    assert.ok(r && !r.error, `each check ran: ${JSON.stringify(r)}`);
+    assert.equal(r.viewportWidth, widths[i], `check ${i} measured at its own width`);
+  });
+  assert.ok(parallel.together() >= 2, `the checks were measured side by side: ${parallel.together()}`);
+  const madeSoFar = (await layoutWindows()).measuring;
+  assert.ok(madeSoFar.length >= 2 && madeSoFar.length <= 3, `at most three windows, kept between checks: ${JSON.stringify(madeSoFar)}`);
 
   step('without the shell, the page itself starts readable');
   await apply([{ type: 'page.update', pageId, showHeader: false, showFooter: false }], 'Hide the shell');
@@ -190,6 +262,23 @@ try {
     assert.deepEqual([c.failed, c.unverified, c.incomplete], [0, 0, undefined], `${name} is clean again:\n${summary(fixed)}`);
 
   assert.deepEqual(errors, [], 'no page errors');
+
+  step('closing the project while a check runs closes every window its pages were measured in');
+  const alive = (ids) => app.evaluate(({ BrowserWindow }, ids) => ids.filter((id) => BrowserWindow.fromId(id)), ids);
+  assert.ok((await alive((await layoutWindows()).measuring)).length >= 1, 'a window is kept for the next check while the project is open');
+  const underWay = win.evaluate(([id]) => window.builderTest.inspectLayout(id, 1280), [pageId]).catch((e) => ({ thrown: String(e) }));
+  await eventually(async () => assert.ok((await measuringWindows()).length >= 1, 'a check is measuring'), 20000, 50);
+  await win.evaluate(() => window.builder.projects.close());
+  const cut = await underWay;
+  assert.deepEqual(cut, { error: 'The page could not be measured: the check was stopped.' }, 'the check under way was called off');
+  const all = await layoutWindows();
+  assert.deepEqual(await alive(all.measuring), [], `no measuring window left after the project closed: ${JSON.stringify(all.measuring)}`);
+  // None of them was ever shown or focused, from the moment it was made.
+  assert.deepEqual(
+    all.shown.filter(([, id]) => all.measuring.includes(id)),
+    [],
+    'no measuring window was ever shown or focused'
+  );
 } finally {
   await app.close();
 }

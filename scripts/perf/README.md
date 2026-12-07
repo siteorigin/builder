@@ -401,10 +401,10 @@ reads' turn each edited page at desktop width, the baselines each edited page at
 both, the finish every page edited or named), and none made after the change answered before the preview published it
 (`runtime.published`). A page loaded before the change is missing the repeated section, which the editor's own check
 of a measured page catches. Times from the run's span (`ai.run`): `runMs`, `replyMs` (from the request). Per measurement (main's
-`ai.inspect` span, matched to the editor's loads by request): `measurements`, split by where they were made
+`ai.inspect` span, matched to its loads in main's hidden windows by request): `measurements`, split by where they were made
 (`toolMeasurements`, `baselineMeasurements` before the batch landed, `finalMeasurements` in the finish), `retries`
-(a second load of a page that looked behind); `settleMs` (to the first load: the request reaching the editor and any wait
-for the preview), `loadMs` (the frame set going to the page saying it is ready), `measureMs` (ready to answered), and in
+(a second load of a page that looked behind); `settleMs` (to the first load: any wait for the preview and for a window to load the
+page in), `loadMs` (the frame set going to the page saying it is ready), `measureMs` (ready to answered), and in
 that the page's waits for its images, fonts and a frame (`waitImagesMs`, `waitFontsMs`, `waitFrameMs`), each a median,
 and their totals; `measureMsSum` (the measurements added up), `measureWallMs` (the time at least one was under way) and
 `measureShare` (that, as a share of `runMs`); `baselinesMs` and `finalCheckMs` (spans); and the turn of reads:
