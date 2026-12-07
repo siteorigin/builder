@@ -636,6 +636,17 @@
     line-height: 20px;
     overflow: hidden;
   }
+  /* At the narrowest sidebar even "Actions" leaves too little for "16 sections": the button keeps its chevron and its
+     name (read out) and gives up the word, so the count stays whole. */
+  @container picked (max-width: 215px) {
+    .layers-picked-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+    }
+  }
   .layers-picked-noun,
   .layers-picked-word {
     display: inline-block;

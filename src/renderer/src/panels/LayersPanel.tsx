@@ -1895,7 +1895,7 @@ export function LayersPanel() {
                   {...menu.triggerProps('picked')}
                   onClick={(e) => openGroupMenu(e.currentTarget, picked)}
                 >
-                  Actions
+                  <span className="layers-picked-label">Actions</span>
                   <ChevronDown aria-hidden="true" />
                 </button>
               </Tooltip>
