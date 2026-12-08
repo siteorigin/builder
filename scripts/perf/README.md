@@ -14,6 +14,7 @@ npm run perf:compare -- before.json after.json --markdown   # the tables a pull 
 npm run perf:static                             # built output sizes and the main entry's packages, beside the baseline
 npm run perf:prompt                             # what each turn of an AI run sends, and what a provider's cache serves
 npm run perf:git                                # a version saved in the bundled Git's repository: time, memory, growth
+npm run perf:bridge                             # the preview bridge's DOM walks, style reads and messages, offline
 ```
 
 `perf:run` takes `--scenario` (comma-separated; default `launch,open,edit`), `--fixture` (`small`, `large` or both;
@@ -1263,6 +1264,54 @@ prompt), `selectedTools` and `toolTokens` (the tools selected for the turn, as s
 signatures and instructions the model reads), `firstTurnTokens` (the whole input, as the app estimates it to fit a run
 into the window), `windowTokens`, and the body as sent: `firstTurnWireBytes`, `firstTurnWireTokens`, and on
 constrained JSON `responseFormatBytes`, the grammar the server enforces and the model never reads.
+
+## The preview bridge
+
+`npm run perf:bridge` (`bridge.ts`, `bridge-bench.ts`, `bridge-probe.js`) counts the work the preview bridge
+(`src/runtime/bridge.client.js` and `src/runtime/bridge/`) does inside the page each time something sets it off, on
+generated pages of 500 and 2,000 placements. It needs no build, no Electron, no Vite and no network: the bridge is
+bundled with esbuild as the preview server serves it, and loaded into headless Playwright Chromium (`npx playwright
+install chromium` once) behind routed origins that answer nothing else. The default run takes about 10 seconds on a
+current laptop.
+
+The page is `--nodes` elements the editor marks (`data-so-node`), sections of up to ten placements, each card holding a
+heading and text the editor does not mark, above unmarked room to scroll into. A probe the page runs before the bridge
+loads wraps `querySelectorAll`, `querySelector`, `getComputedStyle` and `requestAnimationFrame`. The host page around the
+frame plays the editor: it puts the canvas in Edit with `mode`, posts each `track` to the frame as the editor does,
+answers each `hover` the bridge reports with the `track` for it, hands the bridge a `stylePort`, and counts every
+message the bridge posts.
+
+| Scenario (`--scenario`)                 | Trigger                                                                                            | Checked                                   |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `hover`: pointer hover                  | the pointer moves onto another placement, and the editor answers the bridge's `hover` with `track` | a `hover` naming it, and an outline of it |
+| `select`: selection rect refresh        | the editor selects another placement with `track`                                                  | its outline and spacing reported          |
+| `scroll`: scroll tick                   | the page scrolls by one step with a placement selected                                             | the selection's outline at the new scroll |
+| `mutation`: unmarked attribute mutation | an attribute nothing watches changes on an unmarked element, with a placement selected             | the attribute changed                     |
+| `style`: style-preview update           | a style picked in the Inspector replaces the one shown, sent over the style port                   | the element shows the new value           |
+
+Each sample is the trigger and the two animation frames after the events it sets off, closed after a task so every
+callback of the second frame has run. A frame callback counts for the sample it was asked for in, so one asked for
+before the sample is not the trigger's. Work the page's own timers do later (the forms report a new stylesheet sets
+off, 100 ms on) is let finish between samples, and is not counted. Each row is the median of `--iterations` samples
+(default 5) after `--warmup` (default 1):
+
+- **sync ms**: time in the trigger's handlers: an event's, from a listener added before the bridge's to one added after
+  them, and the style port's message handler; for the mutation, from the change through its microtask checkpoint,
+  where an observer that saw it would run. The page is cross-origin isolated, so its clock reads to a few microseconds.
+- **frame ms** and **frames**: the bridge's animation-frame callbacks in the sample, and their time.
+- **qSA** and **qS**: `querySelectorAll` and `querySelector` calls, on any element.
+- **marked walks**: those lookups made from the document, its root or its body for a selector naming a `data-so-*`
+  attribute, a measure of whole-page traversals: such a lookup walks the page, whether or not it finds anything.
+- **gCS**: `getComputedStyle` calls, a measure of style-flush pressure (a call can reuse styles already worked out, and
+  geometry reads can flush layout too, uncounted).
+- **messages** and **bytes**: what the bridge posted to the editor, and its size as UTF-8 JSON.
+
+A sample whose check fails, whose trigger never reached its handlers, that ran no frame where the bridge measures in one,
+in which the page threw, or that does not finish fails the run (exit 1) rather than reporting less work; a run that cannot start
+exits 2. `--json` prints the whole run, every sample and the message types, in place of the table: run it as
+`npm run --silent perf:bridge -- --json` so npm adds nothing before it. `--scenario` picks scenarios and `--nodes` the
+page sizes, each a comma-separated list. `tests/unit/perf-bridge.test.ts` runs every scenario on a small page, so a
+change that leaves the benchmark measuring nothing fails there.
 
 ## The trace format
 
