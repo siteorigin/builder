@@ -45,6 +45,7 @@
     "format:check": "prettier --check --cache --cache-location .tmp/prettier-cache --cache-strategy content \"{src,tests,scripts,build,relay,signin}/**/*.{js,cjs,mjs,ts,cts,tsx,css}\" \"*.{ts,json,jsonc}\" .prettierrc.json .oxlintrc.json",
     "lint": "oxlint src tests scripts build relay signin electron.vite.config.ts vitest.config.ts",
     "knip": "knip",
+    "check:policy": "node scripts/check-policy.mjs",
     "check:code": "npm run format:check && npm run lint && npm run knip",
     "hooks:install": "git config --local core.hooksPath .githooks"
   },
