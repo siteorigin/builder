@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs script without declarations
-import { buildInfoPath, cacheDir, projects, tscArgs } from '../../scripts/typecheck.mjs';
+import { buildInfoPath, cacheDir, cacheKey, projects, tscArgs } from '../../scripts/typecheck.mjs';
 
 describe('typecheck script', () => {
   it('gives every tsconfig its own cache file inside the gitignored .tmp directory', () => {
@@ -21,7 +21,14 @@ describe('typecheck script', () => {
 
   it('runs a plain full check, with no cache file, when fresh', () => {
     const args: string[] = tscArgs('relay/tsconfig.json', { fresh: true });
-    expect(args).not.toContain('--incremental');
     expect(args).not.toContain('--tsBuildInfoFile');
+    // composite projects would otherwise still write a .tsbuildinfo beside their tsconfig
+    expect(args.slice(args.indexOf('--incremental'), args.indexOf('--incremental') + 2)).toEqual(['--incremental', 'false']);
+    expect(args.slice(args.indexOf('--composite'), args.indexOf('--composite') + 2)).toEqual(['--composite', 'false']);
+  });
+
+  it('keys the cache on the configs, lockfile and compiler so a resolution change starts clean', () => {
+    expect(cacheKey()).toMatch(/^[0-9a-f]{12}$/);
+    expect(cacheDir.endsWith(cacheKey())).toBe(true);
   });
 });
