@@ -100,7 +100,11 @@ function world(over: Partial<ComponentBatchDeps> & { quiet?: (w: FakeWindow) => 
             () =>
               w.say('inspectResult', {
                 requestId: m.payload.requestId,
-                report: { viewportWidth: at, issues: [], preview: { mounted: true, bounds: { x: 0, y: 0, width: at, height: 40 }, text: 'Hi' } }
+                report: {
+                  viewportWidth: at,
+                  issues: [],
+                  preview: { mounted: true, bounds: { x: 0, y: 0, width: at, height: 40 }, text: 'Hi' }
+                }
               }),
             0
           );
@@ -255,7 +259,9 @@ describe('a batch of component previews in hidden windows', () => {
     vi.useFakeTimers();
     const done = run([both(spec())[0]], deps);
     await vi.advanceTimersByTimeAsync(PREVIEW_LOAD_MS + 10);
-    expect(await done).toEqual([{ state: 'error', error: 'Timed out loading the component preview.', width: 390, definitionId: 'cmp_card' }]);
+    expect(await done).toEqual([
+      { state: 'error', error: 'Timed out loading the component preview.', width: 390, definitionId: 'cmp_card' }
+    ]);
   });
 
   it('says a component that could not be shown, and a preparation that failed', async () => {

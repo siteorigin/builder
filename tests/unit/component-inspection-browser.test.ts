@@ -129,7 +129,11 @@ async function batch(body: string, steps: ComponentPreviewStep[], measure?: Comp
         },
         { once: true }
       );
-      return openComponentSurface(cdp, { host: `${EDITOR}/measure.html`, width: opts.first, scheme: opts.scheme, sessionId: opts.sessionId }, signal);
+      return openComponentSurface(
+        cdp,
+        { host: `${EDITOR}/measure.html`, width: opts.first, scheme: opts.scheme, sessionId: opts.sessionId },
+        signal
+      );
     }
   };
   const results = await runComponentBatch({ steps, ...(measure ? { measure } : {}) }, deps, new AbortController().signal);

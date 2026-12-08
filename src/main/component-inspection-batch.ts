@@ -22,7 +22,7 @@ export const PREVIEW_MEASURE_MS = 8000;
 export const PREVIEW_PREPARE_MS = 15000;
 /** The most steps a batch runs, and how many frames it may have open. */
 export const MAX_STEPS = 50;
-export const MAX_FRAMES = 4;
+const MAX_FRAMES = 4;
 
 export interface ComponentBatchDeps {
   /** The open project's revision, or null when none is open. */
@@ -60,7 +60,7 @@ interface PreviewState {
 }
 
 /** A frame that shows one component on its own (see @shared/component-preview), shown and measured on request. */
-export interface ComponentFrame {
+interface ComponentFrame {
   /**
    * Show `spec` at `width` CSS pixels wide and measure it. Only what changed is redone: a new width is measured in
    * place, while new variants, sample values or project changes load a newly prepared preview. Calls run in turn.
@@ -71,7 +71,7 @@ export interface ComponentFrame {
 }
 
 /** A frame whose window is `maxWidth` CSS pixels wide (the widest of its steps). */
-export function componentFrame(deps: ComponentBatchDeps, maxWidth: number): ComponentFrame {
+function componentFrame(deps: ComponentBatchDeps, maxWidth: number): ComponentFrame {
   const sessionId = MEASURING_SESSION_PREFIX + newSessionId();
   /** Ends with dispose, or once the window is lost: the window goes with it. */
   let windowStop: AbortController | null = null;
@@ -157,12 +157,10 @@ export function componentFrame(deps: ComponentBatchDeps, maxWidth: number): Comp
   /** Prepare `spec`'s files, or null when that takes too long or the frame is removed meanwhile (a late key is released). */
   const prepare = (spec: ComponentPreviewSpec) =>
     bounded(
-      deps.prepare(spec).catch(
-        (e: unknown): PreparedComponentPreview => ({
-          ok: false,
-          message: `The component preview could not be prepared: ${e instanceof Error ? e.message : String(e)}`
-        })
-      ),
+      deps.prepare(spec).catch((e: unknown): PreparedComponentPreview => ({
+        ok: false,
+        message: `The component preview could not be prepared: ${e instanceof Error ? e.message : String(e)}`
+      })),
       PREVIEW_PREPARE_MS,
       (prepared) => {
         if (prepared.ok) release(prepared.key);
@@ -206,7 +204,8 @@ export function componentFrame(deps: ComponentBatchDeps, maxWidth: number): Comp
     // A request names its own component: one that cannot be prepared is never reported as the one shown before.
     let definitionId: string | undefined;
     const fail = (error: string): ComponentPreviewResult => ({ state: 'error', error, width, ...(definitionId ? { definitionId } : {}) });
-    const closed = () => fail(lostWindow ? 'The component preview could not be shown: its window closed.' : 'The component preview was closed.');
+    const closed = () =>
+      fail(lostWindow ? 'The component preview could not be shown: its window closed.' : 'The component preview was closed.');
     if (disposed) return fail('The component preview was closed.');
     const url = deps.preview();
     const revision = deps.revision();
