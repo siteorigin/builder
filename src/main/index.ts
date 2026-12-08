@@ -4467,7 +4467,9 @@ app.whenReady().then(async () => {
   setDeployFileRunner((run) => runThreadTask<typeof import('./thread-tasks/deploy-file').default>('deploy-file', run));
   // An endpoint's or a params module's code is parsed on the task threads, never on this process (#4281).
   setEndpointCheckRunner((run) => runThreadTask<typeof import('./thread-tasks/endpoint-check').default>('endpoint-check', run));
-import { setPublicationFileRunner } from './publication';
+  // A Git publication has each of its files named as Git names it, and searched for the user's secrets and for
+  // credentials, on the task threads too (#4288).
+  setPublicationFileRunner((run) => runThreadTask<typeof import('./thread-tasks/publication-file').default>('publication-file', run));
   // What a new project's website tools need is worked out in a process of its own, never on this one (#961).
   setToolsCheck((req, signal) => toolsChecker.check(req, signal));
   // Every project's website tools are kept in one store in the app's data folder, each install shared by the projects
