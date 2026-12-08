@@ -26,6 +26,8 @@ import { DEFINE_COLLECTION_ARGS } from '@agent/collection-tools';
 import { ProjectSession } from '../../src/main/project/session';
 import { leaveOutDrafts } from '../../src/main/export';
 import { exportDay, onExportDay } from '../../src/main/export-day';
+import { changedParts, websitePrint } from '../../src/main/later-edits';
+import { eachStateDay } from '@generator/collection-query';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const op = (o: Record<string, unknown>) => o as unknown as EditOperation;
@@ -432,6 +434,34 @@ describe('archive dates (#4227)', () => {
     onDay(11, 0, 1);
     expect(cache.keeper(s).shared('archivePlaces', places)).toEqual(['/events/', '/events/category/talks/']);
     expect(before).toContain('/events/page/2/');
+  });
+
+  it('works out again on another day what it keeps for each state, and keeps it on the same day', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const s = events();
+    const kept = eachStateDay<number>();
+    let made = 0;
+    onDay(10, 23, 59);
+    expect([kept(s, () => ++made), kept(s, () => ++made)]).toEqual([1, 1]);
+    onDay(11, 0, 1);
+    expect(kept(s, () => ++made)).toBe(2);
+    // An export's day is the day it is listed on while the export runs, and today's again after.
+    return onExportDay('2026-03-10', async () => expect(kept(s, () => ++made)).toBe(3)).then(() => expect(kept(s, () => ++made)).toBe(4));
+  });
+
+  it('prints the entries an index lists on the day it is printed for, so the publish status sees a date pass', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const s = dated(events(), 'upcoming');
+    onDay(10);
+    const published = websitePrint(s, '2026-03-10');
+    expect(websitePrint(s)).toBe(published);
+    // The day after, the index lists fewer of the same entries: the collection reads as changed since it was published.
+    onDay(11);
+    expect(changedParts(published, websitePrint(s))).toEqual(['collection:events']);
+    expect(websitePrint(s, '2026-03-10')).toEqual(published);
+    // An index listing every entry prints the same whatever the day.
+    const plain = events();
+    expect(changedParts(websitePrint(plain, '2026-03-10'), websitePrint(plain))).toEqual([]);
   });
 
   it('shows the choice to the AI in read_project, and define_collection takes it', () => {

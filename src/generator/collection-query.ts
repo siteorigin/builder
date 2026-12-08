@@ -67,6 +67,20 @@ export function generationDay(state: ProjectState): string {
 }
 
 /**
+ * One value for each state, worked out once for the day it is listed on (generationDay) and again on another, when an
+ * index listing entries by date (#4227) lists other entries: for what reads a state's archive pages or lists.
+ */
+export function eachStateDay<V>(): (state: ProjectState, compute: () => V) => V {
+  const known = new WeakMap<ProjectState, { day: string; value: V }>();
+  return (state, compute) => {
+    const day = generationDay(state);
+    let hit = known.get(state);
+    if (hit?.day !== day) known.set(state, (hit = { day, value: compute() }));
+    return hit.value;
+  };
+}
+
+/**
  * A query and its place, each read once into a detached plain copy, the place kept only when the query reads it: a
  * run keeps the first way it was given to work out a key, so the key and that way must be made from the same copy,
  * which nothing edited afterwards (or a getter answering differently) can change.

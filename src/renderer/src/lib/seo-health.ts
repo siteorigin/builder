@@ -8,6 +8,7 @@ import type { SeoFinding, SeoPillar } from '@shared/seo';
 import { SEO_PILLARS } from '@shared/seo';
 import { runSeoAudit } from '@pipeline/seo-audit';
 import { applyHealthRules, healthRulesOf } from '@shared/health-rules';
+import { eachStateDay } from '@generator/collection-query';
 
 /** Each pillar by the name the author reads, in SEO_PILLARS order. */
 export const SEO_PILLAR_NAMES: Record<SeoPillar, string> = {
@@ -34,16 +35,14 @@ export function auditForHealth(state: ProjectState): SeoAuditResult {
   }
 }
 
-const audited = new WeakMap<ProjectState, SeoAuditResult>();
+const audited = eachStateDay<SeoAuditResult>();
 
 /**
  * The audit of one saved project state, worked out once however often it is asked for: the chat's starters ask on
  * every render of an empty conversation, and a saved state is never changed, only replaced.
  */
 export function auditOnce(state: ProjectState): SeoAuditResult {
-  let result = audited.get(state);
-  if (!result) audited.set(state, (result = auditForHealth(state)));
-  return result;
+  return audited(state, () => auditForHealth(state));
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;

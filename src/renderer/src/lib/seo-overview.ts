@@ -24,6 +24,7 @@ import { seoText } from '@shared/seo';
 import { lengthStatus, serpLength } from '@shared/serp';
 import type { ProjectState } from '@shared/types';
 import { archiveMetadata, createSeoResolver } from '@generator/seo-metadata';
+import { eachStateDay } from '@generator/collection-query';
 import { readableState } from '@pipeline/seo-audit';
 import {
   type DescriptionCandidate,
@@ -420,7 +421,7 @@ function archiveRow(
   return { row, like };
 }
 
-const overviews = new WeakMap<ProjectState, SeoOverviewRow[]>();
+const overviews = eachStateDay<SeoOverviewRow[]>();
 
 /** Told of every overview worked out, for the editor's timing marks (lib/perf-panels.tsx); unset otherwise. */
 let countOverview: (() => void) | null = null;
@@ -430,10 +431,8 @@ export function countSeoOverviews(count: typeof countOverview): void {
 
 /** The overview of one saved project state, worked out once: a saved state is never changed, only replaced. */
 export function seoOverviewOnce(state: ProjectState): SeoOverviewRow[] {
-  let rows = overviews.get(state);
-  if (!rows) {
+  return overviews(state, () => {
     countOverview?.();
-    overviews.set(state, (rows = seoOverview(state)));
-  }
-  return rows;
+    return seoOverview(state);
+  });
 }

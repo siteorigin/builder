@@ -1,5 +1,5 @@
 import { listThemes } from '@catalogue/index';
-import { todayDate } from '@shared/dates';
+import { generationDay } from '@generator/collection-query';
 import { cardKey, cardLinkChecker, cardLinkProblems, type CardProblem } from '@engine/card-links';
 import { sameValue } from '@shared/same';
 import type { NodeTree, OwnerRef, PageDoc, ProjectState } from '@shared/types';
@@ -117,12 +117,12 @@ export class ValidationCache {
   /** Each tree's card link problems, which read only that tree and the components. */
   private cardTrees = new WeakMap<NodeTree, { components: ProjectState['components']; key: string; problems: CardProblem[] }>();
 
-  /** The theme packs loaded and today's date (#4227: an index listing entries by date has other archives on another), as one token. */
+  /** The theme packs loaded and the day archives are listed on (#4227: an index listing entries by date has others on another), as one token. */
   private loaded?: { packs: unknown; day: string };
 
   /** The keeper for `state`, the same for each of its validations while the same theme packs are loaded, on the same day. */
   keeper(state: ProjectState): Keeper {
-    const [packs, day] = [listThemes(), todayDate()];
+    const [packs, day] = [listThemes(), generationDay(state)];
     if (this.loaded?.packs !== packs || this.loaded.day !== day) this.loaded = { packs, day };
     const themes = this.loaded;
     const known = this.keepers.get(state);
