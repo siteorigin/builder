@@ -280,7 +280,7 @@ describe.skipIf(!browserInstalled)('Selecting several images in Assets to conver
     await expect.poll(() => page.getByTestId('asset-convert-dialog').count()).toBe(0);
     await expect
       .poll(toasts)
-      .toContain('Converted 2 images to AVIF, everywhere they’re used. They’re 2.1 kB lighter in all. Each can be undone in History.');
+      .toContain('Converted 2 images to AVIF, everywhere they’re used. They’re 2 KB lighter in all. Each can be undone in History.');
     // The images it skipped stay selected.
     await expect.poll(count).toBe('2 of 4 selected');
   });

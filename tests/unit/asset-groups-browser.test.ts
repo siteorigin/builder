@@ -214,7 +214,7 @@ describe.skipIf(!browserInstalled)('The author’s groups of images in Assets an
     // A click selects rather than opens the image.
     expect(await page.locator('.asset-detail').count()).toBe(0);
     await expect.poll(() => page.locator('.asset-group-foot .asset-choose-sum').textContent()).toBe('2 of 5 selected');
-    const name = page.locator('.asset-group-foot input');
+    const name = page.locator('.asset-group-foot .asset-group-form input');
     await name.fill('Open day');
     await page.locator('.asset-group-foot').getByRole('button', { name: 'Add to new group' }).click();
     await expect.poll(async () => (await sent()).length).toBe(1);
