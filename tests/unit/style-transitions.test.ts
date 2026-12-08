@@ -157,8 +157,8 @@ describe('transition lists', () => {
     });
     const timing = springs.filter((d) => d.startsWith('transition-timing-function'));
     expect(timing).toHaveLength(2);
-    expect(timing[0]).toMatch(/^transition-timing-function: cubic-bezier\([^)]*\), ease/);
-    expect(timing[1]).toMatch(/^transition-timing-function: linear\(0, .*\), ease/);
+    expect(timing[0]).toMatch(/^transition-timing-function: cubic-bezier\(0\.3, 1\.8, 0\.5, 1\)(, ease){4}$/);
+    expect(timing[1]).toMatch(/^transition-timing-function: linear\(0, [^)]*\)(, ease){4}$/);
     expect(
       transitionCss({ transitions: [{ property: 'opacity', duration: '1s', easing: 'ease' }] }).filter((d) => d.includes('timing'))
     ).toHaveLength(1);
@@ -166,6 +166,7 @@ describe('transition lists', () => {
       set(withBoxes(), 'transition', { transitions: [{ property: 'opacity', duration: '300ms', easing: 'spring-snappy' }] })
     );
     expect(css).toContain('linear(0,');
+    expect(css).toContain('transition-timing-function: cubic-bezier(0.3, 1.2, 0.5, 1)');
     expect(css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'))).toContain('transition-duration: 0.01ms !important');
   });
 

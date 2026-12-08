@@ -2427,6 +2427,7 @@ const CUSTOM_CSS_FUNCTIONS = new Set([
   'saturate',
   'sepia',
   'cubic-bezier',
+  'linear',
   'steps',
   'polygon',
   'circle',
@@ -3819,7 +3820,8 @@ export function cssNames(prop: string, value: StyleValue): string[] {
       : prop === 'hidden'
         ? ['display: none']
         : styleToCss(prop, value);
-  return decls.map((d) => d.slice(0, d.indexOf(':')).trim().toLowerCase()).filter((p) => p && !p.startsWith('--'));
+  // A spring writes its timing function twice (a fallback, then linear()): named once.
+  return [...new Set(decls.map((d) => d.slice(0, d.indexOf(':')).trim().toLowerCase()).filter((p) => p && !p.startsWith('--')))];
 }
 
 /** Display values a browser takes. */

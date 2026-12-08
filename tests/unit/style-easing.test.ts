@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import type { ElementNode, ProjectState, StyleValue } from '@shared/types';
-import { STYLE_PROP_MAP, styleToCss, validateStyleValue } from '@shared/styles';
+import { STYLE_PROP_MAP, cssNames, parseCustomCss, styleToCss, validateStyleValue } from '@shared/styles';
 import {
   EASING_KEYWORDS,
   EASING_PRESETS,
@@ -119,6 +119,8 @@ describe('easing grammar', () => {
       expect(samples).toHaveLength(41);
       expect(samples[0]).toBe(0);
       expect(samples.at(-1)).toBe(1);
+      // Settled by the end, not snapped to 1 from a bounce.
+      expect(Math.abs(samples.at(-2)! - 1)).toBeLessThan(0.02);
       expect(easingSamples(name)).toEqual(samples);
       expect(easingCss(name)).toBe(`linear(${samples.join(', ')})`);
       expect(easingFallbackCss(name)).toMatch(/^cubic-bezier\(/);
@@ -130,6 +132,9 @@ describe('easing grammar', () => {
     }
     expect(Math.max(...easingSamples('spring-bouncy')!)).toBeGreaterThan(Math.max(...easingSamples('spring-snappy')!));
     expect(Math.max(...easingSamples('spring-snappy')!)).toBeGreaterThan(1);
+    // Written twice but named once, and the generated linear() is a value Custom CSS takes (a detached shorthand replays it).
+    expect(cssNames('transitionEasing', 'spring-bouncy')).toEqual(['transition-timing-function']);
+    expect(parseCustomCss(`transition-timing-function: ${easingCss('spring-bouncy')}`).error).toBeFalsy();
     expect(easingSamples('ease')).toBeNull();
     expect(easingFallbackCss('smooth')).toBeNull();
     expect(styleToCss('transitionEasing', 'smooth')).toHaveLength(1);
