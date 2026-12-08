@@ -36,6 +36,10 @@ body{margin:0;font:16px/20px sans-serif}
 #six{display:grid;grid-template-columns:repeat(6,100px);column-gap:20px;row-gap:10px;grid-auto-rows:50px;width:720px}
 #six > i,#rtl3 > i{display:block}
 #rtl3{display:grid;direction:rtl;grid-template-columns:repeat(3,100px);column-gap:20px;grid-auto-rows:40px;width:340px}
+#narrow,#scroll{display:grid;grid-template-columns:repeat(6,100px);grid-auto-rows:30px}
+#narrow > i,#scroll > i,#zero > i{display:block}
+#scroll{width:300px;overflow-x:auto}
+#zero{display:grid;grid-template-columns:100px 100px}
 /* A page rule that would size anything put straight into the document: the bridge's measuring box keeps its own size. */
 html > :not(head):not(body){max-width:300px;padding:7px}
 </style><style id="site"></style></head><body><div id="wrap">
@@ -46,6 +50,9 @@ html > :not(head):not(body){max-width:300px;padding:7px}
 <div id="span" data-so-ctx="page:p" data-so-node="span"><div style="display:contents"><i style="grid-column:span 2">a</i></div><i style="position:absolute">x</i><i>b</i><i>c</i></div>
 <div id="six"><i>a</i><div style="display:contents"><i data-so-ctx="page:p" data-so-node="wide" style="grid-column-end:span 4">w</i></div><i data-so-ctx="page:p" data-so-node="pinned" style="grid-column-start:3;grid-row:span 2/span 2">p</i></div>
 <div id="rtl3"><i>a</i><i data-so-ctx="page:p" data-so-node="rtlitem" style="grid-column-end:span 2">r</i></div>
+<div id="narrow"><i data-so-ctx="page:p" data-so-node="narrow" style="grid-column-end:span 3;justify-self:end;width:40px">n</i></div>
+<div id="scroll"><i style="grid-column-end:span 2">a</i><i data-so-ctx="page:p" data-so-node="scrolled" style="grid-column-end:span 2">b</i><i style="grid-column-end:span 2">c</i></div>
+<div id="zero"><i style="height:80px">tall</i><i data-so-ctx="page:p" data-so-node="short" style="grid-row:span 2/span 2">short</i></div>
 <div id="cards"><div id="item" data-so-ctx="page:p" data-so-node="item">x</div></div>
 <div id="flat" data-so-ctx="page:p" data-so-node="flat"><span>1</span><div style="display:contents"><span>2</span><span style="position:fixed">f</span><span>3</span></div></div>
 <div id="tall" data-so-ctx="page:p" data-so-node="tall"><i>a</i><i>b</i></div>
@@ -184,6 +191,21 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
     expect((await lastReply('rects')).spacing.layout).not.toHaveProperty('cell');
   });
 
+  it('reports no tracks for an item its box cannot place, and places one in a scrolled grid or over a row with no height', async () => {
+    // Three columns wide but 40px across at the end of them: it sits in column 3 of runs 1–3, 2–4 and 3–5 alike.
+    await send('track', { selected: sel('narrow'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout).not.toHaveProperty('cell');
+    // Scrolled 100px along, the second pair of columns is still columns 3 and 4.
+    await inFrame(`doc.getElementById('scroll').scrollLeft = 100;`);
+    await send('track', { selected: sel('scrolled'), hovered: null });
+    expect(layoutOf((await lastReply('rects')).spacing.layout)!.cell).toMatchObject({ col: [3, 2], autoRow: 30 });
+    // Its added second row has no height beside a taller first: it still spans both.
+    await send('track', { selected: sel('short'), hovered: null });
+    const zero = layoutOf((await lastReply('rects')).spacing.layout)!.cell!;
+    expect(zero.row).toEqual([1, 2]);
+    expect(zero.rows.map(([, size]) => Math.round(size))).toEqual([80, 0]);
+  });
+
   it('previews a grid item’s lines and spans as a span drag writes them, and nothing else', async () => {
     const placed = () =>
       inFrame<string[]>(
@@ -204,7 +226,8 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
     for (const [k, v] of [
       ['grid-column-end', 'span 13'],
       ['grid-column-start', '-1'],
-      ['grid-column-start', 'auto'],
+      ['grid-column-start', '0'],
+      ['grid-row-start', 'span 0'],
       ['grid-row-end', '1 / 3'],
       ['grid-column', '1 / -1']
     ]) {

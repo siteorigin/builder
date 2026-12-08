@@ -4,10 +4,11 @@
  * what the page shows meanwhile. Pure, for the canvas overlay to drive.
  */
 import type { ElementRef, ProjectState, ResponsiveScope, StyleValue } from '@shared/types';
+import { CONTAINER_SCOPES } from '@shared/types';
 import { MAX_ROW_SPAN, STYLE_PROP_MAP, cascadeStyles } from '@shared/styles';
 import type { FrameCell, FrameRect, FrameTrack } from './payload';
 import { isGridChild, withChildProps } from './grid-child';
-import { beaten, rulesAt, setsSide, type SpacingTarget } from './spacing-drag';
+import { beaten, customSets, rulesAt, setsSide, type SpacingTarget } from './spacing-drag';
 import { splitMedia, targetLayers } from './layout-drag';
 
 type Size = Exclude<ResponsiveScope, 'base'>;
@@ -33,12 +34,18 @@ export interface SpanPlan {
   tracks: FrameTrack[];
   /** The most tracks the item can cover from the edge that stays. */
   most: number;
+  /** Its first track is set, so it stays there as the span changes: an item placed by the grid may move instead. */
+  anchored: boolean;
+  /** The row gap and the height of a row a span adds, as the page gives them. */
+  rowGap: number | null;
+  autoRow: number | null;
 }
 
-/** The CSS Custom CSS can set each style's line with: a value there beats the named style. */
+/** The CSS Custom CSS can set each style's line with: a value there beats the named style. A span writes its start
+ *  line too (the one Column start gives, or auto), so a start set there is beaten by it in turn. */
 const CSS_NAMES: Record<SpanPlan['property'], string[]> = {
   columnStart: ['grid-column', 'grid-column-start', 'grid-area'],
-  columnSpan: ['grid-column', 'grid-column-end', 'grid-area'],
+  columnSpan: ['grid-column', 'grid-column-start', 'grid-column-end', 'grid-area'],
   rowSpan: ['grid-row', 'grid-row-start', 'grid-row-end', 'grid-area']
 };
 
@@ -64,7 +71,17 @@ export function planSpan(
   const tracks = rows ? cell.rows : cell.cols;
   if (!rows && tracks.length < 2) return null;
   const shownStyles = cascadeStyles(targetLayers(state, target))[shown] ?? {};
-  if (shownStyles.gridArea !== undefined) return null;
+  // A grid area places it: at the size shown, at a container width (which wins wherever it holds), or on a card.
+  const area = (r: Record<string, StyleValue>) => r.gridArea !== undefined || customSets(r.customCss, ['grid-area']);
+  if (shownStyles.gridArea !== undefined || CONTAINER_SCOPES.some((c) => area(rulesAt(target.styles, c)))) return null;
+  if (
+    target.everyItem &&
+    target.items &&
+    Object.values(target.items).some((own) =>
+      [rulesAt(own, 'base'), rulesAt(own, shown), ...CONTAINER_SCOPES.map((c) => rulesAt(own, c))].some(area)
+    )
+  )
+    return null;
   // Full width starts on line 1 whatever start is set: a count in its place lets that start back, so the end edge sets
   // the start it shows too.
   const pinStart = edge === 'start' || (edge === 'end' && shownStyles.columnSpan === 'full');
@@ -81,20 +98,37 @@ export function planSpan(
   const [first, count] = rows ? cell.row : cell.col;
   const most = edge === 'start' ? first + count - 1 : rows ? MAX_ROW_SPAN : tracks.length - first + 1;
   const property = edge === 'start' ? 'columnStart' : rows ? 'rowSpan' : 'columnSpan';
-  return { edge, property, writes, label: STYLE_PROP_MAP[property]?.label ?? property, place: { first, count }, tracks, most };
+  // Rows are always placed by the grid (a row span writes no start); columns stay where a start line is set.
+  const line = Number(shownStyles.columnStart);
+  const anchored = !rows && (pinStart || (Number.isInteger(line) && line >= 1));
+  return {
+    edge,
+    property,
+    writes,
+    label: STYLE_PROP_MAP[property]?.label ?? property,
+    place: { first, count },
+    tracks,
+    most,
+    anchored,
+    rowGap: rows ? cell.rowGap : null,
+    autoRow: rows ? cell.autoRow : null
+  };
 }
 
-/** Where track `i` (from 1) starts and ends along its axis, in frame pixels, past the last as far as rows of its size go. */
-function trackAt(tracks: FrameTrack[], i: number): { lo: number; hi: number } {
+/**
+ * Where track `i` (from 1) starts and ends along its axis, in frame pixels. Past the last, the rows a span adds: as tall
+ * as the grid makes added rows where it says, else as the last row, each a row gap below the one before.
+ */
+function trackAt(tracks: FrameTrack[], i: number, gap: number | null = null, added: number | null = null): { lo: number; hi: number } {
   if (i <= tracks.length) {
     const [from, size] = tracks[i - 1];
     return { lo: from, hi: from + size };
   }
-  // Rows a span adds below the grid's last are taken to be as tall as it, a row gap apart.
   const [from, size] = tracks[tracks.length - 1];
-  const gap = tracks.length > 1 ? Math.max(0, from - (tracks[tracks.length - 2][0] + tracks[tracks.length - 2][1])) : 0;
-  const lo = from + (i - tracks.length) * (size + gap);
-  return { lo, hi: lo + size };
+  const g = gap ?? (tracks.length > 1 ? Math.max(0, from - (tracks[tracks.length - 2][0] + tracks[tracks.length - 2][1])) : 0);
+  const h = added ?? size;
+  const lo = from + size + g + (i - tracks.length - 1) * (h + g);
+  return { lo, hi: lo + h };
 }
 
 /**
@@ -102,8 +136,8 @@ function trackAt(tracks: FrameTrack[], i: number): { lo: number; hi: number } {
  * of the page it is on (a right-to-left grid's columns start on the right), the bottom of its last row.
  */
 export function edgeAt(plan: SpanPlan, place: SpanPlace, rtl: boolean): number {
-  const last = trackAt(plan.tracks, place.first + place.count - 1);
-  const first = trackAt(plan.tracks, place.first);
+  const last = trackAt(plan.tracks, place.first + place.count - 1, plan.rowGap, plan.autoRow);
+  const first = trackAt(plan.tracks, place.first, plan.rowGap, plan.autoRow);
   if (plan.edge === 'bottom') return last.hi;
   if (plan.edge === 'end') return rtl ? last.lo : last.hi;
   return rtl ? first.hi : first.lo;
@@ -170,19 +204,28 @@ export function spanDecls(plan: SpanPlan, place: SpanPlace): Array<[string, stri
       ['grid-row-start', `span ${place.count}`],
       ['grid-row-end', `span ${place.count}`]
     ];
-  const end: [string, string] = ['grid-column-end', `span ${place.count}`];
-  return plan.writes.includes('columnStart') ? [['grid-column-start', String(place.first)], end] : [end];
+  // The start the saved span writes beside it: the line given, or auto (Column start's, as the stylesheet composes it).
+  const start = plan.writes.includes('columnStart') || plan.anchored ? String(place.first) : 'auto';
+  return [
+    ['grid-column-start', start],
+    ['grid-column-end', `span ${place.count}`]
+  ];
 }
 
 /** The media query a preview applies under: for All sizes, tablet up, where a span of more than one track applies. */
 export const spanMedia = splitMedia;
 
-/** The readout's words for a place: "Columns 2–5 (4 columns)", "Column 3 (1 column)", "Rows 1–2 (2 rows)". */
+/**
+ * The readout's words for a place: "Columns 2–5 (4 columns)", "Column 3 (1 column)"; or, for an item the grid places
+ * (its rows, or columns with no start set), only how many it covers ("2 rows"), since a longer span may move it.
+ */
 export function spanText(plan: SpanPlan, place: SpanPlace): string {
   const [one, many] = plan.edge === 'bottom' ? ['Row', 'Rows'] : ['Column', 'Columns'];
+  const count = `${place.count} ${(place.count === 1 ? one : many).toLowerCase()}`;
+  if (!plan.anchored) return count;
   const last = place.first + place.count - 1;
   const where = place.count === 1 ? `${one} ${place.first}` : `${many} ${place.first}–${last}`;
-  return `${where} (${place.count} ${(place.count === 1 ? one : many).toLowerCase()})`;
+  return `${where} (${count})`;
 }
 
 /**
@@ -201,8 +244,8 @@ export function trackBoxes(cell: FrameCell, rows: boolean): FrameRect[] {
 /** The box a place covers in the grid, along the edge's axis, as tall or wide as the item's other placement. */
 export function spanArea(cell: FrameCell, plan: SpanPlan, place: SpanPlace): FrameRect {
   const span = (tracks: FrameTrack[], first: number, count: number) => {
-    const a = trackAt(tracks, first);
-    const b = trackAt(tracks, first + count - 1);
+    const a = trackAt(tracks, first, plan.rowGap, plan.autoRow);
+    const b = trackAt(tracks, first + count - 1, plan.rowGap, plan.autoRow);
     return { lo: Math.min(a.lo, b.lo), hi: Math.max(a.hi, b.hi) };
   };
   const rows = plan.edge === 'bottom';

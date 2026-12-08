@@ -620,6 +620,10 @@ export function SpacingHandles({
       const side = rows ? 'bottom' : (edge === 'start') !== cell.rtl ? 'left' : 'right';
       const keepX = (x: number) => (frame ? Math.max(GRIP_HALF, Math.min(x, frame.width - GRIP_HALF)) : x);
       const placeOf = spanPlaceOf;
+      // A start edge is a slider of the line the item starts on; the others, of how many tracks it covers.
+      const start = edge === 'start';
+      const last = plan.place.first + plan.place.count - 1;
+      const amount = start ? plan.place.first : plan.place.count;
       put(
         {
           id: `layout-span-${edge}`,
@@ -632,16 +636,17 @@ export function SpacingHandles({
           scale: null,
           start: 0,
           rest: spanText(plan, plan.place),
-          dir: rows || side === 'right' ? 1 : -1,
-          now: plan.place.count,
+          // Larger toward the end of the row for a start line, outward for a span.
+          dir: rows ? 1 : start ? (side === 'left' ? 1 : -1) : side === 'right' ? 1 : -1,
+          now: amount,
           least: 1,
           most: plan.most,
-          amount: plan.place.count,
+          amount,
           stopsAt: () => Array.from({ length: plan.most }, (_, k) => k + 1),
-          travelFor: (count) => spanTravel(plan, count, cell.rtl) * z,
+          travelFor: (n) => spanTravel(plan, start ? last - n + 1 : n, cell.rtl) * z,
           reach: (travel, zm) => {
             const place = spanReach(plan, travel / (zm > 0 ? zm : 1), cell.rtl);
-            return { value: spanValue(place), px: place.count };
+            return { value: spanValue(place), px: start ? place.first : place.count };
           },
           decls: (v) => {
             const place = placeOf(v);
@@ -657,10 +662,15 @@ export function SpacingHandles({
             const place = placeOf(v);
             return place ? spanWrites(plan, place) : [];
           },
-          area: (v) => {
-            const place = placeOf(v);
-            return place ? onScreen(spanArea(cell, plan, place)) : null;
-          }
+          // Only where the item stays put: one the grid places may move as its span changes, and the page shows where.
+          ...(plan.anchored
+            ? {
+                area: (v: StyleValue) => {
+                  const place = placeOf(v);
+                  return place ? onScreen(spanArea(cell, plan, place)) : null;
+                }
+              }
+            : {})
         },
         rows
           ? { x: box.left + box.width / 2, y: box.top + box.height }
@@ -695,10 +705,14 @@ export function SpacingHandles({
     if (mine && heldAt) out.push({ ...mine.grip, at: heldAt });
     for (const w of wanted) {
       if (w === mine) continue;
-      const at = [{ prefer: w.prefer, slide: w.slide }, ...(w.also ?? [])].reduce<Spot | null>(
-        (got, o) => got ?? freeSpot(placed, { ...o.prefer, axis: w.grip.axis, kind: w.grip.kind }, o.slide),
-        null
-      );
+      const options = [{ prefer: w.prefer, slide: w.slide }, ...(w.also ?? [])];
+      const first = (taken: Spot[]) =>
+        options.reduce<Spot | null>(
+          (got, o) => got ?? freeSpot(taken, { ...o.prefer, axis: w.grip.axis, kind: w.grip.kind }, o.slide),
+          null
+        );
+      // Clear of the selection's Add buttons where there is room, and under one rather than not at all.
+      const at = first(placed) ?? first(placed.filter((p) => p.kind !== 'add'));
       if (!at) continue;
       placed.push(at);
       out.push({ ...w.grip, at: { x: at.x, y: at.y } });

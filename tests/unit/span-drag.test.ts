@@ -65,7 +65,7 @@ function site() {
 /** Twelve 60px columns 20px apart from x 100, and two 100px rows 20px apart from y 50: the item covers `col` and `row`. */
 function grid12(col: [number, number], row: [number, number] = [1, 1], rtl = false): FrameCell {
   const cols = Array.from({ length: 12 }, (_, i) => [rtl ? 100 + (11 - i) * 80 : 100 + i * 80, 60] as [number, number]);
-  return { cols, rows: [[50, 100] as [number, number], [170, 100] as [number, number]], col, row, rtl };
+  return { cols, rows: [[50, 100] as [number, number], [170, 100] as [number, number]], col, row, rtl, rowGap: null, autoRow: null };
 }
 
 const plan = (s: ReturnType<typeof site>, cell: FrameCell, edge: SpanEdge, scope: ResponsiveScope = 'base', shown = 'desktop' as const) =>
@@ -85,7 +85,7 @@ describe('which edges a grid item gets', () => {
 
   it('gets no side edges in a grid of one column, and none at all for All sizes on a phone, where spans do not apply', () => {
     const s = site();
-    const one: FrameCell = { cols: [[0, 300]], rows: [[0, 100]], col: [1, 1], row: [1, 1], rtl: false };
+    const one: FrameCell = { cols: [[0, 300]], rows: [[0, 100]], col: [1, 1], row: [1, 1], rtl: false, rowGap: 0, autoRow: null };
     expect(plan(s, one, 'end', 'phone', 'phone' as never)).toBeNull();
     expect(plan(s, one, 'start', 'phone', 'phone' as never)).toBeNull();
     expect(plan(s, one, 'bottom', 'phone', 'phone' as never)).not.toBeNull();
@@ -110,10 +110,28 @@ describe('which edges a grid item gets', () => {
     expect(plan(s, cell, 'bottom')).toBeNull();
   });
 
-  it('gets none while a grid area places it', () => {
+  it('gets none while a grid area places it, at the size shown or at a container width, which wins where it holds', () => {
     const s = site();
+    s.style(s.item, 'gridArea', 'main', 'cq-wide');
+    for (const edge of ['start', 'end', 'bottom'] as const) expect(plan(s, grid12([1, 2]), edge)).toBeNull();
+    s.style(s.item, 'gridArea', null, 'cq-wide');
+    expect(plan(s, grid12([1, 2]), 'end')).not.toBeNull();
     s.style(s.item, 'gridArea', 'main');
     for (const edge of ['start', 'end', 'bottom'] as const) expect(plan(s, grid12([1, 2]), edge)).toBeNull();
+  });
+
+  it('gets none at a size other than the one shown, whichever size that is', () => {
+    const s = site();
+    expect(plan(s, grid12([1, 2]), 'end', 'tablet', 'phone' as never)).toBeNull();
+    expect(plan(s, grid12([1, 2]), 'end', 'phone', 'tablet' as never)).toBeNull();
+    expect(plan(s, grid12([1, 2]), 'end', 'tablet', 'tablet' as never)).not.toBeNull();
+  });
+
+  it('gets no side edges in a grid of one column at any size', () => {
+    const s = site();
+    const one: FrameCell = { cols: [[0, 300]], rows: [[0, 100]], col: [1, 1], row: [1, 1], rtl: false, rowGap: 0, autoRow: null };
+    expect(plan(s, one, 'end', 'base', 'desktop')).toBeNull();
+    expect(plan(s, one, 'start', 'base', 'desktop')).toBeNull();
   });
 
   it('pins the start a Full width item shows when its end edge gives it a span', () => {
@@ -140,15 +158,33 @@ describe('where a drag snaps', () => {
     expect(edgeAt(p, p.place, false)).toBe(400);
     const place = spanReach(p, 150, false);
     expect(place).toEqual({ first: 1, count: 6 });
-    expect(spanText(p, place)).toBe('Columns 1–6 (6 columns)');
+    // Placed by the grid, it may move as it grows: the readout says how many columns, and the preview starts it as the
+    // saved span will (auto), so the page shows where it lands.
+    expect(p.anchored).toBe(false);
+    expect(spanText(p, place)).toBe('6 columns');
     expect(spanWrites(p, place)).toEqual([{ property: 'columnSpan', value: '6' }]);
-    expect(spanDecls(p, place)).toEqual([['grid-column-end', 'span 6']]);
+    expect(spanDecls(p, place)).toEqual([
+      ['grid-column-start', 'auto'],
+      ['grid-column-end', 'span 6']
+    ]);
     // Never past the grid's last column, nor below one.
     expect(spanReach(p, 5000, false)).toEqual({ first: 1, count: 12 });
     expect(spanReach(p, -5000, false)).toEqual({ first: 1, count: 1 });
     // A small move stays where it was, and saves nothing.
     expect(spanReach(p, 20, false)).toEqual(p.place);
     expect(spanUnchanged(p, spanReach(p, 20, false))).toBe(true);
+  });
+
+  it('names the columns of an item whose start is set, and previews that start beside the span', () => {
+    const s = site();
+    s.style(s.item, 'columnStart', '3');
+    const p = plan(s, grid12([3, 2]), 'end')!;
+    expect(p).toMatchObject({ anchored: true, writes: ['columnSpan'] });
+    expect(spanText(p, { first: 3, count: 4 })).toBe('Columns 3–6 (4 columns)');
+    expect(spanDecls(p, { first: 3, count: 4 })).toEqual([
+      ['grid-column-start', '3'],
+      ['grid-column-end', 'span 4']
+    ]);
   });
 
   it('moves the start edge with its end column kept where it is', () => {
@@ -187,7 +223,8 @@ describe('where a drag snaps', () => {
     expect(edgeAt(p, p.place, false)).toBe(150);
     const two = spanReach(p, 120, false);
     expect(two).toEqual({ first: 1, count: 2 });
-    expect(spanText(p, two)).toBe('Rows 1–2 (2 rows)');
+    // A row span writes no start, so the grid places its rows: the readout says how many.
+    expect(spanText(p, two)).toBe('2 rows');
     expect(spanWrites(p, two)).toEqual([{ property: 'rowSpan', value: '2' }]);
     expect(spanDecls(p, two)).toEqual([
       ['grid-row-start', 'span 2'],
@@ -196,6 +233,32 @@ describe('where a drag snaps', () => {
     // A third row, which the span adds, as tall as the last and a gap below it.
     expect(spanReach(p, 240, false)).toEqual({ first: 1, count: 3 });
     expect(spanReach(p, 5000, false)).toEqual({ first: 1, count: 6 });
+  });
+
+  it('places the rows a span adds as the grid sizes them, with its own row gap', () => {
+    const s = site();
+    // One 100px row, added rows of 20px, 30px apart: the second row ends at 200, the third at 250.
+    const cell: FrameCell = { ...grid12([1, 4]), rows: [[50, 100]], rowGap: 30, autoRow: 20 };
+    const p = plan(s, cell, 'bottom')!;
+    expect(edgeAt(p, { first: 1, count: 2 }, false)).toBe(200);
+    expect(edgeAt(p, { first: 1, count: 3 }, false)).toBe(250);
+    expect(spanReach(p, 100, false)).toEqual({ first: 1, count: 3 });
+    expect(spanArea(cell, p, { first: 1, count: 2 })).toMatchObject({ y: 50, height: 150 });
+    // With neither given, as tall as the last row and as far apart as the rows before it.
+    const guessed = plan(
+      s,
+      {
+        ...cell,
+        rows: [
+          [50, 100],
+          [170, 100]
+        ],
+        rowGap: null,
+        autoRow: null
+      },
+      'bottom'
+    )!;
+    expect(edgeAt(guessed, { first: 1, count: 3 }, false)).toBe(390);
   });
 
   it('steps from the keyboard to exactly the travel a count needs, at any zoom', () => {
@@ -221,12 +284,13 @@ describe('what a drag saves and shows', () => {
 
   it('carries a place as its value, and reads nothing else as one', () => {
     expect(spanPlaceOf(spanValue({ first: 3, count: 4 }))).toEqual({ first: 3, count: 4 });
-    for (const v of ['3', '3 x', '', { token: 'space.lg' }]) expect(spanPlaceOf(v as never)).toBeNull();
+    for (const v of ['3', '3 x', '3 4 extra', '', { token: 'space.lg' }]) expect(spanPlaceOf(v as never)).toBeNull();
   });
 
   it('previews for All sizes from tablet up, where a span of more than one track applies', () => {
     expect(spanMedia('base')).toBe('(min-width: 768px)');
-    expect(spanMedia('desktop')).not.toBeNull();
+    expect(spanMedia('desktop')).toBe('(min-width: 1024px)');
+    expect(spanMedia('tablet')).toBe('(min-width: 768px) and (max-width: 1023.98px)');
   });
 
   it('marks the grid’s tracks along the edge’s axis, and the area a place covers', () => {
@@ -254,7 +318,9 @@ describe('the grid around an item, as the frame reports it', () => {
     rows: [[0, 40]],
     col: [2, 1],
     row: [1, 1],
-    rtl: false
+    rtl: false,
+    rowGap: 10,
+    autoRow: null
   };
 
   it('is read whole, and kept on the layout it came with', () => {
@@ -272,6 +338,18 @@ describe('the grid around an item, as the frame reports it', () => {
     expect(cellOf({ ...report, cols: [[0, 100], [120]] })).toBeNull();
     expect(cellOf({ ...report, cols: Array.from({ length: 13 }, (_, i) => [i * 10, 5]) })).toBeNull();
     expect(cellOf({ ...report, rows: [] })).toBeNull();
+    expect(cellOf({ ...report, col: [1, 0] })).toBeNull();
+    expect(
+      cellOf({
+        ...report,
+        cols: [
+          [0, -5],
+          [120, 100]
+        ]
+      })
+    ).toBeNull();
+    // Only true is right to left, and a gap or row size that is no size is none.
+    expect(cellOf({ ...report, rtl: 'false', rowGap: -1, autoRow: 'x' })).toMatchObject({ rtl: false, rowGap: null, autoRow: null });
     expect(cellOf(null)).toBeNull();
   });
 });

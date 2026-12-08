@@ -141,6 +141,9 @@ export interface FrameCell {
   col: [first: number, count: number];
   row: [first: number, count: number];
   rtl: boolean;
+  /** The grid's row gap, and the height of a row a span adds past its last (null where the page does not give one). */
+  rowGap: number | null;
+  autoRow: number | null;
 }
 
 const tracksOf = (v: unknown, max: number): FrameTrack[] | null => {
@@ -167,7 +170,8 @@ export function cellOf(v: unknown): FrameCell | null {
   if (!cols || !rows) return null;
   const col = placedIn(r.col, cols.length);
   const row = placedIn(r.row, rows.length);
-  return col && row ? { cols, rows, col, row, rtl: r.rtl === true } : null;
+  const opt = (n: unknown) => (size(n) ? n : null);
+  return col && row ? { cols, rows, col, row, rtl: r.rtl === true, rowGap: opt(r.rowGap), autoRow: opt(r.autoRow) } : null;
 }
 
 const size = (n: unknown): n is number => finite(n) && n >= 0 && n < 100000;

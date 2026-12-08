@@ -739,11 +739,12 @@ describe('splitDragValue: where a divider gets to', () => {
 // Each handle's press target as Canvas.css draws it: a 24px square, run 32px along its bar by a padding, margin or
 // gap handle. Written out here rather than taken from the code under test, so a placement that undersizes a target
 // is caught.
-type Kind = 'padding' | 'margin' | 'gap' | 'split' | 'width';
+// A span edge is a grip, square like a divider; a selection's Add button stands over the handles with a 32px target.
+type Kind = 'padding' | 'margin' | 'gap' | 'split' | 'width' | 'span' | 'add';
 const target = (s: { x: number; y: number; axis: 'x' | 'y'; kind: Kind }) => {
-  const bar = s.kind !== 'split' && s.kind !== 'width';
-  const w = bar && s.axis === 'y' ? 32 : 24;
-  const h = bar && s.axis === 'x' ? 32 : 24;
+  const bar = s.kind === 'padding' || s.kind === 'margin' || s.kind === 'gap';
+  const w = s.kind === 'add' || (bar && s.axis === 'y') ? 32 : 24;
+  const h = s.kind === 'add' || (bar && s.axis === 'x') ? 32 : 24;
   return { left: s.x - w / 2, right: s.x + w / 2, top: s.y - h / 2, bottom: s.y + h / 2 };
 };
 const apart = (a: Parameters<typeof target>[0], b: Parameters<typeof target>[0]) => {
@@ -752,6 +753,14 @@ const apart = (a: Parameters<typeof target>[0], b: Parameters<typeof target>[0])
 };
 
 describe('freeSpot: handles never cover each other', () => {
+  it('keeps a span edge clear of an Add button by both their real targets (#4897)', () => {
+    const add = { x: 500, y: 300, axis: 'x' as const, kind: 'add' as const };
+    const grip = freeSpot([add], { x: 500, y: 300, axis: 'x', kind: 'span' }, { along: 'y', from: 260, to: 360 });
+    expect(grip).toEqual({ x: 500, y: 328, axis: 'x', kind: 'span' });
+    expect(apart(add, grip!)).toBe(true);
+    expect(apart(add, { x: 500, y: 325, axis: 'x', kind: 'span' })).toBe(false);
+  });
+
   it('takes the place it prefers when nothing is there', () => {
     expect(freeSpot([], { x: 10, y: 20, axis: 'x', kind: 'gap' }, { along: 'y', from: 0, to: 100 })).toEqual({
       x: 10,

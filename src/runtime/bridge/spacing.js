@@ -84,7 +84,7 @@ function setHeight(el) {
  * gaps take no room); null for anything but a plain list of pixel sizes (line names left out), one too long to read,
  * or one with an empty track between others, whose gaps may or may not have collapsed with it.
  */
-function trackSizes(text, max) {
+function trackSizes(text, max, keepEmpty = false) {
   const t = String(text);
   if (t.length > 4000) return null;
   const out = [];
@@ -97,6 +97,8 @@ function trackSizes(text, max) {
     out.push(Number.parseFloat(part));
     if (out.length > max * 2) return null;
   }
+  // A grid's rows keep their empty tracks: a row a span adds can be as short as nothing, and no row gap collapses with it.
+  if (keepEmpty) return out.length <= max ? out : null;
   while (out.length && out[out.length - 1] === 0) out.pop();
   return out.length <= max && !out.includes(0) ? out : null;
 }
@@ -157,27 +159,47 @@ function placeValue(v) {
   return /^-?\d+$/.test(t) ? { line: Number(t) } : {};
 }
 /**
- * The tracks an item covers along one axis, `[first, count]` with tracks counted from 1: its own lines where they
- * say (a line to start on, a span or a line to end on), and where it starts otherwise the first track its box covers
- * more than a pixel of. Null where that cannot be told.
+ * The tracks an item covers along one axis, `[first, count]` with tracks counted from 1. Its own lines say where they
+ * can (a line to start or end on, with a span or the other line): a line counted from the end is not read, as the
+ * tracks measured here may include implicit ones past the explicit grid's last line. Otherwise its span (the start's
+ * where both give one, as CSS takes it) is placed where its box sits: the one run of that many tracks that its box
+ * fills exactly, or failing that the one run that holds its box. Null where none or several do.
  */
 function coveredTracks(tracks, lo, hi, startValue, endValue) {
   const n = tracks.length;
   const s = placeValue(startValue);
   const e = placeValue(endValue);
-  const covers = tracks.flatMap(([from, size], i) => (Math.min(hi, from + size) - Math.max(lo, from) > 1 ? [i + 1] : []));
-  let first = s.line > 0 ? s.line : s.line < 0 ? n + 2 + s.line : null;
-  if (first === null) {
-    if (!covers.length) return null;
-    first = Math.min(...covers);
+  const ok = (first, count) => (first >= 1 && count >= 1 && first + count - 1 <= n ? [first, count] : null);
+  if (s.line > 0 && e.span) return ok(s.line, e.span);
+  if (s.line > 0 && e.line > 0) return ok(Math.min(s.line, e.line), Math.max(1, Math.abs(e.line - s.line)));
+  if (s.line > 0 && !e.line) return ok(s.line, 1);
+  if (s.span && e.line > 0) return ok(e.line - s.span, s.span);
+  if (!s.line && !s.span && e.line > 0) return ok(e.line - 1, 1);
+  const edge = (i) => ({ lo: tracks[i - 1][0], hi: tracks[i - 1][0] + tracks[i - 1][1] });
+  const runs = (count) => {
+    const fills = [];
+    const holds = [];
+    for (let f = 1; f + count - 1 <= n; f++) {
+      const a = edge(f);
+      const b = edge(f + count - 1);
+      const from = Math.min(a.lo, b.lo);
+      const to = Math.max(a.hi, b.hi);
+      if (Math.abs(from - lo) <= 1 && Math.abs(to - hi) <= 1) fills.push(f);
+      if (from <= lo + 1 && to >= hi - 1) holds.push(f);
+    }
+    return fills.length === 1 ? fills[0] : holds.length === 1 ? holds[0] : null;
+  };
+  // A span both ways, or a line counted from the end (Full width's): the span is the run its box fills.
+  const count = s.span ?? e.span ?? (s.line < 0 || e.line < 0 ? null : 1);
+  if (count !== null) {
+    const first = runs(count);
+    return first === null ? null : ok(first, count);
   }
-  let count;
-  if (e.span) count = e.span;
-  else if (e.line > 0) count = e.line - first;
-  else if (e.line < 0) count = n + 2 + e.line - first;
-  else count = s.span ?? 1;
-  if (!(first >= 1 && first <= n && count >= 1)) return null;
-  return [first, Math.min(count, n - first + 1)];
+  const covers = tracks.flatMap(([from, size], i) => (Math.min(hi, from + size) - Math.max(lo, from) > 1 ? [i + 1] : []));
+  if (!covers.length) return null;
+  const first = Math.min(...covers);
+  const last = Math.max(...covers);
+  return runs(last - first + 1) === first ? ok(first, last - first + 1) : null;
 }
 
 /**
@@ -185,11 +207,13 @@ function coveredTracks(tracks, lo, hi, startValue, endValue) {
  * the ones the item covers. Null for a grid whose tracks cannot be placed for certain (see `placeTracks`, `trackSizes`).
  */
 function gridCell(el, s, box, parent, ps) {
-  if (ps.contentVisibility === 'hidden') return null;
+  // Taken out of the flow, it is no grid's item: its lines are not where the grid's would place it.
+  if (ps.contentVisibility === 'hidden' || /^(absolute|fixed)$/.test(s.position)) return null;
   const pr = rectOf(parent);
   if (!pr) return null;
-  const x = pr.x + parent.clientLeft + pxOf(ps.paddingLeft);
-  const y = pr.y + parent.clientTop + pxOf(ps.paddingTop);
+  // Tracks scroll with what the grid holds: its scrolled origin, as the item's box is measured.
+  const x = pr.x + parent.clientLeft + pxOf(ps.paddingLeft) - parent.scrollLeft;
+  const y = pr.y + parent.clientTop + pxOf(ps.paddingTop) - parent.scrollTop;
   const w = contentWidth(parent, ps);
   const h = contentHeight(parent, ps);
   const packed = (v) =>
@@ -198,18 +222,15 @@ function gridCell(el, s, box, parent, ps) {
     (v === 'right' && ps.direction === 'rtl');
   const rtl = ps.direction === 'rtl';
   const cols = placeTracks(trackSizes(ps.gridTemplateColumns, 12), usedGap(ps.columnGap, w), x, x + w, packed(ps.justifyContent), rtl);
-  const rows = placeTracks(
-    trackSizes(ps.gridTemplateRows, LAYOUT_ITEMS),
-    usedGap(ps.rowGap, setHeight(parent) ? h : null),
-    y,
-    y + h,
-    packed(ps.alignContent),
-    false
-  );
+  const rowGap = usedGap(ps.rowGap, setHeight(parent) ? h : null);
+  const rows = placeTracks(trackSizes(ps.gridTemplateRows, LAYOUT_ITEMS, true), rowGap, y, y + h, packed(ps.alignContent), false);
   if (!cols || !rows) return null;
   const col = coveredTracks(cols, box.x, box.x + box.width, s.gridColumnStart, s.gridColumnEnd);
   const row = coveredTracks(rows, box.y, box.y + box.height, s.gridRowStart, s.gridRowEnd);
-  return col && row ? { cols, rows, col, row, rtl } : null;
+  if (!col || !row) return null;
+  // The size of a row a span adds past the last, where the grid gives its added rows one size in pixels.
+  const autoRow = PX.test(String(ps.gridAutoRows).trim()) ? pxOf(ps.gridAutoRows) : null;
+  return { cols, rows, col, row, rtl, rowGap, autoRow };
 }
 
 /**
@@ -344,7 +365,7 @@ const LENGTH_VALUE = /^(var\(--so-[a-zA-Z0-9-]+\)|\d+(\.\d+)?px|0)$/;
 const SIGNED_VALUE = /^(var\(--so-[a-zA-Z0-9-]+\)|-?\d+(\.\d+)?px|0)$/;
 const TRACKS_VALUE = /^minmax\(0, \d+(\.\d+)?fr\)( minmax\(0, \d+(\.\d+)?fr\)){1,11}$/;
 /** A grid item's placement as a span drag writes it: a start line, and a span along either axis. */
-const LINE_VALUE = /^([1-9]|1[0-2])$/;
+const LINE_VALUE = /^(auto|[1-9]|1[0-2])$/;
 const SPAN_VALUE = /^span ([1-9]|1[0-2])$/;
 const SPACING_PROPS = new Map([
   ...['padding-block-start', 'padding-block-end', 'padding-inline-start', 'padding-inline-end', 'row-gap', 'column-gap', 'max-width'].map(

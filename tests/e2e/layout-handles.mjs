@@ -363,10 +363,11 @@ try {
 
   step('drag the end edge two columns right: the page shows 6 columns and the grid’s tracks, and release saves Column span 6');
   await dragBy('layout-span-end', track * 2);
-  await eventually(async () => assert.match(await hud.innerText(), /Column span\s*Columns 1–6 \(6 columns\)/));
+  // Placed by the grid, it could move as it grows: the readout says how many columns, and the page shows where.
+  await eventually(async () => assert.match(await hud.innerText(), /Column span\s*6 columns/));
   await eventually(async () => assert.equal((await placement()).end, 'span 6', 'the page shows the wider item while dragging'));
   assert.equal(await win.locator('.ov-space-band.span').count(), 12, 'every column of the grid is marked');
-  assert.equal(await win.locator('.ov-space-band.span-area').count(), 1, 'and the area the item will cover');
+  assert.equal(await win.locator('.ov-space-band.span-area').count(), 0, 'and no area is promised for an item the grid places');
   assert.equal((await snap()).revision, beforeSpan.revision, 'nothing is saved mid-drag');
   await win.screenshot({ path: join(OUT, 'span-drag.png') });
   await win.mouse.up();
@@ -379,12 +380,16 @@ try {
   const rightBefore = (await onScreen(cell)).right;
   await dragBy('layout-span-start', track);
   await eventually(async () => assert.match(await hud.innerText(), /Column start\s*Columns 2–6 \(5 columns\)/));
+  assert.equal(await win.locator('.ov-space-band.span-area').count(), 1, 'its start set, the area it will cover is marked');
+  await eventually(async () => assert.equal((await placement()).start, '2', 'the page shows the new start while dragging'));
   await win.mouse.up();
   const startSaved = await landed(spanSaved, (s) =>
     assert.deepEqual([homeNodes(s)[cellId].styles?.base?.columnStart, homeNodes(s)[cellId].styles?.base?.columnSpan], ['2', '5'])
   );
   assert.equal(applied(startSaved).length, applied(spanSaved).length + 1, 'one history entry for both');
   await eventually(async () => assert.ok(Math.abs((await onScreen(cell)).right - rightBefore) < 2, 'its right edge stayed'), 15000);
+
+  await eventually(async () => assert.equal(await previews(), 0, 'the page shows the saved start on its own'), 15000);
 
   step('the bottom edge from the keyboard: Down then Enter saves Row span 2');
   await win.getByTestId('layout-span-bottom').focus();
