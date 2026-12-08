@@ -3364,9 +3364,9 @@ export function styleFallbackCss(propId: string, raw: StyleValue): string[] {
   if (!styleToCss(propId, raw).length) return [];
   // Text cut off needs a box with a width to run out of: a block, so an inline link or span has one, no wider than
   // what holds it. Beneath every rule that names the element: a theme's button keeps its own display, a hide still
-  // hides, and an author's Max width wins. Show it all takes both back where a wider rule set them.
-  if (propId === 'truncate')
-    return String(raw).trim() === 'ellipsis' ? ['display: flow-root', 'max-width: 100%'] : ['display: revert', 'max-width: revert'];
+  // hides, and an author's Max width wins. Show it all writes nothing here: a box that clips nothing does no harm, and
+  // taking it back at no weight would undo a theme's own display, or lose to whichever stylesheet comes later.
+  if (propId === 'truncate') return typeof raw === 'string' && raw.trim() === 'ellipsis' ? ['display: flow-root', 'max-width: 100%'] : [];
   // Neither comes from a grid item around this one.
   if (propId === 'columnStart' || propId === 'columnSpan') return [`${COLUMN_LINE_VAR}: initial`, `${COLUMN_FULL_VAR}: initial`];
   if (propId === 'translateX' || propId === 'translateY') return [`${TRANSLATE_VARS.translateX}: 0px`, `${TRANSLATE_VARS.translateY}: 0px`];

@@ -1130,6 +1130,11 @@ describe('what a constrained local run sends first (#364)', () => {
    */
   const PARALLAX_BYTES = 20;
   /**
+   * Text decoration, text shadow, wrapping and truncation (#4525): a run that styles its selection takes the ten
+   * properties and the shape of a shadow list in its grammar and its brief, 730 bytes measured on the section and part runs.
+   */
+  const TEXT_EFFECT_BYTES = 750;
+  /**
    * Filter, blend mode and outline styles (#4522): a run that styles its selection takes the six properties and the
    * shape of a filter's layers in its grammar and signature. They put the section run 767 bytes over its budget and the
    * part run 268 over. Made room for the same way.
@@ -1308,7 +1313,8 @@ describe('what a constrained local run sends first (#364)', () => {
         TRACK_BYTES +
         MULTICOL_BYTES +
         LAYER_BYTES +
-        TRANSFORM_BYTES,
+        TRANSFORM_BYTES +
+        TEXT_EFFECT_BYTES,
       audit: 0,
       frosted: FROSTED_BYTES,
       copy: COPY_BYTES,
@@ -1342,7 +1348,8 @@ describe('what a constrained local run sends first (#364)', () => {
         TRACK_BYTES +
         MULTICOL_BYTES +
         LAYER_BYTES +
-        TRANSFORM_BYTES
+        TRANSFORM_BYTES +
+        TEXT_EFFECT_BYTES
     },
     part: {
       code: false,
@@ -1367,7 +1374,8 @@ describe('what a constrained local run sends first (#364)', () => {
         TRACK_BYTES +
         MULTICOL_BYTES +
         LAYER_BYTES +
-        TRANSFORM_BYTES,
+        TRANSFORM_BYTES +
+        TEXT_EFFECT_BYTES,
       audit: 0,
       frosted: FROSTED_BYTES,
       copy: COPY_BYTES,
@@ -1401,7 +1409,8 @@ describe('what a constrained local run sends first (#364)', () => {
         TRACK_BYTES +
         MULTICOL_BYTES +
         LAYER_BYTES +
-        TRANSFORM_BYTES
+        TRANSFORM_BYTES +
+        TEXT_EFFECT_BYTES
     },
     ask: {
       code: false,

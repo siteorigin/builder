@@ -142,7 +142,7 @@ describe('text decoration, shadow and wrapping styles', () => {
     // Beneath every rule that names the element: an inline link gets a box to clip in, and Max width still wins.
     expect(styleFallbackCss('truncate', 'ellipsis')).toEqual(['display: flow-root', 'max-width: 100%']);
     expect(styleFallbackCss('truncate', ' ellipsis ')).toEqual(['display: flow-root', 'max-width: 100%']);
-    expect(styleFallbackCss('truncate', 'none')).toEqual(['display: revert', 'max-width: revert']);
+    expect(styleFallbackCss('truncate', 'none')).toEqual([]);
   });
 
   it('write shadows in order, leaving hidden ones out and writing none when nothing shows', () => {
@@ -214,7 +214,21 @@ describe('text decoration, shadow and wrapping styles', () => {
     expect(cssCovers('text-decoration', 'text-decoration-skip-ink')).toBe(false);
   });
 
-  it('box the label of a link cut off with an ellipsis, and of no other', () => {
+  it('generate a project whose hand-edited truncation is not text', () => {
+    const s = withNodes();
+    home(s).nodes.n_link.styles = { base: { truncate: { toString: null } as unknown as StyleValue } };
+    expect(() => generateProject(s)).not.toThrow();
+  });
+
+  it("keep a custom shorthand's say over the theme's hover", () => {
+    let s = set(withNodes(), 'textDecorationLine', 'underline', undefined, 'n_link');
+    s = set(s, 'customCss', 'text-decoration: none', undefined, 'n_link');
+    expect(generateSiteCss(s)).toMatch(
+      /so-plain-link:where\(:hover\)[^{]*\{[^}]*text-decoration-line: underline;\s*text-decoration: none;/
+    );
+  });
+
+  it('box the label of links once the site cuts any text off', () => {
     const pageOf = (s: ProjectState) =>
       [...generateProject(s)].find(([path, text]) => path.endsWith('+page.svelte') && text.includes('Read the whole'))![1];
     expect(pageOf(withNodes())).not.toContain('so-link__label');

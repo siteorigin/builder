@@ -4107,7 +4107,7 @@ function valueHint(p: StylePropDef): string {
     return `: {"shadows": up to ${MAX_TEXT_SHADOWS}, the first on top}, each {"x", "y", "blur", "color" (a color or a site color's var(--so-color-...))}; "hidden": true keeps one unapplied, and {"shadows": []} turns off shadows set elsewhere`;
   if (p.id === 'textDecorationThickness') return ' (auto, from-font, a length in px, rem or em, or a percentage)';
   if (p.id === 'truncate')
-    return ' (ellipsis keeps one line and ends it with "…" where it runs out of width, so give it a limit such as maxWidth where nothing else does; none undoes it at a size, never a state)';
+    return ' (ellipsis keeps one line and ends it with "…" where it runs out of width, so give it a limit such as maxWidth where nothing else does; none stops cutting off at a size, never a state)';
   if (p.kind === 'clipPath')
     return ` (an image or a container, never a state: a mask shape, every size and position a percentage of its own box: "circle(closest-side at 50% 50%)", "circle(40% at 50% 50%)", "ellipse(50% 35% at 50% 50%)", "inset(5% 5% 5% 5% round 10%)" (an arch is "inset(0% round 50% 50% 0% 0%)"), or "polygon(0% 0%, 100% 0%, 100% 85%, 0% 100%)" with ${MIN_POLYGON_POINTS} to ${MAX_POLYGON_POINTS} points; "none" turns off a shape set elsewhere)`;
   if (p.id === 'outlineWidth' || p.id === 'outlineOffset')

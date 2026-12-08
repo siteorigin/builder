@@ -449,8 +449,8 @@ export const isBorderDecl = (d: string) => /^border(?:-[a-z-]+)?\s*:/i.test(d) &
  */
 const THEME_HOVERS: ReadonlyArray<[string, (decl: string) => boolean]> = [
   [SECONDARY_HOVER, isBorderDecl],
-  [':is(a, button).so-link:where(:hover)', (d) => /^text-decoration-(color|thickness)\s*:/i.test(d)],
-  [':is(a, button).so-plain-link:where(:hover)', (d) => /^text-decoration-(line|style|color|thickness)\s*:/i.test(d)]
+  [':is(a, button).so-link:where(:hover)', (d) => /^text-decoration(-color|-thickness)?\s*:/i.test(d)],
+  [':is(a, button).so-plain-link:where(:hover)', (d) => /^text-decoration(-line|-style|-color|-thickness)?\s*:/i.test(d)]
 ];
 /** A link's rule written again for each of those moments, its subject followed by what `selectorFor` is given, or null. */
 function themeHoverRules(selectorFor: (hover: string) => string, decls: string[], strong?: boolean): string | null {
@@ -917,7 +917,10 @@ export function parallaxNodes(state: ProjectState): ReadonlySet<string> {
 const setsTruncate = (styles: ResponsiveStyles | undefined): boolean =>
   !!styles &&
   typeof styles === 'object' &&
-  Object.values(styles).some((props) => !!props && typeof props === 'object' && String(props.truncate).trim() === 'ellipsis');
+  Object.values(styles).some((props) => {
+    const v = !!props && typeof props === 'object' ? props.truncate : undefined;
+    return typeof v === 'string' && v.trim() === 'ellipsis';
+  });
 
 const findTruncatedNodes = (state: ProjectState): readonly string[] => findStyledNodes(state, setsTruncate);
 
@@ -930,7 +933,8 @@ export function truncatesText(state: ProjectState): boolean {
   const keys = isTracked(state)
     ? derived(state, 'truncatedNodes', findTruncatedNodes)
     : perRun(state, 'truncatedNodes', findTruncatedNodes);
-  return keys.length > 0;
+  // The finder also lists code that frames its own parallax, which cuts nothing off.
+  return keys.some((key) => !key.endsWith('/so_px'));
 }
 
 /** Each list of framed nodes as a set to look in, made once per list. */
