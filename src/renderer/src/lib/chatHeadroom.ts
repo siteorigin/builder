@@ -151,9 +151,10 @@ export function headroomWarning(input: HeadroomInput): HeadroomWarning | null {
 /**
  * About what the instructions, the full set of page tools and the editor context take before the messages: a hosted
  * model's request, or a local one's from FOCUSED_WINDOW_TOKENS up. Measured on the business starter's Home page with
- * a native-tools model and rounded up (tests/unit/chat-headroom.test.ts keeps it honest).
+ * a native-tools model and rounded up (tests/unit/chat-headroom.test.ts keeps it honest). It grew from 34_816 to
+ * 34_944 (34_823 measured) with background layers and background clip among the style properties (#4602).
  */
-export const FULL_OVERHEAD_TOKENS = 34_816;
+export const FULL_OVERHEAD_TOKENS = 34_944;
 /** The same for a whole-site request, which carries the general tools (see FOCUSED_WINDOW_TOKENS), measured the same way. */
 export const SITE_OVERHEAD_TOKENS = 84_992;
 
