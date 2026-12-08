@@ -3,10 +3,12 @@
  * change the same two lists, so each change is made one after another, from the lists as they are when it runs, and
  * never undoes another made meanwhile.
  */
-import { DEFAULT_DICTATION_SETTINGS, DICTATION_TERMS_MAX, dictationWordKey, spokenKey, type DictationSettings } from '@shared/dictation';
+import { DEFAULT_DICTATION_SETTINGS, DICTATION_TERMS_MAX, dictationWordKey, type DictationSettings } from '@shared/dictation';
 import { getState, saveSettings, toast } from '../../store';
-import { addCorrection, applyVocabulary } from './vocabulary';
+import { addCorrection } from './vocabulary';
 import type { Correction } from './learning';
+
+export { correctionKnown } from './vocabulary';
 
 type Words = Pick<DictationSettings, 'vocabulary' | 'snippets'>;
 
@@ -27,17 +29,6 @@ export function changeDictationWords(change: (now: DictationSettings) => Partial
   });
   queue = run.catch(() => {});
   return run;
-}
-
-/**
- * Whether nothing would be learned from `c`: dictation writes it so already, or the words were the author's own: a
- * vocabulary word, or words of a snippet's text that the corrected phrase was written with.
- */
-export function correctionKnown(c: Correction, now: Words = dictationNow()): boolean {
-  if (applyVocabulary(c.heard, now).text === c.word) return true;
-  if (now.vocabulary.some((t) => t.word === c.heard)) return true;
-  const heard = ` ${spokenKey(c.heard)} `;
-  return now.snippets.some((s) => s.text.trim() && c.written.includes(s.text.trim()) && ` ${spokenKey(s.text)} `.includes(heard));
 }
 
 /** Save a correction offered from the composer, saying so. */

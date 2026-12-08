@@ -701,7 +701,7 @@ export function Chat() {
           });
           return () => dismissToast(id);
         },
-        known: (c) => correctionKnown(c),
+        known: (c) => correctionKnown(c, dictationNow()),
         current: () => ({ scope: getState().conversation?.id ?? '', text: shownDraft(selectChatDraft(getState())).text })
       })
   );

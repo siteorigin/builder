@@ -85,6 +85,26 @@ describe('dictation’s vocabulary, at its edges', () => {
     const trigger = 'please add the latest version of the terms of service to this page now';
     expect(apply(`${trigger}.`, [], [{ trigger, text: 'TOS' }])).toBe('TOS');
     expect(apply('two xboxes', [{ word: 'Xbox', heardAs: [] }])).toBe('two Xboxes');
+    expect(apply('Open visual studio code', [{ word: 'Visual-Studio Code', heardAs: [] }])).toBe('Open Visual-Studio Code');
+  });
+
+  it('finds a dotted word said without its dots, and a mishearing with symbols only as written', () => {
+    expect(
+      apply('Use next js and Node JS.', [
+        { word: 'Next.js', heardAs: [] },
+        { word: 'Node.js', heardAs: [] }
+      ])
+    ).toBe('Use Next.js and Node.js.');
+    const v = [{ word: 'Next.js', heardAs: ['next_jes'] }];
+    expect(apply('Use NEXT_JES now', v)).toBe('Use Next.js now');
+    expect(apply('Use next_jest now', v)).toBe('Use next_jest now');
+  });
+
+  it('keeps a curly possessive, and never joins words a comma or an en dash comes between as one', () => {
+    const v = [{ word: 'SiteOrigin', heardAs: ['sight origin'] }];
+    expect(apply('Sight Origin’s page', v)).toBe('SiteOrigin’s page');
+    expect(apply('The site, origin and all', v)).toBe('The site, origin and all');
+    expect(apply('site–origin', v)).toBe('SiteOrigin');
   });
 });
 
@@ -99,6 +119,7 @@ describe('dictation’s snippets', () => {
     expect(apply('Make it blue. My email.', [], snippets)).toBe('Make it blue. hello@example.com');
     expect(apply('Make it blue, sign off', [], snippets)).toBe('Make it blue, Thanks,\nThe team');
     expect(apply('My email?', [], snippets)).toBe('hello@example.com');
+    expect(apply('My email!', [], snippets)).toBe('hello@example.com');
   });
 
   it('writes one after “insert” or “paste” anywhere, and leaves a trigger inside a sentence as words', () => {

@@ -14,6 +14,7 @@
  * only by its mishearings, since its letters alone say another word.
  */
 import { DICTATION_HEARD_AS_MAX, dictationWordKey, spokenKey, type DictationSnippet, type DictationTerm } from '@shared/dictation';
+import type { Correction } from './learning';
 
 export interface DictationWords {
   vocabulary: readonly DictationTerm[];
@@ -50,6 +51,7 @@ const ENDINGS = ["'s", '’s', 'es', 's'];
 
 interface Compiled {
   snippets: Map<string, string>;
+  /** Each mishearing by its spoken key, or one with symbols in it ("next_jes") by itself, lower case (`symbolKey`). */
   heard: Map<string, string>;
   /** Each plain word by its key without spaces or hyphens (dictationWordKey: "She'll" is not "Shell"). */
   exact: Map<string, string>;
@@ -60,6 +62,9 @@ interface Compiled {
 const wordCount = (key: string) => (key ? key.split(' ').length : 0);
 
 const compiled = new WeakMap<DictationWords, Compiled>();
+
+/** Words with symbols in them, as they are matched: only as written, whatever their capitals and spacing. */
+const symbolKey = (text: string) => `\u0000${text.normalize('NFC').toLocaleLowerCase().replace(/\s+/g, ' ').trim()}`;
 
 function compile(v: DictationWords): Compiled {
   const known = compiled.get(v);
@@ -82,7 +87,7 @@ function compile(v: DictationWords): Compiled {
       fit(wordCount(key) + 3);
     }
     for (const h of t.heardAs) {
-      const hk = spokenKey(h);
+      const hk = PLAIN.test(h) ? spokenKey(h) : symbolKey(h);
       if (hk && !c.heard.has(hk)) {
         c.heard.set(hk, t.word);
         fit(wordCount(hk));
@@ -141,7 +146,8 @@ export function applyVocabulary(text: string, v: DictationWords): VocabularyResu
   /** The word the run of `n` words from the `i`th is a mishearing or near miss of, or null. */
   const word = (i: number, n: number): string | null => {
     const run = said(i, n);
-    if (!PLAIN.test(run)) return null;
+    // Words with symbols in them are put right only by a mishearing written just so: "C++" is never "c" said.
+    if (!PLAIN.test(run)) return c.heard.get(symbolKey(run)) ?? null;
     return withEnding(run, (r) => {
       const key = spokenKey(r);
       if (!key) return null;
@@ -198,4 +204,15 @@ export function addCorrection(vocabulary: readonly DictationTerm[], heard: strin
     return { ...t, heardAs: [...heardAs, heard].slice(-DICTATION_HEARD_AS_MAX) };
   });
   return found ? next : [...next, { word, heardAs: [heard] }];
+}
+
+/**
+ * Whether nothing would be learned from `c`: dictation writes it so already, or the words were the author's own: a
+ * vocabulary word, or words of a snippet's text that the corrected phrase was written with.
+ */
+export function correctionKnown(c: Correction, now: DictationWords): boolean {
+  if (applyVocabulary(c.heard, now).text === c.word) return true;
+  if (now.vocabulary.some((t) => t.word === c.heard)) return true;
+  const heard = ` ${spokenKey(c.heard)} `;
+  return now.snippets.some((s) => s.text.trim() && c.written.includes(s.text.trim()) && ` ${spokenKey(s.text)} `.includes(heard));
 }

@@ -265,6 +265,7 @@ describe('the IPC contract', () => {
     expect(refusal('app:setSettings', [{ ai: { enabled: false }, shortcuts: { askAi: 42 } }])).toMatchObject({ issues: [{ index: 0 }] });
     // Dictation's lists are lists: their entries are checked as they are saved (settingsPatch).
     expect(refusal('app:setSettings', [{ dictation: { vocabulary: 'SiteOrigin' } }])).toMatchObject({ issues: [{ index: 0 }] });
+    expect(refusal('app:setSettings', [{ dictation: { snippets: 'my email' } }])).toMatchObject({ issues: [{ index: 0 }] });
     // Every issue is named, not only the first.
     expect(refusal('project:readCodeFile', [1, 2])).toMatchObject({ issues: [{ index: 0 }, { index: 1 }] });
     // A channel that isn't one: refused as such.

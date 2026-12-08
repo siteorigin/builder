@@ -81,6 +81,18 @@ describe('a correction of dictated words', () => {
     expect(b.offers).toMatchObject([{ heard: 'sight origin', word: 'SiteOrigin', withdrawn: false }]);
   });
 
+  it('waits for the author to stop typing: each key starts the pause again', () => {
+    const b = box();
+    b.dictate('Deploy to jason.');
+    b.type(10, 15, 'J');
+    b.advance(LEARN_QUIET_MS - 100);
+    b.type(11, 11, 'SON');
+    b.advance(LEARN_QUIET_MS - 100);
+    expect(b.offers).toEqual([]);
+    b.advance(100);
+    expect(b.offers.map((o) => o.word)).toEqual(['JSON']);
+  });
+
   it('is offered for a word replaced over a selection, and for one corrected in a later phrase', () => {
     const b = box();
     b.dictate('Build it with Elementer.');

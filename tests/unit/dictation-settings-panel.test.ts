@@ -108,7 +108,7 @@ describe('Settings › Dictation’s vocabulary and snippets (#4537)', () => {
     expect(termProblem(vocabulary, 'Site Origin', 0)).toBeNull();
     expect(termProblem(vocabulary, 'C#', null)).toBeNull();
     const snippets = [{ trigger: 'My email', text: 'a@b.c' }];
-    expect(snippetProblem(snippets, 'my email!', 'x', null)).toBe('“My email” is already a snippet’s trigger.');
+    expect(snippetProblem(snippets, 'MY  email', 'x', null)).toBe('“My email” is already a snippet’s trigger.');
     expect(snippetProblem(snippets, 'sign off', '  ', null)).toMatch(/Type the text/);
     expect(snippetProblem(snippets, 'sign off', 'Thanks', null)).toBeNull();
     expect(heardAsList(' sight origin,, site  oregon ,')).toEqual(['sight origin', 'site oregon']);
@@ -124,6 +124,9 @@ describe('a vocabulary or snippet form saved after the lists changed (#4537)', (
   it('refuses a spoken command as a trigger, and more mishearings than a word keeps', () => {
     expect(snippetProblem([], 'New line', '<br>', null)).toBe('“New line” is a spoken command in the chat. Choose other words.');
     expect(snippetProblem([], 'send', 'x', null)).toMatch(/spoken command/);
+    expect(snippetProblem([], "'Send'", 'x', null)).toMatch(/spoken command/);
+    expect(snippetProblem([], 'scratch that', 'x', null)).toMatch(/spoken command/);
+    expect(snippetProblem([], 'Summary. Send', 'x', null)).toMatch(/punctuation/);
     const many = Array.from({ length: 21 }, (_, i) => `h${i}`);
     expect(termProblem([], 'SiteOrigin', null, many)).toMatch(/at most 20/);
   });
@@ -140,10 +143,14 @@ describe('a mishearing Settings refuses, and a correction already known (#4537)'
     );
     expect(termProblem(vocabulary, 'Site', null, ['Sight Origin'])).toBe('“Sight Origin” is already a mishearing of “SiteOrigin”.');
     expect(termProblem(vocabulary, 'SiteOrigin', 1, ['sight origin', 'site oregon'])).toBeNull();
+    // Told apart as dictation tells them: "o neil" is how O'Neil is heard.
+    expect(termProblem([{ word: "O'Neil", heardAs: [] }], "O'Neal", null, ['o neil'])).toMatch(/is a word in your vocabulary/);
+    // A word that is already another's mishearing.
+    expect(termProblem(vocabulary, 'Sight Origin', null)).toBe('“Sight Origin” is a mishearing of “SiteOrigin”. Take it from there first.');
   });
 
   it('knows a correction dictation already makes, of a vocabulary word, or of a snippet’s words it was written with', async () => {
-    const { correctionKnown } = await import('../../src/renderer/src/lib/dictation/words');
+    const { correctionKnown } = await import('../../src/renderer/src/lib/dictation/vocabulary');
     const now = {
       vocabulary: [{ word: 'JSON', heardAs: ['jason'] }],
       snippets: [{ trigger: 'office', text: 'Jasonville office' }]
