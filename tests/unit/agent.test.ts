@@ -5133,7 +5133,9 @@ describe('page scope (#513)', () => {
                   expect(createsCode(req)).toBe(true);
                   expect(names(req)).toEqual(expect.arrayContaining(['upsert_managed_component', 'read_source', 'apply_source_patch']));
                   // Told it may write a project code component as well as a managed one, and how to place it.
-                  expect(req.system).toMatch(/upsert_managed_component[\s\S]*project code component instead with apply_operations component\.createCode, and place it with upsert_page_with_sections/);
+                  expect(req.system).toMatch(
+                    /upsert_managed_component[\s\S]*project code component instead with apply_operations component\.createCode, and place it with upsert_page_with_sections/
+                  );
                   expect(req.system).toContain('Svelte 5 runes mode');
                   return [
                     call('c1', 'apply_operations', {
