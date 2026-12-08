@@ -8,7 +8,7 @@ import { checkProfileUrl } from '@shared/site-identity';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { validateSegment } from '@shared/routes';
 import { authorUses, offeredAuthors, removeAuthorOps } from '../lib/bylines';
-import { claimRefusals, commitOps, getState, useStore } from '../store';
+import { claimRefusals, commitOps, getState, inCheckedCommit, useStore } from '../store';
 import { usePanelHidden } from '../lib/hideable';
 import { Field, Modal, SwitchRow } from '../components/ui';
 import { SiteImageField } from './PropEditors';
@@ -365,9 +365,10 @@ function AuthorForm({
                   void save(
                     [{ type: 'author.update', authorId: author.id, avatar: id } as EditOperation],
                     `Change ${author.name}’s portrait`,
-                    // At the revision this window has when it is chosen (an import's lands later, checked for its field too): a
-                    // portrait saved meanwhile that this window has not heard of is never replaced unseen.
-                    getState().snapshot?.revision
+                    // Chosen here, it is sent at the revision this window has, so a portrait saved meanwhile that this window
+                    // has not heard of is never replaced unseen. An import placed as it lands is checked for the portrait
+                    // field itself, in its turn.
+                    inCheckedCommit() ? undefined : getState().snapshot?.revision
                   ).then((why) => {
                     // The same picture again is checked, not written: nothing to say.
                     if (why && id !== author.avatar) setProblem({ field: 'save', message: why });

@@ -49,6 +49,7 @@ interface StoreState {
 type Checked = { kind: string; where?: string; what?: string; message?: string };
 interface StoreModule {
   commitIfUnchanged(base: ProjectSnapshot, commit: () => unknown, opts?: { checkOnly?: boolean }): Promise<Checked>;
+  inCheckedCommit(): boolean;
   applyOps(operations: EditOperation[], label: string, coalesceKey?: string): Promise<unknown>;
   applyWith(
     edit: { operations: EditOperation[]; separate?: boolean } | undefined,
@@ -367,6 +368,15 @@ describe('placing an imported image (issue #262)', () => {
     expect(await run).toEqual({ kind: 'placed', assetId: photo.id });
     expect(image(a).assetId).toBe(photo.id);
     expect(store.getState().toasts).toEqual([]);
+  });
+
+  it('tells a change handler it is placing an import, checked in its turn, and no other change (#4331)', async () => {
+    await setup();
+    const seen: boolean[] = [];
+    seen.push(store.inCheckedCommit());
+    await store.commitIfUnchanged(store.getState().snapshot!, () => seen.push(store.inCheckedCommit()));
+    seen.push(store.inCheckedCommit());
+    expect(seen).toEqual([false, true, false]);
   });
 
   it('keeps the image in Assets and says why when the hero was edited meanwhile, with a way to find it', async () => {
