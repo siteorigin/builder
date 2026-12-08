@@ -1363,6 +1363,31 @@ describe('gallery items that open a full image or a link (#75)', () => {
     ).toThrow(/takes what a click does from a choice whose options "zoom"/);
   });
 
+  it('refuses on load a property of the wrong type on every bindable field, not only the newer ones (#4312)', () => {
+    const s = fresh();
+    const bad = addDef(s, {
+      componentId: 'test.mistyped',
+      name: 'Mistyped',
+      properties: { caption: P.str('Caption', 'A caption'), pic: P.image('Picture'), on: P.bool('On', true) },
+      parts: {},
+      build: (b) =>
+        b.el('root', 'section', {}, [
+          b.image('pic', prop('caption')),
+          b.text('heading', 'h2', prop('pic')),
+          b.link('go', prop('caption'), prop('on'), 'primary'),
+          b.icon('mark', prop('pic'))
+        ])
+    });
+    const found = errors(s).filter((d) => d.code === 'BINDING_INVALID' && d.owner?.id === bad.id);
+    expect(found.map((d) => d.message)).toEqual([
+      expect.stringMatching(/shows a string property as its image, which needs a image property/),
+      expect.stringMatching(/shows a image property as its text, which needs a string or number or enum property/),
+      expect.stringMatching(/shows a string property as its link, which needs a link property/),
+      expect.stringMatching(/shows a boolean property as its label, which needs a string or number or enum property/),
+      expect.stringMatching(/shows a image property as its icon, which needs a icon or enum or string property/)
+    ]);
+  });
+
   it('lets a component’s own design unbind, set and bind what a click does', () => {
     const base = fresh();
     const def = addDef(base, {

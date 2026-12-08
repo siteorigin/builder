@@ -825,15 +825,9 @@ export function bindingProblem(
         }
       }
   }
-  // Older fields are type-checked where they are bound; documents saved before these checks keep loading as they did.
-  // Rich text has only ever been bindable to rich text properties, so only a hand-edited document shows anything else.
-  const fresh =
-    ['tag', 'variant', 'iconPosition', 'ariaLabel', 'action', 'datetime'].includes(field) ||
-    (field === 'link' && node.kind === 'element') ||
-    (field === 'icon' && node.kind === 'link') ||
-    (field === 'text' && node.kind === 'text' && !!node.rich);
+  // Every field the property type decides is checked the same way, on load as on every edit.
   const ok = acceptedTypes(node, field, undefined);
-  if (!fresh || !ok) return null;
+  if (!ok) return null;
   if (!ok.includes(schema.type)) return `shows a ${schema.type} ${what} as its ${field}, which needs a ${ok.join(' or ')} ${what}.`;
   const options = optionValues(schema);
   switch (field) {

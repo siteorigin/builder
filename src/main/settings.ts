@@ -231,11 +231,6 @@ export async function loadSettings(): Promise<SettingsFile> {
     const raw = JSON.parse(await fs.readFile(file(), 'utf8')) as Partial<SettingsFile>;
     const rawLocal: Partial<LocalProviderSettings> | undefined = raw.settings?.ai?.local;
     const local = { ...DEFAULTS.settings.ai.local, ...rawLocal, modelsByServer: modelMap(rawLocal?.modelsByServer) };
-    // Settings from before models were kept per server hold one local model, chosen for the server saved with it.
-    const legacy = raw.settings?.ai?.models?.local;
-    const legacyServer = localServerKey(local.baseURL);
-    if (rawLocal?.modelsByServer === undefined && typeof legacy === 'string' && legacy && legacyServer)
-      local.modelsByServer = { [legacyServer]: legacy };
     cache = {
       settings: {
         ...DEFAULTS.settings,
