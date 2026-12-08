@@ -376,9 +376,10 @@
     width: 14px;
     height: 14px;
   }
+  /* On the bar's ink: the pill's own text, a step quieter than the count. */
   .comment-pin-bar .comment-pin-standing {
-    margin-inline-start: 6px;
-    color: var(--text-2);
+    margin-inline-start: 4px;
+    color: color-mix(in srgb, var(--on-ink) 75%, transparent);
     font-variant-numeric: tabular-nums;
   }
 }
