@@ -84,6 +84,8 @@ afterAll(() => relay?.dispose());
 
 const dirs: string[] = [];
 const open = new Set<Session>();
+/** Whether an AI run is under way, as the controller's host says. */
+let aiBusy = false;
 const sessions: Session[] = [];
 const services: Service[] = [];
 afterEach(async () => {
@@ -115,7 +117,7 @@ function builder(changed: () => void = () => {}): Service {
   const service = new EditorialService({
     userData: () => env.userData,
     stillOpen: (s) => open.has(s as Session),
-    aiBusy: () => false,
+    aiBusy: () => aiBusy,
     importImage: (s, name, bytes, known) => importImageBytes(s.dir, name, bytes, known),
     importPicture: (s, image, known) => importPackageImage(s.dir, image, known),
     serialImport: (fn) => fn(),
@@ -628,20 +630,26 @@ describe('the Review Inbox, offline end to end', () => {
     closing.mockRestore();
     open.add(s);
     expect(await createEditorialStaging(dir).decision(termsRef, 'approve')).toBeNull();
+    const termsRound = async () => (await service.reviewList(s)).threads.find((t) => t.key === threadOf(terms).key)!.rounds[0];
+    expect(await termsRound()).toMatchObject({ state: 'accepted-draft', replySent: null });
     let deleting: ReturnType<typeof s.apply> | undefined;
     let recordedFirst = false;
+    // An AI run starts once the approval holds the project, and waits for it: the approval is still recorded.
     const first = vi.spyOn(s, 'whileOwner').mockImplementationOnce((fn) =>
       hold(async () => {
+        const recording = fn();
+        aiBusy = true;
         deleting = s.apply(
           { operations: [{ type: 'page.remove', pageId: termsId } as EditOperation], expectedRevision: s.revision },
           { label: 'Delete', source: 'user' }
         );
-        await fn();
+        await recording;
         recordedFirst = (await createEditorialStaging(dir).decision(termsRef, 'approve')) !== null && !!s.state.pages[termsId];
       })
     );
     expect(await service.reviewDecide(s, { ref: termsRef, action: 'approve', publishes: false })).toMatchObject({ status: 'done' });
     first.mockRestore();
+    aiBusy = false;
     expect(recordedFirst).toBe(true);
     expect((await deleting!).ok).toBe(true);
     expect(s.state.pages[termsId]).toBeUndefined();
@@ -672,6 +680,24 @@ describe('the Review Inbox, offline end to end', () => {
     expect(await service.reviewDecide(s, { ref: deliveryRef, action: 'approve', publishes: deliveryShown })).toMatchObject({
       status: 'interrupted'
     });
+    // Closed as the resumed approval's record waits for its turn: nothing is recorded, and its intent stays, so the next
+    // try picks it up.
+    const deliveryClosing = vi.spyOn(s, 'whileOwner').mockImplementationOnce((held) =>
+      hold(async () => {
+        const recording = held();
+        open.delete(s);
+        await recording;
+      })
+    );
+    expect(await service.reviewDecide(s, { ref: deliveryRef, action: 'approve', publishes: deliveryShown, again: true })).toMatchObject({
+      status: 'refused',
+      message: 'The project is no longer open, so nothing was recorded.'
+    });
+    deliveryClosing.mockRestore();
+    open.add(s);
+    const deliveryStaging = createEditorialStaging(dir);
+    expect(await deliveryStaging.decision(deliveryRef, 'approve')).toBeNull();
+    expect(await deliveryStaging.intent(deliveryRef, 'approve')).not.toBeNull();
     let deliveryDeleting: ReturnType<typeof s.apply> | undefined;
     let deliveryFirst = false;
     const resumed = vi.spyOn(s, 'whileOwner').mockImplementationOnce((fn) =>

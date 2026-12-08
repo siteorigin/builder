@@ -704,7 +704,10 @@ export class EditorialService {
   reviewDecide(s: ProjectSession, input: ReviewDecisionInput): Promise<ReviewDecisionResult> {
     const running = this.runningFor(s);
     const host = this.host;
-    const open = () => this.running === running && host.stillOpen(s) && !host.aiBusy();
+    // Still this project's service, and the project still open: what a record kept in the hold is checked against, since
+    // an AI run that starts meanwhile only waits for the hold.
+    const live = () => this.running === running && host.stillOpen(s);
+    const open = () => live() && !host.aiBusy();
     const run = async (): Promise<ReviewDecisionResult> => {
       if (!open())
         return {
@@ -743,7 +746,7 @@ export class EditorialService {
                 };
               // An edit whose save stopped part way is still to land, where the project as read here does not show it.
               else if (s.saveUnfinished) held.done = { refused: UNSETTLED };
-              else held.done = { value: await fn(open) };
+              else held.done = { value: await fn(live) };
             });
             // Not run: the project is read-only here now, or its lock could not be confirmed as this app's.
             return held.done ?? { refused: s.readOnly?.reason ?? LOCK_UNCHECKED };
