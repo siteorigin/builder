@@ -756,6 +756,14 @@ function NotesFootMenu({ portalOwner, canClear }: { portalOwner: string; canClea
   useEffect(() => {
     if (asking) menu.close();
   }, [asking, menu.close]);
+  // Its items are read as it opens, so a menu open when what they depend on changes is put away, not left stale.
+  const anyResolved = useStore((s) => (s.notes?.notes ?? []).some((n) => n.resolved));
+  const lastItems = useRef({ canClear, anyResolved });
+  useEffect(() => {
+    if (lastItems.current.canClear === canClear && lastItems.current.anyResolved === anyResolved) return;
+    lastItems.current = { canClear, anyResolved };
+    menu.close();
+  }, [canClear, anyResolved, menu.close]);
   return (
     <>
       <Tooltip label="List options">
@@ -766,8 +774,7 @@ function NotesFootMenu({ portalOwner, canClear }: { portalOwner: string; canClea
           {...menu.triggerProps('list')}
           onClick={(e) => {
             // Read as it opens: what is resolved, and what this editor may do, decide the items.
-            const s = getState();
-            const resolved = (s.notes?.notes ?? []).some((n) => n.resolved);
+            const resolved = (getState().notes?.notes ?? []).some((n) => n.resolved);
             menu.openAt(
               e.currentTarget,
               [

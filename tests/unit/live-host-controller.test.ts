@@ -1237,6 +1237,13 @@ describe('pinned notes (#770)', () => {
       expect(await c.resolveNote(opening, ids.at(-1), true)).toMatchObject({ ok: true });
     }
     const [hostReopened, resolved, guestReopened] = ids;
+    // The host's own clear deletes a note still resolved.
+    const extra = await c.addNote(opening, { text: 'Resolved, cleared by the host', pageId: home });
+    if (!extra.ok || !extra.notes) throw new Error('The host’s note was not kept');
+    const hostCleared = extra.notes.notes[0].id;
+    expect(await c.resolveNote(opening, hostCleared, true)).toMatchObject({ ok: true });
+    expect(await c.deleteNote(opening, hostCleared, true)).toMatchObject({ ok: true });
+    expect((await c.listNotes(opening))!.notes.map((n) => n.id)).not.toContain(hostCleared);
     // Reopened before the collaborator's clear lands: kept, and that is no refusal.
     expect(await c.resolveNote(opening, hostReopened, false)).toMatchObject({ ok: true });
     expect(await rpc(guest, 'notes.delete', [hostReopened, true])).toMatchObject({ ok: true });

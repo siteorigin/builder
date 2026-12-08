@@ -371,10 +371,10 @@ function ViewerNotes({ joinId, projectName, path }: { joinId: string; projectNam
           type="button"
           className="btn btn-sm btn-ghost remote-viewer-note-copy"
           onClick={() =>
-            void copyText(notesChecklist(notes.notes, place)).then((ok) => {
-              setSaid(ok ? 'Copied the notes.' : '');
-              toast(ok ? 'Copied the notes.' : 'Couldn’t copy the notes.', ok ? 'info' : 'error');
-            })
+            // Said by the toast alone, so a screen reader hears it once.
+            void copyText(notesChecklist(notes.notes, place)).then((ok) =>
+              toast(ok ? 'Copied the notes.' : 'Couldn’t copy the notes.', ok ? 'info' : 'error')
+            )
           }
         >
           Copy notes as text

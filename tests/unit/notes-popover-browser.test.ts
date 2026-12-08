@@ -816,6 +816,32 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     expect(await page.locator('.notes-row').count()).toBe(3);
   });
 
+  it('deletes nothing when another project is opened while Clear resolved asks (#4033)', async () => {
+    await open();
+    await openNotes();
+    const menu = page.getByRole('menu', { name: 'Notes list options' });
+    await page.getByRole('button', { name: 'Notes list options' }).click();
+    await menu.getByRole('menuitem', { name: 'Clear resolved' }).click();
+    await expect.poll(() => page.evaluate('window.__confirms().length')).toBe(1);
+    await page.evaluate("window.__store.setState({ snapshot: { ...window.__store.getState().snapshot, workspaceKey: 'w2' } })");
+    await page.evaluate('window.__confirms()[0].resolve(true)');
+    await page.waitForTimeout(50);
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "notes.delete").length')).toBe(0);
+  });
+
+  it('closes its open list options when what they offer changes (#4033)', async () => {
+    await open();
+    await openNotes();
+    const menu = page.getByRole('menu', { name: 'Notes list options' });
+    await page.getByRole('button', { name: 'Notes list options' }).click();
+    await menu.waitFor();
+    // Every note reopened elsewhere: Clear resolved would be stale, so the menu goes.
+    await page.evaluate(
+      "window.__notes = { ...window.__notes, notes: window.__notes.notes.map((n) => ({ ...n, resolved: false })) }; window.__store.setState({ notes: { ...window.__notes, opening: 'w1' } })"
+    );
+    await expect.poll(() => menu.count()).toBe(0);
+  });
+
   it('clears only the notes the question was about, never one reopened since (#4033)', async () => {
     await open();
     await openNotes();

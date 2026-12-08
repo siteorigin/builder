@@ -86,6 +86,10 @@ describe('the notes contract', () => {
       ok: true,
       value: { method: 'notes.delete', args: ['n1', true] }
     });
+    expect(checkRpcRequest('collaborator', 'notes.delete', ['n1', false])).toEqual({
+      ok: true,
+      value: { method: 'notes.delete', args: ['n1', false] }
+    });
     for (const args of [
       [{ text: 'Hi' }],
       [{ text: 'Hi', pageId: 'p1', previewPath: '/' }],
