@@ -17,13 +17,40 @@ export const EASING_KEYWORDS: Record<string, Bezier> = {
   'ease-in-out': [0.42, 0, 0.58, 1],
   linear: [0, 0, 1, 1],
   smooth: [0.2, 0, 0, 1],
-  overshoot: [0.34, 1.56, 0.64, 1]
+  overshoot: [0.34, 1.56, 0.64, 1],
+  // The springs' own motion is `linear()` samples (SPRINGS); these curves stand in for a browser without `linear()`.
+  'spring-snappy': [0.3, 1.2, 0.5, 1],
+  'spring-bouncy': [0.3, 1.8, 0.5, 1]
 };
+
+/** A damped spring settled by the end of its run: ζ (damping ratio, under 1 overshoots) and ω (rad per run). */
+const SPRINGS: Record<string, { zeta: number; omega: number }> = {
+  'spring-snappy': { zeta: 0.75, omega: 14 },
+  'spring-bouncy': { zeta: 0.3, omega: 17 }
+};
+/** How many steps a spring's `linear()` is sampled at: enough to look smooth, few enough to stay small. */
+const SPRING_STEPS = 40;
+
+/** A spring's progress at time t (0 to 1): 0 at the start, exactly 1 at the end, deterministic. */
+function springAt(name: string, t: number): number {
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  const { zeta, omega } = SPRINGS[name];
+  const wd = omega * Math.sqrt(1 - zeta * zeta);
+  return 1 - Math.exp(-zeta * omega * t) * (Math.cos(wd * t) + ((zeta * omega) / wd) * Math.sin(wd * t));
+}
+
+/** A named spring's progress sampled evenly from 0 to 1 (both ends included); null for any other easing. */
+export function springSamples(name: string): number[] | null {
+  if (!Object.hasOwn(SPRINGS, name)) return null;
+  return Array.from({ length: SPRING_STEPS + 1 }, (_, i) => easingNumber(springAt(name, i / SPRING_STEPS)));
+}
 
 /** How far a control point's progress may run past either end: well beyond any curve worth drawing. */
 export const EASING_Y_LIMIT = 5;
 const MAX_TEXT = 120;
-const EXAMPLE = 'ease, ease-in, ease-out, ease-in-out, linear, smooth, overshoot, or a curve such as cubic-bezier(0.25, 0.1, 0.25, 1)';
+const EXAMPLE =
+  'ease, ease-in, ease-out, ease-in-out, linear, smooth, overshoot, spring-snappy, spring-bouncy, or a curve such as cubic-bezier(0.25, 0.1, 0.25, 1)';
 const NUMBER = /^[+-]?(\d+(\.\d+)?|\.\d+)$/;
 
 /** A number as the canonical text writes it: at most three decimals, no trailing zeros, no negative zero. */
@@ -88,12 +115,29 @@ export function easingCurve(value: unknown): Bezier | null {
   return e.kind === 'keyword' ? EASING_KEYWORDS[e.name] : e.points;
 }
 
-/** CSS's own timing function for an easing: its keyword, or the curve the Builder's names stand for; null when unreadable. */
+/** The samples a spring easing draws, or null for any other easing. */
+export function easingSamples(value: unknown): number[] | null {
+  const e = parseEasing(value);
+  return typeof e === 'string' || e.kind !== 'keyword' ? null : springSamples(e.name);
+}
+
+/**
+ * CSS's own timing function for an easing: its keyword, or the curve the Builder's names stand for, or for a spring its
+ * `linear()` samples; null when unreadable.
+ */
 export function easingCss(value: unknown): string | null {
   const e = parseEasing(value);
   if (typeof e === 'string') return null;
   if (e.kind === 'curve') return bezierCss(e.points);
+  const samples = springSamples(e.name);
+  if (samples) return `linear(${samples.join(', ')})`;
   return e.name === 'smooth' || e.name === 'overshoot' ? bezierCss(EASING_KEYWORDS[e.name]) : e.name;
+}
+
+/** The `cubic-bezier()` a spring is written as first, for a browser without `linear()`; null for any other easing. */
+export function easingFallbackCss(value: unknown): string | null {
+  const e = parseEasing(value);
+  return typeof e === 'string' || e.kind !== 'keyword' || !springSamples(e.name) ? null : bezierCss(EASING_KEYWORDS[e.name]);
 }
 
 export interface EasingPreset {
@@ -136,6 +180,14 @@ export const EASING_PRESET_GROUPS: Array<{ id: string; label: string; presets: E
       { value: 'cubic-bezier(0.25, 1, 0.5, 1)', label: 'Quart out' },
       { value: 'cubic-bezier(0.16, 1, 0.3, 1)', label: 'Expo out' },
       { value: 'overshoot', label: 'Overshoot' }
+    ]
+  },
+  {
+    id: 'spring',
+    label: 'Spring',
+    presets: [
+      { value: 'spring-snappy', label: 'Snappy spring' },
+      { value: 'spring-bouncy', label: 'Bouncy spring' }
     ]
   },
   {

@@ -6,7 +6,16 @@
  *
  * Times are kept as they were typed: 1.2s stays 1.2s and 1200ms stays 1200ms.
  */
-import { EASING_KEYWORDS, canonicalEasing, describeEasing, easingCss, easingCurve, easingError } from './easing';
+import {
+  EASING_KEYWORDS,
+  canonicalEasing,
+  describeEasing,
+  easingCss,
+  easingCurve,
+  easingError,
+  easingFallbackCss,
+  easingSamples
+} from './easing';
 import type { TransitionLayer, TransitionValue } from './types';
 
 /** The easings a layer can name by word, in the order the panel lists them: the named easings of shared/easing.ts. */
@@ -152,6 +161,11 @@ export function easingPoints(easing: string | undefined): [number, number, numbe
   return easingCurve(easing ?? 'ease');
 }
 
+/** The samples of a spring easing, for drawing it; null for any other. */
+export function easingSampleList(easing: string | undefined): number[] | null {
+  return easingSamples(easing ?? 'ease');
+}
+
 /** Whether a stored style value is shaped as a transition list. */
 export function isTransitionValue(v: unknown): v is TransitionValue {
   return !!v && typeof v === 'object' && !Array.isArray(v) && Array.isArray((v as { transitions?: unknown }).transitions);
@@ -218,14 +232,18 @@ export function transitionCss(v: TransitionValue): string[] {
       property,
       duration: l.duration,
       easing: easingCss(l.easing ?? 'ease') ?? 'ease',
+      fallback: easingFallbackCss(l.easing ?? 'ease') ?? easingCss(l.easing ?? 'ease') ?? 'ease',
       delay: l.delay ?? '0s'
     }))
   );
   if (!entries.length) return ['transition-property: none'];
-  const list = (k: 'property' | 'duration' | 'easing' | 'delay') => entries.map((e) => e[k]).join(', ');
+  const list = (k: 'property' | 'duration' | 'easing' | 'delay' | 'fallback') => entries.map((e) => e[k]).join(', ');
+  // A spring is `linear()` samples, written after a cubic-bezier() list a browser without `linear()` keeps.
+  const springs = entries.some((e) => e.fallback !== e.easing);
   return [
     `transition-property: ${list('property')}`,
     `transition-duration: ${list('duration')}`,
+    ...(springs ? [`transition-timing-function: ${list('fallback')}`] : []),
     `transition-timing-function: ${list('easing')}`,
     `transition-delay: ${list('delay')}`
   ];

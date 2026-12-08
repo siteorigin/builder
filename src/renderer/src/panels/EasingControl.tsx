@@ -11,6 +11,7 @@ import {
   easingCss,
   easingCurve,
   easingError,
+  easingSamples,
   easingNumber,
   easingRange,
   type Bezier
@@ -32,12 +33,29 @@ function curvePath(points: Bezier, w: number, h: number, range: { low: number; h
   return `M ${x(0)} ${y(0)} C ${x(x1)} ${y(y1)}, ${x(x2)} ${y(y2)}, ${x(1)} ${y(1)}`;
 }
 
-/** A curve drawn small: a preset's thumbnail, and the row's glyph. */
-export function EasingGlyph({ points, size = 28 }: { points: Bezier | null; size?: number }) {
-  const range = points ? easingRange(points, 0.08) : { low: -0.08, high: 1.08 };
+/** The range a spring's samples are drawn in: 0 to 1, widened to take in its overshoot. */
+const samplesRange = (samples: number[], margin: number) => ({
+  low: Math.min(0, ...samples) - margin,
+  high: Math.max(1, ...samples) + margin
+});
+
+/** A spring's SVG path through its samples, in a box `w` by `h`, progress upward, drawn in `range`. */
+function samplesPath(samples: number[], w: number, h: number, range: { low: number; high: number }): string {
+  return samples
+    .map((v, i) => {
+      const x = easingNumber((i / (samples.length - 1)) * w);
+      const y = easingNumber(h - ((v - range.low) / (range.high - range.low)) * h);
+      return `${i ? 'L' : 'M'} ${x} ${y}`;
+    })
+    .join(' ');
+}
+
+/** A curve drawn small: a preset's thumbnail, and the row's glyph. A spring's `samples` are drawn in place of `points`. */
+export function EasingGlyph({ points, samples, size = 28 }: { points: Bezier | null; samples?: number[] | null; size?: number }) {
+  const range = samples ? samplesRange(samples, 0.08) : points ? easingRange(points, 0.08) : { low: -0.08, high: 1.08 };
   return (
     <svg className="easing-glyph" width={size} height={size} viewBox="0 0 28 28" aria-hidden="true">
-      {points && <path d={curvePath(points, 28, 28, range)} />}
+      {samples ? <path d={samplesPath(samples, 28, 28, range)} /> : points && <path d={curvePath(points, 28, 28, range)} />}
     </svg>
   );
 }
@@ -195,7 +213,7 @@ export function EasingControl({
         data-testid="style-easing-toggle"
         onClick={() => setOpen(!open)}
       >
-        <EasingGlyph points={points ?? easingCurve('ease')} size={16} />
+        <EasingGlyph points={points ?? easingCurve('ease')} samples={easingSamples(shown)} size={16} />
         <span className="style-easing-name">{name || (set ? String(own) : '')}</span>
         <ChevronDown className="style-easing-chevron" aria-hidden="true" />
       </button>
@@ -266,10 +284,12 @@ function EasingPopover({
   const saved = easingCurve(set ? own : under) ?? (set ? null : easingCurve('ease'));
   const [draft, setDraft] = useState<Bezier | null>(null);
   const points = draft ?? saved;
+  // A spring is drawn through its samples, with no control points to drag.
+  const spring = draft ? null : easingSamples(set ? own : under);
   // The range the graph is drawn in, held still while a point is dragged so the point stays under the pointer.
   const [held, setHeld] = useState<{ low: number; high: number } | null>(null);
   const [active, setActive] = useState<Handle | null>(null);
-  const range = held ?? easingRange(points ?? [0.25, 0.1, 0.25, 1], 0.15);
+  const range = held ?? (spring ? samplesRange(spring, 0.15) : easingRange(points ?? [0.25, 0.1, 0.25, 1], 0.15));
   const titleId = `${id}-title`;
   const hintId = `${id}-hint`;
   const problemId = `${id}-problem`;
@@ -503,7 +523,7 @@ function EasingPopover({
   const H = 100;
   const sx = (v: number) => v * W;
   const sy = (v: number) => H - ((v - range.low) / (range.high - range.low)) * H;
-  const css = points ? bezierCss(points) : null;
+  const css = spring ? String(set ? own : under) : points ? bezierCss(points) : null;
   const previewCss = draft ? bezierCss(draft) : (easingCss(set ? own : under) ?? 'ease');
   const pct = (v: number, axis: 'x' | 'y') => `${axis === 'x' ? sx(v) : sy(v)}%`;
 
@@ -542,7 +562,7 @@ function EasingPopover({
                 {group.id === 'default' && (
                   <Tooltip label={under === undefined ? 'Default (ease)' : 'Default (what shows through)'}>
                     <button type="button" className="easing-preset" aria-pressed={!set} aria-label="Default" onClick={() => commit(null)}>
-                      <EasingGlyph points={easingCurve(under) ?? easingCurve('ease')} />
+                      <EasingGlyph points={easingCurve(under) ?? easingCurve('ease')} samples={easingSamples(under)} />
                     </button>
                   </Tooltip>
                 )}
@@ -555,7 +575,7 @@ function EasingPopover({
                       aria-label={p.label}
                       onClick={() => commit(p.value)}
                     >
-                      <EasingGlyph points={easingCurve(p.value)} />
+                      <EasingGlyph points={easingCurve(p.value)} samples={easingSamples(p.value)} />
                     </button>
                   </Tooltip>
                 ))}
@@ -569,7 +589,8 @@ function EasingPopover({
               <line className="easing-rule" x1={0} x2={W} y1={sy(0)} y2={sy(0)} />
               <line className="easing-rule" x1={0} x2={W} y1={sy(1)} y2={sy(1)} />
               <line className="easing-diagonal" x1={sx(0)} y1={sy(0)} x2={sx(1)} y2={sy(1)} />
-              {points && (
+              {spring && <path className="easing-curve" d={samplesPath(spring, W, H, range)} />}
+              {points && !spring && (
                 <>
                   <line className="easing-arm" x1={sx(0)} y1={sy(0)} x2={sx(points[0])} y2={sy(points[1])} />
                   <line className="easing-arm" x1={sx(1)} y1={sy(1)} x2={sx(points[2])} y2={sy(points[3])} />
@@ -578,6 +599,7 @@ function EasingPopover({
               )}
             </svg>
             {points &&
+              !spring &&
               (['p1', 'p2'] as const).map((h) => {
                 const [x, y] = h === 'p1' ? [points[0], points[1]] : [points[2], points[3]];
                 return (
@@ -608,7 +630,9 @@ function EasingPopover({
           <p className="easing-hint muted" id={hintId}>
             {set && !points
               ? 'The easing saved here can’t be drawn. Choose a preset, or correct its CSS below.'
-              : 'Drag a point, or move it with the arrow keys (Shift for bigger steps). Escape cancels a drag.'}
+              : spring
+                ? 'A spring has no control points. Choose a curve preset to edit one.'
+                : 'Drag a point, or move it with the arrow keys (Shift for bigger steps). Escape cancels a drag.'}
           </p>
           <EasingPreview css={previewCss} duration={duration} label={label} />
         </div>

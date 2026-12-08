@@ -148,6 +148,27 @@ describe('transition lists', () => {
     expect(reduced).toContain('transition-delay: 0s !important');
   });
 
+  it('write a spring layer as a cubic-bezier() list, then the linear() list, and still finish at once when reduced', () => {
+    const springs = transitionCss({
+      transitions: [
+        { property: 'opacity', duration: '300ms', easing: 'spring-bouncy' },
+        { property: 'movement', duration: '300ms', easing: 'ease' }
+      ]
+    });
+    const timing = springs.filter((d) => d.startsWith('transition-timing-function'));
+    expect(timing).toHaveLength(2);
+    expect(timing[0]).toMatch(/^transition-timing-function: cubic-bezier\([^)]*\), ease/);
+    expect(timing[1]).toMatch(/^transition-timing-function: linear\(0, .*\), ease/);
+    expect(
+      transitionCss({ transitions: [{ property: 'opacity', duration: '1s', easing: 'ease' }] }).filter((d) => d.includes('timing'))
+    ).toHaveLength(1);
+    const css = generateSiteCss(
+      set(withBoxes(), 'transition', { transitions: [{ property: 'opacity', duration: '300ms', easing: 'spring-snappy' }] })
+    );
+    expect(css).toContain('linear(0,');
+    expect(css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'))).toContain('transition-duration: 0.01ms !important');
+  });
+
   it('show a preset as the one layer it is, timed as Duration and Easing time it', () => {
     expect(presetTransitionLayers('colors', 600, 'linear')).toEqual([{ property: 'colors', duration: '600ms', easing: 'linear' }]);
     expect(presetTransitionLayers('transform')).toEqual([{ property: 'movement', duration: '200ms' }]);

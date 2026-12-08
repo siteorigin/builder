@@ -15,7 +15,9 @@ import {
   describeEasing,
   easingCss,
   easingCurve,
+  easingFallbackCss,
   easingPreset,
+  easingSamples,
   parseEasing
 } from '@shared/easing';
 import { createStarterState } from '@catalogue/starters';
@@ -109,6 +111,28 @@ describe('easing grammar', () => {
     expect(describeEasing('cubic-bezier(0.1, 0.2, 0.3, 0.4)')).toBe('cubic-bezier(0.1, 0.2, 0.3, 0.4)');
     expect(easingCurve('ease')).toEqual([0.25, 0.1, 0.25, 1]);
     expect(bezierCss([0.5, 2, -1, -0.25])).toBe('cubic-bezier(0.5, 2, 0, -0.25)');
+  });
+
+  it('writes each spring as bounded linear() samples after a cubic-bezier() fallback, deterministically', () => {
+    for (const name of ['spring-snappy', 'spring-bouncy']) {
+      const samples = easingSamples(name)!;
+      expect(samples).toHaveLength(41);
+      expect(samples[0]).toBe(0);
+      expect(samples.at(-1)).toBe(1);
+      expect(easingSamples(name)).toEqual(samples);
+      expect(easingCss(name)).toBe(`linear(${samples.join(', ')})`);
+      expect(easingFallbackCss(name)).toMatch(/^cubic-bezier\(/);
+      expect(canonicalEasing(` ${name.toUpperCase()} `)).toBe(name);
+      expect(styleToCss('transitionEasing', name)).toEqual([
+        `transition-timing-function: ${easingFallbackCss(name)}`,
+        `transition-timing-function: ${easingCss(name)}`
+      ]);
+    }
+    expect(Math.max(...easingSamples('spring-bouncy')!)).toBeGreaterThan(Math.max(...easingSamples('spring-snappy')!));
+    expect(Math.max(...easingSamples('spring-snappy')!)).toBeGreaterThan(1);
+    expect(easingSamples('ease')).toBeNull();
+    expect(easingFallbackCss('smooth')).toBeNull();
+    expect(styleToCss('transitionEasing', 'smooth')).toHaveLength(1);
   });
 
   it('draws a curve in a range that takes in points past 0 and 1', () => {

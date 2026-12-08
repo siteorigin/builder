@@ -324,4 +324,18 @@ describe.skipIf(!browserInstalled)('Easing editor (#4524)', { timeout: 60_000 },
     await page.keyboard.press('Escape');
     await expect.poll(() => runner.count()).toBe(0);
   });
+
+  it('draws a spring through its samples and animates the preview with its linear() easing', async () => {
+    await open({ base: { transitionEasing: 'spring-bouncy', transitionDuration: 400 } });
+    expect(await toggle().locator('.easing-glyph path').getAttribute('d')).toMatch(/^M 0 .*L /);
+    await toggle().click();
+    expect(await page.locator('.easing-graph .easing-curve').getAttribute('d')).toMatch(/L /);
+    expect(await page.locator('.easing-handle').count()).toBe(0);
+    const easing = await page.evaluate<string>(
+      `document.querySelector('.easing-runner').getAnimations()[0].effect.getKeyframes()[0].easing`
+    );
+    expect(easing).toMatch(/^linear\(/);
+    await page.getByRole('button', { name: 'Snappy spring' }).click();
+    await expect.poll(() => sets()).toEqual([['transitionEasing', 'spring-snappy']]);
+  });
 });

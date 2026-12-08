@@ -8,7 +8,7 @@ import { canonicalTextShadow, isTextShadowValue, textShadowCss, textShadowError 
 import { PRESET_PROPERTIES, canonicalTransition, isTransitionValue, transitionCss, transitionError } from './transitions';
 import { areaNameError, canonicalGridAreas, parseGridAreas } from './grid-areas';
 import { canonicalClipPath, clipPathError } from './clip-path';
-import { easingCss, easingError } from './easing';
+import { easingCss, easingError, easingFallbackCss } from './easing';
 import { parseRatioPair } from './ratio';
 import type {
   ComponentDefinition,
@@ -1204,7 +1204,9 @@ export const STYLE_PROPS: StylePropDef[] = [
       { value: 'ease-in-out', label: 'Ease in and out' },
       { value: 'linear', label: 'Linear' },
       { value: 'smooth', label: 'Smooth' },
-      { value: 'overshoot', label: 'Overshoot' }
+      { value: 'overshoot', label: 'Overshoot' },
+      { value: 'spring-snappy', label: 'Snappy spring' },
+      { value: 'spring-bouncy', label: 'Bouncy spring' }
     ]
   },
   {
@@ -3341,7 +3343,10 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
     case 'transitionEasing': {
       // A named easing beyond CSS's keywords is written as its curve; a curve of the author's own as it is stored.
       const css = easingCss(value);
-      return css === null ? [] : [`transition-timing-function: ${css}`];
+      if (css === null) return [];
+      // A spring is `linear()` samples, written after a cubic-bezier() a browser without `linear()` keeps.
+      const fallback = easingFallbackCss(value);
+      return [...(fallback ? [`transition-timing-function: ${fallback}`] : []), `transition-timing-function: ${css}`];
     }
     case 'parallax': {
       const preset = Object.hasOwn(PARALLAX_PRESETS, String(value))
