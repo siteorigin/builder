@@ -17,7 +17,6 @@ import {
 import {
   canonicalTransition,
   describeTransition,
-  easingCss,
   easingPoints,
   presetTransitionLayers,
   readTransitionTime,
@@ -26,6 +25,7 @@ import {
   transitionError,
   TRANSITION_PROPERTIES
 } from '@shared/transitions';
+import { easingCss } from '@shared/easing';
 import { hoverPresetRules } from '@shared/hover-presets';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
@@ -187,7 +187,8 @@ describe('transition lists', () => {
     });
     expect(tiny.transitions[0].easing).toBe('cubic-bezier(0, 0, 0, 1)');
     expect(transitionError(tiny)).toBeNull();
-    expect(easingCss('cubic-bezier(0.1234567, -0.00000002, 1, 4.9999999)')).toBe('cubic-bezier(0.123457, 0, 1, 5)');
+    // Rounded as the Easing style rounds a curve (#4524): three decimals.
+    expect(easingCss('cubic-bezier(0.1234567, -0.00000002, 1, 4.9999999)')).toBe('cubic-bezier(0.123, 0, 1, 5)');
   });
 
   it('are values the assistant tools accept', () => {

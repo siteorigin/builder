@@ -186,7 +186,7 @@ describe.skipIf(!browserInstalled)('the transition list', () => {
     await setValue('colors');
     await expect.poll(names).toEqual(['Colors']);
     await expect.poll(() => layer(0).getByRole('textbox', { name: 'Colors duration, as a time' }).inputValue()).toBe('600ms');
-    await expect.poll(() => layer(0).getByRole('combobox', { name: 'Colors easing' }).inputValue()).toBe('linear');
+    await expect.poll(() => layer(0).getByTestId('style-easing-toggle').getAttribute('aria-label')).toBe('Colors easing: Linear');
     expect(await sets()).toEqual([]);
     const delay = layer(0).getByRole('textbox', { name: 'Colors delay' });
     // A zero delay is no change to what is stored, so the preset stays a preset.
@@ -198,16 +198,19 @@ describe.skipIf(!browserInstalled)('the transition list', () => {
     await expect.poll(last).toEqual({ transitions: [{ property: 'colors', duration: '600ms', delay: '100ms', easing: 'linear' }] });
   });
 
-  it('draws the easing as its curve and takes a curve of its own', async () => {
-    const easing = layer(1).getByRole('combobox', { name: 'Shadow easing' });
-    await easing.selectOption('custom');
-    await expect.poll(async () => (await last())?.transitions[1].easing).toBe('cubic-bezier(0.2, 0, 0, 1)');
-    const curve = layer(1).getByRole('textbox', { name: 'Shadow easing curve' });
-    await curve.fill('cubic-bezier(0.3, 1.5, 0.7, 1)');
-    await curve.press('Enter');
+  it("edits a layer's easing in the Easing style's own editor: a curve of its own, a preset, and back to the default", async () => {
+    const toggle = layer(1).getByTestId('style-easing-toggle');
+    expect(await toggle.getAttribute('aria-label')).toBe('Shadow easing: Smooth');
+    await toggle.click();
+    const field = page.getByLabel('Easing CSS value', { exact: true });
+    await field.fill('cubic-bezier(0.3, 1.5, 0.7, 1)');
+    await field.press('Enter');
     await expect.poll(async () => (await last())?.transitions[1].easing).toBe('cubic-bezier(0.3, 1.5, 0.7, 1)');
-    await expect
-      .poll(() => layer(1).locator('svg.style-transition-curve').getAttribute('data-easing'))
-      .toBe('cubic-bezier(0.3, 1.5, 0.7, 1)');
+    await expect.poll(() => toggle.getAttribute('aria-label')).toBe('Shadow easing: cubic-bezier(0.3, 1.5, 0.7, 1)');
+    await page.getByRole('group', { name: 'Shadow easing presets' }).getByRole('button', { name: 'Linear' }).click();
+    await expect.poll(async () => (await last())?.transitions[1].easing).toBe('linear');
+    await page.getByRole('group', { name: 'Shadow easing presets' }).getByRole('button', { name: 'Default' }).click();
+    await expect.poll(async () => (await last())?.transitions[1]).toEqual({ property: 'box-shadow', duration: '1.2s', delay: '100ms' });
+    await expect.poll(() => toggle.getAttribute('aria-label')).toBe('Shadow easing: Ease');
   });
 });
