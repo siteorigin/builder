@@ -607,7 +607,11 @@ describe('style registry', () => {
       translateY: '-4px',
       scale: 1.03,
       rotate: -2,
-      transformOrigin: 'top left',
+      transformOrigin: '0% 0%',
+      transform: { transforms: [{ kind: 'rotate', x: '0deg', y: '30deg', z: '0deg' }] } as unknown as string,
+      backfaceVisibility: 'hidden',
+      perspective: '800px',
+      perspectiveOrigin: '50% 0%',
       transition: 'shadow',
       transitionDuration: 300,
       transitionEasing: 'ease-out',
@@ -1075,7 +1079,18 @@ describe('transforms and transitions', () => {
     return { s, ...placeGrid(s) };
   };
   const SHIFT = 'translate: var(--_so-translate-x, 0px) var(--_so-translate-y, 0px)';
-  const MOTION = ['translateX', 'translateY', 'scale', 'rotate', 'transformOrigin', 'transition', 'transitionDuration', 'transitionEasing'];
+  const MOTION = [
+    'translateX',
+    'translateY',
+    'scale',
+    'rotate',
+    'transform',
+    'transformOrigin',
+    'backfaceVisibility',
+    'transition',
+    'transitionDuration',
+    'transitionEasing'
+  ];
 
   it('offers them on every kind of element, before visibility and custom CSS', () => {
     for (const kind of ['text', 'image', 'link', 'icon', 'element']) {
@@ -1141,22 +1156,10 @@ describe('transforms and transitions', () => {
     expect(styleToCss('zIndex', '1e1')).toEqual(['z-index: 10']);
   });
 
-  it('takes origins, presets and easings from their lists', () => {
-    for (const ok of STYLE_PROP_MAP.transformOrigin.options!.map((o) => o.value))
-      expect(validateStyleValue('transformOrigin', ok), ok).toBeNull();
-    expect(STYLE_PROP_MAP.transformOrigin.options!.map((o) => o.value)).toEqual([
-      'center',
-      'top',
-      'bottom',
-      'left',
-      'right',
-      'top left',
-      'top right',
-      'bottom left',
-      'bottom right'
-    ]);
-    for (const bad of ['left top', '10% 20%', 'top  left'])
-      expect(validateStyleValue('transformOrigin', bad), bad).toMatch(/must be one of/);
+  it('takes origins as two percentages, and presets and easings from their lists', () => {
+    for (const ok of ['0% 0%', '50% 50%', '100% 25.5%', '10% 20%']) expect(validateStyleValue('transformOrigin', ok), ok).toBeNull();
+    for (const bad of ['top left', 'center', '10px 20%', '101% 0%', '10%'])
+      expect(validateStyleValue('transformOrigin', bad), bad).toMatch(/two percentages/);
     for (const ok of ['none', 'colors', 'shadow', 'transform', 'opacity', 'filter', 'common'])
       expect(validateStyleValue('transition', ok), ok).toBeNull();
     for (const bad of ['all', 'color 200ms', 'width']) expect(validateStyleValue('transition', bad), bad).toMatch(/must be one of/);
@@ -1172,7 +1175,7 @@ describe('transforms and transitions', () => {
     expect(styleToCss('scale', 1.03)).toEqual(['scale: 1.03']);
     expect(styleToCss('scale', '0.95')).toEqual(['scale: 0.95']);
     expect(styleToCss('rotate', -2)).toEqual(['rotate: -2deg']);
-    expect(styleToCss('transformOrigin', 'top left')).toEqual(['transform-origin: top left']);
+    expect(styleToCss('transformOrigin', '0% 0%')).toEqual(['transform-origin: 0% 0%']);
     expect(styleToCss('transition', 'none')).toEqual(['transition-property: none']);
     expect(styleToCss('transition', 'shadow')).toEqual(['transition-property: box-shadow']);
     expect(styleToCss('transition', 'transform')).toEqual(['transition-property: translate, scale, rotate, transform']);
@@ -1211,7 +1214,7 @@ describe('transforms and transitions', () => {
       ['scale', '0x2'],
       ['rotate', 'banana'],
       ['rotate', 720],
-      ['transformOrigin', '50% 50%'],
+      ['transformOrigin', 'top left'],
       ['transition', 'all'],
       ['transitionDuration', -1],
       ['transitionDuration', 3001],

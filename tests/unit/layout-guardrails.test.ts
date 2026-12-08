@@ -582,7 +582,10 @@ describe('an absolutely positioned element with nothing positioned around it', (
       { scale: 1 },
       { rotate: 0 },
       { backdropBlur: '12px' },
-      { customCss: 'filter: saturate(1.2)' }
+      { customCss: 'filter: saturate(1.2)' },
+      // A transform stack that writes any function, or a perspective for its children (#4600).
+      { transform: { transforms: [{ kind: 'rotate', x: '0deg', y: '0deg', z: '0deg' }] } },
+      { perspective: '800px' }
     ] as StyleProps[])
       expect(guardrails(loose({ base: { layout: 'stack', ...styles } })), JSON.stringify(styles)).toEqual([]);
     // Neither a zero blur, opacity, a layer, a turning point nor custom CSS that only paints makes one.
@@ -590,7 +593,9 @@ describe('an absolutely positioned element with nothing positioned around it', (
       { backdropBlur: '0' },
       { opacity: 0.9 },
       { zIndex: 2 },
-      { transformOrigin: 'top left' },
+      { transformOrigin: '0% 0%' },
+      { transform: { transforms: [] } },
+      { perspective: '0' },
       { customCss: 'color: red' }
     ] as StyleProps[])
       expect(

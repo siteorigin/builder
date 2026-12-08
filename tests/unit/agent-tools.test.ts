@@ -3082,7 +3082,7 @@ describe('selection tools', () => {
       'active'
     ]);
     expect(tool?.description).toContain('Add state "hover", "focus" (keyboard) or "active" (pressed)');
-    expect(tool?.description).toContain('hover and focus may also shift and scale it');
+    expect(tool?.description).toContain('hover and focus may also shift, scale and transform it');
     expect(tool?.description).not.toContain('groupHover');
     // Padding on hover would move what is around it: the whole call is refused before anything is applied, naming the field.
     const refused = JSON.stringify(lastResult(adapter.requests[1]));
