@@ -1,0 +1,334 @@
+/**
+ * How the author organizes their AI conversations (#4546): named sections, the order of the threads in each, which are
+ * pinned and which archived. Kept per project beside the conversations (never inside them, so a request saving its
+ * thread never races it), and arranged here into the groups the conversation manager and the history menu list.
+ */
+import type { ConversationSummary } from './api';
+import { matchConversation, type ConversationMatch } from './conversations';
+
+export interface ConversationSection {
+  id: string;
+  name: string;
+  /** Folded away: its header shows, its conversations don't, unless a search or filter is narrowing the list. */
+  collapsed?: boolean;
+  /** Its conversations, in the order the author put them. */
+  ids: string[];
+}
+
+export interface ConversationOrganization {
+  /** The author's sections, in their order. */
+  sections: ConversationSection[];
+  /**
+   * The order of the conversations in no section, once the author has put any of them in order. A conversation in no
+   * section and not listed here (a new one, or one continued since) comes first, newest first.
+   */
+  inbox: string[];
+  /** Pinned conversations: each stays at the top of its group. */
+  pinned: string[];
+  /** Archived conversations: hidden unless Show archived is on. */
+  archived: string[];
+}
+
+export const EMPTY_ORGANIZATION: ConversationOrganization = { sections: [], inbox: [], pinned: [], archived: [] };
+
+/** The longest name a section takes. */
+export const SECTION_NAME_MAX = 60;
+/** The most sections a project keeps: more than anyone sorts by hand, few enough to keep the file small. */
+export const SECTIONS_MAX = 100;
+/** The most conversation IDs any one list keeps: far more than a project has, so a broken file can't grow without end. */
+const IDS_MAX = 5000;
+
+const CONVERSATION_ID = /^c_[a-z0-9]+$/;
+const SECTION_ID = /^s_[a-z0-9]+$/;
+
+/** A section name the author typed, on one line, or null when nothing is left of it or it is too long. */
+export function cleanSectionName(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const t = raw.normalize('NFC').replace(/\s+/g, ' ').trim();
+  if (!t || Array.from(t).length > SECTION_NAME_MAX) return null;
+  return t;
+}
+
+const idList = (raw: unknown, taken?: Set<string>): string[] => {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const id of raw) {
+    if (typeof id !== 'string' || !CONVERSATION_ID.test(id) || seen.has(id) || taken?.has(id)) continue;
+    seen.add(id);
+    taken?.add(id);
+    out.push(id);
+    if (out.length >= IDS_MAX) break;
+  }
+  return out;
+};
+
+/**
+ * An organization as stored, made whole: unknown fields dropped, every ID well formed and listed once, each
+ * conversation in at most one section (the first that lists it), and in the inbox only when it is in no section.
+ */
+export function normalizeOrganization(raw: unknown): ConversationOrganization {
+  const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const placed = new Set<string>();
+  const sectionIds = new Set<string>();
+  const sections: ConversationSection[] = [];
+  for (const s of Array.isArray(r.sections) ? r.sections : []) {
+    if (sections.length >= SECTIONS_MAX) break;
+    if (!s || typeof s !== 'object') continue;
+    const { id, name, collapsed, ids } = s as Record<string, unknown>;
+    const clean = cleanSectionName(name);
+    if (typeof id !== 'string' || !SECTION_ID.test(id) || sectionIds.has(id) || !clean) continue;
+    sectionIds.add(id);
+    sections.push({ id, name: clean, ids: idList(ids, placed), ...(collapsed === true ? { collapsed: true } : {}) });
+  }
+  return { sections, inbox: idList(r.inbox, placed), pinned: idList(r.pinned), archived: idList(r.archived) };
+}
+
+/** The same organization with only the conversations in `known`: a deleted one leaves every list. */
+export function pruneOrganization(org: ConversationOrganization, known: Iterable<string>): ConversationOrganization {
+  const keep = new Set(known);
+  const only = (ids: string[]) => ids.filter((id) => keep.has(id));
+  return {
+    sections: org.sections.map((s) => ({ ...s, ids: only(s.ids) })),
+    inbox: only(org.inbox),
+    pinned: only(org.pinned),
+    archived: only(org.archived)
+  };
+}
+
+/** The section conversation `id` is in, or null for none. */
+export function sectionOf(org: ConversationOrganization, id: string): string | null {
+  return org.sections.find((s) => s.ids.includes(id))?.id ?? null;
+}
+
+/** What narrows the list: a search, and the Unread, Pinned and Show archived filters. */
+export interface ConversationFilters {
+  query?: string;
+  unreadOnly?: boolean;
+  pinnedOnly?: boolean;
+  showArchived?: boolean;
+}
+
+/** Whether anything narrows the list beyond hiding the archived: moving conversations by hand waits while it does. */
+export const narrowing = (f: ConversationFilters) => !!f.query?.trim() || !!f.unreadOnly || !!f.pinnedOnly;
+
+export interface ArrangedRow {
+  c: ConversationSummary;
+  match: ConversationMatch | null;
+  pinned: boolean;
+  archived: boolean;
+  unread: boolean;
+}
+
+export interface ArrangedGroup {
+  /** The section's ID, or null for the conversations in no section. */
+  id: string | null;
+  name: string;
+  /** Folded away now: always false while a search or filter narrows the list. */
+  collapsed: boolean;
+  /** Its conversations as listed now, after the filters. */
+  rows: ArrangedRow[];
+  /** How many conversations are in it, archived ones aside unless Show archived is on, before the search and filters. */
+  total: number;
+}
+
+/**
+ * Every conversation of group `section` (null: those in no section) in the order the list shows them, archived ones
+ * included: the author's order, pinned ones first. In no section, the ones not yet put in order come first, newest
+ * first (`list` is newest first).
+ */
+export function groupOrder(org: ConversationOrganization, list: ConversationSummary[], section: string | null): string[] {
+  const listed = new Set(list.map((c) => c.id));
+  let ids: string[];
+  if (section !== null) ids = (org.sections.find((s) => s.id === section)?.ids ?? []).filter((id) => listed.has(id));
+  else {
+    const inSection = new Set(org.sections.flatMap((s) => s.ids));
+    const ordered = new Set(org.inbox);
+    const fresh = list.map((c) => c.id).filter((id) => !inSection.has(id) && !ordered.has(id));
+    ids = [...fresh, ...org.inbox.filter((id) => listed.has(id) && !inSection.has(id))];
+  }
+  const pinned = new Set(org.pinned);
+  return [...ids.filter((id) => pinned.has(id)), ...ids.filter((id) => !pinned.has(id))];
+}
+
+/** The name the conversations in no section are listed under, once there are sections. */
+export const UNSECTIONED = 'Other conversations';
+
+/**
+ * The conversations as the list shows them: each section in its order, then those in no section; within each, pinned
+ * first, then the author's order. The filters narrow every group; archived ones show only with Show archived on.
+ */
+export function arrange(
+  list: ConversationSummary[],
+  org: ConversationOrganization,
+  filters: ConversationFilters = {},
+  unread: ReadonlySet<string> = new Set()
+): ArrangedGroup[] {
+  const byId = new Map(list.map((c) => [c.id, c]));
+  const pinned = new Set(org.pinned);
+  const archived = new Set(org.archived);
+  const query = filters.query?.trim() ?? '';
+  const narrowed = narrowing(filters);
+  const group = (id: string | null, name: string, collapsed: boolean): ArrangedGroup => {
+    const rows: ArrangedRow[] = [];
+    let total = 0;
+    for (const cid of groupOrder(org, list, id)) {
+      const c = byId.get(cid)!;
+      const row = { c, match: null, pinned: pinned.has(cid), archived: archived.has(cid), unread: unread.has(cid) };
+      if (row.archived && !filters.showArchived) continue;
+      total++;
+      if (filters.unreadOnly && !row.unread) continue;
+      if (filters.pinnedOnly && !row.pinned) continue;
+      if (query) {
+        const match = matchConversation(c, query);
+        if (!match) continue;
+        rows.push({ ...row, match });
+      } else rows.push(row);
+    }
+    return { id, name, collapsed: collapsed && !narrowed, rows, total };
+  };
+  return [...org.sections.map((s) => group(s.id, s.name, !!s.collapsed)), group(null, UNSECTIONED, false)];
+}
+
+/** The conversations the list shows now, in its order: none from a folded section. */
+export function visibleIds(groups: ArrangedGroup[]): string[] {
+  return groups.flatMap((g) => (g.collapsed ? [] : g.rows.map((r) => r.c.id)));
+}
+
+/**
+ * The conversation `delta` steps from `current` among those listed now, wrapping at either end: the first (or, going
+ * back, the last) when `current` isn't listed. Null when none is.
+ */
+export function cycleFrom(ids: string[], current: string | null | undefined, delta: 1 | -1): string | null {
+  if (!ids.length) return null;
+  const at = current ? ids.indexOf(current) : -1;
+  if (at < 0) return delta > 0 ? ids[0] : ids[ids.length - 1];
+  return ids[(at + delta + ids.length) % ids.length];
+}
+
+/** The organization with group `section` holding exactly `ids`, in that order (null: the conversations in no section). */
+function withGroup(org: ConversationOrganization, section: string | null, ids: string[]): ConversationOrganization {
+  const moving = new Set(ids);
+  const sections = org.sections.map((s) =>
+    s.id === section ? { ...s, ids: [...ids] } : { ...s, ids: s.ids.filter((id) => !moving.has(id)) }
+  );
+  return { ...org, sections, inbox: section === null ? [...ids] : org.inbox.filter((id) => !moving.has(id)) };
+}
+
+/**
+ * Conversation `id` moved into group `to` (null: no section), before conversation `before` there (null: at its end).
+ * Pin order holds: a pinned conversation stays among the pinned at the top, an unpinned one below them, so a drop
+ * across that line lands at its edge. Null when nothing would change.
+ */
+export function placeConversation(
+  org: ConversationOrganization,
+  list: ConversationSummary[],
+  id: string,
+  to: string | null,
+  before: string | null
+): ConversationOrganization | null {
+  if (!list.some((c) => c.id === id)) return null;
+  if (to !== null && !org.sections.some((s) => s.id === to)) return null;
+  const from = sectionOf(org, id);
+  const order = groupOrder(org, list, to).filter((x) => x !== id);
+  const at = before === null || before === id ? -1 : order.indexOf(before);
+  if (before !== null && before !== id && at < 0) return null;
+  // Dropped onto itself: it stays where it was.
+  if (before === id) return null;
+  order.splice(at < 0 ? order.length : at, 0, id);
+  const pinned = new Set(org.pinned);
+  const next = [...order.filter((x) => pinned.has(x)), ...order.filter((x) => !pinned.has(x))];
+  if (from === to && next.join() === groupOrder(org, list, to).join()) return null;
+  return withGroup(org, to, next);
+}
+
+/**
+ * Conversation `id` moved one place up (-1) or down (1) among those listed (`hidden` ones, archived and not shown, are
+ * passed over), as Alt+Up and Alt+Down move it: past the next conversation pinned as it is, or, at its edge of its
+ * group, into the group before or after, at that edge. Null when it can go no further. `to` is the group it ends in.
+ */
+export function stepConversation(
+  org: ConversationOrganization,
+  list: ConversationSummary[],
+  id: string,
+  delta: 1 | -1,
+  hidden: ReadonlySet<string> = new Set()
+): { org: ConversationOrganization; to: string | null } | null {
+  if (!list.some((c) => c.id === id)) return null;
+  const pinned = new Set(org.pinned);
+  const isPinned = pinned.has(id);
+  const from = sectionOf(org, id);
+  const order = groupOrder(org, list, from);
+  const shown = order.filter((x) => x === id || !hidden.has(x));
+  const at = shown.indexOf(id);
+  const neighbour = shown[at + delta];
+  if (neighbour !== undefined && pinned.has(neighbour) === isPinned) {
+    // Past the neighbour: before it going up, after it going down.
+    const rest = order.filter((x) => x !== id);
+    const n = rest.indexOf(neighbour);
+    rest.splice(delta < 0 ? n : n + 1, 0, id);
+    return { org: withGroup(org, from, rest), to: from };
+  }
+  // Into the group before or after: the sections in their order, then the conversations in no section.
+  const groups: Array<string | null> = [...org.sections.map((s) => s.id), null];
+  const to = groups[groups.indexOf(from) + delta];
+  if (to === undefined) return null;
+  const target = groupOrder(org, list, to).filter((x) => x !== id);
+  const pins = target.filter((x) => pinned.has(x));
+  const rest = target.filter((x) => !pinned.has(x));
+  // Going up it lands at the bottom of its kind there; going down, at the top.
+  const mine = isPinned ? pins : rest;
+  if (delta < 0) mine.push(id);
+  else mine.unshift(id);
+  return { org: withGroup(org, to, [...pins, ...rest]), to };
+}
+
+/** The organization with conversation `id` pinned or not. */
+export function withPinned(org: ConversationOrganization, id: string, on: boolean): ConversationOrganization {
+  const pinned = org.pinned.filter((x) => x !== id);
+  return { ...org, pinned: on ? [...pinned, id] : pinned };
+}
+
+/** The organization with conversation `id` archived or not. */
+export function withArchived(org: ConversationOrganization, id: string, on: boolean): ConversationOrganization {
+  const archived = org.archived.filter((x) => x !== id);
+  return { ...org, archived: on ? [...archived, id] : archived };
+}
+
+/** A new, empty section named `name` at the end, with the ID it was given. */
+export function addSection(org: ConversationOrganization, name: string, id: string): ConversationOrganization {
+  return { ...org, sections: [...org.sections, { id, name, ids: [] }] };
+}
+
+export function renameSection(org: ConversationOrganization, id: string, name: string): ConversationOrganization {
+  return { ...org, sections: org.sections.map((s) => (s.id === id ? { ...s, name } : s)) };
+}
+
+export function collapseSection(org: ConversationOrganization, id: string, collapsed: boolean): ConversationOrganization {
+  return {
+    ...org,
+    sections: org.sections.map((s) => {
+      if (s.id !== id) return s;
+      const { collapsed: _was, ...rest } = s;
+      return collapsed ? { ...rest, collapsed: true } : rest;
+    })
+  };
+}
+
+/** Section `id` moved one place up (-1) or down (1) among the sections; null at either end. */
+export function stepSection(org: ConversationOrganization, id: string, delta: 1 | -1): ConversationOrganization | null {
+  const at = org.sections.findIndex((s) => s.id === id);
+  const to = at + delta;
+  if (at < 0 || to < 0 || to >= org.sections.length) return null;
+  const sections = [...org.sections];
+  [sections[at], sections[to]] = [sections[to], sections[at]];
+  return { ...org, sections };
+}
+
+/**
+ * Section `id` removed. Its conversations stay, in no section: listed first among those, as conversations not yet put
+ * in order are.
+ */
+export function removeSection(org: ConversationOrganization, id: string): ConversationOrganization {
+  return { ...org, sections: org.sections.filter((s) => s.id !== id) };
+}
