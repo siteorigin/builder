@@ -6,7 +6,7 @@ import { findAll, rectOf } from './dom.js';
 
 /** The most properties read for one request, and the longest value taken. */
 const MAX_NAMES = 12;
-const MAX_VALUE = 400;
+const MAX_VALUE = 2000;
 const NAME = /^[a-z][a-z-]{0,62}$/;
 
 /** The first element inside `box` that lays out a box of its own (positioned or not), through any that are display: contents. */

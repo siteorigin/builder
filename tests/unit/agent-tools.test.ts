@@ -3649,9 +3649,10 @@ describe('selection tools', () => {
     // back face among the style properties, with the shape of a stack's layers (#4925): 154 over the limit before it measured (3867), 155 allowed;
     // and for Easing's own curves, cubic-bezier() (#4524): 4 over the limit before it measured (3872), 5 allowed;
     // and for text decoration, wrapping and truncation among the style properties, with the shape of a text shadow list (#4974): 180 over the limit before it measured (4052), 185 allowed;
-    // and for a transition list in place of the preset words, with the shape of its layers (#4601, #5022): 4188 measured on the rebased tree, over the 4052 before it, 4193 allowed.
+    // and for a transition list in place of the preset words, with the shape of its layers (#4601, #5022): 4188 measured on the rebased tree, over the 4052 before it, 4193 allowed;
+    // and for the two spring easings, spring-snappy and spring-bouncy (#5049): 4195 measured, 4200 allowed.
     expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(
-      3000 + 70 + 100 + 5 + 2 + 30 + 3 + 12 + 6 + 240 + 40 + 50 + 15 + 12 + 20 + 10 + 8 + 75 + 15 + 155 + 5 + 185 + 135
+      3000 + 70 + 100 + 5 + 2 + 30 + 3 + 12 + 6 + 240 + 40 + 50 + 15 + 12 + 20 + 10 + 8 + 75 + 15 + 155 + 5 + 185 + 135 + 7
     );
   });
 });
