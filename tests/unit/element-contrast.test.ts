@@ -64,6 +64,17 @@ const apply = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops)
 const setStyle = (s: ProjectState, nodeId: string, scope: string, property: string, value: unknown) =>
   apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId, scope, property, value } as EditOperation]);
 
+/**
+ * A background stack (#4602): picture `assetId`, under a colour or gradient layer `overlay` when given, as the old
+ * picture-with-scrim value now reads.
+ */
+const stack = (assetId: string, overlay?: string) => ({
+  layers: [
+    ...(overlay ? [/^[a-z-]*gradient\(/i.test(overlay) ? { type: 'gradient', gradient: overlay } : { type: 'color', color: overlay }] : []),
+    { type: 'image', assetId }
+  ]
+});
+
 const ACCENT = { token: 'color.accent' };
 const CARD = { token: 'color.surface' };
 const INK = { token: 'color.text' };
@@ -324,9 +335,7 @@ describe('text over a background picture (#1489)', () => {
   const photo = (scrim?: string, color: unknown = INK) =>
     page(
       [
-        el('n_hero', { base: { layout: 'stack', backgroundImage: { assetId: 'as_dark', ...(scrim ? { scrim } : {}) }, color } as never }, [
-          'n_t'
-        ]),
+        el('n_hero', { base: { layout: 'stack', backgroundImage: stack('as_dark', scrim), color } as never }, ['n_t']),
         text('n_t', 'Open late')
       ],
       withPhoto(fresh())
@@ -343,7 +352,7 @@ describe('text over a background picture (#1489)', () => {
     // Even with the theme's own text colour on it.
     expect(
       contrast(
-        page([el('n_hero', { base: { backgroundImage: { assetId: 'as_dark' } } as never }, ['n_t']), text('n_t')], withPhoto(fresh()))
+        page([el('n_hero', { base: { backgroundImage: stack('as_dark') } as never }, ['n_t']), text('n_t')], withPhoto(fresh()))
       ).map((d) => d.code)
     ).toEqual([UNVERIFIED]);
     // A card on the picture covers it; a nearly opaque one is measured over every colour the picture may have.
@@ -351,7 +360,7 @@ describe('text over a background picture (#1489)', () => {
       contrast(
         page(
           [
-            el('n_hero', { base: { backgroundImage: { assetId: 'as_dark' } } as never }, ['n_card']),
+            el('n_hero', { base: { backgroundImage: stack('as_dark') } as never }, ['n_card']),
             el('n_card', { base: { background, color } as never }, ['n_t']),
             text('n_t')
           ],
@@ -368,7 +377,7 @@ describe('text over a background picture (#1489)', () => {
       contrast(
         page(
           [
-            el('n_hero', { base: { background: '#000000', backgroundImage: { assetId: 'as_dark' }, color: '#ffffff' } as never }, ['n_t']),
+            el('n_hero', { base: { background: '#000000', backgroundImage: stack('as_dark'), color: '#ffffff' } as never }, ['n_t']),
             text('n_t')
           ],
           withPhoto(fresh())
@@ -378,15 +387,15 @@ describe('text over a background picture (#1489)', () => {
     // A picture the site can't show (a file it can't serve) paints nothing.
     const broken = withPhoto(fresh());
     broken.assets.assets.as_dark.file = 'static/assets/night photo.jpg';
-    expect(
-      contrast(page([el('n_hero', { base: { backgroundImage: { assetId: 'as_dark' } } as never }, ['n_t']), text('n_t')], broken))
-    ).toEqual([]);
+    expect(contrast(page([el('n_hero', { base: { backgroundImage: stack('as_dark') } as never }, ['n_t']), text('n_t')], broken))).toEqual(
+      []
+    );
     // Nor does one on desktops that the site can't show: the picture set for every size may still be there, under its overlay.
     const both = withPhoto(fresh());
     both.assets.assets.as_bad = { ...both.assets.assets.as_dark, id: 'as_bad', file: 'static/assets/bad name.jpg' };
     const hero = {
-      base: { background: '#ffffff', color: '#ffffff', backgroundImage: { assetId: 'as_dark', scrim: '#000000' } },
-      desktop: { backgroundImage: { assetId: 'as_bad', scrim: '#000000' } }
+      base: { background: '#ffffff', color: '#ffffff', backgroundImage: stack('as_dark', '#000000') },
+      desktop: { backgroundImage: stack('as_bad', '#000000') }
     };
     expect(contrast(page([el('n_hero', hero as never, ['n_t']), text('n_t')], both))).toEqual([]);
   });
@@ -418,9 +427,7 @@ describe('text over a background picture (#1489)', () => {
     // A see-through card over a gradient overlay: what shows through can't be measured.
     const overGradient = page(
       [
-        el('n_hero', { base: { backgroundImage: { assetId: 'as_dark', scrim: 'linear-gradient(#000000, #111111)' } } } as never, [
-          'n_card'
-        ]),
+        el('n_hero', { base: { backgroundImage: stack('as_dark', 'linear-gradient(#000000, #111111)') } } as never, ['n_card']),
         el('n_card', { base: { background: 'rgb(0 0 0 / 40%)', color: '#ffffff' } }, ['n_t']),
         text('n_t')
       ],
@@ -449,7 +456,7 @@ describe('text over a background picture (#1489)', () => {
     // A see-through card laid over the overlay: white text on a light wash over Darken, which a stronger overlay helps.
     const card = page(
       [
-        el('n_hero', { base: { backgroundImage: { assetId: 'as_dark', scrim: 'rgba(0, 0, 0, 0.45)' } } } as never, ['n_card']),
+        el('n_hero', { base: { backgroundImage: stack('as_dark', 'rgba(0, 0, 0, 0.45)') } } as never, ['n_card']),
         el('n_card', { base: { background: 'rgb(255 255 255 / 35%)', color: '#ffffff' } }, ['n_t']),
         text('n_t')
       ],
@@ -459,7 +466,7 @@ describe('text over a background picture (#1489)', () => {
     // Dark text on a see-through dark card over Darken: a stronger overlay still leaves it on black.
     const darkCard = page(
       [
-        el('n_hero', { base: { backgroundImage: { assetId: 'as_dark', scrim: 'rgba(0, 0, 0, 0.45)' } } } as never, ['n_card']),
+        el('n_hero', { base: { backgroundImage: stack('as_dark', 'rgba(0, 0, 0, 0.45)') } } as never, ['n_card']),
         el('n_card', { base: { background: 'rgb(0 0 0 / 20%)', color: '#191a18' } }, ['n_t']),
         text('n_t')
       ],
@@ -470,7 +477,7 @@ describe('text over a background picture (#1489)', () => {
     // light wash over black, not toward black.
     const lightCard = page(
       [
-        el('n_hero', { base: { backgroundImage: { assetId: 'as_dark', scrim: 'rgba(0, 0, 0, 0.45)' } } } as never, ['n_card']),
+        el('n_hero', { base: { backgroundImage: stack('as_dark', 'rgba(0, 0, 0, 0.45)') } } as never, ['n_card']),
         el('n_card', { base: { background: 'rgb(255 255 255 / 65%)', color: '#eeeeee' } }, ['n_t']),
         text('n_t')
       ],
@@ -504,7 +511,7 @@ describe('text over a picture whose overlay follows a site colour (#2330)', () =
   const photo = (scrim: string, color: unknown) =>
     page(
       [
-        el('n_hero', { base: { layout: 'stack', backgroundImage: { assetId: 'as_dark', scrim }, color } as never }, ['n_t']),
+        el('n_hero', { base: { layout: 'stack', backgroundImage: stack('as_dark', scrim), color } as never }, ['n_t']),
         text('n_t', 'Open late')
       ],
       withPhoto(fresh())
@@ -513,11 +520,9 @@ describe('text over a picture whose overlay follows a site colour (#2330)', () =
   const switchable = (scrim: string) => {
     const s = page(
       [
-        el(
-          'n_hero',
-          { base: { layout: 'stack', backgroundImage: { assetId: 'as_dark', scrim }, color: { token: 'color.text' } } as never },
-          ['n_t']
-        ),
+        el('n_hero', { base: { layout: 'stack', backgroundImage: stack('as_dark', scrim), color: { token: 'color.text' } } as never }, [
+          'n_t'
+        ]),
         text('n_t', 'Open late')
       ],
       withPhoto(fresh())
@@ -1489,7 +1494,7 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
     const acme = foundationAs('acme', ['hero.centered'], (c) => ({ ...c, paint }) as ComponentDefinition);
     beside([acme], () => {
       const hero = (scrim: string) =>
-        partStyle(withPhoto(placeDef(fresh(), acme.components[0])), 'root', 'backgroundImage', { assetId: 'as_dark', scrim });
+        partStyle(withPhoto(placeDef(fresh(), acme.components[0])), 'root', 'backgroundImage', stack('as_dark', scrim));
       // Darkened strongly, its heading is On inverse's light colour, which reads over any picture.
       expect(contrast(hero('rgba(0, 0, 0, 0.65)'))).toEqual([]);
       // Under Darken, the light heading may meet a light part of the picture: a stronger overlay is the advice.

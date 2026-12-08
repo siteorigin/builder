@@ -132,6 +132,7 @@ describe('state rules in the style map', () => {
       'color',
       'background',
       'backgroundImage',
+      'backgroundClip',
       'border',
       'borderBlockStart',
       'borderBlockEnd',

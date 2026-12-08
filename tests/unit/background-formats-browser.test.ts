@@ -50,7 +50,12 @@ function site(): string {
       nodeId: 'n_band',
       scope: 'base',
       property: 'backgroundImage',
-      value: { assetId: 'a_kitchen', scrim: '#0008' }
+      value: {
+        layers: [
+          { type: 'color', color: '#0008' },
+          { type: 'image', assetId: 'a_kitchen' }
+        ]
+      }
     }
   ]).state;
   return generateSiteCss(next);

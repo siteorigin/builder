@@ -1,15 +1,17 @@
 /**
- * The Background image overlay in the panel, in a real browser with the app's own stylesheet (#2330): the overlay's
- * swatch sits clear of the picker's text (None, a preset, Custom), and a custom overlay has a colour swatch whose
- * picker saves a colour the overlay takes. The stylesheet is bundled with a panel's rules ahead of the app's own, as a
- * build may order them, so only the layer order the app's page declares first keeps the picker's inset.
+ * Colour and gradient layers over a picture in the panel's Background layers control, in a real browser with the
+ * app's own stylesheet (#2330, #4602): each layer's thumbnail sits clear of its kind picker's text, the presets name
+ * what a layer holds (None, a preset, Custom), the fade that follows the page background is painted with the site's
+ * colour, and a colour layer has a swatch whose picker saves a colour the layer takes, staying open through a save
+ * still on its way. The stylesheet is bundled with a panel's rules ahead of the app's own, as a build may order them,
+ * so only the layer order the app's page declares first keeps the pickers' inset.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { AssetRecord, BackgroundImageValue, ElementNode, ProjectState } from '@shared/types';
+import type { AssetRecord, BackgroundImageLayer, BackgroundImageValue, BackgroundLayer, ElementNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { effectiveTokens } from '@engine/effective-tokens';
 
@@ -56,7 +58,7 @@ const ENTRY = [
   'window.__saved = [];',
   'function Host() {',
   '  const [value, setValue] = useState(window.__start);',
-  "  return h('div', { className: 'style-controls', style: { width: 300, padding: 12 } }, h('div', { className: 'style-row' }, h('div', { className: 'style-control' }, h(BackgroundImageControl, { label: 'Background image', value, tokens: window.__tokens, underText: '', scope: 'base', size: 'desktop', previewed: false, onSet: (v) => { window.__saved.push(v); return new Promise((done) => setTimeout(() => { setValue(v ?? undefined); done({ ok: true, revision: 1 }); }, window.__delay ?? 0)); } }))));",
+  "  return h('div', { className: 'style-controls', style: { width: 300, padding: 12 } }, h('div', { className: 'style-row' }, h('div', { className: 'style-control' }, h(BackgroundImageControl, { label: 'Background layers', value, tokens: window.__tokens, underText: '', clears: true, scope: 'base', size: 'desktop', previewed: false, onSet: (v) => { window.__saved.push(v); return new Promise((done) => setTimeout(() => { setValue(v ?? undefined); done({ ok: true, revision: 1 }); }, window.__delay ?? 0)); } }))));",
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Host)));"
 ].join('\n');
@@ -101,7 +103,16 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   return { script: chunk.code, styles };
 }
 
-describe.skipIf(!browserInstalled)('the background image overlay in the panel (#2330)', { timeout: 120_000 }, () => {
+/** The picture the stacks show, at the bottom. */
+const HERO: BackgroundImageLayer = { type: 'image', assetId: 'a_hero' };
+/** A colour or gradient layer, as its text says. */
+const paintLayer = (paint: string): BackgroundLayer =>
+  /gradient\(/i.test(paint) ? { type: 'gradient', gradient: paint } : { type: 'color', color: paint };
+const DARKEN = 'rgba(0, 0, 0, 0.45)';
+/** A select, as read in the page (this file is checked without the DOM's types). */
+type Picker = { selectedOptions: ArrayLike<{ text: string }>; options: ArrayLike<{ text: string }> };
+
+describe.skipIf(!browserInstalled)('colour and gradient layers over a picture in the panel (#2330, #4602)', { timeout: 120_000 }, () => {
   let browser: Browser;
   let bundled: { script: string; styles: string };
   const project = JSON.stringify(studio()).replace(/</g, '\\u003c');
@@ -129,68 +140,99 @@ describe.skipIf(!browserInstalled)('the background image overlay in the panel (#
       });
     });
     await page.goto(`${SITE}/`);
-    await page.getByLabel('Overlay', { exact: true }).waitFor();
+    await page.getByRole('group', { name: 'Background layers', exact: true }).waitFor();
     return { page, errors };
   }
 
-  const overlay = (page: Page) => page.getByLabel('Overlay', { exact: true });
+  /** The top layer's preset picker ("Start from"), and what it names. */
+  const preset = (page: Page) => page.getByLabel('Start from', { exact: true }).first();
+  const presetText = (page: Page) => preset(page).evaluate((el) => (el as unknown as Picker).selectedOptions[0].text);
+  const swatch = (page: Page) => page.getByRole('button', { name: /^Background layers: Color, / });
   const saved = (page: Page) => page.evaluate<BackgroundImageValue[]>('window.__saved');
   const last = async (page: Page) => (await saved(page)).at(-1);
+  /** The colour or gradient the last save put on top. */
+  const topPaint = async (page: Page) => {
+    const top = (await last(page))?.layers[0];
+    return top?.type === 'color' ? top.color : top?.type === 'gradient' ? top.gradient : undefined;
+  };
+  /** The computed background image of the `n`th layer's thumbnail, top first. */
+  const thumb = (page: Page, n: number) =>
+    page.evaluate<string>(
+      `getComputedStyle(document.querySelectorAll('.style-layer')[${n}].querySelector('.style-layer-thumb')).backgroundImage`
+    );
 
-  /** Where the overlay's swatch ends and where the picker's text starts, in CSS pixels; null for no swatch. */
-  const clearance = (page: Page) =>
-    page.evaluate<number | null>(`(() => {
-      const select = [...document.querySelectorAll('.style-media-options select')].at(-1);
-      const swatch = select.parentElement.querySelector('.style-overlay-swatch');
-      if (!swatch) return null;
+  /** Where a layer's thumbnail ends and where its kind picker's text starts, in CSS pixels. */
+  const clearance = (page: Page, n: number) =>
+    page.evaluate<number>(`(() => {
+      const layer = document.querySelectorAll('.style-layer')[${n}];
+      const select = layer.querySelector('select[data-type]');
       const cs = getComputedStyle(select);
-      return select.getBoundingClientRect().left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft) - swatch.getBoundingClientRect().right;
+      return select.getBoundingClientRect().left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft) - layer.querySelector('.style-layer-thumb').getBoundingClientRect().right;
     })()`);
 
-  it('keeps the swatch clear of the picker’s text, for a preset and a custom overlay, and shows none without one', async () => {
-    for (const scrim of ['rgba(0, 0, 0, 0.45)', 'linear-gradient(105deg, rgba(16, 15, 19, 0.92) 0%, rgba(16, 15, 19, 0.52) 100%)']) {
-      const { page, errors } = await open({ assetId: 'a_hero', scrim });
-      expect(
-        await page.evaluate<string>("[...document.querySelectorAll('.style-media-options select')].at(-1).selectedOptions[0].text"),
-        scrim
-      ).toBe(scrim.startsWith('rgba') ? 'Darken' : 'Custom');
-      expect(await clearance(page), scrim).toBeGreaterThanOrEqual(4);
+  it('keeps each thumbnail clear of its kind picker’s text, names a preset or Custom, and shows no overlay fields without one', async () => {
+    for (const paint of [DARKEN, 'linear-gradient(105deg, rgba(16, 15, 19, 0.92) 0%, rgba(16, 15, 19, 0.52) 100%)']) {
+      const { page, errors } = await open({ layers: [paintLayer(paint), HERO] });
+      expect(await presetText(page), paint).toBe(paint === DARKEN ? 'Darken' : 'Custom');
+      // The overlay's thumbnail paints it over a mid tone; only a colour layer has a swatch to pick with.
+      expect(await thumb(page, 0), paint).toContain('linear-gradient(');
+      expect(await swatch(page).count(), paint).toBe(paint === DARKEN ? 1 : 0);
+      expect(await clearance(page, 0), paint).toBeGreaterThanOrEqual(4);
+      expect(await clearance(page, 1), paint).toBeGreaterThanOrEqual(4);
       expect(errors).toEqual([]);
       await page.context().close();
     }
-    const { page } = await open({ assetId: 'a_hero' });
-    expect(await clearance(page)).toBeNull();
+    const { page } = await open({ layers: [HERO] });
+    expect(await page.getByLabel('Start from', { exact: true }).count()).toBe(0);
+    expect(await swatch(page).count()).toBe(0);
+    // The picture alone: nothing painted over it.
+    expect(await thumb(page, 0)).not.toContain('gradient');
+    expect(await clearance(page, 0)).toBeGreaterThanOrEqual(4);
     await page.context().close();
   });
 
   it('offers the fade that follows the page background, painted with the site’s colour in the panel', async () => {
-    const { page, errors } = await open({ assetId: 'a_hero' });
-    await overlay(page).selectOption({ label: 'Fade to the page background' });
-    expect(await last(page)).toEqual({ assetId: 'a_hero', scrim: 'color-mix(in srgb, var(--so-color-background) 75%, transparent)' });
-    // The editor has no site variables: the swatch and the thumbnail paint the site's background colour written out.
+    const { page, errors } = await open({ layers: [HERO] });
+    // A new colour layer goes on top of the picture.
+    await page.getByRole('combobox', { name: 'Add to background layers' }).selectOption('color');
+    await expect.poll(() => last(page)).toEqual({ layers: [{ type: 'color', color: DARKEN }, HERO] });
+    // A colour layer's presets are colours; a gradient's are gradients.
+    const labels = await preset(page).evaluate((el) => Array.from((el as unknown as Picker).options).map((o) => o.text));
+    expect(labels).toContain('Fade to the page background');
+    expect(labels).not.toContain('Darken toward the bottom');
+    await preset(page).selectOption({ label: 'Fade to the page background' });
+    expect(await last(page)).toEqual({
+      layers: [{ type: 'color', color: 'color-mix(in srgb, var(--so-color-background) 75%, transparent)' }, HERO]
+    });
+    // The editor has no site variables: the layer's thumbnail, and the picture's under it, paint the site's background
+    // colour written out, as does the swatch.
     const fade = 'linear-gradient(color(srgb 0.2 0.4 0.6 / 0.75), color(srgb 0.2 0.4 0.6 / 0.75))';
-    expect(await page.evaluate<string>("getComputedStyle(document.querySelector('.style-overlay-swatch')).backgroundImage")).toBe(
-      `${fade}, linear-gradient(rgb(128, 128, 128), rgb(128, 128, 128))`
+    await expect.poll(() => thumb(page, 0)).toBe(`${fade}, linear-gradient(rgb(128, 128, 128), rgb(128, 128, 128))`);
+    expect(await thumb(page, 1)).toMatch(new RegExp(`^${fade.replace(/[()./]/g, '\\$&')}, url\\(`));
+    expect(await swatch(page).getAttribute('aria-label')).toMatch(
+      /^Background layers: Color, color-mix\(in srgb, #336699 75%, transparent\)/
     );
-    expect(
-      await page.evaluate<string>("getComputedStyle(document.querySelector('.style-media .insp-image-thumb'), '::after').backgroundImage")
-    ).toBe(fade);
-    expect(await clearance(page)).toBeGreaterThanOrEqual(4);
+    expect(await clearance(page, 0)).toBeGreaterThanOrEqual(4);
     expect(errors).toEqual([]);
     await page.context().close();
   });
 
-  it('gives a custom overlay a colour swatch whose picker saves what the overlay takes', async () => {
-    const { page, errors } = await open({ assetId: 'a_hero', position: '30% 20%', scrim: 'linear-gradient(#000, #fff)' });
-    const text = page.getByRole('textbox', { name: 'Background image: overlay color or gradient' });
-    expect(await text.inputValue()).toBe('linear-gradient(#000, #fff)');
-    const swatch = page.getByRole('button', { name: /^Background image overlay, / });
-    await swatch.click();
+  it('gives a colour layer a swatch whose picker saves what the layer takes, and refuses the rest', async () => {
+    const picture: BackgroundImageLayer = { ...HERO, position: '30% 20%' };
+    const { page, errors } = await open({ layers: [paintLayer('linear-gradient(#000, #fff)'), picture] });
+    // A gradient layer's swatch opens the Gradient editor, and is named for it, not as a Color swatch.
+    const gradient = page.getByRole('textbox', { name: 'Background layers: Gradient: gradient' });
+    expect(await gradient.inputValue()).toBe('linear-gradient(#000, #fff)');
+    expect(await swatch(page).count()).toBe(0);
+    // Made a colour, it starts as Darken, and the picture under it stays as it was.
+    await page.getByRole('combobox', { name: 'Background layers: Gradient: kind' }).selectOption('color');
+    await expect.poll(() => last(page)).toEqual({ layers: [{ type: 'color', color: DARKEN }, picture] });
+    const text = page.getByRole('textbox', { name: 'Background layers: Color: color' });
+    expect(await text.inputValue()).toBe(DARKEN);
+    await swatch(page).click();
     const picker = page.getByRole('dialog');
     await picker.waitFor();
-    // A gradient opens the picker in Gradient mode (#4520): its colours are copied from Color mode.
-    await picker.getByRole('radio', { name: 'Color', exact: true }).click();
-    // A site colour copied into the overlay: the very one clicked.
+    // A site colour copied into the layer: the very one clicked.
     const background = picker
       .getByRole('toolbar', { name: 'Copy a site color' })
       .getByRole('button')
@@ -201,40 +243,49 @@ describe.skipIf(!browserInstalled)('the background image overlay in the panel (#
     const copied = (await background.textContent())!.replace(/^[^,]*, /, '');
     expect(copied).toBe('#336699');
     await background.click();
-    await expect.poll(async () => (await last(page))?.scrim).toBe('#336699');
-    expect(await last(page)).toMatchObject({ assetId: 'a_hero', position: '30% 20%' });
-    // The picker's own field takes what the overlay takes, and refuses the rest.
-    const field = picker.getByRole('textbox', { name: 'Background image overlay value' });
+    await expect.poll(() => topPaint(page)).toBe('#336699');
+    expect((await last(page))?.layers).toEqual([{ type: 'color', color: '#336699' }, picture]);
+    // The picker's own field takes what the layer takes, and refuses the rest.
+    const field = picker.getByRole('textbox', { name: 'Background layers: Color value' });
     await field.fill('oklch(0.2 0.02 260 / 0.6)');
     await field.press('Enter');
-    await expect.poll(async () => (await last(page))?.scrim).toBe('oklch(0.2 0.02 260 / 0.6)');
+    await expect.poll(() => topPaint(page)).toBe('oklch(0.2 0.02 260 / 0.6)');
     const count = (await saved(page)).length;
     await field.fill('var(--so-space-lg)');
     await field.press('Enter');
-    await picker.getByRole('alert').filter({ hasText: 'An overlay is a color' }).waitFor();
+    await picker.getByRole('alert').filter({ hasText: 'A color layer is one color' }).waitFor();
     expect((await saved(page)).length).toBe(count);
     await field.press('Escape');
     await page.keyboard.press('Escape');
     // Typed in the panel: a translucent mix of a site colour, the issue's own example.
     await text.fill('color-mix(in srgb, var(--so-color-background) 80%, transparent)');
     await text.press('Enter');
-    await expect.poll(async () => (await last(page))?.scrim).toBe('color-mix(in srgb, var(--so-color-background) 80%, transparent)');
+    await expect.poll(() => topPaint(page)).toBe('color-mix(in srgb, var(--so-color-background) 80%, transparent)');
     // The picker's field shows it as written, so an edit there keeps following the site colour.
-    await swatch.click();
+    await swatch(page).click();
     await picker.waitFor();
     expect(await field.inputValue()).toBe('color-mix(in srgb, var(--so-color-background) 80%, transparent)');
     await field.fill('color-mix(in srgb, var(--so-color-background) 60%, transparent)');
     await field.press('Enter');
-    await expect.poll(async () => (await last(page))?.scrim).toBe('color-mix(in srgb, var(--so-color-background) 60%, transparent)');
+    await expect.poll(() => topPaint(page)).toBe('color-mix(in srgb, var(--so-color-background) 60%, transparent)');
+    await field.press('Escape');
+    await page.keyboard.press('Escape');
+    // A colour layer refuses a gradient typed in the panel: the text stays with the reason, and nothing is saved.
+    const before = (await saved(page)).length;
+    await text.fill('linear-gradient(#000, #fff)');
+    await text.press('Enter');
+    await page.getByRole('alert').filter({ hasText: 'A color layer is one color' }).waitFor();
+    expect(await page.getByRole('alert').textContent()).toContain('Not saved.');
+    expect((await saved(page)).length).toBe(before);
     expect(errors).toEqual([]);
     await page.context().close();
   });
 
-  it('keeps the picker open from Custom… through a pick whose save is still on its way', async () => {
-    const { page, errors } = await open({ assetId: 'a_hero', scrim: 'rgba(0, 0, 0, 0.45)' });
+  it('keeps the picker open through a pick whose save is still on its way, the preset following what lands', async () => {
+    const { page, errors } = await open({ layers: [paintLayer(DARKEN), HERO] });
     await page.evaluate('window.__delay = 400');
-    await overlay(page).selectOption('custom');
-    await page.getByRole('button', { name: /^Background image overlay, / }).click();
+    expect(await presetText(page)).toBe('Darken');
+    await swatch(page).click();
     const picker = page.getByRole('dialog');
     await picker.waitFor();
     await picker
@@ -244,28 +295,25 @@ describe.skipIf(!browserInstalled)('the background image overlay in the panel (#
       .first()
       .click();
     // The save is on its way and the Darken preset still stands: the picker stays, so a drag would carry on.
-    expect((await saved(page)).at(-1)?.scrim).toBe('#336699');
+    expect(await topPaint(page)).toBe('#336699');
     expect(await picker.isVisible()).toBe(true);
-    await expect
-      .poll(() => page.evaluate<string>("[...document.querySelectorAll('.style-media-options select')].at(-1).selectedOptions[0].text"))
-      .toBe('Custom');
+    await expect.poll(() => presetText(page)).toBe('Custom');
     expect(await picker.isVisible()).toBe(true);
-    // A colour a preset also has (Darken strongly) still lands as Custom while the picker is open.
-    const field = picker.getByRole('textbox', { name: 'Background image overlay value' });
+    // A colour a preset also has (Darken strongly) lands as that preset, the picker still open.
+    const field = picker.getByRole('textbox', { name: 'Background layers: Color value' });
     await field.fill('rgba(0, 0, 0, 0.65)');
     await field.press('Enter');
-    await expect.poll(async () => (await last(page))?.scrim).toBe('rgba(0, 0, 0, 0.65)');
+    await expect.poll(() => topPaint(page)).toBe('rgba(0, 0, 0, 0.65)');
     await page.waitForTimeout(600);
     expect(await picker.isVisible()).toBe(true);
-    expect(
-      await page.evaluate<string>("[...document.querySelectorAll('.style-media-options select')].at(-1).selectedOptions[0].text")
-    ).toBe('Custom');
-    // Choosing in the picker ends it: a preset is named again.
+    expect(await presetText(page)).toBe('Darken strongly');
+    // Choosing a preset in the panel sets the layer to it, its field and swatch following.
     await page.keyboard.press('Escape');
-    await overlay(page).selectOption({ label: 'Darken' });
-    await expect.poll(async () => (await last(page))?.scrim).toBe('rgba(0, 0, 0, 0.45)');
+    await preset(page).selectOption({ label: 'Darken' });
+    await expect.poll(() => topPaint(page)).toBe(DARKEN);
     await page.waitForTimeout(600);
-    expect(await page.getByRole('textbox', { name: 'Background image: overlay color or gradient' }).count()).toBe(0);
+    expect(await page.getByRole('textbox', { name: 'Background layers: Color: color' }).inputValue()).toBe(DARKEN);
+    expect(await swatch(page).getAttribute('aria-label')).toMatch(/^Background layers: Color, rgba\(0, 0, 0, 0\.45\)/);
     expect(errors).toEqual([]);
     await page.context().close();
   });

@@ -192,7 +192,16 @@ function project(): ProjectState {
     kind: 'element',
     tag: 'div',
     children: [],
-    styles: { base: { backgroundImage: { assetId: 'a_photo', position: '25% 40%', scrim: 'rgba(0, 0, 0, 0.5)' } } }
+    styles: {
+      base: {
+        backgroundImage: {
+          layers: [
+            { type: 'color', color: 'rgba(0, 0, 0, 0.5)' },
+            { type: 'image', assetId: 'a_photo', position: '25% 40%' }
+          ]
+        }
+      }
+    }
   } as GraphNode);
   add({
     id: 'n_card',
@@ -228,7 +237,7 @@ function project(): ProjectState {
     kind: 'element',
     tag: 'div',
     children: [],
-    styles: { base: { backgroundImage: { assetId: 'a_photo' } } }
+    styles: { base: { backgroundImage: { layers: [{ type: 'image', assetId: 'a_photo' }] } } }
   } as GraphNode);
   add({
     id: 'n_fixed_part',
@@ -284,7 +293,12 @@ describe('cropping and turning a picture moves its focus', () => {
       tablet: { objectPosition: '100% 100%' }
     });
     // A background's own position, the rest of its value as it was.
-    expect(bg(edited)).toEqual({ assetId: 'a_photo', position: '85% 80%', scrim: 'rgba(0, 0, 0, 0.5)' });
+    expect(bg(edited)).toEqual({
+      layers: [
+        { type: 'color', color: 'rgba(0, 0, 0, 0.5)' },
+        { type: 'image', assetId: 'a_photo', position: '85% 80%' }
+      ]
+    });
     // A placement's part showing the picture its placement chose; another placement's picture is not this one.
     expect(node(edited, 'n_card').overrides).toEqual({ media: { base: { objectPosition: '85% 80%' } } });
     expect(node(edited, 'n_card_other').overrides).toEqual({ media: { base: { objectPosition: '25% 40%' } } });
@@ -311,12 +325,17 @@ describe('cropping and turning a picture moves its focus', () => {
       chosen: { base: { objectPosition: '25% 40%' } }
     });
     // A background with no focus of its own keeps none.
-    expect(bg(edited, 'n_bg_centred')).toEqual({ assetId: 'a_photo' });
+    expect(bg(edited, 'n_bg_centred')).toEqual({ layers: [{ type: 'image', assetId: 'a_photo' }] });
 
     const back = applyOperations(edited, [editOp(null)]).state;
     expect(back.components.d_fixed.variantAxes!.look.options.framed.styles!.pic).toEqual({ base: { objectPosition: '25% 40%' } });
     expect(node(back, 'n_fixed').styles!.base).toEqual({ objectPosition: '25% 40%' });
-    expect(bg(back)).toEqual({ assetId: 'a_photo', position: '25% 40%', scrim: 'rgba(0, 0, 0, 0.5)' });
+    expect(bg(back)).toEqual({
+      layers: [
+        { type: 'color', color: 'rgba(0, 0, 0, 0.5)' },
+        { type: 'image', assetId: 'a_photo', position: '25% 40%' }
+      ]
+    });
     expect(node(back, 'n_card').overrides).toEqual({ media: { base: { objectPosition: '25% 40%' } } });
     expect(node(back, 'n_grid').itemOverrides!.tile.items.i1).toEqual({ base: { objectPosition: '25% 40%' } });
   });
@@ -335,11 +354,21 @@ describe('cropping and turning a picture moves its focus', () => {
 
   it('keeps a background moved onto the centre there, so it moves back when the picture is shown as it was', () => {
     const s = project();
-    (bg(s) as { position: string }).position = '25% 50%';
+    (bg(s) as { layers: Array<{ position?: string }> }).layers[1].position = '25% 50%';
     const cropped = applyOperations(s, [editOp({ rotate: 0, crop: { x: 0, y: 0, width: 200, height: 300 } })]).state;
-    expect(bg(cropped)).toEqual({ assetId: 'a_photo', position: '50% 50%', scrim: 'rgba(0, 0, 0, 0.5)' });
+    expect(bg(cropped)).toEqual({
+      layers: [
+        { type: 'color', color: 'rgba(0, 0, 0, 0.5)' },
+        { type: 'image', assetId: 'a_photo', position: '50% 50%' }
+      ]
+    });
     const back = applyOperations(cropped, [editOp(null)]).state;
-    expect(bg(back)).toEqual({ assetId: 'a_photo', position: '25% 50%', scrim: 'rgba(0, 0, 0, 0.5)' });
+    expect(bg(back)).toEqual({
+      layers: [
+        { type: 'color', color: 'rgba(0, 0, 0, 0.5)' },
+        { type: 'image', assetId: 'a_photo', position: '25% 50%' }
+      ]
+    });
   });
   it('moves a list’s rule for every item when the items without a picture show none, and each item’s rule with its own picture', () => {
     const s = project();

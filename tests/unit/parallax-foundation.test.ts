@@ -91,7 +91,12 @@ function twice(c: Case) {
               partId: c.part,
               scope: 'base',
               property: 'backgroundImage',
-              value: { assetId: 'a_hero', scrim: 'rgba(0, 0, 0, 0.6)' }
+              value: {
+                layers: [
+                  { type: 'color', color: 'rgba(0, 0, 0, 0.6)' },
+                  { type: 'image', assetId: 'a_hero' }
+                ]
+              }
             }
           ]);
   return { s, one, other, def: s.components[one.definitionId] };
@@ -136,7 +141,8 @@ describe.each(CASES)("Foundation's $componentId", (c) => {
     expect(framed(body)).toEqual({ boxes: [], images: [], layers: 0 });
     // The picture is still there: the image in the page, a background in the part's own rule.
     if (c.frame === 'image') expect(body).toContain('harbour.jpg');
-    else expect(files.get(`${STYLES_DIR}/site.css`)).toContain('--so-bg-image: var(--so-bg-scrim), url("/assets/harbour.jpg") !important');
+    else
+      expect(files.get(`${STYLES_DIR}/site.css`)).toContain('--so-bg-image: var(--so-bg-paint-0), url("/assets/harbour.jpg") !important');
   });
 
   it('frames the picture of the one placement that turns Parallax on, in CSS alone, and keeps the page plain HTML', async () => {
@@ -157,7 +163,7 @@ describe.each(CASES)("Foundation's $componentId", (c) => {
     if (c.frame === 'box') {
       expect(rule).toMatch(/--so-bg-image: var\(--so-px-hide, /);
       expect(rule).toMatch(/--so-px-image: url\("\/assets\/harbour\.jpg"\)/);
-      expect(rule).toContain('--so-px-scrim: var(--so-bg-scrim)');
+      expect(rule).toContain('--so-px-scrim: var(--so-bg-paint-0)');
     } else expect(rule).not.toContain('--so-px-image');
     expect(css).not.toContain(overrideClass(other.id, c.part) + ' {\n\t--so-px');
     const body = await route(s, files);
@@ -267,7 +273,7 @@ describe("Foundation's centred hero inside a design", () => {
   });
 
   it('moves the photograph a placement of the design puts in place of the design’s own, never painting it still beneath', async () => {
-    const { s: base, placed } = wrapped({ backgroundImage: { assetId: 'a_hero' }, parallax: 'standard' });
+    const { s: base, placed } = wrapped({ backgroundImage: { layers: [{ type: 'image', assetId: 'a_hero' }] }, parallax: 'standard' });
     const s = apply(base, [
       {
         type: 'node.setStyle',
@@ -276,7 +282,7 @@ describe("Foundation's centred hero inside a design", () => {
         partId: 'root',
         scope: 'base',
         property: 'backgroundImage',
-        value: { assetId: 'a_other' }
+        value: { layers: [{ type: 'image', assetId: 'a_other' }] }
       }
     ]);
     const css = allCss(generateProject(s));
@@ -287,7 +293,7 @@ describe("Foundation's centred hero inside a design", () => {
   });
 
   it('does the same through a design made around that design', () => {
-    const { s: base, placed } = wrapped({ backgroundImage: { assetId: 'a_hero' }, parallax: 'standard' });
+    const { s: base, placed } = wrapped({ backgroundImage: { layers: [{ type: 'image', assetId: 'a_hero' }] }, parallax: 'standard' });
     const made = applyOperations(base, [
       { type: 'component.createFromNode', owner: pageOwner(base), nodeId: placed.id, name: 'Outer hero' } as EditOperation
     ]);
@@ -303,7 +309,7 @@ describe("Foundation's centred hero inside a design", () => {
         partId: 'root',
         scope: 'base',
         property: 'backgroundImage',
-        value: { assetId: 'a_other' }
+        value: { layers: [{ type: 'image', assetId: 'a_other' }] }
       }
     ]);
     const css = allCss(generateProject(s));
@@ -312,7 +318,7 @@ describe("Foundation's centred hero inside a design", () => {
   });
 
   it('refuses Parallax in a look on the hero a design places, which its code would never be told of', () => {
-    const { s, design, nested } = wrapped({ backgroundImage: { assetId: 'a_hero' } });
+    const { s, design, nested } = wrapped({ backgroundImage: { layers: [{ type: 'image', assetId: 'a_hero' }] } });
     const withLook = apply(s, [{ type: 'component.setVariant', definitionId: design.id, axis: 'style', variant: 'dark', label: 'Dark' }]);
     const look = {
       type: 'node.setStyle',
@@ -331,20 +337,24 @@ describe("Foundation's centred hero inside a design", () => {
   });
 
   it('moves a placement’s photograph through code converted from the design, as through the design', () => {
-    const { s: base, design, placed } = wrapped({ backgroundImage: { assetId: 'a_hero' }, parallax: 'standard' });
+    const {
+      s: base,
+      design,
+      placed
+    } = wrapped({ backgroundImage: { layers: [{ type: 'image', assetId: 'a_hero' }] }, parallax: 'standard' });
     // The design's file, edited outside the app and made code (generatedFrom): its placements now place the code.
     const s = structuredClone(base);
     convertEditedDesign(s, design.id, '<script>let { so_o = undefined } = $props();</script><div class={so_o?.root}></div>');
     const moved = s.pages[s.site.homePageId].nodes[placed.id] as InstanceNode;
     expect(s.components[moved.definitionId].generatedFrom).toBe(design.id);
-    moved.overrides = { ...moved.overrides, root: { base: { backgroundImage: { assetId: 'a_other' } } } };
+    moved.overrides = { ...moved.overrides, root: { base: { backgroundImage: { layers: [{ type: 'image', assetId: 'a_other' }] } } } };
     const css = allCss(generateProject(s));
     expect(css).not.toMatch(/--so-bg-image: url\("\/assets\/field\.jpg"\)/);
     expect(css).toMatch(/--so-px-image: url\("\/assets\/field\.jpg"\)/);
   });
 
   it('leaves a design’s photograph still where the hero it places has no Parallax of its own', () => {
-    const { s: base, placed } = wrapped({ backgroundImage: { assetId: 'a_hero' } });
+    const { s: base, placed } = wrapped({ backgroundImage: { layers: [{ type: 'image', assetId: 'a_hero' }] } });
     const s = apply(base, [
       {
         type: 'node.setStyle',
@@ -353,7 +363,7 @@ describe("Foundation's centred hero inside a design", () => {
         partId: 'root',
         scope: 'base',
         property: 'backgroundImage',
-        value: { assetId: 'a_other' }
+        value: { layers: [{ type: 'image', assetId: 'a_other' }] }
       }
     ]);
     const files = generateProject(s);
@@ -400,7 +410,7 @@ describe('a design made from a design whose own photo box drifts', () => {
       kind: 'element',
       tag: 'section',
       children: [],
-      styles: { base: { minHeight: '480px', backgroundImage: { assetId: 'a_hero' }, parallax: 'subtle' } }
+      styles: { base: { minHeight: '480px', backgroundImage: { layers: [{ type: 'image', assetId: 'a_hero' }] }, parallax: 'subtle' } }
     } as unknown as InstanceNode;
     page.rootIds = ['n_band'];
     const first = applyOperations(s, [

@@ -63,7 +63,12 @@ function site(): ProjectState {
       base: {
         minHeight: '480px',
         overflow: 'hidden',
-        backgroundImage: { assetId: 'a_hero', position: '50% 40%', scrim: 'rgba(0, 0, 0, 0.7)' },
+        backgroundImage: {
+          layers: [
+            { type: 'color', color: 'rgba(0, 0, 0, 0.7)' },
+            { type: 'image', assetId: 'a_hero', position: '50% 40%' }
+          ]
+        },
         parallax: 'subtle'
       }
     }

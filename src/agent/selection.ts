@@ -127,7 +127,7 @@ const STYLE_DESCRIPTION_HEAD =
   STATE_STYLE_WORDS +
   '); ';
 const STYLE_DESCRIPTION_TAIL =
-  'set transition on the resting style to animate the change; null values clear the state\'s value. For a see-through surface, give color or background a color token with alpha, {"token":"color.surface","alpha":0.7} for 70%; add backdropBlur such as "12px" for frosted glass, "0" for none. filter takes {"layers":[...]}; a state\'s list replaces the resting one. clipPath masks an image or box to a shape in percentages, such as "circle(closest-side at 50% 50%)". An outline (a focus ring) needs outlineStyle. For a cropped image, objectPosition takes the focal point as "X% Y%" across and down, each 0 to 100 with at most one decimal, such as "50% 20%". For pictures, gradients and colors behind the content of a container or section, backgroundImage takes {"layers":[...]}, the top layer first: an image layer names a library image\'s "assetId"; put a color or gradient layer over a picture whenever text sits on top. backgroundClip "text" with a gradient background makes a gradient headline. Motion: translateX and translateY take a length such as "-4px", scale a factor such as 1.03, rotate degrees such as -2, transformOrigin "center" or an edge or corner such as "top left", transition a preset (' +
+  'set transition on the resting style to animate the change; null values clear the state\'s value. For a see-through surface, give color or background a color token with alpha, {"token":"color.surface","alpha":0.7} for 70%; add backdropBlur such as "12px" for frosted glass, "0" for none. filter takes {"layers":[...]}; a state\'s list replaces the resting one. clipPath masks an image or box to a shape in percentages, such as "circle(closest-side at 50% 50%)". An outline (a focus ring) needs outlineStyle. For a cropped image, objectPosition takes the focal point as "X% Y%" across and down, each 0 to 100 with at most one decimal, such as "50% 20%". For pictures, gradients and colors behind the content of a container or section, backgroundImage takes {"layers":[...]}, top first, each an image ("assetId"), gradient or color; put a color or gradient over a picture whenever text sits on top. backgroundClip "text" over a gradient makes a gradient headline. Motion: translateX and translateY take a length such as "-4px", scale a factor such as 1.03, rotate degrees such as -2, transformOrigin "center" or an edge or corner such as "top left", transition a preset (' +
   styleOptionWords('transition', ', ') +
   '), transitionDuration milliseconds such as 200 and transitionEasing ' +
   styleOptionWords('transitionEasing') +
@@ -329,7 +329,7 @@ export const STYLE_VALUE: JsonSchema = {
           type: 'array',
           maxItems: Math.max(MAX_FILTER_LAYERS, MAX_BACKGROUND_LAYERS),
           description:
-            'filter: each {kind, amount}; amount: blur a length, hue-rotate degrees, else 1=100%; drop-shadow: x, y, blur, color. backgroundImage: the top layer first, each {type} with its fields.',
+            'filter: {kind, amount}; amount: blur a length, hue-rotate degrees, else 1=100%; drop-shadow: x, y, blur, color. backgroundImage: {type, ...}, top first.',
           items: {
             type: 'object',
             properties: {
@@ -339,29 +339,15 @@ export const STYLE_VALUE: JsonSchema = {
               y: { type: 'string' },
               blur: { type: 'string' },
               hidden: { type: 'boolean' },
-              type: { type: 'string', enum: [...LAYER_TYPES], description: 'backgroundImage: image, gradient or color.' },
-              assetId: { type: 'string', description: 'image: the ID of a library image (search_assets finds one).' },
-              gradient: { type: 'string', description: 'gradient: one linear-gradient() or radial-gradient().' },
-              color: { type: 'string', description: "A color, or a site color's var(--so-color-...)." },
-              size: {
-                type: 'string',
-                enum: [...BACKGROUND_SIZES],
-                description:
-                  'image: cover (the default) fills the box and crops; contain shows it whole; tile keeps its own size, for a pattern.'
-              },
-              tileSize: {
-                type: 'integer',
-                minimum: TILE_SIZE.min,
-                maximum: TILE_SIZE.max,
-                description: "image, tile only: one tile's width in CSS pixels."
-              },
-              position: { type: 'string', description: 'image: the focus kept in view when cropped, "X% Y%", such as "50% 30%".' },
-              repeat: {
-                type: 'string',
-                enum: [...BACKGROUND_REPEATS],
-                description: "image: a tile repeats and any other doesn't unless set."
-              },
-              attachment: { type: 'string', enum: [...BACKGROUND_ATTACHMENTS], description: 'image: fixed stays put as the page scrolls.' },
+              type: { type: 'string', enum: [...LAYER_TYPES] },
+              assetId: { type: 'string', description: 'A library image (search_assets).' },
+              gradient: { type: 'string', description: 'One linear- or radial-gradient().' },
+              color: { type: 'string' },
+              size: { type: 'string', enum: [...BACKGROUND_SIZES], description: 'cover (default) crops to fill; tile repeats.' },
+              tileSize: { type: 'integer', minimum: TILE_SIZE.min, maximum: TILE_SIZE.max, description: 'Tile width, px.' },
+              position: { type: 'string', description: 'Focus "X% Y%".' },
+              repeat: { type: 'string', enum: [...BACKGROUND_REPEATS] },
+              attachment: { type: 'string', enum: [...BACKGROUND_ATTACHMENTS] },
               origin: { type: 'string', enum: [...BACKGROUND_BOXES] },
               clip: { type: 'string', enum: [...BACKGROUND_BOXES] }
             },
