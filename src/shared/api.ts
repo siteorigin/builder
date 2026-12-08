@@ -2,6 +2,7 @@ import type { EditorLanguage, EditorLocale } from './i18n/locales';
 import type { EditorLanguageState } from './i18n/follow';
 import type { ChatScreenshot, FrameKeepRequest, ScreenshotCaptureRequest, ScreenshotRect } from './chat-screenshots';
 import type { CommentPinsState, SentCommentPin } from './comment-pins';
+import type { ConversationOrganization } from './conversation-organization';
 import type { DeepLinkAnswer, DeepLinkOutcome, DeepLinkPrompt } from './deep-link';
 import type { AiRouting, FrontierProvider } from './ai-routing';
 import type { PaletteScheme } from './color-scheme';
@@ -4991,7 +4992,13 @@ export interface BuilderApi {
     localModels(): Promise<{ ok: boolean; models: string[]; message?: string; server?: string }>;
     /** The context size the saved local server reports for a model, or null. `server`: the saved address asked. */
     localContext(model: string): Promise<{ server: string; reportedWindow: number | null }>;
-    conversations(): Promise<{ active: Conversation; list: ConversationSummary[] }>;
+    /** The open conversation, every saved one newest first, and how the author organized them (#4546). */
+    conversations(): Promise<{
+      active: Conversation;
+      list: ConversationSummary[];
+      organization: ConversationOrganization;
+      revision: number;
+    }>;
     newConversation(): Promise<Conversation>;
     openConversation(id: string): Promise<Conversation>;
     /**
@@ -5004,6 +5011,16 @@ export interface BuilderApi {
      * main refuses any other. Resolves with its new title.
      */
     renameConversation(id: string, title: string, workspaceKey: string): Promise<{ id: string; title: string }>;
+    /**
+     * Save how the author organized the conversations (#4546): sections, order, pins and archive, whole. `revision` is
+     * the one `conversations()` (or the last save) gave: main refuses an organization made from an older list, as it
+     * does one from another opening than `workspaceKey`. Resolves with the organization as saved and its revision.
+     */
+    organizeConversations(
+      organization: ConversationOrganization,
+      revision: number,
+      workspaceKey: string
+    ): Promise<{ organization: ConversationOrganization; revision: number }>;
     /** Delete one stored conversation; the open one is replaced by a new conversation. Resolves with the open one. */
     deleteConversation(id: string, workspaceKey: string): Promise<Conversation>;
     /** `workspaceKey` is the opening of the project the user confirmed this in; main refuses any other. */

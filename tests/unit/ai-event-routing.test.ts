@@ -579,6 +579,36 @@ describe('a background run reaches only its own thread (#1124)', () => {
   });
 });
 
+describe('a request that ends in another thread leaves it unread (#4546)', () => {
+  const at = '2026-12-08T09:00:00.000Z';
+  const thread = (id: string): Conversation => ({ id, title: id, createdAt: at, messages: [] });
+  const unread = () => (store.getState() as ChatState & { chatUnread: Record<string, true> }).chatUnread;
+  const end = (runId: string, conversationId: string, status: RunStatus) => {
+    store.applyAiEvent({ runId, conversationId, kind: 'status', status: 'running', mode: 'edit' });
+    store.applyAiEvent({ runId, conversationId, kind: 'status', status, mode: 'edit' });
+  };
+
+  it('marks a thread whose request ended off screen, and not the one on screen, a stopped one or a detached one', () => {
+    store.setState({
+      conversation: thread('c_here'),
+      runStatus: null,
+      activeRunId: null,
+      runConversationId: null,
+      chatUnread: {}
+    } as Partial<ChatState>);
+    end('r_unread1', 'c_away', 'completed');
+    expect(unread()).toEqual({ c_away: true });
+    end('r_unread2', 'c_failed', 'failed');
+    end('r_unread3', 'c_here', 'completed');
+    end('r_unread4', 'c_stopped', 'cancelled');
+    end('r_unread5', '', 'completed');
+    expect(unread()).toEqual({ c_away: true, c_failed: true });
+    // Shown, it is read.
+    store.setState({ conversation: thread('c_away') });
+    expect(unread()).toEqual({ c_failed: true });
+  });
+});
+
 describe('a reloaded window shows the conversation by its ID, with the request running in it (#1123)', () => {
   const w = () => (globalThis as unknown as { window: { builder: Record<string, unknown> } }).window;
   afterEach(() => {

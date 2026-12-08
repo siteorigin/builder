@@ -1,9 +1,48 @@
 import './Conversations.css';
 import { withAttachedCopy } from '../lib/chatCopiedComponent';
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { CircleAlert, MessagesSquare, Pencil, Search, SearchX, Trash2 } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowDown,
+  ArrowUp,
+  ChevronRight,
+  CircleAlert,
+  FolderPlus,
+  MessagesSquare,
+  Pencil,
+  Pin,
+  PinOff,
+  Search,
+  SearchX,
+  Trash2
+} from 'lucide-react';
 import type { Conversation, ConversationSummary } from '@shared/api';
-import { cleanTitle, matchConversation, TITLE_MAX, type ConversationMatch } from '@shared/conversations';
+import { cleanTitle, TITLE_MAX } from '@shared/conversations';
+import {
+  addSection,
+  arrange,
+  cleanSectionName,
+  collapseSection,
+  cycleFrom,
+  narrowing,
+  placeConversation,
+  pruneOrganization,
+  removeSection,
+  renameSection,
+  SECTION_NAME_MAX,
+  SECTIONS_MAX,
+  stepConversation,
+  stepSection,
+  visibleIds,
+  withArchived,
+  withPinned,
+  type ArrangedGroup,
+  type ArrangedRow,
+  type ConversationOrganization,
+  UNSECTIONED
+} from '@shared/conversation-organization';
+import { newId } from '@shared/ids';
 import { api, confirmDialog, errorText, getState, setState, toast, useStore } from '../store';
 import { Modal, Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
@@ -22,18 +61,35 @@ import { retargetDrops } from '../lib/chat-drop';
 import { activityPhrase, cutFromRequest, matchExcerpt, runLabel } from '../lib/conversations';
 import { isImeComposing } from '../lib/ime';
 import { plural } from '../lib/storage';
-import { clock, dayKey, dayName, fullWhen } from '../lib/when';
+import { fullWhen } from '../lib/when';
 import { HistoryNote } from './SavedVersions';
 import { BlockedNote, BlockedStatus, aiRunning } from '../components/BlockedNote';
 
-/** A conversation as a row shows it: the request that explains it best, and a search's match. */
-interface Row {
-  c: ConversationSummary;
-  match: ConversationMatch | null;
+/** The conversations as main lists them, how the author organized them, and the revision that organization was read at. */
+export interface ConversationListing {
+  list: ConversationSummary[];
+  organization: ConversationOrganization;
+  revision: number;
 }
 
-/** A row's actions, in the order Left and Right move through them. */
-type Col = 'open' | 'rename' | 'delete';
+/**
+ * A row's actions, in the order Left and Right move through them: a conversation's, or a section heading's.
+ */
+type Col = 'open' | 'pin' | 'archive' | 'rename' | 'delete' | 'fold' | 'rename-section' | 'section-up' | 'section-down' | 'remove-section';
+
+/**
+ * Saves of the organization, one after another, across every opening of the manager: one closed with a save still
+ * under way saves it, and the next is read once it has (afterOrganizing), so it never starts from an older revision.
+ */
+let organizing: Promise<void> = Promise.resolve();
+/** Settles once every save of the organization already asked for has. */
+export const afterOrganizing = (): Promise<void> => organizing;
+
+/** Where a dragged conversation would land: in group `group` (null: no section), before conversation `before` (null: at its end). */
+interface Drop {
+  group: string | null;
+  before: string | null;
+}
 
 const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
 
@@ -52,34 +108,54 @@ const startName = (c: ConversationSummary) => (cutFromRequest(c) ? c.title.slice
 const missingFile = (message: string) => /ENOENT|no such file/i.test(message);
 
 /**
- * Earlier conversations, managed (issue 235): find one by its name or by anything asked in it, open it, name it, or
- * delete just that one. The site and its undo history never change here, and Clear history stays in the menu.
- * `opening` is the opening of the project the list was read from: every change is made in that one or not at all.
+ * Earlier conversations, managed (issue 235, #4546): find one by its name or by anything asked in it, open it, name it,
+ * pin it, archive it, sort it into sections, or delete just that one. The site and its undo history never change here,
+ * and Clear history stays in the menu. `opening` is the opening of the project the list was read from: every change is
+ * made in that one or not at all.
  *
- * Newest first, under the day each was last added to, as History lists its changes. The list is one Tab stop: the
- * arrow keys move between rows (Up and Down, keeping the action) and along a row's actions (Left and Right).
+ * Each section in the author's order, then the conversations in no section; pinned ones lead each group. The list is
+ * one Tab stop: the arrow keys move between rows (Up and Down, keeping the action) and along a row's actions (Left and
+ * Right); Alt+Up and Alt+Down move a conversation or a section; Ctrl+Tab and Ctrl+Shift+Tab open the next or previous
+ * conversation listed, the manager staying open.
  */
 export function ConversationsModal({
-  list,
+  listing,
   opening,
   onOpened,
+  onSwitched,
   onClose
 }: {
-  list: ConversationSummary[];
+  listing: ConversationListing;
   opening: string;
   onOpened: (c: Conversation) => void;
+  /** A conversation opened with Ctrl+Tab: shown behind the manager, which stays open. */
+  onSwitched: (c: Conversation) => void;
   onClose: () => void;
 }) {
-  const [items, setItems] = useState(list);
+  const [items, setItems] = useState(listing.list);
+  const [org, setOrg] = useState(listing.organization);
+  const revision = useRef(listing.revision);
   const [query, setQuery] = useState('');
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [pinnedOnly, setPinnedOnly] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  // The conversations unread when Unread was turned on: one read since stays listed until the filter changes.
+  const [unreadKept, setUnreadKept] = useState<string[]>([]);
   // The conversation being renamed, the name typed so far, and the name it started from.
   const [renaming, setRenaming] = useState<{ id: string; text: string; from: string } | null>(null);
+  // The section being named: an existing one, or (null) a new one.
+  const [naming, setNaming] = useState<{ id: string | null; text: string } | null>(null);
   // The row and action under way: the manager waits for it, and stays open until it has answered.
   const [busy, setBusy] = useState<{ id: string; what: 'open' | 'rename' | 'delete' } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // The list's one Tab stop: a row and one of its actions.
+  // What the last move did, said to a screen reader.
+  const [moved, setMoved] = useState('');
+  // The list's one Tab stop: a row (a conversation, or a section's heading) and one of its actions.
   const [stop, setStop] = useState<{ id: string; col: Col } | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [drop, setDrop] = useState<Drop | null>(null);
   const openId = useStore((s) => s.conversation?.id);
+  const unread = useStore((s) => s.chatUnread);
   const readOnly = useStore((s) => s.snapshot?.readOnly?.reason ?? null);
   const runStatus = useStore((s) => s.runStatus);
   const running = !!runStatus;
@@ -87,8 +163,10 @@ export function ConversationsModal({
   const ai = runStatus === 'awaiting-input' ? 'the AI is waiting for your answer.' : 'the AI is working.';
   // Why an action can't be taken now, each said once above the list. Open never waits: a request goes on in its own
   // conversation while another is read (#1125). Renaming and deleting wait for the AI (a request saves its thread when
-  // it ends) and for a project that is read-only here.
+  // it ends) and for a project that is read-only here. Pinning, archiving and sorting never touch a conversation's own
+  // file, so only a read-only project holds them.
   const editBlocked = readOnly ? 'this project is read-only here.' : running ? ai : null;
+  const orgBlocked = readOnly ? 'this project is read-only here.' : null;
   // Said only when it is the AI that holds them: a read-only project holds them anyway.
   const aiHolds = running && !readOnly;
   const listRef = useRef<HTMLDivElement>(null);
@@ -97,6 +175,7 @@ export function ConversationsModal({
   const readOnlyNote = `${ids}-read-only`;
   const runningNote = `${ids}-running`;
   const stillOpen = () => getState().snapshot?.workspaceKey === opening;
+  const alt = api.platform === 'darwin' ? 'Option' : 'Alt';
 
   // Opened from a menu, the menu holds on to focus until it has gone: the search field takes it then.
   useEffect(() => {
@@ -107,45 +186,116 @@ export function ConversationsModal({
     return () => clearTimeout(t);
   }, []);
 
-  // The open conversation is in sight from the start, however long ago it was last added to.
+  // The open conversation is in sight from the start, wherever it is listed.
   useEffect(() => {
     const t = requestAnimationFrame(() => listRef.current?.querySelector('li[aria-current="true"]')?.scrollIntoView({ block: 'nearest' }));
     return () => cancelAnimationFrame(t);
   }, []);
 
-  const searching = !!query.trim();
-  const rows: Row[] = useMemo(() => {
-    if (!query.trim()) return items.map((c) => ({ c, match: null }));
-    return items.flatMap((c) => {
-      const match = matchConversation(c, query);
-      return match ? [{ c, match }] : [];
+  /**
+   * Changes to the organization are saved one after another, each at the revision the last one left; one that fails
+   * reads the list again, and every change queued behind it is dropped with it.
+   */
+  const generation = useRef(0);
+  // The organization as main last said it was saved: what a failed save goes back to.
+  const savedOrg = useRef(listing.organization);
+  // A save failed and the organization is being read again: nothing is changed until it has been.
+  const recovering = useRef(false);
+  /**
+   * Change the organization here at once, and save it after every save already asked for. This manager is the only
+   * place it changes while it is open (Clear history waits for the manager to close), so what it shows is what it has
+   * saved, or is saving. False, changing nothing, while a failed save is still being recovered from.
+   */
+  const organize = (next: ConversationOrganization): boolean => {
+    if (recovering.current) return false;
+    const saved = pruneOrganization(
+      next,
+      items.map((c) => c.id)
+    );
+    setOrg(saved);
+    // Read-only here, a section is still folded or unfolded for a look; nothing is saved.
+    if (readOnly) return true;
+    const mine = generation.current;
+    organizing = organizing.then(async () => {
+      if (mine !== generation.current || !stillOpen()) return;
+      try {
+        const r = await api.ai.organizeConversations(saved, revision.current, opening);
+        revision.current = r.revision;
+        savedOrg.current = r.organization;
+      } catch (err) {
+        if (!stillOpen()) return;
+        // Every change asked for after it goes with it: each was made on top of this one.
+        generation.current++;
+        recovering.current = true;
+        setError(`That change wasn’t saved. ${errorText(err) || 'Try again.'}`);
+        setOrg(savedOrg.current);
+        const r = await api.ai.conversations().catch(() => null);
+        if (r && stillOpen()) {
+          setItems(r.list);
+          setOrg(r.organization);
+          savedOrg.current = r.organization;
+          revision.current = r.revision;
+        }
+        recovering.current = false;
+      }
     });
-  }, [items, query]);
+    return true;
+  };
 
-  // Newest first, under the day each was last added to.
-  const days = useMemo(() => {
-    const out: Array<{ key: string; name: string; rows: Array<Row & { index: number }> }> = [];
-    rows.forEach((row, index) => {
-      const key = dayKey(row.c.updatedAt);
-      const last = out.at(-1);
-      if (last?.key === key) last.rows.push({ ...row, index });
-      else out.push({ key, name: dayName(row.c.updatedAt), rows: [{ ...row, index }] });
-    });
-    return out;
-  }, [rows]);
+  // A request that ended may have added a conversation, or replies to search: the list is read again. The
+  // organization is this manager's own, so only the conversations are taken from it.
+  const wasRunning = useRef(running);
+  useEffect(() => {
+    if (wasRunning.current && !running)
+      void api.ai.conversations().then(
+        (r) => stillOpen() && setItems(r.list),
+        () => undefined
+      );
+    wasRunning.current = running;
+  }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const searching = !!query.trim();
+  const filters = { query, unreadOnly, pinnedOnly, showArchived };
+  const narrowed = narrowing(filters);
+  const groups: ArrangedGroup[] = useMemo(
+    () => arrange(items, org, filters, new Set([...Object.keys(unread), ...(unreadOnly ? unreadKept : [])])),
+    [items, org, query, unreadOnly, pinnedOnly, showArchived, unread, unreadKept] // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const sectioned = org.sections.length > 0;
+  // Every group while nothing narrows the list (an empty section is somewhere to drop); only those with a match after.
+  const shownGroups = groups.filter((g) => (narrowed ? g.rows.length > 0 : g.id !== null || g.rows.length > 0 || sectioned));
+  // The conversations listed now, in order, none from a folded section.
+  const rows: Array<ArrangedRow & { index: number }> = shownGroups
+    .flatMap((g) => (g.collapsed ? [] : g.rows))
+    .map((r, index) => ({ ...r, index }));
+  const total = groups.reduce((n, g) => n + g.total, 0);
+  const found = groups.reduce((n, g) => n + g.rows.length, 0);
+  const archivedCount = showArchived ? 0 : items.filter((c) => org.archived.includes(c.id)).length;
+  // Moving by hand waits while the list is narrowed: a drop between the rows shown would land among ones hidden.
+  const canMove = !narrowed && !orgBlocked && !busy;
 
   // The Tab stop stays on a row that is listed: the one last used, else the open conversation, else the first.
-  const tabStop = rows.some((r) => r.c.id === stop?.id)
-    ? stop!
-    : { id: rows.find((r) => r.c.id === openId)?.c.id ?? rows[0]?.c.id, col: 'open' as Col };
+  const rowIds = [...shownGroups.flatMap((g) => (g.id ? [g.id] : [])), ...rows.map((r) => r.c.id)];
+  const firstStop = shownGroups[0]?.id ? { id: shownGroups[0].id, col: 'fold' as Col } : null;
+  const tabStop =
+    stop && rowIds.includes(stop.id)
+      ? stop
+      : rows.some((r) => r.c.id === openId)
+        ? { id: openId!, col: 'open' as Col }
+        : rows.length
+          ? { id: rows[0].c.id, col: 'open' as Col }
+          : (firstStop ?? { id: '', col: 'open' as Col });
 
   // How many there are, said once typing pauses rather than on every key.
-  const count = searching
-    ? rows.length
-      ? `Showing ${rows.length} of ${plural(items.length, 'conversation', 'conversations')}`
+  const count = narrowed
+    ? found
+      ? `Showing ${found} of ${plural(total, 'conversation', 'conversations')}`
       : ''
-    : plural(items.length, 'conversation', 'conversations');
-  const spoken = searching && !rows.length ? `No conversation has “${query.trim()}” in its name, requests, replies or changes.` : count;
+    : `${plural(total, 'conversation', 'conversations')}${archivedCount ? `, ${archivedCount} archived` : ''}`;
+  const noMatch = searching
+    ? `No conversation has “${query.trim()}” in its name, requests, replies or changes.`
+    : 'No conversation matches these filters.';
+  const spoken = narrowed && !found ? noMatch : count;
   const [said, setSaid] = useState(spoken);
   useEffect(() => {
     const t = setTimeout(() => setSaid(spoken), 450);
@@ -159,21 +309,21 @@ export function ConversationsModal({
       const target = buttons?.length ? buttons[Math.min(index, buttons.length - 1)] : searchRef.current;
       target?.focus();
     });
+  /** Back to a row's action once it has moved or redrawn: the search field when it is no longer listed. */
+  const focusAction = (id: string, col: Col, scroll = false) =>
+    requestAnimationFrame(() => {
+      const row = listRef.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`);
+      const button =
+        row?.querySelector<HTMLButtonElement>(`button[data-col="${col}"]`) ?? row?.querySelector<HTMLButtonElement>('button[data-col]');
+      if (scroll) row?.scrollIntoView({ block: 'nearest' });
+      (button ?? searchRef.current)?.focus();
+    });
   /** Back to a row's Rename button once its name field has gone; the search field when a search no longer shows it. */
-  const focusRename = (id: string) =>
-    requestAnimationFrame(() =>
-      (listRef.current?.querySelector<HTMLButtonElement>(`[data-rename="${CSS.escape(id)}"]`) ?? searchRef.current)?.focus()
-    );
-
+  const focusRename = (id: string) => focusAction(id, 'rename');
   /** Back into a row's name field, after a rename that failed: the name typed is kept. */
   const focusField = (id: string) =>
     requestAnimationFrame(() =>
       listRef.current?.querySelector<HTMLInputElement>(`li[data-conversation-id="${CSS.escape(id)}"] .conversation-rename input`)?.focus()
-    );
-  /** Back to a row's Delete button, after a delete that failed. */
-  const focusDelete = (id: string) =>
-    requestAnimationFrame(() =>
-      listRef.current?.querySelector<HTMLButtonElement>(`li[data-conversation-id="${CSS.escape(id)}"] .conversation-delete`)?.focus()
     );
   /** A conversation whose file has gone can't be opened, named or deleted from here: it leaves the list, and says so. */
   const gone = (c: ConversationSummary, what: string) => {
@@ -186,6 +336,12 @@ export function ConversationsModal({
 
   const clearSearch = () => {
     setQuery('');
+    searchRef.current?.focus();
+  };
+  const clearFilters = () => {
+    setQuery('');
+    setUnreadOnly(false);
+    setPinnedOnly(false);
     searchRef.current?.focus();
   };
 
@@ -208,6 +364,38 @@ export function ConversationsModal({
       return focusRow(index < 0 ? rows.length : index);
     }
     onOpened(r.conv);
+  };
+
+  /**
+   * Ctrl+Tab and Ctrl+Shift+Tab: the next or previous conversation listed opens behind the manager, and its row comes
+   * into sight with focus. Pressed again before it shows, it goes on from the one asked for; only the latest shows.
+   */
+  const cursor = useRef<string | null>(null);
+  const cycles = useRef(0);
+  useEffect(() => {
+    if (cursor.current === openId) cursor.current = null;
+  }, [openId]);
+  const cycle = (delta: 1 | -1) => {
+    if (busy) return;
+    const from = cursor.current ?? openId;
+    const to = cycleFrom(visibleIds(shownGroups), from, delta);
+    if (!to || to === from) return;
+    const c = items.find((x) => x.id === to)!;
+    const mine = ++cycles.current;
+    cursor.current = to;
+    setStop({ id: to, col: 'open' });
+    focusAction(to, 'open', true);
+    void api.ai.openConversation(to).then(
+      (conv) => mine === cycles.current && stillOpen() && onSwitched(conv),
+      (err: unknown) => {
+        // Overtaken by a later press: that one shows.
+        if (mine !== cycles.current || !stillOpen()) return;
+        cursor.current = null;
+        const message = errorText(err);
+        if (missingFile(message)) return gone(c, 'opened');
+        setError(`“${shownTitle(c)}” couldn’t be opened. ${message || 'Try again.'}`);
+      }
+    );
   };
 
   const cancelRename = () => {
@@ -293,7 +481,7 @@ export function ConversationsModal({
     if (!r.ok) {
       if (missingFile(r.message)) return gone(c, 'deleted');
       setError(`“${shownTitle(c)}” couldn’t be deleted. ${r.message || 'Try again.'}`);
-      return focusDelete(c.id);
+      return focusAction(c.id, 'delete');
     }
     setItems((all) => all.filter((x) => x.id !== c.id));
     if (renaming?.id === c.id) setRenaming(null);
@@ -301,6 +489,7 @@ export function ConversationsModal({
     // conversation main left open.
     retargetDrops(c.id, null);
     const now = getState();
+    const { [c.id]: _read, ...stillUnread } = now.chatUnread;
     setState({
       chatDrafts: withDraft(now.chatDrafts, c.id, ''),
       chatImages: withImages(now.chatImages, c.id, []),
@@ -308,41 +497,187 @@ export function ConversationsModal({
       chatScreenshots: withScreenshots(now.chatScreenshots, c.id, []),
       chatCopiedComponent: withAttachedCopy(now.chatCopiedComponent, c.id, null),
       chatQueue: withQueued(now.chatQueue, c.id, null),
+      chatUnread: stillUnread,
       ...(now.conversation?.id === c.id ? { conversation: r.active } : {})
     });
     toast(`Deleted “${shownTitle(c)}”.`, 'info');
     focusRow(index);
   };
 
+  const togglePin = (c: ConversationSummary, pinned: boolean) => {
+    if (orgBlocked || !organize(withPinned(org, c.id, !pinned))) return;
+    setMoved(pinned ? `Unpinned “${shownTitle(c)}”.` : `Pinned “${shownTitle(c)}” to the top of its section.`);
+    focusAction(c.id, 'pin');
+  };
+  const toggleArchive = (c: ConversationSummary, archived: boolean, index: number) => {
+    if (orgBlocked || !organize(withArchived(org, c.id, !archived))) return;
+    if (archived) {
+      setMoved(`Unarchived “${shownTitle(c)}”.`);
+      return focusAction(c.id, 'archive');
+    }
+    toast(`Archived “${shownTitle(c)}”.${showArchived ? '' : ' Show archived lists it again.'}`, 'info');
+    if (showArchived) focusAction(c.id, 'archive');
+    else focusRow(index);
+  };
+
+  const groupName = (id: string | null) => (id === null ? UNSECTIONED : (org.sections.find((s) => s.id === id)?.name ?? ''));
+  /** Say where a conversation went, and keep focus on the action it was moved from. */
+  const placed = (next: ConversationOrganization, c: ConversationSummary, to: string | null, col: Col) => {
+    // One moved into a folded section unfolds it, so it stays in sight.
+    const shown = to && next.sections.find((s) => s.id === to)?.collapsed ? collapseSection(next, to, false) : next;
+    if (!organize(shown)) return;
+    const order = arrange(items, shown, { showArchived }).find((g) => g.id === to)?.rows ?? [];
+    const at = order.findIndex((r) => r.c.id === c.id);
+    setMoved(`Moved “${shownTitle(c)}” to ${sectioned ? `${groupName(to)}, ` : ''}${at + 1} of ${order.length}.`);
+    setStop({ id: c.id, col });
+    focusAction(c.id, col, true);
+  };
+  const step = (c: ConversationSummary, delta: 1 | -1, col: Col) => {
+    if (orgBlocked) return;
+    if (narrowed) return setMoved('Clear the search and filters to move a conversation.');
+    const hidden = new Set(showArchived ? [] : org.archived);
+    const r = stepConversation(org, items, c.id, delta, hidden);
+    if (!r) return setMoved(delta < 0 ? 'It’s already at the top.' : 'It’s already at the bottom.');
+    placed(r.org, c, r.to, col);
+  };
+  const stepGroup = (id: string, delta: 1 | -1, col: Col) => {
+    if (orgBlocked) return;
+    const next = stepSection(org, id, delta);
+    if (!next) return setMoved(delta < 0 ? 'It’s already the first section.' : 'It’s already the last section.');
+    if (!organize(next)) return;
+    setMoved(`Moved the section “${groupName(id)}” ${delta < 0 ? 'up' : 'down'}.`);
+    setStop({ id, col });
+    focusAction(id, col, true);
+  };
+  const fold = (g: ArrangedGroup) => {
+    if (!g.id) return;
+    organize(collapseSection(org, g.id, !g.collapsed));
+  };
+  const nameSection = (e: FormEvent) => {
+    e.preventDefault();
+    if (!naming || orgBlocked) return;
+    const name = cleanSectionName(naming.text);
+    if (!name) return setError(`A section’s name needs some text, up to ${SECTION_NAME_MAX} characters.`);
+    setError(null);
+    if (naming.id === null) {
+      const id = newId('s');
+      if (!organize(addSection(org, name, id))) return;
+      setNaming(null);
+      setMoved(`Added the section “${name}”. Drag conversations into it, or move them with ${alt}+Up and ${alt}+Down.`);
+      setStop({ id, col: 'fold' });
+      return focusAction(id, 'fold', true);
+    }
+    const id = naming.id;
+    if (name !== groupName(id) && !organize(renameSection(org, id, name))) return;
+    setNaming(null);
+    focusAction(id, 'rename-section');
+  };
+  const cancelNaming = () => {
+    const id = naming?.id;
+    setNaming(null);
+    setError(null);
+    if (id) focusAction(id, 'rename-section');
+  };
+  const dropSection = (g: ArrangedGroup) => {
+    if (!g.id || orgBlocked) return;
+    const index = shownGroups.findIndex((x) => x.id === g.id);
+    if (!organize(removeSection(org, g.id))) return;
+    toast(`Removed the section “${g.name}”. Its conversations are under Other conversations now.`, 'info');
+    const next = shownGroups[index + 1]?.id ?? shownGroups[index - 1]?.id;
+    if (next) focusAction(next, 'fold');
+    else focusRow(0);
+  };
+
+  /** Where a conversation dragged over row `c` of group `g` would land: before it, or before the one after it. */
+  const dropAt = (e: DragEvent<HTMLElement>, g: ArrangedGroup, c: ConversationSummary | null): Drop => {
+    if (!c) return { group: g.id, before: null };
+    const box = e.currentTarget.getBoundingClientRect();
+    if (e.clientY < box.top + box.height / 2) return { group: g.id, before: c.id };
+    const at = g.rows.findIndex((r) => r.c.id === c.id);
+    return { group: g.id, before: g.rows[at + 1]?.c.id ?? null };
+  };
+  const dragOver = (e: DragEvent<HTMLElement>, g: ArrangedGroup, c: ConversationSummary | null) => {
+    if (!dragging || !canMove) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const at = dropAt(e, g, c);
+    if (at.group !== drop?.group || at.before !== drop?.before) setDrop(at);
+  };
+  const dropped = (e: DragEvent<HTMLElement>, g: ArrangedGroup, c: ConversationSummary | null) => {
+    e.preventDefault();
+    const id = dragging;
+    setDragging(null);
+    setDrop(null);
+    // A search or filter that began during the drag stops it here.
+    if (!id || !canMove) return;
+    const at = dropAt(e, g, c);
+    // Dropped where it already shows (onto itself, or just above the row after it): hidden archived ones between
+    // them stay where they are.
+    const shown = g.rows.map((r) => r.c.id);
+    const here = shown.indexOf(id);
+    if (at.before === id || (here >= 0 && (shown[here + 1] ?? null) === at.before)) return;
+    const what = items.find((x) => x.id === id);
+    const next = what && placeConversation(org, items, id, at.group, at.before);
+    if (what && next) placed(next, what, at.group, 'open');
+  };
+
   /**
-   * Escape from a row being renamed (its field, Save or Cancel) cancels the rename. Anywhere else it empties a search
-   * first, then closes the dialog as usual.
+   * Escape from a row being renamed (its field, Save or Cancel) cancels the rename, and from a section's name field
+   * cancels naming it. Anywhere else it empties a search first, then closes the dialog as usual. Ctrl+Tab and
+   * Ctrl+Shift+Tab, anywhere in the manager, open the next or previous conversation listed.
    */
+  const cycleKey = useRef<(e: globalThis.KeyboardEvent) => void>(() => {});
+  cycleKey.current = (e) => {
+    if (e.key !== 'Tab' || !e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+    // Anywhere in this dialog, its own Close button included.
+    const dialog = searchRef.current?.closest('.modal');
+    if (!dialog || !(e.target instanceof Node) || !dialog.contains(e.target)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    cycle(e.shiftKey ? -1 : 1);
+  };
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => cycleKey.current(e);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
   const bodyKeys = (e: KeyboardEvent<HTMLElement>) => {
     if (e.key !== 'Escape' || isImeComposing(e)) return;
     if (renaming && (e.target as HTMLElement).closest('li.renaming')) return (e.preventDefault(), e.stopPropagation(), cancelRename());
+    if (naming && (e.target as HTMLElement).closest('.section-naming')) return (e.preventDefault(), e.stopPropagation(), cancelNaming());
     if (!searching) return;
     e.preventDefault();
     e.stopPropagation();
     clearSearch();
   };
 
-  /** The roving Tab stop: Up and Down keep the action, Left and Right move along the row, Home and End reach its ends. */
+  /**
+   * The roving Tab stop: Up and Down keep the action, Left and Right move along the row, Home and End reach its ends.
+   * Alt+Up and Alt+Down move the conversation, or the section, the row is.
+   */
   const listKeys = (e: KeyboardEvent<HTMLDivElement>) => {
     const from = e.target as HTMLElement;
     // A name being typed keeps its own keys.
-    if (from.tagName === 'INPUT' || e.altKey || e.metaKey || e.shiftKey) return;
-    const li = from.closest<HTMLLIElement>('li[data-conversation-id]');
-    if (!li || !listRef.current) return;
-    // A row being renamed has no actions to land on: the keys pass over it.
-    const actions = (row: HTMLLIElement) => [...row.querySelectorAll<HTMLButtonElement>('button[data-col]')];
-    const rowEls = [...listRef.current.querySelectorAll<HTMLLIElement>('li[data-conversation-id]')].filter(
-      (row) => row === li || actions(row).length
-    );
-    const here = actions(li);
+    if (from.tagName === 'INPUT' || e.metaKey || e.shiftKey) return;
+    const row = from.closest<HTMLElement>('[data-row]');
+    if (!row || !listRef.current) return;
     const col = from.dataset.col as Col | undefined;
-    const at = rowEls.indexOf(li);
-    const inRow = (row: HTMLLIElement | undefined) => row && (actions(row).find((b) => b.dataset.col === col) ?? actions(row)[0]);
+    if (e.altKey) {
+      if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.ctrlKey || !col) return;
+      e.preventDefault();
+      const delta = e.key === 'ArrowUp' ? -1 : 1;
+      const id = row.dataset.row!;
+      if (row.dataset.section) return stepGroup(id, delta, col);
+      const c = items.find((x) => x.id === id);
+      if (c) step(c, delta, col);
+      return;
+    }
+    // A row being renamed has no actions to land on: the keys pass over it.
+    const actions = (r: HTMLElement) => [...r.querySelectorAll<HTMLButtonElement>('button[data-col]')];
+    const rowEls = [...listRef.current.querySelectorAll<HTMLElement>('[data-row]')].filter((r) => r === row || actions(r).length);
+    const here = actions(row);
+    const at = rowEls.indexOf(row);
+    const inRow = (r: HTMLElement | undefined) => r && (actions(r).find((b) => b.dataset.col === col) ?? actions(r)[0]);
     let to: HTMLButtonElement | undefined;
     if (e.key === 'ArrowDown') to = inRow(rowEls[at + 1]);
     else if (e.key === 'ArrowUp') to = at === 0 ? undefined : inRow(rowEls[at - 1]);
@@ -357,9 +692,357 @@ export function ConversationsModal({
     to?.focus();
   };
 
+  const tab = (id: string, col: Col) => (tabStop.id === id && tabStop.col === col ? 0 : -1);
+  const focused = (id: string, col: Col) => () => setStop({ id, col });
+  const editNote = readOnly ? readOnlyNote : running ? runningNote : null;
+  // A blocked action is described by the note that says why, as well as by its row.
+  const describedBy = (about: string, note: string | null) => (note ? `${about} ${note}` : about);
+
   // Counted as the name is kept: composed, on one line.
   const nameLength = renaming ? Array.from(flat(renaming.text.normalize('NFC'))).length : 0;
   const tooLong = nameLength > TITLE_MAX;
+  const filterButton = (label: string, on: boolean, set: (on: boolean) => void) => (
+    <button type="button" className={`btn btn-sm conversation-filter${on ? ' on' : ''}`} aria-pressed={on} onClick={() => set(!on)}>
+      {label}
+    </button>
+  );
+  const sectionForm = (id: string | null) =>
+    naming && naming.id === id ? (
+      <form className="section-naming" onSubmit={nameSection}>
+        <input
+          className="input"
+          aria-label={id === null ? 'Name for the new section' : `Name for the section “${groupName(id)}”`}
+          placeholder="Section name"
+          autoFocus
+          maxLength={SECTION_NAME_MAX * 2}
+          value={naming.text}
+          onChange={(e) => setNaming((n) => n && { ...n, text: e.target.value })}
+          onFocus={(e) => e.currentTarget.select()}
+        />
+        <button className="btn btn-sm btn-primary" type="submit" disabled={!naming.text.trim()}>
+          {id === null ? 'Add section' : 'Save'}
+        </button>
+        <button className="btn btn-sm btn-ghost" type="button" onClick={cancelNaming}>
+          Cancel
+        </button>
+      </form>
+    ) : null;
+
+  const renderRow = ({ c, match, index, pinned, archived }: ArrangedRow & { index: number }, g: ArrangedGroup) => {
+    const editing = renaming?.id === c.id;
+    const current = c.id === openId;
+    const first = c.prompts[0] ?? '';
+    // A search's match when it is in a request, reply or change; otherwise the first request, when the title doesn't
+    // already say all of it. A title cut from that request gives way to the request itself.
+    const shown = match && match.in !== 'title' ? matchExcerpt(match) : null;
+    const shownKind = match?.in === 'reply' ? 'Reply' : match?.in === 'change' ? 'Change' : null;
+    const titleHit = match?.in === 'title' ? match : null;
+    const cutFrom = !shown && cutFromRequest(c);
+    const name = shownTitle(c);
+    const titleText =
+      cutFrom && (!titleHit || flat(first).slice(titleHit.start, titleHit.end) === c.title.slice(titleHit.start, titleHit.end))
+        ? flat(first)
+        : c.title;
+    // While it is renamed, the whole request stays in sight to name it by.
+    const showFirst = !shown && first && flat(first) !== c.title && (editing || titleText === c.title);
+    // The row's controls are described by what tells it apart: its request and when it was last used.
+    const about = `${ids}-${index}`;
+    const errorId = `${ids}-${index}-error`;
+    const run = runLabel(c.id, { status: runStatus, conversationId: runThread });
+    const dropHere = dragging && drop?.group === g.id && drop.before === c.id;
+    return (
+      <li
+        key={c.id}
+        aria-current={current ? 'true' : undefined}
+        data-conversation-id={c.id}
+        data-row={c.id}
+        className={
+          [editing && 'renaming', dragging === c.id && 'dragging', dropHere && 'drop-before'].filter(Boolean).join(' ') || undefined
+        }
+        draggable={canMove && !editing}
+        onDragStart={(e) => {
+          if (!canMove) return e.preventDefault();
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', name);
+          setDragging(c.id);
+        }}
+        onDragEnd={() => (setDragging(null), setDrop(null))}
+        onDragOver={(e) => dragOver(e, g, c)}
+        onDrop={(e) => dropped(e, g, c)}
+      >
+        <span className="grow conversation-text">
+          {editing ? (
+            <>
+              <form id={`${ids}-${index}-form`} className="conversation-rename" onSubmit={(e) => void rename(e)}>
+                <input
+                  className="input"
+                  aria-label={`Name for “${name}”`}
+                  aria-invalid={tooLong || undefined}
+                  aria-describedby={tooLong ? errorId : undefined}
+                  autoFocus
+                  value={renaming.text}
+                  disabled={busy?.id === c.id}
+                  onChange={(e) => setRenaming((r) => r && { ...r, text: e.target.value })}
+                  onFocus={(e) => e.currentTarget.select()}
+                />
+              </form>
+              {tooLong && (
+                <small id={errorId} className="conversation-error">
+                  <CircleAlert aria-hidden="true" /> Up to {TITLE_MAX} characters. This name has {nameLength}.
+                </small>
+              )}
+            </>
+          ) : (
+            // A name that matched wraps, so the match is never cut off at the row's end.
+            <Tooltip label={titleHit ? undefined : titleText}>
+              <span className={`conversation-title${titleHit ? '' : ' ellipsis'}`}>
+                {titleHit && titleText.slice(titleHit.start, titleHit.end) === c.title.slice(titleHit.start, titleHit.end) ? (
+                  <>
+                    {titleText.slice(0, titleHit.start)}
+                    <mark>{titleText.slice(titleHit.start, titleHit.end)}</mark>
+                    {titleText.slice(titleHit.end)}
+                  </>
+                ) : (
+                  titleText
+                )}
+              </span>
+            </Tooltip>
+          )}
+          <span id={about} className="conversation-about">
+            {shown ? (
+              <span className="conversation-prompt" data-testid="conversation-match">
+                {shownKind && <span className="conversation-match-kind">{shownKind}: </span>}
+                {shown.before}
+                <mark>{shown.hit}</mark>
+                {shown.after}
+              </span>
+            ) : showFirst ? (
+              <span className="conversation-prompt">{first}</span>
+            ) : null}
+            <span className="conversation-meta">
+              {current && <span className="badge accent">Current</span>}
+              {run && (
+                <span className={`badge ${runStatus === 'awaiting-input' ? 'amber' : 'accent'}`} data-testid="conversation-run">
+                  {run}
+                </span>
+              )}
+              {unread[c.id] && !current && (
+                <span className="badge accent" data-testid="conversation-unread">
+                  Unread
+                </span>
+              )}
+              {pinned && (
+                <span className="badge" data-testid="conversation-pinned">
+                  Pinned
+                </span>
+              )}
+              {archived && (
+                <span className="badge" data-testid="conversation-archived">
+                  Archived
+                </span>
+              )}
+              <span>
+                {plural(c.prompts.length, 'request', 'requests')}, last active{' '}
+                <Tooltip label={fullWhen(c.updatedAt)}>
+                  <time dateTime={c.updatedAt}>{activityPhrase(c.updatedAt)}</time>
+                </Tooltip>
+              </span>
+            </span>
+          </span>
+        </span>
+        <span className="conversation-actions">
+          {editing ? (
+            <>
+              <Tooltip state={editBlocked ? `Can’t save: ${editBlocked}` : undefined}>
+                <button
+                  className="btn btn-sm btn-primary"
+                  type="submit"
+                  form={`${ids}-${index}-form`}
+                  aria-disabled={!!editBlocked || undefined}
+                  aria-describedby={editNote ?? undefined}
+                  disabled={!!busy || !renaming.text.trim() || tooLong}
+                >
+                  {busy?.what === 'rename' && busy.id === c.id ? <Spinner decorative /> : null} Save
+                </button>
+              </Tooltip>
+              <button className="btn btn-sm btn-ghost" type="button" onClick={cancelRename} disabled={busy?.id === c.id}>
+                Cancel
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                className="btn btn-sm conversation-open"
+                data-col="open"
+                tabIndex={tab(c.id, 'open')}
+                onFocus={focused(c.id, 'open')}
+                aria-label={`Open “${name}”`}
+                aria-describedby={about}
+                onClick={() => void open(c)}
+                disabled={!!busy}
+              >
+                {busy?.what === 'open' && busy.id === c.id ? <Spinner decorative /> : null} Open
+              </button>
+              <span className="conversation-tools">
+                <Tooltip
+                  label={pinned ? 'Unpin' : 'Pin'}
+                  state={orgBlocked ? `Can’t ${pinned ? 'unpin' : 'pin'}: ${orgBlocked}` : undefined}
+                >
+                  <button
+                    className="icon-btn conversation-pin"
+                    data-col="pin"
+                    tabIndex={tab(c.id, 'pin')}
+                    onFocus={focused(c.id, 'pin')}
+                    aria-label={`${pinned ? 'Unpin' : 'Pin'} “${name}”`}
+                    aria-describedby={describedBy(about, readOnly ? readOnlyNote : null)}
+                    aria-disabled={!!orgBlocked || undefined}
+                    disabled={!!busy}
+                    onClick={() => togglePin(c, pinned)}
+                  >
+                    {pinned ? <PinOff /> : <Pin />}
+                  </button>
+                </Tooltip>
+                <Tooltip
+                  label={archived ? 'Unarchive' : 'Archive'}
+                  state={orgBlocked ? `Can’t ${archived ? 'unarchive' : 'archive'}: ${orgBlocked}` : undefined}
+                >
+                  <button
+                    className="icon-btn conversation-archive"
+                    data-col="archive"
+                    tabIndex={tab(c.id, 'archive')}
+                    onFocus={focused(c.id, 'archive')}
+                    aria-label={`${archived ? 'Unarchive' : 'Archive'} “${name}”`}
+                    aria-describedby={describedBy(about, readOnly ? readOnlyNote : null)}
+                    aria-disabled={!!orgBlocked || undefined}
+                    disabled={!!busy}
+                    onClick={() => toggleArchive(c, archived, index)}
+                  >
+                    {archived ? <ArchiveRestore /> : <Archive />}
+                  </button>
+                </Tooltip>
+                <Tooltip label="Rename" state={editBlocked ? `Can’t rename: ${editBlocked}` : undefined}>
+                  <button
+                    className="icon-btn"
+                    data-col="rename"
+                    data-rename={c.id}
+                    tabIndex={tab(c.id, 'rename')}
+                    onFocus={focused(c.id, 'rename')}
+                    aria-label={`Rename “${name}”`}
+                    aria-describedby={describedBy(about, editNote)}
+                    aria-disabled={!!editBlocked || undefined}
+                    disabled={!!busy}
+                    onClick={() => {
+                      if (editBlocked) return;
+                      setError(null);
+                      setRenaming({ id: c.id, text: startName(c), from: startName(c) });
+                    }}
+                  >
+                    <Pencil />
+                  </button>
+                </Tooltip>
+                <Tooltip label="Delete" state={editBlocked ? `Can’t delete: ${editBlocked}` : undefined}>
+                  <button
+                    className="icon-btn conversation-delete"
+                    data-col="delete"
+                    tabIndex={tab(c.id, 'delete')}
+                    onFocus={focused(c.id, 'delete')}
+                    aria-label={`Delete “${name}”`}
+                    aria-describedby={describedBy(about, editNote)}
+                    aria-disabled={!!editBlocked || undefined}
+                    disabled={!!busy}
+                    onClick={() => void remove(c, index)}
+                  >
+                    {busy?.what === 'delete' && busy.id === c.id ? <Spinner decorative /> : <Trash2 />}
+                  </button>
+                </Tooltip>
+              </span>
+            </>
+          )}
+        </span>
+      </li>
+    );
+  };
+
+  /** A section's heading: fold it, name it, move it, or remove it (its conversations stay). */
+  const renderHead = (g: ArrangedGroup, at: number) => {
+    const headId = `${ids}-group-${g.id ?? 'none'}`;
+    if (!g.id)
+      return (
+        <h3
+          className="history-day-head conversation-section-head"
+          id={headId}
+          onDragOver={(e) => dragOver(e, g, null)}
+          onDrop={(e) => dropped(e, g, null)}
+        >
+          {g.name}
+        </h3>
+      );
+    const id = g.id;
+    const count = plural(g.total, 'conversation', 'conversations');
+    const sectionTool = (col: Col, label: string, icon: ReactNode, act: () => void, off = false) => (
+      <Tooltip label={label} state={orgBlocked ? `Can’t change sections: ${orgBlocked}` : undefined}>
+        <button
+          type="button"
+          className="icon-btn"
+          data-col={col}
+          tabIndex={tab(id, col)}
+          onFocus={focused(id, col)}
+          aria-label={`${label}: “${g.name}”`}
+          aria-describedby={readOnly ? readOnlyNote : undefined}
+          aria-disabled={!!orgBlocked || off || undefined}
+          onClick={() => !orgBlocked && !off && act()}
+        >
+          {icon}
+        </button>
+      </Tooltip>
+    );
+    return (
+      <h3
+        className="history-day-head conversation-section-head"
+        id={headId}
+        data-row={id}
+        data-section="true"
+        onDragOver={(e) => dragOver(e, g, null)}
+        onDrop={(e) => dropped(e, g, null)}
+      >
+        {naming?.id === id ? (
+          sectionForm(id)
+        ) : (
+          <>
+            <button
+              type="button"
+              className="conversation-section-fold"
+              data-col="fold"
+              tabIndex={tab(id, 'fold')}
+              onFocus={focused(id, 'fold')}
+              aria-expanded={!g.collapsed}
+              aria-disabled={narrowed || undefined}
+              onClick={() => !narrowed && fold(g)}
+            >
+              <ChevronRight aria-hidden="true" />
+              <span className="ellipsis">{g.name}</span>
+              <span className="conversation-section-count">{count}</span>
+            </button>
+            <span className="conversation-section-tools">
+              {sectionTool('rename-section', 'Rename section', <Pencil />, () => (setError(null), setNaming({ id, text: g.name })))}
+              {sectionTool('section-up', 'Move section up', <ArrowUp />, () => stepGroup(id, -1, 'section-up'), at === 0)}
+              {sectionTool(
+                'section-down',
+                'Move section down',
+                <ArrowDown />,
+                () => stepGroup(id, 1, 'section-down'),
+                at === org.sections.length - 1
+              )}
+              {sectionTool('remove-section', 'Remove section', <Trash2 />, () => dropSection(g))}
+            </span>
+          </>
+        )}
+      </h3>
+    );
+  };
+
+  const sectionIndex = (id: string | null) => org.sections.findIndex((s) => s.id === id);
+  const allArchived = !narrowed && !rows.length && !sectioned && items.length > 0;
   return (
     <Modal
       title="AI conversations"
@@ -375,6 +1058,9 @@ export function ConversationsModal({
           </span>
           <span className="sr-only" role="status">
             {said}
+          </span>
+          <span className="sr-only" role="status">
+            {moved}
           </span>
           <span className="spacer" />
           <button className="btn" onClick={onClose} disabled={!!busy}>
@@ -406,10 +1092,25 @@ export function ConversationsModal({
             }}
           />
         </label>
+        <div className="conversation-filters" role="group" aria-label="Filters">
+          {filterButton('Unread', unreadOnly, (on) => (setUnreadKept(on ? Object.keys(getState().chatUnread) : []), setUnreadOnly(on)))}
+          {filterButton('Pinned', pinnedOnly, setPinnedOnly)}
+          {filterButton('Show archived', showArchived, setShowArchived)}
+          <span className="spacer" />
+          {naming?.id === null && items.length > 0
+            ? sectionForm(null)
+            : !orgBlocked &&
+              items.length > 0 &&
+              org.sections.length < SECTIONS_MAX && (
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => (setError(null), setNaming({ id: null, text: '' }))}>
+                  <FolderPlus aria-hidden="true" /> New section
+                </button>
+              )}
+        </div>
         {/* Each hold is said as it comes and goes: the AI's often while the manager is open, read-only rarely. */}
         <BlockedStatus
           block={readOnly ? { kind: 'read-only', text: readOnly } : null}
-          lifted="You can rename or delete a conversation now."
+          lifted="You can rename, delete and organize conversations now."
         />
         <BlockedStatus
           block={aiHolds ? { kind: 'ai', text: aiRunning(runStatus, 'rename or delete a conversation') } : null}
@@ -428,220 +1129,82 @@ export function ConversationsModal({
             {error}
           </HistoryNote>
         )}
-        {rows.length === 0 ? (
+        {narrowed && found > 0 && !orgBlocked && (
+          <p className="muted conversation-moves-off">Clear the search and filters to move conversations.</p>
+        )}
+        {!items.length || (narrowed && !found) || allArchived ? (
           <div className="empty-insp conversation-empty">
-            {items.length ? (
+            {!items.length ? (
               <>
-                <SearchX aria-hidden="true" />
-                <span>No conversation has “{query.trim()}” in its name, requests, replies or changes.</span>
-                <button type="button" className="link-btn" onClick={clearSearch}>
-                  Clear search
+                <MessagesSquare aria-hidden="true" />
+                <span>No saved conversations.</span>
+              </>
+            ) : allArchived ? (
+              <>
+                <Archive aria-hidden="true" />
+                <span>Every conversation here is archived.</span>
+                <button type="button" className="link-btn" onClick={() => setShowArchived(true)}>
+                  Show archived
                 </button>
               </>
             ) : (
               <>
-                <MessagesSquare aria-hidden="true" />
-                <span>No saved conversations.</span>
+                <SearchX aria-hidden="true" />
+                <span>{noMatch}</span>
+                <button type="button" className="link-btn" onClick={unreadOnly || pinnedOnly ? clearFilters : clearSearch}>
+                  {unreadOnly || pinnedOnly ? 'Clear search and filters' : 'Clear search'}
+                </button>
               </>
             )}
           </div>
         ) : (
           <div
             ref={listRef}
-            className="conversation-days"
+            className={`conversation-days${dragging ? ' is-dragging' : ''}`}
             role="group"
             aria-label="Conversations"
             aria-describedby={`${ids}-keys`}
             onKeyDown={listKeys}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrop(null);
+            }}
           >
             <span id={`${ids}-keys`} className="sr-only">
-              Arrow keys move between conversations, and along a conversation’s Open, Rename and Delete.
+              Arrow keys move between conversations, and along a conversation’s actions. {alt} with Up or Down moves a conversation or a
+              section one place. Control with Tab opens the next conversation listed.
             </span>
-            {days.map((day) => (
-              <section key={day.key} className="history-day" aria-labelledby={`${ids}-day-${day.key}`}>
-                <h3 className="history-day-head" id={`${ids}-day-${day.key}`}>
-                  {day.name}
-                </h3>
-                <ul className="history-list conversation-list">
-                  {day.rows.map(({ c, match, index }) => {
-                    const editing = renaming?.id === c.id;
-                    const current = c.id === openId;
-                    const first = c.prompts[0] ?? '';
-                    // A search's match when it is in a request, reply or change; otherwise the first request, when the title doesn't
-                    // already say all of it. A title cut from that request gives way to the request itself.
-                    const shown = match && match.in !== 'title' ? matchExcerpt(match) : null;
-                    const shownKind = match?.in === 'reply' ? 'Reply' : match?.in === 'change' ? 'Change' : null;
-                    const titleHit = match?.in === 'title' ? match : null;
-                    const cutFrom = !shown && cutFromRequest(c);
-                    const name = shownTitle(c);
-                    const titleText =
-                      cutFrom &&
-                      (!titleHit || flat(first).slice(titleHit.start, titleHit.end) === c.title.slice(titleHit.start, titleHit.end))
-                        ? flat(first)
-                        : c.title;
-                    // While it is renamed, the whole request stays in sight to name it by.
-                    const showFirst = !shown && first && flat(first) !== c.title && (editing || titleText === c.title);
-                    // The row's controls are described by what tells it apart: its request and when it was last used.
-                    const about = `${ids}-${index}`;
-                    const errorId = `${ids}-${index}-error`;
-                    const tab = (col: Col) => (tabStop.id === c.id && tabStop.col === col ? 0 : -1);
-                    const focused = (col: Col) => () => setStop({ id: c.id, col });
-                    // A blocked action is described by the note that says why, as well as by its row.
-                    const describedBy = (note: string | null) => (note ? `${about} ${note}` : about);
-                    const editNote = readOnly ? readOnlyNote : running ? runningNote : null;
-                    return (
+            {shownGroups.map((g) => (
+              <section
+                key={g.id ?? 'none'}
+                className={`history-day conversation-section${g.collapsed ? ' collapsed' : ''}`}
+                aria-labelledby={`${ids}-group-${g.id ?? 'none'}`}
+              >
+                {sectioned && renderHead(g, sectionIndex(g.id))}
+                {!g.collapsed && (
+                  <ul
+                    className={`history-list conversation-list${dragging && drop?.group === g.id && drop.before === null ? ' drop-end' : ''}`}
+                    onDragOver={(e) => e.target === e.currentTarget && dragOver(e, g, null)}
+                    onDrop={(e) => e.target === e.currentTarget && dropped(e, g, null)}
+                  >
+                    {g.rows.map((r) =>
+                      renderRow(
+                        rows.find((x) => x.c.id === r.c.id)!,
+                        g
+                      )
+                    )}
+                    {!g.rows.length && (
                       <li
-                        key={c.id}
-                        aria-current={current ? 'true' : undefined}
-                        data-conversation-id={c.id}
-                        className={editing ? 'renaming' : undefined}
+                        className="conversation-section-empty muted"
+                        onDragOver={(e) => dragOver(e, g, null)}
+                        onDrop={(e) => dropped(e, g, null)}
                       >
-                        <span className="grow conversation-text">
-                          {editing ? (
-                            <>
-                              <form id={`${ids}-${index}-form`} className="conversation-rename" onSubmit={(e) => void rename(e)}>
-                                <input
-                                  className="input"
-                                  aria-label={`Name for “${name}”`}
-                                  aria-invalid={tooLong || undefined}
-                                  aria-describedby={tooLong ? errorId : undefined}
-                                  autoFocus
-                                  value={renaming.text}
-                                  disabled={busy?.id === c.id}
-                                  onChange={(e) => setRenaming((r) => r && { ...r, text: e.target.value })}
-                                  onFocus={(e) => e.currentTarget.select()}
-                                />
-                              </form>
-                              {tooLong && (
-                                <small id={errorId} className="conversation-error">
-                                  <CircleAlert aria-hidden="true" /> Up to {TITLE_MAX} characters. This name has {nameLength}.
-                                </small>
-                              )}
-                            </>
-                          ) : (
-                            // A name that matched wraps, so the match is never cut off at the row's end.
-                            <Tooltip label={titleHit ? undefined : titleText}>
-                              <span className={`conversation-title${titleHit ? '' : ' ellipsis'}`}>
-                                {titleHit &&
-                                titleText.slice(titleHit.start, titleHit.end) === c.title.slice(titleHit.start, titleHit.end) ? (
-                                  <>
-                                    {titleText.slice(0, titleHit.start)}
-                                    <mark>{titleText.slice(titleHit.start, titleHit.end)}</mark>
-                                    {titleText.slice(titleHit.end)}
-                                  </>
-                                ) : (
-                                  titleText
-                                )}
-                              </span>
-                            </Tooltip>
-                          )}
-                          <span id={about} className="conversation-about">
-                            {shown ? (
-                              <span className="conversation-prompt" data-testid="conversation-match">
-                                {shownKind && <span className="conversation-match-kind">{shownKind}: </span>}
-                                {shown.before}
-                                <mark>{shown.hit}</mark>
-                                {shown.after}
-                              </span>
-                            ) : showFirst ? (
-                              <span className="conversation-prompt">{first}</span>
-                            ) : null}
-                            <span className="conversation-meta">
-                              {current && <span className="badge accent">Current</span>}
-                              {runLabel(c.id, { status: runStatus, conversationId: runThread }) && (
-                                <span
-                                  className={`badge ${runStatus === 'awaiting-input' ? 'amber' : 'accent'}`}
-                                  data-testid="conversation-run"
-                                >
-                                  {runLabel(c.id, { status: runStatus, conversationId: runThread })}
-                                </span>
-                              )}
-                              <span>
-                                {plural(c.prompts.length, 'request', 'requests')}, last active{' '}
-                                <Tooltip label={fullWhen(c.updatedAt)}>
-                                  <time dateTime={c.updatedAt}>{clock(c.updatedAt)}</time>
-                                </Tooltip>
-                              </span>
-                            </span>
-                          </span>
-                        </span>
-                        <span className="conversation-actions">
-                          {editing ? (
-                            <>
-                              <Tooltip state={editBlocked ? `Can’t save: ${editBlocked}` : undefined}>
-                                <button
-                                  className="btn btn-sm btn-primary"
-                                  type="submit"
-                                  form={`${ids}-${index}-form`}
-                                  aria-disabled={!!editBlocked || undefined}
-                                  aria-describedby={editNote ?? undefined}
-                                  disabled={!!busy || !renaming.text.trim() || tooLong}
-                                >
-                                  {busy?.what === 'rename' && busy.id === c.id ? <Spinner decorative /> : null} Save
-                                </button>
-                              </Tooltip>
-                              <button className="btn btn-sm btn-ghost" type="button" onClick={cancelRename} disabled={busy?.id === c.id}>
-                                Cancel
-                              </button>
-                            </>
-                          ) : (
-                            <>
-                              <button
-                                className="btn btn-sm conversation-open"
-                                data-col="open"
-                                tabIndex={tab('open')}
-                                onFocus={focused('open')}
-                                aria-label={`Open “${name}”`}
-                                aria-describedby={describedBy(null)}
-                                onClick={() => void open(c)}
-                                disabled={!!busy}
-                              >
-                                {busy?.what === 'open' && busy.id === c.id ? <Spinner decorative /> : null} Open
-                              </button>
-                              <span className="conversation-tools">
-                                <Tooltip label="Rename" state={editBlocked ? `Can’t rename: ${editBlocked}` : undefined}>
-                                  <button
-                                    className="icon-btn"
-                                    data-col="rename"
-                                    data-rename={c.id}
-                                    tabIndex={tab('rename')}
-                                    onFocus={focused('rename')}
-                                    aria-label={`Rename “${name}”`}
-                                    aria-describedby={describedBy(editNote)}
-                                    aria-disabled={!!editBlocked || undefined}
-                                    disabled={!!busy}
-                                    onClick={() => {
-                                      if (editBlocked) return;
-                                      setError(null);
-                                      setRenaming({ id: c.id, text: startName(c), from: startName(c) });
-                                    }}
-                                  >
-                                    <Pencil />
-                                  </button>
-                                </Tooltip>
-                                <Tooltip label="Delete" state={editBlocked ? `Can’t delete: ${editBlocked}` : undefined}>
-                                  <button
-                                    className="icon-btn conversation-delete"
-                                    data-col="delete"
-                                    tabIndex={tab('delete')}
-                                    onFocus={focused('delete')}
-                                    aria-label={`Delete “${name}”`}
-                                    aria-describedby={describedBy(editNote)}
-                                    aria-disabled={!!editBlocked || undefined}
-                                    disabled={!!busy}
-                                    onClick={() => void remove(c, index)}
-                                  >
-                                    {busy?.what === 'delete' && busy.id === c.id ? <Spinner decorative /> : <Trash2 />}
-                                  </button>
-                                </Tooltip>
-                              </span>
-                            </>
-                          )}
-                        </span>
+                        {g.id
+                          ? `No conversations in this section. Drag one here, or move one with ${alt}+Up and ${alt}+Down.`
+                          : 'Every conversation is in a section.'}
                       </li>
-                    );
-                  })}
-                </ul>
+                    )}
+                  </ul>
+                )}
               </section>
             ))}
           </div>

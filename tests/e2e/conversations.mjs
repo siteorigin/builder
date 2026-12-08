@@ -134,8 +134,9 @@ try {
   // A title cut from the first request gives way to the whole request, on the title's line.
   assert.equal(await row(keeperId).locator('.conversation-title').innerText(), KEEPER);
   assert.equal(await row(secondId).locator('.conversation-title').innerText(), SECOND);
-  assert.match(await row(experimentId).innerText(), /1 request, last active \d{1,2}[:.]\d{2}/);
-  assert.equal(await manager().locator('.history-day-head').first().innerText(), 'Today');
+  // Each row says when it was last active, in words; with no sections there are no headings (#4546).
+  assert.match(await row(experimentId).innerText(), /1 request, last active today at \d{1,2}[:.]\d{2}/);
+  assert.equal(await manager().locator('.history-day-head').count(), 0);
 
   step('the list is one Tab stop: arrow keys move between conversations and along their actions');
   const focusedName = () => page().evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '');
@@ -143,9 +144,9 @@ try {
   await press('ArrowDown');
   assert.match(await focusedName(), /^Open “Interview me/, 'down from Find: the first conversation’s Open');
   await press('ArrowRight');
-  assert.match(await focusedName(), /^Rename “Interview me/);
+  assert.match(await focusedName(), /^Pin “Interview me/);
   await press('ArrowDown');
-  assert.match(await focusedName(), /^Rename “Write a homepage design brief/, 'down keeps the action');
+  assert.match(await focusedName(), /^Pin “Write a homepage design brief/, 'down keeps the action');
   await press('Tab');
   assert.equal(await page().evaluate(() => document.activeElement?.textContent?.trim()), 'Close', 'Tab leaves the list for the footer');
   await manager().getByRole('searchbox', { name: 'Find a conversation' }).focus();

@@ -45,6 +45,7 @@ import {
   type ProviderId
 } from '@shared/api';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
+import { arrange, cycleFrom } from '@shared/conversation-organization';
 import { type ProjectState } from '@shared/types';
 import { refLabel } from '@shared/model';
 import { setAiFeatures } from '../lib/ai-switch';
@@ -66,6 +67,7 @@ import {
   selectChatImages,
   setChatDraft,
   openThread,
+  navigationMark,
   openRunThread,
   replaceThread
 } from '../store';
@@ -220,7 +222,7 @@ import {
 import { QuestionChoice } from '../components/QuestionChoice';
 import { attachTextFilesToChat, readDroppedTextFiles, splitDrop } from '../lib/chat-text-attach';
 import { useRoutingReviewShown } from '../components/FormRoutingHost';
-import { ConversationsModal } from './Conversations';
+import { afterOrganizing, ConversationsModal, type ConversationListing } from './Conversations';
 import { activityHint, activityPhrase, runLabel } from '../lib/conversations';
 import {
   type TurnActions,
@@ -519,6 +521,65 @@ export function Chat() {
     const at = chatRoot.current?.closest<HTMLElement>('#editor-ai') ?? chatRoot.current;
     if (!at) return;
     const onKey = (e: KeyboardEvent) => findKey.current(e);
+    at.addEventListener('keydown', onKey);
+    return () => at.removeEventListener('keydown', onKey);
+  }, []);
+  /**
+   * Ctrl+Tab and Ctrl+Shift+Tab with focus anywhere in the AI column open the next or previous conversation in the order
+   * the history menu lists them (#4546): each section, then the rest, pinned ones first, archived ones passed over.
+   * Pressed again before it shows, it goes on from the one asked for.
+   */
+  // Presses run one after another, each once the conversation the one before opened shows, so each steps from the
+  // conversation on screen. One that any other move (New conversation, a pick from the menu) came after is dropped.
+  const cycles = useRef<Promise<void>>(Promise.resolve());
+  // How many moves between conversations there had been once this shortcut's last move began.
+  const ownMove = useRef(-1);
+  // Whether a message is on its way, as of the last render: a press waiting its turn reads it when that comes.
+  const sendingNow = useRef(sending);
+  sendingNow.current = sending;
+  // A conversation the shortcut opens is on its way: a message sent now would go to the one being left.
+  const cycleOpening = useRef(false);
+  const cycleKey = useRef<(e: KeyboardEvent) => void>(() => {});
+  cycleKey.current = (e) => {
+    if (e.key !== 'Tab' || !e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || e.isComposing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const key = getState().snapshot?.workspaceKey;
+    // A message on its way to main goes to the conversation it was written in: no switch meanwhile.
+    if (clearingHistory || sending || !conversation || !key) return;
+    const delta = e.shiftKey ? -1 : 1;
+    const mark = navigationMark();
+    cycles.current = cycles.current.then(async () => {
+      const moved = () => navigationMark() !== mark && navigationMark() !== ownMove.current;
+      if (moved()) return;
+      // After any pin, archive or move a closed manager is still saving: the order is the one it left.
+      await afterOrganizing();
+      const listed = await api.ai.conversations().catch((err: Error) => {
+        if (getState().snapshot?.workspaceKey === key) toast(err.message || 'Could not list the earlier conversations.', 'error');
+        return null;
+      });
+      if (!listed || moved() || sendingNow.current || getState().snapshot?.workspaceKey !== key) return;
+      const order = arrange(listed.list, listed.organization, {}).flatMap((g) => g.rows.map((r) => r.c.id));
+      // From the conversation main has open: a switch asked for before this press has opened there by the time the
+      // list is read (both wait their turn in main), even while it is still being shown here.
+      const from = listed.active?.id ?? getState().conversation?.id;
+      const to = cycleFrom(order, from, delta);
+      if (!to || to === from) return;
+      cycleOpening.current = true;
+      const opening = openThread(api.ai.openConversation(to), key);
+      ownMove.current = navigationMark();
+      await opening
+        .then(
+          (opened) => opened && focusComposer(),
+          (err: Error) => getState().snapshot?.workspaceKey === key && toast(err.message || 'Could not open that conversation.', 'error')
+        )
+        .finally(() => (cycleOpening.current = false));
+    });
+  };
+  useEffect(() => {
+    const at = chatRoot.current?.closest<HTMLElement>('#editor-ai') ?? chatRoot.current;
+    if (!at) return;
+    const onKey = (e: KeyboardEvent) => cycleKey.current(e);
     at.addEventListener('keydown', onKey);
     return () => at.removeEventListener('keydown', onKey);
   }, []);
@@ -2525,7 +2586,7 @@ export function Chat() {
     }
   };
   const sendOnce = async (text: string, context?: ChatContext, opts?: SendOpts): Promise<boolean> => {
-    if (!text.trim() || running || sending || !conversation) return false;
+    if (!text.trim() || running || sending || !conversation || cycleOpening.current) return false;
     if (!configured) return (openSettings(), false);
     if (getState().settingsSaving) return false;
     // Image and document files dropped on the composer are still being added: an edit started now would miss them, and would hold the
@@ -2969,7 +3030,7 @@ export function Chat() {
 
   // Earlier conversations, managed: found, named and deleted one at a time (issue 235), in the opening of the project
   // the list was read from. Another project opening closes it.
-  const [managing, setManaging] = useState<{ opening: string; list: ConversationSummary[] } | null>(null);
+  const [managing, setManaging] = useState<{ opening: string; listing: ConversationListing } | null>(null);
   useEffect(() => {
     if (managing && managing.opening !== snap.workspaceKey) setManaging(null);
   }, [managing, snap.workspaceKey]);
@@ -3005,6 +3066,8 @@ export function Chat() {
       );
   };
   const openHistory = async (el: HTMLElement) => {
+    // After any save of the organization a manager closed with: the list says how it ended.
+    await afterOrganizing();
     const listed = await api.ai.conversations().catch((e: Error) => {
       if (stillOpen()) toast(e.message || 'Could not list the earlier conversations.', 'error');
       return null;
@@ -3031,6 +3094,10 @@ export function Chat() {
     const copyable = !!current?.messages.length;
     if (!list.length && !unsent.length && !copyable) return toast('No earlier conversations yet.', 'info');
     const now = new Date();
+    const sectioned = !!listed?.organization.sections.length;
+    const shownGroups = listed
+      ? arrange(list, listed.organization, {}, new Set(Object.keys(getState().chatUnread))).filter((g) => g.rows.length)
+      : [];
     historyRun.current = `${getState().runStatus ?? ''}:${getState().runConversationId ?? ''}`;
     menu.openAt(
       el,
@@ -3061,26 +3128,33 @@ export function Chat() {
               }))
             ]
           : []),
-        // Listed by their latest activity, so a conversation continued today is near the top.
-        ...(list.length
-          ? [
-              { heading: 'Recent conversations' },
-              ...list.map((c) => {
-                // A request at work says so first, then when the conversation was last active, in words.
-                const run = runLabel(c.id, { status: getState().runStatus, conversationId: getState().runConversationId });
-                return {
-                  label: c.title,
-                  hint: run ? `${run}, last active ${activityPhrase(c.updatedAt, now)}` : activityHint(c.updatedAt, now),
-                  checked: c.id === conversation?.id,
-                  onSelect: () => show(api.ai.openConversation(c.id))
-                };
-              })
-            ]
-          : []),
+        // As the manager lists them (#4546): each section, then the rest; pinned ones first, archived ones left out.
+        // Without sections, by their latest activity, so a conversation continued today is near the top.
+        ...shownGroups.flatMap((g) => [
+          { heading: sectioned ? g.name : 'Recent conversations' },
+          ...g.rows.map(({ c, pinned, unread }) => {
+            // A request at work says so first, then whether it has something new or is pinned, then when it was last
+            // active, in words.
+            const run = runLabel(c.id, { status: getState().runStatus, conversationId: getState().runConversationId });
+            const notes = [run, unread && c.id !== conversation?.id && 'Unread', pinned && 'Pinned'].filter(Boolean);
+            return {
+              label: c.title,
+              hint: notes.length ? `${notes.join(', ')}, last active ${activityPhrase(c.updatedAt, now)}` : activityHint(c.updatedAt, now),
+              checked: c.id === conversation?.id,
+              onSelect: () => show(api.ai.openConversation(c.id))
+            };
+          })
+        ]),
         ...(list.length || unsent.length ? [{ separator: true }] : []),
         ...(copyable ? [{ label: 'Copy chat as Markdown', icon: <Copy />, onSelect: () => void copyChat() }] : []),
         ...(list.length
-          ? [{ label: 'Find, rename or delete…', icon: <Search />, onSelect: () => stillOpen() && setManaging({ opening, list }) }]
+          ? [
+              {
+                label: 'Find, rename or delete…',
+                icon: <Search />,
+                onSelect: () => stillOpen() && listed && setManaging({ opening, listing: listed })
+              }
+            ]
           : []),
         // Unsent drafts belong to the conversations being removed, so they go with them.
         // A request saves its own thread when it ends, which would bring a cleared conversation back.
@@ -3152,14 +3226,16 @@ export function Chat() {
       if (msgs.length === 0) return void focusComposer();
       return show(api.ai.newConversation());
     }
-    void api.ai.conversations().then(
-      ({ list }) => {
-        if (!stillOpen()) return;
-        if (!list.length) return toast('No earlier conversations yet.', 'info');
-        setManaging({ opening, list });
-      },
-      (e: Error) => stillOpen() && toast(e.message || 'Could not list the earlier conversations.', 'error')
-    );
+    void afterOrganizing()
+      .then(() => api.ai.conversations())
+      .then(
+        (listing) => {
+          if (!stillOpen()) return;
+          if (!listing.list.length) return toast('No earlier conversations yet.', 'info');
+          setManaging({ opening, listing });
+        },
+        (e: Error) => stillOpen() && toast(e.message || 'Could not list the earlier conversations.', 'error')
+      );
   }); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
@@ -3174,6 +3250,8 @@ export function Chat() {
         (c) => {
           if (!stillOpen()) return;
           retargetDrops(null, null);
+          // A manager the Command Menu opened meanwhile listed what has gone.
+          setManaging(null);
           // A queued follow-up goes with the messages it followed (#1998).
           replaceThread(c, {
             chatDrafts: {},
@@ -3182,6 +3260,8 @@ export function Chat() {
             chatScreenshots: {},
             chatCopiedComponent: {},
             chatQueue: {},
+            // A read-only project clears nothing: what is unread stays so.
+            ...(getState().snapshot?.readOnly ? {} : { chatUnread: {} }),
             // The comment pins stay, but their crops went with the chat folder (#4547), and a Send of them waiting here
             // with it.
             commentPins: withoutCrops(getState().commentPins),
@@ -3566,13 +3646,19 @@ export function Chat() {
       )}
       {managing && managing.opening === snap.workspaceKey && (
         <ConversationsModal
-          list={managing.list}
+          listing={managing.listing}
           opening={managing.opening}
           onClose={() => setManaging(null)}
           onOpened={(c) => {
             setManaging(null);
             show(Promise.resolve(c));
           }}
+          // Shown behind the manager, which keeps focus: only the latest switch shows.
+          onSwitched={(c) =>
+            void openThread(Promise.resolve(c), opening).catch(
+              (e: Error) => stillOpen() && toast(e.message || 'Could not open that conversation.', 'error')
+            )
+          }
         />
       )}
       <div className="chat-body">

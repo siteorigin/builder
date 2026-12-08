@@ -76,10 +76,10 @@ const ENTRY = [
 
 const BRIDGE = `
   window.calls = [];
-  const answers = { 'ai.localContext': { server: 'http://127.0.0.1:9/v1', reportedWindow: null }, 'ai.localModels': { ok: true, models: ['test-model'] }, 'ai.providers': ${PROVIDERS}, 'ai.conversations': { list: [] } };
+  const answers = { 'ai.localContext': { server: 'http://127.0.0.1:9/v1', reportedWindow: null }, 'ai.localModels': { ok: true, models: ['test-model'] }, 'ai.providers': ${PROVIDERS}, 'ai.conversations': { list: [], organization: { sections: [], inbox: [], pinned: [], archived: [] }, revision: 0 } };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
-    apply: (_, __, args) => (window.calls.push([path, args]), path === 'on' ? () => {} : path === 'pathForFile' ? '' : window.rejectNext === path ? Promise.reject(new Error('Could not read the conversations folder.')) : Promise.resolve(answers[path]))
+    apply: (_, __, args) => (window.calls.push([path, args]), path === 'on' ? () => {} : path === 'pathForFile' ? '' : window.rejectNext === path ? Promise.reject(new Error('Could not read the conversations folder.')) : window.holdNext === path ? new Promise(() => {}) : Promise.resolve(answers[path]))
   });
   window.builder = any('');
   window.answers = answers;
@@ -314,6 +314,47 @@ describe.skipIf(!browserInstalled)('Find in an AI conversation and Copy chat as 
     expect(md.match(/^## (You|Assistant)$/gm)).toHaveLength(8);
     // The steps are not part of the dialogue.
     expect(md).not.toContain('Read billing settings');
+  });
+
+  it('opens the next conversation listed with Ctrl+Tab in the AI column, pinned first and archived passed over (#4546)', async () => {
+    await open();
+    await page.evaluate(`(() => {
+      const at = (id, mins) => ({ id, title: id, createdAt: '2026-12-07T00:00:00.000Z', updatedAt: new Date(Date.UTC(2026, 11, 7, 12) - mins * 60000).toISOString(), prompts: [id], replies: [], changes: [] });
+      window.answers['ai.conversations'] = {
+        list: [at('c_f', 0), at('c_g', 1), at('c_h', 2), at('c_p', 3)],
+        organization: { sections: [], inbox: [], pinned: ['c_p'], archived: ['c_g'] },
+        revision: 0
+      };
+      window.answers['ai.openConversation'] = { id: 'c_h', title: 'Later', createdAt: '2026-12-07T00:00:00.000Z', messages: [] };
+    })()`);
+    // Listed: c_p (pinned), c_f (on screen), then c_h; c_g is archived.
+    await page.locator('#ai-head').focus();
+    await page.keyboard.press('Control+Tab');
+    const opened = () => page.evaluate<string[]>("window.calls.filter(([p]) => p === 'ai.openConversation').map(([, a]) => a[0])");
+    await expect.poll(opened).toEqual(['c_h']);
+    // Each press steps on from the one before: past the end it wraps to the pinned one at the top.
+    await page.keyboard.press('Control+Tab');
+    await expect.poll(opened).toEqual(['c_h', 'c_p']);
+    // From the conversation main has open, a switch to which may not show here yet (c_h shows): c_p, so on to c_f.
+    await page.evaluate("window.answers['ai.conversations'] = { ...window.answers['ai.conversations'], active: { id: 'c_p' } }");
+    await page.keyboard.press('Control+Tab');
+    await expect.poll(opened).toEqual(['c_h', 'c_p', 'c_f']);
+  });
+
+  it('sends nothing while a conversation Ctrl+Tab opens is on its way (#4546)', async () => {
+    await open();
+    await page.evaluate(`(() => {
+      const at = (id, mins) => ({ id, title: id, createdAt: '2026-12-07T00:00:00.000Z', updatedAt: new Date(Date.UTC(2026, 11, 7, 12) - mins * 60000).toISOString(), prompts: [id], replies: [], changes: [] });
+      window.answers['ai.conversations'] = { list: [at('c_f', 0), at('c_h', 2)], organization: { sections: [], inbox: [], pinned: [], archived: [] }, revision: 0 };
+      window.holdNext = 'ai.openConversation';
+    })()`);
+    const asked = (m: string) => page.evaluate<number>(`window.calls.filter(([p]) => p === '${m}').length`);
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Make it calmer');
+    await page.keyboard.press('Control+Tab');
+    await expect.poll(() => asked('ai.openConversation')).toBe(1);
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(150);
+    expect(await asked('ai.send')).toBe(0);
   });
 
   it('still offers the copy when the earlier conversations cannot be listed', async () => {

@@ -189,7 +189,10 @@ function referenceSource(platform: string, askAi: string): { title: string; rows
         { ...named('findInChat', 'Find in the conversation', ['⌘F']), ai: true },
         { ...named('findNext', 'Next match', ['↵']), ai: true },
         { ...named('findPrevious', 'Previous match', ['⇧↵']), ai: true },
-        { ...row('Close find', ['Esc']), ai: true }
+        { ...row('Close find', ['Esc']), ai: true },
+        // The chat column and the conversation manager (#4546).
+        { ...row('Open the next or previous conversation', ['⌃⇥', '⌃⇧⇥']), ai: true },
+        { ...row('Move a conversation or section in the manager', ['⌥↑', '⌥↓']), ai: true }
       ]
     },
     {

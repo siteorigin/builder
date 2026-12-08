@@ -5329,6 +5329,9 @@ export const INTERACTIONS: Interaction[] = [
       },
       { test: 'tests/e2e/assistant.mjs', kind: 'driver', step: 'thread A reopened from the history: its own turns, and none of B’s' },
       { test: 'tests/unit/conversations.test.ts', kind: 'unit' },
+      // Pins, archive, sections, filters, moves and Ctrl+Tab (#4546).
+      { test: 'tests/unit/conversation-organization.test.ts', kind: 'unit' },
+      { test: 'tests/unit/conversations-organize-browser.test.ts', kind: 'unit' },
       {
         test: 'tests/unit/chat-drafts.test.ts',
         kind: 'unit',
