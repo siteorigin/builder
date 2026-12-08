@@ -422,6 +422,11 @@ describe('starters for a selection', () => {
     tagged.site.shell.footer = { rootIds: ['n_foot'], nodes: { n_foot: { id: 'n_foot', kind: 'element', tag: 'footer', children: [] } } };
     const foot = { ...footer, nodeId: 'n_foot' };
     expect(texts(picked(tagged, foot))[0]).toBe('Add a heading, some text and a button to the site footer');
+    // A footer element inside it is only a part of it.
+    const nested = structuredClone(tagged);
+    nested.site.shell.footer.nodes.n_inner = { id: 'n_inner', kind: 'element', tag: 'footer', children: [] };
+    (nested.site.shell.footer.nodes.n_foot as { children: string[] }).children = ['n_inner'];
+    expect(texts(picked(nested, { ...footer, nodeId: 'n_inner' }))[0]).not.toContain('to the site footer');
     tagged.site.shell.footer.nodes.n_more = { id: 'n_more', kind: 'element', tag: 'div', children: [] };
     tagged.site.shell.footer.rootIds.push('n_more');
     expect(texts(picked(tagged, foot))[0]).not.toContain('to the site footer');
@@ -602,13 +607,18 @@ describe('the image starter picks a real target', () => {
   it('asks for an empty step picture in Steps with pictures, which draws it as a placeholder', () => {
     const { state, second } = lighthouse();
     const steps = makeInstance(state.components[installComponent(state, 'content.steps-media')], {
-      steps: [{ id: 's1', title: 'Survey', description: 'We look.', image: { assetId: null, alt: '' } }]
+      steps: [
+        { id: 's1', title: 'Survey', description: 'We look.', image: { assetId: 'a_gone', alt: 'Gone' } },
+        { id: 's2', title: 'Build', description: 'We make it.', image: { assetId: null, alt: '' } }
+      ]
     });
     state.pages[second].nodes[steps.id] = steps;
+    // Kept in the document but not placed, it renders nothing to fill.
+    expect(texts(starters(state, second)).join('\n')).not.toMatch(/empty image/);
     state.pages[second].rootIds.push(steps.id);
     expect(texts(starters(state, second))[0]).toBe('Suggest what kind of photo suits the empty image on the “お問い合わせ” page');
     state.assets.assets.a_photo = asset('a_photo', 'Quayside');
-    (steps.props.steps as Array<{ image: unknown }>)[0].image = { assetId: 'a_photo', alt: 'The quay' };
+    (steps.props.steps as Array<{ image: unknown }>)[1].image = { assetId: 'a_photo', alt: 'The quay' };
     expect(texts(starters(state, second)).join('\n')).not.toMatch(/empty image/);
   });
 

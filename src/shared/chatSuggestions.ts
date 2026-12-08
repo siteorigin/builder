@@ -16,7 +16,7 @@ import { collectionHasBody, isSyncedCollection, keptPublishedAddresses } from '@
 import { isRichBlock, richTextToPlain } from '@shared/richtext';
 import { cellWords } from '@shared/table-cells';
 import { childLists, headerMenuRoom } from '@engine/tree';
-import { unfilledImages } from '@generator/checks';
+import { unfilledImages, walkRendered } from '@generator/checks';
 import { rendersAsShipped } from '@engine/shipped-copy';
 import { listPropFor, refLabel, resolveRef } from '@shared/model';
 
@@ -210,25 +210,25 @@ const newestFirst = (a: AssetRecord, b: AssetRecord) => b.createdAt.localeCompar
 
 /**
  * Steps with pictures draws each step's picture in two places (with its words on a phone, in one pane on a wider
- * screen), which unfilledImages does not read: an empty one shows a placeholder all the same.
+ * screen), which unfilledImages does not read: an empty one in a section the page renders shows a placeholder all the
+ * same.
  */
 function emptyStepPicture(state: ProjectState, tree: NodeTree): boolean {
-  return Object.values(tree.nodes).some((n) => {
-    if (n.kind !== 'instance' || n.listSources?.steps) return false;
-    const def = own(state.components, n.definitionId);
-    if (def?.componentId !== 'content.steps-media' || !rendersAsShipped(def)) return false;
-    const schema = own(def.properties, 'steps');
-    if (schema?.type !== 'list') return false;
-    const steps = Object.hasOwn(n.props ?? {}, 'steps') ? n.props.steps : schema.default;
-    return (
-      Array.isArray(steps) &&
-      steps.some((step: Record<string, unknown> | null) => {
+  let found = false;
+  walkRendered(state, tree, {
+    everyState: true,
+    code: (def, props, _reportId, _placement, n) => {
+      if (found || n.listSources?.steps || def.componentId !== 'content.steps-media' || !rendersAsShipped(def)) return;
+      const schema = own(def.properties, 'steps');
+      if (schema?.type !== 'list' || !Array.isArray(props.steps)) return;
+      found = props.steps.some((step: Record<string, unknown> | null) => {
         if (!step) return false;
         const image = (Object.hasOwn(step, 'image') ? step.image : schema.fields.image?.default) as Partial<ImageValue> | undefined;
         return image?.assetId === null && image.decorative !== true;
-      })
-    );
+      });
+    }
   });
+  return found;
 }
 
 /** The one starter about the page's pictures: the first of an image to describe, an empty image to fill, a new image to place. */
