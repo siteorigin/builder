@@ -47,8 +47,13 @@ const when = (at: number) => new Date(at).toLocaleString([], { day: 'numeric', m
 
 /** What a request answered, or null and a toast saying why it was refused. */
 async function ask<T>(request: Promise<ContributorsResult<T>>): Promise<T | null> {
-  const r = await request.catch((e: unknown): ContributorsResult<T> => ({ ok: false, message: (e as Error).message }));
-  if (r.ok) return r.value;
+  let r: ContributorsResult<T>;
+  try {
+    r = await request;
+  } catch (e) {
+    r = { ok: false, message: (e as Error).message };
+  }
+  if (r.ok === true) return r.value;
   toast(r.message, 'error');
   return null;
 }
@@ -70,17 +75,20 @@ function refreshInbox(opening: string): void {
   if (out) return void (out.again = true);
   const mine = { again: false };
   asking.set(opening, mine);
-  void api.project
-    .editorialReviewList(opening)
-    .catch(() => null)
-    .then((r) => {
-      if (asking.get(opening) === mine) asking.delete(opening);
-      if (r?.ok && getState().snapshot?.workspaceKey === opening) {
-        held = { opening, inbox: r.value };
-        for (const read of readers) read();
-      }
-      if (mine.again && users.has(opening)) refreshInbox(opening);
-    });
+  void (async () => {
+    let r: ContributorsResult<ReviewInbox> | null = null;
+    try {
+      r = await api.project.editorialReviewList(opening);
+    } catch {
+      r = null;
+    }
+    if (asking.get(opening) === mine) asking.delete(opening);
+    if (r?.ok === true && getState().snapshot?.workspaceKey === opening) {
+      held = { opening, inbox: r.value };
+      for (const read of readers) read();
+    }
+    if (mine.again && users.has(opening)) refreshInbox(opening);
+  })();
 }
 
 /** The Review Inbox's list for the project open as `opening`, kept up to date while it is shown; null until known. */
