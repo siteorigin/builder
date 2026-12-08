@@ -15,6 +15,7 @@ import {
   easingRange,
   type Bezier
 } from '@shared/easing';
+import { Tooltip } from '../components/Tooltip';
 import { DraftInput, openMenus } from '../components/ui';
 import { useStore } from '../store';
 
@@ -528,29 +529,30 @@ function EasingPopover({
               <span className="easing-family-name">{group.label}</span>
               <div className="easing-family-presets">
                 {group.id === 'default' && (
-                  <button
-                    type="button"
-                    className="easing-preset"
-                    aria-pressed={!set}
-                    aria-label="Default"
-                    title={under === undefined ? 'Default (ease)' : 'Default (what shows through)'}
-                    onClick={() => commit(null)}
-                  >
-                    <EasingGlyph points={easingCurve(under) ?? easingCurve('ease')} />
-                  </button>
+                  <Tooltip label={under === undefined ? 'Default (ease)' : 'Default (what shows through)'}>
+                    <button
+                      type="button"
+                      className="easing-preset"
+                      aria-pressed={!set}
+                      aria-label="Default"
+                      onClick={() => commit(null)}
+                    >
+                      <EasingGlyph points={easingCurve(under) ?? easingCurve('ease')} />
+                    </button>
+                  </Tooltip>
                 )}
                 {group.presets.map((p) => (
-                  <button
-                    key={p.value}
-                    type="button"
-                    className="easing-preset"
-                    aria-pressed={ownCss === p.value}
-                    aria-label={p.label}
-                    title={p.label}
-                    onClick={() => commit(p.value)}
-                  >
-                    <EasingGlyph points={easingCurve(p.value)} />
-                  </button>
+                  <Tooltip key={p.value} label={p.label}>
+                    <button
+                      type="button"
+                      className="easing-preset"
+                      aria-pressed={ownCss === p.value}
+                      aria-label={p.label}
+                      onClick={() => commit(p.value)}
+                    >
+                      <EasingGlyph points={easingCurve(p.value)} />
+                    </button>
+                  </Tooltip>
                 ))}
               </div>
             </div>
