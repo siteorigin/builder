@@ -1591,7 +1591,8 @@ describe('source export helpers', () => {
       bytes: 1,
       hash: 'x',
       kind: 'image',
-      createdAt: ''
+      createdAt: '',
+      sampleLicense: 'CC0-1.0'
     };
     const dest = temp();
     write(dest, 'README.md', projectReadme('Old Name'));
@@ -1610,14 +1611,14 @@ describe('source export helpers', () => {
     expect(readFileSync(join(dest, SAMPLE_PICTURES_NOTICE_FILE), 'utf8')).toBe(SAMPLE_PICTURES_NOTICE);
   });
 
-  it('#3803: gives one public-domain notice for any bundled theme’s sample pictures, and none without them', async () => {
+  it('#3803: gives one public-domain notice for any first-party theme’s sample pictures, and none without them', async () => {
     const notice = (dest: string) =>
       existsSync(join(dest, SAMPLE_PICTURES_NOTICE_FILE)) ? readFileSync(join(dest, SAMPLE_PICTURES_NOTICE_FILE), 'utf8') : null;
     // What it says holds for every theme's pictures, not one starter's.
     expect(SAMPLE_PICTURES_NOTICE).toMatch(/original, fictional, AI-generated images\. They do not depict real people or real places\./);
     expect(SAMPLE_PICTURES_NOTICE).toMatch(/public domain under CC0 1\.0 Universal \(CC0-1\.0\)/);
     expect(SAMPLE_PICTURES_NOTICE).not.toMatch(/starter|Business|Foundation/);
-    // A picture from another bundled theme than the site's own (the development fixture's) still counts.
+    // A picture from another first-party theme than the site's own (the development fixture's) still counts.
     const state = createStarterState('blank', 'Mixed', false);
     const alt = sampleAssetId('foundation-alt', 'kitchen');
     state.assets.assets[alt] = {
@@ -1629,7 +1630,8 @@ describe('source export helpers', () => {
       hash: 'k',
       kind: 'image',
       createdAt: '',
-      variants: [{ width: 640, file: 'static/assets/kitchen-640.webp' }]
+      variants: [{ width: 640, file: 'static/assets/kitchen-640.webp' }],
+      sampleLicense: 'CC0-1.0'
     };
     const dest = temp();
     // A record whose files the copy lacks ships no picture.
@@ -1674,7 +1676,8 @@ describe('source export helpers', () => {
       hash: 'c',
       kind: 'image',
       createdAt: '',
-      edit
+      edit,
+      sampleLicense: 'CC0-1.0'
     } as unknown as AssetRecord;
     const dest = temp();
     // A folder where the picture would be is no picture.
@@ -1712,6 +1715,8 @@ describe('source export helpers', () => {
       name: 'Harbour',
       devOnly: undefined,
       source: 'user' as const,
+      signed: undefined,
+      firstParty: undefined,
       digest: 'd1',
       media: [
         { ...cc0, license: 'CC0-1.0' },
@@ -1743,6 +1748,64 @@ describe('source export helpers', () => {
       await finishExportedSource(dest, state);
       expect(existsSync(join(dest, SAMPLE_PICTURES_NOTICE_FILE))).toBe(false);
       expect(readFileSync(join(dest, 'README.md'), 'utf8')).not.toContain(SAMPLE_PICTURES_NOTICE_FILE);
+    } finally {
+      registerPacks(packs);
+    }
+  });
+
+  it('#5061: covers a downloaded SiteOrigin theme’s picture after the site moves on and the theme is removed, and no other', async () => {
+    const packs = listThemes();
+    const notice = (dest: string) => existsSync(join(dest, SAMPLE_PICTURES_NOTICE_FILE));
+    // Foundation as the catalogue installs it: a signed release in the user's themes, not one a checkout loads.
+    const foundation = findTheme('foundation')!;
+    const downloaded = { ...foundation, id: 'meadow', name: 'Meadow', source: 'user' as const, signed: true, firstParty: true as const };
+    registerPacks([...packs, downloaded]);
+    try {
+      let state = applyOperations(createStarterState('blank', 'Meadow Site', false), [{ type: 'theme.apply', themeId: 'meadow' }]).state;
+      const picture = (id: string, file: string, licensed: boolean): AssetRecord => ({
+        id,
+        name: id,
+        file,
+        mime: 'image/webp',
+        bytes: 1,
+        hash: id,
+        kind: 'image',
+        createdAt: '',
+        ...(licensed ? { sampleLicense: 'CC0-1.0' as const } : {})
+      });
+      // Its picture, recorded under the theme's licence as the app adds it.
+      const meadow = sampleAssetId('meadow', 'hero');
+      state.assets.assets[meadow] = picture(meadow, 'static/assets/meadow.webp', true);
+      const dest = temp();
+      write(dest, 'static/assets/meadow.webp', 'picture');
+      await finishExportedSource(dest, state);
+      expect(readFileSync(join(dest, SAMPLE_PICTURES_NOTICE_FILE), 'utf8')).toBe(SAMPLE_PICTURES_NOTICE);
+
+      // The site moves to another theme, and the release that gave the picture is removed: the picture is the same.
+      state = applyOperations(state, [{ type: 'theme.apply', themeId: 'foundation' }]).state;
+      registerPacks(packs);
+      expect(state.assets.assets[meadow]?.sampleLicense).toBe('CC0-1.0');
+      await finishExportedSource(dest, state);
+      expect(notice(dest)).toBe(true);
+
+      // A new file for it is the author's picture, not the theme's: the licence goes with the old file.
+      state = applyOperations(state, [
+        { type: 'asset.relink', assetId: meadow, file: 'static/assets/mine.webp', mime: 'image/webp', bytes: 2, hash: 'b'.repeat(64) }
+      ]).state;
+      expect(state.assets.assets[meadow]?.sampleLicense).toBeUndefined();
+      write(dest, 'static/assets/mine.webp', 'mine');
+      await finishExportedSource(dest, state);
+      expect(notice(dest)).toBe(false);
+
+      // A picture under a sample's ID, from an unsigned theme or anywhere else, gets no notice without the licence.
+      const other = temp();
+      const plain = createStarterState('blank', 'Plain', false);
+      const hero = sampleAssetId('foundation', 'hero');
+      plain.assets.assets[hero] = picture(hero, 'static/assets/hero.webp', false);
+      write(other, 'static/assets/hero.webp', 'picture');
+      expect(shipsSamplePictures(other, plain)).toBe(false);
+      await finishExportedSource(other, plain);
+      expect(notice(other)).toBe(false);
     } finally {
       registerPacks(packs);
     }

@@ -59,6 +59,7 @@ import {
   starterTakesSamples
 } from '@catalogue/starters';
 import { findTheme } from '@catalogue/index';
+import { BUNDLED_SAMPLE_LICENSE } from '@catalogue/content';
 import { slugify } from '@shared/routes';
 import { EXPORT_HISTORY_FILE, readExportHistory, type ExportHistory } from '../export-history';
 import { VERCEL_CONFIG_FILE } from '@generator/host-redirects';
@@ -99,7 +100,7 @@ import { readSourceSyncStatus, SOURCE_SYNC_FILE } from '../sources/sync-status';
 import { atomicWrite, readIfExists, safeJoin, safeJoinLooking, sha, stageWrites, syncStaged } from '../project/fsutil';
 import { PUBLISHED_FILE } from '@shared/published';
 import type { FolderWatch } from '../folder-watch';
-import { bundledSampleBuild, importSamples, type SampleCache } from '../project/starter-samples';
+import { importSamples, type SampleCache } from '../project/starter-samples';
 import { cloudFiles, downloadCloudOnly, madeFolderMarked, removeConflictCopies } from '../runtime/cloud-files';
 import { CLEAN_HASHES } from '../project/session-writes';
 import {
@@ -460,19 +461,15 @@ function previewUnavailable(s: ProjectSession): boolean {
 }
 
 /**
- * Where this build keeps the sample photos its first project imported, for the projects after it
+ * Where this build keeps the sample photos its projects imported, one entry for each photo, for the projects after them
  * (project/starter-samples.ts); none for a build that cannot be told from the next (run unbundled, or from the dev
- * server, whose code changes under one build stamp).
+ * server, whose code changes under one build stamp). No theme's photos come with the app (#5061): the first project
+ * given a photo encodes it.
  */
 function sampleCache(): SampleCache | null {
   if (typeof __BUILD_DATE__ !== 'string' || (!app.isPackaged && process.env.ELECTRON_RENDERER_URL)) return null;
   const commit = typeof __BUILD_COMMIT__ === 'string' ? __BUILD_COMMIT__ : '';
-  // A packaged app also has the photos of the themes it ships made when it was packaged (#3833, build/after-pack.cjs).
-  const bundled =
-    app.isPackaged && commit
-      ? { dir: join(process.resourcesPath, 'starter-samples'), build: bundledSampleBuild(app.getVersion(), commit) }
-      : null;
-  return { dir: join(app.getPath('userData'), 'starter-samples'), build: `${app.getVersion()} ${commit} ${__BUILD_DATE__}`, bundled };
+  return { dir: join(app.getPath('userData'), 'starter-samples'), build: `${app.getVersion()} ${commit} ${__BUILD_DATE__}` };
 }
 
 /** The files every new project starts from. */
@@ -1440,7 +1437,9 @@ export class ProjectLifecycle {
       const samples = (samplePack?.media ?? []).flatMap((m) => {
         const id = sampleAssetId(samplePack!.id, m.id);
         const file = packFileInfo(samplePack!.id, m.file);
-        return Object.hasOwn(state.assets.assets, id) && file ? [{ asset: { id, name: m.name, alt: m.alt }, path: file.abs }] : [];
+        return Object.hasOwn(state.assets.assets, id) && file
+          ? [{ asset: { id, name: m.name, alt: m.alt }, path: file.abs, sha256: file.sha256 }]
+          : [];
       });
       // The package name written above is the app's: an editable export renames it after the site (#2755).
       state.manifest.generatedPackageName = pkg.name;
@@ -1456,6 +1455,8 @@ export class ProjectLifecycle {
           delete record.originalName;
           record.altSuggestion = a.alt;
           record.description = `Sample picture from the ${samplePack?.name ?? 'theme'} theme. Replace it with your own.`;
+          // A SiteOrigin theme's picture keeps its licence with it (#5061), for the export's notice to cover it.
+          if (samplePack?.firstParty) record.sampleLicense = BUNDLED_SAMPLE_LICENSE;
           state.assets.assets[a.id] = record;
         }
         // A picture that could not be imported leaves no record without a file.

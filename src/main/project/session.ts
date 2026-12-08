@@ -2437,6 +2437,18 @@ export class ProjectSession extends EventEmitter {
                 recoverable: true
               }
             };
+          // A theme's sample licence (#5061) is the app's record of a picture it took from a SiteOrigin theme, never the
+          // assistant's word: the export's public-domain notice rests on it.
+          if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.add' && o.asset.sampleLicense !== undefined))
+            return {
+              ok: false,
+              revision: this.revision,
+              error: {
+                code: 'SCOPE_MISMATCH',
+                message: 'Only a theme’s own sample pictures carry its sample licence. Add the picture without one.',
+                recoverable: true
+              }
+            };
           let next: ProjectState;
           let results;
           const applying = perf.span('session.applyOperations');

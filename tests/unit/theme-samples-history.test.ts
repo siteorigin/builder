@@ -54,6 +54,7 @@ const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
 const { createStarterState } = await import('@catalogue/starters');
 const { sampleAssetId } = await import('@engine/theme-content');
+const { listThemes, registerPacks } = await import('@catalogue/index');
 
 const dirs: string[] = [];
 const temp = (name: string) => {
@@ -247,5 +248,48 @@ describe('placing theme content that shows sample pictures (#4055)', () => {
     expect(r.error?.code).toBe('STALE_REVISION');
     expect(GALLERY.filter((id) => id in s.state.assets.assets)).toHaveLength(1);
     expect(s.historyInfo().entries.at(-1)?.label).toBe('Redo');
+  });
+
+  it('#5061: records a SiteOrigin theme’s pictures under its sample licence, an unsigned theme’s under none, and refuses the assistant’s', async () => {
+    const { c, s, opening } = await openProject();
+    const owner = { kind: 'page' as const, id: s.state.site.homePageId };
+    const insert = () =>
+      c.apply(
+        { operations: [{ type: 'pattern.insert', owner, parentId: null, patternId: 'gallery-and-quote' }] },
+        { label: 'Insert Gallery and quote on Home', opening }
+      );
+    // Foundation as a checkout loads it: first-party, so its pictures carry the licence, and History keeps it.
+    expect((await insert()).ok).toBe(true);
+    for (const id of GALLERY) expect(s.state.assets.assets[id]?.sampleLicense).toBe('CC0-1.0');
+    expect((await c.undo())?.ok).toBe(true);
+    expect((await s.redo()).ok).toBe(true);
+    for (const id of GALLERY) expect(s.state.assets.assets[id]?.sampleLicense).toBe('CC0-1.0');
+    expect((await c.undo())?.ok).toBe(true);
+    await c.copiesMade();
+
+    // The same release installed without a SiteOrigin signature is no first-party theme: its pictures carry nothing.
+    const packs = listThemes();
+    registerPacks(
+      packs.map((p) => (p.id === 'foundation' ? { ...p, source: 'user' as const, signed: undefined, firstParty: undefined } : p))
+    );
+    try {
+      expect((await insert()).ok).toBe(true);
+      for (const id of GALLERY) {
+        expect(s.state.assets.assets[id]?.kind).toBe('image');
+        expect(s.state.assets.assets[id]?.sampleLicense).toBeUndefined();
+      }
+    } finally {
+      registerPacks(packs);
+    }
+
+    // The assistant can't claim the licence for a picture of its own.
+    const picture = s.state.assets.assets[GALLERY[0]];
+    const claimed = await s.apply(
+      { operations: [{ type: 'asset.add', asset: { ...picture, id: 'a-claimed', sampleLicense: 'CC0-1.0' } }] },
+      { label: 'AI', source: 'ai' }
+    );
+    expect(claimed.ok).toBe(false);
+    expect(claimed.error?.code).toBe('SCOPE_MISMATCH');
+    expect('a-claimed' in s.state.assets.assets).toBe(false);
   });
 });

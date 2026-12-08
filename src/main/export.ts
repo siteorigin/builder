@@ -29,7 +29,6 @@ import { VIDEO_LARGE_BYTES, largeVideoMessage, videoFormat } from '@shared/video
 import { declaredDirection, declaredLanguage, pageDirection, pageLanguage, sameLanguage, siteLanguage } from '@shared/languages';
 import { HOST_TOOL_VERSIONS, type HostToolsHost } from '@shared/starter-packages';
 import { publicUrl } from '@shared/public-url';
-import { themeSamples } from '@catalogue/starters';
 import { BUNDLED_SAMPLE_LICENSE } from '@catalogue/content';
 import { findTheme, getTheme, installedThemeRequirement, listThemes, type ThemePack } from '@catalogue/index';
 import { codeNeeds } from '@engine/definitions';
@@ -2958,13 +2957,13 @@ export async function finishExportedSource(
 }
 
 /**
- * The notice a source export carries, beside package.json, for the sample pictures of the themes that ship with the app
- * (#3803). The name is the app's: an export writes it while the project has such a picture and removes it otherwise,
+ * The notice a source export carries, beside package.json, for the sample pictures of SiteOrigin's own themes (#3803,
+ * #5061). The name is the app's: an export writes it while the project has such a picture and removes it otherwise,
  * leaving the owner's own NOTICE.md alone.
  */
 export const SAMPLE_PICTURES_NOTICE_FILE = 'SAMPLE-PICTURES-NOTICE.md';
 
-/** What it says: true of every bundled theme's pictures, because the loader takes no other licence for them. */
+/** What it says: true of every first-party theme's pictures, because the loader takes no other licence for them. */
 export const SAMPLE_PICTURES_NOTICE = `# Sample pictures
 
 The sample pictures in this project that came with SiteOrigin Builder's themes are original, fictional, AI-generated images. They do not depict real people or real places.
@@ -2983,20 +2982,18 @@ const fileIn = (dir: string, rel: unknown): boolean => {
 };
 
 /**
- * Whether the copy of a project in `dir` ships a sample picture of a theme that comes with the app: one its library
- * holds whose file, one of its responsive copies, or (for a cropped picture) the original it was made from, is there.
- * An installed theme's pictures are under its own licences, which the notice says nothing about.
+ * Whether the copy of a project in `dir` ships a first-party theme's sample picture (#5061): one its library records
+ * under that theme's sample licence (AssetRecord.sampleLicense) whose file, one of its responsive copies, or (for a
+ * cropped picture) the original it was made from, is there. The record says so, not the themes loaded now: the picture
+ * is the same after the site moves to another theme, or the theme that gave it is updated or removed. An unsigned
+ * theme's pictures are under their own licences, which the notice says nothing about.
  */
 export function shipsSamplePictures(dir: string, state: ProjectState): boolean {
-  return listThemes().some(
-    (t) =>
-      t.source === 'bundled' &&
-      themeSamples(t.id).some((a) => {
-        const record = Object.hasOwn(state.assets.assets, a.id) ? state.assets.assets[a.id] : null;
-        return (
-          !!record && [record.file, ...(record.variants ?? []).map((v) => v.file), record.edit?.source.file].some((f) => fileIn(dir, f))
-        );
-      })
+  return Object.values(state.assets.assets).some(
+    (record) =>
+      !!record &&
+      record.sampleLicense === BUNDLED_SAMPLE_LICENSE &&
+      [record.file, ...(record.variants ?? []).map((v) => v.file), record.edit?.source.file].some((f) => fileIn(dir, f))
   );
 }
 

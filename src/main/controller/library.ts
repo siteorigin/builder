@@ -20,6 +20,7 @@ import type { ApplyResult, EditBatch, EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
 import type { AssetRecord, FontSource, ProjectState } from '@shared/types';
 import type { ThemePack } from '@catalogue/pack';
+import { BUNDLED_SAMPLE_LICENSE } from '@catalogue/content';
 import { ProjectSession, operationsRefusal } from '../project/session';
 import type { CommitOptions } from '../project/session-types';
 import { fontInfoInWorker, importImageBytes } from '../project/assets';
@@ -415,8 +416,9 @@ export class LibraryCoordinator {
       if (made.restored) await this.peers.external.checkAssetFiles(s);
       // A theme's own words describe it: never AI's unchecked ones of a picture already in the library (#4263), nor a
       // wait for words written automatically (#4269).
-      const { originalName: _o, altSuggestionUnchecked: _u, altPending: _p, ...record } = made.record;
-      void [_o, _u, _p];
+      // Nor another theme's licence, from a picture with the same bytes: this theme's is given below (#5061).
+      const { originalName: _o, altSuggestionUnchecked: _u, altPending: _p, sampleLicense: _l, ...record } = made.record;
+      void [_o, _u, _p, _l];
       ops.push({
         type: 'asset.add',
         asset: {
@@ -424,7 +426,9 @@ export class LibraryCoordinator {
           id: sampleAssetId(pack.id, m.id),
           name: m.name,
           altSuggestion: m.alt,
-          description: `Sample picture from the ${pack.name} theme. Replace it with your own.`
+          description: `Sample picture from the ${pack.name} theme. Replace it with your own.`,
+          // A SiteOrigin theme's picture keeps its licence with it (#5061), for the export's notice to cover it.
+          ...(pack.firstParty ? { sampleLicense: BUNDLED_SAMPLE_LICENSE } : {})
         }
       });
     }
