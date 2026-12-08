@@ -128,7 +128,7 @@ import type {
 } from './dictation';
 import type { EditorViewMenuSnapshot, MenuDialogState, ViewMenuAction } from './view-menu';
 import type { FirstStepsRecord } from './first-steps';
-import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewStep, PreparedComponentPreview } from './component-preview';
+import type { ComponentPreviewResult, ComponentPreviewStep, PreparedComponentPreview } from './component-preview';
 import type { PreviewControlRequest, PreviewControlResult, PreviewSchemeChoice } from './preview-control';
 import type { PreviewStartMark } from './preview-start';
 import type { ComponentThumb } from './component-thumbs';
@@ -5297,15 +5297,8 @@ export interface BuilderApi {
   on(channel: 'dictation:models', cb: (change: DictationModelChange) => void): () => void;
   /** A dictation session's words, a slow-decode notice, or its end (#4535). */
   on(channel: 'dictation:event', cb: (event: DictationEvent) => void): () => void;
-  /** Show components in isolated preview frames, step by step, and answer with componentPreviewResult. */
-  on(
-    channel: 'component-preview:request',
-    cb: (req: { requestId: string; steps: ComponentPreviewStep[]; measure?: ComponentPreviewMeasure }) => void
-  ): () => void;
   /** The assistant's set_preview (#1405): change the preview controls, and answer with previewControlResult. */
   on(channel: 'preview-control:request', cb: (req: PreviewControlRequest) => void): () => void;
-  /** The main process no longer waits for this batch: start no more of its steps. */
-  on(channel: 'component-preview:cancel', cb: (req: { requestId: string }) => void): () => void;
   /** A File menu command: confirm it with menuReceived(id); the same id may be offered again until then. `dir`: the
    *  project File → Open Recent opens (#4146). */
   on(channel: 'menu:command', cb: (command: { cmd: string; id: number; dir?: string }) => void): () => void;
@@ -5360,7 +5353,6 @@ export interface BuilderApi {
   on(channel: 'library:changed', cb: () => void): () => void;
   /** The window's previews no longer show reduced motion though it was on (#3491): a session that could not go on. */
   on(channel: 'preview:reduced-motion-lost', cb: () => void): () => void;
-  componentPreviewResult(requestId: string, results: ComponentPreviewResult[]): void;
   previewControlResult(requestId: string, result: PreviewControlResult): void;
   /**
    * Show the window's previews of the site as a visitor who asks for reduced motion sees them, or as this computer's

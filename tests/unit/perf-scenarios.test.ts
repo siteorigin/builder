@@ -4405,8 +4405,8 @@ describe('previewImages', () => {
       at('layout', 'end', 200, 0),
       r('previewImages.checked', 210, { attrs: { scenario: 'previewImages', window: 'layout', digest: 123456, height: 23855 } }),
       at('component', 'start', 300),
-      r('componentPreview.measured', 320, { attrs: { width: 390, pictures: 1, pixels: 960 * 720 } }),
-      r('componentPreview.measured', 340, { attrs: { width: 1280, pictures: 1, pixels: 2560 * 1920 } }),
+      m('componentPreview.measured', 320, { attrs: { width: 390, pictures: 1, pixels: 960 * 720 } }),
+      m('componentPreview.measured', 340, { attrs: { width: 1280, pictures: 1, pixels: 2560 * 1920 } }),
       at('component', 'end', 400, 0),
       r('previewImages.checked', 410, { attrs: { scenario: 'previewImages', window: 'component', digest: 654321, height: -1 } }),
       // A measurement outside every window is no window's.

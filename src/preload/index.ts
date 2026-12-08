@@ -51,8 +51,6 @@ const ALLOWED_EVENTS = new Set([
   'locale',
   'dictation:models',
   'dictation:event',
-  'component-preview:request',
-  'component-preview:cancel',
   'preview-control:request',
   'menu:command',
   'menu:view-command',
@@ -136,7 +134,6 @@ const api: BuilderApi = {
     ipcRenderer.on(channel, listener);
     return () => ipcRenderer.removeListener(channel, listener);
   }) as BuilderApi['on'],
-  componentPreviewResult: (requestId, results) => ipcRenderer.send('component-preview:result', requestId, results),
   previewControlResult: (requestId, result) => ipcRenderer.send('preview-control:result', requestId, result),
   setPreviewScheme: (scheme) => ipcRenderer.send('preview:scheme', scheme),
   trace: (area, message) => ipcRenderer.send('app:trace', area, message),

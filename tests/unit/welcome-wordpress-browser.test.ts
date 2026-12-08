@@ -65,7 +65,6 @@ const BRIDGE = `
       menuDialogState() {},
       leaveResult() {},
       setPreviewScheme() {},
-      componentPreviewResult() {},
       project: ns({
         feed: async () => null,
         reviewContentImport: (opening, target, source) => ask('reviewContentImport', [opening, target, source]),

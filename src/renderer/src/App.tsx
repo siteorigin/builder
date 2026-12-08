@@ -309,18 +309,8 @@ export function App() {
       }),
       // An AI request saved a component to the personal library (#1970): an Insert panel open now lists it.
       api.on('library:changed', () => setState({ libraryVersion: getState().libraryVersion + 1 })),
-      // Asked for only while a project is open, so the editor's code is loaded or on its way (in order: a cancel follows
-      // the request it cancels). Answered whatever happens: an editor whose code could not be loaded says so, rather
-      // than leave the assistant waiting for an answer.
-      api.on(
-        'component-preview:request',
-        (req) =>
-          void loadEditor().then(
-            (m) => m.runComponentPreviews(req),
-            () => api.componentPreviewResult(req.requestId, [])
-          )
-      ),
-      // The assistant's set_preview (#1405), answered whatever happens, as an inspection is.
+      // The assistant's set_preview (#1405), answered whatever happens: an editor whose code could not be loaded says so,
+      // rather than leave the assistant waiting for an answer.
       api.on(
         'preview-control:request',
         (req) =>
@@ -330,14 +320,6 @@ export function App() {
               api.previewControlResult(req.requestId, {
                 error: 'The editor could not be loaded, so the preview controls could not be changed.'
               })
-          )
-      ),
-      api.on(
-        'component-preview:cancel',
-        (req) =>
-          void loadEditor().then(
-            (m) => m.cancelComponentPreviews(req.requestId),
-            () => undefined
           )
       ),
       api.on('menu:command', ({ cmd, id, dir }) => {
