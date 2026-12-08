@@ -39,20 +39,22 @@ export function followDragScroll(list: HTMLElement, dragging: () => boolean): ()
     fire(hit, 'dragenter', was);
     if (was) fire(was, 'dragleave', hit);
   };
-  // A release lands on what is under it now: the list may have scrolled since anything was told of. Heard on the element
-  // the browser last told, which gets it even once the list has taken that element out of the page.
+  // A release lands where the drag is shown: on the element that knows of it, which a scroll may have made another than
+  // the browser's, and nowhere from outside the list or once that element has gone. Heard on the browser's element,
+  // which gets it even once the list has taken that element out of the page.
   const pass = (e: Event) => {
     if (made.has(e) || !dragging()) return;
     const release = e as DragEvent;
-    at = { x: release.clientX, y: release.clientY };
-    data = release.dataTransfer;
-    const hit = under();
-    if (!hit) return;
-    aim(hit);
-    if (hit === told) return;
+    const { clientX: x, clientY: y } = release;
+    const box = list.getBoundingClientRect();
+    const inside = x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+    if (inside && aimed === told) return;
     e.preventDefault();
     e.stopPropagation();
-    fire(hit, 'drop');
+    at = { x, y };
+    data = release.dataTransfer;
+    // Taken nowhere, what was shown goes with it: no row hears a release to clear its own line.
+    if (aimed) fire(aimed, inside && aimed instanceof Element && aimed.isConnected ? 'drop' : 'dragleave');
   };
   const hear = (to: EventTarget | null) => {
     told?.removeEventListener('drop', pass);

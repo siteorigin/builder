@@ -2522,16 +2522,6 @@ function useRowAim(
   }, [rows, rowKey, aim]);
 }
 
-/**
- * Whether a release reached a row the tree has since scrolled well away from it (#4167): the browser scrolls under a
- * drag held at an edge, and where the system says nothing of a still pointer (Linux), the release goes to the row last
- * told of. It moves nothing then. A row's height of leeway covers a release made mid-scroll.
- */
-function scrolledFrom(e: React.DragEvent<HTMLElement>): boolean {
-  const r = e.currentTarget.getBoundingClientRect();
-  return e.clientY < r.top - r.height || e.clientY > r.bottom + r.height;
-}
-
 /** Why a tile dragged from Insert can't go where the row points (#4655), hung under the row while the drag holds it. */
 function DropReason({ why }: { why: string }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -2943,7 +2933,7 @@ function LayerRowBody({
           e.preventDefault();
           const d = dragging;
           const where = aimedMove.current;
-          const ops = where && !scrolledFrom(e) ? dropMove(where) : null;
+          const ops = where ? dropMove(where) : null;
           aimedMove.current = null;
           setDrop(null);
           rows.ended();
@@ -3615,7 +3605,7 @@ function SlotRowBody({
         if (!dragging) return;
         e.preventDefault();
         const d = dragging;
-        const ops = scrolledFrom(e) ? null : dropMove();
+        const ops = dropMove();
         setDrop(null);
         rows.ended();
         dragging = null;

@@ -588,10 +588,9 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
     await page.evaluate('window.release()');
   });
 
-  it('moves nothing when the row last told of has scrolled well away from the release (#4167)', async () => {
+  it('moves nothing on a release outside the tree that still reaches the row last told of (#4167)', async () => {
     const before = await order();
-    // Released 600px below the row the drag last heard from, as after a scroll under a pointer nothing was said of.
-    // Below the tree itself, so nothing of the list is under the release to take it.
+    // Released below the tree itself, on the element the browser last told of: no update said the drag had left it.
     expect(await enterAndDrop(long.sections[5], long.sections[1], 600)).toBe(true);
     expect(await order()).toEqual(before);
     expect(await aimed()).toEqual([]);
@@ -654,7 +653,7 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
     await page.mouse.up();
   });
 
-  it('drops on the row under a release that comes before the scroll has been followed (#4167)', async () => {
+  it('drops where the line showed when the release comes before a scroll has been followed (#4167)', async () => {
     const [moved, over, next] = [long.sections[8], long.sections[1], long.sections[4]];
     // One task: the drag told of one row, the tree scrolled under it, and the release at once, on the same element.
     await page.evaluate(`(() => {
@@ -669,8 +668,8 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
       to.dispatchEvent(new DragEvent('drop', at));
       from.dispatchEvent(new DragEvent('dragend', at));
     })()`);
-    // Before the row it was released over, not the one it was first told of.
-    await settles(async () => (await order()).indexOf(moved)).toBe(4);
+    // Before the row that showed the line, not the one scrolled under the pointer since.
+    await settles(async () => (await order()).indexOf(moved)).toBe(1);
     await page.evaluate('window.release()');
   });
 
