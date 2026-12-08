@@ -497,10 +497,10 @@ export function wholeMentionAt(shown: ShownDraft, caret: number, back: boolean):
 
 /**
  * The chips in the composer that open a popover when clicked (#4544): a design token's, to swap it for another of its
- * group, and a component's, to attach its props, variants and slots.
+ * group, a component's, to attach its props, variants and slots, and a file's or code's (#4545), to preview what it names.
  */
-export const chipOpens = (m: ChatMention): m is Extract<ChatMention, { kind: 'token' | 'component' }> =>
-  m.kind === 'token' || m.kind === 'component';
+export const chipOpens = (m: ChatMention): m is Extract<ChatMention, { kind: 'token' | 'component' | 'file' | 'code' }> =>
+  m.kind === 'token' || m.kind === 'component' || m.kind === 'file' || m.kind === 'code';
 
 /**
  * The chip a caret at `caret` of the box is on: one it is inside, else the one it is just after (where a click on a

@@ -3,6 +3,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   type ClipboardEvent,
   type CompositionEvent,
   type FormEvent,
@@ -27,6 +28,78 @@ import { openMenus } from '../../components/ui';
 import { Tooltip } from '../../components/Tooltip';
 import { resolveCssColor } from '../../lib/color';
 import { sizeToFit } from './layout';
+import { CodePreview, codeChipSaid, type ChipAnchor, type CodeChipMention } from './ChipPopover';
+
+/** How long the pointer rests on a code chip before its preview shows, as a tooltip waits. */
+const PEEK_DELAY = 300;
+
+/**
+ * A file or code chip of a sent message (#4545): a button by its name, whose preview shows the file's path and the
+ * code as it was sent, while the pointer rests on it, and to scroll through and read when it is pressed.
+ */
+function CodeChip({ mention }: { mention: CodeChipMention }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState<{ anchor: ChipAnchor; peek: boolean } | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Whether the preview was open, read when a press on the chip begins: the press outside it puts it away first. */
+  const wasOpen = useRef(false);
+  const stop = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  };
+  useEffect(() => stop, []);
+  const anchor = (): ChipAnchor | null => {
+    const r = ref.current?.getClientRects()[0];
+    return r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
+  };
+  const said = codeChipSaid(mention);
+  return (
+    <>
+      <button
+        ref={ref}
+        type="button"
+        className={`mention-chip ${mention.kind}`}
+        aria-haspopup="dialog"
+        aria-expanded={!!open && !open.peek}
+        aria-label={`${mention.kind === 'code' ? 'Code' : 'File'}: ${said}`}
+        onPointerDown={() => (wasOpen.current = !!open && !open.peek)}
+        onClick={() => {
+          stop();
+          // A press on the chip of an open preview puts it away, as a press outside it does: never open again.
+          if (wasOpen.current) return void (wasOpen.current = false);
+          const a = anchor();
+          setOpen(a ? { anchor: a, peek: false } : null);
+        }}
+        onMouseEnter={() => {
+          stop();
+          if (open) return;
+          timer.current = setTimeout(() => {
+            const a = anchor();
+            if (a) setOpen({ anchor: a, peek: true });
+          }, PEEK_DELAY);
+        }}
+        onMouseLeave={() => {
+          stop();
+          setOpen((o) => (o?.peek ? null : o));
+        }}
+      >
+        @{mention.label}
+      </button>
+      {open && (
+        <CodePreview
+          anchor={open.anchor}
+          box={null}
+          mention={mention}
+          peek={open.peek}
+          onClose={(back) => {
+            setOpen(null);
+            if (back) ref.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
+    </>
+  );
+}
 
 /** What each kind of item an `@` names is called, for a chip's tooltip and a screen reader. */
 const MENTION_KIND_NAMES: Record<MentionOption['mention']['kind'], string> = {
@@ -36,7 +109,9 @@ const MENTION_KIND_NAMES: Record<MentionOption['mention']['kind'], string> = {
   collection: 'Collection',
   entry: 'Entry',
   asset: 'Image or document',
-  token: 'Design token'
+  token: 'Design token',
+  file: 'File',
+  code: 'Code'
 };
 
 /** A colour token's swatch: the colour as the browser reads it, or a struck-through empty square when it can't. */
@@ -60,6 +135,11 @@ export function MentionedText({ text }: { text: string }) {
   spans.forEach((s, i) => {
     if (s.start > at) out.push(text.slice(at, s.start));
     const kind = MENTION_KIND_NAMES[s.mention.kind];
+    if (s.mention.kind === 'file' || s.mention.kind === 'code') {
+      out.push(<CodeChip key={i} mention={s.mention} />);
+      at = s.end;
+      return;
+    }
     out.push(
       <Tooltip key={i} label={kind}>
         <span className="mention-chip">

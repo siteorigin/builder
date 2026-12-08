@@ -28,7 +28,7 @@ import { STATE_STYLE_WORDS } from '@shared/styles';
 import { WEB_PAGE_ADDRESS_GUIDANCE } from './web-page-tool';
 import { attachedFileLabel } from './attached-files';
 import { themeUpdateNote } from './theme-update';
-import { MENTION_GUIDANCE } from './mentions';
+import { CODE_MENTION_GUIDANCE, MENTION_GUIDANCE } from './mentions';
 import { COPIED_COMPONENT_GUIDANCE } from './copied-component';
 import { hasLocks } from '@engine/locks';
 import { contentModeOn } from '@pipeline/content-mode';
@@ -1100,7 +1100,7 @@ export function systemPrompt(
   destination: string,
   constrained = false,
   brief = true,
-  mentioned = false,
+  mentioned: boolean | 'code' = false,
   minimal = false
 ): string {
   return systemSplit(state, run, destination, constrained, brief, mentioned, minimal).text;
@@ -1118,7 +1118,7 @@ export function systemSplit(
   destination: string,
   constrained = false,
   brief = true,
-  mentioned = false,
+  mentioned: boolean | 'code' = false,
   minimal = false
 ): { text: string; stable: number } {
   if (minimal) return minimalSplit(state, run, destination, brief);
@@ -1127,6 +1127,7 @@ export function systemSplit(
     editorGuidance(run) +
     (run.tools.some((t) => t.name === 'inspect_website') ? WEBSITE_GUIDANCE : '') +
     (mentioned ? MENTION_GUIDANCE : '') +
+    (mentioned === 'code' ? CODE_MENTION_GUIDANCE : '') +
     (run.tools.some((t) => t.name === 'place_attached_component') ? COPIED_COMPONENT_GUIDANCE : '');
   const text = stable + projectNow(state, run) + (contentModeOn(state) ? CONTENT_MODE_GUIDANCE : '');
   return { text: brief ? withTasks(withBrief(text, state, constrained), state, constrained) : text, stable: stable.length };

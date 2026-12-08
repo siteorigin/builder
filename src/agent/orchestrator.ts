@@ -194,7 +194,7 @@ import {
 import { outsideOffer } from './theme-update';
 import { mentionedNow } from './mentions';
 import { attachedComponentNow, readCopiedComponent } from './copied-component';
-import { maskMentions, plainMentions, readMentions } from '@shared/chat-mentions';
+import { isCodeMention, maskMentions, MAX_CODE_DRAFT_CHARS, mentionSpans, plainMentions, readMentions } from '@shared/chat-mentions';
 import { assetUseLoss, type AssetRemovalChoice } from './asset-removal';
 import {
   authorityCheck,
@@ -804,6 +804,13 @@ export class Orchestrator extends ConversationStore {
     // runs. One that is gone by then is said to be removed, never refused: the words still say what the author meant.
     const mentions = readMentions(context.mentions);
     if (mentions === null) return { ok: false, message: 'Your message could not be read. Try sending it again.' };
+    // Code added from the code editor (#4545) is carried in the words, within what such a message holds: a longer one is
+    // refused whole, never cut.
+    if (text.length > MAX_CODE_DRAFT_CHARS && mentionSpans(text).some((x) => x.mention.kind === 'code'))
+      return {
+        ok: false,
+        message: `A message with code from the code editor can be up to ${MAX_CODE_DRAFT_CHARS.toLocaleString('en-US')} characters. Remove some code and send again.`
+      };
     // The copied component the author attached (#3476): read as its ID alone, and told to the AI as the project has it
     // when it runs (one deleted by then is said to be removed). Only ever what the author attached, never the clipboard.
     const copiedComponent = readCopiedComponent(context.copiedComponent);
@@ -2369,8 +2376,8 @@ export class Orchestrator extends ConversationStore {
     };
     const items: CanonicalItem[] = historyItems();
     const ctx = userMsg.context;
-    /** Whether the request names items with `@` (#1999): the run is told how to read them. */
-    const mentioned = !!ctx?.mentions?.length;
+    /** Whether the request names items with `@` (#1999), and code among them (#4545): the run is told how to read them. */
+    const mentioned: boolean | 'code' = ctx?.mentions?.some(isCodeMention) ? 'code' : !!ctx?.mentions?.length;
     // A grammar-constrained edit with the selection's own tools is not told how operations it does not have would do it.
     const selection = ctx
       ? describeSelection(readState(), ctx.selection, { operations: !(constrainedJson && current.focused && !ask), texts: partTexts })

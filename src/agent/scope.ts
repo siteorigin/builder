@@ -24,6 +24,7 @@ import {
 } from '@engine/tree';
 import { dependentsOf } from '@engine/definitions';
 import { normalizeRoute } from '@shared/routes';
+import { maskMentions } from '@shared/chat-mentions';
 import { repeatedPartList } from '@shared/item-styles';
 import { bindingSites } from '@engine/schema';
 import { sourceHash, walkOperations } from '@pipeline/apply';
@@ -1521,9 +1522,13 @@ export function singlePageChoice(
     // A section is on its page, so naming it names that page too.
     if ((m?.kind === 'page' || m?.kind === 'section') && typeof m.pageId === 'string') ids.add(m.pageId);
   }
-  // A mention is written into the message as @[Name](kind:ids): its words name only what the mention does. A link to
-  // another website names none of this site's pages.
-  let text = request.replace(/@\[[^\]]*\]\([^)]*\)/g, ' ').replace(EXTERNAL_URL, ' ');
+  // A mention is written into the message as @[Name](kind:ids): its words name only what the mention does, and code
+  // added from the code editor (#4545) is the author's material, never a page it names. A link to another website names
+  // none of this site's pages.
+  let text = maskMentions(request)
+    .replace(/@(?:page|section|component|collection|entry|asset|token|file|code)\b/g, ' ')
+    .replace(/@\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(EXTERNAL_URL, ' ');
   // Each whole address names its page; one no page has is a page to make. A file (/about.pdf) is not an address.
   const byRoute = new Map<string, string>();
   for (const id of state.site.pageOrder) {

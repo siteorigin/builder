@@ -6,6 +6,7 @@
  * composer works out the same one from the messages it shows.
  */
 import { answeredImage, replayedChoices, turnQuestions, type ChatMessage } from './api';
+import { withoutCode } from './chat-mentions';
 import { estimateTokens } from './tokens';
 import { MAX_REPLAYED_ANSWER, REPLAYED_MESSAGES } from './turn-model';
 import { resultAsSaid, runStanding, withoutKeptClaims, type TurnHistory } from './turns';
@@ -94,7 +95,8 @@ function attachedFiles(raw: unknown): string[] {
 
 /** The author's part of an exchange. */
 function askedOf(m: ChatMessage): string {
-  const said = brief(m.text, ASKED_CHARS);
+  // Code added from the code editor (#4545) by its file and lines alone, so the author's own words around it are kept.
+  const said = brief(typeof m.text === 'string' ? withoutCode(m.text) : m.text, ASKED_CHARS);
   const names = [...attachedNames(m.images), ...attachedFiles(m.context?.textFiles)];
   return names.length ? `${said}${said ? ' ' : ''}(attached ${names.join(', ')})` : said;
 }

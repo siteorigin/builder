@@ -1,5 +1,5 @@
 import '../panels/SourceModal.css';
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type MutableRefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Annotation, Compartment, EditorState, RangeSetBuilder } from '@codemirror/state';
 import {
@@ -16,7 +16,7 @@ import {
   type DecorationSet,
   type ViewUpdate
 } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory, simplifySelection } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory, selectAll, simplifySelection } from '@codemirror/commands';
 import { bracketMatching, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language';
 import { forceLinting, linter, lintGutter, type Diagnostic } from '@codemirror/lint';
 import { closeSearchPanel, getSearchQuery, searchPanelOpen } from '@codemirror/search';
@@ -27,11 +27,13 @@ import { css } from '@codemirror/lang-css';
 import type { Extension, Text as DocText } from '@codemirror/state';
 import { missingPackageOf, type CodeLanguage } from '@shared/code-workspace';
 import { MAX_CODE_INTEL_TEXT } from '@shared/code-intel';
-import { CircleAlert, CircleCheck, Lock, TriangleAlert, WrapText } from 'lucide-react';
+import { CircleAlert, CircleCheck, Lock, MessageSquarePlus, TriangleAlert, WrapText } from 'lucide-react';
 import type { CodePropsTaken, SourceManifest } from '@shared/api';
-import { api } from '../store';
+import { api, toast, useStore } from '../store';
+import { addCodeToChat, type CodeSelection } from '../lib/chatCodeHandoff';
+import { aiChatOffered } from '../lib/remote-session';
 import { codeHighlight } from '../lib/code-highlight';
-import { Spinner } from './ui';
+import { Spinner, useMenu } from './ui';
 import { Tooltip } from './Tooltip';
 import { codeIntel, dismissCodeIntel, dismissCompletion, editorCompletions, quietHover, type CodeIntelAsker } from './code-intel';
 import { projectCompletions, type ProjectHints } from './project-completions';
@@ -385,7 +387,8 @@ export function CodeEditor({
   wrapScope,
   intel,
   completeFor,
-  onSpotsLost
+  onSpotsLost,
+  chat
 }: {
   value: string;
   onChange?: (v: string) => void;
@@ -446,6 +449,12 @@ export function CodeEditor({
   completeFor?: string;
   /** Other text took the place of the one `goToSpot`'s places were read in, so they are no longer known. */
   onSpotsLost?: () => void;
+  /**
+   * The project file the text is (#4545): given, code selected in it can be added to the AI chat's message, from the
+   * strip, the editor's context menu or Cmd/Ctrl+J. `leave` closes the dialog the editor is in, asking about unsaved
+   * changes first, and says whether it closed, so the message box can take focus once nothing covers it.
+   */
+  chat?: { path: string; leave?: (after: (left: boolean) => void) => void };
 }) {
   // Text nobody checks as it is typed has nothing to wait for.
   const smart = !readOnly && !!intel;
@@ -486,6 +495,11 @@ export function CodeEditor({
   const found = useRef<Problem[]>([]);
   const callbacks = useRef({ onChange, onSave, onErrorCount, onChecking, onProps, onAddPackage, onSpotsLost });
   callbacks.current = { onChange, onSave, onErrorCount, onChecking, onProps, onAddPackage, onSpotsLost };
+  // Add to chat (#4545) is offered where the text is a project file and the editor has an AI chat to add to.
+  const chatOffered = useStore((s) => aiChatOffered(s)) && !!chat;
+  const chatRef = useRef({ chat, offered: chatOffered });
+  chatRef.current = { chat, offered: chatOffered };
+  const menu = useMenu();
   const hintId = useId();
   const [pos, setPos] = useState({ line: 1, column: 1, lines: value.split('\n').length });
   const [selecting, setSelecting] = useState(false);
@@ -536,6 +550,69 @@ export function CodeEditor({
     const field = replace && getSearchQuery(v.state).search ? 'replace' : 'find';
     setFindFocus((f) => ({ field, ask: f.ask + 1 }));
     return true;
+  };
+  /**
+   * Add to chat (#4545): the lines selected, exactly as the editor holds them (unsaved changes too), go into the AI
+   * chat's message at its caret. A selection that ends at the start of a line does not take that line in. Nothing
+   * selected is refused, and so is more than a message can carry, each with a toast. True when the key was this.
+   */
+  const addSelection = (): boolean => {
+    const v = view.current;
+    const { chat: c, offered } = chatRef.current;
+    if (!v || !c || !offered) return false;
+    const sel = v.state.selection.main;
+    if (sel.empty) return (toast('Select some code first, then add it to the chat.', 'error'), true);
+    const doc = v.state.doc;
+    const picked: CodeSelection = {
+      path: c.path,
+      startLine: doc.lineAt(sel.from).number,
+      endLine: doc.lineAt(sel.to > sel.from && doc.lineAt(sel.to).from === sel.to ? sel.to - 1 : sel.to).number,
+      code: v.state.sliceDoc(sel.from, sel.to)
+    };
+    addCodeToChat(picked, c.leave);
+    return true;
+  };
+  /** The editor's own context menu where code can go to the chat (#4545): Add to chat, and the editing it replaces. */
+  const contextMenu = (e: ReactMouseEvent<HTMLDivElement>) => {
+    const v = view.current;
+    if (!v || !chatRef.current.offered || e.defaultPrevented) return;
+    e.preventDefault();
+    const sel = v.state.selection.main;
+    const text = () => v.state.sliceDoc(sel.from, sel.to);
+    const editable = !readOnly && !locked;
+    // From the keyboard (Shift+F10, the Menu key) it opens at the caret, not wherever the pointer was left.
+    const caret = e.button !== 2 || (!e.clientX && !e.clientY) ? v.coordsAtPos(sel.head) : null;
+    menu.open(
+      caret?.left ?? e.clientX,
+      caret?.bottom ?? e.clientY,
+      [
+        { label: 'Add to chat', icon: <MessageSquarePlus />, shortcut: '⌘J', onSelect: () => void addSelection() },
+        { separator: true },
+        {
+          label: 'Cut',
+          disabled: !editable || sel.empty,
+          onSelect: () =>
+            void navigator.clipboard.writeText(text()).then(() => {
+              if (view.current === v && v.state.selection.main.eq(sel))
+                v.dispatch({ ...v.state.replaceSelection(''), userEvent: 'delete.cut', scrollIntoView: true });
+            })
+        },
+        { label: 'Copy', disabled: sel.empty, onSelect: () => void navigator.clipboard.writeText(text()) },
+        {
+          label: 'Paste',
+          disabled: !editable,
+          onSelect: () =>
+            void api.edit.plainText().then((t) => {
+              if (t && view.current === v && !v.state.readOnly)
+                v.dispatch({ ...v.state.replaceSelection(t.replace(/\r\n?/g, '\n')), userEvent: 'input.paste', scrollIntoView: true });
+            })
+        },
+        { separator: true },
+        { label: 'Select all', onSelect: () => void selectAll(v) }
+      ],
+      'Code',
+      v.contentDOM
+    );
   };
   /** F3 and Cmd/Ctrl+G: the next match, or the bar when there is nothing to look for yet. */
   const findStep = (forward: boolean) => {
@@ -658,6 +735,8 @@ export function CodeEditor({
       { delay: 600, needsRefresh: (u) => u.transactions.some((tr) => tr.annotation(manifestChanged)) }
     );
     const findKeys = [
+      // Add to chat (#4545), where the editor offers it; otherwise the key is left to the editor's Edit with AI.
+      { key: 'Mod-j', preventDefault: true, stopPropagation: true, run: () => addSelection() },
       { key: 'Mod-f', preventDefault: true, stopPropagation: true, run: () => find(false) },
       { key: 'Mod-g', preventDefault: true, stopPropagation: true, run: () => findStep(true), shift: () => findStep(false) },
       { key: 'F3', preventDefault: true, run: () => findStep(true), shift: () => findStep(false) }
@@ -911,7 +990,8 @@ export function CodeEditor({
       aria-busy={locked || undefined}
       onKeyDown={onFrameKey}
     >
-      <div ref={host} className="code-editor" />
+      <div ref={host} className="code-editor" onContextMenu={chatOffered ? contextMenu : undefined} />
+      {menu.node}
       {findPanel &&
         createPortal(
           <FindBar panel={findPanel} readOnly={!!readOnly} replacing={replacing} onReplacing={setReplacing} focus={findFocus} />,
@@ -1002,6 +1082,20 @@ export function CodeEditor({
               </>
             )}
           </span>
+        )}
+        {chatOffered && selecting && (
+          <Tooltip state="Adds the selected lines to your AI message, without sending it" keys="⌘J">
+            <button
+              type="button"
+              className="code-status-item code-status-toggle code-add-chat"
+              aria-keyshortcuts={api.platform === 'darwin' ? 'Meta+J' : 'Control+J'}
+              // The editor keeps its selection and focus while the button is pressed.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => void addSelection()}
+            >
+              <MessageSquarePlus aria-hidden="true" /> Add to chat
+            </button>
+          </Tooltip>
         )}
         <Tooltip state="Wrap long lines">
           <button type="button" className="code-status-item code-status-toggle" aria-pressed={wrap} onClick={toggleWrap}>
