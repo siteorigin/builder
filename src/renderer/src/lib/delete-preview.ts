@@ -42,20 +42,39 @@ export function deletionAddress(state: ProjectState, ref: ElementRef): DeletionD
 export function placementsShown(state: ProjectState, definitionId: string, pageId: string): ElementRef[] {
   const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
   if (!page) return [];
-  const out: ElementRef[] = [];
-  const walk = (owner: OwnerRef, tree: NodeTree | undefined, path: string[], through: ReadonlySet<string>) => {
-    for (const n of Object.values(tree?.nodes ?? {})) {
-      if (n.kind !== 'instance' || out.length >= 200) continue;
-      if (n.definitionId === definitionId) out.push({ owner, instancePath: path, nodeId: n.id });
-      else if (!through.has(n.definitionId) && path.length < 10) {
-        const def = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
-        if (def?.kind === 'managed') walk(owner, def.tree, [...path, n.id], new Set([...through, n.definitionId]));
-      }
-    }
+  const managed = (id: string) => {
+    const def = Object.hasOwn(state.components, id) ? state.components[id] : undefined;
+    return def?.kind === 'managed' ? def.tree : undefined;
   };
-  for (const owner of [{ kind: 'page', id: pageId }, ...partsShown(page).map((id) => ({ kind: 'shell', id }))] as OwnerRef[])
-    walk(owner, treeFor(state, owner), [], new Set([definitionId]));
-  return out;
+  // Whether a design places the one edited, itself or through a design it places: only those are looked inside, each
+  // judged once however often it is placed (a design that places itself, refused by validation, places nothing more).
+  const reaches = new Map<string, boolean>();
+  const reach = (id: string): boolean => {
+    if (id === definitionId) return true;
+    const known = reaches.get(id);
+    if (known !== undefined) return known;
+    reaches.set(id, false);
+    const found = Object.values(managed(id)?.nodes ?? {}).some((n) => n.kind === 'instance' && reach(n.definitionId));
+    reaches.set(id, found);
+    return found;
+  };
+  // Nearest first, so the placements the page itself holds are never crowded out by ones deep inside other designs;
+  // the walk stops after a bounded number of placements looked at, however many copies the designs repeat.
+  const out: ElementRef[] = [];
+  const queue: Array<{ owner: OwnerRef; tree: NodeTree | undefined; path: string[] }> = [
+    { kind: 'page', id: pageId } as OwnerRef,
+    ...partsShown(page).map((id) => ({ kind: 'shell', id }) as OwnerRef)
+  ].map((owner) => ({ owner, tree: treeFor(state, owner), path: [] }));
+  let looked = 0;
+  for (let i = 0; i < queue.length && out.length < 200; i++) {
+    const { owner, tree, path } = queue[i];
+    for (const n of Object.values(tree?.nodes ?? {})) {
+      if (n.kind !== 'instance' || ++looked > 5000) continue;
+      if (n.definitionId === definitionId) out.push({ owner, instancePath: path, nodeId: n.id });
+      else if (path.length < 10 && reach(n.definitionId)) queue.push({ owner, tree: managed(n.definitionId), path: [...path, n.id] });
+    }
+  }
+  return out.slice(0, 200);
 }
 
 /** The nodes the page shows elements for: a list's own elements for a list (a Repeat renders none of its own). */

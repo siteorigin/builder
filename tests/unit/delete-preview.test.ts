@@ -166,6 +166,59 @@ describe('where a design edited everywhere shows on a page', () => {
   });
 });
 
+describe('a walk of the designs a page places', () => {
+  const place = (id: string, definitionId: string) => ({ id, kind: 'instance', definitionId, props: {} });
+  const design = (id: string, nodes: Array<{ id: string }>) => ({
+    id,
+    kind: 'managed',
+    tree: { rootIds: nodes.map((x) => x.id), nodes: Object.fromEntries(nodes.map((x) => [x.id, x])) }
+  });
+
+  it('stays quick over designs that repeat one another many times without placing the one edited', () => {
+    // Ten levels of designs, each placing ten copies of the next: ten billion paths, none to the card.
+    const components: Record<string, unknown> = { card: design('card', [{ id: 'cr', kind: 'element', children: [] } as never]) };
+    for (let k = 0; k < 10; k++)
+      components[`d${k}`] = design(
+        `d${k}`,
+        Array.from({ length: 10 }, (_, j) => place(`d${k}n${j}`, k < 9 ? `d${k + 1}` : 'leaf'))
+      );
+    components.leaf = design('leaf', []);
+    const st = {
+      site: { shell: { header: { rootIds: [], nodes: {} }, footer: { rootIds: [], nodes: {} } } },
+      pages: { p: { id: 'p', rootIds: ['top', 'c'], nodes: { top: place('top', 'd0'), c: place('c', 'card') } } },
+      components
+    } as unknown as ProjectState;
+    const started = Date.now();
+    expect(placementsShown(st, 'card', 'p').map((r) => r.nodeId)).toEqual(['c']);
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
+  it('finds the page’s own placements before those deep inside other designs, however many those are', () => {
+    // Ten wrappers of thirty cards each come first in the page's order, then a card of the page's own.
+    const wrapper = design(
+      'wrap',
+      Array.from({ length: 30 }, (_, j) => place(`w${j}`, 'card'))
+    );
+    const st = {
+      site: { shell: { header: { rootIds: [], nodes: {} }, footer: { rootIds: [], nodes: {} } } },
+      pages: {
+        p: {
+          id: 'p',
+          rootIds: [],
+          nodes: Object.fromEntries([
+            ...Array.from({ length: 10 }, (_, k) => [`wr${k}`, place(`wr${k}`, 'wrap')]),
+            ['mine', place('mine', 'card')]
+          ])
+        }
+      },
+      components: { card: design('card', []), wrap: wrapper }
+    } as unknown as ProjectState;
+    const found = placementsShown(st, 'card', 'p');
+    expect(found).toHaveLength(200);
+    expect(found[0]).toEqual({ owner: { kind: 'page', id: 'p' }, instancePath: [], nodeId: 'mine' });
+  });
+});
+
 describe('a deletion shown while it saves', () => {
   afterEach(() => setDeletionSink(null));
   const sinkWith = (canShow = true) => {

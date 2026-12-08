@@ -38,7 +38,7 @@ const HAS = Element.prototype.hasAttribute;
 const CONTAINS = Node.prototype.contains;
 
 /**
- * The deletions being shown, by id: { id, navigationId, descs, empty, parked, emptied, until, tries, timer }. `descs` are
+ * The deletions being shown, by id: { id, navigationId, path, descs, empty, parked, emptied, until, tries, timer }. `descs` are
  * the elements deleted (every row and layout the page shows each in), `empty` the containers left with nothing in them
  * ({ ctx, node, label }), `parked` what was taken out: the element (with any link an action wraps it in), the comment
  * in its place, and the descriptor and row it was found by. `emptied` are the containers given an empty frame meanwhile.
@@ -49,6 +49,8 @@ const sel = (d) => `[data-so-ctx="${cssEscape(d.ctx)}"][data-so-node="${cssEscap
 /** The page's own elements for a descriptor, in every row: never a stand-in or a move's copy, which are the bridge's. */
 const ownEls = (d) => [...document.querySelectorAll(sel(d))].filter((el) => !CLOSEST.call(el, `[${STAND_IN}], [${MOVE_COPY}]`));
 const itemsOf = (el) => GET.call(el, 'data-so-items') || '';
+/** Whether the page a deletion was shown on is still the one shown: the same one, or the same at another query. */
+const here = (d) => d.navigationId === bridge.navigationId || location.pathname === d.path;
 
 /**
  * Take out what the page shows of each deleted element, now: the outermost of them only (one inside another goes with
@@ -115,7 +117,7 @@ function end(d, restore) {
 
 /** Take every deletion off the page, putting back what it took out (Preview, a build error). */
 export function endDeletes() {
-  for (const d of [...shown.values()]) end(d, d.navigationId === bridge.navigationId);
+  for (const d of [...shown.values()]) end(d, here(d));
 }
 
 /**
@@ -123,13 +125,17 @@ export function endDeletes() {
  * painted, or goes to another page (reporting.js). An element the page renders again before its save arrives (an
  * earlier change re-rendering its part of the page) is taken out again, so it never shows back; a page that keeps
  * rendering it past TRIES is left showing it. Another page arriving ends the deletion: its comments are dropped, and
- * nothing is put back on a page it was not taken from.
+ * nothing is put back on a page it was not taken from. The same page at another query or hash (a component's own
+ * `goto`) keeps what it shows, and the deletion with it.
  */
 export function reconcileDeletes() {
   for (const d of [...shown.values()]) {
     if (d.navigationId !== bridge.navigationId) {
-      end(d, false);
-      continue;
+      if (location.pathname !== d.path) {
+        end(d, false);
+        continue;
+      }
+      d.navigationId = bridge.navigationId;
     }
     if (bridge.mode !== 'edit') {
       end(d, true);
@@ -182,7 +188,7 @@ export function deletePreviewMessage(p, current) {
   if (!id) return;
   const d = shown.get(id);
   if (p.clear) {
-    if (d) end(d, d.navigationId === bridge.navigationId);
+    if (d) end(d, here(d));
     return;
   }
   if (p.handoff !== undefined) {
@@ -206,10 +212,21 @@ export function deletePreviewMessage(p, current) {
     )
       endMove();
   }
-  const made = { id, navigationId: bridge.navigationId, descs, empty, parked: [], emptied: [], until: null, tries: 0, timer: 0 };
+  const made = {
+    id,
+    navigationId: bridge.navigationId,
+    path: location.pathname,
+    descs,
+    empty,
+    parked: [],
+    emptied: [],
+    until: null,
+    tries: 0,
+    timer: 0
+  };
   if (!park(made)) return;
   shown.set(id, made);
   frame(made);
-  made.timer = setTimeout(() => end(made, made.navigationId === bridge.navigationId), DELETE_SHOW_MS);
+  made.timer = setTimeout(() => end(made, here(made)), DELETE_SHOW_MS);
   scheduleRects();
 }

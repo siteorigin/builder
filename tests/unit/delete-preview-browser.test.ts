@@ -246,6 +246,25 @@ describe.skipIf(!browserInstalled)('the page’s side of an element deleted on t
     expect(await marks()).toBe(0);
   });
 
+  it('keeps a deletion through a change of query on the same page, and drops it on another page', async () => {
+    const go = (to: string) => inFrame(`history.pushState(null, '', ${JSON.stringify(to)}); dispatchEvent(new PopStateEvent('popstate'));`);
+    await del([d('b')]);
+    // A component's own goto to another query: the page stays, and so does what the deletion can put back.
+    await go('/frame?tab=2');
+    await settle();
+    expect(await nodes('#list li')).toEqual(['a', 'c']);
+    await send('deletePreview', { id: `d${n}`, clear: true });
+    expect(await nodes('#list li')).toEqual(['a', 'b', 'c']);
+    // Another page: nothing taken from the one left is put back on it.
+    await del([d('b')]);
+    await go('/other');
+    await settle();
+    expect(await marks()).toBe(0);
+    await send('deletePreview', { id: `d${n}`, clear: true });
+    expect(await nodes('#list li')).toEqual(['a', 'c']);
+    await go('/frame');
+  });
+
   it('puts the element back in Preview and on a build error, and takes nothing out in Preview or for another page', async () => {
     await del([d('b')]);
     await send('mode', { mode: 'preview' });
