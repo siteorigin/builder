@@ -11,7 +11,7 @@ import { applyOperations } from '@pipeline/apply';
 import { childLists, findParent, subtreeIds } from '@engine/tree';
 import { blocksSaving, introducedDiagnostics, refusalText, validateState, type Diagnostic } from '@pipeline/validate';
 import type { InsertSpec } from '@shared/insert-search';
-import { dropAt, dropReaches, moveIndex, shownOrder, type Box } from './reorder';
+import { dropAt, dropReaches, gapLine, moveIndex, shownOrder, type Box } from './reorder';
 import { whereFor, type InsertAt, type InsertRole, type Where } from '@shared/insert-at';
 import { treeFor } from '@shared/model';
 import { shownSlots } from '@shared/slot-target';
@@ -82,29 +82,42 @@ export function dropListSpecs(state: ProjectState, owner: OwnerRef, how = BY_CLI
     if (n.kind === 'element') lists.push({ parentId: id, childIds: [...n.children], depth: d });
     else if (n.kind === 'instance') {
       const slots = shownSlots(state, n.definitionId);
-      const filled = (slot: string) => (Array.isArray(n.slots?.[slot]) ? [...n.slots![slot]] : []);
-      if (slots.length === 1) lists.push({ parentId: id, slot: slots[0], childIds: filled(slots[0]), depth: d });
-      else if (slots.length > 1) {
-        // Each slot is found by what is in it, or while it is empty by its placeholder; the rest of the component names
-        // no one slot.
-        for (const slot of slots) {
-          const ids = filled(slot);
-          lists.push(
-            ids.length
-              ? { parentId: id, slot, childIds: ids, byChildren: true, depth: d + 0.5 }
-              : { parentId: id, slot, childIds: [], byPlaceholder: true, depth: d + 0.5 }
-          );
-        }
-        lists.push({
-          parentId: id,
-          childIds: [],
-          refused: `It has more than one place for content. Drop it onto one of them, or select one and ${how}.`,
-          depth: d
-        });
-      }
+      for (const slot of slots) lists.push(slotSpec(n, slot, slots.length, d));
+      // The rest of a component that shows several slots names no one slot.
+      if (slots.length > 1) lists.push({ parentId: id, childIds: [], refused: severalSlots(how), depth: d });
     }
   }
   return lists;
+}
+
+/** Why a component that shows several slots takes nothing dropped on the rest of it. */
+const severalSlots = (how: string) => `It has more than one place for content. Drop it onto one of them, or select one and ${how}.`;
+
+/** One slot of a placement as a list (`count`: how many slots its component shows): of several, found by what is in it,
+ *  or while it is empty by its placeholder. */
+function slotSpec(n: Extract<GraphNode, { kind: 'instance' }>, slot: string, count: number, depth: number): ListSpec {
+  const ids = Array.isArray(n.slots?.[slot]) ? [...n.slots![slot]] : [];
+  if (count < 2) return { parentId: n.id, slot, childIds: ids, depth };
+  return ids.length
+    ? { parentId: n.id, slot, childIds: ids, byChildren: true, depth: depth + 0.5 }
+    : { parentId: n.id, slot, childIds: [], byPlaceholder: true, depth: depth + 0.5 };
+}
+
+/**
+ * The list a place in `owner`'s tree names, as the canvas measures it to draw a place Layers points at (#4655): its top
+ * level, an element's children (a repeat's or a slot outlet's too), or one slot of a placement, by what it shows as the
+ * page's own lists are (see dropListSpecs). Any owner whose tree the page shows (the shared header and footer too).
+ * Null where it names no list.
+ */
+export function treeListSpec(state: ProjectState, owner: OwnerRef, parentId: string | null, slot?: string): ListSpec | null {
+  const tree = treeFor(state, owner);
+  if (!tree) return null;
+  if (parentId === null) return { parentId: null, childIds: [...tree.rootIds], depth: -1 };
+  const n = own(tree.nodes, parentId);
+  if (!n) return null;
+  if (n.kind === 'instance') return slot === undefined ? null : slotSpec(n, slot, shownSlots(state, n.definitionId).length, 0);
+  const list = slot === undefined ? childLists(n)[0] : undefined;
+  return list ? { parentId, childIds: [...list.ids], depth: 0 } : null;
 }
 
 /** What a set of lists needs measured: each list's holder and each child, once each, by node ID, and each empty slot's
@@ -472,8 +485,66 @@ export function insertDestination(
           if (refusal({ owner, parentId: l.parentId, slot: l.slot, index: l.childIds.length })) return [];
           return [{ key: slotKey(l.parentId, l.slot), box: l.box, label: slotLabel(state, owner, l.parentId, l.slot) }];
         });
-  return { specs, lists, aim, surfaces };
+  /**
+   * An exact place Layers names (#4655), by the rules a drop on the page keeps: a section goes only between the top
+   * level's layers, an element only into a list the page can take it in (one of several slots by name, never the rest
+   * of their component), and nowhere the project would refuse it. Why not, or where it goes in words.
+   */
+  const place = (at: InsertAt): PlaceCheck => {
+    if (at.owner.kind !== owner.kind || at.owner.id !== owner.id) return { refused: NOT_THIS_TREE };
+    if (role !== 'element' && at.parentId !== null) return { refused: SECTION_TOP };
+    // Of a component that shows several slots, a place that names none of them is the rest of the component (refused).
+    const list = specs.find((l) => l.parentId === at.parentId && l.slot === at.slot);
+    if (!list) return { refused: NOT_A_LIST };
+    if (list.refused) return { refused: list.refused };
+    const refused = refusal(at);
+    return refused ? { refused } : { refused: null, where: whereFor(state, at, role) };
+  };
+  return { specs, lists, aim, surfaces, place };
 }
+
+/**
+ * What the canvas draws for a place Layers points at (#4655): the outline of the list it goes into (none for the top
+ * level, which is the page), and the line at the gap before `before` (null: the end) among the children the page shows,
+ * less `skip` (layers being moved, which leave their place). In a container that lays its items out by CSS order, the
+ * gap is where something of order `own` lands (null: not known, so no line).
+ */
+export function markFor(
+  list: DropList,
+  before: string | null,
+  skip: readonly string[] = [],
+  own: number | null = 0
+): { outline: Box | null; line: Box | null } {
+  const outline = list.box;
+  const at = before === null ? list.childIds.length : list.childIds.indexOf(before);
+  const visible = list.children.flatMap((c, i) => (c && !skip.includes(list.childIds[i]) ? [i] : []));
+  const ordered = visible.some((i) => list.children[i]?.ordered);
+  const order = (i: number) => (ordered ? (list.children[i]?.order ?? 0) : 0);
+  if (at < 0 || (ordered && own === null)) return { outline, line: null };
+  const mine = ordered ? own! : 0;
+  const shown = shownOrder(visible, order);
+  const to = shown.filter((i) => order(i) < mine || (order(i) === mine && i < at)).length;
+  return {
+    outline,
+    line: gapLine(
+      shown.map((i) => list.children[i]!),
+      to
+    )
+  };
+}
+
+/** Whether a place takes it: why not, or where it goes in words (see insertDestination's `place`). */
+export type PlaceCheck = { refused: string; where?: undefined } | { refused: null; where: Where };
+
+/** Why a section dropped in Layers can't go inside a layer: as on the page, it goes between sections. */
+export const SECTION_TOP = 'A section goes between the page’s sections, not inside another layer.';
+
+/** Why nothing new goes into a list a drop on the page can't reach either (a repeated item's template, a placement's
+ *  slot its component no longer shows). */
+export const NOT_A_LIST = 'Nothing new can be dropped in here. Select a place and click the tile instead.';
+
+/** Why a drag from Insert goes into the page (or layout) being edited only, not the shared header or footer. */
+export const NOT_THIS_TREE = 'Insert adds to the page or layout being edited, not to the shared header or footer.';
 
 /** An empty slot a drag can drop into, as it is drawn while the drag runs (see insertDestination). */
 export interface SlotSurface {
@@ -571,10 +642,6 @@ export function moveDestination(state: ProjectState, owner: OwnerRef, nodeId: st
   if (!all.some((l) => l.parentId === info.parentId && l.slot === info.slot && !l.refused)) return null;
   const specs = role === 'section' ? all.filter((l) => l.parentId === null) : all;
   const inside = new Set(subtreeIds(tree, nodeId));
-  // An Order for a width of the container around it changes with where it lands: not known.
-  const varies = rootStyles(state, own(tree.nodes, nodeId)).some((styles) =>
-    CONTAINER_SCOPES.some((scope) => styles[scope] && Object.hasOwn(styles[scope]!, 'order'))
-  );
   const lists = (measured: Map<string, Measured | null>) => measuredLists(specs, measured, IN_LAYERS);
   // Where the page shows it: once, or the drag refuses everywhere (see MOVE_UNSHOWN).
   const shownAt = (lists: DropList[]): Measured | null => {
@@ -587,7 +654,7 @@ export function moveDestination(state: ProjectState, owner: OwnerRef, nodeId: st
     parentId: info.parentId,
     ...(info.slot !== undefined ? { slot: info.slot } : {}),
     inside,
-    own: varies ? null : (at.cssOrder ?? at.order)
+    own: movedOrder(state, owner, nodeId, at)
   });
   const checked = new Map<string, { refused: string | null; where: Where }>();
   let problems: Diagnostic[] | null = null;
@@ -646,6 +713,18 @@ export function moveDestination(state: ProjectState, owner: OwnerRef, nodeId: st
 
 /** The styles that reach what a node lays out as: its own, and for a placement its component's root, the variant
  *  options it is placed with (every one, for a choice bound to content), and the placement's overrides of it. */
+/**
+ * The CSS order a node being moved lands by (see MoveSource's `own`), from `at`, where the page shows it: its own Order,
+ * which a container that ignores Order leaves out of `order`. Null where the page doesn't show it, or where its Order is
+ * set for a width of the container around it, which changes with where it lands.
+ */
+export function movedOrder(state: ProjectState, owner: OwnerRef, nodeId: string, at: Measured | null): number | null {
+  const varies = rootStyles(state, own(treeFor(state, owner)?.nodes, nodeId)).some((styles) =>
+    CONTAINER_SCOPES.some((scope) => styles[scope] && Object.hasOwn(styles[scope]!, 'order'))
+  );
+  return varies || !at ? null : (at.cssOrder ?? at.order);
+}
+
 function rootStyles(state: ProjectState, node: GraphNode | undefined): ResponsiveStyles[] {
   if (!node) return [];
   const out: ResponsiveStyles[] = 'styles' in node && node.styles ? [node.styles as ResponsiveStyles] : [];

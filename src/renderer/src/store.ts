@@ -1403,7 +1403,27 @@ export interface OverlayState {
   /** How wide the nearest query container around the selection is on the page (`width` null: there is none), with the
    *  selection it was measured for (queryKey): whether the Style section's container widths reach it here (#4139). */
   queryWidth: { key: string; width: number | null } | null;
+  /** The place a drag over Layers points at (#4655), drawn on the page while it does: see TreeDrop. */
+  treeDrop: TreeDrop | null;
 }
+
+/**
+ * A place in a tree that a drag over Layers points at (#4655): the list (its owner, its holder, null for the top level,
+ * and the slot) and the layer it goes before (null: the list's end). `skip`: the layers a move takes out of the list,
+ * which leave their place. `own`: the CSS order of what lands there (null: not known). `refused`: the place won't take
+ * it, so only its list is outlined, as refused.
+ */
+export interface TreeDrop {
+  owner: OwnerRef;
+  parentId: string | null;
+  slot?: string;
+  before: string | null;
+  skip?: string[];
+  own?: number | null;
+  refused?: boolean;
+}
+/** Whether two tree drops name the same place, drawn the same way. */
+export const sameTreeDrop = (a: TreeDrop | null, b: TreeDrop | null): boolean => JSON.stringify(a) === JSON.stringify(b);
 /** What the page measures besides its outlines, as it is before the page says anything. */
 export const NO_MEASURES: Pick<OverlayState, 'spacing' | 'slots' | 'marks' | 'empty' | 'stylePart' | 'queryWidth'> = {
   spacing: null,
@@ -1420,6 +1440,7 @@ export const queryKey = (ref: ElementRef) => `${refKey(ref)}|${ref.partId ?? ''}
 const overlay = create<OverlayState>(() => ({
   hover: null,
   rects: { selected: [], hovered: [], revealed: [], headers: [] },
+  treeDrop: null,
   ...NO_MEASURES
 }));
 export const getOverlay = overlay.getState;

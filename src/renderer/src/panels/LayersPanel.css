@@ -518,11 +518,74 @@
   .editor.defining .layers-tree .layer-drop-tag {
     background: var(--plum);
   }
+  /* A place a tile dragged from Insert can't go (#4655): its line or ring in the refusal's red, and why, hung under the
+     row over the rows below it, out of their flow, wrapping in a narrow sidebar. */
+  .layers-tree .layer-row.drop-refused {
+    --layers-drop: var(--red);
+  }
+  .layers-tree .layer-row.drop-refused.drop-inside,
+  .layers-tree .layer-row.selected.drop-refused.drop-inside {
+    background: linear-gradient(var(--red-soft), var(--red-soft)), var(--panel);
+  }
+  .layers-tree .layer-row.drop-refused {
+    z-index: 3;
+  }
+  .layers-tree .layer-drop-reason {
+    position: absolute;
+    top: calc(100% + 4px);
+    inset-inline: var(--drop-inset) 6px;
+    display: flex;
+    align-items: flex-start;
+    gap: 5px;
+    padding: 4px 7px;
+    border-radius: var(--r-sm);
+    background: var(--red);
+    /* White on the light theme's deep red; the dark theme's red is pale, so its lettering is the panel's own dark. */
+    color: #fff;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    box-shadow: 0 0 0 1.5px var(--panel);
+    pointer-events: none;
+  }
+  /* No room under the row (the tree's lower edge): above it instead. */
+  .layers-tree .layer-drop-reason.above {
+    top: auto;
+    bottom: calc(100% + 4px);
+  }
+  .layers-tree .layer-drop-reason svg {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    margin-top: 2px;
+  }
+  :root:where([data-appearance='dark']) .layers-tree .layer-drop-reason {
+    color: var(--panel);
+  }
+  @media (forced-colors: active) {
+    .layers-tree .layer-drop-reason {
+      border: 1px solid CanvasText;
+    }
+  }
   /* A narrow sidebar gives the names more room again: a tighter indent with a smaller deep step, and tighter gaps.
      A row with a size tag keeps its name when pointed at: hiding is in its menu. */
   /* In Layers the empty state lines up with the Header and Footer glyphs above and below it. */
   .layers-tree .layers-empty {
+    position: relative;
     padding-inline-start: 30px;
+  }
+  /* An empty page or layout a tile from Insert is held over (#4655): it goes at the top, ringed as a row's inside is. */
+  .layers-tree .layers-empty.drop-inside {
+    --drop-inset: 6px;
+    outline: 2px dashed var(--layers-drop);
+    outline-offset: -2px;
+    background: var(--accent-soft);
+  }
+  .layers-tree .layers-empty.drop-refused {
+    --layers-drop: var(--red);
+    background: var(--red-soft);
   }
   .layers-tree {
     container: layers / inline-size;

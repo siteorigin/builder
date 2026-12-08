@@ -19,19 +19,7 @@ export type Place = { parentId: string | null; slot?: string; before: string | n
 export function placeOps(tree: NodeTree, owner: OwnerRef, ids: string[], to: Place): EditOperation[] | null {
   const from = findParent(tree, ids[0]);
   if (!from) return null;
-  const target =
-    to.parentId === null
-      ? tree.rootIds
-      : (() => {
-          const n = tree.nodes[to.parentId!];
-          return n?.kind === 'instance'
-            ? slotChildren(n, to.slot!)
-            : n?.kind === 'slot'
-              ? slotFallback(n)
-              : n && 'children' in n
-                ? n.children
-                : [];
-        })();
+  const target = placeList(tree, to);
   const same = from.list === target;
   const source = [...from.list];
   const list = same ? source : [...target];
@@ -52,6 +40,23 @@ export function placeOps(tree: NodeTree, owner: OwnerRef, ids: string[], to: Pla
   if (same && list.join() === from.list.join()) return null;
   return ops;
 }
+
+/** The list a place names: the tree's top level, a placement's slot, a design's slot outlet's fallback, or a node's
+ *  children (none for a node that holds nothing). */
+export function placeList(tree: NodeTree, to: Pick<Place, 'parentId' | 'slot'>): string[] {
+  if (to.parentId === null) return tree.rootIds;
+  const n = Object.hasOwn(tree.nodes, to.parentId) ? tree.nodes[to.parentId] : undefined;
+  if (n?.kind === 'instance') return to.slot === undefined ? [] : slotChildren(n, to.slot);
+  if (n?.kind === 'slot') return slotFallback(n);
+  return n && 'children' in n ? n.children : [];
+}
+
+/** Where a place is in its list, as an insert counts it: before `before`, or at the end. */
+export const placeIndex = (tree: NodeTree, to: Place): number => {
+  const list = placeList(tree, to);
+  const i = to.before === null ? -1 : list.indexOf(to.before);
+  return i < 0 ? list.length : i;
+};
 
 /** A slot of a placement as Layers lists it: its name, its content, and whether the component's design shows it. */
 export type LayerSlot = { slot: string; label: string; ids: string[]; shown: boolean };

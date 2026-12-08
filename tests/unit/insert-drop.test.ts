@@ -18,12 +18,22 @@ import {
   measureIds,
   MOVE_TOP,
   MOVE_UNSHOWN,
+  markFor,
+  movedOrder,
   moveDestination,
+  NOT_A_LIST,
+  NOT_THIS_TREE,
   savingProblems,
+  SECTION_TOP,
   slotKey,
   slotOfKey,
+  treeListSpec,
   type Measured
 } from '../../src/renderer/src/lib/insert-drop';
+import { gapLine } from '../../src/renderer/src/lib/reorder';
+import type { InsertSpec } from '@shared/insert-search';
+import { insertRole } from '@shared/insert-at';
+import { CONTAINER_SCOPES } from '@shared/types';
 import { imageInsertOps } from '../../src/renderer/src/lib/image-drop';
 import { insertOps, nodeLabel, type InsertAt } from '@shared/insert-at';
 
@@ -989,5 +999,144 @@ describe('dragging an existing element across columns and slots (#658)', () => {
     const inner = tree.nodes[tree.rootIds[0]].kind === 'element' ? (tree.nodes[tree.rootIds[0]] as ElementNode).children[0] : undefined;
     expect(inner).toBeDefined();
     expect(moveDestination(made.state, { kind: 'component', id: def }, inner!)).toBeNull();
+  });
+});
+
+describe('an exact place a tile from Insert is dropped on in Layers (#4655)', () => {
+  /** The destination a drag of `spec` from Insert onto `owner` has, as the canvas makes it. */
+  const destFor = (state: ProjectState, owner: OwnerRef, spec: InsertSpec) => {
+    const role = insertRole(state, spec);
+    return insertDestination(state, owner, role, incomingOrder(state, spec), (at) => insertOps(at, spec, role));
+  };
+
+  it('takes an element into a container, a section’s content, one slot of several by name, and between sections', () => {
+    const p = withSplit();
+    const d = destFor(p.state, p.owner, { primitive: 'paragraph' });
+    expect(d.place({ owner: p.owner, parentId: p.grid, index: 1 })).toMatchObject({
+      refused: null,
+      where: { lead: 'after', within: 'Grid' }
+    });
+    expect(d.place({ owner: p.owner, parentId: p.second, slot: 'content', index: 0 })).toMatchObject({ refused: null });
+    expect(d.place({ owner: p.owner, parentId: p.split, slot: 'sidebar', index: 0 })).toMatchObject({
+      refused: null,
+      where: { lead: 'inside', target: 'Sidebar' }
+    });
+    // Between the page's sections, an element goes in a Section of its own, as a drop there on the page does.
+    expect(d.place({ owner: p.owner, parentId: null, index: 1 })).toMatchObject({
+      refused: null,
+      where: { lead: 'in a new section after' }
+    });
+  });
+
+  it('refuses what a drop on the page refuses, for the same reason', () => {
+    const p = withSplit();
+    const d = destFor(p.state, p.owner, { primitive: 'image' });
+    const sidebar = d.place({ owner: p.owner, parentId: p.split, slot: 'sidebar', index: 0 });
+    // The Sidebar takes text only: the page, aimed at its placeholder, refuses an Image in the same words.
+    expect(sidebar.refused).toMatch(/.+/);
+    expect(d.aim(d.lists(p.measured), 700, 486, 1)!.refused).toBe(sidebar.refused);
+    // The rest of a component that shows several slots names none of them.
+    expect(d.place({ owner: p.owner, parentId: p.split, index: 0 })).toEqual({
+      refused: 'It has more than one place for content. Drop it onto one of them, or select one and click the tile.'
+    });
+    // A paragraph holds nothing.
+    expect(d.place({ owner: p.owner, parentId: p.a, index: 0 })).toEqual({ refused: NOT_A_LIST });
+  });
+
+  it('keeps a section between the top level’s layers, and keeps out of the shared header and footer', () => {
+    const p = page();
+    const d = destFor(p.state, p.owner, { componentId: 'layout.section' });
+    expect(insertRole(p.state, { componentId: 'layout.section' })).toBe('section');
+    expect(d.place({ owner: p.owner, parentId: null, index: 1 })).toMatchObject({ refused: null, where: { lead: 'after' } });
+    expect(d.place({ owner: p.owner, parentId: p.grid, index: 0 })).toEqual({ refused: SECTION_TOP });
+    expect(d.place({ owner: { kind: 'shell', id: 'header' }, parentId: null, index: 0 })).toEqual({ refused: NOT_THIS_TREE });
+    expect(d.place({ owner: { kind: 'shell', id: 'footer' }, parentId: null, index: 0 })).toEqual({ refused: NOT_THIS_TREE });
+  });
+
+  it('refuses a locked container (#2404), and takes a place beside a locked layer', () => {
+    const p = page();
+    const locked = applyOperations(p.state, [{ type: 'node.setLocked', owner: p.owner, nodeId: p.grid, locked: true }]).state;
+    const d = destFor(locked, p.owner, { primitive: 'paragraph' });
+    expect(d.place({ owner: p.owner, parentId: p.grid, index: 0 }).refused).toMatch(/.+/);
+    expect(d.place({ owner: p.owner, parentId: p.first, slot: 'content', index: 1 })).toMatchObject({ refused: null });
+  });
+});
+
+describe('the place a drag over Layers points at, as the page draws it (#4655)', () => {
+  it('names the list a place is in: the top level, a container, a placement’s slot by what it shows, and no other', () => {
+    const p = withSplit();
+    expect(treeListSpec(p.state, p.owner, null)).toEqual({ parentId: null, childIds: [p.first, p.second], depth: -1 });
+    expect(treeListSpec(p.state, p.owner, p.grid)).toEqual({ parentId: p.grid, childIds: [p.a, p.b], depth: 0 });
+    expect(treeListSpec(p.state, p.owner, p.first, 'content')).toEqual({
+      parentId: p.first,
+      slot: 'content',
+      childIds: [p.grid, p.row],
+      depth: 0
+    });
+    expect(treeListSpec(p.state, p.owner, p.split, 'sidebar')).toEqual({
+      parentId: p.split,
+      slot: 'sidebar',
+      childIds: [],
+      byPlaceholder: true,
+      depth: 0.5
+    });
+    // A placement names a list only with its slot, and a paragraph holds none.
+    expect(treeListSpec(p.state, p.owner, p.split)).toBeNull();
+    expect(treeListSpec(p.state, p.owner, p.a)).toBeNull();
+    expect(treeListSpec(p.state, p.owner, 'n_gone')).toBeNull();
+  });
+
+  it('outlines the list, and draws the line at the gap: between cards side by side, between sections, after the rest', () => {
+    const p = page();
+    const grid = measuredLists([treeListSpec(p.state, p.owner, p.grid)!], p.measured)[0];
+    // Before Bo, in a row: a vertical bar at Bo's left edge.
+    expect(markFor(grid, p.b)).toMatchObject({
+      outline: { x: 100, y: 50, width: 800, height: 200 },
+      line: { x: 508, y: 50, width: 3, height: 200 }
+    });
+    // At the end: after the row's last card.
+    expect(markFor(grid, null).line).toEqual({ x: 899, y: 50, width: 3, height: 200 });
+    // Ada moved to the end leaves her place: Bo alone, and the line under him.
+    expect(markFor(grid, null, [p.a]).line).toEqual({ x: 510, y: 249, width: 390, height: 3 });
+    // The page's top level has no outline of its own: the line between its sections.
+    const top = measuredLists([treeListSpec(p.state, p.owner, null)!], p.measured)[0];
+    expect(markFor(top, p.second)).toEqual({ outline: null, line: { x: 0, y: 399, width: 1000, height: 3 } });
+    // An empty row: its outline alone.
+    const row = measuredLists([treeListSpec(p.state, p.owner, p.row)!], p.measured)[0];
+    expect(markFor(row, null)).toMatchObject({ outline: { x: 100, y: 280, width: 800, height: 80 }, line: null });
+  });
+
+  it('places the line by CSS order where the container lays its items out by it, and draws none where it isn’t known', () => {
+    const p = page();
+    // Ada has Order 2 and shows after Bo, whose Order is 1.
+    const measured = new Map(p.measured)
+      .set(p.a, { ...box(510, 50, 390, 200, 2), ordered: true })
+      .set(p.b, { ...box(100, 50, 390, 200, 1), ordered: true });
+    const grid = measuredLists([treeListSpec(p.state, p.owner, p.grid)!], measured)[0];
+    // Something of Order 0 lands first, whatever its place in the document.
+    expect(markFor(grid, null, [], 0).line).toEqual({ x: 98, y: 50, width: 3, height: 200 });
+    // Of Order 2, before Ada in the document: between Bo and Ada as the page shows them.
+    expect(markFor(grid, p.a, [], 2).line).toEqual({ x: 508, y: 50, width: 3, height: 200 });
+    expect(markFor(grid, null, [], null)).toMatchObject({ line: null });
+  });
+
+  it('lands layers being moved by their own Order, unknown where it changes with the container or nothing shows', () => {
+    const p = page();
+    expect(movedOrder(p.state, p.owner, p.a, { ...box(0, 0, 10, 10, 0), cssOrder: 3 })).toBe(3);
+    expect(movedOrder(p.state, p.owner, p.a, box(0, 0, 10, 10, 2))).toBe(2);
+    expect(movedOrder(p.state, p.owner, p.a, null)).toBeNull();
+    const varying = applyOperations(p.state, [
+      { type: 'node.setStyle', owner: p.owner, nodeId: p.a, scope: CONTAINER_SCOPES[0], property: 'order', value: 1 } as EditOperation
+    ]).state;
+    expect(movedOrder(varying, p.owner, p.a, box(0, 0, 10, 10, 1))).toBeNull();
+  });
+
+  it('draws a gap’s line across a wrapping grid, and none with nothing shown', () => {
+    const cells = [box(0, 0, 100, 50), box(110, 0, 100, 50), box(0, 60, 100, 50)];
+    expect(gapLine(cells, 1)).toEqual({ x: 108, y: 0, width: 3, height: 50 });
+    // The start of the second row.
+    expect(gapLine(cells, 2)).toEqual({ x: 0, y: 59, width: 100, height: 3 });
+    expect(gapLine(cells, 3)).toEqual({ x: 0, y: 109, width: 100, height: 3 });
+    expect(gapLine([], 0)).toBeNull();
   });
 });

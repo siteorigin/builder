@@ -1,8 +1,12 @@
 /**
- * A tile dragged out of the Insert panel onto the canvas. The panel notices the drag; the canvas, which can measure
- * the page, shows where it would land and inserts it there on release.
+ * A tile dragged out of the Insert panel onto the canvas or into Layers (#4655). The panel notices the drag; the canvas,
+ * which can measure the page, runs it: it shows where it would land on the page and inserts it there on release. Over
+ * Layers' tree it asks Layers instead, which names the exact place in the tree (a gap between rows, or the inside of a
+ * container or slot), checked by the same rules as a drop on the page.
  */
 import type { InsertSpec } from '@shared/insert-search';
+import type { InsertAt } from '@shared/insert-at';
+import type { PlaceCheck } from './insert-drop';
 
 /** What is being dragged: what it inserts, and its name ("Gallery", "Centered hero (Dark)"). */
 export interface InsertDrag {
@@ -27,3 +31,47 @@ export function setInsertDropTarget(fn: Begin | null) {
 export function beginInsertDrag(drag: InsertDrag, at: At): boolean {
   return begin ? begin(drag, at) : false;
 }
+
+/** The drag as the tree sees it: its name, and the check of a place in the project it was planned on. */
+export interface TreeInsertDrag {
+  name: string;
+  /** The owner the drag places in (the page, or the layout being edited): the only tree it can go in. */
+  owner: InsertAt['owner'];
+  /** Whether a place takes it, by the canvas's own rules (see insertDestination's `place`). */
+  place: (at: InsertAt) => PlaceCheck;
+  /** Its CSS order (see incomingOrder): where among a flex or grid container's items the page shows it. */
+  own: number | null;
+  /** Aim again where the pointer is now (a branch opened under it, say). */
+  refresh: () => void;
+}
+
+/** Where a release over the tree puts it: the place, or why it can't go there; `label` says which, for the drag. */
+export interface TreeInsertAim {
+  at: InsertAt | null;
+  refused: string | null;
+  label: string;
+}
+
+/** Layers, while it shows its tree: where a drag at a point in the window lands in it (null: the point is not over a
+ *  row of it), and the end of the drag, which clears what it shows. */
+export interface InsertTreeTarget {
+  aim: (point: { x: number; y: number }, drag: TreeInsertDrag) => TreeInsertAim | null;
+  clear: () => void;
+}
+let tree: InsertTreeTarget | null = null;
+
+/** Layers takes drags from Insert while it is mounted; it lets go of only its own registration. */
+export function setInsertTreeTarget(t: InsertTreeTarget | null, was?: InsertTreeTarget) {
+  if (t || !was || tree === was) tree = t;
+}
+
+/** The tree that takes drags from Insert, if Layers is mounted. */
+export const insertTreeTarget = (): InsertTreeTarget | null => tree;
+
+/** The Insert drag running now, from its start until it is dropped or cancelled (the canvas sets it). The Layers rail
+ *  button opens Layers when the drag is held over it. */
+let active = false;
+export const setInsertDragging = (on: boolean) => {
+  active = on;
+};
+export const insertDragging = (): boolean => active;

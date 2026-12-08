@@ -57,9 +57,11 @@ import {
   stepHistory,
   stylePartKey,
   toast,
+  useOverlay,
   useStore,
   type OverlayState,
   type State,
+  type TreeDrop,
   type Rect
 } from '../store';
 import { canvasStep, type CanvasStep } from '../lib/canvas-steps';
@@ -75,17 +77,22 @@ import {
   dropRefusal,
   incomingOrder,
   insertDestination,
+  markFor,
+  measuredLists,
   measureIds,
+  movedOrder,
   moveDestination,
   savingProblems,
   slotOfKey,
+  treeListSpec,
   type DropList,
   type ListSpec,
   type Measured,
   type MoveAim,
+  type PlaceCheck,
   type SlotSurface
 } from '../lib/insert-drop';
-import { setInsertDropTarget, type InsertDrag } from '../lib/insert-drag';
+import { insertTreeTarget, setInsertDragging, setInsertDropTarget, type InsertDrag } from '../lib/insert-drag';
 import { setAssetDropTarget, type AssetDrag } from '../lib/asset-drag';
 import {
   aimKey,
@@ -674,8 +681,18 @@ export function Canvas() {
   /** Where the pointer of a drag onto the page is, for what it carries beside the pointer (DragGhost), which follows it
    *  without the canvas rendering again. */
   const insertPoint = useRef<DragPoint>({ x: 0, y: 0, moved: null });
+  /** The place a drag over Layers points at (#4655), and what the page measured of it: the outline of its list and the
+   *  line at its gap, in page pixels. Drawn only while the overlay still names that place (`for`), so it goes as soon
+   *  as the drag drops, is cancelled or leaves the row. */
+  const treeDrop = useOverlay((o) => o.treeDrop);
+  const [treeMark, setTreeMark] = useState<{
+    for: TreeDrop;
+    outline: Rect | null;
+    line: Rect | null;
+    clip: EdgeView | null;
+  } | null>(null);
   /** The drag onto the page that is running (see startCanvasDrop); `source`: the selection a move drags. */
-  const insertDrag = useRef<{ end: (commit: boolean) => void; remeasure: () => void; source?: string } | null>(null);
+  const insertDrag = useRef<{ end: (commit: boolean) => void; remeasure: () => void; lost: () => void; source?: string } | null>(null);
   /** What the page measured the selected and hovered boxes for, so an Add button is drawn only on the box of what it
    *  belongs to, never on one measured for the selection before. */
   const rectsFor = useRef<{ selected: BridgeDesc | null; hovered: BridgeDesc | null }>({ selected: null, hovered: null });
@@ -3430,7 +3447,8 @@ export function Canvas() {
     const st = snap.state;
     const owner: OwnerRef = s.templateMode ? templateOwner(s.templateMode) : { kind: 'page', id: s.pageId };
     const role = insertRole(st, drag.spec);
-    const dest = insertDestination(st, owner, role, incomingOrder(st, drag.spec), (at) => insertOps(at, drag.spec, role));
+    const own = incomingOrder(st, drag.spec);
+    const dest = insertDestination(st, owner, role, own, (at) => insertOps(at, drag.spec, role));
     if (!dest.specs.length) return false;
     startCanvasDrop<InsertAt>(
       {
@@ -3439,7 +3457,9 @@ export function Canvas() {
         specs: dest.specs,
         lists: dest.lists,
         surfaces: dest.surfaces,
-        idle: (over) => (over ? `Placing ${drag.name}` : `Drag ${drag.name} onto the page`),
+        // Over Layers' tree, the tree names the place, checked by the same rules (#4655).
+        tree: { name: drag.name, place: dest.place, own },
+        idle: (over) => (over ? `Placing ${drag.name}` : `Drag ${drag.name} onto the page or into Layers`),
         aim: (lists, x, y, z) => {
           const t = dest.aim(lists, x, y, z);
           return (
@@ -3456,7 +3476,10 @@ export function Canvas() {
         drop: (at) => void insertHere(drag.spec, drag.name, role, at, snap, drag.tile),
         refuse: (why) => toast(`${drag.name} wasn’t added: ${why}`, 'info'),
         unanswered: () =>
-          toast(`The page didn’t answer, so ${drag.name} can’t be dragged onto it now. Click its tile to add it instead.`, 'info')
+          toast(
+            `The page didn’t answer, so ${drag.name} can’t be dragged onto it now. Drop it in Layers, or click its tile to add it instead.`,
+            'info'
+          )
       },
       start
     );
@@ -3493,6 +3516,9 @@ export function Canvas() {
       drop: (at: A) => void;
       refuse: (why: string) => void;
       unanswered: () => void;
+      /** Off the page, Layers' tree can take it too (#4655): only a drag of something new, whose place is an InsertAt.
+       *  `place` checks a place the tree names, as `aim` does one on the page. */
+      tree?: { name: string; place: (at: InsertAt) => PlaceCheck; own: number | null };
     },
     start: { x: number; y: number; pointerId: number }
   ) {
@@ -3502,10 +3528,23 @@ export function Canvas() {
     let surfaces: SlotSurface[] = [];
     let point = { x: start.x, y: start.y };
     let done = false;
+    /** The page never answered its measure: only Layers' tree still takes the drag (#4655), the page no longer does. */
+    let pageGone = false;
     // Released while the page was still being measured: the drop waits for the measure, at the release point.
     let released = false;
-    // Where a release would put it now: the place, or why it can't go there, and whether the pointer is on the page.
-    let aim: { at: A | null; refused: string | null; over: boolean } = { at: null, refused: null, over: false };
+    // Where a release would put it now: the place, or why it can't go there, and whether the pointer is on the page, or
+    // on a row of Layers' tree (`tree`), which then names the place.
+    let aim: { at: A | null; refused: string | null; over: boolean; tree?: boolean } = { at: null, refused: null, over: false };
+    const tree = d.tree && {
+      name: d.tree.name,
+      owner,
+      place: d.tree.place,
+      own: d.tree.own,
+      // A branch opened, or the tree scrolled, under a pointer held still: aimed again where it is.
+      refresh: () => {
+        if (!done && !released) show();
+      }
+    };
     /** What the canvas last drew for the drag: it renders again only when that changes, never for the pointer alone. */
     let drawn = '';
     const show = () => {
@@ -3513,11 +3552,24 @@ export function Canvas() {
       const wrap = wrapRef.current?.getBoundingClientRect();
       const view = canvasRef.current?.querySelector('.canvas-scroll')?.getBoundingClientRect();
       const inBox = (b: DOMRect | undefined) => !!b && point.x >= b.left && point.x <= b.right && point.y >= b.top && point.y <= b.bottom;
-      const over = inBox(wrap) && inBox(view);
+      const onPage = inBox(wrap) && inBox(view);
+      const over = !pageGone && onPage;
       aim = { at: null, refused: null, over };
       let line: Rect | null = null;
       let outline: Rect | null = null;
       let label = d.idle(over);
+      // Off the page, a row of Layers' tree under the pointer names the place; anywhere else, it lets go of its rows.
+      const inTree = !over && tree ? (insertTreeTarget()?.aim(point, tree) ?? null) : null;
+      if (tree && !inTree) insertTreeTarget()?.clear();
+      if (inTree) {
+        // Only an insert drag has a tree (see `tree` above), and its place is an InsertAt.
+        aim = { at: inTree.at as A | null, refused: inTree.refused, over: false, tree: true };
+        label = inTree.label;
+      } else if (pageGone && onPage) {
+        // The page no longer answers for this drag: refused there, and said where it can go instead.
+        label = `The page isn’t answering, so ${d.name} can’t go there now. Drop it in Layers instead.`;
+        aim = { at: null, refused: label, over: false };
+      }
       if (over && lists && wrap) {
         // The page's scale as it is drawn now (the panels beside the canvas can change it mid-drag).
         const z = wrap.width / getState().viewport;
@@ -3545,7 +3597,7 @@ export function Canvas() {
         outline,
         label,
         refused: aim.refused,
-        surfaces: lists ? surfaces : [],
+        surfaces: lists && !pageGone ? surfaces : [],
         clip
       };
       const key = JSON.stringify(shown);
@@ -3598,7 +3650,19 @@ export function Canvas() {
       insertDrag.current = null;
       setDragging(false);
       setInsertDrop(null);
-      if (!commit || !aim.over) return;
+      if (tree) {
+        setInsertDragging(false);
+        insertTreeTarget()?.clear();
+      }
+      if (!commit) return;
+      // Dropped on a row of Layers: at the place the tree names, planned on the project as the drag found it. The page's
+      // measures play no part in it.
+      if (aim.tree) {
+        if (aim.refused) return void d.refuse(aim.refused);
+        if (aim.at) d.drop(aim.at);
+        return;
+      }
+      if (!aim.over) return;
       if (aim.refused) return void d.refuse(aim.refused);
       // Aimed on a page a save had not reached yet: where it would go was read from the page before the save.
       if (aim.at && (listsBehind || pageBehind())) return void d.refuse('the page was still updating. Drag it again.');
@@ -3608,6 +3672,7 @@ export function Canvas() {
      *  measures as nothing. A release drops by them only once they land. What was measured before no longer shows
      *  either, unless the page has only scrolled (`scrolled`): then it shows until the new measure replaces it. */
     const measure = (scrolled = false) => {
+      if (pageGone) return;
       fresh = false;
       if (!scrolled) {
         lists = null;
@@ -3623,6 +3688,13 @@ export function Canvas() {
       clearTimeout(timer);
       timer = setTimeout(() => {
         if (fresh || done) return;
+        // Held over Layers, or on its way there, a drag from Insert still drops into the tree; only one let go over the
+        // page, waiting for the measure, ends.
+        if (tree && !released) {
+          pageGone = true;
+          d.unanswered();
+          return show();
+        }
         end(false);
         d.unanswered();
       }, 3000);
@@ -3748,12 +3820,23 @@ export function Canvas() {
     // This drag holds the page's pointer now: a grip's press still being measured lets go of nothing of it.
     takePageShield();
     document.documentElement.classList.add('insert-dragging');
+    // Held over the Layers rail button, it opens Layers to drop into (see Rail).
+    if (tree) setInsertDragging(true);
     // Measured again, what was drawn from the old measures goes until the new ones land.
     insertDrag.current = {
       end,
       ...(d.source !== undefined ? { source: d.source } : {}),
       remeasure: () => {
         measure();
+        show();
+      },
+      // The page loaded again in a frame of its own (it stopped answering, say): its boxes, and the measures asked of
+      // it, went with the old frame. A drag from Insert aimed into Layers' tree goes on there, the page refusing it
+      // (see `pageGone`); any other drag ends.
+      lost: () => {
+        if (!tree || released || !aim.tree) return end(false);
+        pageGone = true;
+        clearTimeout(timer);
         show();
       }
     };
@@ -3769,7 +3852,8 @@ export function Canvas() {
   });
   // A drag in progress ends with the canvas, and with the page, project or editing it was planned on.
   useEffect(() => () => insertDrag.current?.end(false), []);
-  useEffect(() => insertDrag.current?.end(false), [view?.key, mode, session, snapshot?.workspaceKey, !!definitionMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => insertDrag.current?.end(false), [view?.key, mode, snapshot?.workspaceKey, !!definitionMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => insertDrag.current?.lost(), [session]);
   // A move ends with the selection it drags: another one meanwhile (in Layers, say) is not what it would move.
   const selectedKey = selection ? refKey(selection) : '';
   useEffect(() => {
@@ -3867,6 +3951,34 @@ export function Canvas() {
   ]);
   // The page now shows a newer version: what a drag measured on it is measured again.
   useEffect(() => insertDrag.current?.remeasure(), [applied]);
+  // The place a drag over Layers points at, measured on the page where it shows (#4655), again when the page shows a
+  // newer version or another width; an answer for a place it no longer points at draws nothing.
+  useEffect(() => {
+    const st = getState().snapshot?.state;
+    const spec =
+      treeDrop && st && mode === 'edit' && frameReady ? treeListSpec(st, treeDrop.owner, treeDrop.parentId, treeDrop.slot) : null;
+    if (!treeDrop || !spec || !st) return setTreeMark(null);
+    const requests: string[] = [];
+    let live = true;
+    // Layers being moved are measured with the list, for the Order each lands by (see movedOrder).
+    const movers = treeDrop.skip ?? [];
+    const ids = measureIds([spec]);
+    for (const m of movers) if (!ids.includes(m)) ids.push(m);
+    void measureDescs(listDescs(treeDrop.owner, ids), requests).then((rects) => {
+      if (!live) return;
+      const measured = new Map(ids.map((id, i) => [id, rects[i]]));
+      const list = measuredLists([spec], measured)[0];
+      // Layers being moved land by their own Order; several with different ones land apart, so no one line says where.
+      const orders = new Set(movers.map((m) => movedOrder(st, treeDrop.owner, m, measured.get(m) ?? null)));
+      const own = movers.length ? (orders.size === 1 ? [...orders][0] : null) : treeDrop.own === undefined ? 0 : treeDrop.own;
+      const m = list ? markFor(list, treeDrop.before, treeDrop.skip, own) : null;
+      setTreeMark(m && { for: treeDrop, outline: m.outline, line: treeDrop.refused ? null : m.line, clip: shownFrame()?.clip ?? null });
+    });
+    return () => {
+      live = false;
+      for (const id of requests) measureWaiters.current.delete(id);
+    };
+  }, [treeDrop, applied, viewport, mode, frameReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * Drag an image from Assets onto the page (#505, #506). As the pointer moves the page is asked what is under it. The
@@ -4707,6 +4819,8 @@ export function Canvas() {
       </Tooltip>
     );
   // The strip offers the first steps when there is no room for the card, or on a page that has only its title.
+  // What the page measured for the place a drag over Layers points at, while it still does (#4655).
+  const treeShown = treeMark && treeDrop && treeMark.for === treeDrop ? treeMark : null;
   // Where a drag of something new would go between content, the same for a tile from Insert and an image from Assets.
   const between =
     insertDrop ??
@@ -5398,6 +5512,31 @@ export function Canvas() {
                       style={{ left: d.left, top: d.top, width: d.width, height: d.height }}
                       role="presentation"
                       data-testid="insert-drop-line"
+                    />
+                  );
+                })()}
+              {/* The place a drag over Layers points at (#4655): its list's outline, at least 4px tall so an empty row
+                  shows, and the line at its gap. */}
+              {treeShown?.outline && (
+                <div
+                  className={`ov-box ov-drop-target${treeShown.for.refused ? ' refused' : ''}`}
+                  style={toBox(
+                    treeShown.outline.height * z < 4
+                      ? { ...treeShown.outline, y: treeShown.outline.y - 2 / z, height: 4 / z }
+                      : treeShown.outline
+                  )}
+                  data-testid="tree-drop-target"
+                />
+              )}
+              {treeShown?.line &&
+                (() => {
+                  const d = dropBox(treeShown.line, treeShown.clip);
+                  return (
+                    <div
+                      className={`ov-drop${d.vertical ? ' vertical' : ''}`}
+                      style={{ left: d.left, top: d.top, width: d.width, height: d.height }}
+                      role="presentation"
+                      data-testid="tree-drop-line"
                     />
                   );
                 })()}
