@@ -204,7 +204,7 @@ export class SessionRoom extends DurableObject<Env> {
     this.scheduleAlarm();
   }
 
-  async fetch(request: Request): Promise<Response> {
+  override async fetch(request: Request): Promise<Response> {
     this.wake(Date.now());
     const path = new URL(request.url).pathname;
     // Preview requests arrive by the preview host, which named this object (index.ts); they are for the room it holds.
@@ -225,7 +225,7 @@ export class SessionRoom extends DurableObject<Env> {
     return textResponse(404, 'Not found.');
   }
 
-  async alarm(): Promise<void> {
+  override async alarm(): Promise<void> {
     this.alarmAt = undefined;
     const now = Date.now();
     this.wake(now);
@@ -235,7 +235,7 @@ export class SessionRoom extends DurableObject<Env> {
     await this.writeAlarm();
   }
 
-  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+  override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     this.wake(Date.now());
     const heard = this.live(ws);
     if (!heard) return;
@@ -271,7 +271,7 @@ export class SessionRoom extends DurableObject<Env> {
     }
   }
 
-  async webSocketClose(ws: WebSocket, code: number): Promise<void> {
+  override async webSocketClose(ws: WebSocket, code: number): Promise<void> {
     this.wake(Date.now());
     // Finish the closing handshake with the peer's own code, or with none. Never 1000 in place of another: to a guest,
     // 1000 says the session ended, and a browser that closes a page's socket as it reloads (1001, Going Away) may still
@@ -285,7 +285,7 @@ export class SessionRoom extends DurableObject<Env> {
     this.socketGone(ws);
   }
 
-  async webSocketError(ws: WebSocket): Promise<void> {
+  override async webSocketError(ws: WebSocket): Promise<void> {
     this.wake(Date.now());
     this.socketGone(ws);
   }

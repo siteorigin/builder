@@ -644,7 +644,7 @@ describe('previews of the stretch being spoken (#4536)', () => {
     const { sherpa, made } = fakeSherpa({ clock, decodeMs: 2000 });
     const failing = sherpa.OfflineRecognizer;
     sherpa.OfflineRecognizer = class extends (failing as unknown as new (c: object) => { decodeAsync(s: unknown): Promise<unknown> }) {
-      async decodeAsync(stream: unknown) {
+      override async decodeAsync(stream: unknown) {
         const r = await super.decodeAsync(stream);
         if (decodes++ === 0) throw new Error('decode failed');
         return r;

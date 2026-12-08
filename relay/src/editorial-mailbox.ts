@@ -110,7 +110,7 @@ export class EditorialMailbox extends DurableObject<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(WATCH_PING, WATCH_PONG));
   }
 
-  async fetch(request: Request): Promise<Response> {
+  override async fetch(request: Request): Promise<Response> {
     const origin = request.headers.get(MAILBOX_HEADERS.origin) ?? '';
     const mailboxId = request.headers.get(MAILBOX_HEADERS.mailbox) ?? '';
     const operation = new URL(request.url).pathname.slice(1);
@@ -159,7 +159,7 @@ export class EditorialMailbox extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+  override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     const watcher = watcherOf(ws);
     // Only the first frame means anything; a socket already held says nothing more (its pings are answered unread).
     if (watcher.holderId !== null) return;
@@ -195,7 +195,7 @@ export class EditorialMailbox extends DurableObject<Env> {
     sendWake(ws, seq);
   }
 
-  async webSocketClose(ws: WebSocket, code: number): Promise<void> {
+  override async webSocketClose(ws: WebSocket, code: number): Promise<void> {
     try {
       if (code === 1000 || code === 1001 || (code >= 3000 && code <= 4999)) ws.close(code);
       else ws.close();
@@ -204,7 +204,7 @@ export class EditorialMailbox extends DurableObject<Env> {
     }
   }
 
-  async webSocketError(ws: WebSocket): Promise<void> {
+  override async webSocketError(ws: WebSocket): Promise<void> {
     closeWatcher(ws, 1011, 'error');
   }
 
@@ -240,7 +240,7 @@ export class EditorialMailbox extends DurableObject<Env> {
     }
   }
 
-  async alarm(): Promise<void> {
+  override async alarm(): Promise<void> {
     // The alarm that woke us is spent; expiring what is due sets the next one. If that cannot be set, the alarm fails
     // and Cloudflare runs it again.
     this.alarmAt = undefined;
