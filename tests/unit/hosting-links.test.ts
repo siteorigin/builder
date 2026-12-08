@@ -258,6 +258,11 @@ describe('what a link comes to against the connected accounts', () => {
       state: 'unchecked',
       targets: []
     });
+    // Any one listing that can't rule it out is enough, beside one that read everything.
+    expect(matchHostingLink(vercel, 'static', [listing('hc_a', []), null])).toMatchObject({ state: 'unchecked' });
+    expect(matchHostingLink(cfAccount, 'full', [listing('hc_a', []), listing('hc_b', [], false, ['worker'])])).toMatchObject({
+      state: 'unchecked'
+    });
     // One that may not list Pages projects says nothing of a Worker.
     expect(matchHostingLink(cfAccount, 'full', [listing('hc_b', [], false, ['pages'])])).toMatchObject({ state: 'not-found' });
     // A Worker takes a full site alone.

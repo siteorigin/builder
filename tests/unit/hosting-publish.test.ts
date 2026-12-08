@@ -7280,11 +7280,11 @@ describe('a hosting link already in the project (#4561)', () => {
     expect(await c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
     link(dir, '.netlify/state.json', JSON.stringify({ siteId: 'site-unseen' }));
     expect(await c.hostingDetectLinks('static')).toMatchObject({ ok: true, links: [{ state: 'not-found' }] });
-    // The host lists no sites of the kind in an account the token may not use for them.
+    // The host lists no sites of the kind in an account the token may not use for them: here its second account.
     const real = host.adapter.listSites.bind(host.adapter);
     host.adapter.listSites = async (token, signal) => {
       const listed = await real(token, signal);
-      return { ...listed, accounts: listed.accounts.map((a) => (a.id === 'team_books' ? { ...a, denied: ['site' as const] } : a)) };
+      return { ...listed, accounts: listed.accounts.map((a) => (a.id === 'team_empty' ? { ...a, denied: ['site' as const] } : a)) };
     };
     expect(await c.hostingDetectLinks('static')).toMatchObject({ ok: true, links: [{ state: 'unchecked', targets: [] }] });
   });
