@@ -161,6 +161,7 @@ export async function keepReply(
   return staging.putReply({
     mailboxId: a.mailboxId,
     submissionId: subject.submissionId,
+    decision: body.decision,
     envelope: sealed.envelope,
     body: sealed.body.map((f) => toBase64Url(f)),
     at: now
@@ -253,8 +254,14 @@ export async function considerUnattended(deps: ApprovalDeps, mailboxId: string, 
       )
     );
   }
-  // Decided by the owner already: nothing for this to do.
-  if ((await staging.decision(ref, 'approve')) || (await staging.decision(ref, 'accept-draft')) || (await staging.reply(ref))) return;
+  // Decided by the owner already, a revision accepted and kept for approval among them: nothing for this to do.
+  if (
+    (await staging.decision(ref, 'approve')) ||
+    (await staging.decision(ref, 'accept-draft')) ||
+    (await staging.accepted(ref)) ||
+    (await staging.reply(ref))
+  )
+    return;
   if (!writer) return;
   const reviews: Array<{ editor: StoredGrant; decisionId: string; body: DecisionBody }> = [];
   for (const d of await staging.deliveries()) {

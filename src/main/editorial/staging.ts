@@ -35,7 +35,7 @@ import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { canonicalJson, readCanonicalJson, transcript } from '@shared/editorial/bytes';
 import { ATTACHMENT_META_SCHEMA, BRIEF_SCHEMA, DECISION_BODY_SCHEMA, SUBMISSION_BODY_SCHEMA } from '@shared/editorial/briefs';
-import { ATTACHMENT_MEDIA_TYPES, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS } from '@shared/editorial/limits';
+import { ATTACHMENT_MEDIA_TYPES, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, REVIEW_DECISIONS } from '@shared/editorial/limits';
 import { PROJECT_KEY_SCHEMA } from '@shared/editorial/content';
 import { BODY_FRAMES_SCHEMA, MESSAGE_KINDS, SIGNER_PROOF_SCHEMA } from '@shared/editorial/mailbox';
 import { signBytes, verifySignature, type SigningKeyPair } from '@shared/editorial/signatures';
@@ -126,32 +126,39 @@ const DECIDED = {
   mailboxId: ID_SCHEMA,
   submissionId: ID_SCHEMA,
   payloadDigest: DIGEST_SCHEMA,
-  decision: z.enum(ENTRY_DECISIONS),
-  collectionId: PROJECT_KEY_SCHEMA,
-  entryId: PROJECT_KEY_SCHEMA
+  decision: z.enum(ENTRY_DECISIONS)
 };
+/** What a decision lands in: an entry of a collection, or a page (a prose page's or a worksheet's, #4345). */
+const ENTRY_TARGET = { collectionId: PROJECT_KEY_SCHEMA, entryId: PROJECT_KEY_SCHEMA };
+const PAGE_TARGET = { pageId: PROJECT_KEY_SCHEMA };
 /**
  * A decision about to change the project, kept before it does: a later try that finds it, and no decision record, knows
  * an earlier one may have landed, and lands it again only when the host says so (main/editorial/entries.ts).
  */
-const INTENT_SCHEMA = z.strictObject({ ...DECIDED, mode: z.enum(['create', 'update']), at: TIME_SCHEMA });
+const INTENT_SCHEMA = z.strictObject({ ...DECIDED, ...ENTRY_TARGET, mode: z.enum(['create', 'update']), at: TIME_SCHEMA });
 export type DecisionIntent = z.infer<typeof INTENT_SCHEMA>;
 /** A decision that landed (or found the project already held it): the submission is consumed. */
-const DECISION_SCHEMA = z.strictObject({ ...DECIDED, outcome: z.enum(['created', 'updated', 'unchanged']), at: TIME_SCHEMA });
+const OUTCOME = { outcome: z.enum(['created', 'updated', 'unchanged']), at: TIME_SCHEMA };
+const DECISION_SCHEMA = z.union([
+  z.strictObject({ ...DECIDED, ...ENTRY_TARGET, ...OUTCOME }),
+  z.strictObject({ ...DECIDED, ...PAGE_TARGET, ...OUTCOME })
+]);
 export type DecisionRecord = z.infer<typeof DECISION_SCHEMA>;
 /**
- * A revision of a published entry accepted as a draft: kept here, not in the entry, which stays on the website as it
- * is until the revision is approved. `baseDigest` is the brief's, which an approval checks again.
+ * A revision of a published entry or page accepted as a draft: kept here, not in the entry or page, which stays on the
+ * website as it is until the revision is approved. `baseDigest` is the brief's, which an approval checks again.
  */
-const ACCEPTED_SCHEMA = z.strictObject({
+const ACCEPTED_FIELDS = {
   mailboxId: ID_SCHEMA,
   submissionId: ID_SCHEMA,
   payloadDigest: DIGEST_SCHEMA,
-  collectionId: PROJECT_KEY_SCHEMA,
-  entryId: PROJECT_KEY_SCHEMA,
   baseDigest: DIGEST_SCHEMA,
   at: TIME_SCHEMA
-});
+};
+const ACCEPTED_SCHEMA = z.union([
+  z.strictObject({ ...ACCEPTED_FIELDS, ...ENTRY_TARGET }),
+  z.strictObject({ ...ACCEPTED_FIELDS, ...PAGE_TARGET })
+]);
 export type AcceptedRevision = z.infer<typeof ACCEPTED_SCHEMA>;
 const MAX_RECORD_BYTES = 4096;
 
@@ -212,6 +219,8 @@ const REPLY_SCHEMA = z
   .strictObject({
     mailboxId: ID_SCHEMA,
     submissionId: ID_SCHEMA,
+    /** What it decides, as the owner sealed it: kept beside it, so the Review Inbox (#4345) reads it without opening it. */
+    decision: z.enum(REVIEW_DECISIONS),
     envelope: DECISION_ENVELOPE_SCHEMA,
     body: BODY_FRAMES_SCHEMA,
     at: TIME_SCHEMA

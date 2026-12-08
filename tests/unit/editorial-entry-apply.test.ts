@@ -42,6 +42,7 @@ const { publishedState } = await import('@engine/published-state');
 const { issueEntryBrief } = await import('@pipeline/editorial-entries');
 const { createEditorialStaging, EDITORIAL_DIR } = await import('../../src/main/editorial/staging');
 const { decideEntryProposal, editorialEntryId } = await import('../../src/main/editorial/entries');
+const { placeToken } = await import('@shared/editorial/review');
 type Session = InstanceType<typeof ProjectSession>;
 type Staging = ReturnType<typeof createEditorialStaging>;
 
@@ -356,6 +357,53 @@ describe('deciding a revision', () => {
     });
     expect(s.revision).toBe(revision);
     expect(records(dir, 'intents')).toEqual([]);
+  });
+
+  it('lands the owner’s choice at each place both changed, only while the place holds what the choice saw (#4345)', async () => {
+    const { s, staging, deps } = await setup();
+    const { ref } = await stage(s, staging, 'en_live1', (d) => {
+      d.title = 'Writer’s title';
+      d.excerpt = 'Writer’s summary.';
+      d.seo.title = 'Writer’s search title';
+    });
+    await s.apply(
+      {
+        operations: [
+          { type: 'entry.update', collectionId: 'stories', entryId: 'en_live1', title: 'Host’s title', excerpt: 'Host’s summary.' }
+        ]
+      },
+      { label: 'Retitle' }
+    );
+    // A choice made against what the entry held before the host's change is no choice about it now.
+    const stale = await decideEntryProposal(deps, ref, 'approve', {
+      choices: [
+        { place: 'title', take: 'writer', current: placeToken('Spring open day') },
+        { place: 'excerpt', take: 'mine', current: placeToken('Host’s summary.') }
+      ]
+    });
+    // The title's choice saw another value, so it is asked again; the summary's holds, and is no conflict.
+    expect(stale.status).toBe('conflict');
+    expect((stale as { conflicts: { path: string; conflict: boolean }[] }).conflicts.map((c) => [c.path, c.conflict])).toEqual([
+      ['title', true],
+      ['excerpt', false]
+    ]);
+    expect(stories(s).en_live1.title).toBe('Host’s title');
+
+    expect(
+      await decideEntryProposal(deps, ref, 'approve', {
+        choices: [
+          { place: 'title', take: 'writer', current: placeToken('Host’s title') },
+          { place: 'excerpt', take: 'mine', current: placeToken('Host’s summary.') }
+        ]
+      })
+    ).toMatchObject({ status: 'updated' });
+    // The writer's title over the host's, the host's summary kept, and the place only the writer changed landed.
+    expect(stories(s).en_live1).toMatchObject({
+      title: 'Writer’s title',
+      excerpt: 'Host’s summary.',
+      seo: { title: 'Writer’s search title' },
+      draft: false
+    });
   });
 });
 

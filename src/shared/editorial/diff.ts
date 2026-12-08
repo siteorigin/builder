@@ -450,7 +450,17 @@ export interface DiffRow {
   label: string;
   changed: boolean;
   value: ValueDiff;
+  /**
+   * The place of the content the row compares, the same in every comparison of the same brief: an entry's path
+   * (`title`, `body`, `terms.<taxonomy>`, `values.<field>`, `seo.title`), a prose page's part (`title`, `route`,
+   * `seo.title`, `seo.description`, `region:<id>`) or a worksheet's field ID. One field may make several rows, each with
+   * its place. None for the photos a revision carries.
+   */
+  place?: string;
 }
+
+/** The rows, each marked as comparing `place`. */
+const placed = (place: string, rows: DiffRow[]): DiffRow[] => rows.map((r) => ({ ...r, place }));
 
 export interface DiffSection {
   title: string;
@@ -672,6 +682,12 @@ function byId<T extends { id: string }>(before: readonly T[], after: readonly T[
 
 const fieldValue = (draft: EntryDraft, name: string) => (Object.hasOwn(draft.values, name) ? draft.values[name] : undefined);
 
+/** An entry's or a page's search title and description. */
+const searchRows = (b: { title: string; description: string }, a: { title: string; description: string }): DiffRow[] => [
+  ...placed('seo.title', [textRow('Search title', b.title, a.title)]),
+  ...placed('seo.description', [textRow('Search description', b.description, a.description)])
+];
+
 function entrySections(brief: EntryBrief, before: Side<EntryDraft>, after: Side<EntryDraft>): DiffSection[] {
   const b = before.value;
   const a = after.value;
@@ -688,24 +704,25 @@ function entrySections(brief: EntryBrief, before: Side<EntryDraft>, after: Side<
     {
       title: 'Entry',
       rows: [
-        textRow('Title', b.title, a.title),
-        textRow('Summary', b.excerpt, a.excerpt),
-        richRow('Body', side(before, b.body), side(after, a.body)),
-        imageRow('Featured image', side(before, b.featuredImage), side(after, a.featuredImage)),
-        ...(brief.credits.length || b.credits.length || a.credits.length ? [valueRow('Byline', credits(b), credits(a))] : []),
-        ...brief.taxonomies.map((t) => valueRow(t.label, terms(b, t), terms(a, t)))
+        ...placed('title', [textRow('Title', b.title, a.title)]),
+        ...placed('excerpt', [textRow('Summary', b.excerpt, a.excerpt)]),
+        ...placed('body', [richRow('Body', side(before, b.body), side(after, a.body))]),
+        ...placed('featuredImage', [imageRow('Featured image', side(before, b.featuredImage), side(after, a.featuredImage))]),
+        ...(brief.credits.length || b.credits.length || a.credits.length
+          ? placed('credits', [valueRow('Byline', credits(b), credits(a))])
+          : []),
+        ...brief.taxonomies.flatMap((t) => placed(`terms.${t.id}`, [valueRow(t.label, terms(b, t), terms(a, t))]))
       ]
     }
   ];
   if (brief.fields.length)
     sections.push({
       title: `${brief.collection.name} details`,
-      rows: brief.fields.flatMap((f) => fieldRows(f, f.label, side(before, fieldValue(b, f.name)), side(after, fieldValue(a, f.name))))
+      rows: brief.fields.flatMap((f) =>
+        placed(`values.${f.name}`, fieldRows(f, f.label, side(before, fieldValue(b, f.name)), side(after, fieldValue(a, f.name))))
+      )
     });
-  sections.push({
-    title: 'Search engines',
-    rows: [textRow('Search title', b.seo.title, a.seo.title), textRow('Search description', b.seo.description, a.seo.description)]
-  });
+  sections.push({ title: 'Search engines', rows: searchRows(b.seo, a.seo) });
   return sections;
 }
 
@@ -732,21 +749,20 @@ function pageSections(brief: DocumentPageBrief, before: Side<PageContent>, after
     {
       title: 'Page',
       rows: [
-        textRow('Title', b.title, a.title),
-        textRow('Suggested address', b.routeHint, a.routeHint),
-        ...brief.snapshot.regions.map((r) =>
-          richRow(
-            r.label,
-            { value: b.regions.get(r.regionId) ?? [], photo: before.photo },
-            { value: a.regions.get(r.regionId) ?? [], photo: after.photo }
-          )
+        ...placed('title', [textRow('Title', b.title, a.title)]),
+        ...placed('route', [textRow('Suggested address', b.routeHint, a.routeHint)]),
+        ...brief.snapshot.regions.flatMap((r) =>
+          placed(`region:${r.regionId}`, [
+            richRow(
+              r.label,
+              { value: b.regions.get(r.regionId) ?? [], photo: before.photo },
+              { value: a.regions.get(r.regionId) ?? [], photo: after.photo }
+            )
+          ])
         )
       ]
     },
-    {
-      title: 'Search engines',
-      rows: [textRow('Search title', b.seo.title, a.seo.title), textRow('Search description', b.seo.description, a.seo.description)]
-    }
+    { title: 'Search engines', rows: searchRows(b.seo, a.seo) }
   ];
 }
 
@@ -781,9 +797,10 @@ function copyRow(field: CopyField, before: Side<unknown>, after: Side<unknown>):
 function copySections(brief: PageCopyBrief, before: Side<Map<string, unknown>>, after: Side<Map<string, unknown>>): DiffSection[] {
   return brief.sections.map((s) => ({
     title: s.label,
-    rows: s.fields.map((f) =>
-      copyRow(f, { value: before.value.get(f.fieldId), photo: before.photo }, { value: after.value.get(f.fieldId), photo: after.photo })
-    )
+    rows: s.fields.map((f) => ({
+      ...copyRow(f, { value: before.value.get(f.fieldId), photo: before.photo }, { value: after.value.get(f.fieldId), photo: after.photo }),
+      place: f.fieldId
+    }))
   }));
 }
 

@@ -30,6 +30,7 @@ import type { ApplyResult, EditOperation } from '@shared/ops';
 import type { AssetRecord, ProjectState } from '@shared/types';
 import { canonicalJson } from '@shared/editorial/bytes';
 import { checkBriefDigest, submissionProblem, type EntryBrief } from '@shared/editorial/briefs';
+import type { PlaceChoice } from '@shared/editorial/review';
 import type { AttachmentDescriptor } from '@shared/editorial/wire';
 import type { EditorialSyncGrant } from '@engine/editorial-sync';
 import { planEntryProposal, type EntryConflict, type EntryTarget } from '@pipeline/editorial-entries';
@@ -137,6 +138,8 @@ export interface DecideOptions {
    * proposal hashed them, and never over an acceptance or an earlier try.
    */
   unattended?: StagedProposal;
+  /** The owner's choices at places both changed since the brief (EntryProposalInput.choices). */
+  choices?: readonly PlaceChoice[];
 }
 
 /** Land the host's `decision` about the staged entry proposal `ref`. */
@@ -146,7 +149,7 @@ export function decideEntryProposal(
   decision: EntryDecision,
   opts: DecideOptions = {}
 ): Promise<EntryDecisionResult> {
-  return serial(deps.session, () => decide(deps, ref, decision, opts.again === true, opts.unattended ?? null));
+  return serial(deps.session, () => decide(deps, ref, decision, opts.again === true, opts.unattended ?? null, opts.choices ?? []));
 }
 
 async function decide(
@@ -154,7 +157,8 @@ async function decide(
   ref: ReceiptRef,
   decision: EntryDecision,
   again: boolean,
-  unattended: StagedProposal | null
+  unattended: StagedProposal | null,
+  choices: readonly PlaceChoice[]
 ): Promise<EntryDecisionResult> {
   const { session, staging } = deps;
   const now = deps.now ?? Date.now;
@@ -227,7 +231,7 @@ async function decide(
         newEntryId: editorialEntryId(ref),
         pictures,
         accepted: !!accepted,
-        ...(unattended ? { strict: true } : {})
+        ...(unattended ? { strict: true } : { choices })
       });
       if (plan.status === 'refused' || plan.status === 'conflict') return plan;
       if (!deps.current()) return CLOSED;

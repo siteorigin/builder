@@ -17,8 +17,10 @@ import {
   extractPageCopyBrief,
   pageCopySlots,
   pageProposalAttachments,
-  placeId
+  placeId,
+  pageProposalPlaces
 } from '@engine/editorial-pages';
+import { placeToken } from '@shared/editorial/review';
 import { fromEditorialRichText, toEditorialRichText } from '@engine/editorial-values';
 import { DEFAULT_TEXT_MAX } from '@engine/values';
 import { newId } from '@shared/editorial/bytes';
@@ -214,7 +216,7 @@ describe('revising an existing prose page', () => {
     }
   });
 
-  it('refuses a revision once the page moved on since the brief, naming what changed, and a part no longer there', async () => {
+  it('lands a revision place by place: the owner chooses where both changed, and a part no longer there stops it (#4345)', async () => {
     const state = await prosePage();
     const [, refunds] = documentPageRegions(state, 'pg_terms001').filter((r) => r.locator.at === 'prop');
     const brief = await extractDocumentPageBrief(state, {
@@ -240,17 +242,38 @@ describe('revising an existing prose page', () => {
         value: [{ type: 'p', spans: [{ text: 'Within 60 days.' }] }]
       } as EditOperation
     ]);
+    const place = `region:${refunds.regionId}`;
     expect(await compilePageProposal(edited, { brief, draft }, new Map())).toEqual({
       ok: false,
       problem: expect.any(String),
-      conflicts: [{ id: refunds.regionId, reason: 'changed since the brief' }]
+      conflicts: [{ id: place, reason: 'changed since the brief' }]
     });
+    const current = pageProposalPlaces(edited, { brief, draft })!.find((p) => p.place === place)!;
+    expect(current).toMatchObject({ writer: true, owner: true, current: [para('Within 60 days.')] });
+    // The owner's choice there lands, the writer's words or their own; one made against another value is none.
+    const writers = await compilePageProposal(edited, { brief, draft }, new Map(), undefined, [
+      { place, take: 'writer', current: current.token }
+    ]);
+    if (!writers.ok) throw new Error(writers.problem);
+    expect(writers.operations).toEqual([{ type: 'instance.setProp', owner, nodeId, prop: 'body', value: [para('New')] }]);
+    const mine = await compilePageProposal(edited, { brief, draft }, new Map(), undefined, [
+      { place, take: 'mine', current: current.token }
+    ]);
+    expect(mine).toMatchObject({ ok: true, operations: [] });
+    expect(
+      await compilePageProposal(edited, { brief, draft }, new Map(), undefined, [{ place, take: 'writer', current: placeToken([]) }])
+    ).toMatchObject({ ok: false, conflicts: [{ id: place }] });
+    // The owner's change to a place the writer left alone stands, and the writer's change lands beside it.
     const retitled = apply(state, [{ type: 'page.update', pageId: 'pg_terms001', title: 'Legal' } as EditOperation]);
-    expect(await compilePageProposal(retitled, { brief, draft }, new Map())).toMatchObject({ ok: false, conflicts: [{ id: 'title' }] });
+    const beside = await compilePageProposal(retitled, { brief, draft }, new Map());
+    if (!beside.ok) throw new Error(beside.problem);
+    const landed = apply(retitled, beside.operations).pages.pg_terms001;
+    expect(landed.title).toBe('Legal');
+    expect((landed.nodes[nodeId] as InstanceNode).props.body).toEqual([para('New')]);
     const removed = apply(state, [{ type: 'node.remove', owner, nodeId } as EditOperation]);
     expect(await compilePageProposal(removed, { brief, draft }, new Map())).toMatchObject({
       ok: false,
-      conflicts: [{ id: refunds.regionId, reason: 'no longer on the page' }]
+      conflicts: [{ id: place, reason: 'no longer on the page' }]
     });
     // A part never offered is refused, as is a brief changed after it was issued.
     expect(
@@ -449,6 +472,22 @@ describe('a page-copy worksheet', () => {
       ok: false,
       conflicts: [{ id: 'prop:n_hero0001:heading', reason: 'no longer on the page as copy to change' }]
     });
+    // The owner's choice where both changed the field (#4345): bound to what the field holds now.
+    const field = pageProposalPlaces(same, { brief, draft })!.find((p) => p.place === 'prop:n_hero0001:heading')!;
+    expect(field).toMatchObject({ base: 'We make bread', current: 'Bread!', proposed: 'We bake bread', writer: true, owner: true });
+    const taken = await compilePageProposal(same, { brief, draft }, new Map(), undefined, [
+      { place: field.place, take: 'writer', current: field.token }
+    ]);
+    if (!taken.ok) throw new Error(taken.problem);
+    expect((apply(same, taken.operations).pages.pg_about001.nodes.n_hero0001 as InstanceNode).props.heading).toBe('We bake bread');
+    expect(
+      await compilePageProposal(same, { brief, draft }, new Map(), undefined, [{ place: field.place, take: 'mine', current: field.token }])
+    ).toMatchObject({ ok: true, operations: [] });
+    // A field the owner changed to just what the writer proposed is landed already: no conflict, nothing to do.
+    const agreed = apply(state, [
+      { type: 'instance.setProp', owner, nodeId: 'n_hero0001', prop: 'heading', value: 'We bake bread' } as EditOperation
+    ]);
+    expect(await compilePageProposal(agreed, { brief, draft }, new Map())).toMatchObject({ ok: true, operations: [] });
   });
 
   it('places a picture the writer attached once it is in the library, and only a library picture the brief showed', async () => {
