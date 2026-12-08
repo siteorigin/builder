@@ -246,6 +246,14 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
       await page.keyboard.press('Escape');
       await expect.poll(() => editable('h')).toBeNull();
       expect(await outline('h')).not.toMatch(/^solid/);
+      // An outline the page gave the text itself is its own again once the edit ends.
+      await frame.evaluate(`document.getElementById('h').style.outline = '3px dotted red'`);
+      await post('beginTextEdit', { desc: desc('heading'), editId: 'o3', rich: false, within: section });
+      await expect.poll(() => outline('h')).toBe('solid 2px');
+      await page.keyboard.press('Escape');
+      await expect.poll(() => editable('h')).toBeNull();
+      expect(await outline('h')).toBe('dotted 3px');
+      await frame.evaluate(`document.getElementById('h').style.removeProperty('outline')`);
 
       // Marked text that is the selection itself has the selection's own outline, and none of its own.
       await frame.evaluate(`document.getElementById('dup2').setAttribute('data-so-part', 'solo')`);

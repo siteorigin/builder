@@ -175,9 +175,11 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
   el.setAttribute('spellcheck', 'true');
   // Marked text is edited inside the selection the editor outlines (a section, say): its own outline shows which of the
   // selection's texts takes the typing (#4948). Text that is the selection itself has the selection's outline.
+  // The element's own outline comes back when the edit ends.
   const inside = !!desc.bind && !(bridge.selected && findAll(bridge.selected).includes(el));
-  el.style.outline = inside ? `2px solid ${EDITED_OUTLINE}` : 'none';
-  el.style.outlineOffset = inside ? '2px' : '';
+  bridge.editing.outline = ['outline', 'outline-offset'].map((p) => [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)]);
+  el.style.setProperty('outline', inside ? `2px solid ${EDITED_OUTLINE}` : 'none', 'important');
+  el.style.setProperty('outline-offset', inside ? '2px' : '0', 'important');
   el.style.cursor = 'text';
   // Nothing asked for before the edit moves the page under it, a scroll still on its way included.
   stopKeeping();
@@ -504,8 +506,9 @@ function endEdit() {
   checkpointTimer = 0;
   el.removeAttribute('contenteditable');
   el.removeAttribute('spellcheck');
-  el.style.outline = '';
-  el.style.outlineOffset = '';
+  for (const [p, value, priority] of bridge.editing.outline || [])
+    if (value) el.style.setProperty(p, value, priority);
+    else el.style.removeProperty(p);
   el.style.cursor = '';
   bridge.editing = null;
   getSelection()?.removeAllRanges();
