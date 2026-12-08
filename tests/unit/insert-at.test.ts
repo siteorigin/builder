@@ -823,7 +823,9 @@ describe('the uneven layout starters come with their empty cells, in one change 
       });
       // How it starts, not changes of the author's: a reset goes back to it.
       expect(grid.startStyles).toEqual(grid.styles);
-      expect(cells.map((c) => [c.styles?.tablet?.columnSpan, c.styles?.desktop?.columnSpan])).toEqual(spans.map((n) => [String(n), String(n)]));
+      expect(cells.map((c) => [c.styles?.tablet?.columnSpan, c.styles?.desktop?.columnSpan])).toEqual(
+        spans.map((n) => [String(n), String(n)])
+      );
       expect(spans.reduce((a, b) => a + b, 0)).toBe(12);
       expect(rule(grid.id, null)).toContain('grid-template-columns: repeat(1, minmax(0, 1fr))');
       for (const media of [TABLET, DESKTOP]) expect(rule(grid.id, media)).toContain('grid-template-columns: repeat(12, minmax(0, 1fr))');

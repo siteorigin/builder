@@ -22,10 +22,7 @@ export const CONTAINER_NAMES: Record<ContainerKind, string> = { stack: 'Stack', 
 
 /** One quick change to a container's structure. */
 export type LayoutAction =
-  | { kind: 'switch'; to: ContainerKind }
-  | { kind: 'addColumn' }
-  | { kind: 'removeColumn'; childId: string }
-  | { kind: 'swapColumns' };
+  { kind: 'switch'; to: ContainerKind } | { kind: 'addColumn' } | { kind: 'removeColumn'; childId: string } | { kind: 'swapColumns' };
 
 /** What a container offers: the kinds it can switch to, and its column actions when its items are its columns. */
 export interface LayoutOffers {
@@ -44,13 +41,20 @@ export interface LayoutOffers {
 const RESTING = ['base', 'phone', 'tablet', 'desktop', ...CONTAINER_SCOPES] as const;
 const WIDE = ['tablet', 'desktop'] as const;
 /** A grid's own track settings, which mean nothing to a Stack or Row. */
-const GRID_TRACK_PROPS = ['columns', 'gridTemplate', 'gridTemplateRows', 'gridTemplateAreas', 'gridAutoFlow', 'gridAutoRows', 'gridAutoColumns'];
+const GRID_TRACK_PROPS = [
+  'columns',
+  'gridTemplate',
+  'gridTemplateRows',
+  'gridTemplateAreas',
+  'gridAutoFlow',
+  'gridAutoRows',
+  'gridAutoColumns'
+];
 /** A grid item placed by line, area or rows, which adding or removing a column can't follow. */
 const PLACED_ITEM_PROPS = ['columnStart', 'gridArea', 'rowSpan'];
 const MAX_COLUMNS = 12;
 
-const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined =>
-  rec && Object.hasOwn(rec, key) ? rec[key] : undefined;
+const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
 
 const stored = (styles: ResponsiveStyles | undefined, scope: string, prop: string): StyleValue | undefined => {
   const bucket = own(styles as Record<string, StyleProps | undefined> | undefined, scope);
@@ -101,8 +105,7 @@ function columnModel(tree: NodeTree, node: ElementNode): ColumnModel | null {
   const styles = node.styles;
   // A layout per screen size beyond the one for all sizes is not one a column action can read.
   if (RESTING.some((s) => s !== 'base' && stored(styles, s, 'layout') !== undefined)) return null;
-  for (const s of RESTING)
-    for (const p of ['gridTemplateAreas', 'gridAutoFlow']) if (stored(styles, s, p) !== undefined) return null;
+  for (const s of RESTING) for (const p of ['gridTemplateAreas', 'gridAutoFlow']) if (stored(styles, s, p) !== undefined) return null;
   const itemStyles = (k: GraphNode | undefined) => (k as { styles?: ResponsiveStyles } | undefined)?.styles;
   for (const k of kids)
     for (const s of RESTING) {
@@ -112,7 +115,9 @@ function columnModel(tree: NodeTree, node: ElementNode): ColumnModel | null {
     }
   const template = stored(styles, 'base', 'gridTemplate');
   if (RESTING.some((s) => s !== 'base' && stored(styles, s, 'gridTemplate') !== undefined)) return null;
-  const spanScopes = (['base', 'tablet', 'desktop'] as const).filter((s) => kids.some((k) => stored(itemStyles(k), s, 'columnSpan') !== undefined));
+  const spanScopes = (['base', 'tablet', 'desktop'] as const).filter((s) =>
+    kids.some((k) => stored(itemStyles(k), s, 'columnSpan') !== undefined)
+  );
   if (template !== undefined) {
     if (spanScopes.length || typeof template !== 'string') return null;
     const tracks = readTrackList(template, 'columns');
@@ -228,7 +233,9 @@ export function layoutActionOps(state: ProjectState, owner: OwnerRef, nodeId: st
     // reading and keyboard order follow what is seen, and each column keeps its own span.
     for (const id of model.ids.slice(1)) ops.push({ type: 'node.move', owner, nodeId: id, parentId: node.id, index: 0 });
     if (model.kind === 'template')
-      ops.push(setStyle(owner, node.id, 'base', 'gridTemplate', writeTrackList({ ...model.tracks, tracks: [...model.tracks.tracks].reverse() })));
+      ops.push(
+        setStyle(owner, node.id, 'base', 'gridTemplate', writeTrackList({ ...model.tracks, tracks: [...model.tracks.tracks].reverse() }))
+      );
     return ops;
   }
   if (action.kind === 'addColumn') {
@@ -250,10 +257,18 @@ export function layoutActionOps(state: ProjectState, owner: OwnerRef, nodeId: st
     ops.push(...newColumn(owner, node.id, n, `Column ${n + 1}`));
     if (model.kind === 'template')
       ops.push(
-        setStyle(owner, node.id, 'base', 'gridTemplate', writeTrackList({ ...model.tracks, tracks: [...model.tracks.tracks, { kind: 'size', size: '1fr' }] }))
+        setStyle(
+          owner,
+          node.id,
+          'base',
+          'gridTemplate',
+          writeTrackList({ ...model.tracks, tracks: [...model.tracks.tracks, { kind: 'size', size: '1fr' }] })
+        )
       );
     // Every size that shows the columns side by side gets one more track.
-    else for (const s of ['base', 'tablet', 'desktop']) if (count(stored(node.styles, s, 'columns')) === n) ops.push(setStyle(owner, node.id, s, 'columns', n + 1));
+    else
+      for (const s of ['base', 'tablet', 'desktop'])
+        if (count(stored(node.styles, s, 'columns')) === n) ops.push(setStyle(owner, node.id, s, 'columns', n + 1));
     return ops;
   }
   // Remove an empty column.
@@ -269,7 +284,8 @@ export function layoutActionOps(state: ProjectState, owner: OwnerRef, nodeId: st
     const keep = styleOf(tree, into);
     for (const s of model.scopes) {
       if (stored(gone, s, 'columnSpan') === undefined && stored(keep, s, 'columnSpan') === undefined) continue;
-      const read = (st: ResponsiveStyles | undefined) => count(s === 'base' ? stored(st, 'base', 'columnSpan') : atSize(st, s, 'columnSpan'));
+      const read = (st: ResponsiveStyles | undefined) =>
+        count(s === 'base' ? stored(st, 'base', 'columnSpan') : atSize(st, s, 'columnSpan'));
       const a = read(keep);
       const b = read(gone);
       if (a === null || b === null) continue;
@@ -278,7 +294,9 @@ export function layoutActionOps(state: ProjectState, owner: OwnerRef, nodeId: st
   } else if (model.kind === 'template') {
     const tracks = model.tracks.tracks.filter((_, j) => j !== i);
     ops.push(setStyle(owner, node.id, 'base', 'gridTemplate', writeTrackList({ ...model.tracks, tracks })));
-  } else for (const s of ['base', 'tablet', 'desktop']) if (count(stored(node.styles, s, 'columns')) === n) ops.push(setStyle(owner, node.id, s, 'columns', n - 1));
+  } else
+    for (const s of ['base', 'tablet', 'desktop'])
+      if (count(stored(node.styles, s, 'columns')) === n) ops.push(setStyle(owner, node.id, s, 'columns', n - 1));
   return ops;
 }
 
@@ -293,13 +311,17 @@ function switchOps(tree: NodeTree, owner: OwnerRef, node: ElementNode, to: Conta
   const styles = node.styles;
   const ops: EditOperation[] = [setStyle(owner, node.id, 'base', 'layout', to)];
   const clear = (prop: string) => {
-    for (const s of RESTING) if ((s !== 'base' || prop !== 'layout') && stored(styles, s, prop) !== undefined) ops.push(setStyle(owner, node.id, s, prop, null));
+    for (const s of RESTING)
+      if ((s !== 'base' || prop !== 'layout') && stored(styles, s, prop) !== undefined) ops.push(setStyle(owner, node.id, s, prop, null));
   };
   clear('layout');
   if (to !== 'grid') GRID_TRACK_PROPS.forEach(clear);
   if (to !== 'row') clear('wrap');
   else if (stored(styles, 'base', 'wrap') === undefined) ops.push(setStyle(owner, node.id, 'base', 'wrap', true));
-  if (to === 'grid' && !RESTING.some((s) => stored(styles, s, 'columns') !== undefined || stored(styles, s, 'gridTemplate') !== undefined)) {
+  if (
+    to === 'grid' &&
+    !RESTING.some((s) => stored(styles, s, 'columns') !== undefined || stored(styles, s, 'gridTemplate') !== undefined)
+  ) {
     const n = Math.max(1, node.children.length);
     const spans = node.children.map((id) => count(atSize(styleOf(tree, id), 'desktop', 'columnSpan')));
     const spanned = spans.length > 0 && spans.every((v) => v !== null) && spans.reduce((a, b) => a! + b!, 0)! <= MAX_COLUMNS;

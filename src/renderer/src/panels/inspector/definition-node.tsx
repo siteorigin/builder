@@ -32,6 +32,7 @@ import { stateActionRuns, wordsCapable } from '@engine/schema';
 import { previewedState } from '@shared/studio';
 import { styleWords, subjectWords, refTo, styleLabel, forLabel } from '../../lib/edit-label';
 import { useStore, getState, applyOps, setState, commitOps } from '../../store';
+import { layoutItems } from '../LayoutItems';
 import { Tooltip } from '../../components/Tooltip';
 import type { MenuItem } from '../../components/ui';
 import { isGridChild, isOrderedChild, designGridRef, gridAreasAround } from '../../lib/grid-child';
@@ -655,6 +656,7 @@ export function DefinitionNodeInspector({
           ) : (
             <StyleControls
               spacingHints
+              layoutActions={node.kind === 'element' && ownRef ? layoutItems(getState().snapshot, ownRef) : undefined}
               styles={changed}
               inherited={original}
               start={original ? undefined : node.startStyles}

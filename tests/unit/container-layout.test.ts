@@ -39,7 +39,9 @@ function act(s: ProjectState, owner: OwnerRef, action: LayoutAction, nodeId = 'n
 function styled(s: ProjectState, owner: OwnerRef, nodeId: string, styles: Array<[string, string, StyleValue | null]>) {
   return applyOperations(
     s,
-    styles.map(([scope, property, value]): EditOperation => ({ type: 'node.setStyle', owner, nodeId, scope, property, value }) as EditOperation)
+    styles.map(
+      ([scope, property, value]): EditOperation => ({ type: 'node.setStyle', owner, nodeId, scope, property, value }) as EditOperation
+    )
   ).state;
 }
 
