@@ -359,7 +359,9 @@ describe('checking the catalogue', () => {
   it('never offers a revoked or archived release', async () => {
     const i = index({
       revoked: [{ theme: 'aurora', version: '1.1.0', digest: digestOf('b'), reason: 'It broke forms.' }],
-      themes: [{ ...index().themes[0], releases: [release('1.0.0', digestOf('a'), { status: 'archived' }), release('1.1.0', digestOf('b'))] }]
+      themes: [
+        { ...index().themes[0], releases: [release('1.0.0', digestOf('a'), { status: 'archived' }), release('1.1.0', digestOf('b'))] }
+      ]
     });
     const { net } = await publish(i);
     const { service } = catalogue({ fetch: net.fetch });
@@ -527,7 +529,9 @@ describe('where a launch reads the catalogue', () => {
   it('never reaches the network in an automated launch, which reads only a fixture its test names', () => {
     const env = { SITEORIGIN_CATALOGUE_URL: 'https://themes.example.com/' };
     expect(themeCatalogueSource(env, { ...packaged, automated: true })).toMatchObject({ kind: 'off' });
-    expect(themeCatalogueSource({ SITEORIGIN_CATALOGUE_FIXTURE: 'fixtures/catalogue' }, { ...packaged, automated: true, cwd: '/work' })).toEqual({
+    expect(
+      themeCatalogueSource({ SITEORIGIN_CATALOGUE_FIXTURE: 'fixtures/catalogue' }, { ...packaged, automated: true, cwd: '/work' })
+    ).toEqual({
       kind: 'fixture',
       dir: join('/work', 'fixtures/catalogue')
     });
@@ -541,7 +545,10 @@ describe('where a launch reads the catalogue', () => {
     });
     // A person's environment never names a fixture.
     expect(themeCatalogueSource({ SITEORIGIN_CATALOGUE_FIXTURE: '/x' }, packaged)).toMatchObject({ kind: 'remote' });
-    expect(themeCatalogueSource({}, { ...packaged, production: null })).toMatchObject({ kind: 'off', reason: expect.stringMatching(/no theme catalogue/) });
+    expect(themeCatalogueSource({}, { ...packaged, production: null })).toMatchObject({
+      kind: 'off',
+      reason: expect.stringMatching(/no theme catalogue/)
+    });
   });
 
   it('fetches from a launch from the source only when asked, production included', () => {
@@ -567,11 +574,18 @@ describe('the editor’s view of it', () => {
       committed: new Set(committed)
     });
     expect(installedState('aurora', '1.1.0', NOTHING_LOADED)).toEqual({ state: 'not-installed' });
-    expect(installedState('aurora', '1.1.0', loaded('user', '1.0.0'))).toEqual({ state: 'update-available', version: '1.0.0', source: 'user' });
+    expect(installedState('aurora', '1.1.0', loaded('user', '1.0.0'))).toEqual({
+      state: 'update-available',
+      version: '1.0.0',
+      source: 'user'
+    });
     expect(installedState('aurora', '1.1.0', loaded('user', '1.1.0'))).toEqual({ state: 'installed', version: '1.1.0', source: 'user' });
     expect(installedState('aurora', '1.1.0', loaded('user', '1.2.0'))).toEqual({ state: 'installed', version: '1.2.0', source: 'user' });
     // The app's own release, and a development one standing in for a theme, are used whatever the catalogue has.
-    expect(installedState('aurora', '1.1.0', loaded('bundled', '1.0.0', ['aurora']))).toMatchObject({ state: 'installed', source: 'bundled' });
+    expect(installedState('aurora', '1.1.0', loaded('bundled', '1.0.0', ['aurora']))).toMatchObject({
+      state: 'installed',
+      source: 'bundled'
+    });
     expect(installedState('aurora', '1.1.0', loaded('dev', '1.0.0'))).toMatchObject({ state: 'installed', source: 'dev' });
   });
 
@@ -592,7 +606,14 @@ describe('the editor’s view of it', () => {
       index({
         themes: [
           { ...index().themes[0] },
-          { ...index().themes[0], id: 'brise', name: 'Brisé', description: 'Light and airy.', tags: ['café', 'menu'], releases: [release('1.0.0', digestOf('c'))] }
+          {
+            ...index().themes[0],
+            id: 'brise',
+            name: 'Brisé',
+            description: 'Light and airy.',
+            tags: ['café', 'menu'],
+            releases: [release('1.0.0', digestOf('c'))]
+          }
         ]
       }),
       APP,

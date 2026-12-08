@@ -45,7 +45,10 @@ export interface ThemeCatalogueStore {
 }
 
 const SHA256 = z.string().regex(/^[0-9a-f]{64}$/);
-const instant = z.string().max(40).refine((s) => Number.isFinite(Date.parse(s)), 'is not a date');
+const instant = z
+  .string()
+  .max(40)
+  .refine((s) => Number.isFinite(Date.parse(s)), 'is not a date');
 const ETAG = /^(?:W\/)?"[\x21\x23-\x7e]*"$/;
 
 const recordSchema = z.strictObject({
@@ -112,7 +115,10 @@ export function parseCatalogueCache(text: string): { record: ThemeCatalogueCache
   const parsed = recordSchema.safeParse(json);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
-    return { record: null, problem: `The saved theme catalogue is malformed at ${issue.path.join('.') || 'the top level'}: ${issue.message}` };
+    return {
+      record: null,
+      problem: `The saved theme catalogue is malformed at ${issue.path.join('.') || 'the top level'}: ${issue.message}`
+    };
   }
   return { record: parsed.data };
 }

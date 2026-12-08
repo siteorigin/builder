@@ -31,11 +31,17 @@ describe('the e2e harness launch environment', () => {
   });
 
   it('never passes on the developer’s theme catalogue, only a fixture a script names (#4985)', () => {
-    const shell = { SITEORIGIN_CATALOGUE_URL: 'https://themes.example.com/', SITEORIGIN_CATALOGUE_FIXTURE: '/fixtures/catalogue', PATH: '/bin' };
+    const shell = {
+      SITEORIGIN_CATALOGUE_URL: 'https://themes.example.com/',
+      SITEORIGIN_CATALOGUE_FIXTURE: '/fixtures/catalogue',
+      PATH: '/bin'
+    };
     const env = launchEnv('/s', {}, shell);
     expect(env).not.toHaveProperty('SITEORIGIN_CATALOGUE_URL');
     expect(env).not.toHaveProperty('SITEORIGIN_CATALOGUE_FIXTURE');
-    expect(launchEnv('/s', { SITEORIGIN_CATALOGUE_FIXTURE: '/fixture/catalogue' }, shell).SITEORIGIN_CATALOGUE_FIXTURE).toBe('/fixture/catalogue');
+    expect(launchEnv('/s', { SITEORIGIN_CATALOGUE_FIXTURE: '/fixture/catalogue' }, shell).SITEORIGIN_CATALOGUE_FIXTURE).toBe(
+      '/fixture/catalogue'
+    );
   });
 
   it('launch() hands the app that environment', async () => {

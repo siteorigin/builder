@@ -334,7 +334,9 @@ describe('replies', () => {
 
   it('read no body of a 304, whatever encoding or length its headers describe', async () => {
     const s = await start((_q, res) =>
-      res.writeHead(304, { etag: '"v1"', 'content-encoding': 'gzip', 'content-length': '5000000', 'content-type': 'application/json' }).end()
+      res
+        .writeHead(304, { etag: '"v1"', 'content-encoding': 'gzip', 'content-length': '5000000', 'content-type': 'application/json' })
+        .end()
     );
     const net = testNetwork({ port: s.port });
     const r = await net.fetch('https://acme.com/', { ...ok, statuses: 'any', expect: ['text'], headers: { 'If-None-Match': '"v1"' } });

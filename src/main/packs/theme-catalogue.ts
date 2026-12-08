@@ -164,10 +164,13 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     expiry = null;
     const ends = shown ? Date.parse(shown.verified.index.expiresAt) - at.getTime() : NaN;
     if (ends > 0)
-      expiry = later(() => {
-        expiry = null;
-        emit();
-      }, Math.min(ends, MAX_TIMER_MS));
+      expiry = later(
+        () => {
+          expiry = null;
+          emit();
+        },
+        Math.min(ends, MAX_TIMER_MS)
+      );
     options.onChange?.(compute(at));
   }
 

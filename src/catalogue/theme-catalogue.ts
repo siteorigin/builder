@@ -111,7 +111,10 @@ function fold(text: string): string {
  * The entries a search finds, in the catalogue's order: each word of `query` must appear in the theme's name, one of
  * its tags, or its description, ignoring case and accents. An empty query finds every entry.
  */
-export function searchThemeCatalogue<T extends Pick<ThemeCatalogueEntry, 'name' | 'tags' | 'description'>>(entries: readonly T[], query: string): T[] {
+export function searchThemeCatalogue<T extends Pick<ThemeCatalogueEntry, 'name' | 'tags' | 'description'>>(
+  entries: readonly T[],
+  query: string
+): T[] {
   const words = fold(query).split(' ').filter(Boolean);
   if (!words.length) return [...entries];
   return entries.filter((entry) => {
