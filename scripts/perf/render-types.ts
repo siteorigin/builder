@@ -24,6 +24,19 @@ export const RENDER_LABELS: Record<RenderScenario, string> = {
 export const PANELS = ['layers', 'inspector', 'canvas', 'chat', 'toolbar', 'status'] as const;
 export type Panel = (typeof PANELS)[number];
 
+/**
+ * The panels each scenario's trigger must re-render, or the sample failed: what the editor shows for it. Others may
+ * render too; how many do is what the benchmark is for.
+ */
+export const REQUIRED: Record<RenderScenario, Panel[]> = {
+  keystroke: ['inspector'],
+  save: ['inspector', 'layers'],
+  hover: ['canvas'],
+  select: ['inspector', 'layers'],
+  rects: ['canvas'],
+  stream: ['chat']
+};
+
 /** One panel's part of a sample: how many times its `<Profiler>` reported a render, and their time. */
 export interface PanelCounts {
   renders: number;
@@ -32,7 +45,7 @@ export interface PanelCounts {
 
 /** One sample: the trigger and what it set off through the frame after it. */
 export interface RenderSample {
-  /** Why the trigger did not do its job (threw, or a panel that must answer it did not commit), or null. */
+  /** Why the trigger did not do its job (it threw, or what it changes did not change), or null. */
   problem: string | null;
   /** Commits of the root that reached any panel. */
   commits: number;

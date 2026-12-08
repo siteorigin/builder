@@ -186,13 +186,10 @@ function typeInto(field: HTMLInputElement | HTMLTextAreaElement, char: string): 
   return value;
 }
 
-/** Why the panels that must answer a trigger did not, or null. */
-function missed(panels: Panel[]): string | null {
-  const quiet = panels.filter((p) => !log.panels[p].renders);
-  return quiet.length ? `${quiet.join(' and ')} did not render` : null;
-}
-
-/** The scenarios' samples: each runs its trigger and returns why it did not do its job, or null. */
+/**
+ * The scenarios' samples: each runs its trigger and returns why what it changes did not change, or null. Which panels must
+ * have committed for it is render-bench.ts's check (REQUIRED).
+ */
 const TRIGGERS: Record<RenderScenario, (i: number) => Promise<string | null>> = {
   async keystroke(i) {
     const field = textField();
@@ -202,7 +199,7 @@ const TRIGGERS: Record<RenderScenario, (i: number) => Promise<string | null>> = 
     await after();
     if (field.value !== value) return 'the field does not hold what was typed';
     if (useStore.getState().snapshot?.revision !== revision) return 'a keystroke saved the project';
-    return missed(['inspector']);
+    return null;
   },
   async save(i) {
     // Typed first, outside the sample: what is counted is the save as the field is left.
@@ -217,14 +214,14 @@ const TRIGGERS: Record<RenderScenario, (i: number) => Promise<string | null>> = 
     await until(() => (useStore.getState().snapshot?.revision ?? 0) > revision && useStore.getState().pendingSave === 0, 'The save');
     await after();
     if (nodeText(input.refs[0]) !== value) return `the project does not hold what was typed (${JSON.stringify(nodeText(input.refs[0]))})`;
-    return missed(['inspector', 'layers']);
+    return null;
   },
   async hover(i) {
     const ref = refAt(i + 1);
     flushSync(() => setOverlay({ hover: ref }));
     await after();
     if (!sameRef(getOverlay().hover, ref)) return 'the hover is not the row hovered';
-    return missed(['canvas']);
+    return null;
   },
   async select(i) {
     const ref = refAt(i + 1);
@@ -233,7 +230,7 @@ const TRIGGERS: Record<RenderScenario, (i: number) => Promise<string | null>> = 
     if (!sameRef(useStore.getState().selection, ref)) return 'the selection is not the layer chosen';
     const row = document.querySelector('.layers-tree [role="treeitem"][aria-selected="true"]');
     if (!row) return 'Layers shows no selected row';
-    return missed(['inspector', 'layers']);
+    return null;
   },
   async rects(i) {
     const frameEl = document.querySelector<HTMLIFrameElement>('iframe[title="Website preview"]');
@@ -260,7 +257,7 @@ const TRIGGERS: Record<RenderScenario, (i: number) => Promise<string | null>> = 
     flushSync(() => window.dispatchEvent(new MessageEvent('message', { data, origin: input.preview, source: frameEl.contentWindow })));
     await after();
     if (getOverlay().rects.selected[0]?.y !== y) return 'the overlay does not hold the box the page reported';
-    return missed(['canvas']);
+    return null;
   },
   async stream(i) {
     const before = liveMessage()?.text ?? '';
@@ -270,7 +267,7 @@ const TRIGGERS: Record<RenderScenario, (i: number) => Promise<string | null>> = 
     );
     await after();
     if (liveMessage()?.text !== before + chunk) return 'the reply does not end with the piece streamed';
-    return missed(['chat']);
+    return null;
   }
 };
 
@@ -384,7 +381,6 @@ win.__perfRender = {
     } catch (e) {
       problem = `it threw: ${e instanceof Error ? e.message : String(e)}`;
     }
-    if (!problem && !log.commits) problem = 'nothing was committed';
     return {
       problem,
       commits: log.commits,

@@ -14,11 +14,13 @@ import { createStarterState } from '../../src/catalogue/starters';
 import { applyOperations } from '../../src/pipeline/apply';
 import type { ChatMessage, Conversation, ProjectSnapshot } from '../../src/shared/api';
 import type { ElementRef, ProjectState, ThemePack } from '../../src/shared/types';
+import { seeded } from './fixtures';
 import { layersPage } from './layers-page';
 import {
   PANELS,
   RENDER_LABELS,
   RENDER_SCENARIOS,
+  REQUIRED,
   type Panel,
   type PanelCounts,
   type RenderMount,
@@ -28,7 +30,7 @@ import {
 } from './render-types';
 import { percentile, table } from './results';
 
-export { PANELS, RENDER_LABELS, RENDER_SCENARIOS, type Panel, type RenderScenario };
+export { PANELS, RENDER_LABELS, RENDER_SCENARIOS, REQUIRED, type Panel, type RenderSample, type RenderScenario };
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const SITE = 'https://editor.render.test';
@@ -90,6 +92,8 @@ export async function bundleRenderPage(): Promise<RenderBundle> {
       ]
     },
     define: { 'process.env.NODE_ENV': '"production"' },
+    // Production JSX whatever NODE_ENV the caller runs under (Vitest's is `test`), to match React's production build.
+    oxc: { jsx: { runtime: 'automatic', development: false } },
     plugins: [
       {
         name: 'render-bench',
@@ -137,9 +141,11 @@ const TIME = '2026-12-01T00:00:00.000Z';
  */
 export function renderFixture(size = 400): RenderFixture {
   const page = layersPage(size);
-  const start = createStarterState('blank', 'Render benchmark', false);
-  const r = applyOperations(start, page.operations as never);
-  const state: ProjectState = r.state;
+  // Seeded, so every ID the starter and the page make is the same each run.
+  const state: ProjectState = seeded(`siteorigin-perf:render-${size}`, () =>
+    applyOperations(createStarterState('blank', 'Render benchmark', false), page.operations as never)
+  ).state;
+  state.manifest.createdAt = TIME;
   const shown = state.pages[page.pageId];
   if (!shown) throw new Error(`The fixture page ${page.pageId} was not made.`);
   const nodes = Object.keys(shown.nodes).length;
@@ -208,8 +214,9 @@ const PROVIDERS = [
 ];
 
 /**
- * The preload's stand-in: every call is counted and answers a promise of what main would (nothing, unless listed), a
- * listener's subscription answers its removal, and `project.apply` is answered by the page (render-page.ts).
+ * The preload's stand-in: every call is counted and answers a promise of what main would (nothing, unless listed), its
+ * synchronous calls answer at once, a listener's subscription answers its removal, and `project.apply` is answered by
+ * the page (render-page.ts).
  */
 const PRELOAD = `
   window.__perfRenderCalls = {};
@@ -218,13 +225,17 @@ const PRELOAD = `
     'ai.localModels': { ok: true, models: ['bench-model'] },
     'ai.providers': ${JSON.stringify(PROVIDERS)},
     'project.previewRouteReady': true,
-    'project.draftCopies': null
+    'project.draftCopies': null,
+    'project.keptDrafts': []
   };
+  // Answered as they are, not as a promise: the preload's synchronous calls.
+  const now = { zoomFactor: 1, trace: undefined, pathForFile: '' };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
       window.__perfRenderCalls[path] = (window.__perfRenderCalls[path] || 0) + 1;
       if (path === 'on' || path.endsWith('.on')) return () => {};
+      if (path in now) return now[path];
       const own = window.__perfRenderAnswer ? window.__perfRenderAnswer(path, args) : undefined;
       return own !== undefined ? own : Promise.resolve(answers[path]);
     }
@@ -285,7 +296,12 @@ async function openPage(browser: Browser, bundle: RenderBundle, mount: RenderMou
     return route.abort();
   });
   await page.goto(`${SITE}/`);
-  await page.waitForFunction(() => !!(globalThis as unknown as Partial<InPage>).__perfRender, null, { timeout: 10_000 });
+  try {
+    await page.waitForFunction(() => !!(globalThis as unknown as Partial<InPage>).__perfRender, null, { timeout: 10_000 });
+  } catch (e) {
+    failOnErrors(errors, 'as it loaded');
+    throw e;
+  }
   if (!(await page.evaluate(() => (globalThis as unknown as { crossOriginIsolated: boolean }).crossOriginIsolated)))
     throw new Error('The page is not cross-origin isolated: its clock would read to 100 µs.');
   await page.evaluate((m) => (globalThis as unknown as InPage).__perfRender.mount(m as RenderMount), mount as unknown);
@@ -336,7 +352,17 @@ export interface RenderBenchOptions {
   scenarios?: readonly RenderScenario[];
   /** How long bundling took, for the result. */
   bundleMs?: number;
+  /** The project and conversation, when not renderFixture's. */
+  fixture?: RenderFixture;
   progress?: (c: RenderCase) => void;
+}
+
+/** Why a sample shows its trigger did not do its job, or null when it did. */
+export function sampleProblem(scenario: RenderScenario, sample: RenderSample): string | null {
+  if (sample.problem) return sample.problem;
+  if (!sample.commits) return 'nothing was committed';
+  const quiet = REQUIRED[scenario].filter((p) => !sample.panels[p]?.renders);
+  return quiet.length ? `${quiet.join(' and ')} did not render` : null;
 }
 
 /** One scenario's counted samples, summarized. */
@@ -366,7 +392,7 @@ export async function runRenderBench(options: RenderBenchOptions): Promise<Rende
   const started = performance.now();
   const warmup = options.warmup ?? 3;
   const scenarios = options.scenarios ?? RENDER_SCENARIOS;
-  const fixture = renderFixture();
+  const fixture = options.fixture ?? renderFixture();
   const mount: RenderMount = {
     snapshot: fixture.snapshot,
     packs: options.packs,
@@ -411,7 +437,8 @@ export async function runRenderBench(options: RenderBenchOptions): Promise<Rende
             ] as const)
           );
           failOnErrors(errors, `in ${where}, sample ${i + 1}`);
-          if (sample.problem) throw new RenderScenarioError(`${where}, sample ${i + 1}: ${sample.problem}.`);
+          const problem = sampleProblem(scenario, sample);
+          if (problem) throw new RenderScenarioError(`${where}, sample ${i + 1}: ${problem}.`);
           if (i >= warmup) samples.push(sample);
         }
         const calls = await page.evaluate(() => (globalThis as unknown as InPage).__perfRender.calls());
