@@ -47,7 +47,8 @@ export const VITE_OVERLAY_WATCH_JS =
   `const plugin = t(".plugin"), body = t(".message-body");` +
   `const payload = {` +
   `message: (plugin && body ? plugin + " " + body : body || plugin || "Build error").slice(0, 2000),` +
-  `file: t(".file").replace(/:\\d+(?::\\d+)?$/, "").slice(0, 500), stack: t(".stack").slice(0, 4000), build: true };` +
+  `file: t(".file").replace(/:\\d+(?::\\d+)?$/, "").slice(0, 500), stack: t(".stack").slice(0, 4000), build: true,` +
+  `address: (location.pathname + location.search + location.hash).slice(0, 2000) };` +
   `window.__siteoriginBuildError = payload;` +
   `window.parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: ${JSON.stringify(EARLY_NAVIGATION)}, revision: 0, type: "runtimeError", payload }, "*");` +
   `};` +

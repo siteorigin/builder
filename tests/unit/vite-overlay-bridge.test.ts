@@ -102,7 +102,7 @@ type Message = { type: string; protocolVersion: unknown; navigationId: unknown; 
 type Opened = { page: Page; frame: () => Frame; messages: () => Promise<Message[]> };
 
 /** A host page framing the site's page, with Vite's overlay and hot channel stood in for. */
-async function open(body: string, { ready = true } = {}): Promise<Opened> {
+async function open(body: string, { ready = true, at = '/' } = {}): Promise<Opened> {
   const page = await browser.newPage();
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url());
@@ -111,7 +111,7 @@ async function open(body: string, { ready = true } = {}): Promise<Opened> {
     if (url.origin === HOST)
       return route.fulfill({
         contentType: 'text/html',
-        body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}/" style="border:0;width:700px;height:400px"></iframe></body>`
+        body: `<!doctype html><title>host</title><body style="margin:0"><iframe name="so-test" src="${SITE}${at}" style="border:0;width:700px;height:400px"></iframe></body>`
       });
     return route.abort();
   });
@@ -340,7 +340,7 @@ describe.skipIf(!browserInstalled)('Vite’s error overlay on the page (#4509)',
   });
 
   it('is told by the head script on a page whose bridge never loads, once, as the bridge would tell it', async () => {
-    const o = await open(PAGE(DRAW_HERO, false, `<script>${VITE_OVERLAY_WATCH_JS}</script>`), { ready: false });
+    const o = await open(PAGE(DRAW_HERO, false, `<script>${VITE_OVERLAY_WATCH_JS}</script>`), { ready: false, at: '/?q=1#top' });
     await expect
       .poll(async () => (await o.messages()).filter((m) => m.type === 'runtimeError'), { timeout: 5000 })
       .toEqual([
@@ -348,7 +348,14 @@ describe.skipIf(!browserInstalled)('Vite’s error overlay on the page (#4509)',
           type: 'runtimeError',
           protocolVersion: PROTOCOL,
           navigationId: expect.stringMatching(/\S/),
-          payload: { message: '[plugin:vite-plugin-svelte] Unexpected token', file: HERO, stack: 'at compile', build: true }
+          // Its own address, path, query and fragment: the editor knows no other for a page whose bridge never starts.
+          payload: {
+            message: '[plugin:vite-plugin-svelte] Unexpected token',
+            file: HERO,
+            stack: 'at compile',
+            build: true,
+            address: '/?q=1#top'
+          }
         }
       ]);
     await o.frame().evaluate(`document.body.appendChild(document.createElement('div'))`);

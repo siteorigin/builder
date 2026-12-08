@@ -37,6 +37,7 @@ export const errors = [];
  */
 /** Whether the page is being left: set as the browser starts loading another in its place. */
 let leaving = false;
+let stayed = 0;
 export function reportError(message, stack, file, build = false) {
   send('runtimeError', {
     // Bounded, so a build error's whole source in its message never takes the report past what the editor reads.
@@ -52,7 +53,12 @@ export function reportError(message, stack, file, build = false) {
 }
 /** Adds this module's listeners, observers and patches. Run once, at startup (bridge.client.js). */
 export function installReporting() {
-  window.addEventListener('beforeunload', () => (leaving = true));
+  window.addEventListener('beforeunload', () => {
+    leaving = true;
+    // Still here a while on: the load was no page (a download, an empty answer), and this page is the one still shown.
+    clearTimeout(stayed);
+    stayed = setTimeout(() => (leaving = false), 10000);
+  });
   window.addEventListener('error', (e) => {
     errors.push(String(e.message));
     reportError(String(e.message), e.error && e.error.stack, e.filename);

@@ -40,6 +40,12 @@ export interface RecoveryHooks {
 }
 
 export type RecoveryState = 'idle' | 'polling' | 'paused';
+/**
+ * Where the page with a build error is, as far as the canvas knows: an address it named itself (the head script's, or
+ * an error page's ready), the frame's (the address its page last said it was ready at), or nowhere known (an error
+ * heard as a page was left for another, which may be the next page's).
+ */
+export type BuildErrorWhere = { address: string } | 'frame' | 'unknown';
 
 export interface BuildErrorRecovery {
   /**

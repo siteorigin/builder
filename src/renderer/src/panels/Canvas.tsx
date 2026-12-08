@@ -246,7 +246,7 @@ import { useDevicePixelRatio } from '../lib/device-pixel-ratio';
 import { useEditorDirection } from '../lib/i18n';
 import { type HeldPick, useBridgeMessages } from './canvas/useBridgeMessages';
 import { usePreviewLiveness } from './canvas/usePreviewLiveness';
-import { createBuildErrorRecovery, type BuildErrorRecovery } from '../lib/build-error-recovery';
+import { createBuildErrorRecovery, type BuildErrorRecovery, type BuildErrorWhere } from '../lib/build-error-recovery';
 import { PREVIEW_STALLED } from '../lib/preview-liveness';
 import { openCanvasContextMenu } from './canvas/context-menu';
 import { startSiblingReorder, takePageShield } from './canvas/reorder';
@@ -1365,8 +1365,8 @@ export function Canvas() {
    * now and then whether the page can be served, and the page is loaded again (as Try again does) once it can.
    */
   const buildIssue = useRef<string | null>(null);
-  /** The page with the build error told it before it said where it is: the address the frame last named is another's. */
-  const buildUnplaced = useRef(false);
+  /** Where the page with the build error is (lib/build-error-recovery). */
+  const buildWhere = useRef<BuildErrorWhere>('frame');
   const recoveryHooks = useRef({ probe: async () => false, reload: () => {} });
   const buildRecovery = useRef<BuildErrorRecovery | null>(null);
   buildRecovery.current ??= createBuildErrorRecovery({
@@ -1378,23 +1378,25 @@ export function Canvas() {
     const s = getState();
     return !!buildIssue.current && s.previewIssue === buildIssue.current && !showsStudio() && !isRemoteShell(s);
   };
-  /**
-   * Whether build recovery can load the page again: Preview's only where the page said where it is, and not for an
-   * error told before it did (the address the frame last named is then another page's), which Try again is left for.
-   */
-  const recoveryLoads = () => {
-    const s = getState();
-    return s.mode !== 'preview' || (s.frameReady && !buildUnplaced.current);
+  /** The address of the page with the build error, when it is known: none in Edit means the editor's page. */
+  const buildAddress = () => {
+    const where = buildWhere.current;
+    if (typeof where === 'object') return where.address;
+    return where === 'frame' && (getState().mode !== 'preview' || getState().frameReady) ? frameAt.current : null;
   };
+  /**
+   * Whether build recovery can load the page again: Preview's only where it knows the page's address, never the one the
+   * frame last named for an error that may be another page's, which Try again is left for.
+   */
+  const recoveryLoads = () => getState().mode !== 'preview' || !!buildAddress();
   recoveryHooks.current = {
     probe: async () => {
       const s = getState();
       if (!recovering() || !s.snapshot || s.runtime.state !== 'ready') return false;
       // The address the page is on (a visitor's, while previewing), or the editor's page while none has arrived.
-      // A visitor's page that has not said where it is (it broke as it loaded) is left to Try again: the address the frame
-      // last named is the page they left.
       if (!recoveryLoads()) return false;
-      const route = frameAt.current ?? shownView(s.snapshot.state, s.pageId, s.templateMode)?.route;
+      const at = buildAddress();
+      const route = at ? addressPath(at) : shownView(s.snapshot.state, s.pageId, s.templateMode)?.route;
       if (!route) return false;
       return (await api.project.previewRouteReady(route, s.snapshot.revision).catch(() => false)) === true;
     },
@@ -1403,11 +1405,12 @@ export function Canvas() {
       if (!recovering() || retrying || reverting) return;
       const s = getState();
       if (!recoveryLoads()) return;
-      const at = frameAt.current;
+      const at = buildAddress();
       const shown = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode)?.route : undefined;
       const frame = frameRef.current;
-      // A visitor previewing an address of their own is shown it again, in place: a new frame would open the editor's page.
-      if (s.mode === 'preview' && at && frame && s.runtime.state === 'ready' && !(shown && samePath(shown, at))) {
+      // A visitor previewing an address of their own is shown it again, in place, as they had it: a new frame would open
+      // the editor's page, without its query.
+      if (s.mode === 'preview' && at && frame && s.runtime.state === 'ready' && !(shown && at === shown)) {
         reloadingFrame(scrollMemory.current, session);
         frame.src = s.runtime.url + at;
         return;
@@ -2010,7 +2013,7 @@ export function Canvas() {
     arrivals,
     assetDrag,
     buildIssue,
-    buildUnplaced,
+    buildWhere,
     buildRecovery,
     errorAt,
     frameApplied,
