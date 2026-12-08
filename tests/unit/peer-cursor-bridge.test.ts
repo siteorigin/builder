@@ -215,4 +215,58 @@ describe.skipIf(!browserInstalled)('the author’s pointer the preview reports (
     await settle();
     expect(await reports()).toEqual([]);
   });
+
+  it('takes a `/` pressed away from the page’s own fields for cursor chat in Edit, and tells the editor once (#4646)', async () => {
+    await frame.evaluate(`(() => {
+      window.pageSlashes = 0;
+      window.addEventListener('keydown', (e) => { if (e.key === '/') window.pageSlashes++; });
+      const last = document.getElementById('last');
+      last.insertAdjacentHTML('beforeend', '<input id="field"><div id="note" contenteditable="true">Note</div><div role="menu"><button id="item">Item</button></div>');
+      document.body.tabIndex = -1;
+    })()`);
+    const chatKeys = async () => (await page.evaluate(`window.seen.filter((m) => m.type === 'chatKey').length`)) as number;
+    const pageSlashes = async () => (await frame.evaluate(`window.pageSlashes`)) as number;
+    const slashOn = async (selector: string) => {
+      await page.evaluate(`window.seen.length = 0`);
+      await frame.evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`);
+      await page.keyboard.press('/');
+      await settle();
+    };
+    await post('mode', { mode: 'edit' });
+    await track(true);
+    await settle();
+    // Away from any field: the page never hears it, and the editor is told.
+    await slashOn('body');
+    expect(await chatKeys()).toBe(1);
+    expect(await pageSlashes()).toBe(0);
+    // Held down: told once.
+    await page.evaluate(`window.seen.length = 0`);
+    await page.keyboard.down('/');
+    await frame.evaluate(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '/', repeat: true, bubbles: true }))`);
+    await page.keyboard.up('/');
+    await settle();
+    expect(await chatKeys()).toBe(1);
+    // A field, an editable region and a menu of the page's keep it.
+    const heard = await pageSlashes();
+    await slashOn('#field');
+    expect(await chatKeys()).toBe(0);
+    expect(await frame.evaluate(`document.getElementById('field').value`)).toBe('/');
+    await slashOn('#note');
+    expect(await chatKeys()).toBe(0);
+    await slashOn('#item');
+    expect(await chatKeys()).toBe(0);
+    expect(await pageSlashes()).toBe(heard + 3);
+    // Not while the editor shares no pointer, nor in Preview, where the page is the visitor's.
+    await track(false);
+    await settle();
+    await slashOn('body');
+    expect(await chatKeys()).toBe(0);
+    await track(true);
+    await post('mode', { mode: 'preview' });
+    await settle();
+    await slashOn('body');
+    expect(await chatKeys()).toBe(0);
+    expect(await pageSlashes()).toBe(heard + 5);
+    await track(false);
+  });
 });

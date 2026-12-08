@@ -410,7 +410,7 @@ export function trackedOwnChat(
 }
 
 /** The remark open beside this app's pointer (#4646), as it changes. */
-export const useCursorChat = (): CursorChatState | null => useSyncExternalStore(subscribeCursorChat, cursorChat);
+export const useCursorChat = (): CursorChatState | null => useSyncExternalStore(subscribeCursorChat, cursorChat, cursorChat);
 
 /**
  * This app's own cursor chat (#4646): a field beside where `/` was pressed on the page, sent to the others as it is

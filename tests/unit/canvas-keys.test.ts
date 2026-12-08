@@ -5,9 +5,22 @@
  * keyboard shortcuts reference, and Edit with AI can't be recorded on one.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CANVAS_SHORTCUTS, canvasCommandKey, shortcutConflict, type CanvasCommand, type ShortcutChord } from '@shared/shortcuts';
-import { canvasKeyRoute, forwardsKey } from '../../src/main/history-keys';
-import { forwardedCanvasCommandRuns, forwardedKeyRuns, type HistoryContext } from '../../src/renderer/src/lib/history';
+import {
+  CANVAS_SHORTCUTS,
+  canvasCommandKey,
+  isCursorChatKey,
+  shortcutConflict,
+  type CanvasCommand,
+  type ShortcutChord
+} from '@shared/shortcuts';
+import { canvasKeyRoute, forwardsCursorChatKey, forwardsKey } from '../../src/main/history-keys';
+import {
+  forwardedCanvasCommandRuns,
+  forwardedCursorChatRuns,
+  forwardedKeyRuns,
+  type HistoryContext
+} from '../../src/renderer/src/lib/history';
+import { cursorChatKeyFree } from '../../src/renderer/src/lib/cursor-chat-keys';
 import { steppedZoom } from '../../src/renderer/src/lib/layout';
 
 type Group = { title: string; rows: { action: string; keys: string[]; join: 'or' | 'then' }[] };
@@ -324,5 +337,67 @@ describe('the canvas’s keys in the reference and on controls', () => {
     expect(controlShortcut('zoomFit', 'linux', 'Mod+J')).toMatchObject({ keys: ['Ctrl+Shift+1'], aria: 'Control+Shift+1' });
     expect(controlShortcut('zoom100', 'darwin', 'Mod+J')).toMatchObject({ keys: ['⇧⌘0'], aria: 'Meta+Shift+0' });
     expect(controlShortcut('columnGrid', 'win32', 'Mod+J')).toMatchObject({ keys: ['Ctrl+Shift+7'], aria: 'Control+Shift+7' });
+  });
+});
+
+describe('cursor chat’s key (#4646)', () => {
+  const slash = (over: Partial<ShortcutChord> = {}) => chord({ key: '/', code: 'Slash', meta: false, shift: false, ...over });
+
+  it('is `/` alone, however the layout reaches it, never with Command, Ctrl or Alt', () => {
+    expect(isCursorChatKey(slash())).toBe(true);
+    // Shift+7 on a German layout.
+    expect(isCursorChatKey(slash({ shift: true, code: 'Digit7' }))).toBe(true);
+    for (const over of [{ meta: true }, { ctrl: true }, { alt: true }, { key: '?' }, { key: 'Process' }])
+      expect(isCursorChatKey(slash(over)), JSON.stringify(over)).toBe(false);
+  });
+
+  it('is passed on from the page once a press, never while an input method composes, and never from the editor’s document', () => {
+    const press = { isAutoRepeat: false, isComposing: false };
+    expect(forwardsCursorChatKey(slash(), press, true)).toBe(true);
+    expect(forwardsCursorChatKey(slash(), { ...press, isAutoRepeat: true }, true)).toBe(false);
+    expect(forwardsCursorChatKey(slash(), { ...press, isComposing: true }, true)).toBe(false);
+    // The editor's own keydown handler hears it there.
+    expect(forwardsCursorChatKey(slash(), press, false)).toBe(false);
+    expect(forwardsCursorChatKey(slash({ meta: true }), press, true)).toBe(false);
+    // Cmd/Ctrl+/ is still the keyboard shortcuts reference's, and a plain `/` no other shortcut.
+    expect(forwardsKey(slash({ meta: true }), '', true)).toBe(true);
+    expect(forwardsKey(slash(), '', true)).toBe(false);
+  });
+
+  it('opens a remark from the page in Edit only, never from text being typed there or under a menu or dialog', () => {
+    expect(forwardedCursorChatRuns(canvas)).toBe(true);
+    // In Preview the page is the visitor's, and its own `/` stays its own.
+    expect(forwardedCursorChatRuns({ ...canvas, mode: 'preview' })).toBe(false);
+    expect(forwardedCursorChatRuns({ ...canvas, frameText: true })).toBe(false);
+    expect(forwardedCursorChatRuns({ ...canvas, inlineEdit: true })).toBe(false);
+    expect(forwardedCursorChatRuns({ ...canvas, overlay: true })).toBe(false);
+    for (const focus of ['other', 'text', 'frame', 'component'] as const)
+      expect(forwardedCursorChatRuns({ ...canvas, focus }), focus).toBe(false);
+    expect(forwardedCursorChatRuns({ ...canvas, editor: false })).toBe(false);
+  });
+
+  it('is free in the editor’s document only away from its fields, editable regions, menus, dialogs and lists', () => {
+    const at = (selector: string | null, own: Partial<{ isContentEditable: boolean }> = {}) => ({
+      target: { isContentEditable: false, ...own, closest: (s: string) => (selector && s.split(', ').includes(selector) ? {} : null) },
+      defaultPrevented: false,
+      isComposing: false
+    });
+    expect(cursorChatKeyFree(at(null))).toBe(true);
+    expect(cursorChatKeyFree({ target: null, defaultPrevented: false, isComposing: false })).toBe(true);
+    // A checkbox takes no typing, but its `/` is no command either.
+    for (const selector of [
+      'input',
+      'textarea',
+      'select',
+      'dialog',
+      '[role="dialog"]',
+      '[role="menu"]',
+      '[role="listbox"]',
+      '[role="combobox"]'
+    ])
+      expect(cursorChatKeyFree(at(selector)), selector).toBe(false);
+    expect(cursorChatKeyFree(at(null, { isContentEditable: true }))).toBe(false);
+    expect(cursorChatKeyFree({ ...at(null), isComposing: true })).toBe(false);
+    expect(cursorChatKeyFree({ ...at(null), defaultPrevented: true })).toBe(false);
   });
 });
