@@ -529,7 +529,7 @@ describe('the stylesheets', () => {
     expect(UTIL_JS).toContain('export function overlayOpen(dialog, open)');
     // The surface takes the page's own ink, in a dark section too, and a design's radius for a drawer wins.
     expect(FOUNDATION_BASE_CSS).toMatch(
-      /, \.so-overlay\n\) \{ --so-surface-ink: initial; --so-surface-ink-text: initial; --so-surface-ink-hover: initial; --so-table-pin-fill: initial; \}/
+      /, \.so-overlay\n\) \{\n  --so-surface-ink: initial; --so-surface-ink-text: initial; --so-surface-ink-hover: initial; --so-table-pin-fill: initial;\n  --so-surface-ink-secondary: initial; --so-surface-ink-secondary-edge: initial;\n\}/
     );
     expect(FOUNDATION_BASE_CSS).toContain(
       '.so-overlay:where(.so-overlay--drawer-start, .so-overlay--drawer-end, .so-overlay--drawer-bottom) { border-radius: 0; }'
