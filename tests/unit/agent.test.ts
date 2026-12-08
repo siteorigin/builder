@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { expectWithinMs } from './helpers/calibrated-ms';
 import { SAYS_DEVELOPER_MODE } from '@pipeline/developer-mode';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8011,9 +8012,9 @@ describe('tool definitions', () => {
 
   it('reads a long answer in linear time (#2856)', () => {
     const said = `Use ${' '.repeat(80_000)}a widget or Developer mode is required.`;
-    const start = performance.now();
-    expect(SAYS_DEVELOPER_MODE.test(said)).toBe(true);
-    expect(performance.now() - start).toBeLessThan(200);
+    expectWithinMs(200, () => {
+      expect(SAYS_DEVELOPER_MODE.test(said)).toBe(true);
+    });
   });
 
   it('offers Settings when a question on the way said the request needs Developer mode, however the run then ends (#1329)', async () => {

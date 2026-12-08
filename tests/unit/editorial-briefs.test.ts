@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { expectWithinMs, expectWithinMsAsync } from './helpers/calibrated-ms';
 import {
   BRIEF_SCHEMA,
   briefProjection,
@@ -520,10 +521,10 @@ describe('editorial rich text', () => {
     expect(ok('email', `a@${'😀'.repeat(1100)}.com`)).toBe(false);
     expect(ok('email', `a@${'😀'.repeat(900)}.com`)).toBe(true);
     // Far past its length limit, an address is refused at once: its pattern never runs over the whole of it.
-    const started = performance.now();
-    expect(ok('email', `a@${'a.'.repeat(32_000)}a `)).toBe(false);
-    expect(ok('email', `a@${'a.'.repeat(1000)}a `)).toBe(false);
-    expect(performance.now() - started).toBeLessThan(100);
+    expectWithinMs(100, () => {
+      expect(ok('email', `a@${'a.'.repeat(32_000)}a `)).toBe(false);
+      expect(ok('email', `a@${'a.'.repeat(1000)}a `)).toBe(false);
+    });
   });
 });
 
@@ -592,8 +593,8 @@ describe('briefs', () => {
       expect(BRIEF_SCHEMA.safeParse(await page(route)).success, route).toBe(true);
     for (const route of ['', 'terms', '//', '/a//b', '/Terms', '/a-', '/-a', '/a b']) await expect(page(route), route).rejects.toThrow();
     // A long run that fails only at its last character: a backtracking pattern takes seconds over it.
-    const started = performance.now();
-    await expect(page(`/${'a1'.repeat(90)}!`)).rejects.toThrow();
-    expect(performance.now() - started).toBeLessThan(200);
+    await expectWithinMsAsync(200, async () => {
+      await expect(page(`/${'a1'.repeat(90)}!`)).rejects.toThrow();
+    });
   });
 });
