@@ -764,9 +764,10 @@ export function Toolbar() {
   // Preview keep their place.
   const gridRefusal = mode !== 'edit' ? 'Shown in Edit only' : definitionMode?.studio ? 'Shown over pages, not in Component Studio' : null;
   const gridOn = gridShown && !gridRefusal;
-  // The toggle's pressed state says the grid is on. The overflow tier has no room for it, so there the grid is Zoom's
-  // menu row alone, and Zoom's trigger (or More) notes it as it notes reduced motion.
-  const gridButton = tier !== 'overflow';
+  // The toggle's pressed state says the grid is on. Only the full toolbar has room for it (the compact one, with a
+  // bound host's Publish changes and its state, would run its groups together), so narrower the grid is Zoom's menu
+  // row alone, and Zoom's trigger (or More) notes it as it notes reduced motion.
+  const gridButton = tier === 'full';
   const gridNoted = gridOn && !gridButton;
   // What Zoom's trigger says beside the scale while the canvas shows reduced motion, or the column grid without its toggle.
   const motionNote = `${reducedMotion ? '; reduced motion' : ''}${gridNoted ? '; column grid' : ''}`;

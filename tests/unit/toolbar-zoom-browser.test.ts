@@ -400,6 +400,7 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     await toggle.focus();
     await page.keyboard.press('Space');
     expect(await page.evaluate("window.get('columnGridShown')")).toBe(true);
+    await toggle.blur();
     // Component Studio has no page's columns, and says so.
     await page.evaluate(
       `window.set({ mode: 'edit', definitionMode: { definitionId: 'card', returnPageId: ${JSON.stringify(state.site.homePageId)}, studio: { variants: {}, sample: 'defaults' } } })`
@@ -420,8 +421,12 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     await page.context().close();
   });
 
-  it('keeps the column grid in Zoom’s menu alone at the overflow width, where Zoom notes it (#4514)', async () => {
-    // Windows's 1100px minimum window is the overflow toolbar.
+  it('keeps the column grid in Zoom’s menu alone in a narrower toolbar, where Zoom notes it (#4514)', async () => {
+    // The compact toolbar (a Mac's 1100px window) has no toggle either; Windows's 1100px window is the overflow one.
+    const compact = await open('darwin', 1100);
+    expect(await compact.locator('.toolbar').getAttribute('data-tier')).toBe('compact');
+    expect(await compact.locator('.toolbar').getByRole('button', { name: 'Column grid', exact: true }).count()).toBe(0);
+    await compact.context().close();
     const page = await open('win32', 1100);
     const bar = page.locator('.toolbar');
     expect(await bar.getAttribute('data-tier')).toBe('overflow');
@@ -437,8 +442,8 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     expect(await zoom.getAttribute('aria-label')).toBe('Zoom: fit to window, 63%; column grid');
     expect(await zoom.getAttribute('class')).toContain('noted');
     // Wide enough for the toggle again, the toggle says it and Zoom doesn't.
-    await page.setViewportSize({ width: 1600, height: 700 });
-    await expect.poll(() => bar.getAttribute('data-tier')).not.toBe('overflow');
+    await page.setViewportSize({ width: 1640, height: 700 });
+    await expect.poll(() => bar.getAttribute('data-tier')).toBe('full');
     expect(await bar.getByRole('button', { name: 'Column grid', exact: true }).getAttribute('aria-pressed')).toBe('true');
     expect(await zoom.getAttribute('aria-label')).toBe('Zoom: fit to window, 63%');
     expect(await zoom.getAttribute('class')).not.toContain('noted');
