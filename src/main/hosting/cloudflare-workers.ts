@@ -344,13 +344,13 @@ function unavailableImports(graph: ImportGraph): { importer: string; specifiers:
 }
 
 /**
- * unavailableModule, with each module's source map (`maps`, its bytes, or null for none) read for whose code imports
+ * unavailableModule, with each module's source map (`maps`, its text, or null for none) read for whose code imports
  * what on a task thread of `run`'s pool (#4286), one module at a time; here when there is no pool, the map is larger
  * than a thread reads (THREAD_MAP_MAX), or the pool would not take it or failed it. Each map is read once.
  */
 async function unavailableModuleOf(
   graph: ImportGraph,
-  maps: ReadonlyMap<string, Buffer | null>,
+  maps: ReadonlyMap<string, string | null>,
   run: ThreadPool['run'] | undefined,
   signal: AbortSignal
 ): Promise<string | null> {
@@ -365,17 +365,13 @@ async function unavailableModuleOf(
         own = await run<typeof import('../thread-tasks/worker-own-import').default>('worker-own-import', {
           bytes: mapBytes(map.length, named),
           signal,
-          prepare: () => {
-            // A plain Uint8Array's slice copies (a Buffer's would share the build's memory, and moving it would empty it).
-            const copy = new Uint8Array(map.buffer, map.byteOffset, map.byteLength).slice();
-            return { value: { map: copy, specifiers }, transfer: [copy] };
-          }
+          prepare: () => ({ value: { map, specifiers } })
         });
       } catch (e) {
         if (signal.aborted) throw new Stopped();
         if (!(e instanceof ThreadTaskError) || e.code === 'stopped') throw e;
       }
-    if (own === undefined) own = firstOwnImport(map ? map.toString('utf8') : null, specifiers);
+    if (own === undefined) own = firstOwnImport(map, specifiers);
     if (own !== null) return unavailableMessage(graph, own, importer);
   }
   return null;
@@ -393,8 +389,9 @@ export const THREAD_MAP_MAX = 1024 * 1024;
 export const THREAD_SPECIFIERS_MAX = 64 * 1024;
 
 /**
- * The most memory reading one source map of `size` bytes about `named` characters of specifiers takes in a task thread:
- * its copy, the copy decoded, what parsing it holds (up to some 40 times its bytes), and the specifiers' patterns.
+ * The most memory reading one source map of `size` characters about `named` characters of specifiers takes in a task
+ * thread: its text's copy (two bytes a character at most), what parsing it holds (up to some 40 times its size), and the
+ * specifiers' patterns.
  */
 export const mapBytes = (size: number, named: number): number => 16 * 1024 * 1024 + 40 * size + 8 * named;
 
@@ -720,7 +717,7 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe, thre
     const rules: Record<string, string> = {};
     const modules: { path: string; type: string; bytes: Buffer }[] = [];
     let graph: ImportGraph;
-    const maps = new Map<string, Buffer | null>();
+    const maps = new Map<string, string | null>();
     /** Assets never sent (ignored, or rules sent as text): counted as done from the start. */
     let skipped = 0;
     try {
@@ -780,7 +777,8 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe, thre
       for (const m of modules) {
         if (signal.aborted) throw new Stopped();
         const map = artifact.server.files.find((f) => f.path === `${m.path}.map`);
-        maps.set(m.path, map ? await bytesOf(map) : null);
+        // Decoded as it is read, so a buffer read again later can't change what it says; only its parsing is left for a thread.
+        maps.set(m.path, map ? (await bytesOf(map)).toString('utf8') : null);
       }
       if (signal.aborted) throw new Stopped();
     } catch (e) {

@@ -1525,6 +1525,10 @@ describe('the keys worked out on the task threads (#4286)', () => {
     expect([...cf.assets.keys()].sort()).toEqual([...plain.cf.assets.keys()].sort());
     expect(own.byteLength).toBe(2 * MB);
     expect(own.every((b) => b === 7)).toBe(true);
+    // Sent as they were hashed.
+    expect(cf.assets.get(assetKey(own, 'media/big.bin'))?.bytes.equals(own)).toBe(true);
+    for (const f of website())
+      if (!f.path.startsWith('_')) expect((await f.read()).equals(cf.assets.get(assetKey(await f.read(), f.path))!.bytes)).toBe(true);
     // Each asset's key as it is listed, and again for each one sent; none worked out here.
     const listed = website().length - 2 + 1;
     expect(asked.filter((t) => t === 'cloudflare-asset-key')).toHaveLength(listed + cf.assets.size);

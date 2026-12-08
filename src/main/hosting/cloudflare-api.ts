@@ -131,8 +131,9 @@ export function assetKeyer(run?: ThreadPool['run']): AssetKeyer {
         // Only the threads' refusal or failure is worked around, the same work done here instead; never the app stopping them.
         if (!(e instanceof ThreadTaskError) || e.code === 'stopped') throw e;
       }
-    // Hashed and handed back at once, with nothing run between: the bytes are those hashed.
-    return { key: assetKey(bytes, path), bytes };
+    // A copy of its own, hashed and handed back: whatever becomes of the caller's buffer, what is sent is what was hashed.
+    const snapshot = Buffer.from(bytes);
+    return { key: assetKey(snapshot, path), bytes: snapshot };
   };
 }
 
