@@ -92,9 +92,8 @@ describe('queued follow-up messages (#1998, #4540)', () => {
   it('sends the next one after the one just sent, once that request has ended cleanly', () => {
     const a = queued();
     const b = queued({ id: 'q2', text: 'And the header' });
-    let queue = { c1: line({ items: [a, b], asked: 2, sending: 'q1' }) };
     // Started: out of the queue, and the next waits for its request, from its start.
-    queue = dispatched(queue, 'c1', 'q1', 'run_2');
+    const queue = dispatched({ c1: line({ items: [a, b], asked: 2, sending: 'q1' }) }, 'c1', 'q1', 'run_2');
     expect(queue.c1).toEqual({ ...at, afterRunId: 'run_2', asked: 0, items: [b] });
     // Its request has not ended: the next waits; once it has, cleanly and with nothing running, it goes.
     expect(queuedStep(queue.c1, { result: result() }, false)).toEqual({ kind: 'wait' });
