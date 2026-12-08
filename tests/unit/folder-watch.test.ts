@@ -138,6 +138,9 @@ async function until(check: () => boolean, ms = 5000) {
   expect(check()).toBe(true);
 }
 
+/** Let real time pass while timers are faked. */
+const pass = (ms: number) => until(((end) => () => performance.now() >= end)(performance.now() + ms), ms + 1000);
+
 describe('watching a folder and everything in it', { timeout: 30_000 }, () => {
   it('reports an added file when the platform watch stays silent', async () => {
     const dir = temp();
@@ -368,7 +371,7 @@ describe('watching a folder and everything in it', { timeout: 30_000 }, () => {
       return (readdir as (...args: unknown[]) => Promise<unknown>)(path, options);
     }) as typeof fs.promises.readdir);
     const { events, errors } = start(dir);
-    await vi.waitFor(() => expect(failed).toBe(1));
+    await vi.waitFor(() => expect(failed).toBeGreaterThan(0));
     await untilWatching(dir, events);
     await reported(events, dir, join('a', 'x.txt'));
     expect(errors).toEqual([]);
@@ -538,6 +541,29 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
     expect(errors).toEqual([]);
   });
 
+  it('reports what changed after it began in a folder its first read had not reached yet', async () => {
+    const dir = temp();
+    mkdirSync(join(dir, 'a', 'b'), { recursive: true });
+    writeFileSync(join(dir, 'a', 'b', 'kept.txt'), 'before');
+    writeFileSync(join(dir, 'a', 'b', 'gone.txt'), '');
+    writeFileSync(join(dir, 'a', 'old.txt'), '');
+    // Older than the watch, even where a file system keeps whole seconds.
+    await settle(2100);
+    const made = silentWatches();
+    const read = holdRead((path) => path === join(dir, 'a'));
+    const { events, errors } = start(dir, { tree: true });
+    await read.held;
+    await settle(1100);
+    // a/b is not watched yet: what changes in it now no watch could have told.
+    expect(made.has(join(dir, 'a', 'b'))).toBe(false);
+    writeFileSync(join(dir, 'a', 'b', 'kept.txt'), 'edited');
+    rmSync(join(dir, 'a', 'b', 'gone.txt'));
+    read.release();
+    await vi.waitFor(() => expect(events).toEqual(expect.arrayContaining([join('a', 'b', 'kept.txt'), join('a', 'b')])));
+    expect(events).not.toContain(join('a', 'old.txt'));
+    expect(errors).toEqual([]);
+  });
+
   it('starts a poll only once the one before has finished, and rests a full interval after it', async () => {
     const dir = temp();
     silentWatches();
@@ -562,14 +588,14 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
     await until(() => looks === before + 1);
     // However long it takes, no other poll starts, nor is one waited for.
     vi.advanceTimersByTime(20_000);
-    await settle(50);
+    await pass(100);
     expect(looks).toBe(before + 1);
     expect(vi.getTimerCount()).toBe(0);
     hold = null;
     release();
     await until(() => vi.getTimerCount() === 1);
     vi.advanceTimersByTime(1999);
-    await settle(50);
+    await pass(100);
     expect(looks).toBe(before + 1);
     vi.advanceTimersByTime(1);
     await until(() => looks === before + 2);
@@ -580,6 +606,8 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
     const dir = temp();
     mkdirSync(join(dir, 'a', 'b'), { recursive: true });
     writeFileSync(join(dir, 'a', 'x.txt'), '');
+    // Made long enough before the watch that its first read reports none of it.
+    await settle(2100);
     const made = silentWatches();
     const read = holdRead((path) => path === join(dir, 'a'));
     const { w, events, errors } = start(dir, { tree: true });

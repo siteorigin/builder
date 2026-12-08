@@ -61,6 +61,12 @@ const folderStamp = (stat: fs.Stats) => `${stat.mtimeMs}:${stat.ctimeMs}`;
 const fileStamp = (stat: fs.Stats | null) =>
   !stat || stat.isDirectory() ? null : `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
 
+/**
+ * Changed at or after `since`. A file system's clock can lag the process's by a tick, and some keep whole seconds only,
+ * so a change made just after `since` may be stamped a little before it: what is that close is taken as changed too.
+ */
+const changedSince = (stat: fs.Stats, since: number) => stat.ctimeMs >= since - (stat.ctimeMs % 1000 === 0 ? 1000 : 50);
+
 /** How long the tree rests between looks at every folder in it, counted from the end of the last look. */
 const POLL_MS = 2000;
 
@@ -120,6 +126,8 @@ type Entry = { name: string; isDirectory(): boolean };
  * thread's way, one step at a time: what a folder's watch tells is reported at once, and the looking it calls for (and
  * every read of a folder, and each look of the poll) waits its turn in one queue, so no step ever sees another's half
  * done. Only closing touches the watch out of turn, so every step stops at its next look once the watch is closed.
+ * A folder is watched only once its turn in that first read comes, so what changed in it after the watch began and
+ * before then is reported by its stamp: a file by its own, and a folder (standing for whatever went from it) by its.
  */
 class TreeWatch extends EventEmitter implements FolderWatch {
   /** Every watched folder, by absolute path, with what the folder its watch was made for is. */
@@ -140,6 +148,8 @@ class TreeWatch extends EventEmitter implements FolderWatch {
   private pollTimer: NodeJS.Timeout | null = null;
   private polling = false;
   private closed = false;
+  /** When the watch began: the first read of the tree, which reports nothing, still reports what changed after this. */
+  private readonly started = Date.now();
 
   constructor(
     dir: string,
@@ -428,6 +438,7 @@ class TreeWatch extends EventEmitter implements FolderWatch {
         if (stamp) currentFiles.set(entry.name, stamp);
         if (report === 'all' || (report === 'new' && !previous.has(entry.name))) this.report('rename', path);
         else if (report === 'new' && stamp && previousFiles.get(entry.name) !== stamp) this.report('change', path);
+        else if (report === 'quiet' && stat && changedSince(stat, this.started)) this.report('change', path);
         continue;
       }
       // Not a folder (any more), or a link to one, which is not followed.
@@ -436,7 +447,7 @@ class TreeWatch extends EventEmitter implements FolderWatch {
       if (known?.id === identity(stat)) continue;
       // Another folder put in the place of one watched, whose own watch has not told of it (yet): watched in its place.
       if (known) this.forget(path);
-      if (report !== 'quiet' || known) this.report('rename', path);
+      if (report !== 'quiet' || known || changedSince(stat, this.started)) this.report('rename', path);
       await this.add(path, identity(stat), report === 'quiet' && !known ? 'quiet' : 'all');
     }
     if (this.closed || !this.folders.has(dir)) return;
