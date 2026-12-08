@@ -1,5 +1,5 @@
 /**
- * Bundled themes' code sections as the Markdown copies read them (#1350, #3807). A section is code, so nothing in a
+ * First-party themes' code sections as the Markdown copies read them (#1350, #3807, #4984). A section is code, so nothing in a
  * design says what it shows; its theme says instead, in its manifest's `outline` (docs/themes.md,
  * shared/section-outline.ts): the words it shows, in the order it shows them, inside the elements that make them
  * headings, lists, list items, quotes and links, with the conditions that decide whether they render beyond having
@@ -8,12 +8,14 @@
  * inside it (hiddenInDesignEverywhere), as the website leaves it out. Nothing else of the markup is there: no styles,
  * pictures, icons, controls (tabs, toggles, filters) or decoration (a window frame's title, a speaker's initials).
  *
- * An outline is read only for a definition that renders exactly as one a bundled theme ships (bundledRendering, its
- * editor markers taken out or not), and from the app's own copy of that definition: a copy made unique, one from an
- * installed pack, or one changed from what the app ships decides in its own code what it shows, which is unknown,
- * whatever it declares. tests/unit/shipped-outlines.test.ts holds every bundled release's outlines to its markup.
+ * An outline is read only for a definition that renders exactly as one a first-party release ships (committed to this
+ * repository, or installed with SiteOrigin's signature: bundledRendering, its editor markers taken out or not), and
+ * from the loaded release's own copy of that definition: a copy made unique, one from an unsigned installed release or
+ * a development build, or one changed from what its release ships decides in its own code what it shows, which is
+ * unknown, whatever it declares. tests/unit/shipped-outlines.test.ts holds every committed release's outlines to its
+ * markup.
  *
- * The Markdown copies read every bundled theme's outlines (bundledOutline). Search and the checks still read only
+ * The Markdown copies read every first-party theme's outlines (bundledOutline). Search and the checks still read only
  * Foundation's (shippedOutline, shippedButtonsOutline), whose other features they know by component ID.
  */
 import type { ComponentDefinition, GraphNode, NodeTree, ProjectState, TextTag } from '@shared/types';
@@ -26,7 +28,7 @@ import { derived, isTracked } from './cache';
 /** What each node of a design made from an outline says beyond the managed node it is, by the node itself. */
 const FLAGS = new WeakMap<GraphNode, OutlineFlags>();
 
-/** The design's nodes for each bundled definition's outline, made once: their identity is what FLAGS is kept by. */
+/** The design's nodes for each first-party definition's outline, made once: their identity is what FLAGS is kept by. */
 const TREES = new WeakMap<ComponentDefinition, NodeTree>();
 
 /** The nodes `shipped`'s outline stands for, with their flags registered. */
@@ -78,7 +80,7 @@ export function outlineOf(def: ComponentDefinition): ComponentDefinition | undef
 
 type Which = 'outline' | 'buttons';
 
-/** The design `def` is read as (`outline`), or its buttons alone are (`buttons`), when it renders as a bundled definition that declares one. */
+/** The design `def` is read as (`outline`), or its buttons alone are (`buttons`), when it renders as a first-party definition that declares one. */
 function designFor(def: ComponentDefinition, which: Which): ComponentDefinition | null {
   const shipped = bundledRendering(def);
   const outline = shipped?.outline;
@@ -101,7 +103,7 @@ const made: Record<Which, WeakMap<ComponentDefinition, { packs: number; design: 
 
 /** The design `def` is read as, cached as bundledOutline says. */
 function cachedDesign(state: ProjectState, def: ComponentDefinition, which: Which): ComponentDefinition | undefined {
-  // Only a bundled theme's code that declares one could have one, whatever else it is.
+  // Only a first-party theme's code that declares one could have one, whatever else it is.
   const claimed = bundledCode(def);
   if (!claimed?.outline || (which === 'buttons') !== !!claimed.outline.buttonsOnly) return undefined;
   if (isTracked(state))
@@ -113,9 +115,9 @@ function cachedDesign(state: ProjectState, def: ComponentDefinition, which: Whic
 }
 
 /**
- * The managed design a bundled theme's section of `state` is read as for its Markdown, with the section's own ID,
- * properties and parts. Undefined for any other definition, for one not exactly as the app ships it, and for a section
- * whose theme declares no outline. In a cached run it is the run's derived value for the definition, so every file
+ * The managed design a first-party theme's section of `state` is read as for its Markdown, with the section's own ID,
+ * properties and parts. Undefined for any other definition, for one not exactly as its release ships it, and for a
+ * section whose theme declares no outline. In a cached run it is the run's derived value for the definition, so every file
  * that reads it depends on what went into it; otherwise it is kept for each definition object, which a change
  * replaces, until the packs are replaced.
  */

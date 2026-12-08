@@ -11,7 +11,7 @@ import { createPack } from '@catalogue/dsl';
 import { findTheme, listThemes, registerPacks } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import type { ProjectState } from '@shared/types';
+import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { buildPack, writeRelease } from '../../../src/main/packs/build';
 import { loadPackDir } from '../../../src/main/packs/loader';
 import { PACK_SIGNATURE, newPackKeyPair, signPackManifest, trustPackKeyForTests } from '../../../src/main/packs/signing';
@@ -23,9 +23,14 @@ export const TEST_KEYS = newPackKeyPair();
 
 /**
  * Write the release `id` at `version` into `<root>/<id>`, signed, and return its folder and digest (the SHA-256 of
- * its pack.json, which a project's theme lock records).
+ * its pack.json, which a project's theme lock records). `change` alters each section as the release ships it.
  */
-export function writeSignedRelease(root: string, id = 'studio', version = '1.0.0'): { dir: string; digest: string } {
+export function writeSignedRelease(
+  root: string,
+  id = 'studio',
+  version = '1.0.0',
+  change: (c: ComponentDefinition) => ComponentDefinition = (c) => c
+): { dir: string; digest: string } {
   const foundation = findTheme('foundation');
   if (!foundation) throw new Error('Foundation is not registered.');
   const author = createPack(
@@ -43,7 +48,7 @@ export function writeSignedRelease(root: string, id = 'studio', version = '1.0.0
       defaults: undefined
     })
   );
-  const { pack, files } = buildPack(author.define(foundation.components.map((c) => author.adopt(c))), ROOT);
+  const { pack, files } = buildPack(author.define(foundation.components.map((c) => change(author.adopt(c)))), ROOT);
   const dir = join(root, id);
   const digest = writeRelease(dir, pack, files);
   signRelease(dir);

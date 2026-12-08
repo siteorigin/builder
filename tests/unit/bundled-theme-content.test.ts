@@ -128,7 +128,7 @@ describe('another bundled theme’s sections (#3808)', () => {
   });
 
   it('leaves to their own code a theme the app does not bundle, a copy made unique, and a section changed from the release', async () => {
-    const installed = secondTheme(['hero.split'], 'user');
+    const installed = secondTheme(['hero.split'], 'unsigned');
     await withSecondTheme(installed, () => {
       const { state, placed } = placedOn(installed, { 'hero.split': { heading: 'Bright rooms for busy families' } });
       expect(findContent(state, 'Bright rooms').map((m) => m.blocked)).toEqual([expect.stringMatching(/custom code component/)]);

@@ -39,7 +39,7 @@ import { shippedHashes } from '@engine/shipped-copy';
 import { FOUNDATION_COPY } from './fixtures/foundation-copy';
 import { definitionHash } from '@shared/definition-hash';
 import { normalizePropSchema } from '@engine/schema';
-import { FOUNDATION_AUTHOR, restorePacks } from './fixtures/packs';
+import { FOUNDATION_AUTHOR, releaseAs, restorePacks, type ReleaseKind } from './fixtures/packs';
 import { HERO, SECTION, heroDesign, sectionDesign } from './fixtures/live-copy-editor-designs';
 
 const FORM = 'foundation.contact.form';
@@ -1282,11 +1282,11 @@ describe('the copy of Foundation’s own sections', () => {
     ).toBe(false);
   });
 
-  it('grants nothing for Foundation when the Foundation registered is not a bundled pack', async () => {
+  it('grants nothing for Foundation when the Foundation registered is not a first-party release', async () => {
     const { state } = shipped();
     expect(copyEditableLookup(state)(SPLIT, 'heading')).toBe(true);
     try {
-      registerPacks(listThemes().map((t) => (t.id === 'foundation' ? { ...t, source: 'user' as const } : t)));
+      registerPacks(listThemes().map((t) => (t.id === 'foundation' ? { ...t, ...releaseAs('unsigned') } : t)));
       expect(copyEditableLookup(state)(SPLIT, 'heading')).toBe(false);
     } finally {
       await restorePacks();
@@ -1367,7 +1367,7 @@ describe('the copy another bundled theme’s sections declare (#3805)', () => {
    * Another theme the app bundles, Acme, whose Split hero and FAQ are Foundation's code under its own IDs, declaring
    * only the copy `fields` give each: nothing in the Builder names Acme or its sections.
    */
-  const acme = (fields: Record<string, string[]>, source: ThemePack['source'] = 'bundled'): ThemePack => {
+  const acme = (fields: Record<string, string[]>, kind: ReleaseKind = 'committed'): ThemePack => {
     const foundation = findTheme('foundation')!;
     const components = foundation.components
       .filter((c) => c.componentId in fields)
@@ -1376,7 +1376,7 @@ describe('the copy another bundled theme’s sections declare (#3805)', () => {
         void _foundation;
         return { ...rest, id: `acme.${c.componentId}`, provenance: { ...c.provenance, pack: 'acme' }, copyFields: fields[c.componentId] };
       });
-    return { ...foundation, id: 'acme', name: 'Acme', devOnly: undefined, source, components };
+    return { ...foundation, id: 'acme', name: 'Acme', devOnly: undefined, ...releaseAs(kind), components };
   };
   const FIELDS = { 'hero.split': ['heading', 'image'], 'faq.list': ['items.question'] };
   /** A blank site with two library pictures and Acme's sections installed as installing copies them, its hero (showing pic1) and FAQ on the home page. */
@@ -1505,9 +1505,9 @@ describe('the copy another bundled theme’s sections declare (#3805)', () => {
     });
   });
 
-  it('grants nothing when the theme is installed rather than bundled, its code was changed, or its section was made unique', async () => {
-    await withAcme(acme(FIELDS, 'user'), () => {
-      const { state } = placed(acme(FIELDS, 'user'));
+  it('grants nothing when the theme is installed unsigned, its code was changed, or its section was made unique', async () => {
+    await withAcme(acme(FIELDS, 'unsigned'), () => {
+      const { state } = placed(acme(FIELDS, 'unsigned'));
       expect(copyEditableLookup(state)('acme.hero.split', 'heading')).toBe(false);
       expect(copyEditableProps(state)).not.toHaveProperty('acme.hero.split');
     });

@@ -123,7 +123,8 @@ export function buildPack(
   });
   const { media: _media, ...rest } = authored;
   void _media;
-  const pack: ThemePack = { ...rest, fonts, ...(previews ? { previews } : {}), source: 'bundled' };
+  // A release built here is one committed to this repository, which the loader reads as first-party (#4981).
+  const pack: ThemePack = { ...rest, fonts, ...(previews ? { previews } : {}), source: 'bundled', firstParty: true };
   return { pack, files };
 }
 

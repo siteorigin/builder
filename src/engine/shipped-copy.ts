@@ -1,18 +1,21 @@
 /**
- * Which theme definitions are exactly what the app bundles, and what each bundled section declares about its code
+ * Which theme definitions are exactly what a first-party release ships (ThemePack.firstParty, #4981: committed to this
+ * repository, or installed with SiteOrigin's signature, #4984), and what each such section declares about its code
  * (docs/themes.md): the copy it offers a live session's Copy Editor (#1344, #3805), how it paints its text for the
  * contrast check (`paint`, #3809) and which of its pictures sit in a clipping frame (`clippedPictures`). A code section
  * is code, so nothing in a design shows what its properties do: the theme says instead, in its manifest's
  * `copyFields`, which top-level properties, and as `list.field` which fields of a list's items (#2191), its markup
  * shows only as words, an `SoImage` picture or `SoRichText` text, and otherwise only tests for being set. Never a
  * heading level, an accessible name of its own, a list's rows, or a setting. tests/unit/shipped-copy.test.ts reads
- * every bundled release's Svelte source to hold each declaration to that, with the few uses someone has read and found
- * to be copy all the same named there, so a release the app bundles never grants what its code does not show as copy;
- * tests/unit/section-paint.test.ts does the same for `paint` and `clippedPictures`.
+ * every committed release's Svelte source to hold each declaration to that, with the few uses someone has read and
+ * found to be copy all the same named there, so a release SiteOrigin ships never grants what its code does not show as
+ * copy; tests/unit/section-paint.test.ts does the same for `paint` and `clippedPictures`.
  *
- * A declaration counts for nothing on a definition that is not exactly a bundled one (bundledAsIs, or bundledRendering
- * for what visitors are shown): a copy made unique, one from an installed pack, or one changed from what the app ships,
- * decides in its own code what it does with its properties, whatever it declares.
+ * A declaration counts for nothing on a definition that is not exactly a first-party one (bundledAsIs, or
+ * bundledRendering for what visitors are shown): a copy made unique, one from an unsigned installed release or a
+ * development build, or one changed from what its release ships, decides in its own code what it does with its
+ * properties, whatever it declares. The release's signature alone grants nothing: the definition must be the one it
+ * ships. The `bundled` names below are kept from when the app's own releases were the only first-party ones.
  */
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import type { PaintNode } from '@shared/section-paint';
@@ -28,16 +31,21 @@ const PACKS = ['foundation', 'foundation-alt'];
 /** Whether `def` says it comes from one of Foundation's packs (PACKS); only what it says, not that it is that code. */
 export const fromFoundation = (def: ComponentDefinition): boolean => !!def.provenance?.pack && PACKS.includes(def.provenance.pack);
 
-/** The bundled definition `def` claims to be, when it is a bundled theme's code. Its provenance alone is only what the project says of it. */
+/**
+ * The first-party definition `def` claims to be, when it is the code of a first-party release (ThemePack.firstParty,
+ * #4981): one committed to this repository, or one installed with SiteOrigin's signature. Looked up in the release its
+ * provenance names, and only there, so a definition is never read as another theme's that shares its component ID.
+ * Its provenance alone is only what the project says of it: what counts is whether `def` is that definition.
+ */
 export function bundledCode(def: ComponentDefinition): ComponentDefinition | undefined {
   const pack = def.provenance?.pack;
   if (def.kind !== 'code' || def.owner !== 'theme' || !pack) return undefined;
   const theme = findTheme(pack);
-  if (theme?.source !== 'bundled') return undefined;
+  if (theme?.firstParty !== true) return undefined;
   return theme.components.find((c) => c.id === def.id && c.componentId === def.componentId);
 }
 
-/** The bundled definition `def` claims to be, when it is Foundation's code (PACKS). */
+/** The first-party definition `def` claims to be, when it is Foundation's code (PACKS). */
 const bundled = (def: ComponentDefinition): ComponentDefinition | undefined => (fromFoundation(def) ? bundledCode(def) : undefined);
 
 const shippedJson = new WeakMap<ComponentDefinition, string>();
@@ -50,13 +58,13 @@ function sameAs(def: ComponentDefinition, shipped: ComponentDefinition): boolean
   return JSON.stringify(def) === json;
 }
 
-/** The bundled theme definition `def` is exactly, when it is one: any bundled theme's code, not only Foundation's. */
+/** The first-party theme definition `def` is exactly, when it is one: any first-party theme's code, not only Foundation's. */
 function bundledAsIs(def: ComponentDefinition): ComponentDefinition | undefined {
   const shipped = bundledCode(def);
   return shipped && sameAs(def, shipped) ? shipped : undefined;
 }
 
-/** Whether `def` is exactly a definition the app bundles in Foundation's packs (PACKS), as installing it copies it into a project. */
+/** Whether `def` is exactly a definition a first-party release of Foundation's packs (PACKS) ships, as installing it copies it into a project. */
 export function shippedAsIs(def: ComponentDefinition): boolean {
   const shipped = bundled(def);
   return !!shipped && sameAs(def, shipped);
@@ -70,9 +78,9 @@ const hashOfBundled = (shipped: ComponentDefinition): string => {
 };
 
 /**
- * By ID, the hash of each of the project's definitions that is exactly one a bundled theme ships (bundledAsIs), for
- * a live session's guests (#2184): they are sent definitions without their code, so cannot tell a shipped Section from
- * one the host changed. The hash is of the whole definition, code and all, as the app bundles it.
+ * By ID, the hash of each of the project's definitions that is exactly one a first-party theme ships (bundledAsIs),
+ * for a live session's guests (#2184): they are sent definitions without their code, so cannot tell a shipped Section
+ * from one the host changed. The hash is of the whole definition, code and all, as its release ships it.
  */
 export function shippedHashes(state: Pick<ProjectState, 'components'>): Record<string, string> {
   const out: Record<string, string> = {};
@@ -84,10 +92,10 @@ export function shippedHashes(state: Pick<ProjectState, 'components'>): Record<s
 }
 
 /**
- * The definitions a guest was sent without their code (shared/live/snapshot.ts), with this app's own bundled
- * definition in place of each the host vouches for as exactly that one (shippedHashes): only when this app bundles
- * one whose whole hash is the host's, so a host on another release, or one whose copy differs, gains nothing. The same
- * object when none is put back.
+ * The definitions a guest was sent without their code (shared/live/snapshot.ts), with this app's own first-party
+ * definition in place of each the host vouches for as exactly that one (shippedHashes): only when a first-party
+ * release loaded here ships one whose whole hash is the host's, so a host on another release, or one whose copy
+ * differs, gains nothing. The same object when none is put back.
  */
 export function withShippedCode(
   components: Readonly<Record<string, ComponentDefinition>>,
@@ -105,7 +113,7 @@ export function withShippedCode(
 
 /**
  * An editor marker attribute in a code component's markup (shared/code-markers.ts), with the space before it, as the
- * exports take it out (withoutCodeMarkers, src/main/codecheck.ts). Read only from a bundled definition's own code, whose
+ * exports take it out (withoutCodeMarkers, src/main/codecheck.ts). Read only from a first-party definition's own code, whose
  * markers and hook are all written this way: tests/unit/shipped-copy.test.ts holds every one to what the exports leave.
  */
 const MARKER_ATTRIBUTE = /\s*\bdata-so-(?:part|text)\s*=\s*(?:"[^"]*"|'[^']*'|\{[^{}]*\})/gi;
@@ -116,11 +124,11 @@ export const unmarkedSource = (source: string): string => source.replace(MARKER_
 const shippedUnmarked = new WeakMap<ComponentDefinition, string>();
 
 /**
- * The definition a bundled theme ships that `def` renders exactly as, of any bundled theme, not only Foundation's:
- * `def` is that definition (bundledAsIs), or that definition with the editor's markers and text hook taken out of its
- * code and nothing else changed, as a publication carries it (src/main/publication.ts), which shows visitors the same.
- * The app's own copy, so what it declares is read from there, never from the project's. For reading what a section
- * shows visitors; what the editor may do with one still needs an exact match.
+ * The definition a first-party theme ships that `def` renders exactly as, of any first-party theme, not only
+ * Foundation's: `def` is that definition (bundledAsIs), or that definition with the editor's markers and text hook
+ * taken out of its code and nothing else changed, as a publication carries it (src/main/publication.ts), which shows
+ * visitors the same. The loaded release's own copy, so what it declares is read from there, never from the project's.
+ * For reading what a section shows visitors; what the editor may do with one still needs an exact match.
  */
 export function bundledRendering(def: ComponentDefinition): ComponentDefinition | undefined {
   const shipped = bundledCode(def);
@@ -144,8 +152,8 @@ function rendersAs(def: ComponentDefinition, shipped: ComponentDefinition): bool
 }
 
 /**
- * Whether `def` renders exactly as a definition the app bundles in Foundation's packs (PACKS): bundledRendering, for
- * the features that read Foundation's markup by its component IDs.
+ * Whether `def` renders exactly as a definition a first-party release of Foundation's packs (PACKS) ships:
+ * bundledRendering, for the features that read Foundation's markup by its component IDs.
  */
 export function rendersAsShipped(def: ComponentDefinition): boolean {
   return !!bundled(def) && !!bundledRendering(def);
@@ -165,7 +173,7 @@ export const SHIPPED_ONCE_SLOTS: Readonly<Record<string, readonly string[]>> = {
 };
 const NONE: readonly string[] = [];
 
-/** The slots `def` shows once (SHIPPED_ONCE_SLOTS), when it is exactly the bundled layout (shippedAsIs); none otherwise. */
+/** The slots `def` shows once (SHIPPED_ONCE_SLOTS), when it is exactly Foundation's layout as it ships (shippedAsIs); none otherwise. */
 export function shippedOnceSlots(def: ComponentDefinition): readonly string[] {
   const listed = Object.hasOwn(SHIPPED_ONCE_SLOTS, def.componentId) ? SHIPPED_ONCE_SLOTS[def.componentId] : undefined;
   return listed && shippedAsIs(def) ? listed : NONE;
@@ -175,9 +183,9 @@ const NO_COPY: readonly string[] = [];
 
 /**
  * The copy a Copy Editor may change on `def`, as its theme declares it (`copyFields`): top-level properties, and
- * `list.field` fields of a list's items. Only for a definition that is exactly one a bundled theme ships (bundledAsIs),
- * read from the app's own copy; none otherwise, whatever the project's copy declares. The copy editor still checks each
- * one's type and placement.
+ * `list.field` fields of a list's items. Only for a definition that is exactly one a first-party theme ships
+ * (bundledAsIs), read from the loaded release's copy; none otherwise, whatever the project's copy declares. The copy
+ * editor still checks each one's type and placement.
  */
 export function bundledCopyFields(def: ComponentDefinition): readonly string[] {
   return bundledAsIs(def)?.copyFields ?? NO_COPY;
@@ -185,13 +193,13 @@ export function bundledCopyFields(def: ComponentDefinition): readonly string[] {
 
 /**
  * How `def` paints its text, as its theme declares it (`paint`, shared/section-paint.ts), when it renders exactly as a
- * section a bundled theme ships (bundledRendering), read from the app's own copy; none otherwise.
+ * section a first-party theme ships (bundledRendering), read from the loaded release's copy; none otherwise.
  */
 export const bundledPaint = (def: ComponentDefinition): PaintNode | undefined => bundledRendering(def)?.paint;
 
 /**
  * The picture parts `def` draws in a frame that clips them, as its theme declares them (`clippedPictures`), when it is
- * exactly one a bundled theme ships (bundledAsIs), read from the app's own copy; none otherwise.
+ * exactly one a first-party theme ships (bundledAsIs), read from the loaded release's copy; none otherwise.
  */
 export function bundledClippedPictures(def: ComponentDefinition): readonly string[] {
   return bundledAsIs(def)?.clippedPictures ?? NO_COPY;

@@ -106,7 +106,8 @@ words: pass what the component's props give it, never the default from its manif
 A theme's sections are Svelte code, so nothing in a definition shows what the code does with a property: a heading
 may be shown as words, or used as an accessible name, an ID or a test. Where a Builder feature needs to know, the
 section declares it in its manifest (`component.json`, authored in builder-themes), and the Builder reads it in three
-steps, the same for every bundled theme:
+steps, the same for every first-party theme (a release committed here, or one installed with SiteOrigin's signature,
+#4984):
 
 1. **Declared** beside `properties`, by property ID, and as `list.field` for a field of a list's items. The loader
    refuses a release whose declaration names what the section doesn't have; each declaration's check is listed in
@@ -114,12 +115,13 @@ steps, the same for every bundled theme:
 2. **Checked against the shipped source.** A unit test reads every bundled release's Svelte and fails on a declaration
    the markup doesn't bear out, and on one it leaves out. A use the check refuses that someone has read and accepted
    is listed in the test, for that release only.
-3. **Consumed only from an exact match.** The declaration counts only on a definition that is exactly one a bundled
-   theme ships (`bundledCopyFields` and `bundledClippedPictures` in `src/engine/shipped-copy.ts`), or for what a
-   section shows visitors (`paint`, and the words below), that definition with only its editor markers taken out, as a
-   publication carries it (`bundledRendering`, `bundledPaint`); and it is read from the app's own copy. Never on a copy
-   made unique, an installed pack, a definition whose code or properties the project changed, or a project's own code,
-   whatever it declares.
+3. **Consumed only from an exact match.** The declaration counts only on a definition that is exactly one a
+   first-party release ships (`bundledCopyFields` and `bundledClippedPictures` in `src/engine/shipped-copy.ts`), or for
+   what a section shows visitors (`paint`, and the words below), that definition with only its editor markers taken
+   out, as a publication carries it (`bundledRendering`, `bundledPaint`); and it is read from the loaded release's own
+   copy, looked up in the release the definition's provenance names, never another theme's with the same component ID.
+   Never on a copy made unique, an unsigned installed release, a development build, a definition whose code or
+   properties the project changed, or a project's own code, whatever it declares. A signature alone grants nothing.
 
 ### Copy a live session's Copy Editor may change
 
@@ -189,7 +191,7 @@ links, with the conditions that decide whether they show.
   (a heading, an item of a list, a quote, a link and where it goes), and nothing else is, except what is listed there
   for that release with a reason: decoration left out, unmarked words shown, and words read otherwise. A section with
   no outline needs a reason listed there too.
-- The Markdown copies read every bundled theme's outlines (`bundledOutline` in `src/generator/shipped-outlines.ts`).
+- The Markdown copies read every first-party theme's outlines (`bundledOutline` in `src/generator/shipped-outlines.ts`).
   Find and Replace, the site's search and Project health read the marked text itself instead, with `shownWhen`
   (below), and read outlines only for Foundation's sections.
 

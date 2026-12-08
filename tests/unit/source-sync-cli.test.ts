@@ -1004,7 +1004,7 @@ describe('an exported project with sources', () => {
         'acme',
         foundation.components.map((c) => c.componentId),
         (c) => c,
-        'user'
+        'unsigned'
       ),
       name: 'Acme',
       digest: 'a'.repeat(64)

@@ -9,17 +9,17 @@ import { findTheme, listThemes, registerPacks } from '@catalogue/index';
 import type { ThemePack } from '@catalogue/pack';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { restorePacks } from './packs';
+import { releaseAs, restorePacks, type ReleaseKind } from './packs';
 
 export const SECOND_THEME = 'acme';
 
-/** Acme, with Foundation's sections of these component IDs as its own: bundled with the app unless `source` says otherwise. */
-export function secondTheme(componentIds: readonly string[], source: ThemePack['source'] = 'bundled'): ThemePack {
+/** Acme, with Foundation's sections of these component IDs as its own: committed with the app unless `kind` says otherwise. */
+export function secondTheme(componentIds: readonly string[], kind: ReleaseKind = 'committed'): ThemePack {
   const foundation = findTheme('foundation')!;
   const components: ComponentDefinition[] = foundation.components
     .filter((c) => componentIds.includes(c.componentId))
     .map((c) => ({ ...structuredClone(c), id: `${SECOND_THEME}.${c.componentId}`, provenance: { ...c.provenance, pack: SECOND_THEME } }));
-  return { ...foundation, id: SECOND_THEME, name: 'Acme', devOnly: undefined, source, components };
+  return { ...foundation, id: SECOND_THEME, name: 'Acme', devOnly: undefined, ...releaseAs(kind), components };
 }
 
 /** Run `run` with `pack` registered beside the committed releases, and only them again after. */

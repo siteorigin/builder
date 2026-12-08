@@ -26,7 +26,7 @@ import { applyOperations } from '@pipeline/apply';
 import { repeatedPartList } from '@shared/item-styles';
 import { outlineProblems } from '@shared/section-outline';
 import { bundledRendering, rendersAsShipped } from '@engine/shipped-copy';
-import { restorePacks } from './fixtures/packs';
+import { releaseAs, restorePacks, type ReleaseKind } from './fixtures/packs';
 
 /** The bundled themes, as the app registers them. */
 const bundledPacks = () => listThemes().filter((t) => t.source === 'bundled');
@@ -381,7 +381,7 @@ describe('another bundled theme’s sections in the Markdown copies (#3807)', ()
    * sections. `change` alters a section's definition as Acme ships it.
    */
   const acme = (
-    source: ThemePack['source'] = 'bundled',
+    kind: ReleaseKind = 'committed',
     outlines: Record<string, SectionOutline | undefined> = {},
     change: (def: ComponentDefinition) => void = () => {}
   ): ThemePack => {
@@ -403,7 +403,7 @@ describe('another bundled theme’s sections in the Markdown copies (#3807)', ()
         change(out);
         return out;
       });
-    return { ...foundation, id: 'acme', name: 'Acme', devOnly: undefined, source, components };
+    return { ...foundation, id: 'acme', name: 'Acme', devOnly: undefined, ...releaseAs(kind), components };
   };
   /** A blank site with Acme's sections installed as installing copies them, both on the home page with words of their own. */
   function placed(pack: ThemePack, change: (def: ComponentDefinition) => ComponentDefinition = (d) => d) {
@@ -496,9 +496,9 @@ describe('another bundled theme’s sections in the Markdown copies (#3807)', ()
       expect(rendersAsShipped(cards)).toBe(false);
     });
     // The same release installed, not bundled.
-    await withPack(acme('user'), () => expect(markdown(placed(acme('user')))).not.toContain('Fast setup'));
+    await withPack(acme('unsigned'), () => expect(markdown(placed(acme('unsigned')))).not.toContain('Fast setup'));
     // Bundled without an outline: its words are its code's alone.
-    const bare = acme('bundled', { 'cards.grid': undefined });
+    const bare = acme('committed', { 'cards.grid': undefined });
     await withPack(bare, () => {
       const md = markdown(placed(bare));
       expect(md).not.toContain('Fast setup');
@@ -511,7 +511,7 @@ describe('another bundled theme’s sections in the Markdown copies (#3807)', ()
     await withPack(acme(), () => expect(bundledOutline(untracked, def)).toBeDefined());
     // Still bundled, still declaring an outline, but its code is no longer the project's.
     await withPack(
-      acme('bundled', {}, (d) => (d.source = `${d.source}\n<p>{lead}</p>`)),
+      acme('committed', {}, (d) => (d.source = `${d.source}\n<p>{lead}</p>`)),
       () => expect(bundledOutline(untracked, def)).toBeUndefined()
     );
   });
