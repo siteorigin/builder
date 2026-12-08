@@ -139,6 +139,7 @@ import {
 import { nodeClass, nodeAxes, variantProp, pageNodeClass, overrideClass, CODE_ROOT_CLASS } from '@shared/component-names';
 import { slotIdent, detachedClasses } from '@shared/component-names';
 import { FOOTER_NEWSLETTER_SLOT, declaresFooterNewsletter } from '@shared/footer-newsletter';
+import { orderlessJson } from '@shared/orderless-json';
 
 /**
  * The site styles a design's element carries for the rules of it that follow component properties (boundStyles), as
@@ -1682,7 +1683,7 @@ function labellingHeading(ctx: EmitCtx, node: GraphNode): (GraphNode & { kind: '
 
 /** A heading whose condition is its own bound text: it renders exactly when that text is set. */
 function headingGuardedByOwnText(heading: GraphNode & { kind: 'text' }): boolean {
-  return !!heading.when && isBinding(heading.text) && JSON.stringify(heading.when) === JSON.stringify(heading.text);
+  return !!heading.when && isBinding(heading.text) && orderlessJson(heading.when) === orderlessJson(heading.text);
 }
 
 /**

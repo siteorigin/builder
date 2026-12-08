@@ -20,6 +20,8 @@
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import type { PaintNode } from '@shared/section-paint';
 import { definitionHash } from '@shared/definition-hash';
+import { orderlessJson as orderless } from '@shared/orderless-json';
+import { ofFrozen } from './draft';
 import { findTheme } from '@catalogue/index';
 
 /**
@@ -50,12 +52,41 @@ const bundled = (def: ComponentDefinition): ComponentDefinition | undefined => (
 
 const shippedJson = new WeakMap<ComponentDefinition, string>();
 
+/**
+ * Whether the record at `path` in a definition is one whose members' order is part of what it says: its properties
+ * and a list's or object's fields under one (the order the editor offers them in), its parts, slots and UI state, its
+ * variant axes and each one's options, and each painted element's rules (a later one's styles win, in both). Found by
+ * where it is, never by its name alone: a property may be called `fields` or `options` (#4613). Everything else may
+ * be written in any order.
+ */
+export function definitionKeepsOrder(path: readonly string[]): boolean {
+  const [top] = path;
+  if (path.length === 1) return ['properties', 'parts', 'slots', 'state', 'variantAxes'].includes(top);
+  if (top === 'variantAxes') return path.length === 3 && path[2] === 'options';
+  // paint.rules, paint.children.<n>.rules, and so on down.
+  if (top === 'paint') {
+    if (path.length % 2 === 1 || path[path.length - 1] !== 'rules') return false;
+    for (let i = 1; i < path.length - 1; i += 2) if (path[i] !== 'children' || !/^\d+$/.test(path[i + 1])) return false;
+    return true;
+  }
+  // properties.<id>.fields, properties.<id>.fields.<id>.fields, and so on.
+  if (top !== 'properties' || path.length % 2 === 0) return false;
+  for (let i = 2; i < path.length; i += 2) if (path[i] !== 'fields') return false;
+  return true;
+}
+const projectJson = new WeakMap<ComponentDefinition, string>();
+/**
+ * A definition as JSON that is the same however its keys were written, but for the order of the records above: once
+ * for each definition a session holds (frozen through), as a walk asks of each placement.
+ */
+const orderlessJson = (def: ComponentDefinition): string => ofFrozen(projectJson, def, (d) => orderless(d, definitionKeepsOrder));
+
 /** Whether `def` is exactly `shipped`, as installing it copies it into a project: its code, properties and everything else. */
 function sameAs(def: ComponentDefinition, shipped: ComponentDefinition): boolean {
   if (shipped === def) return true;
   let json = shippedJson.get(shipped);
-  if (json === undefined) shippedJson.set(shipped, (json = JSON.stringify(shipped)));
-  return JSON.stringify(def) === json;
+  if (json === undefined) shippedJson.set(shipped, (json = orderlessJson(shipped)));
+  return orderlessJson(def) === json;
 }
 
 /** The first-party theme definition `def` is exactly, when it is one: any first-party theme's code, not only Foundation's. */
@@ -147,8 +178,8 @@ function rendersAs(def: ComponentDefinition, shipped: ComponentDefinition): bool
   if (sameAs(def, shipped)) return true;
   if (typeof shipped.source !== 'string') return false;
   let json = shippedUnmarked.get(shipped);
-  if (json === undefined) shippedUnmarked.set(shipped, (json = JSON.stringify({ ...shipped, source: unmarkedSource(shipped.source) })));
-  return JSON.stringify(def) === json;
+  if (json === undefined) shippedUnmarked.set(shipped, (json = orderlessJson({ ...shipped, source: unmarkedSource(shipped.source) })));
+  return orderlessJson(def) === json;
 }
 
 /**

@@ -16,9 +16,11 @@ import {
   bundledClippedPictures,
   bundledPaint,
   bundledRendering,
+  definitionKeepsOrder,
   unmarkedSource,
   SHIPPED_ONCE_SLOTS,
   rendersAsShipped,
+  shippedHashes,
   shippedOnceSlots
 } from '@engine/shipped-copy';
 import { FOUNDATION_COPY } from './fixtures/foundation-copy';
@@ -788,6 +790,60 @@ describe('the slots of Foundation’s layouts that show once (#1781)', () => {
 });
 
 describe('a section as a publication carries it', () => {
+  it('is read as shipped whatever order its keys were written in, but not with its fields or parts in another order (#4613)', async () => {
+    const { withoutCodeMarkers } = await import('../../src/main/codecheck');
+    // Every object's keys the other way round, but for the records whose order the editor shows.
+    const reversed = <T>(v: T, path: string[] = []): T =>
+      Array.isArray(v)
+        ? (v.map((x, i) => reversed(x, [...path, String(i)])) as T)
+        : v && typeof v === 'object'
+          ? (Object.fromEntries(
+              (definitionKeepsOrder(path) ? Object.entries(v) : Object.entries(v).reverse()).map(([k, x]) => [k, reversed(x, [...path, k])])
+            ) as T)
+          : v;
+    const foundation = findTheme('foundation')!.components;
+    const gallery = foundation.find((c) => c.componentId === 'media.gallery')!;
+    const turned = reversed(gallery);
+    expect(Object.keys(turned)).toEqual(Object.keys(gallery).reverse());
+    expect(rendersAsShipped(turned)).toBe(true);
+    expect(bundledRendering(turned)).toBe(gallery);
+    expect(Object.keys(shippedHashes({ components: { [gallery.id]: gallery } }))).toEqual([gallery.id]);
+    expect(shippedHashes({ components: { [gallery.id]: turned } })).toEqual(shippedHashes({ components: { [gallery.id]: gallery } }));
+    const clean = reversed({ ...gallery, source: await withoutCodeMarkers(gallery.source!) });
+    expect(bundledRendering(clean)).toBe(gallery);
+    expect(bundledRendering({ ...turned, name: 'Gallery (mine)' })).toBeUndefined();
+    // The images' fields in another order are offered in that order, so a live session's guest is never handed the
+    // shipped copy in place of the host's.
+    const images = gallery.properties.images as PropSchema & { fields: Record<string, PropSchema> };
+    expect(Object.keys(images.fields).length).toBeGreaterThan(1);
+    const reordered = {
+      ...gallery,
+      properties: { ...gallery.properties, images: { ...images, fields: Object.fromEntries(Object.entries(images.fields).reverse()) } }
+    } as ComponentDefinition;
+    expect(bundledRendering(reordered)).toBeUndefined();
+    expect(shippedHashes({ components: { [gallery.id]: reordered } })).toEqual({});
+    // Nor with its parts in another order.
+    const hero = foundation.find((c) => c.componentId === 'hero.split')!;
+    expect(Object.keys(hero.parts).length).toBeGreaterThan(1);
+    expect(bundledRendering(reversed(hero))).toBe(hero);
+    expect(bundledRendering({ ...hero, parts: Object.fromEntries(Object.entries(hero.parts).reverse()) })).toBeUndefined();
+    // Nor with its painted rules in another order, where a later one's styles win.
+    expect(Object.keys(hero.paint!.rules!).length).toBeGreaterThan(1);
+    const repainted = { ...hero, paint: { ...hero.paint!, rules: Object.fromEntries(Object.entries(hero.paint!.rules!).reverse()) } };
+    expect(bundledRendering(repainted)).toBeUndefined();
+    expect(shippedHashes({ components: { [hero.id]: repainted } })).toEqual({});
+    // A property called `fields` is a property like any other: the order of what it says of itself means nothing.
+    const form = foundation.find((c) => c.componentId === 'contact.form')!;
+    const own = form.properties.fields as unknown as Record<string, unknown>;
+    expect(Object.keys(own).length).toBeGreaterThan(1);
+    const written = {
+      ...form,
+      properties: { ...form.properties, fields: Object.fromEntries(Object.entries(own).reverse()) as unknown as PropSchema }
+    } as ComponentDefinition;
+    expect(bundledRendering(written)).toBe(form);
+    expect(bundledRendering(reversed(form))).toBe(form);
+  });
+
   it('is read as shipped with its editor markers taken out exactly as the exports take them out, and only then (#1351)', async () => {
     const { withoutCodeMarkers } = await import('../../src/main/codecheck');
     let checked = 0;

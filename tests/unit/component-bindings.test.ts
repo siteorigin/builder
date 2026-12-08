@@ -486,6 +486,19 @@ describe('properties that choose a tag, a variant and an accessible name (#90)',
     expect(source.match(/id=\{`\$\{uid\}-nav-heading`\}/g)).toHaveLength(2);
   });
 
+  it('labels a landmark by a heading shown only with its own text, however that binding was written (#4613)', () => {
+    const s = fresh();
+    const { def } = heroDef(s);
+    def.properties.navInfo = P.object('Navigation', { title: P.str('Title', 'Explore') });
+    const heading = def.tree!.nodes['nav-heading'] as { text: unknown; when?: unknown };
+    heading.text = { $prop: 'navInfo', field: 'title' };
+    // The same binding, its keys written the other way round.
+    heading.when = { field: 'title', $prop: 'navInfo' };
+    delete (def.tree!.nodes.nav as { ariaLabel?: unknown }).ariaLabel;
+    const source = [...generateProject(s).entries()].find(([p, src]) => p.includes('generated') && src.includes(nodeClass(def, 'nav')))![1];
+    expect(source).toMatch(/<nav\b[^>]*aria-labelledby=/);
+  });
+
   it('counts a property bound only as a tag, variant or accessible name as used', () => {
     const s = fresh();
     const { def } = heroDef(s);
