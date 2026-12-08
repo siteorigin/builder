@@ -59,6 +59,7 @@ import type { ComponentImport } from '@engine/component-package';
 import { sendsFormMessages } from '@shared/form-contract';
 import { GenerationCache } from '@generator/cache';
 import { todayDate } from '@shared/dates';
+import { outsideExportDay } from '../export-day';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import { ValidationCache } from '@engine/validation-cache';
 import { type IconInput, SiteIconMaker } from './site-icons';
@@ -1894,7 +1895,9 @@ export class ProjectSession extends EventEmitter {
 
   /** Commands run one at a time, each (unless it only reads) holding the lock generation's claim throughout. */
   private serialize<T>(fn: () => Promise<T>, writes = true): Promise<T> {
-    const run = writes ? () => this.fenced(fn) : fn;
+    // A write is the project's own, which follows today even when an export queued it (#4227); an export's exclusive
+    // read of the project is its own, on the export's day (main/export-day.ts).
+    const run = writes ? () => outsideExportDay(() => this.fenced(fn)) : fn;
     const p = this.writing.then(run, run);
     this.writing = p.catch(() => undefined);
     return p;

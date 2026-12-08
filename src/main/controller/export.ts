@@ -2378,9 +2378,17 @@ export class ExportCoordinator {
         ? await timed(
             'export.serverBuild',
             () =>
-              serverBuilder({ projectDir: project, provider: host, signal: job?.signal ?? new AbortController().signal }).catch(
-                (e: unknown): BuildOutcome => ({ ok: false, error: e instanceof Error ? e.message : String(e), logs: [], exited: true })
-              ),
+              serverBuilder({
+                projectDir: project,
+                provider: host,
+                signal: job?.signal ?? new AbortController().signal,
+                buildDay: snap.day
+              }).catch((e: unknown): BuildOutcome => ({
+                ok: false,
+                error: e instanceof Error ? e.message : String(e),
+                logs: [],
+                exited: true
+              })),
             (b) => ({ ok: b?.ok ?? false })
           )()
         : await timed(

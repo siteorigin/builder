@@ -501,6 +501,34 @@ describe('an open project on a later day (#4227)', () => {
     expect(await onExportDay(undefined, async () => routes())).toEqual(today);
   });
 
+  it('saves the project on today’s date whatever export queued the save, and records what the export delivered on its day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onDay(10);
+    const d = mkdtempSync(join(tmpdir(), 'so-archive-dates-'));
+    const s = await ProjectSession.create(d, dated(events(), 'upcoming'));
+    try {
+      const seen: Array<string | undefined> = [];
+      s.on('changed', () => seen.push(exportDay()));
+      onDay(11);
+      // A preview of the day before, published live today: its export brings the project's own files to today.
+      await onExportDay('2026-03-10', async () => {
+        expect(await s.followToday()).toBe(true);
+        expect(await s.recordPublished(publishedState(s.state), exportDay())).toBeNull();
+      });
+      expect(s.filesDay).toBe('2026-03-11');
+      expect(cardTitles(readFileSync(join(d, routeFile('/events/')), 'utf8'))).toEqual(['Next', 'Later']);
+      // What the editor was told of both, outside the export's day.
+      expect(seen).toEqual([undefined, undefined]);
+      // The addresses that export delivered: those of the day it was built for.
+      expect(Object.keys(s.state.published?.archives ?? {})).toEqual(
+        expect.arrayContaining(['/events/', '/events/page/2/', '/events/category/talks/page/2/'])
+      );
+    } finally {
+      await s.close();
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
   it('brings a staged copy made on one day to the day its website is built for, either way, drafts left out', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     onDay(10);

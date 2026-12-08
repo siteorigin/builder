@@ -17,6 +17,14 @@ export function onExportDay<T>(day: string | undefined, work: () => Promise<T>):
   return exporting.getStore() === undefined ? exporting.run(day ?? todayDate(), work) : work();
 }
 
+/**
+ * Runs `work` outside any export, and everything it starts: the project's own saves, its files and what the editor is
+ * told of them follow today, whatever export queued them.
+ */
+export function outsideExportDay<T>(work: () => T): T {
+  return exporting.exit(work);
+}
+
 /** The day of the export in progress, if any. */
 export function exportDay(): string | undefined {
   return exporting.getStore();

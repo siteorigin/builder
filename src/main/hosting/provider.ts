@@ -139,6 +139,8 @@ export type HostingServerBuilder = (input: {
   projectDir: string;
   provider: HostingProviderId;
   signal: AbortSignal;
+  /** The day (YYYY-MM-DD) its staged archives were made for (#4227), which its own lists comparing with today start from. */
+  buildDay: string;
 }) => Promise<BuildOutcome>;
 
 /** What a full site's deployment is asked to do: as a static site's, with the build's parts in place of its files. */

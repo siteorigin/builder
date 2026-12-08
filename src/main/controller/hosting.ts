@@ -338,8 +338,8 @@ export class HostingPublishing {
    * its site is a Node.js server that holds the packages it imports (#3338), as nothing may be installed there. Tests
    * give a fixture builder.
    */
-  hostingServerBuilder: HostingServerBuilder | null = ({ projectDir, provider, signal }) =>
-    buildProject(projectDir, signal, provider === 'web-server' ? { bundlePackages: true } : { host: provider });
+  hostingServerBuilder: HostingServerBuilder | null = ({ projectDir, provider, signal, buildDay }) =>
+    buildProject(projectDir, signal, provider === 'web-server' ? { bundlePackages: true, buildDay } : { host: provider, buildDay });
 
   /** How a full site is checked at the host once it went live (hosting/smoke.ts): tests give their own fetch and timings. */
   hostingSmoke: Pick<SmokeOptions, 'fetch' | 'budgetMs' | 'attemptMs' | 'backoffMs' | 'releaseBudgetMs'> = {};

@@ -2839,7 +2839,7 @@ export function buildProject(
     host?: ServerHost;
     publicEnv?: Readonly<Record<string, string>>;
     bundlePackages?: boolean;
-    /** The day (YYYY-MM-DD) a static website is built for, in place of today: a preview's (#3882). */ buildDay?: string;
+    /** The day (YYYY-MM-DD) a website is built for, in place of today: a preview's (#3882), an export's (#4227). */ buildDay?: string;
   } = {}
 ): Promise<BuildOutcome> {
   return new Promise((resolve) => {
