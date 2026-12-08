@@ -361,6 +361,30 @@ describe.skipIf(!browserInstalled)('The grid track editor (#4598)', { timeout: 6
     await expect.poll(() => sets()).toEqual([['gridTemplate', 'repeat(auto-fill, minmax(20rem, 1fr))']]);
   });
 
+  it('matches the site grid from Presets, saying so, and leaves it for columns of its own (#4902)', async () => {
+    await open({ base: { layout: 'grid', columns: 3 } });
+    await columns().getByLabel('Column sizes preset').selectOption('site');
+    await expect.poll(() => sets()).toEqual([['gridTemplate', 'site']]);
+    await expect.poll(() => columns().locator('[data-site-grid]').count()).toBe(1);
+    expect(await columns().textContent()).toContain('Site grid');
+    expect(await columns().getByLabel('Column sizes preset').inputValue()).toBe('site');
+    // No tracks of its own to show, or to add to.
+    expect(
+      await columns()
+        .getByRole('button', { name: /^Column 1:/ })
+        .count()
+    ).toBe(0);
+    expect(await columns().getByRole('button', { name: 'Add column' }).count()).toBe(0);
+    await columns().getByLabel('Column sizes preset').selectOption('1fr 2fr');
+    await expect
+      .poll(() => sets())
+      .toEqual([
+        ['gridTemplate', 'site'],
+        ['gridTemplate', '1fr 2fr']
+      ]);
+    await expect.poll(() => columns().locator('[data-site-grid]').count()).toBe(0);
+  });
+
   it('shows the equal columns Columns makes, and saves sizes of its own on the first change', async () => {
     await open({ base: { layout: 'grid', columns: 3 } });
     expect(await columns().textContent()).toContain('3 columns');
