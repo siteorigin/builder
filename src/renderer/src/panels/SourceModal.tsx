@@ -977,7 +977,14 @@ export function ComponentSourceEditor({
                     onSpotsLost={onSpotsLost}
                   />
                 ) : src ? (
-                  <CodeEditor value={src.source} readOnly label={`${def.name} Svelte source, read only`} height="100%" handle={editor} />
+                  <CodeEditor
+                    value={src.source}
+                    readOnly
+                    label={`${def.name} Svelte source, read only`}
+                    height="100%"
+                    handle={editor}
+                    onSpotsLost={onSpotsLost}
+                  />
                 ) : (
                   <SourceLoading failed={loadFailed && !loading} what="This component’s source" onRetry={() => setReload((n) => n + 1)} />
                 )

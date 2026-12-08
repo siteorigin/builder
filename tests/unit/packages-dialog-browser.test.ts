@@ -417,15 +417,17 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
   });
 
   it('sends along every place in the file a use is opened in, to be stepped through (#4630)', async () => {
-    const spot = (file: string, line: number) => ({
+    const spot = (file: string, line: number, column = 9, component?: { id: string; name: string }) => ({
       name: 'svelte-charts',
       subpath: null,
       spec: 'svelte-charts',
       kind: 'import',
       file,
       line,
-      column: 9
+      column,
+      ...(component ? { component } : {})
     });
+    const chart = { id: 'c-chart', name: 'Chart' };
     await open({
       usage: {
         'svelte-charts': {
@@ -433,7 +435,15 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
           usage: {
             name: 'svelte-charts',
             complete: true,
-            spots: [spot('src/lib/a.js', 7), spot('src/lib/b.js', 1), spot('src/lib/a.js', 2), spot('src/lib/a.js', 7)]
+            spots: [
+              spot('src/lib/a.js', 7),
+              spot('src/lib/b.js', 1),
+              spot('src/lib/a.js', 2),
+              spot('src/lib/a.js', 7),
+              spot('src/lib/a.js', 7, 30),
+              spot('src/lib/a.js', 3, 9, chart),
+              spot('src/lib/Other.svelte', 4, 9, { id: 'c-other', name: 'Other' })
+            ]
           }
         }
       }
@@ -449,7 +459,8 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
       column: 9,
       spots: [
         { line: 2, column: 9 },
-        { line: 7, column: 9 }
+        { line: 7, column: 9 },
+        { line: 7, column: 30 }
       ]
     });
   });

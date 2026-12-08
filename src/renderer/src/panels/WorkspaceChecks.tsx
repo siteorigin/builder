@@ -67,7 +67,7 @@ export function WorkspaceChecks({
   opening: string | null;
   issues: PreviewIssue[];
   /** Open a problem's file, at its line. */
-  onOpen: (f: WorkspaceFile, line?: number, spots?: { line: number }[]) => void;
+  onOpen: (f: WorkspaceFile, line?: number) => void;
   /** The project's own files the workspace lists: a problem in one of them opens it. */
   own: ReadonlySet<string>;
   /** The listing of the project's own files is whole: a Svelte file outside it is one the site makes. */
@@ -353,14 +353,11 @@ function SvelteCheck({
   refused?: string;
   when: RunWhen;
   onRun: () => void;
-  onOpen: (f: WorkspaceFile, line?: number, spots?: { line: number }[]) => void;
+  onOpen: (f: WorkspaceFile, line?: number) => void;
   fileFor: (path?: string) => { target: WorkspaceFile; name: string } | null;
   made: (path?: string) => boolean;
 }) {
   const running = run?.status === 'running';
-  /** The lines of a file with problems, to step through once one of them is opened (#4630). */
-  const linesIn = (file?: string) =>
-    [...new Set(run?.problems.flatMap((p) => (p.file === file && p.line ? [p.line] : [])))].sort((a, b) => a - b).map((line) => ({ line }));
   return (
     <div className="cw-check">
       <div className="cw-check-head">
@@ -395,7 +392,7 @@ function SvelteCheck({
               <li key={i}>
                 {found ? (
                   <Tooltip label={where} clipped>
-                    <button type="button" className="cw-problem" onClick={() => onOpen(found.target, p.line, linesIn(p.file))}>
+                    <button type="button" className="cw-problem" onClick={() => onOpen(found.target, p.line)}>
                       {row}
                     </button>
                   </Tooltip>

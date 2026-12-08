@@ -60,8 +60,11 @@ const spotsField = StateField.define<Held | null>({
   update(value, tr) {
     let next = value;
     if (next?.at && tr.docChanged) {
-      // Text put in from outside (revert, reload) is the places' own again only when it is the text they were read in.
-      const at = tr.annotation(external) ? (tr.newDoc.eq(next.doc) ? next.first : null) : next.at.map((p) => tr.changes.mapPos(p));
+      // Where the whole text is rewritten (a revert, a reload, Undo of either) there is nothing to follow: the places
+      // are known again only when it is the text they were read in. Otherwise a line broken at a place takes it along.
+      let rewritten = !!tr.annotation(external);
+      tr.changes.iterChangedRanges((from, to) => (rewritten ||= from === 0 && to === tr.startState.doc.length));
+      const at = rewritten ? (tr.newDoc.eq(next.doc) ? next.first : null) : next.at.map((p) => tr.changes.mapPos(p, 1));
       next = { ...next, at };
     }
     for (const e of tr.effects) if (e.is(trackSpots)) next = e.value;
@@ -73,6 +76,12 @@ const spotsField = StateField.define<Held | null>({
 export const spotsLost = (u: ViewUpdate): boolean => !!u.startState.field(spotsField)?.at && u.state.field(spotsField)?.at === null;
 
 export const codeReveal: Extension = [flashField, flashTimer, spotsField];
+
+/** The places a view holds, and putting them in the view built to replace it over the same text. */
+export const heldSpots = (state: EditorState) => ({ held: state.field(spotsField), text: state.doc });
+export function restoreSpots(view: EditorView, kept: ReturnType<typeof heldSpots> | null) {
+  if (kept?.held && view.state.doc.eq(kept.text)) view.dispatch({ effects: trackSpots.of(kept.held) });
+}
 
 /** The position of a 1-based line and a 0-based column, kept inside the text. */
 export function positionAt(state: EditorState, line: number, column: number): number {

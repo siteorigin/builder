@@ -3,16 +3,7 @@
  * replacements, so they undo and save as typing does; the bar is the app's own, drawn into CodeMirror's panel.
  */
 import { useLayoutEffect, useMemo, useRef, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
-import {
-  SearchQuery,
-  closeSearchPanel,
-  getSearchQuery,
-  openSearchPanel,
-  replaceAll,
-  replaceNext,
-  search,
-  setSearchQuery
-} from '@codemirror/search';
+import { SearchQuery, closeSearchPanel, getSearchQuery, openSearchPanel, search, setSearchQuery } from '@codemirror/search';
 import type { EditorState, Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { CaseSensitive, ChevronDown, ChevronRight, ChevronUp, Regex, WholeWord, X } from 'lucide-react';
@@ -64,39 +55,32 @@ type Query = Pick<SearchQuery, 'search' | 'replace' | 'caseSensitive' | 'wholeWo
 const makeQuery = ({ search, replace, caseSensitive, wholeWord, regexp }: Query) =>
   new SearchQuery({ search, replace, caseSensitive, wholeWord, regexp, literal: !regexp });
 
-/** Every match in document order, up to the cap. */
-function matchesOf(state: EditorState, query: SearchQuery): { from: number; to: number }[] {
-  const out: { from: number; to: number }[] = [];
+/** `precise` is false for a match inside a character that stands for several, which cannot be replaced on its own. */
+type Match = { from: number; to: number; precise: boolean; match?: RegExpExecArray };
+
+/**
+ * Every match in document order, up to `limit`. The count, stepping and replacing all read this one list, from the top
+ * of the text: a search started part-way would find overlapping matches the count leaves out, and lose a lookbehind.
+ */
+function matchesOf(state: EditorState, query: SearchQuery, limit = Infinity): Match[] {
+  const out: Match[] = [];
   if (!query.valid) return out;
   const cursor = query.getCursor(state);
-  for (let m = cursor.next(); !m.done && out.length <= MATCH_CAP; m = cursor.next()) out.push({ from: m.value.from, to: m.value.to });
+  for (let m = cursor.next(); !m.done && out.length < limit; m = cursor.next()) out.push({ ...(m.value as Match) });
   return out;
 }
 
+type Range = { from: number; to: number };
+const same = (a: Range, b: Range) => a.from === b.from && a.to === b.to;
+
 /** The first match at or after `from`, other than `skip`, wrapping round to the top. */
-function matchFrom(state: EditorState, query: SearchQuery, from: number, skip?: { from: number; to: number }) {
-  for (const start of from ? [from, 0] : [0]) {
-    const cursor = query.getCursor(state, start);
-    for (let m = cursor.next(); !m.done; m = cursor.next())
-      if (!skip || m.value.from !== skip.from || m.value.to !== skip.to) return m.value;
-  }
-  return null;
-}
+const matchFrom = (matches: Match[], from: number, skip?: Range) =>
+  matches.find((m) => m.from >= from && !(skip && same(m, skip))) ?? matches.find((m) => !(skip && same(m, skip)));
 
-/** The last match ending at or before `to`, other than `skip`, else the last of all. */
-function matchBefore(state: EditorState, query: SearchQuery, to: number, skip: { from: number; to: number }) {
-  let before: { from: number; to: number } | null = null;
-  let last: { from: number; to: number } | null = null;
-  const cursor = query.getCursor(state);
-  for (let m = cursor.next(); !m.done; m = cursor.next()) {
-    last = { from: m.value.from, to: m.value.to };
-    if (last.to <= to && (last.from !== skip.from || last.to !== skip.to)) before = last;
-    else if (before) break;
-  }
-  return before ?? last;
-}
+/** The last match ending at or before the selection, other than it, else the last of all. */
+const matchBefore = (matches: Match[], at: Range) => matches.findLast((m) => m.to <= at.from && !same(m, at)) ?? matches.at(-1);
 
-function select(view: EditorView, match: { from: number; to: number }) {
+function select(view: EditorView, match: Range) {
   view.dispatch({
     selection: { anchor: match.from, head: match.to },
     effects: EditorView.scrollIntoView(match.from, { y: 'center' }),
@@ -105,16 +89,75 @@ function select(view: EditorView, match: { from: number; to: number }) {
 }
 
 /**
- * Select the next or previous match. Unlike CodeMirror's own step, a match of no width (`^`, say) is moved on from
- * rather than found again. False when there is nothing to look for.
+ * Select the next or previous match. A match of no width (`^`, say) is moved on from rather than found again. False
+ * when there is nothing to look for.
  */
 export function stepMatch(view: EditorView, forward: boolean): boolean {
   const query = getSearchQuery(view.state);
   if (!query.valid) return false;
   const at = view.state.selection.main;
-  const match = forward ? matchFrom(view.state, query, at.to, at) : matchBefore(view.state, query, at.from, at);
+  const matches = matchesOf(view.state, query);
+  const match = forward ? matchFrom(matches, at.to, at) : matchBefore(matches, at);
   if (match) select(view, match);
   return true;
+}
+
+/**
+ * What a match is replaced with. In a regular expression `$1`, `$&`, `$$`, `\n` and `\t` mean what they usually do,
+ * and a group that matched nothing puts in nothing; otherwise the text goes in as typed.
+ */
+function replacementFor(query: SearchQuery, { match }: Match): string {
+  if (!query.regexp || !match) return query.replace;
+  const text = query.replace.replace(/\\([nrt\\])/g, (_, c) => (c === 'n' ? '\n' : c === 'r' ? '\r' : c === 't' ? '\t' : '\\'));
+  return text.replace(/\$([$&]|\d+)/g, (whole, key: string) => {
+    if (key === '$') return '$';
+    if (key === '&') return match[0];
+    // `$12` with one group is the group and then "2".
+    for (let end = key.length; end > 0; end--) {
+      const group = Number(key.slice(0, end));
+      if (group > 0 && group < match.length) return (match[group] ?? '') + key.slice(end);
+    }
+    return whole;
+  });
+}
+
+/** Replace the match selected and move to the next; with none selected, only move to one. */
+function replaceOne(view: EditorView) {
+  const { state } = view;
+  const query = getSearchQuery(state);
+  if (state.readOnly || !query.valid) return;
+  const at = state.selection.main;
+  const matches = matchesOf(state, query);
+  const current = matches.find((m) => same(m, at));
+  if (!current?.precise) return void stepMatch(view, true);
+  const changes = state.changes({ from: current.from, to: current.to, insert: state.toText(replacementFor(query, current)) });
+  const next = matchFrom(matches, current.to, current);
+  // The next match keeps to its own text, past what was just put in.
+  const selection = next && { anchor: changes.mapPos(next.from, 1), head: changes.mapPos(next.to, 1) };
+  view.dispatch({
+    changes,
+    selection,
+    effects: [
+      EditorView.announce.of(`Replaced the match on line ${state.doc.lineAt(current.from).number}.`),
+      ...(selection ? [EditorView.scrollIntoView(selection.anchor, { y: 'center' })] : [])
+    ],
+    userEvent: 'input.replace'
+  });
+}
+
+function replaceEvery(view: EditorView) {
+  const { state } = view;
+  const query = getSearchQuery(state);
+  if (state.readOnly) return;
+  const changes = matchesOf(state, query)
+    .filter((m) => m.precise)
+    .map((m) => ({ from: m.from, to: m.to, insert: state.toText(replacementFor(query, m)) }));
+  if (!changes.length) return;
+  view.dispatch({
+    changes,
+    effects: EditorView.announce.of(`Replaced ${changes.length} ${changes.length === 1 ? 'match' : 'matches'}.`),
+    userEvent: 'input.replace.all'
+  });
 }
 
 /** Open the bar, looking for the selected text when it is a word or phrase on one line. */
@@ -123,8 +166,7 @@ export function openFind(view: EditorView) {
   const at = view.state.selection.main;
   const text = view.state.sliceDoc(at.from, at.to);
   // A selection that is the match just stepped to says nothing new: the pattern that found it stays.
-  const found = before.valid && matchFrom(view.state, before, at.from);
-  const isMatch = !!found && found.from === at.from && found.to === at.to;
+  const isMatch = matchesOf(view.state, before).some((m) => same(m, at));
   const seed = !at.empty && !isMatch && text.length <= 100 && !text.includes('\n') ? text : null;
   openSearchPanel(view);
   view.dispatch({
@@ -175,7 +217,7 @@ export function FindBar({
     field?.select();
   }, [focus]);
 
-  const matches = useMemo(() => matchesOf(state, query), [state.doc, query]); // eslint-disable-line react-hooks/exhaustive-deps
+  const matches = useMemo(() => matchesOf(state, query, MATCH_CAP + 1), [state.doc, query]); // eslint-disable-line react-hooks/exhaustive-deps
   const { from, to } = state.selection.main;
   const current = matches.findIndex((m) => m.from === from && m.to === to);
   const total = matches.length > MATCH_CAP ? `${MATCH_CAP.toLocaleString('en')}+` : matches.length.toLocaleString('en');
@@ -202,7 +244,7 @@ export function FindBar({
     });
     view.dispatch({ effects: setSearchQuery.of(next) });
     if ('replace' in patch || !next.valid) return;
-    const match = matchFrom(view.state, next, view.state.selection.main.from);
+    const match = matchFrom(matchesOf(view.state, next), view.state.selection.main.from);
     if (match) select(view, match);
   };
   const onFindKey = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -213,7 +255,7 @@ export function FindBar({
   const onReplaceKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter' || isImeComposing(e)) return;
     e.preventDefault();
-    if (query.valid) replaceNext(view);
+    replaceOne(view);
   };
   const keys = (hint: string) => shortcutLabel(hint, api.platform);
   const toggle = (on: boolean, label: string, icon: ReactNode, patch: Partial<Query>) => (
@@ -264,7 +306,7 @@ export function FindBar({
             type="button"
             className="icon-btn sm"
             aria-label="Previous match"
-            disabled={!matches.length}
+            aria-disabled={!matches.length || undefined}
             onClick={() => stepMatch(view, false)}
           >
             <ChevronUp />
@@ -275,7 +317,7 @@ export function FindBar({
             type="button"
             className="icon-btn sm"
             aria-label="Next match"
-            disabled={!matches.length}
+            aria-disabled={!matches.length || undefined}
             onClick={() => stepMatch(view, true)}
           >
             <ChevronDown />
@@ -306,10 +348,11 @@ export function FindBar({
             onChange={(e) => change({ replace: e.target.value })}
             onKeyDown={onReplaceKey}
           />
-          <button type="button" className="btn btn-sm" disabled={cannot} onClick={() => replaceNext(view)}>
+          {/* Kept focusable when unavailable, so focus never falls out of the editor with the last match. */}
+          <button type="button" className="btn btn-sm" aria-disabled={cannot || undefined} onClick={() => replaceOne(view)}>
             Replace
           </button>
-          <button type="button" className="btn btn-sm" disabled={cannot} onClick={() => replaceAll(view)}>
+          <button type="button" className="btn btn-sm" aria-disabled={cannot || undefined} onClick={() => replaceEvery(view)}>
             Replace all
           </button>
         </div>

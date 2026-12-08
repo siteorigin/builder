@@ -38,7 +38,7 @@ import { projectCompletions, type ProjectHints } from './project-completions';
 import { useProjectIndex } from '../lib/project-index';
 import { intelFindings } from '../lib/code-intel';
 import { isImeComposing } from '../lib/ime';
-import { codeReveal, external, positionAt, revealAt, spotPosition, spotsLost, type CodeSpot } from './code-reveal';
+import { codeReveal, external, heldSpots, positionAt, restoreSpots, revealAt, spotPosition, spotsLost, type CodeSpot } from './code-reveal';
 import { FindBar, closeFind, findExtension, openFind, stepMatch, type FindPanel } from './code-search';
 
 /** Severity glyphs for the gutter, drawn as masks so they take the theme's colour: a round mark for an error, a
@@ -475,6 +475,8 @@ export function CodeEditor({
   const marked = useRef<{ doc: DocText | null; key: string; diagnostics: Diagnostic[] }>({ doc: null, key: '', diagnostics: [] });
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
+  // The places a view being rebuilt (the code made read-only) was stepping through, for the one that replaces it.
+  const keptSpots = useRef<ReturnType<typeof heldSpots> | null>(null);
   const lockSlot = useRef(new Compartment());
   const wrapSlot = useRef(new Compartment());
   const armed = useRef(false);
@@ -725,7 +727,7 @@ export function CodeEditor({
         EditorView.domEventHandlers({
           keydown: (e) => {
             // A held Escape is one press: it must not run straight through to closing the dialog.
-            if (e.key === 'Escape' && e.repeat && !readOnly) {
+            if (e.key === 'Escape' && e.repeat) {
               e.preventDefault();
               return true;
             }
@@ -783,6 +785,7 @@ export function CodeEditor({
       ]
     });
     view.current = new EditorView({ state, parent: host.current! });
+    restoreSpots(view.current, keptSpots.current);
     // When the frame shrinks (the problems panel opens, the window gets smaller) a caret that was in view stays in
     // view with its margin of context, wherever focus is: the line being fixed never slides under the strip.
     let lastHeight = host.current!.clientHeight;
@@ -800,6 +803,7 @@ export function CodeEditor({
     return () => {
       retired = true;
       resize.disconnect();
+      if (view.current) keptSpots.current = heldSpots(view.current.state);
       view.current?.destroy();
     };
   }, [readOnly, smart, completing]); // eslint-disable-line react-hooks/exhaustive-deps

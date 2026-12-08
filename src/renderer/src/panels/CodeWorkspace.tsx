@@ -256,12 +256,9 @@ export function CodeWorkspace({
     return null;
   };
 
-  /**
-   * Open `next`, once the open editor has let go of its file (asking about unsaved work first), at `line` if given,
-   * with the other `spots` in it to step through.
-   */
-  const choose = (next: WorkspaceFile, line?: number, spots?: readonly WorkspaceSpot[]) => {
-    const goTo = () => line && setReveal({ file: next, ...jumpTo({ line }, spots) });
+  /** Open `next`, once the open editor has let go of its file (asking about unsaved work first), at `line` if given. */
+  const choose = (next: WorkspaceFile, line?: number) => {
+    const goTo = () => line && setReveal({ file: next, ...jumpTo({ line }) });
     if (sameFile(open, next)) return void goTo();
     const go = () => {
       setOpen(next);
@@ -413,8 +410,10 @@ export function CodeWorkspace({
     setReveal(
       (r) => r && { ...r, index: (r.index + by + r.spots.length) % r.spots.length, at: Math.max(Date.now(), r.at + 1), focus: false }
     );
+  // A removed component's code is only kept to copy, with no places in it to go to.
+  const removed = open?.kind === 'component' && !components?.[open.definitionId];
   const stepper =
-    revealHere && revealHere.spots.length > 1 ? (
+    revealHere && revealHere.spots.length > 1 && !removed ? (
       <div className="cw-spots" role="group" aria-label="Places in this file">
         <Tooltip label="Previous place">
           <button type="button" className="icon-btn sm" aria-label="Previous place" onClick={() => stepSpot(-1)}>

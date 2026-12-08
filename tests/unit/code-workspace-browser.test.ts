@@ -52,6 +52,7 @@ const ENTRY = [
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Fragment, null, h(CodeWorkspace, window.__start ? { start: window.__start, at: window.__at ?? undefined, spots: window.__spots ?? undefined } : {}), h(ConfirmHost, {}))));",
   // A change to the project from elsewhere (an undo, the AI): the component removed.
   // The project taken over by another window: read-only from now on.
+  'window.__modalKind = () => useStore.getState().modal?.kind ?? null;',
   'window.__readOnly = (reason) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason } } })));',
   'window.__remove = (id) => flushSync(() => useStore.setState((s) => { const components = { ...s.snapshot.state.components }; delete components[id]; return { snapshot: { ...s.snapshot, revision: 2, state: { ...s.snapshot.state, components } } }; }));'
 ].join('\n');
@@ -1353,12 +1354,13 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await openText('let item = 1;\nlet Item = 2;\nitems(item);\n');
     await page.keyboard.press(`${mod}+f`);
     const field = bar().getByRole('textbox', { name: 'Find' });
-    await expect.poll(() => field.evaluate((el) => el === document.activeElement)).toBe(true);
+    await expect.poll(() => page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('Find');
     await field.fill('item');
     await expect.poll(count).toBe('1 of 4');
     await page.keyboard.press('Enter');
     await expect.poll(count).toBe('2 of 4');
     await page.keyboard.press('Shift+Enter');
+    await expect.poll(count).toBe('1 of 4');
     await page.keyboard.press('Shift+Enter');
     await expect.poll(count).toBe('4 of 4');
     await bar().getByRole('button', { name: 'Next match' }).click();
@@ -1399,7 +1401,8 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page.keyboard.press(`${mod}+Home`);
     await page.keyboard.press('Tab');
     await expect.poll(code).toBe('\talpha beta\n');
-    expect(await page.getByRole('dialog').count()).toBe(1);
+    // Neither Escape asked the dialog to close.
+    expect(await page.evaluate('window.__modalKind()')).toBe('code-workspace');
   });
 
   it('replaces one match or all of them, as edits Undo takes back (#4630)', async () => {
@@ -1412,12 +1415,38 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await replacement.press('Enter');
     await expect.poll(code).toBe('$1\\n two one two one\n');
     await replacement.fill('1');
+    await bar().getByRole('button', { name: 'Replace', exact: true }).last().click();
+    await expect.poll(code).toBe('$1\\n two 1 two one\n');
     await bar().getByRole('button', { name: 'Replace all' }).click();
     await expect.poll(code).toBe('$1\\n two 1 two 1\n');
+    // With the last match gone, focus stays on the button rather than falling out of the editor.
+    expect(await page.evaluate('document.activeElement?.textContent')).toBe('Replace all');
     await page.locator('.code-chip.unsaved').waitFor();
     await page.locator('.cm-content').click();
     await page.keyboard.press(`${mod}+z`);
-    await expect.poll(code).toBe('$1\\n two one two one\n');
+    await expect.poll(code).toBe('$1\\n two 1 two one\n');
+  });
+
+  it('replaces with a regular expression’s groups, once at each match, however narrow (#4630)', async () => {
+    await openText('foo xfoo\nbar\n');
+    await page.keyboard.press(`${mod}+h`);
+    await bar().getByRole('button', { name: 'Use regular expression' }).click();
+    const field = bar().getByRole('textbox', { name: 'Find' });
+    const replacement = bar().getByRole('textbox', { name: 'Replace with' });
+    // A group that matched nothing puts in nothing, and the lookbehind still sees what comes before.
+    await field.fill('(x)?(?<=[x ]|^)foo');
+    await replacement.fill('$1$$$&');
+    await replacement.press('Enter');
+    await replacement.press('Enter');
+    await expect.poll(code).toBe('$foo x$xfoo\nbar\n');
+    // A match of no width is replaced once on each line, not over and over on the first.
+    await page.locator('.cm-content').click();
+    await page.keyboard.press(`${mod}+Home`);
+    await field.fill('^');
+    await replacement.fill('> ');
+    await replacement.press('Enter');
+    await replacement.press('Enter');
+    await expect.poll(code).toBe('> $foo x$xfoo\n> bar\n');
   });
 
   it('finds but never replaces in code that cannot be edited (#4630)', async () => {
@@ -1433,7 +1462,9 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page.keyboard.press('Escape');
     await bar().waitFor({ state: 'detached' });
     await expect.poll(inCode).toBe(true);
-    expect(await page.getByRole('dialog').count()).toBe(1);
+    await page.keyboard.type('x');
+    expect(await code()).toBe('alpha alpha\n');
+    expect(await page.evaluate('window.__modalKind()')).toBe('code-workspace');
   });
 
   const USES = {
@@ -1457,7 +1488,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await expect.poll(caretLine).toBe('Ln 40, Col 1');
     await expect.poll(() => page.locator('.cm-line.cm-flash').textContent()).toBe('// line 40');
     // The band shows over the current line's own.
-    const banded = () => page.locator('.cm-line.cm-flash').evaluate((l) => getComputedStyle(l).boxShadow);
+    const banded = () => page.evaluate('getComputedStyle(document.querySelector(".cm-line.cm-flash")).boxShadow');
     expect(await banded()).toContain('inset');
     await page.locator('.cm-line.cm-flash').waitFor({ state: 'detached' });
     // A line added above moves the places after it down.
@@ -1508,19 +1539,33 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page.locator('.cw-spots').waitFor({ state: 'detached' });
   });
 
-  it('steps through a file’s problems once one is opened from the checks (#4630)', async () => {
-    await open({ files: { 'src/lib/Card.svelte': { text: '<p>a</p>\n<p>b</p>\n<p>c</p>\n', hash: 'h-card' } } });
-    await page.getByRole('button', { name: 'Checks' }).click();
-    await page.getByRole('button', { name: 'Check Svelte files' }).click();
-    await page.waitForFunction(`window.__calls.some((c) => c[0] === 'run' && c[1] === 'svelte')`);
-    await page.evaluate(
-      `window.__emit('project-check:update', { runId: 'r1', task: 'svelte', opening: 'w1', status: 'failed', lines: [], problems: [{ file: 'src/lib/Card.svelte', line: 3, message: 'Second' }, { file: 'src/lib/Card.svelte', line: 1, message: 'First' }], summary: '1 of 9 Svelte files did not compile.', startedAt: 1, endedAt: 2 })`
-    );
-    await page.getByRole('button', { name: /Second/ }).click();
-    await expect.poll(spotsCount).toBe('2 of 2');
-    await expect.poll(caretLine).toBe('Ln 3, Col 1');
+  it('keeps the places through a broken line, a revert and a read-only rebuild, and drops them on its Undo (#4630)', async () => {
+    await open(USES);
+    await expect.poll(caretLine).toBe('Ln 40, Col 1');
+    const next = page.getByRole('button', { name: 'Next place' });
+    // A line broken right at the place takes it along.
+    await page.keyboard.press('Enter');
+    await next.click();
+    await expect.poll(caretLine).toBe('Ln 81, Col 1');
+    await page.getByRole('button', { name: 'Previous place' }).click();
+    await expect.poll(caretLine).toBe('Ln 41, Col 1');
+    await expect.poll(() => page.locator('.cm-line.cm-flash').textContent()).toBe('// line 40');
+    // Reverted, the text is the one the places were read in.
+    await page.getByRole('button', { name: 'Revert' }).click();
+    await page.getByRole('button', { name: 'Revert changes' }).click();
+    await next.click();
+    await expect.poll(caretLine).toBe('Ln 80, Col 1');
+    // Undo of the revert rewrites the whole text again: the places are not known in it.
+    await page.locator('.cm-content').click();
+    await page.keyboard.press(`${mod}+z`);
+    await page.locator('.cw-spots').waitFor({ state: 'detached' });
+    await open(USES);
+    await expect.poll(caretLine).toBe('Ln 40, Col 1');
+    await page.keyboard.press('Enter');
+    await page.evaluate("window.__readOnly('Open in another window.')");
+    await page.locator('.code-frame.readonly').waitFor();
     await page.getByRole('button', { name: 'Next place' }).click();
-    await expect.poll(caretLine).toBe('Ln 1, Col 1');
+    await expect.poll(caretLine).toBe('Ln 81, Col 1');
   });
 
   it('adds a package the code imports and the project lacks from the problem, keeping the code open (#4633)', async () => {
