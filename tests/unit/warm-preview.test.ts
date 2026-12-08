@@ -100,6 +100,7 @@ vi.mock('../../src/main/runtime/manager', async (importOriginal) => {
 
 const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
+const { KeptScan } = await import('../../src/main/project/session-lock');
 const { createStarterState } = await import('@catalogue/starters');
 const { sha } = await import('../../src/main/project/fsutil');
 const { earlyTakeable, warmForOpen } = await import('../../src/main/runtime/warm-preview');
@@ -340,6 +341,87 @@ describe('pointing at a recent project on Welcome', () => {
     expect(running()).toHaveLength(0);
     expect(existsSync(lockPath(dir))).toBe(false);
     expect(c.isWarm).toBe(false);
+  });
+
+  describe('the texts its format scan read (#4400)', () => {
+    /** Every scan a warm start makes, made to keep what it reads from files changed before it (settleMs 0). */
+    function keptScans(): InstanceType<typeof KeptScan>[] {
+      const scans: InstanceType<typeof KeptScan>[] = [];
+      const real = ProjectSession.previewBeforeOpen.bind(ProjectSession);
+      vi.spyOn(ProjectSession, 'previewBeforeOpen').mockImplementation(async (d: string, keep?: InstanceType<typeof KeptScan>) => {
+        if (keep) {
+          keep.settleMs = 0;
+          scans.push(keep);
+        }
+        return real(d, keep);
+      });
+      return scans;
+    }
+
+    it('are handed to the open that takes it over, once, and none are held after', async () => {
+      const c = controller();
+      const dir = await recentProject(c, 'scan-taken');
+      await new Promise((r) => setTimeout(r, 20));
+      const scans = keptScans();
+      const opened: Array<Map<string, unknown> | null | undefined> = [];
+      const open = ProjectSession.open.bind(ProjectSession);
+      vi.spyOn(ProjectSession, 'open').mockImplementation((d, id, opts) => {
+        opened.push(opts?.scanned);
+        return open(d, id, opts);
+      });
+      c.warm(dir);
+      await until(() => forkedIn(dir).length === 2, 'the warm start to fork');
+      expect(scans).toHaveLength(1);
+      expect(scans[0].size).toBeGreaterThan(4);
+      expect((await c.open(dir)).ok).toBe(true);
+      // The open had its scan's texts, every page among them.
+      expect(opened).toHaveLength(1);
+      const handed = opened[0]!;
+      expect([...handed.keys()].some((rel) => rel.startsWith('siteorigin/pages/'))).toBe(true);
+      expect(scans[0].size).toBe(0);
+      expect(scans[0].take()).toBeNull();
+    });
+
+    it('are let go when the pointer leaves, another card replaces it, or it ends any other way', async () => {
+      const c = controller();
+      const a = await recentProject(c, 'scan-left');
+      const b = await recentProject(c, 'scan-next');
+      await new Promise((r) => setTimeout(r, 20));
+      const scans = keptScans();
+      c.warm(a);
+      await until(() => forkedIn(a).length === 2, 'the warm start of a');
+      expect(scans[0].size).toBeGreaterThan(0);
+      // Another card: the first one's texts go at once.
+      c.warm(b);
+      expect(scans[0].size).toBe(0);
+      await until(() => forkedIn(b).length === 2, 'the warm start of b');
+      expect(scans[1].size).toBeGreaterThan(0);
+      // The pointer leaves the cards (Welcome's LEAVE_MS): nothing is held.
+      c.warm(null);
+      expect(scans[1].size).toBe(0);
+      await until(() => !c.isWarm, 'the warm start to end');
+      // Its lock taken by another app.
+      c.warm(a);
+      await until(() => forkedIn(a).length === 3, 'the warm start of a again');
+      expect(scans[2].size).toBeGreaterThan(0);
+      partOf<{ warmed: { lease: InstanceType<typeof ProjectSession> } | null }>(c, 'lifecycle').warmed!.lease.emit('lock-lost');
+      expect(scans[2].size).toBe(0);
+      await until(() => !c.isWarm, 'the warm start to end');
+    });
+
+    it('are let go when another project is opened', async () => {
+      const c = controller();
+      const a = await recentProject(c, 'scan-pointed');
+      const b = await recentProject(c, 'scan-clicked');
+      await new Promise((r) => setTimeout(r, 20));
+      const scans = keptScans();
+      c.warm(a);
+      await until(() => forkedIn(a).length === 2, 'the warm start to fork');
+      expect(scans[0].size).toBeGreaterThan(0);
+      expect((await c.open(b)).ok).toBe(true);
+      expect(scans[0].size).toBe(0);
+      expect(scans[0].take()).toBeNull();
+    });
   });
 
   it('stops when the window closes, and starts nothing while there is none', async () => {
