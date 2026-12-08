@@ -254,7 +254,10 @@ export function editorWideKey(k: { key: string; meta: boolean; ctrl: boolean; sh
 
 function isTyping(e: KeyboardEvent) {
   const t = e.target as HTMLElement | null;
-  return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+  // An option of an open list (a customizable select's) has focus while the list is open: its keys are the list's.
+  return (
+    !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.tagName === 'OPTION' || t.isContentEditable)
+  );
 }
 
 const textSelected = () => {

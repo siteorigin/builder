@@ -10,8 +10,10 @@ import { pickGate, sendHeldPicks } from '../../src/renderer/src/lib/pick-gate';
 import { MEDIA_QUERIES } from '@shared/styles';
 import {
   endPick,
+  endPointedPick,
   handOverShown,
   pickRef,
+  pointPick,
   previewPick,
   savePick,
   setStylePreviewSink,
@@ -733,6 +735,69 @@ describe('style preview: handed to its save', () => {
     refuse();
     expect(previewPick('a', on(ref), '(min-width: 1024px)')).toBeNull();
     expect(previewPick('a', on(null), '(min-width: 1024px)')).toBeNull();
+    setStylePreviewSink(null);
+  });
+});
+
+describe('style preview: an option pointed at before it is chosen (#4594)', () => {
+  const media = MEDIA_QUERIES.desktop;
+  function sink() {
+    const calls: unknown[][] = [];
+    setStylePreviewSink({
+      show: (...a) => (calls.push(['show', ...a]), true),
+      handoff: (...a) => void calls.push(['handoff', ...a]),
+      clear: (...a) => void calls.push(['clear', ...a])
+    });
+    return calls;
+  }
+
+  it('shows under its own id, as pointed, without keeping the control’s own save waiting, and comes off by its number', () => {
+    const { state, owner, hero } = heroPage();
+    const calls = sink();
+    pointPick('x', pick(state, owner, hero.id));
+    expect(calls).toHaveLength(1);
+    const [, id, n, shown, at, pointed] = calls[0];
+    expect([id, at, pointed]).toEqual(['point:x', media, true]);
+    expect(shown).toEqual(stylePreview(pick(state, owner, hero.id)));
+    // The choice of the same option shows as its own pick at once: nothing waits on the one pointed at.
+    expect(previewPick('x', stylePreview(pick(state, owner, hero.id)), media)).not.toBeNull();
+    endPick('x');
+    endPointedPick();
+    expect(calls.at(-1)).toEqual(['clear', 'point:x', n]);
+    endPointedPick();
+    expect(calls.filter((c) => c[0] === 'clear')).toHaveLength(2);
+    setStylePreviewSink(null);
+  });
+
+  it('replaces another control’s option, and shows nothing where choosing it could not show either', async () => {
+    const { state, owner, hero } = heroPage();
+    const calls = sink();
+    pointPick('x', pick(state, owner, hero.id));
+    const [, , first] = calls[0];
+    pointPick('y', pick(state, owner, hero.id, { value: { token: 'color.brand' } }));
+    expect(calls[1]).toEqual(['clear', 'point:x', first]);
+    endPointedPick();
+    // Another control's pick of the same CSS, on its way to its save: a choice here would wait, so nothing is pointed.
+    const saved = previewPick('other', stylePreview(pick(state, owner, hero.id, { value: { token: 'color.brand' } })), media)!;
+    const before = calls.length;
+    pointPick('x', pick(state, owner, hero.id));
+    expect(calls.length).toBe(before);
+    saved({ ok: true, revision: 2 });
+    await new Promise((r) => setTimeout(r));
+    pointPick('x', pick(state, owner, hero.id));
+    expect(calls.at(-1)?.[1]).toBe('point:x');
+    endPointedPick();
+    setStylePreviewSink(null);
+  });
+
+  it('tells the next canvas to take off an option let go while there was none', () => {
+    const { state, owner, hero } = heroPage();
+    sink();
+    pointPick('x', pick(state, owner, hero.id));
+    setStylePreviewSink(null);
+    endPointedPick();
+    const calls = sink();
+    expect(calls).toEqual([['clear', 'point:x', expect.any(Number)]]);
     setStylePreviewSink(null);
   });
 });

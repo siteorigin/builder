@@ -37,6 +37,7 @@ import {
   inGroupAt,
   placementNoun,
   presetsAt,
+  pointStyle,
   previewStyle,
   resetWords,
   savedWithPreview,
@@ -477,6 +478,7 @@ export function CodePartInspector({
                   )
                 }
                 onPreview={previewStyle({ owner, nodeId: inst.id, partId }, scope)}
+                onPoint={pointStyle({ owner, nodeId: inst.id, partId }, scope)}
                 onReset={(sc, states) =>
                   void applyOps(
                     styleResets({ type: 'node.resetStyles', owner, nodeId: inst.id, partId }, sc, states),

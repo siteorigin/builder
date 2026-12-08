@@ -173,6 +173,7 @@ import {
   inGroupAt,
   placementNoun,
   presetsAt,
+  pointStyle,
   previewStyle,
   renderedCode,
   resetWords,
@@ -464,6 +465,7 @@ export function InstanceInspector({
   // A style shows on the canvas the moment it is chosen, before its save (lib/style-preview).
   const onShownStyle = (partId: string) => savedWithPreview({ owner, nodeId: node.id, partId }, scope, onStyle(partId));
   const previewPartStyle = (partId: string) => previewStyle({ owner, nodeId: node.id, partId }, scope);
+  const pointPartStyle = (partId: string) => pointStyle({ owner, nodeId: node.id, partId }, scope);
   // A component whose whole design is one image (made from a cropped page image) chooses its focus here.
   const rootNodeId = rootPart?.nodeId ?? def.tree?.rootIds[0];
   const rootNode = rootNodeId ? def.tree?.nodes[rootNodeId] : undefined;
@@ -1354,6 +1356,7 @@ export function InstanceInspector({
             onSet={onShownStyle('root')}
             onSetMany={onStyles('root')}
             onPreview={previewPartStyle('root')}
+            onPoint={pointPartStyle('root')}
             onReset={(sc, states) =>
               void applyOps(
                 styleResets({ type: 'node.resetStyles', owner, nodeId: node.id, partId: 'root' }, sc, states),
@@ -1430,6 +1433,7 @@ export function InstanceInspector({
             onSet={onShownStyle(styledPart)}
             onSetMany={onStyles(styledPart)}
             onPreview={previewPartStyle(styledPart)}
+            onPoint={pointPartStyle(styledPart)}
             onReset={(sc, states) =>
               void applyOps(
                 styleResets({ type: 'node.resetStyles', owner, nodeId: node.id, partId: styledPart }, sc, states),

@@ -42,6 +42,7 @@ import {
   parentOf,
   placementNoun,
   presetsAt,
+  pointStyle,
   previewStyle,
   renderedCode,
   resetWords,
@@ -856,6 +857,7 @@ export function PartInspector({
                   )
                 }
                 onPreview={previewStyle({ owner: instOwner, nodeId: instNodeId, partId }, scope)}
+                onPoint={pointStyle({ owner: instOwner, nodeId: instNodeId, partId }, scope)}
                 onReset={(sc, states) =>
                   void applyOps(
                     styleResets({ type: 'node.resetStyles', owner: instOwner, nodeId: instNodeId, partId }, sc, states),

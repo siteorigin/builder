@@ -63,7 +63,7 @@ import { ColorPick, opacityWords } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { OPEN_SECTION_EVENT } from '../lib/open-section';
 import { Disclosure, DisclosureMark, DraftInput, Facts, Field, InfoTip, Segmented, Tabs, openSection } from '../components/ui';
-import { Tooltip } from '../components/Tooltip';
+import { onEditorEscape, Tooltip } from '../components/Tooltip';
 import { SHOW_COLORS_EVENT, type ShowColors } from '../lib/open-destination';
 import { measuringScheme } from '@shared/measuring-frame';
 import { useDeviceDark } from '../lib/appearance';
@@ -84,6 +84,7 @@ import { evaluatePairs, type ContrastPair, type ForegroundSuggestion } from '@sh
 import './SiteStyles.css';
 import { perfTimed } from '../lib/perf';
 import { endTypedPreviews, previewTokens, sendTokens, showTyped, tokenPreviewId } from '../lib/token-preview';
+import { VariationPointer, type VariationContext } from '../lib/variation-preview';
 import type { Op } from '@shared/ops';
 
 /**
@@ -814,6 +815,8 @@ function LookSwatch({ look }: { look: SiteLook }) {
  * look first. Applying one sets the tokens it gives as the site's own values (one step, undoable); the rest of the
  * site's changes are kept. The one whose values the site has now is marked as Font pairings mark theirs (#4064): a ring,
  * a check and `aria-pressed`. The one the site's styles start from, once a style it sets has changed, says so instead.
+ * Pointing at a tile, or moving to it with the keys, shows its look on the canvas before anything is chosen; leaving it
+ * or Escape takes it off, and the look chosen stays on the canvas until its save shows (lib/variation-preview, #4594).
  */
 function StyleVariations({
   theme,
@@ -831,9 +834,33 @@ function StyleVariations({
   disabled: boolean;
 }) {
   const variations = theme.styleVariations ?? [];
+  // One for the theme shown: its tiles' looks, worked out against the project as it is when each is pointed at.
+  const pointer = useMemo(() => {
+    const context = (): VariationContext => {
+      const s = getState();
+      return { state: s.snapshot?.state ?? null, pack: theme, quiet: !!(s.snapshot?.aiBusy || s.snapshot?.readOnly) };
+    };
+    return new VariationPointer(context);
+  }, [theme]);
+  // The tiles going (the panel closing, another theme) take what was pointed at off the canvas.
+  useEffect(() => () => pointer.close(), [pointer]);
+  // Escape puts the page back wherever focus is (a tooltip open over the tile or not). The key is taken only from the
+  // tiles, the page or nowhere in particular: a dialog or menu holding focus still closes on it too.
+  const group = useRef<HTMLDivElement>(null);
+  useEffect(
+    () =>
+      onEditorEscape(() => {
+        const at = document.activeElement;
+        return pointer.escape() && (!at || at === document.body || at instanceof HTMLIFrameElement || !!group.current?.contains(at));
+      }),
+    [pointer]
+  );
+  // The assistant starting work (or the project turning read-only) takes the look pointed at off; it shows again after.
+  const quiet = useStore((s) => !!(s.snapshot?.aiBusy || s.snapshot?.readOnly));
+  useEffect(() => pointer.refresh(), [pointer, quiet]);
   if (!variations.length) return null;
   const apply = async (id: string | null, name: string) => {
-    const r = await commitOps([{ type: 'theme.applyVariation', variationId: id }], `Use the ${name} style`);
+    const r = await pointer.choose(id ?? '', () => commitOps([{ type: 'theme.applyVariation', variationId: id }], `Use the ${name} style`));
     if (r?.ok) {
       say(`${name} applied. You can undo this.`);
       toast(`${name} applied.`, 'info', undoAction(r));
@@ -850,7 +877,7 @@ function StyleVariations({
     ...variations
   ];
   return (
-    <div className="ss-variations" role="group" aria-label="Style variations">
+    <div ref={group} className="ss-variations" role="group" aria-label="Style variations">
       <div className="ss-eyebrow">Style variations</div>
       <div className="ss-variation-list">
         {looks.map((v) => (
@@ -866,6 +893,7 @@ function StyleVariations({
             current={inUse === v.id && startsFrom === v.id}
             disabled={disabled}
             onApply={() => void apply(v.id || null, v.name)}
+            onPoint={(on, by) => (by === 'pointer' ? pointer.pointerOn(v.id, on) : pointer.focusOn(v.id, on))}
           />
         ))}
       </div>
@@ -883,7 +911,8 @@ function VariationTile({
   modified,
   current,
   disabled,
-  onApply
+  onApply,
+  onPoint
 }: {
   theme: ThemePack;
   name: string;
@@ -896,6 +925,8 @@ function VariationTile({
   current: boolean;
   disabled: boolean;
   onApply: () => void;
+  /** The pointer, or the keys' focus, moved onto the tile (true) or off it: its look shows on the canvas while it is on. */
+  onPoint: (on: boolean, by: 'pointer' | 'keys') => void;
 }) {
   const shot = usePackPreview(preview ? theme.id : undefined, preview);
   const state = modified
@@ -912,6 +943,11 @@ function VariationTile({
         aria-pressed={selected}
         disabled={disabled}
         onClick={current ? undefined : onApply}
+        onPointerEnter={(e) => e.pointerType !== 'touch' && !disabled && onPoint(true, 'pointer')}
+        onPointerLeave={(e) => e.pointerType !== 'touch' && onPoint(false, 'pointer')}
+        // Only focus the keys moved here: a press focuses the tile under the pointer, which already shows it.
+        onFocus={(e) => !disabled && e.currentTarget.matches(':focus-visible') && onPoint(true, 'keys')}
+        onBlur={() => onPoint(false, 'keys')}
       >
         {shot ? (
           <img src={shot} alt="" draggable={false} />

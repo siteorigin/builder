@@ -96,6 +96,8 @@ const OVERRIDE_CLASS = /^so-o-/;
 const STYLE_HANDOFF_MS = 1000;
 /** How long a pick shows at most, its save not handed over (a save that never answers). */
 const STYLE_SHOW_MS = 15000;
+/** How long an option pointed at in the editor shows at most (#4594): the editor takes it off long before, unless it lost track. */
+const STYLE_POINTED_MS = 60000;
 const STYLE_MARK = 'data-so-sp';
 /** The site's stylesheet, where the saved rule of every pick lives (the generator's src/lib/siteorigin/styles/site.css). */
 const SITE_SHEET = 'style[data-vite-dev-id*="siteorigin/styles/site.css"], link[rel="stylesheet"][href*="siteorigin/styles/site.css"]';
@@ -246,7 +248,8 @@ function showStyle(id, seq, m) {
     el,
     until: null,
     landed: false,
-    deadline: Date.now() + STYLE_SHOW_MS,
+    // An option pointed at in the editor (#4594) shows for as long as it is: the editor takes it off.
+    deadline: Date.now() + (m.pointed === true ? STYLE_POINTED_MS : STYLE_SHOW_MS),
     raf: 0
   };
   el.textContent = styleRule(p);
@@ -389,10 +392,31 @@ export function stylePreviewMessage(p) {
   const seq = Number(p.seq);
   if (!id || !Number.isSafeInteger(seq)) return;
   if (p.clear) {
-    if (stylesShown.get(id)?.seq === seq) clearStyle(id);
+    if (stylesShown.get(id)?.seq === seq) letGo(id);
   } else if (p.handoff !== undefined) handoffStyle(id, seq, p.handoff);
   // A pick for the page the editor knew the frame to show: one for a page since left shows nothing here.
   else if (!leftBehind(p)) showStyle(id, seq, p);
+}
+/**
+ * Take a pick off as the editor asks (an option no longer pointed at, a save refused), in one step: the transitions of
+ * its elements and of everything inside them (which inherits what the pick showed) held while the page takes its own
+ * value back, so nothing eases back from it. Nothing else on the page is touched: a slide elsewhere goes on.
+ */
+const holdWithin = (p) =>
+  [`${markOf(p)}`, `${markOf(p)} *`]
+    .flatMap((at) => ['', '::before', '::after'].map((pseudo) => `${at}:not(#so-sp-hold):not(#so-sp-hold):not(#so-sp-hold)${pseudo}`))
+    .join(', ');
+function letGo(id) {
+  const p = stylesShown.get(id);
+  if (!p) return;
+  const hold = document.createElement('style');
+  hold.textContent = `${holdWithin(p)} { transition: none !important; }`;
+  document.head.appendChild(hold);
+  p.el.remove();
+  // The page's styles worked out without the pick while the hold is on.
+  void document.documentElement.offsetWidth;
+  clearStyle(id);
+  hold.remove();
 }
 function handoffStyle(id, seq, until) {
   const p = stylesShown.get(id);

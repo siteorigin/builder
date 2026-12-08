@@ -162,6 +162,32 @@ describe.skipIf(!browserInstalled)('the page’s side of a site style shown befo
     expect(await css('b', 'color')).toBe(GREEN);
   });
 
+  it('takes an earlier style variation chosen along when a later choice’s save settles (#4594)', async () => {
+    await show('variation:chosen:1', 1, DARK([['--so-color-brand', RED]]));
+    await send('tokenPreview', { id: 'variation:chosen:1', seq: 1, handoff: revision + 1 });
+    await show('variation:chosen:2', 2, DARK([['--so-color-brand', GREEN]]));
+    await send('tokenPreview', { id: 'variation:chosen:2', seq: 2, handoff: revision + 2 });
+    await send('revision', { revision: revision + 2 });
+    await saved(SAVED(BLUE, GREEN));
+    await settle();
+    expect(await shown()).toBe(0);
+    await inFrame(`doc.documentElement.setAttribute('data-so-theme', 'dark');`);
+    expect(await css('b', 'color')).toBe(GREEN);
+  });
+
+  it('hands a later style variation chosen over on the palette the page shows, past an earlier choice the page never got (#4594)', async () => {
+    await show('variation:chosen:1', 1, [ROOT([['--so-color-brand', RED]])]);
+    await send('tokenPreview', { id: 'variation:chosen:1', seq: 1, handoff: revision + 1 });
+    await show('variation:chosen:2', 2, [ROOT([['--so-color-brand', GREEN]])]);
+    await send('tokenPreview', { id: 'variation:chosen:2', seq: 2, handoff: revision + 2 });
+    // Only the later save's stylesheet arrives.
+    await saved(SAVED(GREEN));
+    await send('revision', { revision: revision + 2 });
+    await settle();
+    expect(await shown()).toBe(0);
+    expect(await css('b', 'color')).toBe(GREEN);
+  });
+
   it('checks the save against the saved token stylesheet alone, not another sheet saying the same', async () => {
     await show('d', 1, DARK([['--so-color-brand', GREEN]]));
     await inFrame(
@@ -324,6 +350,25 @@ describe.skipIf(!browserInstalled)('the page’s side of a site style shown befo
     ];
     for (const [i, rules] of rejected.entries()) {
       await show(`x${i}`, 1, rules);
+      expect(await shown(), `change ${i}`).toBe(0);
+    }
+  });
+
+  it('shows a font stack for a font style alone, as a style variation’s font writes one (#4594)', async () => {
+    const stack = "'Lora Variable', 'Lora', Georgia, -apple-system, serif";
+    await send('tokenPreview', { id: 'v', seq: 1, rules: [ROOT([['--so-font-display', stack]])], pointed: true });
+    expect(await shown()).toBe(1);
+    expect(await inFrame<string>(`return getComputedStyle(doc.documentElement).getPropertyValue('--so-font-display');`)).toBe(stack);
+    await send('tokenPreview', { id: 'v', seq: 1, clear: true });
+    expect(await shown()).toBe(0);
+    const rejected: unknown[][] = [
+      [ROOT([['--so-color-brand', "'Lora'"]])],
+      [ROOT([['--so-font-display', "'Lo'ra'"]])],
+      [ROOT([['--so-font-display', "'Lora'; color: red"]])],
+      [ROOT([['--so-text-h1-size', "'Lora'"]])]
+    ];
+    for (const [i, rules] of rejected.entries()) {
+      await show(`f${i}`, 1, rules);
       expect(await shown(), `change ${i}`).toBe(0);
     }
   });

@@ -2,7 +2,7 @@ import './StyleControls.css';
 import { FontSettingsField, textFontStack, textStyleMetrics } from './FontSettingsControl';
 import { describeFilter } from '@shared/filters';
 import { describeClipPath } from '@shared/clip-path';
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -569,6 +569,7 @@ export function StyleControls({
   properties,
   onNewProperty,
   onPreview,
+  onPoint,
   hoverPresets,
   start,
   spacingHints,
@@ -595,6 +596,11 @@ export function StyleControls({
    */
   /** Null takes the control's pick off the canvas. */
   onPreview?: (prop: string, value: StyleValue | null) => void;
+  /**
+   * An option pointed at, or moved to with the keys, in a style's list (a preset, a site style) before it is chosen, so
+   * the canvas may show it; null when none is (the list closed, or the pointer left the option). Never saved.
+   */
+  onPoint?: (prop: string, value: StyleValue | null) => void;
   /**
    * Clears this element's changes: at one size when a size is given, otherwise at every size. With `states`, only the
    * changes for those interactive states (at that size, or at every size), in one step.
@@ -1353,6 +1359,7 @@ export function StyleControls({
               describedBy={lines.length ? sourceId : undefined}
               onSet={(v, rev) => onSet(p.id, v, rev, state ?? undefined)}
               onPreview={onPreview && !state ? (v) => onPreview(p.id, v) : undefined}
+              onPoint={onPoint && !state ? (v) => onPoint(p.id, v) : undefined}
               changed={changed}
             />
           )}
@@ -1763,6 +1770,7 @@ function Control({
   describedBy,
   onSet,
   onPreview,
+  onPoint,
   changed
 }: {
   def: StylePropDef;
@@ -1789,6 +1797,8 @@ function Control({
   onSet: (v: StyleValue | null, expectedRevision?: number) => unknown;
   /** A colour picked, before its save is sent (see StyleControls). */
   onPreview?: (v: StyleValue) => void;
+  /** An option of the list pointed at before it is chosen, null when none is (see StyleControls). */
+  onPoint?: (v: StyleValue | null) => void;
   /** False for a value the element started with (#4172): it shows in effect, untinted, as no change. */
   changed?: boolean;
 }) {
@@ -1812,6 +1822,55 @@ function Control({
   const drafting = draftingAt === here;
   // Gone for good once left: coming back to the same size, state and value never opens it again.
   useEffect(() => setDraftingAt((at) => (at === here ? at : null)), [here]);
+  // The option of the list pointed at, shown on the canvas (see onPoint): the control going, or moving to another size,
+  // state or value, takes it off.
+  const pointedAt = useRef<string | null>(null);
+  const onPointRef = useRef(onPoint);
+  onPointRef.current = onPoint;
+  useEffect(
+    () => () => {
+      if (pointedAt.current !== null) onPointRef.current?.(null);
+      pointedAt.current = null;
+    },
+    [here]
+  );
+  /**
+   * A list's options pointed at (see onPoint): a customizable select's open list is on the page, so the option the
+   * pointer is on, or the keys moved to, is told as it changes; the list closing hands focus back to the select, which
+   * takes it off. `sets` says what an option sets (undefined: nothing shows early). `end` takes it off once a choice is
+   * saved, so the save's own pick shows before the option pointed at goes.
+   */
+  /** A site colour pointed at in the picker's copy list (a literal colour, as copying it saves), or null for none. */
+  const pointCopy = (v: string | null) => {
+    const key = v === null ? null : `copy:${v}`;
+    if (key === pointedAt.current) return;
+    pointedAt.current = key;
+    onPointRef.current?.(v);
+  };
+  const pointing = (sets: (v: string) => StyleValue | undefined) => {
+    const point = (v: string | null) => {
+      const to = v === null ? undefined : sets(v);
+      const key = to === undefined ? null : (v as string);
+      if (key === pointedAt.current) return;
+      pointedAt.current = key;
+      onPointRef.current?.(to ?? null);
+    };
+    const at = (list: HTMLSelectElement, el: EventTarget) => {
+      if (el instanceof HTMLOptionElement && list.matches(':open')) point(el.disabled ? null : el.value);
+    };
+    return {
+      end: () => point(null),
+      events: {
+        onPointerOver: (e: PointerEvent<HTMLSelectElement>) => at(e.currentTarget, e.target),
+        onPointerOut: (e: PointerEvent<HTMLSelectElement>) => {
+          const to = e.relatedTarget;
+          if (e.target instanceof HTMLOptionElement && !(to instanceof HTMLOptionElement && e.currentTarget.contains(to))) point(null);
+        },
+        onFocus: (e: FocusEvent<HTMLSelectElement>) => (e.target === e.currentTarget ? point(null) : at(e.currentTarget, e.target)),
+        onBlur: (e: FocusEvent<HTMLSelectElement>) => !e.currentTarget.contains(e.relatedTarget as Node | null) && point(null)
+      }
+    };
+  };
   const setDrafting = (on: boolean) => setDraftingAt(on ? here : null);
   const tokOpts = tokenOptions(tokens, def.tokenGroup, def.containerTokens, def.menuHides);
   const set = value !== undefined;
@@ -1909,11 +1968,17 @@ function Control({
       />
     );
   if (def.kind === 'enum' || def.kind === 'focus') {
+    // Its presets, pointed at, show before one is chosen.
+    const presets = pointing((v) => (def.options!.some((o) => o.value === v) ? v : undefined));
     return (
       <select
-        className={`select sm grow style-select${state}`}
+        className={`select sm grow style-select style-pick${state}`}
         value={set ? String(value) : ''}
-        onChange={(e) => onSet(e.target.value === '' ? null : e.target.value)}
+        onChange={(e) => {
+          onSet(e.target.value === '' ? null : e.target.value);
+          presets.end();
+        }}
+        {...presets.events}
         aria-label={label}
         aria-describedby={describedBy}
       >
@@ -2088,6 +2153,19 @@ function Control({
     }
     onSet({ token: strength!.token, alpha: Math.round(n * 10) / 1000 });
   };
+  /**
+   * What an option of the list sets: a preset, or a site style (another site color keeps the strength the link in effect
+   * paints at). Undefined for the rest (not changed here, a property, a custom value), which show nothing early.
+   */
+  const listed = (v: string): StyleValue | undefined =>
+    v.startsWith('token:')
+      ? isToken(current) && partStrength(current) && def.kind === 'color' && !bound
+        ? { token: v.slice(6), alpha: current.alpha }
+        : { token: v.slice(6) }
+      : v && v !== 'custom' && v !== 'newprop' && !v.startsWith('prop:') && def.options?.some((o) => o.value === v)
+        ? v
+        : undefined;
+  const options = pointing(listed);
   // The field that takes the custom value as it is written.
   const customField = (save: (v: StyleValue | null) => unknown, autoFocus: boolean) => (
     <CustomValueInput
@@ -2115,12 +2193,13 @@ function Control({
           )}
           <select
             ref={picker}
-            className={`select sm grow style-select${drafting && !literal ? ' is-drafting' : state}`}
+            className={`select sm grow style-select style-pick${drafting && !literal ? ' is-drafting' : state}`}
             value={selectValue}
             aria-label={label}
             aria-describedby={[describedBy, lead ? linkId : undefined].filter(Boolean).join(' ') || undefined}
             onKeyDown={(e) => {
-              if (e.key === 'Escape' && drafting && !literal) {
+              // An open list's Escape is its own: it closes the list.
+              if (e.key === 'Escape' && drafting && !literal && !e.currentTarget.matches(':open')) {
                 e.preventDefault();
                 setDrafting(false);
               }
@@ -2130,18 +2209,15 @@ function Control({
               setDrafting(false);
               if (v === '') onSet(null);
               else if (v === 'custom') setDrafting(true);
-              // Another site color keeps the strength the link in effect paints at.
-              else if (v.startsWith('token:'))
-                onSet(
-                  isToken(current) && partStrength(current) && def.kind === 'color' && !bound
-                    ? { token: v.slice(6), alpha: current.alpha }
-                    : { token: v.slice(6) }
-                );
+              else if (v.startsWith('token:')) onSet(listed(v)!);
               else if (v.startsWith('prop:')) onSet({ $prop: v.slice(5) });
               else if (v === 'newprop') {
                 if (carried) onNewProperty?.(value);
               } else onSet(v);
+              // The choice shows as its own pick now (its save's), so the option pointed at comes off with nothing between.
+              options.end();
             }}
+            {...options.events}
           >
             {ghost}
             {def.options?.map((o) => (
@@ -2235,6 +2311,7 @@ function Control({
               value={literal ? String(value) : colorText}
               onPick={onSet}
               onPreview={onPreview}
+              onPresetPoint={onPoint ? pointCopy : undefined}
               presets={tokOpts
                 .filter((t) => t.group === 'color')
                 .map((t) => ({ id: t.id, label: t.label, value: linkedColor(tokens, { token: t.id }) }))}

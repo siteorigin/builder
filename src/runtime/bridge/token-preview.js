@@ -32,6 +32,20 @@ const TOKEN_VALUE = /^[a-zA-Z0-9\s#%.,()+\-*/_]+$/;
 /** A text style's OpenType features and variable axes (#4527), as shared/font-features writes them. */
 const FONT_SETTINGS_VALUE = /^(normal|"[A-Za-z0-9]{4}" -?\d+(\.\d+)?(, "[A-Za-z0-9]{4}" -?\d+(\.\d+)?)*)$/;
 const FONT_SETTINGS_NAME = /^--so-text-[a-zA-Z0-9-]+-(features|variations)$/;
+/**
+ * A font stack, as a font style or a text style's family writes one (a theme style variation's font, #4594): a var() of
+ * a site style, or families comma separated, each quoted (letters of any script, digits, spaces, dots, dashes and
+ * underscores) or a bare name. Read one family at a time, in one pass. Only for those properties: quotes are refused
+ * everywhere else.
+ */
+const FONT_FAMILY = /^('[\p{L}\p{N} ._-]+'|"[\p{L}\p{N} ._-]+"|-?[A-Za-z][A-Za-z0-9-]*( [A-Za-z][A-Za-z0-9-]*)*)$/u;
+const FONT_VAR = /^var\(--so-[a-zA-Z0-9-]+\)$/;
+function fontStack(value) {
+  if (FONT_VAR.test(value)) return true;
+  const families = value.split(',');
+  return families.length <= 20 && families.every((f) => FONT_FAMILY.test(f.trim()));
+}
+const FONT_STACK_NAME = /^--so-(font-[a-zA-Z0-9-]+|text-[a-zA-Z0-9-]+-family)$/;
 /** Comments, and functions that load remote content, as the generator refuses them (shared/styles, isSafeCssValue). */
 const TOKEN_INJECTION = /\/\*|\*\/|url\(|src\(|image-set\(|image\(|element\(|paint\(|cross-fade\(|expression\(/i;
 /** Brackets must close, or the rest of the rule is read as part of the value. */
@@ -47,6 +61,8 @@ function balanced(value) {
 const TOKEN_HANDOFF_MS = 1500;
 /** How long a change shows at most, its save not handed over (a save that never answers). */
 const TOKEN_SHOW_MS = 15000;
+/** How long a look pointed at in the editor shows at most (#4594): the editor takes it off long before, unless it lost track. */
+const TOKEN_POINTED_MS = 60000;
 
 /** The rules of a change, checked: each a media query and selector the token stylesheet writes, with its declarations. */
 function validTokenRules(rules) {
@@ -62,7 +78,12 @@ function validTokenRules(rules) {
       const [name, value] = d;
       if (typeof name !== 'string' || !TOKEN_NAME.test(name)) return null;
       if (typeof value !== 'string' || !value.trim() || value.length > 300) return null;
-      if (!(FONT_SETTINGS_NAME.test(name) && FONT_SETTINGS_VALUE.test(value)) && !TOKEN_VALUE.test(value)) return null;
+      if (
+        !(FONT_SETTINGS_NAME.test(name) && FONT_SETTINGS_VALUE.test(value)) &&
+        !(FONT_STACK_NAME.test(name) && fontStack(value)) &&
+        !TOKEN_VALUE.test(value)
+      )
+        return null;
       if (TOKEN_INJECTION.test(value) || !balanced(value)) return null;
       decls.push([name, value]);
     }
@@ -120,7 +141,11 @@ function keepPlaced() {
   saved.after(...els);
 }
 
-function showTokens(id, seq, rules) {
+/**
+ * Show a change. `pointed`: an option pointed at in the editor (a theme style variation, #4594), shown for as long as it
+ * is and never handed to a save: the editor takes it off, and TOKEN_POINTED_MS is only there in case it lost track.
+ */
+function showTokens(id, seq, rules, pointed) {
   const now = tokensShown.get(id);
   if (now) drop(now);
   const list = validTokenRules(rules);
@@ -134,7 +159,7 @@ function showTokens(id, seq, rules) {
   const names = [...new Set(list.flatMap((r) => r.decls.map(([name]) => name)))];
   const p = { key: id, id, seq, el, rules: list, names, until: null, landed: false, timer: 0, raf: 0 };
   // A change whose save never answers goes at last.
-  p.timer = setTimeout(() => drop(p), TOKEN_SHOW_MS);
+  p.timer = setTimeout(() => drop(p), pointed ? TOKEN_POINTED_MS : TOKEN_SHOW_MS);
   tokensShown.set(id, p);
   // Shown in the same frame.
   keepPlaced();
@@ -219,6 +244,9 @@ function savedMatches(p) {
  * still on its way, or a later change that undid it), then the page shows its save; one whose save never reaches the
  * page goes TOKEN_SHOW_MS after it was shown.
  */
+/** The control a change is of: every theme style variation chosen is one, each choice under an id of its own (#4594). */
+const controlOf = (id) => (id.startsWith('variation:chosen:') ? 'variation:chosen' : id);
+
 function settleTokens(p) {
   p.raf = 0;
   if (tokensShown.get(p.key) !== p) return;
@@ -239,17 +267,20 @@ function settleTokens(p) {
       hold.textContent = `${HOLD} { transition: none !important; }`;
       document.head.appendChild(hold);
       let same = false;
+      // The control's earlier changes go with it (below), so they are set aside with it: one under it must not stand in
+      // for what the save shows (an earlier variation chosen, whose own stylesheet the page never got).
+      const aside = [p, ...[...tokensShown.values()].filter((q) => q !== p && controlOf(q.id) === controlOf(p.id) && q.seq < p.seq)];
       try {
         const shown = read();
-        // Only this change is set aside: another still shown stays, as it will over this save.
-        p.el.disabled = true;
+        // Only this control's changes are set aside: another's still shown stays, as it will over this save.
+        for (const q of aside) q.el.disabled = true;
         const own = read();
-        p.el.disabled = false;
+        for (const q of aside) q.el.disabled = false;
         same = own.every((v, i) => v === shown[i]);
         // Back as they were before the hold lets go, so no transition starts from the value read without the change.
         if (!same) read();
       } finally {
-        p.el.disabled = false;
+        for (const q of aside) q.el.disabled = false;
         hold.remove();
       }
       // The stylesheets say the same and the page shows the same: the change goes. Otherwise something beyond the
@@ -258,12 +289,25 @@ function settleTokens(p) {
         drop(p);
         // The control's earlier changes are behind this save: one kept for a palette the page doesn't show would come
         // back over it when the page next shows that palette.
-        for (const q of [...tokensShown.values()]) if (q.id === p.id && q.seq < p.seq) drop(q);
+        for (const q of [...tokensShown.values()]) if (controlOf(q.id) === controlOf(p.id) && q.seq < p.seq) drop(q);
       }
       return;
     }
   }
   p.raf = requestAnimationFrame(() => settleTokens(p));
+}
+
+/**
+ * Take a change off as the editor asks (a look no longer pointed at, a save refused), in one step: every transition held
+ * while the page takes its own values back, so nothing that follows a site style eases back from what the change showed.
+ */
+function letGo(p) {
+  const hold = document.createElement('style');
+  hold.textContent = `${HOLD} { transition: none !important; }`;
+  document.head.appendChild(hold);
+  drop(p);
+  void document.documentElement.offsetWidth;
+  hold.remove();
 }
 
 function handoffTokens(id, seq, until) {
@@ -286,7 +330,7 @@ export function tokenPreviewMessage(p) {
   if (p.clear) {
     // The change of that number, shown or handed over: never the control's newer one.
     const now = [tokensShown.get(id), tokensShown.get(`${id}#${seq}`)].find((x) => x && x.seq === seq);
-    if (now) drop(now);
+    if (now) letGo(now);
   } else if (p.handoff !== undefined) handoffTokens(id, seq, p.handoff);
-  else showTokens(id, seq, p.rules);
+  else showTokens(id, seq, p.rules, p.pointed === true);
 }

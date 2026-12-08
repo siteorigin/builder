@@ -115,6 +115,7 @@ export function ColorPick({
   value,
   onPick,
   onPreview,
+  onPresetPoint,
   follows,
   onFollowed,
   onOwn,
@@ -136,6 +137,11 @@ export function ColorPick({
    * cancel when the colour is never sent.
    */
   onPreview?: (next: string) => PickShown | null | void;
+  /**
+   * A site colour of `presets` the pointer is on, or the keys moved to, before it is copied (#4594), so the canvas can
+   * show it; null when none is (the pointer left it, the picker closed). Never saved.
+   */
+  onPresetPoint?: (next: string | null) => void;
   /** The name of the colour this one follows: shown with a link mark, and not edited here. */
   follows?: string | null;
   /** For a colour that follows another: go to the one it follows. */
@@ -277,6 +283,7 @@ export function ColorPick({
           onFollowed={onFollowed}
           onOwn={onOwn}
           presets={presets}
+          onPresetPoint={onPresetPoint}
           propId={propId}
           problemOf={problemOf}
           // Once a colour is picked, the field shows it; until then, the value as written.
@@ -308,6 +315,7 @@ function ColorPopover({
   onFollowed,
   onOwn,
   presets,
+  onPresetPoint,
   propId,
   problemOf,
   text,
@@ -325,6 +333,7 @@ function ColorPopover({
   onFollowed?: () => unknown;
   onOwn?: () => unknown;
   presets?: ColorPreset[];
+  onPresetPoint?: (next: string | null) => void;
   propId?: string;
   problemOf?: (text: string) => { message: string } | null;
   text?: string;
@@ -684,7 +693,17 @@ function ColorPopover({
             ariaLabel={`${label} value`}
             onSave={(v) => take(v)}
           />
-          {!!presets?.length && <Presets presets={presets} onChoose={take} />}
+          {!!presets?.length && (
+            <Presets
+              presets={presets}
+              onPoint={onPresetPoint}
+              onChoose={(v) => {
+                take(v);
+                // Copied: its own pick shows now, so the one pointed at comes off.
+                onPresetPoint?.(null);
+              }}
+            />
+          )}
         </>
       )}
     </div>,
@@ -858,10 +877,31 @@ function Track({
 }
 
 /** The site's colours to copy, named: one tab stop, Up and Down move between them, Enter or a click copies one. */
-function Presets({ presets, onChoose }: { presets: ColorPreset[]; onChoose: (value: string) => void }) {
+function Presets({
+  presets,
+  onChoose,
+  onPoint
+}: {
+  presets: ColorPreset[];
+  onChoose: (value: string) => void;
+  /** The colour pointed at, or moved to with the keys, before it is copied; null when none is. */
+  onPoint?: (value: string | null) => void;
+}) {
   const list = useRef<HTMLDivElement>(null);
   const headId = useId();
   const [focus, setFocus] = useState(0);
+  // The pointer goes before the keys, as Site styles' variations do; the list going takes what it pointed at off.
+  const on = useRef<{ pointer: string | null; keys: string | null; told: string | null }>({ pointer: null, keys: null, told: null });
+  const point = (by: 'pointer' | 'keys', value: string | null) => {
+    on.current[by] = value;
+    const now = on.current.pointer ?? on.current.keys;
+    if (now === on.current.told) return;
+    on.current.told = now;
+    onPoint?.(now);
+  };
+  const told = useRef(onPoint);
+  told.current = onPoint;
+  useEffect(() => () => void (on.current.told !== null && told.current?.(null)), []);
   const go = (i: number) => {
     const n = Math.max(0, Math.min(presets.length - 1, i));
     setFocus(n);
@@ -891,7 +931,13 @@ function Presets({ presets, onChoose }: { presets: ColorPreset[]; onChoose: (val
               type="button"
               className="color-pop-preset"
               tabIndex={i === focus ? 0 : -1}
-              onFocus={() => setFocus(i)}
+              onFocus={(e) => {
+                setFocus(i);
+                if (e.currentTarget.matches(':focus-visible')) point('keys', p.value);
+              }}
+              onBlur={() => point('keys', null)}
+              onPointerEnter={(e) => e.pointerType !== 'touch' && point('pointer', p.value)}
+              onPointerLeave={() => point('pointer', null)}
               onClick={() => onChoose(p.value)}
             >
               <ColorChip color={p.value} className="wide" />

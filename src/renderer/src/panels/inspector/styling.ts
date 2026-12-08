@@ -22,7 +22,8 @@ import { hoverPresetTarget } from '@engine/hover-presets';
 import type { HoverPresetsAt } from '../HoverPresets';
 import { placementRole } from '@engine/insert-role';
 import { getState, useStore } from '../../store';
-import { endPick, savePick, showPick, type StylePick } from '../../lib/style-preview';
+import { endPick, endPointedPick, pointPick, savePick, showPick, type StylePick } from '../../lib/style-preview';
+import { onEditorEscape } from '../../components/Tooltip';
 import { scopeForWidth } from '@shared/styles';
 import type { FocusImage } from '../FocusEditor';
 import { treeFor, shownOrDefault, assetUrl } from '@shared/model';
@@ -85,6 +86,15 @@ export const savedWithPreview =
  */
 export const previewStyle = (t: StyleTarget, scope: StyleScope) => (property: string, value: StyleValue | null) =>
   value === null ? endPick(pickId(t, property)) : void showPick(pickId(t, property), pickAt(t, scope, property, value));
+
+/**
+ * An option pointed at in a style control's list (a preset, a site style), shown on the canvas before it is chosen;
+ * null takes it off (lib/style-preview, #4594). Only the resting style: a state's options show when chosen.
+ */
+export const pointStyle = (t: StyleTarget, scope: StyleScope) => (property: string, value: StyleValue | null) =>
+  value === null ? endPointedPick() : pointPick(pickId(t, property), pickAt(t, scope, property, value));
+// Escape puts the page back, a tooltip open over the list or not. The open list's own Escape closes it, so the key goes on.
+onEditorEscape(() => (endPointedPick(), false));
 
 /**
  * A design's rules on one of its nodes as its stylesheet writes them: without the group states no group of the design
