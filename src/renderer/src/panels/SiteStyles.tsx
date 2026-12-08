@@ -43,6 +43,8 @@ import {
   type TypeScaleChoice
 } from '@shared/type-scale';
 import { tokenUsePlaces, type TokenUsePlaces } from '@engine/tokens';
+import { useProjectAnswer } from '../lib/project-worker/use-project-answer';
+import { tokenUsePlacesQuery } from '../lib/project-worker/queries/token-uses';
 import {
   api,
   applyOps,
@@ -83,7 +85,6 @@ import { usePreviewStack } from '../lib/editor-fonts';
 import { BrandContrast, ContrastDetail, ContrastFlags, buildContrastModel, shadeFor, useContrastStatus } from './ContrastNotes';
 import { evaluatePairs, type ContrastPair, type ForegroundSuggestion } from '@shared/contrast';
 import './SiteStyles.css';
-import { perfTimed } from '../lib/perf';
 import { endTypedPreviews, previewTokens, sendTokens, showTyped, tokenLane, tokenPreviewId } from '../lib/token-preview';
 import { VariationPointer, type VariationContext } from '../lib/variation-preview';
 import type { Op } from '@shared/ops';
@@ -1360,6 +1361,8 @@ function ThemeCard({
   );
 }
 
+const NO_USES = new Map<string, TokenUsePlaces>();
+
 export function SiteStyles() {
   const snap = useStore((s) => s.snapshot);
   // The theme catalogue, which a reload of development themes (#3781) replaces at the same project revision.
@@ -1367,10 +1370,8 @@ export function SiteStyles() {
   const [dev, setDev] = useState(false);
   useEffect(() => void api.app.info().then((i) => setDev(i.dev)), []);
   const tokens = useMemo(() => (snap ? effectiveTokens(snap.state) : []), [snap?.state.tokens, snap?.state.site.themeId, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
-  const uses = useMemo(
-    () => (snap ? perfTimed('tokenUses', () => tokenUsePlaces(snap.state)) : new Map<string, TokenUsePlaces>()),
-    [snap?.state, loadedPacks]
-  ); // eslint-disable-line react-hooks/exhaustive-deps
+  // Where the project links to each style: a walk of the whole site, worked out by the project worker as it changes (#4301).
+  const uses = useProjectAnswer(tokenUsePlacesQuery, snap?.state ?? null, tokenUsePlaces, 'tokenUses') ?? NO_USES;
   const [openDetail, setOpenDetail] = useState<string | null>(null);
   const [openText, setOpenText] = useState<string | null>(null);
   // Type scale choices, one at a time: the arrow keys choose as they move, faster than a choice saves. Each is planned

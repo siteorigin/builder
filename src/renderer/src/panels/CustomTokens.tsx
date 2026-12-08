@@ -2,7 +2,6 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { ProjectState, TokenDef, TokenGroup } from '@shared/types';
 import { effectiveTokens } from '@engine/effective-tokens';
-import { cssVarTexts, darkBlocksKeep, literalTokenUses, tokenPropUsageCounts, tokenUsageCounts } from '@engine/tokens';
 import { followedText, isSafeCssValue, isTokenLength, linkOf, textMetrics, tokenVar } from '@shared/styles';
 import { applyOps, commitOps, getState, toast, undoAction, useStore } from '../store';
 import { previewTokens, sendTokens, showTyped, tokenPreviewId } from '../lib/token-preview';
@@ -16,7 +15,8 @@ import { Tooltip } from '../components/Tooltip';
 import { FontSelect, familyName } from './FontSelect';
 import { FontFallbacks } from './FontFallbacks';
 import { usePreviewStack } from '../lib/editor-fonts';
-import { perfTimed } from '../lib/perf';
+import { useProjectAnswer } from '../lib/project-worker/use-project-answer';
+import { tokenUsage, tokenUsageQuery } from '../lib/project-worker/queries/token-uses';
 
 /**
  * The project's own site styles, Site styles' Yours tab: create, rename, change and remove them, with how many places use
@@ -365,6 +365,8 @@ export interface RowProps {
   uses: number;
   propUses: number;
   where: string[];
+  /** A colour set directly where the dark palette gives it another value: its value cannot be kept where it is used. */
+  darkBlocked?: boolean;
   /** Places CSS text names the style's variable (`var(--so-…)`): those have to change before it can go. */
   written: string[];
   tokens: TokenDef[];
@@ -374,7 +376,20 @@ export interface RowProps {
   onEditText: (id: string) => void;
 }
 
-export function StyleRow({ t, fresh, uses: used, propUses, where, written, tokens, state, open, onOpen, onEditText }: RowProps) {
+export function StyleRow({
+  t,
+  fresh,
+  uses: used,
+  propUses,
+  where,
+  darkBlocked,
+  written,
+  tokens,
+  state,
+  open,
+  onOpen,
+  onEditText
+}: RowProps) {
   // Written into CSS, it is in use too, though no link counts it, and Remove cannot rewrite it.
   const inUse = used > 0 || written.length > 0;
   // The step closes once nothing uses it any more (its CSS changed elsewhere), so an undo later never reopens it unasked.
@@ -411,7 +426,7 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
   );
   // What the menu shows is what Remove sends: text styles cannot keep a plain value.
   // A text style, or one a component property chooses, can only move to another style: neither keeps a plain value.
-  const keepable = t.group !== 'text' && !propUses && !(used && darkBlocksKeep(state, t));
+  const keepable = t.group !== 'text' && !propUses && !(used && darkBlocked);
   const options = [...(keepable ? ['__keep'] : []), ...others.map((o) => o.id)];
   // Keeping the value is the safe default. Where it can't be kept, another style takes its place everywhere it is used,
   // so that is the owner's choice to make: nothing is chosen for them.
@@ -837,13 +852,8 @@ export function CustomTokens({
   // The theme catalogue, which a reload of development themes (#3781) replaces at the same project revision.
   const loadedPacks = useStore((s) => s.packs);
   const tokens = useMemo(() => effectiveTokens(state), [state, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
-  const counts = useMemo(() => perfTimed('tokenUses', () => tokenUsageCounts(state)), [state, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
-  const propUses = useMemo(() => perfTimed('tokenUses', () => tokenPropUsageCounts(state)), [state, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Only the project's own styles can be removed, so only theirs are looked for.
-  const written = useMemo(() => {
-    const texts = cssVarTexts(state);
-    return Object.fromEntries(state.tokens.custom.map((c) => [c.id, literalTokenUses(state, c.id, texts)]));
-  }, [state]);
+  // Walks of the whole site, worked out by the project worker as the project changes (#4301).
+  const { counts, props: propUses, written, darkBlocked } = useProjectAnswer(tokenUsageQuery, state, tokenUsage, 'tokenUses');
   // One style open at a time, as in Text styles.
   const [open, setOpen] = useState<string | null>(null);
   // The new-style form, opened from Add style; closed, the list is all the tab shows.
@@ -929,6 +939,7 @@ export function CustomTokens({
               uses={counts[t.id] ?? 0}
               propUses={propUses[t.id] ?? 0}
               where={whereUsed?.(t.id) ?? []}
+              darkBlocked={darkBlocked.includes(t.id)}
               written={written[t.id] ?? []}
               tokens={tokens}
               state={state}
