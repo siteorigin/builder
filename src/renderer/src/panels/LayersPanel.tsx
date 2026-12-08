@@ -2803,6 +2803,41 @@ function LayerRowBody({
   };
   aimNow = { aim: insertAim, clear: clearInsert };
 
+  // Layers dragged over the row. Run on dragenter too (#4167): the first update over a new element is that alone, and a
+  // tree the browser scrolls under a held drag brings a new one to every update, so no line would show, nor a release land.
+  const overMove = (e: React.DragEvent<HTMLDivElement>) => {
+    const mine =
+      !!dragging &&
+      sameOwner(dragging.owner, owner) &&
+      !dragging.ids.includes(id) &&
+      !dragging.ids.some((m) => subtreeIds(tree, m).includes(id));
+    // A closed branch held under the dragged layers opens, to drop inside it (#4655).
+    rows.dwell(mine && expandable && !isOpen && !finding ? rowKey : null);
+    if (!mine || !dragging) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const where = zoneAt((e.clientY - r.top) / r.height);
+    const ops = where && dropMove(where);
+    const to = where && ops ? placeAt(where, dragging.ids) : null;
+    if (!where || !ops || !to) {
+      setDrop(null);
+      rows.mark(rowKey, null);
+      return;
+    }
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    // A place the engine refuses is shown so before the drop, which still says why in its toast.
+    const refused = moveRefusal(state, ops);
+    const next: Drop = {
+      where,
+      depth: where === 'first' ? depth + 1 : depth,
+      label: where === 'inside' && intoTag ? `Into ${intoTag}` : undefined,
+      ...(refused ? { refused } : {})
+    };
+    setDrop((d) => (sameDrop(d, next) ? d : next));
+    // The page shows where they land, the layers moved left out of where they were (#4655).
+    rows.mark(rowKey, markOf(to, { skip: dragging.ids, ...(refused ? { refused: true } : {}) }));
+  };
+
   const rowClass = [
     'list-item',
     'layer-row',
@@ -2865,43 +2900,14 @@ function LayerRowBody({
           for (const r of e.currentTarget.closest('[role="tree"]')?.querySelectorAll('[data-dragging]') ?? [])
             r.removeAttribute('data-dragging');
         }}
-        onDragOver={(e) => {
-          const mine =
-            !!dragging &&
-            sameOwner(dragging.owner, owner) &&
-            !dragging.ids.includes(id) &&
-            !dragging.ids.some((m) => subtreeIds(tree, m).includes(id));
-          // A closed branch held under the dragged layers opens, to drop inside it (#4655).
-          rows.dwell(mine && expandable && !isOpen && !finding ? rowKey : null);
-          if (!mine || !dragging) return;
-          const r = e.currentTarget.getBoundingClientRect();
-          const where = zoneAt((e.clientY - r.top) / r.height);
-          const ops = where && dropMove(where);
-          const to = where && ops ? placeAt(where, dragging.ids) : null;
-          if (!where || !ops || !to) {
-            setDrop(null);
-            rows.mark(rowKey, null);
-            return;
-          }
-          e.preventDefault();
-          e.dataTransfer.dropEffect = 'move';
-          // A place the engine refuses is shown so before the drop, which still says why in its toast.
-          const refused = moveRefusal(state, ops);
-          const next: Drop = {
-            where,
-            depth: where === 'first' ? depth + 1 : depth,
-            label: where === 'inside' && intoTag ? `Into ${intoTag}` : undefined,
-            ...(refused ? { refused } : {})
-          };
-          setDrop((d) => (sameDrop(d, next) ? d : next));
-          // The page shows where they land, the layers moved left out of where they were (#4655).
-          rows.mark(rowKey, markOf(to, { skip: dragging.ids, ...(refused ? { refused: true } : {}) }));
-        }}
+        // Both of the drag's updates: see `overMove`.
+        onDragEnter={overMove}
+        onDragOver={overMove}
         onDragLeave={(e) => {
           if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
           setDrop(null);
-          rows.dwell(null);
-          rows.mark(rowKey, null);
+          // Only what is this row's: the row the drag has gone to heard of it first, and may be waiting to open.
+          rows.forget(rowKey);
         }}
         onDrop={(e) => {
           // Only a layer's own move is this row's to take: a folder from the desktop goes to the window (#4563).
@@ -3489,6 +3495,29 @@ function SlotRowBody({
     });
     return aimOf(drag, at, check);
   };
+  const overMove = (e: React.DragEvent<HTMLDivElement>) => {
+    rows.dwell(null);
+    const ops = dropMove();
+    if (!ops || !dragging) {
+      setDrop(null);
+      rows.mark(rowKey, null);
+      return;
+    }
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    // A slot the move doesn't fit (full, or not taking that kind) is shown so before the drop (see moveRefusal).
+    const refused = moveRefusal(state, ops) ?? undefined;
+    setDrop((d) => (d && !d.end && d.refused === refused ? d : refused ? { refused } : {}));
+    // The page shows where they land, at the slot's end (#4655).
+    rows.mark(rowKey, {
+      owner,
+      parentId: placementId,
+      slot,
+      before: null,
+      skip: dragging.ids,
+      ...(refused ? { refused: true } : {})
+    });
+  };
   const aimRef = useRef<RowInsertAim | null>(null);
   useLayoutEffect(() => {
     aimRef.current = { aim: insertAim, clear: clearInsert };
@@ -3544,29 +3573,9 @@ function SlotRowBody({
           else selectSlot({ ...target });
         }
       }}
-      onDragOver={(e) => {
-        rows.dwell(null);
-        const ops = dropMove();
-        if (!ops || !dragging) {
-          setDrop(null);
-          rows.mark(rowKey, null);
-          return;
-        }
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'move';
-        // A slot the move doesn't fit (full, or not taking that kind) is shown so before the drop (see moveRefusal).
-        const refused = moveRefusal(state, ops) ?? undefined;
-        setDrop((d) => (d && !d.end && d.refused === refused ? d : refused ? { refused } : {}));
-        // The page shows where they land, at the slot's end (#4655).
-        rows.mark(rowKey, {
-          owner,
-          parentId: placementId,
-          slot,
-          before: null,
-          skip: dragging.ids,
-          ...(refused ? { refused: true } : {})
-        });
-      }}
+      // On dragenter too, as a layer row (#4167).
+      onDragEnter={overMove}
+      onDragOver={overMove}
       onDragLeave={(e) => {
         if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
         setDrop(null);

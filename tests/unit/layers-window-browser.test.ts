@@ -527,6 +527,63 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
     for (let i = 0; i < 4; i++) await followed(await move(1), 1);
   });
 
+  /** The rows showing where dragged layers would land. */
+  const aimed = () =>
+    page.evaluate<Array<string | null>>(
+      `[...document.querySelectorAll('.layers-tree :is(.drop-before, .drop-after, .drop-inside)')].map((r) => r.getAttribute('data-node'))`
+    );
+  const order = () => page.evaluate<string[]>(`window.store.getState().snapshot.state.pages[window.__page].rootIds`);
+  /** Pick a row up with the mouse (a native drag), and carry it to the next row up. */
+  const pickUp = async (id: string, over: string) => {
+    const from = (await row(id).boundingBox())!;
+    const to = (await row(over).boundingBox())!;
+    await page.mouse.move(from.x + 80, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 80, to.y + to.height / 2, { steps: 4 });
+    return from.x + 80;
+  };
+  /** One move, so one update of the drag, near the top of a row: before it. */
+  const onto = async (id: string, x: number) => {
+    const b = (await row(id).boundingBox())!;
+    await page.mouse.move(x, b.y + 3);
+  };
+
+  it('shows the drop line on the first update over a row, and takes a drop released then (#4167)', async () => {
+    const [a, b, c] = [long.sections[5], long.sections[3], long.sections[1]];
+    const x = await pickUp(a, long.sections[4]);
+    // A tree scrolling under the pointer brings a new row to each update of the drag: that first one is told of.
+    await onto(b, x);
+    expect(await aimed()).toEqual([b]);
+    await onto(c, x);
+    expect(await aimed()).toEqual([c]);
+    await page.mouse.up();
+    await settles(async () => (await order()).indexOf(a)).toBe(1);
+    await page.evaluate('window.release()');
+  });
+
+  it('scrolls under a layer held at the tree’s top edge, to drop it on rows not drawn when the drag began (#4167)', async () => {
+    const scrollTop = () => page.evaluate<number>(`document.querySelector('.layers-tree').scrollTop`);
+    // Far enough down that the first sections are not drawn, near enough that the way back is quick.
+    await page.evaluate(`document.querySelector('.layers-tree').scrollTop = 1500`);
+    await settles(() => row(long.sections[0]).count()).toBe(0);
+    const tree = (await page.locator('.layers-tree').boundingBox())!;
+    const [moved, above] = [long.sections[55], long.sections[54]];
+    await settles(() => inView(moved)).toBe(true);
+    const x = await pickUp(moved, above);
+    let step = 0;
+    await settles(async () => {
+      // Held there, as the system's own repeated updates would have it. Chromium does the scrolling.
+      await page.mouse.move(x + (step++ % 2), tree.y + 3);
+      return scrollTop();
+    }).toBe(0);
+    await settles(() => row(long.sections[0]).count()).toBe(1);
+    await onto(long.sections[0], x);
+    expect(await aimed()).toEqual([long.sections[0]]);
+    await page.mouse.up();
+    await settles(async () => (await order())[0]).toBe(moved);
+    await page.evaluate('window.release()');
+  });
+
   it('opens the branches around a selection made elsewhere and scrolls its row into view, leaving focus where it is', async () => {
     const target = long.paragraphs[180];
     expect(await row(target).count()).toBe(0);
