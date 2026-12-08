@@ -18692,7 +18692,9 @@ describe('scroll motion on a selected container (#5055)', () => {
     expect(motionOf(env)).toEqual(MOTION);
     const again = await setup([() => finish('Nothing.')], { prepare: (s) => withBox(s, { scrollMotion: MOTION }) });
     await again.run('What does this box do on scroll?', refFor(again, BOX));
-    expect(JSON.stringify(again.adapter.requests[0].items)).toMatch(/current\W+preset\W+rise\W+distance\W+32/);
+    expect(JSON.stringify(again.adapter.requests[0].items).replace(/\\n|\\"|\s/g, '')).toContain(
+      'current:{preset:rise,distance:32,start:10,end:70}'
+    );
   });
 
   it('takes the shared schema’s validation errors without changing the page', async () => {
