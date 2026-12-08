@@ -7,6 +7,7 @@ import { wireMessages, wireTools } from '@agent/siteorigin';
 import { toolsDigest } from '@agent/teacher';
 import type { CanonicalItem, ToolDefinition } from '@agent/types';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
+import { ASK_LOCATE_NUDGE, UNAPPLIED_EDIT_NUDGE } from '@agent/orchestrator-prompts';
 import { parseExportArgs, runLearningExport } from '../../scripts/learning/export';
 
 const TEACHER_SYSTEM = 'FULL focused instructions for the teacher.';
@@ -525,11 +526,7 @@ describe('hosted teacher export: what the recording shows of a run', () => {
     run.turn({ step: 1, items: [user('Split the opening paragraph.')], reply: { text: 'I split the opening paragraph.' } });
     run.turn({
       step: 2,
-      items: [
-        user('Split the opening paragraph.'),
-        assistant('I split the opening paragraph.', []),
-        user('You said you changed the site, but no change was made. Make it now.')
-      ],
+      items: [user('Split the opening paragraph.'), assistant('I split the opening paragraph.', []), user(UNAPPLIED_EDIT_NUDGE)],
       reply: { text: 'Done.' }
     });
     run.end('no-changes', { checks: [{ status: 'issue', text: 'The AI said it changed the site, but no change was made.' }] });
@@ -539,6 +536,100 @@ describe('hosted teacher export: what the recording shows of a run', () => {
       ['unapplied_edit', null],
       ['nudged_reply', 1]
     ]);
+  });
+
+  it("never takes an app message that quotes the author for the author's own", () => {
+    // The author asked to "make the change"; the app's nudge says the same words.
+    const rec = new Recording('c_quote');
+    const run = rec.run('run_quote', 'Make the change');
+    run.turn({ step: 1, items: [user('Make the change')], reply: { text: 'I made the change.' } });
+    const items = [user('Make the change'), assistant('I made the change.', []), user(UNAPPLIED_EDIT_NUDGE)];
+    const edit = run.turn({
+      step: 2,
+      items,
+      reply: { calls: [{ id: 'm1', name: 'read_page', args: { pageId: 'home' } }] },
+      results: [{ id: 'm1', ok: true, content: { ok: true } }]
+    });
+    run.turn({ step: 3, items: [...items, assistant('', edit.calls), result('m1', 'read_page', { ok: true })], reply: { text: 'Done.' } });
+    run.end();
+    const r = exported(rec);
+    expect(findings(r, 'run_quote').map((f) => [f.code, f.requestIndex])).toEqual([['nudged_reply', 1]]);
+    expect(r.examples.map((e) => e.meta.repairReasons)).toEqual([['app_nudge'], ['app_nudge']]);
+  });
+
+  it('keeps an Ask answer the app only asked to link to the places it names', () => {
+    const rec = new Recording('c_locate');
+    const run = rec.run('run_locate', 'Where do I change the logo?');
+    run.turn({ step: 1, items: [user('Where do I change the logo?')], reply: { text: 'Open Site settings, then Logo.' } });
+    run.turn({
+      step: 2,
+      items: [user('Where do I change the logo?'), assistant('Open Site settings, then Logo.', []), user(ASK_LOCATE_NUDGE)],
+      reply: { text: 'Open Site settings, then Logo.' }
+    });
+    run.end('no-changes');
+    expect(exported(rec).examples.map((e) => [e.meta.step, e.meta.repairReasons])).toEqual([
+      [1, []],
+      [2, ['app_nudge']]
+    ]);
+  });
+
+  it('keeps a run whose only landed write was a to-do list batch that changed nothing', () => {
+    const rec = new Recording('c_tasks');
+    const run = rec.run('run_tasks', 'Tidy my tasks.');
+    run.turn({
+      step: 1,
+      items: [user('Tidy my tasks.')],
+      reply: { calls: [{ id: 't1', name: 'read_page', args: { pageId: 'home' } }] },
+      results: [{ id: 't1', ok: true, content: { ok: true } }]
+    });
+    rec.lines[rec.lines.length - 1] = JSON.stringify({ ...JSON.parse(rec.lines.at(-1)!), mutated: true, ops: [{ type: 'task.update' }] });
+    run.end('no-changes');
+    expect(exported(rec).report.rejectedBy).toEqual({});
+  });
+
+  it("counts each build error, so a second one like a baseline error is still the patch's", () => {
+    const rec = new Recording('c_twice');
+    const run = rec.run('run_twice', 'Patch.');
+    const twice = { ok: true, revision: 2, hash: 'h', compileErrors: ['E', 'E'] };
+    const once = { ok: true, revision: 3, hash: 'h2', compileErrors: ['E'] };
+    const first = run.turn({
+      step: 1,
+      items: [user('Patch.')],
+      reply: { calls: [{ id: 'p1', name: 'apply_source_patch', args: { definitionId: 'card' } }] },
+      results: [{ id: 'p1', ok: true, content: twice }]
+    });
+    const items = [user('Patch.'), assistant('', first.calls), result('p1', 'apply_source_patch', twice)];
+    run.turn({
+      step: 2,
+      items,
+      reply: { calls: [{ id: 'p2', name: 'apply_source_patch', args: { definitionId: 'card' } }] },
+      results: [{ id: 'p2', ok: true, content: once }]
+    });
+    run.end('completed', { checks: [{ status: 'pass', text: 'No new build errors.' }] });
+    const r = exported(rec);
+    expect(findings(r, 'run_twice').map((f) => [f.code, f.callId])).toEqual([['compile_error', 'p1']]);
+    expect(r.examples.map((e) => e.meta.repairReasons)).toEqual([['after_compile_error']]);
+  });
+
+  it('reports a run it cannot read and goes on with the rest', () => {
+    const rec = new Recording('c_damaged');
+    const run = rec.run('run_damaged', 'Patch.');
+    run.turn({
+      step: 1,
+      items: [user('Patch.')],
+      reply: { calls: [{ id: 'p1', name: 'apply_source_patch', args: { definitionId: 'card' } }] },
+      results: [{ id: 'p1', ok: true, content: { ok: true, compileErrors: [{ toString: null }] } }]
+    });
+    run.end();
+    const ok = new Recording('c_fine');
+    ok.run('run_fine', 'Hi.').turn({ step: 1, items: [user('Hi.')], reply: { text: 'Hello.' } });
+    new Run(ok, 'run_fine').end();
+    const r = exportHostedTeacher([
+      { file: 'damaged.jsonl', jsonl: rec.jsonl },
+      { file: 'fine.jsonl', jsonl: ok.jsonl }
+    ]);
+    expect(r.examples.map((e) => e.meta.runId)).toEqual(['run_fine']);
+    expect(r.report.rejectedBy).toEqual({ compile_unverified: 1 });
   });
 
   it('reads earlier conversation as history, not as messages the app added', () => {

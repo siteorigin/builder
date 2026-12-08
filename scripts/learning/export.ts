@@ -7,7 +7,7 @@
  * reads one.
  */
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep, isAbsolute } from 'node:path';
 import { exportHostedTeacher, formatExportReport, type ExportReport } from '@agent/learning-export';
 
@@ -94,7 +94,7 @@ export async function runLearningExport(args: ExportArgs): Promise<{ report: Exp
   if (!existsSync(out)) {
     await mkdir(dirname(out), { recursive: true });
     await mkdir(out, { mode: 0o700 });
-  }
+  } else await chmod(out, 0o700);
   if (real(out) !== out) throw new Error(`${out} changed while the export was being made.`);
   // `wx`: never overwrite, should something else have written there meanwhile.
   const write = (name: string, text: string) => writeFile(join(out, name), text, { flag: 'wx', mode: 0o600 });

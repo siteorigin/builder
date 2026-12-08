@@ -17,7 +17,14 @@ import { canonicalJson } from '@catalogue/starter-mark';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { wireMessages, wireTools, type WireMessage, type WireTool } from './siteorigin';
 import { TEACHER_RECORD_VERSION, toolsDigest } from './teacher';
-import { UNAPPLIED_EDIT_CHECK } from './orchestrator-prompts';
+import {
+  ASK_LOCATE_NUDGE,
+  ASK_REPEAT_NUDGE,
+  REBUILD_NUDGE,
+  STEERED_NUDGE,
+  UNAPPLIED_EDIT_CHECK,
+  UNAPPLIED_EDIT_NUDGE
+} from './orchestrator-prompts';
 import { decodeToolArgs } from './tools';
 import type { CanonicalItem, ToolCall, ToolDefinition } from './types';
 
@@ -192,6 +199,9 @@ const OK_OUTCOMES = new Set(['completed', 'no-changes']);
 /** The final checks' build line when the run passed it (orchestrator.ts buildChecks). */
 const BUILT_CLEAN = 'All components build without errors.';
 const BUILT_NO_NEW = 'No new build errors.';
+/** The app's own messages that send the model back, as their fixed words begin. */
+const APP_TEXTS = [UNAPPLIED_EDIT_NUDGE, REBUILD_NUDGE, ASK_LOCATE_NUDGE, ASK_REPEAT_NUDGE];
+const isAppText = (text: string) => APP_TEXTS.some((t) => text.startsWith(t)) || text.endsWith(STEERED_NUDGE);
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
@@ -216,17 +226,26 @@ function resultContent(item: unknown): Record<string, unknown> | null {
 function compileState(
   name: string,
   content: Record<string, unknown> | null,
-  baseline: ReadonlySet<string> = new Set()
+  baseline: readonly string[] = []
 ): 'errors' | 'clean' | 'unknown' | null {
   if (name !== 'apply_source_patch' || !content || content.ok !== true) return null;
-  const errors = content.compileErrors;
-  if (!Array.isArray(errors)) return 'unknown';
-  return errors.some((e) => !baseline.has(String(e))) ? 'errors' : 'clean';
+  const errors = compileErrors(content);
+  if (!errors) return 'unknown';
+  // Counted, not only named: the same message twice is two errors, one of which the baseline may not hold.
+  const left = [...baseline];
+  for (const e of errors) {
+    const at = left.indexOf(e);
+    if (at < 0) return 'errors';
+    left.splice(at, 1);
+  }
+  return 'clean';
 }
 
-/** A source patch result's compile errors, as they were reported. */
-const compileErrors = (content: Record<string, unknown> | null): string[] =>
-  Array.isArray(content?.compileErrors) ? content.compileErrors.map(String) : [];
+/** A source patch result's compile errors as they were reported, or null when it holds none that can be read. */
+const compileErrors = (content: Record<string, unknown> | null): string[] | null =>
+  Array.isArray(content?.compileErrors) && content.compileErrors.every((e) => typeof e === 'string')
+    ? (content.compileErrors as string[])
+    : null;
 
 const pictured = (it: CanonicalItem): boolean =>
   (it.kind === 'user' && !!it.images?.length) || (it.kind === 'tool_result' && !!(it as { image?: unknown }).image);
@@ -362,7 +381,24 @@ export function exportHostedTeacher(inputs: readonly LearningInput[]): ExportRes
     const stat = { file: p.input.file, lines: p.lines, teacherRequests: 0, exported: 0, rejected: 0 };
     fileStats.push(stat);
     for (const [key, lines] of p.runs) {
-      const out = exportRun(p.input.file, lines, (filesOfRun.get(key)?.size ?? 1) > 1, schemas);
+      let out: RunExport;
+      try {
+        out = exportRun(p.input.file, lines, (filesOfRun.get(key)?.size ?? 1) > 1, schemas);
+      } catch (e) {
+        // One damaged run never stops the rest of the export.
+        totals.runs++;
+        totals.rejectedRuns++;
+        findings.push({
+          code: 'unreadable_record',
+          scope: 'run',
+          file: p.input.file,
+          line: lines[0].no,
+          conversationId: lines[0].record.conversationId,
+          runId: str(lines[0].record.runId),
+          message: `The run could not be read: ${e instanceof Error ? e.message : String(e)}.`
+        });
+        continue;
+      }
       if (out.examples.length || out.rejected.length) totals.runs++;
       findings.push(...out.findings);
       totals.skippedFixer += out.skippedFixer;
@@ -471,7 +507,14 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
   const after = (l: Line) => !lastEscalate || l.no > lastEscalate.no;
   const results = lines.filter((l) => l.record.type === 'tool_result' && isCall(l.record.call));
   // Edits that landed, with an end that lists no change: the run took them back itself (#2838, a kept file).
-  const landed = results.find((l) => after(l) && l.record.mutated === true);
+  // Site edits only: a to-do list batch that put a note back as it was is mutated, and changes nothing.
+  const landed = results.find(
+    (l) =>
+      after(l) &&
+      l.record.mutated === true &&
+      Array.isArray(l.record.ops) &&
+      l.record.ops.some((o) => isObj(o) && typeof o.type === 'string' && !o.type.startsWith('task.'))
+  );
   if (outcomes.length && landed && Array.isArray(result.changes) && !result.changes.length)
     runFinding('rolled_back', outcomes[0].no, 'Edits the run made landed, but its end lists no change: they were taken back.');
   if (Array.isArray(result.sourceDrafts) && result.sourceDrafts.some((d) => isObj(d) && d.reason === 'reverted'))
@@ -482,11 +525,10 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
   const builtAtEnd = checks.some((c) => c.status === 'pass' && (c.text === BUILT_CLEAN || c.text === BUILT_NO_NEW));
   const patches = results.filter((l) => after(l) && compileState((l.record.call as ToolCall).name, resultContent(l.record.item)) !== null);
   const lastPatch = patches.at(-1);
-  const baseline = new Set(
+  const baseline =
     lastPatch && checks.some((c) => c.status === 'pass' && c.text === BUILT_NO_NEW)
-      ? compileErrors(resultContent(lastPatch.record.item))
-      : []
-  );
+      ? (compileErrors(resultContent(lastPatch.record.item)) ?? [])
+      : [];
   if (lastPatch && !builtAtEnd && compileState('apply_source_patch', resultContent(lastPatch.record.item)) === 'errors')
     runFinding('unresolved_compile_error', lastPatch.no, "The run's last source patch left components that do not build.");
 
@@ -509,14 +551,15 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
    */
   const nudgesIn = (items: CanonicalItem[], before: number): number[] => {
     if (!askedText.trim()) return [];
-    const own = items.findLastIndex((it) => it.kind === 'user' && it.text.includes(askedText));
+    // An app message may quote the author's words ("make the change"): it is never the run's own message.
+    const own = items.findLastIndex((it) => it.kind === 'user' && it.text.includes(askedText) && !isAppText(it.text));
     if (own < 0) return [];
     const steered = lines
       .filter((l) => l.no < before && l.record.type === 'steer' && typeof l.record.text === 'string' && l.record.text.trim())
       .map((l) => String(l.record.text));
     const out: number[] = [];
     items.forEach((it, i) => {
-      if (i > own && it.kind === 'user' && !steered.some((t) => it.text.includes(t))) out.push(i);
+      if (i > own && it.kind === 'user' && (isAppText(it.text) || !steered.some((t) => it.text.includes(t)))) out.push(i);
     });
     return out;
   };
@@ -526,6 +569,8 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     const items = next && isObj(next.record.request) ? readItems(next.record.request.items) : null;
     if (!next || !items) return false;
     for (const i of nudgesIn(items, next.no)) {
+      // Asked for the places an answer names, in Ask mode: the answer stands, and the app keeps it if none are found.
+      if ((items[i] as { text: string }).text.startsWith(ASK_LOCATE_NUDGE)) continue;
       // The model's turn the nudge answers: the assistant message before it, past its tool results.
       let j = i - 1;
       while (j >= 0 && items[j].kind === 'tool_result') j--;
