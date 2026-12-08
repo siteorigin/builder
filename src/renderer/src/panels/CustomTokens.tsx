@@ -386,6 +386,7 @@ export function StyleRow({
   propUses,
   where,
   darkBlocked,
+  counting,
   written,
   tokens,
   state,
