@@ -18748,7 +18748,13 @@ describe('scroll motion on a selected container (#5055)', () => {
             expectedRevision: env.session.revision,
             operations: [
               op(env, BOX, MOTION),
-              { type: 'node.copy', owner: { kind: 'page', id: env.session.state.site.homePageId }, nodeId: BOX, parentId: BOX },
+              {
+                type: 'node.copy',
+                owner: { kind: 'page', id: env.session.state.site.homePageId },
+                nodeId: BOX,
+                toOwner: { kind: 'page', id: env.session.state.site.homePageId },
+                parentId: BOX
+              },
               op(env, BOX, null)
             ]
           })
