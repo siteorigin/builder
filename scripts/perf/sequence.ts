@@ -30,13 +30,13 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { arch, cpus, platform, release } from 'node:os';
-import { dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { build, type Plugin } from 'esbuild';
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type CDPSession, type Page } from 'playwright';
 import { compile } from 'svelte/compiler';
 import { median, percentile, table } from './results';
 
@@ -86,25 +86,76 @@ export function frameStats(intervals: number[], cadence: number): FrameStats {
   };
 }
 
+/** Within this of the expected value: px for x, hundredths for scale and opacity (Anime rounds inline values to 4 places). */
+const CLOSE = 0.01;
+
+/**
+ * What an engine's correctness probes got wrong, one line each; none when everything held. A run with any stops before
+ * its timings, so a broken engine is never timed against a working one.
+ */
+export function checkFailures(c: Json): string[] {
+  const out: string[] = [];
+  const at = (path: string): unknown => path.split('.').reduce<unknown>((v, k) => (v as Json | undefined)?.[k], c);
+  const close = (path: string) => {
+    const v = at(path);
+    if (!(typeof v === 'number' && Math.abs(v) <= CLOSE)) out.push(`${path} is ${v}, not within ${CLOSE}`);
+  };
+  const is = (path: string, want: unknown) => {
+    if (at(path) !== want) out.push(`${path} is ${at(path)}, not ${want}`);
+  };
+  close('seek.error');
+  is('seek.duration', 950);
+  close('clock.error');
+  if (at('clock.spread') !== null) close('clock.spread');
+  const holds: Array<[string, (t: number) => boolean, string]> = [
+    ['beforeStart', (t) => t < 300, 'before 300 ms'],
+    ['midFlight', (t) => t > 300 && t < 900, 'between 300 and 900 ms'],
+    ['afterEnd', (t) => t > 900, 'after 900 ms']
+  ];
+  for (const [name, inPhase, phase] of holds) {
+    const r = `retarget.${name}`;
+    const t = at(`${r}.t`);
+    if (!(typeof t === 'number' && inPhase(t))) out.push(`${r} held at ${t}, not ${phase}`);
+    for (const k of ['jump', 'others', 'halfway', 'end', 'seekBackError', 'playedEnd']) close(`${r}.${k}`);
+    is(`${r}.styled`, 0);
+  }
+  is('grow.grown', 1225);
+  is('grow.after', 1225);
+  close('grow.x');
+  for (const when of ['now', 'settled']) {
+    is(`cancel.${when}.styled`, 0);
+    is(`cancel.${when}.animations`, 0);
+    is(`cancel.${when}.resting`, true);
+  }
+  is('cancel.ticking', 0);
+  is('lifecycle.listenersAdded', at('lifecycle.cycles'));
+  for (const k of ['listenersLeft', 'styledCards', 'animations', 'documentAnimations', 'ticking']) is(`lifecycle.${k}`, 0);
+  is('lifecycle.hostEmpty', true);
+  for (const k of ['moving', 'atRest', 'stillAtRest', 'playDisabled', 'back.playEnabled']) is(`reducedMotion.${k}`, true);
+  for (const k of ['styled', 'animations', 'ticking']) is(`reducedMotion.${k}`, 0);
+  close('reducedMotion.back.startError');
+  return out;
+}
+
 // ---------------------------------------------------------------------------------------------------------------- //
 // The pinned release
 
-/** The pinned Anime.js release unpacked under `dir`, fetched on first use and checked every time; gives the package's folder. */
+/**
+ * The pinned Anime.js release, fetched into `dir` on first use, checked every time, and unpacked into a folder of this
+ * run's own (so nothing left from before is bundled under the pin, and a run beside it cannot remove it): gives that
+ * folder, for the caller to remove.
+ */
 export function animePackage(dir = WORK): string {
   mkdirSync(dir, { recursive: true });
   const tarball = join(dir, `animejs-${ANIME.version}.tgz`);
-  const pkg = join(dir, `animejs-${ANIME.version}`);
   if (!existsSync(tarball))
     execFileSync('npm', ['pack', `animejs@${ANIME.version}`, '--pack-destination', dir, '--silent'], { stdio: 'pipe' });
   const got = integrityOf(readFileSync(tarball));
   if (got !== ANIME.integrity) {
     rmSync(tarball, { force: true });
-    rmSync(pkg, { recursive: true, force: true });
     throw new Error(`animejs-${ANIME.version}.tgz does not match its pinned integrity (got ${got})`);
   }
-  // Unpacked afresh from the checked tarball on every run, so nothing left in the folder is bundled under the pin.
-  rmSync(pkg, { recursive: true, force: true });
-  mkdirSync(pkg, { recursive: true });
+  const pkg = mkdtempSync(join(dir, `animejs-${ANIME.version}-`));
   execFileSync('tar', ['xzf', tarball, '-C', pkg, '--strip-components=1']);
   const version = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')).version;
   if (version !== ANIME.version) throw new Error(`${pkg} holds animejs ${version}, not ${ANIME.version}`);
@@ -341,6 +392,22 @@ const PROBES = `(() => {
       seq.cancel();
       return { t, jump, others, halfway, end, seekBackError: back, playedEnd: played, duration: seq.duration, styled: styled(els) };
     },
+    /** A second, shorter retarget after one that grew the sequence: the sequence keeps its grown length. */
+    grow() {
+      const { createSequence, STEPS } = B();
+      const els = targets();
+      const seq = createSequence(els, STEPS);
+      seq.seek(925);
+      seq.retarget(1, 120, 300);
+      const grown = seq.duration;
+      seq.seek(940);
+      seq.retarget(1, 60, 50);
+      const after = seq.duration;
+      seq.seek(1200);
+      const x = read(els[1]).x - 60;
+      seq.cancel();
+      return { grown, after, x };
+    },
     /** Cancels mid-play: inline styles and animations left at once and a few frames on, and frames still requested. */
     async cancel() {
       const { createSequence, STEPS } = B();
@@ -433,10 +500,13 @@ const PROBES = `(() => {
       const work0 = stats.rafWork;
       const calls0 = stats.rafCalls;
       let busy = null;
+      let midway = null;
       const cards = cardsNow();
       need(read(cards[0]).opacity === 0, 'The sequence is not held at its start');
       const start = performance.now();
       host().querySelector('[data-play]').click();
+      // One look at card b mid-sequence, so a Play that jumps to the end is not timed as one that plays.
+      setTimeout(() => { midway = read(cards[1]).opacity; }, 500);
       if (contention) setTimeout(() => {
         console.timeStamp('so-busy-start');
         const s = performance.now();
@@ -448,6 +518,7 @@ const PROBES = `(() => {
       while (performance.now() - start < 1150) stamps.push(await frame());
       const work = stats.rafWork - work0;
       const calls = stats.rafCalls - calls0;
+      need(midway > 0.05 && midway < 0.95, 'The sequence was not moving halfway through (card b at opacity ' + midway + ')');
       need(resting(cards), 'The sequence did not play to its end');
       if (contention) need(busy && busy.start < 950, 'The main-thread task did not land inside the sequence');
       await unmountIt();
@@ -531,6 +602,7 @@ async function correctness(browser: Browser, harness: string): Promise<Json> {
       midFlight: await probe(opened, 'retarget(500)'),
       afterEnd: await probe(opened, 'retarget(925)')
     };
+    out.grow = await probe(opened, 'grow()');
     out.cancel = await probe(opened, 'cancel()');
     out.lifecycle = await probe(opened, 'lifecycle(20)');
     const start = await probe<Json>(opened, 'reducedStart()');
@@ -579,21 +651,24 @@ interface TraceEvent {
  * animations Chromium traced and those it could not composite. The raw trace is kept beside the result, so the count
  * can be checked. A trace that lost data, or holds no `DrawFrame` from the page at all, counts nothing.
  */
-async function tracedRun(browser: Browser, harness: string, engine: Motion, dir: string): Promise<Json> {
+async function tracedRun(browser: Browser, harness: string, engine: Motion, out: string): Promise<Json> {
   const opened = await openPage(browser, harness);
-  const cdp = await opened.page.context().newCDPSession(opened.page);
+  let cdp: CDPSession | undefined;
   try {
+    cdp = await opened.page.context().newCDPSession(opened.page);
     const events: TraceEvent[] = [];
     let lost = false;
     cdp.on('Tracing.dataCollected', (e) => events.push(...(e.value as unknown as TraceEvent[])));
     const done = new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('The trace never completed')), 60_000);
-      cdp.once('Tracing.tracingComplete', (e) => {
+      cdp!.once('Tracing.tracingComplete', (e) => {
         clearTimeout(timer);
         lost = !!e.dataLossOccurred;
         resolve();
       });
     });
+    // Handled here too, so the deadline cannot end the process before the cleanup below runs.
+    done.catch(() => {});
     await cdp.send('Tracing.start', {
       transferMode: 'ReportEvents',
       traceConfig: {
@@ -603,7 +678,7 @@ async function tracedRun(browser: Browser, harness: string, engine: Motion, dir:
     const run = await probe<FrameRun>(opened, 'frames(true)');
     await cdp.send('Tracing.end');
     await done;
-    const file = join(dir, `trace-${engine}.json`);
+    const file = join(dirname(out), `${basename(out, '.json')}-trace-${engine}.json`);
     writeFileSync(file, JSON.stringify({ traceEvents: events }));
     const stamp = (m: string) => events.find((e) => e.name === 'TimeStamp' && e.args?.data?.message === m);
     const from = stamp('so-busy-start');
@@ -630,7 +705,7 @@ async function tracedRun(browser: Browser, harness: string, engine: Motion, dir:
       file
     };
   } finally {
-    await cdp.detach().catch(() => {});
+    await cdp?.detach().catch(() => {});
     await opened.close();
   }
 }
@@ -669,6 +744,8 @@ async function main(): Promise<void> {
   });
   const runs = Math.max(1, Number(args.runs) || 10);
   const anime = animePackage();
+  // This run's own unpacked copy goes when the process does, however it ends.
+  process.on('exit', () => rmSync(anime, { recursive: true, force: true }));
   if (!existsSync(chromium.executablePath())) throw new Error('Playwright Chromium is not installed (npx playwright install chromium)');
 
   const sizes = {} as Record<Engine, Size>;
@@ -693,6 +770,16 @@ async function main(): Promise<void> {
     const motion: Motion[] = ['waapi', 'anime'];
     const checks = {} as Record<Motion, Json>;
     for (const e of motion) checks[e] = await correctness(browser, harness[e]);
+    const time = new Date().toISOString();
+    const out = resolve(args.out ?? join(WORK, `${time.replace(/[:.]/g, '-')}.json`));
+    mkdirSync(dirname(out), { recursive: true });
+    const failures = Object.fromEntries(motion.map((e) => [e, checkFailures(checks[e])]));
+    if (motion.some((e) => failures[e].length)) {
+      writeFileSync(out, JSON.stringify({ schemaVersion: 1, issue: 5053, animejs: ANIME, time, checks, failures }, null, 2));
+      throw new Error(
+        `Correctness failed, so nothing was timed (${out}):\n${motion.flatMap((e) => failures[e].map((f) => `  ${e}: ${f}`)).join('\n')}`
+      );
+    }
 
     // A warm-up run each, then paired runs, the engine that goes first alternating.
     for (const e of motion) await frameRun(browser, harness[e], false);
@@ -706,11 +793,8 @@ async function main(): Promise<void> {
           frames[condition][e].push(await frameRun(browser, harness[e], condition === 'contention'));
       }
     }
-    const time = new Date().toISOString();
-    const out = resolve(args.out ?? join(WORK, `${time.replace(/[:.]/g, '-')}.json`));
-    mkdirSync(dirname(out), { recursive: true });
     const traces = {} as Record<Motion, Json>;
-    if (!args['no-trace']) for (const e of motion) traces[e] = await tracedRun(browser, harness[e], e, dirname(out));
+    if (!args['no-trace']) for (const e of motion) traces[e] = await tracedRun(browser, harness[e], e, out);
 
     const result = {
       schemaVersion: 1,
@@ -780,7 +864,15 @@ function report(r: {
         })
       )
     : '';
-  return [size, `Lines of code: waapi ${r.lines.waapi}, anime ${r.lines.anime}`, frames, traced].filter(Boolean).join('\n\n');
+  return [
+    size,
+    'Correctness: every check held on both engines.',
+    `Lines of code: waapi ${r.lines.waapi}, anime ${r.lines.anime}`,
+    frames,
+    traced
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename)) {

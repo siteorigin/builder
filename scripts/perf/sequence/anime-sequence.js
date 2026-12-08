@@ -10,8 +10,11 @@
  */
 import { createTimeline } from 'animejs/timeline';
 
-/** A paused timeline from each step's segments, positioned absolutely, and rendered at every step's start. */
-function build(targets, plans) {
+/**
+ * A paused timeline from each step's segments, positioned absolutely, at least `total` ms long (so a sequence a retarget
+ * grew never shrinks back), and rendered at every step's start.
+ */
+function build(targets, plans, total) {
   const timeline = createTimeline({ autoplay: false });
   plans.forEach((plan, i) => {
     timeline.add(
@@ -25,6 +28,7 @@ function build(targets, plans) {
       if (t1 > t0) timeline.add(targets[i], { [plan.kind]: { from: v0, to: v1 }, duration: t1 - t0, ease: 'linear' }, t0);
     }
   });
+  timeline.add({ duration: total }, 0);
   return prime(timeline);
 }
 
@@ -42,6 +46,7 @@ export function createSequence(targets, steps) {
     timeline.add(targets[i], { ...params, duration: step.duration, ease: 'linear' }, step.at).label(`step${i}`, '<<');
   }
   prime(timeline);
+  let total = timeline.duration;
   const plans = steps.map((step, i) => {
     const start = timeline.labels[`step${i}`];
     const kind = step.values.x ? 'x' : 'scale';
@@ -83,7 +88,8 @@ export function createSequence(targets, steps) {
       const from = new DOMMatrixReadOnly(getComputedStyle(targets[i]).transform).m41;
       plan.transform = [...plan.transform.filter(([t]) => t < now), [now, from], [now + duration, x]];
       timeline.revert();
-      timeline = build(targets, plans);
+      total = Math.max(total, now + duration);
+      timeline = build(targets, plans, total);
       timeline.seek(now, true);
       if (running) timeline.play();
     },
