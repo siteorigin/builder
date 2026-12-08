@@ -584,7 +584,7 @@ export class SnapshotFeed {
     const form = then && reroutedForm(edit.after, edit.before, then);
     if (form)
       return denied(
-        reason(`the host has changed a contact form’s design since you removed “${form}”, so only the host can bring it back.`)
+        reason(`the design of a contact form in “${form}” has changed since you removed it, so only the host can bring it back.`)
       );
     if (guest.role !== 'copy-editor') return null;
     const copy = copyEditorBatchProblem(edit.before, edit.after, entry.guestAccess!.operations!);

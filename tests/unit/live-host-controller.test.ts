@@ -1267,7 +1267,7 @@ describe('a live-session guest’s own Undo and Redo (#4648)', () => {
       error: {
         code: 'PERMISSION_DENIED',
         message:
-          'Nothing was undone: the host has changed a contact form’s design since you removed “Contact band”, so only the host can bring it back.'
+          'Nothing was undone: the design of a contact form in “Contact band” has changed since you removed it, so only the host can bring it back.'
       }
     });
     expect(c.session!.revision).toBe(revision);

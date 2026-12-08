@@ -8,6 +8,7 @@ import type { EditOperation } from '@shared/ops';
 import type { GraphNode, OwnerKind, ProjectState } from '@shared/types';
 import { EMPTY_ROUTING as EMPTY, formDestinationProps, propDefault as defaultOf, routingText as text } from './form-destinations';
 import { allTrees } from './tree';
+import { codeImports } from './code-imports';
 import { sameValue } from '@shared/same';
 import { entryAuthorIds, HOST_AUTHOR_CREDITS } from '@shared/authors';
 
@@ -83,16 +84,29 @@ export function guestDestinationChange(
 
 /**
  * The name of the design of the first placement an Undo brings back (on a page or in the header or footer: in `next`,
- * the project the Undo would leave, and not in `now`) that takes part in where a contact form sends its messages
- * (formDestinationProps: a form, or a design that passes a setting on to one, however deep), once any design that
- * takes part has changed since the guest took it away (`then`: `next` with its designs as they were then); null when
- * none has, or the Undo brings back no such placement. Whatever the host changed of those designs, a form brought back
- * by a guest must send as it did, which only an unchanged design guarantees; so after such a change only the host
- * brings it back. A design that has nothing to do with forms changes freely.
+ * the project the Undo would leave, and not in `now`) that sends a contact form's messages through a design that has
+ * changed since the guest took it away (`then`: `next` with its designs as they were then); null when there is none.
+ * A placement sends through its own design when that takes part in where a form sends (formDestinationProps: a form,
+ * or a design that passes a setting on to one, however deep), and through each such design that one places or its
+ * code imports, in turn. Whatever the host changed of those, a form brought back by a guest must send as it did, which
+ * only unchanged designs guarantee; so after such a change only the host brings it back. Any other design changes
+ * freely.
  */
 export function reroutedForm(now: ProjectState, next: ProjectState, then: ProjectState): string | null {
   const routing = new Set([...formDestinationProps(next).keys(), ...formDestinationProps(then).keys()]);
-  if ([...routing].every((id) => sameValue(own(next.components, id), own(then.components, id)))) return null;
+  const changed = new Set([...routing].filter((id) => !sameValue(own(next.components, id), own(then.components, id))));
+  if (!changed.size) return null;
+  const through = (id: string, seen: Set<string>): Set<string> => {
+    if (seen.has(id) || !routing.has(id)) return seen;
+    seen.add(id);
+    for (const state of [next, then]) {
+      const def = own(state.components, id);
+      if (def?.kind === 'code') {
+        for (const other of routing) if (other !== id && codeImports(state, def, other)) through(other, seen);
+      } else for (const n of Object.values(def?.tree?.nodes ?? {})) if (n.kind === 'instance') through(n.definitionId, seen);
+    }
+    return seen;
+  };
   const shown = (kind: OwnerKind) => kind === 'page' || kind === 'shell';
   const present = new Set<string>();
   for (const { owner, tree } of allTrees(now))
@@ -100,7 +114,11 @@ export function reroutedForm(now: ProjectState, next: ProjectState, then: Projec
   for (const { owner, tree } of allTrees(next)) {
     if (!shown(owner.kind)) continue;
     for (const n of Object.values(tree.nodes))
-      if (n.kind === 'instance' && routing.has(n.definitionId) && !present.has(`${owner.kind}:${owner.id}:${n.id}`))
+      if (
+        n.kind === 'instance' &&
+        !present.has(`${owner.kind}:${owner.id}:${n.id}`) &&
+        [...through(n.definitionId, new Set())].some((id) => changed.has(id))
+      )
         return own(next.components, n.definitionId)?.name ?? 'a contact form';
   }
   return null;

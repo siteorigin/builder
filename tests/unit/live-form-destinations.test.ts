@@ -102,7 +102,7 @@ describe('where a contact form sends its messages', () => {
   it('lets an Undo bring back a form only to send as it did when a guest took it away (#4648)', () => {
     // As the guest's edit found the project, with a design beside the band that has nothing to do with forms; and as it
     // left it, the Sales band taken away.
-    const { state: base, owner, band, sales } = project();
+    const { state: base, owner, band, sales, form } = project();
     const placed = run(base, [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }]);
     const made = run(placed.state, [{ type: 'component.createFromNode', owner, nodeId: placed.results[0].nodeId as string, name: 'Box' }]);
     const [then, box] = [made.state, made.results[0].definitionId as string];
@@ -117,9 +117,18 @@ describe('where a contact form sends its messages', () => {
     // The host has changed the other design since: the band is brought back as it was.
     const boxed = run(then, [tagline(box)]).state;
     expect(reroutedForm(away(boxed), boxed, then)).toBeNull();
-    // Or the band's own, even in a way that sends nothing elsewhere: only the host brings it back.
+    // Or the band's own, even in a way that sends nothing elsewhere: only the host brings it back. The home page's own
+    // form sends through none of the band's design, so it is brought back as it was.
     const retitled = run(then, [tagline(band)]).state;
     expect(reroutedForm(away(retitled), retitled, then)).toBe('Contact band');
+    const without = (state: ProjectState) => run(state, [{ type: 'node.remove', owner, nodeId: form }]).state;
+    expect(reroutedForm(without(retitled), retitled, then)).toBeNull();
+    // While a change to the form's design (a theme's, so made here as a fork or an update would) reaches the band too,
+    // which sends through it.
+    const reworded = structuredClone(then);
+    reworded.components[FORM] = { ...reworded.components[FORM], description: 'Rewritten' };
+    expect(reroutedForm(without(reworded), reworded, then)).toBe(reworded.components[FORM].name);
+    expect(reroutedForm(away(reworded), reworded, then)).toBe('Contact band');
     // So too once another setting decides where its form sends.
     const inner = Object.values(then.components[band].tree!.nodes).find((n) => n.kind === 'instance' && n.definitionId === FORM)!.id;
     const rerouted = run(then, [
