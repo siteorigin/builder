@@ -744,6 +744,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const commandRef = useRef<(run: () => void) => void>(() => {});
   /** A formatting command is running: what it types is not read as Markdown (Paste and Match Style keeps its marks). */
   const commanding = useRef(false);
+  const onTypedRef = useRef<(e: InputEvent) => void>(() => {});
   /** The latest `start`, for the Content panel opening the post it has just made (see setOpenWriter). */
   const startRef = useRef<(typed: string) => boolean>(() => false);
   /** Why the stored text cannot be edited here, if it cannot. */
@@ -978,7 +979,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       if (typing) {
         e.preventDefault();
         typing();
-        draft.input();
+        // No `input` follows: a closing marker typed here is read as any other.
+        onTypedRef.current(e);
         return;
       }
       // A space typed after `##`, `-` and the like at the start of a paragraph makes it a heading or a list, and a
@@ -1300,6 +1302,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const shortcut = inlineShortcut(el, e, getState().snapshot?.state ?? state);
     if (shortcut) command(() => void shortcut());
   };
+  onTypedRef.current = onTyped;
   const boldCommand = () => void (root.current && toggleBold(root.current));
   /** Italic, by the marks on the words: a quote's own slant neither presses it nor keeps it from making words italic. */
   const italicCommand = () => void (root.current && toggleItalic(root.current));

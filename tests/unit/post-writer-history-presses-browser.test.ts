@@ -214,6 +214,14 @@ describe.skipIf(!browserInstalled)('Undo pressed while the post writer saves (#4
     await expect.poll(async () => (await so<string[]>('sent')).slice(-2)).toEqual(['The first post. **bold**', 'The first post. {bold}']);
   });
 
+  it('reads a closing marker typed straight after code', async () => {
+    await page.evaluate((state) => (globalThis as unknown as { mount(s: unknown): void }).mount(state), start as unknown);
+    await page.locator('#writer .post-body p').first().click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' *`x`*');
+    await expect.poll(async () => (await so<string[]>('sent')).at(-1)).toBe('The first post. x');
+  });
+
   it('drops the Undo pressed in the writer when a change starts elsewhere while its typing is saved', async () => {
     await typed(' More.');
     await so('hold', true);

@@ -41,7 +41,7 @@ async function writer(html = '<p><br></p>') {
   // closing backtick; words typed where a mark was left go after it; Markdown within a line is read once typed.
   el.addEventListener('beforeinput', (e) => {
     const typing = postDom.codeTyping(el, e);
-    if (typing) return void (e.preventDefault(), typing());
+    if (typing) return void (e.preventDefault(), typing(), postDom.inlineShortcut(el, e, window.state)?.());
     const shortcut = postDom.backtickShortcut(el, e) ?? postDom.spaceShortcut(el, e);
     if (shortcut) (e.preventDefault(), shortcut());
   });
@@ -210,7 +210,7 @@ describe.skipIf(!browserInstalled)('Markdown within a line in the post writer', 
   });
 
   it('formats in front of words already there, keeping them plain', async () => {
-    await writer('<p> tail</p>');
+    await writer('<p>&nbsp;tail</p>');
     await page.evaluate(`getSelection().collapse(document.querySelector('#body p').firstChild, 0)`);
     await type('**new** and');
     expect(await read()).toEqual([p({ text: 'new', strong: true }, { text: ' and tail' })]);
@@ -220,14 +220,28 @@ describe.skipIf(!browserInstalled)('Markdown within a line in the post writer', 
     await type('**run `npm ci` now** then **_both_** end');
     expect(await read()).toEqual([
       p(
-        { text: 'run ', strong: true },
+        // The spaces at code's edges are read as plain, as ever.
+        { text: 'run', strong: true },
+        { text: ' ' },
         { text: 'npm ci', strong: true, code: true },
-        { text: ' now', strong: true },
+        { text: ' ' },
+        { text: 'now', strong: true },
         { text: ' then ' },
         { text: 'both', strong: true, em: true },
         { text: ' end' }
       )
     ]);
+  });
+
+  it.each([
+    // Formatting at either edge of the words goes in whole, and the words typed next take none of it.
+    ['**_both_** x', [{ text: 'both', strong: true, em: true }, { text: ' x' }]],
+    ['*`code`* x', [{ text: 'code', em: true, code: true }, { text: ' x' }]],
+    ['[`a`](example.com) x', [{ text: 'a', code: true, link: { type: 'url', target: 'https://example.com' } }, { text: ' x' }]],
+    ['[**a**](example.com) x', [{ text: 'a', strong: true, link: { type: 'url', target: 'https://example.com' } }, { text: ' x' }]]
+  ])('wraps formatting already there (%s)', async (typed, spans) => {
+    await type(typed);
+    expect(await read()).toEqual([p(...(spans as RichSpan[]))]);
   });
 
   it('formats in a list item and a table cell', async () => {

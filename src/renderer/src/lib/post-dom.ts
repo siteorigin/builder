@@ -1934,8 +1934,8 @@ const inlineHolder = (n: Node) => (n instanceof Element ? n : n.parentElement)?.
  * code with no words in it is never left behind. `code` is the code being left (null when code is being started),
  * `before` whether the words go before it. It holds while the caret stays where it was.
  *
- * Bold or italic typed as Markdown is left the same way where its block draws that mark anyway (see inlineShortcut):
- * `code` is then the mark's element, and `also` the other mark asked for since, which the words typed next take.
+ * What typed Markdown made is left the same way where the browser would not leave it cleanly (see inlineShortcut): `code`
+ * is then its element, and `also` another mark asked for since, which the words typed next take.
  */
 interface PendingCode {
   root: HTMLElement;
@@ -1974,8 +1974,8 @@ function setPending(root: HTMLElement, code: HTMLElement | null, before: boolean
   if (sel?.anchorNode) pendingCode = { root, node: sel.anchorNode, offset: sel.anchorOffset, code, before };
 }
 
-/** Whether what is being left is bold or italic rather than code. */
-const leftMark = (p: PendingCode) => p.code?.tagName === 'STRONG' || p.code?.tagName === 'EM';
+/** Whether what is being left is a result of typed Markdown (bold, italic or a link) rather than code. */
+const leftMark = (p: PendingCode) => !!p.code && p.code.tagName !== 'CODE';
 
 /**
  * Bold or Italic pressed just after a mark left at the caret: that mark again goes on in it, and the other one is taken by
@@ -2281,7 +2281,10 @@ export function inlineShortcut(
     r.setEnd(at[to - 1].node, at[to - 1].offset + 1);
     return r;
   };
-  const words = range(m.from, m.to);
+  // From the end of the opening marker to the start of the closing one: an element at either edge goes in whole.
+  const words = doc.createRange();
+  words.setStart(at[m.from - 1].node, at[m.from - 1].offset + 1);
+  words.setEnd(at[m.to].node, at[m.to].offset);
   let link: LinkValue | null = null;
   if (m.mark === 'link') {
     const held = text.parentElement?.closest('a');
@@ -2307,18 +2310,28 @@ export function inlineShortcut(
     }
     // The caret goes after it. The browser keeps what is typed there out of a link by itself.
     sel.collapse(el.parentNode, [...el.parentNode!.childNodes].indexOf(el) + 1);
-    if (m.mark === 'link') return true;
-    const { same, command, drawn } = TYPED_MARKS[m.mark];
-    // Inside the same mark already, the words typed next are in it still.
-    const outer = el.parentElement?.closest(same);
-    if (outer && root.contains(outer)) return true;
-    // Where the block draws the mark anyway, turning it off would leave a style of its own on the words typed next: they
-    // are put after the mark as they are typed, as after code.
-    const block = el.parentElement?.closest(drawn);
-    if (block && root.contains(block)) {
+    const within = (selector: string) => {
+      const found = el.parentElement?.closest(selector);
+      return !!found && root.contains(found);
+    };
+    const marks = Object.values(TYPED_MARKS);
+    const endsInCode = [...el.querySelectorAll('code')].some((code) => {
+      const rest = doc.createRange();
+      rest.setStartAfter(code);
+      rest.setEnd(el, el.childNodes.length);
+      return !rest.toString();
+    });
+    // The browser would go on in code the result ends with, and where the block draws a mark the result carries, turning
+    // it off would leave a style of its own on the words typed next: there they are put after the result as they are
+    // typed, as after code.
+    const drawn = () => marks.some((k) => within(k.drawn) && !within(k.same) && (el.matches(k.same) || el.querySelector(k.same)));
+    if (endsInCode || (m.mark !== 'link' && drawn())) {
       caretTo(el, (el.textContent ?? '').length);
       setPending(root, el, false);
-    } else if (doc.queryCommandState(command)) doc.execCommand(command);
+      return true;
+    }
+    // Otherwise the browser would go on in the bold or italic the result ends with: turned off, unless it is around it.
+    for (const k of marks) if (!within(k.same) && !within(k.drawn) && doc.queryCommandState(k.command)) doc.execCommand(k.command);
     return true;
   };
 }
