@@ -1,8 +1,10 @@
 /**
- * Buttons in Site styles (#1475). Foundation's buttons take their corners from `radius.button`, which follows Pill
+ * Buttons in Site styles (#1475, #4184). Foundation's buttons take their corners from `radius.button`, which follows Pill
  * until it is given a value of its own, and their label from `text.button` (font, size, weight, case, letter
  * spacing). The label's size sizes the whole button, since its padding is in em. A change to either reaches every
- * button the theme draws and nothing else: badges and filter pills keep following Pill.
+ * button the theme draws and nothing else: badges and filter pills keep following Pill. The secondary (outlined)
+ * button's text, edge and edge width are the site's too (`color.button-secondary`, `color.button-secondary-edge`,
+ * `space.button-secondary-edge`): untouched it follows the text around it, and on dark and brand grounds it always does.
  */
 import { existsSync } from 'node:fs';
 import { chromium, type Browser } from 'playwright';
@@ -14,7 +16,9 @@ import { restorePacks } from './fixtures/packs';
 import { applyOperations } from '@pipeline/apply';
 import { STYLES_DIR, generateProject, generateTokensCss } from '@generator/index';
 import { TYPE_SCALE_ROLES } from '@shared/type-scale';
-import { buttonStyleIds, tokenFollowers } from '@shared/button-styles';
+import { buttonOnlyIds, buttonStyleIds, hasButtonStyles, tokenFollowers } from '@shared/button-styles';
+import { menuTokens } from '@shared/styles';
+import { evaluatePairs, pairsOf } from '@shared/contrast';
 import { findTokenCycle } from '@engine/tokens';
 
 const THEMES = ['foundation', 'foundation-alt'];
@@ -34,7 +38,104 @@ describe.each(THEMES)('the %s theme', (themeId) => {
       group: 'text',
       value: { family: { token: 'font.body' }, size: '0.97rem', lineHeight: '1.2', weight: 550, tracking: '-0.005em', transform: 'none' }
     });
-    expect(buttonStyleIds(theme.tokens)).toEqual({ radius: 'radius.button', text: 'text.button' });
+    expect(buttonStyleIds(theme.tokens)).toEqual({
+      radius: 'radius.button',
+      text: 'text.button',
+      secondary: 'color.button-secondary',
+      secondaryEdge: 'color.button-secondary-edge',
+      secondaryEdgeWidth: 'space.button-secondary-edge'
+    });
+  });
+
+  it('declares the secondary button following the text around it, with the edge it had', () => {
+    expect(declared(themeId, 'color.button-secondary')).toMatchObject({ group: 'color', value: 'currentColor' });
+    expect(declared(themeId, 'color.button-secondary-edge')).toMatchObject({
+      group: 'color',
+      value: 'color-mix(in srgb, currentColor 52%, transparent)'
+    });
+    expect(declared(themeId, 'space.button-secondary-edge')).toMatchObject({ group: 'space', value: '1px' });
+    // A border width is never offered as a gap, padding or margin.
+    expect(menuTokens(theme.tokens, 'space').map((t) => t.id)).not.toContain('space.button-secondary-edge');
+    expect(menuTokens(theme.tokens, 'space').length).toBeGreaterThan(0);
+    // A colour that follows the text has none of its own to link to, until it is given one.
+    const colors = (tokens: TokenDef[]) => menuTokens(tokens, 'color').map((t) => t.id);
+    expect(colors(theme.tokens)).toContain('color.brand');
+    expect(colors(theme.tokens)).not.toContain('color.button-secondary');
+    // One that follows it is hidden with it; a tint of the text of the site's own is its own to offer.
+    const extra: TokenDef[] = [
+      { id: 'color.custom-outline', label: 'Outline', group: 'color', value: { token: 'color.button-secondary' } },
+      { id: 'color.custom-wash', label: 'Wash', group: 'color', value: 'color-mix(in srgb, currentColor 12%, transparent)' }
+    ];
+    expect(colors([...theme.tokens, ...extra])).not.toContain('color.custom-outline');
+    expect(colors([...theme.tokens, ...extra])).toContain('color.custom-wash');
+    expect(colors(theme.tokens)).not.toContain('color.button-secondary-edge');
+    expect(colors(theme.tokens.map((t) => (t.id === 'color.button-secondary' ? { ...t, value: '#1f5a4c' } : t)))).toContain(
+      'color.button-secondary'
+    );
+  });
+
+  it('checks the secondary button’s own colours, once it has them, as it checks the primary button’s', () => {
+    const pairs = theme.contrastPairs ?? [];
+    const ids = (r: ReturnType<typeof evaluatePairs>) => r.map((x) => x.pair.id);
+    // At rest its text is the text around it, which that text's own pairs check. Over its hover tint, and its edge (a
+    // shade of it), are measured as drawn, and read.
+    const untouched = evaluatePairs(theme.tokens, pairs);
+    expect(ids(untouched).filter((id) => id.startsWith('secondary-button'))).toEqual([
+      'secondary-button-hover-background',
+      'secondary-button-hover-surface',
+      'secondary-button-hover-surface-alt',
+      'secondary-button-edge-background',
+      'secondary-button-edge-surface',
+      'secondary-button-edge-surface-alt'
+    ]);
+    expect(untouched.filter((r) => r.status !== 'pass')).toEqual([]);
+    const result = (r: ReturnType<typeof evaluatePairs>, id: string) => r.find((x) => x.pair.id === id);
+    // A paler Primary text, still readable on the page, leaves the edge (a shade of it) too faint.
+    const grey = evaluatePairs(theme.tokens, pairs, undefined, { 'color.text': '#5f5f5f' });
+    expect(result(grey, 'text-background')).toMatchObject({ status: 'pass' });
+    expect(result(grey, 'secondary-button-edge-background')).toMatchObject({ status: 'fail' });
+    // Primary text's own fix takes in the hover that follows it; the edge, which only a colour of its own can fix, is the edge's.
+    expect(pairsOf(pairs, 'color.text', theme.tokens).map((p) => p.id)).toContain('secondary-button-hover-surface');
+    expect(pairsOf(pairs, 'color.text', theme.tokens, { owned: true }).map((p) => p.id)).not.toContain('secondary-button-edge-surface');
+    // A palette made anew still keeps it readable: it depends on the text all the same.
+    expect(pairsOf(pairs, 'color.text', theme.tokens).map((p) => p.id)).toContain('secondary-button-edge-surface');
+    // Through a colour it follows, too.
+    const alias = [
+      ...theme.tokens.map((t) => (t.id === 'color.button-secondary' ? { ...t, value: { token: 'color.custom-ink' } } : t)),
+      { id: 'color.custom-ink', label: 'Ink', group: 'color' as const, value: 'currentColor' }
+    ];
+    expect(pairsOf(pairs, 'color.text', alias).map((p) => p.id)).toContain('secondary-button-hover-surface');
+    expect(
+      pairsOf(
+        pairs,
+        'color.text',
+        theme.tokens.map((t) => (t.id === 'color.button-secondary' ? { ...t, value: '#000000' } : t))
+      ).map((p) => p.id)
+    ).not.toContain('secondary-button-edge-surface');
+    // A text colour of its own takes the untouched edge with it.
+    const own = evaluatePairs(theme.tokens, pairs, undefined, { 'color.button-secondary': '#000000' });
+    expect(result(own, 'secondary-button-edge-background')).toMatchObject({ status: 'pass' });
+    expect(
+      result(evaluatePairs(theme.tokens, pairs, undefined, { 'color.button-secondary': '#888888' }), 'secondary-button-edge-background')
+    ).toMatchObject({
+      status: 'fail'
+    });
+    // A pale text and edge fail on all three light grounds, at rest and on hover.
+    const pale = evaluatePairs(theme.tokens, pairs, undefined, {
+      'color.button-secondary': '#d8d8d8',
+      'color.button-secondary-edge': '#eeeeee'
+    });
+    const failing = pale.filter((r) => r.status === 'fail').map((r) => r.pair.id);
+    for (const g of ['background', 'surface', 'surface-alt'])
+      expect(failing).toEqual(
+        expect.arrayContaining([`secondary-button-${g}`, `secondary-button-hover-${g}`, `secondary-button-edge-${g}`])
+      );
+    // The brand, which reads on every light ground, passes.
+    const brand = evaluatePairs(theme.tokens, pairs, undefined, {
+      'color.button-secondary': '#1f5a4c',
+      'color.button-secondary-edge': '#1f5a4c'
+    });
+    expect(brand.filter((r) => r.pair.id.startsWith('secondary-button')).map((r) => r.status)).toEqual(Array(9).fill('pass'));
   });
 
   it('draws every button from them, with nothing about its shape or type fixed', () => {
@@ -116,16 +217,38 @@ describe('the Buttons styles a theme declares', () => {
   const tok = (id: string, group: TokenDef['group'], value: TokenDef['value']): TokenDef => ({ id, label: id, group, value });
 
   it('are found only under their own ids and groups', () => {
-    expect(buttonStyleIds([])).toEqual({ radius: null, text: null });
+    const none = { radius: null, text: null, secondary: null, secondaryEdge: null, secondaryEdgeWidth: null };
+    expect(buttonStyleIds([])).toEqual(none);
+    expect(hasButtonStyles(buttonStyleIds([]))).toBe(false);
     // A theme with only one of them still shows it; one of the wrong kind is not a button style.
-    expect(buttonStyleIds([tok('radius.button', 'radius', '4px')])).toEqual({ radius: 'radius.button', text: null });
+    expect(buttonStyleIds([tok('radius.button', 'radius', '4px')])).toEqual({ ...none, radius: 'radius.button' });
     expect(
       buttonStyleIds([tok('text.button', 'text', { family: 'serif', size: '1rem', lineHeight: '1.2', weight: 500, tracking: '0' })])
-    ).toEqual({ radius: null, text: 'text.button' });
-    expect(buttonStyleIds([tok('radius.button', 'space', '4px'), tok('text.button', 'font', 'serif')])).toEqual({
-      radius: null,
-      text: null
-    });
+    ).toEqual({ ...none, text: 'text.button' });
+    expect(buttonStyleIds([tok('radius.button', 'space', '4px'), tok('text.button', 'font', 'serif')])).toEqual(none);
+    // The secondary button alone is enough for a Buttons section; its colours are in Colors too, its width only here.
+    const secondary = buttonStyleIds([
+      tok('color.button-secondary', 'color', '#123456'),
+      tok('space.button-secondary-edge', 'space', '2px'),
+      tok('color.button-secondary-edge', 'space', '2px')
+    ]);
+    expect(secondary).toEqual({ ...none, secondary: 'color.button-secondary', secondaryEdgeWidth: 'space.button-secondary-edge' });
+    expect(hasButtonStyles(secondary)).toBe(true);
+    expect(buttonOnlyIds(secondary)).toEqual(['space.button-secondary-edge']);
+  });
+
+  it('take a secondary edge width only as a border width a button can give its padding to', () => {
+    const at = (value: unknown) => applyOperations(starter(), [{ type: 'token.set', tokenId: 'space.button-secondary-edge', value }]);
+    for (const ok of ['2px', '0.125rem', '8px']) expect(at(ok).state.tokens.overrides['space.button-secondary-edge']).toBe(ok);
+    // With its unit, since the theme takes it from a length, where a bare 0 is not one.
+    expect(at('0').state.tokens.overrides['space.button-secondary-edge']).toBe('0px');
+    for (const bad of ['-1px', '10%', '9px', '0.75rem', 'clamp(1px, 1vw, 3px)', 'thick']) expect(() => at(bad), bad).toThrow(/edge width/);
+    // Never another style, whose value could become one no border takes.
+    expect(() => at({ token: 'space.2xs' })).toThrow(/width of its own/);
+    // Any other spacing step still takes a percentage.
+    expect(applyOperations(starter(), [{ type: 'token.set', tokenId: 'space.md', value: '10%' }]).state.tokens.overrides['space.md']).toBe(
+      '10%'
+    );
   });
 
   it('name the styles that already follow one, directly or along a chain, so a link to them is never offered', () => {
@@ -319,6 +442,72 @@ describe.runIf(BROWSER)('a button in a browser', () => {
     });
     expect(text.family).toMatch(/Fraunces/);
     expect(pill.radius).toBe('999px');
+  });
+
+  type Secondary = { color: string; edge: string; width: string; height: number; paddingTop: string };
+  /** A colour the browser computed, as 0-255 channels and an alpha: its float precision differs from one Chromium to the next. */
+  const channels = (css: string) => {
+    const n = (css.match(/[\d.]+/g) ?? []).map(Number);
+    const srgb = css.startsWith('color(srgb');
+    return [...n.slice(0, 3).map((x) => Math.round(srgb ? x * 255 : x)), n[3] ?? 1];
+  };
+  /**
+   * A secondary button on the page, on a dark band, on a light card inside that band, on a brand band, and one the
+   * Inspector coloured, with a primary button beside the first, under the stylesheets a site loads.
+   */
+  async function secondaries(
+    s: ProjectState
+  ): Promise<Record<'page' | 'band' | 'card' | 'brand' | 'styled', Secondary> & { primary: number }> {
+    const files = generateProject(s);
+    const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+    const tab = await browser!.newPage({ viewport: { width: 1200, height: 800 } });
+    try {
+      await tab.setContent(
+        `<!doctype html><html><head><style>${css} body { color: rgb(10, 20, 30); } .x--tone-inverse { color: rgb(240, 240, 230); background: #14211d; } .x--tone-brand { color: rgb(255, 255, 255); background: #1f5a4c; } .so-surface { color: rgb(25, 26, 24); background: #fff; }</style></head><body>` +
+          `<a id="primary" class="so-btn so-btn--primary" href="#">Start</a> <a id="page" class="so-btn so-btn--secondary" href="#">About</a>` +
+          `<section class="x--tone-inverse"><a id="band" class="so-btn so-btn--secondary" href="#">About</a><div class="so-surface"><a id="card" class="so-btn so-btn--secondary" href="#">About</a></div></section>` +
+          `<section class="x--tone-brand"><a id="brand" class="so-btn so-btn--secondary" href="#">About</a></section>` +
+          `<a id="styled" class="so-btn so-btn--secondary" style="--so-btn-fg: rgb(200, 0, 0)" href="#">About</a></body></html>`
+      );
+      return (await tab.evaluate(`(() => ({ primary: Math.round(document.getElementById('primary').getBoundingClientRect().height), ...Object.fromEntries(['page', 'band', 'card', 'brand', 'styled'].map((id) => {
+        const el = document.getElementById(id);
+        const c = getComputedStyle(el);
+        return [id, { color: c.color, edge: c.borderTopColor, width: c.borderTopWidth, height: Math.round(el.getBoundingClientRect().height), paddingTop: c.paddingTop }];
+      })) }))()`)) as Record<'page' | 'band' | 'card' | 'brand' | 'styled', Secondary> & { primary: number };
+    } finally {
+      await tab.close();
+    }
+  }
+
+  it('draws a secondary button as it always did until Buttons is changed', async () => {
+    const b = await secondaries(starter());
+    // The text around it, an edge of that text at 52%, 1px, and the size of a primary button.
+    expect(b.page).toMatchObject({ color: 'rgb(10, 20, 30)', width: '1px' });
+    expect(channels(b.page.edge)).toEqual([10, 20, 30, 0.52]);
+    expect(b.page.height).toBe(b.primary);
+    expect(b.band).toMatchObject({ color: 'rgb(240, 240, 230)', width: '1px' });
+    expect(b.card.color).toBe('rgb(25, 26, 24)');
+    expect(b.styled.color).toBe('rgb(200, 0, 0)');
+  });
+
+  it('takes its colours and edge from Buttons on light grounds, and the text around it on dark and brand ones', async () => {
+    let s = set(starter(), 'color.button-secondary', '#1f5a4c');
+    s = set(s, 'color.button-secondary-edge', { token: 'color.accent' });
+    s = set(s, 'space.button-secondary-edge', '3px');
+    const b = await secondaries(s);
+    expect(b.page).toMatchObject({ color: 'rgb(31, 90, 76)', edge: 'rgb(217, 143, 72)', width: '3px' });
+    // The heavier edge comes out of the padding: the button stays the size of a primary one.
+    expect(b.page.height).toBe(b.primary);
+    expect(parseFloat(b.page.paddingTop)).toBeCloseTo(15.52 * 0.7 - 2, 1);
+    // A light card in a dark band starts afresh, with the site's colours.
+    expect(b.card).toMatchObject({ color: 'rgb(31, 90, 76)', edge: 'rgb(217, 143, 72)', width: '3px' });
+    // On the dark band and the brand one it follows their text, edge and all, and keeps the width.
+    expect(b.band).toMatchObject({ color: 'rgb(240, 240, 230)', width: '3px' });
+    expect(channels(b.band.edge)).toEqual([240, 240, 230, 0.52]);
+    expect(b.brand).toMatchObject({ color: 'rgb(255, 255, 255)', width: '3px' });
+    expect(channels(b.brand.edge)).toEqual([255, 255, 255, 0.52]);
+    // A colour the Inspector gives a button still wins.
+    expect(b.styled.color).toBe('rgb(200, 0, 0)');
   });
 
   it('follows Pill until it has corners of its own', async () => {

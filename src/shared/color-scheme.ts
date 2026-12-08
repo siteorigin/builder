@@ -137,7 +137,15 @@ export function deriveDarkPalette(
     const out: Record<string, DarkColorValue> = {};
     for (const t of colors) {
       const L = lightness(t.id);
-      if (L === undefined) continue;
+      if (L === undefined) {
+        // A colour whose theme value follows the text around it (a secondary button's, #4184), given one of the site's
+        // own that cannot be mirrored (a translucent one): in the dark palette it follows the text there again, rather
+        // than keep a light colour made for light grounds.
+        const theme = themeDefaults.find((d) => d.id === t.id)?.value;
+        const own = resolvedCss(light, t.id) ?? '';
+        if (typeof theme === 'string' && /\bcurrentcolor\b/i.test(theme) && !/\bcurrentcolor\b/i.test(own)) out[t.id] = theme;
+        continue;
+      }
       const ref = refOf(t.value);
       if (keepLinks && ref && themeIds.has(ref)) continue;
       out[t.id] = madeColor(L, hueOf(resolvedCss(light, t.id)) ?? hueOf(resolvedCss(themeDefaults, t.id)), chroma);

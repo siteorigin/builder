@@ -399,10 +399,10 @@ describe('values that cannot be known', () => {
       ] as Array<[string, unknown]>
     ],
     [
-      'currentcolor',
+      'a currentcolor ground',
       [
-        ['color.fg', 'currentcolor'],
-        ['color.bg', '#ffffff']
+        ['color.fg', '#000000'],
+        ['color.bg', 'currentcolor']
       ] as Array<[string, unknown]>
     ],
     [
@@ -416,10 +416,50 @@ describe('values that cannot be known', () => {
     expect(evaluatePairs(mini(list), [pair])[0].status).toBe('unknown');
   });
 
+  // A foreground that follows the text around it (a theme's secondary button until the site colours it, #4184) has no
+  // colour of its own: the text's own pairs check it, so its pair is left out rather than reported as unknown.
+  it.each([
+    ['currentcolor', 'currentcolor'],
+    ['currentColor through a link', { token: 'color.text' }],
+    ['a shade of it', 'color-mix(in srgb, currentColor 52%, transparent)']
+  ] as Array<[string, unknown]>)('leaves out a pair whose foreground follows the text around it: %s', (_, fg) => {
+    const tokens = mini([
+      ['color.fg', fg],
+      ['color.text', 'currentColor'],
+      ['color.bg', '#ffffff']
+    ]);
+    expect(evaluatePairs(tokens, [pair, { ...pair, id: 'other', fg: 'color.bg', bg: 'color.bg' }]).map((r) => r.pair.id)).toEqual([
+      'other'
+    ]);
+    // Given a colour of its own, it is measured again.
+    expect(evaluatePairs(tokens, [pair], undefined, { 'color.fg': '#555555' })[0]).toMatchObject({ status: 'pass' });
+  });
+
+  it('mixes colors in sRGB as the browser does, a share short of 100% leaving the rest see-through', () => {
+    const fg = (v: string) =>
+      evaluatePairs(
+        mini([
+          ['color.fg', v],
+          ['color.bg', '#ffffff']
+        ]),
+        [pair]
+      )[0];
+    // Half black over white is mid grey; the same as black half see-through.
+    expect(ratioOf(fg('color-mix(in srgb, #000000 50%, #ffffff)'))).toBeCloseTo(ratioOf(fg('rgb(0 0 0 / 0.5)')), 1);
+    expect(ratioOf(fg('color-mix(in srgb, #000000 50%, transparent)'))).toBeCloseTo(ratioOf(fg('rgb(0 0 0 / 0.5)')), 1);
+    expect(ratioOf(fg('color-mix(in srgb, #000000 25%, transparent 25%)'))).toBeCloseTo(ratioOf(fg('rgb(0 0 0 / 0.25)')), 1);
+    expect(ratioOf(fg('color-mix(in srgb, color-mix(in srgb, #000 50%, #fff), #000 0%)'))).toBeCloseTo(ratioOf(fg('#808080')), 1);
+    // Premultiplied: a see-through colour gives less of its hue than its share.
+    expect(ratioOf(fg('color-mix(in srgb, rgb(0 0 0 / 0.2) 50%, #ffffff)'))).toBeCloseTo(ratioOf(fg('rgb(0 0 0 / 0.1)')), 1);
+    // A share the browser refuses is no colour it draws.
+    expect(fg('color-mix(in srgb, #000 120%, #fff 1%)').status).toBe('unknown');
+  });
+
   it('reads colors through the reader it is given, and keeps a bare keyword and padded values', () => {
     const tokens = mini([
-      ['color.fg', 'color-mix(in srgb, #000 100%, #000)'],
-      ['color.bg', 'color-mix(in srgb, #fff 100%, #fff)']
+      // Mixed in a space the default reader does not mix in (it mixes sRGB alone).
+      ['color.fg', 'color-mix(in oklch, #000 100%, #000)'],
+      ['color.bg', 'color-mix(in oklch, #fff 100%, #fff)']
     ]);
     expect(evaluatePairs(tokens, [pair])[0].status).toBe('unknown');
     const reader = (css: string) =>
@@ -514,6 +554,15 @@ describe('what ships', () => {
     'muted-background',
     'muted-surface',
     'muted-surface-alt',
+    'secondary-button-background',
+    'secondary-button-edge-background',
+    'secondary-button-edge-surface',
+    'secondary-button-edge-surface-alt',
+    'secondary-button-hover-background',
+    'secondary-button-hover-surface',
+    'secondary-button-hover-surface-alt',
+    'secondary-button-surface',
+    'secondary-button-surface-alt',
     'text-background',
     'text-surface',
     'text-surface-alt'

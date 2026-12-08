@@ -53,7 +53,7 @@ const list = (items: string[]) => (items.length < 2 ? items.join('') : `${items.
 
 /** Results that fail, for a token as either colour of a pair, or because a colour that follows it does. */
 export function failingFor(model: ContrastModel, tokenId: string): FailingPair[] {
-  const ids = new Set(pairsOf(model.pairs, tokenId, model.tokens).map((p) => p.id));
+  const ids = new Set(pairsOf(model.pairs, tokenId, model.tokens, { owned: true }).map((p) => p.id));
   return model.results.filter(isFailing).filter((r) => ids.has(r.pair.id));
 }
 
@@ -600,7 +600,7 @@ export function ContrastFlags({
   );
   if (!failing.length) {
     // Nothing fails, but a pair could not be measured: one quiet line, so the row is not read as all clear.
-    const ids = new Set(pairsOf(model.pairs, tokenId, model.tokens).map((p) => p.id));
+    const ids = new Set(pairsOf(model.pairs, tokenId, model.tokens, { owned: true }).map((p) => p.id));
     const unknown = model.results.filter((r) => r.status === 'unknown' && ids.has(r.pair.id));
     if (!unknown.length) return null;
     const blind = [...new Set(unknown.flatMap((r) => [r.pair.fg, ...bgTokens(r.pair)]).filter((id) => !measurable(model, id)))];
@@ -764,7 +764,7 @@ export function ContrastFlags({
 /** Every pair a token belongs to, with its sample and ratio, for the row's details. Focus lands here from "Show all". */
 export function ContrastDetail({ model, tokenId }: { model: ContrastModel; tokenId: string }) {
   const id = useId();
-  const ids = new Set(pairsOf(model.pairs, tokenId, model.tokens).map((p) => p.id));
+  const ids = new Set(pairsOf(model.pairs, tokenId, model.tokens, { owned: true }).map((p) => p.id));
   const rows = model.results.filter((r) => ids.has(r.pair.id));
   if (!rows.length) return null;
   // Under a colour's own row, "Keyboard focus outline on cards and panels" says the colour every time: when every pair

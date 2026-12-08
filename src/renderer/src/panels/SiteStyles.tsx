@@ -14,7 +14,7 @@ import { Check, CircleAlert, Globe, Link2, RotateCcw, TriangleAlert } from 'luci
 import type { ProjectState, TextStyleValue, TokenDef } from '@shared/types';
 import type { PackRefusal } from '@shared/api';
 import { followToken, followedText, inheritsFont, textMetrics, tokenVar } from '@shared/styles';
-import { buttonStyleIds, tokenFollowers } from '@shared/button-styles';
+import { buttonOnlyIds, buttonStyleIds, hasButtonStyles, tokenFollowers } from '@shared/button-styles';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { strongShade, huesDiffer } from '@shared/palette';
@@ -100,7 +100,9 @@ const FOUNDATION_USES: Record<string, string> = {
   // The label says it ("Keyboard focus outline", "Text on dark sections"): no second line.
   'color.focus': '',
   'color.error': 'Messages under form fields',
-  'color.error-on-inverse': ''
+  'color.error-on-inverse': '',
+  'color.button-secondary': 'Text of outlined buttons',
+  'color.button-secondary-edge': 'Outline of outlined buttons'
 };
 
 /** What Foundation's layout values that are not self-explanatory do, so an owner can predict the effect. */
@@ -139,7 +141,8 @@ const COLOR_GROUPS: Array<{ label: string; ids: string[] }> = [
   { label: 'Text', ids: ['color.text', 'color.muted'] },
   { label: 'Dark areas', ids: ['color.inverse', 'color.on-inverse'] },
   { label: 'Lines and focus', ids: ['color.border', 'color.focus'] },
-  { label: 'Form errors', ids: ['color.error', 'color.error-on-inverse'] }
+  { label: 'Form errors', ids: ['color.error', 'color.error-on-inverse'] },
+  { label: 'Secondary buttons', ids: ['color.button-secondary', 'color.button-secondary-edge'] }
 ];
 
 /**
@@ -246,6 +249,20 @@ function resolveColor(tokens: TokenDef[], v: unknown): string {
 }
 
 const resolvedText = followedText;
+
+/**
+ * A colour that follows the text around it (`currentColor`, or a shade of it), as a theme's secondary button has until
+ * the site gives it one: it has no colour of its own to show, pick from or link to, and is named in words.
+ */
+const followsText = (v: string) => /\bcurrentcolor\b/i.test(v);
+/** The link choice that has a colour follow the text around it again. */
+const TEXT_CHOICE = '@text';
+const followsTextWords = (v: string, id?: string) =>
+  id === 'color.button-secondary-edge'
+    ? 'a shade of the button’s text'
+    : /^currentcolor$/i.test(v.trim())
+      ? 'the text around it'
+      : 'a shade of the text around it';
 
 const toPx = (v: string): number | null => {
   const m = /^(-?\d*\.?\d+)(rem|em|px)$/.exec(v.trim());
@@ -1368,10 +1385,10 @@ export function SiteStyles() {
   const [said, setSaid] = useState('');
   const packs = useStore((s) => s.packs);
   const themeButtons = useMemo(
-    () => (snap ? buttonStyleIds(getTheme(snap.state.site.themeId).tokens) : { radius: null, text: null }),
+    () => buttonStyleIds(snap ? getTheme(snap.state.site.themeId).tokens : []),
     [snap?.state.site.themeId, packs]
   ); // eslint-disable-line react-hooks/exhaustive-deps
-  const hasButtons = !!(themeButtons.radius || themeButtons.text);
+  const hasButtons = hasButtonStyles(themeButtons);
   const tabs = useMemo(() => tabsFor(hasButtons), [hasButtons]);
   // One kind of style at a time. A tab the theme no longer has (Buttons) shows Basics in its place.
   const [chosenTab, setChosenTab] = useState(readTab);
@@ -1498,8 +1515,9 @@ export function SiteStyles() {
   /** A value being typed for a site style, shown on the canvas as it is typed (null: nothing to show). */
   const live = (id: string, value: unknown) => showTyped(getState().snapshot?.state, { type: 'token.set', tokenId: id, value }, value);
   const group = (g: TokenDef['group']) => tokens.filter((t) => t.group === g);
-  // The button styles have one place in the panel, Buttons: Text and Layout > Corners leave them out.
-  const buttonIds = [themeButtons.radius, themeButtons.text].filter((id): id is string => !!id);
+  // The button styles have one place in the panel, Buttons: Text and Layout leave them out. The secondary button's
+  // colours are colours like any other, in Colors as well.
+  const buttonIds = buttonOnlyIds(themeButtons);
   const listed = (g: TokenDef['group']) => group(g).filter((t) => !buttonIds.includes(t.id));
   /** Take a suggested text color: one change of its own, refused if the project moved on while the author chose. */
   const chooseReadable = (s: ForegroundSuggestion, trigger: HTMLElement) => {
@@ -1646,7 +1664,9 @@ export function SiteStyles() {
 
   /** The palette's other colours, as its picker offers them to copy. */
   const colorPresets = (id: string) =>
-    colorIds.filter((c) => c !== id && !!shownHex(c)).map((c) => ({ id: c, label: byId(c)?.label ?? c, value: shownHex(c)! }));
+    colorIds
+      .filter((c) => c !== id && !!shownHex(c) && !followsText(shownHex(c)))
+      .map((c) => ({ id: c, label: byId(c)?.label ?? c, value: shownHex(c)! }));
 
   /** What this project sets directly to a style, grouped by where it is. */
   const usesOf = (id: string) => {
@@ -1695,7 +1715,8 @@ export function SiteStyles() {
 
   /** A changed style's name in the review list; layout steps share names ("Medium"), so they carry their group. */
   const reviewName = (id: string) => {
-    if (buttonIds.includes(id)) return `Buttons: ${id === themeButtons.radius ? 'Corners' : 'Label'}`;
+    if (buttonIds.includes(id))
+      return `Buttons: ${id === themeButtons.radius ? 'Corners' : id === themeButtons.text ? 'Label' : 'Secondary edge width'}`;
     const t = byId(id);
     const g = LAYOUT_GROUPS.find((x) => x.group === t?.group);
     return g ? `${g.label}: ${t?.label}` : (t?.label ?? id);
@@ -1708,6 +1729,7 @@ export function SiteStyles() {
         ? (byId(ref)?.label ?? 'a style that is no longer available')
         : `same as ${byId(ref)?.label ?? 'a style that is no longer available'}`;
     if (k === 'family' || group === 'font') return inheritsFont(v) ? INHERITED_FONT : familyName(String(v));
+    if (group === 'color' && typeof v === 'string' && followsText(v)) return followsTextWords(v);
     if (k === 'size') return friendlySize(String(v), true);
     if ((group === 'space' || group === 'container' || group === 'radius') && k === null) return friendlySize(String(v));
     if (k === 'weight') return weightName(Number(v));
@@ -1728,7 +1750,9 @@ export function SiteStyles() {
       }));
     }
     // A colour is shown as itself beside its value, so a change can be judged without reading hex.
-    const colorsOf = t.group === 'color' ? { nowColor: hex(id), wasColor: themeHex(id) } : {};
+    // One that follows the text around it has no colour of its own to show: its words say it.
+    const chip = (v: string) => (followsText(v) ? undefined : v);
+    const colorsOf = t.group === 'color' ? { nowColor: chip(hex(id)), wasColor: chip(themeHex(id)) } : {};
     // With two palettes, a colour's line says which it is: Review lists the light ones.
     return [
       {
@@ -1745,8 +1769,27 @@ export function SiteStyles() {
     const t = shownById(light.id) ?? light;
     const value = shownHex(t.id);
     const ref = refOf(t.value);
+    // The text around it, as a theme's secondary button has it until the site gives it a colour: shown as a link is, to
+    // nothing that can be opened; its own colour starts from the text colour it shows on the page.
+    const textual = !!value && followsText(value);
+    // A colour of its own starts from the one it shows: an edge from the button's text (its own colour, or the text around
+    // it), the rest from Primary text.
+    const seedFrom = (id: string): string => {
+      const v = shownHex(id);
+      if (!followsText(v)) return v;
+      return id === 'color.button-secondary' ? seedFrom('color.text') : '';
+    };
+    const own = textual ? seedFrom(t.id === 'color.button-secondary-edge' ? 'color.button-secondary' : 'color.text') || '#000000' : value;
+    const themeOwn = themeValue(t.id);
+    const textValue = typeof themeOwn === 'string' && followsText(themeOwn) ? themeOwn : null;
     // A link to a colour that is gone (renamed, removed with its pack) says so, rather than naming an ID.
-    const follows = ref ? (byId(ref) && value ? byId(ref)!.label : 'a color that is no longer available') : null;
+    const follows = ref
+      ? byId(ref) && value
+        ? byId(ref)!.label
+        : 'a color that is no longer available'
+      : textual
+        ? followsTextWords(value, t.id)
+        : null;
     // Gone, or followed through a chain that ends nowhere: either way there is no colour to show.
     const lost = !!ref && (!byId(ref) || !value);
     const darkShown = palette === 'dark';
@@ -1755,7 +1798,7 @@ export function SiteStyles() {
     const detailId = `${uid}-detail-${t.id}`;
     const loops = followers(t.id);
     // How see-through it is, in words beside what it colours: the swatch shows it, this says how much.
-    const opacity = opacityWords(value);
+    const opacity = textual ? null : opacityWords(value);
     return (
       <div
         className={`ss-color${shownChanged(t.id) ? ' set' : ''}${open ? ' open' : ''}${compact ? ' compact' : ''}${follows ? ' linked' : ''}`}
@@ -1779,10 +1822,10 @@ export function SiteStyles() {
         {/* Each palette has its own picker and field: a pick or a draft under way never carries over to the other. */}
         <ColorPick
           key={`picker-${palette}`}
-          value={value}
+          value={textual ? '' : value}
           follows={follows}
-          onFollowed={lost ? undefined : () => jumpTo(ref!)}
-          onOwn={value ? () => relinkShown(t.id, value) : undefined}
+          onFollowed={lost || !ref ? undefined : () => jumpTo(ref)}
+          onOwn={own ? () => relinkShown(t.id, own) : undefined}
           onPick={(next) => setShown(t.id, next, 'picker')}
           onPreview={(next) => previewPick(t.id, next)}
           presets={colorPresets(t.id)}
@@ -1805,12 +1848,17 @@ export function SiteStyles() {
                     theme={
                       refOf(byId(t.id)?.value)
                         ? `color, ${show('color', null, byId(t.id)?.value)} in the dark colors`
-                        : `color, ${hex(t.id)}`
+                        : `color, ${show('color', null, hex(t.id))}`
                     }
                     onReset={() => setShown(t.id, null)}
                   />
                 ) : (
-                  <ResetDot label={t.label} theme={`color, ${themeHex(t.id)}`} from={resetFrom(t.id)} onReset={() => reset(t.id)} />
+                  <ResetDot
+                    label={t.label}
+                    theme={`color, ${show('color', null, themeHex(t.id))}`}
+                    from={resetFrom(t.id)}
+                    onReset={() => reset(t.id)}
+                  />
                 ))
               }
             />
@@ -1832,7 +1880,7 @@ export function SiteStyles() {
                 : `Follows ${follows}. Choose “Use its own color” to set it separately.`
             }
           >
-            <span className="ss-hex ss-hex-linked mono">{value || '—'}</span>
+            <span className="ss-hex ss-hex-linked mono">{(!textual && value) || '—'}</span>
           </Tooltip>
         ) : (
           <ColorTextInput
@@ -1851,7 +1899,7 @@ export function SiteStyles() {
             <Link2 aria-hidden="true" />
             <span>
               Same as{' '}
-              {lost ? (
+              {lost || !ref ? (
                 follows
               ) : (
                 <button type="button" className="link-btn ss-jump" onClick={() => jumpTo(ref!)}>
@@ -1878,14 +1926,14 @@ export function SiteStyles() {
                 </button>
               </>
             )}
-            {value && (
+            {own && (
               <>
                 <button
                   className="link-btn"
                   onClick={(e) => {
                     const row = e.currentTarget.closest('[data-ss-row]');
                     const trigger = e.currentTarget;
-                    relinkShown(t.id, value);
+                    relinkShown(t.id, own);
                     refocus(trigger, row, null, () => null);
                   }}
                 >
@@ -1927,8 +1975,17 @@ export function SiteStyles() {
                   <select
                     key={`link-${palette}`}
                     className="select sm"
-                    value={ref ?? ''}
-                    onChange={(e) => relinkShown(t.id, e.target.value ? { token: e.target.value } : value || themeHex(t.id) || '#000000')}
+                    value={ref ?? (textual ? TEXT_CHOICE : '')}
+                    onChange={(e) =>
+                      relinkShown(
+                        t.id,
+                        e.target.value === TEXT_CHOICE
+                          ? textValue
+                          : e.target.value
+                            ? { token: e.target.value }
+                            : (!textual && value) || own || themeHex(t.id) || '#000000'
+                      )
+                    }
                   >
                     {lost && (
                       <option value={ref!} disabled>
@@ -1936,8 +1993,17 @@ export function SiteStyles() {
                       </option>
                     )}
                     <option value="">Its own color</option>
+                    {/* The theme's way back to following the text, while it is not what the colour does. */}
+                    {(textValue || textual) && (
+                      <option value={TEXT_CHOICE} disabled={!textValue}>
+                        The text around it
+                      </option>
+                    )}
                     {colorIds
-                      .filter((id) => id !== t.id && !loops.has(id) && !!shownHex(id))
+                      // The colour it follows stays listed, and chosen, even where it is no longer one to link to anew.
+                      .filter(
+                        (id) => (id === ref && !lost) || (id !== t.id && !loops.has(id) && !!shownHex(id) && !followsText(shownHex(id)))
+                      )
                       .map((id) => (
                         <option key={id} value={id}>
                           {byId(id)?.label}
@@ -2414,10 +2480,46 @@ export function SiteStyles() {
     );
   };
 
+  /** The secondary button's edge width: a length of its own, kept to what an edge can be. */
+  const edgeWidthField = (t: TokenDef) => {
+    const id = `${uid}-button-edge-width`;
+    return (
+      <div className="field ss-field" data-ss-row data-token-id={t.id}>
+        <div className="ss-name ss-field-name ss-nowrap">
+          <label htmlFor={id}>
+            Edge width<span className="sr-only"> of secondary buttons</span>
+          </label>
+          {changed(t.id) && (
+            <>
+              {' '}
+              <ResetDot
+                label="Secondary button edge width"
+                theme={`width, ${show('space', null, themeValue(t.id))}`}
+                from={resetFrom(t.id)}
+                onReset={() => reset(t.id)}
+              />
+            </>
+          )}
+        </div>
+        <SizeControl
+          id={id}
+          value={resolvedText(tokens, t.id)}
+          name="Secondary button edge width"
+          hint="The button keeps its size: its padding gives way."
+          cssToggle={false}
+          onCommit={(v) => set(t.id, v)}
+          onLive={(v) => live(t.id, v)}
+        />
+      </div>
+    );
+  };
+
   /** Site styles > Buttons: a sample drawn as the theme draws its buttons, then their corners and their label. */
   const buttonsBody = () => {
     const r = themeButtons.radius ? byId(themeButtons.radius) : undefined;
     const label = themeButtons.text ? byId(themeButtons.text) : undefined;
+    const secondary = [themeButtons.secondary, themeButtons.secondaryEdge].map((id) => (id ? byId(id) : undefined));
+    const edgeWidth = themeButtons.secondaryEdgeWidth ? byId(themeButtons.secondaryEdgeWidth) : undefined;
     const v = label ? textMetrics(tokens, label.id, themeValue(label.id)) : null;
     const stack = v ? textStack(v) : fontStack('font.body');
     // At its real size, as far as the dock has room for (a size that grows with the window, at its largest); the padding
@@ -2438,6 +2540,29 @@ export function SiteStyles() {
         : {})
     };
     const ink = shownHex('color.text') || undefined;
+    // The secondary button in the palette shown, as the browser would draw it: the text around it is the sample's ink,
+    // and the site's own colours inside a colour (a color-mix() of var(--so-color-brand)) are filled in.
+    const sampleColor = (id: string | null) => {
+      const v = id ? shownHex(id) : '';
+      return (
+        v.replace(
+          /var\((--so-[a-z0-9-]+)\)/gi,
+          (m, n: string) => resolveColor(shownTokens, shownTokens.find((x) => tokenVar(x.id) === n)?.value) || m
+        ) || undefined
+      );
+    };
+    const secondaryLook: React.CSSProperties = {
+      ...look,
+      color: sampleColor(themeButtons.secondary),
+      borderColor: sampleColor(themeButtons.secondaryEdge),
+      // A heavier edge comes out of the padding, as the theme draws it.
+      ...(edgeWidth && resolvedText(tokens, edgeWidth.id)
+        ? {
+            borderWidth: resolvedText(tokens, edgeWidth.id),
+            padding: `max(0px, calc(0.7em - (${resolvedText(tokens, edgeWidth.id)} - 1px))) max(0px, calc(1.35em - (${resolvedText(tokens, edgeWidth.id)} - 1px)))`
+          }
+        : {})
+    };
     // Named as Colors names them, each a jump to its row: the fields below say the size, weight and font.
     const colorIds = ['color.brand', 'color.brand-strong', 'color.on-brand'].filter((id) => byId(id));
     return (
@@ -2449,7 +2574,7 @@ export function SiteStyles() {
           >
             Get in touch
           </span>
-          <span className="ss-btn-sample-btn secondary" style={look}>
+          <span className="ss-btn-sample-btn secondary" style={secondaryLook}>
             Learn more
           </span>
         </div>
@@ -2458,7 +2583,7 @@ export function SiteStyles() {
           {colorIds.length > 0 && (
             <>
               {' '}
-              Their colors are{' '}
+              {secondary.some(Boolean) ? 'Filled buttons take' : 'Their colors are'}{' '}
               {colorIds.map((id, i) => (
                 <span key={id}>
                   {i > 0 && (i === colorIds.length - 1 ? ' and ' : ', ')}
@@ -2470,12 +2595,58 @@ export function SiteStyles() {
               , in Colors.
             </>
           )}
+          {secondary.some(Boolean) && (
+            <>
+              {' '}
+              Outlined ones take {secondary.flatMap((t) => (t ? [t.label] : [])).join(' and ')}, below, and the text around them on dark and
+              brand sections.
+            </>
+          )}
         </p>
         <div className="ss-btn-fields">
           {r && cornerField(r)}
           {label && (
             <div className="ss-btn-fields" data-token-id={label.id} role="group" aria-label="Button label">
               {textFields(label, `${uid}-button-label`, { size: 'The padding grows and shrinks with it.' })}
+            </div>
+          )}
+          {(secondary.some(Boolean) || edgeWidth) && (
+            <div className="ss-btn-fields" role="group" aria-label="Secondary buttons">
+              <div className="ss-group-label">Secondary buttons</div>
+              {/* The colours of one palette at a time, as in Colors: the one the canvas previews. */}
+              {dual && (
+                <Segmented
+                  label="Palette shown"
+                  value={palette}
+                  options={[
+                    { value: 'light', label: 'Light colors' },
+                    { value: 'dark', label: 'Dark colors' }
+                  ]}
+                  onChange={(p) => choosePalette(p)}
+                />
+              )}
+              {/* The same colours as in Colors, with what is hard to read about them; their details are there. */}
+              {secondary.map(
+                (t) =>
+                  t && (
+                    <div key={t.id} data-token-id={t.id}>
+                      {colorRow(t, true)}
+                      <div className="ss-color-extra ss-flags-slot">
+                        <ContrastFlags
+                          model={contrast}
+                          tokenId={t.id}
+                          onUse={chooseReadable}
+                          onJump={jumpTo}
+                          onShowAll={() => (
+                            setOpenDetail(t.id),
+                            openSection('tok-color', { focus: `[data-token-id="${CSS.escape(t.id)}"] .ss-contrast-block` })
+                          )}
+                        />
+                      </div>
+                    </div>
+                  )
+              )}
+              {edgeWidth && edgeWidthField(edgeWidth)}
             </div>
           )}
         </div>

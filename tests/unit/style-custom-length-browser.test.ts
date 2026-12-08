@@ -10,6 +10,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { findTheme } from '@catalogue/index';
+import { buttonOnlyIds, buttonStyleIds } from '@shared/button-styles';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://style-custom.test';
@@ -151,7 +152,9 @@ describe.skipIf(!browserInstalled)('A custom style length (#4100)', { timeout: 6
   it('offers Max width the page widths, and padding the spacing sizes as before', async () => {
     expect(await choices('Max width')).toEqual(['token:container.reading', 'token:container.content']);
     expect(await page.getByLabel('Max width', { exact: true }).locator('option[value="custom"]').count()).toBe(1);
-    const spacing = findTheme(state.site.themeId)!.tokens.filter((t) => t.group === 'space');
+    const theme = findTheme(state.site.themeId)!.tokens;
+    const buttonOnly = buttonOnlyIds(buttonStyleIds(theme));
+    const spacing = theme.filter((t) => t.group === 'space' && !buttonOnly.includes(t.id));
     expect(await choices('Vertical padding')).toEqual(spacing.map((t) => `token:${t.id}`));
   });
 
