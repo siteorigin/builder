@@ -2233,7 +2233,7 @@ export const INTERACTIONS: Interaction[] = [
     start: 'Business site, a container on a page selected',
     routes: ['inspector:Advanced › Scroll motion', 'inspector:Advanced › Entrance'],
     outcome:
-      'Rise saves the default rise on the container in one edit, and Distance, Start and End each change it in one edit that Undo takes back; Preview plays the saved rise as the page scrolls, both ways; None removes it; a container with an entrance of its own is offered no rise until the entrance is cleared',
+      'Rise saves the default rise on the container in one edit, and Distance, Start and End each change it in one edit that Undo takes back; Preview plays the saved rise as the page scrolls, both ways; Start, Midpoint and End scroll Preview to those points of it with the container still selected, and say what shows there; None removes it; a container with an entrance of its own is offered no rise until the entrance is cleared',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/scroll-motion.mjs', kind: 'e2e', step: 'a container at the foot of Home, picked in Layers' },
@@ -2244,6 +2244,11 @@ export const INTERACTIONS: Interaction[] = [
       },
       { test: 'tests/e2e/scroll-motion.mjs', kind: 'e2e', step: 'Distance is one edit, taken back and put back the same way' },
       { test: 'tests/e2e/scroll-motion.mjs', kind: 'e2e', step: 'Preview plays the saved rise as the page scrolls' },
+      {
+        test: 'tests/e2e/scroll-motion.mjs',
+        kind: 'e2e',
+        step: 'Start, Midpoint and End scroll Preview to those points of the rise, the container still selected'
+      },
       { test: 'tests/e2e/scroll-motion.mjs', kind: 'e2e', step: 'None removes the rise in one edit, which Undo takes back' },
       {
         test: 'tests/e2e/scroll-motion.mjs',
@@ -2251,7 +2256,8 @@ export const INTERACTIONS: Interaction[] = [
         step: 'a container with an entrance of its own is offered no rise until the entrance is cleared'
       },
       { test: 'tests/unit/inspector-scroll-motion-browser.test.ts', kind: 'unit' },
-      { test: 'tests/unit/scroll-motion.test.ts', kind: 'unit' }
+      { test: 'tests/unit/scroll-motion.test.ts', kind: 'unit' },
+      { test: 'tests/unit/scroll-motion-preview-bridge.test.ts', kind: 'unit' }
     ]
   },
   {

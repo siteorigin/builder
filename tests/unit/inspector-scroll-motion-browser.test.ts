@@ -37,7 +37,15 @@ const ENTRY = [
   'window.show = (state, patch) => {',
   "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', state }, pageId: state.site.homePageId, selection: null, leftTab: 'posts', postView: 'write', mode: 'edit', post: null, postPreviewAt: null, seoSubject: null, ...patch }));",
   "  flushSync(() => root.render(h('div', { id: 'dock-panel-inspect' }, h(Inspector))));",
-  '};'
+  '};',
+  // What the canvas would hear from Start, Midpoint and End (#5056), and the page's answers it would pass on.
+  `import { settleScrollMotionJump } from ${renderer('lib/scroll-motion-preview')};`,
+  `import { setMode } from ${renderer('lib/actions')};`,
+  "window.jumps = []; window.addEventListener('canvas-scroll-motion-preview', (e) => window.jumps.push(e.detail));",
+  'window.settle = settleScrollMotionJump;',
+  'window.setMode = setMode;',
+  'window.editor = () => { const s = useStore.getState(); return { mode: s.mode, selection: s.selection && s.selection.nodeId }; };',
+  'window.patch = (p) => flushSync(() => useStore.setState(p));'
 ].join('\n');
 
 /** The preload bridge: every call answers nothing. */
@@ -447,5 +455,138 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     await show(titled.state, titled.results[0].nodeId as string);
     await entrance().waitFor();
     expect(await motion().count()).toBe(0);
+  });
+
+  // Start, Midpoint and End (#5056).
+  const jumpButton = (name: string) => page.getByRole('button', { name, exact: true });
+  const jumps = () => page.evaluate<Array<{ id: string; point: string }>>('window.jumps');
+  const editor = () => page.evaluate<{ mode: string; selection: string | null }>('window.editor()');
+  const settle = (payload: Record<string, unknown>) =>
+    page.evaluate((p) => (globalThis as unknown as { settle: (p: unknown) => void }).settle(p), payload);
+  const focused = () =>
+    page.evaluate(
+      () =>
+        (globalThis as unknown as { document: { activeElement: { textContent: string } | null } }).document.activeElement?.textContent ??
+        null
+    );
+  /** What the field of Start, Midpoint and End says. */
+  const jumpNote = () =>
+    page
+      .locator('.field', { has: page.getByRole('group', { name: 'Preview at', exact: true }) })
+      .last()
+      .innerText();
+
+  it('jumps to the rise’s start, midpoint and end in Preview, keeping the container selected and the button focused', async () => {
+    await show(tuned, box, at(tuned, 3));
+    await reset();
+    await jumpButton('Start').focus();
+    await page.keyboard.press('Enter');
+    // Preview, with the container still selected: the Inspector and the button pressed in it stay.
+    expect(await editor()).toEqual({ mode: 'preview', selection: box });
+    expect(await focused()).toBe('Start');
+    const [first] = await jumps();
+    expect(first.point).toBe('start');
+    // The page's answer: what its CSS shows there, said beside the buttons.
+    await settle({ id: first.id, point: 'start', status: 'reached', risen: 0 });
+    await expect.poll(jumpNote).toContain('At its start, it sits 32 px below its place.');
+
+    await page.keyboard.press('Tab');
+    expect(await focused()).toBe('Midpoint');
+    await page.keyboard.press('Enter');
+    const second = (await jumps())[1];
+    expect(second.point).toBe('midpoint');
+    // A late answer to the jump before is not this one's.
+    await settle({ id: first.id, point: 'start', status: 'reached', risen: 0 });
+    await expect.poll(jumpNote).not.toContain('At its start');
+    await settle({ id: second.id, point: 'midpoint', status: 'reached', risen: 0.5 });
+    await expect.poll(jumpNote).toContain('At its midpoint, it sits 16 px below its place.');
+
+    await jumpButton('End').click();
+    const third = (await jumps())[2];
+    await settle({ id: third.id, point: 'end', status: 'reached', risen: 1 });
+    await expect.poll(jumpNote).toContain('At its end, it sits in its place.');
+    await settle({ id: third.id, point: 'end', status: 'clamped', risen: 0 });
+    // Answered once: a second answer to the same jump changes nothing.
+    expect(await jumpNote()).toContain('At its end, it sits in its place.');
+    // Nothing is saved: a jump is a scroll of the preview.
+    expect(await sent()).toEqual([]);
+
+    // Back in Edit, the container is still selected and what was said about Preview goes.
+    await page.evaluate('window.setMode("edit")');
+    expect(await editor()).toEqual({ mode: 'edit', selection: box });
+    await expect.poll(jumpNote).not.toContain('At its end');
+    expect(await focused()).toBe('End');
+  });
+
+  it('says what the page found when it can’t show the point, and why it holds still', async () => {
+    await show(tuned, box, at(tuned, 3));
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ status: 'clamped', risen: 1 }, 'The page can’t scroll far enough to show its start. As near as it gets, it sits in its place.'],
+      [{ status: 'focus' }, 'It holds still while part of it has the keyboard focus in the canvas.'],
+      [{ status: 'reduced' }, 'It holds still while the canvas shows reduced motion.'],
+      [{ status: 'unavailable' }, 'Its rise isn’t showing in the canvas, so there’s nowhere to scroll to.']
+    ];
+    for (const [answer, words] of cases) {
+      await jumpButton('Start').click();
+      const { id } = (await jumps()).at(-1)!;
+      await settle({ id, point: 'start', ...answer });
+      await expect.poll(jumpNote).toContain(words);
+    }
+  });
+
+  it('lets go of a jump when the selection, mode, page or revision changes, even away and back', async () => {
+    await show(tuned, box, at(tuned, 3));
+    const changes: Array<Record<string, unknown>> = [
+      { selection: { owner, instancePath: [], nodeId: nested } },
+      { mode: 'edit' },
+      { pageId: 'elsewhere' },
+      { snapshot: { workspaceKey: 'w', state: tuned, revision: 4 } }
+    ];
+    for (const change of changes) {
+      await show(tuned, box, at(tuned, 3));
+      await jumpButton('End').click();
+      const { id } = (await jumps()).at(-1)!;
+      // Away and straight back, before the page answers.
+      await page.evaluate(
+        ([away, back]) => {
+          const w = globalThis as unknown as { patch: (p: unknown) => void };
+          w.patch(away);
+          w.patch(back);
+        },
+        [
+          change,
+          {
+            selection: { owner, instancePath: [], nodeId: box },
+            mode: 'preview',
+            pageId: home,
+            snapshot: { workspaceKey: 'w', state: tuned, revision: 3 }
+          }
+        ] as const
+      );
+      await settle({ id, point: 'end', status: 'reached', risen: 1 });
+      await page.waitForTimeout(50);
+      expect(await jumpNote()).not.toContain('At its end');
+    }
+  });
+
+  it('keeps the buttons off, and focusable, while the canvas shows reduced motion or a save is on its way', async () => {
+    await show(tuned, box, at(tuned, 3));
+    await page.evaluate('window.patch({ canvasReducedMotion: true })');
+    await expect.poll(() => jumpButton('Start').getAttribute('aria-disabled')).toBe('true');
+    await expect.poll(jumpNote).toContain('Off while the canvas shows reduced motion');
+    await jumpButton('Start').focus();
+    await page.keyboard.press('Enter');
+    expect(await jumps()).toEqual([]);
+    expect(await editor()).toEqual({ mode: 'edit', selection: box });
+    expect(await focused()).toBe('Start');
+
+    await page.evaluate('window.patch({ canvasReducedMotion: false })');
+    await expect.poll(() => jumpButton('Start').getAttribute('aria-disabled')).toBe(null);
+    await number('Distance (px)').fill('40');
+    await number('Distance (px)').press('Enter');
+    await expect.poll(() => jumpButton('Midpoint').getAttribute('aria-disabled')).toBe('true');
+    await jumpButton('Midpoint').focus();
+    await page.keyboard.press('Enter');
+    expect(await jumps()).toEqual([]);
   });
 });

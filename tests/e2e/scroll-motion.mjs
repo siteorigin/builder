@@ -1,7 +1,8 @@
 // Scroll motion from the Inspector (#5054), against the real app: a container picked in Layers is given Rise under
 // Advanced, its distance changed, and the rise removed, each one edit that Edit → Undo takes back and Redo puts back.
 // In Preview the saved rise plays: the container sits below its place as it starts to come into view and rises into
-// it as the page scrolls. With an entrance of its own it is offered no rise until that entrance is cleared.
+// it as the page scrolls, and Start, Midpoint and End scroll Preview to those points of it (#5056). With an entrance of
+// its own it is offered no rise until that entrance is cleared.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { createProject, eventually, launch, openInspector, scratch, step } from './harness.mjs';
@@ -145,6 +146,46 @@ await eventually(async () => {
 }, 15000);
 await win.screenshot({ path: join(SHOTS, 'scroll-motion-preview.png') });
 await win.getByRole('radio', { name: 'Edit' }).first().click();
+
+step('Start, Midpoint and End scroll Preview to those points of the rise, the container still selected');
+await openInspector(win);
+await row.click();
+await motion.waitFor();
+const jumpTo = (name) => inspector.getByRole('button', { name, exact: true });
+const jumpSaid = () =>
+  inspector
+    .locator('.field', { has: inspector.getByRole('group', { name: 'Preview at', exact: true }) })
+    .last()
+    .innerText();
+/** How far below its place the container sits in the page, in pixels. */
+const sitsBelow = () =>
+  content.evaluate((id) => {
+    const t = getComputedStyle(document.querySelector(`.so-n-${id}`)).translate;
+    const m = /^(-?[\d.]+)px(?: (-?[\d.]+)px)?$/.exec(t);
+    return t === 'none' || !m ? 0 : Number(m[2] ?? 0);
+  }, box);
+for (const [name, words, below] of [
+  ['Start', /At its start, it sits 40 px below its place\./, 40],
+  ['Midpoint', /At its midpoint, it sits (19|20|21) px below its place\./, 20],
+  ['End', /At its end, it sits in its place\./, 0]
+]) {
+  await jumpTo(name).click();
+  await eventually(async () => assert.match(await jumpSaid(), words, `${name} says what the page shows there`), 15000);
+  assert.equal(await win.getByRole('radio', { name: 'Preview' }).first().isChecked(), true, 'the canvas shows Preview');
+  assert.ok(Math.abs((await sitsBelow()) - below) < 1.5, `at its ${name.toLowerCase()} the container sits ${below}px down`);
+  assert.equal(await win.evaluate(() => document.activeElement?.textContent), name, `${name} keeps the keyboard focus`);
+}
+assert.equal(await motion.inputValue(), 'rise', 'the Inspector still shows the container');
+const atEnd = await content.evaluate(() => scrollY);
+await win.getByRole('radio', { name: 'Edit' }).first().click();
+await eventually(
+  async () => assert.equal(await content.evaluate(() => document.documentElement.hasAttribute('data-so-editing')), true, 'back in Edit'),
+  15000
+);
+await motion.waitFor();
+assert.equal(await motion.inputValue(), 'rise', 'the container is still selected in Edit');
+assert.ok(Math.abs((await content.evaluate(() => scrollY)) - atEnd) < 2, 'the page stays where the jump left it');
+await eventually(async () => assert.ok(Math.abs(await sitsBelow()) < 0.5, 'in Edit it holds still in its place'));
 
 step('None removes the rise in one edit, which Undo takes back');
 await openInspector(win);

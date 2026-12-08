@@ -278,13 +278,12 @@ function RiseJumps({ owner, nodeId, rise, still }: { owner: OwnerRef; nodeId: st
   const reduced = useCanvasReduced();
   const jump = useScrollMotionJump();
   const selected = useStore((s) => s.selection);
-  const ours =
-    !!jump && !!selected && selected.owner.id === owner.id && selected.nodeId === nodeId && !selected.instancePath.length;
+  const ours = !!jump && !!selected && selected.owner.id === owner.id && selected.nodeId === nodeId && !selected.instancePath.length;
   const said = ours && jump ? jumpSaid(jump, rise.distance) : null;
   const off = reduced || still;
   return (
     <Field label="Preview at" hint={reduced ? JUMPS_REDUCED : (said ?? JUMPS_HINT)}>
-      <div className="insp-rise-jumps" role="group" aria-label="Preview the rise at">
+      <div className="insp-rise-jumps">
         {SCROLL_MOTION_POINTS.map((point) => (
           <button
             key={point}
