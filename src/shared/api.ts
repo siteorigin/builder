@@ -139,7 +139,7 @@ import type { ServiceCheck } from './siteorigin-ai';
 import type { EarlierSummary } from './earlier-summary';
 import type { SessionDuration } from './live/expiry';
 import type { GuestRole } from './live/limits';
-import type { Cursor, ElementTarget, Participant, Presence, Spotlight } from './live/messages';
+import type { Cursor, ElementTarget, LiveHistoryState, Participant, Presence, Spotlight } from './live/messages';
 import type { LiveEditBatch } from './live/capabilities';
 import type { LiveApplyResult, LiveProjectSnapshot } from './live/snapshot';
 import type { LiveAiAccess, LiveAiContext, LiveAiTurn } from './live/ai';
@@ -3307,6 +3307,8 @@ export type RemoteState =
       /** The host's project is too large to send whole over the relay; the editor shows the last one that fitted. */
       tooLarge: boolean;
       participants: RemoteParticipant[];
+      /** What this guest's own Undo and Redo would take in the host's project, as the host last said (#4648). */
+      history: LiveHistoryState;
     });
 
 /**
@@ -4915,6 +4917,11 @@ export interface BuilderApi {
     snapshot(joinId: string, fresh?: boolean): Promise<LiveProjectSnapshot | null>;
     /** Make a collaborator's edit in the host's project, through the host's own pipeline. */
     apply(joinId: string, batch: LiveEditBatch): Promise<LiveApplyResult>;
+    /**
+     * Undo or redo this guest's own edit in the host's project (#4648): the step the host offered it last
+     * (RemoteState's `history`), taken back or put back on its own as a new step of the host's History.
+     */
+    stepHistory(joinId: string, direction: 'undo' | 'redo', entryId: string): Promise<LiveApplyResult>;
     /**
      * What the guest typed for the host's project that the host does not have yet (#4650): kept for the join named, in
      * the main process's memory only, while the guest may edit, and gone with the join. None for any other join.

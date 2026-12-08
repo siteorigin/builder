@@ -32,7 +32,7 @@ import {
   type LiveAiTurn,
   type LiveAiTurnEvent
 } from '@shared/live/ai';
-import { checkRpcRequest, type LiveCall, type LiveEditBatch } from '@shared/live/capabilities';
+import { checkRpcRequest, type LiveCall, type LiveEditBatch, type LiveHistoryStep } from '@shared/live/capabilities';
 import { readsProject } from '@shared/live/roles';
 import { LIVE_CLOSE_CODES } from '@shared/live/close-codes';
 import { Keepalive, KEEPALIVE_INTERVAL_MS, KEEPALIVE_PING, KEEPALIVE_PONG, KEEPALIVE_TIMEOUT_MS } from '@shared/live/keepalive';
@@ -64,12 +64,15 @@ import {
 import {
   encodeFrame,
   LIVE_UNDONE_LABEL_MAX,
+  NO_LIVE_HISTORY,
   normalizeDisplayName,
   parseFrame,
   utf8Length,
   type Cursor,
   type ElementTarget,
   type FrameError,
+  type LiveHistoryOffer,
+  type LiveHistoryState,
   type LiveHistoryUndone,
   type Frame,
   type HostToRelay,
@@ -153,6 +156,8 @@ export interface LiveGuestEdit {
   grantId?: string;
   displayName: string;
   role: GuestRole;
+  /** How many times the host had narrowed that admission's role when the call came (Grant.generation). */
+  generation: number;
   check(): RpcError | null;
 }
 
@@ -180,6 +185,13 @@ export interface LiveHostContext {
   guestPageTitle?(opening: string, pageId: string): string;
   /** Make a collaborator's checked edit in the opening named, through the editor's own pipeline. */
   applyGuest?(opening: string, guest: LiveGuestEdit, batch: LiveEditBatch): Promise<LiveApplyResult>;
+  /**
+   * What the guest of admission `grantId` would undo and redo of its own now in the opening named (#4648): nothing
+   * when that is not the project open. Absent: guests have no Undo and Redo.
+   */
+  guestHistory?(opening: string, grantId: string): LiveHistoryState;
+  /** A guest's own Undo or Redo of the step it was offered (#4648), in the opening named, through the host's History. */
+  stepGuestHistory?(opening: string, guest: LiveGuestEdit, direction: 'undo' | 'redo', step: LiveHistoryStep): Promise<LiveApplyResult>;
   /** This computer's paths (the project folder, the home folder), taken out of what a guest is sent of the host's AI. */
   hostPaths?(): readonly string[];
   /**
@@ -496,8 +508,10 @@ interface Run {
   grants: Map<string, Grant>;
   /** Guests the host removed: nothing of theirs is answered again, whatever a roster still says. */
   kicked: Set<string>;
-  /** Each guest's edits being made now (MAX_GUEST_EDITS_IN_FLIGHT). */
+  /** Each guest's edits being made now, its Undos and Redos among them (MAX_GUEST_EDITS_IN_FLIGHT). */
   edits: Map<string, number>;
+  /** What each guest was last told its own Undo and Redo would take (#4648, sendHistory), as the JSON it was sent. */
+  historySent: Map<string, string>;
   /** Guests whose AI request is on its way to the host's assistant, not yet run or refused: one at a time each. */
   aiSending: Set<string>;
   /** The collaborator's request the host's AI is working on (Delegated), or null. */
@@ -685,6 +699,7 @@ export class LiveHostManager {
       grants: new Map(),
       kicked: new Set(),
       edits: new Map(),
+      historySent: new Map(),
       aiSending: new Set(),
       delegated: null,
       lastTurns: new Map(),
@@ -1071,10 +1086,15 @@ export class LiveHostManager {
     }
     // Ending: nobody is let in or told about any more.
     if (run.phase === 'stopping') return;
-    // Whatever changed while the room was away reached no viewer.
-    if (first && conn.kind === 'reclaim') run.viewersTold.clear();
+    // Whatever changed while the room was away reached no viewer, and no guest heard what its Undo would take.
+    if (first && conn.kind === 'reclaim') {
+      run.viewersTold.clear();
+      run.historySent.clear();
+    }
     this.tellViewers(run, conn);
     if (!first) {
+      // A role the relay has now confirmed, or a guest newly let in: what its Undo and Redo may take goes with it.
+      this.sendHistory(run, run.grants.keys());
       this.publish();
       this.presentToNewcomers(run, conn);
       return this.announce(run);
@@ -1381,6 +1401,9 @@ export class LiveHostManager {
         if (narrower(frame.role, grant.role)) grant.generation++;
         grant.role = frame.role;
         grant.unconfirmed.push(frame.role);
+        // Made a viewer, it has nothing to undo from now; given a role back, what it may undo waits for the relay to
+        // confirm it (onRoster).
+        this.sendHistory(run, [frame.guestId]);
         if (frame.role !== 'collaborator') {
           // Only a collaborator shows anybody where it is; a copy editor or a viewer may still point.
           this.dropPresence(run, frame.guestId, { keepSpotlight: true });
@@ -1400,6 +1423,7 @@ export class LiveHostManager {
         this.revokeAi(run, frame.guestId, 'The host removed you from the live session, so this request was stopped.');
         run.grants.delete(frame.guestId);
         run.lastTurns.delete(frame.guestId);
+        run.historySent.delete(frame.guestId);
         run.kicked.add(frame.guestId);
         this.dropPresence(run, frame.guestId);
         return;
@@ -1540,10 +1564,13 @@ export class LiveHostManager {
       if (!snapshot) return refuse('UNAVAILABLE', 'The host’s project is not available right now.', true);
       this.answerSnapshot(conn, frame, snapshot, previewRevision);
       // A guest asks for the project on joining and on coming back: whatever it missed of its AI access and its last
-      // request meanwhile, it is told again.
+      // request meanwhile, and what its own Undo and Redo would take, it is told again.
+      this.sendHistory(run, [frame.guestId], true);
       return this.resyncAi(run, frame.guestId);
     }
-    if (call.value.method !== 'project.apply') return refuse('PERMISSION_DENIED', 'That is not something a guest can do.', false);
+    const method = call.value.method;
+    if (method !== 'project.apply' && method !== 'project.undo' && method !== 'project.redo')
+      return refuse('PERMISSION_DENIED', 'That is not something a guest can do.', false);
     const { guestId } = frame;
     const edits = run.edits.get(guestId) ?? 0;
     if (edits >= MAX_GUEST_EDITS_IN_FLIGHT) return refuse('BUSY', 'Your earlier edits are still being made. Try again shortly.', true);
@@ -1561,12 +1588,24 @@ export class LiveHostManager {
         return { code: 'PERMISSION_DENIED', message: 'The host changed your access before your edit was made.', recoverable: false };
       return null;
     };
-    void this.ctx
-      .applyGuest(
-        run.workspaceKey,
-        { guestId, grantId: run.grants.get(guestId)?.id, displayName: grant.displayName, role, check },
-        (call.value as Extract<LiveCall, { method: 'project.apply' }>).args[0]
-      )
+    const guest: LiveGuestEdit = { guestId, grantId: run.grants.get(guestId)?.id, displayName: grant.displayName, role, generation, check };
+    // A guest's own Undo or Redo (#4648) is an edit of the host's project like any other: held to the same checks, in
+    // turn with the guest's other edits.
+    const made: Promise<LiveApplyResult> =
+      method === 'project.apply'
+        ? this.ctx.applyGuest(run.workspaceKey, guest, (call.value as Extract<LiveCall, { method: 'project.apply' }>).args[0])
+        : this.ctx.stepGuestHistory
+          ? this.ctx.stepGuestHistory(
+              run.workspaceKey,
+              guest,
+              method === 'project.undo' ? 'undo' : 'redo',
+              (call.value as Extract<LiveCall, { method: 'project.undo' | 'project.redo' }>).args[0]
+            )
+          : Promise.resolve({
+              ok: false,
+              error: { code: 'UNAVAILABLE', message: 'Undo and Redo are not available in this live session.', recoverable: false }
+            });
+    void made
       // A failure the editor did not turn into a refusal may have come after the edit was saved: the guest is told it
       // cannot know, rather than that nothing changed, so it reads the project before trying again.
       .catch((): LiveApplyResult => ({
@@ -1582,7 +1621,7 @@ export class LiveHostManager {
         if (left > 0) run.edits.set(guestId, left);
         else run.edits.delete(guestId);
         // Shown as editing only for an edit that was made, by a guest still a collaborator on this connection.
-        if (result.ok && check() === null) this.edited(run, conn, guestId, call.value.args[0]);
+        if (result.ok && check() === null && method === 'project.apply') this.edited(run, conn, guestId, call.value.args[0]);
         answer(
           result.ok ? { ok: true, result: { revision: result.revision, results: result.results } } : { ok: false, error: result.error }
         );
@@ -1711,13 +1750,42 @@ export class LiveHostManager {
     if (!run || run.phase !== 'active' || conn?.stage !== 'host' || !this.current(run)) return false;
     const guestId = [...run.grants].find(([, g]) => g.id === grantId)?.[0];
     if (!guestId || 'code' in this.grantOf(run, guestId)) return false;
-    // As a guest is sent the host's AI text: an AI step's name may end part way through a path of this computer's,
-    // with an ellipsis after it that would hide that end.
-    const cut = label.endsWith('…');
-    const payload: LiveHistoryUndone = {
-      label: (this.reply(cut ? label.slice(0, -1) : label, true) + (cut ? '…' : '')).slice(0, LIVE_UNDONE_LABEL_MAX)
-    };
+    const payload: LiveHistoryUndone = { label: this.stepLabel(label) };
     return this.sendOn(conn, { type: 'rpc:event', event: 'history:undone', guestId, payload });
+  }
+
+  /**
+   * A History step's name as a guest is sent it, with this computer's paths taken out. As a guest is sent the host's AI
+   * text: an AI step's name may end part way through a path of this computer's, with an ellipsis after it that would
+   * hide that end.
+   */
+  private stepLabel(label: string): string {
+    const cut = label.endsWith('…');
+    return (this.reply(cut ? label.slice(0, -1) : label, true) + (cut ? '…' : '')).slice(0, LIVE_UNDONE_LABEL_MAX);
+  }
+
+  /**
+   * Tell each guest named what its own Undo and Redo would take now (#4648), when that differs from what it was last
+   * told, or whatever it was told (`force`: it may have missed it). Only steps of its own admission are ever named, as
+   * it named them; a viewer, or a guest whose access has ended, has none.
+   */
+  private sendHistory(run: Run, guestIds: Iterable<string>, force = false): void {
+    const conn = run.conn;
+    if (this.run !== run || run.phase !== 'active' || conn?.stage !== 'host' || !this.current(run)) return;
+    const offer = (o: LiveHistoryOffer | null): LiveHistoryOffer | null => o && { entryId: o.entryId, label: this.stepLabel(o.label) };
+    for (const guestId of [...guestIds]) {
+      const grant = run.grants.get(guestId);
+      if (!grant) continue;
+      const held = this.grantOf(run, guestId);
+      const now =
+        !('code' in held) && readsProject(held.role)
+          ? (this.ctx.guestHistory?.(run.workspaceKey, grant.id) ?? NO_LIVE_HISTORY)
+          : NO_LIVE_HISTORY;
+      const payload: LiveHistoryState = { undo: offer(now.undo), redo: offer(now.redo) };
+      const key = JSON.stringify(payload);
+      if (!force && (run.historySent.get(guestId) ?? JSON.stringify(NO_LIVE_HISTORY)) === key) continue;
+      if (this.sendOn(conn, { type: 'rpc:event', event: 'history:state', guestId, payload })) run.historySent.set(guestId, key);
+    }
   }
 
   /** Allow guest notes, or stop guests leaving any more (#770). A setting of the host's alone: the relay is not told. */
@@ -1997,6 +2065,12 @@ export class LiveHostManager {
     const granted = listed.filter((p) => roles.has(p.guestId));
     // Nobody to tell: a guest let in later asks for the project itself.
     if (!granted.length) return;
+    // What each guest's own Undo and Redo would take (#4648) moves with History: a step of its own, the host undoing it,
+    // a step History let go of. Each is told only when that changed for it, even at the same revision.
+    this.sendHistory(
+      run,
+      granted.map((p) => p.guestId)
+    );
     // Still sending what went before (a large project goes in parts, to each guest in turn when not all are sent it):
     // the change waits until that has gone, and is then sent as it is by then, rather than piling up on the socket.
     // A connection's backlog that moves at all (draining, or filling with the preview's answers, which give the

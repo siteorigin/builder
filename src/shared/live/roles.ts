@@ -19,9 +19,10 @@ export const VIEWER_METHODS = ['notes.list', 'notes.add'] as const;
  * the host's AI. Like a viewer, it reads and leaves notes, but resolving and deleting them stays with the host and
  * collaborators. It reads the project to edit it: the host answers `project.snapshot`, and sends `project:changed`,
  * with a copy made safe to share (snapshot.ts), never the editor's own snapshot, which names the project's folder and
- * holds private state.
+ * holds private state. It undoes and redoes its own edits (#4648): only the steps of its own admission, each taken
+ * back or put back on its own as a new step of the host's History, never the host's or another guest's.
  */
-export const COPY_EDITOR_METHODS = ['project.snapshot', ...VIEWER_METHODS, 'project.apply'] as const;
+export const COPY_EDITOR_METHODS = ['project.snapshot', ...VIEWER_METHODS, 'project.apply', 'project.undo', 'project.redo'] as const;
 /**
  * A collaborator also makes visual edits, resolves and deletes the project's pinned notes (#770), and shares its own
  * presence (the relay passes on no viewer's). A collaborator may also ask the host's AI to edit, and stop or answer its

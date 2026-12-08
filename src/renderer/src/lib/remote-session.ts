@@ -287,9 +287,10 @@ export function aiChatUnavailable(s: Pick<State, 'remote' | 'snapshot'>): string
 }
 /**
  * The Command Menu's commands every guest has (#1853): going to a page, looking at it at another width or zoom or in Preview,
- * the panels' toggles, Find and replace, this computer's Settings, Project health, and leaving. Undo, Redo, Copy and
- * Paste are the host's project's own history and clipboard; exporting, versions, the brief, components and opening
- * another project are the host's, or this computer's once the guest has left.
+ * the panels' toggles, Find and replace, this computer's Settings, Project health, and leaving. Copy and Paste are the
+ * host's project's own clipboard, and Undo and Redo a role that edits has for its own edits alone (guestCommand);
+ * exporting, versions, the brief, components and opening another project are the host's, or this computer's once the
+ * guest has left.
  */
 const GUEST_COMMANDS: ReadonlySet<string> = new Set([
   'find',
@@ -333,6 +334,8 @@ export function guestCommand(id: string, role: GuestRole, writable: boolean): bo
   if (id === 'inspector') return remoteRightTabs(role).has('inspect');
   // Changing how a page is arranged (inserting, and the selection's actions) is a collaborator's, while they may write.
   if (id === 'newpage' || id.startsWith('ins:') || id.startsWith('sel:')) return writable && remoteLeftTabs(role).has('insert');
+  // Its own edits (#4648): a role that edits undoes and redoes them, offered while there is one to take.
+  if (id === 'undo' || id === 'redo') return role !== 'viewer';
   return GUEST_COMMANDS.has(id);
 }
 /**
@@ -656,7 +659,8 @@ function publish(entry: Shown, changed: boolean): void {
     !changed &&
     before &&
     JSON.stringify(before.readOnly) === JSON.stringify(snapshot.readOnly) &&
-    JSON.stringify(before.runtime) === JSON.stringify(snapshot.runtime)
+    JSON.stringify(before.runtime) === JSON.stringify(snapshot.runtime) &&
+    JSON.stringify(before.history) === JSON.stringify(snapshot.history)
   )
     return;
   entry.snapshot = snapshot;
@@ -993,10 +997,47 @@ export function remoteApi(joinId: string): RemoteApi {
     revision: revision(),
     error: {
       code: 'CONFLICT',
-      message: 'Undo and Redo are the host’s in a live session: ask the host to undo a change.',
+      message: 'The host’s History is the host’s in a live session: Undo and Redo take back only your own changes, one at a time.',
       recoverable: false
     }
   });
+  /**
+   * Undo or Redo (#4648): this guest's own edit the host last offered (RemoteState's `history`), taken back or put back
+   * on the host's computer, followed until the editor has the project it leaves, as an edit is. Never anyone else's.
+   */
+  const stepHistory = (direction: 'undo' | 'redo') => async (): Promise<ApplyResult> => {
+    const entry = mine();
+    const remote = admittedRemote(getState());
+    const offer = remote?.joinId === joinId && entry?.snapshot ? entry.snapshot.history : null;
+    const step = offer && (direction === 'undo' ? offer.canUndo : offer.canRedo) ? remote!.history[direction] : null;
+    if (!entry || !entry.reads || !entry.snapshot || !step) {
+      const paused = entry?.snapshot?.readOnly;
+      return {
+        ok: false,
+        revision: revision(),
+        error:
+          paused && (!paused.copyOnly || paused.copyOnly.paused)
+            ? { code: 'CANCELLED', message: paused.reason, recoverable: true }
+            : { code: 'INVALID_ARGUMENT', message: `Nothing of yours to ${direction}.`, recoverable: true }
+      };
+    }
+    const period = entry.period;
+    const gone = () => mine() !== entry || entry.period !== period;
+    const ended = (): ApplyResult => ({
+      ok: false,
+      revision: revision(),
+      error: { code: 'SCOPE_MISMATCH', message: 'That live session has ended.', recoverable: false }
+    });
+    const result = await api.remote.stepHistory(joinId, direction, step.entryId);
+    if (gone()) return ended();
+    // As an edit's answer: the project that has it, read again when it does not come in time.
+    if (result.ok)
+      for (let tries = 0; tries < 3 && !gone() && !(await arrival(entry, result.revision)) && !gone(); tries++)
+        if (await refreshFrom(entry)) break;
+    if (!result.ok && result.error.code === 'STALE_REVISION' && !gone()) await refreshFrom(entry);
+    if (gone()) return ended();
+    return remoteApplyResult(result, revision());
+  };
   return {
     project: {
       snapshot: async () => mine()?.snapshot ?? null,
@@ -1082,8 +1123,8 @@ export function remoteApi(joinId: string): RemoteApi {
           if (sending) entry.sending.delete(sending);
         }
       },
-      undo: historyRefused,
-      redo: historyRefused,
+      undo: stepHistory('undo'),
+      redo: stepHistory('redo'),
       undoEntry: historyRefused,
       stepHistory: historyRefused,
       // Nothing of the host's project is saved on this computer: there is nothing to wait for.

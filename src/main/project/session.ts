@@ -126,6 +126,7 @@ import {
   writtenByHand
 } from './session-shared';
 import * as savedVersions from './session-saved-versions';
+import { type GuestHistoryAsk, type GuestHistoryOffers, guestHistoryOffers, stepGuestHistory } from './session-guest-history';
 import {
   BEFORE_THEME,
   type CaptureOptions,
@@ -3343,6 +3344,14 @@ export class ProjectSession extends EventEmitter {
   }
   undoEntry(entryId: string): Promise<ApplyResult> {
     return savedVersions.undoEntry(this.host, entryId);
+  }
+  /** What a live-session guest's own Undo and Redo would take now (#4648, session-guest-history.ts). */
+  guestHistory(grant: string): GuestHistoryOffers {
+    return guestHistoryOffers(this.history, grant);
+  }
+  /** A live-session guest's own Undo or Redo of an edit of theirs (#4648, session-guest-history.ts). */
+  stepGuestHistory(ask: GuestHistoryAsk): Promise<ApplyResult> {
+    return stepGuestHistory(this.host, ask);
   }
   private restoreOnItsOwn(entry: HistoryEntry, at: number): Promise<ApplyResult> {
     return savedVersions.restoreOnItsOwn(this.host, entry, at);

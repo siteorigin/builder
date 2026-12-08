@@ -14,8 +14,9 @@ import { NOTE_DRAFT_SCHEMA, NOTE_ID_RE, type NoteDraft } from './notes';
  * What each guest role may do, checked by the host before anything runs: deny by default. Only the methods and
  * operations listed here are ever allowed; a method or operation added to the app later stays refused for guests
  * until it is listed. Everything the host alone may do (opening, closing, exporting or revealing projects, file
- * dialogs, settings, API keys, the AI's setup and conversations, source code, versions, conflicts and history)
- * appears in no list. A collaborator's own AI requests (`ai.send`, and `ai.stop` and `ai.answer` for its own request)
+ * dialogs, settings, API keys, the AI's setup and conversations, source code, versions, conflicts and the host's
+ * History) appears in no list: a guest's Undo and Redo (#4648) take back or put back only its own steps, one at a
+ * time, and never move the host's History. A collaborator's own AI requests (`ai.send`, and `ai.stop` and `ai.answer` for its own request)
  * are listed, and the host answers them only for a collaborator it has allowed AI editing (#769).
  */
 
@@ -311,6 +312,7 @@ export function checkEditBatch(role: GuestRole, input: unknown): CapabilityResul
 export type LiveCall =
   | { method: 'project.snapshot'; args: [] }
   | { method: 'project.apply'; args: [LiveEditBatch] }
+  | { method: 'project.undo' | 'project.redo'; args: [LiveHistoryStep] }
   | { method: 'ai.send'; args: [string, LiveAiContext] }
   | { method: 'ai.stop'; args: [string] }
   | { method: 'ai.answer'; args: [string, string, LiveAiAnswerValue] }
@@ -318,6 +320,16 @@ export type LiveCall =
   | { method: 'notes.add'; args: [NoteDraft] }
   | { method: 'notes.resolve'; args: [string, boolean] }
   | { method: 'notes.delete'; args: [string] | [string, boolean] };
+
+/**
+ * A guest's Undo or Redo (#4648), as the editor offered it: the step of its own it takes back or puts back, by the ID
+ * the host's `history:state` named it with. The host takes it only while that is still the step it would take, so a
+ * press made as the host undid that step, or as another of the guest's edits landed, changes nothing.
+ */
+export interface LiveHistoryStep {
+  entryId: string;
+}
+const HISTORY_STEP = z.tuple([z.object({ entryId: z.string().min(1).max(MAX_ID_LENGTH) }).strict()]);
 
 /** Text a person wrote, with something in it. */
 const words = (max: number) =>
@@ -439,6 +451,11 @@ export function checkRpcRequest(role: GuestRole, method: string, args: readonly 
       if (args.length !== 1) return invalid('project.apply takes one batch of edits.');
       const batch = checkEditBatch(role, args[0]);
       return batch.ok ? { ok: true, value: { method: 'project.apply', args: [batch.value] } } : batch;
+    }
+    case 'project.undo':
+    case 'project.redo': {
+      const parsed = HISTORY_STEP.safeParse(args);
+      return parsed.success ? { ok: true, value: { method, args: [{ entryId: parsed.data[0].entryId }] } } : issueOf(method, parsed.error);
     }
     case 'ai.send': {
       const parsed = AI_SEND.safeParse(args);

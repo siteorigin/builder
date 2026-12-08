@@ -22,13 +22,17 @@ import {
   CURSOR_INTERVAL_MS,
   LIVE_PROTOCOL_VERSION,
   MAX_CURSOR_BYTES,
+  MAX_ID_LENGTH,
   type GuestRole
 } from '@shared/live/limits';
 import {
   encodeFrame,
   normalizeDisplayName,
   parseFrame,
+  readHistoryState,
   readHistoryUndone,
+  NO_LIVE_HISTORY,
+  type LiveHistoryState,
   utf8Length,
   type Cursor,
   type Frame,
@@ -227,6 +231,8 @@ interface Join {
   refusal: 'resume' | 'full' | null;
   /** This guest's requests to the host's AI (#769): what the host allows, the requests made, and the one running. */
   ai: { access: LiveAiAccess; turns: LiveAiTurn[]; activeRunId: string | null };
+  /** What this guest's own Undo and Redo would take in the host's project, as the host last said (#4648). */
+  history: LiveHistoryState;
   calls: Map<string, PendingCall>;
   nextCall: number;
   participants: RemoteParticipant[];
@@ -470,7 +476,9 @@ export class LiveGuestManager {
       previewUrl: join.preview.url,
       previewProblem: join.preview.problem,
       tooLarge: join.tooLarge,
-      participants: join.participants.map((p) => ({ ...p }))
+      participants: join.participants.map((p) => ({ ...p })),
+      // A viewer edits nothing, so it undoes nothing, whatever was said before it was made one.
+      history: readsProject(join.role) ? join.history : NO_LIVE_HISTORY
     };
   }
 
@@ -517,6 +525,7 @@ export class LiveGuestManager {
       keepalive: null,
       refusal: null,
       ai: { access: NO_AI_ACCESS, turns: [], activeRunId: null },
+      history: NO_LIVE_HISTORY,
       calls: new Map(),
       nextCall: 0,
       participants: [],
@@ -966,6 +975,13 @@ export class LiveGuestManager {
       return;
     }
     if (frame.event === 'ai:turn') return this.onAiTurn(join, frame.payload);
+    // What this guest's own Undo and Redo would take now (#4648): the editor offers them as the host says.
+    if (frame.event === 'history:state') {
+      const history = readHistoryState(frame.payload);
+      if (!history || JSON.stringify(history) === JSON.stringify(join.history)) return;
+      join.history = history;
+      return this.publish();
+    }
     // The host undid a change of this guest's (#2192): the editor says so, for the project it shows.
     if (frame.event === 'history:undone') {
       const undone = readHistoryUndone(frame.payload);
@@ -1284,6 +1300,47 @@ export class LiveGuestManager {
       revision: result.revision as number,
       results: Array.isArray(result.results) ? (result.results as Array<Record<string, string | string[]>>) : []
     };
+  }
+
+  /**
+   * Undo or redo this guest's own edit in the host's project (#4648): the step the host last offered it (`entryId`,
+   * from its `history:state`). The host takes it back or puts it back on its own, as a new step of its History, only
+   * while it is still that step and nobody else has changed what it changed.
+   */
+  async stepHistory(joinId: unknown, direction: unknown, entryId: unknown): Promise<LiveApplyResult> {
+    const join = this.current;
+    if (!join || join.joinId !== joinId || join.phase !== 'admitted')
+      return { ok: false, error: unavailable('You are no longer in that live session.') };
+    if (direction !== 'undo' && direction !== 'redo')
+      return { ok: false, error: { code: 'INVALID_ARGUMENT', message: 'Say whether to undo or redo.', recoverable: false } };
+    const method = direction === 'undo' ? 'project.undo' : 'project.redo';
+    if (!canCall(join.role, method))
+      return {
+        ok: false,
+        error: { code: 'PERMISSION_DENIED', message: 'The host has made you a viewer: you can watch, but not edit.', recoverable: false }
+      };
+    if (typeof entryId !== 'string' || !entryId || entryId.length > MAX_ID_LENGTH)
+      return { ok: false, error: { code: 'INVALID_ARGUMENT', message: `Nothing of yours to ${direction}.`, recoverable: false } };
+    if (!join.hostConnected)
+      return { ok: false, error: unavailable('The host is reconnecting. Try again in a moment.'), delivery: 'unsent' };
+    if (join.tooLarge)
+      return {
+        ok: false,
+        error: {
+          code: 'TOO_LARGE',
+          message: 'The host’s project is too large to share in a live session right now, so editing is paused.',
+          recoverable: true
+        }
+      };
+    const answer = await this.call(join, method, [{ entryId }]);
+    if (!answer.ok) return { ok: false, error: answer.error, ...(answer.delivery ? { delivery: answer.delivery } : {}) };
+    const revision = (answer.result as { revision?: unknown } | null)?.revision;
+    if (!Number.isSafeInteger(revision))
+      return {
+        ok: false,
+        error: { code: 'INTERNAL', message: 'The host’s answer could not be read. Check the page before trying again.', recoverable: false }
+      };
+    return { ok: true, revision: revision as number, results: [] };
   }
 
   // -------------------------------------------------------------------------

@@ -254,7 +254,7 @@ function historyKey(h: HistoryFile): string {
 }
 
 /** Rebuild state from a document map (used by undo/redo). */
-function docsToState(docs: Map<string, string>, current: ProjectState): ProjectState {
+export function docsToState(docs: Map<string, string>, current: ProjectState): ProjectState {
   const parse = <T>(p: string): T | undefined => (docs.has(p) ? (JSON.parse(docs.get(p)!) as T) : undefined);
   const next: ProjectState = {
     manifest: parse('siteorigin.project.json') ?? current.manifest,

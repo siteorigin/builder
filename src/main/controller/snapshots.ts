@@ -7,7 +7,7 @@ import type { WebContents } from 'electron';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { ProjectSnapshot } from '@shared/api';
+import { HISTORY_LIMIT, type ProjectSnapshot } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import type { AdviceValidation, Diagnostic } from '@pipeline/validate';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
@@ -24,6 +24,12 @@ import {
   type LiveSnapshotSource
 } from '@shared/live/snapshot';
 import { guestEditProblem } from '@engine/guest-edits';
+import type { EditOperation } from '@shared/ops';
+import { narrower } from '@shared/live/limits';
+import { NO_LIVE_HISTORY, type LiveHistoryState } from '@shared/live/messages';
+import type { LiveHistoryStep } from '@shared/live/capabilities';
+import { guestStepLabel } from '../project/session-guest-history';
+import type { HistoryEntry } from '../project/session-types';
 import { copyEditableProps, copyEditorBatchProblem } from '@engine/copy-editor';
 import { shippedHashes } from '@engine/shipped-copy';
 import type { LiveGuestEdit } from '../live/host';
@@ -122,6 +128,13 @@ export class SnapshotFeed {
    * entry goes with its project once it is closed, and never keeps it (#1039).
    */
   settled = new WeakMap<ProjectSession, { state: ProjectState; revision: number }>();
+
+  /**
+   * Each copy editor's edit (#4648) as the host checked it, by its History step: its Undo or Redo is asked again as that
+   * edit, made over the project as it is by then (copyEditorBatchProblem), so a field the host has since kept from copy
+   * editors stays the host's to change back. Kept with the project it was made in, which no admission outlives.
+   */
+  private copyEdits = new WeakMap<ProjectSession, Map<string, readonly EditOperation[]>>();
 
   /** The editor is sent each change against the copy it was sent before (#967), while it is the same page's. */
   private feed = new ProjectFeed();
@@ -444,12 +457,13 @@ export class SnapshotFeed {
         source: 'user',
         guest: true,
         guestName: guest.displayName,
-        ...(guest.grantId ? { guestGrant: guest.grantId } : {}),
+        ...(guest.grantId ? { guestGrant: guest.grantId, guestAccess: { role: guest.role, generation: guest.generation } } : {}),
         codeAllowed: false,
         guard
       }
     );
     if (refusal) return shared(refusal);
+    if (r.ok && r.entryId && guest.role === 'copy-editor') this.keepCopyEdit(session, r.entryId, batch.operations);
     if (r.ok) return { ok: true, revision: r.revision, results: (r.results ?? []).map(sharedIds) };
     if (session.readOnly) return refuse('READ_ONLY', 'The host’s project is open read-only, so it can’t be changed now.', false);
     // A save of the host's that did not finish is the host's to retry, in their Project health (#3840): never the guest's.
@@ -459,5 +473,110 @@ export class SnapshotFeed {
     const code = (RPC_ERROR_CODES as readonly string[]).includes(error.code) ? (error.code as RpcError['code']) : 'INTERNAL';
     // The engine's words, never its details.
     return shared({ code, message: error.message, recoverable: error.recoverable });
+  }
+
+  /** Keep a copy editor's checked edit for its History step (copyEdits), letting go of those History no longer holds. */
+  private keepCopyEdit(session: ProjectSession, entryId: string, operations: readonly EditOperation[]): void {
+    let kept = this.copyEdits.get(session);
+    if (!kept) this.copyEdits.set(session, (kept = new Map()));
+    kept.set(entryId, operations);
+    // Each is a History step of its own, and History holds no more than HISTORY_LIMIT: the oldest past that are gone.
+    for (const id of kept.keys()) if (kept.size > HISTORY_LIMIT) kept.delete(id);
+  }
+
+  /** What the guest of admission `grantId` would undo and redo of its own now (#4648), in the opening named. */
+  guestHistory(opening: string, grantId: string): LiveHistoryState {
+    const session = this.context.session;
+    if (!session || this.peers.lifecycle.workspaceKey !== opening || this.peers.lifecycle.closing) return NO_LIVE_HISTORY;
+    return session.guestHistory(grantId);
+  }
+
+  /**
+   * A live-session guest's own Undo or Redo (#4648) of the step it was offered, in the opening `opening`: that edit of
+   * its own taken back, or put back, on its own, as a new History step that names the guest (session-guest-history.ts).
+   * Refused as the guest's edits are (applyGuest): while the AI is making changes or the project is read-only, and
+   * whole if, by the time it would be saved, the guest's access has changed. Refused too once the guest's access has
+   * narrowed since it made that edit, and when the edit, made again over the project as it is now, would be one the
+   * guest could not make.
+   */
+  async stepGuestHistory(
+    opening: string,
+    guest: LiveGuestEdit,
+    direction: 'undo' | 'redo',
+    step: LiveHistoryStep
+  ): Promise<LiveApplyResult> {
+    const session = this.context.session;
+    const refuse = (code: RpcError['code'], message: string, recoverable: boolean): LiveApplyResult => ({
+      ok: false,
+      error: { code, message, recoverable }
+    });
+    const gone = () => this.context.session !== session || this.peers.lifecycle.workspaceKey !== opening || !!this.peers.lifecycle.closing;
+    if (!session || gone()) return refuse('UNAVAILABLE', 'The host’s project is not open.', true);
+    if (!guest.grantId) return refuse('INVALID_ARGUMENT', `Nothing of yours to ${direction}.`, true);
+    if (session.readOnly) return refuse('READ_ONLY', 'The host’s project is open read-only, so it can’t be changed now.', false);
+    if (this.context.aiBusy()) return refuse('BUSY', 'The host’s AI is making changes. Try again once it has finished.', true);
+    const shared = (error: RpcError): LiveApplyResult => ({
+      ok: false,
+      error: { ...error, message: scrubHostPaths(error.message, [session.dir, homedir()]).slice(0, MAX_MESSAGE_LENGTH) }
+    });
+    let refusal: RpcError | null = null;
+    // Asked about the step it would take, once that is known: the guest is told why in its own words.
+    let denied: RpcError | null = null;
+    const guard = (_next: ProjectState | null) => {
+      refusal =
+        guest.check() ??
+        (gone() ? { code: 'UNAVAILABLE', message: 'The host’s project is not open.', recoverable: true } : null) ??
+        (this.context.aiBusy()
+          ? { code: 'BUSY', message: 'The host’s AI is making changes. Try again once it has finished.', recoverable: true }
+          : null);
+      return refusal ? { code: 'CANCELLED' as const, message: refusal.message, recoverable: refusal.recoverable } : null;
+    };
+    const r = await session.stepGuestHistory({
+      grant: guest.grantId,
+      name: guest.displayName,
+      direction,
+      entryId: step.entryId,
+      refusal: (entry, edit) => {
+        denied = this.guestStepRefusal(session, guest, direction, entry, edit);
+        return denied && { code: 'CANCELLED', message: denied.message, recoverable: false };
+      },
+      guard
+    });
+    if (refusal ?? denied) return shared((refusal ?? denied)!);
+    if (r.ok) return { ok: true, revision: r.revision, results: [] };
+    if (session.readOnly) return refuse('READ_ONLY', 'The host’s project is open read-only, so it can’t be changed now.', false);
+    if (session.saveUnfinished)
+      return refuse('CONFLICT', 'The host’s last save did not finish, so nothing more is saved until the host finishes it.', false);
+    const error = r.error ?? { code: 'INTERNAL', message: 'The host could not make that change.', recoverable: false };
+    const code = (RPC_ERROR_CODES as readonly string[]).includes(error.code) ? (error.code as RpcError['code']) : 'INTERNAL';
+    return shared({ code, message: error.message, recoverable: error.recoverable });
+  }
+
+  /**
+   * Why the guest may not take back or put back its edit `entry` now (#4648), or null: its access has narrowed since it
+   * made it (made a copy editor or a viewer, even one given its role back since), or the edit, made again over the
+   * project as it is now (`edit`: without it and with it), is one it could not make: what a guest may never do
+   * (guestEditProblem), and for a copy editor, what it may change of the words and pictures (copyEditorBatchProblem).
+   */
+  private guestStepRefusal(
+    session: ProjectSession,
+    guest: LiveGuestEdit,
+    direction: 'undo' | 'redo',
+    entry: HistoryEntry,
+    edit: { before: ProjectState; after: ProjectState }
+  ): RpcError | null {
+    const label = guestStepLabel(entry);
+    const verb = direction === 'undo' ? 'undone' : 'redone';
+    const denied = (message: string): RpcError => ({ code: 'PERMISSION_DENIED', message, recoverable: false });
+    const access = entry.guestAccess;
+    if (!access || access.generation !== guest.generation || narrower(guest.role, access.role))
+      return denied(`Nothing was ${verb}: the host changed your access after “${label}”, so only the host can ${direction} it now.`);
+    const problem = guestEditProblem(edit.before, edit.after);
+    if (problem) return denied(`Nothing was ${verb}: ${problem}`);
+    if (guest.role !== 'copy-editor') return null;
+    const operations = this.copyEdits.get(session)?.get(entry.id);
+    if (!operations) return denied(`Only the host can ${direction} “${label}”.`);
+    const copy = copyEditorBatchProblem(edit.before, edit.after, operations);
+    return copy ? denied(`Nothing was ${verb}: ${copy.message}`) : null;
   }
 }

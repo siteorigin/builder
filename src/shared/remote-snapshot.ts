@@ -104,16 +104,35 @@ export function remoteState(live: LiveProjectSnapshot): ProjectState {
 }
 
 /**
- * The editor's snapshot of the host's project. The guest edits only through the host, so nothing here can undo,
- * export, version or save anything locally; the host's AI never shows as this editor's own (it would offer a Stop
- * for a run that is not this computer's), only as a reason editing waits.
+ * What this guest's own Undo and Redo would take in the host's project (#4648), as the host last said, offered while it
+ * can edit: never a viewer's, nor while editing waits. The steps of the host's History are the host's, so none is
+ * listed: the guest undoes and redoes only its own edits, one at a time.
+ */
+export function remoteHistory(remote: AdmittedRemote, live: LiveProjectSnapshot): ProjectSnapshot['history'] {
+  const editing = remote.role !== 'viewer' && remotePause(remote, live) === null;
+  const undo = editing ? remote.history?.undo : null;
+  const redo = editing ? remote.history?.redo : null;
+  return {
+    canUndo: !!undo,
+    canRedo: !!redo,
+    ...(undo ? { undoLabel: undo.label } : {}),
+    ...(redo ? { redoLabel: redo.label } : {}),
+    entries: []
+  };
+}
+
+/**
+ * The editor's snapshot of the host's project. The guest edits only through the host, so nothing here can export,
+ * version or save anything locally, and its Undo and Redo take only its own edits (remoteHistory); the host's AI never
+ * shows as this editor's own (it would offer a Stop for a run that is not this computer's), only as a reason editing
+ * waits.
  */
 export function remoteSnapshot(remote: AdmittedRemote, live: LiveProjectSnapshot): ProjectSnapshot {
   return {
     dir: '',
     state: remoteState(live),
     revision: live.revision,
-    history: { canUndo: false, canRedo: false, entries: [] },
+    history: remoteHistory(remote, live),
     // The host's findings for these documents: some read code guests are never sent, so only the host can find them.
     diagnostics: live.diagnostics ?? HEALTH_WITHHELD,
     runtime: remoteRuntime(remote),

@@ -5,6 +5,7 @@
 import type { NoteChange } from '@shared/live/notes';
 import type { ProjectState } from '@shared/types';
 import type { ToolError } from '@shared/ops';
+import type { GuestRole } from '@shared/live/limits';
 
 export interface ReadOnlyInfo {
   reason: string;
@@ -14,6 +15,13 @@ export interface ReadOnlyInfo {
   canUnlock: boolean;
   /** The owner the user is shown: unlocking takes over this owner only. */
   lockToken?: string;
+}
+
+/** What a live-session guest's admission let it do when it made a change (HistoryEntry.guestAccess). */
+export interface GuestAccess {
+  role: GuestRole;
+  /** How many times the host had narrowed the admission's role (the live host's grant generation). */
+  generation: number;
 }
 
 export interface HistoryEntry {
@@ -40,6 +48,13 @@ export interface HistoryEntry {
   guestName?: string;
   /** That guest's admission (the live host's grant id), so an Undo of this step can tell them (#2192). Never shown. */
   guestGrant?: string;
+  /**
+   * What that admission let the guest do when it made this change (#4648): its role, and how many times the host had
+   * narrowed it. The guest undoes or redoes it itself only while its access has not narrowed since. Never shown.
+   */
+  guestAccess?: GuestAccess;
+  /** A guest's own Undo or Redo of an edit of theirs (#4648, session-guest-history.ts): that edit, by its ID. */
+  guestStep?: { of: string; direction: 'undo' | 'redo' };
   /**
    * A saved version's restore (#1474). It may rewrite a synced collection's entries, as no edit may, so taking it back
    * or putting it back again may too: Undo returns what the last sync wrote, Redo the version's own.
@@ -191,6 +206,9 @@ export interface CommitOptions {
   /** The live-session guest the change is from (see HistoryEntry.guestName), and their admission (HistoryEntry.guestGrant). */
   guestName?: string;
   guestGrant?: string;
+  /** What that admission let the guest do (HistoryEntry.guestAccess), and the edit of theirs this change undoes or redoes (HistoryEntry.guestStep). */
+  guestAccess?: GuestAccess;
+  guestStep?: HistoryEntry['guestStep'];
   /**
    * A live-session guest's grant (#765), asked with the project as the change would leave it, as the last thing before
    * anything is written: a refusal then leaves the project, its files and History as they were, with no failed save.
