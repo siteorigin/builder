@@ -3,7 +3,20 @@
 // ---------------------------------------------------------------------------
 
 import { bridge, MAX_COMMIT_CHARS, RICH_COPY_NODES } from './state.js';
-import { descOf, findAll, keepTyped, markMoved, marksText, plainText, sameDesc, send, shownText, TEXT_ATTR, typeableText } from './dom.js';
+import {
+  byHeading,
+  descOf,
+  findAll,
+  keepTyped,
+  markMoved,
+  marksText,
+  plainText,
+  sameDesc,
+  send,
+  shownText,
+  TEXT_ATTR,
+  typeableText
+} from './dom.js';
 import { scheduleRects } from './rects.js';
 import { stopKeeping } from './keep-in-view.js';
 import { endScrolling, stopShowing } from './scroll-to.js';
@@ -121,8 +134,9 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     if (!clicked) return send('textCancel', { desc, editId });
   }
   // Begun from the editor's controls (Edit text): the first copy that shows, not one hidden at this width, and inside
-  // the selection it was begun from (`within`), where the editor found it (#2263).
-  const all = clicked ? [] : findAll(desc);
+  // the selection it was begun from (`within`), where the editor found it (#2263): a copy in a heading first, as the
+  // selection reported it (selectedTexts, #4948).
+  const all = clicked ? [] : desc && desc.bind ? byHeading(findAll(desc)) : findAll(desc);
   const scope = !clicked && within && typeof within === 'object' ? findAll(within) : [];
   const inScope = all.filter((e) => scope.some((s) => s === e || Node.prototype.contains.call(s, e)));
   const ok = desc && desc.bind ? typeableText : shownText;
@@ -178,8 +192,9 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
   // The element's own outline comes back when the edit ends.
   const inside = !!desc.bind && !(bridge.selected && findAll(bridge.selected).includes(el));
   bridge.editing.outline = ['outline', 'outline-offset'].map((p) => [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)]);
-  el.style.setProperty('outline', inside ? `2px solid ${EDITED_OUTLINE}` : 'none', 'important');
-  el.style.setProperty('outline-offset', inside ? '2px' : '0', 'important');
+  // Above the page's own focus styles only where the outline is the editor's: plain text keeps what the page shows.
+  el.style.setProperty('outline', inside ? `2px solid ${EDITED_OUTLINE}` : 'none', inside ? 'important' : '');
+  el.style.setProperty('outline-offset', inside ? '2px' : '', inside ? 'important' : '');
   el.style.cursor = 'text';
   // Nothing asked for before the edit moves the page under it, a scroll still on its way included.
   stopKeeping();

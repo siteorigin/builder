@@ -227,10 +227,10 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
     const texts = async () => (await lastOf('rects'))?.selectedTexts as { bind: string }[] | undefined;
     const outline = (id: string) =>
       frame.evaluate<string>(
-        `(() => { const s = getComputedStyle(document.getElementById(${JSON.stringify(id)})); return s.outlineStyle + ' ' + s.outlineWidth; })()`
+        `(() => { const s = getComputedStyle(document.getElementById(${JSON.stringify(id)})); return s.outlineStyle + ' ' + s.outlineWidth + ' ' + s.outlineColor; })()`
       );
     await frame.evaluate(
-      `document.getElementById('h0').insertAdjacentHTML('beforebegin', '<p id="eyebrow" data-so-text="eyebrow">Interior design studio</p>')`
+      `document.getElementById('h0').insertAdjacentHTML('beforebegin', '<p id="eyebrow" data-so-text="eyebrow">Interior design studio</p><p id="pre" data-so-text="heading">Our services</p>')`
     );
     try {
       const section = { ctx: 'page:p', node: 'svc', items: '' };
@@ -242,17 +242,19 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
       expect(await outline('h')).not.toMatch(/^solid/);
       await post('beginTextEdit', { desc: desc('heading'), editId: 'o1', rich: false, within: section });
       await expect.poll(() => editable('h')).toBe('plaintext-only');
-      expect(await outline('h')).toBe('solid 2px');
+      expect(await outline('h')).toBe('solid 2px rgb(23, 102, 192)');
+      // The copy in the heading, as the selection reported it, not a copy of the same text before it.
+      expect(await editable('pre')).toBeNull();
       await page.keyboard.press('Escape');
       await expect.poll(() => editable('h')).toBeNull();
       expect(await outline('h')).not.toMatch(/^solid/);
       // An outline the page gave the text itself is its own again once the edit ends.
       await frame.evaluate(`document.getElementById('h').style.outline = '3px dotted red'`);
       await post('beginTextEdit', { desc: desc('heading'), editId: 'o3', rich: false, within: section });
-      await expect.poll(() => outline('h')).toBe('solid 2px');
+      await expect.poll(() => outline('h')).toBe('solid 2px rgb(23, 102, 192)');
       await page.keyboard.press('Escape');
       await expect.poll(() => editable('h')).toBeNull();
-      expect(await outline('h')).toBe('dotted 3px');
+      expect(await outline('h')).toBe('dotted 3px rgb(255, 0, 0)');
       await frame.evaluate(`document.getElementById('h').style.removeProperty('outline')`);
 
       // Marked text that is the selection itself has the selection's own outline, and none of its own.
@@ -266,7 +268,9 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
       await page.keyboard.press('Escape');
     } finally {
       await post('track', { selected: null, hovered: null });
-      await frame.evaluate(`document.getElementById('eyebrow')?.remove(); document.getElementById('dup2').removeAttribute('data-so-part')`);
+      await frame.evaluate(
+        `document.getElementById('eyebrow')?.remove(); document.getElementById('pre')?.remove(); document.getElementById('dup2').removeAttribute('data-so-part')`
+      );
     }
   });
 });

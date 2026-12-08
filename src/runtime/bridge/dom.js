@@ -142,11 +142,10 @@ export function selectedTexts(el) {
   const owner = el.hasAttribute('data-so-code') ? el : partOwner(el);
   if (!owner) return [];
   // Through the prototype: a form's control named "querySelectorAll" would hide the form's own.
-  const marked = [el, ...Element.prototype.querySelectorAll.call(el, `[${TEXT_ATTR}]`)]
-    .filter((t) => t.hasAttribute(TEXT_ATTR))
-    .map((t, i) => ({ t, i, level: headingLevel(t, el) }))
-    .sort((a, b) => a.level - b.level || a.i - b.i)
-    .map(({ t }) => t);
+  const marked = byHeading(
+    [el, ...Element.prototype.querySelectorAll.call(el, `[${TEXT_ATTR}]`)].filter((t) => t.hasAttribute(TEXT_ATTR)),
+    el
+  );
   const out = [];
   // One per property or field: the editor takes or refuses a list's items together (one filled from a collection, say),
   // so a long list's rows never crowd out the text after it.
@@ -163,10 +162,19 @@ export function selectedTexts(el) {
   }
   return out;
 }
-/** The level of the heading (h1 to h6) that `t` is or sits in, inside `within`; 7 when it is in none. */
-function headingLevel(t, within) {
-  const h = Element.prototype.closest.call(t, 'h1, h2, h3, h4, h5, h6');
-  return h && Node.prototype.contains.call(within, h) ? Number(h.tagName[1]) : 7;
+/**
+ * Elements in page order, reordered so those in a heading (h1 to h6) inside `within` come first, the highest heading
+ * first: what an Edit text on a section begins on (#4948).
+ */
+export function byHeading(els, within = document.documentElement) {
+  const level = (t) => {
+    const h = Element.prototype.closest.call(t, 'h1, h2, h3, h4, h5, h6');
+    return h && Node.prototype.contains.call(within, h) ? Number(h.tagName[1]) : 7;
+  };
+  return els
+    .map((t, i) => ({ t, i, level: level(t) }))
+    .sort((a, b) => a.level - b.level || a.i - b.i)
+    .map(({ t }) => t);
 }
 /** Whether text shows at this width, where an edit begun on it could take the keyboard's focus. */
 export function shownText(el) {
