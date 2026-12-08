@@ -89,6 +89,18 @@ async function selectLayer(name) {
   await row.click();
   await eventually(async () => assert.match(await win.locator('.ov-chip').first().innerText(), new RegExp(name)));
 }
+/** Run a Command Menu entry by its label. */
+async function command(label) {
+  await win.keyboard.press('ControlOrMeta+k');
+  const menu = win.getByRole('dialog', { name: 'Command menu' });
+  await menu.waitFor();
+  await win.keyboard.type(label);
+  await menu
+    .getByRole('option', { name: new RegExp(label) })
+    .first()
+    .click();
+  await menu.waitFor({ state: 'detached' });
+}
 /** Every handle on the selection, and the move grip, each covers none of the others; a size handle no Add button. */
 async function apart() {
   const boxes = [];
@@ -145,14 +157,9 @@ try {
   await eventually(async () => assert.deepEqual(await size(ids.heading), startHeading));
 
   step('with the column grid shown and Snap to grid on, the right edge snaps to a column’s edge and lights it (#4901)');
-  await win.getByRole('button', { name: 'Column grid', exact: true }).click();
+  await command('Show the column grid');
   await win.getByTestId('column-grid').waitFor();
-  await win.getByRole('button', { name: 'Column grid settings' }).click();
-  const snapSwitch = win.getByTestId('column-grid-popover').getByRole('switch', { name: 'Snap to grid' });
-  await snapSwitch.click();
-  await eventually(async () => assert.equal(await snapSwitch.getAttribute('aria-checked'), 'true'));
-  await win.getByRole('button', { name: 'Column grid settings' }).click();
-  await win.getByTestId('column-grid-popover').waitFor({ state: 'detached' });
+  await command('Turn on snap to grid');
   await selectLayer('Lead heading');
   await win.getByTestId('layout-size-width-right').waitFor();
   // The column edges on screen, and the heading's right edge, in window pixels.
@@ -188,7 +195,7 @@ try {
   await eventually(async () => assert.deepEqual(await size(ids.heading), startHeading, 'the heading is back as it was'));
 
   step('with the grid hidden, the same drag snaps as it did without it');
-  await win.getByRole('button', { name: 'Column grid', exact: true }).click();
+  await command('Hide the column grid');
   await win.getByTestId('column-grid').waitFor({ state: 'detached' });
   await selectLayer('Lead heading');
   await win.getByTestId('layout-size-width-right').waitFor();
