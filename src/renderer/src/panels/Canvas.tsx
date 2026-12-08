@@ -4236,7 +4236,11 @@ export function Canvas() {
   const outlineDrawn = outlined && !keptShown;
   // How far the wait has got, over the outline or the picture standing in for the page (#4403): the start's steps as
   // its process reports them, then the page opening, its first screen under the picture included.
-  const progress = startupProgress(firstWait, runtime.state === 'starting' ? runtime.steps : undefined);
+  const progress = startupProgress(firstWait, runtime.state === 'starting' ? runtime.steps : undefined, keptShown);
+  // When this opening's wait began, so its progress shows once the wait, not the progress, has lasted long enough: a
+  // card in between (the website tools' setup before the starter's page stands in) never starts it over.
+  const waitBegan = useRef<{ key: string | undefined; at: number }>({ key: undefined, at: 0 });
+  if (waitBegan.current.key !== workspaceKey) waitBegan.current = { key: workspaceKey, at: Date.now() };
   // The status bar says the preview is starting while the picture stands in, as its progress on the canvas does.
   useLayoutEffect(() => {
     if (getState().keptPageShown !== keptShown) setState({ keptPageShown: keptShown });
@@ -5329,7 +5333,10 @@ export function Canvas() {
       {(outlineDrawn || fadingOutline || pageArriving) && <CanvasSkeleton leaving={!outlineDrawn} caption={false} />}
       {progress && (
         <StartupProgress
+          // Each opening's own: another project opened mid-wait starts its timing and its bar afresh.
+          key={workspaceKey}
           progress={progress}
+          since={waitBegan.current.at}
           viewport={viewport}
           zoom={zoomSetting}
           // The frame holding the picture's place is measured; its width label, for a width between the presets, keeps
@@ -5654,7 +5661,9 @@ export function Canvas() {
       )}
       {themeShown && <ComponentPreviewPane url={url} viewport={viewport} scheme={frameScheme} bottom={foot.top} />}
       <div
-        className="canvas-scroll"
+        // While the first page is on its way the page under the pointer takes no clicks (the frame is inert under the
+        // outline or the picture standing in, so neither can show a cursor of its own): the pointer says so.
+        className={`canvas-scroll${outlined ? ' first-wait' : ''}`}
         inert={boardShown || themeShown || undefined}
         style={
           layoutBand || footRoom

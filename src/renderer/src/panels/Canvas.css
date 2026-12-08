@@ -29,6 +29,10 @@
     position: relative;
     flex: none;
   }
+  /* The project's first page on its way (Canvas `outlined`): the outline or the picture standing in takes no clicks. */
+  .canvas-scroll.first-wait {
+    cursor: progress;
+  }
   .frame-box {
     position: absolute;
     top: 0;
@@ -66,7 +70,6 @@
     border-radius: 6px;
     overflow: hidden;
     background: white;
-    cursor: progress;
   }
   .kept-page canvas {
     display: block;
@@ -2722,7 +2725,8 @@
      the page's top-left corner, where another page opening says so (frame-status). Placed as the outline places the
      page (EditorSkeleton.css), over the canvas and the outline, so the frame's geometry and what can be picked never
      change; the bar comes first, so a longer phase never moves it. Over a narrow page it keeps its least room (120px,
-     StartupProgress PROGRESS_LEAST) on the pasteboard, the bar shortening before the words are cut. */
+     StartupProgress PROGRESS_LEAST) on the pasteboard, the bar shortening before the words are cut. Hidden until the
+     wait has lasted long enough to be worth a sign (`.shown`, StartupProgress APPEAR_MS). */
   .startup-progress {
     --sp-page-w: min(1280px, 100% - 56px);
     --sp-left: max(28px, calc(50% - var(--sp-page-w) / 2));
@@ -2738,55 +2742,79 @@
     z-index: var(--z-canvas-bar);
     pointer-events: none;
     font-size: 12px;
-    color: var(--text-2);
+    font-weight: 500;
+    color: var(--text);
     white-space: nowrap;
+    opacity: 0;
   }
+  .startup-progress.shown {
+    opacity: 1;
+  }
+  /* The track is the bar's whole length, so how much is left reads at a glance: the raised face inside the 3:1
+     control ring (tokens.css), the fill the solid accent. Its width is set, not left to the row's content: an empty
+     track gives the row nothing to size it by, and it would start at its least width and cut the words short. */
   .startup-progress-track {
-    flex: 0 1000 64px;
+    flex: 0 1000 auto;
+    width: 64px;
     min-width: 24px;
     position: relative;
-    height: 4px;
-    border-radius: 2px;
+    height: 6px;
+    border-radius: 3px;
     overflow: hidden;
-    background: var(--border-strong);
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--border-control);
   }
   .startup-progress-fill {
     position: absolute;
-    inset: 0;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: calc(var(--sp-done, 0) * 100%);
+    /* However little is filled, a round end rather than a sliver. */
+    min-width: 6px;
     border-radius: inherit;
     overflow: hidden;
-    transform-origin: 0 50%;
-    transform: scaleX(var(--sp-done, 0));
-    background: var(--accent);
+    background: var(--accent-fill);
   }
   .startup-progress-label {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  /* The bar takes each phase at once. With motion allowed a soft sheen crosses what is filled, so a long phase reads as
-     moving; with motion reduced it stands still at its phase (reset.css stops any motion as well). */
+  /* With motion allowed it fades in, the bar eases to each phase, and a sheen crosses what is filled, so a long phase
+     reads as moving; with motion reduced it appears, steps and stands still (reset.css stops any motion as well). */
   @media (prefers-reduced-motion: no-preference) {
+    .startup-progress {
+      transition: opacity 160ms ease-out;
+    }
+    .startup-progress-fill {
+      transition: width 320ms cubic-bezier(0.2, 0, 0, 1);
+    }
+    /* The sheen is the track's width, whatever is filled, so it crosses at one speed and one size from the first
+       phase to the last; soft enough that the fill keeps 3:1 against the track under it, and resting between passes. */
     .startup-progress-fill::after {
       content: '';
       position: absolute;
-      inset: 0;
-      background: linear-gradient(90deg, rgb(255 255 255 / 0) 30%, rgb(255 255 255 / 0.3) 50%, rgb(255 255 255 / 0) 70%);
+      inset-block: 0;
+      inset-inline-start: 0;
+      width: calc(100% / max(var(--sp-done, 1), 0.01));
+      background: linear-gradient(90deg, transparent 20%, color-mix(in srgb, var(--on-ink) 28%, transparent) 50%, transparent 80%);
       animation: startup-progress-sheen 1800ms linear infinite;
     }
   }
   @keyframes startup-progress-sheen {
-    from {
+    0% {
       transform: translateX(-100%);
     }
-    to {
+    70%,
+    100% {
       transform: translateX(100%);
     }
   }
-  /* In forced colours the bar keeps an outline and fills with the system's highlight. */
+  /* In forced colours the bar keeps its outline and fills with the system's highlight. */
   @media (forced-colors: active) {
     .startup-progress-track {
       border: 1px solid CanvasText;
+      box-shadow: none;
     }
     .startup-progress-fill {
       forced-color-adjust: none;
