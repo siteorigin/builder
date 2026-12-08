@@ -54,7 +54,8 @@ export function crawlerPathPatterns(mode: CrawlerPathMode, input: string): Check
   const words = literal(text);
   switch (mode) {
     case 'folder': {
-      if (/[?#]/.test(text)) return { ok: false, message: 'A folder has no “?” or “#” in it: use Starts with, or a robots.txt pattern.' };
+      if (text.includes('#')) return { ok: false, message: 'Leave out the “#” part: it never reaches a crawler.' };
+      if (text.includes('?')) return { ok: false, message: 'A folder has no “?” in it: use Starts with for a query.' };
       const path = rooted(words);
       return one(checkCrawlerPath(path.endsWith('/') ? path : `${path}/`));
     }

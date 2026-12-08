@@ -193,7 +193,7 @@ describe.skipIf(!browserInstalled)('the Crawlers section’s Custom policy', { t
     await page.locator('#site-crawler-path-text').press('Enter');
     const rows = page.locator('.crawler-path');
     await expect.poll(() => rows.count()).toBe(2);
-    expect(await rows.filter({ hasText: '/*.pdf$' }).textContent()).toContain('Closes no page of the site, only files');
+    expect(await rows.filter({ hasText: '/*.pdf$' }).textContent()).toContain('Closes no page of the site, only addresses of files');
     expect(await rows.filter({ hasText: '/thanks/$' }).textContent()).toContain('It is hidden from search engines already');
     // A query's addresses are no page's: the rule is told as closing them, not warned as matching nothing.
     await page.locator('#site-crawler-path-mode').selectOption('pattern');

@@ -178,7 +178,7 @@ function PathReach({ reach, id }: { reach: ReturnType<typeof crawlerPathMatchesR
         <span className="crawler-path-store">
           {others === 'query'
             ? 'Closes no page of the site, only addresses with that query'
-            : 'Closes no page of the site, only files such as downloads'}
+            : 'Closes no page of the site, only addresses of files such as downloads'}
         </span>
       ) : (
         <span className="field-warning">Matches no page of the site</span>
@@ -300,7 +300,7 @@ function ClosedPaths({
   return (
     <Field
       label="Closed paths"
-      info="Paths of the site no crawler may fetch, from the site’s root: a folder closes everything inside it, Ends with .pdf every PDF. Pages hidden from search engines need none: they already say so, and a crawler kept off can’t read it."
+      info="Paths of the site no crawler may fetch, from the site’s root: a folder closes everything inside it, Ends with .pdf every address ending in .pdf. Pages hidden from search engines need none: they already say so, and a crawler kept off can’t read it."
     >
       <div className="crawler-paths" id="site-crawler-paths">
         {paths.length > 0 && (
