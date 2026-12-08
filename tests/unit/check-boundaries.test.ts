@@ -266,6 +266,7 @@ describe('import boundaries', () => {
   it('reports the files an import.meta.glob matches, less those it excludes, and the module a worker starts from', () => {
     const violations = check([
       { path: 'src/main/index.ts', content: 'export {};\n' },
+      { path: 'src/main/runtime/tools-worker.ts', content: 'export {};\n' },
       { path: 'src/renderer/src/index.ts', content: 'export {};\n' },
       {
         path: 'src/renderer/src/lib/load.ts',
@@ -280,6 +281,9 @@ describe('import boundaries', () => {
           // Matched with case, as Vite matches it on every system.
           "const cased = import.meta.glob(['../../../main/index.ts', '!../../../main/INDEX*.ts']);",
           "const nested = import.meta.glob('../../../{ren*,ma?n/{ind*,x}}.ts');",
+          "const loose = import.meta.glob('../../../main/INDEX*.ts', { caseSensitive: false });",
+          "const workers = import.meta.glob(['../../../main/**/*-worker.ts', '!../../../main/**-worker.ts']);",
+          "const flat = import.meta.glob('../../../main/**/index.ts');",
           ''
         ].join('\n')
       }
@@ -290,7 +294,10 @@ describe('import boundaries', () => {
       ['src/renderer/src/lib/load.ts', 4, 'src/renderer -> src/main'],
       ['src/renderer/src/lib/load.ts', 6, 'src/renderer -> src/main'],
       ['src/renderer/src/lib/load.ts', 7, 'src/renderer -> src/main'],
-      ['src/renderer/src/lib/load.ts', 8, 'src/renderer -> src/main']
+      ['src/renderer/src/lib/load.ts', 8, 'src/renderer -> src/main'],
+      ['src/renderer/src/lib/load.ts', 9, 'src/renderer -> src/main'],
+      ['src/renderer/src/lib/load.ts', 10, 'src/renderer -> src/main'],
+      ['src/renderer/src/lib/load.ts', 11, 'src/renderer -> src/main']
     ]);
     expect(violations[0].message).toContain('resolves to src/main/index.ts');
     expect(violations[1].message).toContain('resolves to src/main/index.ts');

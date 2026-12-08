@@ -27,6 +27,7 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import picomatch from 'picomatch';
 import { parse as parseSvelte } from 'svelte/compiler';
 import ts from 'typescript';
 import { listFiles, readAliases } from './check-policy.mjs';
@@ -122,48 +123,6 @@ const within = (path, folder) => path === folder || path.startsWith(`${folder}/`
 const layerOf = (path) => LAYERS.find((l) => within(path, l.layer));
 const lineAt = (text, offset) => text.slice(0, offset).split('\n').length;
 
-/**
- * An `import.meta.glob` pattern as regular-expression source, matched with case as Vite matches it (Node's own
- * `matchesGlob` ignores case on macOS): `**\/`, `*`, `?`, and `{a,b}` alternatives, which may hold wildcards; a brace
- * with one alternative is literal text.
- */
-function globSource(pattern) {
-  let out = '';
-  for (let i = 0; i < pattern.length; i++) {
-    const c = pattern[i];
-    if (pattern.startsWith('**/', i)) {
-      out += '(?:.*/)?';
-      i += 2;
-    } else if (pattern.startsWith('**', i)) {
-      out += '.*';
-      i++;
-    } else if (c === '*') out += '[^/]*';
-    else if (c === '?') out += '[^/]';
-    else if (c === '{') {
-      const parts = [];
-      let depth = 0;
-      let start = i + 1;
-      let end = -1;
-      for (let j = i + 1; j < pattern.length && end < 0; j++) {
-        if (pattern[j] === '{') depth++;
-        else if (pattern[j] === '}' && depth) depth--;
-        else if (pattern[j] === '}') end = j;
-        else if (pattern[j] === ',' && !depth) {
-          parts.push(pattern.slice(start, j));
-          start = j + 1;
-        }
-      }
-      if (end < 0 || !parts.length) out += '\\{';
-      else {
-        parts.push(pattern.slice(start, end));
-        out += `(?:${parts.map(globSource).join('|')})`;
-        i = end;
-      }
-    } else out += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-  }
-  return out;
-}
-
 /** The repository path a specifier names, before its extension is found, or undefined when it names none. */
 function repositoryPath(from, bare, aliases) {
   if (bare.startsWith('.')) return posix.normalize(posix.join(posix.dirname(from), bare));
@@ -180,15 +139,18 @@ function repositoryPath(from, bare, aliases) {
 function classify(from, { specifier, glob }, aliases, files) {
   if (glob) {
     // A glob's `?` matches a character; Vite takes its query from the options instead.
+    // Matched as Vite matches them (tinyglobby, through picomatch): with case unless the call says otherwise, no
+    // dotfiles, no extglobs.
+    const options = { dot: false, noextglob: true, nocase: !glob.caseSensitive };
     const tests = (patterns) =>
       patterns.flatMap((p) => {
         const path = repositoryPath(from, p, aliases);
-        return path === undefined ? [] : [new RegExp(`^${globSource(path)}$`)];
+        return path === undefined ? [] : [picomatch(path, options)];
       });
     const include = tests(glob.include);
     const exclude = tests(glob.exclude);
     return [...files]
-      .filter((f) => include.some((t) => t.test(f)) && !exclude.some((t) => t.test(f)))
+      .filter((f) => include.some((match) => match(f)) && !exclude.some((match) => match(f)))
       .map((f) => ({ kind: 'path', path: f }));
   }
   const bare = specifier.replace(/[?#].*$/, '');
@@ -263,12 +225,21 @@ export function importsOf(path, text) {
           return prop && ts.isPropertyAssignment(prop) && ts.isStringLiteralLike(prop.initializer) ? prop.initializer.text : undefined;
         };
         const query = option('query') ?? (option('as') ? `?${option('as')}` : '');
+        const caseSensitive = !(
+          options &&
+          ts.isObjectLiteralExpression(options) &&
+          options.properties.some(
+            (p) =>
+              p.name?.getText(source) === 'caseSensitive' && ts.isPropertyAssignment(p) && p.initializer.kind === ts.SyntaxKind.FalseKeyword
+          )
+        );
         out.push({
           specifier: patterns.join(', '),
           line: lineAt(text, offset + first.getStart(source)),
           typeOnly: false,
           noCode: loadsNoCode(query.startsWith('?') ? query : `?${query}`),
           glob: {
+            caseSensitive,
             include: patterns.filter((p) => !p.startsWith('!')),
             exclude: patterns.filter((p) => p.startsWith('!')).map((p) => p.slice(1))
           }
