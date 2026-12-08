@@ -911,19 +911,37 @@ describe('Up next for AI from Chat (#4032)', () => {
     // A move taken back holds for the whole message, whichever task it names: the safe side.
     expect(actions('Queue the hero task. Leave the footer task out of the AI queue.')).toEqual([]);
     expect(actions('Queue the hero task. Actually, keep the hero task out of the AI queue.')).toEqual([]);
-    expect(actions('Queue the hero task. Don’t\nMove the logo into the AI queue.')).toEqual(['queue']);
+    expect(actions('Queue the hero task. Don’t\nMove the logo into the AI queue.')).toEqual([]);
     expect(actions('Move the logo from the AI queue to the To do page.')).toEqual([]);
     expect(actions('Add a video to the AI queue for the testimonial card.')).toEqual([]);
     expect(allowance('Add the hero task to the AI queue\n- the one about the About page')).toEqual({ actions: ['queue'] });
     expect(allowance('Add a task for the footer, upload the launch video, then queue it up next.')).toEqual({ actions: ['add'] });
-    expect(allowance('Add a task for the footer. Put it in Up next for AI.')).toEqual({ actions: ['add'], queueAdds: true });
-    expect(actions('Reopen the hero task and queue it up next')).toEqual(['reopen', 'queue']);
+    expect(allowance('Add a task for the footer. Put it in Up next for AI.')).toEqual({ actions: ['add'] });
+    expect(allowance('Add a task for the footer. Put “Fix the hero” in Up next for AI.')).toEqual({ actions: ['add'] });
+    expect(actions('Reopen the hero task. Which clip are we previewing? Queue it.')).toEqual(['reopen']);
+    expect(
+      allowance('Add a task for the footer. Put all of the clips in the AI queue for playback when you build the About page.')
+    ).toEqual({
+      actions: ['add']
+    });
+    expect(allowance('Add the two new tasks to the AI queue: fix the footer, update the gallery.')).toEqual({
+      actions: ['add'],
+      queueAdds: true
+    });
+    expect(allowance('Add my hero task to the AI queue: the one about the homepage.')).toEqual({ actions: ['queue'] });
+    expect(actions('Don’t\nput the hero task in the AI queue.')).toEqual([]);
+    expect(actions('Don’t\nremove the hero task from the AI queue.')).toEqual([]);
+    expect(actions('Move the logo from the AI queue back to the To do page.')).toEqual([]);
+    expect(actions('Show my project tasks. Load the launch clips, then unqueue them from the AI queue on the About page.')).toEqual([]);
+    expect(actions('Put the hero task in the AI queue. Actually, keep that same hero task out of the AI queue.')).toEqual([]);
+    expect(allowance('Add a task to the AI queue for the contact form.')).toEqual({ actions: ['add'], queueAdds: true });
+    expect(actions('Reopen the hero task and queue it up next')).toEqual(['reopen']);
     expect(actions('Show me my project tasks. Unqueue all of them from the video playlist.')).toEqual([]);
     expect(actions('Use the following as the hero text\n“Ready?\nQueue the hero task.”')).toEqual([]);
-    expect(actions('Put all of my open tasks in Up next for AI.')).toEqual(['queue']);
     expect(actions('Don’t ever move the logo\nRemove the hero task from the AI queue.')).toEqual(['unqueue']);
     expect(allowance('Add a task for the footer and queue it up next.')).toEqual({ actions: ['add'], queueAdds: true });
-    expect(actions('Show the queued hero and footer tasks. Unqueue those two.')).toEqual(['unqueue']);
+    // A queue change names its task: "those two" could be anything.
+    expect(actions('Show the queued hero and footer tasks. Unqueue those two.')).toEqual([]);
     expect(actions('Move the hero task from the AI queue to the To do column.')).toEqual(['unqueue']);
     expect(allowance('Add these new tasks to the AI queue\n- fix the hero\n- update the footer')).toEqual({
       actions: ['add'],
@@ -958,8 +976,9 @@ describe('Up next for AI from Chat (#4032)', () => {
     expect(actions('Unqueue the hero task. Actually, don’t pull it out of “Up next for AI”.')).toEqual([]);
     // Tasks on the list are named as such; a qualifier is not one.
     expect(allowance('Add three open tasks to the AI queue: the hero, the nav and the footer.')).toEqual({ actions: ['queue'] });
-    expect(allowance('Add three existing checklist items to the AI queue.')).toEqual({ actions: ['queue'] });
-    expect(allowance('Add three current ones to the AI queue.')).toEqual({ actions: ['queue'] });
+    // Items or ones name no task, so nothing is granted: never new tasks.
+    expect(allowance('Add three existing checklist items to the AI queue.')).toBeNull();
+    expect(allowance('Add three current ones to the AI queue.')).toBeNull();
     expect(allowance('Add those tasks to the AI queue: the hero and the footer.')).toEqual({ actions: ['queue'] });
     expect(allowance('Add these to the AI queue for the current sprint: fix the hero, update the footer.')).toEqual({
       actions: ['add'],
