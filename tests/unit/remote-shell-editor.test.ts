@@ -33,6 +33,8 @@ const calls = {
   fresh: [] as string[],
   presence: [] as unknown[],
   notes: [] as unknown[],
+  /** A guest's own Undo and Redo sent to the host (#4648): the join, which way, and the step it was offered. */
+  steps: [] as unknown[],
   localNotes: 0
 };
 /** Holds the host's answer to the next notes read, while set. */
@@ -93,6 +95,7 @@ const admitted = (extra: Partial<Extract<RemoteState, { phase: 'admitted' }>> = 
   previewProblem: null,
   tooLarge: false,
   participants: [],
+  history: { undo: null, redo: null },
   ...extra
 });
 
@@ -207,6 +210,10 @@ beforeAll(async () => {
           calls.remoteApply.push({ joinId, batch });
           return remoteApplyAnswer;
         },
+        stepHistory: async (joinId: string, direction: string, entryId: string) => {
+          calls.steps.push([joinId, direction, entryId]);
+          return remoteApplyAnswer;
+        },
         drafts: async (joinId: string) => (joinId === 'join-1' ? [...keptDrafts.values()] : []),
         keepDraft: async (joinId: string, draft: { id: string; kind: string; seq: number; at: number; data: unknown }) => {
           if (joinId !== 'join-1') return false;
@@ -243,7 +250,7 @@ afterEach(() => {
   handlers.clear();
   calls.localApply = calls.closes = calls.leaves = 0;
   calls.remoteApply.length = calls.joins.length = calls.snapshots.length = calls.presence.length = calls.notes.length = 0;
-  calls.fresh.length = 0;
+  calls.fresh.length = calls.steps.length = 0;
   calls.localNotes = 0;
   closeAnswer = { ok: true };
   remoteSnapshot = null;
@@ -725,7 +732,61 @@ describe('following the session', () => {
     expect(await store.api.live.state()).toEqual({ phase: 'idle', lastError: null });
     await expect(store.api.ai.conversations()).rejects.toBeInstanceOf(transports.HostOnlyError);
     await expect(store.api.project.exportStatic()).rejects.toBeInstanceOf(transports.HostOnlyError);
-    expect(await store.api.project.undo()).toMatchObject({ ok: false, error: { message: expect.stringMatching(/the host’s/) } });
+    // Undo and Redo take only the guest's own edits (#4648): with none offered, nothing is sent.
+    expect(await store.api.project.undo()).toMatchObject({
+      ok: false,
+      error: { code: 'INVALID_ARGUMENT', message: 'Nothing of yours to undo.' }
+    });
+    expect(await store.api.project.undoEntry('h-1', 'remote:join-1')).toMatchObject({
+      ok: false,
+      error: { message: expect.stringMatching(/the host’s/) }
+    });
+    expect(calls.steps).toEqual([]);
+  });
+
+  it('undoes and redoes the guest’s own edit the host offers, answered once the editor has it, and offers nothing while it waits (#4648)', async () => {
+    const offer = { entryId: 'h-3', label: 'Rename page' };
+    const events = await shown({ history: { undo: offer, redo: null } });
+    offs.push(...session.followRemote());
+    expect(events.changed.at(-1)!.history).toEqual({ canUndo: true, canRedo: false, undoLabel: 'Rename page', entries: [] });
+    let answered = false;
+    const undoing = store.api.project.undo().then((r: unknown) => ((answered = true), r));
+    await flush();
+    expect(calls.steps).toEqual([['join-1', 'undo', 'h-3']]);
+    expect(answered).toBe(false);
+    emit('remote:changed', { joinId: 'join-1', snapshot: live(8) });
+    expect(await undoing).toMatchObject({ ok: true, revision: 8 });
+    // The host's next offer shows as it comes: the same edit, to redo.
+    emit('remote:state', admitted({ history: { undo: null, redo: offer } }));
+    await flush();
+    expect(events.changed.at(-1)!.history).toEqual({ canUndo: false, canRedo: true, redoLabel: 'Rename page', entries: [] });
+    expect(await store.api.project.undo()).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    remoteApplyAnswer = { ...APPLIED, revision: 9 };
+    const redoing = store.api.project.redo();
+    await flush();
+    emit('remote:changed', { joinId: 'join-1', snapshot: live(9) });
+    expect(await redoing).toMatchObject({ ok: true, revision: 9 });
+    expect(calls.steps).toEqual([
+      ['join-1', 'undo', 'h-3'],
+      ['join-1', 'redo', 'h-3']
+    ]);
+    // Refused by the host: said as the host said it, with nothing changed here.
+    const refusal = {
+      code: 'CONFLICT',
+      message: 'Nothing was redone: someone else has changed what “Rename page” changed since you undid it.'
+    };
+    remoteApplyAnswer = { ok: false, error: { ...refusal, recoverable: false } };
+    expect(await store.api.project.redo()).toMatchObject({ ok: false, error: refusal });
+    // While editing waits, or for a viewer, nothing is offered.
+    const both = { history: { undo: offer, redo: offer } };
+    const none = { canUndo: false, canRedo: false, entries: [] };
+    expect(snapshots.remoteSnapshot(admitted({ ...both, role: 'viewer' }), live(9)).history).toEqual(none);
+    expect(snapshots.remoteSnapshot(admitted({ ...both, hostConnected: false }), live(9)).history).toEqual(none);
+    expect(snapshots.remoteSnapshot(admitted(both), live(9, { aiBusy: true })).history).toEqual(none);
+    expect(snapshots.remoteSnapshot(admitted({ ...both, role: 'copy-editor' }), live(9)).history).toMatchObject({
+      canUndo: true,
+      canRedo: true
+    });
   });
 
   it('follows the host’s changes, never an older one or another join’s, and lets the project go at once when made a viewer', async () => {
@@ -1795,7 +1856,9 @@ describe('the host’s AI (#769)', () => {
       'panel:insert',
       'panel:components',
       'panel:posts',
-      'panel:seo'
+      'panel:seo',
+      'undo',
+      'redo'
     ]);
     // Site styles' site sections go where Site styles goes (#1858).
     expect(offered('collaborator', true, ['site-languages', 'site-code', 'settings-ai'])).toEqual([
@@ -1803,7 +1866,8 @@ describe('the host’s AI (#769)', () => {
       'site-code',
       'settings-ai'
     ]);
-    // Paused, a collaborator adds and inserts nothing, but keeps its views.
+    // Paused, a collaborator adds and inserts nothing, but keeps its views, and its own Undo and Redo (#4648), which are
+    // offered only while there is a step to take.
     expect(offered('collaborator', false, ALL)).toEqual([
       ...EVERY_GUEST,
       'styles',
@@ -1814,7 +1878,9 @@ describe('the host’s AI (#769)', () => {
       'panel:insert',
       'panel:components',
       'panel:posts',
-      'panel:seo'
+      'panel:seo',
+      'undo',
+      'redo'
     ]);
     expect(offered('viewer', false, ALL)).toEqual([
       ...EVERY_GUEST,
@@ -1825,7 +1891,15 @@ describe('the host’s AI (#769)', () => {
       'panel:insert',
       'panel:components'
     ]);
-    expect(offered('copy-editor', false, ALL)).toEqual([...EVERY_GUEST, 'panel:pages', 'panel:layers', 'panel:posts', 'panel:seo']);
+    expect(offered('copy-editor', false, ALL)).toEqual([
+      ...EVERY_GUEST,
+      'panel:pages',
+      'panel:layers',
+      'panel:posts',
+      'panel:seo',
+      'undo',
+      'redo'
+    ]);
   });
 
   it('offers Edit header menu… only to a guest who can edit it now (#2719)', () => {

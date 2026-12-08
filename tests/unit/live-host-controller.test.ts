@@ -25,6 +25,8 @@ import type { LiveHostState, LiveJoinRequest, LiveRun } from '../../src/shared/a
 import type { GuestRole } from '../../src/shared/live/limits';
 import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
 import type { LiveProjectChanged, LiveProjectSnapshot } from '../../src/shared/live/snapshot';
+import type { LiveHistoryState } from '../../src/shared/live/messages';
+import type { InstanceNode } from '../../src/shared/types';
 import { GUEST_NOTES_SCHEMA, isGuestNotes, type GuestNotes } from '../../src/shared/live/notes';
 import { notePlaceLabel } from '@shared/noteHandoff';
 import { joinGuest, previewOrigin, randomAddress, redeemTicket, startRelay, wait, type JoinedGuest, type Relay } from './relay-harness';
@@ -77,6 +79,7 @@ const { HERO, SECTION, heroDesign, sectionDesign } = await import('./fixtures/li
 const { installComponent } = await import('@engine/install');
 const { catalogueComponent } = await import('@catalogue/index');
 const { definitionHash } = await import('@shared/definition-hash');
+const { applyOperations } = await import('@pipeline/apply');
 
 let relay: Relay;
 let vite: Server;
@@ -872,7 +875,7 @@ describe('a live session hosted by the open project', () => {
         : null;
     const result = await c.applyGuest(
       opening,
-      { guestId: 'g_test', displayName: 'Ann', role: 'collaborator', check },
+      { guestId: 'g_test', displayName: 'Ann', role: 'collaborator', generation: 0, check },
       { operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'hero.split' }] as never }
     );
     expect(result).toMatchObject({
@@ -899,7 +902,7 @@ describe('a live session hosted by the open project', () => {
       { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft1', title: 'Summer plans', body: 'We plan.' }
     ]);
     const entries = () => c.session!.state.collections.posts.entries;
-    const guest = (role: GuestRole) => ({ guestId: 'g_test', displayName: 'Ann', role, check: () => null });
+    const guest = (role: GuestRole) => ({ guestId: 'g_test', displayName: 'Ann', role, generation: 0, check: () => null });
     const draftEdit = { type: 'entry.update', collectionId: 'posts', entryId: 'en_draft1', title: 'Summer plans, revised' };
     const liveEdit = { type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', title: 'Spring is here' };
     // A draft's words and a published entry's together: nothing of either is saved, by either writing role.
@@ -1017,6 +1020,143 @@ describe('a live session hosted by the open project', () => {
     expect(c.snapshot()!.saveFailure ?? null).toBeNull();
     // Its other edits are ordinary.
     expect((await rpc(guest, 'project.apply', [{ operations: [{ type: 'node.duplicate', owner, nodeId: sales }] }])).ok).toBe(true);
+  });
+});
+
+/** Home with a section of three lines of text, `n_a`, `n_b` and `n_c`, each its own element. */
+function threeLines(state: ReturnType<typeof createStarterState>): void {
+  const owner = { kind: 'page' as const, id: state.site.homePageId };
+  const placed = applyOperations(state, [{ type: 'node.insert', owner, componentId: 'layout.section' }]);
+  const page = placed.state.pages[owner.id];
+  for (const id of ['n_a', 'n_b', 'n_c']) page.nodes[id] = { id, kind: 'text', tag: 'p', text: `Line ${id}` };
+  (page.nodes[placed.results[0].nodeId as string] as InstanceNode).slots = { content: ['n_a', 'n_b', 'n_c'] };
+  Object.assign(state, placed.state);
+}
+
+/** The next History offer the host sends `guest` that `want` takes (#4648). */
+async function offered(guest: JoinedGuest, want: (s: LiveHistoryState) => boolean): Promise<LiveHistoryState> {
+  for (;;) {
+    const e = await guest.guest.next('rpc:event');
+    if (e.event === 'history:state' && want(e.payload as LiveHistoryState)) return e.payload as LiveHistoryState;
+  }
+}
+
+describe('a live-session guest’s own Undo and Redo (#4648)', () => {
+  /** Ann, then Bob, let in as `role`, on a project whose Home has three lines of text. */
+  async function twoGuests(role: GuestRole = 'collaborator') {
+    const dir = await makeProject('acme', threeLines);
+    const { c, sent } = controller();
+    const { state, run, guest: ann } = await hosting(c, sent, dir, role);
+    const bob = await joinGuest(relay, state.roomId, 'Bob');
+    await until(
+      () => sent.find(([ch, p]) => ch === 'live:request' && (p as LiveJoinRequest).guestId === bob.guestId),
+      "Bob's join request"
+    );
+    expect(c.live.admit(run, bob.guestId, role)).toEqual({ ok: true });
+    await bob.guest.next('guest:status');
+    await until(
+      () =>
+        (c.live.state as { participants?: Array<{ guestId: string; status: string }> }).participants?.some(
+          (p) => p.guestId === bob.guestId && p.status === 'admitted'
+        ),
+      'Bob admitted'
+    );
+    const home = c.session!.state.site.homePageId;
+    const owner = { kind: 'page' as const, id: home };
+    const words = (nodeId: string, value: string, label: string) => [
+      { operations: [{ type: 'node.setContent', owner, nodeId, field: 'text', value }], label }
+    ];
+    const text = (nodeId: string) => (c.session!.state.pages[home].nodes[nodeId] as { text?: string }).text;
+    return { c, run, ann, bob, home, words, text };
+  }
+
+  it('lets each collaborator undo and redo only its own edits, and tells each what its Undo and Redo would take', async () => {
+    const { c, ann, bob, words, text } = await twoGuests();
+    expect(await rpc(ann, 'project.apply', words('n_a', 'Ann’s line', 'Reword A'))).toMatchObject({ ok: true });
+    const annEdit = (await offered(ann, (s) => !!s.undo)).undo!;
+    expect(annEdit.label).toBe('Reword A');
+    expect(await rpc(bob, 'project.apply', words('n_b', 'Bob’s line', 'Reword B'))).toMatchObject({ ok: true });
+    const bobEdit = (await offered(bob, (s) => !!s.undo)).undo!;
+    expect(bobEdit.label).toBe('Reword B');
+
+    // Ann's Undo takes back her line alone, as a step of hers at the end of the host's History.
+    expect(await rpc(ann, 'project.undo', [{ entryId: annEdit.entryId }])).toMatchObject({ ok: true });
+    expect(text('n_a')).toBe('Line n_a');
+    expect(text('n_b')).toBe('Bob’s line');
+    expect(c.snapshot()!.history.entries.at(-1)).toMatchObject({ label: 'Undo Reword A (Ann)', guestName: 'Ann', applied: true });
+    expect(await offered(ann, (s) => !s.undo)).toEqual({ undo: null, redo: annEdit });
+    // Bob's is still his to undo; Ann's Redo puts her line back.
+    expect(await rpc(bob, 'project.undo', [{ entryId: bobEdit.entryId }])).toMatchObject({ ok: true });
+    expect(text('n_b')).toBe('Line n_b');
+    expect(await rpc(ann, 'project.redo', [{ entryId: annEdit.entryId }])).toMatchObject({ ok: true });
+    expect(text('n_a')).toBe('Ann’s line');
+    expect(await offered(ann, (s) => !!s.undo && !s.redo)).toEqual({ undo: annEdit, redo: null });
+
+    // Bob rewords Ann's line: her Undo would take back his words too, so it is refused, changing nothing.
+    expect(await rpc(bob, 'project.apply', words('n_a', 'Bob’s take', 'Reword A again'))).toMatchObject({ ok: true });
+    const revision = c.session!.revision;
+    expect(await rpc(ann, 'project.undo', [{ entryId: annEdit.entryId }])).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: 'Nothing was undone: someone else has changed what “Reword A” changed since.' }
+    });
+    expect(c.session!.revision).toBe(revision);
+    expect(text('n_a')).toBe('Bob’s take');
+    // Nor does either take a step it names that is not its own to take.
+    expect(await rpc(ann, 'project.undo', [{ entryId: 'h-other' }])).toMatchObject({ ok: false, error: { code: 'STALE_REVISION' } });
+    expect(await rpc(ann, 'project.undo', [{}])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect(c.session!.revision).toBe(revision);
+  });
+
+  it('refuses a guest’s Undo once its access narrowed, and follows the host’s own Undo and the guest’s role', async () => {
+    const { c, run, ann, words, text } = await twoGuests();
+    expect(await rpc(ann, 'project.apply', words('n_a', 'Ann’s line', 'Reword A'))).toMatchObject({ ok: true });
+    const first = (await offered(ann, (s) => !!s.undo)).undo!;
+
+    // The host takes it back (#2192): no longer Ann's to undo, nor to redo, since the host's Redo is the host's.
+    const top = c.snapshot()!.history.entries.at(-1)!;
+    expect((await c.undo({ workspaceKey: run.workspaceKey, entryId: top.id, revision: top.revision }))?.ok).toBe(true);
+    expect(await offered(ann, (s) => !s.undo)).toEqual({ undo: null, redo: null });
+    expect(await rpc(ann, 'project.undo', [{ entryId: first.entryId }])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+
+    expect(await rpc(ann, 'project.apply', words('n_a', 'Ann’s line', 'Reword A'))).toMatchObject({ ok: true });
+    const edit = (await offered(ann, (s) => !!s.undo)).undo!;
+    // Made a copy editor: the edit was a collaborator's, so only the host can take it back now.
+    expect(c.live.setRole(run, ann.guestId, 'copy-editor')).toEqual({ ok: true });
+    await until(
+      () =>
+        (c.live.state as { participants?: Array<{ guestId: string; role?: string }> }).participants?.some(
+          (p) => p.guestId === ann.guestId && p.role === 'copy-editor'
+        ),
+      'the role confirmed'
+    );
+    const revision = c.session!.revision;
+    expect(await rpc(ann, 'project.undo', [{ entryId: edit.entryId }])).toMatchObject({
+      ok: false,
+      error: {
+        code: 'PERMISSION_DENIED',
+        message: 'Nothing was undone: the host changed your access after “Reword A”, so only the host can undo it now.'
+      }
+    });
+    expect(c.session!.revision).toBe(revision);
+    expect(text('n_a')).toBe('Ann’s line');
+    // Made a viewer: offered nothing, and refused.
+    expect(c.live.setRole(run, ann.guestId, 'viewer')).toEqual({ ok: true });
+    expect(await offered(ann, (s) => !s.undo)).toEqual({ undo: null, redo: null });
+    expect(await rpc(ann, 'project.undo', [{ entryId: edit.entryId }])).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+    expect(c.session!.revision).toBe(revision);
+  });
+
+  it('lets a copy editor undo and redo its own copy', async () => {
+    const { c, ann, home } = await twoGuests('copy-editor');
+    const title = c.session!.state.pages[home].seo.title ?? null;
+    const edit = [{ operations: [{ type: 'page.update', pageId: home, seoTitle: 'Fresh bread daily' }], label: 'Search title' }];
+    expect(await rpc(ann, 'project.apply', edit)).toMatchObject({ ok: true });
+    const step = (await offered(ann, (s) => !!s.undo)).undo!;
+    expect(step.label).toBe('Search title');
+    expect(await rpc(ann, 'project.undo', [{ entryId: step.entryId }])).toMatchObject({ ok: true });
+    expect(c.session!.state.pages[home].seo.title ?? null).toBe(title);
+    expect(await rpc(ann, 'project.redo', [{ entryId: step.entryId }])).toMatchObject({ ok: true });
+    expect(c.session!.state.pages[home].seo.title).toBe('Fresh bread daily');
   });
 });
 

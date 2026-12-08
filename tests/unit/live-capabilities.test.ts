@@ -228,8 +228,9 @@ const HOST_ONLY_METHODS = [
   'project.changeEndpointVariable',
   'project.reloadEndpointEnvironment',
   'project.checkEndpoint',
-  'project.undo',
-  'project.redo',
+  // The host's History, stepped through: a guest's Undo and Redo take only its own edits, one at a time (#4648).
+  'project.undoEntry',
+  'project.stepHistory',
   'project.copy',
   'project.saveLocalState',
   'ai.providers',
@@ -261,12 +262,14 @@ const HOST_ONLY_METHODS = [
 describe('role methods', () => {
   it('keeps the project from a viewer, and lets a copy editor and a collaborator read and edit it (#4324)', () => {
     expect(VIEWER_METHODS).toEqual(['notes.list', 'notes.add']);
-    expect(COPY_EDITOR_METHODS).toEqual(['project.snapshot', 'notes.list', 'notes.add', 'project.apply']);
+    expect(COPY_EDITOR_METHODS).toEqual(['project.snapshot', 'notes.list', 'notes.add', 'project.apply', 'project.undo', 'project.redo']);
     expect(COLLABORATOR_METHODS).toEqual([
       'project.snapshot',
       'notes.list',
       'notes.add',
       'project.apply',
+      'project.undo',
+      'project.redo',
       'notes.resolve',
       'notes.delete',
       'ai.send',
@@ -286,10 +289,15 @@ describe('role methods', () => {
     expect(canCall('collaborator', 'notes.delete')).toBe(true);
     expect(canCall('viewer', 'project.snapshot')).toBe(false);
     expect(canCall('viewer', 'project.apply')).toBe(false);
+    // Undo and Redo of a guest's own edits (#4648) go with editing.
+    expect(canCall('viewer', 'project.undo')).toBe(false);
+    expect(canCall('viewer', 'project.redo')).toBe(false);
     expect(readsProject('viewer')).toBe(false);
     for (const role of ['copy-editor', 'collaborator'] as const) {
       expect(canCall(role, 'project.snapshot')).toBe(true);
       expect(canCall(role, 'project.apply')).toBe(true);
+      expect(canCall(role, 'project.undo')).toBe(true);
+      expect(canCall(role, 'project.redo')).toBe(true);
       expect(readsProject(role)).toBe(true);
     }
   });
@@ -743,6 +751,26 @@ describe('checking a call', () => {
       ok: false,
       error: { code: 'INVALID_ARGUMENT' }
     });
+    // A guest's Undo or Redo (#4648) names the step it was offered, and nothing else.
+    for (const method of ['project.undo', 'project.redo'] as const) {
+      expect(checkRpcRequest('copy-editor', method, [{ entryId: 'h-1' }])).toEqual({
+        ok: true,
+        value: { method, args: [{ entryId: 'h-1' }] }
+      });
+      expect(checkRpcRequest('viewer', method, [{ entryId: 'h-1' }])).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+      for (const args of [
+        [],
+        [{}],
+        [{ entryId: '' }],
+        [{ entryId: 'h-1', revision: 3 }],
+        [{ entryId: 'h-1' }, 'extra'],
+        [{ entryId: 'h'.repeat(5000) }]
+      ])
+        expect(checkRpcRequest('collaborator', method, args), JSON.stringify(args).slice(0, 60)).toMatchObject({
+          ok: false,
+          error: { code: 'INVALID_ARGUMENT' }
+        });
+    }
     // The local API's options object (label, coalesceKey, opening) never comes from a guest.
     expect(checkRpcRequest('collaborator', 'project.apply', [{ operations: [setText] }, { opening: 'x' }])).toMatchObject({
       ok: false,
