@@ -191,6 +191,12 @@ export const spokenKey = (text: string): string =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 
+/**
+ * A vocabulary word as told apart from another: lower case, without its spaces and hyphens, its symbols kept ("C#" and
+ * "C++" are two words; "Site Origin" and "siteorigin" are one).
+ */
+export const dictationWordKey = (word: string): string => word.toLocaleLowerCase().replace(/[\s\-–]+/gu, '');
+
 /** One line of text, its spaces made single and trimmed, or null when it is blank, too long or says no word. */
 const phrase = (v: unknown): string | null => {
   if (typeof v !== 'string') return null;
@@ -210,7 +216,7 @@ export function dictationTerms(v: unknown): DictationTerm[] | null {
     if (!item || typeof item !== 'object') continue;
     const word = phrase((item as { word?: unknown }).word);
     if (!word) continue;
-    const key = spokenKey(word).replace(/ /g, '');
+    const key = dictationWordKey(word);
     let term = at.get(key);
     if (!term) {
       if (out.length >= DICTATION_TERMS_MAX) continue;
@@ -223,7 +229,7 @@ export function dictationTerms(v: unknown): DictationTerm[] | null {
       const said = phrase(h);
       if (!said || term.heardAs.length >= DICTATION_HEARD_AS_MAX) continue;
       const k = spokenKey(said);
-      if (k.replace(/ /g, '') === key || term.heardAs.some((x) => spokenKey(x) === k)) continue;
+      if (dictationWordKey(said) === key || term.heardAs.some((x) => spokenKey(x) === k)) continue;
       term.heardAs.push(said);
     }
   }

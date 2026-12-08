@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { dictationSnippets, dictationTerms, type DictationSnippet, type DictationTerm } from '@shared/dictation';
-import { applyVocabulary, editDistance } from '../../src/renderer/src/lib/dictation/vocabulary';
+import { addCorrection, applyVocabulary } from '../../src/renderer/src/lib/dictation/vocabulary';
 
 const words = (vocabulary: DictationTerm[], snippets: DictationSnippet[] = []) => ({ vocabulary, snippets });
 const apply = (text: string, vocabulary: DictationTerm[], snippets: DictationSnippet[] = []) =>
@@ -42,45 +42,33 @@ describe('dictation’s vocabulary', () => {
     expect(apply('Go to the site. Origin is next.', v)).toBe('Go to the site. Origin is next.');
   });
 
-  it('puts right a near miss of a long word, one letter changed or two swapped', () => {
+  it('leaves a word a letter or two from one alone: it is as often another real word or name', () => {
     const v = [
+      { word: 'Kristin', heardAs: [] },
       { word: 'Elementor', heardAs: [] },
-      { word: 'Kubernetes', heardAs: [] }
+      { word: 'Stripe', heardAs: [] }
     ];
-    expect(apply('Build it with elementer.', v)).toBe('Build it with Elementor.');
-    expect(apply('Elemnetor', v)).toBe('Elementor');
-    expect(apply('Deploy to kubernetis', v)).toBe('Deploy to Kubernetes');
-    expect(apply('Deploy to kubernets', v)).toBe('Deploy to Kubernetes');
-  });
-
-  it('leaves ordinary words and phrases that are only near a word alone', () => {
-    const v = [
-      { word: 'Elementor', heardAs: [] },
-      { word: 'Stripe', heardAs: [] },
-      { word: 'Figma', heardAs: [] }
-    ];
-    // Several words, a short word, another first letter, a letter more on a word under ten letters.
+    expect(apply('Add Kristen to the team page.', v)).toBe('Add Kristen to the team page.');
+    expect(apply('Build it with Elementer, then strive for more.', v)).toBe('Build it with Elementer, then strive for more.');
     expect(apply('Add the element of surprise', v)).toBe('Add the element of surprise');
-    expect(apply('Strip the strike from the header', v)).toBe('Strip the strike from the header');
-    expect(apply('A sigma symbol', v)).toBe('A sigma symbol');
-    expect(apply('Move the elements', v)).toBe('Move the elements');
-    expect(apply('An alementor', v)).toBe('An alementor');
   });
 
-  it('puts nothing right when two words are as near', () => {
+  it('runs words together only from words of two letters or more, and never inside an address', () => {
     const v = [
-      { word: 'Brandale', heardAs: [] },
-      { word: 'Brandele', heardAs: [] }
+      { word: 'Apart', heardAs: [] },
+      { word: 'SiteOrigin', heardAs: [] }
     ];
-    expect(apply('Brandile', v)).toBe('Brandile');
+    expect(apply('Keep a part of it', v)).toBe('Keep a part of it');
+    expect(apply('Mail info@siteorigin.com or visit siteorigin.com', v)).toBe('Mail info@siteorigin.com or visit siteorigin.com');
   });
 
-  it('counts edits as Damerau does, giving up past the most it was asked for', () => {
-    expect(editDistance('elementor', 'elementer', 2)).toBe(1);
-    expect(editDistance('elementor', 'elemnetor', 2)).toBe(1);
-    expect(editDistance('kubernets', 'kubernetes', 2)).toBe(1);
-    expect(editDistance('abc', 'xyz', 1)).toBe(2);
-    expect(editDistance('a', 'abcd', 1)).toBe(2);
+  it('finds a word with symbols in it only by its mishearings, keeping two such words apart', () => {
+    const v = [
+      { word: 'C#', heardAs: ['c sharp'] },
+      { word: 'C++', heardAs: ['c plus plus'] }
+    ];
+    expect(apply('Write it in C sharp, or c plus plus.', v)).toBe('Write it in C#, or C++.');
+    expect(apply('Plan C is fine', v)).toBe('Plan C is fine');
   });
 });
 
@@ -90,24 +78,34 @@ describe('dictation’s snippets', () => {
     { trigger: 'sign off', text: 'Thanks,\nThe team' }
   ];
 
-  it('writes a snippet’s text for its trigger, on its own or after “insert” or “paste”', () => {
-    expect(apply('Reply to my email.', [], snippets)).toBe('Reply to hello@example.com.');
-    expect(apply('Insert my email.', [], snippets)).toBe('hello@example.com.');
+  it('writes a snippet’s text for its trigger said as a whole clause, taking the clause’s full stop with it', () => {
+    expect(apply('My email.', [], snippets)).toBe('hello@example.com');
+    expect(apply('Make it blue. My email.', [], snippets)).toBe('Make it blue. hello@example.com');
+    expect(apply('Make it blue, sign off', [], snippets)).toBe('Make it blue, Thanks,\nThe team');
+  });
+
+  it('writes one after “insert” or “paste” anywhere, and leaves a trigger inside a sentence as words', () => {
+    expect(apply('Insert my email.', [], snippets)).toBe('hello@example.com');
     expect(apply('Then paste sign off', [], snippets)).toBe('Then Thanks,\nThe team');
+    expect(apply('Reply to paste my email now.', [], snippets)).toBe('Reply to hello@example.com now.');
+    expect(apply('Reply to my email.', [], snippets)).toBe('Reply to my email.');
     expect(apply('Insert the header', [], snippets)).toBe('Insert the header');
   });
 
   it('says the text begins with what the author wrote, so its capitals are kept', () => {
-    expect(applyVocabulary('Insert my email', words([], snippets))).toEqual({ text: 'hello@example.com', exactStart: true });
+    expect(applyVocabulary('Insert my email.', words([], snippets))).toEqual({ text: 'hello@example.com', exactStart: true });
     expect(applyVocabulary('iphone app', words([{ word: 'iPhone', heardAs: [] }]))).toEqual({ text: 'iPhone app', exactStart: true });
     expect(applyVocabulary('An iphone', words([{ word: 'iPhone', heardAs: [] }]))).toEqual({ text: 'An iPhone', exactStart: false });
   });
 
   it('applies snippets and the vocabulary in one pass: what one writes is never changed by another', () => {
-    const v = [{ word: 'Example', heardAs: ['the team'] }];
-    expect(apply('sign off', v, snippets)).toBe('Thanks,\nThe team');
+    const chain = [
+      { trigger: 'sign off', text: 'Cheers, my email' },
+      { trigger: 'my email', text: 'x@y.z' }
+    ];
+    expect(apply('Sign off.', [{ word: 'Cheerz', heardAs: ['cheers'] }], chain)).toBe('Cheers, my email');
     // The longest run wins: the snippet's trigger over a word in it.
-    expect(apply('my email', [{ word: 'Emaill', heardAs: ['email'] }], snippets)).toBe('hello@example.com');
+    expect(apply('My email.', [{ word: 'Emaill', heardAs: ['email'] }], snippets)).toBe('hello@example.com');
   });
 
   it('changes nothing without any words or snippets', () => {
@@ -148,5 +146,20 @@ describe('the vocabulary and snippets as kept', () => {
       { trigger: 'sign off', text: 'Thanks,\nThe team' }
     ]);
     expect(dictationSnippets({})).toBeNull();
+  });
+});
+
+describe('a correction saved to the vocabulary', () => {
+  it('adds the mishearing to the word when it is there, else adds the word, and takes it from any other word', () => {
+    const v = [
+      { word: 'SiteOrigin', heardAs: ['sight origin'] },
+      { word: 'Elementor', heardAs: ['site oregon'] }
+    ];
+    expect(addCorrection(v, 'site oregon', 'Site Origin')).toEqual([
+      { word: 'SiteOrigin', heardAs: ['sight origin', 'site oregon'] },
+      { word: 'Elementor', heardAs: [] }
+    ]);
+    expect(addCorrection(v, 'elementer', 'Elementor')[1]).toEqual({ word: 'Elementor', heardAs: ['site oregon', 'elementer'] });
+    expect(addCorrection([], 'jason', 'JSON')).toEqual([{ word: 'JSON', heardAs: ['jason'] }]);
   });
 });

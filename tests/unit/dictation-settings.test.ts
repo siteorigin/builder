@@ -25,31 +25,51 @@ async function freshSettings(file: object | null) {
   return import('../../src/main/settings');
 }
 
+const EMPTY = { vocabulary: [], snippets: [] };
+
 describe('dictation’s settings', () => {
   beforeEach(() => rmSync(settingsFile, { force: true }));
 
   it('are the Balanced model and the language detected, until chosen, and kept across a restart', async () => {
     const { loadSettings, updateSettings } = await freshSettings(null);
-    expect((await loadSettings()).settings.dictation).toEqual({ tier: 'balanced', language: '' });
-    expect((await updateSettings({ dictation: { tier: 'best' } })).dictation).toEqual({ tier: 'best', language: '' });
-    expect((await updateSettings({ dictation: { language: 'fr' } })).dictation).toEqual({ tier: 'best', language: 'fr' });
+    expect((await loadSettings()).settings.dictation).toEqual({ tier: 'balanced', language: '', ...EMPTY });
+    expect((await updateSettings({ dictation: { tier: 'best' } })).dictation).toEqual({ tier: 'best', language: '', ...EMPTY });
+    expect((await updateSettings({ dictation: { language: 'fr' } })).dictation).toEqual({ tier: 'best', language: 'fr', ...EMPTY });
     const again = await freshSettings(JSON.parse(readFileSync(settingsFile, 'utf8')));
-    expect((await again.loadSettings()).settings.dictation).toEqual({ tier: 'best', language: 'fr' });
+    expect((await again.loadSettings()).settings.dictation).toEqual({ tier: 'best', language: 'fr', ...EMPTY });
   });
 
   it('refuse a tier or language dictation doesn’t have, keeping the one in use, and read a hand-edited one as the default', async () => {
     const { updateSettings } = await freshSettings({ settings: { dictation: { tier: 'fast', language: 'de' } } });
     for (const patch of [{ tier: 'huge' }, { language: 'klingon' }, { tier: 3 }, { language: null }])
-      expect((await updateSettings({ dictation: patch as never })).dictation).toEqual({ tier: 'fast', language: 'de' });
+      expect((await updateSettings({ dictation: patch as never })).dictation).toEqual({ tier: 'fast', language: 'de', ...EMPTY });
     for (const odd of [{ tier: 'huge', language: 'xx' }, 'fast', null, { language: 7 }])
       expect((await (await freshSettings({ settings: { dictation: odd } })).loadSettings()).settings.dictation).toEqual({
         tier: 'balanced',
-        language: ''
+        language: '',
+        ...EMPTY
       });
     expect((await (await freshSettings({ settings: { dictation: { language: 'ja' } } })).loadSettings()).settings.dictation).toEqual({
       tier: 'balanced',
-      language: 'ja'
+      language: 'ja',
+      ...EMPTY
     });
+  });
+
+  it('keep the vocabulary and snippets as a change sends them whole, leaving out what is malformed, across a restart', async () => {
+    const { updateSettings } = await freshSettings(null);
+    const vocabulary = [{ word: 'SiteOrigin', heardAs: ['sight origin'] }];
+    const snippets = [{ trigger: 'my email', text: 'hello@example.com' }];
+    expect((await updateSettings({ dictation: { vocabulary, snippets } })).dictation).toEqual({ tier: 'balanced', language: '', vocabulary, snippets });
+    // A list replaces the one saved; anything that is not a list changes nothing.
+    const next = await updateSettings({
+      dictation: { vocabulary: [{ word: 'Figma', heardAs: [] }, { word: '' }, 'Bad'] as never, snippets: 'nope' as never }
+    });
+    expect(next.dictation).toMatchObject({ vocabulary: [{ word: 'Figma', heardAs: [] }], snippets });
+    const again = await freshSettings(JSON.parse(readFileSync(settingsFile, 'utf8')));
+    expect((await again.loadSettings()).settings.dictation).toMatchObject({ vocabulary: [{ word: 'Figma', heardAs: [] }], snippets });
+    const odd = await freshSettings({ settings: { dictation: { vocabulary: [{ word: 7 }, { word: 'Webflow', heardAs: 'web flow' }], snippets: [{}] } } });
+    expect((await odd.loadSettings()).settings.dictation).toMatchObject({ vocabulary: [{ word: 'Webflow', heardAs: [] }], snippets: [] });
   });
 
   it('offer Whisper’s languages, by their English names', () => {
