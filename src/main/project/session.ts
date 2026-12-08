@@ -2451,7 +2451,7 @@ export class ProjectSession extends EventEmitter {
               // checked against the contract as it lands with the old properties and with the new, so an error that is there
               // either way refuses nothing. What the code takes from $props() is held to the new ones by the manifest check.
               if (ai && def.owner === 'project' && JSON.stringify(was.properties) !== JSON.stringify(def.properties)) {
-                const source = def.source;
+                const source = def.source!;
                 const contracted = async (properties: ComponentDefinition['properties']) =>
                   (
                     await checkSvelteSource(source, {
@@ -2562,8 +2562,8 @@ export class ProjectSession extends EventEmitter {
           };
           // Every component's code checked at once in the compile workers (#4280), and read in turn: the first refused, as
           // it would be checked one at a time, refuses the batch.
-          const code = Object.values(next.components).filter((def) => def.kind === 'code' && def.source !== undefined);
-          for (const verdict of inOrder(code, codeVerdict)) {
+          const authored = Object.values(next.components).filter((def) => def.kind === 'code' && def.source !== undefined);
+          for (const verdict of inOrder(authored, codeVerdict)) {
             const { refused, warnings } = await verdict();
             if (refused) return refused;
             codeWarnings.push(...warnings);

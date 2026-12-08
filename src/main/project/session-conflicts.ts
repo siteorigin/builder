@@ -520,11 +520,11 @@ export function resolveConflict(
           };
         const packages = await session.declaredPackages();
         // Checked together in the compile workers (#4280), and read in turn: the first with a problem is the one said.
-        const changed = Object.values(next.components).filter(
+        const edited = Object.values(next.components).filter(
           (def) => def.kind === 'code' && def.source !== session.state.components[def.id]?.source
         );
-        const checks = inOrder(changed, (def) => checkSvelteSource(def.source ?? '', { packages }));
-        for (const [i, def] of changed.entries()) {
+        const checks = inOrder(edited, (def) => checkSvelteSource(def.source ?? '', { packages }));
+        for (const [i, def] of edited.entries()) {
           const bad = (await checks[i]()).filter((p) => p.severity === 'error');
           if (bad.length)
             return { ok: false, message: `The external code for "${def.name}" has problems, so it was not kept: ${bad[0].message}` };
