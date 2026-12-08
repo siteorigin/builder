@@ -981,6 +981,40 @@ revision), `colourShown` and `textStyleShown` (the change to the first frame dra
 renders of the canvas (`canvas.renders`) and store selector runs; `project:changed` snapshots sent while typing; the
 longest main-process stall.
 
+**`styleLatency`** and **`insertLatency`** (after `open`): how soon the canvas shows an edit, apart from when the
+page shows it saved, for each kind of edit, 20 of each an iteration. Each edit is timed from its input event in the
+editor (`performance.timeOrigin + event.timeStamp`) to **`firstVisual`**, the end of the first frame the preview drew
+showing it (whatever drew it: a style or a site style shown before its save, a stand-in, a move's copy, an element taken
+off, or the page's own update), and to **`reconciledHmr`**, the later of the preview saying it shows the edit's revision
+(`canvas.revisionApplied`) and the first frame of the last run in which the page showed the saved result with nothing of
+the editor's laid over it (no `data-so-style-preview`, `data-so-sp`, `data-so-token-preview`, `data-so-stand-in`,
+`data-so-move-copy` or `data-so-move-hidden`), which must then hold for 300 ms. The preview frame reads what the edit
+changes once a frame, every frame (not only changes), and marks the end of each frame drawn on its own clock; before
+each edit the editor pings the frame through a `MessageChannel` 20 times and the best ping's midpoint maps the frame's
+times onto the editor's clock, to within half its round trip plus 0.5 ms, which must be 3 ms or less: every time a metric
+reads is on the editor's one monotonic clock. **`staleFrames`** counts the frames drawn from the editor's commit of the
+edit's revision (`renderer.commit`) on that did not show the saved result: the page behind the editor, or stepping back
+from it. Each kind reports `<scenario>.<kind>.firstVisual.p50` and `.p95`, `.reconciledHmr.p50` and `.p95`
+(nearest rank: the 10th and 19th of 20 within the iteration; the runner then takes their median across iterations),
+`.staleFrames` added up, and `.samples`. An edit the page has not shown saved within 15 s, a page loaded again during an
+edit (its frame watch goes with it), or a clock known to worse than 3 ms fails the iteration, and the run exits 1.
+`styleLatency` first types over the home hero's Heading in the Inspector three times (text only) and looks at every
+stylesheet the preview serves of the site's styles (`.siteorigin/cache/dev/src/lib/siteorigin/styles/**/*.css`) before
+and after each, by device, inode, size and nanosecond change and modification times, so a file replaced even with the
+same bytes counts: `styleLatency.text.devStylesheetWrites` must be 0. Then, with the Heading part chosen in Style, its
+Color is set to `color.accent` and `color.brand` in turn (`style`, from the select's change); then in Site styles the
+Brand color's picker is opened and its hue dragged in four steps across a fifth of the slider, from a place that moves
+along each time (`token`, from the press; any colour of the scrub counts as its first change, and its earlier colours
+drawn after the final revision's commit as stale); the first scrub must rewrite a stylesheet (the probe's own check that
+it watches the files a site style is written to), and `tokens.json` on disk must end on the colour last saved.
+`insertLatency`, in each of 20 rounds, with the home hero selected in Layers, inserts a Paragraph from the command menu
+(`insert`, from the click on *Insert Paragraph Element*: a section of its own after the hero), duplicates that section
+with ⌘D (`duplicate`), drags the copy by its chip's grip past the section after it on the canvas and lets it go there
+(`reorder`, from the release; a drop line must show first), and deletes the copy from its row in Layers with Backspace
+(`delete`); then deletes the inserted section, untimed, and checks the home page's sections are as they were. The frame
+reads the page's sections in the order it shows them; each edit is checked against the project's sections, one revision
+an edit.
+
 **`thumbs`** (after `open`; run it on `large` alone: `small` has no project components): the thumbnails of Your
 components in Insert, in four windows. Before them (untimed) the fixture's first card, in view in Insert, is painted on
 the brand colour, so the colour change must draw it again (drawn again, the fixture's other cards come out the same).

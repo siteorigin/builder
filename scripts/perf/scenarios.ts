@@ -9653,7 +9653,8 @@ export function stylesheetRewrites(before: Map<string, FileStamp>, after: Map<st
 }
 
 /**
- * In the editor's page: the time of the next event of a kind (`__soLatencyArm`: its type, and for a key its `key`), at
+ * In the editor's page: the time of the next event of a kind (`__soLatencyArm`: its type, and for a key its `key`, in
+ * either case: a letter pressed with ⌘ comes as the capital Playwright names), at
  * the moment it happened (`performance.timeOrigin + e.timeStamp`, the editor's clock), into `__soLatencyInput`. Ahead of
  * the editor's own listeners. A script rather than a function: the runner's transform would name its inner functions
  * with a helper the page does not have.
@@ -9663,7 +9664,7 @@ const WATCH_LATENCY_INPUT = `(() => {
   globalThis.__soLatencyInputWatched = true;
   const take = (e) => {
     const arm = globalThis.__soLatencyArm;
-    if (!arm || arm.type !== e.type || (arm.key && arm.key !== e.key)) return;
+    if (!arm || arm.type !== e.type || (arm.key && arm.key.toLowerCase() !== String(e.key).toLowerCase())) return;
     globalThis.__soLatencyArm = null;
     globalThis.__soLatencyInput = performance.timeOrigin + e.timeStamp;
   };
@@ -9709,7 +9710,8 @@ const ANSWER_CLOCK = `(() => {
  * In the preview frame: read what `read` (a function's source, returning a string or null) says the page shows once a
  * frame, and note it with the end of the frame drawn with it (a message posted from the animation callback runs once the
  * frame is drawn), on the frame's own clock. Every frame is noted, not only changes, as an index into the distinct
- * readings. `stop()` ends the watch and hands back what it saw; `last()` is the latest reading.
+ * readings. `stop()` ends the watch and hands back what it saw; `last()` is the latest reading. It resolves once its
+ * first frame is noted, so an edit made after it always has a frame from before it.
  */
 const WATCH_LATENCY_FRAMES = (read: string) => `(() => {
   globalThis.__soLatencyWatch?.stop();
@@ -9720,10 +9722,13 @@ const WATCH_LATENCY_FRAMES = (read: string) => `(() => {
   let pending = [];
   let latest = null;
   const ch = new MessageChannel();
+  let first;
+  const started = new Promise((resolve) => (first = resolve));
   ch.port1.onmessage = () => {
     const t = performance.now();
     for (const k of pending) frames.push([t, k]);
     pending = [];
+    first();
   };
   let on = true;
   let id = 0;
@@ -9750,6 +9755,7 @@ const WATCH_LATENCY_FRAMES = (read: string) => `(() => {
       return { keys, frames };
     }
   };
+  return started;
 })()`;
 
 /** The page's sections, in the order the page shows them (a move's copy where it lands, its original not), and whether
@@ -9872,7 +9878,10 @@ async function latencySample(ctx: ScenarioContext, spec: LatencySpec): Promise<v
       const value = key.slice(1);
       return { t: tf + clock.offset, state: classify(value), clean: value.startsWith('0|') };
     });
-    expect(frames.length && frames[0].state === 'old', `the page did not show ${what}'s element as it was before the edit`);
+    expect(
+      frames.length && frames[0].state === 'old',
+      `the page did not show ${what}'s element as it was before the edit (its first frame read ${frames[0]?.state ?? 'nothing'})`
+    );
     const got = frameLatency(frames, input, commit.t, spec.anyChange);
     expect(got.firstVisual !== null && got.clean !== null, `the page never showed ${what}`);
     expect(
@@ -10224,10 +10233,22 @@ const rootsState =
 async function pointInPage(win: Page, el: Locator, fx: number, fy: number): Promise<{ x: number; y: number }> {
   const f = await win.locator('.frame-box iframe').boundingBox();
   expect(f, 'the canvas shows no preview frame');
+  // An address wrapper laid out as `display: contents` has no box of its own: what it shows is its painted descendants'.
   const r = await el.evaluate((e) => {
-    const b = (e as unknown as { getBoundingClientRect(): Box }).getBoundingClientRect();
-    return { x: b.x, y: b.y, width: b.width, height: b.height, vw: (globalThis as unknown as { innerWidth: number }).innerWidth };
+    type El = { getBoundingClientRect(): Box; children: Iterable<El> };
+    const stack = [e as unknown as El];
+    let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+    while (stack.length) {
+      const x = stack.pop()!;
+      const b = x.getBoundingClientRect();
+      if (b.width > 0 && b.height > 0) {
+        [left, top] = [Math.min(left, b.x), Math.min(top, b.y)];
+        [right, bottom] = [Math.max(right, b.x + b.width), Math.max(bottom, b.y + b.height)];
+      } else stack.push(...x.children);
+    }
+    return { x: left, y: top, width: right - left, height: bottom - top, vw: (globalThis as unknown as { innerWidth: number }).innerWidth };
   });
+  expect(Number.isFinite(r.x) && r.width > 0, 'an element of the page shows nothing to point at');
   const k = f.width / r.vw;
   return { x: f.x + (r.x + r.width * fx) * k, y: f.y + (r.y + r.height * fy) * k };
 }
@@ -10327,15 +10348,21 @@ export const insertLatency: Scenario = {
       // Reorder: the copy dragged by its grip down past the section after it (the Logo strip), and let go there.
       await selectRow(copy);
       const next = inserted[inserted.indexOf(section) + 1];
+      const shot = await snapshotOf(win);
+      expect(shot, 'no project is open');
+      const nextName = displayName(shot.state, shot.state.pages[pageId].nodes[next]);
       const target = frame.locator(`[data-so-node="${next}"]`).first();
-      await frame
-        .locator(`[data-so-node="${copy}"]`)
-        .first()
-        .evaluate((el) => (el as unknown as { scrollIntoView(o: object): void }).scrollIntoView({ block: 'center', behavior: 'instant' }));
-      await settledScroll(frame);
+      // The canvas scrolled so the section dragged past sits in the middle of what it shows.
+      const view = await win.locator('.canvas-scroll').boundingBox();
+      expect(view, 'the canvas has no box');
+      const mid = await pointInPage(win, target, 0.5, 0.5);
+      await win.locator('.canvas-scroll').evaluate((el, dy) => (el as unknown as { scrollBy(x: number, y: number): void }).scrollBy(0, dy), mid.y - (view.y + view.height / 2));
       await sleep(300);
-      const grip = await win.locator('.ov-chip [aria-label="Drag to move"]').boundingBox();
-      expect(grip, 'the selection’s chip shows no grip to drag it by');
+      // The toolbar's grip, or the one on the outline when the toolbar is laid along the canvas's top (OutlineGrip).
+      const grips = win.locator('.ov-chip .icon-btn.grip, [data-testid="canvas-move-grip"]').first();
+      await grips.waitFor({ state: 'visible', timeout: 15_000 });
+      const grip = await grips.boundingBox();
+      expect(grip, 'the selection shows no grip to drag it by');
       await structural(
         'reorder',
         i,
@@ -10346,15 +10373,23 @@ export const insertLatency: Scenario = {
           await input(win.mouse.down(), 'the press on the grip');
           let pressed = true;
           try {
-            const to = await pointInPage(win, target, 0.5, 0.8);
+            const to = await pointInPage(win, target, 0.5, 0.75);
             for (let k = 1; k <= 12; k++) {
               await input(win.mouse.move(from.x + ((to.x - from.x) * k) / 12, from.y + ((to.y - from.y) * k) / 12), 'a pointer move');
               await sleep(STEP_MS);
             }
-            // Long enough for the lists measured where the pointer is to land: the release then drops by them.
-            await sleep(400);
-            const line = await win.locator('[data-testid="insert-drop-line"]').count();
-            expect(line, 'no drop line showed where the copy would go');
+            // Down the section's lower edge, as a hand finds the place, until the drop line says it goes after it.
+            const label = win.locator('[data-testid="insert-drop-label"] .what').first();
+            let said = '';
+            for (const fy of [0.75, 0.85, 0.92, 0.97, 1.01, 1.04]) {
+              const p = await pointInPage(win, target, 0.5, fy);
+              await input(win.mouse.move(p.x, p.y), 'a pointer move');
+              // Long enough for the lists measured where the pointer is to land: the release then drops by them.
+              await sleep(400);
+              said = ((await label.textContent({ timeout: 2_000 }).catch(() => null)) ?? '').trim();
+              if (said.endsWith(` after ${nextName}`)) break;
+            }
+            expect(said.endsWith(` after ${nextName}`), `the drop line said “${said}”, never that the copy goes after ${nextName}`);
             pressed = false;
             await input(win.mouse.up(), 'the release');
           } finally {
