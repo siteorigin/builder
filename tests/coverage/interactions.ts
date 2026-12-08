@@ -2115,6 +2115,7 @@ export const INTERACTIONS: Interaction[] = [
       },
       { test: 'tests/unit/inspector-leave.test.ts', kind: 'unit' },
       { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'rich text the project refuses goes back to what was saved' },
+      { test: 'tests/e2e/first-edit.mjs', kind: 'e2e', step: 'one click on the main heading puts the caret in it, at the same scale' },
       { test: 'tests/unit/canvas-writing.test.ts', kind: 'unit' },
       { test: 'tests/e2e/flows.mjs', kind: 'e2e', step: 'inline rich text: bold, italic and a page link' },
       {
