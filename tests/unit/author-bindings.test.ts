@@ -407,12 +407,15 @@ describe('the authors in structured data, at the edges', () => {
     } as EditOperation);
     expect(['name', 'role'].map((f) => read(s, 'en_guest', `author.${f}`))).toEqual(['A guest', '']);
     s = structuredClone(s);
-    s.collections.posts.entries.en_sam1.authors = [{ authorId: 'au_sam1' }, { authorId: 'au_sam1' }];
+    s.collections.posts.entries.en_sam1.authors = [{ authorId: 'au_sam1' }, { authorId: 'au_ana1' }, { authorId: 'au_sam1' }];
     const graph = documentGraph(s, { kind: 'entry', collectionId: 'posts', entryId: 'en_sam1' })!['@graph'];
-    expect(graph.find((n) => n['@type'] === 'BlogPosting')!.author).toEqual([{ '@id': `${SITE}/#author-sam1` }]);
-    expect(graph.filter((n) => n['@type'] === 'Person')).toHaveLength(1);
+    expect(graph.find((n) => n['@type'] === 'BlogPosting')!.author).toEqual([
+      { '@id': `${SITE}/#author-sam1` },
+      { '@id': `${SITE}/#author-ana1` }
+    ]);
+    expect(graph.filter((n) => n['@type'] === 'Person')).toHaveLength(2);
     // And one row, so a repeat's rows keep keys of their own.
-    expect((read(s, 'en_sam1', 'authors') as ListItem[]).map((r) => r.id)).toEqual(['au_sam1']);
+    expect((read(s, 'en_sam1', 'authors') as ListItem[]).map((r) => r.id)).toEqual(['au_sam1', 'au_ana1']);
   });
 
   it('gives a Person the archive they have in another collection, under a site’s path, when this one has none', () => {
@@ -454,7 +457,9 @@ describe('the authors in structured data, at the edges', () => {
     const page = graphAt('/blog/author/ana/').find((n) => n['@id'] === `${SITE}/blog/author/ana/#webpage`)!;
     expect(page['@type']).toEqual(['WebPage', 'CollectionPage', 'FAQPage']);
     expect(page.about).toEqual({ '@id': `${SITE}/#author-ana1` });
-    expect((page.mainEntity as Array<Record<string, unknown>>).every((q) => q['@type'] === 'Question')).toBe(true);
+    const questions = page.mainEntity as Array<Record<string, unknown>>;
+    expect(questions.length).toBeGreaterThan(0);
+    expect(questions.every((q) => q['@type'] === 'Question')).toBe(true);
   });
 
   it('writes a creator for each credit in a collection’s own feed too, in order', () => {
