@@ -137,6 +137,8 @@ function library(): ProjectState {
   return state;
 }
 
+/** Wider system type, set on the head's buttons themselves: a button does not inherit letter spacing. */
+const WIDER_TYPE = '.panel-head.asset-head :is(.mh-switch, .asset-add) { letter-spacing: 1px; }';
 type Box = { x: number; y: number; width: number; height: number };
 const apart = (a: Box, b: Box) => a.x + a.width <= b.x + 0.5 || a.y + a.height <= b.y + 0.5;
 
@@ -278,7 +280,8 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       words.remove();
       return width as number;
     });
-    return { room: model.width, need };
+    // The content box's corners keep the fraction of a pixel that `width` rounds away.
+    return { room: model.content[2] - model.content[0], need };
   }
   /** How many pixels of the head's title are cut off. */
   const titleCut = (page: Page) =>
@@ -300,12 +303,26 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       try {
         expect(await titleCut(page), 'the title is cut short').toBeLessThanOrEqual(0);
         const { room, need } = await placeholderRoom(page);
-        expect(room, 'the placeholder is cut short').toBeGreaterThanOrEqual(Math.floor(need));
+        expect(room, 'the placeholder is cut short').toBeGreaterThanOrEqual(need);
       } finally {
         await close();
       }
     });
   }
+
+  // A system with classic scrollbars reserves one beside the toolbar (scrollbar-gutter), which headless Chromium does
+  // not: with that room gone too, the narrowest field still shows its word whole, and Add keeps its icon's gap.
+  it('keeps the placeholder whole at 200px beside a reserved scrollbar', async () => {
+    const { page, close } = await open(200, true);
+    try {
+      await page.addStyleTag({ content: '.asset-tools { padding-inline-end: 20px !important; }' });
+      const { room, need } = await placeholderRoom(page);
+      expect(room, 'the placeholder is cut short').toBeGreaterThanOrEqual(need);
+      expect(await page.locator('.asset-add').evaluate((e) => (globalThis as any).getComputedStyle(e).columnGap)).toBe('4px');
+    } finally {
+      await close();
+    }
+  });
 
   it('keeps the head on one line at the default width', async () => {
     const { page, close } = await open(260, false);
@@ -320,7 +337,7 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
     it(`keeps the title and the head’s buttons whole on the ${tab} tab at 200px with wider type`, async () => {
       const { page, close } = await open(200, true);
       try {
-        await page.addStyleTag({ content: '.panel-head.asset-head { letter-spacing: 1px; }' });
+        await page.addStyleTag({ content: WIDER_TYPE });
         await page.locator(`#asset-section-tab-${tab}`).click();
         const head = page.locator('.panel-head.asset-head');
         const panel = (await page.locator('.side-panel').boundingBox())!;
@@ -340,6 +357,8 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
         expect(box.x + box.width, 'Add is clipped').toBeLessThanOrEqual(panel.x + panel.width);
         const top = (await head.boundingBox())!;
         expect(box.y + box.height, 'Add falls out of the head').toBeLessThanOrEqual(top.y + top.height);
+        // On whichever line it sits, Add ends on the head's right edge.
+        expect(top.x + top.width - (box.x + box.width)).toBeCloseTo(8, 0);
       } finally {
         await close();
       }
@@ -375,7 +394,7 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
   it('keeps Import from URL and Add images whole in the 200px sidebar with wider type', async () => {
     const { page, close } = await open(200, true);
     try {
-      await page.addStyleTag({ content: '.panel-head.asset-head { letter-spacing: 1px; }' });
+      await page.addStyleTag({ content: WIDER_TYPE });
       const head = page.locator('.panel-head');
       const panel = (await page.locator('.side-panel').boundingBox())!;
       const url = (await head.getByRole('button', { name: 'Import from URL' }).boundingBox())!;

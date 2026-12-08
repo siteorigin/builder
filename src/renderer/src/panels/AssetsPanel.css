@@ -37,8 +37,13 @@
     width: 14px;
     height: 14px;
   }
+  /* The head's words stay in a narrow sidebar, spaced as at any width: this outranks the shared head's icon-only rule
+     (layout.css). */
   .side-panel.narrow .panel-head.asset-head > .btn {
     font-size: 12px;
+    gap: 4px;
+    padding-block: 0;
+    padding-inline: 5px 7px;
   }
   .panel-head .asset-lib {
     flex: none;
@@ -51,12 +56,10 @@
     width: 24px;
   }
   /* Sized by its words, so the buttons wrap before it is cut. Only a title longer than a whole line (a media host's
-     name) is. */
+     name) is, by the switcher's own label: the heading clips nothing, so the switcher's focus ring shows whole. */
   .panel-head.asset-head h3 {
     flex: 1 1 auto;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   /* Images, Videos, Fonts, Documents and Audio, each its own view: a long grid never buries the others. All five are
      whole at every width, down to the sidebar's narrowest: the tabs spread across the bar, their faces on the toolbar's
