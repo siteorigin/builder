@@ -15,6 +15,7 @@ import { ProjectSession } from '../../src/main/project/session';
 import { pageOrderWith } from '../../src/main/project/session-saved-versions';
 import { turnRows } from '../../src/main/project/turn-review';
 import { componentDocPath } from '../../src/main/project/documents';
+import { reviewPlan } from '../../src/renderer/src/lib/turn-review';
 
 const dirs: string[] = [];
 const open: ProjectSession[] = [];
@@ -203,6 +204,12 @@ describe('an AI turn’s changes, one row each (#4549)', () => {
     expect(seoTitle(s, homeId(s))).toBe('Mine');
 
     // About, which nothing touched since, goes back on its own; Home keeps the author's title, FAQ stays with its link.
+    // History's review of it alone says what it takes back and what it keeps.
+    const about = await s.reviewAiEntry(entryId, [pagePath(aboutId(s))]);
+    expect(reviewPlan(about.review!, s.historyInfo().entries).revert).toMatchObject({
+      ok: true,
+      text: 'Takes back this change and keeps the turn’s other changes and the 1 change made after it.'
+    });
     await ok(s.revertAiEntry(entryId, reviewed(s), [pagePath(aboutId(s))]));
     expect(seoTitle(s, aboutId(s))).not.toBe('About, by AI');
     expect(seoTitle(s, homeId(s))).toBe('Mine');

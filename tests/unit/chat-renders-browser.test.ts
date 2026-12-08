@@ -497,7 +497,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     const home = list.getByRole('button', { name: /^Home Page changed/ });
     const banner = list.getByRole('button', { name: /^Banner Code component changed/ });
     expect(await home.getAttribute('aria-expanded')).toBe('false');
-    expect(await list.getByText('Applied').count()).toBe(2);
+    expect(await list.getByText('Applied', { exact: true }).count()).toBe(2);
     // Opened, a change shows what changed in it: a property's before and after, or its code line by line.
     await home.click();
     expect(await home.getAttribute('aria-expanded')).toBe('true');
@@ -528,7 +528,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       `so.history({ id: 'h_undo', label: 'Undo AI change: Home', source: 'manual', revertsItems: { runId: 'run_live', keys: [window.homeKey] } })`
     );
     const homeRow = list.getByRole('listitem').filter({ has: page.getByRole('button', { name: /^Home Page changed/ }) });
-    await homeRow.getByText('Undone').waitFor();
+    await homeRow.getByText('Undone', { exact: true }).waitFor();
     expect(await homeRow.getByRole('button', { name: 'Undo Home' }).count()).toBe(0);
     expect(await list.getByRole('button', { name: 'Undo Banner' }).count()).toBe(1);
 
@@ -545,17 +545,17 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await page.evaluate('so.askToKeep(true)');
     expect(await list.getByRole('button', { name: 'Keep Banner' }).count()).toBe(1);
     expect(await list.getByRole('button', { name: 'Keep all' }).count()).toBe(1);
-    expect(await list.getByText('Applied').count()).toBe(0);
+    expect(await list.getByText('Applied', { exact: true }).count()).toBe(0);
     await list.getByRole('button', { name: 'Keep all' }).click();
     await expect
       .poll(() => page.evaluate('so.calls("project.keepAiTurnChanges")'))
       .toEqual([['h_live', ['siteorigin/components/cmp_banner.json'], 'w']]);
     await page.evaluate(`so.history(null, ['siteorigin/components/cmp_banner.json'])`);
-    await list.getByText('Kept').waitFor();
+    await list.getByText('Kept', { exact: true }).waitFor();
     expect(await list.getByRole('button', { name: /^Keep/ }).count()).toBe(0);
     // Off again, nothing waits: a change not kept reads as applied.
     await page.evaluate('so.askToKeep(false)');
-    expect(await list.getByText('Kept').count()).toBe(1);
+    expect(await list.getByText('Kept', { exact: true }).count()).toBe(1);
     expect(errors).toEqual([]);
   });
 
