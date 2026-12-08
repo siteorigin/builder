@@ -127,7 +127,8 @@ describe('a column divider snapping to the grid', () => {
     const s = snapSplit(GRID, rtl, 380 / 1176, MIN_SPLIT)!;
     expect(s.share * 1176).toBeCloseTo(384, 6);
     expect(s.lines).toEqual([colRight(8) + 12]);
-    expect(s.cols).toEqual([8, 4]);
+    // In track order, as the shares are: the first column's four, then the second's eight.
+    expect(s.cols).toEqual([4, 8]);
   });
 
   it('leaves a divider further than the magnet from every gutter centre', () => {
