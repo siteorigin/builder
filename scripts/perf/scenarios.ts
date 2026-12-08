@@ -11157,7 +11157,7 @@ export function windowPictures(
     window === 'layout'
       ? trace.all('inspect.done', inProc('main'), from, to)
       : window === 'component'
-        ? trace.all('componentPreview.measured', inProc('renderer'), from, to)
+        ? trace.all('componentPreview.measured', inProc('main'), from, to)
         : trace.all('livePreview.measured', inProc('renderer'), from, to);
   if (window === 'insert' && marks.some((r) => typeof r.attrs?.session !== 'string')) return null;
   const counted = window === 'insert' ? [...new Map(marks.map((r) => [r.attrs!.session as string, r])).values()] : marks;

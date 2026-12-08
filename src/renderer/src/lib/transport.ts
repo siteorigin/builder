@@ -241,7 +241,6 @@ export function createTransport(local: () => BuilderApi): Transport {
     },
     ...namespaces,
     on,
-    componentPreviewResult: (...args: Parameters<BuilderApi['componentPreviewResult']>) => local().componentPreviewResult(...args),
     previewControlResult: (...args: Parameters<BuilderApi['previewControlResult']>) => local().previewControlResult(...args),
     // This computer's own window: a guest in a live session previews the host's site here too.
     setPreviewReducedMotion: (on: boolean) => local().setPreviewReducedMotion(on),

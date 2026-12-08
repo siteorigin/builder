@@ -209,6 +209,7 @@ import { createReviewShooter } from './review-capture';
 import { createKeptPageCamera } from './kept-page-capture';
 import { createMotionChecker } from './motion-check-window';
 import { createLayoutInspector } from './layout-inspection-window';
+import { createComponentInspector } from './component-inspection-window';
 import { measureWhenPublished } from './layout-inspection';
 import { KeptPageStore } from './kept-page-store';
 import { KeptDraftStore } from './kept-drafts';
@@ -517,26 +518,37 @@ let canvasScheme: PreviewSchemeChoice = 'system';
  * editor's own empty page as the editor's measuring frames were: the preview's page in the palette the canvas shows, with
  * reduced motion when the canvas has it, its frames kept to where the canvas's may go.
  */
+/** The palette the AI's checks show the project's pages and components in: the one asked for, else the canvas's. */
+const inspectionScheme = (requested: unknown) =>
+  measuringScheme(requested, hasDarkPalette(controller.session?.state.tokens), canvasScheme, nativeTheme.shouldUseDarkColors);
+/** Whether the editor shows its previews with reduced motion (#3491): the AI's checks measure them so too. */
+const inspectionReducedMotion = () => !!win && !win.isDestroyed() && !!motionPreviews.get(win.webContents)?.isOn();
+/**
+ * Where the frames of the AI's hidden measuring windows may go (#4279, #4297), as the editor's own frames may: only to
+ * the preview (a video section's player or a map inside it, as on the canvas), never away from a component's preview.
+ */
+function guardInspectionWindow(wc: WebContents) {
+  wc.on('will-frame-navigate', (e) => {
+    if (e.isMainFrame) return;
+    const preview = controller.previewServerUrl();
+    // A component's preview stays on its component: a link or form its code follows would replace it (#4297).
+    if (leavesComponentPreview(e.url, e.frame, e.initiator, wc.mainFrame, preview)) return e.preventDefault();
+    // A video section's player or a map, which a press of Play or Show map adds to the page, as on the canvas.
+    if (playerFrameAllowed(e.url, e.frame, wc.mainFrame, preview)) return;
+    if (!navigationAllowed(e.url, preview)) e.preventDefault();
+  });
+  // A server-side redirect is a navigation too: the preview cannot bounce a frame to another origin.
+  wc.on('will-redirect', (e) => {
+    if (e.isMainFrame ? !isEditorUrl(e.url) : !navigationAllowed(e.url, controller.previewServerUrl())) e.preventDefault();
+  });
+}
 const layoutInspector = createLayoutInspector({
   state: () => controller.session?.state,
   preview: () => controller.previewServerUrl(),
-  scheme: (requested) =>
-    measuringScheme(requested, hasDarkPalette(controller.session?.state.tokens), canvasScheme, nativeTheme.shouldUseDarkColors),
+  scheme: inspectionScheme,
   host: () => new URL('measure.html', editorUrl()).href,
-  reduceMotion: () => !!win && !win.isDestroyed() && !!motionPreviews.get(win.webContents)?.isOn(),
-  guard: (wc) => {
-    wc.on('will-frame-navigate', (e) => {
-      if (e.isMainFrame) return;
-      const preview = controller.previewServerUrl();
-      // A video section's player or a map, which a press of Play or Show map adds to the page, as on the canvas.
-      if (playerFrameAllowed(e.url, e.frame, wc.mainFrame, preview)) return;
-      if (!navigationAllowed(e.url, preview)) e.preventDefault();
-    });
-    // A server-side redirect is a navigation too: the preview cannot bounce a frame to another origin.
-    wc.on('will-redirect', (e) => {
-      if (e.isMainFrame ? !isEditorUrl(e.url) : !navigationAllowed(e.url, controller.previewServerUrl())) e.preventDefault();
-    });
-  },
+  reduceMotion: inspectionReducedMotion,
+  guard: guardInspectionWindow,
   get timing() {
     return perf.on;
   },
@@ -558,6 +570,29 @@ const layoutInspector = createLayoutInspector({
       pictures: n(held?.pictures),
       pixels: n(held?.pixels)
     });
+  }
+});
+/**
+ * Shows and measures the AI's component inspections (#4297), each frame of a batch in a hidden window of its own, in a
+ * frame of the editor's own empty page as the editor's measuring frames were: the component's isolated preview, in the
+ * batch's palette, with reduced motion when the canvas has it, its frames kept to where the canvas's may go.
+ */
+const componentInspector = createComponentInspector({
+  revision: () => controller.session?.revision ?? null,
+  preview: () => controller.previewServerUrl(),
+  prepare: (spec) => controller.prepareComponentPreview(spec),
+  release: (key) => void controller.releaseComponentPreview(key).catch(() => undefined),
+  host: () => new URL('measure.html', editorUrl()).href,
+  reduceMotion: inspectionReducedMotion,
+  guard: guardInspectionWindow,
+  get timing() {
+    return perf.on;
+  },
+  // The pictures each measurement's preview held (scripts/perf: the previewImages scenario).
+  measured: (width, report) => {
+    const held = (report as { pictures?: { pictures?: unknown; pixels?: unknown } } | null)?.pictures;
+    const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    perf.mark('componentPreview.measured', { width, pictures: n(held?.pictures), pixels: n(held?.pixels) });
   }
 });
 controller.keepPages({
@@ -588,6 +623,7 @@ controller.onSessionClosed = () => {
   pageChecker.dispose();
   websiteInspector.dispose();
   layoutInspector.dispose();
+  componentInspector.dispose();
   // The next project's canvas says its own palette as it opens.
   canvasScheme = 'system';
   toolsChecker.release();
@@ -656,7 +692,6 @@ async function publishedPreview(): Promise<{ previewRevision: number | null; cau
   const previewRevision = await controller.previewRevision();
   return { previewRevision, caughtUp: previewRevision === null || (await controller.previewPublished(previewRevision, PUBLISH_WAIT_MS)) };
 }
-const pendingComponentPreviews = new Map<string, (results: unknown) => void>();
 const pendingPreviewControls = new Map<string, (result: unknown) => void>();
 /** How long set_preview waits for the editor's answer. */
 const PREVIEW_CONTROL_MS = 10000;
@@ -753,9 +788,11 @@ function inspectLayout(pageId: string, width: number, opts: InspectLayoutOptions
 }
 
 /**
- * Show components in isolated preview frames in the editor window, step by step (see ComponentPreviewStep), and give
- * back what each frame reported. `measure` adds checks and a time budget; `signal` stops waiting for the answer
- * (with no results) and tells the editor to stop the batch, as running out of time does.
+ * Show components in isolated preview frames, step by step (see ComponentPreviewStep), each frame in a hidden window of
+ * the main process's own (componentInspector, #4297), and give back what each frame reported. `measure` adds checks and
+ * a time budget; `signal` stops waiting for the answer (with no results) and calls the batch off, as running out of
+ * time does. The batch is shown in one palette, chosen as it is asked for (#2001), and is for the project open then:
+ * it stops once that project is no longer the one open.
  */
 function previewComponents(
   steps: ComponentPreviewStep[],
@@ -764,29 +801,25 @@ function previewComponents(
 ): Promise<ComponentPreviewResult[]> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return resolve([]);
-    const requestId = Math.random().toString(36).slice(2);
+    const opening = controller.session;
+    const stop = new AbortController();
+    let settled = false;
     const settle = () => {
+      if (settled) return false;
+      settled = true;
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
-      pendingComponentPreviews.delete(requestId);
-    };
-    // The editor is told, so it starts no more of the batch's steps.
-    const cancel = () => {
-      try {
-        controller.send('component-preview:cancel', { requestId });
-      } catch {
-        // A window that has gone has no batch left to stop.
-      }
+      return true;
     };
     const onAbort = () => {
-      settle();
-      cancel();
+      if (!settle()) return;
+      stop.abort();
       resolve([]);
     };
     const timer = setTimeout(
       () => {
-        settle();
-        cancel();
+        if (!settle()) return;
+        stop.abort();
         reject(new Error('The preview did not respond in time.'));
       },
       // A step may wait for its files (15s), its page (12s) and its measurement (8s); a budgeted batch starts none
@@ -794,29 +827,40 @@ function previewComponents(
       measure?.budgetMs !== undefined ? measure.budgetMs + 40000 : 40000 * Math.max(1, steps.length)
     );
     signal?.addEventListener('abort', onAbort, { once: true });
-    pendingComponentPreviews.set(requestId, (r) => {
-      settle();
-      resolve(Array.isArray(r) ? (r as ComponentPreviewResult[]) : []);
-    });
+    const current = () => !!opening && controller.session === opening;
     // Shown once the preview has published what the components are shown with (the site's styles among it).
     publishedPreview().then(
       ({ caughtUp }) => {
         // Answered meanwhile: stopped, or out of time.
-        if (!pendingComponentPreviews.has(requestId)) return;
-        if (caughtUp) return controller.send('component-preview:request', { requestId, steps, ...(measure ? { measure } : {}) });
-        settle();
-        resolve(
-          steps.map((s): ComponentPreviewResult => ({
-            state: 'error',
-            error: 'The preview has not caught up with the latest changes.',
-            width: Number.isFinite(s?.width) ? s.width : 1280
-          }))
+        if (settled) return;
+        if (!current()) {
+          settle();
+          return resolve([]);
+        }
+        if (!caughtUp) {
+          settle();
+          return resolve(
+            steps.map((s): ComponentPreviewResult => ({
+              state: 'error',
+              error: 'The preview has not caught up with the latest changes.',
+              width: Number.isFinite(s?.width) ? s.width : 1280
+            }))
+          );
+        }
+        const asked = measure && typeof measure === 'object' ? measure : undefined;
+        // One palette for the whole batch, set on its frames before they load (#2001).
+        const scheme = inspectionScheme(asked?.scheme);
+        componentInspector.run({ steps, ...(asked || scheme ? { measure: { ...asked, scheme } } : {}) }, stop.signal, current).then(
+          (results) => {
+            if (settle()) resolve(results);
+          },
+          (e: unknown) => {
+            if (settle()) reject(e instanceof Error ? e : new Error(String(e)));
+          }
         );
       },
       () => {
-        if (!pendingComponentPreviews.has(requestId)) return;
-        settle();
-        resolve([]);
+        if (settle()) resolve([]);
       }
     );
   });
@@ -1418,8 +1462,9 @@ function importChoices(v: unknown): ImportChoices | undefined {
 controller.onSessionClosing = () => {
   // A picture's description is the project's: none is waited for, or kept, once it closes.
   imageDescriber.stopAll();
-  // A run's layout check under way ends now, so the run can: the project it measures is going.
+  // A run's layout check or component inspection under way ends now, so the run can: the project it measures is going.
   layoutInspector.dispose();
+  componentInspector.dispose();
   return orchestrator.close();
 };
 
@@ -3388,11 +3433,6 @@ function registerIpc() {
     if (event.sender !== win?.webContents || event.senderFrame !== win.webContents.mainFrame || typeof requestId !== 'string') return;
     pendingPreviewControls.get(requestId)?.(result);
   });
-  ipcMain.on('component-preview:result', (event, requestId: string, results: unknown) => {
-    if (event.sender !== win?.webContents || event.senderFrame !== win.webContents.mainFrame) return;
-    pendingComponentPreviews.get(requestId)?.(results);
-    pendingComponentPreviews.delete(requestId);
-  });
 }
 
 // ---------------------------------------------------------------------------
@@ -3875,9 +3915,12 @@ async function createWindow() {
     reviewShooter.dispose();
     pageChecker.dispose();
     websiteInspector.dispose();
-    // The AI's layout checks belong to the project, which stays open without a window on macOS; elsewhere the app is
-    // about to quit, and no window of theirs may keep it running.
-    if (process.platform !== 'darwin') layoutInspector.dispose();
+    // The AI's layout checks and component inspections belong to the project, which stays open without a window on
+    // macOS; elsewhere the app is about to quit, and no window of theirs may keep it running.
+    if (process.platform !== 'darwin') {
+      layoutInspector.dispose();
+      componentInspector.dispose();
+    }
     // A window opened again says its own palette.
     if (win === null) canvasScheme = 'system';
     menuCommands.closed(self);
@@ -4750,6 +4793,7 @@ app.on('window-all-closed', () => {
 app.on('will-quit', () => {
   deepLinks.stop();
   layoutInspector.dispose();
+  componentInspector.dispose();
   perf.stop();
   updates?.dispose();
   // A sign-in through the browser still waiting for it leaves nothing listening on loopback.

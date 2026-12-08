@@ -52,7 +52,6 @@ const BRIDGE = `
       menuDialogState() {},
       leaveResult() {},
       setPreviewScheme() {},
-      componentPreviewResult() {},
       project: ns({ feed: async () => null }),
       projects: ns({ recents: async () => recents, warm: async () => {} })
     },

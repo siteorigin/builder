@@ -37,7 +37,6 @@ const BRIDGE = `
       menuDialogState() {},
       leaveResult() {},
       setPreviewScheme() {},
-      componentPreviewResult() {},
       project: ns({ feed: async () => null }),
       // Settings load only where a test gives them (window.__settings); otherwise they never answer.
       app: ns({ getSettings: () => (window.__settings ? Promise.resolve(window.__settings) : never()) }),

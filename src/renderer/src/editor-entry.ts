@@ -4,7 +4,6 @@
  */
 export { Editor, handleShortcut } from './Editor';
 export { frameTextFocus, inlineEdit, stepVisitor } from './panels/Canvas';
-export { cancelComponentPreviews, runComponentPreviews } from './lib/inspect';
 export { forgetCopy } from './lib/clipboard';
 export { runPreviewControl } from './lib/preview-control';
 export { runCanvasCommand } from './lib/canvas-commands';
