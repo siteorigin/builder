@@ -33,7 +33,10 @@
   .canvas-scroll.first-wait {
     cursor: progress;
   }
-  .frame-box {
+  /* The frame, and the page kept on screen in its place while a frame that replaces it loads (#4508), drawn alike so
+     nothing about the page or its edge changes as one takes the other's place. */
+  .frame-box,
+  .frame-leaving {
     position: absolute;
     top: 0;
     inset-inline-start: 0;
@@ -47,13 +50,15 @@
   }
   /* On the dark pasteboard a dark page section would lose the page's edge: a faint light ring keeps it. */
   :where(:root[data-appearance='dark']) {
-    .frame-box {
+    .frame-box,
+    .frame-leaving {
       box-shadow:
         0 0 0 1px rgb(255 255 255 / 0.14),
         var(--shadow-md);
     }
   }
-  .frame-box iframe {
+  .frame-box iframe,
+  .frame-leaving iframe {
     display: block;
     border: 0;
     width: 100%;
@@ -1491,7 +1496,8 @@
   .frame-wrap.waiting {
     cursor: progress;
   }
-  .frame-wrap.stale .frame-box {
+  .frame-wrap.stale .frame-box,
+  .frame-wrap.stale .frame-leaving {
     opacity: 0.7;
     transition: opacity 160ms ease 300ms;
   }

@@ -55,6 +55,8 @@ const ENTRY = [
   '  stylePart: (v) => flushSync(() => useStore.setState({ stylePart: v })),',
   '  dock: (open) => flushSync(() => useStore.setState({ dockOpen: open })),',
   "  serve: (url) => flushSync(() => useStore.setState({ runtime: { state: 'ready', url } })),",
+  // The preview server in any other state: stopped and starting again, or failed.
+  '  runtime: (runtime) => flushSync(() => useStore.setState({ runtime })),',
   '  zoom: (zoom) => flushSync(() => useStore.setState({ zoom })),',
   '  selection: () => useStore.getState().selection,',
   '  page: (id) => flushSync(() => useStore.setState({ pageId: id })),',
@@ -555,6 +557,58 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     await rects({ hovered: [{ x: 40, y: 150, width: 300, height: 40 }], hoveredDesc: desc });
     await expect.poll(() => topOf(hoverBox())).toBe('150px');
     expect(await listens()).toEqual(before);
+  });
+
+  it('keeps the page shown on screen, out of reach, while the preview server restarts, until the new frame is ready (#4508)', async () => {
+    const old = frame;
+    // The document the page was drawn in, marked, so the page kept is known to be that one, not loaded again.
+    await old.evaluate("document.body.dataset.kept = 'yes'");
+    const so = (call: string, arg: unknown) =>
+      page.evaluate(([c, a]) => (globalThis as unknown as { so: Record<string, (a: unknown) => void> }).so[c as string](a), [call, arg]);
+    // The server stops and starts again: there is no preview to give a frame, and the page stays as it was drawn.
+    await so('runtime', { state: 'idle' });
+    await so('runtime', { state: 'starting' });
+    expect(old.isDetached()).toBe(false);
+    expect(await old.evaluate('document.body.dataset.kept')).toBe('yes');
+    const leaving = page.locator('.frame-leaving');
+    expect(await leaving.evaluate((el) => (el as unknown as { inert: boolean }).inert)).toBe(true);
+    expect(await page.locator('iframe[title="Website preview"]').count()).toBe(0);
+    // The new server answers: its frame loads under the page kept, out of sight, and two frames are all there are.
+    await so('serve', PREVIEW_AGAIN);
+    await page.locator(`iframe[src^="${PREVIEW_AGAIN}/"]`).waitFor({ state: 'attached' });
+    expect(await page.locator('.frame-wrap iframe').count()).toBe(2);
+    expect(
+      await page
+        .locator('.frame-box')
+        .evaluate((el) => (globalThis as unknown as { getComputedStyle(e: unknown): { opacity: string } }).getComputedStyle(el).opacity)
+    ).toBe('0');
+    expect(await old.evaluate('document.body.dataset.kept')).toBe('yes');
+    // What the page leaving says is another frame's: it is not taken as the new frame's ready.
+    await old.evaluate(`send('ready', { path: ${JSON.stringify(state.pages[state.site.homePageId].route)}, title: 'Home' })`);
+    await page.waitForTimeout(200);
+    expect(await page.locator('main.canvas').getAttribute('data-frame')).toBe('loading');
+    expect(old.isDetached()).toBe(false);
+    // The new page says it is ready: it takes the kept page's place, which is gone with it.
+    await open(PREVIEW_AGAIN);
+    await expect.poll(() => old.isDetached()).toBe(true);
+    expect(await page.locator('.frame-wrap iframe').count()).toBe(1);
+    expect(await page.locator('.frame-leaving').count()).toBe(0);
+    expect(
+      await page
+        .locator('.frame-box')
+        .evaluate((el) => (globalThis as unknown as { getComputedStyle(e: unknown): { opacity: string } }).getComputedStyle(el).opacity)
+    ).toBe('1');
+  });
+
+  it('lets the page kept go once the preview fails to start again (#4508)', async () => {
+    const old = frame;
+    const so = (call: string, arg: unknown) =>
+      page.evaluate(([c, a]) => (globalThis as unknown as { so: Record<string, (a: unknown) => void> }).so[c as string](a), [call, arg]);
+    await so('runtime', { state: 'starting' });
+    expect(await page.locator('.frame-leaving').count()).toBe(1);
+    await so('runtime', { state: 'error', message: 'The preview could not start.' });
+    await expect.poll(() => old.isDetached()).toBe(true);
+    expect(await page.locator('.frame-leaving').count()).toBe(0);
   });
 
   it('has the page measure the part a placement’s Style frames, first among the marks, while the placement stays selected (#4219)', async () => {

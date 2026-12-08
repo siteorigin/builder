@@ -186,6 +186,7 @@ import { CanvasSkeleton } from '../components/EditorSkeleton';
 import { useRoutingReviewShown } from '../components/FormRoutingHost';
 import { isRemoteOpening } from '@shared/remote-snapshot';
 import { outlinesFirstPage, showsKeptPage, startupProgress } from '../lib/first-page';
+import { HANDOFF_MS, leavingLoad, shownLoad, type FrameLoad } from '../lib/frame-handoff';
 import { releaseKeptPage, releaseStarterPicture, useKeptPicture, useStarterPicture } from '../lib/kept-page';
 import { placeOn } from '../lib/page-place';
 import { KeptPage } from './KeptPage';
@@ -358,6 +359,24 @@ export function Canvas() {
   /** The frame's session as the latest render has it, for timers and handlers set up by an earlier one. */
   const sessionNow = useRef(session);
   sessionNow.current = session;
+  /**
+   * The load whose page the canvas shows (lib/frame-handoff), kept on screen while a reload or a server's restart
+   * replaces it (#4508), and the shown load that was asked to stay through its replacement.
+   */
+  const [shownState, setShownState] = useState<FrameLoad | null>(null);
+  const shownNow = useRef<FrameLoad | null>(null);
+  const keepFrom = useRef<string | null>(null);
+  /** The session of a kept page let go because its replacement never said it was ready (HANDOFF_MS). */
+  const [handoffExpired, setHandoffExpired] = useState<string | null>(null);
+  /**
+   * Load the page again in a frame of its own (a new session), the page shown staying on screen, out of reach, until
+   * the new frame's page says it is ready (#4508). Focus in the page leaving goes back to the canvas.
+   */
+  const reloadFrame = () => {
+    keepFrom.current = shownNow.current?.session ?? null;
+    if (frameRef.current && document.activeElement === frameRef.current) canvasRef.current?.focus({ preventScroll: true });
+    setSession(newSessionId());
+  };
   /** The element the page was asked about for the next opening (`placeAtTop`), and the page and opening it is of. */
   const placeAsked = useRef<{ opening: string; frame: KeptFrame; key: string } | null>(null);
   /** Forms in Preview (issue #193): the page's forms, the reply practice sends get, the last send, the live test on its way. */
@@ -766,6 +785,16 @@ export function Canvas() {
   /** The navigation and revision the frame of `session` last reported showing; reports about any other are stale. */
   const frameView = useRef<{ session: string; view: FrameView | null }>({ session: '', view: null });
   const url = runtime.state === 'ready' ? runtime.url : null;
+  // The frame is reset whenever the preview server changes: in this render, so no frame of the last server is ever
+  // given an address on the next one. The page shown stays on screen until the new server's page is ready (#4508).
+  const [sessionUrl, setSessionUrl] = useState(url);
+  /** This render gives way to one with the new server's session: nothing it works out about the frame is kept. */
+  const serverChanging = sessionUrl !== url;
+  if (serverChanging) {
+    setSessionUrl(url);
+    keepFrom.current = shownNow.current?.session ?? null;
+    setSession(newSessionId());
+  }
   const origin = url ? new URL(url).origin : null;
   const state = snapshot?.state;
   const page = state && pageId ? state.pages[pageId] : null;
@@ -843,12 +872,47 @@ export function Canvas() {
     () => (url && studioAt.current?.url === url ? url + studioAt.current.path : url && initialRoute ? url + initialRoute : null),
     [url, session]
   ); // eslint-disable-line react-hooks/exhaustive-deps
-  // A new frame (another server, or Try again) is not ready until it says so: nothing is sent to it before then.
+  // A new frame (another server, or Try again) is not ready until it says so: nothing is sent to it before then, nor
+  // to a page kept on screen while it loads (#4508), whose port for styles is closed.
   useEffect(() => {
     setState({ frameReady: false });
     setReady(false);
     endKeptHold(false);
+    stylePort.current?.close();
+    stylePort.current = null;
   }, [url, session]);
+
+  // The page shown stays on screen, out of reach, while the frame that replaces it loads (#4508): for a reload the
+  // canvas asked for (reloadFrame) or a server restarting, never across projects, for Component Studio's previews, once
+  // the preview has failed, nor past HANDOFF_MS for a frame that never says it is ready (a server's own start aside,
+  // which reports its own progress and failure).
+  const currentLoad: FrameLoad | null = initialSrc ? { session, src: initialSrc, opening: workspaceKey ?? null } : null;
+  const handoffHold =
+    !!shownState &&
+    keepFrom.current === shownState.session &&
+    handoffExpired !== shownState.session &&
+    !(frameError && !retrying) &&
+    runtime.state !== 'error' &&
+    runtime.state !== 'unavailable' &&
+    !studioView &&
+    !studioAt.current;
+  const shown = shownLoad(shownState, {
+    current: currentLoad,
+    ready: frameReady && readySession.current === session,
+    hold: handoffHold,
+    opening: workspaceKey ?? null
+  });
+  // Not from a render the server's change replaces: there the frame's session is still the last server's, with the next
+  // one's address, which the page kept must never be given.
+  if (shown !== shownState && !serverChanging) setShownState(shown);
+  if (!serverChanging) shownNow.current = shown;
+  const leaving = leavingLoad(shown, currentLoad);
+  const serverStarting = runtime.state === 'starting' || runtime.state === 'preparing';
+  useEffect(() => {
+    if (!leaving || serverStarting) return;
+    const t = setTimeout(() => setHandoffExpired(leaving.session), HANDOFF_MS);
+    return () => clearTimeout(t);
+  }, [leaving?.session, serverStarting]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -1354,12 +1418,6 @@ export function Canvas() {
     return () => setCanvasCommit(null);
   });
 
-  // Reset the frame whenever the preview server changes.
-  useEffect(() => {
-    setReady(false);
-    setSession(newSessionId());
-  }, [url]);
-
   /**
    * The host's preview changed, in a live session this app is a guest in (#766): no hot update reaches the page
    * through the relay, so the page is loaded again in a frame of its own (a new session), and the revision that frame
@@ -1380,7 +1438,7 @@ export function Canvas() {
     if (!mounted.current) return;
     if (inlineEdit.active) return void (remoteReloadOwed.current = true);
     remoteReloadOwed.current = false;
-    setSession(newSessionId());
+    reloadFrame();
   };
   useEffect(() => {
     if (remoteReloadSeq) reloadRemoteFrame();
@@ -4333,17 +4391,18 @@ export function Canvas() {
 
   // Measured again when the frame's width, the pane's size or the frame's nudge change, and as the canvas scrolls (its
   // onScroll), so the chip meets them in the same paint.
-  const wrapShown = !!(url && initialSrc) || keptShown;
+  const wrapShown = !!(url && initialSrc) || keptShown || !!leaving;
   useLayoutEffect(measureScrollView, [viewport, zoom, frameH, size.w, size.h, nudge.x, nudge.y, wrapShown, layoutBand, footRoom]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!snapshot) return <div className="canvas" dir="ltr" />;
 
   // The frame shows a page the editor has not confirmed (one leaving, or one that never arrived): it takes no picks,
   // nothing is drawn on it, and it steps back. "Opening" is that, before anything has been reported wrong.
-  const staleFrame = runtime.state === 'ready' && !!url && !frameReady && mode === 'edit';
+  // So does the frame on its way while the page it replaces stays on screen (#4508), the server's restart included.
+  const staleFrame = ((runtime.state === 'ready' && !!url) || !!leaving) && !frameReady && mode === 'edit';
   // A layout with no entry to show it on: the page left behind is covered, and out of the tab order with it.
   const noEntries = !!templateMode && !!state && !view?.route;
-  const opening = staleFrame && !frameError;
+  const opening = staleFrame && !frameError && runtime.state === 'ready';
   // A page that is showing but threw is not "couldn't be previewed", while editing or in Preview: something on it went
   // wrong. Only while editing does a page that never opened say how long it was waited for.
   // What the page's error can be put down to, while it still holds: the same error, the change still History's newest
@@ -4366,7 +4425,7 @@ export function Canvas() {
     if (reverting) return;
     setRetrying(true);
     if (getState().definitionMode?.studio) setStudioRetry((n) => n + 1);
-    else setSession(newSessionId());
+    else reloadFrame();
   };
   /** Undo the change the page broke after, then load the page again so it comes back without it. */
   const revertIssue = () => {
@@ -4379,7 +4438,7 @@ export function Canvas() {
         if (!r.ok) return toast(r.error?.message ?? 'That change couldn’t be reverted.', 'error');
         setRetrying(true);
         if (getState().definitionMode?.studio) setStudioRetry((n) => n + 1);
-        else setSession(newSessionId());
+        else reloadFrame();
       },
       (e: unknown) => {
         setReverting(false);
@@ -4555,22 +4614,38 @@ export function Canvas() {
     markHoverOutlined();
   };
   // The page with what is laid over it: the frame and the picture kept of it, as this render has them.
+  const frameBox = { width: viewport, height: frameH, transform: `scale(${z})` };
   const frameNode = (
     <>
-      <div className="frame-box" style={{ width: viewport, height: frameH, transform: `scale(${z})` }}>
+      {/* The page shown before, kept on screen while the frame after it loads (#4508): the same frame, in the same
+          place, so its page stays as it was drawn, out of reach and unheard (its reports are another session's). */}
+      {leaving && (
+        <div key={leaving.session} className="frame-leaving" style={frameBox} inert aria-hidden="true">
+          <iframe
+            name={leaving.session}
+            title="Website preview, leaving"
+            src={leaving.src}
+            sandbox="allow-scripts allow-same-origin allow-forms"
+            style={{ pointerEvents: 'none', colorScheme: frameScheme }}
+            tabIndex={-1}
+          />
+        </div>
+      )}
+      {/* Keyed by the frame's session, so the frame becomes the one kept above when another replaces it. Out of sight
+          while one is kept, and loading under it at full size. */}
+      <div key={session} className="frame-box" style={leaving ? { ...frameBox, opacity: 0 } : frameBox}>
         {/* Given its page once the preview has one to give: until then the box holds the place of the picture
             kept of it. */}
         {initialSrc && (
           <iframe
-            key={session}
             ref={frameRef}
             name={session}
             title="Website preview"
             src={initialSrc}
             sandbox="allow-scripts allow-same-origin allow-forms"
             // While a drag runs, and while another page is on its way, picks on the page would act on what is leaving.
-            style={{ pointerEvents: dragging || staleFrame ? 'none' : undefined, colorScheme: frameScheme }}
-            tabIndex={staleFrame || noEntries ? -1 : undefined}
+            style={{ pointerEvents: dragging || staleFrame || leaving ? 'none' : undefined, colorScheme: frameScheme }}
+            tabIndex={staleFrame || noEntries || leaving ? -1 : undefined}
           />
         )}
       </div>
@@ -5675,7 +5750,7 @@ export function Canvas() {
         // Not through the picture kept of the first page, which takes no clicks (#1766): it would forget the page's place.
         onMouseDown={(e) => e.target === e.currentTarget && !keptShownRef.current && setState({ selection: null })}
       >
-        {((url && initialSrc) || keptShown) && (
+        {((url && initialSrc) || keptShown || leaving) && (
           // Under the outline, the page loading is out of reach, to screen readers too, until it is the one shown. The
           // picture kept of it is drawn in the frame's place before the preview has a page to give the frame (#1766).
           <div
