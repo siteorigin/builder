@@ -175,6 +175,51 @@ export function hunkStarts(d: PairDiff, key: 'a' | 'b', lineCount: number): numb
   return d.hunks.map((h) => Math.max(0, Math.min(h[key], lineCount - 1)));
 }
 
+/** Which version one difference of a merge takes: SiteOrigin Builder's lines, the file on disk's, or both, Builder's first. */
+export type MergePick = 'builder' | 'disk' | 'both';
+
+/**
+ * The differences between SiteOrigin Builder's version (`a`) and the file on disk (`b`) that a merge chooses between,
+ * one by one (#4624); null when the conflict can only be settled whole: a generated file, either version not text (a
+ * file deleted or not there, binary, not UTF-8, too large, unreadable), versions too long to match line by line, or
+ * versions that are the same.
+ */
+export function mergeDiff(kind: 'canonical' | 'generated', v: ConflictVersions): PairDiff | null {
+  if (kind !== 'canonical' || v.builder?.state !== 'text' || v.disk?.state !== 'text') return null;
+  const d = pairDiff(v.builder.text, v.disk.text);
+  return d.a.approximate || !d.hunks.length ? null : d;
+}
+
+/** The lines of one difference on each side of a merge: SiteOrigin Builder's (`builder`) and the file on disk's (`disk`). */
+export function mergeHunkLines(builder: string, disk: string, d: PairDiff): Array<{ builder: string[]; disk: string[] }> {
+  const a = builder.split('\n');
+  const b = disk.split('\n');
+  return d.hunks.map((h) => ({ builder: a.slice(h.a, h.a + h.aLines), disk: b.slice(h.b, h.b + h.bLines) }));
+}
+
+/**
+ * The file a merge makes: the lines the two versions share as they are, and each difference as its pick says (one
+ * without a pick takes the file on disk's lines). Lines keep their own endings, so a file with CRLF lines stays so.
+ */
+export function mergedText(builder: string, disk: string, d: PairDiff, picks: readonly MergePick[]): string {
+  const a = builder.split('\n');
+  const b = disk.split('\n');
+  const out: string[] = [];
+  const take = (from: string[], start: number, end: number) => {
+    for (let k = start; k < end; k++) out.push(from[k]);
+  };
+  let i = 0;
+  d.hunks.forEach((h, k) => {
+    take(a, i, h.a);
+    const pick = picks[k] ?? 'disk';
+    if (pick !== 'disk') take(a, h.a, h.a + h.aLines);
+    if (pick !== 'builder') take(b, h.b, h.b + h.bLines);
+    i = h.a + h.aLines;
+  });
+  take(a, i, a.length);
+  return out.join('\n');
+}
+
 /** What a compared pair's bar says of how the two differ, once for both (`which`: what the two are called). */
 export function pairCaption(d: PairDiff, which = 'The versions'): string {
   if (d.a.approximate) return `${which} differ from line ${d.hunks[0].a + 1}`;

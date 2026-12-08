@@ -802,8 +802,8 @@ export const IPC = {
   'project:resolveConflict': ch(
     'project.resolveConflict',
     str,
-    oneOf('keep', 'remove', 'restore', 'convert'),
-    opt(shape({ expect: opt(str), opening: opt(str) }))
+    oneOf('keep', 'remove', 'restore', 'convert', 'merge'),
+    opt(shape({ expect: opt(str), opening: opt(str), content: opt(str) }))
   ),
   'project:compareConflict': ch('project.compareConflict', str),
   'project:compareCloudCopy': ch('project.compareCloudCopy', str),
