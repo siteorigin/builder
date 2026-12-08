@@ -161,7 +161,8 @@ function usedSnippets(ast: Node): Set<string> {
   walk([ast.module, ast.instance, ast.fragment], (n) => {
     if (n.type === 'SnippetBlock') declared.add(n.expression);
     if (n.type === 'Identifier' && !declared.has(n)) used.add(String(n.name));
-    if (n.type === 'Component' || n.type === 'SvelteComponent')
+    // A boundary renders its `failed` and `pending` snippets itself.
+    if (n.type === 'Component' || n.type === 'SvelteComponent' || n.type === 'SvelteBoundary')
       for (const child of (n.fragment as Node).nodes as Node[]) if (child.type === 'SnippetBlock') used.add(nameOf(child.expression) ?? '');
   });
   return used;

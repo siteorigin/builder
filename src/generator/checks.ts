@@ -100,8 +100,8 @@ import { embedFieldNotes, isEmbedContract, parseEmbedUrl } from '@shared/embed';
 import { isAudioContract } from '@shared/audio';
 import { derived } from './cache';
 import { entryNeighbours, materializeTemplate, showsBody } from './entry-template';
-import { connectedListItems, loopEntries, type LoopRows } from './collection-loops';
-import { loopMembers } from '@engine/collection-sources';
+import { connectedListItems, prepareLoops, type LoopRows } from './collection-loops';
+import type { ResolveContext } from './resolve';
 import { selectedVariants, selectedVariantStyles, startingVariants } from '@shared/variants';
 import { itemStylesOf, liveItemStyles, repeatedPartList } from '@shared/item-styles';
 import { CODE_TEXT_ATTR, codePartTags, codeTextField, parseCodeTextPath } from '@shared/code-text';
@@ -2150,34 +2150,45 @@ export function accessibilityProblems(
   return { controls, videos };
 }
 
-/** The code components a tree renders, each at the element of the tree that shows it (#4555). */
+/**
+ * The code components a tree renders, each at the element of the tree that shows it (#4555): those in a collection
+ * loop only while it has rows, which a collection's layout works out for each of its pages, as the website does. One
+ * shown on several of those pages is listed for each.
+ */
 export function codePlacements(
   state: ProjectState,
   tree: NodeTree,
   owner: OwnerRef
 ): Array<{ def: ComponentDefinition; nodeId: string; name: string; hidden: boolean }> {
   const out: Array<{ def: ComponentDefinition; nodeId: string; name: string; hidden: boolean }> = [];
-  const path: Array<{ n: GraphNode; scope: Scope; def: ComponentDefinition | undefined }> = [];
-  walkRendered(state, tree, {
-    everyState: true,
-    node: (n, scope, _reportId, _inDef, def) => {
-      path.push({ n, scope, def });
-    },
-    done: () => {
-      path.pop();
-    },
-    code: (def, _props, reportId, _placement, n) => {
-      out.push({ def, nodeId: reportId, name: displayName(state, n), hidden: hiddenOnPath(path) });
-    }
-  });
-  // The walk shows a collection loop's elements only for rows it is handed: code placed in one renders while the loop
-  // has entries to show, which a collection's own layout has page by page.
-  const layout = owner.kind === 'template' || owner.kind === 'archive';
-  for (const [nodeId, loop] of loopMembers(tree)) {
-    const n = tree.nodes[nodeId];
-    const def = n?.kind === 'instance' && Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
-    if (def?.kind !== 'code' || (!layout && !loopEntries(state, loop, {}).entries.length)) continue;
-    out.push({ def, nodeId, name: displayName(state, n!), hidden: false });
+  const pages: ResolveContext[] =
+    owner.kind === 'template'
+      ? siteEntries(state)
+          .filter((e) => e.collection.settings.id === owner.id && !isDraftEntry(e.entry))
+          .map((e) => ({ state, entry: { collectionId: owner.id, entryId: e.entry.id } }))
+      : owner.kind === 'archive'
+        ? archivePages(state)
+            .filter((a) => a.collectionId === owner.id)
+            .map((a) => ({ state, archive: a }))
+        : [{ state }];
+  for (const page of pages) {
+    const prepared = prepareLoops(state, tree, page);
+    const path: Array<{ n: GraphNode; scope: Scope; def: ComponentDefinition | undefined }> = [];
+    walkRendered(state, prepared.tree, {
+      everyState: true,
+      loops: prepared.loops,
+      node: (n, scope, _reportId, _inDef, def) => {
+        path.push({ n, scope, def });
+      },
+      done: () => {
+        path.pop();
+      },
+      code: (def, _props, reportId, _placement, n) => {
+        out.push({ def, nodeId: reportId, name: displayName(state, n), hidden: hiddenOnPath(path) });
+      }
+    });
+    // With no loop, every page shows the same.
+    if (!prepared.loops.size) break;
   }
   return out;
 }
