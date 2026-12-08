@@ -156,7 +156,7 @@ const pages = (n: number) => (n === 1 ? '1 page' : `${n} pages`);
 
 /** What a closed path does to the website's pages: how many it closes, named in a tooltip, and what to look out for. */
 function PathReach({ reach, id }: { reach: ReturnType<typeof crawlerPathMatchesRoutes>; id: string }) {
-  const { matched, noindex, catalogue, someCatalogue, query } = reach;
+  const { matched, noindex, catalogue, someCatalogue, others } = reach;
   // The store's products and collections are told by kind, all or some: their pages are known only to the store.
   const store = [...catalogue.map((kind) => `the store’s ${kind}`), ...someCatalogue.map((kind) => `some of the store’s ${kind}`)].join(
     ' and '
@@ -174,8 +174,12 @@ function PathReach({ reach, id }: { reach: ReturnType<typeof crawlerPathMatchesR
         </>
       ) : store ? (
         <span className="crawler-path-store">Closes {store}</span>
-      ) : query ? (
-        <span className="crawler-path-store">Closes addresses with that query, which no page is counted by</span>
+      ) : others ? (
+        <span className="crawler-path-store">
+          {others === 'query'
+            ? 'Closes no page of the site, only addresses with that query'
+            : 'Closes no page of the site, only files such as downloads'}
+        </span>
       ) : (
         <span className="field-warning">Matches no page of the site</span>
       )}

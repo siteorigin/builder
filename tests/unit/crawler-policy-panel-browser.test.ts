@@ -193,7 +193,7 @@ describe.skipIf(!browserInstalled)('the Crawlers section’s Custom policy', { t
     await page.locator('#site-crawler-path-text').press('Enter');
     const rows = page.locator('.crawler-path');
     await expect.poll(() => rows.count()).toBe(2);
-    expect(await rows.filter({ hasText: '/*.pdf$' }).textContent()).toContain('Matches no page of the site');
+    expect(await rows.filter({ hasText: '/*.pdf$' }).textContent()).toContain('Closes no page of the site, only files');
     expect(await rows.filter({ hasText: '/thanks/$' }).textContent()).toContain('It is hidden from search engines already');
     // A query's addresses are no page's: the rule is told as closing them, not warned as matching nothing.
     await page.locator('#site-crawler-path-mode').selectOption('pattern');
@@ -201,8 +201,12 @@ describe.skipIf(!browserInstalled)('the Crawlers section’s Custom policy', { t
     await page.locator('#site-crawler-path-text').press('Enter');
     await expect.poll(() => rows.count()).toBe(3);
     const query = await rows.filter({ hasText: '/search/?q=' }).textContent();
-    expect(query).toContain('Closes addresses with that query');
+    expect(query).toContain('Closes no page of the site, only addresses with that query');
     expect(query).not.toContain('Matches no page');
+    // A folder of no page is warned of before it is added.
+    await page.locator('#site-crawler-path-mode').selectOption('folder');
+    await page.locator('#site-crawler-path-text').fill('/nowhere/');
+    await expect.poll(() => page.locator('.crawler-path-draft').textContent()).toContain('Matches no page of the site');
   });
 
   it('makes one change at a time: a second waits until the first lands, and a refused one frees the list again', async () => {

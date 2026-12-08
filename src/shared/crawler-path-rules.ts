@@ -54,6 +54,7 @@ export function crawlerPathPatterns(mode: CrawlerPathMode, input: string): Check
   const words = literal(text);
   switch (mode) {
     case 'folder': {
+      if (/[?#]/.test(text)) return { ok: false, message: 'A folder has no “?” or “#” in it: use Starts with, or a robots.txt pattern.' };
       const path = rooted(words);
       return one(checkCrawlerPath(path.endsWith('/') ? path : `${path}/`));
     }
@@ -139,7 +140,13 @@ export interface CrawlerRoute {
 export function crawlerPathMatchesRoutes(
   pattern: string | readonly string[],
   routes: readonly CrawlerRoute[]
-): { matched: CrawlerRoute[]; noindex: CrawlerRoute[]; catalogue: string[]; someCatalogue: string[]; query: boolean } {
+): {
+  matched: CrawlerRoute[];
+  noindex: CrawlerRoute[];
+  catalogue: string[];
+  someCatalogue: string[];
+  others: 'query' | 'files' | null;
+} {
   const patterns = typeof pattern === 'string' ? [pattern] : pattern;
   const matched: CrawlerRoute[] = [];
   const catalogue: string[] = [];
@@ -172,9 +179,9 @@ export function crawlerPathMatchesRoutes(
     if (patterns.some((p) => SAMPLE_HANDLES.every((h) => crawlerPathMatches(p, `${folder}${h}/`)))) catalogue.push(r.title);
     else if (patterns.some(inside)) someCatalogue.push(r.title);
   }
-  // A rule with a query closes addresses no page is counted by, such as a search's results.
-  const query = patterns.some((p) => p.includes('?'));
-  return { matched, noindex: matched.filter((r) => r.noindex), catalogue, someCatalogue, query };
+  // A rule with a query, or for a kind of file, closes addresses that are no page: a search's results, downloads.
+  const others = patterns.some((p) => p.includes('?')) ? 'query' : patterns.some((p) => /\.[\p{L}\p{N}]+\$?$/u.test(p)) ? 'files' : null;
+  return { matched, noindex: matched.filter((r) => r.noindex), catalogue, someCatalogue, others };
 }
 
 /** Handles no rule picks out by chance: a rule closing both closes every page of the kind. */

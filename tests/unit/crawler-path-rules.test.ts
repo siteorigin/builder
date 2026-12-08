@@ -36,6 +36,7 @@ describe('crawlerPathPatterns', () => {
     expect(pattern('exact', '/files/report.pdf')).toBe('/files/report.pdf$');
     expect(pattern('exact', '/')).toBe('/$');
     expect(pattern('exact', '/search/?q=red')).toBe('/search/?q=red$');
+    expect(pattern('folder', '/search/?q=')).toMatch(/^refused/);
     expect(pattern('exact', '/search?q=/red')).toBe('/search?q=/red$');
     expect(crawlerPathMatches(pattern('exact', '/हिन्दी'), '/%E0%A4%B9%E0%A4%BF%E0%A4%A8%E0%A5%8D%E0%A4%A6%E0%A5%80/')).toBe(true);
     expect(pattern('exact', '/files/report%2Epdf')).toBe('/files/report.pdf$');
@@ -127,8 +128,10 @@ describe('crawlerPathMatchesRoutes', () => {
     expect(both.noindex.map((r) => r.route)).toEqual(['/about/', '/archive/']);
     expect(crawlerPathMatchesRoutes('/nowhere/', ROUTES).matched).toEqual([]);
     // A query's addresses are no page's: such a rule is told as closing them, never as matching nothing.
-    expect(crawlerPathMatchesRoutes('/nowhere/', ROUTES).query).toBe(false);
-    expect(crawlerPathMatchesRoutes('/search/?q=', ROUTES)).toMatchObject({ matched: [], query: true });
+    expect(crawlerPathMatchesRoutes('/nowhere/', ROUTES).others).toBeNull();
+    expect(crawlerPathMatchesRoutes('/search/?q=', ROUTES)).toMatchObject({ matched: [], others: 'query' });
+    expect(crawlerPathMatchesRoutes('/*.pdf$', ROUTES)).toMatchObject({ matched: [], others: 'files' });
+    expect(crawlerPathMatchesRoutes('/files/report.pdf', ROUTES).others).toBe('files');
     expect(crawlerPathMatchesRoutes('/$', ROUTES).matched.map((r) => r.route)).toEqual(['/']);
   });
 
