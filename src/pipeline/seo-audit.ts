@@ -51,6 +51,18 @@ export function runSeoAudit(project: ProjectState, rules: readonly SeoAuditRule[
 
 /** runSeoAudit, with the context its rules read: the readable project, its published documents and its links. */
 export function auditSeo(project: ProjectState, rules: readonly SeoAuditRule[] = []): SeoAudit {
+  const steps = auditSeoSteps(project, rules);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/**
+ * auditSeo a rule at a time: it yields after each rule, so a caller that may stop (the editor's project worker, which
+ * takes a change of the project between two parts of its work) stops between rules rather than after the whole audit.
+ */
+export function* auditSeoSteps(project: ProjectState, rules: readonly SeoAuditRule[] = []): Generator<void, SeoAudit, void> {
   const state = readableState(project);
   const all = [...BASELINE_SEO_RULES, ...rules];
   const ids = new Set<string>();
@@ -63,13 +75,15 @@ export function auditSeo(project: ProjectState, rules: readonly SeoAuditRule[] =
   const context: SeoAuditContext = { state, resolver, documents: resolver.published(), links: () => (links ??= siteLinks(state)) };
   const seen = new Set<string>();
   const found: SeoFinding[] = [];
-  for (const rule of all)
+  for (const rule of all) {
     for (const f of rule.check(context)) {
       const key = diagnosticKey(f);
       if (seen.has(key)) continue;
       seen.add(key);
       found.push(f);
     }
+    yield;
+  }
   const rank = (f: SeoFinding) => SEO_PILLARS.indexOf(f.pillar) * 3 + SEVERITY[f.severity];
   return {
     context,

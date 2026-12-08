@@ -6,9 +6,8 @@
 import type { ProjectState } from '@shared/types';
 import type { SeoFinding, SeoPillar } from '@shared/seo';
 import { SEO_PILLARS } from '@shared/seo';
-import { runSeoAudit } from '@pipeline/seo-audit';
+import { auditSeoSteps } from '@pipeline/seo-audit';
 import { applyHealthRules, healthRulesOf } from '@shared/health-rules';
-import { eachStateDay } from '@generator/collection-query';
 
 /** Each pillar by the name the author reads, in SEO_PILLARS order. */
 export const SEO_PILLAR_NAMES: Record<SeoPillar, string> = {
@@ -28,21 +27,21 @@ export type SeoAuditResult = { ok: true; findings: SeoFinding[] } | { ok: false;
 
 /** The audit as the project's Project health rules have it (#4553): a check turned off is gone, one changed is at its level. */
 export function auditForHealth(state: ProjectState): SeoAuditResult {
-  try {
-    return { ok: true, findings: applyHealthRules(runSeoAudit(state), healthRulesOf(state.manifest)) };
-  } catch (e) {
-    return { ok: false, message: (e as Error)?.message || String(e) };
+  const steps = auditForHealthSteps(state);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
   }
 }
 
-const audited = eachStateDay<SeoAuditResult>();
-
-/**
- * The audit of one saved project state, worked out once however often it is asked for: the chat's starters ask on
- * every render of an empty conversation, and a saved state is never changed, only replaced.
- */
-export function auditOnce(state: ProjectState): SeoAuditResult {
-  return audited(state, () => auditForHealth(state));
+/** auditForHealth a rule at a time, as the editor's project worker works it out (lib/seo-report.ts). */
+export function* auditForHealthSteps(state: ProjectState): Generator<void, SeoAuditResult, void> {
+  try {
+    const { findings } = yield* auditSeoSteps(state);
+    return { ok: true, findings: applyHealthRules(findings, healthRulesOf(state.manifest)) };
+  } catch (e) {
+    return { ok: false, message: (e as Error)?.message || String(e) };
+  }
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;

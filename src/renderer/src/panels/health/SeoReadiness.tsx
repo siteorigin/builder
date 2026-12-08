@@ -57,6 +57,11 @@ export function SeoReadiness({ audit, state, focusOnOpen }: { audit: SeoAuditRes
   const lastFocused = useRef<HTMLElement | null>(null);
   const keys = findings.map(diagnosticKey).join('\n');
   const opened = useRef(false);
+  // Asked for while the project's search and AI readiness was still being checked, the dialog opened on its summary:
+  // the section takes focus when it comes, unless the author has moved it since.
+  useEffect(() => {
+    if (focusOnOpen && document.activeElement?.classList.contains('health-summary')) headingRef.current?.focus();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // Not on opening: the dialog chooses where focus starts.
     if (!opened.current) return void (opened.current = true);

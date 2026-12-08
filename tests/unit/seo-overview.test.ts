@@ -7,14 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import { runSeoAudit } from '@pipeline/seo-audit';
 import { SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE } from '@pipeline/seo-rules';
-import {
-  countSeoOverviews,
-  seoOverview,
-  seoOverviewOnce,
-  seoOverviewProblems,
-  seoTextStatus,
-  type SeoOverviewRow
-} from '../../src/renderer/src/lib/seo-overview';
+import { seoOverview, seoOverviewProblems, seoTextStatus, type SeoOverviewRow } from '../../src/renderer/src/lib/seo-overview';
 import { copy, run, auditSite, POST_BODY } from './fixtures/seo-site';
 import { cpuTime } from './cpu-time';
 
@@ -660,31 +653,6 @@ describe('seoOverview', () => {
     const rows = seoOverview(s);
     expect(rows.map((r) => r.key)).toEqual([SPRING, HOME(state), SERVICES, BLOG]);
     expect(overviewText(s)).toEqual(auditText(s));
-  });
-
-  it('works a saved state out once, and a new one again', () => {
-    const { state, services } = auditSite();
-    expect(seoOverviewOnce(state)).toBe(seoOverviewOnce(state));
-    const next = run(state, { type: 'page.update', pageId: services, seoTitle: x(10) });
-    const first = seoOverviewOnce(state);
-    expect(row(seoOverviewOnce(next), SERVICES).problems).toEqual(['title-length']);
-    expect(seoOverviewOnce(state)).toBe(first);
-  });
-
-  it('tells the timing marks of each overview it works out, and of none it already has', () => {
-    const { state, services } = auditSite();
-    let worked = 0;
-    countSeoOverviews(() => worked++);
-    try {
-      seoOverviewOnce(state);
-      seoOverviewOnce(state);
-      const next = run(state, { type: 'page.update', pageId: services, seoTitle: x(10) });
-      seoOverviewOnce(next);
-      seoOverviewOnce(next);
-      expect(worked).toBe(2);
-    } finally {
-      countSeoOverviews(null);
-    }
   });
 
   it('stays quick on a site with a few hundred documents', async () => {

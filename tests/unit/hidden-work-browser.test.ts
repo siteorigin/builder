@@ -35,10 +35,10 @@ const ENTRY = [
   `import { SeoView } from ${src('renderer/src/panels/SeoView')};`,
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
-  `import { countSeoOverviews } from ${src('renderer/src/lib/seo-overview')};`,
+  `import { countSeoReports } from ${src('renderer/src/lib/seo-report-cache')};`,
   `import { countChatStarters } from ${src('shared/chatSuggestions')};`,
   'window.work = { overviews: 0, starters: 0 };',
-  'countSeoOverviews(() => window.work.overviews++);',
+  'countSeoReports(() => window.work.overviews++);',
   'countChatStarters(() => window.work.starters++);',
   "const settings = { ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL: 'http://127.0.0.1:9/v1', allowRemote: false, toolMode: 'native', contextWindow: null, modelsByServer: {} }, sendOnEnter: true }, developerMode: false };",
   'function Editor() {',
@@ -186,13 +186,16 @@ describe.skipIf(!browserInstalled)('hidden panels that stay live work out nothin
     await so('change', sent(run(start, { type: 'page.update', pageId: site.services, title: 'Our services' })));
     await so('change', sent(short));
     expect(await work()).toEqual(before);
-    // Shown again: in the commit that shows it, the SEO view finds the short title and its meter says so.
-    const [finding, viewMeter] = await so<Array<string | null>>('showing', { leftTab: 'seo' }, [
+    // Shown again: in the commit that shows it, its meter measures the short title, and it says nothing of the project
+    // as it was before (#4300): its findings come with the project's own SEO report, which then finds the short title.
+    const [finding, clear, viewMeter] = await so<Array<string | null>>('showing', { leftTab: 'seo' }, [
       '#seo .seo-findings',
+      '#seo .seo-clear',
       '#seo [data-meter="title"]'
     ]);
-    expect(finding).toContain('Its search title is short at 6 characters.');
+    expect([finding, clear]).toEqual([null, null]);
     expect(viewMeter).toBe('short');
+    await expect.poll(() => so<string | null>('read', '#seo .seo-findings')).toContain('Its search title is short at 6 characters.');
     // And the writer, shown in its place, measures the same title.
     const [writerMeter] = await so<Array<string | null>>('showing', { leftTab: 'posts' }, ['#writer [data-meter="title"]']);
     expect(writerMeter).toBe('short');

@@ -57,7 +57,8 @@ import { diagnosticHandoff } from '@shared/seoHandoff';
 import { cloudCopiesHeading } from '../../lib/cloud-copies';
 import { AiHandoffButton } from '../../components/AiHandoff';
 import { Facts, Modal, Spinner, dialogFocusClaimed } from '../../components/ui';
-import { auditOnce, needsFixing } from '../../lib/seo-health';
+import { needsFixing } from '../../lib/seo-health';
+import { useSeoReport } from '../../lib/seo-report-cache';
 import { plural, runtimeInfo, useHealthAnnouncement } from './status';
 import { conflictSubject, keptAs, deletedCodeOf, ConflictRow, CloudCopyRow } from './conflicts';
 import {
@@ -314,8 +315,10 @@ export function HealthModal() {
   const samples = useMemo(() => diagnostics.filter(isSampleFinding), [diagnostics]);
   // The SEO audit reads the project as it is now, while the dialog is open.
   const projectState = snap?.state;
-  // Once for each state and day: an index listing entries by date (#4227) may list none on another.
-  const seoAudit = projectState ? auditOnce(projectState) : null;
+  // Once for each state and day (an index listing entries by date lists others on another, #4227), worked out in the
+  // project worker and shared with every other surface that reads it (#4300): none until it is ready.
+  const seoReport = useSeoReport();
+  const seoAudit = projectState ? (seoReport?.report.audit ?? null) : null;
   // An audit finding that is also one of the project's own (an entry's picture without a description) leads to the same place.
   const seoDestinations = useMemo(
     () =>
@@ -687,6 +690,8 @@ export function HealthModal() {
   const tone = problems ? 'danger' : warned ? 'warn' : starting ? 'busy' : 'ok';
   const seoFindings = seoAudit?.ok ? seoAudit.findings : [];
   const seoDue = seoFindings.filter(needsFixing);
+  // Search & AI readiness is still being worked out (#4300): nothing is said to check out until it is.
+  const seoPending = !!projectState && !seoAudit;
   const perfWarnings = performanceWarnings(performance ?? null);
   // The last export's warnings are checked before publishing while they still measure the project; once it has changed
   // since, the report is for reference until it is measured again.
@@ -707,7 +712,7 @@ export function HealthModal() {
       ? warned === 1
         ? 'One warning to check'
         : 'Warnings to check'
-      : starting
+      : starting || seoPending
         ? 'No problems so far'
         : beforePublishing
           ? 'No problems in the project'
@@ -723,17 +728,19 @@ export function HealthModal() {
         : 'Worth checking before you publish.'
       : starting
         ? 'The preview is still starting. This list updates once it’s running.'
-        : phase === 'unavailable'
-          ? `The preview can’t run here: ${runtime.state === 'unavailable' ? runtime.message : ''}${checkBelow}`
-          : phase === 'stopped'
-            ? `The preview is paused; it starts again when you edit a page.${checkBelow}`
-            : beforePublishing
-              ? checkBelow.trim()
-              : updates.length || saved.length || seoFindings.length || perfStale
-                ? `Everything below is optional${notes.length ? ', or for your information' : ''}.`
-                : notes.length
-                  ? `${notes.length === 1 ? 'A note below is' : 'The notes below are'} for your information.`
-                  : 'Every page, component and style in this project checks out.';
+        : seoPending && !beforePublishing
+          ? 'Search and AI readiness is still being checked. This list updates once it’s done.'
+          : phase === 'unavailable'
+            ? `The preview can’t run here: ${runtime.state === 'unavailable' ? runtime.message : ''}${checkBelow}`
+            : phase === 'stopped'
+              ? `The preview is paused; it starts again when you edit a page.${checkBelow}`
+              : beforePublishing
+                ? checkBelow.trim()
+                : updates.length || saved.length || seoFindings.length || perfStale
+                  ? `Everything below is optional${notes.length ? ', or for your information' : ''}.`
+                  : notes.length
+                    ? `${notes.length === 1 ? 'A note below is' : 'The notes below are'} for your information.`
+                    : 'Every page, component and style in this project checks out.';
   // The summary also leads to each list, in the order they are listed: first what to fix or check (one family of
   // controls: how urgent a list is is said by its heading and its rows, not by its way there), then, quieter, what is
   // there for reference or recovery. A lone list the summary sits right above gets no way there.
@@ -1182,7 +1189,7 @@ export function HealthModal() {
           role="group"
           aria-labelledby={`${summaryId}-head`}
           aria-describedby={`${summaryId}-text`}
-          data-autofocus={(!atSeo && !toWarnings && !atSamples && !atUpdates) || undefined}
+          data-autofocus={((!atSeo || seoPending) && !toWarnings && !atSamples && !atUpdates) || undefined}
         >
           <span className="health-badge" aria-hidden="true">
             {tone === 'danger' ? (

@@ -104,7 +104,7 @@ import {
 } from '@shared/export-summary';
 import { isShopifyConnection } from '@shared/shopify/connection';
 import { hasStorefront } from '@engine/storefront-templates';
-import { auditForHealth } from '../lib/seo-health';
+import { seoReports, useSeoReport, type SeoReportShown } from '../lib/seo-report-cache';
 import { applyHealthRules, healthRulesOf } from '@shared/health-rules';
 import { holdHeight } from '../lib/hold-height';
 import { BlockedNote, aiAwaiting, aiChanging, readOnlyBlock } from '../components/BlockedNote';
@@ -1016,9 +1016,15 @@ function BrowserCheckPages({
  * What the dialog lists to fix besides the export's own notes: the starter's sample contact details not kept on purpose,
  * and what keeps the website from being found or shared. A result never says "Nothing to fix." over them.
  */
-function listedFixes(state: ProjectState, kept: readonly string[], diagnostics: readonly Diagnostic[], unpublished: boolean): FixLine[] {
+function listedFixes(
+  state: ProjectState,
+  kept: readonly string[],
+  diagnostics: readonly Diagnostic[],
+  unpublished: boolean,
+  seo: SeoReportShown | null
+): FixLine[] {
   // A header notice past its end date (#2136) is worked out here, on this computer's today, not in the project's findings.
-  const notes = healthNotesOf(state, [...diagnostics, ...expiredHeaderNotices(state, todayDate())], unpublished);
+  const notes = healthNotesOf(state, [...diagnostics, ...expiredHeaderNotices(state, todayDate())], unpublished, seo);
   return dialogFixLines({
     samples: unkeptSampleValues(state, kept),
     seo: notes.seo,
@@ -1031,12 +1037,18 @@ function listedFixes(state: ProjectState, kept: readonly string[], diagnostics: 
 /**
  * What Project health lists beside what the dialog shows itself, counted once each (healthNotes), its warnings as the
  * status bar counts them: what it sets apart as review before publishing while the website has never gone out is not
- * one (#4080). Both as the project's Project health rules have them (#4553), as Project health lists them.
+ * one (#4080). Both as the project's Project health rules have them (#4553), as Project health lists them. The SEO
+ * audit's findings are the project's shared report's (lib/seo-report-cache.ts, #4300): none while it is worked out.
  */
-function healthNotesOf(state: ProjectState, diagnostics: readonly Diagnostic[], unpublished: boolean): HealthNotes {
-  const audit = auditForHealth(state);
+function healthNotesOf(
+  state: ProjectState,
+  diagnostics: readonly Diagnostic[],
+  unpublished: boolean,
+  seo: SeoReportShown | null
+): HealthNotes {
+  const audit = seo?.report.audit;
   return healthNotes({
-    seo: audit.ok ? audit.findings : [],
+    seo: audit?.ok ? audit.findings : [],
     diagnostics: applyHealthRules(diagnostics, healthRulesOf(state.manifest)),
     shown: websiteFormProblems(state),
     review: (d) => reviewBeforePublishing(d, state, unpublished)
@@ -1246,6 +1258,8 @@ export function ExportModal() {
   // found or shared (as its Search & AI readiness says it), its suggestions, and the project's other notes.
   const diagnostics = useStore((s) => s.snapshot?.diagnostics);
   const unpublished = useStore((s) => neverPublished(s.snapshot));
+  // The site's search and AI readiness, worked out in the project worker and shared with Project health (#4300).
+  const seoReport = useSeoReport();
   // The local addresses listed here are not counted again among Project health's notes, nor while the holding page is
   // all the website shows, when no code component of the site's goes out.
   const health = useMemo(
@@ -1254,10 +1268,11 @@ export function ExportModal() {
         ? healthNotesOf(
             state,
             (diagnostics ?? []).filter((d) => d.code !== LOCAL_URL_CODE),
-            unpublished
+            unpublished,
+            seoReport
           )
         : null,
-    [state, diagnostics, unpublished]
+    [state, diagnostics, unpublished, seoReport]
   );
   // What the website card says it publishes: pages named when the list is short and counted when it is long, and a
   // connected store's pages after them (#3605), counted when a static website's build makes them.
@@ -1356,7 +1371,16 @@ export function ExportModal() {
   // Each report carries its own id, shown on the result (data-report): the same report drawn again after a cancelled
   // retry keeps its id, a new one (even with the same words) gets another, so a test can tell them apart.
   // `refused`: the field whose refused text stopped the export before it started (#4098), to go back to.
-  const [result, setResult] = useState<(ExportResult & { report: string; fixesListed?: FixLine[]; refused?: Refocusable }) | null>(null);
+  const [result, setResult] = useState<
+    | (ExportResult & {
+        report: string;
+        fixesListed?: FixLine[];
+        /** The SEO report the lines read is still being worked out: they are added once it is ready (#4300). */
+        fixesPending?: true;
+        refused?: Refocusable;
+      })
+    | null
+  >(null);
   const [format, setFormat] = useState<ExportFormat>('folder');
   // Published content only (#2140): the editable project without what the website keeps back. Chosen for this dialog
   // alone, so a later export starts from the complete project again.
@@ -1721,17 +1745,36 @@ export function ExportModal() {
       if (kind === 'source' && r.ok) setConsent(null);
       // What the dialog lists to fix beside the export's own notes, said with its result in the dialog's words. It is
       // read once the export returns, from the project as it is then, so an edit made while the folder was being chosen
-      // or the edits were saving (which the export carries) is never contradicted.
+      // or the edits were saving (which the export carries) is never contradicted. Its search and AI findings are the
+      // shared report of the project as it is then (#4300): when that is still being worked out, the result is said at
+      // once and its lines are added once the report is ready, never "Nothing to fix" meanwhile.
       const now = getState();
+      const fixesFor = (seo: SeoReportShown | null) => {
+        const at = getState();
+        return at.snapshot && at.snapshot.workspaceKey === opening
+          ? listedFixes(seo?.state ?? at.snapshot.state, at.keptSamples, at.snapshot.diagnostics, neverPublished(at.snapshot), seo)
+          : undefined;
+      };
+      const ready = seoReports.snapshot().current;
+      const seoNow = ready && seoReports.live(ready) ? ready : null;
+      const report = newReportId();
+      const listing = r.ok && !!now.snapshot && !!r.message;
       if (r.message)
         setResult({
           ...r,
-          report: newReportId(),
-          fixesListed:
-            r.ok && now.snapshot
-              ? listedFixes(now.snapshot.state, now.keptSamples, now.snapshot.diagnostics, neverPublished(now.snapshot))
-              : undefined
+          report,
+          fixesListed: listing && seoNow ? fixesFor(seoNow) : undefined,
+          ...(listing && !seoNow ? { fixesPending: true as const } : {})
         });
+      if (listing && !seoNow)
+        void seoReports.settled().then((seo) =>
+          setResult((was) => {
+            // A project closed or another opened first: the receipt is left saying nothing of what to fix, never that
+            // there is nothing.
+            const fixesListed = seo ? fixesFor(seo) : undefined;
+            return was?.report === report && fixesListed ? { ...was, fixesListed, fixesPending: undefined } : was;
+          })
+        );
       settle.current = r.message ? 'result' : (from ?? kind);
     } catch (e) {
       settle.current = 'result';
@@ -2661,7 +2704,7 @@ export function ExportModal() {
                 <span className="sr-only">
                   {shown.warnings.length === 1 ? '1 note to review below.' : `${shown.warnings.length} notes to review below.`}
                 </span>
-              ) : nothingToFix({ ...shown, browserCheck: shownCheck }) ? (
+              ) : !shown.fixesPending && nothingToFix({ ...shown, browserCheck: shownCheck }) ? (
                 <span className="export-clean">Nothing to fix.</span>
               ) : (
                 shown.warnings.map((w, i) => (
@@ -2790,9 +2833,11 @@ export function ExportModal() {
               <span id="publish-checks-line" hidden={checksShown}>
                 <span className="publish-checks-lead">
                   {checks.lead ||
-                    (samplesKept.length
-                      ? 'Nothing left to check. Sample contact details are kept as you chose.'
-                      : 'Nothing left to check.')}
+                    (state && !seoReport
+                      ? 'Search and AI readiness is still being checked.'
+                      : samplesKept.length
+                        ? 'Nothing left to check. Sample contact details are kept as you chose.'
+                        : 'Nothing left to check.')}
                 </span>
                 {/* The rest are counted inside, not here: one line says what visitors would meet, and that it is the
                         author's call, so a long count of suggestions never reads as work standing between them and Publish. */}

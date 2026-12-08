@@ -114,7 +114,8 @@ describe.skipIf(!browserInstalled)('a tag archive in the SEO view (#2301)', { ti
     );
     await page.goto(`${SITE}/`);
     await page.evaluate(([s, t]) => (globalThis as unknown as { mount(s: unknown, t: unknown): void }).mount(s, t), [state, term] as const);
-    await page.locator(`[data-seo-doc="${key}"]`).waitFor();
+    // Once the project's SEO report is in (#4300): what the archive is told to fix, or that it is clear, comes with it.
+    await page.locator(`[data-seo-doc="${key}"]:not([aria-busy])`).waitFor();
     return page;
   }
 

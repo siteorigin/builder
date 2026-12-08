@@ -663,8 +663,12 @@ const HOSTING_BRIDGE = `
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'app' ? app : key === 'on' ? on : key === 'then' ? undefined : any(String(key))) });
 `;
 
-/** The search audit with nothing to say, for the dialog alone. */
-const QUIET_SEO = 'export const auditForHealth = () => ({ ok: true, findings: [] });';
+/** The project's SEO report (#4300) with nothing to say, for the dialog alone. */
+const QUIET_SEO = [
+  'const quiet = { state: null, report: { audit: { ok: true, findings: [] }, documents: [], overview: [] } };',
+  'export const useSeoReport = () => quiet;',
+  'export const seoReports = { settled: () => Promise.resolve(quiet), snapshot: () => ({ opening: "", current: quiet, pending: false }), live: () => true };'
+].join('\n');
 
 /** A site with a Public URL set, so the note about a missing one (#4214) isn't what a test about something else sees. */
 const withPublicUrl = (s: ProjectState): ProjectState => ({ ...s, site: { ...s.site, baseUrl: 'https://studio.example' } });
@@ -684,7 +688,7 @@ async function bundle(quiet = false): Promise<{ script: string; styles: string }
         name: 'export-modal',
         enforce: 'pre',
         resolveId: (id, importer) =>
-          id === '\0entry' ? id : quiet && id.endsWith('/lib/seo-health') && importer?.endsWith('ExportModal.tsx') ? '\0seo' : null,
+          id === '\0entry' ? id : quiet && id.endsWith('/lib/seo-report-cache') && importer?.endsWith('ExportModal.tsx') ? '\0seo' : null,
         load: (id) => (id === '\0entry' ? ENTRY : id === '\0seo' ? QUIET_SEO : null)
       }
     ],
