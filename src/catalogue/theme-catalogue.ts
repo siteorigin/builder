@@ -38,9 +38,9 @@ export interface ThemeCatalogueEntry {
   license: string;
   tags: string[];
   /**
-   * The releases the catalogue offers this app: listed, built for this app, and not withdrawn; the newest first. A theme
-   * whose installed state is `installed` from the app's own releases or a development folder is listed for what it
-   * offers only: an installed release never replaces those.
+   * The releases the catalogue offers this app: listed, built for this app, and not withdrawn; the newest first. For a
+   * theme the app ships (`installed` from `bundled`) they are listed for what they offer only: the installer never
+   * replaces the app's own release.
    */
   releases: ThemeCatalogueRelease[];
   installed: ThemeCatalogueInstalled;
@@ -80,7 +80,8 @@ export function installedState(id: string, newest: string | undefined, loaded: L
   const pack = loaded.packs.find((p) => p.id === id);
   if (!pack) return { state: 'not-installed' };
   const source = pack.source ?? 'bundled';
-  // The app's own release, or a development one standing in for a theme, is the one used whatever the catalogue has.
+  // The app's own release is the one used whatever the catalogue has, and a development release is its author's own
+  // build: neither is offered an update.
   if (source === 'user' && !loaded.committed.has(id) && newest !== undefined && comparePackVersions(newest, pack.version) > 0)
     return { state: 'update-available', version: pack.version, source };
   return { state: 'installed', version: pack.version, source };

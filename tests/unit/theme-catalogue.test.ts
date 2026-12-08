@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SCHEMA_VERSION } from '@shared/types';
 import { PACK_FORMAT } from '@catalogue/pack';
 import type { AppCompatibility, CatalogueIndex, CatalogueRelease } from '@catalogue/catalogue-index';
@@ -237,6 +237,10 @@ describe('checking the catalogue', () => {
       reason: expect.stringMatching(/another version/)
     });
     expect(store.record).toEqual(record);
+    // A tag too long to keep names no version, and confirms nothing either.
+    published.notModifiedTag = `"${'a'.repeat(200)}"`;
+    await service.check();
+    expect(await service.view()).toMatchObject({ state: 'stale', checkedAt: NOW.toISOString() });
     // The same version, weakly compared, still confirms it.
     published.notModifiedTag = 'W/"v1"';
     await service.check();
@@ -453,11 +457,16 @@ describe('checking the catalogue', () => {
     let calls = 0;
     const server = await serve((_q, res) => void (calls++ ? res.writeHead(304).end() : res.writeHead(200).end(signed(index()))));
     servers.push(server);
-    const { service } = catalogue({ fetch: testNetwork({ port: server.port }).fetch });
+    const { service, clock } = catalogue({ fetch: testNetwork({ port: server.port }).fetch });
     await service.check();
+    clock.now = new Date(NOW.getTime() + 60_000);
     await service.check();
     expect(server.requests[1].headers['if-none-match']).toBeUndefined();
-    expect(await service.view()).toMatchObject({ state: 'stale', reason: expect.stringMatching(/not asked/) });
+    expect(await service.view()).toMatchObject({
+      state: 'stale',
+      checkedAt: NOW.toISOString(),
+      reason: expect.stringMatching(/not asked/)
+    });
   });
 });
 
@@ -603,10 +612,13 @@ describe('the schedule', () => {
     expect(server.requests).toHaveLength(0);
     const first = timers.find((t) => t.ms === CATALOGUE_FIRST_CHECK_MS)!;
     expect(first).toBeDefined();
-    // The timer checks, and asked again meanwhile, it checks once.
+    // The timer checks on its own.
     first.fn();
+    await vi.waitFor(() => expect(server.requests).toHaveLength(1));
+    await service.settled();
+    // Asked twice at once, it checks once.
     await Promise.all([service.check(), service.check()]);
-    expect(server.requests).toHaveLength(1);
+    expect(server.requests).toHaveLength(2);
     expect(timers.filter((t) => !t.cleared && t.ms === CATALOGUE_CHECK_INTERVAL_MS)).toHaveLength(1);
   });
 
@@ -625,6 +637,30 @@ describe('the schedule', () => {
     expect(views).toHaveLength(seen);
     expect(store.record).toBeNull();
     expect(timers.every((t) => t.cleared)).toBe(true);
+  });
+
+  it('starts no check once the app is quitting, and lets the one under way save what it accepted first', async () => {
+    let held: (() => void) | null = null;
+    const server = await serve((_q, res) => {
+      held = () => res.writeHead(200, { etag: '"v1"' }).end(signed(index()));
+    });
+    servers.push(server);
+    const { service, store, timers } = catalogue({ fetch: testNetwork({ port: server.port }).fetch });
+    service.start();
+    const checking = service.check();
+    await vi.waitFor(() => expect(server.requests).toHaveLength(1));
+    expect(service.busy()).toBe(true);
+    let quiet = false;
+    const quitting = service.quiesce().then(() => (quiet = true));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(quiet).toBe(false);
+    (held as unknown as () => void)();
+    await Promise.all([checking, quitting]);
+    expect(store.record).toMatchObject({ seen: { sequence: 5 } });
+    expect(service.busy()).toBe(false);
+    await service.check();
+    expect(server.requests).toHaveLength(1);
+    expect(timers.filter((t) => !t.cleared && t.ms === CATALOGUE_CHECK_INTERVAL_MS)).toEqual([]);
   });
 
   it('never fetches in a launch with no catalogue', async () => {

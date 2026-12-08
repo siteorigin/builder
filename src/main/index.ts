@@ -4745,7 +4745,8 @@ const writesLeft = (): boolean => !!learning?.busy || credentialWritesBusy() || 
 const drainWrites = (): Promise<unknown> =>
   Promise.all([
     learning?.busy && Promise.race([learning.flush(), new Promise((resolve) => setTimeout(resolve, 2000))]),
-    themeCatalogue?.busy() && Promise.race([themeCatalogue.settled(), new Promise((resolve) => setTimeout(resolve, 2000))]),
+    // No check starts from here on, and one under way is waited for while it saves what it accepted.
+    themeCatalogue && Promise.race([themeCatalogue.quiesce(), new Promise((resolve) => setTimeout(resolve, 2000))]),
     credentialWritesSettled(),
     keptDrafts.settled()
   ]);

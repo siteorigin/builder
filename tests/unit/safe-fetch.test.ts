@@ -353,6 +353,17 @@ describe('replies', () => {
     expect(typed).toMatchObject({ ok: false, code: 'unsupported-content', message: 'Not JSON here.' });
   });
 
+  it('read a 304 from another origin as any other reply, since the condition was never sent there', async () => {
+    const s = await start((req, res) => {
+      if (req.headers.host === 'acme.com') return void res.writeHead(302, { location: 'https://cdn.acme.com/x' }).end();
+      res.writeHead(304, { etag: '"v1"', 'content-length': '5000000' }).end();
+    });
+    const net = testNetwork({ port: s.port });
+    const r = await net.fetch('https://acme.com/', { ...ok, statuses: 'any', headers: { 'If-None-Match': '"v1"' } });
+    expect(s.requests[1].headers['if-none-match']).toBeUndefined();
+    expect(failed(r)).toBe('too-large');
+  });
+
   it('hold headers to their size, count and time', async () => {
     const s = await start((req, res) => {
       if (req.url === '/many') {

@@ -68,10 +68,15 @@ export interface ThemeCatalogue {
   check(): Promise<void>;
   /** The installed themes changed: tell the editor each entry's installed state as it now is. */
   installedChanged(): void;
-  /** Whether an index accepted is being saved now: a quit waits for it (`settled`), or its history would be lost. */
+  /**
+   * Whether a check or a save is under way: a quit waits for it (`quiesce`), or an index just accepted, and the history
+   * the next launch is held to, could be lost.
+   */
   busy(): boolean;
-  /** Settles once the save under way, if any, has ended. */
+  /** Settles once the check and the save under way, if any, have ended. */
   settled(): Promise<void>;
+  /** The app is quitting: start no more checks, and settle once the one under way has saved what it accepted. */
+  quiesce(): Promise<void>;
   /** Stop the timers and the fetch under way, and say nothing more: the app is quitting. */
   dispose(): void;
 }
@@ -134,6 +139,8 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
   let timer: unknown = null;
   let expiry: unknown = null;
   let disposed = false;
+  /** The app is quitting: no check starts from now on. */
+  let quiet = false;
   /** The save under way, until it ends. */
   let saving: Promise<void> | null = null;
 
@@ -296,7 +303,8 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     const at = now();
     if (!r.ok) fail(`The theme catalogue could not be checked. ${r.message}`);
     else if (r.status === 304) {
-      if (asked && shown && r.etag !== undefined && !sameTag(r.etag, asked))
+      // A 304 carries the ETag its 200 would have (RFC 9110): one that names no version, or another, confirms nothing.
+      if (asked && shown && (r.etag === undefined || !sameTag(r.etag, asked)))
         fail('The theme catalogue could not be checked. Its server answered that nothing had changed, for another version.');
       else if (asked && shown) {
         // Unchanged since the copy shown was fetched: confirmed, and its expiry is still its own.
@@ -324,7 +332,7 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
   const schedule = (ms: number) => {
     if (timer !== null) cancel(timer);
     timer = null;
-    if (disposed || source.kind !== 'remote') return;
+    if (disposed || quiet || source.kind !== 'remote') return;
     timer = later(() => {
       timer = null;
       void check();
@@ -336,6 +344,7 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     await load();
     if (disposed) return;
     if (running) return running;
+    if (quiet) return;
     const op = run(source.url)
       .catch((e: unknown) => log(`The theme catalogue check failed: ${(e as Error).message}`))
       .finally(() => {
@@ -344,6 +353,10 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
       });
     running = op;
     return op;
+  }
+
+  async function settled(): Promise<void> {
+    while (running || saving) await (running ?? saving);
   }
 
   return {
@@ -359,9 +372,13 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     },
     check,
     installedChanged: () => emit(),
-    busy: () => saving !== null,
-    settled: async () => {
-      while (saving) await saving;
+    busy: () => running !== null || saving !== null,
+    settled,
+    quiesce() {
+      quiet = true;
+      if (timer !== null) cancel(timer);
+      timer = null;
+      return settled();
     },
     dispose() {
       disposed = true;
