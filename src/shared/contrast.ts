@@ -305,22 +305,38 @@ export function suggestForeground(
 
 /**
  * The pairs that involve a token, as foreground or background, hover mixes included. Given the project's tokens, also
- * the pairs whose colours follow it (Brand set to follow Accent: changing Accent changes the button).
+ * the pairs whose colours follow it (Brand set to follow Accent: changing Accent changes the button), and those whose
+ * colour is the text it is drawn in (a secondary button's, CURRENT_COLOR_INK), where a shade of it can fix them.
  */
 export function pairsOf(pairs: readonly ContrastPair[], tokenId: string, tokens: readonly TokenDef[] = []): ContrastPair[] {
-  const affects = new Set([tokenId]);
-  for (let grew = true; grew;) {
-    grew = false;
-    for (const t of tokens) {
-      const v = t.value;
-      const ref = v && typeof v === 'object' && 'token' in v ? String((v as { token: unknown }).token) : null;
-      // A secondary button's colour that follows the text around it follows what that text is (CURRENT_COLOR_INK).
-      const ink =
-        typeof v === 'string' && /\bcurrentcolor\b/i.test(v) && Object.hasOwn(CURRENT_COLOR_INK, t.id) ? CURRENT_COLOR_INK[t.id] : null;
-      const from = ref ?? ink;
-      if (from && affects.has(from) && !affects.has(t.id)) (affects.add(t.id), (grew = true));
+  const byId = new Map(tokens.map((t) => [t.id, t]));
+  const refOf = (v: unknown) => (v && typeof v === 'object' && 'token' in v ? String((v as { token: unknown }).token) : null);
+  /** A token's value with its links followed. */
+  const valueOf = (id: string): unknown => {
+    const seen = new Set<string>();
+    let v = byId.get(id)?.value;
+    for (let ref = refOf(v); ref && !seen.has(ref); ref = refOf(v)) (seen.add(ref), (v = byId.get(ref)?.value));
+    return v;
+  };
+  /** The tokens that change with `tokenId`: by following it, and with `ink`, by drawing the text it is (CURRENT_COLOR_INK). */
+  const closure = (ink: boolean) => {
+    const out = new Set([tokenId]);
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const t of tokens) {
+        const v = valueOf(t.id);
+        const via =
+          ink && typeof v === 'string' && /\bcurrentcolor\b/i.test(v) && Object.hasOwn(CURRENT_COLOR_INK, t.id)
+            ? CURRENT_COLOR_INK[t.id]
+            : null;
+        if (!out.has(t.id) && [refOf(t.value), via].some((from) => from && out.has(from))) (out.add(t.id), (grew = true));
+      }
     }
-  }
+    return out;
+  };
+  const [linked, drawn] = [closure(false), closure(true)];
   const ends = (p: ContrastPair) => [p.fg, ...(typeof p.bg === 'string' ? [p.bg] : [p.bg.mix[0], p.bg.mix[2]])];
-  return pairs.filter((p) => ends(p).some((id) => affects.has(id)));
+  // One that only draws this colour's text (a secondary button's) counts where its fix is this colour's: an edge, which
+  // no shade of the text may reach (fixable: false), is the edge's own to fix.
+  return pairs.filter((p) => ends(p).some((id) => linked.has(id)) || (p.fixable !== false && ends(p).some((id) => drawn.has(id))));
 }

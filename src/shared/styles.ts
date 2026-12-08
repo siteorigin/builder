@@ -1679,6 +1679,21 @@ export function gridTemplateShares(value: unknown): number[] | null {
  * The Site styles a style menu lists: the property's token groups, leaving out what the menu hides (a group or a style)
  * and any shadow that resolves to none (the menu's own None covers it).
  */
+/** Whether a colour is, or follows, a secondary button colour that follows the text around it (button-styles' ids). */
+function followsButtonText(tokens: TokenDef[], id: string): boolean {
+  const byId = new Map(tokens.map((t) => [t.id, t]));
+  const seen = new Set<string>();
+  let button = false;
+  for (let cur: string | null = id; cur && !seen.has(cur);) {
+    seen.add(cur);
+    button ||= cur === 'color.button-secondary' || cur === 'color.button-secondary-edge';
+    const v: TokenValue | undefined = byId.get(cur)?.value;
+    if (v && typeof v === 'object' && 'token' in v) cur = String((v as { token: unknown }).token);
+    else return button && typeof v === 'string' && /\bcurrentcolor\b/i.test(v);
+  }
+  return false;
+}
+
 export function menuTokens(
   tokens: TokenDef[],
   group: StylePropDef['tokenGroup'],
@@ -1692,12 +1707,9 @@ export function menuTokens(
     // edge: never a gap, padding or margin to offer.
     if (t.id === 'space.button-secondary-edge') return false;
     if (t.group === 'container' && containerTokens && !containerTokens.includes(t.id)) return false;
-    // A colour that follows the text around it (a theme's secondary button, until it is coloured) has none of its own to
-    // follow: linked, it would draw whatever text it sat in. A saved link to one is still listed by its menu.
-    if (t.group === 'color') {
-      const v = followToken(tokens, t.id);
-      return !(typeof v === 'string' && /\bcurrentcolor\b/i.test(v));
-    }
+    // A secondary button's colour that follows the text around it (button-styles, until it is coloured), or one that
+    // follows it, has none of its own: linked, it would draw whatever text it sat in. A saved link is still listed.
+    if (t.group === 'color' && followsButtonText(tokens, t.id)) return false;
     if (t.group !== 'shadow') return true;
     const v = followToken(tokens, t.id);
     return !(typeof v === 'string' && v.trim().toLowerCase() === 'none');

@@ -61,6 +61,13 @@ describe.each(THEMES)('the %s theme', (themeId) => {
     const colors = (tokens: TokenDef[]) => menuTokens(tokens, 'color').map((t) => t.id);
     expect(colors(theme.tokens)).toContain('color.brand');
     expect(colors(theme.tokens)).not.toContain('color.button-secondary');
+    // One that follows it is hidden with it; a tint of the text of the site's own is its own to offer.
+    const extra: TokenDef[] = [
+      { id: 'color.custom-outline', label: 'Outline', group: 'color', value: { token: 'color.button-secondary' } },
+      { id: 'color.custom-wash', label: 'Wash', group: 'color', value: 'color-mix(in srgb, currentColor 12%, transparent)' }
+    ];
+    expect(colors([...theme.tokens, ...extra])).not.toContain('color.custom-outline');
+    expect(colors([...theme.tokens, ...extra])).toContain('color.custom-wash');
     expect(colors(theme.tokens)).not.toContain('color.button-secondary-edge');
     expect(colors(theme.tokens.map((t) => (t.id === 'color.button-secondary' ? { ...t, value: '#1f5a4c' } : t)))).toContain(
       'color.button-secondary'
@@ -87,10 +94,15 @@ describe.each(THEMES)('the %s theme', (themeId) => {
     const grey = evaluatePairs(theme.tokens, pairs, undefined, { 'color.text': '#5f5f5f' });
     expect(result(grey, 'text-background')).toMatchObject({ status: 'pass' });
     expect(result(grey, 'secondary-button-edge-background')).toMatchObject({ status: 'fail' });
-    // Primary text's own fix takes in the edges that follow it.
-    expect(pairsOf(pairs, 'color.text', theme.tokens).map((p) => p.id)).toEqual(
-      expect.arrayContaining(['secondary-button-edge-surface', 'secondary-button-hover-surface'])
-    );
+    // Primary text's own fix takes in the hover that follows it; the edge, which only a colour of its own can fix, is the edge's.
+    expect(pairsOf(pairs, 'color.text', theme.tokens).map((p) => p.id)).toContain('secondary-button-hover-surface');
+    expect(pairsOf(pairs, 'color.text', theme.tokens).map((p) => p.id)).not.toContain('secondary-button-edge-surface');
+    // Through a colour it follows, too.
+    const alias = [
+      ...theme.tokens.map((t) => (t.id === 'color.button-secondary' ? { ...t, value: { token: 'color.custom-ink' } } : t)),
+      { id: 'color.custom-ink', label: 'Ink', group: 'color' as const, value: 'currentColor' }
+    ];
+    expect(pairsOf(pairs, 'color.text', alias).map((p) => p.id)).toContain('secondary-button-hover-surface');
     expect(
       pairsOf(
         pairs,

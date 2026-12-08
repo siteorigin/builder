@@ -160,9 +160,14 @@ describe('the notes under a colour’s row', () => {
     expect(text(flags(m, 'color.text'))).toContain('Hard to read in 4 places. Worst: text on alternate sections, 2.89:1.');
     expect(text(flags(m, 'color.text'))).toContain('A darker shade of Primary text makes all of them readable.Darken Primary text#6d6d6d');
     expect(text(flags(m, 'color.surface-alt'))).toContain('Text on alternate sections is hard to read. The fix is on Primary text.');
-    // Untouched, the secondary button follows Primary text: its edges and hover count on its row, and its fix covers them.
-    const following = text(flags(model({ 'color.text': '#8d8d8d' }), 'color.text'));
-    expect(following).toContain('Hard to read or see in 10 places. Worst: secondary button edges on alternate sections, 1.65:1.');
+    // Untouched, the secondary button follows Primary text: its hover counts on Primary text's row, and its shade fixes
+    // it too. Its edges are held to their own 3:1, which no shade of the text is asked to reach: they are the edge's.
+    const untouched = model({ 'color.text': '#8d8d8d' });
+    expect(text(flags(untouched, 'color.text'))).toContain(
+      'Hard to read in 7 places. Worst: secondary button text on hover on alternate sections, 2.74:1.'
+    );
+    expect(text(flags(untouched, 'color.text'))).toContain('A darker shade of Primary text makes all of them readable.');
+    expect(text(flags(untouched, 'color.button-secondary-edge'))).toMatch(/Secondary button edges on alternate sections/);
   });
 
   it('makes "Show all" a disclosure while the details are closed, and only a jump once they are open', () => {
