@@ -43,15 +43,17 @@ import type { ControllerContext, Coordinators } from './context';
 import { VersionMatch } from './version-match';
 
 /**
- * Project health's missing-file entries, the same list while the state and the missing files are the same (both are
- * replaced whenever they change, never changed in place), so the editor's feed turns them into text once (#4291).
+ * Project health's missing-file entries, the same list while the state, the missing files and the theme packs loaded
+ * are the same (the first two are replaced whenever they change, never changed in place; what counts as a use of a
+ * font can change with the packs), so the editor's feed turns them into text once (#4291).
  * Weakly by session, so they go with the project. A hand-edited project may not follow the shapes they are worked out
  * from.
  */
-const missingShown = new WeakMap<ProjectSession, { state: ProjectState; missing: object; list: Diagnostic[] }>();
+const missingShown = new WeakMap<ProjectSession, { state: ProjectState; missing: object; packs: number; list: Diagnostic[] }>();
 function safeMissingDiagnostics(s: ProjectSession) {
   const shown = missingShown.get(s);
-  if (shown && shown.state === s.state && shown.missing === s.missingAssets) return shown.list;
+  const packs = packsGeneration();
+  if (shown && shown.state === s.state && shown.missing === s.missingAssets && shown.packs === packs) return shown.list;
   let list: Diagnostic[];
   try {
     // The uses the snapshot shows, worked out once per state.
@@ -59,7 +61,7 @@ function safeMissingDiagnostics(s: ProjectSession) {
   } catch {
     list = [];
   }
-  missingShown.set(s, { state: s.state, missing: s.missingAssets, list });
+  missingShown.set(s, { state: s.state, missing: s.missingAssets, packs, list });
   return list;
 }
 
