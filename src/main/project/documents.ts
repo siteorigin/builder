@@ -367,20 +367,25 @@ export async function foreignDocument(dir: string, read: DocReader = readDoc): P
       if (f.endsWith('.json') && isEntryId(f.slice(0, -5))) paths.push(entryDocPath(c, f.slice(0, -5)));
   }
   for (const d of await names(`${DOC_DIR}/sources`)) if (isSourceId(d)) paths.push(sourceDocPath(d));
-  // Each document is judged on its own, so they are read a few at a time. The folders on the way to them are checked
-  // once for the whole scan (FolderPass), each document's own file every time.
+  // Each document is judged on its own, so they are read a few at a time.
+  const scan = async (pass?: FolderPass) => {
+    const found = await inBatches(paths, async (rel) => {
+      try {
+        const v = (JSON.parse((await read(safeJoinLooking(dir, rel, pass).abs, rel)) ?? 'null') as { schemaVersion?: unknown } | null)
+          ?.schemaVersion;
+        return isOtherFormat(v) ? { path: rel, version: v } : null;
+      } catch {
+        // Unreadable or not a document: the normal read reports it.
+        return null;
+      }
+    });
+    return found.find((f) => f !== null) ?? null;
+  };
+  // The folders on the way to the documents are checked once for the whole scan, each document's own file every time,
+  // and the scan is made again with every path checked on its own if a folder it trusted changed meanwhile (FolderPass).
   const pass = new FolderPass();
-  const found = await inBatches(paths, async (rel) => {
-    try {
-      const v = (JSON.parse((await read(safeJoinLooking(dir, rel, pass).abs, rel)) ?? 'null') as { schemaVersion?: unknown } | null)
-        ?.schemaVersion;
-      return isOtherFormat(v) ? { path: rel, version: v } : null;
-    } catch {
-      // Unreadable or not a document: the normal read reports it.
-      return null;
-    }
-  });
-  return found.find((f) => f !== null) ?? null;
+  const found = await scan(pass);
+  return pass.stillOwn() ? found : scan();
 }
 
 /** A document of another format is refused, never read as this one. */
@@ -481,17 +486,37 @@ export function isCloudCopyName(name: string, id: unknown): boolean {
 
 /** The project's documents. A document of any other format stops the read: none is converted. */
 export async function readProject(dir: string, opts: ReadOptions = {}): Promise<ReadProject> {
-  const raw = new Map<string, string>();
-  const cloudCopies: CloudCopy[] = [];
-  return { state: await readStoredState(dir, opts, raw, cloudCopies), raw, cloudCopies };
+  const readWith = async (pass?: FolderPass): Promise<ReadProject> => {
+    const raw = new Map<string, string>();
+    const cloudCopies: CloudCopy[] = [];
+    return { state: await readStoredState(dir, opts, raw, cloudCopies, pass), raw, cloudCopies };
+  };
+  // The folders on the way to the documents are checked once for the whole read, each document's own file every time.
+  // Should a folder it trusted have changed by the end, whatever the read came to is dropped and it is made again with
+  // every path checked on its own (FolderPass).
+  const pass = new FolderPass();
+  let read: ReadProject | undefined;
+  let failure: { error: unknown } | undefined;
+  try {
+    read = await readWith(pass);
+  } catch (error) {
+    failure = { error };
+  }
+  if (!pass.stillOwn()) return readWith();
+  if (failure) throw failure.error;
+  return read!;
 }
 
-async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, string>, cloudCopies: CloudCopy[]): Promise<ProjectState> {
+async function readStoredState(
+  dir: string,
+  opts: ReadOptions,
+  raw: Map<string, string>,
+  cloudCopies: CloudCopy[],
+  pass?: FolderPass
+): Promise<ProjectState> {
   const only = opts.only;
   // Reading only given documents, every other document counts as absent, whatever the folder holds.
   const overlay: Map<string, string | null> = only ?? opts.overlay ?? new Map<string, string | null>();
-  // The folders on the way to the documents are checked once for this read (FolderPass), each document's own file every time.
-  const pass = new FolderPass();
   const text = async (rel: string): Promise<string | null> => {
     let t: string | null = null;
     if (overlay.has(rel)) t = overlay.get(rel)!;

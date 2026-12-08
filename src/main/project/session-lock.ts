@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
-import { eachAtMost, ensureDir, inBatches, safeJoin, syncDir, toJson } from './fsutil';
+import { eachAtMost, ensureDir, FolderPass, inBatches, safeJoinLooking, syncDir, toJson } from './fsutil';
 import { type DocReader, MANIFEST_FILE } from './documents';
 import { perf } from '../perf';
 import { lookAt, readTextAt, stampOf, statTrusted } from './stable-read';
@@ -122,14 +122,19 @@ export function scanReader(session: LockHost): DocReader {
 export async function stillScanned(session: LockHost): Promise<Map<string, string>> {
   const scanned = [...(session.scanned ?? [])];
   session.scanned = null;
-  // Through safeJoin, as reading it would be: a folder swapped for a link since is read, and refused, as before.
+  // Checked as reading it would be: a folder swapped for a link since is read, and refused, as before. The folders on
+  // the way are checked once for every file, each file's own stat taken by that check when it saw a file of its own
+  // there with no link on the way, and nothing is kept when a folder it trusted changed by the end (FolderPass).
+  const pass = new FolderPass();
   const now = await inBatches(scanned, ([rel]) => {
     try {
-      return lookAt(safeJoin(session.dir, rel));
+      const { abs, st } = safeJoinLooking(session.dir, rel, pass);
+      return st ?? (st === null ? ('missing' as const) : lookAt(abs));
     } catch {
       return 'failed' as const;
     }
   });
+  if (!pass.stillOwn()) return new Map();
   const out = new Map<string, string>();
   scanned.forEach(([rel, { text, stamp }], i) => {
     const st = now[i];
