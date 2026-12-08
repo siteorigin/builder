@@ -343,10 +343,10 @@ describe('literal colors and spacing', () => {
       'Banner: “Section” uses #1f5a4c for its background. Link it to the site style “Brand” (color.brand), so it follows Site styles.'
     );
     expect(byKey('root', 'style', 'own', 'base', 'gap')).toBe(
-      'Banner: “Section” uses 24px for its gap. Link it to the site style “Large” (space.lg), so it follows the site’s spacing.'
+      'Banner: “Section” uses 24px for its gap. Link it to one of the spacing styles, so it follows the site’s spacing.'
     );
     expect(byKey('root', 'style', 'own', 'tablet', 'gap')).toContain(
-      'uses 1.5rem for its gap on tablets. Link it to the site style “Large” (space.lg)'
+      'uses 1.5rem for its gap on tablets. Link it to one of the spacing styles'
     );
     expect(byKey('root', 'style', 'own', 'base', 'paddingBlock')).toContain(
       'uses 20px for its vertical padding. Link it to one of the spacing styles'
@@ -558,7 +558,7 @@ describe('hand-edited definitions', () => {
     expect(found.some((d) => d.code === 'NODE_SHARED')).toBe(true);
     // Only the variant's gap is a finding, named by the axis and option IDs since their labels are not text.
     expect(found.filter(isReusabilityWarning).map((d) => d.message)).toEqual([
-      'Odd: a container uses 24px for its gap in the “b” tone variant. Link it to the site style “Large” (space.lg), so it follows the site’s spacing.'
+      'Odd: a container uses 24px for its gap in the “b” tone variant. Link it to one of the spacing styles, so it follows the site’s spacing.'
     ]);
   });
 });
