@@ -89,6 +89,11 @@ describe('the named areas a grid item can take (#4599)', () => {
     expect(gridAreasAround(s.state, s.ref(cell), 'cq-narrow')).toContain('narrow');
     s.style(grid, 'containerType', 'inline-size');
     expect(gridAreasAround(s.state, s.ref(cell), 'cq-narrow')).not.toContain('narrow');
+    // Its areas for screen sizes are still offered.
+    expect(gridAreasAround(s.state, s.ref(cell), 'cq-narrow')).toEqual(expect.arrayContaining(['main', 'hero']));
+    // A grid that stops being a query container in that width reads the same container as its items again.
+    s.style(grid, 'containerType', 'normal', 'cq-narrow' as never);
+    expect(gridAreasAround(s.state, s.ref(cell), 'cq-narrow')).toContain('narrow');
   });
 
   it('reads the grid through a repeat and a slot, as the site renders it', () => {

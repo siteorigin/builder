@@ -315,7 +315,8 @@ export function gridAreasAround(state: ProjectState, ref: ElementRef, scope: Sty
       // A container width's own rules win wherever that width holds, and the item's rule for it reads the same container,
       // unless the grid is a query container itself: then the item reads the grid's width, and the grid's own rules
       // a container further out, so neither tells the other's.
-      const own = range && styles[size]?.containerType !== 'inline-size';
+      const own =
+        range && (styleWinnerInRange(layers, size, range, 'containerType')?.value ?? styles[size]?.containerType) !== 'inline-size';
       const read = (prop: string) => (own ? styleWinnerInRange(layers, size, range, prop)?.value : undefined) ?? styles[size]?.[prop];
       if (read('layout') === 'grid') for (const name of gridAreaNames(read('gridTemplateAreas'))) names.add(name);
     }
