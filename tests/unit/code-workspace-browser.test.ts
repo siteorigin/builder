@@ -104,6 +104,8 @@ const BRIDGE = `
       return { ok: true };
     },
     readSource: async () => window.__source,
+    // The packages package.json declares (#4629).
+    packages: async () => ({ packages: (window.__packages || []).map((name) => ({ name, wanted: '1.0.0', section: 'dependencies', installed: '1.0.0', tool: false })), locked: null, registryAllowed: false, ownRegistry: false }),
     // TypeScript's code intelligence (#4628): each question recorded, held while window.__holdIntel says so (released
     // by window.__releaseIntel), answered by window.__intel, or with nothing to say.
     codeIntel: async (opening, query) => {
@@ -348,6 +350,76 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
       }
       return null;
     })()`)) as { x: number; y: number; top: number };
+
+  it('completes the site’s variables, the classes and the project’s paths in a component’s code (#4629)', async () => {
+    await open({
+      files: {
+        'src/lib/math.ts': { text: 'export const total = 1;\n', hash: 'h-math' },
+        'src/lib/site.css': { text: '.promo { color: red }\n', hash: 'h-site' },
+        'src/lib/Card.svelte': { text: '<div class="card"></div>\n<script>\n</script>\n<style>\n.card {}\n</style>\n', hash: 'h-card' }
+      }
+    });
+    await page.evaluate(`window.__packages = ['zod', '@scope/pkg']`);
+    await openFile('Card.svelte');
+    const list = page.locator('.cm-tooltip-autocomplete');
+    const options = () => list.locator('li[role="option"]');
+    const labels = async () => (await list.locator('.cm-completionLabel').allTextContents()) as string[];
+    const lines = async () => (await page.locator('.cm-line').allTextContents()).map((l) => l.replace(/\u200b/g, ''));
+    // The entry with exactly this name, picked with the pointer once the list has been on screen a moment.
+    const accept = async (name: string) => {
+      const entry = options().filter({
+        has: page.locator('.cm-completionLabel', { hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}$`) })
+      });
+      await entry.first().waitFor();
+      await page.waitForTimeout(150);
+      await entry.first().click();
+      await list.waitFor({ state: 'detached' });
+    };
+    const lineEnd = async (n: number) => {
+      await page.locator('.cm-line').nth(n).click();
+      await page.keyboard.press('End');
+    };
+
+    // In the style: the theme's tokens inside var(), with the value each comes to and where it is declared.
+    await lineEnd(4);
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.type(' gap: var(--so-sp');
+    await options().filter({ hasText: '--so-space-section' }).waitFor({ timeout: 15000 });
+    expect(await options().filter({ hasText: '--so-space-section' }).locator('.cm-completionDetail').textContent()).toBe('4rem');
+    expect(await list.locator('completion-section').allTextContents()).toContain('Theme token');
+    await accept('--so-space-section');
+    expect((await lines())[4]).toBe('.card { gap: var(--so-space-section}');
+
+    // In the script: #lib files, TypeScript named as the JavaScript it becomes, and the declared packages.
+    await lineEnd(1);
+    await page.keyboard.type("\nimport { total } from '");
+    await options().first().waitFor({ timeout: 15000 });
+    expect(await labels()).toEqual(expect.arrayContaining(['./math.js', '#lib/math.js', 'zod', '@scope/pkg']));
+    expect(await labels()).not.toContain('./Card.svelte');
+    await page.keyboard.type('#lib/m');
+    await accept('#lib/math.js');
+    expect((await lines())[2].trim()).toBe("import { total } from '#lib/math.js");
+    // Nothing for an address elsewhere.
+    await page.keyboard.press('End');
+    await page.keyboard.type("\nimport x from 'https://cdn.example.com/");
+    await page.waitForTimeout(300);
+    expect(await list.count()).toBe(0);
+
+    // In the markup: the component's own classes first, then the site's stylesheets'.
+    await lineEnd(0);
+    // Svelte closes the tag as `>` is typed; the caret goes back between the quotes.
+    await page.keyboard.type('<p class="">');
+    for (let i = 0; i < 2; i++) await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Control+Space');
+    await options().first().waitFor({ timeout: 15000 });
+    const got = await labels();
+    expect(got[0]).toBe('card');
+    expect(got).toContain('promo');
+    expect(await list.locator('completion-section').allTextContents()).toEqual(['This component', 'Site stylesheets']);
+    await page.keyboard.type('pr');
+    await accept('promo');
+    expect((await lines())[0]).toMatch(/^<div class="card"><\/div><p class="promo">/);
+  });
 
   it('completes, explains and checks the project’s TypeScript as it is typed, never waiting on it (#4628)', async () => {
     await open({

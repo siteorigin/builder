@@ -1426,6 +1426,7 @@ function ProjectFileEditor({
             language={language}
             checked={false}
             intel={!readOnly && codeIntelFile(path) ? intel : undefined}
+            completeFor={path}
             handle={editor}
           />
         ) : (

@@ -36,7 +36,7 @@ import {
   verificationSet,
   type VerificationService
 } from '@shared/site-verification';
-import { cssField, htmlField } from '../components/CodePaint';
+import { customCssField, htmlField } from '../components/CodePaint';
 import { ChoiceField, DraftInput, Field, goToCode, Segmented, SwitchRow, type DraftProblem } from '../components/ui';
 import type { SiteSettingsSection } from '@shared/api';
 import { revealSiteSection } from '../lib/site-settings';
@@ -197,7 +197,7 @@ function CodeField({
       >
         <DraftInput
           id={id}
-          code={{ line: at?.line, support: language === 'CSS' ? cssField : htmlField }}
+          code={{ line: at?.line, support: language === 'CSS' ? customCssField : htmlField }}
           multiline
           rows={rows}
           limit={limit}

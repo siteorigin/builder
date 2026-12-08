@@ -31,6 +31,7 @@ import {
   type CodeIntelSignature
 } from '@shared/code-intel';
 import { activeParameter, completionDetail } from '../lib/code-intel';
+import { swatchOption } from './project-completions';
 
 /** Asks the language service about the file the editor holds. */
 export type CodeIntelAsker = (question: CodeIntelQuestion) => Promise<CodeIntelReply>;
@@ -487,20 +488,46 @@ function caretInfo(ask: () => CodeIntelAsker | undefined): Extension {
 // --- The editor's part -----------------------------------------------------------------------------------------------
 
 /**
- * Completions, hover and signature help for a JavaScript or TypeScript file, asked through `ask` (read each time, so
- * the editor can bind it afresh without building the view again).
+ * Hover and signature help for a JavaScript or TypeScript file, asked through `ask` (read each time, so the editor can
+ * bind it afresh without building the view again). Its completions come with the editor's list (editorCompletions).
  */
 export function codeIntel(ask: () => CodeIntelAsker | undefined): Extension {
   const quiet = { on: false };
   return [
-    autocompletion({ override: [completionSource(ask)], defaultKeymap: false }),
-    // The list's own keys but Escape, which the editor's Escape handles in its order (dismissCompletion).
-    Prec.highest(keymap.of(completionKeymap.filter((binding) => binding.key !== 'Escape'))),
     // What the pointer shows, from the keyboard: signature help where the caret is (and F1, the type at the caret).
     keymap.of([{ key: 'Ctrl-Shift-Space', run: (view) => (view.dispatch({ effects: askSignature.of(null) }), true) }]),
     hover(ask, quiet),
     signatureHelp(ask),
     caretInfo(ask)
+  ];
+}
+
+/**
+ * The editor's completion list (the one CodeMirror allows): what the project offers where the caret is somewhere it
+ * completes (#4629), and TypeScript's answer anywhere else, when the editor asks TypeScript (`ask`).
+ */
+export function editorCompletions({
+  project,
+  ask
+}: {
+  project?: (ctx: CompletionContext) => CompletionResult | null | undefined;
+  ask?: () => CodeIntelAsker | undefined;
+}): Extension {
+  const typescript = ask ? completionSource(ask) : null;
+  return [
+    autocompletion({
+      override: [
+        async (ctx) => {
+          const own = project?.(ctx);
+          if (own !== undefined) return own;
+          return typescript ? typescript(ctx) : null;
+        }
+      ],
+      defaultKeymap: false,
+      addToOptions: [swatchOption]
+    }),
+    // The list's own keys but Escape, which the editor's Escape handles in its order (dismissCompletion).
+    Prec.highest(keymap.of(completionKeymap.filter((binding) => binding.key !== 'Escape')))
   ];
 }
 

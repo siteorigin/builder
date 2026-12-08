@@ -2139,6 +2139,8 @@ export interface CodeFieldSupport {
   paint: (input: RefObject<HTMLTextAreaElement | null>, text: string) => ReactNode;
   /** What Enter puts in place of the selection: text for from..to, and where the caret goes from `from`. */
   enter: (text: string, from: number, to: number) => { from: number; to: number; insert: string; caret: number };
+  /** A list of completions under the caret, drawn beside the frame (which clips what it holds) (#4629). */
+  complete?: (input: RefObject<HTMLTextAreaElement | null>) => ReactNode;
 }
 
 interface DraftInputProps {
@@ -3193,6 +3195,7 @@ function DraftField({
           {control}
         </CodeFrame>
         {note?.over && count}
+        {!readOnly && code.support?.complete?.(input)}
         {/* Said once as the text goes over the limit, by a paste or typing, without leaving the field: the count's
             changing sentence describes the field from then on. */}
         <span className="sr-only" role="status">
