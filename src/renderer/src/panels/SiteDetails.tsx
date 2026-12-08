@@ -21,7 +21,7 @@ import { useCropWarning, useFaviconWarning } from './SharingPreview';
 import { LanguageSuggestions, suggestionLabel } from './LanguageSuggestions';
 import { directionHint, LANGUAGE_SUGGESTIONS, languageCodeFor, namedLanguage } from './site-details';
 import { checkSiteUrl, publicUrl, siteMount } from '@shared/public-url';
-import { directionIn, isLanguageCode, languageKey, siteLanguage, siteLanguageProblem } from '@shared/languages';
+import { directionIn, isLanguageCode, siteLanguage, siteLanguageProblem } from '@shared/languages';
 import { inheritedSiteText, otherSiteLanguages, ownSiteTextFor, siteTextLanguage, SITE_TEXT_LIMITS } from '@shared/site-text';
 import { carrySiteName, siteDescriptionNote, siteNameNote, siteNameText } from '@shared/site-name';
 import { publisherDetailNotes, type BusinessDetail } from '@engine/business-details';
@@ -708,7 +708,7 @@ function LanguageField({ state, onChange }: { state: ProjectState; onChange: (la
   const current = saved as string;
   const options = LANGUAGE_SUGGESTIONS.map((l) => ({ value: l.code, label: suggestionLabel(l), status: l.code }));
   // A code saved in other capitals ("EN") is the listed language, not a second one.
-  let code = options.find((o) => languageKey(o.value) === languageKey(current))?.value;
+  let code = options.find((o) => o.value.toLowerCase() === current.toLowerCase())?.value;
   if (!code) {
     code = current;
     options.unshift({ value: code, label: namedLanguage(code) ?? code, status: code });

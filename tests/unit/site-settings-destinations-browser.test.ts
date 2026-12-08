@@ -264,6 +264,23 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     expect(await saved()).toEqual(['fr']);
   });
 
+  it('shows each saved code as itself, and one in other capitals as the listed language (#4943)', async () => {
+    await page.evaluate("window.open('language')");
+    await landed('site-language');
+    const chosen = () => page.locator('.ss-language-list [role="option"][aria-selected="true"]').textContent();
+    const open = async (language: string) => {
+      await patchSite({ language });
+      await page.locator('#site-language').click();
+    };
+    // Tagalog's old code and Filipino are listed apart.
+    await open('fil');
+    await expect.poll(chosen).toMatch(/fil$/);
+    await page.keyboard.press('Escape');
+    await open('EN');
+    await expect.poll(chosen).toMatch(/^English.*en$/);
+    expect(await page.locator('.ss-language-list [role="option"]', { hasText: /^English(en|EN)$/ }).count()).toBe(1);
+  });
+
   it('says why a language a translation has can’t be the site’s, and saves nothing (#4943)', async () => {
     const state = blank();
     const home = state.pages[state.site.pageOrder[0]];
@@ -292,6 +309,7 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await landed('site-language');
     const field = page.locator('input#site-language');
     expect(await field.inputValue()).toBe('not a language');
+    await expect.poll(() => page.locator('.site-settings-view .field-error').textContent()).toMatch(/built in English/);
     expect(await page.getByRole('button', { name: 'Choose from the list' }).count()).toBe(0);
     await patchSite({ language: 'fr' });
     await page.getByRole('button', { name: 'Choose from the list' }).click();
@@ -304,6 +322,7 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     const fold = page.locator('details', { has: page.locator('summary', { hasText: 'Multiple languages' }) });
     expect(await fold.getAttribute('open')).toBeNull();
     expect(await page.locator('#site-language-switcher').isVisible()).toBe(false);
+    expect(await page.locator('#site-language-selector').count()).toBe(1);
     expect(await page.locator('#site-language-selector').isVisible()).toBe(false);
     await page.evaluate("window.open('languageSwitcher')");
     await landed('site-language-switcher');
