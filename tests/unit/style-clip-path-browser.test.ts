@@ -168,6 +168,22 @@ describe.skipIf(!browserInstalled)('Clip shape editor (#4523)', { timeout: 60_00
     expect(await ends()).toEqual([]);
   });
 
+  it('saves CSS left in its field rather than dragging from the shape before it', async () => {
+    await open({ base: { clipPath: 'circle(40% at 50% 50%)' } });
+    await toggle().click();
+    await page.getByLabel('Clip shape CSS value', { exact: true }).fill('circle(25% at 30% 50%)');
+    // Taking hold of a handle leaves the field, which saves what was typed: the drag does not start from the old shape.
+    const box = (await pad().boundingBox())!;
+    const center = (await handle(/^Center/).boundingBox())!;
+    await page.mouse.move(center.x + center.width / 2, center.y + center.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.8, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(() => sets()).toEqual([['clipPath', 'circle(25% at 30% 50%)']]);
+    expect(await previews()).toEqual([]);
+    expect(await sample()).toBe('circle(25% at 30% 50%)');
+  });
+
   it('calls a drag off with Escape, saving nothing and taking its step off the canvas', async () => {
     await open({ base: { clipPath: 'ellipse(30% 20% at 50% 50%)' } });
     await toggle().click();

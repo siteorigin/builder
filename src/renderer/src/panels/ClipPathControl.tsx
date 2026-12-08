@@ -78,7 +78,9 @@ export function ClipPathControl({
   // What was sent and has not come back as the saved value yet, oldest first ('' for the rule removed): the next change
   // is made to the newest, so two made before the first save lands both hold.
   const savedKey = JSON.stringify(value ?? null);
-  const sent = useRef<Array<{ text: string }>>([]);
+  const sent = useRef<Array<{ text: string; landed?: boolean }>>([]);
+  /** Whether a save of this control's is still on its way, rather than saved and waiting only to be shown. */
+  const sending = () => sent.current.some((e) => !e.landed);
   const savedText = value === undefined ? '' : typeof value === 'string' ? value : null;
   const [pending, setPending] = useState<string | null>(null);
 
@@ -113,7 +115,7 @@ export function ClipPathControl({
     // An unreadable value is compared as it is written, so choosing to remove it still saves.
     const current = own === undefined ? null : typeof own === 'string' ? (canonicalClipPath(own) ?? own) : undefined;
     if (next === current) return;
-    const entry = { text: next ?? '' };
+    const entry: { text: string; landed?: boolean } = { text: next ?? '' };
     sent.current.push(entry);
     setPending(entry.text);
     const refused = () => {
@@ -126,6 +128,7 @@ export function ClipPathControl({
     };
     void Promise.resolve(onSet(next, expectedRevision)).then((r) => {
       if (r === null) return refused();
+      entry.landed = true;
       // Saved, though the value shown may not change (sent back to what it already was): retired here then.
       if (sent.current.includes(entry) && latest.current.savedText === entry.text) retire(entry.text);
     }, refused);
@@ -183,12 +186,14 @@ export function ClipPathControl({
   });
 
   const onHandleDown = (handle: string) => (e: React.PointerEvent<HTMLButtonElement>) => {
-    // Not while a save of this control's is on its way (a nudge, a preset): the drag starts from the project as saved,
-    // so its own save can be refused if another change lands first.
-    if (e.button !== 0 || gesture.current || sent.current.length || !shownShape || !pad.current) return;
+    if (e.button !== 0 || gesture.current || !shownShape || !pad.current) return;
     e.preventDefault();
     const el = e.currentTarget;
+    // Focus first: leaving the CSS field saves what was typed there. Then not while a save of this control's is on its
+    // way (that one, a nudge, a preset): the drag starts from the project as saved, so its own save can be refused if
+    // another change lands first.
     el.focus();
+    if (sending()) return;
     el.setPointerCapture(e.pointerId);
     const rect = pad.current.getBoundingClientRect();
     // Where the handle really is, which may be past the sample's edge where it is drawn: the drag moves it from there,
@@ -256,7 +261,7 @@ export function ClipPathControl({
     // Made only to the project as it was when the drag began (another window's change meanwhile refuses it). A refused
     // save takes the step the drag showed off the canvas, unless a newer drag or save of this control's shows its own.
     commit(css, g.revision, () => {
-      if (g.shown && !gesture.current && !sent.current.length) latest.current.onPreview?.(null);
+      if (g.shown && !gesture.current && !sending()) latest.current.onPreview?.(null);
     });
   };
   const onHandleLost = (e: React.PointerEvent<HTMLButtonElement>) => {
