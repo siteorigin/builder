@@ -1816,6 +1816,23 @@ describe('pointers (#4645)', () => {
     expect(shown(g).cursors).toEqual({});
   });
 
+  it('shows the host’s cursor chat remark and a collaborator’s, each taken off by itself when its clear never comes (#4646)', async () => {
+    const g = guest({ chatTypingMs: 120, chatLingerMs: 200 });
+    await inRoom(g);
+    g.socket().receive({ type: 'room:roster', participants: [me, tom()] });
+    const typing = { ...cursor, chat: { text: 'Look', typing: true } };
+    const sent = { ...cursor, chat: { text: 'Look here', typing: false } };
+    g.socket().receive({ type: 'cursor:changed', participant: { kind: 'host' }, cursor: typing });
+    g.socket().receive({ type: 'cursor:changed', participant: { kind: 'guest', guestId: 'g-2' }, cursor: sent });
+    await until(() => shown(g).hostCursor !== null && Object.keys(shown(g).cursors).length === 1, 'both remarks');
+    expect(shown(g)).toMatchObject({ hostCursor: typing, cursors: { 'g-2': sent } });
+    // The draft whose sender went quiet goes first, the sent remark after its own time; both pointers stay.
+    await until(() => !(shown(g).hostCursor as typeof typing).chat, 'the draft to go');
+    expect(shown(g).cursors).toEqual({ 'g-2': sent });
+    await until(() => !(shown(g).cursors['g-2'] as typeof sent).chat, 'the sent remark to go');
+    expect(shown(g)).toMatchObject({ hostCursor: cursor, cursors: { 'g-2': cursor } });
+  });
+
   it('takes a pointer off once it stands still for a while, when its collaborator goes, and when the host does', async () => {
     const g = guest({ cursorMs: 80 });
     await inRoom(g);

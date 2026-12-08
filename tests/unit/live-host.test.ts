@@ -2715,6 +2715,48 @@ describe('collaborators’ pointers in the editor (#4645)', () => {
     await until(() => Object.keys(last(h).cursors).length === 0, 'the pointer to go');
   });
 
+  it('shows a cursor chat remark with its pointer, and takes it off by itself when the clear never comes (#4646)', async () => {
+    const h = editor({ timings: { chatTypingMs: 150, chatLingerMs: 250 } });
+    const { socket } = await letIn(h);
+    const typing = { ...cursor, chat: { text: 'Bigger hea', typing: true } };
+    socket.receive(moved(typing));
+    await until(() => last(h).cursors.g1?.chat, 'the remark');
+    expect(last(h).cursors).toEqual({ g1: typing });
+    // Said again while it is typed: still shown past the first hearing's time.
+    await new Promise((r) => setTimeout(r, 100));
+    socket.receive(moved(typing));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(last(h).cursors.g1?.chat).toEqual({ text: 'Bigger hea', typing: true });
+    // Its sender went quiet (the sent remark lost on the way): the pointer stays, without the remark.
+    await until(() => last(h).cursors.g1 && !last(h).cursors.g1.chat, 'the remark to go');
+    expect(last(h).cursors).toEqual({ g1: cursor });
+    // A sent remark shows for its time from when it was first heard sent, however often it is said again.
+    const sent = { ...cursor, chat: { text: 'Bigger heading here?', typing: false } };
+    socket.receive(moved(sent));
+    const at = performance.now();
+    await new Promise((r) => setTimeout(r, 150));
+    socket.receive(moved(sent));
+    await until(() => last(h).cursors.g1 && !last(h).cursors.g1.chat, 'the sent remark to go');
+    expect(performance.now() - at).toBeLessThan(250 + 140);
+    expect(last(h).cursors).toEqual({ g1: cursor });
+    // A pointer sent without one takes it off at once.
+    socket.receive(moved(typing));
+    await until(() => last(h).cursors.g1?.chat, 'the next remark');
+    socket.receive(moved(cursor));
+    await until(() => last(h).cursors.g1 && !last(h).cursors.g1.chat, 'the cleared remark');
+  });
+
+  it('sends the host’s own cursor chat remark with its pointer (#4646)', async () => {
+    const h = editor();
+    const { socket, run } = await letIn(h);
+    socket.sent.length = 0;
+    const said = { ...cursor, chat: { text: 'Here?', typing: false } };
+    expect(h.manager.setCursor(run, said)).toBe(true);
+    // One the relay would refuse (a line break) is never sent.
+    expect(h.manager.setCursor(run, { ...cursor, chat: { text: 'two\nlines', typing: true } })).toBe(false);
+    expect(socket.sent.filter((f) => f.type === 'cursor:update')).toEqual([{ type: 'cursor:update', cursor: said }]);
+  });
+
   it('stops showing a pointer when its guest is made a viewer, removed, or its connection drops', async () => {
     const h = editor();
     const { socket, run } = await letIn(h);

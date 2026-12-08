@@ -14,6 +14,7 @@ import type {
 } from '@shared/api';
 import { NO_AI_ACCESS, readAiAccess, readAiTurnEvent, type LiveAiAccess, type LiveAiTurn } from '@shared/live/ai';
 import { LIVE_CLOSE_CODES } from '@shared/live/close-codes';
+import { CHAT_HOLD_TIMES, heldDue, heldNow, holdCursor, type HeldCursor } from '@shared/live/chat';
 import { Keepalive, KEEPALIVE_INTERVAL_MS, KEEPALIVE_PING, KEEPALIVE_PONG, KEEPALIVE_TIMEOUT_MS } from '@shared/live/keepalive';
 import { protocolErrorMessage } from '@shared/live/protocol-error';
 import {
@@ -34,7 +35,6 @@ import {
   NO_LIVE_HISTORY,
   type LiveHistoryState,
   utf8Length,
-  type Cursor,
   type Frame,
   type FrameOf,
   type GuestToRelay,
@@ -119,6 +119,9 @@ export interface LiveGuestTimings {
   activityMs: number;
   /** How long the host's or another collaborator's pointer stays shown once it stops moving (#4645). */
   cursorMs: number;
+  /** How long a cursor chat remark is shown since it was last heard being typed, and once sent (#4646). */
+  chatTypingMs: number;
+  chatLingerMs: number;
   /**
    * How long a change sent in parts (#3888) may take to arrive whole, from its first part: one that does not is given
    * up, and the project asked for again. A request answered in parts has its call's deadline instead.
@@ -140,6 +143,7 @@ export const LIVE_GUEST_TIMINGS: LiveGuestTimings = {
   busyRetryMs: 1_000,
   activityMs: 3_000,
   cursorMs: CURSOR_IDLE_MS,
+  ...CHAT_HOLD_TIMES,
   partsMs: 30_000,
   keepaliveMs: KEEPALIVE_INTERVAL_MS,
   silenceMs: KEEPALIVE_TIMEOUT_MS
@@ -258,9 +262,9 @@ interface Join {
   activity: Map<string, LiveActivity & { until: number }>;
   /**
    * Where the host's pointer is and each other collaborator's (#4645, the host's keyed HOST_CURSOR), until it has stood
-   * still for `cursorMs`: taken off by the activity timer too.
+   * still for `cursorMs`: taken off by the activity timer too, as its cursor chat remark is once its time is up (#4646).
    */
-  cursors: Map<string, { cursor: Cursor; until: number }>;
+  cursors: Map<string, HeldCursor>;
   activityTimer: ReturnType<typeof setTimeout> | null;
   /**
    * When the editor was last told where everyone is (performance.now()), and the telling a pointer's move waits for:
@@ -822,7 +826,8 @@ export class LiveGuestManager {
           frame.participant.kind === 'host' ? !join.hostConnected : key === join.guestId || from?.role !== 'collaborator' || !from.connected
         )
           return;
-        if (frame.cursor) join.cursors.set(key, { cursor: frame.cursor, until: performance.now() + this.timings.cursorMs });
+        // Its cursor chat remark (#4646) is held for its own time (holdCursor), so one whose clear was lost is not left showing.
+        if (frame.cursor) join.cursors.set(key, holdCursor(join.cursors.get(key), frame.cursor, performance.now(), this.timings));
         else if (!join.cursors.delete(key)) return;
         // A pointer leaving is shown at once; a move, with every other made meanwhile, once its turn comes.
         if (frame.cursor) this.publishCursors(join);
@@ -1733,7 +1738,7 @@ export class LiveGuestManager {
   private armActivity(join: Join): void {
     if (join.activityTimer) clearTimeout(join.activityTimer);
     join.activityTimer = null;
-    const due = Math.min(...[...join.activity.values(), ...join.cursors.values()].map((a) => a.until));
+    const due = Math.min(...[...join.activity.values()].map((a) => a.until), ...[...join.cursors.values()].map(heldDue));
     if (!Number.isFinite(due)) return;
     join.activityTimer = setTimeout(
       () => {
@@ -1741,8 +1746,15 @@ export class LiveGuestManager {
         if (join.ended) return;
         const now = performance.now();
         let changed = false;
-        for (const marks of [join.activity, join.cursors] as Array<Map<string, { until: number }>>)
-          for (const [id, a] of marks) if (a.until <= now) changed = marks.delete(id) || changed;
+        for (const [id, a] of join.activity) if (a.until <= now) changed = join.activity.delete(id) || changed;
+        // A pointer that stood still too long goes; one whose remark's time is up stays, without it (#4646).
+        for (const [id, held] of join.cursors) {
+          const left = heldNow(held, now);
+          if (left === held) continue;
+          if (left) join.cursors.set(id, left);
+          else join.cursors.delete(id);
+          changed = true;
+        }
         if (changed) this.publishPresence(join);
         this.armActivity(join);
       },

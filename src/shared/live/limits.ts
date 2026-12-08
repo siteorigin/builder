@@ -127,6 +127,12 @@ export const MAX_CURSOR_BYTES = 8 * 1024;
  */
 export const MAX_CURSOR_CHAT_CHARS = 160;
 export const CURSOR_CHAT_LINGER_MS = 5_000;
+/**
+ * A remark still being typed is said again every CURSOR_CHAT_REFRESH_MS, and a reader shows it for CURSOR_CHAT_TYPING_MS
+ * after it last heard it: one whose sender went quiet (a clear lost on the way) is never left showing as being typed.
+ */
+export const CURSOR_CHAT_REFRESH_MS = 2_000;
+export const CURSOR_CHAT_TYPING_MS = 6_000;
 /** A human-readable message carried by an error or a status, shown to a person. */
 export const MAX_MESSAGE_LENGTH = 500;
 
