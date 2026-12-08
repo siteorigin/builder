@@ -18,6 +18,7 @@ import { runsOnNode } from '@shared/deploy-target';
 import { websitePrint } from '../later-edits';
 import type { ProjectSession } from '../project/session';
 import { sanitizeContributorPictureInWorker } from '../project/assets';
+import { LOCK_UNCHECKED, UNSETTLED } from '../project/session-shared';
 import { considerUnattended, TrustFence, type ApprovalDeps, type DeployResult } from '../editorial/approval';
 import { createInvitation, grantPublicKey } from '@shared/editorial/bootstrap';
 import type { InvitationPayload } from '@shared/editorial/briefs';
@@ -736,14 +737,16 @@ export class EditorialService {
             // Held as an edit is, with the project's lock claimed throughout, and only while it is still open here.
             const held: { done?: { value: Awaited<ReturnType<typeof fn>> } | { refused: string } } = {};
             await s.whileOwner(async () => {
-              if (open()) held.done = { value: await fn() };
-              else
+              if (!open())
                 held.done = {
                   refused: host.aiBusy() ? 'The AI is making changes. Try again once it has finished.' : 'The project is no longer open.'
                 };
+              // An edit whose save stopped part way is still to land, where the project as read here does not show it.
+              else if (s.saveUnfinished) held.done = { refused: UNSETTLED };
+              else held.done = { value: await fn() };
             });
-            // Not run: the project is read-only here now, or this app no longer holds it.
-            return held.done ?? { refused: s.readOnly?.reason ?? 'This app no longer holds the project, so nothing was recorded.' };
+            // Not run: the project is read-only here now, or its lock could not be confirmed as this app's.
+            return held.done ?? { refused: s.readOnly?.reason ?? LOCK_UNCHECKED };
           },
           publishPage: async (pageId, title) => {
             if (!open()) return { ok: false, reason: 'The project is no longer open.' };
