@@ -3059,8 +3059,26 @@ const clampedSpan = (n: number) => `span max(1, min(${n}, var(${GRID_CAP_VAR}, 9
 
 /** A keyword every property takes, which a shorthand holds only alone. */
 const CSS_WIDE = /^(inherit|initial|unset|revert|revert-layer)$/i;
-/** One grid line as custom CSS can name it plainly: a line number, `span N`, `auto`, or a line's name. */
-const PLAIN_LINE = /^([-+]?[1-9]\d*|span \+?[1-9]\d*|auto|(?!(?:span|default)$)-?-?[a-z_][\w-]*)$/i;
+const LINE_INTEGER = /^[-+]?\d+$/;
+const LINE_NAME = /^(?:--|-?[a-z_])[\w-]*$/i;
+const NOT_A_NAME = /^(?:span|auto|default|inherit|initial|unset|revert|revert-layer)$/i;
+/**
+ * Whether `value` is one grid line as CSS reads it: `auto`, a name, a line number other than 0 with a name or not, or
+ * `span` with a positive number, a name or both, in any order.
+ */
+function isGridLine(value: string): boolean {
+  const words = value.split(/\s+/).filter(Boolean);
+  const name = (w: string) => LINE_NAME.test(w) && !NOT_A_NAME.test(w);
+  const integer = (w: string) => LINE_INTEGER.test(w) && Number(w) !== 0;
+  if (words.length === 1) return /^auto$/i.test(words[0]) || name(words[0]) || integer(words[0]);
+  const spans = words.filter((w) => /^span$/i.test(w)).length;
+  const rest = words.filter((w) => !/^span$/i.test(w));
+  if (spans > 1 || rest.length > 2 || !rest.length) return false;
+  const ints = rest.filter(integer);
+  const names = rest.filter(name);
+  if (ints.length + names.length !== rest.length || ints.length > 1 || names.length > 1) return false;
+  return spans ? ints.every((w) => Number(w) > 0) : ints.length === 1;
+}
 /**
  * A custom `grid-column` declaration as its two longhands: none for one the browser drops whole (a line 0, bare `span`,
  * a keyword beside another line), and null for one with a function in it, which this does not read. A keyword or a
@@ -3073,8 +3091,8 @@ function splitLines(decl: string): string[] | null {
     .map((s) => s.trim());
   if (parts.length === 1 && CSS_WIDE.test(parts[0])) return [`grid-column-start: ${parts[0]}`, `grid-column-end: ${parts[0]}`];
   if (parts.some((v) => v.includes('('))) return null;
-  if (parts.length > 2 || !parts.every((v) => !CSS_WIDE.test(v) && PLAIN_LINE.test(v))) return [];
-  const [start, end = /^(auto|span .*|[-+]?\d+)$/i.test(start) ? 'auto' : start] = parts;
+  if (parts.length > 2 || !parts.every(isGridLine)) return [];
+  const [start, end = LINE_NAME.test(start) && !NOT_A_NAME.test(start) ? start : 'auto'] = parts;
   return [`grid-column-start: ${start}`, `grid-column-end: ${end}`];
 }
 

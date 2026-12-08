@@ -66,6 +66,10 @@ describe('the Match site grid preset', () => {
     expect(fold([{ base: { customCss: 'grid-column: span / +5' } }, { base: { columnStart: '3' } }]).desktop?.customCss).not.toBe(
       'grid-column-end: +5'
     );
+    for (const start of ['2 foo', 'foo 2', 'span foo', 'span 2 foo', '01', '--7', '-1', 'foo', 'auto'])
+      expect(fold([{ base: { customCss: `grid-column: ${start} / -1` } }, { base: { columnStart: '2' } }]).desktop?.customCss, start).toBe(
+        'grid-column-end: -1'
+      );
     // Nothing of one the browser drops, so the stronger start stays held to the grid.
     expect(fold([{ base: { customCss: 'grid-column: span' } }, { base: { columnStart: '8' } }]).desktop).toEqual({ columnStart: '8' });
     // A keyword alone sets both lines: the end is kept, the start is the stronger one's.
