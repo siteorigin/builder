@@ -79,6 +79,9 @@ export function reloadMissingPage() {
   if (!asked || asked.path !== location.pathname || (status !== 404 && status !== 500) || !(asked.tries < MISSING_RELOADS)) return false;
   // The page is there, with a code component that threw while it rendered (#1526): loading it again shows the same.
   if (document.querySelector(`[${RENDER_ERROR_ATTR}]`) && !document.querySelector('.so-not-found')) return false;
+  // The page is broken by a build error (#4509): loading it again shows the same until the build mends, which the
+  // editor watches for and loads it again at most a few times a minute, once the page has said it is ready.
+  if (document.querySelector('vite-error-overlay') || window.__siteoriginBuildError) return false;
   try {
     sessionStorage.setItem(ASKED_KEY, JSON.stringify({ path: asked.path, tries: asked.tries + 1 }));
   } catch {

@@ -96,7 +96,14 @@ export function checkOverlay() {
  */
 export function overlayAtReady() {
   const el = unreported();
-  return el ? overlayError(el) : null;
+  if (el) return overlayError(el);
+  // The head script told of an overlay before the bridge ran (VITE_OVERLAY_WATCH_JS) that an update has cleared since:
+  // the error stands until an update of its file mends it, or the page loaded again shows it gone.
+  const early = window.__siteoriginBuildError;
+  if (reported || document.querySelector(OVERLAY_TAG) || !early || typeof early.message !== 'string') return null;
+  broken = true;
+  brokenFile = typeof early.file === 'string' ? early.file : '';
+  return { message: early.message, file: brokenFile, stack: typeof early.stack === 'string' ? early.stack : '' };
 }
 
 /**
@@ -125,9 +132,12 @@ export function updateApplied(payload) {
   brokenFile = '';
   reported = null;
   send('overlayCleared', {});
-  // A placement's note the editor was not shown while the build error stood is said again now (reporting.js).
-  renderErrorsSent.clear();
-  queueRenderErrors();
+  // A placement's note the editor was not shown while the build error stood is said again now (reporting.js). An
+  // isolated component preview said its notes with its `ready`, which the editor did show.
+  if (!window.__siteoriginPreview) {
+    renderErrorsSent.clear();
+    queueRenderErrors();
+  }
 }
 
 /** Whether the page still has a build error no update has mended (see updateApplied). */

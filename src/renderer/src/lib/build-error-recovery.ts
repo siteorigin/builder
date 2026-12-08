@@ -118,6 +118,11 @@ export function createBuildErrorRecovery(hooks: RecoveryHooks, clock: RecoveryCl
         );
     });
     if (asked !== run || state !== 'polling') return;
+    // An answer that came past the two minutes pauses as one asked then would have: no load after the pause is due.
+    if (clock.now() - since >= RECOVERY_PAUSE_AFTER_MS) {
+      state = 'paused';
+      return;
+    }
     const wait = delay;
     delay = Math.min(delay * 2, RECOVERY_MAX_MS);
     if (!served) return schedule(wait);

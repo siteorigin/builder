@@ -24,8 +24,11 @@ export const HIDE_FRAME_SCROLLBAR_JS = `if (${EDITOR_FRAME_NAME}.test(window.nam
  * bridge runs, or on a page whose bridge never loads (a browser-only module that failed to compile stops the site's
  * layout mounting, which is what loads the bridge), is told to the editor as the page's build error, as the bridge
  * would tell it (`runtimeError`, protocol 1, see src/shared/bridge.ts). The canvas then names it and recovers from it.
- * Once the bridge has started it says this itself, and the script stops watching. Only in the editor's frames, never on
- * the website, and only for the overlay itself: it reads the message, plugin, file and stack Vite put in its shadow root.
+ * Once the bridge has started it says this itself, and the script stops watching; what it told is left for the bridge
+ * (`__siteoriginBuildError`), which tells it again with the page's `ready` even if an update has cleared the overlay
+ * meanwhile. Only in the editor's frames, never on the website, and only for the overlay itself: it reads the message,
+ * plugin, file and stack Vite put in its shadow root. On the editor's preview pages it is in the layout's head, and the
+ * preview's server hook adds it to SvelteKit's own error page, which has no layout (generateServerHook).
  */
 export const VITE_OVERLAY_WATCH_JS =
   `if (${EDITOR_FRAME_NAME}.test(window.name) && window.parent !== window) (() => {` +
@@ -39,10 +42,11 @@ export const VITE_OVERLAY_WATCH_JS =
   `told = el;` +
   `const t = (s) => ((el.shadowRoot.querySelector(s) || {}).textContent || "").trim();` +
   `const plugin = t(".plugin"), body = t(".message-body");` +
-  `window.parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: "early.0", revision: 0, type: "runtimeError", payload: {` +
+  `const payload = {` +
   `message: (plugin && body ? plugin + " " + body : body || plugin || "Build error").slice(0, 2000),` +
-  `file: t(".file").replace(/:\\d+(?::\\d+)?$/, "").slice(0, 500), stack: t(".stack").slice(0, 4000), build: true,` +
-  `address: (location.pathname + location.search + location.hash).slice(0, 2000) } }, "*");` +
+  `file: t(".file").replace(/:\\d+(?::\\d+)?$/, "").slice(0, 500), stack: t(".stack").slice(0, 4000), build: true };` +
+  `window.__siteoriginBuildError = payload;` +
+  `window.parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: "early.0", revision: 0, type: "runtimeError", payload }, "*");` +
   `};` +
   `watch.observe(document.documentElement, { childList: true });` +
   `})();`;

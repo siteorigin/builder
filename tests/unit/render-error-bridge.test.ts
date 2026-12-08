@@ -114,6 +114,26 @@ describe.skipIf(!browserInstalled)('a code component that threw while the page r
     await o.page.close();
   });
 
+  it('leaves a page the editor asked for that a build error broke to the editor, telling the error with its ready (#4509)', async () => {
+    // The page's head script saw Vite's overlay before the bridge ran, and an update has cleared the overlay since.
+    const early = { message: '[plugin:vite-plugin-svelte] Unexpected token', file: '/site/src/routes/+layout.svelte', stack: 'at compile' };
+    const o = await open(
+      '/missing',
+      [
+        { status: 500, body: '<!doctype html><title>Error 500</title><script type="module" src="/bridge.js"></script>' },
+        { status: 200, body: FRESH }
+      ],
+      `window.__siteoriginBuildError = ${JSON.stringify({ ...early, build: true })};`
+    );
+    await expect
+      .poll(async () => (await o.messages()).filter((m) => m.type === 'ready').map((m) => m.payload.title), { timeout: 10000 })
+      .toEqual(['Error 500']);
+    expect((await o.messages()).find((m) => m.type === 'ready')!.payload.buildError).toEqual(early);
+    await o.page.waitForTimeout(600);
+    expect(o.loads()).toBe(1);
+    await o.page.close();
+  });
+
   it('reports a note that appears later once per file and message, and every note again for another page', async () => {
     const o = await open('/frame', [{ status: 500, body: BROKEN }]);
     await expect.poll(async () => (await o.errors()).length, { timeout: 10000 }).toBe(1);

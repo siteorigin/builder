@@ -6,11 +6,15 @@
  * overlay left: closing it by hand, or an update of another file (which clears Vite's overlay too), mends nothing, and
  * a change shown meanwhile says the build error still stands.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { generateProject } from '@generator/index';
+import { generateServerHook, SERVER_HOOK_FILE, SITE_HANDLE, SITE_HANDLE_FILE } from '@generator/site-handle';
 import { PROTOCOL } from '@shared/bridge';
 import { VITE_OVERLAY_WATCH_JS } from '@shared/preview-frame';
 import { bridge as bridgeSource } from './bridge-script';
@@ -61,6 +65,31 @@ const PAGE = (before = '', bridged = true, head = '') =>
 const HERO = '/Users/me/Site/.siteorigin/cache/dev/src/lib/siteorigin/custom/Hero.svelte';
 const DRAW_HERO = `<script>window.__drawOverlay({ plugin: 'vite-plugin-svelte', message: 'Unexpected token', file: '${HERO}:4:2', stack: 'at compile' })</script>`;
 const BROKEN_AT_LOAD = PAGE(DRAW_HERO);
+
+/** SvelteKit's own error page in development (kit's static_error_page), for when the site's layout cannot load. */
+const STATIC_ERROR_PAGE =
+  '<!doctype html><html lang="en"><head><meta charset="utf-8" /><title>Internal Error</title><script type="module" src="/@vite/client"></script></head><body><h1>500</h1><p>Internal Error</p></body></html>';
+/** What the editor's preview answers for a request whose page SvelteKit answered as given: its generated server hook run. */
+async function throughPreviewHook(body: string, status: number, type = 'text/html; charset=utf-8') {
+  const dir = mkdtempSync(join(tmpdir(), 'so-overlay-hook-'));
+  try {
+    writeFileSync(join(dir, 'package.json'), '{ "type": "module" }');
+    mkdirSync(join(dir, 'src/lib/siteorigin/runtime'), { recursive: true });
+    writeFileSync(
+      join(dir, `src/lib/siteorigin/runtime/${SITE_HANDLE_FILE}`),
+      `export const ${SITE_HANDLE} = ({ event, resolve }) => resolve(event);`
+    );
+    writeFileSync(join(dir, SERVER_HOOK_FILE), generateServerHook(true));
+    const { handle } = await import(pathToFileURL(join(dir, SERVER_HOOK_FILE)).href);
+    const answer: Response = await handle({
+      event: {},
+      resolve: () => new Response(body, { status, headers: { 'content-type': type, 'content-length': String(body.length) } })
+    });
+    return { status: answer.status, body: await answer.text(), length: answer.headers.get('content-length') };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 let browser: Browser;
 type Message = { type: string; protocolVersion: unknown; navigationId: unknown; payload: Record<string, unknown> };
@@ -239,6 +268,18 @@ describe.skipIf(!browserInstalled)('Vite’s error overlay on the page (#4509)',
     await o.page.close();
   });
 
+  it('in an isolated component preview, says no note again once the build error is mended: its ready said them', async () => {
+    const note = `<div data-so-render-error="Cannot read x" data-so-error-file="src/lib/siteorigin/custom/Card.svelte">Card couldn’t be shown</div>`;
+    const preview = `<script>window.__siteoriginPreview = { key: 'k', mounted: false }</script>`;
+    const o = await open(PAGE(note + DRAW_HERO, true, preview));
+    await o.frame().evaluate(`window.__update(['/src/lib/siteorigin/custom/Hero.svelte?t=1'])`);
+    await expect.poll(() => cleared(o), { timeout: 5000 }).toBe(1);
+    await settle(o);
+    await o.frame().evaluate(`new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+    expect((await errors(o)).filter((e) => e.message === 'Cannot read x')).toEqual([]);
+    await o.page.close();
+  });
+
   it('says nothing while an update of the file leaves the overlay it reported on the page', async () => {
     const o = await open(PAGE());
     await o.frame().evaluate(`window.__drawOverlay({ message: 'Still broken', file: '/src/d.svelte' })`);
@@ -273,13 +314,43 @@ describe.skipIf(!browserInstalled)('Vite’s error overlay on the page (#4509)',
           type: 'runtimeError',
           protocolVersion: PROTOCOL,
           navigationId: expect.stringMatching(/\S/),
-          payload: { message: '[plugin:vite-plugin-svelte] Unexpected token', file: HERO, stack: 'at compile', build: true, address: '/' }
+          payload: { message: '[plugin:vite-plugin-svelte] Unexpected token', file: HERO, stack: 'at compile', build: true }
         }
       ]);
     await o.frame().evaluate(`document.body.appendChild(document.createElement('div'))`);
     await o.frame().evaluate(`window.__drawOverlay({ message: 'Another', file: '/src/g.svelte' })`);
     await expect.poll(() => errors(o).then((e) => e.map((x) => x.message)), { timeout: 5000 }).toHaveLength(2);
     await o.page.close();
+  });
+
+  it('is put in SvelteKit’s own error page by the preview’s server hook, which tells an overlay Vite draws there', async () => {
+    const answer = await throughPreviewHook(STATIC_ERROR_PAGE, 500);
+    expect(answer.status).toBe(500);
+    expect(answer.length).toBeNull();
+    // Once, ahead of Vite's client, so it watches before any overlay can be drawn.
+    expect(answer.body).toBe(
+      STATIC_ERROR_PAGE.replace('<script type="module" src="/@vite/client">', `<script>${VITE_OVERLAY_WATCH_JS}</script>$&`)
+    );
+    const o = await open(answer.body, { ready: false });
+    await o
+      .frame()
+      .evaluate(`window.__drawOverlay({ plugin: 'vite:import-analysis', message: 'Failed to resolve import', file: '${HERO}' })`);
+    await expect
+      .poll(() => errors(o), { timeout: 5000 })
+      .toEqual([{ message: '[plugin:vite:import-analysis] Failed to resolve import', file: HERO, build: true }]);
+    await o.page.close();
+  });
+
+  it('is left as it was by the preview’s server hook on a page that has it, works, or is not a page', async () => {
+    const watched = STATIC_ERROR_PAGE.replace('</head>', `<script>${VITE_OVERLAY_WATCH_JS}</script></head>`);
+    expect((await throughPreviewHook(watched, 500)).body).toBe(watched);
+    expect((await throughPreviewHook(STATIC_ERROR_PAGE, 200)).body).toBe(STATIC_ERROR_PAGE);
+    const json = await throughPreviewHook(
+      '{"message":"<script type=\\"module\\" src=\\"/@vite/client\\"></script>"}',
+      500,
+      'application/json'
+    );
+    expect(json.body).not.toContain('__siteoriginBuildError');
   });
 
   it('leaves the telling to the bridge once it has started: each overlay is reported once', async () => {

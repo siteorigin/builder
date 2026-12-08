@@ -223,6 +223,19 @@ describe('recovering the canvas from a build error (#4509)', () => {
     expect(t.r.state).toBe('polling');
   });
 
+  it('loads nothing for an answer that comes past the two minutes, though it was asked before them, and pauses', async () => {
+    // Every question until the sixth goes unanswered (fifteen seconds each); the sixth, asked at 107 s, is answered
+    // that the page can be served fourteen seconds later, at 121 s.
+    const t: ReturnType<typeof setup> = setup((n) =>
+      n < 6 ? new Promise<boolean>(() => undefined) : new Promise<boolean>((res) => t.clock.setTimeout(() => res(true), 14_000))
+    );
+    t.r.start();
+    await t.advance(RECOVERY_PAUSE_AFTER_MS + 10_000);
+    expect(t.asks).toEqual([1000, 17_000, 34_000, 53_000, 76_000, 107_000]);
+    expect(t.reloads).toEqual([]);
+    expect(t.r.state).toBe('paused');
+  });
+
   it('does nothing on a nudge with no error standing', async () => {
     const t = setup(() => true);
     t.r.nudge();
