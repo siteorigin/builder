@@ -107,7 +107,7 @@ import { copiesWrong, MAX_DROPPED_FILES, type MissingAssetFiles, type WebCopyPla
 import { editSourceOf, sameEdit, type ImageEdit } from '@shared/image-edit';
 import { CONVERT_LABELS, convertTargets, isCopyMime, type ConvertMime } from '@shared/picture-formats';
 import { currentEdit, CropRotateDialog } from './CropRotateDialog';
-import { ConvertFormatDialog } from './ConvertFormatDialog';
+import { ConvertFormatDialog, convertPlan } from './ConvertFormatDialog';
 import { aiFeaturesOn } from '../lib/ai-features';
 import { rowStep } from '../lib/row-keys';
 import { contentMode } from '../lib/content-mode';
@@ -1065,6 +1065,9 @@ function useWebCopyPlan(a: AssetRecord | null, opening: string, originalMissing:
 /** Words as a field holds them, compared: line breaks as a textarea gives them, without the spaces around them. */
 const lineText = (t: string) => t.replace(/\r\n?/g, '\n').trim();
 
+/** The most images selected at once (#4636): Select all, Convert… and Remove each work on up to this many. */
+const BATCH_CAP = 100;
+
 /** `narrow`: the sidebar is drawn under 240px wide, so the header drops the image count. */
 export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const snap = useStore((s) => s.snapshot);
@@ -1086,6 +1089,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   // Images selected to put in a group or take out of one (#4223), by ID, in the order they were picked; null while a
   // click on an image opens its details.
   const [picking, setPicking] = useState<string[] | null>(null);
+  // Said in place of the count for a moment: why a click selected nothing more (#4636).
+  const [pickNote, setPickNote] = useState<string | null>(null);
   // What a toast's Add to a group runs: set on every render, so it acts on the panel as it is then.
   const selectImported = useRef<(ids: string[], opening: string) => void>(() => {});
   const [replacing, setReplacing] = useState(false);
@@ -1214,6 +1219,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   // Images whose files are not in the project folder: their uses stay, and the details offer to bring the files back.
   const missingAssets = snap?.missingAssets;
   const missingOf = useMemo(() => new Map((missingAssets ?? []).map((m) => [m.assetId, m])), [missingAssets]);
+  // Images whose original file is missing: nothing can be converted from them.
+  const noOriginal = useMemo(() => new Set((missingAssets ?? []).filter((m) => m.original).map((m) => m.assetId)), [missingAssets]);
   // Images and fonts are listed apart: a font is never shown, picked or replaced as a picture.
   const assets = useMemo(
     () =>
@@ -1315,6 +1322,22 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     if (convertingGone && !convertBusy) setConverting(null);
   }, [convertingGone, convertBusy]);
   useEffect(() => setConvertError(null), [converting]);
+  // Convert… for the images selected (#4636): the images as they were when it opened, and the project then. `batchRun`
+  // names the run going on: Stop, another project and the panel going away each start a new one, which the run going
+  // on reads before each image and after each answer, so it stops there and says nothing more.
+  const [batchConvert, setBatchConvert] = useState<{ assets: AssetRecord[]; opening: string } | null>(null);
+  const [batchProgress, setBatchProgress] = useState<{ at: number; total: number } | null>(null);
+  const batchRun = useRef(0);
+  // The run Stop was pressed in: it ends after the image on its way, and says what it converted.
+  const batchStop = useRef(0);
+  // Remove for the images selected, while its one change is on its way.
+  const [removingPicks, setRemovingPicks] = useState(false);
+  useEffect(() => {
+    batchRun.current++;
+    setBatchConvert(null);
+    setBatchProgress(null);
+  }, [snap?.workspaceKey]);
+  useEffect(() => () => void batchRun.current++, []);
   // A project closed or opened again meanwhile closes the dialog: its image is no longer this one.
   useEffect(() => {
     if (cropping && snap?.workspaceKey !== cropping.opening) setCropping(null);
@@ -1524,6 +1547,28 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const missingVideos = videos.filter((d) => missingOf.get(d.id)?.original).length;
   const missingAudio = recordings.filter((d) => missingOf.get(d.id)?.original).length;
   const removable = shown.filter((a) => !usage[a.id]);
+  // The images selected among those shown (#4636): what the count, Select all and every action work on. An image the
+  // results no longer show (another search, a filter it left) is no longer selected.
+  const shownSet = new Set(shown.map((a) => a.id));
+  const picks = picking && picking.filter((id) => shownSet.has(id));
+  const pickBusy = !!batchProgress || removingPicks;
+  const togglePick = (a: AssetRecord) => {
+    if (!picks || pickBusy) return;
+    if (picks.includes(a.id)) {
+      setPickNote(null);
+      return setPicking(picks.filter((id) => id !== a.id));
+    }
+    if (picks.length >= BATCH_CAP) return setPickNote(`Up to ${BATCH_CAP} images can be selected at a time.`);
+    setPickNote(null);
+    setPicking([...picks, a.id]);
+  };
+  /** Leave selecting (Cancel, Escape): focus goes back to the toggle that started it. */
+  const leavePicking = () => {
+    if (pickBusy) return;
+    setPicking(null);
+    setPickNote(null);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('.asset-select')?.focus());
+  };
   /** Search typed or cleared: where the grid is when one begins is kept for when it ends. */
   const search = (next: string) => {
     const view = replacing ? 'pick' : 'browse';
@@ -1927,6 +1972,77 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     }
   };
 
+  /**
+   * Convert the images selected (#4636) to `target`, one after another, each its own step that can be undone. Which
+   * images was settled as the dialog was confirmed: results that change meanwhile (a format filter the converted image
+   * no longer matches) change nothing here. Each image converted leaves the selection; the first one refused stops the
+   * run, keeping those already converted, and the rest stay selected. Stop, a project switch or the panel closing stops it
+   * after the image on its way, and says nothing about it.
+   */
+  const applyBatchConvert = async (at: { assets: AssetRecord[]; opening: string }, target: ConvertMime) => {
+    if (batchProgress) return;
+    // Only the images still selected as it is confirmed: one that has left the results meanwhile stays as it is.
+    const still = new Set(picks ?? []);
+    const { eligible } = convertPlan(
+      at.assets.filter((a) => still.has(a.id)),
+      target,
+      noOriginal
+    );
+    const run = ++batchRun.current;
+    const live = () => batchRun.current === run && getState().snapshot?.workspaceKey === at.opening;
+    let done = 0;
+    let lighter = 0;
+    let stopped: { name: string; message: string } | null = null;
+    setBatchProgress({ at: 1, total: eligible.length });
+    try {
+      for (const [i, a] of eligible.entries()) {
+        if (!live()) return;
+        setBatchProgress({ at: i + 1, total: eligible.length });
+        const r = await api.project
+          .convertImage(a.id, { target, expected: { file: a.file, hash: a.hash }, opening: at.opening })
+          .catch((e: Error) => ({ ok: false, message: e.message }) as Awaited<ReturnType<typeof api.project.convertImage>>);
+        if (getState().snapshot?.workspaceKey !== at.opening) return;
+        if (!r.ok) {
+          stopped = { name: nameOf(a), message: r.message ?? `${nameOf(a)} could not be converted.` };
+          break;
+        }
+        // Converted (or found in the format already): it leaves the selection, whatever the run does next.
+        setPicking((p) => p && p.filter((id) => id !== a.id));
+        if (r.entryId) {
+          done++;
+          if (r.before !== undefined && r.after !== undefined) lighter += r.before - r.after;
+        }
+        if (batchStop.current === run) break;
+      }
+      if (!live()) return;
+      const label = CONVERT_LABELS[target];
+      const saved =
+        done > 1 && lighter > 0
+          ? ` They’re ${formatBytes(lighter)} lighter in all.`
+          : done && lighter > 0
+            ? ` It’s ${formatBytes(lighter)} lighter.`
+            : '';
+      setBatchConvert(null);
+      if (stopped)
+        toast(
+          `${done ? `Converted ${plural(done, 'image', 'images')} to ${label}, then stopped` : 'Stopped'} at ${stopped.name}: ${stopped.message}`,
+          'error'
+        );
+      else if (done)
+        toast(
+          `Converted ${plural(done, 'image', 'images')} to ${label}, everywhere ${done === 1 ? 'it’s' : 'they’re'} used.${saved} Each can be undone in History.`,
+          'info'
+        );
+    } finally {
+      // Only the run that is still going hands the panel back; one stopped by a newer project leaves it as it is.
+      if (batchRun.current === run) setBatchProgress(null);
+    }
+  };
+  /** Stop converting the selection after the image on its way. */
+  const stopBatch = () => {
+    batchStop.current = batchRun.current;
+  };
+
   /** Put back an edited image's original from a file the author locates (#1932): true once it is back. */
   const locateSource = async (a: AssetRecord): Promise<boolean> => {
     const opening = getState().snapshot?.workspaceKey;
@@ -2067,6 +2183,26 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     }
   };
 
+  /**
+   * Remove the selected images that nothing uses (#4636), in one step that can be undone; `kept` selected images are in
+   * use and stay, which the toast says.
+   */
+  const removePicks = async (list: AssetRecord[], kept: number) => {
+    if (removingPicks || !list.length) return;
+    setRemovingPicks(true);
+    try {
+      const r = await commitOps(
+        list.map((a) => ({ type: 'asset.remove' as const, assetId: a.id })),
+        list.length === 1 ? `Remove ${nameOf(list[0])}` : `Remove ${list.length} images`
+      );
+      if (!r) return;
+      const keptWords = kept ? ` Kept ${plural(kept, 'selected image', 'selected images')} that ${kept === 1 ? 'is' : 'are'} in use.` : '';
+      toast(`Removed ${list.length === 1 ? nameOf(list[0]) : plural(list.length, 'image', 'images')}.${keptWords}`, 'info', undoAction(r));
+    } finally {
+      setRemovingPicks(false);
+    }
+  };
+
   /** Escape leaves the details (or the replace picker), unless it is reverting a field or clearing a search. */
   const onEscape = (fn: () => void) => (e: React.KeyboardEvent) => {
     const t = e.target as HTMLInputElement;
@@ -2131,6 +2267,17 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       return;
     const i = shown.findIndex((a) => a.id === at.dataset.asset);
     if (i < 0) return;
+    // Space on an image while browsing starts selecting, with that image selected (#4636); Enter still opens it.
+    // Held down, the repeats that follow are not presses: they would arm the button and take the image out again.
+    if (e.key === ' ' && e.repeat && !replacing && !sel) return e.preventDefault();
+    if (e.key === ' ' && !picking && !replacing && !sel && !snap.readOnly) {
+      e.preventDefault();
+      if (!e.repeat) {
+        setPickNote(null);
+        setPicking([shown[i].id]);
+      }
+      return;
+    }
     const cols = Math.min(gridApi.current?.columns() ?? 1, shown.length);
     // Left and Right follow the grid's reading direction: right to left, the next tile is drawn to the left (#4564).
     const step = rowStep(e.key, e.currentTarget);
@@ -2433,6 +2580,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               className="icon-btn asset-select"
               aria-pressed={!!picking}
               aria-label="Select images"
+              disabled={pickBusy}
               onClick={() => setPicking((p) => (p ? null : []))}
             >
               <ListChecks />
@@ -2498,7 +2646,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           ]}
         />
       )}
-      {!replacing && mode === 'unused' && removable.length > 0 && (
+      {!replacing && !picking && mode === 'unused' && removable.length > 0 && (
         <div className="asset-cleanup">
           <p>
             {unusedImagesNote(removable.length, {
@@ -3403,47 +3551,102 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     );
   } else {
     tools = browseTools;
-    if (picking) {
-      const shownIds = shown.map((a) => a.id);
-      const allShown = shownIds.length > 0 && shownIds.every((id) => picking.includes(id));
+    if (picks) {
+      const all = picks.length > 0 && picks.length === shown.length;
+      const some = picks.length > 0 && !all;
+      const tooMany = shown.length > BATCH_CAP;
+      const busy = !!batchProgress || removingPicks;
+      const records = picks.map((id) => assetsDoc?.[id]).filter((a): a is AssetRecord => !!a);
+      const removablePicks = records.filter((a) => !usage[a.id]);
+      const inUse = records.length - removablePicks.length;
+      const locked = contentMode(snap);
+      const overCap = picks.length > BATCH_CAP;
       // What is selected, and what can be done with it, stay in view below the images being selected.
       foot = (
         <div className="asset-choose-foot asset-group-foot">
-          <p className="asset-choose-sum" role="status">
-            {picking.length ? `${plural(picking.length, 'image', 'images')} selected.` : 'Click images to select them.'}
-          </p>
-          <div className="asset-choose-actions">
-            <button
-              className="btn btn-sm btn-ghost"
-              disabled={!shownIds.length}
-              onClick={() =>
-                setPicking((p) => (allShown ? (p ?? []).filter((id) => !shownIds.includes(id)) : [...new Set([...(p ?? []), ...shownIds])]))
+          <div className="asset-select-head">
+            <Tooltip
+              label={
+                tooMany
+                  ? `Select all works on up to ${BATCH_CAP} images. Search or filter to show fewer, or click them one by one.`
+                  : undefined
               }
             >
-              {allShown ? `Clear the ${shownIds.length} shown` : `Select the ${shownIds.length} shown`}
-            </button>
-            <button
-              className="btn btn-sm"
-              onClick={() => {
-                setPicking(null);
-                // Done goes with the foot: focus goes back to the toggle that started selecting.
-                requestAnimationFrame(() => document.querySelector<HTMLElement>('.asset-select')?.focus());
-              }}
+              <label className={`asset-select-all${tooMany || busy || !shown.length ? ' disabled' : ''}`}>
+                <input
+                  type="checkbox"
+                  ref={(el) => {
+                    if (el) el.indeterminate = some;
+                  }}
+                  checked={all}
+                  disabled={tooMany || busy || !shown.length}
+                  onChange={() => setPicking(all ? [] : shown.map((a) => a.id))}
+                />
+                Select all
+              </label>
+            </Tooltip>
+            <p className="asset-choose-sum" role="status">
+              {(picks.length >= BATCH_CAP && pickNote) || `${picks.length} of ${shown.length} selected`}
+            </p>
+          </div>
+          <div className="asset-choose-actions">
+            <Tooltip
+              label={
+                locked
+                  ? 'Content mode protects how pictures look: unlock design editing to convert them.'
+                  : overCap
+                    ? `Convert works on up to ${BATCH_CAP} images at a time.`
+                    : undefined
+              }
             >
-              Done
+              <button
+                className="btn btn-sm"
+                data-testid="asset-batch-convert"
+                disabled={!records.length || busy || locked || overCap}
+                onClick={() => setBatchConvert({ assets: records, opening: snap.workspaceKey })}
+              >
+                <FileType /> Convert…
+              </button>
+            </Tooltip>
+            <Tooltip
+              label={
+                records.length && !removablePicks.length
+                  ? records.length === 1
+                    ? 'This image is in use, so it can’t be removed.'
+                    : 'Every selected image is in use, so none can be removed.'
+                  : overCap
+                    ? `Remove works on up to ${BATCH_CAP} images at a time.`
+                    : undefined
+              }
+            >
+              <button
+                className="btn btn-sm btn-danger"
+                data-testid="asset-batch-remove"
+                disabled={!removablePicks.length || busy || overCap}
+                onClick={() => void removePicks(removablePicks, inUse)}
+              >
+                <Trash2 /> Remove
+              </button>
+            </Tooltip>
+            <button className="btn btn-sm" disabled={busy} onClick={leavePicking}>
+              Cancel
             </button>
           </div>
-          <GroupEditor key={group.key} ids={picking} groups={group.list} start={group.label} />
+          {inUse > 0 && removablePicks.length > 0 && (
+            <p className="asset-select-note">
+              {inUse === 1 ? '1 selected image is in use' : `${inUse} selected images are in use`}, so Remove keeps{' '}
+              {inUse === 1 ? 'it' : 'them'}.
+            </p>
+          )}
+          <GroupEditor key={group.key} ids={picks} groups={group.list} start={group.label} />
         </div>
       );
     }
     body = (
       <>
         {shown.length
-          ? picking
-            ? grid((a) => setPicking((p) => p && (p.includes(a.id) ? p.filter((id) => id !== a.id) : [...p, a.id])), 'Images to select', {
-                chosen: picking
-              })
+          ? picks
+            ? grid(togglePick, 'Images to select', { chosen: picks })
             : grid((a) => openDetails(a.id), 'Images', { drag: true })
           : noMatches}
         {!filtering && mode === 'all' && <p className="asset-drop-hint">You can also drop files anywhere on this panel.</p>}
@@ -3577,7 +3780,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           />
         </div>
       ) : (
-        <div className="asset-host" ref={hostRef} {...dropProps} onKeyDown={sel ? onEscape(replacing ? closeReplace : back) : undefined}>
+        <div
+          className="asset-host"
+          ref={hostRef}
+          {...dropProps}
+          onKeyDown={sel ? onEscape(replacing ? closeReplace : back) : picking && !replacing ? onEscape(leavePicking) : undefined}
+        >
           {adding && (
             <p className="asset-importing" role="status">
               <Spinner decorative /> Adding files…
@@ -3779,7 +3987,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           )}
           {converting && (
             <ConvertFormatDialog
-              asset={converting.asset}
+              assets={[converting.asset]}
               busy={convertBusy}
               error={convertError}
               onChoose={() => setConvertError(null)}
@@ -3788,6 +3996,20 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                 void applyConvert(converting, target);
               }}
               onClose={() => setConverting(null)}
+            />
+          )}
+          {batchConvert && (
+            <ConvertFormatDialog
+              batch
+              assets={batchConvert.assets}
+              unavailable={noOriginal}
+              busy={!!batchProgress}
+              progress={batchProgress}
+              error={null}
+              onChoose={() => {}}
+              onConvert={(target) => void applyBatchConvert(batchConvert, target)}
+              onStop={stopBatch}
+              onClose={() => setBatchConvert(null)}
             />
           )}
           {over && (assets.length > 0 || section !== 'images' || !!sel) && (

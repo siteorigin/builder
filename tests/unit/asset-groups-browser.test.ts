@@ -213,8 +213,8 @@ describe.skipIf(!browserInstalled)('The author’s groups of images in Assets an
     expect(await page.locator('[data-asset="img-garden"]').getAttribute('aria-pressed')).toBe('true');
     // A click selects rather than opens the image.
     expect(await page.locator('.asset-detail').count()).toBe(0);
-    await expect.poll(() => page.locator('.asset-group-foot .asset-choose-sum').textContent()).toBe('2 images selected.');
-    const name = page.locator('.asset-group-foot input');
+    await expect.poll(() => page.locator('.asset-group-foot .asset-choose-sum').textContent()).toBe('2 of 5 selected');
+    const name = page.locator('.asset-group-foot .asset-group-form input');
     await name.fill('Open day');
     await page.locator('.asset-group-foot').getByRole('button', { name: 'Add to new group' }).click();
     await expect.poll(async () => (await sent()).length).toBe(1);
@@ -237,7 +237,7 @@ describe.skipIf(!browserInstalled)('The author’s groups of images in Assets an
       { type: 'asset.update', assetId: 'img-hannah', groups: ['Team'] }
     ]);
     // Every image is still in the library.
-    await page.getByRole('button', { name: 'Done' }).focus();
+    await page.getByRole('button', { name: 'Cancel' }).focus();
     await page.keyboard.press('Enter');
     await expect.poll(tiles).toHaveLength(5);
     // Focus goes back to the toggle that started selecting.
