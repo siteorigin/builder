@@ -1,3 +1,4 @@
+import { isFrozenThrough } from '@engine/draft';
 import type { ProjectSnapshot } from './api';
 import type { ProjectState } from './types';
 
@@ -11,6 +12,9 @@ import type { ProjectState } from './types';
  * changed in place (the conflicts list), so each of its other fields is sent when its text differs from the text it had
  * when it was last sent: a list by its items (a diagnostic gone, a History step added), naming those it keeps, and a
  * record by its members. A preview starting or an AI request going busy sends those few fields and no project content.
+ * A field, item or member that `frozen` froze through and through, plain data all the way down, can never change, so
+ * its text is worked out once (#4291): a field that is the very value it was when it was last sent, frozen then, is that value unchanged, and a
+ * broadcast that moves only a status turns none of the rest into text again.
  *
  * The editor builds the new snapshot from the one it holds, keeping every object that did not change, so the documents
  * an edit did not touch keep their identity, and the state keeps its own when no document changed. It applies a patch
@@ -150,6 +154,51 @@ export function fieldText(v: unknown): string {
   });
 }
 
+/**
+ * Whether `o`, frozen through and through, is plain data all the way down: lists and plain objects holding only values,
+ * no getter, `toJSON`, date or other object whose text could change while it stays frozen. Frozen, an object's
+ * properties and prototype never change, so the answer is worked out once for each object.
+ */
+const plainKnown = new WeakMap<object, boolean>();
+function plainThrough(o: object): boolean {
+  const known = plainKnown.get(o);
+  if (known !== undefined) return known;
+  const proto: unknown = Object.getPrototypeOf(o);
+  let plain = isFrozenThrough(o) && (Array.isArray(o) ? proto === Array.prototype : proto === Object.prototype || proto === null);
+  // Not plain while it is looked through: a value that holds itself is never kept, as it has no text.
+  plainKnown.set(o, false);
+  if (plain) {
+    for (const k of Reflect.ownKeys(o)) {
+      const d = Object.getOwnPropertyDescriptor(o, k)!;
+      if (!('value' in d)) plain = false;
+      else if (typeof k === 'string') {
+        const v: unknown = d.value;
+        if (typeof v === 'function' || (typeof v === 'object' && v !== null && !plainThrough(v))) plain = false;
+      }
+      if (!plain) break;
+    }
+  }
+  plainKnown.set(o, plain);
+  return plain;
+}
+
+/** Whether nothing in `v` can ever change, nor its text: a primitive, or plain data `frozen` froze through and through. */
+function fixed(v: unknown): boolean {
+  if (typeof v === 'function') return false;
+  return typeof v !== 'object' || v === null || plainThrough(v);
+}
+
+/** The text of each object whose text can never change (`fixed`), worked out once. */
+const frozenTexts = new WeakMap<object, string>();
+
+/** `fieldText(v)`, kept for a value whose text can never change. */
+function textOf(v: unknown): string {
+  if (typeof v !== 'object' || v === null || !plainThrough(v)) return fieldText(v);
+  let text = frozenTexts.get(v);
+  if (text === undefined) frozenTexts.set(v, (text = fieldText(v)));
+  return text;
+}
+
 /** A field's text, with its items' texts when it is a list and its members' when it is a record (one level down). */
 interface Texts {
   text: string;
@@ -158,14 +207,21 @@ interface Texts {
 }
 function textsOf(v: unknown, members: boolean): Texts {
   if (Array.isArray(v)) {
-    const items = Array.from(v, (x: unknown) => fieldText(x));
+    const items = Array.from(v, (x: unknown) => textOf(x));
     return { text: `[${items.join(',')}]`, items };
   }
   if (members && isRecord(v)) {
     const m = new Map(Object.keys(v).map((k) => [k, textsOf(v[k], false)] as const));
     return { text: `{${[...m].map(([k, t]) => `${JSON.stringify(k)}:${t.text}`).join(',')}}`, members: m };
   }
-  return { text: fieldText(v) };
+  return { text: textOf(v) };
+}
+
+/** A field as it was last sent: its value, whether nothing in it could change then, and its texts. */
+interface SentField {
+  value: unknown;
+  fixed: boolean;
+  texts: Texts;
 }
 
 /** How `next` differs from the value `prev` describes, in part, or undefined when it is best sent whole. */
@@ -236,7 +292,7 @@ function applyPart(prev: unknown, patch: PartPatch): unknown {
  */
 export class ProjectFeed {
   private seq = 0;
-  private sent: { seq: number; snapshot: ProjectSnapshot; texts: Map<string, Texts> } | null = null;
+  private sent: { seq: number; snapshot: ProjectSnapshot; fields: Map<string, SentField> } | null = null;
 
   reset(): void {
     this.sent = null;
@@ -246,21 +302,31 @@ export class ProjectFeed {
     const seq = ++this.seq;
     const prev = this.sent;
     const record = snapshot as unknown as Record<string, unknown>;
-    const texts = new Map<string, Texts>();
-    for (const k of Object.keys(record)) if (!PATCHED.has(k)) texts.set(k, textsOf(record[k], true));
-    this.sent = { seq, snapshot, texts };
+    const sent = new Map<string, SentField>();
+    for (const k of Object.keys(record)) {
+      if (PATCHED.has(k)) continue;
+      const value = record[k];
+      const was = prev?.fields.get(k);
+      // A value nothing in which could change when it was last sent is, while it is that value, as it was then. One
+      // that could is worked out again, even once frozen since: it may have changed before it was.
+      if (was?.fixed && Object.is(was.value, value)) sent.set(k, was);
+      else sent.set(k, { value, fixed: fixed(value), texts: textsOf(value, true) });
+    }
+    this.sent = { seq, snapshot, fields: sent };
     if (!prev) return { seq, base: null, revision: snapshot.revision, snapshot };
     let fields: Record<string, unknown> | undefined;
     let parts: Record<string, PartPatch> | undefined;
-    for (const [k, t] of texts) {
-      const was = prev.texts.get(k);
-      if (was?.text === t.text) continue;
-      const p = was && was.text.length >= PART_MIN ? diffPart(was, t, record[k]) : undefined;
+    for (const [k, now] of sent) {
+      const was = prev.fields.get(k);
+      if (was === now) continue;
+      const t = now.texts;
+      if (was?.texts.text === t.text) continue;
+      const p = was && was.texts.text.length >= PART_MIN ? diffPart(was.texts, t, record[k]) : undefined;
       if (p) put((parts ??= {}), k, p);
       else put((fields ??= {}), k, record[k]);
     }
     let dropped: string[] | undefined;
-    for (const k of prev.texts.keys()) if (!texts.has(k)) (dropped ??= []).push(k);
+    for (const k of prev.fields.keys()) if (!sent.has(k)) (dropped ??= []).push(k);
     const state = diff(
       prev.snapshot.state as unknown as Record<string, unknown>,
       snapshot.state as unknown as Record<string, unknown>,

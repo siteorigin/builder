@@ -55,6 +55,7 @@ import { basePath, nodeRedirectAnswer, notFoundLanguageSections } from '@generat
 import { siteEntries } from '@shared/collections';
 import { liveRedirects } from '@shared/redirects';
 import { isDraftPage } from '@engine/published-state';
+import { frozen } from '@engine/draft';
 import { publishedState } from '@engine/published-state';
 import {
   changedParts,
@@ -705,6 +706,8 @@ export class ExportCoordinator {
 
   /** Each project's last performance report (#1488), with the change count of the snapshot it was built from. */
   private performanceReports = new WeakMap<ProjectSession, { report: PerformanceReport; epoch: number }>();
+  /** What `performanceStatus` last gave of each open project, and the report it gave it of; weakly, as the reports are. */
+  private performanceShown = new WeakMap<ProjectSession, { report: PerformanceReport; status: PerformanceStatus }>();
 
   // -------------------------------------------------------------------------
   // Export
@@ -3559,7 +3562,14 @@ export class ExportCoordinator {
     const s = this.context.session;
     const kept = s ? this.performanceReports.get(s) : undefined;
     if (!s || !kept) return null;
-    return { report: kept.report, stale: kept.epoch !== (this.context.changeEpochs.get(s) ?? 0) };
+    const stale = kept.epoch !== (this.context.changeEpochs.get(s) ?? 0);
+    const shown = this.performanceShown.get(s);
+    if (shown?.report === kept.report && shown.status.stale === stale) return shown.status;
+    // Frozen, and the same object until the report or whether it is out of date changes: the editor's feed turns it
+    // into text once, not on each snapshot (#4291).
+    const status = frozen({ report: kept.report, stale });
+    this.performanceShown.set(s, { report: kept.report, status });
+    return status;
   }
 
   /**

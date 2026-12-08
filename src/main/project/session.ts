@@ -3128,6 +3128,26 @@ export class ProjectSession extends EventEmitter {
   reclaimStorage(key: string): Promise<{ ok: boolean; message?: string; freed?: number }> {
     return undoHistory.reclaimStorage(this.host, key);
   }
+  /** What `shownHistory` last gave, and the History and AI run it gave it of. */
+  private historyShown: { history: HistoryFile; busy: boolean; info: ReturnType<ProjectSession['historyInfo']> } | null = null;
+
+  /**
+   * History as the editor is shown it (`historyInfo`), frozen, and the same object until History is replaced or an AI
+   * run starts or ends (History is never changed in place: each change installs a new one), so a snapshot that changed
+   * nothing of it never turns it into text again (#4291).
+   */
+  shownHistory(): ReturnType<ProjectSession['historyInfo']> {
+    const busy = !!this.activeRun;
+    const shown = this.historyShown;
+    if (shown && shown.history === this.history && shown.busy === busy) return shown.info;
+    const made = this.historyInfo();
+    // An AI run starting or ending changes Undo and Redo, never the steps: the same History keeps its frozen steps.
+    if (shown && shown.history === this.history) made.entries = shown.info.entries;
+    const info = frozen(made);
+    this.historyShown = { history: this.history, busy, info };
+    return info;
+  }
+
   historyInfo(): {
     droppedRuns?: { [x: string]: DroppedRun } | undefined;
     canUndo: boolean;

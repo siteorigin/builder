@@ -14,6 +14,7 @@ import type { ApplyResult, EditOperation } from '@shared/ops';
 import type { MissingAssetFiles } from '@shared/api';
 import { assetUsages as assetUsagesOf, captureClipboard, type Clipboard } from '@pipeline/apply';
 import { EngineError } from '@engine/tree';
+import { frozen } from '@engine/draft';
 import { packsGeneration } from '@catalogue/index';
 import type { FormRoutingGrant } from '@engine/form-routing';
 import type { FormRoutingGrants } from './form-routing-grants';
@@ -342,7 +343,8 @@ export function refreshAssetFiles(session: CommandsHost): Promise<boolean> {
       return false;
     }
     if (JSON.stringify(found) === JSON.stringify(session.missingAssets)) return false;
-    session.missingAssets = found;
+    // Frozen: never changed in place, and the editor's feed turns it into text once (#4291).
+    session.missingAssets = frozen(found);
     return true;
   })();
   session.assetLook = look;

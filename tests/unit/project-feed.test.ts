@@ -256,6 +256,128 @@ describe('project feed', () => {
     }
   });
 
+  it('turns a field frozen through and through into text once, and its frozen items once (#4291)', () => {
+    const p = pair();
+    const a = start();
+    // As the session's producers hand them over: History, the versions and the workspace state frozen whole, and each
+    // diagnostic frozen in a list made again for each snapshot.
+    const entry = (i: number) => ({
+      id: `h_${i}`,
+      label: `Step ${i}`,
+      source: 'user' as const,
+      time: 't',
+      revision: i,
+      applied: true,
+      runId: undefined
+    });
+    const history = frozen({
+      canUndo: true,
+      canRedo: false,
+      undoLabel: 'Step 40',
+      entries: Array.from({ length: 40 }, (_, i) => entry(i))
+    });
+    const versions = frozen({ list: [{ id: 'v_1', name: 'First', time: 't', auto: false, pages: 3, bytes: 10, missing: [] }], bytes: 10 });
+    const localState = frozen({ chatDrafts: { c_1: 'A long draft '.repeat(100) }, openPageId: 'pg_home' });
+    const found = Array.from({ length: 30 }, (_, i) =>
+      frozen({ severity: 'warning' as const, code: `CHECK_${i}`, message: `Problem ${i}`, owner: { kind: 'page' as const, id: 'pg_home' } })
+    );
+    const runtime = frozen({ state: 'ready' as const, url: 'http://localhost:5173/' });
+    const snap = (extra: Partial<ProjectSnapshot> = {}) =>
+      snapshotOf(a, { history, versions, localState, runtime, diagnostics: [...found], ...extra } as Partial<ProjectSnapshot>);
+    p.send(snap());
+    const unchanged = new Set<unknown>([history, versions, localState, ...history.entries, ...found, ...versions.list]);
+    const stringify = vi.spyOn(JSON, 'stringify');
+    try {
+      const busy = p.send(snap({ aiBusy: true, aiRunId: 'run_1' }));
+      // None of what is frozen, nor anything in it (its members' names included), was turned into text again: only
+      // what the broadcast changed was.
+      expect(stringify.mock.calls.map(([v]) => v)).toEqual([true, 'run_1']);
+      expect(busy.change).toEqual({
+        seq: busy.change.seq,
+        base: busy.change.base,
+        revision: 1,
+        fields: { aiBusy: true, aiRunId: 'run_1' }
+      });
+      expectExactly(busy.got, snap({ aiBusy: true, aiRunId: 'run_1' }));
+      // A diagnostic gone, and one new: only the new one is turned into text, and the list is sent by what changed.
+      const added = frozen({
+        severity: 'error' as const,
+        code: 'NEW',
+        message: 'New problem',
+        owner: { kind: 'page' as const, id: 'pg_home' }
+      });
+      stringify.mockClear();
+      const next = p.send(snap({ diagnostics: [...found.slice(1), added] }));
+      expect(stringify.mock.calls.filter(([v]) => unchanged.has(v))).toEqual([]);
+      expect(stringify.mock.calls.filter(([v]) => v === added)).toHaveLength(1);
+      expect(next.change).toMatchObject({ parts: { diagnostics: { add: [added] } } });
+      expectExactly(next.got, snap({ diagnostics: [...found.slice(1), added] }));
+    } finally {
+      stringify.mockRestore();
+    }
+  });
+
+  it('still tells a field changed in place when it was not frozen through when it was sent (#4291)', () => {
+    const p = pair();
+    const a = start();
+    const row = (definitionId: string) => ({
+      path: 'siteorigin/components/card.json',
+      reason: 'Changed outside the app',
+      kind: 'canonical' as const,
+      convert: { definitionId }
+    });
+    // Frozen at the top only: what it holds can still change.
+    const shallow = Object.freeze([row('card')]) as unknown as ProjectSnapshot['conflicts'];
+    p.send(snapshotOf(a, { conflicts: shallow }));
+    (shallow[0] as unknown as { convert: { definitionId: string } }).convert.definitionId = 'card_2';
+    const nested = p.send(snapshotOf(a, { conflicts: shallow }));
+    expect(nested.change).toMatchObject({ fields: { conflicts: [{ convert: { definitionId: 'card_2' } }] } });
+    expectExactly(nested.got, snapshotOf(a, { conflicts: shallow }));
+    // Changed in place, then frozen through before the next snapshot: it may have changed before it was frozen, so it is
+    // read again, not taken for the value it was when it was sent.
+    const conflicts: ProjectSnapshot['conflicts'] = [row('card')] as ProjectSnapshot['conflicts'];
+    p.send(snapshotOf(a, { conflicts }));
+    (conflicts[0] as unknown as { convert: { definitionId: string } }).convert.definitionId = 'card_3';
+    frozen(conflicts);
+    const late = p.send(snapshotOf(a, { conflicts }));
+    expect(late.change).toMatchObject({ fields: { conflicts: [{ convert: { definitionId: 'card_3' } }] } });
+    expectExactly(late.got, snapshotOf(a, { conflicts }));
+    // Frozen when it was sent: the very value again is sent as nothing, and a new value is still compared by its text.
+    const same = p.send(snapshotOf(a, { conflicts }));
+    expect(same.change).not.toHaveProperty('fields');
+    const other = frozen([row('card_4')]) as ProjectSnapshot['conflicts'];
+    const moved = p.send(snapshotOf(a, { conflicts: other }));
+    expect(moved.change).toMatchObject({ fields: { conflicts: [{ convert: { definitionId: 'card_4' } }] } });
+    expectExactly(moved.got, snapshotOf(a, { conflicts: other }));
+    // After a reset the editor holds nothing: the frozen value goes whole again.
+    p.feed.reset();
+    const whole = p.send(snapshotOf(a, { conflicts: other }));
+    expect(whole.change.base).toBeNull();
+    expectExactly(whole.got, snapshotOf(a, { conflicts: other }));
+    const after = p.send(snapshotOf(a, { conflicts: other, aiBusy: true }));
+    expect(after.change).toMatchObject({ base: whole.change.seq, fields: { aiBusy: true } });
+    expect(Object.keys((after.change as Extract<ProjectChange, { base: number }>).fields!)).toEqual(['aiBusy']);
+    // Each row frozen at the top only, in a list made again for each snapshot: a row is read again each time.
+    const shallowRow = Object.freeze(row('card_5'));
+    p.send(snapshotOf(a, { conflicts: [shallowRow] as ProjectSnapshot['conflicts'] }));
+    (shallowRow as unknown as { convert: { definitionId: string } }).convert.definitionId = 'card_6';
+    const row6 = p.send(snapshotOf(a, { conflicts: [shallowRow] as ProjectSnapshot['conflicts'] }));
+    expect(row6.change).toMatchObject({ fields: { conflicts: [{ convert: { definitionId: 'card_6' } }] } });
+    // Frozen through, but its text can still change: a getter, or a date, is read again each time.
+    let label = 'Before';
+    const getter = frozen(Object.defineProperty({ id: 'h_1' }, 'label', { get: () => label, enumerable: true }));
+    const history = { canUndo: false, canRedo: false, entries: [getter] } as unknown as ProjectSnapshot['history'];
+    p.send(snapshotOf(a, { conflicts, history }));
+    label = 'After';
+    const read = p.send(snapshotOf(a, { conflicts, history }));
+    expect(read.got!.history.entries[0].label).toBe('After');
+    const when = new Date(0);
+    const dated = frozen({ when }) as unknown as ProjectSnapshot['localState'];
+    p.send(snapshotOf(a, { conflicts, localState: dated }));
+    when.setTime(1000);
+    expect(p.send(snapshotOf(a, { conflicts, localState: dated })).change).toHaveProperty('fields.localState');
+  });
+
   it('sends a long list or record by what changed in it, keeping the rest in the editor', () => {
     const p = pair();
     const a = start();

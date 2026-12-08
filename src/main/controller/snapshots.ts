@@ -26,6 +26,7 @@ import {
   type LiveSnapshotSource
 } from '@shared/live/snapshot';
 import { guestEditProblem, reroutedForm } from '@engine/guest-edits';
+import { frozen } from '@engine/draft';
 import { narrower, type GuestRole } from '@shared/live/limits';
 import { NO_LIVE_HISTORY, type LiveHistoryOffer, type LiveHistoryState } from '@shared/live/messages';
 import type { LiveHistoryStep } from '@shared/live/capabilities';
@@ -41,14 +42,27 @@ import { todayDate } from '@shared/dates';
 import type { ControllerContext, Coordinators } from './context';
 import { VersionMatch } from './version-match';
 
-/** Project health's missing-file entries; a hand-edited project may not follow the shapes they are worked out from. */
+/**
+ * Project health's missing-file entries, the same list while the state, the missing files and the theme packs loaded
+ * are the same (the first two are replaced whenever they change, never changed in place; what counts as a use of a
+ * font can change with the packs), so the editor's feed turns them into text once (#4291).
+ * Weakly by session, so they go with the project. A hand-edited project may not follow the shapes they are worked out
+ * from.
+ */
+const missingShown = new WeakMap<ProjectSession, { state: ProjectState; missing: object; packs: number; list: Diagnostic[] }>();
 function safeMissingDiagnostics(s: ProjectSession) {
+  const shown = missingShown.get(s);
+  const packs = packsGeneration();
+  if (shown && shown.state === s.state && shown.missing === s.missingAssets && shown.packs === packs) return shown.list;
+  let list: Diagnostic[];
   try {
     // The uses the snapshot shows, worked out once per state.
-    return missingFileDiagnostics(s.state, s.missingAssets, () => s.assetUsages());
+    list = missingFileDiagnostics(s.state, s.missingAssets, () => s.assetUsages());
   } catch {
-    return [];
+    list = [];
   }
+  missingShown.set(s, { state: s.state, missing: s.missingAssets, packs, list });
+  return list;
 }
 
 /**
@@ -73,6 +87,12 @@ function safeUsages(s: ProjectSession): Record<string, number> {
     if (s.readOnly) return {};
     throw e;
   }
+}
+
+/** `list` with each of its items frozen through and through (the list itself is left as it is). */
+function frozenItems<T>(list: T[]): T[] {
+  for (const item of list) frozen(item);
+  return list;
 }
 
 /** No advice: what the editor is shown of a state's before any state of its opening has had its advice worked out. */
@@ -162,17 +182,18 @@ export class SnapshotFeed {
       dir: s.dir,
       state: s.state,
       revision: s.revision,
-      history: s.historyInfo(),
+      history: s.shownHistory(),
       versions: s.versionsInfo(),
       // The reminder to save a version (#4621) reads which versions the site matches: until that is known, it stands.
       unversioned: s.unversionedWork(matchingIds),
       // Missing image files are for the author, not the AI: it cannot bring them back, and its checks compare messages.
-      diagnostics: [...this.healthOf(s, feed), ...safeMissingDiagnostics(s), ...s.refusedSourceDiagnostics()],
+      // Each frozen, so the editor's feed turns one into text once, while the checks that found it keep it (#4291).
+      diagnostics: frozenItems([...this.healthOf(s, feed), ...safeMissingDiagnostics(s), ...s.refusedSourceDiagnostics()]),
       runtime: this.peers.lifecycle.runtimeStatus(),
       recoveryNotes: s.openNotes.length ? [...s.recoveryNotes, ...s.openNotes] : s.recoveryNotes,
       aiBusy: this.context.aiBusy(),
       aiRunId: this.context.aiRunId(),
-      assetUsage: safeUsages(s),
+      assetUsage: frozen(safeUsages(s)),
       missingAssets: s.missingAssets,
       // A file deleted outside the app is said so on its row from the start, not only once it is compared.
       conflicts: s.shownConflicts.map((c) => (!existsSync(join(s.dir, c.path)) ? { ...c, diskMissing: true } : c)),
@@ -180,11 +201,11 @@ export class SnapshotFeed {
       cloudCopies: s.cloudCopies,
       keptPageModules: s.keptPageModules,
       readOnly: s.readOnly,
-      themeUpdates: s.readOnly ? undefined : s.themeUpdates(),
+      themeUpdates: s.readOnly ? undefined : frozen(s.themeUpdates()),
       localState: this.peers.lifecycle.localState,
       workspaceKey: this.peers.lifecycle.workspaceKey ?? '',
       recentExports: this.peers.exports.recentExports,
-      ...(this.peers.exports.websiteBaseline ? { unexported: this.peers.exports.unexported(s) } : {}),
+      ...(this.peers.exports.websiteBaseline ? { unexported: frozen(this.peers.exports.unexported(s)) } : {}),
       // Another app may be publishing a project open read-only, so nothing is said of its live site.
       ...this.peers.exports.shownPublishStatus(s),
       sourceSyncStatus: shownSyncStatus(this.peers.sources.sourceSyncStatus),
