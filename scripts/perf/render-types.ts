@@ -1,0 +1,65 @@
+/**
+ * What the render benchmark's two sides share (render-bench.ts in Node, render-page.ts in Chromium): the scenarios, the
+ * panels each is counted in, one sample's counts, and what the page offers. Types and plain data only, so both type-checks
+ * can read it.
+ */
+import type { Conversation, ProjectSnapshot } from '../../src/shared/api';
+import type { ElementRef, ThemePack } from '../../src/shared/types';
+
+/** The scenarios, in the order they run. */
+export const RENDER_SCENARIOS = ['keystroke', 'save', 'hover', 'select', 'rects', 'stream'] as const;
+export type RenderScenario = (typeof RENDER_SCENARIOS)[number];
+
+/** What each scenario does, for the table and the JSON. */
+export const RENDER_LABELS: Record<RenderScenario, string> = {
+  keystroke: 'content keystroke',
+  save: 'content save (field left)',
+  hover: 'layer hover',
+  select: 'selection change',
+  rects: 'overlay rect update',
+  stream: 'AI streaming chunk'
+};
+
+/** The panels, each in a `<Profiler>` of its own, in the order the table lists them. */
+export const PANELS = ['layers', 'inspector', 'canvas', 'chat', 'toolbar', 'status'] as const;
+export type Panel = (typeof PANELS)[number];
+
+/** One panel's part of a sample: how many times its `<Profiler>` reported a render, and their time. */
+export interface PanelCounts {
+  renders: number;
+  ms: number;
+}
+
+/** One sample: the trigger and what it set off through the frame after it. */
+export interface RenderSample {
+  /** Why the trigger did not do its job (threw, or a panel that must answer it did not commit), or null. */
+  problem: string | null;
+  /** Commits of the root that reached any panel. */
+  commits: number;
+  /** Their render time, as React's profiler measures it (`actualDuration`). */
+  ms: number;
+  panels: Record<Panel, PanelCounts>;
+}
+
+/** What render-bench.ts hands the page to mount. */
+export interface RenderMount {
+  snapshot: ProjectSnapshot;
+  packs: ThemePack[];
+  pageId: string;
+  /** The page's headings the scenarios select, hover and type in, in turn. */
+  refs: ElementRef[];
+  /** The preview's origin: render-bench.ts serves the stand-in page there. */
+  preview: string;
+  conversation: Conversation;
+  runId: string;
+}
+
+/** What the page offers render-bench.ts, as `window.__perfRender`. */
+export interface RenderPage {
+  mount(input: RenderMount): Promise<void>;
+  setup(scenario: RenderScenario): Promise<void>;
+  sample(scenario: RenderScenario, index: number): Promise<RenderSample>;
+  /** The preload calls the panels made, by name, over the page's life. */
+  calls(): Record<string, number>;
+  unmount(): void;
+}
