@@ -127,3 +127,16 @@ export function searchThemeCatalogue<T extends Pick<ThemeCatalogueEntry, 'name' 
     return words.every((word) => fields.some((field) => field.includes(word)));
   });
 }
+
+/**
+ * One of the catalogue's pictures (a release's cover) as the main process hands it to the editor (#5062), which never
+ * fetches one itself:
+ * - `ready`: the picture, checked against the size and SHA-256 the index lists, with its MIME type;
+ * - `offline`: the catalogue's server could not be reached and no copy is kept;
+ * - `failed`: the picture is not one the catalogue offers now, or what came was not it, and why.
+ * Each reason is in words a person reads. A picker shows its own loading state until the answer comes.
+ */
+export type CatalogueImage =
+  | { state: 'ready'; type: string; bytes: Uint8Array }
+  | { state: 'offline'; reason: string }
+  | { state: 'failed'; reason: string };
