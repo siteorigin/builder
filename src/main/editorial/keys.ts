@@ -183,7 +183,7 @@ function retiredAfter(was: StoredGrant, next: StoredGrant, now: number): StoredG
   if (kept.length > MAX_RETIRED) {
     const free = new Date(Math.min(...kept.map(heldUntil))).toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
     throw new EditorialKeyError(
-      `Builder keeps what ${was.name ?? 'this writer'}’s last ${MAX_RETIRED} links may still send until ${free}. Give them a fresh link after that, or make a new link for them.`
+      `Builder is keeping what ${was.name ?? 'this writer'}’s last ${MAX_RETIRED} links may have sent. Give them a fresh link after ${free}, or make a new link for them now.`
     );
   }
   return kept.length ? kept : undefined;

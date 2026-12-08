@@ -431,7 +431,9 @@ describe('grants', () => {
     for (const n of [4, 5, 6, 7]) await store().putGrant(site, await grant(n));
     const generations = async () => (await kept()).retired!.map((r) => r.registration.header.grant.generation);
     expect(await generations()).toEqual([3, 4, 5, 6]);
-    await expect(store().putGrant(site, await grant(8))).rejects.toThrow('Give them a fresh link after that, or make a new link for them');
+    await expect(store().putGrant(site, await grant(8))).rejects.toThrow(
+      /Give them a fresh link after (\d+ \w+|\w+ \d+), or make a new link for them now\./
+    );
     expect((await kept()).registration.header.grant.generation).toBe(7);
     expect(await generations()).toEqual([3, 4, 5, 6]);
   });

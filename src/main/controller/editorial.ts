@@ -301,8 +301,10 @@ export class EditorialService {
     if (!running || this.running !== running) return;
     const was = this.statuses.get(said.grantId);
     if (was && was.generation > said.generation) return;
-    // A generation once claimed, revoked or ended is never unclaimed again: a slower answer from before says nothing.
-    if (was && was.generation === said.generation && was.state !== 'unclaimed' && said.state === 'unclaimed') return;
+    // A generation only moves on, from unclaimed to claimed to ended (revoked or expired): a slower answer from before
+    // says nothing.
+    const stage = (x: GrantStatus) => (x.state === 'unclaimed' ? 0 : x.state === 'claimed' ? 1 : 2);
+    if (was && was.generation === said.generation && stage(said) < stage(was)) return;
     this.statuses.set(said.grantId, said);
   }
 
@@ -447,17 +449,18 @@ export class EditorialService {
       !!x && x.generation === ref.generation && x.state === 'unclaimed' && x.expiresAt > Date.now();
     // As this run knows it too: another look may have seen it claimed after this one asked.
     const stands = () => open(said) && open(this.statuses.get(ref.grantId));
-    if (!stands()) {
-      // Never copied again, whatever a slower answer says: its secret goes now.
+    // Never copied again once it is not open, whatever a slower answer says: its secret goes.
+    const drop = () => {
       if (this.links.get(ref.grantId) === held) this.links.delete(ref.grantId);
-      throw gone();
-    }
+      return gone();
+    };
+    if (!stands()) throw drop();
     // And as kept now: the sync may have seen it claimed, or the owner revoked or reissued it, while the relay answered.
     const now = await this.grantFor(running, ref).catch(() => {
       throw gone();
     });
-    if (!usable(now.grant) || !stands() || this.running !== running || !this.host.stillOpen(s) || this.links.get(ref.grantId) !== held)
-      throw gone();
+    if (!stands()) throw drop();
+    if (!usable(now.grant) || this.running !== running || !this.host.stillOpen(s) || this.links.get(ref.grantId) !== held) throw gone();
     return held.url;
   }
 
