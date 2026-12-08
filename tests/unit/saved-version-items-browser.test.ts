@@ -227,7 +227,7 @@ describe.skipIf(!browserInstalled)('restoring one item from a saved version’s 
     expect(await section().getByRole('heading').textContent()).toBe('Restore one at a time');
     const text = await rows().evaluateAll((li) =>
       li.map((el) => {
-        const l = el as HTMLElement;
+        const l = el as unknown as { querySelector(selector: string): { textContent: string | null } | null };
         return [
           l.querySelector('.badge')?.textContent,
           l.querySelector('.version-item-title')?.textContent,
