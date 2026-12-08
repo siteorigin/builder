@@ -202,7 +202,7 @@ describe.skipIf(!browserInstalled)('the transition list', () => {
     const toggle = layer(1).getByTestId('style-easing-toggle');
     expect(await toggle.getAttribute('aria-label')).toBe('Shadow easing: Smooth');
     await toggle.click();
-    const field = page.getByLabel('Easing CSS value', { exact: true });
+    const field = page.getByLabel('Shadow easing CSS value', { exact: true });
     await field.fill('cubic-bezier(0.3, 1.5, 0.7, 1)');
     await field.press('Enter');
     await expect.poll(async () => (await last())?.transitions[1].easing).toBe('cubic-bezier(0.3, 1.5, 0.7, 1)');

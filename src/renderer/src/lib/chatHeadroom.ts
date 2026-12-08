@@ -33,9 +33,10 @@ export const LOCAL_OVERHEAD_TOKENS = { constrained: 4608, focused: 11_264, compa
  * properties and their guidance (#4526), and to 4202 with background layers in place of one picture and background clip
  * among the style properties (#4602, 5 measured over the 4120 before it), and to 4370 (4362 measured) with the
  * transform stack, its origins, perspective and back face (#4925), and to 4551 (4543 measured) with text decoration,
- * text shadow, wrapping and truncation (#4525).
+ * text shadow, wrapping and truncation (#4525), and to 4691 (4683 measured) with the transition list in place of the
+ * preset words (#5022).
  */
-export const SMALL_OVERHEAD_TOKENS = 4551;
+export const SMALL_OVERHEAD_TOKENS = 4691;
 /** The smallest reply worth asking for, as the assistant keeps it free (budget.ts MIN_OUTPUT_TOKENS). */
 const REPLY_TOKENS = 1024;
 
