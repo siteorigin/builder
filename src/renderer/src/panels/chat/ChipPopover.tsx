@@ -6,7 +6,19 @@ import { lineRange } from '@shared/chat-mentions';
 import { CHIP_SEARCH_FROM, filterChipRows } from '../../lib/chatMentions';
 import { isImeComposing } from '../../lib/ime';
 import { openMenus } from '../../components/ui';
-import { TokenSwatch } from './Mentions';
+import { resolveCssColor } from '../../lib/color';
+
+/** A colour token's swatch: the colour as the browser reads it, or a struck-through empty square when it can't. */
+export function TokenSwatch({ color }: { color: string }) {
+  const c = resolveCssColor(color);
+  return (
+    <span
+      className={`mention-swatch${c ? '' : ' none'}`}
+      aria-hidden="true"
+      style={c ? { background: `rgb(${Math.round(c.r)} ${Math.round(c.g)} ${Math.round(c.b)} / ${c.a})` } : undefined}
+    />
+  );
+}
 
 /**
  * The popover a chip in the AI chat composer opens when clicked, or with Alt+Down at it (#4544): a design token's lists

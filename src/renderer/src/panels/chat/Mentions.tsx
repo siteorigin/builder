@@ -26,9 +26,8 @@ import { api, setChatDraft } from '../../store';
 import { mentionSpans } from '@shared/chat-mentions';
 import { openMenus } from '../../components/ui';
 import { Tooltip } from '../../components/Tooltip';
-import { resolveCssColor } from '../../lib/color';
 import { sizeToFit } from './layout';
-import { CodePreview, codeChipSaid, type ChipAnchor, type CodeChipMention } from './ChipPopover';
+import { CodePreview, codeChipSaid, TokenSwatch, type ChipAnchor, type CodeChipMention } from './ChipPopover';
 
 /** How long the pointer rests on a code chip before its preview shows, as a tooltip waits. */
 const PEEK_DELAY = 300;
@@ -113,18 +112,6 @@ const MENTION_KIND_NAMES: Record<MentionOption['mention']['kind'], string> = {
   file: 'File',
   code: 'Code'
 };
-
-/** A colour token's swatch: the colour as the browser reads it, or a struck-through empty square when it can't. */
-export function TokenSwatch({ color }: { color: string }) {
-  const c = resolveCssColor(color);
-  return (
-    <span
-      className={`mention-swatch${c ? '' : ' none'}`}
-      aria-hidden="true"
-      style={c ? { background: `rgb(${Math.round(c.r)} ${Math.round(c.g)} ${Math.round(c.b)} / ${c.a})` } : undefined}
-    />
-  );
-}
 
 /** A sent message's words, with each item it names with `@` (#1999) shown as a chip of its name rather than its token. */
 export function MentionedText({ text }: { text: string }) {
