@@ -180,10 +180,12 @@ function PathReach({ reach, id }: { reach: ReturnType<typeof crawlerPathMatchesR
 /**
  * Custom's closed paths, one rule to a row: what it closes in words, its robots.txt pattern, and how many of the
  * website's pages it keeps crawlers off. A rule is added from a page or folder of the site, a piece of its addresses,
- * or robots.txt's own pattern, and shows what it would close before it is added. Each change saves the whole list,
- * checked against the policy it would leave, as a typed edit is (commitDraft): against the project as the panel showed
- * it, so a list changed meanwhile (a second click before the first landed, a collaborator, the AI) is held for the
- * author to look at rather than written over.
+ * or robots.txt's own pattern, and shows what it would close before it is added. Each change saves the whole list
+ * the panel shows, checked against the policy it would leave, and is guarded as a typed edit is (commitDraft): written
+ * only while the list still holds what the panel showed, so one changed elsewhere meanwhile is held for the author to
+ * look at rather than written over. One change at a time: Add and Remove wait while a save is on its way, until it is
+ * refused or the list shows it, so no change is ever built on a list another is replacing. While the AI works the
+ * change is refused, as every other control of the section is.
  */
 function ClosedPaths({
   paths,
@@ -207,9 +209,12 @@ function ClosedPaths({
   // The kind of rule chosen now, for a save that lands after the author has moved on.
   const modeRef = useRef(mode);
   modeRef.current = mode;
-  // The list the last save sends, until it lands or is refused: a second change made before then builds on it, never on
-  // the list the panel last showed, so two quick removals both stand.
-  const pending = useRef<readonly string[] | null>(null);
+  // The save on its way: the list it was made from, and once it is answered whether it was applied. Add and Remove
+  // wait until it is refused, or applied and the list shown has moved on from the one it was made from.
+  const [saving, setSaving] = useState<{ from: string; answered: boolean; applied: boolean } | null>(null);
+  const shownKey = paths.join('\n');
+  const busy = !!saving && !(saving.answered && (!saving.applied || saving.from !== shownKey));
+  const aiBusy = useStore((s) => !!s.snapshot?.aiBusy);
   useEffect(() => {
     const was = adding.current;
     if (was && was.patterns.every((p) => paths.includes(p))) {
@@ -226,28 +231,32 @@ function ClosedPaths({
   const builtKey = built?.ok ? built.value.join('\n') : '';
   const draftReach = useMemo(() => (builtKey ? crawlerPathMatchesRoutes(builtKey.split('\n'), routes) : null), [builtKey, routes]);
   const shown = problem ?? (built && !built.ok ? built.message : null);
-  const send = (change: (list: readonly string[]) => string[]): boolean => {
-    const list = change(pending.current ?? paths);
+  const send = (list: string[]): boolean => {
+    if (busy) return false;
     const patch = toPatch(list);
     if (!patch.ok) {
       setProblem(patch.message);
       return false;
     }
     setProblem(null);
-    const sent = commitDraft(shownSnapshot, () => onSave(patch.value));
-    pending.current = list;
-    void Promise.resolve(sent).finally(() => {
-      if (pending.current === list) pending.current = null;
-    });
+    // While the AI works a gesture is refused with the reason; held instead, a second one would replace the first.
+    const sent = aiBusy ? onSave(patch.value) : commitDraft(shownSnapshot, () => onSave(patch.value));
+    const from = shownKey;
+    const mine = { from, answered: false, applied: false };
+    setSaving(mine);
+    void Promise.resolve(sent).then(
+      (r) => setSaving((now) => (now === mine ? { ...mine, answered: true, applied: r !== null && r !== false } : now)),
+      () => setSaving((now) => (now === mine ? { ...mine, answered: true } : now))
+    );
     return true;
   };
   const add = () => {
+    if (busy) return;
     const rule = built ?? crawlerPathPatterns(mode, text);
     if (!rule.ok) return setProblem(rule.message);
-    const have = pending.current ?? paths;
-    const fresh = rule.value.filter((p) => !have.includes(p));
+    const fresh = rule.value.filter((p) => !paths.includes(p));
     if (!fresh.length) return setProblem(`${rule.value.join(' and ')} ${rule.value.length > 1 ? 'are' : 'is'} closed already.`);
-    if (send((list) => [...list, ...fresh])) adding.current = { patterns: fresh, text, mode };
+    if (send([...paths, ...fresh])) adding.current = { patterns: fresh, text, mode };
   };
   const inputId = 'site-crawler-path-text';
   return (
@@ -270,7 +279,8 @@ function ClosedPaths({
                   className="btn btn-sm btn-ghost"
                   aria-label={`Remove ${p}`}
                   aria-describedby={`${uid}-reach-${i}`}
-                  onClick={() => send((list) => list.filter((x) => x !== p))}
+                  aria-disabled={busy || undefined}
+                  onClick={() => send(paths.filter((x) => x !== p))}
                 >
                   Remove
                 </button>
@@ -325,7 +335,7 @@ function ClosedPaths({
               ))}
             </datalist>
           )}
-          <button type="button" id="site-crawler-path-add" className="btn btn-sm" onClick={add}>
+          <button type="button" id="site-crawler-path-add" className="btn btn-sm" aria-disabled={busy || undefined} onClick={add}>
             Add
           </button>
         </div>

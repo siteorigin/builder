@@ -16,7 +16,8 @@ const SITE = 'http://crawler-policy.test';
 const src = (path: string) => JSON.stringify(resolve('src', path));
 
 // Every save is recorded and applied as site.update applies it, so the panel shows the policy it leaves. While
-// `window.hold` is set a save waits in `window.held` until `window.land()`, as a slow project would.
+// `window.hold` is set a save waits in `window.held` until `window.land()`, as a slow project would, and while
+// `window.refuse` is set it is refused (null), as the store refuses one.
 const ENTRY = [
   "import { createElement as h, useState } from 'react';",
   "import { createRoot } from 'react-dom/client';",
@@ -30,6 +31,7 @@ const ENTRY = [
   '  const onChange = (patch) => {',
   '    window.saves.push(patch);',
   "    const apply = () => setState((s) => applyOperations(s, [{ type: 'site.update', ...patch }]).state);",
+  '    if (window.refuse) return Promise.resolve(null);',
   '    if (!window.hold) return Promise.resolve(apply());',
   '    return new Promise((done) => window.held.push(() => done(apply())));',
   '  };',
@@ -195,14 +197,31 @@ describe.skipIf(!browserInstalled)('the Crawlers section’s Custom policy', { t
     expect(await rows.filter({ hasText: '/thanks/$' }).textContent()).toContain('It is hidden from search engines already');
   });
 
-  it('keeps both of two quick removals when the first has not landed yet', async () => {
+  it('makes one change at a time: a second waits until the first lands, and a refused one frees the list again', async () => {
     await open(run(customSite(), { type: 'site.update', crawlerPolicy: { disallowPaths: ['/a/', '/b/'] } }));
+    const rows = page.locator('.crawler-path');
     await page.evaluate('window.hold = true');
     await page.getByRole('button', { name: 'Remove /a/' }).click();
+    // The second click comes while the first is on its way: it is not built on a list the first is replacing.
+    expect(await page.getByRole('button', { name: 'Remove /b/' }).getAttribute('aria-disabled')).toBe('true');
     await page.getByRole('button', { name: 'Remove /b/' }).click();
-    expect(await saves()).toEqual([{ crawlerPolicy: { disallowPaths: ['/b/'] } }, { crawlerPolicy: { disallowPaths: [] } }]);
+    expect(await saves()).toEqual([{ crawlerPolicy: { disallowPaths: ['/b/'] } }]);
     await page.evaluate('window.land()');
-    await expect.poll(() => page.locator('.crawler-path').count()).toBe(0);
+    await expect.poll(() => rows.count()).toBe(1);
+    await page.getByRole('button', { name: 'Remove /b/' }).click();
+    expect((await saves()).at(-1)).toEqual({ crawlerPolicy: { disallowPaths: [] } });
+    await expect.poll(() => rows.count()).toBe(0);
+  });
+
+  it('frees Add and Remove again when a save is refused, the list as it was', async () => {
+    await open(run(customSite(), { type: 'site.update', crawlerPolicy: { disallowPaths: ['/a/', '/b/'] } }));
+    await page.evaluate('window.refuse = true');
+    await page.getByRole('button', { name: 'Remove /a/' }).click();
+    await expect.poll(() => page.getByRole('button', { name: 'Remove /b/' }).getAttribute('aria-disabled')).toBeNull();
+    await page.evaluate('window.refuse = false');
+    await page.getByRole('button', { name: 'Remove /b/' }).click();
+    expect(await saves()).toEqual([{ crawlerPolicy: { disallowPaths: ['/b/'] } }, { crawlerPolicy: { disallowPaths: ['/a/'] } }]);
+    await expect.poll(() => page.locator('.crawler-path').count()).toBe(1);
   });
 
   it('refuses a rule that would slip into the whole site, saving nothing', async () => {
