@@ -561,3 +561,175 @@ describe('the IPC', () => {
     expect(guest).toMatch(/sanityDraft: async \(\) => \(\{\s*ok: false as const,/);
   });
 });
+
+describe('uploading a picture or a file (#4653)', () => {
+  const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)]);
+  const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 1)]);
+  const NEXT = 'image-def456-1200x800-png';
+  type Sources = { sources: { chooseSanityUpload: (asset: string) => Promise<string | null> } };
+
+  /** A source edited with a featured image, its document listed, and a chooser that answers the file `choose` names. */
+  async function ready() {
+    const o = await opened();
+    const draft = { ...settings(), mapping: { featuredImageUrl: 'mainImage.asset.url' } };
+    expect(await o.c.saveSource(draft, o.c.openingKey!)).toMatchObject({ ok: true });
+    env.draft = () => ({
+      ok: true,
+      draft: { kind: 'list', rows: [{ id: 'post-1', title: 'x', published: true, draft: false }], total: 1 }
+    });
+    expect(await o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!)).toMatchObject({ ok: true });
+    env.sent = [];
+    const folder = tmp('so-sanity-upload-');
+    let chosen: string | null = null;
+    const asked: string[] = [];
+    (o.c as unknown as Sources).sources.chooseSanityUpload = async (asset) => (asked.push(asset), chosen);
+    const choose = (name: string | null, bytes: Buffer = PNG) => {
+      chosen = name === null ? null : join(folder, name);
+      if (chosen) writeFileSync(chosen, bytes);
+    };
+    const upload = (key = 'featuredImage', id = 'post-1') => o.c.sanityDraft('posts', { kind: 'upload', id, key }, o.c.openingKey!);
+    return { ...o, choose, upload, asked };
+  }
+
+  it('uploads the file chosen as it was checked, with the editing secret, and answers its asset for a Save', async () => {
+    const o = await ready();
+    o.choose('bed photo.png');
+    env.draft = () => ({ ok: true, draft: { kind: 'uploaded', ref: NEXT } });
+    expect(await o.upload()).toEqual({ ok: true, kind: 'uploaded', key: 'featuredImage', ref: NEXT, name: 'bed photo.png' });
+    expect(o.asked).toEqual(['image']);
+    expect(env.sent).toHaveLength(1);
+    const sent = env.sent[0] as Sent & { action: { bytes: Uint8Array } };
+    expect(sent).toMatchObject({
+      mode: 'draft',
+      secrets: { editor: EDITOR },
+      action: { kind: 'upload', id: 'post-1', asset: 'image', name: 'bed photo.png', type: 'image/png' }
+    });
+    expect(Buffer.from(sent.action.bytes).equals(PNG)).toBe(true);
+  });
+
+  it('asks Sanity nothing for a chooser closed, or a file of the wrong kind, empty, too large or holding a secret', async () => {
+    const o = await ready();
+    env.draft = () => ({ ok: true, draft: { kind: 'uploaded', ref: NEXT } });
+    o.choose(null);
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'canceled' });
+    o.choose('notes.txt', Buffer.from('hello'));
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'refused', message: expect.stringMatching(/Choose a picture/) });
+    o.choose('bed.png', JPEG);
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'refused', message: 'It is not the PNG file its name says it is.' });
+    o.choose('empty.png', Buffer.alloc(0));
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'refused', message: 'It is empty.' });
+    o.choose('huge.png', Buffer.concat([PNG, Buffer.alloc(20 * 1024 * 1024)]));
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'refused', message: expect.stringMatching(/larger than 20 MB/) });
+    o.choose('leak.png', Buffer.concat([PNG, Buffer.from(READER)]));
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'refused', message: expect.stringMatching(/secrets/) });
+    o.choose(`${EDITOR}.png`);
+    const named = await o.upload();
+    expect(named).toMatchObject({ ok: false, code: 'refused' });
+    expect(JSON.stringify(named)).not.toContain(EDITOR);
+    expect(env.sent).toEqual([]);
+  });
+
+  it('never uploads an SVG drawing, which the collection’s sync could not take once it is published', async () => {
+    const o = await ready();
+    o.choose('logo.svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"></svg>'));
+    expect(await o.upload()).toMatchObject({
+      ok: false,
+      code: 'refused',
+      message: expect.stringMatching(/SVG drawings are not uploaded here/)
+    });
+    expect(env.sent).toEqual([]);
+  });
+
+  it('checks secrets saved while the chooser was open, and read-only that came meanwhile, sending nothing', async () => {
+    const o = await ready();
+    const LATE = 'sk-late-5e6f7a8b9c0d1e2f';
+    o.choose('bed.png', Buffer.concat([PNG, Buffer.from(LATE)]));
+    const sources = (o.c as unknown as Sources).sources;
+    const choose = sources.chooseSanityUpload;
+    sources.chooseSanityUpload = async (asset) => {
+      await o.secrets.set(o.projectId, 'late', LATE);
+      return choose(asset);
+    };
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'refused', message: expect.stringMatching(/secrets/) });
+    sources.chooseSanityUpload = async (asset) => {
+      (o.c.session as unknown as { readOnly: unknown }).readOnly = { reason: 'Another app is editing this project.', canUnlock: true };
+      return choose(asset);
+    };
+    o.choose('bed.png');
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'read-only' });
+    expect(env.sent).toEqual([]);
+  });
+
+  it('refuses a secret its bytes hold as UTF-16 text, as a picture’s metadata may write it', async () => {
+    const o = await ready();
+    for (const enc of ['le', 'be'] as const) {
+      const text = Buffer.from(READER, 'utf16le');
+      o.choose('bed.png', Buffer.concat([PNG, enc === 'le' ? text : Buffer.from(text).swap16()]));
+      expect(await o.upload()).toMatchObject({ ok: false, code: 'refused', message: expect.stringMatching(/secrets/) });
+    }
+    // A short secret as well, as short as one is saved.
+    const SHORT = 'Zq7p';
+    await o.secrets.set(o.projectId, 'short', SHORT);
+    o.choose('bed.png', Buffer.concat([PNG, Buffer.from(SHORT, 'utf16le')]));
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'refused', message: expect.stringMatching(/secrets/) });
+    expect(env.sent).toEqual([]);
+  });
+
+  it('refuses a file name too long to send, and says a chooser that failed rather than taking it for closed', async () => {
+    const o = await ready();
+    o.choose(`${'a'.repeat(197)}.png`);
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'refused', message: expect.stringMatching(/file name is too long/) });
+    (o.c as unknown as Sources).sources.chooseSanityUpload = async () => {
+      throw new Error('no window');
+    };
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/chooser could not be opened/) });
+    expect(env.sent).toEqual([]);
+  });
+
+  it('uploads one file at a time for a detail, whichever dialog asks', async () => {
+    const o = await ready();
+    o.choose('bed.png');
+    env.draft = (m) => (m.action?.kind === 'upload' ? { hold: true } : undefined);
+    const first = o.upload();
+    await vi.waitFor(() => expect(env.sent.some((m) => m.action?.kind === 'upload')).toBe(true));
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'busy' });
+    expect(env.sent.filter((m) => m.action?.kind === 'upload')).toHaveLength(1);
+    await o.c.close();
+    await first;
+  });
+
+  it('refuses a detail that takes no file, a document no list named, and a read-only project, choosing nothing', async () => {
+    const o = await ready();
+    o.choose('bed.png');
+    expect(await o.upload('title')).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await o.upload('featuredImage', 'post-9')).toMatchObject({ ok: false, code: 'unknown-document' });
+    (o.c.session as unknown as { readOnly: unknown }).readOnly = { reason: 'Another app is editing this project.', canUnlock: true };
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'read-only' });
+    expect(o.asked).toEqual([]);
+    expect(env.sent).toEqual([]);
+  });
+
+  it('says an upload Sanity refused in words of its own, never the server’s', async () => {
+    const o = await ready();
+    o.choose('bed.png');
+    env.draft = () => ({ ok: false, code: 'failed' });
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/Sanity did not take the file/) });
+    env.draft = () => ({ ok: false, code: 'auth' });
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'auth', message: expect.stringMatching(/may edit documents/) });
+    env.draft = () => ({ ok: true, draft: { kind: 'uploaded', ref: 'file-f00d-mp3' } });
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'invalid' });
+  });
+
+  it('is never ended by a newer read, and ends with the project', async () => {
+    const o = await ready();
+    o.choose('bed.png');
+    env.draft = (m) => (m.action?.kind === 'upload' ? { hold: true } : { ok: true, draft: { kind: 'read', document: doc() } });
+    const uploading = o.upload();
+    await vi.waitFor(() => expect(env.sent.some((m) => m.action?.kind === 'upload')).toBe(true));
+    expect(await o.c.sanityDraft('posts', { kind: 'read', id: 'post-1' }, o.c.openingKey!)).toMatchObject({ ok: true, kind: 'read' });
+    const settled = await Promise.race([uploading.then(() => 'settled'), new Promise((r) => setTimeout(() => r('waiting'), 50))]);
+    expect(settled).toBe('waiting');
+    await o.c.close();
+    expect(await uploading).toMatchObject({ ok: false, code: 'closed' });
+  });
+});

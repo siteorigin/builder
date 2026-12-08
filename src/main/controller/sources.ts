@@ -15,8 +15,11 @@ import { sourceSpoolRoot, sourceStores, sourceSyncRunner } from '../sources/proc
 import { holdsSecret, sampleSource, sourceDraftState, syncSource, type SourceSampleResult, type SourceSyncResult } from '../sources/sync';
 import { writingFingerprint } from '../sources/approvals';
 import { DraftRunError } from '../sources/client';
-import { changesDocument, draftFailureMessage } from '../sources/draft-editing';
-import { sanityDraftFields, type SanityDraftRequest, type SanityDraftResult } from '@shared/sanity-drafts';
+import { changesDocument, draftFailureMessage, uploadFailureMessage } from '../sources/draft-editing';
+import { isAssetKind, sanityDraftFields, type DraftField, type SanityDraftRequest, type SanityDraftResult } from '@shared/sanity-drafts';
+import type { SanityAssetKind } from '@shared/sanity-assets';
+import { HOLDS_SECRET, readUpload, uploadFilters, uploadHoldsSecret } from '../sources/sanity-uploads';
+import type { DraftAction } from '../sources/sanity-drafts';
 import { redactSecrets } from '../sources/redact';
 import { keptSyncResult, SOURCE_SYNC_FILE, withSyncResult, writeSourceSyncStatus } from '../sources/sync-status';
 import { SOURCE_SYNC_COOLDOWN_MS, syncCooldownMessage } from '@shared/sources';
@@ -247,6 +250,22 @@ export class SourceCoordinator {
   private draftRead: AbortController | null = null;
 
   /**
+   * How the author chooses the file to upload to a Sanity picture or file detail (#4653): its path, or null when the
+   * chooser was closed. Tests give their own.
+   */
+  chooseSanityUpload: (asset: SanityAssetKind) => Promise<string | null> = async (asset) => {
+    const r = await dialog.showOpenDialog(this.context.getWindow()!, {
+      title: asset === 'image' ? 'Upload a picture to Sanity' : 'Upload a recording to Sanity',
+      properties: ['openFile'],
+      filters: uploadFilters(asset)
+    });
+    return r.canceled || !r.filePaths.length ? null : r.filePaths[0];
+  };
+
+  /** The uploads under way (#4653), by opening, source, document and detail: one at a time for each. */
+  private uploads = new Set<string>();
+
+  /**
    * The documents a source's draft list last named (#4651), by the opening, the source and the settings approved to
    * edit it: with its entries' own, the ones it may act on. Another project, or the same source pointed elsewhere, starts
    * with none.
@@ -268,7 +287,8 @@ export class SourceCoordinator {
     // slower to start never ends a newer one.
     const abort = new AbortController();
     this.sourceSyncs.add(abort);
-    if (!changesDocument(request)) {
+    // An upload (#4653) is never a read a newer one ends: it may already be sending the author's file.
+    if (!changesDocument(request) && request.kind !== 'upload') {
       this.draftRead?.abort();
       this.draftRead = abort;
     }
@@ -289,7 +309,7 @@ export class SourceCoordinator {
   ): Promise<SanityDraftResult> {
     const writes = changesDocument(request);
     const syncs = request.kind === 'publish' || request.kind === 'unpublish';
-    if (writes && s.readOnly) return { ok: false, code: 'read-only', message: s.readOnly.reason };
+    if ((writes || request.kind === 'upload') && s.readOnly) return { ok: false, code: 'read-only', message: s.readOnly.reason };
     // Publishing changes what the collection syncs, which waits for the assistant: so does the change itself.
     if (syncs && this.context.aiBusy())
       return { ok: false, code: 'busy', message: 'The AI is making changes. Stop it before publishing or unpublishing.' };
@@ -420,7 +440,7 @@ export class SourceCoordinator {
     } catch (e) {
       return clean({ ok: false, code: 'secrets', message: (e as Error).message });
     }
-    const ask = (action: SanityDraftRequest) =>
+    const ask = (action: DraftAction) =>
       sourceSyncRunner.runDraft(
         {
           mode: 'draft',
@@ -430,7 +450,7 @@ export class SourceCoordinator {
           titlePath: effectiveMapping('sanity', source.mapping).title ?? 'title',
           action
         },
-        { signal, timeoutMs: changesDocument(action) ? 120_000 : 60_000 }
+        { signal, timeoutMs: action.kind === 'upload' ? 300_000 : changesDocument(action) ? 120_000 : 60_000 }
       );
     /** The document as it is now, read after a change was refused or its answer lost; null when it cannot be read. */
     const reread = async (id: string) => {
@@ -485,6 +505,19 @@ export class SourceCoordinator {
           message: 'That document is not one this source reads. Open it from its list again.'
         });
     }
+    if (request.kind === 'upload')
+      return this.uploadSanityAsset(request, `${opening}\n${sourceId}\n${request.id}\n${request.key}`, {
+        fields,
+        guarded,
+        ask,
+        clean,
+        current,
+        ended,
+        name: source.name,
+        secret,
+        readOnly: () => s.readOnly?.reason ?? null,
+        secretsNow: () => stores.secrets.values(projectId).catch(() => null)
+      });
     try {
       if (!current()) return ended();
       const payload = await ask(request);
@@ -549,6 +582,95 @@ export class SourceCoordinator {
         return clean({ ...out, document }, { ...out, document: null });
       }
       return clean({ ok: false, code, message });
+    }
+  }
+
+  /**
+   * Upload a local file the author chooses to a Sanity source's assets, for picture or file detail `request.key` of a
+   * document it may edit (#4653): read and checked here (its kind by name and bytes, its size, none of the user's
+   * secrets in its name or bytes), then sent by the sync worker to the project's API alone, signed in with the editing
+   * secret. Nothing in the document changes: the asset is answered, for a Save to name it.
+   */
+  private async uploadSanityAsset(
+    request: Extract<SanityDraftRequest, { kind: 'upload' }>,
+    slot: string,
+    at: {
+      fields: ReturnType<typeof sanityDraftFields>['fields'];
+      guarded: readonly string[];
+      ask: (action: DraftAction) => ReturnType<typeof sourceSyncRunner.runDraft>;
+      clean: (r: SanityDraftResult) => Promise<SanityDraftResult>;
+      current: () => boolean;
+      ended: () => SanityDraftResult;
+      name: string;
+      secret: string;
+      readOnly: () => string | null;
+      secretsNow: () => Promise<string[] | null>;
+    }
+  ): Promise<SanityDraftResult> {
+    const field = at.fields.find((f) => f.key === request.key);
+    if (!field || !isAssetKind(field.kind))
+      return at.clean({ ok: false, code: 'invalid', message: 'That detail does not take a file uploaded here.' });
+    // One upload at a time for a detail, whichever dialog asked: a second is refused while the first is under way.
+    if (this.uploads.has(slot))
+      return { ok: false, code: 'busy', message: 'A file is already being uploaded for it. Wait for it to finish.' };
+    this.uploads.add(slot);
+    try {
+      return await this.uploadChosen(request, { ...field, kind: field.kind }, at);
+    } finally {
+      this.uploads.delete(slot);
+    }
+  }
+
+  /** An upload's own steps, once it holds its detail's slot: the chooser, the checks, and the worker's upload. */
+  private async uploadChosen(
+    request: Extract<SanityDraftRequest, { kind: 'upload' }>,
+    field: DraftField & { kind: SanityAssetKind },
+    at: Parameters<SourceCoordinator['uploadSanityAsset']>[2]
+  ): Promise<SanityDraftResult> {
+    let path: string | null;
+    try {
+      path = await this.chooseSanityUpload(field.kind);
+    } catch {
+      return { ok: false, code: 'failed', message: 'The file chooser could not be opened. Try again.' };
+    }
+    if (!path) return { ok: false, code: 'canceled', message: 'Canceled.' };
+    // The chooser waits on the author: the project, the source and what may be changed are checked again after it.
+    if (!at.current()) return at.ended();
+    const readOnly = at.readOnly();
+    if (readOnly !== null) return { ok: false, code: 'read-only', message: readOnly };
+    const kept = await at.secretsNow();
+    if (kept === null)
+      return { ok: false, code: 'secrets', message: 'Your saved secrets could not be read to check the file, so it was not uploaded.' };
+    const read = await readUpload(path, field.kind, [...new Set([...at.guarded, ...kept])]);
+    if (!at.current()) return at.ended();
+    if (!read.ok) return at.clean({ ok: false, code: 'refused', message: read.message });
+    const { upload } = read;
+    // A secret saved, or read-only, may have come while the file was read: the bytes are checked once more against the
+    // secrets as they are now, and nothing is sent from a project that may not change, checked last before it is sent.
+    const latest = await at.secretsNow();
+    if (!at.current()) return at.ended();
+    if (latest === null)
+      return { ok: false, code: 'secrets', message: 'Your saved secrets could not be read to check the file, so it was not uploaded.' };
+    if (uploadHoldsSecret(upload, latest)) return at.clean({ ok: false, code: 'refused', message: HOLDS_SECRET });
+    const lockedNow = at.readOnly();
+    if (lockedNow !== null) return { ok: false, code: 'read-only', message: lockedNow };
+    try {
+      const r = await at.ask({
+        kind: 'upload',
+        id: request.id,
+        asset: upload.asset,
+        name: upload.name,
+        type: upload.type,
+        bytes: upload.bytes
+      });
+      if (!at.current()) return at.ended();
+      if (r.kind !== 'uploaded')
+        return at.clean({ ok: false, code: 'invalid', message: uploadFailureMessage(at.name, 'invalid', at.secret) });
+      return at.clean({ ok: true, kind: 'uploaded', key: field.key, ref: r.ref, name: upload.name });
+    } catch (e) {
+      if (!at.current()) return at.ended();
+      const code = e instanceof DraftRunError ? e.code : 'failed';
+      return at.clean({ ok: false, code, message: uploadFailureMessage(at.name, code, at.secret) });
     }
   }
 

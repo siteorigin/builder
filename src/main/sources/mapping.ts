@@ -104,6 +104,17 @@ const DATE_WORDS = 'a date written YYYY-MM-DD, such as 2026-11-18';
 /** Whether a record has nothing at a path: no value, or only blank text. */
 const absent = (v: unknown): boolean => v === undefined || v === null || (typeof v === 'string' && !v.trim());
 
+/**
+ * Whether `v`, read as no picture or file, is a Sanity picture or file with no asset in it: one whose asset was removed
+ * (#4653), keeping its description and caption, under whatever type its schema names. It says nowhere a file is, so it
+ * holds none, as a detail with none holds none. Checked only once `v` is read as no picture or file.
+ */
+const noAsset = (v: unknown): boolean => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+  const o = v as Record<string, unknown>;
+  return typeof o._type === 'string' && absent(o.asset) && !['url', 'src', 'source_url', 'file', 'fields'].some((k) => Object.hasOwn(o, k));
+};
+
 /** A web address as a picture's, from the address itself or an object holding one (a CMS's asset). */
 function imageUrl(v: unknown): string | undefined {
   if (typeof v === 'string') {
@@ -365,9 +376,13 @@ export function fieldValue(v: unknown, kind: string | undefined, read: LinkRead 
       const blocks = richTextOf(v, typeof v === 'string' && /<\/?[a-z][^>]*>/i.test(v) ? 'html' : 'text', read);
       return blocks && withoutArticleForms(blocks);
     }
-    // A recording plays from the address the record gives, while it is an https:// one.
+    // A recording plays from the address the record gives, while it is an https:// one: given as it is, or by the
+    // object holding it (a CMS's file, Sanity's by its asset: #4653).
     case 'audio': {
-      const t = (text(v) ?? (v && typeof v === 'object' ? text((v as { url?: unknown }).url) : undefined))?.trim();
+      const o = v && typeof v === 'object' ? (v as { url?: unknown; asset?: { url?: unknown } | null }) : undefined;
+      const t = (
+        text(v) ?? (o ? (text(o.url) ?? (o.asset && typeof o.asset === 'object' ? text(o.asset.url) : undefined)) : undefined)
+      )?.trim();
       // An empty address is no recording, as the field's own default says.
       if (t === '') return { url: '' };
       return t && t.length <= MAX_AUDIO_URL && !audioUrlProblem(t) ? { url: t } : undefined;
@@ -542,9 +557,9 @@ export function mapRecord(
     const alt = text(at('featuredImageAlt'));
     const ref = imageRef(image, alt?.trim() ? oneLine(alt, TEXT_LIMITS.imageAlt) : undefined);
     // An address there that is not a picture's on the web is said, never cleared from the entry.
-    if (!ref)
+    if (!ref && !noAsset(image))
       throw new MappingError(`${where}’s featured image at ${mapping.featuredImageUrl!.slice(0, 60)} is not a picture’s web address`);
-    r.featuredImage = ref;
+    if (ref) r.featuredImage = ref;
   }
   const rawBody = at('body');
   const body = richTextOf(rawBody, mapping.bodyFormat, read);
@@ -611,8 +626,9 @@ export function mapRecord(
     const kind = kindOf(fields[field]);
     const raw = readPath(item, m);
     const v = fieldValue(raw, kind, read);
-    // A value there that is not one its field holds is said, never cleared from the entry.
-    if (v === undefined && raw !== undefined && raw !== null)
+    // A value there that is not one its field holds is said, never cleared from the entry: a picture or recording whose
+    // asset was taken out is none.
+    if (v === undefined && raw !== undefined && raw !== null && !((kind === 'image' || kind === 'audio') && noAsset(raw)))
       throw new MappingError(`${where}’s ${field.slice(0, 60)} at ${m.slice(0, 60)} is not ${KIND_WORDS[kind ?? ''] ?? 'text'}`);
     if (v !== undefined) values[field] = v;
   }

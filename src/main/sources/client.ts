@@ -27,6 +27,8 @@ import {
 } from './protocol';
 import {
   draftRichTextProblem,
+  isAssetKind,
+  isDraftAsset,
   isRevision,
   isSanityDocumentId,
   MAX_DETAIL_TEXT,
@@ -39,6 +41,7 @@ import {
 } from '@shared/sanity-drafts';
 import { MAX_HISTORY, type DraftFailure, type DraftPayload } from './sanity-drafts';
 import { validators, type Validators } from './transport';
+import { isSanityAssetRef } from '@shared/sanity-assets';
 
 /**
  * A picture as a reply may give it: its size within a picture's limit and, for a sync with a spool, no bytes (its file
@@ -184,7 +187,9 @@ function checkedDetails(v: unknown, fields: readonly DraftField[]): DraftDetails
           ? typeof x === 'boolean'
           : f?.kind === 'richtext'
             ? draftRichTextProblem(x) === null
-            : !!f && typeof x === 'string' && x.length <= MAX_DETAIL_TEXT;
+            : f && isAssetKind(f.kind)
+              ? isDraftAsset(x) && isSanityAssetRef(x.ref, f.kind)
+              : !!f && typeof x === 'string' && x.length <= MAX_DETAIL_TEXT;
     if (!fits) return null;
     out[k] = x as DraftDetails[string];
   }
@@ -262,6 +267,10 @@ function checkedPayload(p: unknown, request: Omit<DraftRequest, 'id'>): DraftPay
         out.push({ revision: r.revision, at: r.at, variant: r.variant });
       }
       return { kind: 'history', rows: out };
+    }
+    case 'upload': {
+      const ref = (v as { ref?: unknown }).ref;
+      return v.kind === 'uploaded' && isSanityAssetRef(ref, a.asset) ? { kind: 'uploaded', ref } : null;
     }
     case 'revision': {
       const { details, locked } = v as { details?: unknown; locked?: unknown };

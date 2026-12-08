@@ -3,7 +3,8 @@
  * alone, at the Sanity project's own API and nowhere else (the transport's one origin), never its cache. Each change is
  * one transaction, guarded by the revisions the author was shown (`base`): the pair is read first and a revision that
  * moved stops it there, and Sanity itself refuses the transaction if one moves while it is sent (409). Edits only ever
- * write the draft (`drafts.<id>`); the published document changes only by Sanity's own Publish and Unpublish.
+ * write the draft (`drafts.<id>`); the published document changes only by Sanity's own Publish and Unpublish. An
+ * upload (#4653) only adds an asset to the dataset: a Save then names it in the draft.
  *
  * What comes back is the main process's to check (client.ts): details by key, revisions, rows. Nothing the server says
  * in words is passed on.
@@ -27,8 +28,11 @@ import {
   type DraftRichText,
   isDocumentPath,
   draftValueProblem,
-  draftRichTextProblem
+  draftRichTextProblem,
+  isAssetKind,
+  type DraftAsset
 } from '@shared/sanity-drafts';
+import { isSanityAssetRef, type SanityAssetKind } from '@shared/sanity-assets';
 import { AdapterError, type AdapterEnv } from './registry';
 import { MAX_RECORDS, type DraftReply, type DraftRequest } from './protocol';
 import { createTransport, type Fetch, type Transport } from './transport';
@@ -52,7 +56,12 @@ export type DraftAction =
   | { kind: 'discard'; id: string; base: DraftRevisions }
   | { kind: 'unpublish'; id: string; base: DraftRevisions }
   | { kind: 'history'; id: string }
-  | { kind: 'revision'; id: string; variant: 'published' | 'draft'; revision: string };
+  | { kind: 'revision'; id: string; variant: 'published' | 'draft'; revision: string }
+  /**
+   * A file the main process read and checked, uploaded to the dataset's assets as a picture or a file (#4653): `name`
+   * is the file's own name, `type` the media type it was found to be.
+   */
+  | { kind: 'upload'; id: string; asset: SanityAssetKind; name: string; type: string; bytes: Uint8Array };
 
 /** What a draft action brings back. */
 export type DraftPayload =
@@ -60,7 +69,8 @@ export type DraftPayload =
   | { kind: 'read'; document: DraftDocument }
   | { kind: 'committed'; document: DraftDocument | null; gone?: true }
   | { kind: 'history'; rows: DraftHistoryRow[] }
-  | { kind: 'revision'; details: DraftDetails | null; locked: string[] };
+  | { kind: 'revision'; details: DraftDetails | null; locked: string[] }
+  | { kind: 'uploaded'; ref: string };
 
 /**
  * Why a draft action failed: the sync's own reasons, `conflict` (a guard moved: read the document again), `missing`
@@ -200,6 +210,18 @@ function detailValue(field: DraftField, v: unknown): DraftValue | undefined {
   }
 }
 
+/**
+ * A picture's or a file's object as a detail holds it: its asset, by ID; null for an object that names none yet (a
+ * picture's description alone); `locked` for anything else (an address where an object is expected, an asset of
+ * another kind, one Sanity Studio is still uploading).
+ */
+function assetValue(kind: SanityAssetKind, v: unknown): DraftAsset | null | 'locked' {
+  if (!isRecord(v) || Object.hasOwn(v, '_upload')) return 'locked';
+  if (v.asset === undefined || v.asset === null) return null;
+  const ref = isRecord(v.asset) ? v.asset._ref : undefined;
+  return isSanityAssetRef(ref, kind) ? { ref } : 'locked';
+}
+
 /** A version's details by key, and the keys it holds in a shape this cannot edit. */
 function detailsOf(doc: Record<string, unknown>, fields: readonly DraftField[]): { details: DraftDetails; locked: string[] } {
   const details: DraftDetails = {};
@@ -214,6 +236,12 @@ function detailsOf(doc: Record<string, unknown>, fields: readonly DraftField[]):
     }
     if (found === 'blocked' || unknown(found.value)) {
       locked.push(f.key);
+      continue;
+    }
+    if (isAssetKind(f.kind)) {
+      const v = assetValue(f.kind, found.value);
+      if (v === 'locked') locked.push(f.key);
+      else if (v) details[f.key] = v;
       continue;
     }
     const v = detailValue(f, found.value);
@@ -287,6 +315,35 @@ export function detailsPatch(
   for (const [key, given] of Object.entries(values)) {
     const f = fields.find((x) => x.key === key);
     if (!f) throw new DraftError('invalid');
+    if (isAssetKind(f.kind)) {
+      // Shown, never edited, while it holds what is not edited here.
+      if (now.locked.includes(key)) {
+        if (given !== null) throw new DraftError('invalid');
+        continue;
+      }
+      if (given !== null && draftValueProblem(f, given)) throw new DraftError('invalid');
+      const ref = given === null ? null : (given as DraftAsset).ref;
+      const was = Object.hasOwn(now.details, key) ? (now.details[key] as DraftAsset).ref : null;
+      if (ref === was) continue;
+      // Taken out: its asset goes, with a picture's crop and hotspot drawn on it; whatever else the object holds (a
+      // description, a caption, details of the author's own) stays.
+      if (ref === null) {
+        const found = at(doc, f.path);
+        const held = found !== 'absent' && found !== 'blocked' && isRecord(found.value) ? found.value : {};
+        for (const k of f.kind === 'image' ? ['asset', 'crop', 'hotspot'] : ['asset'])
+          if (Object.hasOwn(held, k)) unset.push(`${f.path}.${k}`);
+        continue;
+      }
+      const reference = { _type: 'reference', _ref: ref };
+      const found = at(doc, f.path);
+      if (found !== 'absent' && found !== 'blocked' && isRecord(found.value)) {
+        // Replaced: only its asset changes, its other details (a description, a caption) kept, and a picture's crop
+        // and hotspot, drawn on the picture it held, go with it.
+        set[`${f.path}.asset`] = reference;
+        if (f.kind === 'image') for (const k of ['crop', 'hotspot']) if (Object.hasOwn(found.value, k)) unset.push(`${f.path}.${k}`);
+      } else setAt(f, { _type: f.kind, asset: reference });
+      continue;
+    }
     if (f.kind === 'richtext') {
       // Shown, never edited, while it holds what is not edited here.
       if (now.locked.includes(key)) throw new DraftError('invalid');
@@ -485,6 +542,39 @@ async function revisionDetails(
   return detailsOf(doc as Record<string, unknown>, ctx.fields);
 }
 
+/**
+ * Upload a file to the dataset's assets, as a picture or a file (#4653): its bytes as they are, under its own name. The
+ * asset Sanity made (or already had, for the same bytes) is named by its ID, which must be one of the kind asked for.
+ */
+async function upload(ctx: DraftContext, action: Extract<DraftAction, { kind: 'upload' }>): Promise<string> {
+  if (
+    !(action.bytes instanceof Uint8Array) ||
+    !action.bytes.byteLength ||
+    typeof action.name !== 'string' ||
+    !/^[\w.+-]+\/[\w.+-]+$/.test(action.type)
+  )
+    throw new DraftError('invalid');
+  let reply: unknown;
+  try {
+    reply = (
+      await ctx.transport.json(
+        address(ctx, `assets/${action.asset === 'image' ? 'images' : 'files'}/${dataset(ctx)}`, { filename: action.name }),
+        {
+          method: 'POST',
+          headers: { ...auth(ctx), 'content-type': action.type },
+          body: action.bytes
+        }
+      )
+    ).body;
+  } catch (e) {
+    // Nothing is changed by an upload whose answer was lost: at most an asset no document names yet.
+    throw asDraftError(e, false);
+  }
+  const ref = readPath(reply, 'document._id');
+  if (!isSanityAssetRef(ref, action.asset)) throw new DraftError('invalid');
+  return ref;
+}
+
 /** Run one draft action. */
 export async function runDraft(action: DraftAction, ctx: DraftContext): Promise<DraftPayload> {
   for (const f of ctx.fields) if (!isDocumentPath(f.path)) throw new DraftError('invalid');
@@ -516,6 +606,8 @@ export async function runDraft(action: DraftAction, ctx: DraftContext): Promise<
     case 'revision':
       if (!isRevision(action.revision)) throw new DraftError('invalid');
       return { kind: 'revision', ...(await revisionDetails(ctx, id, action.variant, action.revision)) };
+    case 'upload':
+      return { kind: 'uploaded', ref: await upload(ctx, action) };
     case 'save': {
       const pair = await guardedPair(ctx, id, action.base);
       if (pair.draft) {

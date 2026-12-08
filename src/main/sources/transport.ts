@@ -26,7 +26,8 @@ export interface JsonReply {
 export interface RequestInit {
   method?: 'GET' | 'POST';
   headers?: Record<string, string>;
-  body?: string;
+  /** What is posted: JSON as text, or a file's bytes (#4653) with a `content-type` header of its own. */
+  body?: string | Uint8Array;
   /** A 400 reply with a JSON body is read and returned (with its status) instead of thrown, for a protocol that reports its errors there. */
   errorBody?: boolean;
 }
@@ -89,7 +90,14 @@ export interface Transport {
 /** The platform's fetch, or a stand-in in tests. */
 export type Fetch = (
   url: string,
-  init: { method: string; headers: Record<string, string>; body?: string; redirect: 'manual'; signal: AbortSignal; credentials: 'omit' }
+  init: {
+    method: string;
+    headers: Record<string, string>;
+    body?: string | Uint8Array;
+    redirect: 'manual';
+    signal: AbortSignal;
+    credentials: 'omit';
+  }
 ) => Promise<Response>;
 
 /** Why `url` is not one the transport asks, or null: the origin its source names, with nobody signed in by the address. */
