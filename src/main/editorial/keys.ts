@@ -90,8 +90,8 @@ const MAX_RETIRED = 4;
 /**
  * A generation of a grant that a reissue replaced (#4344), kept so what it sent before the relay registered the next
  * one is still taken in, for the owner to review: its registration and briefs as issued, and the device that claimed it.
- * Kept while the relay may still hold a message from it: until its own end (the relay took nothing from it after) and
- * MESSAGE_RETENTION_MS more, however late the relay had the generation that replaced it.
+ * Kept while the relay may still hold a message from it (heldUntil), however late the relay had the generation that
+ * replaced it.
  */
 const RETIRED_SCHEMA = z
   .strictObject({
@@ -176,23 +176,28 @@ export function generationOf(g: StoredGrant, generation: number): StoredGrant | 
 function retiredAfter(was: StoredGrant, next: StoredGrant, now: number): StoredGrant['retired'] {
   if (was.revoked) return undefined;
   const generation = next.registration.header.grant.generation;
-  const kept = (was.retired ?? []).filter(
-    (r) => r.registration.header.grant.generation < generation && effectiveExpiry(r) + MESSAGE_RETENTION_MS > now
-  );
-  if (was.registration.header.grant.generation < generation)
-    kept.push({
-      registration: was.registration,
-      briefs: was.briefs,
-      deviceKey: was.deviceKey,
-      claimedBefore: was.claimedBefore,
-      retiredAt: now
-    });
-  if (kept.length > MAX_RETIRED)
+  const kept = [
+    ...(was.retired ?? []),
+    { registration: was.registration, briefs: was.briefs, deviceKey: was.deviceKey, claimedBefore: was.claimedBefore, retiredAt: now }
+  ].filter((r) => r.registration.header.grant.generation < generation && heldUntil(r) > now);
+  if (kept.length > MAX_RETIRED) {
+    const free = new Date(Math.min(...kept.map(heldUntil))).toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
     throw new EditorialKeyError(
-      `Builder is still keeping what ${was.name ?? 'this writer'}’s last ${MAX_RETIRED} links may have sent. Make a new link for them instead.`
+      `Builder keeps what ${was.name ?? 'this writer'}’s last ${MAX_RETIRED} links may still send until ${free}. Give them a fresh link after that, or make a new link for them.`
     );
+  }
   return kept.length ? kept : undefined;
 }
+
+/** How far ahead of this one the relay's clock is allowed for, in how long a replaced generation is kept. */
+const CLOCK_ALLOWANCE_MS = 24 * 60 * 60_000;
+
+/**
+ * Until when the relay may still hold a message from a generation: its signed end, the latest the relay takes anything
+ * from it whenever it was claimed, then MESSAGE_RETENTION_MS, and a day for the two clocks.
+ */
+const heldUntil = (r: Pick<StoredGrant, 'registration'>): number =>
+  r.registration.header.grant.expiresAt + MESSAGE_RETENTION_MS + CLOCK_ALLOWANCE_MS;
 
 /**
  * When a grant stops being one its work is accepted from: the deadline the owner signed, or 30 days from its claim

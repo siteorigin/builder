@@ -431,9 +431,39 @@ describe('grants', () => {
     for (const n of [4, 5, 6, 7]) await store().putGrant(site, await grant(n));
     const generations = async () => (await kept()).retired!.map((r) => r.registration.header.grant.generation);
     expect(await generations()).toEqual([3, 4, 5, 6]);
-    await expect(store().putGrant(site, await grant(8))).rejects.toThrow('Make a new link for them instead');
+    await expect(store().putGrant(site, await grant(8))).rejects.toThrow('Give them a fresh link after that, or make a new link for them');
     expect((await kept()).registration.header.grant.generation).toBe(7);
     expect(await generations()).toEqual([3, 4, 5, 6]);
+  });
+
+  it('lets a replaced generation go only once the relay can hold nothing from it', async () => {
+    const world = await makeWorld({ writerRole: 'author', now: Date.now() });
+    const site = project('site');
+    await store().enroll(site, mailbox(await newOwnerKeys(), world.mailboxId));
+    const DAY = 24 * 60 * 60_000;
+    // A generation whose signed end was `ago` before now.
+    const grant = async (generation: number, ago: number): Promise<StoredGrant> => {
+      const scope = { ...world.writer.invitation.grant.scope, generation, expiresAt: Date.now() - ago };
+      const invitation = { ...world.writer.invitation, grant: { ...world.writer.invitation.grant, scope } };
+      return {
+        registration: (await createInvitation(invitation, world.owner.signing)).registration,
+        briefs: [world.brief],
+        // Claimed long ago: it stopped taking work 30 days after, well before its signed end.
+        deviceKey: world.writer.device.publicKey,
+        claimedBefore: Date.now() - 60 * DAY,
+        revoked: false,
+        policy: NO_TRUST
+      };
+    };
+    const generations = async () =>
+      ((await store().authority(site))!.grants[0].retired ?? []).map((r) => r.registration.header.grant.generation);
+    // Signed to end 30½ days ago: by a relay clock a little ahead of this one, what it sent may still be held there.
+    await store().putGrant(site, await grant(1, 30.5 * DAY));
+    // Signed to end 32 days ago: nothing from it can be at the relay now, however it was claimed.
+    await store().putGrant(site, await grant(2, 32 * DAY));
+    expect(await generations()).toEqual([1]);
+    await store().putGrant(site, await grant(3, -DAY));
+    expect(await generations()).toEqual([1]);
   });
 
   it('makes room for a new grant from those the owner says are spent, oldest first, only as it keeps one', async () => {

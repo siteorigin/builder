@@ -259,7 +259,7 @@ export class EditorialService {
         if (closed()) throw new EditorialKeyError('The project was closed.');
         if (was && was.registration.header.grant.generation >= generation)
           throw new EditorialKeyError('That link was reissued already. Look at it again.');
-        if (was?.revoked && !was.revokeConfirmed && this.endsAt(was) > now)
+        if (was?.revoked && !was.revokeConfirmed && !this.ended(was, now))
           throw new EditorialKeyError('The relay has not been told of that link’s revocation yet. Try again once it has.');
         // A brand-new grant is in no approval's trust: only one that replaces a generation stops what rests on it.
         if (was) this.fence.changed();
@@ -306,11 +306,14 @@ export class EditorialService {
     this.statuses.set(said.grantId, said);
   }
 
-  /** When `g` ends, by its own record and by what the relay said of that very generation (an unclaimed link's day). */
-  private endsAt(g: StoredGrant): number {
+  /**
+   * Whether `g` has ended: by its own record, or as the relay said of that very generation, ended there. Never on a
+   * deadline the relay gave while it was unclaimed: a browser may have claimed it since, and it works on.
+   */
+  private ended(g: StoredGrant, now: number): boolean {
     const scope = g.registration.header.grant;
     const said = this.statuses.get(scope.grantId);
-    return Math.min(effectiveExpiry(g), said?.generation === scope.generation ? said.expiresAt : Infinity);
+    return effectiveExpiry(g) <= now || (said?.generation === scope.generation && (said.state === 'expired' || said.state === 'revoked'));
   }
 
   /**
@@ -377,7 +380,7 @@ export class EditorialService {
     const running = this.runningFor(s);
     const { a, grant } = await this.grantFor(running, ref);
     // One still waiting for the relay can be replaced only once it can never be registered: ended, or revoked there.
-    if (grant.unregistered && this.endsAt(grant) > Date.now() && !(grant.revoked && grant.revokeConfirmed))
+    if (grant.unregistered && !this.ended(grant, Date.now()) && !(grant.revoked && grant.revokeConfirmed))
       throw new EditorialKeyError('That link is still waiting for the relay. Copy it once it is registered.');
     const scope = grant.registration.header.grant;
     const days = grant.days ?? DEFAULT_INVITE_WINDOW;
@@ -442,7 +445,9 @@ export class EditorialService {
     if (said) this.remember(running, said);
     const open = (x: GrantStatus | undefined): x is GrantStatus =>
       !!x && x.generation === ref.generation && x.state === 'unclaimed' && x.expiresAt > Date.now();
-    if (!open(said)) {
+    // As this run knows it too: another look may have seen it claimed after this one asked.
+    const stands = () => open(said) && open(this.statuses.get(ref.grantId));
+    if (!stands()) {
       // Never copied again, whatever a slower answer says: its secret goes now.
       if (this.links.get(ref.grantId) === held) this.links.delete(ref.grantId);
       throw gone();
@@ -451,7 +456,7 @@ export class EditorialService {
     const now = await this.grantFor(running, ref).catch(() => {
       throw gone();
     });
-    if (!usable(now.grant) || !open(said) || this.running !== running || !this.host.stillOpen(s) || this.links.get(ref.grantId) !== held)
+    if (!usable(now.grant) || !stands() || this.running !== running || !this.host.stillOpen(s) || this.links.get(ref.grantId) !== held)
       throw gone();
     return held.url;
   }
@@ -528,7 +533,7 @@ export class EditorialService {
     const scope = g.registration.header.grant;
     const said = this.statuses.get(scope.grantId);
     const relay = said?.generation === scope.generation ? said : null;
-    const expiresAt = this.endsAt(g);
+    const expiresAt = Math.min(effectiveExpiry(g), relay?.expiresAt ?? Infinity);
     const state: ContributorLinkState =
       g.revoked || relay?.state === 'revoked'
         ? 'revoked'
@@ -559,7 +564,7 @@ export class EditorialService {
       assignments: g.briefs.map((b) => ({ target: b.target, mode: b.target === 'page-copy' ? 'assigned' : b.mode, title: b.title })),
       state,
       // Nothing left to tell the relay once the link has ended: it serves it no longer either way.
-      revokePending: g.revoked && !g.revokeConfirmed && expiresAt > now,
+      revokePending: g.revoked && !g.revokeConfirmed && !this.ended(g, now),
       checked: checked && !!relay,
       policy: { autoAccept: g.policy.autoAccept, autoDeploy: g.policy.autoDeploy?.bindingId ?? null },
       copyable: state === 'unclaimed' && this.links.get(scope.grantId)?.generation === scope.generation

@@ -303,7 +303,7 @@ describe('a project’s contributor links', { timeout: 60_000 }, () => {
     expect(names).toContain('One more');
   });
 
-  it('gives a fresh link for a revoked one the relay says has ended, before the relay has the revocation', async () => {
+  it('gives a fresh link for a revoked one only once the relay says it has ended, before the relay has the revocation', async () => {
     const s = session('site');
     await service.enable(s);
     const ref = await service.issue(s, draft());
@@ -312,9 +312,13 @@ describe('a project’s contributor links', { timeout: 60_000 }, () => {
     await service.revoke(s, ref);
     expect((await bound(s, false)).links[0]).toMatchObject({ state: 'revoked', revokePending: true });
     await expect(service.reissue(s, ref)).rejects.toThrow('has not been told of that link’s revocation yet');
-    // Its day to be opened in is over at the relay: nothing can take it up now, so the dialog offers a fresh link, and
-    // making one is not refused on the link's own, later deadline.
+    // A day to be opened in that has passed, said while it was unclaimed, is not enough: it may have been claimed since.
     gate.statuses = (rows) => rows.map((r) => ({ ...r, expiresAt: Date.now() - 1 }));
+    expect((await bound(s)).links[0]).toMatchObject({ state: 'revoked', revokePending: true });
+    await expect(service.reissue(s, ref)).rejects.toThrow('has not been told of that link’s revocation yet');
+    // Ended at the relay: nothing can take it up now, so the dialog offers a fresh link, and making one is not refused
+    // on the link's own, later deadline.
+    gate.statuses = (rows) => rows.map((r) => ({ ...r, state: 'expired', expiresAt: Date.now() - 1 }));
     expect((await bound(s)).links[0]).toMatchObject({ state: 'revoked', revokePending: false });
     await expect(service.reissue(s, ref)).resolves.toMatchObject({ grantId: ref.grantId, generation: ref.generation + 1 });
     gate.statuses = null;
