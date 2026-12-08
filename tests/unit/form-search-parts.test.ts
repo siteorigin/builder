@@ -18,6 +18,9 @@ import { searchPageRoutes } from '@generator/structured-data';
 
 const TEXT = ['textStyle', 'color'];
 const FIELD = ['textStyle', 'color', 'background', 'border', 'radius', 'paddingBlock', 'paddingInline'];
+/** A `radius` control placed on a part comes with the four corner radii (#4521). */
+const CORNERS = ['radiusStartStart', 'radiusStartEnd', 'radiusEndStart', 'radiusEndEnd'];
+const withCorners = (controls: string[]) => controls.flatMap((c) => (c === 'radius' ? [c, ...CORNERS] : [c]));
 const FORM_TAIL: Record<string, [string, string[]]> = {
   eyebrow: ['Eyebrow', TEXT],
   heading: ['Heading', TEXT],
@@ -71,7 +74,7 @@ describe('Contact form, Signup form and Site search have a Style section (#4177)
         expect(Object.keys(def.parts).sort()).toEqual(Object.keys(parts).sort());
         for (const [id, [label, controls]] of Object.entries(parts)) {
           expect(def.parts[id], id).toEqual({ nodeId: id, label, styleControls: controls });
-          expect(placementStyleControls(def, id, codeTakesOverrides(def)), id).toEqual([...controls, 'hidden']);
+          expect(placementStyleControls(def, id, codeTakesOverrides(def)), id).toEqual([...withCorners(controls), 'hidden']);
         }
         // Every part's class is in the class list of an element of the component's own markup.
         for (const id of Object.keys(parts))
