@@ -281,15 +281,17 @@ describe('project feed', () => {
     const found = Array.from({ length: 30 }, (_, i) =>
       frozen({ severity: 'warning' as const, code: `CHECK_${i}`, message: `Problem ${i}`, owner: { kind: 'page' as const, id: 'pg_home' } })
     );
+    const runtime = frozen({ state: 'ready' as const, url: 'http://localhost:5173/' });
     const snap = (extra: Partial<ProjectSnapshot> = {}) =>
-      snapshotOf(a, { history, versions, localState, diagnostics: [...found], ...extra } as Partial<ProjectSnapshot>);
+      snapshotOf(a, { history, versions, localState, runtime, diagnostics: [...found], ...extra } as Partial<ProjectSnapshot>);
     p.send(snap());
     const unchanged = new Set<unknown>([history, versions, localState, ...history.entries, ...found, ...versions.list]);
     const stringify = vi.spyOn(JSON, 'stringify');
     try {
       const busy = p.send(snap({ aiBusy: true, aiRunId: 'run_1' }));
-      // None of what is frozen, nor anything in it, was turned into text again: only what the broadcast changed was.
-      expect(stringify.mock.calls.filter(([v]) => unchanged.has(v))).toEqual([]);
+      // None of what is frozen, nor anything in it (its members' names included), was turned into text again: only
+      // what the broadcast changed was.
+      expect(stringify.mock.calls.map(([v]) => v)).toEqual([true, 'run_1']);
       expect(busy.change).toEqual({
         seq: busy.change.seq,
         base: busy.change.base,
@@ -355,6 +357,25 @@ describe('project feed', () => {
     const after = p.send(snapshotOf(a, { conflicts: other, aiBusy: true }));
     expect(after.change).toMatchObject({ base: whole.change.seq, fields: { aiBusy: true } });
     expect(Object.keys((after.change as Extract<ProjectChange, { base: number }>).fields!)).toEqual(['aiBusy']);
+    // Each row frozen at the top only, in a list made again for each snapshot: a row is read again each time.
+    const shallowRow = Object.freeze(row('card_5'));
+    p.send(snapshotOf(a, { conflicts: [shallowRow] as ProjectSnapshot['conflicts'] }));
+    (shallowRow as unknown as { convert: { definitionId: string } }).convert.definitionId = 'card_6';
+    const row6 = p.send(snapshotOf(a, { conflicts: [shallowRow] as ProjectSnapshot['conflicts'] }));
+    expect(row6.change).toMatchObject({ fields: { conflicts: [{ convert: { definitionId: 'card_6' } }] } });
+    // Frozen through, but its text can still change: a getter, or a date, is read again each time.
+    let label = 'Before';
+    const getter = frozen(Object.defineProperty({ id: 'h_1' }, 'label', { get: () => label, enumerable: true }));
+    const history = { canUndo: false, canRedo: false, entries: [getter] } as unknown as ProjectSnapshot['history'];
+    p.send(snapshotOf(a, { conflicts, history }));
+    label = 'After';
+    const read = p.send(snapshotOf(a, { conflicts, history }));
+    expect(read.got!.history.entries[0].label).toBe('After');
+    const when = new Date(0);
+    const dated = frozen({ when }) as unknown as ProjectSnapshot['localState'];
+    p.send(snapshotOf(a, { conflicts, localState: dated }));
+    when.setTime(1000);
+    expect(p.send(snapshotOf(a, { conflicts, localState: dated })).change).toHaveProperty('fields.localState');
   });
 
   it('sends a long list or record by what changed in it, keeping the rest in the editor', () => {

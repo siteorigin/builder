@@ -3140,7 +3140,10 @@ export class ProjectSession extends EventEmitter {
     const busy = !!this.activeRun;
     const shown = this.historyShown;
     if (shown && shown.history === this.history && shown.busy === busy) return shown.info;
-    const info = frozen(this.historyInfo());
+    const made = this.historyInfo();
+    // An AI run starting or ending changes Undo and Redo, never the steps: the same History keeps its frozen steps.
+    if (shown && shown.history === this.history) made.entries = shown.info.entries;
+    const info = frozen(made);
     this.historyShown = { history: this.history, busy, info };
     return info;
   }

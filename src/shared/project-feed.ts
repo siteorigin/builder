@@ -12,8 +12,8 @@ import type { ProjectState } from './types';
  * changed in place (the conflicts list), so each of its other fields is sent when its text differs from the text it had
  * when it was last sent: a list by its items (a diagnostic gone, a History step added), naming those it keeps, and a
  * record by its members. A preview starting or an AI request going busy sends those few fields and no project content.
- * A field, item or member that `frozen` froze through and through can never change, so its text is worked out once
- * (#4291): a field that is the very value it was when it was last sent, frozen then, is that value unchanged, and a
+ * A field, item or member that `frozen` froze through and through, plain data all the way down, can never change, so
+ * its text is worked out once (#4291): a field that is the very value it was when it was last sent, frozen then, is that value unchanged, and a
  * broadcast that moves only a status turns none of the rest into text again.
  *
  * The editor builds the new snapshot from the one it holds, keeping every object that did not change, so the documents
@@ -154,18 +154,46 @@ export function fieldText(v: unknown): string {
   });
 }
 
-/** Whether nothing in `v` can ever change: a primitive, or what `frozen` froze through and through. */
-function fixed(v: unknown): boolean {
-  if (typeof v === 'function') return false;
-  return typeof v !== 'object' || v === null || isFrozenThrough(v);
+/**
+ * Whether `o`, frozen through and through, is plain data all the way down: lists and plain objects holding only values,
+ * no getter, `toJSON`, date or other object whose text could change while it stays frozen. Frozen, an object's
+ * properties and prototype never change, so the answer is worked out once for each object.
+ */
+const plainKnown = new WeakMap<object, boolean>();
+function plainThrough(o: object): boolean {
+  const known = plainKnown.get(o);
+  if (known !== undefined) return known;
+  const proto: unknown = Object.getPrototypeOf(o);
+  let plain = isFrozenThrough(o) && (Array.isArray(o) ? proto === Array.prototype : proto === Object.prototype || proto === null);
+  // Not plain while it is looked through: a value that holds itself is never kept, as it has no text.
+  plainKnown.set(o, false);
+  if (plain) {
+    for (const k of Reflect.ownKeys(o)) {
+      const d = Object.getOwnPropertyDescriptor(o, k)!;
+      if (!('value' in d)) plain = false;
+      else if (typeof k === 'string') {
+        const v: unknown = d.value;
+        if (typeof v === 'function' || (typeof v === 'object' && v !== null && !plainThrough(v))) plain = false;
+      }
+      if (!plain) break;
+    }
+  }
+  plainKnown.set(o, plain);
+  return plain;
 }
 
-/** The text of each object `frozen` froze through and through, worked out once: nothing in it can change, so neither can its text. */
+/** Whether nothing in `v` can ever change, nor its text: a primitive, or plain data `frozen` froze through and through. */
+function fixed(v: unknown): boolean {
+  if (typeof v === 'function') return false;
+  return typeof v !== 'object' || v === null || plainThrough(v);
+}
+
+/** The text of each object whose text can never change (`fixed`), worked out once. */
 const frozenTexts = new WeakMap<object, string>();
 
-/** `fieldText(v)`, kept for a value frozen through and through. */
+/** `fieldText(v)`, kept for a value whose text can never change. */
 function textOf(v: unknown): string {
-  if (typeof v !== 'object' || v === null || !isFrozenThrough(v)) return fieldText(v);
+  if (typeof v !== 'object' || v === null || !plainThrough(v)) return fieldText(v);
   let text = frozenTexts.get(v);
   if (text === undefined) frozenTexts.set(v, (text = fieldText(v)));
   return text;

@@ -11,6 +11,7 @@ import type { ProjectSnapshot } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { ProjectFeedReader, type ProjectChange } from '@shared/project-feed';
+import { frozen } from '@engine/draft';
 import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '' }));
@@ -45,9 +46,9 @@ afterEach(async () => {
 type Attaching = { attach(s: unknown, workspace: object, runtime: object): Promise<void> };
 
 /** A project open for editing with no preview, and an editor reading what it is sent, through IPC's copy. */
-async function openProject() {
+async function openProject(made: (state: ProjectState) => ProjectState = (state) => state) {
   const dir = join(temp('project'), 'site');
-  await (await ProjectSession.create(dir, createStarterState('business', 'Feed Site', false))).close();
+  await (await ProjectSession.create(dir, made(createStarterState('business', 'Feed Site', false)))).close();
   const session = await ProjectSession.open(dir, 'this-window');
   const c = new Controller(() => null);
   controllers.push(c);
@@ -219,17 +220,37 @@ describe('the editor’s copy of the open project', { timeout: 60_000 }, () => {
   });
 
   it('turns none of History, the versions or Project health into text again when only the AI changed (#4291)', async () => {
-    const { c, session, editor } = await openProject();
+    const picture = {
+      id: 'as_gone01',
+      name: 'Gone',
+      file: 'gone.png',
+      mime: 'image/png',
+      bytes: 10,
+      hash: 'g'.repeat(64),
+      kind: 'image' as const,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      width: 10,
+      height: 10
+    };
+    const { c, session, editor } = await openProject((state) => ({
+      ...state,
+      assets: { ...state.assets, assets: { ...state.assets.assets, [picture.id]: picture } }
+    }));
     expect((await c.apply({ operations: [setText(session.state, 'A step in History')] }, { opening: c.snapshot()!.workspaceKey })).ok).toBe(
       true
     );
     await settled(c, editor.reader);
+    // A picture whose file is gone: Project health has a problem to show.
+    session.missingAssets = frozen([{ assetId: picture.id, original: true, variants: [], damaged: [] }]);
+    c.broadcast();
+    await settled(c, editor.reader);
     const shown = c.snapshot()!;
     expect(shown.history.entries.length).toBeGreaterThan(0);
-    expect(shown.versions.list.length).toBeGreaterThan(0);
+    expect(shown.versions!.list.length).toBeGreaterThan(0);
+    expect(shown.diagnostics.some((d) => d.code === 'ASSET_FILE_MISSING')).toBe(true);
     // What each is made of, by what names it: History's steps, the saved versions and the problems found.
     const steps = new Set(shown.history.entries.map((e) => e.id));
-    const versions = new Set(shown.versions.list.map((v) => v.id));
+    const versions = new Set(shown.versions!.list.map((v) => v.id));
     const problems = new Set(shown.diagnostics.map((d) => `${d.code}:${d.message}`));
     const named = (v: unknown) => {
       if (typeof v !== 'object' || v === null) return false;
@@ -261,6 +282,8 @@ describe('the editor’s copy of the open project', { timeout: 60_000 }, () => {
     try {
       expect(session.shownHistory()).not.toBe(history);
       expect(session.shownHistory().canUndo).toBe(false);
+      // The steps are History's, not the run's: the same frozen steps, turned into text once.
+      expect(session.shownHistory().entries).toBe(history.entries);
       c.broadcast();
       expect(editor.reader.snapshot!.history.canUndo).toBe(false);
     } finally {

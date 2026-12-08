@@ -42,14 +42,25 @@ import { todayDate } from '@shared/dates';
 import type { ControllerContext, Coordinators } from './context';
 import { VersionMatch } from './version-match';
 
-/** Project health's missing-file entries; a hand-edited project may not follow the shapes they are worked out from. */
+/**
+ * Project health's missing-file entries, the same list while the state and the missing files are the same (both are
+ * replaced whenever they change, never changed in place), so the editor's feed turns them into text once (#4291).
+ * Weakly by session, so they go with the project. A hand-edited project may not follow the shapes they are worked out
+ * from.
+ */
+const missingShown = new WeakMap<ProjectSession, { state: ProjectState; missing: object; list: Diagnostic[] }>();
 function safeMissingDiagnostics(s: ProjectSession) {
+  const shown = missingShown.get(s);
+  if (shown && shown.state === s.state && shown.missing === s.missingAssets) return shown.list;
+  let list: Diagnostic[];
   try {
     // The uses the snapshot shows, worked out once per state.
-    return missingFileDiagnostics(s.state, s.missingAssets, () => s.assetUsages());
+    list = missingFileDiagnostics(s.state, s.missingAssets, () => s.assetUsages());
   } catch {
-    return [];
+    list = [];
   }
+  missingShown.set(s, { state: s.state, missing: s.missingAssets, list });
+  return list;
 }
 
 /**
@@ -192,7 +203,7 @@ export class SnapshotFeed {
       localState: this.peers.lifecycle.localState,
       workspaceKey: this.peers.lifecycle.workspaceKey ?? '',
       recentExports: this.peers.exports.recentExports,
-      ...(this.peers.exports.websiteBaseline ? { unexported: this.peers.exports.unexported(s) } : {}),
+      ...(this.peers.exports.websiteBaseline ? { unexported: frozen(this.peers.exports.unexported(s)) } : {}),
       // Another app may be publishing a project open read-only, so nothing is said of its live site.
       ...this.peers.exports.shownPublishStatus(s),
       sourceSyncStatus: shownSyncStatus(this.peers.sources.sourceSyncStatus),
