@@ -13,7 +13,15 @@ import { slotDecl, slotDeclProblem, slotFill } from '@engine/slots';
 import { BUNDLED_PACK_IDS, PACK_MANIFEST, previewFiles, type PackManifest, type ThemePack } from '@catalogue/pack';
 import { PACK_SIGNATURE, trustedPackKeys } from './signing';
 import { sha256Hex } from '@shared/sha256';
-import { BUNDLED_SAMPLE_LICENSE, CONTENT_REF_RE, COVER_VIEWPORTS, type CoverViewport, type PackNode, type PackTree, type SiteKit } from '@catalogue/content';
+import {
+  BUNDLED_SAMPLE_LICENSE,
+  CONTENT_REF_RE,
+  COVER_VIEWPORTS,
+  type CoverViewport,
+  type PackNode,
+  type PackTree,
+  type SiteKit
+} from '@catalogue/content';
 import { codeAxisProblems, variantIdsValid } from '@shared/variants';
 import { propBindingSchema } from '@shared/bindings';
 import { sampleDefaultProblem } from '@shared/sample-defaults';
@@ -509,8 +517,11 @@ function checkCovers(kit: SiteKit, where: string): void {
     if (!keys.has(c.page)) refuse(`${where} has a cover of the page "${c.page}", which the kit does not have.`);
     const screen = COVER_VIEWPORTS[c.viewport];
     if (c.width !== screen.width || c.height !== screen.height)
-      refuse(`${where}'s ${c.viewport} cover of the page "${c.page}" is ${c.width}×${c.height}; a ${c.viewport} cover is ${screen.width}×${screen.height}.`);
-    if (!c.file.startsWith('covers/')) refuse(`${where}'s cover of the page "${c.page}" names ${c.file}, which is not in the covers folder.`);
+      refuse(
+        `${where}'s ${c.viewport} cover of the page "${c.page}" is ${c.width}×${c.height}; a ${c.viewport} cover is ${screen.width}×${screen.height}.`
+      );
+    if (!c.file.startsWith('covers/'))
+      refuse(`${where}'s cover of the page "${c.page}" names ${c.file}, which is not in the covers folder.`);
     const key = `${c.page}\n${c.viewport}`;
     if (seen.has(key)) refuse(`${where} has two ${c.viewport} covers of the page "${c.page}".`);
     seen.add(key);

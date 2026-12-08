@@ -322,7 +322,8 @@ export function missingPreviews(pack: ThemePack): string[] {
   for (const kit of pack.siteKits ?? [])
     for (const page of kit.pages)
       for (const viewport of Object.keys(COVER_VIEWPORTS) as CoverViewport[])
-        if (!kit.covers?.some((c) => c.page === page.key && c.viewport === viewport)) out.push(`the ${kit.id} kit's ${page.key} page on a ${viewport}`);
+        if (!kit.covers?.some((c) => c.page === page.key && c.viewport === viewport))
+          out.push(`the ${kit.id} kit's ${page.key} page on a ${viewport}`);
   return out;
 }
 

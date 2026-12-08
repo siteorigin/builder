@@ -2153,7 +2153,9 @@ describe('site kit covers (#5058)', () => {
         const screen = COVER_VIEWPORTS[c.viewport];
         expect(c.file).toBe(coverFile(kit.id, c.page, c.viewport));
         expect([c.width, c.height]).toEqual([screen.width, screen.height]);
-        expect(c.alt).toBe(`Foundation: the ${kit.pages.find((p) => p.key === c.page)!.title} page of its ${kit.name} site kit, ${c.viewport === 'phone' ? 'on a phone' : 'at desktop width'}.`);
+        expect(c.alt).toBe(
+          `Foundation: the ${kit.pages.find((p) => p.key === c.page)!.title} page of its ${kit.name} site kit, ${c.viewport === 'phone' ? 'on a phone' : 'at desktop width'}.`
+        );
         expect(files.get(c.file)!.size).toBeLessThanOrEqual(screen.maxBytes);
         const picture = await sharp(join(dir, c.file)).metadata();
         expect([picture.format, picture.width, picture.height]).toEqual(['webp', screen.width, screen.height]);
@@ -2197,7 +2199,11 @@ describe('site kit covers (#5058)', () => {
         (m) => (m.files[business(m).covers![1].file].size = COVER_VIEWPORTS.phone.maxBytes + 1),
         `covers/phone.business.home.webp is larger than ${COVER_VIEWPORTS.phone.maxBytes / 1024} KB.`
       ],
-      ['a kit’s page thumbnails by their old name', (m) => Object.assign(business(m), { pagePreviews: { home: 'previews/hero.split.webp' } }), /pagePreviews/]
+      [
+        'a kit’s page thumbnails by their old name',
+        (m) => Object.assign(business(m), { pagePreviews: { home: 'previews/hero.split.webp' } }),
+        /pagePreviews/
+      ]
     ];
     for (const [name, change, reason] of cases) {
       const { root, dir } = foundationCopy();
@@ -2207,12 +2213,16 @@ describe('site kit covers (#5058)', () => {
     // A phone cover whose file is the desktop picture, listed with its own size and hash, is not the picture the manifest names.
     const { root, dir } = foundationCopy();
     replaceListed(dir, 'covers/phone.business.home.webp', readFileSync(join(dir, 'covers/desktop.business.home.webp')));
-    await expect(loadPackDir(dir, bundled(root))).rejects.toThrow('covers/phone.business.home.webp is 1280×800, but the pack lists 390×844.');
+    await expect(loadPackDir(dir, bundled(root))).rejects.toThrow(
+      'covers/phone.business.home.webp is 1280×800, but the pack lists 390×844.'
+    );
   });
 
   it('reads the size a WebP picture says it is, lossy, lossless or extended', async () => {
     const make = (o: { alpha?: boolean; lossless?: boolean }) =>
-      sharp({ create: { width: 37, height: 21, channels: o.alpha ? 4 : 3, background: { r: 200, g: 40, b: 40, alpha: o.alpha ? 0.5 : 1 } } })
+      sharp({
+        create: { width: 37, height: 21, channels: o.alpha ? 4 : 3, background: { r: 200, g: 40, b: 40, alpha: o.alpha ? 0.5 : 1 } }
+      })
         .webp({ lossless: !!o.lossless })
         .toBuffer();
     for (const o of [{}, { lossless: true }, { alpha: true }, { alpha: true, lossless: true }])

@@ -259,7 +259,8 @@ const APP: Record<string, string> = {
   '$app/state': `const at = () => globalThis.${PAGE_GLOBAL} ?? { route: '/', url: 'https://site.test/' }; export const page = { get route() { return { id: at().route }; }, get url() { return new URL(at().url); }, params: {}, data: {}, state: {}, status: 200, error: null, form: null }; export const navigating = { from: null, to: null, type: null };`,
   '$app/navigation':
     'const none = () => {}; export const afterNavigate = none; export const beforeNavigate = none; export const onNavigate = none; export const replaceState = none; export const pushState = none; export const snapshot = none; export const goto = async () => {}; export const invalidate = async () => {}; export const invalidateAll = async () => {};',
-  '$app/environment': "export const browser = false; export const dev = false; export const building = true; export const version = 'preview';"
+  '$app/environment':
+    "export const browser = false; export const dev = false; export const building = true; export const version = 'preview';"
 };
 
 /** Bundle every preview page for the server, the way the exported site's prerender does. */
@@ -481,7 +482,12 @@ export async function kitPagesHtml(pack: ThemePack): Promise<KitPageHtml[]> {
 }
 
 /** What a cover says it shows, for a reader who cannot see it. */
-export function coverAlt(pack: Pick<ThemePack, 'name'>, kit: Pick<SiteKit, 'name'>, page: Pick<KitPage, 'title'>, viewport: CoverViewport): string {
+export function coverAlt(
+  pack: Pick<ThemePack, 'name'>,
+  kit: Pick<SiteKit, 'name'>,
+  page: Pick<KitPage, 'title'>,
+  viewport: CoverViewport
+): string {
   return `${pack.name}: the ${page.title} page of its ${kit.name} site kit, ${viewport === 'phone' ? 'on a phone' : 'at desktop width'}.`;
 }
 
@@ -496,7 +502,8 @@ interface CoverDoc {
 }
 
 /** `name` for a cover in messages: its kit, page and screen. */
-const coverName = (d: Pick<CoverDoc, 'kit' | 'page' | 'viewport'>) => `the ${d.kit.name} site kit's ${d.page.title} page on a ${d.viewport} screen`;
+const coverName = (d: Pick<CoverDoc, 'kit' | 'page' | 'viewport'>) =>
+  `the ${d.kit.name} site kit's ${d.page.title} page on a ${d.viewport} screen`;
 
 /** Writes `bytes` to `file` whole or not at all, so a build stopped while it writes leaves no part of a picture to be found. */
 function writeWhole(file: string, bytes: Buffer): void {
@@ -588,7 +595,9 @@ function drawnWith(files: Map<string, string>, media: ReadonlyMap<string, Buffer
   const fontBytes = new Map(
     [...files].filter(([rel]) => rel.startsWith('fonts/')).map(([rel, abs]) => [rel.slice('fonts/'.length), readFileSync(abs)])
   );
-  const mediaBytes = new Map([...media].filter(([rel]) => rel.startsWith('media/')).map(([rel, bytes]) => [rel.slice('media/'.length), bytes]));
+  const mediaBytes = new Map(
+    [...media].filter(([rel]) => rel.startsWith('media/')).map(([rel, bytes]) => [rel.slice('media/'.length), bytes])
+  );
   const key = createHash('sha256')
     .update(
       [...fontBytes, ...[...mediaBytes].map(([k, v]) => [`media/${k}`, v] as const)]
@@ -641,7 +650,9 @@ export async function renderCovers(
 ): Promise<RenderedCovers> {
   registerPacks([pack]);
   const { fontBytes, key: filesKey } = drawnWith(files, opts.media);
-  const settings = createHash('sha256').update(JSON.stringify([COVER_RENDERER, COVER_VIEWPORTS, COVER_WEBP])).digest('hex');
+  const settings = createHash('sha256')
+    .update(JSON.stringify([COVER_RENDERER, COVER_VIEWPORTS, COVER_WEBP]))
+    .digest('hex');
   const docs: CoverDoc[] = (await kitPagesHtml(pack)).flatMap(({ kit, page, html }) =>
     (Object.keys(COVER_VIEWPORTS) as CoverViewport[]).map((viewport) => {
       const key = createHash('sha256').update(`${settings}\n${viewport}\n${filesKey}\n${html}`).digest('hex');
@@ -689,7 +700,9 @@ export async function renderCovers(
       const webp = readFileSync(d.cached);
       const { width, height, maxBytes } = COVER_VIEWPORTS[d.viewport];
       if (webp.length > maxBytes) {
-        problems.push(`${coverName(d)} weighs ${Math.ceil(webp.length / 1024)} KB, more than the ${maxBytes / 1024} KB a ${d.viewport} cover may.`);
+        problems.push(
+          `${coverName(d)} weighs ${Math.ceil(webp.length / 1024)} KB, more than the ${maxBytes / 1024} KB a ${d.viewport} cover may.`
+        );
         continue;
       }
       covers.push({ page: d.page.key, viewport: d.viewport, file: d.file, width, height, alt: coverAlt(pack, kit, d.page, d.viewport) });

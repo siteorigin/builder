@@ -554,7 +554,9 @@ describe('the committed theme releases', () => {
     });
     const problems = await committedReleaseProblems(root);
     expect(problems).toHaveLength(1);
-    expect(problems[0]).toMatch(/^resources\/packs\/foundation has no thumbnail for the studio kit's home page on a desktop, the studio kit's home page on a phone, /);
+    expect(problems[0]).toMatch(
+      /^resources\/packs\/foundation has no thumbnail for the studio kit's home page on a desktop, the studio kit's home page on a phone, /
+    );
   });
 
   it('count a thumbnail of the defaults and of each other option, for every component but the shell', () => {

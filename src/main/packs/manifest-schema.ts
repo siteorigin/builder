@@ -231,7 +231,10 @@ const siteKit = z.strictObject({
   footer: packTree,
   pages: z.array(kitPage).min(1).max(60),
   collections: z.array(kitCollection).max(20).optional(),
-  covers: z.array(kitCover).max(60 * Object.keys(COVER_VIEWPORTS).length).optional()
+  covers: z
+    .array(kitCover)
+    .max(60 * Object.keys(COVER_VIEWPORTS).length)
+    .optional()
 });
 
 export const manifestSchema = z.strictObject({
