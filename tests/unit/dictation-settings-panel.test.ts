@@ -140,11 +140,15 @@ describe('a vocabulary or snippet form saved after the lists changed (#4537)', (
     expect(snippetProblem([], 'send', 'x', null)).toMatch(/spoken command/);
     expect(snippetProblem([], "'Send'", 'x', null)).toMatch(/spoken command/);
     expect(snippetProblem([], 'scratch that', 'x', null)).toMatch(/spoken command/);
-    expect(snippetProblem([], 'Summary. Send', 'x', null)).toMatch(/punctuation/);
+    expect(snippetProblem([], 'Summary. Send', 'x', null)).toMatch(/heard as written/);
     expect(snippetProblem([], 'Send\u0323', 'x', null)).toMatch(/spoken command/);
     expect(snippetProblem([], 'Node.js', 'x', null)).toBeNull();
     // Words dictation never hears together, which it could never find.
-    expect(snippetProblem([], 'Review:now', 'x', null)).toMatch(/punctuation between its words/);
+    expect(snippetProblem([], 'Review:now', 'x', null)).toMatch(/heard as written/);
+    expect(snippetProblem([], 'Review/now', 'x', null)).toMatch(/heard as written/);
+    expect(snippetProblem([], '“My email.”', 'x', null)).toBeNull();
+    // Symbols tell triggers apart as dictation does: "C++" is not "C#".
+    expect(snippetProblem([{ trigger: 'C#', text: 'x' }], 'C++', 'y', null)).toBeNull();
     const many = Array.from({ length: 21 }, (_, i) => `h${i}`);
     expect(termProblem([], 'SiteOrigin', null, many)).toMatch(/at most 20/);
   });
@@ -166,7 +170,9 @@ describe('a mishearing Settings refuses, and a correction already known (#4537)'
     // A spoken command is acted on before any word: never a mishearing.
     expect(termProblem([], 'Zend', null, ['send'])).toBe('“send” is a spoken command in the chat, so it can’t be a mishearing.');
     expect(termProblem([], 'Zend', null, ["'send'"])).toMatch(/spoken command/);
-    expect(termProblem([], 'Next.js', null, ['next, jes'])).toMatch(/punctuation between its words/);
+    expect(termProblem([], 'Next.js', null, ['next, jes'])).toMatch(/heard as written/);
+    expect(termProblem([], 'Next.js', null, ['next:jes'])).toMatch(/heard as written/);
+    expect(termProblem([], 'JSON', null, ['@jason'])).toMatch(/heard as written/);
     // "Yahoo!" is found as dictation finds it, without the "!": "Yahoo" heard as another word would change it.
     expect(termProblem([{ word: 'Yahoo!', heardAs: [] }], 'Yahu', null, ['Yahoo'])).toMatch(/is a word in your vocabulary/);
     // Symbols tell words apart as the matcher does: "C++" is not "C#".

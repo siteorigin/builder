@@ -226,12 +226,36 @@ export function saidForm(text: string): string {
   return text.normalize('NFC').slice(words[0]!.index!, last.index! + last[0].length);
 }
 
-/** Whether dictation can hear `text` as one run of words: nothing but spaces and hyphens between them. */
+/** How many words dictation finds in `text`: the most a run said as it must have. */
+export const saidWordCount = (text: string): number => wordsIn(text).length;
+
+/** Quotes, brackets and a pause's punctuation: what may be written around words dictation finds, and is not part of them. */
+const AROUND = /^[\s"'“”‘’«»()[\]{}.,!?;:…。！？]*$/u;
+
+/**
+ * Whether dictation can find `text` as written: words said together (nothing but spaces and hyphens between them),
+ * with nothing around them but quotes, brackets or a pause's punctuation ("@jason" is never found: the "@" is not
+ * part of a word dictation hears).
+ */
 export function saidTogether(text: string): boolean {
-  const words = wordsIn(text);
-  return words.every(
-    (w, i) => !i || DICTATION_JOIN.test(text.normalize('NFC').slice(words[i - 1]!.index! + words[i - 1]![0].length, w.index!))
-  );
+  const s = text.normalize('NFC');
+  const words = wordsIn(s);
+  if (!words.length) return false;
+  const last = words[words.length - 1]!;
+  if (!AROUND.test(s.slice(0, words[0]!.index!)) || !AROUND.test(s.slice(last.index! + last[0].length))) return false;
+  return words.every((w, i) => !i || DICTATION_JOIN.test(s.slice(words[i - 1]!.index! + words[i - 1]![0].length, w.index!)));
+}
+
+/**
+ * Whether dictation finds `heard` as `word` without being told: plain words, the same but for capitals, spaces, hyphens
+ * and dots, none of them a single letter ("site origin" is found as "Site Origin"; "A I" is found as "A.I." only as a
+ * mishearing of it, and "c++" as "C++" too).
+ */
+export function foundAsWord(heard: string, word: string): boolean {
+  const [h, w] = [saidForm(heard), saidForm(word)];
+  if (!DICTATION_PLAIN.test(h) || !DICTATION_PLAIN.test(w) || dictationWordKey(h) !== dictationWordKey(w)) return false;
+  const said = spokenKey(h).split(' ');
+  return said.length === 1 || said.every((x) => x.length > 1);
 }
 
 /**
@@ -276,7 +300,7 @@ export function dictationTerms(v: unknown): DictationTerm[] | null {
       const said = phrase(h);
       if (!said || term.heardAs.length >= DICTATION_HEARD_AS_MAX) continue;
       const k = heardKey(said);
-      if (dictationWordKey(said) === key || term.heardAs.some((x) => heardKey(x) === k)) continue;
+      if (foundAsWord(said, word) || term.heardAs.some((x) => heardKey(x) === k)) continue;
       term.heardAs.push(said);
     }
   }
@@ -293,8 +317,9 @@ export function dictationSnippets(v: unknown): DictationSnippet[] | null {
     const trigger = phrase((item as { trigger?: unknown }).trigger);
     const text = (item as { text?: unknown }).text;
     if (!trigger || typeof text !== 'string' || !text.trim() || text.length > DICTATION_SNIPPET_TEXT_MAX) continue;
-    const key = spokenKey(trigger);
-    if (seen.has(key)) continue;
+    // Only a trigger dictation can find, once, as it finds it.
+    const key = heardKey(trigger);
+    if (!saidTogether(trigger) || seen.has(key)) continue;
     seen.add(key);
     out.push({ trigger, text });
   }

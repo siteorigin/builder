@@ -54,7 +54,7 @@ export function termProblem(
   // apart as dictation tells them apart (vocabulary.ts). One that is a spoken command is acted on before any word is.
   for (const h of heardAs) {
     if (isSpokenCommand(h)) return `“${h}” is a spoken command in the chat, so it can’t be a mishearing.`;
-    if (!saidTogether(h)) return `“${h}” has punctuation between its words: dictation only hears words said together.`;
+    if (!saidTogether(h)) return `“${h}” can’t be heard as written: dictation hears words said together, without symbols around them.`;
     const word = list.find((t, i) => i !== at && sameSpoken(t.word, h));
     if (word) return `“${h}” is a word in your vocabulary, so it can’t be a mishearing too.`;
     const owner = list.find((t, i) => i !== at && t.heardAs.some((x) => heardKey(x) === heardKey(h)));
@@ -74,10 +74,10 @@ export function snippetProblem(list: readonly DictationSnippet[], trigger: strin
   // Said on its own it would be the command, in the chat's hands-free dictation, however it is written.
   if (isSpokenCommand(t)) return `“${t}” is a spoken command in the chat. Choose other words.`;
   // Dictation finds a trigger only in words said together: "Node.js" is one word, "Summary. Send" two clauses.
-  if (!saidTogether(t)) return 'A trigger can’t have punctuation between its words: say it as words said together.';
+  if (!saidTogether(t)) return 'A trigger can’t be heard as written: use words said together, without symbols around them.';
   if (!text.trim()) return 'Type the text to write.';
   if (text.length > DICTATION_SNIPPET_TEXT_MAX) return `A snippet’s text can be at most ${DICTATION_SNIPPET_TEXT_MAX} characters.`;
-  const other = list.findIndex((s, i) => i !== at && spokenKey(s.trigger) === spokenKey(t));
+  const other = list.findIndex((s, i) => i !== at && heardKey(s.trigger) === heardKey(t));
   if (other >= 0) return `“${list[other]!.trigger}” is already a snippet’s trigger.`;
   return at === null && list.length >= DICTATION_SNIPPETS_MAX ? `You can have at most ${DICTATION_SNIPPETS_MAX} snippets.` : null;
 }

@@ -21,6 +21,8 @@ import {
   dictationWordKey,
   heardKey,
   saidForm,
+  saidTogether,
+  saidWordCount,
   spokenKey,
   type DictationSnippet,
   type DictationTerm
@@ -59,8 +61,6 @@ interface Compiled {
   longest: number;
 }
 
-const wordCount = (key: string) => (key ? key.split(' ').length : 0);
-
 const compiled = new WeakMap<DictationWords, Compiled>();
 
 /**
@@ -79,10 +79,10 @@ function compile(v: DictationWords): Compiled {
   const c: Compiled = { snippets: new Map(), heard: new Map(), exact: new Map(), longest: 1 };
   const fit = (n: number) => (c.longest = Math.max(c.longest, n));
   for (const s of v.snippets) {
-    const key = spokenKey(s.trigger);
+    const key = heardKey(s.trigger);
     if (!key || c.snippets.has(key)) continue;
     c.snippets.set(key, s.text);
-    fit(wordCount(key) + 1);
+    fit(saidWordCount(s.trigger) + 1);
   }
   for (const t of v.vocabulary) {
     const key = spokenKey(t.word);
@@ -91,13 +91,13 @@ function compile(v: DictationWords): Compiled {
     if (PLAIN.test(t.word) && !c.exact.has(exact)) {
       c.exact.set(exact, t.word);
       // Heard in as many words as it has, or split into a few more ("VisualStudioCode" as "visual studio code").
-      fit(wordCount(key) + 3);
+      fit(saidWordCount(t.word) + 3);
     }
     for (const h of t.heardAs) {
       const hk = heardKey(h);
       if (hk && !c.heard.has(hk)) {
         c.heard.set(hk, t.word);
-        fit(wordCount(hk));
+        fit(saidWordCount(h));
       }
     }
   }
@@ -111,7 +111,8 @@ function withEnding(run: string, look: (stem: string) => string | null | undefin
   if (whole != null) return whole;
   const lower = run.toLocaleLowerCase();
   for (const e of ENDINGS) {
-    if (!lower.endsWith(e) || lower.length <= e.length + 1) continue;
+    // An ending comes after a word's letters, never after a dot ("stripe.es" is an address, not "stripe." plural).
+    if (!lower.endsWith(e) || lower.length <= e.length + 1 || !/[\p{L}\p{M}\p{N}]$/u.test(lower.slice(0, -e.length))) continue;
     const base = look(run.slice(0, -e.length));
     if (base != null) return base + run.slice(-e.length);
   }
@@ -173,14 +174,14 @@ export function applyVocabulary(text: string, v: DictationWords): VocabularyResu
     // "Insert" or "paste", then a snippet's trigger.
     if (PREFIXES.has(spokenKey(said(i, 1))))
       for (n = longest - 1; n >= 1 && !done; n--) {
-        const expansion = c.snippets.get(spokenKey(said(i + 1, n)));
+        const expansion = c.snippets.get(heardKey(said(i + 1, n)));
         if (expansion === undefined) continue;
         snippet(i, i + n, expansion);
         i += n + 1;
         done = true;
       }
     for (n = longest; n >= 1 && !done; n--) {
-      const expansion = clauseStarts(i) && clauseEnds(i + n - 1) ? c.snippets.get(spokenKey(said(i, n))) : undefined;
+      const expansion = clauseStarts(i) && clauseEnds(i + n - 1) ? c.snippets.get(heardKey(said(i, n))) : undefined;
       if (expansion !== undefined) snippet(i, i + n - 1, expansion);
       else {
         const w = word(i, n);
@@ -204,11 +205,11 @@ export function applyVocabulary(text: string, v: DictationWords): VocabularyResu
  * already lets its oldest go, so the newest is always kept.
  */
 export function addCorrection(vocabulary: readonly DictationTerm[], heard: string, word: string): DictationTerm[] {
-  const hk = spokenKey(heard);
+  const hk = heardKey(heard);
   const wk = dictationWordKey(word);
   let found = false;
   const next = vocabulary.map((t) => {
-    const heardAs = t.heardAs.filter((h) => spokenKey(h) !== hk);
+    const heardAs = t.heardAs.filter((h) => heardKey(h) !== hk);
     if (dictationWordKey(t.word) !== wk) return heardAs.length === t.heardAs.length ? t : { ...t, heardAs };
     found = true;
     return { ...t, heardAs: [...heardAs, heard].slice(-DICTATION_HEARD_AS_MAX) };
@@ -223,6 +224,8 @@ export function addCorrection(vocabulary: readonly DictationTerm[], heard: strin
 export function correctionKnown(c: Correction, now: DictationWords): boolean {
   // A spoken command ("send") is acted on before any vocabulary in the chat: never offered as a mishearing.
   if (isSpokenCommand(c.heard)) return true;
+  // Nor are words dictation could never find as written ("Review:now").
+  if (!saidTogether(c.heard)) return true;
   if (applyVocabulary(c.heard, now).text === c.word) return true;
   if (now.vocabulary.some((t) => t.word === c.heard)) return true;
   const heard = ` ${spokenKey(c.heard)} `;

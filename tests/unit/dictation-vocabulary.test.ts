@@ -107,6 +107,12 @@ describe('dictation’s vocabulary, at its edges', () => {
     expect(apply('Ask the ai about net', dotted)).toBe('Ask the A.I. about .NET');
     expect(apply('Ask the A.I.', dotted)).toBe('Ask the A.I.');
     expect(apply('Use .net.', dotted)).toBe('Use .NET.');
+    // A plural ending comes after letters: an address is never a plural.
+    expect(apply('Visit stripe.es.', [{ word: 'Stripe', heardAs: [] }])).toBe('Visit stripe.es.');
+    // "A I" is found as "A.I." only by being one of its mishearings, which is kept.
+    expect(apply('A I will help.', dictationTerms([{ word: 'A.I.', heardAs: ['A I'] }])!)).toBe('A.I. will help.');
+    // A mishearing with symbols is found in as many words as dictation splits it into.
+    expect(apply('Use cpp#-lang now', [{ word: 'CppLang', heardAs: ['cpp#-lang'] }])).toBe('Use CppLang now');
     // A mishearing written with punctuation around it is found as said.
     expect(apply('Yahoo! is down', [{ word: 'Yahu', heardAs: ['Yahoo!'] }])).toBe('Yahu! is down');
     expect(apply('Use next_jest now', v)).toBe('Use next_jest now');
@@ -187,6 +193,28 @@ describe('the vocabulary and snippets as kept', () => {
     expect(dictationTerms([{ word: 'Csharp', heardAs: ['C#', 'C++', 'Jason', "'jason'"] }])).toEqual([
       { word: 'Csharp', heardAs: ['C#', 'C++', 'Jason'] }
     ]);
+    // A mishearing written like the word is kept only when dictation wouldn't find it without being told.
+    expect(
+      dictationTerms([
+        { word: 'A.I.', heardAs: ['A I', 'ai'] },
+        { word: 'C++', heardAs: ['c++'] }
+      ])
+    ).toEqual([
+      { word: 'A.I.', heardAs: ['A I'] },
+      { word: 'C++', heardAs: ['c++'] }
+    ]);
+    // Triggers are one as dictation finds them, and one it could never find is not kept.
+    expect(
+      dictationSnippets([
+        { trigger: 'C#', text: 'a' },
+        { trigger: 'C++', text: 'b' },
+        { trigger: '"c#"', text: 'c' },
+        { trigger: 'Review:now', text: 'd' }
+      ])
+    ).toEqual([
+      { trigger: 'C#', text: 'a' },
+      { trigger: 'C++', text: 'b' }
+    ]);
   });
 
   it('keeps each trigger once, with text that is not blank', () => {
@@ -218,6 +246,11 @@ describe('a correction saved to the vocabulary', () => {
     ]);
     expect(addCorrection(v, 'elementer', 'Elementor')[1]).toEqual({ word: 'Elementor', heardAs: ['site oregon', 'elementer'] });
     expect(addCorrection([], 'jason', 'JSON')).toEqual([{ word: 'JSON', heardAs: ['jason'] }]);
+    // A correction takes only its own mishearing from another word: "C" is neither "C#" nor "C++".
+    expect(addCorrection([{ word: 'Csharp', heardAs: ['C#', 'C++', 'c'] }], 'C', 'C2')).toEqual([
+      { word: 'Csharp', heardAs: ['C#', 'C++'] },
+      { word: 'C2', heardAs: ['C'] }
+    ]);
   });
 
   it('keeps the newest mishearings when a word is heard as the most it can be', () => {
