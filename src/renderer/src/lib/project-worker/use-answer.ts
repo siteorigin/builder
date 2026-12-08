@@ -35,8 +35,7 @@ export const stillHeld = (of: AskedOf | null | undefined): boolean => {
 
 /** An answer, or why there is none, for the question `key` named, of the project `of`. */
 export type ProjectAnswer<Input, Output> = { key: string; input: Input; of: AskedOf } & (
-  | { value: Output; failed?: undefined }
-  | { value?: undefined; failed: string }
+  { value: Output; failed?: undefined } | { value?: undefined; failed: string }
 );
 
 /**

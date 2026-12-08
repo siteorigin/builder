@@ -674,7 +674,12 @@ export function FindReplaceModal({
   // blink at each letter typed. It is never the one made.
   const sameChoice = (key: string) => key.slice(0, key.lastIndexOf('\u0002'));
   const held =
-    !review && reviewKey && reviewAnswer && !reviewAnswer.failed && sameProject(reviewAnswer.of, shown) && sameChoice(reviewAnswer.key) === sameChoice(reviewKey)
+    !review &&
+    reviewKey &&
+    reviewAnswer &&
+    !reviewAnswer.failed &&
+    sameProject(reviewAnswer.of, shown) &&
+    sameChoice(reviewAnswer.key) === sameChoice(reviewKey)
       ? reviewAnswer
       : null;
   const onShow = reviewed ?? held;
