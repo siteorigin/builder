@@ -51,8 +51,6 @@ import { safeJoin } from '../project/fsutil';
 import { fontCoverage, fontTypography } from '../project/media';
 import type { FaceTypography, FamilyTypography, FontTypography } from '@shared/font-features';
 import { familyKey, installedFonts } from '@catalogue/fonts';
-import { getTheme } from '@catalogue/index';
-import { readPackFile } from '../packs/files';
 import { createHash } from 'node:crypto';
 import { readAtMost } from '../regular-file';
 import { FONT_FAMILY_RE, isValidFontAsset } from '@shared/fonts';
