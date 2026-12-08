@@ -1365,7 +1365,7 @@ The `rects` report is dispatched on the editor's window as a message from the pr
 and session, so the canvas takes it as the bridge's. Each sample is the trigger, what it waits for, and everything it
 set off until nothing has rendered for a short quiet window of the scenario's own (longer for a selection, whose Layers
 row scrolls into view 60 ms on). A commit that lands after a sample closed, before the next trigger or in a
-longer wait after the scenario's last sample, is counted by none and fails the run. Every row is `--iterations` samples (default 12) after `--warmup` (default 2):
+longer wait after the scenario's last sample, is counted by none and fails the run. Every row is `--iterations` samples (default 10) after `--warmup` (default 2):
 
 - **commits**: React commits that reached any panel, over the samples, and per sample at the middle.
 - **p50 ms** and **p95 ms**: each sample's render time (React's `actualDuration`, summed over its commits), nearest-rank.

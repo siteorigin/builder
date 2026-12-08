@@ -106,6 +106,7 @@ describe('the render benchmark’s checks, summary and table', () => {
       '3 commit(s) landed after the sample before it closed, counted by neither'
     );
     expect(sampleProblem('stream', { ...sample(2, 1, { chat: 2 }), late: 1 })).toMatch(/^1 commit/);
+    expect(sampleProblem('select', { ...sample(2, 1, { inspector: 1, layers: 1 }), late: 2 })).toMatch(/^2 commit/);
     expect(sampleProblem('stream', sample(0, 0))).toBe('nothing was committed');
     expect(sampleProblem('stream', sample(1, 1, { canvas: 1 }))).toBe('chat did not render');
     expect(sampleProblem('select', sample(2, 1, { status: 2 }))).toBe('inspector and layers did not render');

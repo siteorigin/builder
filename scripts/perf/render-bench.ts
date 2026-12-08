@@ -516,6 +516,7 @@ export async function runRenderBench(options: RenderBenchOptions): Promise<Rende
           const after = await inPage(`${where}, after the last sample`, () =>
             page.evaluate(() => (globalThis as unknown as InPage).__perfRender.drain())
           );
+          failOnErrors(errors, `after ${where}'s last sample`);
           if (after) throw new RenderScenarioError(`${where}: ${after} commit(s) landed after the last sample closed, counted by none.`);
           const [total, unanswered] = await inPage(`Reading ${where}'s preload calls`, () =>
             page.evaluate(() => {
@@ -523,6 +524,7 @@ export async function runRenderBench(options: RenderBenchOptions): Promise<Rende
               return [p.calls(), p.unanswered()] as const;
             })
           );
+          failOnErrors(errors, `in ${where}`);
           if (unanswered.length)
             throw new RenderScenarioError(
               `${where}: the panels called ${unanswered.map((c) => `builder.${c}`).join(', ')}, which the benchmark's preload does not answer (render-bench.ts, PRELOAD).`

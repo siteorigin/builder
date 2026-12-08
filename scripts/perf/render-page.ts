@@ -223,12 +223,15 @@ const selectedRow = (ref: ElementRef) =>
   Array.from(document.querySelectorAll<HTMLElement>('.layers-tree [role="treeitem"][aria-selected="true"]')).find((r) =>
     (r.dataset.row ?? '').includes(ref.nodeId)
   ) ?? null;
+/** Whether two lists of boxes are the same boxes, whatever order each box's fields came in. */
+const sameBoxes = (a: readonly Box[], b: readonly Box[]) =>
+  a.length === b.length && a.every((r, i) => r.x === b[i].x && r.y === b[i].y && r.width === b[i].width && r.height === b[i].height);
 /** Whether the last report the canvas took measured `ref` as `which`, and the overlay holds the boxes it reported. */
 const reported = (which: 'selected' | 'hovered', ref: ElementRef) => {
   const r = preview.last;
   const desc = which === 'selected' ? r?.selectedDesc : r?.hoveredDesc;
   const boxes = r?.[which] ?? [];
-  return !!desc && desc.node === ref.nodeId && boxes.length > 0 && JSON.stringify(getOverlay().rects[which]) === JSON.stringify(boxes);
+  return !!desc && desc.node === ref.nodeId && boxes.length > 0 && sameBoxes(getOverlay().rects[which], boxes);
 };
 /** The revision the keystroke samples started at: none of them may save. */
 let typedAt = 0;
@@ -257,7 +260,10 @@ const TRIGGERS: Record<RenderScenario, (i: number) => Promise<string | null>> = 
     return null;
   },
   async save(i) {
-    // Typed first, outside the sample: what is counted is the save as the field is left.
+    // Typed first, outside the sample: what is counted is the save as the field is left. Before that, a quiet window of
+    // its own, so work the save before set off late is caught here rather than taken for the typing's.
+    await wait(QUIET_MS.save);
+    if (log.commits) return `${log.commits} commit(s) landed after the save before it closed, counted by neither`;
     const field = textField();
     if (!field) return 'the Inspector shows no text field';
     flushSync(() => field.focus());
@@ -430,7 +436,8 @@ window.addEventListener('message', (e) => {
     preview.reports++;
     preview.last = m.payload as unknown as Report;
   }
-  if (m.type === 'revisionApplied' && typeof m.payload.revision === 'number')
+  // As the canvas takes it: a revision only when it is a whole number.
+  if (m.type === 'revisionApplied' && Number.isSafeInteger(m.payload.revision))
     preview.applied = Math.max(preview.applied, m.payload.revision);
 });
 
