@@ -9608,8 +9608,8 @@ export interface LatencyFrame {
 /**
  * One edit's frames read against its input and the editor's commit of its revision. `firstVisual` is the end of the first
  * frame from the input on that showed the edit (with `anyChange`, anything but the page as it was: a scrub's colours
- * on the way count); `clean` is the first frame of the run of frames, lasting to the last one read, that showed the
- * saved result with nothing laid over it (null when the last frame did not); `stale` counts the frames drawn from the
+ * on the way count); `clean` is the first frame from the input on of the run of frames, lasting to the last one read,
+ * that showed the saved result with nothing laid over it (null when the last frame did not); `stale` counts the frames drawn from the
  * editor's commit on that did not show the saved result: the page behind the editor, or stepping back from it.
  */
 export function frameLatency(
@@ -9621,7 +9621,7 @@ export function frameLatency(
   const shows = (f: LatencyFrame) => f.state === 'new' || (anyChange && f.state === 'other');
   const firstVisual = frames.find((f) => f.t >= input && shows(f))?.t ?? null;
   let clean: number | null = null;
-  for (let i = frames.length - 1; i >= 0 && frames[i].state === 'new' && frames[i].clean; i--) clean = frames[i].t;
+  for (let i = frames.length - 1; i >= 0 && frames[i].t >= input && frames[i].state === 'new' && frames[i].clean; i--) clean = frames[i].t;
   const stale = frames.filter((f) => f.t >= commit && f.state !== 'new').length;
   return { firstVisual, clean, stale };
 }
@@ -9717,9 +9717,11 @@ const ANSWER_CLOCK = `(() => {
  * the time a message posted from the callback is taken, which is once the frame's rendering has run, or the start of
  * the next frame if that comes first (each reading keeps its own time, never another's). This is the state the page's
  * document had as each frame was rendered, not the compositor's presentation of it. Every frame is noted, not only
- * changes, as an index into the distinct readings. `keys()` are the readings so far, `held(good)` how long the readings
- * at the indices `good` have been all the frames noted (-1 when the last is none of them), `stop()` ends the watch and
- * hands back what it saw with the page it watched (see ANSWER_CLOCK). It resolves once its first frame is noted, so an
+ * changes, as an index into the distinct readings. `keys()` are the readings so far; `take(good, since, ms)`, once the
+ * readings at the indices `good` have been every frame noted from `since` on (the frame's clock) for `ms`, ends the
+ * watch and hands back what it saw with the page it watched (see ANSWER_CLOCK), and otherwise null, in one step, so no
+ * frame falls between the check and the end; a reading still waiting for its frame's end is noted at the call's time.
+ * `stop()` ends the watch whatever it saw. It resolves once its first frame is noted, so an
  * edit made after it always has a frame from before it.
  */
 const WATCH_LATENCY_FRAMES = (read: string) => `(() => {
@@ -9759,11 +9761,13 @@ const WATCH_LATENCY_FRAMES = (read: string) => `(() => {
   globalThis.__soLatencyWatch = {
     last: () => latest,
     keys: () => keys.slice(),
-    held: (good) => {
+    take: (good, since, ms) => {
+      note(performance.now());
       let i = frames.length - 1;
-      if (i < 0 || !good.includes(frames[i][1])) return -1;
-      while (i > 0 && good.includes(frames[i - 1][1])) i--;
-      return frames[frames.length - 1][0] - frames[i][0];
+      if (i < 0 || !good.includes(frames[i][1])) return null;
+      while (i > 0 && frames[i - 1][0] >= since && good.includes(frames[i - 1][1])) i--;
+      if (frames[i][0] < since || frames[frames.length - 1][0] - frames[i][0] < ms) return null;
+      return globalThis.__soLatencyWatch.stop();
     },
     stop: () => {
       on = false;
@@ -9827,13 +9831,11 @@ interface LatencySpec {
   anyChange?: boolean;
 }
 
-/** Until `cond` holds, every 50 ms, for `ms` at most; whether it did within them. */
+/** Until `cond` holds, every 50 ms, for `ms` at most; whether it did. */
 async function until(cond: () => Promise<boolean>, ms: number): Promise<boolean> {
-  for (const end = Date.now() + ms; ; await sleep(50)) {
-    const ok = await cond();
-    if (Date.now() > end + 50) return false;
-    if (ok) return true;
-    if (Date.now() >= end) return false;
+  for (const end = performance.now() + ms; ; await sleep(50)) {
+    if (await cond()) return true;
+    if (performance.now() >= end) return false;
   }
 }
 
@@ -9873,15 +9875,17 @@ async function latencySample(ctx: ScenarioContext, spec: LatencySpec): Promise<v
       .evaluate(() => (globalThis as unknown as { __soLatencyWatch?: { stop(): unknown } }).__soLatencyWatch?.stop() ?? null)
       .catch(() => null)) as { keys: string[]; frames: Array<[number, number]>; doc: string | null } | null;
   };
-  // One deadline for the edit, from the moment it is made to the page showing it saved.
-  const deadline = Date.now() + LATENCY_SETTLE_MS;
-  const left = () => Math.max(0, deadline - Date.now());
+  // One deadline for the edit, from its input to the page showing it saved, on this process's monotonic clock.
+  let deadline = performance.now() + LATENCY_SETTLE_MS;
+  const left = () => Math.max(0, deadline - performance.now());
   const late = `${what} was not shown saved within ${LATENCY_SETTLE_MS / 1000}s of its input`;
   try {
     await spec.act();
     const input = (await win.evaluate(() => (globalThis as unknown as { __soLatencyInput?: number | null }).__soLatencyInput ?? null)) as
       number | null;
     expect(typeof input === 'number', `the editor saw no ${spec.arm.type} for ${what}`);
+    const since = (await win.evaluate(() => performance.timeOrigin + performance.now())) - input;
+    deadline = performance.now() + LATENCY_SETTLE_MS - since;
     const revision = await spec.revision();
     // The editor's marks of the edit's revision, on the editor's clock, from its input on.
     const t = await ctx.waitTrace(
@@ -9895,25 +9899,34 @@ async function latencySample(ctx: ScenarioContext, spec: LatencySpec): Promise<v
     const classify = await spec.classify(left);
     // Until the saved result, clean, has been every frame for LATENCY_HOLD_MS: a step back starts the hold again.
     const watch = frame.locator('html');
-    const held = async () => {
+    type Seen = { keys: string[]; frames: Array<[number, number]>; doc: string | null };
+    let seen = null as Seen | null;
+    let gone = false;
+    const take = async () => {
       const keys = (await watch
-        .evaluate(() => (globalThis as unknown as { __soLatencyWatch?: { keys(): string[] } }).__soLatencyWatch?.keys() ?? [])
-        .catch(() => [])) as string[];
+        .evaluate(() => (globalThis as unknown as { __soLatencyWatch?: { keys(): string[] } }).__soLatencyWatch?.keys() ?? null)
+        .catch(() => null)) as string[] | null;
+      if (!keys) return (gone = true);
       const good = keys.flatMap((k, i) => (k && k.slice(1).startsWith('0|') && classify(k.slice(1)) === 'new' ? [i] : []));
-      const ms = (await watch
+      seen = (await watch
         .evaluate(
-          (_html, g) => (globalThis as unknown as { __soLatencyWatch?: { held(g: number[]): number } }).__soLatencyWatch?.held(g) ?? -1,
-          good
+          (_html, a) =>
+            (
+              globalThis as unknown as { __soLatencyWatch?: { take(g: number[], since: number, ms: number): unknown } }
+            ).__soLatencyWatch?.take(a.good, a.since, a.ms) ?? null,
+          { good, since: input - clock.offset, ms: LATENCY_HOLD_MS }
         )
-        .catch(() => -1)) as number;
-      return ms >= LATENCY_HOLD_MS;
+        .catch(() => null)) as Seen | null;
+      return seen !== null;
     };
-    expect(await until(held, left() + LATENCY_HOLD_MS), `${late} (and held for ${LATENCY_HOLD_MS} ms)`);
-    const seen = await stop();
-    expect(seen, `the preview loaded its page again during ${what} (its frame watch is gone)`);
+    expect(await until(take, left() + LATENCY_HOLD_MS), `${late} (and held for ${LATENCY_HOLD_MS} ms)`);
+    expect(!gone, `the preview loaded its page again during ${what} (its frame watch is gone)`);
+    expect(seen, `${late} (and held for ${LATENCY_HOLD_MS} ms)`);
+    stopped = true;
     expect(seen.doc === clock.doc, `the preview loaded its page again during ${what} (the watch is on another page than the clock)`);
+    const { keys } = seen;
     const frames: LatencyFrame[] = seen.frames.map(([tf, k]) => {
-      const key = seen.keys[k];
+      const key = keys[k];
       if (!key) return { t: tf + clock.offset, state: 'missing', clean: false };
       const value = key.slice(1);
       return { t: tf + clock.offset, state: classify(value), clean: value.startsWith('0|') };
@@ -9922,6 +9935,9 @@ async function latencySample(ctx: ScenarioContext, spec: LatencySpec): Promise<v
       frames.length && frames[0].state === 'old',
       `the page did not show ${what}'s element as it was before the edit (its first frame read ${frames[0]?.state ?? 'nothing'})`
     );
+    // The page changed by itself before the input (an earlier edit landing late): this edit's frames are not its own.
+    const early = frames.find((f) => f.t < input && f.state !== 'old');
+    expect(!early, `the page showed ${early?.state} before ${what}'s input`);
     const got = frameLatency(frames, input, commit.t, spec.anyChange);
     expect(got.firstVisual !== null && got.clean !== null, `the page never showed ${what}`);
     expect(
@@ -9972,7 +9988,7 @@ export function measureLatency(trace: Trace, scenario: string, kinds: readonly s
     if (
       samples.length !== LATENCY_SAMPLES ||
       indexes.size !== LATENCY_SAMPLES ||
-      [...indexes].some((i) => !(i >= 0 && i < LATENCY_SAMPLES))
+      [...indexes].some((i) => !(Number.isInteger(i) && i >= 0 && i < LATENCY_SAMPLES))
     ) {
       m.need(`latency.sample ${kind} (${samples.length} of ${LATENCY_SAMPLES}, each once)`, undefined);
       continue;

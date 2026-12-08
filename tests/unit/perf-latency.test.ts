@@ -66,6 +66,8 @@ describe('frameLatency', () => {
       f(216, 'new')
     ];
     expect(frameLatency(frames, 100, 140)).toEqual({ firstVisual: 166, clean: 199, stale: 1 });
+    // A run that began before the input is this edit's only from the input on.
+    expect(frameLatency([f(10, 'old'), f(20, 'new'), f(30, 'new')], 25, 25).clean).toBe(30);
     // A frame drawn at the commit itself counts, as one drawn at the input does.
     expect(frameLatency([f(100, 'new'), f(140, 'old'), f(150, 'new')], 100, 140)).toEqual({ firstVisual: 100, clean: 150, stale: 1 });
   });
@@ -216,6 +218,15 @@ describe('latency metrics', () => {
     ]);
     expect(measureLatency(latencyTrace('insertLatency', ['insert'], 21), 'insertLatency', ['insert']).missing).toEqual([
       `latency.sample insert (21 of ${LATENCY_SAMPLES}, each once)`
+    ]);
+    // Twenty distinct indexes are not the twenty samples when one is not a sample's index at all.
+    const fraction = new Trace(
+      latencyTrace('insertLatency', ['insert']).records.map((x) =>
+        x.name === 'latency.sample' && x.attrs?.i === 7 ? { ...x, attrs: { ...x.attrs, i: 7.5 } } : x
+      )
+    );
+    expect(measureLatency(fraction, 'insertLatency', ['insert']).missing).toEqual([
+      `latency.sample insert (${LATENCY_SAMPLES} of ${LATENCY_SAMPLES}, each once)`
     ]);
     // A sample without its first change is named, never taken as a time of 0.
     const blind = new Trace(
