@@ -23,7 +23,8 @@ export const SITE_DETAILS_CONTROLS: Record<SiteDetailsField, string> = {
   // The first of the name fields for the site's other languages.
   siteText: '[id^="site-name-"]',
   baseUrl: '#site-public-url',
-  language: 'input.ss-lang',
+  // The picker's button, or the field its code is typed in.
+  language: '#site-language',
   // The chosen direction: the radio group's one tab stop.
   direction: '#site-direction [aria-checked="true"]',
   languageSwitcher: '#site-language-switcher',
@@ -236,11 +237,15 @@ export function openSiteSettings(
     // A card the section's code builds beside its own (API endpoints' environment variables): opened and landed in
     // instead, once it is there.
     const beside = opts.fold ? (view?.querySelector<HTMLElement>(`[data-section="${opts.fold}"]`) ?? null) : null;
-    // The first of the controls asked for that shows.
+    // The first of the controls asked for that shows, a fold it waits in (Site details' Multiple languages) opened first.
     const find = (within: HTMLElement) =>
       (typeof control === 'string' ? [control] : (control ?? []))
         .map((c) => within.querySelector<HTMLElement>(c))
-        .find((e) => e && e.getClientRects().length) ?? null;
+        .find((e) => {
+          for (let fold = e?.closest('details:not([open])'); fold; fold = fold.parentElement?.closest('details:not([open])'))
+            (fold as HTMLDetailsElement).open = true;
+          return e && e.getClientRects().length;
+        }) ?? null;
     let el: HTMLElement | null = null;
     // A section whose body is still loading its code (API endpoints, the first time; panels/Deferred.tsx).
     let loading = false;

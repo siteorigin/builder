@@ -205,8 +205,135 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
 
   it('takes the Language link to the Language field', async () => {
     await page.evaluate(`window.go(${JSON.stringify({ kind: 'site', field: 'language' })})`);
-    await expect.poll(() => page.evaluate("document.activeElement?.classList.contains('ss-lang')")).toBe(true);
-    expect(await now()).toMatchObject({ workspace: 'site', modal: null });
+    await landed('site-language');
+  });
+
+  const patchSite = (patch: Record<string, unknown>) =>
+    page.evaluate(
+      `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, ...${JSON.stringify(patch)} } } } }))`
+    );
+  const saved = () =>
+    page.evaluate(
+      "window.calls.flatMap((c) => c.operations ?? []).filter((o) => o.type === 'site.update').map((o) => o.language)"
+    ) as Promise<string[]>;
+
+  it('shows the site’s language by name in a searchable list, and takes a code that is not on it (#4943)', async () => {
+    await page.evaluate("window.open('language')");
+    await landed('site-language');
+    const picker = page.locator('#site-language');
+    expect((await picker.textContent())?.trim()).toBe('English');
+    await picker.click();
+    // Found by its own name, typed without its accent.
+    await page.getByRole('combobox', { name: 'Search languages' }).fill('espanol');
+    await page.keyboard.press('Enter');
+    await expect.poll(saved).toEqual(['es']);
+    await patchSite({ language: 'en-SG' });
+    await expect.poll(async () => (await picker.textContent())?.trim()).toMatch(/Singapore/);
+    await page.getByRole('button', { name: 'Enter a code' }).click();
+    const field = page.locator('input#site-language');
+    await expect.poll(() => page.evaluate('document.activeElement?.matches("input#site-language")')).toBe(true);
+    // A code that is not on the list saves as typed.
+    await field.fill('en-HK');
+    await field.press('Tab');
+    await expect.poll(saved).toEqual(['es', 'en-HK']);
+    await field.fill('Englisch');
+    await field.press('Tab');
+    await expect.poll(() => page.getByRole('alert').textContent()).toMatch(/Type a language/);
+    // Back to the list, what could not be saved is given up.
+    await page.getByRole('button', { name: 'Choose from the list' }).click();
+    await expect.poll(() => page.locator('button#site-language').count()).toBe(1);
+    expect(await page.getByRole('alert').count()).toBe(0);
+    expect(await saved()).toEqual(['es', 'en-HK']);
+  });
+
+  it('opens the searched list again at the saved language, and takes an exact code first (#4943)', async () => {
+    await page.evaluate("window.open('language')");
+    await landed('site-language');
+    const picker = page.locator('#site-language');
+    const search = page.getByRole('combobox', { name: 'Search languages' });
+    await picker.click();
+    // "fr" is also inside "South Africa", which is listed before French.
+    await search.fill('fr');
+    await page.keyboard.press('Enter');
+    await expect.poll(saved).toEqual(['fr']);
+    await patchSite({ language: 'fr' });
+    // Open again with nothing typed: Enter keeps French.
+    await picker.click();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => search.isVisible()).toBe(false);
+    expect(await saved()).toEqual(['fr']);
+  });
+
+  it('shows each saved code as itself, and one in other capitals as the listed language (#4943)', async () => {
+    await page.evaluate("window.open('language')");
+    await landed('site-language');
+    const chosen = () => page.locator('.ss-language-list [role="option"][aria-selected="true"]').textContent();
+    const open = async (language: string) => {
+      await patchSite({ language });
+      await page.locator('#site-language').click();
+    };
+    // Tagalog's old code and Filipino are listed apart.
+    await open('fil');
+    await expect.poll(chosen).toMatch(/fil$/);
+    await page.keyboard.press('Escape');
+    await open('EN');
+    await expect.poll(chosen).toMatch(/^English.*en$/);
+    expect(await page.locator('.ss-language-list [role="option"]', { hasText: /^English(en|EN)$/ }).count()).toBe(1);
+  });
+
+  it('says why a language a translation has can’t be the site’s, and saves nothing (#4943)', async () => {
+    const state = blank();
+    const home = state.pages[state.site.pageOrder[0]];
+    await page.evaluate(
+      `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, ${JSON.stringify(
+        {
+          [home.id]: { ...home, translationGroup: 'g1' },
+          'page-fr': { ...home, id: 'page-fr', route: '/fr/', language: 'fr', translationGroup: 'g1' }
+        }
+      ).slice(1, -1)} }, site: { ...s.snapshot.state.site, pageOrder: ${JSON.stringify([home.id, 'page-fr'])} } } } }))`
+    );
+    await page.evaluate("window.open('language')");
+    await landed('site-language');
+    await page.locator('#site-language').click();
+    await page.getByRole('combobox', { name: 'Search languages' }).fill('french');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.getByRole('alert').textContent()).toMatch(/Pages without a language of their own/);
+    expect(await saved()).toEqual([]);
+    // The site now has two languages, so the fold stands open.
+    await expect.poll(() => page.locator('#site-language-switcher').isVisible()).toBe(true);
+  });
+
+  it('shows a saved value that is no language code in the field, with what is wrong and the list once it is corrected', async () => {
+    await patchSite({ language: 'not a language' });
+    await page.evaluate("window.open('language')");
+    await landed('site-language');
+    const field = page.locator('input#site-language');
+    expect(await field.inputValue()).toBe('not a language');
+    await expect.poll(() => page.locator('.site-settings-view .field-error').textContent()).toMatch(/built in English/);
+    expect(await page.getByRole('button', { name: 'Choose from the list' }).count()).toBe(0);
+    await patchSite({ language: 'fr' });
+    await page.getByRole('button', { name: 'Choose from the list' }).click();
+    await expect.poll(async () => (await page.locator('button#site-language').textContent())?.trim()).toMatch(/^French/);
+  });
+
+  it('folds the multi-language controls away on a one-language site, and opens the fold for a link to one (#4943)', async () => {
+    await page.evaluate("window.open('name')");
+    await landed('site-name');
+    const fold = page.locator('details', { has: page.locator('summary', { hasText: 'Multiple languages' }) });
+    expect(await fold.getAttribute('open')).toBeNull();
+    expect(await page.locator('#site-language-switcher').isVisible()).toBe(false);
+    expect(await page.locator('#site-language-selector').count()).toBe(1);
+    expect(await page.locator('#site-language-selector').isVisible()).toBe(false);
+    await page.evaluate("window.open('languageSwitcher')");
+    await landed('site-language-switcher');
+    expect(await fold.getAttribute('open')).not.toBeNull();
+  });
+
+  it('starts the fold open for a site with either control on', async () => {
+    await patchSite({ languageSelector: true });
+    await page.evaluate("window.open('name')");
+    await landed('site-name');
+    await expect.poll(() => page.locator('#site-language-selector').isVisible()).toBe(true);
   });
 
   it('opens an AI result card at the changed field, and a card naming no field at Site details’ heading', async () => {

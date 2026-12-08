@@ -38,7 +38,8 @@ const field = (name) =>
   details()
     .locator('.field')
     .filter({ has: win.locator('label', { hasText: name }) });
-const input = (name) => field(name).getByRole('textbox', { name, exact: true });
+// The language's field suggests as it is typed, which makes it a combobox.
+const input = (name) => field(name).getByRole(name === 'Language' ? 'combobox' : 'textbox', { name, exact: true });
 const error = (name) => field(name).locator('.field-error');
 const focused = (name) => input(name).evaluate((el) => el === document.activeElement);
 const expand = async () => {
@@ -281,6 +282,13 @@ await eventually(async () =>
   assert.equal(await input('Public URL').inputValue(), 'https://studio.example/studio', 'the field shows what was saved')
 );
 await eventually(async () => assert.equal(await status().innerText(), 'Saved'));
+
+step('the language is shown by name in a picker, with the multi-language controls folded away, and a code can be typed (#4943)');
+assert.match(await details().locator('button#site-language').innerText(), /English/);
+assert.equal(await details().locator('#site-language-switcher').count(), 1);
+assert.equal(await details().locator('#site-language-switcher').isVisible(), false);
+assert.equal(await details().locator('#site-language-selector').isVisible(), false);
+await details().getByRole('button', { name: 'Enter a code' }).click();
 
 step('text that is neither a code nor a language name stays as typed with the reason, and Escape discards it for the saved code');
 await input('Language').fill('Englisch');
