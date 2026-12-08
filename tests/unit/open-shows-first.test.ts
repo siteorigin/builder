@@ -201,6 +201,35 @@ describe('a project opened from Welcome (#959)', () => {
     expect(c.session?.saveUnfinished).toBe(false);
   });
 
+  it('forks its preview server before its publication begins, without the editor waiting for it, and keeps that server (#4396)', async () => {
+    const dir = await makeProject('forked');
+    // Previewed before: its output folder is there.
+    mkdirSync(join(dir, '.svelte-kit'));
+    const events: string[] = [];
+    const real = proto.publishGenerated;
+    let first = true;
+    vi.spyOn(proto, 'publishGenerated').mockImplementation(async function (
+      this: InstanceType<typeof ProjectSession>,
+      initial: boolean,
+      ...rest: unknown[]
+    ) {
+      if (!initial && first) {
+        first = false;
+        events.push(`publish, ${workers.filter((w) => w.cwd === dir).length} forked`);
+      }
+      return real.call(this, initial, ...rest);
+    });
+    const { c } = controller(events);
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
+    // The editor had the documents first, and the publication began with the server forked.
+    expect(events.indexOf('snapshot')).toBeGreaterThanOrEqual(0);
+    expect(events.indexOf('snapshot')).toBeLessThan(events.indexOf('publish, 1 forked'));
+    const mine = workers.filter((w) => w.cwd === dir);
+    expect(mine).toHaveLength(1);
+    expect(mine[0].exited).toBe(false);
+  });
+
   it('tells the editor of a generated file edited outside the app once the publication has looked at it, and keeps the edit', async () => {
     const dir = await makeProject('edited');
     const route = generatedRoute(dir);

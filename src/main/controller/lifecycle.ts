@@ -98,7 +98,8 @@ import { atomicWrite, readIfExists, safeJoin, safeJoinLooking, sha, stageWrites,
 import { PUBLISHED_FILE } from '@shared/published';
 import type { FolderWatch } from '../folder-watch';
 import { bundledSampleBuild, importSamples, type SampleCache } from '../project/starter-samples';
-import { cloudFiles, downloadCloudOnly, removeConflictCopies } from '../runtime/cloud-files';
+import { cloudFiles, downloadCloudOnly, madeFolderMarked, removeConflictCopies } from '../runtime/cloud-files';
+import { CLEAN_HASHES } from '../project/session-writes';
 import {
   DevServer,
   dependenciesReady,
@@ -542,8 +543,31 @@ interface EarlyRuntime {
   landed: number;
   holding: number;
   idle: Array<() => void>;
-  /** For one started when the project was pointed at (#1767): what it read as it started (WarmRuntime.inputs). */
+  /**
+   * What its server read as it started (warmInputs): for one started when the project was pointed at (#1767), as
+   * WarmRuntime.inputs; for one forked while it opened, at the last look before the fork (prepareRuntime).
+   */
   inputs?: string | null;
+}
+
+/**
+ * What the checks a start makes that change nothing found for a project still opening (checkRuntime, #4396), for its
+ * early start to rely on once the documents are read and sound: the configuration's hash it found trusted, where the
+ * website tools it found set up are, and whether it has component previews an earlier run left, or its output folder.
+ */
+interface EarlyChecks {
+  hash: string;
+  modules: string;
+  previewsLeft: boolean;
+  output: boolean;
+}
+
+/** Those checks under way for an opening, until its preview's start takes them (prepareRuntime) or they are called off. */
+interface EarlyChecking {
+  session: ProjectSession;
+  /** Null when one of them ruled an early start out, or they were called off. */
+  checks: Promise<EarlyChecks | null>;
+  off: boolean;
 }
 
 /**
@@ -835,6 +859,9 @@ export class ProjectLifecycle {
 
   /** The preview server started early for a project still opening, for its start to take over (see prepareRuntime). */
   private early: EarlyRuntime | null = null;
+
+  /** The checks made for that server while its project is read, before the start (see checkRuntime). */
+  private checking: EarlyChecking | null = null;
 
   /** Early preview servers stopped and not yet exited, by folder: no other server starts there, and no lock goes, first. */
   private earlyExits = new Map<string, Promise<void>>();
@@ -2056,6 +2083,7 @@ export class ProjectLifecycle {
     const warm = opts.warm && !opts.warm.ended && opts.warm.dir === dir && opts.warm.lease?.dir === dir ? opts.warm : null;
     if (warm) warm.handed = true;
     const preview = {
+      prepare: (s: ProjectSession) => this.checkRuntime(s, warm),
       start: (s: ProjectSession) => this.prepareRuntime(s, warm),
       // An opening that fails stops whatever preview it had, the one started when it was pointed at too, before its lock goes.
       stop: async (s: ProjectSession) => {
@@ -2723,15 +2751,70 @@ export class ProjectLifecycle {
   }
 
   /**
+   * Begin the checks a start makes that change nothing for a project still opening (#4396), once anything a crash
+   * interrupted is recovered: the folder can be served, its configuration is the one trusted, its website tools are set
+   * up, and what its start would have to write first. They run while the documents are read and found sound, so the
+   * start that follows (prepareRuntime) waits on little before its fork. An opening that takes over the server started
+   * when the project was pointed at (`warm`, #1767) has none: that server made them before it was forked.
+   */
+  private checkRuntime(session: ProjectSession, warm?: WarmRuntime | null) {
+    if (this.checking) this.checking.off = true;
+    this.checking = null;
+    if (warm && !warm.ended && warm.lease === session && warm.dev) return;
+    const checking: EarlyChecking = { session, checks: Promise.resolve(null), off: false };
+    checking.checks = this.earlyChecks(session.dir, () => checking.off);
+    this.checking = checking;
+  }
+
+  /** Those checks for the project in `dir`, until `off` says they were called off: null when one rules an early start out. */
+  private earlyChecks(dir: string, off: () => boolean): Promise<EarlyChecks | null> {
+    const skip = (why: string) => (trace('preview', `early start skipped: ${why}`), null);
+    return (async (): Promise<EarlyChecks | null> => {
+      // No preview can run from this folder (#1366): the start says why, with no server forked.
+      if (unservableProject(dir)) return skip('the folder cannot be served');
+      // macOS's security check was stuck on one of its native binaries (#3439): the start the open makes tries it, once.
+      if (nativeCheckStuck(dir)) return skip('macOS’s check of its native binaries was stuck');
+      const hash = await configHash(dir);
+      if (!(await isTrusted(dir, hash))) return skip('not trusted');
+      if (off()) return null;
+      const [ready, previewsLeft, output] = await Promise.all([
+        dependenciesReady(dir),
+        componentPreviewsLeft(dir),
+        fs.stat(join(dir, '.svelte-kit')).then(
+          (st) => st.isDirectory(),
+          () => false
+        )
+      ]);
+      if (!ready) return skip('the website tools need setting up');
+      // Where they are once that look has placed the shared tools serving the project, if any (placeFromStore).
+      return off() ? null : { hash, modules: toolsLocation(dir).modules, previewsLeft, output };
+    })().catch((e: unknown) => {
+      trace('preview', `early start failed: ${traced(e)}`);
+      return null;
+    });
+  }
+
+  /**
    * Start the preview of a project that is still opening, once its lock is held and its documents are read and sound,
    * so its server comes up while the generated files are published (#960). It starts only after the checks a start
    * makes (the configuration is the one trusted, the website tools are set up, the lock is still this app's, old
-   * component previews are gone), and startRuntime makes them all again before taking it over (takeEarly).
+   * component previews are gone), and startRuntime makes them all again before taking it over (takeEarly). Those that
+   * change nothing were begun while the documents were read (checkRuntime); what the start still has to write is
+   * written here, and the configuration, its trust, the tools and the lock are looked at once more, together, with
+   * nothing waited for between that look and the fork.
+   *
+   * What it returns is called as the opening's publication begins (OpenOptions.preview): it settles once the start has
+   * forked its server or given up, so the fork never waits behind the generating of the website's files, which holds the
+   * main process (#4396). A start whose checks are still running by then is called off instead, and never waited for:
+   * the start after the publication makes them all again.
    *
    * A server started for this project when it was pointed at on Welcome (`warm`, #1767), whose lock this session holds,
    * is that server: it made the same checks before it was forked, and is judged the same way once the publication is done.
    */
-  private prepareRuntime(session: ProjectSession, warm?: WarmRuntime | null) {
+  private prepareRuntime(session: ProjectSession, warm?: WarmRuntime | null): (() => Promise<void>) | undefined {
+    const checking = this.checking?.session === session && !this.checking.off ? this.checking : null;
+    if (this.checking && !checking) this.checking.off = true;
+    this.checking = null;
     void this.dropEarly();
     const dir = session.dir;
     const taken = warm && !warm.ended && warm.lease === session && warm.dev ? warm : null;
@@ -2768,37 +2851,86 @@ export class ProjectLifecycle {
       trace('preview', 'early start: taking the server started when the project was pointed at');
       // Nobody to see it (the window closed while the project opened): it goes, and starts once a window shows the project.
       if (this.previewUnseen()) void this.dropEarly(session);
-      return;
+      return undefined;
     }
+    // An opening told nothing before its documents were read makes them all now.
+    const checks = checking?.checks ?? this.earlyChecks(dir, () => this.early !== early);
+    let checked = false;
+    void checks.then(() => (checked = true));
+    let decided!: () => void;
+    const decision = new Promise<void>((settle) => (decided = settle));
     const mine = async () => this.early === early && (await session.stillOwner()) && this.early === early;
     early.started = (async () => {
-      // No preview can run from this folder (#1366): the start says why, with no server forked.
-      if (unservableProject(dir)) return void trace('preview', 'early start skipped: the folder cannot be served');
-      // macOS's security check was stuck on one of its native binaries (#3439): the start the open makes tries it, once.
-      if (nativeCheckStuck(dir)) return void trace('preview', 'early start skipped: macOS’s check of its native binaries was stuck');
-      if (!(await isTrusted(dir, await configHash(dir)))) return void trace('preview', 'early start skipped: not trusted');
-      if (this.early !== early) return;
-      if (!(await dependenciesReady(dir))) return void trace('preview', 'early start skipped: the website tools need setting up');
-      if (!(await mine())) return void trace('preview', "early start skipped: the lock is not this app's");
-      // One started for this folder by an earlier opening and stopped since has exited first.
-      await this.earlyExits.get(dir);
-      await clearComponentPreviews(dir).catch(() => undefined);
-      // Its output folder made, marked never to be synced while it is empty (#3437), ahead of the last look below.
-      await previewOutputReady(dir);
-      // Nobody to see it (the window closed while the project opened): it starts once a window shows the project.
-      if (!(await mine()) || this.previewUnseen()) return void trace('preview', 'early start skipped: no window, or the lock went');
-      trace('preview', 'early start: forking the preview server while the project opens');
-      const dev: DevServer = new DevServer(dir, async (): Promise<boolean> => this.context.dev === dev && (await session.stillOwner()));
-      early.dev = dev;
-      await dev.start();
+      try {
+        const found = await checks;
+        if (!found || this.early !== early) return;
+        // One started for this folder by an earlier opening and stopped since is still exiting: the start after the
+        // publication waits for it, and forks once it has (the publication never waits on an exit).
+        if (this.earlyExits.has(dir)) return void trace('preview', 'early start skipped: another server in its folder is still stopping');
+        // Something to write first, only while the project is still this app's: previews an earlier run left are
+        // removed, and the output folder made, marked never to be synced while it is empty (#3437), ahead of the last look.
+        const writes = found.previewsLeft || !found.output;
+        if (writes) {
+          if (!(await mine())) return void trace('preview', "early start skipped: the lock is not this app's");
+          if (found.previewsLeft) await clearComponentPreviews(dir).catch(() => undefined);
+          await previewOutputReady(dir);
+        }
+        // The last look, its reads made together, so the fork waits on one round of them rather than one after another
+        // while the open shows the project: what the server reads as it starts (noted, for the takeover to compare),
+        // that configuration still trusted, the lock still this app's, and a mark still being made on the output folder
+        // found there already done (it is never made here without the lock looked at first).
+        const [[inputs, trusted], owned] = await Promise.all([
+          warmInputs(dir).then(async (read) => [read, await isTrusted(dir, read.split('\0')[0])] as const),
+          mine(),
+          writes ? undefined : madeFolderMarked(dir, '.svelte-kit')
+        ]);
+        if (inputs.split('\0')[0] !== found.hash || !trusted)
+          return void trace('preview', 'early start skipped: its configuration changed since it was checked');
+        // Nobody to see it (the window closed while the project opened): it starts once a window shows the project.
+        if (!owned || this.early !== early || this.previewUnseen())
+          return void trace('preview', 'early start skipped: no window, or the lock went');
+        if (this.earlyExits.has(dir)) return void trace('preview', 'early start skipped: another server in its folder is still stopping');
+        // Nothing it reads as it starts is missing: the website tools found set up, still where they were; its output
+        // folder; and the record of which generated files are the app's own (without it a page it renders as it starts
+        // is served without the editor's marks, and the publication writes the record again without changing a file).
+        const modules = toolsLocation(dir).modules;
+        if (modules !== found.modules || !existsSync(join(modules, '@sveltejs', 'kit', 'package.json')))
+          return void trace('preview', 'early start skipped: its website tools changed since they were checked');
+        if (!existsSync(join(dir, '.svelte-kit')) || !existsSync(session.local('cache', 'dev', CLEAN_HASHES)))
+          return void trace('preview', 'early start skipped: its output folder or its record of generated files is missing');
+        early.inputs = inputs;
+        trace('preview', 'early start: forking the preview server while the project opens');
+        const dev: DevServer = new DevServer(dir, async (): Promise<boolean> => this.context.dev === dev && (await session.stillOwner()));
+        early.dev = dev;
+        // Forked by the time start returns its promise: the publication waits no longer.
+        const starting = dev.start();
+        decided();
+        await starting;
+      } finally {
+        decided();
+      }
     })().catch((e: unknown) => trace('preview', `early start failed: ${traced(e)}`));
+    return () => {
+      if (checked) return decision;
+      // Still checking as the publication begins: called off, so nothing is forked while it generates and writes.
+      if (this.early === early && !early.dev) {
+        trace('preview', "early start called off: its checks were still running as the opening's publication began");
+        void this.dropEarly(session);
+      }
+      return Promise.resolve();
+    };
   }
 
   /**
-   * Stop the server started early for an opening (`session`'s, or any) that is not taking it. Settles once its process
-   * has exited, so the lock it ran under, or a fresh server in its folder, comes only after it.
+   * Stop the server started early for an opening (`session`'s, or any) that is not taking it, and call off the checks
+   * made for one still opening. Settles once its process has exited (a stop gives up waiting after a while, the process
+   * may still be going), so the lock it ran under, or a fresh server in its folder, comes only after it.
    */
   private async dropEarly(session?: ProjectSession): Promise<void> {
+    if (this.checking && (!session || this.checking.session === session)) {
+      this.checking.off = true;
+      this.checking = null;
+    }
     const early = this.early;
     // Another opening's now, or none: one of this session's stopped earlier (by another opening) may still be exiting.
     if (!early || (session && early.session !== session)) return session ? this.earlyExits.get(session.dir) : undefined;
@@ -2806,7 +2938,8 @@ export class ProjectLifecycle {
     const dir = early.session.dir;
     // Never forked (its checks were still running): an earlier one stopped in that folder may still be exiting.
     if (!early.dev) return this.earlyExits.get(dir);
-    const exited = early.dev.stop();
+    const dev = early.dev;
+    const exited = dev.stop().then(() => dev.exited);
     // Whoever starts a server in that folder next, or lets its lock go, waits for this one to have exited.
     this.earlyExits.set(dir, exited);
     void exited.then(() => {

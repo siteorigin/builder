@@ -335,6 +335,14 @@ async function realParents(dir: string, path: string): Promise<boolean> {
 const marking = new Map<string, Promise<boolean>>();
 
 /**
+ * Settles once the mark of the folder `path` under `dir`, made here and still being marked (markMadeFolder), is done:
+ * at once when none is. Makes and writes nothing, for a look at a folder found there already. Never rejects.
+ */
+export async function madeFolderMarked(dir: string, path: string): Promise<void> {
+  await marking.get(join(dir, path));
+}
+
+/**
  * Mark `path` under `dir` never to be synced, a folder the caller has just made and nothing has written into yet (a
  * mark covers whatever is written into it later): whether it is marked now. A folder right in `dir` is asked for at
  * once, before this returns, so a process the caller starts next comes after it. Nothing reached through a link is

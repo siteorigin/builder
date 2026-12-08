@@ -199,8 +199,17 @@ export type {
 export interface OpenOptions {
   /** Take the lock from the owner with this token (an unlock), or from any owner. */
   force?: boolean | string;
-  /** Start the project's preview just before its generated files are published; stopped, and waited for, if it then fails. */
-  preview?: { start(s: ProjectSession): void; stop(s: ProjectSession): Promise<void> };
+  /**
+   * Start the project's preview just before its generated files are published; stopped, and waited for, if it then
+   * fails. `prepare` is told first, once anything a crash interrupted is recovered and before the documents are read,
+   * so the checks a start makes that change nothing can run while the open reads and validates (#4396). What `start`
+   * returns is called as the publication begins, which waits for it: the start's fork, never its checks.
+   */
+  preview?: {
+    prepare?(s: ProjectSession): void;
+    start(s: ProjectSession): (() => Promise<void>) | undefined;
+    stop(s: ProjectSession): Promise<void>;
+  };
   /**
    * Called once the documents are read and sound and the preview started, just before the open's publication, which
    * waits for the promise it returns: the editor shows the project meanwhile (src/main/controller.ts, openTrusted). The
@@ -726,10 +735,11 @@ export class ProjectSession extends EventEmitter {
   }
 
   /**
-   * Open a project for editing. `preview.start` is called once its lock is held, anything a crash interrupted is
-   * recovered and its documents are read and found sound, just before its generated files are published: what runs the
-   * preview may start it then, while the publication goes on (src/main/controller.ts, prepareRuntime). An opening that
-   * fails after that waits for `preview.stop` before it lets the lock go.
+   * Open a project for editing. `preview.prepare` is called once its lock is held and anything a crash interrupted is
+   * recovered, and `preview.start` once its documents are read and found sound, just before its generated files are
+   * published: what runs the preview may check it meanwhile and start it then, while the publication goes on
+   * (src/main/controller/lifecycle.ts, checkRuntime and prepareRuntime). An opening that fails after `prepare` waits for
+   * `preview.stop` before it lets the lock go.
    */
   static open(dir: string, instanceId: string, opts: OpenOptions = {}): Promise<ProjectSession> {
     return timed(
@@ -776,7 +786,7 @@ export class ProjectSession extends EventEmitter {
         }
         await s.ensureLocalDirs();
         preparing();
-        await s.openLocked(opts.preview?.start, opts.shown, opts.sweepLater);
+        await s.openLocked(opts.preview, opts.shown, opts.sweepLater);
       });
       // Queued now, so it runs ahead of every command asked for once the open is done.
       if (opts.sweepLater) void s.collectGarbage().catch(() => undefined);
@@ -940,7 +950,7 @@ export class ProjectSession extends EventEmitter {
     return projectLocking.stillScanned(this.host);
   }
 
-  private async openLocked(startPreview?: (s: ProjectSession) => void, shown?: (s: ProjectSession) => Promise<void>, sweepLater = false) {
+  private async openLocked(preview?: OpenOptions['preview'], shown?: (s: ProjectSession) => Promise<void>, sweepLater = false) {
     const s = this;
     const dir = this.dir;
     const recovering = perf.span('session.open.recover');
@@ -952,6 +962,9 @@ export class ProjectSession extends EventEmitter {
     await s.recoverJournal();
     await s.recoverInterruptedRun();
     recovering();
+    // Whatever recovery restored (the configuration among it) is in place: the preview's checks that change nothing
+    // run from here while the documents are read, so its start below waits on little (#4396).
+    preview?.prepare?.(s);
     const reading = perf.span('session.open.read');
     const read = await readProject(dir, { overlay: s.pending, known: await s.stillScanned() });
     s.state = read.state;
@@ -1004,9 +1017,11 @@ export class ProjectSession extends EventEmitter {
     // anything looks for them: the preview, the publication, Project health's look at the library, the saved versions.
     const kept = keptDraftAssetsNote(await restoreDraftAssets(dir, s.state.assets.assets));
     if (kept) s.recoveryNotes.push(kept);
-    startPreview?.(s);
-    if (!shown) await s.publishGenerated(false);
-    else await s.publishShown(shown);
+    const forked = preview?.start(s);
+    if (!shown) {
+      await forked?.();
+      await s.publishGenerated(false);
+    } else await s.publishShown(shown, forked);
     if (sweepLater) return;
     const sweeping = perf.span('session.open.sweep');
     await s.sweep();
@@ -1052,12 +1067,14 @@ export class ProjectSession extends EventEmitter {
    * documents reach the editor first. Shown, the open stands whatever happens here: a publication that fails leaves the
    * save unfinished, so nothing more is written until the project is reopened (publishInstalled).
    */
-  private async publishShown(shown: (s: ProjectSession) => Promise<void>) {
+  private async publishShown(shown: (s: ProjectSession) => Promise<void>, forked?: () => Promise<void>) {
     this.conflictsBeforeOpen = [...this.conflicts];
     try {
       await shown(this).catch(() => undefined);
       // Looked at again once the editor has the project: a takeover meanwhile gets nothing written by this app.
       if (!(await this.stillOwner())) return;
+      // The preview's server is forked first (OpenOptions.preview): generating the files holds the main process.
+      await forked?.();
       await this.publishGenerated(false);
     } catch {
       if (!this.readOnly) this.unsettled = true;
