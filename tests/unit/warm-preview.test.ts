@@ -100,7 +100,7 @@ vi.mock('../../src/main/runtime/manager', async (importOriginal) => {
 
 const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
-const { KeptScan } = await import('../../src/main/project/session-lock');
+const { KeptScan } = await import('../../src/main/project/settled-scan');
 const { createStarterState } = await import('@catalogue/starters');
 const { sha } = await import('../../src/main/project/fsutil');
 const { earlyTakeable, warmForOpen } = await import('../../src/main/runtime/warm-preview');

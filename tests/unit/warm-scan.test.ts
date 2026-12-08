@@ -18,7 +18,7 @@ vi.mock('electron', () => ({
   utilityProcess: { fork: () => new EventEmitter() }
 }));
 const { ProjectSession } = await import('../../src/main/project/session');
-const { KEPT_SCAN_BYTES, KeptScan, settledReader } = await import('../../src/main/project/session-lock');
+const { KEPT_SCAN_BYTES, KeptScan, settledReader } = await import('../../src/main/project/settled-scan');
 
 vi.setConfig({ testTimeout: 60_000 });
 

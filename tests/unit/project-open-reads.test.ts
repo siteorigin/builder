@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
 import { ProjectSession } from '../../src/main/project/session';
-import { KeptScan } from '../../src/main/project/session-lock';
+import { KeptScan } from '../../src/main/project/settled-scan';
 import { isCanonicalPath } from '../../src/main/project/documents';
 
 const dirs: string[] = [];
