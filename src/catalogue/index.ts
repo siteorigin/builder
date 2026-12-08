@@ -78,8 +78,12 @@ export function entryLayoutFor(themeId: string): { pack: ThemePack; layout: Coll
  * release (#3781) is not: it is rebuilt under the same version, and a project made with one opens with the release it
  * stands in for once that ships.
  */
-export function themeLockEntry(theme: ThemePack): { id: string; version: string; digest?: string } {
-  return { id: theme.id, version: theme.version, ...(theme.source === 'user' && theme.digest ? { digest: theme.digest } : {}) };
+export function themeLockEntry(theme: ThemePack, was?: { id: string; digest?: string }): { id: string; version: string; digest?: string } {
+  // A pin recorded for this very release stays (#4981): a checkout's committed release opens a project made with the
+  // signed release it is, and must leave the project as pinned for the installation it came from.
+  const kept = was?.id === theme.id && !!was.digest && was.digest === theme.digest ? was.digest : undefined;
+  const digest = theme.source === 'user' && theme.digest ? theme.digest : kept;
+  return { id: theme.id, version: theme.version, ...(digest ? { digest } : {}) };
 }
 
 /**

@@ -387,6 +387,14 @@ describe('pinning an installed pack', () => {
     expect(
       themePinProblem({ site: { themeId: 'foundation-alt' }, themeLock: { theme: { id: 'foundation-alt', version, digest } } })
     ).toBeNull();
+    // Edited there, the project stays pinned to that release for the installation it came from; never to another.
+    expect(themeLockEntry(getTheme('foundation-alt'), { id: 'foundation-alt', digest })).toEqual({ id: 'foundation-alt', version, digest });
+    expect(themeLockEntry(getTheme('foundation-alt'), { id: 'foundation-alt', digest: 'd1' })).toEqual({ id: 'foundation-alt', version });
+    expect(themeLockEntry(getTheme('foundation-alt'), { id: 'foundation', digest })).toEqual({ id: 'foundation-alt', version });
+    const made = createStarterState('business', 'Pinned', false);
+    const pin = { ...made.themeLock.theme!, digest: getTheme('foundation').digest };
+    made.themeLock.theme = pin;
+    expect(applyOperations(made, [{ type: 'theme.apply', themeId: 'foundation' }]).state.themeLock.theme).toEqual(pin);
   });
 
   it('notices a missing pack or another copy of the same version, but lets a new version through', async () => {
