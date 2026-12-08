@@ -150,7 +150,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the Show choice in Inde
 
   const show = (page: Page) => page.getByLabel('Show', { exact: true });
   const by = (page: Page) => page.getByLabel('Date field', { exact: true });
-  const focused = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+  const focused = (page: Page) => page.evaluate<string | null>("document.activeElement?.getAttribute('data-testid') ?? null");
   const hint = (page: Page) => page.locator('.field-hint').first();
 
   it('is not offered for a collection with no date field of its own', () =>
@@ -183,10 +183,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the Show choice in Inde
       expect(await by(page).getAttribute('aria-disabled')).toBe('true');
       expect(await focused(page)).toBe('index-dates-field-work');
       // As a native select's own keyboard choice would (Playwright won't choose in one marked aria-disabled).
-      await by(page).evaluate((el: HTMLSelectElement) => {
-        el.value = 'field.starts';
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-      });
+      await by(page).evaluate("(el) => { el.value = 'field.starts'; el.dispatchEvent(new Event('change', { bubbles: true })); }");
       expect(await calls(page)).toHaveLength(2);
       await page.evaluate('window.releaseApply()');
       await expect.poll(() => show(page).isDisabled()).toBe(false);

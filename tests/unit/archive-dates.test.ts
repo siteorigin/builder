@@ -24,6 +24,7 @@ import { projectSummary } from '@agent/context';
 import { DEFINE_COLLECTION_ARGS } from '@agent/collection-tools';
 import { ProjectSession } from '../../src/main/project/session';
 import { leaveOutDrafts } from '../../src/main/export';
+import { exportDay, onExportDay } from '../../src/main/export-day';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const op = (o: Record<string, unknown>) => o as unknown as EditOperation;
@@ -472,6 +473,34 @@ describe('an open project on a later day (#4227)', () => {
     }
   });
 
+  it('has an export read its own day for its archives throughout, while generation and everything else keep today', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onDay(10);
+    const live = publishedState(dated(events(), 'upcoming'));
+    const routes = () => archivePages(live).map((p) => p.route);
+    const today = ['/events/', '/events/page/2/', '/events/category/talks/', '/events/category/talks/page/2/'];
+    // A preview's day, the next one, across the export's awaits; an export inside it keeps it.
+    const seen = await onExportDay('2026-03-11', async () => {
+      await new Promise((r) => setImmediate(r));
+      const inner = await onExportDay('2026-03-12', async () => exportDay());
+      return {
+        routes: routes(),
+        delivered: deliveredArchives(live).map((a) => a.route),
+        inner,
+        index: card(generateProject(live), '/events/')
+      };
+    });
+    expect(seen.routes).toEqual(['/events/', '/events/category/talks/']);
+    expect(seen.delivered).toEqual(seen.routes);
+    expect(seen.inner).toBe('2026-03-11');
+    // The project's own files follow today, inside an export too.
+    expect(seen.index).toEqual(['Daylong', 'Morning']);
+    // Outside it, today; an export with no day of its own takes today's.
+    expect(routes()).toEqual(today);
+    expect(exportDay()).toBeUndefined();
+    expect(await onExportDay(undefined, async () => routes())).toEqual(today);
+  });
+
   it('brings a staged copy made on one day to the day its website is built for, either way, drafts left out', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     onDay(10);
@@ -495,15 +524,16 @@ describe('an open project on a later day (#4227)', () => {
       expect(cardTitles(readFileSync(at('/events/category/talks/'), 'utf8'))).toEqual(['Next']);
       expect(existsSync(at('/events/draft/'))).toBe(false);
       // And back to the day before, as a preview published live the next day is built.
-      await leaveOutDrafts(d, publishedState(state), publishedState(state), undefined, { made: '2026-03-11', built: '2026-03-10' });
+      const live = publishedState(state);
+      await leaveOutDrafts(d, live, live, undefined, { made: '2026-03-11', built: '2026-03-10' });
       expect(cardTitles(readFileSync(at('/events/'), 'utf8'))).toEqual(['Daylong', 'Morning']);
       expect(cardTitles(readFileSync(at('/events/page/2/'), 'utf8'))).toEqual(['Next', 'Later']);
       expect(listed('/events/page/2/')).toBe(true);
       expect(cardTitles(readFileSync(at('/events/category/talks/page/2/'), 'utf8'))).toEqual(['Next']);
-      // Made on the day it is built for, with nothing to leave out: left as it is.
-      const before = readFileSync(at('/events/'), 'utf8');
-      await leaveOutDrafts(d, publishedState(state), publishedState(state), undefined, { made: '2026-03-10', built: '2026-03-10' });
-      expect(readFileSync(at('/events/'), 'utf8')).toBe(before);
+      // Made on the day it is built for, with nothing to leave out: left as it is, its manifest too.
+      const before = [readFileSync(at('/events/'), 'utf8'), readFileSync(join(d, 'siteorigin/generated-manifest.json'), 'utf8')];
+      await leaveOutDrafts(d, live, live, undefined, { made: '2026-03-10', built: '2026-03-10' });
+      expect([readFileSync(at('/events/'), 'utf8'), readFileSync(join(d, 'siteorigin/generated-manifest.json'), 'utf8')]).toEqual(before);
     } finally {
       rmSync(d, { recursive: true, force: true });
     }

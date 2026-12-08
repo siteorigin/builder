@@ -46,6 +46,7 @@ import { EXPORT_CANCELLED } from '@shared/api';
 import { installedThemeNote, installedThemeRequirement } from '@catalogue/index';
 import { isFileAddress, routeUrl, slugify } from '@shared/routes';
 import { todayDate } from '@shared/dates';
+import { exportDay, onExportDay } from '../export-day';
 import { formNameNotes, searchSocketNote, websiteFormNotes } from '@pipeline/validate';
 import { hostFormNotes, withHostFormNotes } from '@pipeline/website-forms';
 import { builtStore, emptyCollectionIndexes, exportedCounts, siteOwnRoutes } from '@shared/export-summary';
@@ -1114,9 +1115,14 @@ export class ExportCoordinator {
   /**
    * Export the editable project to `dest` (a new folder, or a ZIP file). Used by export and tests. Its brief and to-do
    * list stay behind unless `privateNotes` asks for them (#2194). With `publishedOnly` (#2140), the project handed over
-   * holds only what the website publishes (projectPublishedOnly), and the notes asked for besides.
+   * holds only what the website publishes (projectPublishedOnly), and the notes asked for besides. Worked out for the
+   * day it starts on, every step of it (main/export-day.ts).
    */
-  async exportSourceTo(
+  exportSourceTo(...args: Parameters<ExportCoordinator['exportSourceOnDay']>): Promise<ExportResult> {
+    return onExportDay(undefined, () => this.exportSourceOnDay(...args));
+  }
+
+  private async exportSourceOnDay(
     dest: string,
     format: ExportFormat = 'folder',
     privateNotes?: ExportNotesChoice,
@@ -1623,8 +1629,15 @@ export class ExportCoordinator {
    * The open project's website as it would be published, staged in `staging` (#1154): the website build's isolated
    * copy, its root files held still too, turned into the publication (projectPublication).
    */
-  /** `publishing`: the publish it is staged for, which keeps what it sends (#2649). */
-  private async stagePublication(
+  /**
+   * `publishing`: the publish it is staged for, which keeps what it sends (#2649). Worked out for the day it starts on,
+   * every step of it (main/export-day.ts).
+   */
+  private stagePublication(...args: Parameters<ExportCoordinator['stagePublicationOnDay']>): Promise<Projection> {
+    return onExportDay(undefined, () => this.stagePublicationOnDay(...args));
+  }
+
+  private async stagePublicationOnDay(
     s: ProjectSession,
     staging: string,
     publishing?: { held: Array<() => void>; sent?: PublishCapture; live?: ProjectState; day?: string; warnings: string[] },
@@ -1956,7 +1969,7 @@ export class ExportCoordinator {
     // The day the copy's files list dated entries on (#4227), whichever day the export finishes on. The session's own are
     // made again for it first when they were made on an earlier day, without holding the lock, as the icons are; files
     // that couldn't be, or a build for another day, are brought to it in the copy (leaveOutDrafts).
-    const day = opts.buildDay ?? todayDate();
+    const day = opts.buildDay ?? exportDay() ?? todayDate();
     if (day === todayDate()) await timed('export.followToday', () => s.followToday().catch(() => false))();
     // Everything in here holds the writer lock: no edit lands until it returns (the benchmark's export.lockHeld).
     return s.exclusive(
@@ -2114,7 +2127,15 @@ export class ExportCoordinator {
     };
   }
 
-  async buildFromStaging(
+  /**
+   * Build the website from a staged copy of the open project, worked out for the day it is built for (a preview's, or
+   * the day it starts on), every step of it: what it stages, checks, delivers and records (main/export-day.ts).
+   */
+  buildFromStaging(...args: Parameters<ExportCoordinator['buildFromStagingOnDay']>): Promise<ExportResult> {
+    return onExportDay(args[5]?.deploy?.buildDay, () => this.buildFromStagingOnDay(...args));
+  }
+
+  private async buildFromStagingOnDay(
     s: ProjectSession,
     staging: string,
     dest: string,
@@ -2367,7 +2388,8 @@ export class ExportCoordinator {
             () =>
               buildProject(project, job?.signal, {
                 publicEnv: publicEnv.values,
-                ...(opts.deploy?.buildDay ? { buildDay: opts.deploy.buildDay } : {})
+                // Its own collection lists comparing with today start from the day its archives were staged for.
+                buildDay: snap.day
               }),
             (b) => ({ ok: b?.ok ?? false, ...(b?.cancelled ? { cancelled: true } : {}) })
           )();

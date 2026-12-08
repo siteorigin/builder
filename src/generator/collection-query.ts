@@ -43,12 +43,24 @@ export function inGenerationDay<T>(day: string, generate: () => T): T {
   }
 }
 
-const thisDay = (): string => runDay ?? todayDate();
+/** Where the day comes from outside a generator run while the process pins one (readDaysFrom). */
+let pinnedDay: (() => string | undefined) | null = null;
+
+/**
+ * Have the day outside a generator run come from `read` when it names one: the main process names the day of the
+ * export in progress (main/export-day.ts), so what an export checks and records of its archives is what it built.
+ */
+export function readDaysFrom(read: (() => string | undefined) | null): void {
+  pinnedDay = read;
+}
+
+const thisDay = (): string => runDay ?? pinnedDay?.() ?? todayDate();
 
 /**
  * The date a generator run lists entries on, where a query compares a date with `today` or an index lists entries by
  * date (#4227): the run's (GenerateOptions.today, else this computer's as it starts), worked out once for each state,
- * so a file reading it is made again for a state on a later day. Outside a run, this computer's.
+ * so a file reading it is made again for a state on a later day. Outside a run, the day of the export in progress
+ * (readDaysFrom), else this computer's.
  */
 export function generationDay(state: ProjectState): string {
   return derived(state, 'today', thisDay, { opaque: true });

@@ -1541,14 +1541,14 @@ export class ProjectSession extends EventEmitter {
   draftModules(source: string, definitionId?: string): (path: string) => boolean {
     return canonicalWrites.draftModules(this.host, source, definitionId);
   }
-  private generate(state: ProjectState, instrument: boolean): Map<string, string> {
-    return canonicalWrites.generate(this.host, state, instrument);
+  private generate(state: ProjectState, instrument: boolean, today?: string): Map<string, string> {
+    return canonicalWrites.generate(this.host, state, instrument, today);
   }
   websiteFiles(): Map<string, string> {
     return canonicalWrites.websiteFiles(this.host);
   }
-  private generateTimed(state: ProjectState, instrument: boolean): Map<string, string> {
-    return canonicalWrites.generateTimed(this.host, state, instrument);
+  private generateTimed(state: ProjectState, instrument: boolean, today?: string): Map<string, string> {
+    return canonicalWrites.generateTimed(this.host, state, instrument, today);
   }
   private seenHash(abs: string, looked?: Looked): Promise<string | undefined> {
     return canonicalWrites.seenHash(this.host, abs, looked);
@@ -1561,13 +1561,13 @@ export class ProjectSession extends EventEmitter {
   }
   private publishGenerated(
     initial: boolean,
-    pre?: { clean: Map<string, string>; dev: Map<string, string>; day?: string }
+    pre?: { clean: Map<string, string>; dev: Map<string, string>; day: string }
   ): Promise<string[]> {
     return canonicalWrites.publishGenerated(this.host, initial, pre);
   }
   private publishGeneratedNow(
     initial: boolean,
-    pre?: { clean: Map<string, string>; dev: Map<string, string>; day?: string }
+    pre?: { clean: Map<string, string>; dev: Map<string, string>; day: string }
   ): Promise<string[]> {
     return canonicalWrites.publishGeneratedNow(this.host, initial, pre);
   }
