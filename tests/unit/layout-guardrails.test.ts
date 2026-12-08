@@ -108,7 +108,7 @@ describe('a sticky element inside a container that hides overflow', () => {
     page([
       el('n_card', 'Card', card, ['n_wrap']),
       el('n_wrap', 'Column', undefined, ['n_side']),
-      el('n_side', 'Sidebar', { base: { position: 'sticky', inset: '0 auto auto auto' } })
+      el('n_side', 'Sidebar', { base: { position: 'sticky', top: '0' } })
     ]);
 
   it('is a warning on the sticky element, at the sizes the container hides overflow, that names the change to make', () => {
@@ -135,7 +135,7 @@ describe('a sticky element inside a container that hides overflow', () => {
   });
 
   it('names the nearest box that hides overflow, in a page or a component’s design', () => {
-    const sidebar = el('n_side', 'Sidebar', { base: { position: 'sticky', inset: '0' } });
+    const sidebar = el('n_side', 'Sidebar', { base: { position: 'sticky', top: '0' } });
     let s = page([
       el('n_outer', 'Outer', { base: { overflow: 'hidden' } }, ['n_card']),
       el('n_card', 'Card', { base: { layout: 'stack', overflow: 'hidden' } }, ['n_side']),
@@ -144,7 +144,7 @@ describe('a sticky element inside a container that hides overflow', () => {
     expect(guardrails(s).map((d) => d.message.includes('but “Card” around it hides overflow'))).toEqual([true]);
     // Inside a pinned box, it stays in view with that box, whatever it sticks to.
     s = page([
-      el('n_pin', 'Pinned', { base: { position: 'sticky', inset: '0' } }, ['n_card']),
+      el('n_pin', 'Pinned', { base: { position: 'sticky', top: '0' } }, ['n_card']),
       el('n_card', 'Card', { base: { layout: 'stack', overflow: 'hidden' } }, ['n_side']),
       sidebar
     ]);
@@ -182,23 +182,21 @@ describe('a sticky element inside a container that hides overflow', () => {
     s = setStyle(s, 'n_side', 'base', 'overflow', 'hidden');
     expect(guardrails(s)).toEqual([]);
     // A sticky header straight on the page.
-    expect(guardrails(page([el('n_head', 'Header', { base: { position: 'sticky', inset: '0 auto auto auto' } })]))).toEqual([]);
+    expect(guardrails(page([el('n_head', 'Header', { base: { position: 'sticky', top: '0' } })]))).toEqual([]);
     // With no offset from the top or bottom it never sticks, so the card takes nothing from it.
-    for (const inset of [undefined, 'auto', '0 auto auto auto'.replace('0', 'auto'), 'auto 0']) {
-      s = clipped({ base: { layout: 'stack', overflow: 'hidden' } });
-      s = setStyle(s, 'n_side', 'base', 'inset', inset ?? null);
-      expect(guardrails(s), String(inset)).toEqual([]);
-    }
-    // A bottom offset sticks as surely as a top one: `top inline bottom`, and `top right bottom left`.
-    for (const inset of ['auto 0 1rem', 'auto auto 1rem auto', '0.5rem auto auto']) {
-      s = setStyle(clipped({ base: { layout: 'stack', overflow: 'hidden' } }), 'n_side', 'base', 'inset', inset);
-      expect(guardrails(s, STICKY), inset).toHaveLength(1);
-    }
-    // An offset the browser may throw away, whole shorthand and all, is no offset to count on: math is not read.
-    for (const inset of ['calc(1) auto auto auto', 'calc(1px + 1) auto', '0 calc(1)', 'calc(1rem + 2px) auto auto auto']) {
-      s = setStyle(clipped({ base: { layout: 'stack', overflow: 'hidden' } }), 'n_side', 'base', 'inset', inset);
-      expect(guardrails(s), inset).toEqual([]);
-    }
+    const sides = ['top', 'right', 'bottom', 'left'] as const;
+    const offset = (offsets: Partial<Record<(typeof sides)[number], string>>) => {
+      let next = clipped({ base: { layout: 'stack', overflow: 'hidden' } });
+      for (const side of sides) next = setStyle(next, 'n_side', 'base', side, offsets[side] ?? null);
+      return next;
+    };
+    for (const offsets of [{}, { top: 'auto' }, { top: 'auto', bottom: 'auto' }, { left: '0', right: '0' }])
+      expect(guardrails(offset(offsets)), JSON.stringify(offsets)).toEqual([]);
+    // A bottom offset sticks as surely as a top one.
+    for (const offsets of [{ bottom: '1rem' }, { top: '0.5rem' }, { top: 'auto', bottom: '1rem' }])
+      expect(guardrails(offset(offsets), STICKY), JSON.stringify(offsets)).toHaveLength(1);
+    // An offset the browser may throw away is no offset to count on: math is not read.
+    for (const top of ['calc(1)', 'calc(1px + 1)', 'calc(1rem + 2px)']) expect(guardrails(offset({ top })), top).toEqual([]);
     // A box displayed some other way may be no box at all (contents): it is not read.
     s = clipped({ base: { layout: 'stack', overflow: 'hidden', customCss: 'display: contents' } });
     expect(guardrails(s)).toEqual([]);
@@ -206,7 +204,7 @@ describe('a sticky element inside a container that hides overflow', () => {
     s = page([
       el('n_card', 'Card', undefined, ['n_wrap']),
       el('n_wrap', 'Words', { base: { overflow: 'hidden' } }, ['n_side'], { tag: 'span' }),
-      el('n_side', 'Sidebar', { base: { position: 'sticky', inset: '0' } })
+      el('n_side', 'Sidebar', { base: { position: 'sticky', top: '0' } })
     ]);
     expect(guardrails(s)).toEqual([]);
     // Unless a stack or grid around it makes it a block, when it is the box that hides overflow.
@@ -232,7 +230,7 @@ describe('a sticky element inside a container that hides overflow', () => {
     page(
       [
         placement('n_place', 'c_card', { slots: { content: ['n_side'] } }),
-        el('n_side', 'Sidebar', { base: { position: 'sticky', inset: '1rem auto auto auto' } })
+        el('n_side', 'Sidebar', { base: { position: 'sticky', top: '1rem' } })
       ],
       s
     );
@@ -333,6 +331,7 @@ describe('a grid child spanning more columns than its grid has', () => {
     expect(guardrails(bento(undefined, { base: { layout: 'grid' } }))).toEqual([]);
     // Placed absolutely, it makes no columns (whatever else is said about it).
     expect(guardrails(bento({ base: { columnSpan: '3', position: 'absolute' } }), SPAN)).toEqual([]);
+    expect(guardrails(bento({ base: { columnSpan: '3', position: 'fixed' } }), SPAN)).toEqual([]);
     // Custom CSS on either may place it some other way.
     expect(guardrails(bento({ base: { columnSpan: '3', customCss: 'grid-column: 1 / -1' } }))).toEqual([]);
     expect(
@@ -444,7 +443,7 @@ describe('a grid child spanning more columns than its grid has', () => {
       [
         placement('n_place', 'c_host', { slots: { content: ['n_feature'] } }),
         el('n_feature', 'Feature', { base: { columnSpan: '3' } }, ['n_side']),
-        el('n_side', 'Sidebar', { base: { position: 'sticky', inset: '0' } })
+        el('n_side', 'Sidebar', { base: { position: 'sticky', top: '0' } })
       ],
       w
     );
@@ -535,7 +534,7 @@ describe('an absolutely positioned element with nothing positioned around it', (
     page([
       el('n_section', 'Section', section, ['n_card']),
       el('n_card', 'Card', card, ['n_badge']),
-      el('n_badge', 'Badge', { base: { position: 'absolute', inset: '1rem 1rem auto auto' } })
+      el('n_badge', 'Badge', { base: { position: 'absolute', top: '1rem', right: '1rem' } })
     ]);
 
   it('is a warning naming the container to make Relative', () => {
@@ -791,8 +790,8 @@ describe('the guardrails as diagnostics', () => {
   it('keep their identity through renames, so a rename brings in nothing new', () => {
     const s = page([
       el('n_card', 'Card', { base: { layout: 'stack', overflow: 'hidden' } }, ['n_side', 'n_note', 'n_badge']),
-      el('n_side', 'Sidebar', { base: { position: 'sticky', inset: '0' } }),
-      el('n_note', 'Note', { base: { position: 'sticky', inset: '0' } }),
+      el('n_side', 'Sidebar', { base: { position: 'sticky', top: '0' } }),
+      el('n_note', 'Note', { base: { position: 'sticky', top: '0' } }),
       el('n_badge', 'Badge', { base: { position: 'absolute' } })
     ]);
     const before = guardrails(s);
@@ -816,7 +815,7 @@ describe('the guardrails as diagnostics', () => {
   it('never block a save or an edit', () => {
     const before = page([
       el('n_card', 'Card', { base: { layout: 'stack', overflow: 'visible' } }, ['n_side']),
-      el('n_side', 'Sidebar', { base: { position: 'sticky', inset: '0' } })
+      el('n_side', 'Sidebar', { base: { position: 'sticky', top: '0' } })
     ]);
     expect(guardrails(before)).toEqual([]);
     // The edit that brings the problem in goes through, and saving reads none of it.

@@ -808,7 +808,7 @@ describe('the uneven layout starters come with their empty cells, in one change 
     expect(sidebar.styles).toMatchObject({ tablet: STICKY_BELOW_HEADER, desktop: STICKY_BELOW_HEADER });
     for (const media of [TABLET, DESKTOP]) {
       expect(rule(sidebar.id, media)).toContain('position: sticky');
-      expect(rule(sidebar.id, media)).toContain('inset: calc(var(--so-header-offset, 4.5rem) + 1.5rem) auto auto auto');
+      expect(rule(sidebar.id, media)).toContain('top: calc(var(--so-header-offset, 4.5rem) + 1.5rem)');
       expect(rule(sidebar.id, media)).toContain('align-self: start');
     }
     expect(rule(sidebar.id, null)).not.toContain('sticky');

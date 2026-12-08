@@ -16,7 +16,7 @@ import {
   Smartphone,
   Tablet
 } from 'lucide-react';
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, ReactNode, RefObject } from 'react';
 import type {
   ContainerScope,
   PropSchema,
@@ -59,6 +59,9 @@ import {
   validateStyleValue,
   withColumnSizes,
   wrapApplies,
+  INSET_SIDES,
+  isInsetSide,
+  type InsetSide,
   type StyleLayer,
   type StylePropDef
 } from '@shared/styles';
@@ -69,7 +72,8 @@ import { FitControl, RatioControl } from './AspectControls';
 import { ColorChip, ColorPick, opacityWords } from '../components/ColorPick';
 import { FocusEditor, type FocusImage } from './FocusEditor';
 import { BackgroundImageControl, describeBackgroundImage } from './BackgroundImageControl';
-import { DraftInput, Segmented, useMenu, type MenuItem } from '../components/ui';
+import { DraftInput, Segmented, useMenu, type DraftHandle, type MenuItem } from '../components/ui';
+import { INSET_PINS, activePin, pinValues, stepOffset } from '../lib/inset-pins';
 import { CursorPicker } from './CursorPicker';
 import { ClipPathControl } from './ClipPathControl';
 import { Tooltip } from '../components/Tooltip';
@@ -126,6 +130,8 @@ function focusWords(v: string): string {
 }
 /** Where a label in the shared list would repeat its own group heading. */
 const LABELS: Record<string, string> = { layout: 'Arrange', fontSize: 'Text size', customCss: 'Extra CSS' };
+/** The Position box's cells; each control keeps the full name ("Top offset"). */
+const INSET_NAMES: Record<InsetSide, string> = { top: 'Top', right: 'Right', bottom: 'Bottom', left: 'Left' };
 /**
  * The sides of a pair, each listed under its pair (Padding top under Vertical padding, Border left under Border) with
  * its short name; the control keeps the full name ("Padding top"), which contains the short one.
@@ -532,6 +538,7 @@ export function StyleControls({
   allowed,
   tokens,
   onSet,
+  onSetMany,
   onReset,
   resetLabel,
   target,
@@ -566,6 +573,11 @@ export function StyleControls({
    * that interactive state (hover, focus, pressed) rather than the resting style.
    */
   onSet: (prop: string, value: StyleValue | null, expectedRevision?: number, state?: StyleState) => unknown;
+  /**
+   * Several resting styles saved as one change (a pin sets all four offsets); `doing` leads its History step. Without
+   * it, no pins are offered.
+   */
+  onSetMany?: (changes: Array<{ property: string; value: StyleValue }>, doing: string) => unknown;
   /**
    * A resting style being picked, before `onSet` is given it: a colour dragged in its picker, whose saves wait for the
    * one before (see pick-gate), so the canvas may show each step at once.
@@ -878,8 +890,8 @@ export function StyleControls({
     // Wrap is flex-wrap, which a grid ignores: it shows for a stack or row, or once set so it can be reset.
     if (id === 'wrap') return wrapApplies(layouts);
     if (id === 'align' || id === 'justify' || id === 'gap' || id === 'rowGap' || id === 'columnGap') return flexLike;
-    // Offsets do nothing until the element is positioned.
-    if (id === 'inset') return positioned;
+    // Offsets do nothing until the element is positioned, and show as one box of four.
+    if (isInsetSide(id)) return positioned || INSET_SIDES.some(setAnywhere);
     // An origin, duration or easing shows once what it refines is in effect.
     return refinementShown(id, reached, offered) ?? true;
   };
@@ -894,6 +906,8 @@ export function StyleControls({
   const inState = state ? ` ${STATE_WORDS[state]}` : '';
 
   const row = (p: StylePropDef, side = false) => {
+    // One of the Position box's four cells, named by its side alone.
+    const cell = isInsetSide(p.id);
     const value = own[p.id];
     const label = labelOf(p);
     // What shows through when nothing is set here, and where it comes from. In a state, that is this state's value
@@ -1134,12 +1148,16 @@ export function StyleControls({
           : '';
     const resetName = `Reset ${label}${inState}${scope === 'base' ? '' : ` on ${sizeName(scope)}`}${resetTo}`;
     return (
-      <div className={`style-row${changed ? ' set' : ''}${side ? ' is-side' : ''}`} key={p.id} data-prop={p.id}>
+      <div
+        className={`style-row${changed ? ' set' : ''}${side ? ' is-side' : ''}${cell ? ` is-inset inset-${p.id}` : ''}`}
+        key={p.id}
+        data-prop={p.id}
+      >
         {/* Not a <label>: the reset button beside the name must never be the target of a click on the name.
             Each control carries its own accessible name. */}
         <div className="style-label">
           <Tooltip state={p.description}>
-            <span>{side ? SIDES[p.id].short : label}</span>
+            <span>{cell ? INSET_NAMES[p.id as InsetSide] : side ? SIDES[p.id].short : label}</span>
           </Tooltip>
           {changed && (
             <Tooltip label="Reset" state={resetName.replace(/^Reset /, '')}>
@@ -1392,7 +1410,61 @@ export function StyleControls({
 
   // Each group once, in registry order. A group in a long list shows its common rows and anything set at any size;
   // the rest open from its own heading, so every group is a direct way in.
-  const groupList = styleRowGroups(props, { relevant, setAnywhere, gridChild });
+  // The four offsets stay together: one set anywhere keeps the whole box in view.
+  const groupList = styleRowGroups(props, {
+    relevant,
+    setAnywhere: (id) => (isInsetSide(id) ? INSET_SIDES.some(setAnywhere) : setAnywhere(id)),
+    gridChild
+  });
+  // Where the element is placed against a box (or the screen), the pins set all four offsets at once.
+  const pinnable = reached('position').some((v) => v === 'absolute' || v === 'fixed');
+  const insetBox = (sides: StylePropDef[]) => {
+    const cellOf = (id: InsetSide) => {
+      const p = sides.find((s) => s.id === id);
+      return p ? row(p) : null;
+    };
+    // Each side's offset as the edited size shows it: set here, or showing through.
+    const offsets = Object.fromEntries(
+      INSET_SIDES.map((id) => [
+        id,
+        own[id] ??
+          (range
+            ? rangeUnder(id)
+            : styleUnder({ prop: id, scope: scope as ResponsiveScope, styles, inherited, designSizesWin, wideColumns })
+          ).value
+      ])
+    );
+    const chosen = activePin(offsets);
+    return (
+      <div className="style-inset" key="inset" role="group" aria-label="Offsets">
+        {cellOf('top')}
+        {cellOf('left')}
+        <div className="inset-center">
+          {onSetMany && pinnable && sides.length === INSET_SIDES.length ? (
+            <div className="inset-pins" role="group" aria-label="Pin presets">
+              {INSET_PINS.map((pin) => (
+                <Tooltip key={pin.id} label={pin.id === 'fill' ? 'Fill' : `Pin ${pin.label.toLowerCase()}`}>
+                  <button
+                    type="button"
+                    className={`inset-pin pin-${pin.id}`}
+                    aria-label={pin.id === 'fill' ? 'Fill' : `Pin ${pin.label.toLowerCase()}`}
+                    aria-pressed={chosen === pin}
+                    onClick={() => onSetMany(pinValues(pin), pin.id === 'fill' ? 'Pin all edges' : `Pin ${pin.label.toLowerCase()}`)}
+                  >
+                    <span aria-hidden="true" />
+                  </button>
+                </Tooltip>
+              ))}
+            </div>
+          ) : (
+            <span className="inset-element" aria-hidden="true" />
+          )}
+        </div>
+        {cellOf('right')}
+        {cellOf('bottom')}
+      </div>
+    );
+  };
   const toggle = (g: string) =>
     setOpen((was) => {
       const next = new Set(was);
@@ -1427,7 +1499,12 @@ export function StyleControls({
           </div>
         )}
         <div id={bodyId} className="style-group-body">
-          {rows.map((p) => row(p, Object.hasOwn(SIDES, p.id) && listed.has(SIDES[p.id].pair)))}
+          {rows.map((p) => {
+            if (!isInsetSide(p.id)) return row(p, Object.hasOwn(SIDES, p.id) && listed.has(SIDES[p.id].pair));
+            // The four draw once, where the first of them is listed.
+            const sides = rows.filter((r) => isInsetSide(r.id));
+            return sides[0] === p ? insetBox(sides) : null;
+          })}
         </div>
       </div>
     );
@@ -1847,6 +1924,21 @@ function Control({
       />
     );
   }
+  if (isInsetSide(def.id))
+    return (
+      <InsetField
+        // Each size and state has its own field: text refused in one never shows, or saves, in another.
+        key={`${scope}:${styleState ?? ''}`}
+        def={def}
+        className={`input sm style-input${state}`}
+        value={set ? String(value) : ''}
+        under={under}
+        placeholder={underText || 'Auto'}
+        onSet={onSet}
+        ariaLabel={label}
+        describedBy={describedBy}
+      />
+    );
   // Token-capable values: a Site styles picker, plus a custom value on its own line when chosen.
   const linked = isToken(value);
   // A component property it follows, or may: only one whose every choice the style takes.
@@ -2154,6 +2246,49 @@ function Control({
   );
 }
 
+/** One side of the Position box: typed and checked as any length, and stepped with the arrow keys. */
+function InsetField({
+  under,
+  ...field
+}: Omit<Parameters<typeof CheckedValueInput>[0], 'handle' | 'clearable' | 'autoFocus'> & { under: StyleValue | undefined }) {
+  const handle = useRef<DraftHandle | null>(null);
+  // The steps sent from here and not yet shown saved: a held key steps on from the last, never from an earlier step's
+  // save arriving and showing in the field meanwhile. Any other value arriving (a step refused, a change made
+  // elsewhere) is where the next step starts.
+  const stepped = useRef<string[]>([]);
+  const seen = useRef(field.value);
+  if (seen.current !== field.value) {
+    seen.current = field.value;
+    const at = stepped.current.indexOf(String(field.value));
+    stepped.current = at < 0 ? [] : stepped.current.slice(at + 1);
+  }
+  const forget = () => {
+    stepped.current = [];
+  };
+  return (
+    <div
+      className="style-typed"
+      onInput={forget}
+      onBlur={forget}
+      onKeyDownCapture={(e) => {
+        const input = e.target;
+        // Escape, Enter and shortcuts (Undo) change what the field holds some other way.
+        if (e.key === 'Escape' || e.key === 'Enter' || e.metaKey || e.ctrlKey) return forget();
+        if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.altKey || e.nativeEvent.isComposing) return;
+        if (!(input instanceof HTMLInputElement) || input.readOnly) return;
+        const next = stepOffset(stepped.current.at(-1) ?? input.value, under, (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1));
+        // Math is left for typing, with the arrows moving the caret as usual.
+        if (next === null) return;
+        e.preventDefault();
+        stepped.current.push(next);
+        handle.current?.commit(next, { inPlace: true, always: true });
+      }}
+    >
+      <CheckedValueInput {...field} clearable handle={handle} />
+    </div>
+  );
+}
+
 /** A custom value's field: each kind is checked before it is sent: a colour by ColorTextInput, anything else by CheckedValueInput. */
 function CustomValueInput({
   def,
@@ -2216,13 +2351,16 @@ function CheckedValueInput({
   clearable,
   onSet,
   ariaLabel,
-  describedBy
+  describedBy,
+  handle
 }: {
   def: StylePropDef;
   className: string;
   value: string;
   placeholder?: string;
   autoFocus?: boolean;
+  /** Filled in with the field's DraftHandle. */
+  handle?: RefObject<DraftHandle | null>;
   /** Emptying the field removes the value; otherwise, beside a menu that does that, it puts the saved text back. */
   clearable?: boolean;
   onSet: (v: StyleValue | null) => void;
@@ -2238,6 +2376,7 @@ function CheckedValueInput({
   return (
     <>
       <DraftInput
+        handle={handle}
         className={className}
         value={value}
         placeholder={placeholder}

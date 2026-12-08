@@ -155,7 +155,7 @@ export const MAX_ROW_SPAN = 6;
  */
 export const STICKY_BELOW_HEADER = {
   position: 'sticky',
-  inset: 'calc(var(--so-header-offset, 4.5rem) + 1.5rem) auto auto auto',
+  top: 'calc(var(--so-header-offset, 4.5rem) + 1.5rem)',
   alignSelf: 'start'
 } as const;
 const GRID_TEMPLATE_HELP =
@@ -187,6 +187,24 @@ export const PARALLAX_VARS = { shift: '--so-px-shift', scale: '--so-px-scale' } 
 const PARALLAX_HELP =
   "An image cropped to a frame, or a box's background image set to fill it, drifts gently inside its frame as the page scrolls past: drawn slightly larger, it moves within the crop while the frame and everything around it stay put. " +
   "Pure CSS, in browsers with scroll-driven animations; elsewhere, in print and for visitors who ask for reduced motion, the picture stays still and framed as set. None turns a design's parallax off.";
+
+/**
+ * How far a positioned element sits from each edge, one property per side so a size, a look or a placement changes one
+ * without restating the others. Physical, not logical: a corner an element is pinned to stays that corner on a
+ * right-to-left page.
+ */
+export const INSET_SIDES = ['top', 'right', 'bottom', 'left'] as const;
+export type InsetSide = (typeof INSET_SIDES)[number];
+export const isInsetSide = (id: string): id is InsetSide => (INSET_SIDES as readonly string[]).includes(id);
+
+const insetSide = (id: InsetSide, label: string): StylePropDef => ({
+  id,
+  label,
+  group: 'position',
+  kind: 'length',
+  placeholder: '0',
+  description: `Distance from the ${id} edge: one length such as 0, 12px or 10%, or auto to leave that side free.`
+});
 
 const GUTTER_ONLY = ['container.gutter'];
 const edge = (
@@ -775,22 +793,20 @@ export const STYLE_PROPS: StylePropDef[] = [
     label: 'Position',
     group: 'position',
     kind: 'enum',
-    description: 'Sticky keeps it in view while scrolling; absolute places it inside the nearest positioned parent.',
+    description:
+      'Sticky keeps it in view while scrolling; absolute places it inside the nearest positioned parent; fixed holds it in one place on the screen while the page scrolls.',
     options: [
       { value: 'static', label: 'Normal' },
       { value: 'relative', label: 'Relative' },
       { value: 'sticky', label: 'Sticky' },
-      { value: 'absolute', label: 'Absolute' }
+      { value: 'absolute', label: 'Absolute' },
+      { value: 'fixed', label: 'Fixed' }
     ]
   },
-  {
-    id: 'inset',
-    label: 'Offset',
-    group: 'position',
-    kind: 'length',
-    placeholder: '0',
-    description: 'Distance from the edges: one value, or top, right, bottom and left.'
-  },
+  insetSide('top', 'Top offset'),
+  insetSide('right', 'Right offset'),
+  insetSide('bottom', 'Bottom offset'),
+  insetSide('left', 'Left offset'),
   {
     id: 'zIndex',
     label: 'Layer',
@@ -801,6 +817,34 @@ export const STYLE_PROPS: StylePropDef[] = [
     step: 1,
     integer: true,
     description: 'Higher layers sit in front.'
+  },
+  {
+    id: 'float',
+    label: 'Float',
+    group: 'position',
+    kind: 'enum',
+    advanced: true,
+    description:
+      'Left or right moves it to that side and wraps the text after it around it, as a picture in an article. Items of a grid, stack or row do not float.',
+    options: [
+      { value: 'none', label: 'None' },
+      { value: 'left', label: 'Left' },
+      { value: 'right', label: 'Right' }
+    ]
+  },
+  {
+    id: 'clear',
+    label: 'Clear',
+    group: 'position',
+    kind: 'enum',
+    advanced: true,
+    description: 'Moves it below what floats before it on the left, the right or both sides, instead of wrapping around it.',
+    options: [
+      { value: 'none', label: 'None' },
+      { value: 'left', label: 'Left' },
+      { value: 'right', label: 'Right' },
+      { value: 'both', label: 'Both sides' }
+    ]
   },
   {
     id: 'translateX',
@@ -1066,7 +1110,7 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
   ];
   // How an item sits inside a grid or stack parent.
   const child = ['columnStart', 'columnSpan', 'rowSpan', 'gridArea', 'alignSelf', 'flexGrow', 'flexShrink', 'order'];
-  const placed = ['position', 'inset', 'zIndex'];
+  const placed = ['position', ...INSET_SIDES, 'zIndex', 'float', 'clear'];
   const motion = ['translateX', 'translateY', 'scale', 'rotate', 'transformOrigin', 'transition', 'transitionDuration', 'transitionEasing'];
   const end = [...motion, 'hidden', 'customCss'];
   // A picture that drifts inside its frame: an image's own crop, or a box's background image.
@@ -1485,7 +1529,7 @@ const AUTO_LENGTHS = new Set([
   'marginBlockEnd',
   'marginInlineStart',
   'marginInlineEnd',
-  'inset'
+  ...INSET_SIDES
 ]);
 /** Lengths CSS gives no negative value: a negative padding, gap, size, corner radius or font size is dropped. */
 const NON_NEGATIVE_LENGTHS = new Set([
@@ -2436,13 +2480,9 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
         return isFilterLength(s, OUTLINE_LIMITS, propId === 'outlineOffset')
           ? null
           : `"${s.slice(0, 40)}" is not a valid ${def.label.toLowerCase()}. Use 0 or one length such as 2px or 0.25rem, at most ${OUTLINE_LIMITS.px}px${propId === 'outlineOffset' ? ' either way' : ''}.`;
-      if (propId === 'inset') {
-        // One to four offsets; spaces inside calc() and friends do not separate values.
-        const parts = splitTop(s, (ch) => /\s/.test(ch));
-        return parts.length <= 4 && parts.every((x) => x === 'auto' || LENGTH_RE.test(x) || FN_RE.test(x))
-          ? null
-          : `"${s}" is not a valid offset. Use one to four lengths such as 0 or 12px 24px.`;
-      }
+      // One offset: spaces inside calc() and friends do not separate values.
+      if (isInsetSide(propId) && (splitTop(s, (ch) => /\s/.test(ch)).length > 1 || (FN_RE.test(s) && !wholeCall(s))))
+        return `"${s.slice(0, 40)}" is not one offset. Use one length such as 0 or 12px, or auto.`;
       if (FN_RE.test(s)) return null;
       if (s === 'auto') return AUTO_LENGTHS.has(propId) ? null : `${def.label} cannot be auto. Use a length such as 24px.`;
       const length = LENGTH_RE.test(s);
@@ -2503,7 +2543,9 @@ const CHECKED_AT_OUTPUT = new Set([
   'objectPosition',
   'overflow',
   'position',
-  'inset',
+  ...INSET_SIDES,
+  'float',
+  'clear',
   'zIndex',
   'fontStyle',
   'textTransform',
@@ -2763,8 +2805,14 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
       return typeof value === 'string' && !isStrictColor(value) ? [] : [`outline-color: ${v}`];
     case 'position':
       return [`position: ${v}`];
-    case 'inset':
-      return [`inset: ${v}`];
+    case 'top':
+    case 'right':
+    case 'bottom':
+    case 'left':
+      return [`${propId}: ${v}`];
+    case 'float':
+    case 'clear':
+      return [`${propId}: ${v}`];
     case 'zIndex':
       return [`z-index: ${Number(value)}`];
     case 'translateX':
@@ -3273,6 +3321,8 @@ const SHORTHAND_SETS: Record<string, string[]> = {
 /** Whether CSS shorthand `short` also sets `long` (`padding` sets `padding-inline-start`; `gap` sets `row-gap`). */
 function covers(short: string, long: string): boolean {
   if (Object.hasOwn(SHORTHAND_SETS, short)) return SHORTHAND_SETS[short].includes(long);
+  // `inset` is the four offsets, and their logical names.
+  if (short === 'inset') return isInsetSide(long) || long.startsWith('inset-');
   if (short === 'border-radius') return /^border-[a-z-]+-radius$/.test(long);
   // `border` resets each side's width, style and colour, never the corners or an image; `background` never its blend mode.
   if (short === 'border' && /radius|image/.test(long)) return false;
@@ -3313,6 +3363,7 @@ export const cssCovers = (a: string, b: string) => a === b || covers(a, b);
 /** The longhands a CSS shorthand sets, where they are all it sets and each can be told apart (`gap`, `padding-block`). */
 export function cssParts(short: string): readonly string[] | null {
   if (Object.hasOwn(SHORTHAND_SETS, short)) return SHORTHAND_SETS[short];
+  if (short === 'inset') return INSET_SIDES;
   // A border's image reset is left out: the Border control never sets one, so its sides are all it shows.
   if (short === 'border') return ['border-block-start', 'border-block-end', 'border-inline-start', 'border-inline-end'];
   if (/^border-(block|inline)-(start|end)$/.test(short) || short === 'outline')

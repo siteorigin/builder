@@ -4,6 +4,7 @@ import { validateOperation, type EditOperation } from '@shared/ops';
 import { tokenUsageCounts } from '@engine/tokens';
 import { validateState } from '@pipeline/validate';
 import {
+  INSET_SIDES,
   COLUMN_START_DECL,
   STYLE_PROPS,
   STYLE_PROP_MAP,
@@ -127,10 +128,7 @@ describe('length values (#205)', () => {
       expect(validateStyleValue(p, 64), p).toMatch(/needs a unit/);
       expect(validateStyleValue(p, '1.5'), p).toMatch(/needs a unit/);
     }
-    expect(validateStyleValue('inset', '8')).toMatch(/offset/);
-    expect(validateStyleValue('inset', '0 8')).toMatch(/offset/);
-    expect(validateStyleValue('inset', '0 0 0 8')).toMatch(/offset/);
-    expect(validateStyleValue('inset', '0 0 8')).toMatch(/offset/);
+    for (const side of INSET_SIDES) expect(validateStyleValue(side, '8'), side).toMatch(/needs a unit/);
   });
 
   it('refuses a negative length where CSS allows none, and keeps signed ones where it does', () => {
@@ -146,7 +144,7 @@ describe('length values (#205)', () => {
       expect(validateStyleValue(p, '-0.02em'), p).toBeNull();
       expect(validateStyleValue(p, '-10'), p).toMatch(/needs a unit/);
     }
-    expect(validateStyleValue('inset', 'auto -8px 0 5%')).toBeNull();
+    for (const v of ['auto', '-8px', '0', '5%']) expect(validateStyleValue('right', v), v).toBeNull();
   });
 
   it('keeps zero, units, keywords and math as before', () => {
@@ -176,7 +174,7 @@ describe('length values (#205)', () => {
     // `auto` only where CSS works a length out: sizes, margins and offsets.
     for (const p of ['height', 'minWidth', 'minHeight', 'marginBlockStart', 'marginBlockEnd', 'marginInlineStart', 'marginInlineEnd'])
       expect(validateStyleValue(p, 'auto'), p).toBeNull();
-    expect(validateStyleValue('inset', 'auto 0')).toBeNull();
+    for (const side of INSET_SIDES) expect(validateStyleValue(side, 'auto'), side).toBeNull();
     for (const p of [
       'paddingBlock',
       'paddingInlineStart',
@@ -591,7 +589,8 @@ describe('style registry', () => {
       objectPosition: 'top',
       overflow: 'clip',
       position: 'sticky',
-      inset: '0',
+      float: 'left',
+      clear: 'both',
       zIndex: 2,
       hidden: true,
       customCss: 'filter: blur(2px)',
@@ -648,19 +647,27 @@ describe('style registry', () => {
   it('refuses what a property cannot hold', () => {
     expect(validateStyleValue('gridTemplate', 'repeat(99, 1fr)')).toMatch(/column sizes/);
     expect(validateStyleValue('columnSpan', 13)).toMatch(/must be one of/);
-    expect(validateStyleValue('position', 'fixed')).toMatch(/must be one of/);
+    expect(validateStyleValue('position', 'floating')).toMatch(/must be one of/);
+    expect(validateStyleValue('float', 'both')).toMatch(/must be one of/);
+    expect(validateStyleValue('clear', 'all')).toMatch(/must be one of/);
     expect(validateStyleValue('zIndex', 1.5)).toMatch(/whole number/);
     expect(validateStyleValue('zIndex', 9999)).toMatch(/at most/);
-    expect(validateStyleValue('inset', '1px 2px 3px 4px 5px')).toMatch(/offset/);
-    expect(validateStyleValue('inset', 'calc(1px + 2px) 0')).toBeNull();
-    expect(validateStyleValue('inset', 'calc(1px + max(2px, 3px)) 0')).toBeNull();
-    expect(validateStyleValue('inset', '1px banana')).toMatch(/offset/);
+    expect(validateStyleValue('top', '1px 2px')).toMatch(/not one offset/);
+    expect(validateStyleValue('top', 'calc(1px) 2px calc(3px)')).toMatch(/not one offset/);
+    expect(validateStyleValue('top', 'calc(1px + max(2px, 3px))')).toBeNull();
+    expect(validateStyleValue('top', 'banana')).toMatch(/valid length/);
+    expect(validateStyleValue('inset', '0')).toMatch(/Unknown|not a/i);
     expect(validateStyleValue('zIndex', true as unknown as string)).toMatch(/number/);
     expect(validateStyleValue('flexGrow', '')).toMatch(/number/);
   });
 
   it('writes nothing for a hand-edited value that breaks a fixed grammar', () => {
-    expect(styleToCss('position', 'fixed')).toEqual([]);
+    expect(styleToCss('position', 'floating')).toEqual([]);
+    expect(styleToCss('position', 'fixed')).toEqual(['position: fixed']);
+    expect(styleToCss('left', 'auto')).toEqual(['left: auto']);
+    expect(styleToCss('float', 'right')).toEqual(['float: right']);
+    expect(styleToCss('clear', 'both')).toEqual(['clear: both']);
+    expect(styleToCss('top', '0 0')).toEqual([]);
     expect(styleToCss('zIndex', 9999)).toEqual([]);
     expect(styleToCss('gridTemplate', 'repeat(1000, 50px)')).toEqual([]);
     expect(styleToCss('alignSelf', '[')).toEqual([]);

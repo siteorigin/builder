@@ -744,6 +744,20 @@ export function PartInspector({
                     expectedRevision
                   )
                 }
+                onSetMany={(changes, doing) =>
+                  commitOps(
+                    changes.map((change) => ({
+                      type: 'node.setStyle' as const,
+                      owner: instOwner,
+                      nodeId: instNodeId,
+                      partId,
+                      itemId,
+                      scope,
+                      ...change
+                    })),
+                    forLabel(state, doing, refTo(instOwner, instNodeId), thisItem)
+                  )
+                }
                 onReset={(sc, states) =>
                   void applyOps(
                     styleResets({ type: 'node.resetStyles', owner: instOwner, nodeId: instNodeId, partId, itemId }, sc, states),
@@ -821,6 +835,19 @@ export function PartInspector({
                       expectedRevision
                     )
                 )}
+                onSetMany={(changes, doing) =>
+                  commitOps(
+                    changes.map((change) => ({
+                      type: 'node.setStyle' as const,
+                      owner: instOwner,
+                      nodeId: instNodeId,
+                      partId,
+                      scope,
+                      ...change
+                    })),
+                    forLabel(state, doing, refTo(instOwner, instNodeId), part.label)
+                  )
+                }
                 onPreview={previewStyle({ owner: instOwner, nodeId: instNodeId, partId }, scope)}
                 onReset={(sc, states) =>
                   void applyOps(

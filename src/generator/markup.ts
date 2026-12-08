@@ -54,7 +54,7 @@ import {
   type Condition
 } from '@shared/types';
 import { INTERACTION_GROUP_CLASS, isInteractionGroup } from '@shared/interaction-groups';
-import { gridTemplateShares, wideOnlyStyle, withColumnSizes, stylePropVar, STYLE_BINDING_KINDS } from '@shared/styles';
+import { gridTemplateShares, wideOnlyStyle, withColumnSizes, stylePropVar, STYLE_BINDING_KINDS, INSET_SIDES } from '@shared/styles';
 import { ICONS } from '@shared/icons';
 import { resolveAssetIcon } from '@shared/asset-icons';
 import { pickImagesField } from '@shared/image-lists';
@@ -1977,7 +1977,8 @@ const SIZING_PROPS = [
   'maxWidth',
   'flexGrow',
   'position',
-  'inset',
+  ...INSET_SIDES,
+  'float',
   'marginInlineStart',
   'marginInlineEnd',
   'customCss'
@@ -2082,6 +2083,8 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
       const maxPx = px(get('maxWidth'));
       const parent = boxes[i + 1] ? boxStyle(boxes[i + 1], 'layout', range) : i === 0 ? parentLayout(range) : undefined;
       const sized = rawWidth === undefined || rawWidth === 'fill' || (width?.unit === '%' && width.n === 100);
+      // A floated box is as wide as its content needs, which can be wider than anything around it.
+      if (i > 0 && width?.unit !== 'px' && !['none', undefined].includes(get('float') as string | undefined)) return null;
       // Growing in a row or stack, a declared width is only where the box starts.
       if ((!sized || unread) && (parent === 'row' || parent === 'stack' || parent === '?') && Number(get('flexGrow')) > 0) return null;
       // An image sized by its own picture stays inside its parent only through the theme's max-width: 100%, which a

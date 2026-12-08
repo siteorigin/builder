@@ -27,7 +27,7 @@ async function site() {
   const { s, card } = containerSite();
   const home = s.pages[s.site.homePageId];
   (home.nodes.n_main as ElementNode).styles!.base!.minHeight = '2000px';
-  Object.assign((home.nodes.n_side as ElementNode).styles!.base!, { position: 'sticky', inset: '0px auto auto auto', alignSelf: 'start' });
+  Object.assign((home.nodes.n_side as ElementNode).styles!.base!, { position: 'sticky', top: '0px', alignSelf: 'start' });
   const alone = makeInstance(card, { title: 'No container' });
   home.nodes[alone.id] = alone;
   home.rootIds.push(alone.id);

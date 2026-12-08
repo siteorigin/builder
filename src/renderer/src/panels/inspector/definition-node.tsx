@@ -565,6 +565,20 @@ export function DefinitionNodeInspector({
                     expectedRevision
                   )
                 }
+                onSetMany={(changes, doing) =>
+                  commitOps(
+                    changes.map((change) => ({
+                      type: 'node.setStyle' as const,
+                      owner,
+                      nodeId: node.id,
+                      variant: look.variant,
+                      axis: look.axis,
+                      scope,
+                      ...change
+                    })),
+                    `${doing} for the ${lookOption!.label} look of ${subjectWords(state, refTo(owner, node.id))}`
+                  )
+                }
                 onReset={(sc, states) =>
                   void applyOps(
                     styleResets({ type: 'node.resetStyles', owner, nodeId: node.id, variant: look.variant, axis: look.axis }, sc, states),
@@ -615,6 +629,19 @@ export function DefinitionNodeInspector({
                   expectedRevision
                 )
               }
+              onSetMany={(changes, doing) =>
+                commitOps(
+                  changes.map((change) => ({
+                    type: 'node.setStyle' as const,
+                    owner,
+                    nodeId: node.id,
+                    partId: 'root',
+                    scope,
+                    ...change
+                  })),
+                  forLabel(state, doing, refTo(owner, node.id))
+                )
+              }
               onReset={(sc, states) =>
                 void applyOps(
                   styleResets({ type: 'node.resetStyles', owner, nodeId: node.id, partId: 'root' }, sc, states),
@@ -652,6 +679,12 @@ export function DefinitionNodeInspector({
                   expectedRevision
                 );
               }}
+              onSetMany={(changes, doing) =>
+                commitOps(
+                  changes.map((change) => ({ type: 'node.setStyle' as const, owner, nodeId: node.id, scope, ...change })),
+                  forLabel(state, doing, refTo(owner, node.id))
+                )
+              }
               onReset={
                 original
                   ? (only, states) => {

@@ -1340,8 +1340,8 @@ export interface OverlayState {
   /** What the pointer is over on the page, or a Layers row is. */
   hover: ElementRef | null;
   /** `revealed`: the list item open in the inspector, outlined on the page (see revealedItem). `headers`: the shared
-   *  header, which the canvas's Add buttons keep off. */
-  rects: { selected: Rect[]; hovered: Rect[]; revealed: Rect[]; headers: Rect[] };
+   *  header, which the canvas's Add buttons keep off. `front`: the selection is drawn in front of that header. */
+  rects: { selected: Rect[]; hovered: Rect[]; revealed: Rect[]; headers: Rect[]; front?: boolean };
   /** What else the page measures with its outlines, each kept only when it changes (the page reports every frame while
    *  it scrolls): the selected element's padding, border, margin and layout, for its spacing handles; the boxes of the
    *  selected placement's empty slots, for their Add buttons (#657); each of the others' marks in a live session, by key

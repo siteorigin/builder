@@ -4838,7 +4838,7 @@ export function Canvas() {
     // not what is picked now: until the page measures a new pick, the boxes drawn are still the last one's.
     const headerOwned = (desc: BridgeDesc | null, ref: ElementRef | null) =>
       desc ? inHeader(desc.ctx) : ref?.owner.kind === 'shell' && ref.owner.id === 'header';
-    const selHeaders = headerOwned(rectsFor.current.selected, selection) ? [] : headerBoxes;
+    const selHeaders = rects.front || headerOwned(rectsFor.current.selected, selection) ? [] : headerBoxes;
     const hovHeaders = headerOwned(rectsFor.current.hovered, hover) ? [] : headerBoxes;
     const placedAdds = placeAdds(
       addButtons.map((b) => ({ ...b, key: b.p.key, side: b.p.side })),

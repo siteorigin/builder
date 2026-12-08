@@ -36,7 +36,7 @@ const lead = (cls: string, part?: string): PaintNode => ({
   text: { prop: 'lead' }
 });
 /** Pinned beside what scrolls past it, from tablet up: what is behind it is not known there. */
-const PINNED: StyleProps = { position: 'sticky', inset: 'calc(var(--so-header-offset, 4.5rem) + 1.5rem)' };
+const PINNED: StyleProps = { position: 'sticky', top: 'calc(var(--so-header-offset, 4.5rem) + 1.5rem)' };
 
 /** By component ID, each section's root. */
 export const FOUNDATION_PAINT: Readonly<Record<string, PaintNode>> = {

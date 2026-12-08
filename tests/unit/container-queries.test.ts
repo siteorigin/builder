@@ -771,6 +771,11 @@ describe('the stylesheet', () => {
       { type: 'node.setStyle', owner: owner0, nodeId: grid, scope: 'cq-wide', property: 'background', value: '#eeeeee' }
     ]).state;
     expect(sizes(u)).toBe('(min-width: 1024px) 300px, (min-width: 768px) 100vw, 100vw');
+    // A floated box around it is as wide as its content needs, which nothing here tells.
+    const v = applyOperations(r.state, [
+      { type: 'node.setStyle', owner: owner0, nodeId: grid, scope: 'base', property: 'float', value: 'left' }
+    ]).state;
+    expect(sizes(v)).toBeNull();
   });
 });
 

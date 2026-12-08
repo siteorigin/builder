@@ -4,6 +4,7 @@
 // ---------------------------------------------------------------------------
 
 import { bridge } from './state.js';
+import { inFront } from './header.js';
 import { anchorOf, emptyArea, findAll, headerBoxes, rectOf, sameDesc, selectedTexts, send } from './dom.js';
 import { placeGhost } from './ghost.js';
 import { layoutReport, spacingOf } from './spacing.js';
@@ -210,6 +211,7 @@ export function sendRects() {
     ...(stylePart ? { stylePart } : {}),
     empty: emptyArea(),
     headers,
+    ...(first >= 0 && inFront(selEls[first], headers) ? { front: true } : {}),
     // Whether a placement's note shows: the editor keeps no place of a page it has shortened (#4511).
     viewport: { width: innerWidth, height: innerHeight, scrollY, ...(bridge.renderBroken ? { broken: true } : {}) },
     ...(bridge.ghost && bridge.ghost.shown && bridge.ghostSpec ? { ghost: bridge.ghostSpec.key } : {})

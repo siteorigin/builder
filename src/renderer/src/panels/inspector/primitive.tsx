@@ -359,6 +359,12 @@ export function PrimitiveInspector({
                 expectedRevision
               )
             )}
+            onSetMany={(changes, doing) =>
+              commitOps(
+                changes.map((change) => ({ type: 'node.setStyle' as const, owner, nodeId: node.id, scope, ...change })),
+                forLabel(state, doing, refTo(owner, node.id))
+              )
+            }
             onPreview={previewStyle({ owner, nodeId: node.id }, scope)}
             onReset={(sc, states) =>
               void applyOps(

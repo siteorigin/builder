@@ -269,7 +269,7 @@ describe('the stylesheet', () => {
     let s = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero' });
     s = style(s, 'n_band', 'parallax', 'subtle');
     s = style(s, 'n_band', 'position', 'static');
-    s = style(s, 'n_band', 'inset', '0');
+    s = style(s, 'n_band', 'top', '0');
     s = style(s, 'n_band', 'position', 'sticky', 'desktop');
     const css = generateSiteCss(s);
     // Normal, as the author set it, in print, for reduced motion and in an older browser.
@@ -290,7 +290,7 @@ describe('the stylesheet', () => {
     let normal = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero' });
     normal = style(normal, 'n_band', 'parallax', 'subtle');
     normal = style(normal, 'n_band', 'position', 'static');
-    normal = style(normal, 'n_band', 'inset', '24px');
+    normal = style(normal, 'n_band', 'top', '24px');
     expect(generateSiteCss(normal)).toContain(whereMoving(`${band} {\n\tposition: relative;\n\tinset: auto;\n}`));
   });
 

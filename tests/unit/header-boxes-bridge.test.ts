@@ -112,6 +112,24 @@ describe.skipIf(!browserInstalled)('the header boxes the preview reports with it
     await frame.evaluate(`window.scrollTo(0, 0)`);
   });
 
+  it('says when a Fixed selection is drawn in front of the header, stuck or not (#4604)', async () => {
+    const front = async () => ((await reported()) as (Report & { front?: boolean }) | undefined)?.front ?? false;
+    const place = (header: string, box: string) =>
+      frame.evaluate(
+        `document.querySelector('header').style.cssText = ${JSON.stringify(header)};
+         document.querySelector('[data-so-node="one"]').style.cssText = ${JSON.stringify(box)}; window.scrollTo(0, 0); window.dispatchEvent(new Event('resize'))`
+      );
+    const pinned = 'position:fixed;top:10px;left:0;width:200px;height:40px;background:#eee';
+    for (const header of ['position:sticky;z-index:5', 'position:relative;z-index:5']) {
+      await place(header, `${pinned};z-index:9`);
+      await expect.poll(front).toBe(true);
+      // Layered under it, the header covers it, however tall it is.
+      await place(header, `${pinned};height:400px;z-index:1`);
+      await expect.poll(front).toBe(false);
+    }
+    await place('', '');
+  });
+
   it('reports none for a page without the header', async () => {
     // A section's own <header>, and the shared footer, are neither.
     await frame.evaluate(
