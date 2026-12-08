@@ -595,6 +595,12 @@ export class ProjectSession extends EventEmitter {
    * scripts, whatever the documents say.
    */
   keptPageModules: string[] = [];
+  /**
+   * The day the website's files on disk list dated entries on (#4227): that of the generation the last publication of
+   * them wrote, set once every file and the manifest are in place. Undefined until then. Generating files only in
+   * memory (a check of the code) leaves it as it is.
+   */
+  filesDay: string | undefined;
   /** A publication found a generated file someone else's only as it was about to replace it (checkGeneratedFiles). */
   private lateConflict = false;
   /** While the open's publication runs after the project is shown: the conflicts as they were before it (shownConflicts). */
@@ -1553,10 +1559,16 @@ export class ProjectSession extends EventEmitter {
   private publishing<T>(fn: () => Promise<T>): Promise<T> {
     return canonicalWrites.publishing(this.host, fn);
   }
-  private publishGenerated(initial: boolean, pre?: { clean: Map<string, string>; dev: Map<string, string> }): Promise<string[]> {
+  private publishGenerated(
+    initial: boolean,
+    pre?: { clean: Map<string, string>; dev: Map<string, string>; day?: string }
+  ): Promise<string[]> {
     return canonicalWrites.publishGenerated(this.host, initial, pre);
   }
-  private publishGeneratedNow(initial: boolean, pre?: { clean: Map<string, string>; dev: Map<string, string> }): Promise<string[]> {
+  private publishGeneratedNow(
+    initial: boolean,
+    pre?: { clean: Map<string, string>; dev: Map<string, string>; day?: string }
+  ): Promise<string[]> {
     return canonicalWrites.publishGeneratedNow(this.host, initial, pre);
   }
   private recallSiteIcons(): Promise<IconInput | undefined> {
@@ -1840,7 +1852,7 @@ export class ProjectSession extends EventEmitter {
    * as they are until the next change that can be saved.
    */
   followToday(): Promise<boolean> {
-    const stale = () => this.generation.day !== undefined && this.generation.day !== todayDate();
+    const stale = () => this.filesDay !== undefined && this.filesDay !== todayDate();
     if (!stale()) return Promise.resolve(false);
     return this.serialize(async () => {
       if (!stale() || (await this.writeBlocked())) return false;
@@ -1867,8 +1879,8 @@ export class ProjectSession extends EventEmitter {
     return [...ids];
   }
 
-  recordPublished(live: ProjectState): Promise<string | null> {
-    return sessionCommands.recordPublished(this.host, live);
+  recordPublished(live: ProjectState, day?: string): Promise<string | null> {
+    return sessionCommands.recordPublished(this.host, live, day);
   }
   setEditingMode(mode: 'full' | 'content'): Promise<ApplyResult> {
     return sessionCommands.setEditingMode(this.host, mode);
@@ -3687,6 +3699,7 @@ type SessionSees = {
   generatedContent: ProjectSession['generatedContent'];
   generateTimed: ProjectSession['generateTimed'];
   generation: ProjectSession['generation'];
+  filesDay: ProjectSession['filesDay'];
   getBlob: ProjectSession['getBlob'];
   handoverContents: ProjectSession['handoverContents'];
   heartbeat: ProjectSession['heartbeat'];

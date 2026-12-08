@@ -450,7 +450,7 @@ export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT
         row.inactive =
           redirectTargetKey(problem.to) === RSS_HREF
             ? `it leads to the site's feed (${problem.to}), which the website has only with a public URL and a published post in its feed, so it leaves this redirect out until then`
-            : `it leads to ${problem.to}, the archive of a term no published entry is filed under yet, so the website leaves it out until one is published`;
+            : `it leads to ${problem.to}, the archive of a term none of the entries its index lists is filed under yet, so the website leaves it out until one is`;
       else if (problem) row.problem = redirectProblemText(problem);
     }
     return row;

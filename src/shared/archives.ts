@@ -556,6 +556,10 @@ export function linkableIndexes(state: ProjectState): Array<{ id: string; name: 
 }
 
 /** The archive pages an export of `live` (the published project) delivers, by address and collection, for its record (#3093). */
-export function deliveredArchives(live: ProjectState): Array<{ collectionId: string; route: string; authorId?: string }> {
-  return archivePages(live).map((p) => ({ collectionId: p.collectionId, route: p.route, ...(p.authorId ? { authorId: p.authorId } : {}) }));
+export function deliveredArchives(live: ProjectState, today?: string): Array<{ collectionId: string; route: string; authorId?: string }> {
+  return archivePages(live, today).map((p) => ({
+    collectionId: p.collectionId,
+    route: p.route,
+    ...(p.authorId ? { authorId: p.authorId } : {})
+  }));
 }

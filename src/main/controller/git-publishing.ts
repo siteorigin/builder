@@ -748,7 +748,7 @@ export class GitPublishing {
     const stopped = (): GitRemoteFailure =>
       run.signal.reason === STOPPED ? { ok: false, code: 'cancelled', message: 'Pushing was stopped, so nothing was sent.' } : closed;
     // What it sends is captured as it is staged, and kept until it is recorded or given up.
-    const publishing: { held: Array<() => void>; sent?: PublishCapture; live?: ProjectState; warnings: string[] } = {
+    const publishing: { held: Array<() => void>; sent?: PublishCapture; live?: ProjectState; day?: string; warnings: string[] } = {
       held: [],
       warnings: []
     };
@@ -847,7 +847,10 @@ export class GitPublishing {
         const delivered = { bindingId, url: binding.url, delivery: pushed.commit, publishedAt: new Date().toISOString() };
         await this.exports.recordPublished(s, 'git', 'Git', delivered, publishing.sent, (...said) => warnings.push(...said));
         // The addresses it delivered, so a page, post or archive that moves from one keeps it working (#890, #3093).
-        if (publishing.live) await this.exports.notePublished(s, publishing.live, (...said) => warnings.push(...said));
+        if (publishing.live) {
+          const warn = (...said: string[]) => warnings.push(...said);
+          await this.exports.notePublished(s, publishing.live, warn, undefined, publishing.day);
+        }
       }
       await this.exports.refreshPublishing(s);
       return {

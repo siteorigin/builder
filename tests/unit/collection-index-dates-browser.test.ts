@@ -30,7 +30,11 @@ const ENTRY = [
   'window.store = useStore;'
 ].join('\n');
 
-/** The preload bridge: every call answers nothing, but a change to the project is kept and shown as saved. */
+/**
+ * The preload bridge: every call answers nothing, but a change to the project is kept and shown as saved, the revision
+ * each was held to noted. `holdNextApply` keeps the next reply until `releaseApply()`; `holdSnapshot` keeps the project
+ * the next change makes from the editor until `releaseSnapshot()`, its reply already given.
+ */
 const BRIDGE = `
   window.calls = [];
   const any = (path) => new Proxy(function () {}, {
@@ -38,15 +42,19 @@ const BRIDGE = `
     apply: (_, __, args) => {
       if (path !== 'project.apply') return any('');
       window.calls.push(args[0].operations);
-      window.expected = args[0].expectedRevision;
+      window.expected = [...(window.expected ?? []), args[0].expectedRevision];
       const revision = window.store.getState().snapshot.revision + 1;
       const { collectionId, archiveDates } = args[0].operations[0];
-      window.store.setState((s) => {
+      const publish = () => window.store.setState((s) => {
         const c = s.snapshot.state.collections[collectionId];
         const settings = { ...c.settings, archiveDates: archiveDates ?? undefined };
         if (!archiveDates) delete settings.archiveDates;
         return { snapshot: { ...s.snapshot, revision, state: { ...s.snapshot.state, collections: { ...s.snapshot.state.collections, [collectionId]: { ...c, settings } } } } };
       });
+      if (window.holdSnapshot) {
+        window.holdSnapshot = false;
+        window.releaseSnapshot = publish;
+      } else publish();
       const result = { ok: true, revision, results: [] };
       if (window.holdNextApply) {
         window.holdNextApply = false;
@@ -141,7 +149,8 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the Show choice in Inde
   }
 
   const show = (page: Page) => page.getByLabel('Show', { exact: true });
-  const by = (page: Page) => page.getByLabel('By', { exact: true });
+  const by = (page: Page) => page.getByLabel('Date field', { exact: true });
+  const focused = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
   const hint = (page: Page) => page.locator('.field-hint').first();
 
   it('is not offered for a collection with no date field of its own', () =>
@@ -165,24 +174,42 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the Show choice in Inde
       // Said of the website as it is published: fixed on that day.
       expect(await hint(page).textContent()).toBe('Entries whose “Starts” is today or later, as of the day the site is published.');
 
-      // While a change is on its way, the controls wait for it, and say so without taking focus from the one used.
+      // While a change is on its way, the controls wait for it, and say so without taking focus from the one used. A
+      // change tried meanwhile sends nothing.
       await page.evaluate('window.holdNextApply = true');
       await by(page).focus();
       await by(page).selectOption('field.ends');
       await expect.poll(() => show(page).isDisabled()).toBe(true);
       expect(await by(page).getAttribute('aria-disabled')).toBe('true');
+      expect(await focused(page)).toBe('index-dates-field-work');
+      // As a native select's own keyboard choice would (Playwright won't choose in one marked aria-disabled).
+      await by(page).evaluate((el: HTMLSelectElement) => {
+        el.value = 'field.starts';
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      expect(await calls(page)).toHaveLength(2);
       await page.evaluate('window.releaseApply()');
       await expect.poll(() => show(page).isDisabled()).toBe(false);
       expect(await by(page).getAttribute('aria-disabled')).toBe(null);
+      expect(await focused(page)).toBe('index-dates-field-work');
 
-      // The field chosen stays with the other choice.
+      // The field chosen stays with the other choice. Its reply alone, before the project shows the change, keeps the
+      // controls waiting.
+      await page.evaluate('window.holdSnapshot = true');
       await show(page).selectOption('past');
+      await expect.poll(() => calls(page).then((c) => c.length)).toBe(3);
+      await expect.poll(() => by(page).isDisabled()).toBe(true);
+      await page.waitForTimeout(100);
+      expect(await by(page).isDisabled()).toBe(true);
+      expect(await show(page).getAttribute('aria-disabled')).toBe('true');
+      await page.evaluate('window.releaseSnapshot()');
+      await expect.poll(() => by(page).isDisabled()).toBe(false);
       await expect.poll(() => hint(page).textContent()).toBe('Entries whose “Ends” is before today, as of the day the site is published.');
       await show(page).selectOption('');
       await expect.poll(() => by(page).count()).toBe(0);
 
       // Each held to the revision it was made on.
-      expect(await page.evaluate('window.expected')).toBe(4);
+      expect(await page.evaluate('window.expected')).toEqual([1, 2, 3, 4]);
       expect(await calls(page)).toEqual([
         update({ field: 'field.starts', show: 'upcoming' }),
         update({ field: 'field.ends', show: 'upcoming' }),
@@ -197,24 +224,43 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the Show choice in Inde
     await withControl(saved, async (page) => {
       expect(await show(page).inputValue()).toBe('upcoming');
       expect(await page.getByRole('button', { name: 'About Show' }).count()).toBe(1);
-      const info = (await page.locator('[id$="-info"]').first().textContent()) ?? '';
-      expect(info).toContain('Worked out on the day the site is published or exported');
-      expect(info).toContain('how many pages it has, its term and author pages and the sitemap');
-      expect(info).toContain('stays listed until the site is published again');
-      expect(info).toContain('every entry keeps its own page');
+      const info = () => page.locator('[id$="-info"]').first().textContent();
+      const said = (await info()) ?? '';
+      expect(said).toContain('Worked out on the day the site is published or exported');
+      expect(said).toContain('how many pages it has, its term and author pages, and their lines in the sitemap');
+      expect(said).toContain('an entry whose date has passed stays listed until the site is published again');
+      expect(said).toContain('A preview published live keeps the day it was previewed on.');
+      expect(said).toContain('Entries without a “Starts” are left out, and every published entry keeps its own page.');
+      // Listing only past entries, one whose date passes comes only with the next publish.
+      await show(page).selectOption('past');
+      await expect.poll(info).toContain('an entry whose date has just passed is not listed until the site is published again');
     });
   });
 
-  it('clears what a hand edit left on a field that is not a date, and offers no By for a single date field', async () => {
+  it('clears what a hand edit left that it can’t use, and offers no Date field choice for a single date field', async () => {
     const damaged = structuredClone(work);
     damaged.collections.work.settings.archiveDates = { field: 'field.client', show: 'upcoming' };
-    await withControl(damaged, async (page) => {
+    const clears = (page: Page) => async () => {
       expect(await show(page).inputValue()).toBe('\0');
+      expect(await show(page).locator('option').allTextContents()).toEqual([
+        'A choice it can’t use',
+        'Every entry',
+        'Today or later',
+        'Before today'
+      ]);
+      expect(await hint(page).textContent()).toBe(
+        'Its saved choice can’t be used (its date field is gone or isn’t a date, or the choice is damaged), so every published entry is listed.'
+      );
       expect(await by(page).count()).toBe(0);
       await show(page).selectOption('');
       await expect.poll(() => calls(page)).toEqual([update(null)]);
       await expect.poll(() => show(page).inputValue()).toBe('');
-    });
+    };
+    await withControl(damaged, (page) => clears(page)());
+    // A choice no setting gives, on a field that is a date.
+    const unknown = structuredClone(work);
+    (unknown.collections.work.settings as unknown as Record<string, unknown>).archiveDates = { field: 'field.starts', show: 'soon' };
+    await withControl(unknown, (page) => clears(page)());
     const one = make({ on: { type: 'date', label: 'On' } });
     one.collections.work.settings.archiveDates = { field: 'field.on', show: 'past' };
     await withControl(one, async (page) => {

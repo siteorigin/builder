@@ -2,7 +2,9 @@
  * Collection queries in a generator run (#674): the entries a query finds, worked out once per state and named by the
  * query's key, so a file that lists them depends on which entries they are, not on every document the query looked
  * at. An edit that changes no query's result regenerates nothing that reads it. A query comparing a date with `today`
- * reads the run's date too (generationDay), so its files are made again once the date changes.
+ * reads the run's date too (generationDay), so its files are made again once the date changes. A run reads the date
+ * once, as it starts (generateProject), so every file it makes lists entries on the same day, even one running past
+ * midnight.
  */
 import type { EntryDoc, ProjectState } from '@shared/types';
 import {
@@ -27,11 +29,26 @@ interface Detached {
   key: string;
 }
 
-const thisDay = (): string => todayDate();
+/** The day the generator run in progress lists entries on (inGenerationDay); null outside one. */
+let runDay: string | null = null;
+
+/** Runs `generate` as a generator run listing entries on `day`, unless it is inside one already, which keeps its own. */
+export function inGenerationDay<T>(day: string, generate: () => T): T {
+  if (runDay !== null) return generate();
+  runDay = day;
+  try {
+    return generate();
+  } finally {
+    runDay = null;
+  }
+}
+
+const thisDay = (): string => runDay ?? todayDate();
 
 /**
- * The date a generator run lists entries on, where a query compares a date with `today`: this computer's, worked out
- * once for each state, so a file reading it is made again for a state on a later day.
+ * The date a generator run lists entries on, where a query compares a date with `today` or an index lists entries by
+ * date (#4227): the run's (GenerateOptions.today, else this computer's as it starts), worked out once for each state,
+ * so a file reading it is made again for a state on a later day. Outside a run, this computer's.
  */
 export function generationDay(state: ProjectState): string {
   return derived(state, 'today', thisDay, { opaque: true });

@@ -571,14 +571,13 @@ export class GenerationCache {
    * run made under the same key when everything it read is the same. `finish()` forgets files this run did not make
    * or reuse, of its own kind: keys ending in `#dev` or `#clean` belong to one kind of run, every other key to both.
    */
-  run(state: ProjectState, instrument: boolean) {
+  run(state: ProjectState, instrument: boolean, day = todayDate()) {
     // Files and derived values read what the theme packs hold as well as the state: all made again once they are replaced.
     const packs = packsGeneration();
     if (packs !== this.packs) {
       this.clear();
       this.packs = packs;
     }
-    const day = todayDate();
     if (day !== this.day) {
       this.day = day;
       this.ids = new WeakMap();

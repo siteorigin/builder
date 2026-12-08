@@ -1,4 +1,5 @@
 import type { ProjectState } from '@shared/types';
+import { todayDate } from '@shared/dates';
 import {
   archiveGroupings,
   archivePages,
@@ -19,20 +20,24 @@ function pagesRead(state: ProjectState): string {
   return JSON.stringify(Object.entries(state.pages ?? {}).map(([key, p]) => [key, p?.id, p?.route, p?.draft]));
 }
 
-/** The last list worked out for each collections record, while the record is held (an editor's copy, a draft). */
-const kept = new WeakMap<object, { site: ProjectState['site']; pages: string; indexes: Indexes }>();
+/**
+ * The last list worked out for each collections record, while the record is held (an editor's copy, a draft), on the
+ * day it was: an index listing entries by date (#4227) has other archives on another.
+ */
+const kept = new WeakMap<object, { site: ProjectState['site']; pages: string; day: string; indexes: Indexes }>();
 /** Likewise the addresses of the terms' archives, which read the same parts of the project (see linkIndexes). */
-const keptTerms = new WeakMap<object, { site: ProjectState['site']; pages: string; routes: Record<string, string> }>();
+const keptTerms = new WeakMap<object, { site: ProjectState['site']; pages: string; day: string; routes: Record<string, string> }>();
 
 /** termArchiveRoutes of the project, worked out again only when what it reads has changed, as linkIndexes is. */
 function termRoutes(state: ProjectState): Record<string, string> {
   const collections: unknown = state.collections;
   if (typeof collections !== 'object' || collections === null) return termArchiveRoutes(archivePages(state));
   const pages = pagesRead(state);
+  const day = todayDate();
   const last = keptTerms.get(collections);
-  if (last && last.site === state.site && last.pages === pages) return last.routes;
+  if (last && last.site === state.site && last.pages === pages && last.day === day) return last.routes;
   const routes = termArchiveRoutes(archivePages(state));
-  keptTerms.set(collections, { site: state.site, pages, routes });
+  keptTerms.set(collections, { site: state.site, pages, day, routes });
   return routes;
 }
 
@@ -46,10 +51,11 @@ export function linkIndexes(state: ProjectState): Indexes {
   const collections: unknown = state.collections;
   if (typeof collections !== 'object' || collections === null) return linkableIndexes(state);
   const pages = pagesRead(state);
+  const day = todayDate();
   const last = kept.get(collections);
-  if (last && last.site === state.site && last.pages === pages) return last.indexes;
+  if (last && last.site === state.site && last.pages === pages && last.day === day) return last.indexes;
   const indexes = linkableIndexes(state);
-  kept.set(collections, { site: state.site, pages, indexes });
+  kept.set(collections, { site: state.site, pages, day, indexes });
   return indexes;
 }
 

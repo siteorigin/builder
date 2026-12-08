@@ -17,6 +17,7 @@ import type {
 } from '@shared/types';
 import { isBinding, isCollectionLoop, repeatProp } from '@shared/types';
 import { archivePages, isIndexArchive } from '@shared/archives';
+import { todayDate } from '@shared/dates';
 import { normalizeConnection } from '@shared/collection-rows';
 import { parseCodeText } from '@shared/code-text';
 import { repeatedPartList } from '@shared/item-styles';
@@ -109,18 +110,23 @@ function shownIn(
  */
 function firstIndexPage(state: ProjectState, owner: OwnerRef): readonly string[] | undefined {
   if (owner.kind !== 'archive') return undefined;
-  // Worked out once for each state of the project: every archive page of the site is, to find the one.
-  let firsts = firstIndexPages.get(state);
-  if (!firsts)
+  // Worked out once for each state of the project and day (an index can list entries by date, #4227): every archive
+  // page of the site is, to find the one.
+  const day = todayDate();
+  let kept = firstIndexPages.get(state);
+  if (kept?.day !== day)
     firstIndexPages.set(
       state,
-      (firsts = new Map(
-        archivePages(state).flatMap((p) => (isIndexArchive(p) && p.page === 1 ? [[p.collectionId, p.entryIds] as const] : []))
-      ))
+      (kept = {
+        day,
+        firsts: new Map(
+          archivePages(state).flatMap((p) => (isIndexArchive(p) && p.page === 1 ? [[p.collectionId, p.entryIds] as const] : []))
+        )
+      })
     );
-  return firsts.get(owner.id);
+  return kept.firsts.get(owner.id);
 }
-const firstIndexPages = new WeakMap<ProjectState, Map<string, readonly string[]>>();
+const firstIndexPages = new WeakMap<ProjectState, { day: string; firsts: Map<string, readonly string[]> }>();
 
 /** The repeat nearest around `nodeId` in `tree`, not the node itself. */
 function repeatAround(tree: NodeTree | undefined, nodeId: string): RepeatNode | undefined {

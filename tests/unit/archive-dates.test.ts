@@ -4,7 +4,7 @@
  * day it is generated, and made again for the same project on a later day; entries left out keep their own pages.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProjectState } from '@shared/types';
@@ -17,12 +17,13 @@ import { RUNTIME_DIR, generateProject } from '@generator/index';
 import { publishedState } from '@engine/published-state';
 import { browseControls, browseIndexFile } from '@generator/collection-browse';
 import { GenerationCache } from '@generator/cache';
-import { archivePages, termArchiveAwaiter } from '@shared/archives';
+import { archivePages, deliveredArchives, termArchiveAwaiter } from '@shared/archives';
 import { archiveDatesOf, archiveEntries } from '@shared/archive-sort';
 import { publishedEntries } from '@shared/entry-feed';
 import { projectSummary } from '@agent/context';
 import { DEFINE_COLLECTION_ARGS } from '@agent/collection-tools';
 import { ProjectSession } from '../../src/main/project/session';
+import { leaveOutDrafts } from '../../src/main/export';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const op = (o: Record<string, unknown>) => o as unknown as EditOperation;
@@ -98,6 +99,10 @@ const browseIds = (source: string) =>
 const cardTitles = (source: string) => [...source.matchAll(/class="so-archive__title"><a [^>]*>\{"([^"]+)"\}/g)].map((m) => m[1]);
 const routeFile = (route: string) => `src/routes/${route.replace(/^\/|\/$/g, '')}/+page.svelte`;
 const card = (files: Map<string, string>, route: string) => cardTitles(files.get(routeFile(route))!);
+const authorPages = (s: ProjectState, today = TODAY) =>
+  archivePages(s, today)
+    .filter((p) => p.collectionId === 'events' && p.authorId)
+    .map((p) => [p.route, p.entryIds.map(short)]);
 const sitemap = (files: Map<string, string>) =>
   [...files.get('static/sitemap.xml')!.matchAll(/<loc>[^<]*?(\/events\/[^<]*)<\/loc>/g)].map((m) => m[1]);
 /** Noon on a day of March 2026, on this computer's calendar. */
@@ -126,6 +131,7 @@ describe('archive dates (#4227)', () => {
   it('keeps only entries dated today or later, a time today counting as today, and none without a date', () => {
     const s = dated(events(), 'upcoming');
     expect(s.collections.events.settings.archiveDates).toEqual({ field: 'field.starts', show: 'upcoming' });
+    expect(s.collections.events.entries.en_morn.values.starts).toBe('2026-03-10T00:01');
     expect(ids(s)).toEqual(['noon', 'morn', 'next', 'late']);
     // Late in the evening, then the next day, by the date given.
     expect(ids(s, '2026-03-11')).toEqual(['next', 'late']);
@@ -156,8 +162,19 @@ describe('archive dates (#4227)', () => {
       ['/events/category/talks/page/2/', ['next']]
     ]);
     expect(pages(up, 'retro')).toEqual([]);
-    const index = archivePages(up, TODAY).find((p) => p.route === '/events/')!;
-    expect([index.pages, index.next]).toEqual([2, '/events/page/2/']);
+    // Each page of a series links to the pages beside it, and says how many there are.
+    const series = (...routes: string[]) =>
+      archivePages(up, TODAY)
+        .filter((p) => routes.includes(p.route))
+        .map((p) => [p.page, p.pages, p.prev, p.next]);
+    expect(series('/events/', '/events/page/2/')).toEqual([
+      [1, 2, undefined, '/events/page/2/'],
+      [2, 2, '/events/', undefined]
+    ]);
+    expect(series('/events/category/talks/', '/events/category/talks/page/2/')).toEqual([
+      [1, 2, undefined, '/events/category/talks/page/2/'],
+      [2, 2, '/events/category/talks/', undefined]
+    ]);
     const past = dated(s, 'past');
     expect(pages(past)).toEqual([['/events/', ['old', 'eve']]]);
     expect(pages(past, 'retro')).toEqual([['/events/category/retro/', ['old']]]);
@@ -173,6 +190,9 @@ describe('archive dates (#4227)', () => {
     expect(termArchiveAwaiter(up)('events', '/events/category/retro/')).toEqual({ taxonomy: 'categories', id: 'retro' });
     expect(termArchiveAwaiter(up)('events', '/events/category/talks/')).toBeUndefined();
     expect(termArchiveAwaiter(dated(up, 'past'))('events', '/events/category/retro/')).toBeUndefined();
+    // As one filed only under a draft, which is dated for the index.
+    const drafted = run(up, op({ type: 'entry.update', collectionId: 'events', entryId: 'en_draft', terms: { categories: ['retro'] } }));
+    expect(termArchiveAwaiter(drafted)('events', '/events/category/retro/')).toEqual({ taxonomy: 'categories', id: 'retro' });
   });
 
   it('writes the website’s index, its pages, browsing and sitemap for the day it is generated on, and entries left out keep their pages', () => {
@@ -184,13 +204,17 @@ describe('archive dates (#4227)', () => {
     expect(card(files, '/events/page/2/')).toEqual(['Next', 'Later']);
     expect(files.has(routeFile('/events/page/3/'))).toBe(false);
     expect(files.has(routeFile('/events/category/retro/'))).toBe(false);
+    expect(card(files, '/events/category/talks/')).toEqual(['Daylong', 'Morning']);
+    expect(card(files, '/events/category/talks/page/2/')).toEqual(['Next']);
     expect(browseIds(files.get(browsePath)!)).toEqual(['noon', 'morn', 'next', 'late']);
     // Browsing offers only the categories an entry it lists has.
     expect(browseControls(s, 'events').filters.flatMap((f) => (f.kind === 'choice' ? f.options.map((o) => o.value) : []))).toEqual([
       'talks'
     ]);
     const listed = sitemap(files);
-    expect(listed).toEqual(expect.arrayContaining(['/events/', '/events/page/2/', '/events/category/talks/']));
+    expect(listed).toEqual(
+      expect.arrayContaining(['/events/', '/events/page/2/', '/events/category/talks/', '/events/category/talks/page/2/'])
+    );
     expect(listed).not.toContain('/events/category/retro/');
     expect(listed).not.toContain('/events/page/3/');
     // Every entry left out still has its own page, listed in the sitemap.
@@ -233,6 +257,9 @@ describe('archive dates (#4227)', () => {
     expect(card(files, '/events/')).toEqual(['Next', 'Later']);
     expect(files.has(routeFile('/events/page/2/'))).toBe(false);
     expect(sitemap(files)).not.toContain('/events/page/2/');
+    expect(card(files, '/events/category/talks/')).toEqual(['Next']);
+    expect(files.has(routeFile('/events/category/talks/page/2/'))).toBe(false);
+    expect(browseIds(files.get(browsePath)!)).toEqual(['next', 'late']);
     const cold = generateProject(s, { instrument: false });
     for (const path of [routeFile('/events/'), routeFile('/events/category/talks/'), browsePath, 'static/sitemap.xml'])
       expect(files.get(path)).toBe(cold.get(path));
@@ -254,8 +281,16 @@ describe('archive dates (#4227)', () => {
     const cleared = dated(dated(s, 'upcoming'), null);
     expect(cleared.collections.events.settings.archiveDates).toBeUndefined();
     expect(ids(cleared)).toEqual(['old', 'eve', 'noon', 'morn', 'next', 'late', 'none']);
-    // By another date field: Ends holds nothing, so nothing is listed.
+    // By another date field: only Old and Eve end today or later (Old ends long after it starts, Eve today).
     expect(ids(dated(s, 'upcoming', 'field.ends'))).toEqual([]);
+    const ending = run(
+      s,
+      op({ type: 'entry.update', collectionId: 'events', entryId: 'en_old0', values: { starts: '2026-03-01', ends: '2026-03-31' } }),
+      op({ type: 'entry.update', collectionId: 'events', entryId: 'en_eve0', values: { starts: '2026-03-09', ends: '2026-03-10' } }),
+      op({ type: 'entry.update', collectionId: 'events', entryId: 'en_next', values: { starts: '2026-03-11', ends: '2026-03-09' } })
+    );
+    expect(ids(dated(ending, 'upcoming', 'field.ends'))).toEqual(['old', 'eve']);
+    expect(ids(dated(ending, 'past', 'field.ends'))).toEqual(['next']);
     // Chosen when the collection is made, checked against the fields it is made with.
     const made = (fields: Record<string, unknown>) =>
       run(
@@ -294,6 +329,16 @@ describe('archive dates (#4227)', () => {
       op({ type: 'collection.update', collectionId: 'events', fields: { ...fields, ends: { type: 'string', label: 'Ends' } } })
     );
     expect(text.collections.events.settings.archiveDates).toBeUndefined();
+    // Its only date field gone, the collection lists every published entry again.
+    const { starts: _starts, ends: _ends, ...undated } = fields;
+    const none = run(dated(events(), 'upcoming'), op({ type: 'collection.update', collectionId: 'events', fields: undated }));
+    expect(none.collections.events.settings.archiveDates).toBeUndefined();
+    expect(none.collections.events.settings.archiveSort).toBeUndefined();
+    expect(
+      archiveEntries(none, none.collections.events, TODAY)
+        .map((e) => short(e.id))
+        .sort()
+    ).toEqual(['eve', 'late', 'morn', 'next', 'none', 'noon', 'old'].sort());
   });
 
   it('reports what a hand edit left that its fields cannot give, and lists every entry meanwhile', () => {
@@ -304,6 +349,9 @@ describe('archive dates (#4227)', () => {
         .filter((d) => d.code === 'COLLECTION_INVALID')
         .map((d) => d.message);
     const every = ['old', 'eve', 'noon', 'morn', 'next', 'late', 'none'];
+    settings.archiveDates = { field: 'field.starts', show: 'upcoming' };
+    expect(problems()).toEqual([]);
+    expect(ids(hand)).toEqual(['noon', 'morn', 'next', 'late']);
     settings.archiveDates = { field: 'field.featured', show: 'upcoming' };
     expect(problems()).toEqual([expect.stringContaining('cannot pick entries by "field.featured"')]);
     expect(ids(hand)).toEqual(every);
@@ -319,6 +367,55 @@ describe('archive dates (#4227)', () => {
       expect(archiveDatesOf(hand.collections.events.settings)).toBeUndefined();
       expect(ids(hand)).toEqual(every);
     }
+  });
+
+  it('gives an author a page for the entries the index lists, and none for one credited only on entries it leaves out', () => {
+    const credited = (s: ProjectState) =>
+      run(
+        s,
+        op({ type: 'author.create', authorId: 'au_ana1', name: 'Ana', slug: 'ana' }),
+        op({ type: 'author.create', authorId: 'au_sam1', name: 'Sam', slug: 'sam' }),
+        op({ type: 'collection.update', collectionId: 'events', authorArchives: true }),
+        ...['en_old0', 'en_next', 'en_late', 'en_noon'].map((entryId) =>
+          op({ type: 'entry.update', collectionId: 'events', entryId, authors: [{ authorId: 'au_ana1' }] })
+        ),
+        op({ type: 'entry.update', collectionId: 'events', entryId: 'en_eve0', authors: [{ authorId: 'au_sam1' }] })
+      );
+    const up = credited(dated(events(), 'upcoming'));
+    expect(authorPages(up)).toEqual([
+      ['/events/author/ana/', ['noon', 'next']],
+      ['/events/author/ana/page/2/', ['late']]
+    ]);
+    const past = credited(dated(events(), 'past'));
+    expect(authorPages(past)).toEqual([
+      ['/events/author/ana/', ['old']],
+      ['/events/author/sam/', ['eve']]
+    ]);
+    // Every entry, with the choice cleared.
+    expect(authorPages(dated(up, null)).map(([route]) => route)).toEqual([
+      '/events/author/ana/',
+      '/events/author/ana/page/2/',
+      '/events/author/sam/'
+    ]);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onDay(10);
+    const listed = sitemap(generateProject(publishedState(up)));
+    expect(listed).toEqual(expect.arrayContaining(['/events/author/ana/', '/events/author/ana/page/2/']));
+    expect(listed).not.toContain('/events/author/sam/');
+  });
+
+  it('lists an index’s entries on the day a run is given, whatever this computer’s date, and records the archives of that day', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onDay(10);
+    const live = publishedState(dated(events(), 'upcoming'));
+    expect(card(generateProject(live, { today: '2026-03-11' }), '/events/')).toEqual(['Next', 'Later']);
+    const cache = new GenerationCache();
+    expect(card(generateProject(live, { instrument: false, today: '2026-03-11' }, cache), '/events/')).toEqual(['Next', 'Later']);
+    expect(card(generateProject(live, { instrument: false }, cache), '/events/')).toEqual(['Daylong', 'Morning']);
+    // What an export delivered on a day, whichever day it is recorded on.
+    const routes = (day?: string) => deliveredArchives(live, day).map((a) => a.route);
+    expect(routes('2026-03-11')).toEqual(['/events/', '/events/category/talks/']);
+    expect(routes()).toEqual(['/events/', '/events/page/2/', '/events/category/talks/', '/events/category/talks/page/2/']);
   });
 
   it('shows the choice to the AI in read_project, and define_collection takes it', () => {
@@ -343,13 +440,19 @@ describe('an open project on a later day (#4227)', () => {
       const index = join(d, routeFile('/events/'));
       expect(cardTitles(readFileSync(index, 'utf8'))).toEqual(['Daylong', 'Morning']);
       // Made today already: nothing to do.
+      expect(s.filesDay).toBe('2026-03-10');
       expect(await s.followToday()).toBe(false);
       const events: unknown[] = [];
       s.on('changed', (e) => events.push(e));
       const revision = s.revision;
       const state = s.state;
       onDay(11);
+      // Files made only in memory (as a check of the code makes them) leave those on disk as they were.
+      expect(card(s.websiteFiles(), '/events/')).toEqual(['Next', 'Later']);
+      expect(s.filesDay).toBe('2026-03-10');
+      expect(cardTitles(readFileSync(index, 'utf8'))).toEqual(['Daylong', 'Morning']);
       expect(await s.followToday()).toBe(true);
+      expect(s.filesDay).toBe('2026-03-11');
       expect(cardTitles(readFileSync(index, 'utf8'))).toEqual(['Next', 'Later']);
       // Nothing of the project changed: the same state, said as a change of its files at the same revision.
       expect(s.state).toBe(state);
@@ -362,8 +465,46 @@ describe('an open project on a later day (#4227)', () => {
         })
       ]);
       expect(await s.followToday()).toBe(false);
+      expect(events).toHaveLength(1);
     } finally {
       await s.close();
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  it('brings a staged copy made on one day to the day its website is built for, either way, drafts left out', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onDay(10);
+    const d = mkdtempSync(join(tmpdir(), 'so-archive-dates-'));
+    const state = dated(events(), 'upcoming');
+    const s = await ProjectSession.create(d, state);
+    await s.close();
+    try {
+      const at = (route: string) => join(d, routeFile(route));
+      const manifest = () =>
+        JSON.parse(readFileSync(join(d, 'siteorigin/generated-manifest.json'), 'utf8')) as { files: Record<string, string> };
+      const listed = (route: string) => Object.hasOwn(manifest().files, routeFile(route));
+      expect(cardTitles(readFileSync(at('/events/'), 'utf8'))).toEqual(['Daylong', 'Morning']);
+      expect(listed('/events/page/2/')).toBe(true);
+      expect(existsSync(at('/events/draft/'))).toBe(true);
+      // Built the next day: the files list that day's entries, and the draft's page goes.
+      await leaveOutDrafts(d, state, publishedState(state), undefined, { made: '2026-03-10', built: '2026-03-11' });
+      expect(cardTitles(readFileSync(at('/events/'), 'utf8'))).toEqual(['Next', 'Later']);
+      expect(existsSync(at('/events/page/2/'))).toBe(false);
+      expect(listed('/events/page/2/')).toBe(false);
+      expect(cardTitles(readFileSync(at('/events/category/talks/'), 'utf8'))).toEqual(['Next']);
+      expect(existsSync(at('/events/draft/'))).toBe(false);
+      // And back to the day before, as a preview published live the next day is built.
+      await leaveOutDrafts(d, publishedState(state), publishedState(state), undefined, { made: '2026-03-11', built: '2026-03-10' });
+      expect(cardTitles(readFileSync(at('/events/'), 'utf8'))).toEqual(['Daylong', 'Morning']);
+      expect(cardTitles(readFileSync(at('/events/page/2/'), 'utf8'))).toEqual(['Next', 'Later']);
+      expect(listed('/events/page/2/')).toBe(true);
+      expect(cardTitles(readFileSync(at('/events/category/talks/page/2/'), 'utf8'))).toEqual(['Next']);
+      // Made on the day it is built for, with nothing to leave out: left as it is.
+      const before = readFileSync(at('/events/'), 'utf8');
+      await leaveOutDrafts(d, publishedState(state), publishedState(state), undefined, { made: '2026-03-10', built: '2026-03-10' });
+      expect(readFileSync(at('/events/'), 'utf8')).toBe(before);
+    } finally {
       rmSync(d, { recursive: true, force: true });
     }
   });

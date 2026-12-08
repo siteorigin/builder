@@ -195,6 +195,7 @@ export interface WritesHost {
   generatedContent: (path: string) => Promise<string | Buffer | undefined>;
   generateTimed: (state: ProjectState, instrument: boolean) => Map<string, string>;
   readonly generation: GenerationCache & { timing: boolean };
+  filesDay: string | undefined;
   history: HistoryFile;
   iconsAsked: string | null;
   iconsPublished: { key: string; id: number | null } | null;
@@ -333,8 +334,10 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
   const generatingClean = perf.span('session.generate', { variant: 'clean' });
   const clean = session.generate(next, false);
   generatingClean();
+  // The day they list dated entries on (#4227), which the files on disk are once they are written (publishGeneratedNow).
+  const day = session.generation.day;
   const generatingDev = perf.span('session.generate', { variant: 'dev' });
-  const generated = { clean, dev: session.generate(next, true) };
+  const generated = { clean, dev: session.generate(next, true), day };
   generatingDev();
   // The documents the change rewrites, adds and removes: every document serialized, each compared with its last text.
   const finding = perf.span('session.changedDocs');
@@ -952,7 +955,7 @@ export async function publishing<T>(session: WritesHost, fn: () => Promise<T>): 
 export function publishGenerated(
   session: WritesHost,
   initial: boolean,
-  pre?: { clean: Map<string, string>; dev: Map<string, string> }
+  pre?: { clean: Map<string, string>; dev: Map<string, string>; day?: string }
 ): Promise<string[]> {
   return session.publishing(
     timed(
@@ -966,12 +969,14 @@ export function publishGenerated(
 export async function publishGeneratedNow(
   session: WritesHost,
   initial: boolean,
-  pre?: { clean: Map<string, string>; dev: Map<string, string> }
+  pre?: { clean: Map<string, string>; dev: Map<string, string>; day?: string }
 ): Promise<string[]> {
   // The website's icons are drawn in the media worker while this generates and checks the files (on opening, when
   // none are kept yet, that takes as long as everything else here); they are waited for below, as before.
   if (!pre) await session.siteIcons.prepare(session.dir, session.state, await session.recallSiteIcons());
   const clean = new Map(pre?.clean ?? session.generateTimed(session.state, false));
+  // The day the files list dated entries on (#4227), theirs on disk once they are all in place below.
+  const day = pre ? pre.day : session.generation.day;
   const dev = new Map(pre?.dev ?? session.generateTimed(session.state, true));
   const devRoot = session.local('cache', 'dev');
   const changedFiles: string[] = [];
@@ -1463,6 +1468,7 @@ export async function publishGeneratedNow(
       )
     );
   await session.writeManifest(nextFiles);
+  session.filesDay = day;
   // The icons count as published only now, once every file and the manifest claiming them are in place.
   if (icons.files) {
     session.iconsPublished = { key: icons.key, id: icons.id };

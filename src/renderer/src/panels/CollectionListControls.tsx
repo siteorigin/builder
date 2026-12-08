@@ -1458,7 +1458,7 @@ export function LoopSourceControls({ state, owner, node }: { state: ProjectState
         </p>
         <p className="insp-note faint">
           {collection && dates
-            ? `Only entries whose “${entryFieldLabel(collection, dates.field)}” is ${dates.show === 'upcoming' ? 'today or later' : 'before today'}, as Show in its Index settings in Pages says.`
+            ? `Only entries whose “${entryFieldLabel(collection, dates.field)}” is ${dates.show === 'upcoming' ? 'today or later' : 'before today'} on the day the site is published, as Show in its Index settings in Pages says.`
             : 'Which entries it lists, and in what order, are set in its Index settings in Pages.'}
         </p>
         <SourceJumps collection={collection} from={section} />

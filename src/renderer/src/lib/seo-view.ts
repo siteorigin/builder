@@ -8,6 +8,7 @@ import type { SeoSubject } from '@shared/seo';
 import type { Collection, EntryDoc, ProjectState } from '@shared/types';
 import { entryRoute, orderedEntries } from '@shared/collections';
 import { archivePages, archiveWords, groupingName, sameTerm, type ArchivePage, type ArchiveTerm } from '@shared/archives';
+import { todayDate } from '@shared/dates';
 import { publishedState } from '@engine/published-state';
 import { readableState } from '@engine/readable-state';
 import { readablePath } from '@shared/routes';
@@ -102,14 +103,17 @@ function entryDocument(collection: Collection, entry: EntryDoc): SeoDocument | u
   };
 }
 
-const archivesByState = new WeakMap<ProjectState, ArchivePage[]>();
+const archivesByState = new WeakMap<ProjectState, { day: string; found: ArchivePage[] }>();
 
 /**
  * The first page of every archive series the website publishes (each collection's index, each term's archive), in the website's order, worked out once per saved state: drafts are left out as the website leaves them out.
  * An author's archive (#4333) says what its author's profile says, which the view has no settings for, and is not listed.
  */
 function publishedArchives(state: ProjectState): ArchivePage[] {
-  let found = archivesByState.get(state);
+  // Once for each state and day: an index listing entries by date (#4227) has other archives on another.
+  const day = todayDate();
+  const kept = archivesByState.get(state);
+  let found = kept?.day === day ? kept.found : undefined;
   if (!found) {
     try {
       // Read as the overview and the audit read it: a record too damaged to read (a page with no address) never hides the rest.
@@ -118,7 +122,7 @@ function publishedArchives(state: ProjectState): ArchivePage[] {
       // A project too damaged to work out its archives (written by hand) lists its pages and entries still.
       found = [];
     }
-    archivesByState.set(state, found);
+    archivesByState.set(state, { day, found });
   }
   return found;
 }

@@ -34,6 +34,8 @@ export function CollectionIndexDates(props: { collectionId: string; name: string
     const snapshot = getState().snapshot;
     const now = snapshot?.state.collections[collectionId]?.settings;
     if (busy || !snapshot || !now || JSON.stringify(now.archiveDates) !== JSON.stringify(settings.archiveDates)) return;
+    // Nor from date fields the project no longer has as they were shown: the change is made again from those it has.
+    if (JSON.stringify(archiveDateFields(now)) !== JSON.stringify(fields)) return;
     const archiveDates = make(archiveDatesOf(now));
     if (archiveDates === undefined) return;
     setSending({ used });
@@ -62,14 +64,14 @@ export function CollectionIndexDates(props: { collectionId: string; name: string
           label="Show"
           hint={
             damaged
-              ? 'Its saved date field is gone or isn’t a date, so every published entry is listed.'
+              ? 'Its saved choice can’t be used (its date field is gone or isn’t a date, or the choice is damaged), so every published entry is listed.'
               : dates
                 ? `Entries whose “${field}” is ${dates.show === 'upcoming' ? 'today or later' : 'before today'}, as of the day the site is published.`
                 : 'Every published entry.'
           }
           info={
             dates
-              ? `Worked out on the day the site is published or exported, for every page of the index, how many pages it has, its term and author pages and the sitemap. An entry whose date passes after that stays listed until the site is published again. Entries without a “${field}” are left out, and every entry keeps its own page.`
+              ? `Worked out on the day the site is published or exported: every page of the index, how many pages it has, its term and author pages, and their lines in the sitemap. They stay that way as dates pass: ${dates.show === 'upcoming' ? 'an entry whose date has passed stays listed' : 'an entry whose date has just passed is not listed'} until the site is published again. A preview published live keeps the day it was previewed on. Entries without a “${field}” are left out, and every published entry keeps its own page.`
               : undefined
           }
         >
@@ -82,7 +84,7 @@ export function CollectionIndexDates(props: { collectionId: string; name: string
           >
             {damaged && (
               <option value={'\0'} disabled>
-                A field that isn’t a date
+                A choice it can’t use
               </option>
             )}
             <option value="">Every entry</option>
@@ -97,7 +99,7 @@ export function CollectionIndexDates(props: { collectionId: string; name: string
       </div>
       {dates && fields.length > 1 && (
         <div className="pages-collection-size">
-          <Field label="By">
+          <Field label="Date field">
             <select
               className="select sm"
               data-testid={`index-dates-field-${collectionId}`}

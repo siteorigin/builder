@@ -50,6 +50,8 @@ export type DeployHandoff = (built: {
   live: ProjectState;
   state: ProjectState;
   revision: number;
+  /** The day its generated files list dated entries on (#4227), as its delivery is recorded (notePublished). */
+  day: string;
   notes: ExportNote[];
   warn: (...messages: string[]) => void;
   sent: PublishCapture;
