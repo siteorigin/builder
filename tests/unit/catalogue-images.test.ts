@@ -112,7 +112,10 @@ describe('catalogue covers', () => {
 
     // The same size, other bytes.
     publish(file, picture(bytes.length));
-    expect(await service.get(file.sha256)).toMatchObject({ state: 'failed', reason: expect.stringContaining('not the one its index lists') });
+    expect(await service.get(file.sha256)).toMatchObject({
+      state: 'failed',
+      reason: expect.stringContaining('not the one its index lists')
+    });
     expect(existsSync(join(dir, file.sha256))).toBe(false);
 
     // Larger than the index says: refused before more than its size is read.

@@ -137,6 +137,4 @@ export function searchThemeCatalogue<T extends Pick<ThemeCatalogueEntry, 'name' 
  * Each reason is in words a person reads. A picker shows its own loading state until the answer comes.
  */
 export type CatalogueImage =
-  | { state: 'ready'; type: string; bytes: Uint8Array }
-  | { state: 'offline'; reason: string }
-  | { state: 'failed'; reason: string };
+  { state: 'ready'; type: string; bytes: Uint8Array } | { state: 'offline'; reason: string } | { state: 'failed'; reason: string };

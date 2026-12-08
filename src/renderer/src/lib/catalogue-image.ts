@@ -8,10 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../store';
 
 export type CatalogueImageState =
-  | { state: 'loading' }
-  | { state: 'ready'; url: string }
-  | { state: 'offline'; reason: string }
-  | { state: 'failed'; reason: string };
+  { state: 'loading' } | { state: 'ready'; url: string } | { state: 'offline'; reason: string } | { state: 'failed'; reason: string };
 
 /** The cover with SHA-256 `sha256` (null for none), and a way to ask for it again. */
 export function useCatalogueImage(sha256: string | null): CatalogueImageState & { retry: () => void } {
