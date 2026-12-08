@@ -275,7 +275,10 @@ describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)
       const stale = rows().first();
       const id = await stale.getAttribute('id');
       expect(await stale.textContent()).toMatch(/bylaw/i);
+      // Chosen with the keys, never only highlighted first: a key press at least, then down or up to it.
+      await page.keyboard.press('ArrowDown');
       for (let i = 0; i < 60 && (await first().getAttribute('id')) !== id; i++) await page.keyboard.press('ArrowDown');
+      for (let i = 0; i < 60 && (await first().getAttribute('id')) !== id; i++) await page.keyboard.press('ArrowUp');
       expect(await first().getAttribute('id')).toBe(id);
       await page.keyboard.press('Enter');
       await settle();
