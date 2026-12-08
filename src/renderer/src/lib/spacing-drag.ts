@@ -365,10 +365,25 @@ export const sameStyleValue = (a: StyleValue | undefined, b: StyleValue | undefi
 /**
  * Whether a drag that lands on `landed` (at `px`) saves nothing: it is what is stored, or, for a side left at its
  * default (nothing stored), it is the size the box already showed when the drag began (`start`, in frame pixels;
- * null when the edit sets sides that showed other sizes, so only the stored value counts).
+ * null when the edit sets sides that showed other sizes, so only the stored value counts). A side that follows a site
+ * style and snaps back to another at the size it showed keeps the one it follows: the scale leaves some out (the grid
+ * gutter, #4899), and a drag let go where it began changes nothing.
  */
-export const spacingUnchanged = (stored: StyleValue | undefined, landed: StyleValue, px: number, start: number | null): boolean =>
-  stored === undefined && start !== null ? Math.abs(px - start) < 0.05 : sameStyleValue(stored, landed);
+export const spacingUnchanged = (stored: StyleValue | undefined, landed: StyleValue, px: number, start: number | null): boolean => {
+  const isLink = (v: StyleValue | undefined) => typeof v === 'object' && v !== null && typeof v.token === 'string';
+  if (stored === undefined && start !== null) return Math.abs(px - start) < 0.05;
+  return sameStyleValue(stored, landed) || (isLink(stored) && isLink(landed) && start !== null && Math.abs(px - start) < 0.05);
+};
+
+/** The site styles a spacing hint names a side by: the scales' steps, and the grid gutter, which a gap can follow. */
+export function hintNames(state: ProjectState): Array<{ token: string; label: string }> {
+  const gutter = effectiveTokens(state).find((t) => t.id === GRID_GUTTER);
+  return [
+    ...groupTokens(state, 'space'),
+    ...groupTokens(state, 'container'),
+    ...(gutter ? [{ token: gutter.id, label: gutter.label }] : [])
+  ];
+}
 
 /** The one edit a drag saves. */
 export function spacingOp(target: SpacingTarget, scope: ResponsiveScope, property: string, value: StyleValue): EditOperation {

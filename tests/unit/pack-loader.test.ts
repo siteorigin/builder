@@ -338,6 +338,31 @@ describe('loading a theme pack release', () => {
       /is not a column count for Grid columns\. Use a whole number from 1 to 24/
     ]),
     [
+      'a site grid count spelt other than the editor writes it',
+      (d) => edit(d, (m) => (m.tokens.find((t) => t.id === 'grid.columns')!.value = '012')),
+      /"012" is a column count for Grid columns written another way: write it as 12/
+    ],
+    [
+      'a site style listed twice',
+      (d) => edit(d, (m) => m.tokens.push({ ...m.tokens.find((t) => t.id === 'grid.columns')!, value: '30' })),
+      /Two site styles have the ID "grid\.columns"/
+    ],
+    [
+      'a width that follows the site grid count',
+      (d) => edit(d, (m) => (m.tokens.find((t) => t.id === 'container.content')!.value = { token: 'grid.columns' })),
+      /follows the site's column count, which is a number of columns, not a size/
+    ],
+    [
+      'a style variation that has a width follow the site grid count',
+      (d) =>
+        edit(d, (m) => {
+          m.styleVariations = [
+            { id: 'odd', name: 'Odd', description: 'A width on the count.', tokens: { 'container.content': { token: 'grid.columns' } } }
+          ];
+        }),
+      /Style variation Odd has "container\.content" follow the site's column count/
+    ],
+    [
       'a site grid count that follows another style',
       (d) => edit(d, (m) => (m.tokens.find((t) => t.id === 'grid.columns')!.value = { token: 'container.content' })),
       /Grid columns needs a column count/

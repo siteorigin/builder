@@ -16,7 +16,8 @@ import { effectiveTokens } from '@engine/effective-tokens';
 import { menuTokens, validateStyleValue } from '@shared/styles';
 import { GRID_COLUMNS, GRID_GUTTER, gridColumnsError, gridColumnsValue, isGroupValue, namedInGroup } from '@shared/site-grid';
 import { packTokenProblems } from '../../src/main/packs/build';
-import { groupTokens } from '../../src/renderer/src/lib/spacing-drag';
+import { groupTokens, hintNames, spacingUnchanged } from '../../src/renderer/src/lib/spacing-drag';
+import { normalizeTokenRef } from '@engine/values';
 
 const site = () => createStarterState('blank', 'Grid Studio', false);
 const owner = (s: ProjectState) => ({ kind: 'page' as const, id: s.site.homePageId });
@@ -109,6 +110,30 @@ describe('Site styles’ grid', () => {
   });
 });
 
+describe('a size that follows the count', () => {
+  it('is reported when a hand edit makes one, and no style can follow it on through that size', () => {
+    const s = site();
+    s.tokens.overrides['container.content'] = { token: GRID_COLUMNS };
+    expect(validateState(s).map((d) => d.message)).toContain(
+      'The site style "container.content" refers to "grid.columns", the site\'s column count, which is a number of columns, not a size.'
+    );
+    const made = apply(site(), [{ type: 'token.create', group: 'container', label: 'Narrow', value: '640px' }]);
+    made.tokens.overrides['container.content'] = { token: GRID_COLUMNS };
+    const own = made.tokens.custom[0].id;
+    expect(() => apply(made, [{ type: 'token.set', tokenId: own, value: { token: 'container.content' } }])).toThrow(
+      /follows "Grid columns", the site's column count/
+    );
+  });
+
+  it('is never a component property’s width, even one kept from before', () => {
+    const s = site();
+    expect(() => normalizeTokenRef('container', { token: GRID_COLUMNS }, s, 'Width', { token: GRID_COLUMNS })).toThrow(
+      /the site's column count, not a container size/
+    );
+    expect(normalizeTokenRef('container', { token: 'container.reading' }, s, 'Width')).toEqual({ token: 'container.reading' });
+  });
+});
+
 describe('where sizes are chosen', () => {
   const tokens = () => effectiveTokens(site());
 
@@ -141,7 +166,13 @@ describe('where sizes are chosen', () => {
     const count = all.find((t) => t.id === GRID_COLUMNS) as TokenDef;
     expect(isGroupValue(count, 'container')).toBe(false);
     expect(groupTokens(site(), 'container').map((t) => t.token)).not.toContain(GRID_COLUMNS);
-    // Nor is the gutter a step a drag snaps to: it would stand beside Large spacing, which it follows.
+    // Nor is the gutter a step a drag snaps to: it would stand beside Large spacing, which it follows. A gap that
+    // follows it keeps it through a drag let go where it began, and the hint names it.
+    expect(spacingUnchanged({ token: GRID_GUTTER }, { token: 'space.lg' }, 24, 24)).toBe(true);
+    expect(spacingUnchanged({ token: GRID_GUTTER }, { token: 'space.xl' }, 32, 24)).toBe(false);
+    expect(spacingUnchanged({ token: GRID_GUTTER }, '24px', 24, 24)).toBe(false);
+    expect(hintNames(site()).find((n) => n.token === GRID_GUTTER)?.label).toBe('Grid gutter');
+    expect(hintNames(site()).some((n) => n.token === GRID_COLUMNS)).toBe(false);
     expect(groupTokens(site(), 'space').map((t) => t.token)).not.toContain(GRID_GUTTER);
     const { state, id } = section(site());
     const setMaxWidth = {

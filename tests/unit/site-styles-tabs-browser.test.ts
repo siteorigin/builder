@@ -239,14 +239,17 @@ describe.skipIf(!browserInstalled)('Site styles’ tabs (#2896)', { timeout: 60_
     const grid = pane.getByRole('group', { name: 'Grid' });
     await expect.poll(() => grid.isVisible()).toBe(true);
     expect(
-      await pane.locator(':scope > .ss-pane-body > [role="group"]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
+      await pane
+        .locator(':scope > .ss-pane-body > [role="group"]')
+        .evaluateAll((els) => els.map((e) => (e as unknown as { getAttribute(name: string): string | null }).getAttribute('aria-label')))
     ).toEqual(['Spacing', 'Page widths', 'Grid', 'Corners', 'Shadows', 'Borders']);
     // Each grid style is shown once, in Grid, never with the sizes it is filed with.
     for (const id of ['grid.columns', 'grid.gutter']) expect(await pane.locator(`[data-token-id="${id}"]`).count()).toBe(1);
-    expect(await grid.locator('[data-token-id]').evaluateAll((els) => els.map((e) => e.getAttribute('data-token-id')))).toEqual([
-      'grid.columns',
-      'grid.gutter'
-    ]);
+    expect(
+      await grid
+        .locator('[data-token-id]')
+        .evaluateAll((els) => els.map((e) => (e as unknown as { getAttribute(name: string): string | null }).getAttribute('data-token-id')))
+    ).toEqual(['grid.columns', 'grid.gutter']);
     const count = grid.getByRole('textbox', { name: /Grid columns, a whole number from 1 to 24/ });
     expect(await count.inputValue()).toBe('12');
     expect(await grid.locator('[data-token-id="grid.columns"] .ss-columns i').count()).toBe(12);

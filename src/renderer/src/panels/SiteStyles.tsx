@@ -2568,24 +2568,29 @@ export function SiteStyles() {
     );
   };
 
-  /** A Layout group's heading, with its one Edit as CSS switch, always at the right: every Layout group the same. */
-  const layoutHead = (key: string, label: string) => (
+  /**
+   * A Layout group's heading, with its one Edit as CSS switch, always at the right: every Layout group the same, unless
+   * nothing in it has CSS to show (a grid with a count alone).
+   */
+  const layoutHead = (key: string, label: string, css = true) => (
     <div className="ss-group-label ss-group-head">
       <span>{label}</span>
-      <button
-        className="link-btn ss-css-toggle"
-        onClick={() =>
-          setCssGroups((prev) => {
-            const next = new Set(prev);
-            if (!next.delete(key)) next.add(key);
-            return next;
-          })
-        }
-      >
-        {/* Shadows have no simple fields: their switch only shows and hides the CSS. */}
-        {cssGroups.has(key) ? (key === 'shadow' ? 'Hide CSS' : 'Use simple fields') : 'Edit as CSS'}
-        <span className="sr-only"> for {label.toLowerCase()}</span>
-      </button>
+      {css && (
+        <button
+          className="link-btn ss-css-toggle"
+          onClick={() =>
+            setCssGroups((prev) => {
+              const next = new Set(prev);
+              if (!next.delete(key)) next.add(key);
+              return next;
+            })
+          }
+        >
+          {/* Shadows have no simple fields: their switch only shows and hides the CSS. */}
+          {cssGroups.has(key) ? (key === 'shadow' ? 'Hide CSS' : 'Use simple fields') : 'Edit as CSS'}
+          <span className="sr-only"> for {label.toLowerCase()}</span>
+        </button>
+      )}
     </div>
   );
 
@@ -2640,7 +2645,7 @@ export function SiteStyles() {
     const max = Math.max(...spacing.map((t) => toPx(resolvedText(tokens, t.id)) ?? clampRange(resolvedText(tokens, t.id))?.[1] ?? 0));
     return (
       <div className="ss-group" key="grid" role="group" aria-label="Grid">
-        {layoutHead('grid', 'Grid')}
+        {layoutHead('grid', 'Grid', !!gutter)}
         {columns && columnsRow(columns)}
         {gutter && layoutRow(gutter.group, gutter, max, 'grid')}
       </div>

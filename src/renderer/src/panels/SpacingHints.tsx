@@ -3,7 +3,7 @@ import type { ElementRef, ProjectState } from '@shared/types';
 import { scopeForWidth } from '@shared/styles';
 import { boundaryOf, refExists, refFromDesc, studioRef, studioRefFromDesc } from '@shared/model';
 import type { FrameCollapse, FrameSpacing } from '../lib/payload';
-import { groupTokens, spacingTarget } from '../lib/spacing-drag';
+import { hintNames, spacingTarget } from '../lib/spacing-drag';
 import {
   clipBand,
   collapseEdge,
@@ -101,7 +101,7 @@ export function SpacingHints({
   // the inspector writes at.
   const target = spacingTarget(state, selection, () => 'item');
   const shown = scopeForWidth(viewport);
-  const names = [...groupTokens(state, 'space'), ...groupTokens(state, 'container')];
+  const names = hintNames(state);
   return (
     <div className="ov-space-hints" data-testid="spacing-hints" aria-hidden="true">
       {sides.map((s) => {

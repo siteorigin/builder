@@ -1232,11 +1232,12 @@ function tokenShapeOk(t: PackageToken): boolean {
     t.dark === undefined || (t.group === 'color' && typeof t.dark === 'string' && !validateStyleValue('color', normalizeColorText(t.dark)));
   // The site grid's styles are named for the grid and filed with the page widths and spacing sizes (#4899); its count
   // is a count of its own, never a link.
+  // Both are the theme's, never a project's own.
   const named =
     t.id === GRID_COLUMNS
-      ? t.group === 'container' && gridColumnsValue(t.value) !== null && gridColumnsValue(t.resolved) !== null
+      ? !t.custom && t.group === 'container' && gridColumnsValue(t.value) !== null && gridColumnsValue(t.resolved) !== null
       : t.id === GRID_GUTTER
-        ? t.group === 'space'
+        ? !t.custom && t.group === 'space'
         : t.id.startsWith(`${t.group}.`);
   return named && (literal(t.value) || link(t.value)) && literal(t.resolved) && dark;
 }

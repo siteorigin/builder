@@ -2820,6 +2820,13 @@ function structureDiagnostics(state: ProjectState, keep: Keeper): Diagnostic[] {
             message: `${site.label}: a component property uses the site style "${id}", which does not exist.`,
             ...where
           });
+        else if (id === GRID_COLUMNS)
+          found.push({
+            severity: 'error',
+            code: 'TOKEN_MISSING',
+            message: `${site.label}: a component property uses the site's column count "${id}", which is a number of columns, not a ${site.tokenGroup} size.`,
+            ...where
+          });
         else if (groupOf.get(id) !== site.tokenGroup)
           found.push({
             severity: 'error',
@@ -3606,6 +3613,12 @@ function tokenDiagnostics(state: ProjectState, { tokenIds, groupOf }: StyleConte
         severity: 'error',
         code: 'TOKEN_MISSING',
         message: `The site style "${id}" refers to "${ref}", which is not a ${want} style.`
+      });
+    else if (ref === GRID_COLUMNS)
+      out.push({
+        severity: 'error',
+        code: 'TOKEN_MISSING',
+        message: `The site style "${id}" refers to "${ref}", the site's column count, which is a number of columns, not a size.`
       });
   }
   if (state.tokens.variation !== undefined && !recordedVariation(state.tokens))

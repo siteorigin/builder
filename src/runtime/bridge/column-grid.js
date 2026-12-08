@@ -6,9 +6,9 @@ import { send } from './dom.js';
 
 /**
  * The custom properties the grid follows, each with the size it is reported as and how it is measured: the widest the
- * content gets and its space to the window's edge, across the window; and the site's grid (#4899), its column count (a
- * bare number, measured as that many pixels) and the space between its columns, inside the content's box, where a
- * percentage of it resolves as it does in a section's grid.
+ * content gets and its space to the window's edge, across the window; the site's grid (#4899), its column count (read
+ * as written, a bare whole number; its probe only hears it change) and the space between its columns, inside the
+ * content's box, where a percentage of it resolves as it does in a section's grid.
  */
 const SIZES = [
   ['content', '--so-container-content', 'window'],
@@ -16,9 +16,8 @@ const SIZES = [
   ['columns', '--so-grid-columns', 'count'],
   ['gutter', '--so-grid-gutter', 'content']
 ];
-/** The content's box as the page lays it out: as wide as it gets within its margins (the editor's fallbacks where the
- *  site has none, column-grid.ts SITE_GRID_FALLBACK). */
-const CONTENT_BOX = 'max(0px, min(var(--so-container-content, 1200px), 100% - 2 * var(--so-container-gutter, 24px)))';
+/** What the content's box takes where the site has no size for it: column-grid.ts SITE_GRID_FALLBACK. */
+const FALLBACK = { content: 1200, margin: 24 };
 const HIDDEN = 'display:block;margin:0;border:0;box-sizing:content-box;visibility:hidden;pointer-events:none;';
 /**
  * What a probe takes for a property the site leaves out: far past any real size, so a property set or taken away
@@ -64,8 +63,9 @@ function startWatch() {
   const observer = new ResizeObserver(() => sample());
   const box = (width) =>
     `position:absolute;left:0;top:0;width:${width};height:0;min-width:0;min-height:0;max-width:none;max-height:none;padding:0;`;
+  // Sized from the content and margin as measured, each sample: a bare 0 margin is no length CSS could subtract.
   const content = document.createElement('so-measure');
-  content.style.cssText = `${box(CONTENT_BOX)}${HIDDEN}`;
+  content.style.cssText = `${box('0')}${HIDDEN}`;
   host.appendChild(content);
   const probes = {};
   for (const [key, name, within] of SIZES) {
@@ -82,7 +82,7 @@ function startWatch() {
   for (const probe of Object.values(probes)) observer.observe(probe, { box: 'border-box' });
   // A root that is transformed and sized holds the fixed host still as the window changes width: the window says so.
   addEventListener('resize', sample);
-  return { id: 0, host, probes, observer, last: null };
+  return { id: 0, host, content, probes, observer, last: null };
 }
 
 /** The sizes now, sent when they differ from the last sent for the editor's current number. */
@@ -91,12 +91,22 @@ function sample() {
   // The page could have taken the boxes off with its own root's children: they go back.
   if (!grid.host.isConnected) document.documentElement.appendChild(grid.host);
   const root = getComputedStyle(document.documentElement);
-  const sizes = { watch: grid.id, width: document.documentElement.clientWidth };
-  for (const [key, name] of SIZES) {
-    // A property the site doesn't declare is none, not zero.
-    const v = root.getPropertyValue(name).trim() ? Number.parseFloat(getComputedStyle(grid.probes[key]).paddingLeft) : NaN;
-    sizes[key] = Number.isFinite(v) ? v : null;
-  }
+  const width = document.documentElement.clientWidth;
+  const named = Object.fromEntries(SIZES.map(([key, name]) => [key, name]));
+  // A property the site doesn't declare is none, not zero.
+  const px = (key) => {
+    if (!root.getPropertyValue(named[key]).trim()) return null;
+    const v = Number.parseFloat(getComputedStyle(grid.probes[key]).paddingLeft);
+    return Number.isFinite(v) ? v : null;
+  };
+  const content = px('content');
+  const margin = px('margin');
+  // The box a gutter in percent is a share of, before the gutter is read (its style resolves against it at once).
+  const inner = Math.max(0, Math.min(content ?? FALLBACK.content, width - 2 * (margin ?? FALLBACK.margin)));
+  grid.content.style.width = `${inner}px`;
+  // A count is a whole number as written; a unit or an expression is none, whatever a probe would make of it.
+  const count = root.getPropertyValue(named.columns).trim();
+  const sizes = { watch: grid.id, width, content, margin, columns: /^\d{1,3}$/.test(count) ? Number(count) : null, gutter: px('gutter') };
   const key = JSON.stringify(sizes);
   if (key === grid.last) return;
   grid.last = key;

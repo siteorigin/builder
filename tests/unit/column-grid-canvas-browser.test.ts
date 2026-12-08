@@ -212,6 +212,10 @@ describe.skipIf(!browserInstalled)('the canvas’s column grid (#4514)', { timeo
     expect(cols[0].left).toBe(40);
     expect(cols[1].left - (cols[0].left + cols[0].width)).toBeCloseTo(24);
     expect(cols[11].left + cols[11].width).toBeCloseTo(1240);
+    // A margin wide enough to narrow the content: the columns start at it.
+    await sizes(watch, 1280, 1200, 100, { columns: 12, gutter: 24 });
+    await expect.poll(async () => (await columns())[0]?.left).toBe(100);
+    expect((await columns())[11].left + (await columns())[11].width).toBeCloseTo(1180);
     // The count and the gutter changed in Site styles: the page says them again, and the columns follow.
     await sizes(watch, 1280, 1200, 40, { columns: 6, gutter: 48 });
     await expect.poll(async () => (await columns()).length).toBe(6);

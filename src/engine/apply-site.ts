@@ -165,6 +165,7 @@ function tokenLinkTarget(tokens: TokenDef[], tdef: TokenDef, v: Record<string, u
         `"${target.label}" follows "${cur}", which does not exist. Link to another style, or give "${target.label}" its own value first.`
       );
     if (next.group !== tdef.group) fail(`"${target.label}" follows "${next.label}", which is a ${TOKEN_KIND[next.group]} style.`);
+    if (next.id === GRID_COLUMNS) fail(`"${target.label}" follows "${next.label}", the site's column count, which is no size.`);
     cur = linkOf(next.value, next.group);
   }
   return target.id;

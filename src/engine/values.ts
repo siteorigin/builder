@@ -71,7 +71,7 @@ import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
 import { shopifyBindingProblem, type ShopifyBinding } from '@shared/shopify/connection';
 import { REQUIRED_REFUSAL, isEmptyPropValue, requiredMessage, shownValue } from '@shared/required';
 import { siteKeyTooLong } from '@shared/form-contract';
-import { isGroupValue } from '@shared/site-grid';
+import { GRID_COLUMNS, isGroupValue } from '@shared/site-grid';
 
 const own = <T>(rec: Record<string, T>, key: string): T | undefined => (Object.hasOwn(rec, key) ? rec[key] : undefined);
 
@@ -888,6 +888,8 @@ export function normalizeTokenRef(group: string, v: unknown, state: ProjectState
     fail(
       `${label}: expected a ${group} token, such as { "token": "${declaredTokens(state).find((t) => isGroupValue(t, group))?.id ?? `${group}.name`}" }.`
     );
+  // The site's column count is no size, even kept from before (#4899).
+  if (id === GRID_COLUMNS) fail(`${label}: "${id}" is the site's column count, not a ${group} size.`);
   if (stored && typeof stored === 'object' && (stored as { token?: unknown }).token === id) return { token: id };
   const t = declaredTokens(state).find((x) => x.id === id);
   const choices = () =>

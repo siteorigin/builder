@@ -46,7 +46,7 @@ import packManifest from '../thread-tasks/pack-manifest';
 import packFiles from '../thread-tasks/pack-files';
 import type { PackRefusal } from '@shared/api';
 import { perf } from '../perf';
-import { GRID_COLUMNS, GRID_GUTTER, gridColumnsError } from '@shared/site-grid';
+import { GRID_COLUMNS, GRID_GUTTER, gridColumnsError, gridColumnsValue } from '@shared/site-grid';
 
 /**
  * A folder of releases, and what its releases are: the app's own (`bundled`), a theme author's build output named at
@@ -361,6 +361,8 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
       if (prop.type === 'object' && (!isRecord(prop.fields) || !Object.keys(prop.fields as object).length || !isRecord(prop.default)))
         refuse(`${where}: the object property "${name}" has no fields or no default.`);
       if (prop.type === 'token' && !tokenOk(prop)) refuse(`${where}: the token property "${name}" has no token group or no default token.`);
+      if (prop.type === 'token' && (prop.default as { token?: unknown }).token === GRID_COLUMNS)
+        refuse(`${where}: the token property "${name}" starts on the site's column count, which is no size a property can take.`);
       // A Shopify property says what it takes, and starts with nothing: a pack knows no project's store.
       const shopifyOk = (t: { bindingKind?: unknown; default?: unknown }) =>
         (t.bindingKind === 'product' || t.bindingKind === 'collection') && t.default === null;
@@ -508,15 +510,29 @@ function checkContent(m: PackManifest, source: PackRoot['source']) {
     'sample pictures',
     (m.media ?? []).map((x) => x.id)
   );
+  unique(
+    'site styles',
+    m.tokens.map((t) => t.id)
+  );
   const tokenIds = new Set(m.tokens.map((t) => t.id));
-  // The site's column count is a whole number in range (#4899), whatever a theme or its variation gives it: a theme
-  // that leaves it out is drawn on the editor's own count.
+  // The site's column count is a whole number in range (#4899), whatever a theme or its variation gives it, written as
+  // the editor writes it; no other style follows it, as no size is a count. A theme that leaves it out is drawn on the
+  // editor's own count.
+  const countProblem = (v: unknown, label: string) => {
+    const canonical = gridColumnsValue(v);
+    if (canonical === null) return gridColumnsError(v, label);
+    return canonical === v ? null : `"${String(v)}" is a column count for ${label} written another way: write it as ${canonical}.`;
+  };
+  const followsCount = (v: unknown) => !!v && typeof v === 'object' && (v as { token?: unknown }).token === GRID_COLUMNS;
   const columns = m.tokens.find((t) => t.id === GRID_COLUMNS);
   if (columns) {
     if (columns.group !== 'container') refuse(`The theme files ${GRID_COLUMNS} with its ${columns.group} styles; it is a page width.`);
-    const problem = gridColumnsError(columns.value, columns.label);
+    const problem = countProblem(columns.value, columns.label);
     if (problem) refuse(problem);
   }
+  for (const t of m.tokens)
+    if (followsCount(t.value))
+      refuse(`The site style ${t.label} follows the site's column count, which is a number of columns, not a size.`);
   const gutter = m.tokens.find((t) => t.id === GRID_GUTTER);
   if (gutter && gutter.group !== 'space') refuse(`The theme files ${GRID_GUTTER} with its ${gutter.group} styles; it is a spacing size.`);
   const refs = (where: string, v: unknown, pages?: ReadonlySet<string>, collections?: ReadonlySet<string>) => {
@@ -571,8 +587,10 @@ function checkContent(m: PackManifest, source: PackRoot['source']) {
   for (const v of m.styleVariations ?? [])
     for (const id of Object.keys(v.tokens)) {
       if (!tokenIds.has(id)) refuse(`Style variation ${v.name} sets "${id}", which the pack does not define.`);
-      const problem = id === GRID_COLUMNS ? gridColumnsError(v.tokens[id], `style variation ${v.name}`) : null;
+      const problem = id === GRID_COLUMNS ? countProblem(v.tokens[id], `style variation ${v.name}`) : null;
       if (problem) refuse(problem);
+      if (followsCount(v.tokens[id]))
+        refuse(`Style variation ${v.name} has "${id}" follow the site's column count, which is a number of columns, not a size.`);
     }
   const layouts = new Set((m.pageLayouts ?? []).map((l) => l.id));
   const variations = new Set((m.styleVariations ?? []).map((v) => v.id));

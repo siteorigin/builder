@@ -133,9 +133,18 @@ describe.skipIf(!browserInstalled)('the page’s sizes for the column grid (#451
     // The count and the gutter changed at once are both said.
     await restyle(':root{--so-grid-columns:6;--so-grid-gutter:40px}');
     await expect.poll(last).toEqual({ watch: 8, width: 700, content: 1200, margin: 35, columns: 6, gutter: 40 });
+    // The gutter alone changed, the count as it was: said all the same.
+    await restyle(':root{--so-grid-gutter:16px}');
+    await expect.poll(last).toEqual({ watch: 8, width: 700, content: 1200, margin: 35, columns: 12, gutter: 16 });
+    // A count with a unit or an expression is no count, whatever it works out to.
+    await restyle(':root{--so-grid-columns:12 / 2}');
+    await expect.poll(last).toEqual({ watch: 8, width: 700, content: 1200, margin: 35, columns: null, gutter: 24 });
     // A gutter in percent is a share of the content's box, as a section's gap takes it: 10% of 700px less two 35px margins.
     await restyle(':root{--so-grid-gutter:10%}');
     await expect.poll(last).toEqual({ watch: 8, width: 700, content: 1200, margin: 35, columns: 12, gutter: 63 });
+    // A bare 0 margin is still subtracted: 5% of the whole 700px.
+    await restyle(':root{--so-grid-gutter:5%;--so-container-gutter:0}');
+    await expect.poll(last).toEqual({ watch: 8, width: 700, content: 1200, margin: 0, columns: 12, gutter: 35 });
     // A theme without a grid: none for each, the page margin as it was.
     await restyle(':root{--so-grid-columns:initial;--so-grid-gutter:initial}');
     await expect.poll(last).toEqual({ watch: 8, width: 700, content: 1200, margin: 35, columns: null, gutter: null });
