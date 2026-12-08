@@ -881,6 +881,12 @@ describe('SEO and performance', () => {
     // Two of three columns: two thirds of the container.
     wrap.styles = { base: { columnSpan: '2' } };
     expect(photoSizes(s)).toEqual(['(min-width: 1024px) 800px, (min-width: 768px) 100vw, 100vw', DEFAULT, DEFAULT]);
+    // In a named area it takes whatever columns the area covers (#4599): the whole container is the safe reading.
+    wrap.styles = { base: { columnSpan: '1', gridArea: 'hero' } };
+    expect(photoSizes(s)).toEqual(['(min-width: 1024px) 1200px, (min-width: 768px) 100vw, 100vw', DEFAULT, DEFAULT]);
+    // Auto places it by its span again.
+    wrap.styles = { base: { columnSpan: '2', gridArea: 'auto' } };
+    expect(photoSizes(s)).toEqual(['(min-width: 1024px) 800px, (min-width: 768px) 100vw, 100vw', DEFAULT, DEFAULT]);
     // Uneven columns: an item may sit in the widest one. For all sizes they apply from tablet up, so a phone keeps
     // one column.
     gridNode.styles = { base: { layout: 'grid', gridTemplate: '1fr 2fr' } };

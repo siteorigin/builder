@@ -97,8 +97,15 @@ function explicitColumns(props: StyleProps): number | undefined {
   return Number.isInteger(n) && n >= 1 ? n : undefined;
 }
 
+/** Whether a grid child takes a named area at a size, whose edges then come from the area rather than its numbers. */
+function inNamedArea(props: StyleProps): boolean {
+  const area = written(props, 'gridArea');
+  return typeof area === 'string' && !!area.trim() && area.trim() !== 'auto';
+}
+
 /** The columns a grid child spans at a size, when more than one ("full" spans exactly the grid's own). */
 function spanOf(props: StyleProps): number | undefined {
+  if (inNamedArea(props)) return undefined;
   const raw = written(props, 'columnSpan');
   const n = raw === undefined || raw === 'full' ? NaN : Number(raw);
   return Number.isInteger(n) && n > 1 ? n : undefined;
@@ -106,6 +113,7 @@ function spanOf(props: StyleProps): number | undefined {
 
 /** The column line a grid child starts on at a size, when it names one; Full width always starts on line 1. */
 function startOf(props: StyleProps): number | undefined {
+  if (inNamedArea(props)) return undefined;
   if (written(props, 'columnSpan') === 'full') return undefined;
   const n = Number(written(props, 'columnStart'));
   return Number.isInteger(n) && n >= 1 ? n : undefined;

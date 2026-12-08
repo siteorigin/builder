@@ -67,6 +67,7 @@ import { ColorTextInput } from '../components/ColorTextInput';
 import { FontSelect } from './FontSelect';
 import { StyleParts } from './StyleParts';
 import { FilterControl } from './FilterControl';
+import { GridAreaControl, GridAreasControl, describeGridAreas } from './GridAreasControl';
 import { framedKey, framedRatio, getState, queryKey, selectedRatio, setState, setViewport, useOverlay, useStore } from '../store';
 import { usePanelHidden } from '../lib/hideable';
 import { carriedStyleToken } from '../lib/component-contract';
@@ -236,6 +237,7 @@ export function describeStyleValue(
   if (isStylePropRef(raw)) return `${propertyLabel(raw.$prop, properties)} (property)`;
   if (def.kind === 'media') return describeBackgroundImage(raw);
   if (def.kind === 'filter') return raw === undefined ? '' : describeFilter(raw);
+  if (def.kind === 'areas') return raw === undefined ? '' : describeGridAreas(raw);
   const v = linkOf(def, raw);
   if (v === undefined) return '';
   if (isToken(v)) return partStrength(v) ? `${tokenText(def, tokens, v.token)} at ${strengthText(v)}` : tokenText(def, tokens, v.token);
@@ -516,6 +518,7 @@ export function StyleControls({
   image,
   wideColumns,
   gridChild,
+  gridAreas,
   orderedChild,
   layers,
   stored,
@@ -569,6 +572,8 @@ export function StyleControls({
   wideColumns?: boolean;
   /** The element sits directly in a grid at the edited size: its spans are offered and shown (see `isGridChild`). */
   gridChild?: boolean;
+  /** With `gridChild`: the named areas of the grid around it, which Grid area offers (see `gridAreasAround`). */
+  gridAreas?: string[];
   /** The element sits directly in a grid or stack at the edited size: Order is offered (see `isOrderedChild`). */
   orderedChild?: boolean;
   /**
@@ -768,7 +773,8 @@ export function StyleControls({
     if (setAnywhere(id)) return true;
     // Order moves only an item of a grid or stack.
     if (id === 'order') return !!orderedChild;
-    if (id === 'columns' || id === 'gridTemplate' || id === 'gridAutoFlow' || id === 'gridAutoRows') return grid;
+    if (id === 'columns' || id === 'gridTemplate' || id === 'gridAutoFlow' || id === 'gridAutoRows' || id === 'gridTemplateAreas')
+      return grid;
     // Wrap is flex-wrap, which a grid ignores: it shows for a stack or row, or once set so it can be reset.
     if (id === 'wrap') return wrapApplies(layouts);
     if (id === 'align' || id === 'justify' || id === 'gap' || id === 'rowGap' || id === 'columnGap') return flexLike;
@@ -1018,6 +1024,28 @@ export function StyleControls({
                 (scope === preview || !!range || (scope === 'base' && !exceptions.includes(preview))) && !lines.some((l) => l.previewed)
               }
               onSet={(v, rev) => onSet(p.id, v, rev, state ?? undefined)}
+            />
+          ) : p.kind === 'areas' ? (
+            // Each size and state has its own list, as the other layered editors do.
+            <GridAreasControl
+              key={`${scope}:${state ?? ''}`}
+              label={label}
+              value={value}
+              under={under}
+              // In a container width, a rule taken away lets every screen size's areas back into that width.
+              clears={under === undefined && !range}
+              describedBy={lines.length ? sourceId : undefined}
+              onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
+            />
+          ) : p.kind === 'area' ? (
+            <GridAreaControl
+              key={`${scope}:${state ?? ''}`}
+              label={label}
+              value={value}
+              underText={underText}
+              names={gridAreas ?? []}
+              describedBy={lines.length ? sourceId : undefined}
+              onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
             />
           ) : p.kind === 'filter' ? (
             // Each size and state has its own fields, as the other layered editors do.

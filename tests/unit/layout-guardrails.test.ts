@@ -272,6 +272,12 @@ describe('a grid child spanning more columns than its grid has', () => {
     );
   });
 
+  it('leaves out an item placed in a named area, whose columns come from the area (#4599)', () => {
+    expect(guardrails(bento({ base: { columnSpan: '3', gridArea: 'feature' } }))).toEqual([]);
+    // Auto places it by its numbers again.
+    expect(guardrails(bento({ base: { columnSpan: '3', gridArea: 'auto' } }))).toHaveLength(1);
+  });
+
   it('leaves phones out of a span set for all sizes, whatever the phone grid', () => {
     const s = bento(undefined, { base: { layout: 'grid', columns: 3 }, phone: { columns: 2 }, tablet: { columns: 2 } });
     expect(guardrails(s).map((d) => d.message.match(/: (on [a-z ]+),/)?.[1])).toEqual(['on tablets']);
@@ -859,6 +865,8 @@ describe('a grid child starting where its columns run out (#1136)', () => {
     expect(at({ desktop: { columnStart: '5' } })[0]).toContain(
       'starts on line 5 and spans 1 column, but its grid has only 3 columns, so the grid adds 2 columns'
     );
+    // In a named area its edges come from the area (#4599).
+    expect(at({ desktop: { columnStart: '5', gridArea: 'feature' } })).toEqual([]);
   });
 
   it('leaves out Auto, and Full width, which always starts on line 1', () => {

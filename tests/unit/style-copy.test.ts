@@ -377,7 +377,7 @@ describe('paste style', () => {
       expect(left.rows.map((r) => r.property)).toEqual(full.rows.map((r) => r.property));
       expect(left.rows.find((r) => r.property === 'radius')).toMatchObject({ status: 'change', left: true });
       expect(left.operations).toEqual(full.operations.filter((o) => o.type === 'node.setStyle' && o.property !== 'radius'));
-      expect(PLACEMENT_PROPS).toEqual(['columnStart', 'columnSpan', 'rowSpan', 'order']);
+      expect(PLACEMENT_PROPS).toEqual(['columnStart', 'columnSpan', 'rowSpan', 'gridArea', 'order']);
     });
 
     it('writes the style every card shares when Apply to is All cards, and names the cards that keep their own', () => {

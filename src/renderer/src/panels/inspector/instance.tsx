@@ -87,7 +87,7 @@ import { openSection, FieldHome, Field, InfoTip, DraftInput } from '../../compon
 import { contentMode } from '../../lib/content-mode';
 import { usePanelHidden } from '../../lib/hideable';
 import { contentModeOn } from '@shared/content-mode';
-import { isGridChild, isOrderedChild } from '../../lib/grid-child';
+import { gridAreasAround, isGridChild, isOrderedChild } from '../../lib/grid-child';
 import { countsLinks } from '@shared/link-count';
 import {
   type ListItemNote,
@@ -1323,6 +1323,7 @@ export function InstanceInspector({
             wideColumns
             allowed={placementStyleControls(def, 'root', codeStyled) ?? undefined}
             gridChild={isGridChild(state, selection, scope)}
+            gridAreas={gridAreasAround(state, selection, scope)}
             orderedChild={isOrderedChild(state, selection, scope)}
             measured
             grouped={partInInteractionGroup(def, 'root', inGroupAt(state, owner, node.id))}
@@ -1388,6 +1389,7 @@ export function InstanceInspector({
             allowed={placementStyleControls(def, styledPart, codeStyled) ?? undefined}
             // A part inside the code sits in markup no tree describes: only the whole component can be told apart.
             gridChild={styledPart === 'root' && isGridChild(state, selection, scope)}
+            gridAreas={styledPart === 'root' ? gridAreasAround(state, selection, scope) : undefined}
             orderedChild={styledPart === 'root' && isOrderedChild(state, selection, scope)}
             measured={styledPart === 'root'}
             grouped={partInInteractionGroup(def, styledPart, inGroupAt(state, owner, node.id))}

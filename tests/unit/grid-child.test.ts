@@ -7,7 +7,15 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
 import { STYLE_PROPS, STYLE_PROP_MAP, partStyleControls, placementStyleControls, styleSetFor } from '@shared/styles';
-import { designGridRef, isGridChild, isOrderedChild, styleRowGroups, withChildProps } from '../../src/renderer/src/lib/grid-child';
+import {
+  GRID_CHILD_PROPS,
+  designGridRef,
+  gridAreasAround,
+  isGridChild,
+  isOrderedChild,
+  styleRowGroups,
+  withChildProps
+} from '../../src/renderer/src/lib/grid-child';
 import { captureStyle, planStylePaste } from '../../src/renderer/src/lib/style-copy';
 import { restorePacks } from './fixtures/packs';
 import { registerManaged } from './fixtures/component-contract-designs';
@@ -54,6 +62,40 @@ function site() {
     defOf
   };
 }
+
+describe('the named areas a grid item can take (#4599)', () => {
+  it('lists the areas of the grid directly around it, at the sizes the edit reaches', () => {
+    const s = site();
+    const grid = s.insert({ parentId: s.section, slot: 'content', primitive: 'grid' });
+    const cell = s.insert({ parentId: grid, primitive: 'stack' });
+    const text = s.insert({ parentId: cell, primitive: 'heading' });
+    expect(gridAreasAround(s.state, s.ref(cell), 'base')).toEqual([]);
+    s.style(grid, 'gridTemplateAreas', '"hero hero" "side main"');
+    s.style(grid, 'gridTemplateAreas', '"main" "side" "extra"', 'phone');
+    s.style(grid, 'gridTemplateAreas', '"hero wide"', 'desktop');
+    // All sizes reaches tablet and desktop, where areas set for all sizes apply; a phone has its own.
+    expect(gridAreasAround(s.state, s.ref(cell), 'base')).toEqual(['hero', 'side', 'main', 'wide']);
+    expect(gridAreasAround(s.state, s.ref(cell), 'tablet')).toEqual(['hero', 'side', 'main']);
+    expect(gridAreasAround(s.state, s.ref(cell), 'desktop')).toEqual(['hero', 'wide']);
+    expect(gridAreasAround(s.state, s.ref(cell), 'phone')).toEqual(['main', 'side', 'extra']);
+    // Only a direct item takes an area.
+    expect(gridAreasAround(s.state, s.ref(text), 'base')).toEqual([]);
+    // A size where the box is no grid offers none.
+    s.style(grid, 'layout', 'stack', 'tablet');
+    expect(gridAreasAround(s.state, s.ref(cell), 'tablet')).toEqual([]);
+  });
+
+  it('reads the grid through a repeat and a slot, as the site renders it', () => {
+    const s = site();
+    // The Section's content slot renders inside its Container: a grid there gives its areas to what the slot holds.
+    (s.state.pages[s.owner.id].nodes[s.section] as InstanceNode).overrides = {
+      container: { base: { layout: 'grid', gridTemplateAreas: '"left right"' } }
+    };
+    const box = s.insert({ parentId: s.section, slot: 'content', primitive: 'stack' });
+    expect(isGridChild(s.state, s.ref(box), 'base')).toBe(true);
+    expect(gridAreasAround(s.state, s.ref(box), 'base')).toEqual(['left', 'right']);
+  });
+});
 
 describe('whether an element is a grid item', () => {
   it('is one directly in a Grid, and not one deeper in a stack inside it', () => {
@@ -106,7 +148,7 @@ describe('whether an element is a grid item', () => {
     expect(isGridChild(s.state, s.ref(root, { instancePath: [nested], partId: 'root' }), 'base')).toBe(true);
     const list = placementStyleControls(def, 'root', false)!;
     expect(list).not.toContain('columnSpan');
-    expect(withChildProps(list, true, false)).toEqual([...list, 'columnStart', 'columnSpan', 'rowSpan']);
+    expect(withChildProps(list, true, false)).toEqual([...list, 'columnStart', 'columnSpan', 'rowSpan', 'gridArea']);
     expect(withChildProps(list, false, false)).toBe(list);
     expect(withChildProps(undefined, true, true)).toBeUndefined();
     // A section of the page itself has no grid around it.
@@ -500,7 +542,7 @@ describe('the Inspector’s style rows for a grid item', () => {
       'textAlign'
     ]);
     expect(layout(rows(text, false, ['rowSpan']))).toEqual(['rowSpan']);
-    expect(layout(rows(text, true))).toEqual(['columnStart', 'columnSpan', 'rowSpan']);
+    expect(layout(rows(text, true))).toEqual(['columnStart', 'columnSpan', 'rowSpan', 'gridArea']);
   });
 
   it('tucks and shows every other row as it would outside a grid', () => {
@@ -508,7 +550,7 @@ describe('the Inspector’s style rows for a grid item', () => {
       const shown = (gridChild: boolean) =>
         rows(styleSetFor({ kind }), gridChild)
           .flatMap((g) => g.visible.map((p) => p.id))
-          .filter((id) => id !== 'columnStart' && id !== 'columnSpan' && id !== 'rowSpan');
+          .filter((id) => !GRID_CHILD_PROPS.includes(id));
       expect(shown(true), kind).toEqual(shown(false));
     }
   });
@@ -643,7 +685,7 @@ describe('whether Order moves an element', () => {
     const props = withChildProps(['paddingBlock', 'background'], true, true)!.map((id) => STYLE_PROP_MAP[id]);
     const groups = styleRowGroups(props, { relevant: () => true, setAnywhere: () => false, gridChild: true });
     expect(groups[0].g).toBe('layout');
-    expect(groups[0].visible.map((p) => p.id)).toEqual(['columnStart', 'columnSpan', 'rowSpan', 'order']);
+    expect(groups[0].visible.map((p) => p.id)).toEqual(['columnStart', 'columnSpan', 'rowSpan', 'gridArea', 'order']);
   });
 
   it('shows with the Layout group closed on a column, which leads with that group', () => {

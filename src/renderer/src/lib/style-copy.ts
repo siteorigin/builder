@@ -194,7 +194,7 @@ export interface PasteRow {
 export const pasteRowKey = (r: { part: string | null; property: string }) => `${r.part ?? ''}:${r.property}`;
 
 /** Where a style sits in its parent rather than how it looks: a paste starts with these left out. */
-export const PLACEMENT_PROPS: readonly string[] = ['columnStart', 'columnSpan', 'rowSpan', 'order'];
+export const PLACEMENT_PROPS: readonly string[] = ['columnStart', 'columnSpan', 'rowSpan', 'gridArea', 'order'];
 
 export interface PastePlan {
   /** Null when the selection takes no style changes. */

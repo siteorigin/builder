@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { FILTER_KINDS, MAX_FILTER_LAYERS } from '@shared/filters';
+import { MAX_AREA_TRACKS } from '@shared/grid-areas';
 import type { AssetRecord, ComponentDefinition, ElementRef, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import {
   CHOICE_DESCRIPTION_MAX,
@@ -4033,6 +4034,10 @@ function valueHint(p: StylePropDef): string {
     return ' (a grid child: the column line it starts on, or "auto"; a line set for all sizes applies from tablet up, set it at scope phone to place it there; Full width always starts on line 1)';
   if (p.id === 'columnSpan' || p.id === 'rowSpan')
     return ' (a grid child; above 1 for all sizes it applies from tablet up, set it at scope phone to span there)';
+  if (p.id === 'gridTemplateAreas')
+    return ` (on a grid: named regions as quoted rows of cells, such as '"hero hero" "side main"': every row as many cells, "." for an empty cell, each name one rectangle, at most ${MAX_AREA_TRACKS} columns and rows; "none" turns off areas set elsewhere. Set for all sizes it applies from tablet up; set it at scope phone to use it on phones)`;
+  if (p.id === 'gridArea')
+    return " (a grid child: the name of one of its grid's named areas, which places it there whatever its order in the page; columnStart, columnSpan and rowSpan set alongside it still move its edges. Set for all sizes it applies from tablet up; set it at scope phone to place it there)";
   if (p.id === 'backdropBlur')
     return ` or one length in px, rem or em up to ${BLUR_LIMITS.px}px or ${BLUR_LIMITS.rem}rem, 0 for none: blurs what shows through a background at less than full strength, for frosted glass`;
   if (p.kind === 'filter')

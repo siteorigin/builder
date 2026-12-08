@@ -1919,6 +1919,9 @@ function sizingBoxes(
  * placement's, an item's) may decide which one applies.
  */
 function trackShare(grid: SizingBox, item: SizingBox | undefined, range: SizeRange): number {
+  // An item in a named area takes whatever columns the area covers: the whole grid is the safe reading.
+  const area = item ? boxStyle(item, 'gridArea', range) : undefined;
+  if (typeof area === 'string' && area.trim() && area.trim() !== 'auto') return 1;
   const raw = item ? boxStyle(item, 'columnSpan', range) : undefined;
   const spanValue = typeof raw === 'string' ? raw.trim() : raw;
   const start = Number(item ? boxStyle(item, 'columnStart', range) : undefined) || 1;
@@ -1963,8 +1966,10 @@ const SIZING_PROPS = [
   'layout',
   'columns',
   'gridTemplate',
+  'gridTemplateAreas',
   'columnStart',
   'columnSpan',
+  'gridArea',
   'width',
   'minWidth',
   'maxWidth',

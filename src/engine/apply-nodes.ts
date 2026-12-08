@@ -81,6 +81,7 @@ import { isCarouselTrack } from '@engine/card-links';
 import { iconTokenPlaces } from './image-uses';
 import { isPictureAsset } from '@shared/background-image';
 import { filterColors, isFilterValue } from '@shared/filters';
+import { canonicalGridAreas } from '@shared/grid-areas';
 import { insertsInline, tagKindProblem } from './semantic-tags';
 import { loopNode, pruneChoiceSources, loopMembers } from './collection-sources';
 import { takesChoiceSources } from '@shared/form-choice-sources';
@@ -1480,6 +1481,10 @@ export function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpRe
     // Column sizes are kept on one line with single spaces, as the inspector's field shows them.
     if (STYLE_PROP_MAP[op.property].kind === 'tracks' && typeof op.value === 'string')
       op = { ...op, value: op.value.trim().replace(/\s+/g, ' ') };
+    // Named areas are stored as the stylesheet writes them: one space between cells, one between rows.
+    if (op.property === 'gridTemplateAreas' && typeof op.value === 'string')
+      op = { ...op, value: canonicalGridAreas(op.value) ?? op.value };
+    if (op.property === 'gridArea' && typeof op.value === 'string') op = { ...op, value: op.value.trim() };
     // A literal family on an element follows the same rule as a font token; keywords and var() name no family.
     if (
       op.property === 'fontFamily' &&

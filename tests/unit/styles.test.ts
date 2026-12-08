@@ -431,6 +431,89 @@ describe('grid tracks and row spans (#352)', () => {
     expect(ruleOf(section(css(s, 'site'), null), item)).toContain('grid-row: span 1 / span 1');
   });
 
+  it('writes named areas on a grid and an item area from tablet up, and on phones only when set there', () => {
+    let s = createStarterState('blank', 'Blank', false);
+    const owner = { kind: 'page' as const, id: s.site.homePageId };
+    const r = applyOperations(s, [{ type: 'node.insert', owner, parentId: home(s).rootIds[0], slot: 'content', primitive: 'grid' }]);
+    const gridId = r.results[0].nodeId as string;
+    const c = applyOperations(r.state, [{ type: 'node.insert', owner, parentId: gridId, primitive: 'stack' }]);
+    const itemId = c.results[0].nodeId as string;
+    const set = (nodeId: string, scope: 'base' | 'phone', property: string, value: string | null) => ({
+      type: 'node.setStyle' as const,
+      owner,
+      nodeId,
+      scope,
+      property,
+      value
+    });
+    // Stored in the one spelling the stylesheet writes.
+    s = applyOperations(c.state, [
+      set(gridId, 'base', 'gridTemplateAreas', '  "hero   hero"\n"side main" '),
+      set(itemId, 'base', 'gridArea', ' main ')
+    ]).state;
+    expect(home(s).nodes[gridId].styles?.base?.gridTemplateAreas).toBe('"hero hero" "side main"');
+    expect(home(s).nodes[itemId].styles?.base?.gridArea).toBe('main');
+    let text = css(s, 'site');
+    const grid = `.so-n-${gridId}`;
+    const item = `.so-n-${itemId}`;
+    expect(ruleOf(section(text, WIDE), grid)).toContain('grid-template-areas: "hero hero" "side main"');
+    expect(ruleOf(section(text, WIDE), item)).toContain('grid-area: main');
+    expect(section(text, null)).not.toContain('grid-template-areas');
+    expect(section(text, null)).not.toContain('grid-area');
+    expect(section(text, PHONE)).not.toContain('grid-area');
+    // Set for phones, they apply there too.
+    s = applyOperations(s, [set(gridId, 'phone', 'gridTemplateAreas', '"main" "side"'), set(itemId, 'phone', 'gridArea', 'side')]).state;
+    text = css(s, 'site');
+    expect(ruleOf(section(text, PHONE), grid)).toContain('grid-template-areas: "main" "side"');
+    expect(ruleOf(section(text, PHONE), item)).toContain('grid-area: side');
+    // In one rule, an area comes before the numbers set beside it, which still move its edges.
+    s = applyOperations(s, [set(itemId, 'base', 'columnSpan', '2')]).state;
+    const wide = ruleOf(section(css(s, 'site'), WIDE), item);
+    expect(wide.indexOf('grid-area: main')).toBeGreaterThan(-1);
+    expect(wide.indexOf('grid-area: main')).toBeLessThan(wide.indexOf('grid-column-end: span 2'));
+    // Auto, with Full width beside it, stays at every size, so Full width still wins on wide screens.
+    s = applyOperations(s, [set(itemId, 'base', 'gridArea', 'auto'), set(itemId, 'base', 'columnSpan', 'full')]).state;
+    text = css(s, 'site');
+    expect(ruleOf(section(text, null), item)).toMatch(/grid-area: auto;[\s\S]*grid-column-end: -1/);
+    expect(section(text, WIDE)).not.toContain('grid-area');
+    // Removing the areas clears the rule.
+    s = applyOperations(s, [set(gridId, 'base', 'gridTemplateAreas', null)]).state;
+    expect(home(s).nodes[gridId].styles?.base?.gridTemplateAreas).toBeUndefined();
+    expect(section(css(s, 'site'), WIDE)).not.toContain('grid-template-areas');
+  });
+
+  it('refuses named areas that are not rectangles, and area names CSS cannot hold', () => {
+    const s = createStarterState('blank', 'Blank', false);
+    const owner = { kind: 'page' as const, id: s.site.homePageId };
+    const r = applyOperations(s, [{ type: 'node.insert', owner, parentId: home(s).rootIds[0], slot: 'content', primitive: 'grid' }]);
+    const gridId = r.results[0].nodeId as string;
+    const set = (property: string, value: string) => [
+      { type: 'node.setStyle' as const, owner, nodeId: gridId, scope: 'base' as const, property, value }
+    ];
+    expect(() => applyOperations(r.state, set('gridTemplateAreas', '"a b a"'))).toThrow(/not a rectangle/);
+    expect(() => applyOperations(r.state, set('gridTemplateAreas', '"a b" "c"'))).toThrow(/same number of cells/);
+    expect(() => applyOperations(r.state, set('gridTemplateAreas', 'a b'))).toThrow(/double quotes/);
+    expect(() => applyOperations(r.state, set('gridTemplateAreas', '"a; color: red"'))).toThrow();
+    expect(() => applyOperations(r.state, set('gridArea', 'a.b'))).toThrow(/dot/);
+    expect(() => applyOperations(r.state, set('gridArea', 'span'))).toThrow(/keyword/);
+    expect(() => applyOperations(r.state, set('gridArea', '1 / 2'))).toThrow(/not an area name/);
+    // A hand-edited document that breaks the grammar writes nothing for it, and is told.
+    expect(styleToCss('gridTemplateAreas', '"a b a"')).toEqual([]);
+    expect(styleToCss('gridArea', 'a;b')).toEqual([]);
+    expect(styleToCss('gridArea', 'auto').at(-1)).toBe('grid-area: auto');
+    // A name lets go of the start line a weaker Column start or Full width composed.
+    expect(styleToCss('gridArea', 'main')).toEqual(['--_so-column-line: initial', '--_so-full-start: initial', 'grid-area: main']);
+    expect(wideOnlyStyle('gridTemplateAreas', '"a"')).toBe(true);
+    expect(wideOnlyStyle('gridArea', 'a')).toBe(true);
+    // Auto places it by its order, as a phone does, so it applies at every size.
+    expect(wideOnlyStyle('gridArea', 'auto')).toBe(false);
+    const bad = structuredClone(r.state);
+    home(bad).nodes[gridId].styles = { base: { layout: 'grid', gridTemplateAreas: '"a b a"' } };
+    expect(validateState(bad).some((d) => d.code === 'STYLE_VALUE_INVALID' && /not a rectangle/.test(d.message))).toBe(true);
+    home(bad).nodes[gridId].styles = { base: { layout: 'grid', gridArea: 'a.b' } };
+    expect(validateState(bad).some((d) => d.code === 'STYLE_VALUE_INVALID' && /dot/.test(d.message))).toBe(true);
+  });
+
   it('refuses a bad track list through node.setStyle and keeps the one stored', () => {
     const s = createStarterState('blank', 'Blank', false);
     const owner = { kind: 'page' as const, id: s.site.homePageId };
@@ -478,6 +561,8 @@ describe('style registry', () => {
       wrap: true,
       gridTemplate: '1fr 2fr',
       gridAutoFlow: 'dense',
+      gridTemplateAreas: '"hero hero" "side main"',
+      gridArea: 'main',
       columnStart: '2',
       columnSpan: 2,
       rowSpan: 2,
