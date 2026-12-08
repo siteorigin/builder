@@ -131,7 +131,7 @@ function endHold(id: string, tell = false): void {
  * shows the save's revision (the page lets it go then), or the save is refused or fails, or HOLD_MS. A later choice on
  * the same axis takes its place. Null when nothing is shown.
  */
-export function holdChoice(t: VariantTarget, show: VariantShow): ((saved: unknown) => void) | null {
+function holdChoice(t: VariantTarget, show: VariantShow): ((saved: unknown) => void) | null {
   const id = holdId(t);
   endHold(id);
   const s = sink;
