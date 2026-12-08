@@ -324,6 +324,7 @@ describe('the app environment', () => {
       ANTHROPIC_API_KEY: 'sk-ant-real',
       SITEORIGIN_USER_DATA: '/Users/me/Library/SiteOrigin',
       SITEORIGIN_HEADED: '1',
+      SITEORIGIN_SYSTEM_LANGUAGES: 'fr-FR',
       ELECTRON_RUN_AS_NODE: '1',
       ELECTRON_RENDERER_URL: 'http://localhost:5173',
       NODE_OPTIONS: '--require evil.js',
@@ -349,7 +350,7 @@ describe('the app environment', () => {
       SITEORIGIN_HOME: '/r/workspace',
       OPENAI_API_KEY: '',
       ANTHROPIC_API_KEY: '',
-      // The editor's System default language, never the computer's own (#4565).
+      // The editor's System default language, never the computer's or the caller's own (#4565).
       SITEORIGIN_SYSTEM_LANGUAGES: 'en-US',
       SITEORIGIN_HEADLESS: '1'
     });
