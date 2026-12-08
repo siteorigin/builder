@@ -8,6 +8,7 @@ import type { EditOperation } from '@shared/ops';
 import type { EntryAuthorCredit, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import { TEXT_LIMITS } from '@shared/text-limits';
 import {
   addCreditProblem,
   authorUses,
@@ -116,27 +117,45 @@ describe('removing an author', () => {
     expect(uses.synced).toEqual([]);
   });
 
-  it('credits another author in their place, once, and moves the collection default, in one accepted batch', () => {
-    const s = site();
+  it('credits another author in their place, or keeps that author where they already stand, in one accepted batch', () => {
+    const s = applyOperations(site(), [
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_after1',
+        title: 'After',
+        authors: [{ authorId: ANA }, { credit: 'Guest' }, { authorId: SAM }]
+      }
+    ] as EditOperation[]).state;
     const ops = removeAuthorOps(s, ANA, { authorId: SAM })!;
     const next = applyOperations(s, ops).state;
     expect(next.authors?.authors[ANA]).toBeUndefined();
     expect(credits(next, 'en_solo01')).toEqual([{ authorId: SAM }]);
-    // Sam already credited first keeps that place; Ana's goes.
+    // Sam, already credited, keeps his own place: Ana's goes, before or after him.
     expect(credits(next, 'en_both01')).toEqual([{ authorId: SAM }, { credit: 'Guest Writer' }]);
+    expect(credits(next, 'en_after1')).toEqual([{ credit: 'Guest' }, { authorId: SAM }]);
     expect(credits(next, 'en_named1')).toEqual([{ authorId: SAM }, { credit: 'ana ruiz' }]);
     expect(next.collections.posts.settings.defaultAuthorId).toBe(SAM);
   });
 
-  it('writes their name out in their place, once, and leaves new posts uncredited', () => {
+  it('writes their name out in their place, keeping a name already written out as it is, and leaves new posts uncredited', () => {
     const s = site();
     const next = applyOperations(s, removeAuthorOps(s, ANA, { written: true })!).state;
     expect(next.authors?.authors[ANA]).toBeUndefined();
     expect(credits(next, 'en_solo01')).toEqual([{ credit: 'Ana Ruiz' }]);
     expect(credits(next, 'en_both01')).toEqual([{ authorId: SAM }, { credit: 'Ana Ruiz' }, { credit: 'Guest Writer' }]);
-    // The same name already written out (as bylines compare names) is kept once, where it first stood.
-    expect(credits(next, 'en_named1')).toEqual([{ credit: 'Ana Ruiz' }]);
+    // The same name already written out (as bylines compare names) is kept once, where and as it was written.
+    expect(credits(next, 'en_named1')).toEqual([{ credit: 'ana ruiz' }]);
     expect(next.collections.posts.settings.defaultAuthorId).toBeUndefined();
+  });
+
+  it('writes out a name a credit can hold: on one line, as long as a credit may be', () => {
+    const long = `Line\u2028break ${'x'.repeat(400)}`;
+    const s = applyOperations(site(), [{ type: 'author.update', authorId: ANA, name: long }] as EditOperation[]).state;
+    const next = applyOperations(s, removeAuthorOps(s, ANA, { written: true })!).state;
+    const written = credits(next, 'en_solo01')![0] as { credit: string };
+    expect(written.credit.startsWith('Line break x')).toBe(true);
+    expect(written.credit.length).toBeLessThanOrEqual(TEXT_LIMITS.entryCredit);
   });
 
   it('removes an author nothing names with the removal alone', () => {
@@ -144,10 +163,27 @@ describe('removing an author', () => {
     expect(removeAuthorOps(s, OLD, { written: true })).toEqual([{ type: 'author.remove', authorId: OLD }]);
   });
 
-  it('refuses a replacement that is the author themselves or not in the directory', () => {
+  it('refuses a replacement that is the author themselves, retired or not in the directory', () => {
     const s = site();
     expect(removeAuthorOps(s, ANA, { authorId: ANA })).toBeNull();
+    expect(removeAuthorOps(s, ANA, { authorId: OLD })).toBeNull();
     expect(removeAuthorOps(s, ANA, { authorId: 'au_nobody' })).toBeNull();
     expect(removeAuthorOps(s, 'au_nobody', { written: true })).toBeNull();
+  });
+
+  it('names a synced post crediting them, which only its source can change, and plans no removal', () => {
+    const s = site();
+    s.collections.posts.settings.sourceId = 'src_feed';
+    const uses = authorUses(s, ANA);
+    expect(uses.synced.map((e) => e.entryId).sort()).toEqual(['en_both01', 'en_named1', 'en_solo01']);
+    expect(uses.entries).toEqual([]);
+    expect(removeAuthorOps(s, ANA, { written: true })).toBeNull();
+    expect(removeAuthorOps(s, SAM, { written: true })).toBeNull();
+    // A synced collection whose new posts default to them, with no post crediting them, is no obstacle: its settings are the author's.
+    s.collections.posts.entries = {};
+    expect(removeAuthorOps(s, ANA, { written: true })).toEqual([
+      { type: 'collection.update', collectionId: 'posts', defaultAuthorId: null },
+      { type: 'author.remove', authorId: ANA }
+    ]);
   });
 });

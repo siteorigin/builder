@@ -3,7 +3,7 @@
  * name written out once, changed one step at a time (add, move, remove, rename a name written out), and the batch that
  * takes an author out of the directory with every place that names them credited to someone else in the same change.
  */
-import { authorReferences, creditKey, isProfileCredit, MAX_ENTRY_AUTHORS, projectAuthors } from '@shared/authors';
+import { authorReferences, creditKey, isProfileCredit, MAX_ENTRY_AUTHORS, projectAuthors, writtenCredits } from '@shared/authors';
 import type { EditOperation } from '@shared/ops';
 import type { AuthorProfile, EntryAuthorCredit, EntryDoc, ProjectState } from '@shared/types';
 import { isSyncedCollection } from '@shared/collections';
@@ -112,27 +112,35 @@ export function authorUses(state: ProjectState, authorId: string): AuthorUses {
 
 /**
  * The one batch that takes `authorId` out of the directory (#4331): each entry crediting them credited instead to
- * `replacement` (another author, or their name written out) in their place, once (an entry already crediting it keeps
- * its own place for it), and each collection whose new entries were theirs given the other author or none, before
- * the author is removed. Null when the author is not in the directory, or `replacement` names them or an author the
- * directory does not have.
+ * `replacement` (another author who still writes, or their name written out) in their place, unless the entry already
+ * credits that one, which keeps its own place and spelling; each collection whose new entries were theirs given the
+ * other author, or none for a name written out; then the author removed. Null when the author is not in the
+ * directory, a synced collection's entry credits them (only its source can change it: authorUses names them), or
+ * `replacement` is them, retired or not in the directory.
  */
 export function removeAuthorOps(state: ProjectState, authorId: string, replacement: AuthorReplacement): EditOperation[] | null {
   const authors = projectAuthors(state);
   const author = Object.hasOwn(authors, authorId) ? authors[authorId] : undefined;
   if (!author) return null;
-  if ('authorId' in replacement && (replacement.authorId === authorId || !Object.hasOwn(authors, replacement.authorId))) return null;
-  const instead: EntryAuthorCredit = 'authorId' in replacement ? { authorId: replacement.authorId } : { credit: author.name };
-  const ops: EditOperation[] = [];
+  if ('authorId' in replacement) {
+    const to = Object.hasOwn(authors, replacement.authorId) ? authors[replacement.authorId] : undefined;
+    if (!to || to.id === authorId || to.retired) return null;
+  }
   const uses = authorUses(state, authorId);
+  if (uses.synced.length) return null;
+  // Their name as one credit reads: on one line, no longer than a credit may be.
+  const written = writtenCredits(author.name)?.[0] ?? { credit: author.slug };
+  const instead: EntryAuthorCredit = 'authorId' in replacement ? { authorId: replacement.authorId } : written;
+  const ops: EditOperation[] = [];
   for (const { collectionId, entryId } of uses.entries) {
     const credits = creditsOf(state.collections[collectionId]?.entries[entryId]);
+    const kept = credits.some((c) => sameCredit(c, instead));
     const next: EntryAuthorCredit[] = [];
     for (const c of credits) {
-      const swapped = isProfileCredit(c) && c.authorId === authorId ? instead : c;
-      if (!next.some((n) => sameCredit(n, swapped))) next.push(swapped);
+      if (!(isProfileCredit(c) && c.authorId === authorId)) next.push(c);
+      else if (!kept && !next.some((n) => sameCredit(n, instead))) next.push(instead);
     }
-    ops.push({ type: 'entry.update', collectionId, entryId, authors: next } as EditOperation);
+    ops.push({ type: 'entry.update', collectionId, entryId, authors: next.length ? next : null } as EditOperation);
   }
   for (const { collectionId } of uses.defaults)
     ops.push({
