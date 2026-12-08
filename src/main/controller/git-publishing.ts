@@ -658,7 +658,7 @@ export class GitPublishing {
     const stoppedFailure: GitRemoteFailure = { ok: false, code: 'cancelled', message: 'Checking the branch was stopped.' };
     const timedOut: GitRemoteFailure = { ok: false, code: 'timeout', message: 'The host took too long to say what the branch holds.' };
     const stopped = () => (run.signal.reason === TIMED_OUT ? timedOut : stoppedFailure);
-    return this.exports
+    const queued = this.exports
       .onePublication(
         async (): Promise<GitRemoteCheckResult> => {
           if (run.signal.aborted) return stopped();
@@ -693,6 +693,8 @@ export class GitPublishing {
               credentials: async (url) => (url === binding.url ? credential : null),
               signal: run.signal
             });
+            // One in the background called off while it was answered says it was stopped, as it already has (below).
+            if (background && run.signal.aborted) return stopped();
             return { ok: true, relation: c.relation, tip: c.tip, local: c.local };
           } catch (e) {
             if (run.signal.aborted) return stopped();
@@ -705,6 +707,13 @@ export class GitPublishing {
         if (deadline) clearTimeout(deadline);
         this.gitCheckRuns.delete(run);
       });
+    if (!background) return queued;
+    // Answered as soon as it is called off or runs out of time, though its turn in the queue may come later, when it does
+    // nothing: the editor is never left waiting on a check that gave way.
+    const called = new Promise<GitRemoteCheckResult>((resolve) =>
+      run.signal.addEventListener('abort', () => resolve(stopped()), { once: true })
+    );
+    return Promise.race([queued, called]);
   }
 
   /**

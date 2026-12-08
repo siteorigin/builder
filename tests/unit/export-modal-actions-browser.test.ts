@@ -3428,12 +3428,25 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       await page.clock.runFor(1_000);
       expect(await calls('poll')).toHaveLength(2);
 
-      // Another computer pushed: the next minute's check says so, with Pull offered, and nothing is sent or written.
+      // Another computer pushed: the next minute's check says so, with Pull offered, and nothing is sent or written. Check,
+      // which had the focus, moves into the block with Pull: the focus goes with it.
+      await section().getByRole('button', { name: 'Check branch' }).focus();
       await page.evaluate(`window.__check = ${AHEAD}`);
       await page.clock.runFor(60_000);
       await expect.poll(() => calls('poll')).toHaveLength(3);
       await expect.poll(said).toContain('Another computer has pushed to “gh-pages” (now at beef012) since this one did.');
       expect(await section().getByRole('button', { name: 'Pull from branch' }).count()).toBe(1);
+      await expect.poll(() => page.evaluate('document.activeElement?.textContent?.trim()')).toBe('Check branch');
+      // Checked by hand while the host can't be reached: said as a failure, in place of Pull, until the next check finds
+      // the same pushes again and offers Pull once more.
+      await page.evaluate(`window.__check = { ok: false, code: 'unreachable', message: 'The host could not be reached.' }`);
+      await section().getByRole('button', { name: 'Check branch' }).click();
+      await expect.poll(said).toContain('The host could not be reached.');
+      expect(await section().getByRole('button', { name: 'Pull from branch' }).count()).toBe(0);
+      await page.evaluate(`window.__check = ${AHEAD}`);
+      await page.clock.runFor(60_000);
+      await expect.poll(() => calls('poll')).toHaveLength(4);
+      await expect.poll(() => section().getByRole('button', { name: 'Pull from branch' }).count()).toBe(1);
       expect(
         (await page.evaluate<unknown[][]>('window.__calls')).filter((c) => !['status', 'author', 'poll'].includes(c[0] as string))
       ).toEqual([]);
@@ -3442,7 +3455,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       await page.getByRole('tab', { name: 'Export files' }).click();
       await page.clock.runFor(180_000);
       await focusWindow();
-      expect(await calls('poll')).toHaveLength(3);
+      expect(await calls('poll')).toHaveLength(4);
     });
 
     it('keeps what it said through a check that couldn’t reach the host, asking one at a time, and stops on a refused sign-in', async () => {
@@ -3474,6 +3487,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       await page.evaluate(`window.__check = { ok: false, code: 'auth-rejected', message: 'The host refused the saved sign-in.' }`);
       await page.clock.runFor(60_000);
       await expect.poll(() => section().getByTestId('git-publish-refused').count()).toBe(1);
+      expect(await section().getByRole('button', { name: 'Replace token' }).count()).toBe(1);
       const polls = (await calls('poll')).length;
       await page.clock.runFor(180_000);
       await focusWindow();
