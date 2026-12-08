@@ -1,12 +1,9 @@
 /**
- * What a picker shows for a catalogue cover (#5062, renderer/src/lib/catalogue-image.ts): an answer only for exactly
+ * What a picker shows for a catalogue cover (#5062, renderer/src/lib/catalogue-image-shown.ts): an answer only for exactly
  * the ask it answers, so a retry, or a digest asked for again, never draws a blob URL the hook has revoked.
  */
-import { describe, expect, it, vi } from 'vitest';
-
-vi.mock('../../src/renderer/src/store', () => ({ api: {} }));
-
-const { catalogueImageShown } = await import('../../src/renderer/src/lib/catalogue-image');
+import { describe, expect, it } from 'vitest';
+import { catalogueImageShown } from '../../src/renderer/src/lib/catalogue-image-shown';
 
 const A = 'a'.repeat(64);
 const B = 'b'.repeat(64);

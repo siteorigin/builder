@@ -475,6 +475,25 @@ describe('checking the catalogue', () => {
     expect(await service.view()).toMatchObject({ index: { sequence: 6 } });
     expect(await service.offeredCover(digestOf('f'))).toBeNull();
 
+    // A first index that already revokes it offers it no more than a later one does.
+    const revokedFirst = catalogue({
+      fetch: (
+        await publish(
+          index({
+            revoked: [{ theme: 'aurora', version: '1.1.0', digest: digestOf('b'), reason: 'It broke forms.' }],
+            themes: [
+              {
+                ...index().themes[0],
+                releases: [release('1.0.0', digestOf('a'), { status: 'archived' }), release('1.1.0', digestOf('b'))]
+              }
+            ]
+          })
+        )
+      ).net.fetch
+    });
+    await revokedFirst.service.check();
+    expect(await revokedFirst.service.offeredCover(digestOf('f'))).toBeNull();
+
     const fresh = catalogue({ fetch: (await publish(index())).net.fetch });
     await fresh.service.check();
     expect(await fresh.service.offeredCover(digestOf('f'))).toEqual(cover);
@@ -491,6 +510,15 @@ describe('checking the catalogue', () => {
     await service.check();
     expect((await service.view()).themes[0].releases.map((r) => r.version)).toEqual(['1.1.0', '1.0.0']);
     expect(await service.offeredCover(digestOf('f'))).toBeNull();
+
+    // At two addresses too.
+    const apart = release('1.1.0', digestOf('b'));
+    apart.offers = { ...apart.offers, covers: [{ ...apart.offers.covers[0], size: 1 }] };
+    const elsewhere = catalogue({
+      fetch: (await publish(index({ themes: [{ ...index().themes[0], releases: [release('1.0.0', digestOf('a')), apart] }] }))).net.fetch
+    });
+    await elsewhere.service.check();
+    expect(await elsewhere.service.offeredCover(digestOf('f'))).toBeNull();
   });
 
   it('refuses a 304 it did not ask for', async () => {

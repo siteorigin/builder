@@ -31,8 +31,9 @@ export const CATALOGUE_IMAGE_MAX_BYTES = 4 * 1024 * 1024;
 /** How long one picture's fetch may take, once it has its turn. */
 export const CATALOGUE_IMAGE_TIMEOUT_MS = 30_000;
 /**
- * Pictures fetched at once: a picker opening on a cold cache asks for dozens, and the rest wait here for a turn, so
- * none spends its deadline, or the app's shared download queue, waiting behind the others.
+ * Pictures fetched at once from one server: a picker opening on a cold cache asks for dozens, and the rest wait here
+ * for a turn, so none spends its deadline, or the app's shared download queue, waiting behind the others. Each server
+ * has turns of its own, so a slow one never holds up another.
  */
 export const CATALOGUE_IMAGE_FETCHES = 4;
 
@@ -93,8 +94,8 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
   /** One answer per digest under way: a second ask for it joins the first. */
   const pending = new Map<string, Promise<CatalogueImage>>();
   const fetches = new Set<AbortController>();
-  let active = 0;
-  const turns: Array<() => void> = [];
+  /** Each server's fetches under way, and the asks waiting for one of its turns. */
+  const hosts = new Map<string, { active: number; waiting: Array<() => void> }>();
   /** Reads, writes and evictions of the kept pictures, one at a time, so a cap is never counted twice. */
   let queue: Promise<unknown> = Promise.resolve();
   let disposed = false;
@@ -175,22 +176,41 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
     }
   }
 
-  /** Wait for one of the fetches' turns; the answer gives it back. */
-  async function turn(): Promise<() => void> {
-    while (active >= CATALOGUE_IMAGE_FETCHES && !disposed) await new Promise<void>((go) => turns.push(go));
-    active++;
+  /** Wait for one of `host`'s turns; the answer gives it back. */
+  async function turn(host: string): Promise<() => void> {
+    let at = hosts.get(host);
+    if (!at) hosts.set(host, (at = { active: 0, waiting: [] }));
+    const line = at;
+    while (line.active >= CATALOGUE_IMAGE_FETCHES && !disposed) await new Promise<void>((go) => line.waiting.push(go));
+    line.active++;
     return () => {
-      active--;
-      turns.shift()?.();
+      line.active--;
+      const next = line.waiting.shift();
+      if (next) next();
+      else if (!line.active) hosts.delete(host);
     };
   }
 
-  async function fetchRemote(file: CatalogueFile): Promise<CatalogueImage> {
-    const done = await turn();
+  const hostOf = (url: string) => {
+    try {
+      return new URL(url).host;
+    } catch {
+      return url;
+    }
+  };
+
+  async function fetchRemote(asked: CatalogueFile): Promise<CatalogueImage> {
+    const done = await turn(hostOf(asked.url));
     let r: Awaited<ReturnType<SafeFetch>>;
+    let file = asked;
     const controller = new AbortController();
     try {
       if (disposed) return failed('Canceled.');
+      // The index may have changed while this waited: fetch only what it lists now, from where it lists it now.
+      const current = await offered(asked.sha256);
+      if (!current || current.size !== asked.size) return NOT_OFFERED;
+      if (disposed) return failed('Canceled.');
+      file = current;
       fetches.add(controller);
       r = await options.fetch(file.url, {
         maxBytes: file.size,
@@ -271,7 +291,7 @@ export function createCatalogueImages(options: CatalogueImagesOptions): Catalogu
     },
     dispose() {
       disposed = true;
-      for (const go of turns.splice(0)) go();
+      for (const line of hosts.values()) for (const go of line.waiting.splice(0)) go();
       for (const controller of fetches) controller.abort();
       fetches.clear();
     }

@@ -6,26 +6,9 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../store';
+import { catalogueImageShown, type CatalogueImageState, type HeldCatalogueImage } from './catalogue-image-shown';
 
-export type CatalogueImageState =
-  { state: 'loading' } | { state: 'ready'; url: string } | { state: 'offline'; reason: string } | { state: 'failed'; reason: string };
-
-/** An answer, held with the ask it answers: the digest and which attempt at it. */
-export interface HeldCatalogueImage {
-  sha256: string;
-  attempt: number;
-  image: CatalogueImageState;
-}
-
-/**
- * What a picker shows for `sha256` at `attempt`: the answer held only when it answers exactly that ask, else `loading`.
- * A retry is a new ask, so the render that starts it already drops the old picture's URL, before the old ask's cleanup
- * revokes it: a URL is never revoked while it is still drawn.
- */
-export function catalogueImageShown(held: HeldCatalogueImage | null, sha256: string | null, attempt: number): CatalogueImageState {
-  if (!sha256) return { state: 'failed', reason: 'The theme catalog lists no picture for this.' };
-  return held && held.sha256 === sha256 && held.attempt === attempt ? held.image : { state: 'loading' };
-}
+export type { CatalogueImageState } from './catalogue-image-shown';
 
 /** The cover with SHA-256 `sha256` (null for none), and a way to ask for it again. */
 export function useCatalogueImage(sha256: string | null): CatalogueImageState & { retry: () => void } {

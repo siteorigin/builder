@@ -143,6 +143,40 @@ describe('catalogue covers', () => {
     got.forEach((image, i) => expect(Buffer.from((image as { bytes: Uint8Array }).bytes).equals(pictures[i])).toBe(true));
   });
 
+  it('gives each server turns of its own, and fetches a queued picture from where the index lists it when its turn comes', async () => {
+    const slow = Array.from({ length: 5 }, () => picture());
+    const slowFiles = slow.map((b) => listed(b));
+    const quick = picture();
+    const quickFile = { ...listed(quick), url: `https://other.example.com/covers/${sha(quick)}.png` };
+    const { publish, asked, net } = await publisher();
+    slowFiles.forEach((f, i) => publish(f, slow[i]));
+    publish(quickFile, quick);
+    // The fifth slow picture moves while it waits.
+    const moved = { ...slowFiles[4], url: `https://themes.example.com/moved/${slowFiles[4].sha256}.png` };
+    publish(moved, slow[4]);
+    const offers = [...slowFiles, quickFile];
+    const gate: Array<() => void> = [];
+    const { service } = images({
+      fetch: async (url, opts) => {
+        if (new URL(url).host === 'themes.example.com') await new Promise<void>((go) => gate.push(go));
+        return net.fetch(url, opts);
+      },
+      offered: async (digest) => offers.find((f) => f.sha256 === digest) ?? null
+    });
+    const held = Promise.all(slowFiles.map((f) => service.get(f.sha256)));
+    await vi.waitFor(() => expect(gate).toHaveLength(4));
+    // Another server's picture comes while every turn at the first is taken.
+    expect((await service.get(quickFile.sha256)).state).toBe('ready');
+    offers[4] = moved;
+    for (let i = 0; i < 5; i++) {
+      await vi.waitFor(() => expect(gate.length).toBeGreaterThan(0));
+      gate.shift()!();
+    }
+    expect((await held).map((i) => i.state)).toEqual(Array(5).fill('ready'));
+    expect(asked).toContain(new URL(moved.url).pathname);
+    expect(asked).not.toContain(new URL(slowFiles[4].url).pathname);
+  });
+
   it('fetches only the address the index lists, never through a redirect, with the listed size as the limit', async () => {
     const bytes = picture();
     const file = listed(bytes);
