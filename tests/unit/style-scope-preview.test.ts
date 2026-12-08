@@ -66,10 +66,10 @@ describe('a preview size chosen as a size', () => {
   it('styles from Wide desktop just what Desktop styles: it is a desktop width, not a size of its own (#4730)', () => {
     previewSize('tablet');
     previewSize('wide');
-    expect(getState()).toMatchObject({ viewport: 1440, styleScope: 'base' });
+    expect(getState()).toMatchObject({ viewport: 1920, styleScope: 'base' });
     previewSize('phone');
     previewSize('wide');
-    expect(getState()).toMatchObject({ viewport: 1440, styleScope: 'base' });
+    expect(getState()).toMatchObject({ viewport: 1920, styleScope: 'base' });
     setState({ styleScope: 'cq-medium' });
     previewSize('wide');
     expect(getState().styleScope).toBe('cq-medium');
@@ -79,16 +79,16 @@ describe('a preview size chosen as a size', () => {
     previewSize('desktop');
     setState({ styleScope: 'desktop' });
     previewSize('wide');
-    expect(getState()).toMatchObject({ viewport: 1440, styleScope: 'desktop' });
+    expect(getState()).toMatchObject({ viewport: 1920, styleScope: 'desktop' });
     previewSize('wide');
-    expect(getState()).toMatchObject({ viewport: 1440, styleScope: 'desktop' });
+    expect(getState()).toMatchObject({ viewport: 1920, styleScope: 'desktop' });
     previewSize('desktop');
     expect(getState()).toMatchObject({ viewport: 1280, styleScope: 'desktop' });
     // Desktop alone chosen in the Style section at Wide desktop's width keeps that width: it is already a desktop's.
     previewSize('wide');
     setState({ styleScope: 'base' });
     setState({ styleScope: 'desktop' });
-    expect(getState().viewport).toBe(1440);
+    expect(getState().viewport).toBe(1920);
   });
 
   it('chooses the same in Preview, so the order of Preview, a size and Edit never decides what is styled', () => {

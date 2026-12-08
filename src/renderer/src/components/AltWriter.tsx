@@ -48,7 +48,10 @@ const wellFormed = (v: unknown): DescriberChoice | null => {
   if (!v || typeof v !== 'object') return null;
   const d = v as Partial<Record<string, unknown>>;
   if (d.ok === true)
-    return typeof d.provider === 'string' && typeof d.model === 'string' && typeof d.label === 'string' && typeof d.providerName === 'string'
+    return typeof d.provider === 'string' &&
+      typeof d.model === 'string' &&
+      typeof d.label === 'string' &&
+      typeof d.providerName === 'string'
       ? (v as DescriberChoice)
       : null;
   return d.ok === false && typeof d.message === 'string' ? (v as DescriberChoice) : null;

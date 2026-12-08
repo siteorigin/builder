@@ -1465,7 +1465,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
 // Checks: the final result of each check the run made, said once
 // ---------------------------------------------------------------------------
 
-/** A preset width the run measures pages at, by name (VIEWPORT_PRESETS): Wide desktop is 1440px (#4730). */
+/** A preset width the run measures pages at, by name (VIEWPORT_PRESETS): Wide desktop is 1920px (#4844). */
 export type Viewport = ViewportPreset;
 /** A preset width in the words a check says it in: "at wide desktop width". */
 export const viewportWords = (viewport: unknown): string => (viewport === 'wide' ? 'wide desktop' : String(viewport));

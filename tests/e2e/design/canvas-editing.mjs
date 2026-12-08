@@ -300,7 +300,8 @@ await shot('frame-resizing', '.frame-handle.right.dragging', { themes: LIGHT, po
 await win.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2, { steps: 6 });
 await win.mouse.up();
 await pause(400);
-await win.locator('[aria-label="Preview width in pixels"]').fill('1920');
+// A width no preset names (1920 is Wide desktop's), so the label says its size.
+await win.locator('[aria-label="Preview width in pixels"]').fill('1900');
 await win.keyboard.press('Enter');
 await pause(900);
 await shot('frame-wide', '.frame-width-label', { themes: LIGHT });

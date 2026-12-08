@@ -1140,11 +1140,14 @@ describe('Chat switches the preview controls (#1405)', () => {
     const session = await sessionFor();
     const { adapter, run, editor } = runner(session, [
       () => [call('c1', 'set_preview', { viewport: 'wide' })],
-      () => finish('The preview is at Wide desktop, 1440px.')
+      () => finish('The preview is at Wide desktop, 1920px.')
     ]);
     await run('Show me the page on a wide desktop', { mode: 'ask' });
     expect(editor.asked).toEqual([{ viewport: 'wide' }]);
-    expect(resultOf(adapter, 'c1')).toMatchObject({ ok: true, now: { width: 1440, preset: 'wide' } });
+    expect(resultOf(adapter, 'c1')).toMatchObject({ ok: true, now: { width: 1920, preset: 'wide' } });
+    // The model is told each preset's own width (#4844).
+    const offered = adapter.requests[0].tools.find((t) => t.name === 'set_preview');
+    expect(JSON.stringify(offered)).toContain('A width preset: wide 1920px, desktop 1280px, tablet 834px, phone 390px.');
   });
 
   it('in an edit request, which keeps the project unchanged and nothing to undo', async () => {

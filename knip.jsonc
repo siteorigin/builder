@@ -6,6 +6,8 @@
     "relay/viewer/{preview-bridge,viewer}.js",
     // The contributor writer's page script, bundled by scripts/build-writer.mjs when wrangler runs.
     "relay/writer/main.ts",
+    // The project CLI, bundled by path from scripts/sync-cli.ts.
+    "src/main/project-cli/entry.ts",
     "scripts/app-icon/*.mjs",
     "scripts/{build-samples,extract-icons,icon-brands,shot}.{ts,mjs}",
     "scripts/packs/theme-capture.ts",

@@ -820,7 +820,9 @@ export const TOOL_ARGS = {
     viewport: z
       .enum(['wide', 'desktop', 'tablet', 'phone'])
       .optional()
-      .describe('A width preset: wide 1440px, desktop 1280px, tablet 834px, phone 390px.'),
+      .describe(
+        `A width preset: wide ${VIEWPORT_PRESETS.wide}px, desktop ${VIEWPORT_PRESETS.desktop}px, tablet ${VIEWPORT_PRESETS.tablet}px, phone ${VIEWPORT_PRESETS.phone}px.`
+      ),
     width: z.number().int().min(VIEWPORT_WIDTHS.min).max(VIEWPORT_WIDTHS.max).optional().describe('Or a width in CSS px.'),
     scheme: z
       .enum(['light', 'dark', 'system'])
