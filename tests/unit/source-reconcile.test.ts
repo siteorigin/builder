@@ -143,7 +143,7 @@ describe('planning a sync', () => {
     const linked = structuredClone(first);
     linked.collections.team.entries[id1].authors = [{ authorId: 'au_ana12345' }];
     // Its author alone changed at the source is a change to sync.
-    const { plan, next: changed } = sync(linked, [rec('1', { author: 'Ana Ruiz' }), again[1]], LATER);
+    const { plan, next: changed } = sync(linked, [rec('1', { author: ' Ana Ruiz' }), again[1]], LATER);
     expect(plan.updates.map((u) => u.record.externalId)).toEqual(['1']);
     expect(changed.collections.team.entries[id1].authors).toEqual([{ credit: 'Ana Ruiz' }]);
     expect(changed.authors).toEqual(directory);

@@ -7465,12 +7465,15 @@ describe('a Markdown copy’s byline (#4334)', () => {
     ]);
     expect((await read('author: [Ana Ruiz, Ben Ong]')).credits).toEqual([{ name: 'Ana Ruiz' }, { name: 'Ben Ong' }]);
     expect((await read('author: null')).credits).toBeUndefined();
+    // A YAML null or a blank place names no one; a list naming no one leaves the byline to `author`.
+    expect((await read('authors: [null, Ana]')).credits).toEqual([{ name: 'Ana' }]);
+    expect((await read('authors: [" "]\nauthor: Sam')).credits).toEqual([{ name: 'Sam' }]);
     // A name compares as a credit does: its case and spacing changed, the place still holds the same author.
     const recased = await copied(after, id, dir, [{ authorId: A }], (t) => t.replace('author: "Ana Ruiz"', 'author: "ANA  ruiz"'));
     expect(recased.source.posts[0].credits).toEqual([{ name: 'ANA  ruiz', authorId: A }]);
-    // A name written "null" keeps its place, so the author after it is still the one at theirs.
+    // A name written "null" is no one, but keeps its place, so the author after it is still the one at theirs.
     const nulled = await copied(after, id, dir, [{ credit: 'null' }, { authorId: A }]);
-    expect(nulled.source.posts[0].credits).toEqual([{ name: 'null' }, { name: 'Ana Ruiz', authorId: A }]);
+    expect(nulled.source.posts[0].credits).toEqual([{ name: 'Ana Ruiz', authorId: A }]);
   });
 
   it('credits the same people in the same order, imported again or into a new site with the same authors', async () => {
@@ -7533,6 +7536,9 @@ describe('a Markdown copy’s byline (#4334)', () => {
     writeFileSync(join(dir, 'byline.md'), '---\ntitle: "Byline"\ndate: 2024-03-01\nauthors: [Sam, Lee]\n---\n\nHello.\n');
     const full = commit(structuredClone(enriched), await readMarkdownFolder(dir, pages(enriched)), 'update');
     expect(full.after.collections.posts.entries[id].authors).toEqual([{ credit: 'Sam' }, { credit: 'Lee' }]);
+    // And so does a copy naming one of the site's authors alone.
+    const { source } = await copied(after, id, dir, [{ authorId: B }]);
+    expect(commit(structuredClone(enriched), source, 'update').after.collections.posts.entries[id].authors).toEqual([{ authorId: B }]);
   });
 
   it('credits a byline it can’t take as given once each and the first 16 on a new post, and never over a post’s own', async () => {
@@ -7562,12 +7568,16 @@ describe('a Markdown copy’s byline (#4334)', () => {
     const enriched = applyOperations(after, [
       { type: 'entry.update', collectionId: 'posts', entryId: id, authors: [{ authorId: A }, { credit: 'Cy' }] }
     ] as EditOperation[]).state;
-    for (const front of [`authors: [${names.join(', ')}]`, 'authors: [Sam, sam, Lee]', `authors: [${long} Jr, ${long} Sr]`]) {
-      const p = await planned(front, enriched);
-      expect(p.existing?.keepCredits, front).toBe(true);
-      expect(p.notes, front).toContain('Updating the post keeps its own byline.');
-      const { after: updated } = commit(structuredClone(enriched), await readMarkdownFolder(dir, pages(enriched)), 'update');
-      expect(updated.collections.posts.entries[id].authors, front).toEqual([{ authorId: A }, { credit: 'Cy' }]);
-    }
+    for (const [here, own] of [
+      [enriched, [{ authorId: A }, { credit: 'Cy' }]],
+      [after, [{ credit: 'Sam' }]]
+    ] as const)
+      for (const front of [`authors: [${names.join(', ')}]`, 'authors: [Sam, sam, Lee]', `authors: [${long} Jr, ${long} Sr]`]) {
+        const p = await planned(front, here);
+        expect(p.existing?.keepCredits, front).toBe(true);
+        expect(p.notes, front).toContain('Updating the post keeps its own byline.');
+        const { after: updated } = commit(structuredClone(here), await readMarkdownFolder(dir, pages(here)), 'update');
+        expect(updated.collections.posts.entries[id].authors, front).toEqual(own);
+      }
   });
 });

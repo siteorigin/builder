@@ -543,7 +543,9 @@ describe('a spreadsheet of a collection’s records', () => {
     // An author the directory has lost (a hand edit) reads back as the entry credits them, and nowhere else.
     const lost = structuredClone(s);
     delete lost.authors!.authors[A];
-    expect(plan(lost, collectionSheet(lost, 'talks')).records.filter((r) => 'authors' in r.op)).toEqual([]);
+    const unchanged = plan(lost, collectionSheet(lost, 'talks'));
+    expect(unchanged.problems).toEqual([]);
+    expect(unchanged.records.filter((r) => 'authors' in r.op)).toEqual([]);
     const elsewhere = sheet.map((r, i) => (r.includes('spaced') ? r.map((c, j) => (j === col ? `'@${A}` : c)) : r));
     expect(plan(lost, elsewhere).problems.join(' ')).toMatch(/has no author au_aaaa1111/);
     expect(said(Array.from({ length: 17 }, (_, i) => `Writer ${i}`).join('; '))).toMatch(/at most 16 authors/);

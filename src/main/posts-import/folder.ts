@@ -404,17 +404,21 @@ const text = (v: FrontValue | undefined): string | undefined => {
 
 /**
  * A post's byline (#4334): every name its `authors` gives (Hugo's, and a Markdown copy's of several), else its `author`
- * (one name, or a list), in order; `author: null` is no one. A name is the site's author only where the file's
+ * (one name, or a list), in order; a YAML null is no one, so a name written "null" is none either. A name is the site's author only where the file's
  * `siteorigin_author_profiles` (a Markdown copy's, AUTHOR_PROFILES_KEY) names that author at its place in the list as
  * written, under the name it has there: a byline edited since, its names moved or changed, is credited by name, and
  * said to be.
  */
 function bylineOf(data: Record<string, FrontValue>, notes: string[]): SourceCredit[] {
-  // A list's places as written, so a name a copy wrote as "null" keeps the place its line counts.
-  const names = (v: FrontValue | undefined): string[] =>
-    typeof v === 'string' ? (/^(?:null|~)$/i.test(v.trim()) ? [] : [v]) : Array.isArray(v) ? v : [];
-  const listed = names(data.authors);
-  const slots: SourceCredit[] = (listed.length ? listed : names(data.author)).map((name) => ({ name: name.trim().slice(0, FIELD_CHARS) }));
+  // Each place of the list as written, a YAML null or a blank one naming no one, so a line counts the places its copy
+  // wrote; a list that names no one is no byline.
+  const slotsOf = (v: FrontValue | undefined): SourceCredit[] =>
+    (typeof v === 'string' ? [v] : Array.isArray(v) ? v : []).map((n) => {
+      const name = n.trim().slice(0, FIELD_CHARS);
+      return { name: /^(?:null|~)$/i.test(name) ? '' : name };
+    });
+  const listed = slotsOf(data.authors);
+  const slots = listed.some((c) => c.name) ? listed : slotsOf(data.author);
   const profiles = data[AUTHOR_PROFILES_KEY];
   let unmatched = 0;
   for (const line of typeof profiles === 'string' ? [profiles] : Array.isArray(profiles) ? profiles : []) {
