@@ -38,7 +38,14 @@ import { withChoiceSources } from '@shared/form-choice-sources';
 import { entryRoute, findEntry, isEntryPath } from '@shared/collections';
 // collection-loops and rss import ./index, which imports this module: what they export is read only at generation time, never while loading.
 import { connectedListItems } from './collection-loops';
-import { archivePages, authorArchiveKey, authorArchiveRoutes, collectionIndexRoutes, termArchiveKey, termArchiveRoutes } from '@shared/archives';
+import {
+  archivePages,
+  authorArchiveKey,
+  authorArchiveRoutes,
+  collectionIndexRoutes,
+  termArchiveKey,
+  termArchiveRoutes
+} from '@shared/archives';
 import { derived, isTracked } from './cache';
 import { storefrontPath } from '@shared/storefront/routes';
 import { isShopifyConnection, shopifyBindingProblem, type ShopifyBinding } from '@shared/shopify/connection';

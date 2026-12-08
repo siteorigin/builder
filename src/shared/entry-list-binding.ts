@@ -182,6 +182,16 @@ export function listBindingProblem(field: ListFieldSchema, to: PropSchema | unde
  * can. Each entry's credits (`authors`, #4338) fill it as a list field's rows would, each item field from the cell of its
  * own name (defaultListMap), since a loop's binding names no map; a gallery's photos fill a list of pictures.
  */
+/**
+ * The list a collection loop's row hands a section's list `to` from `field` (`schema`), as a check of its required item
+ * fields reads it: each entry's credits (`authors`, #4338) mapped as rowListFitProblem maps them, anything else as it is.
+ */
+export function rowListSchema(field: string, schema: PropSchema, to: PropSchema | undefined): PropSchema {
+  return field === AUTHORS_FIELD && to?.type === 'list'
+    ? mappedListProp(AUTHORS_LIST_FIELD, to, defaultListMap(AUTHORS_LIST_FIELD, to))
+    : schema;
+}
+
 export function rowListFitProblem(field: string, schema: Pick<ListProp, 'label' | 'fields'>, to: PropSchema | undefined): string | null {
   if (field === AUTHORS_FIELD) return listBindingProblem(AUTHORS_LIST_FIELD, to, defaultListMap(AUTHORS_LIST_FIELD, to));
   return galleryFitProblem(schema, to);

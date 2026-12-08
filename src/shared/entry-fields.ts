@@ -164,7 +164,7 @@ const BUILT_IN: Record<(typeof ENTRY_FIELD_NAMES)[number], PropSchema> = {
   'authors.links': {
     type: 'richtext',
     label: 'Authors (links)',
-    description: "Every author the entry credits, each a link to their archive page while they have one.",
+    description: 'Every author the entry credits, each a link to their archive page while they have one.',
     default: []
   },
   [AUTHORS_FIELD]: { ...listFieldProp(AUTHORS_LIST_FIELD), description: 'Every author the entry credits, in order.' },
@@ -260,7 +260,8 @@ const AUTHOR_DETAIL_FIELDS: ReadonlySet<string> = new Set([
 ]);
 
 /** Whether a binding reads something only to show it, never a value a query filters or sorts by: a linked form, or an author's details. */
-export const isShownOnly = (field: string): boolean => isLinkedForm(field) || (typeof field === 'string' && AUTHOR_DETAIL_FIELDS.has(field));
+export const isShownOnly = (field: string): boolean =>
+  isLinkedForm(field) || (typeof field === 'string' && AUTHOR_DETAIL_FIELDS.has(field));
 
 /** The reference field whose linked form a `field.<name>.links` binding reads, as the collection declares it. */
 function linkedReference(collection: Pick<Collection, 'settings'>, field: string): ReferenceFieldSchema | undefined {
@@ -332,7 +333,8 @@ export function isEntryDateField(collection: Pick<Collection, 'settings'>, field
  * equals no single value. Null when it can.
  */
 export function entryComparisonProblem(collection: Pick<Collection, 'settings'>, field: string): string | null {
-  if (field === AUTHORS_FIELD) return 'The authors are a list of people, so they equal no single value: test whether there are any instead.';
+  if (field === AUTHORS_FIELD)
+    return 'The authors are a list of people, so they equal no single value: test whether there are any instead.';
   const f = customField(collection, field);
   if (f?.type === 'gallery') return `"${f.label}" is a list of photos, so it equals no single value: test whether it has any instead.`;
   if (f?.type === 'list') return `"${f.label}" is a list of rows, so it equals no single value: test whether it has any instead.`;

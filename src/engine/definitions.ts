@@ -53,7 +53,14 @@ import {
   isEntryDateField
 } from '@shared/entry-fields';
 import { galleryFitProblem } from '@shared/gallery-field';
-import { entryListField, listBindingMap, listBindingProblem, mappedListProp, rowListFitProblem } from '@shared/entry-list-binding';
+import {
+  entryListField,
+  listBindingMap,
+  listBindingProblem,
+  mappedListProp,
+  rowListFitProblem,
+  rowListSchema
+} from '@shared/entry-list-binding';
 import type { Op } from '@shared/ops';
 import { STYLE_PROP_MAP, styleBindingProblem, styleSetFor } from '@shared/styles';
 import { richTextToPlain, toRichText } from '@shared/richtext';
@@ -1288,7 +1295,7 @@ function entrySetBinding(
   const problem = bindingProblem(
     state,
     { node, field, prop: op.prop, comparison },
-    rows && map ? mappedListProp(rows, nested, map) : schema
+    rows && map ? mappedListProp(rows, nested, map) : scope?.list ? schema : rowListSchema(read, schema, nested)
   );
   if (problem) fail(`${describeNode(node)} ${problem}`);
   // The map is kept as it is read now, so a cell added later under an item field's name never starts filling it.

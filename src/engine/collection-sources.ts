@@ -44,7 +44,7 @@ import {
   isShownOnly
 } from '@shared/entry-fields';
 import { galleryFitProblem } from '@shared/gallery-field';
-import { entryListField as entryListSchema, rowListFitProblem } from '@shared/entry-list-binding';
+import { entryListField as entryListSchema, rowListFitProblem, rowListSchema } from '@shared/entry-list-binding';
 import { acceptedTypes, bindingProblem, bindingSlots } from './schema';
 import { requiredGap, requiredKindFits } from '@shared/required';
 import { formDestinationLookup, type FormDestinationLookup } from './form-destinations';
@@ -503,7 +503,11 @@ export function loopBindingProblems(
       out.push(`compares ${compared}`);
       continue;
     }
-    const problem = bindingProblem(state, { node: n, field: slot.field, prop: slot.prop, comparison }, schema);
+    const problem = bindingProblem(
+      state,
+      { node: n, field: slot.field, prop: slot.prop, comparison },
+      scope.collection && slot.field === 'prop' ? rowListSchema(field, schema, nested?.[slot.prop!]) : schema
+    );
     if (problem) out.push(problem);
   }
   return found;

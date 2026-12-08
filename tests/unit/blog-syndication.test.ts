@@ -602,7 +602,7 @@ describe('a post’s BlogPosting', () => {
       description: 'Spring wheel classes open for bookings: six weeks of throwing, trimming and glazing.',
       datePublished: '2027-03-02',
       dateModified: '2027-03-09',
-      author: { '@type': 'Person', name: 'Ana Ruiz' },
+      author: [{ '@type': 'Person', name: 'Ana Ruiz' }],
       image: { '@type': 'ImageObject', url: `${SITE}/assets/img_bowls-1a2b3c4d.png` },
       publisher: { '@id': ids.Organization }
     });

@@ -609,16 +609,17 @@ function personNode(state: ProjectState, ids: GraphContext['ids'], collectionId:
     return c?.ok && c.value ? c.value : undefined;
   };
   const website = checked(a.url);
+  const url = archive ?? website;
   const sameAs: string[] = [];
-  for (const u of [archive ? website : undefined, ...(Array.isArray(a.sameAs) ? a.sameAs.map(checked) : [])])
-    if (u && !sameAs.includes(u)) sameAs.push(u);
+  for (const u of [website, ...(Array.isArray(a.sameAs) ? a.sameAs.map(checked) : [])])
+    if (u && u !== url && !sameAs.includes(u)) sameAs.push(u);
   const portrait = typeof a.avatar === 'string' && isLibraryImage(state)(a.avatar) ? state.assets.assets[a.avatar] : undefined;
   const role = typeof a.role === 'string' ? seoText(a.role) : '';
   return {
     '@type': 'Person',
     '@id': personId(ids, authorId),
     name,
-    ...opt('url', archive ?? website),
+    ...opt('url', url),
     ...opt('image', portrait ? { '@type': 'ImageObject', url: `${base}/${portrait.file.replace(/^static\//, '')}` } : undefined),
     ...opt('jobTitle', role || undefined),
     ...opt('sameAs', sameAs.length ? sameAs : undefined)
