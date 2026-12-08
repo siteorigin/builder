@@ -334,4 +334,17 @@ describe.skipIf(!browserInstalled)('connected hosting accounts in App settings (
     await expect.poll(() => rows().count()).toBe(1);
     await page.getByText('Cloudflare ended that sign-in.').waitFor();
   });
+
+  it('puts each connection’s own saved account first, so two reaching the same ones differ', async () => {
+    await mount({
+      accounts: {
+        cloudflare: [
+          { id: 'hc_1', name: 'Studio', method: 'token' },
+          { id: 'hc_2', name: 'Agency', method: 'token' }
+        ]
+      },
+      reach: { hc_1: ['Studio', 'Agency'], hc_2: ['Studio', 'Agency'] }
+    });
+    await expect.poll(() => rows().allTextContents()).toEqual(['Studio and Agency', 'Agency and Studio']);
+  });
 });

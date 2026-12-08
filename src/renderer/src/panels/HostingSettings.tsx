@@ -9,7 +9,6 @@ import {
   accountLabels,
   CLOUD_HOSTING_PROVIDERS,
   HOSTING_PROVIDER_LABELS,
-  namesInWords,
   type CloudHostingProviderId,
   type HostingAccount,
   type HostingConnectedAccount,
@@ -43,18 +42,16 @@ type Reach = HostingAccount[] | { problem: string };
 const NO_ANSWER: Reach = { problem: 'Cloudflare couldn’t say which accounts this reaches.' };
 
 /**
- * Each connection as its row and its question call it: every account it reaches when that is more than one, since all
- * of them go with it, else its saved name. Two called the same are told apart by number.
+ * A connection as its row and its question call it: every account it reaches when that is more than one, since all of
+ * them go with it, else its saved name. `listed` is that name as numbered among the saved ones. Nothing of another
+ * connection's answer goes into it, so it never changes under an open question: two reaching the same accounts are told
+ * apart by their saved name, put first, or by its number.
  */
-const rowNames = (accounts: readonly HostingConnectedAccount[], reach: Readonly<Record<string, Reach>>) =>
-  accountLabels(
-    accounts.map((a) => {
-      const reached = reach[a.id];
-      return Array.isArray(reached) && reached.length > 1 ? { ...a, name: namesInWords(reached.map((r) => r.name)) } : a;
-    })
-  );
-
-type Read = { connections: HostingConnection[] } | { problem: string };
+function connectionName(account: HostingConnectedAccount, listed: string, reached: Reach | undefined) {
+  const own = (r: HostingAccount) => Number(r.name === account.name);
+  const { name, several } = disconnectNames(Array.isArray(reached) ? [...reached].sort((a, b) => own(b) - own(a)) : undefined, listed);
+  return { name: several ? `${name}${listed.slice(account.name.length)}` : listed, several };
+}
 
 /** What signing out of `provider` left to do there, kept as its Publish panel keeps it, so either says it. */
 function LeftAtHost({ provider }: { provider: CloudHostingProviderId }) {
@@ -152,12 +149,8 @@ export function HostingSettings() {
     };
   }, [refresh]);
 
-  /** `accounts`: the host's connections as listed, `account` among them. */
-  const disconnect = async (
-    provider: CloudHostingProviderId,
-    account: HostingConnectedAccount,
-    accounts: readonly HostingConnectedAccount[]
-  ) => {
+  /** `listed`: the connection's saved name, as numbered among the host's. */
+  const disconnect = async (provider: CloudHostingProviderId, account: HostingConnectedAccount, listed: string) => {
     if (busy !== null) return;
     setBusy(account.id);
     setFailed(null);
@@ -169,23 +162,12 @@ export function HostingSettings() {
       else toast(message, 'error');
     };
     try {
-      // Every one's, as the others' accounts decide whether this one's name needs a number.
-      const settled: Record<string, Reach> =
+      const reached =
         provider === 'cloudflare'
-          ? Object.fromEntries(
-              await Promise.all(
-                accounts.map(async (a) => {
-                  const late = new Promise<Reach>((resolve) => setTimeout(() => resolve(NO_ANSWER), REACH_WAIT_MS));
-                  return [a.id, await Promise.race([reachOf(a.id), late])] as const;
-                })
-              )
-            )
-          : {};
+          ? await Promise.race([reachOf(account.id), new Promise<Reach>((resolve) => setTimeout(() => resolve(NO_ANSWER), REACH_WAIT_MS))])
+          : undefined;
       if (!mounted.current) return;
-      const reached = settled[account.id];
-      // As its row calls it once everything has answered, so two named alike are still told apart.
-      const name = rowNames(accounts, settled).get(account.id)!;
-      const { several } = disconnectNames(Array.isArray(reached) ? reached : undefined, name);
+      const { name, several } = connectionName(account, listed, reached);
       const yes = await confirmDisconnect(provider, account.id, name, account.method, several, {
         usersOf: (p, id) => here().hostingConnectionUsers(p, id),
         still: () => mounted.current,
@@ -270,7 +252,7 @@ export function HostingSettings() {
         </p>
       ) : (
         connected!.map(({ provider, accounts }) => {
-          const names = rowNames(accounts, reach);
+          const labels = accountLabels(accounts);
           const host = HOSTING_PROVIDER_LABELS[provider];
           return (
             <section key={provider} aria-labelledby={`settings-hosting-${provider}`}>
@@ -280,8 +262,9 @@ export function HostingSettings() {
               <ul className="settings-group settings-hosting-list">
                 {accounts.map((account) => {
                   const reached = provider === 'cloudflare' ? reach[account.id] : undefined;
-                  const name = names.get(account.id) ?? account.name;
+                  const listed = labels.get(account.id) ?? account.name;
                   const label = disconnectLabel(account.method);
+                  const { name } = connectionName(account, listed, reached);
                   return (
                     <li key={account.id} className="settings-row settings-hosting-account" data-testid="settings-hosting-account">
                       <div className="settings-hosting-text">
@@ -308,7 +291,7 @@ export function HostingSettings() {
                         className="btn btn-sm"
                         aria-label={`${label === 'Sign out' ? 'Sign out of' : label} ${name} at ${host}`}
                         aria-disabled={busy !== null || undefined}
-                        onClick={() => void disconnect(provider, account, accounts)}
+                        onClick={() => void disconnect(provider, account, listed)}
                       >
                         {busy === account.id && <Spinner decorative />}
                         {label}
