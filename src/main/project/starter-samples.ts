@@ -74,6 +74,8 @@ interface Source {
   path: string;
   /** The photo's bytes, or null when it is there but could not be read whole: then it is left to the importer. */
   bytes: Buffer | null;
+  /** The SHA-256 its theme was checked with (SampleSource.sha256), which the importer holds the photo to. */
+  sha256?: string;
 }
 
 type Kept = { asset: StarterAsset; record: AssetRecord; files: ReadonlyArray<{ rel: string; data: Buffer }> };
@@ -126,7 +128,7 @@ async function readSources(samples: readonly SampleSource[], read: boolean): Pro
         : await fs.readFile(path).catch(() => null);
     if (bytes && sha256 && sha(bytes) !== sha256)
       throw new Error(`The sample photo ${path} changed after its theme was loaded. Restart SiteOrigin Builder to load the theme again.`);
-    out.push({ asset, path, bytes: read ? bytes : null });
+    out.push({ asset, path, bytes: read ? bytes : null, ...(sha256 ? { sha256 } : {}) });
   }
   return out;
 }
@@ -347,22 +349,23 @@ export async function importSamples(
   const sources = await readSources(samples, !!cache);
   if (!sources.length) return [];
   const encoder = cache ? imageLibrary() : null;
-  // Each photo's entry, by its own key; a photo two entries would write the same files for is imported instead.
+  // Each photo's entry, by its own key. Two entries may name the same file only with the same bytes (one photo listed
+  // twice); a photo whose entry would write other bytes where another's file is is imported instead.
   const keys = sources.map((s) =>
     cache && encoder && s.bytes ? sampleKey(cache.build, [{ asset: s.asset, bytes: s.bytes }], encoder) : null
   );
   const kept: Array<Kept | null> = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, Buffer>();
   for (const [i, s] of sources.entries()) {
     const key = keys[i];
     const one = cache && key && s.bytes ? await readSamples(cache, key, [{ asset: s.asset, bytes: s.bytes }]) : null;
-    const hit = one && !one[0].files.some((f) => seen.has(f.rel)) ? one[0] : null;
-    for (const f of hit?.files ?? []) seen.add(f.rel);
+    const hit = one && one[0].files.every((f) => seen.get(f.rel)?.equals(f.data) ?? true) ? one[0] : null;
+    for (const f of hit?.files ?? []) seen.set(f.rel, f.data);
     kept.push(hit);
   }
-  // Each kept photo's files durably, as the importer writes them, a few at a time, into the folder made first: one
-  // flush need not wait for the one before. Each path is checked to be in the project as it is written.
-  const writes = kept.flatMap((s) => s?.files ?? []);
+  // Each kept photo's files durably, once each, as the importer writes them, a few at a time, into the folder made
+  // first: one flush need not wait for the one before. Each path is checked to be in the project as it is written.
+  const writes = [...seen].map(([rel, data]) => ({ rel, data }));
   await ensureParents(projectDir, writes.length ? writes.map((w) => w.rel) : [`${ASSETS_FOLDER}/.`]);
   await eachAtMost(WRITES_AT_ONCE, writes, (w) => atomicWrite(safeJoin(projectDir, w.rel), w.data));
   const missing = sources.flatMap((s, i) => (kept[i] ? [] : [i]));
@@ -377,7 +380,8 @@ export async function importSamples(
         s.path,
         [],
         undefined,
-        keys[i] && s.bytes ? { keepFiles: true, fingerprint: sha(s.bytes) } : {}
+        // Held to the bytes its theme was checked with, whether or not it is to be kept.
+        keys[i] && s.bytes ? { keepFiles: true, fingerprint: sha(s.bytes) } : s.sha256 ? { fingerprint: s.sha256 } : {}
       );
     });
   }

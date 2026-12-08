@@ -363,15 +363,20 @@ describe('the sample pictures of a theme the app does not come with (#5061)', ()
     expect(third.map((s) => s.asset.id)).toEqual([ASSETS[3].id, ASSETS[0].id]);
   }, 240_000);
 
-  it('give one photo listed twice once from its entry, and import the other as it always was', async () => {
+  it('give one photo listed twice from its entries, writing its files once, and encode nothing', async () => {
     const twice = [SAMPLES[0], { ...SAMPLES[0], asset: { ...SAMPLES[0].asset, id: 'a-twice' } }];
-    await importSamples(temp('fill'), [SAMPLES[0]], cache());
     const reference = await referenceFor(twice);
+    // Each kept apart, as two kits of a theme naming the same photo would keep them.
+    await importSamples(temp('fill-one'), [twice[0]], cache());
+    await importSamples(temp('fill-two'), [twice[1]], cache());
+    expect(entries()).toHaveLength(2);
     const project = temp('twice');
+    worker.requests = 0;
     const made = await importSamples(project, twice, cache());
+    expect(worker.requests).toBe(0);
     expect(made.map((s) => s.asset.id)).toEqual([ASSETS[0].id, 'a-twice']);
     expect(files(project)).toEqual(reference.files);
-    expect(made.map((s) => s.record.file)).toEqual(reference.records.map((r) => r.file));
+    expect(made.map((s) => stable(s.record))).toEqual(reference.records.map(stable));
   }, 120_000);
 
   it('refuse a photo that is no longer the file its theme was checked with as it loaded', async () => {
