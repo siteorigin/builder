@@ -310,6 +310,8 @@ interface SearchAnswer {
   result: CommandSearchResult;
   /** The worker could not search: the rows are the commands alone, which the search never ranked. */
   failed?: boolean;
+  /** The local day it was found on: what the site shows (an archive of past entries) can change with the date. */
+  day: string;
 }
 /** Nothing of the site's content: before anything is typed, and when the worker could not search it. */
 const NO_ANSWER: CommandSearchResult = {
@@ -1343,7 +1345,7 @@ export function CommandMenu() {
     const ask = () =>
       projectWorker.ask(commandSearch, { query: q, role }, { signal: asking.signal }).then(
         (result) => {
-          if (!asking.signal.aborted) setAnswer({ q, state: projectState, role, result });
+          if (!asking.signal.aborted) setAnswer({ q, state: projectState, role, result, day: new Date().toDateString() });
         },
         (e: unknown) => {
           if (asking.signal.aborted) return;
@@ -1356,13 +1358,17 @@ export function CommandMenu() {
           // Not found: the commands are what this search lists, and an Enter held for it is let go rather than run on
           // rows the search never ranked.
           heldEnter.current = null;
-          setAnswer({ q, state: projectState, role, result: NO_ANSWER, failed: true });
+          setAnswer({ q, state: projectState, role, result: NO_ANSWER, failed: true, day: new Date().toDateString() });
         }
       );
     void ask();
     return () => asking.abort();
   }, [projectState, role, q]);
-  const listedAnswer = searching && answer && answer.state === projectState && answer.role === role ? answer : null;
+  // An answer from another day is not this one's, whatever its text: the search is asked again before Enter runs a row.
+  const listedAnswer =
+    searching && answer && answer.state === projectState && answer.role === role && answer.day === new Date().toDateString()
+      ? answer
+      : null;
   // Whether the worker is still looking for what is typed now.
   const pending = searching && !!projectState && listedAnswer?.q !== q;
   const result = listedAnswer?.result ?? NO_ANSWER;
