@@ -941,6 +941,7 @@ describe('the Inspector and the site agree', () => {
     nestBound(panel, defId);
     const svelte = generateManagedComponent(st, panel, { instrument: false });
     // Side follows the bound layout; columns follow side in turn, each as the page runs.
+    // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
     const run = (prop: string, mode: string) => new Function('so_state_mode', `return ${attribute(svelte, prop)};`)(mode);
     expect([run('side', 'split'), run('side', 'centered'), run('side', 'gone')]).toEqual(['right', 'left', 'left']);
     expect([run('columns', 'split'), run('columns', 'centered')]).toEqual([3, 1]);
@@ -977,6 +978,7 @@ describe('the Inspector and the site agree', () => {
     const svelte = generateManagedComponent(st, panel, { instrument: false });
     const last = attribute(svelte, `f${DEPTH}`);
     expect(last.length).toBeLessThan(20_000);
+    // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
     const run = (mode: string) => new Function('so_state_mode', `return ${last};`)(mode);
     // An even number of flips after f0: the same as f0.
     expect([run('split'), run('centered')]).toEqual([true, false]);
@@ -1021,6 +1023,7 @@ describe('the Inspector and the site agree', () => {
     const columns = attribute(svelte, 'columns');
     expect(columns).toMatch(/const so_default_+\d+ = /);
     expect(columns).not.toMatch(/const so_default_0 = /);
+    // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
     const run = (mode: string, side: string) => new Function('so_state_mode', 'so_default_0', `return ${columns};`)(mode, side);
     expect([run('split', 'left'), run('centered', 'right'), run('centered', 'left')]).toEqual([2, 3, 1]);
     expect(() => compile(svelte, { generate: 'client' })).not.toThrow();

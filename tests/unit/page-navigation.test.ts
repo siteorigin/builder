@@ -376,7 +376,7 @@ describe('the header menu’s order beside the Pages order', () => {
   });
 
   it('keeps an external link in its place and leaves out a page that is not in the menu', () => {
-    const { s, ids } = moved((s, ids) => {
+    const { s, ids } = moved((s) => {
       const header = menuOf(s, 'header');
       // Notes is a page of its own outside the menu, between Home and About in Pages.
       const order = [...s.site.pageOrder];

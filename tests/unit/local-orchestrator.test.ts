@@ -162,7 +162,7 @@ describe('orchestrator with constrained JSON', () => {
       { label: 'Make unique', source: 'user' }
     );
     expect(made.ok).toBe(true);
-    const id = (made.results?.[0] as { definitionId: string }).definitionId;
+    const id = (made.results![0] as { definitionId: string }).definitionId;
     const items = [{ id: 'i_one', icon: 'leaf', title: 'Services', description: 'What we do.' }];
     const args = {
       expectedRevision: session.revision,
@@ -1772,7 +1772,7 @@ describe("a component's design on a small model (#360)", () => {
       },
       { label: 'Edit everywhere', source: 'user' }
     );
-    const id = (made.results?.[0] as { definitionId: string }).definitionId;
+    const id = (made.results![0] as { definitionId: string }).definitionId;
     return { id, owner: { kind: 'component' as const, id } };
   }
 

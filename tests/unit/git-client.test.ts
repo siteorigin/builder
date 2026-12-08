@@ -98,7 +98,7 @@ describe('the Git worker client', () => {
     const { spawn, spawned } = fakeWorkers(() => undefined);
     const repo = createGitClient(spawn, { maxQueued: 2, maxQueuedBytes: 100, timeoutMs: 60_000 }).repository(ROOT);
     const pending = [repo.init(), repo.writeBlob({ bytes: new Uint8Array(60) }), repo.writeBlob({ bytes: new Uint8Array(30) })];
-    pending.forEach((p) => p.catch(() => undefined));
+    pending.forEach((p) => void p.catch(() => undefined));
     // One in the worker and two waiting: a third waiting is too many, and 60 + 30 + 20 bytes too much.
     await expect(repo.writeBlob({ bytes: new Uint8Array(20) })).rejects.toMatchObject({ code: 'busy' });
     await tick(5);

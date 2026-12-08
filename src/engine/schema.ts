@@ -669,6 +669,10 @@ export function bindingSlots(n: GraphNode): BindingSlot[] {
       for (const k of Object.keys(n.variants ?? {}))
         out.push({ field: 'variant', prop: k, value: n.variants![k], set: (v) => (n.variants![k] = v as string) });
       break;
+    case 'divider':
+    case 'slot':
+      // Bound by `when` and `unless` alone.
+      break;
   }
   return out;
 }

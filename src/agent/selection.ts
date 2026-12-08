@@ -51,8 +51,7 @@ import {
   STYLE_PROPS,
   isStateStyleProp,
   placementStyleControls,
-  stateStyleError,
-  styleOptionWords
+  stateStyleError
 } from '@shared/styles';
 import {
   HOVER_PRESETS,

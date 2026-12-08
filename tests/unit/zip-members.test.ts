@@ -1152,7 +1152,7 @@ describe('members encrypted with WinZip AES, opened with the archive’s passwor
       return out;
     };
     // The last byte of its code, and a byte of what it encrypts: both whole, neither what was protected.
-    for (const damage of [flip((b) => b.length - 1), flip((b) => 16 + 2 + 5)]) {
+    for (const damage of [flip((b) => b.length - 1), flip(() => 16 + 2 + 5)]) {
       const archive = await readZipArchive(source(aesZip(FILES, PASSWORD, { damage })), { password: PASSWORD });
       try {
         for (const path of ['dup-installer/archive.txt', 'wp-content/uploads/noise.bin'])

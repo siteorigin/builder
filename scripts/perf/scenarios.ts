@@ -5666,7 +5666,7 @@ export const aiMemory: Scenario = {
   deadlineMs: 15 * 60_000,
   description: `The memory of every process of the app with the fixture open and the scripted model connected, before an AI request in Edit mode on the home page that makes one apply_operations call of ${BATCH_OPERATIONS} operations, at its peak while it runs, after it, and after ${AI_MEMORY_RUNS} such requests in a row.`,
   async run(ctx) {
-    const { win, fixture } = ctx;
+    const { win } = ctx;
     const probe = ctx.memory;
     if (!probe) throw new Error('the aiMemory scenario was run without a memory probe');
     // Opened as `open` opens it, after the files have settled; not timed and not read.

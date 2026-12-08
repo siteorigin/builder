@@ -49,8 +49,7 @@ describe('Content mode’s check', () => {
   const cta = placed(state, 'foundation.cta.banner');
   const features = firstList(state, 'foundation.features.grid', 'items');
   const refused = (ops: EditOperation[]) => contentModeRefusal(state, ops);
-  // A page besides Home, and the shared header's own placement, whose notice bar shows only while it has words.
-  const draftId = Object.values(state.pages).find((p) => p.id !== home)!.id;
+  // The shared header's own placement, whose notice bar shows only while it has words.
   const header = state.site.shell.header;
   const headerPlaced = { owner: { kind: 'shell' as const, id: 'header' }, nodeId: header.rootIds[0] };
   const headerNode = header.nodes[headerPlaced.nodeId] as InstanceNode;

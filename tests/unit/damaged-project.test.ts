@@ -18,7 +18,7 @@ vi.mock('electron', () => ({
 vi.stubGlobal('window', { builder: { platform: 'test' } });
 
 const { Controller } = await import('../../src/main/controller');
-const { addRecent, loadSettings, removeRecent } = await import('../../src/main/settings');
+const { addRecent, removeRecent } = await import('../../src/main/settings');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { readProject } = await import('../../src/main/project/documents');
 const { createStarterState } = await import('@catalogue/starters');

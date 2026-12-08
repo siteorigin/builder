@@ -7,7 +7,7 @@
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import type { PackageWarning, ProjectPackage } from '@shared/api';
-import { declaredPackages, PACKAGE_SECTIONS, packageOf } from '../codecheck';
+import { PACKAGE_SECTIONS, packageOf } from '../codecheck';
 import { NETWORK_CODES } from './availability';
 import { NPM_STALLED } from './npm-run';
 import { npmModule } from './manager';

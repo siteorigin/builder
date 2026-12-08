@@ -4326,7 +4326,7 @@ const buildDetails = () =>
 
 /** Help > Copy Build Details, and About's Copy: the build details on the clipboard. */
 function copyBuildDetails() {
-  clipboard.writeText(buildDetails());
+  clipboard.writeText(buildDetails()).catch(reportMainError);
 }
 
 /** Help > About on Windows and Linux, which have no About panel: the app's name and build, to quote in a report. */
@@ -4775,122 +4775,126 @@ app.on('second-instance', (_event, argv, workingDirectory, additionalData) => {
   win.focus();
 });
 
-app.whenReady().then(async () => {
-  perf.mark('launch.appReady');
-  // Packaged builds carry the icon in the bundle; in development the dock would otherwise show Electron's.
-  if (!app.isPackaged && !headless && process.platform === 'darwin') app.dock?.setIcon(join(here, '../../build/icon.png'));
-  // Serve the packaged editor from an app-controlled secure origin.
-  protocol.handle('app', (req) => {
-    const url = new URL(req.url);
-    // The recovery screen, when the editor window shows it (window-health.ts).
-    if (url.host === RECOVERY_HOST) return recoveryResponse(url);
-    // Only the editor's own host is served; app://anything-else is not part of the app.
-    if (url.host !== 'editor') return new Response('Not found', { status: 404 });
-    const root = rendererRoot();
-    const file = normalize(join(root, decodeURIComponent(url.pathname)));
-    const rel = relative(root, file);
-    if (rel.startsWith('..') || isAbsolute(rel)) return new Response('Not found', { status: 404 });
-    // The policy comes as a header too, so the page's own meta tag is never the only thing enforcing it.
-    return net.fetch(pathToFileURL(file).toString()).then((res) => withEditorHeaders(res, file));
-  });
-  // Deny every permission request and check (camera, notifications, etc.) but the few the editor needs (its clipboard
-  // writes, and reaching the preview server on this computer), and every download.
-  // The microphone only while a dictation holds it (#4535).
-  hardenEditorSession(electronSession.defaultSession, isEditorUrl, () => dictationService?.capturing() ?? false);
-  // The website's icons are drawn in the media worker, from before any project opens.
-  // Named by this build on this system: icons it drew for a project are taken as they are when that project is opened
-  // again. The record of them is the app's own, in its profile.
-  setSiteIconRenderer(renderSiteIconsInWorker, {
-    id: `${app.getVersion()} ${BUILD.commit ?? 'unbundled'} ${BUILD.builtAt ?? ''} ${process.platform} ${release()}`,
-    records: join(app.getPath('userData'), 'site-icons')
-  });
-  // An opening takes the website's files as the last publication left them when the record it kept proves nothing
-  // they are made from changed (#4395). Named by this build, and kept only for one that is stamped and not served by
-  // the development server, whose rebuilds keep one stamp. Its digests are the app's own, in its profile.
-  setReopenRecords(
-    BUILD.commit && !DEV_URL
-      ? { id: `${app.getVersion()} ${BUILD.commit} ${BUILD.builtAt ?? ''}`, records: join(app.getPath('userData'), 'reopen-records') }
-      : null
-  );
-  // A website handed to a host has each of its files hashed and searched for the user's secrets on the task threads,
-  // never on this process (#4285).
-  setDeployFileRunner((run) => runThreadTask<typeof import('./thread-tasks/deploy-file').default>('deploy-file', run));
-  // An endpoint's or a params module's code is parsed on the task threads, never on this process (#4281).
-  setEndpointCheckRunner((run) => runThreadTask<typeof import('./thread-tasks/endpoint-check').default>('endpoint-check', run));
-  // A Git publication has each of its files named as Git names it, and searched for the user's secrets and for
-  // credentials, on the task threads too (#4288).
-  setPublicationFileRunner((run) => runThreadTask<typeof import('./thread-tasks/publication-file').default>('publication-file', run));
-  // A website's photos, videos and recordings, and its finished build, are cleaned of their private metadata on the
-  // task threads too, as they are exported or published (#4284).
-  setExportCleanRunner((run) => runThreadTask<typeof import('./thread-tasks/export-clean').default>('export-clean', run));
-  // What a new project's website tools need is worked out in a process of its own, never on this one (#961).
-  setToolsCheck((req, signal) => toolsChecker.check(req, signal));
-  // Every project's website tools are kept in one store in the app's data folder, each install shared by the projects
-  // with its lock (#3826). What no project has used for a while is removed once the app has settled, and daily after;
-  // never the entry of the project open now.
-  setToolsStore(join(app.getPath('userData'), STORE_FOLDER), () => (controller.session ? [controller.session.dir] : []));
-  const sweepTools = () => void sweepToolsStore().catch(() => undefined);
-  setTimeout(sweepTools, TOOLS_SWEEP_DELAY_MS).unref();
-  setInterval(sweepTools, TOOLS_SWEEP_EVERY_MS).unref();
-  // Saved versions go to Git while Git snapshots are on in Settings (#1153), asked at each save; a version already in
-  // Git is read through the same worker whatever the setting. Nothing starts the worker until one is.
-  useVersionsGit({ enabled: async () => (await loadSettings()).settings.gitSnapshots, repository: (root) => gitClient.repository(root) });
-  // Theme packs are verified once the first window is loading (createWindow): every request waits for them (handle()).
-  registerIpc();
-  const initialSettings = (await loadSettings()).settings;
-  developerModeOn = initialSettings.developerMode;
-  aiFeaturesOn = initialSettings.ai.enabled;
-  if (!aiFeaturesOn) controller.live.aiAvailable(null);
-  refreshAutoAlt();
-  askAiShortcut = initialSettings.shortcuts.askAi;
-  // The menus, the first dialogs and the editor's first paint all read in the saved language.
-  language = initialSettings.language;
-  await setNativeLocale(editorLocale());
-  told = { language, locale: nativeLocale() };
-  if (logging && app.isPackaged && developerModeOn) beginTrace();
-  // The About panel names this app and its version, not the Electron bundle a development build runs in, with the
-  // build beside it (macOS shows `version` in brackets after the version).
-  app.setAboutPanelOptions({ applicationName: app.name, applicationVersion: app.getVersion(), version: buildLabel(BUILD) });
-  startUpdates();
-  buildMenu();
-  // File → Open Recent follows the list wherever it changes: an opening, Pin, Remove, a rename (#4146).
-  onRecentsChanged(refreshRecentMenu);
-  // A folder on a slow disk, shown unavailable because its check outlasted the wait, is offered as soon as it answers,
-  // with nothing asked of any folder again.
-  onRecentFound((dir) => {
-    foundDuringRead.add(dir);
-    if (!menuRecents.some((r) => r.dir === dir && r.missing)) return;
-    menuRecents = menuRecents.map((r) => (r.dir === dir ? { ...r, missing: false } : r));
+app
+  .whenReady()
+  .then(async () => {
+    perf.mark('launch.appReady');
+    // Packaged builds carry the icon in the bundle; in development the dock would otherwise show Electron's.
+    if (!app.isPackaged && !headless && process.platform === 'darwin') app.dock?.setIcon(join(here, '../../build/icon.png'));
+    // Serve the packaged editor from an app-controlled secure origin.
+    protocol.handle('app', (req) => {
+      const url = new URL(req.url);
+      // The recovery screen, when the editor window shows it (window-health.ts).
+      if (url.host === RECOVERY_HOST) return recoveryResponse(url);
+      // Only the editor's own host is served; app://anything-else is not part of the app.
+      if (url.host !== 'editor') return new Response('Not found', { status: 404 });
+      const root = rendererRoot();
+      const file = normalize(join(root, decodeURIComponent(url.pathname)));
+      const rel = relative(root, file);
+      if (rel.startsWith('..') || isAbsolute(rel)) return new Response('Not found', { status: 404 });
+      // The policy comes as a header too, so the page's own meta tag is never the only thing enforcing it.
+      return net.fetch(pathToFileURL(file).toString()).then((res) => withEditorHeaders(res, file));
+    });
+    // Deny every permission request and check (camera, notifications, etc.) but the few the editor needs (its clipboard
+    // writes, and reaching the preview server on this computer), and every download.
+    // The microphone only while a dictation holds it (#4535).
+    hardenEditorSession(electronSession.defaultSession, isEditorUrl, () => dictationService?.capturing() ?? false);
+    // The website's icons are drawn in the media worker, from before any project opens.
+    // Named by this build on this system: icons it drew for a project are taken as they are when that project is opened
+    // again. The record of them is the app's own, in its profile.
+    setSiteIconRenderer(renderSiteIconsInWorker, {
+      id: `${app.getVersion()} ${BUILD.commit ?? 'unbundled'} ${BUILD.builtAt ?? ''} ${process.platform} ${release()}`,
+      records: join(app.getPath('userData'), 'site-icons')
+    });
+    // An opening takes the website's files as the last publication left them when the record it kept proves nothing
+    // they are made from changed (#4395). Named by this build, and kept only for one that is stamped and not served by
+    // the development server, whose rebuilds keep one stamp. Its digests are the app's own, in its profile.
+    setReopenRecords(
+      BUILD.commit && !DEV_URL
+        ? { id: `${app.getVersion()} ${BUILD.commit} ${BUILD.builtAt ?? ''}`, records: join(app.getPath('userData'), 'reopen-records') }
+        : null
+    );
+    // A website handed to a host has each of its files hashed and searched for the user's secrets on the task threads,
+    // never on this process (#4285).
+    setDeployFileRunner((run) => runThreadTask<typeof import('./thread-tasks/deploy-file').default>('deploy-file', run));
+    // An endpoint's or a params module's code is parsed on the task threads, never on this process (#4281).
+    setEndpointCheckRunner((run) => runThreadTask<typeof import('./thread-tasks/endpoint-check').default>('endpoint-check', run));
+    // A Git publication has each of its files named as Git names it, and searched for the user's secrets and for
+    // credentials, on the task threads too (#4288).
+    setPublicationFileRunner((run) => runThreadTask<typeof import('./thread-tasks/publication-file').default>('publication-file', run));
+    // A website's photos, videos and recordings, and its finished build, are cleaned of their private metadata on the
+    // task threads too, as they are exported or published (#4284).
+    setExportCleanRunner((run) => runThreadTask<typeof import('./thread-tasks/export-clean').default>('export-clean', run));
+    // What a new project's website tools need is worked out in a process of its own, never on this one (#961).
+    setToolsCheck((req, signal) => toolsChecker.check(req, signal));
+    // Every project's website tools are kept in one store in the app's data folder, each install shared by the projects
+    // with its lock (#3826). What no project has used for a while is removed once the app has settled, and daily after;
+    // never the entry of the project open now.
+    setToolsStore(join(app.getPath('userData'), STORE_FOLDER), () => (controller.session ? [controller.session.dir] : []));
+    const sweepTools = () => void sweepToolsStore().catch(() => undefined);
+    setTimeout(sweepTools, TOOLS_SWEEP_DELAY_MS).unref();
+    setInterval(sweepTools, TOOLS_SWEEP_EVERY_MS).unref();
+    // Saved versions go to Git while Git snapshots are on in Settings (#1153), asked at each save; a version already in
+    // Git is read through the same worker whatever the setting. Nothing starts the worker until one is.
+    useVersionsGit({ enabled: async () => (await loadSettings()).settings.gitSnapshots, repository: (root) => gitClient.repository(root) });
+    // Theme packs are verified once the first window is loading (createWindow): every request waits for them (handle()).
+    registerIpc();
+    const initialSettings = (await loadSettings()).settings;
+    developerModeOn = initialSettings.developerMode;
+    aiFeaturesOn = initialSettings.ai.enabled;
+    if (!aiFeaturesOn) controller.live.aiAvailable(null);
+    refreshAutoAlt();
+    askAiShortcut = initialSettings.shortcuts.askAi;
+    // The menus, the first dialogs and the editor's first paint all read in the saved language.
+    language = initialSettings.language;
+    await setNativeLocale(editorLocale());
+    told = { language, locale: nativeLocale() };
+    if (logging && app.isPackaged && developerModeOn) beginTrace();
+    // The About panel names this app and its version, not the Electron bundle a development build runs in, with the
+    // build beside it (macOS shows `version` in brackets after the version).
+    app.setAboutPanelOptions({ applicationName: app.name, applicationVersion: app.getVersion(), version: buildLabel(BUILD) });
+    startUpdates();
     buildMenu();
-  });
-  refreshRecentMenu();
-  markStarted();
-  startedUp = true;
-  // siteorigin:// links (#4578): this app registered for them, and the one it was started with (Windows and Linux
-  // start the app with the link; macOS sends it as open-url, and the app started with one by hand takes it too).
-  registerLinkScheme();
-  const coldLink = linkInArgs(process.argv);
-  if (coldLink) receiveLink(coldLink);
-  // Started naming a folder (#4563): opened once the window's screen is ready, as one dropped on it is.
-  else if (launchFolder) receiveFolder(launchFolder);
-  // Saved credentials a change of their encryption left plain when the app last stopped.
-  resumeCredentialProtection(app.getPath('userData')).catch((e: unknown) =>
-    console.warn('Some saved credentials are still to be encrypted:', errorText(e))
-  );
-  // Pictures a sync was fetching when the app last stopped, never checked or imported (sources/spool.ts).
-  void sweepSpools(sourceSpoolRoot());
-  // A contributor's pictures that were arriving when the app last stopped, never staged (editorial/intake.ts).
-  void sweepSpools(join(app.getPath('userData'), EDITORIAL_SPOOL));
-  // Registered once, not per window: macOS brings up a new window after the last one closes.
-  // With Appearance on System, the window's backing color follows this computer's setting (the editor follows it itself).
-  nativeTheme.on('updated', () => applyWindowAppearance());
-  // Registered before the first window loads: a first load that fails must not leave macOS without a way to open one.
-  // Only the editor counts: the hidden windows of the AI's checks are never one to show.
-  app.on('activate', () => {
-    if (!win || win.isDestroyed()) void createWindow();
-  });
-  await createWindow();
-});
+    // File → Open Recent follows the list wherever it changes: an opening, Pin, Remove, a rename (#4146).
+    onRecentsChanged(refreshRecentMenu);
+    // A folder on a slow disk, shown unavailable because its check outlasted the wait, is offered as soon as it answers,
+    // with nothing asked of any folder again.
+    onRecentFound((dir) => {
+      foundDuringRead.add(dir);
+      if (!menuRecents.some((r) => r.dir === dir && r.missing)) return;
+      menuRecents = menuRecents.map((r) => (r.dir === dir ? { ...r, missing: false } : r));
+      buildMenu();
+    });
+    refreshRecentMenu();
+    markStarted();
+    startedUp = true;
+    // siteorigin:// links (#4578): this app registered for them, and the one it was started with (Windows and Linux
+    // start the app with the link; macOS sends it as open-url, and the app started with one by hand takes it too).
+    registerLinkScheme();
+    const coldLink = linkInArgs(process.argv);
+    if (coldLink) receiveLink(coldLink);
+    // Started naming a folder (#4563): opened once the window's screen is ready, as one dropped on it is.
+    else if (launchFolder) receiveFolder(launchFolder);
+    // Saved credentials a change of their encryption left plain when the app last stopped.
+    resumeCredentialProtection(app.getPath('userData')).catch((e: unknown) =>
+      console.warn('Some saved credentials are still to be encrypted:', errorText(e))
+    );
+    // Pictures a sync was fetching when the app last stopped, never checked or imported (sources/spool.ts).
+    void sweepSpools(sourceSpoolRoot());
+    // A contributor's pictures that were arriving when the app last stopped, never staged (editorial/intake.ts).
+    void sweepSpools(join(app.getPath('userData'), EDITORIAL_SPOOL));
+    // Registered once, not per window: macOS brings up a new window after the last one closes.
+    // With Appearance on System, the window's backing color follows this computer's setting (the editor follows it itself).
+    nativeTheme.on('updated', () => applyWindowAppearance());
+    // Registered before the first window loads: a first load that fails must not leave macOS without a way to open one.
+    // Only the editor counts: the hidden windows of the AI's checks are never one to show.
+    app.on('activate', () => {
+      if (!win || win.isDestroyed()) void createWindow();
+    });
+    await createWindow();
+    // A step of startup that fails says so as an uncaught error would: before startup is done, that the app could not start.
+  })
+  .catch(reportMainError);
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

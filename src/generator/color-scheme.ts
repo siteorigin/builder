@@ -111,7 +111,7 @@ export function followThemeChoice() {
  * The visitor's Light/Dark switch, in the site's shared header. The palettes are tokens.css: the dark one applies
  * while the device asks for dark, unless <html data-so-theme="light">, and whenever <html data-so-theme="dark">. The
  * switch sets that attribute and remembers it; a line in the head of every page applies the remembered choice before
- * the page is drawn${instrument ? '' : ', and \`followThemeChoice()\` keeps every open page on it'}.
+ * the page is drawn${instrument ? '' : ', and `followThemeChoice()` keeps every open page on it'}.
  */
 const KEY = ${JSON.stringify(key)};
 const ICONS =

@@ -33,7 +33,10 @@ export async function checkPhoto(file: File, held: readonly DraftAttachment[]): 
   const total = held.reduce((n, a) => n + a.bytes, 0) + file.size;
   if (total > MAX_ATTACHMENT_TOTAL_BYTES)
     return { ok: false, problem: `The photos would come to more than ${MAX_ATTACHMENT_TOTAL_BYTES / MB} MB together.` };
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  // A file moved, deleted or locked since it was chosen can no longer be read: said like any other problem with it.
+  const read = await file.arrayBuffer().catch(() => null);
+  if (!read) return { ok: false, problem: `${label} could not be read. Choose it again.` };
+  const bytes = new Uint8Array(read);
   const type = sniffImageType(bytes);
   if (!type) return { ok: false, problem: `${label} is not a JPEG, PNG or WebP picture.` };
   const header = pictureHeader(bytes, type);

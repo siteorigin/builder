@@ -102,7 +102,7 @@ export function joinDictated(before: string, words: string, after = '', keepCase
   const lead = before.trimEnd();
   const startsSentence = lead === '' || /[.!?…]$/u.test(lead) || /\n\s*$/u.test(before);
   if (startsSentence && !keepCase) out = out.charAt(0).toLocaleUpperCase() + out.slice(1);
-  if (before !== '' && !out.startsWith('\n') && !/(?:[\s(\[{"“‘]|(?:^|[\s(\[{])')$/u.test(before)) out = ` ${out}`;
+  if (before !== '' && !out.startsWith('\n') && !/(?:[\s([{"“‘]|(?:^|[\s([{])')$/u.test(before)) out = ` ${out}`;
   if (after !== '' && !out.endsWith('\n') && !/^[\s.,!?;:…)]/u.test(after)) out = `${out} `;
   return out;
 }

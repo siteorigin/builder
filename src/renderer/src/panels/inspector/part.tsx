@@ -254,7 +254,6 @@ export function PartInspector({
     });
   };
   const reachId = useId();
-  const hasContent = !nested && bindings.length > 0;
   // A repeated link whose visible text and destination are two fields of the selected item (a contact method).
   const textField = node.kind === 'link' && isBinding(node.label) && '$item' in node.label ? node.label.$item : undefined;
   const linkField = node.kind === 'link' && isBinding(node.link) && '$item' in node.link ? node.link.$item : undefined;
@@ -608,7 +607,7 @@ export function PartInspector({
               text={pairedItem[linkPair.text]}
               link={pairedItem[linkPair.link]}
               onRepair={(link, label, revision) =>
-                applyListOp(
+                void applyListOp(
                   instOwner,
                   instNodeId,
                   listProp!,

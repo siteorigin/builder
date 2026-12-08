@@ -81,8 +81,6 @@ async function committed() {
   expect(dom).not.toBeNull();
   return blocksFromDom(dom!, pages).blocks;
 }
-const items = (...words: string[]) => words.map((text) => [{ text }]);
-
 describe.skipIf(!browserInstalled)('the formatting toolbar while rich text is edited', () => {
   beforeAll(async () => {
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });

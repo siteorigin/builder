@@ -362,10 +362,10 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
     const at = path.toLowerCase();
     if (at === key) return { ok: false, kind: 'self' };
     // The site's feed is a file no old address can be (it is reserved), so the way ends there, once there is one.
-    if (path === RSS_HREF)
-      return (feed ??= siteFeedGap(state) === null)
-        ? { ok: true, ...own, to: RSS_HREF, title: 'RSS feed' }
-        : { ok: false, kind: 'pending', to };
+    if (path === RSS_HREF) {
+      feed ??= siteFeedGap(state) === null;
+      return feed ? { ok: true, ...own, to: RSS_HREF, title: 'RSS feed' } : { ok: false, kind: 'pending', to };
+    }
     const place = placeAt(at);
     if (place) return { ok: true, ...own, ...place };
     if (rules.has(at)) return { next: at };

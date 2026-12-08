@@ -177,7 +177,7 @@ export function resolveSpecifier(from: string, spec: string, how: 'import' | 're
   if (spec.startsWith('#')) return null;
   const parts = spec.split('/');
   const name = spec.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
-  const subpath = `.${spec.slice(name.length)}` || '.';
+  const subpath = `.${spec.slice(name.length)}`;
   for (let dir = dirname(from); ; dir = dirname(dir)) {
     const root = join(dir, 'node_modules', name);
     const pkgFile = join(root, 'package.json');

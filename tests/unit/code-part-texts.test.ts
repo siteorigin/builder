@@ -542,7 +542,7 @@ describe('a selected part of a code component', () => {
     const a = part('actions');
     const tools = selectionTools(state, { owner, nodeId, partId: 'actions', texts: a.part!.texts });
     const props = (
-      tools?.find((t) => t.name === 'update_selected_props')?.parameters as {
+      tools!.find((t) => t.name === 'update_selected_props')!.parameters as {
         properties: { props: { properties: Record<string, unknown> } };
       }
     ).properties.props.properties;

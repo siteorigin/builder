@@ -30,7 +30,6 @@ import {
 } from '@shared/endpoint-env';
 import type {
   EndpointMediaType,
-  EndpointSyntax,
   EndpointTestCheck,
   EndpointTestRequest,
   EndpointTestResult,

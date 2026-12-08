@@ -148,17 +148,18 @@ export function pictureDialog(
       accept: 'image/jpeg,image/png,image/webp',
       class: 'visually-hidden',
       on: {
-        change: async () => {
-          const chosen = file.files?.[0];
-          file.value = '';
-          if (!chosen) return;
-          const added = await attach(chosen);
-          if ('attachmentId' in added) close(added.attachmentId);
-          else {
-            error.textContent = added.problem;
-            error.hidden = false;
-          }
-        }
+        change: () =>
+          void (async () => {
+            const chosen = file.files?.[0];
+            file.value = '';
+            if (!chosen) return;
+            const added = await attach(chosen);
+            if ('attachmentId' in added) close(added.attachmentId);
+            else {
+              error.textContent = added.problem;
+              error.hidden = false;
+            }
+          })()
       }
     }) as HTMLInputElement;
     const grid = h(

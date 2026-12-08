@@ -100,11 +100,6 @@ const selectHeading = async () => {
   await win.getByRole('toolbar', { name: 'Split hero actions', exact: true }).waitFor({ timeout: 8000 });
   await pause(600);
 };
-const hoverText = (text) => async () => {
-  const b = await frame.getByText(text, { exact: true }).first().boundingBox();
-  await win.mouse.move(b.x + b.width / 2 + 4, b.y + b.height / 2 + 2, { steps: 5 });
-  await pause(250);
-};
 const setWidth = async (name) => {
   await win.locator(`[aria-label="${name}"]`).click();
   await pause(900);

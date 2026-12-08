@@ -1019,6 +1019,9 @@ function checkPageOne(
       const write = remapAsSetProp(state, op, grants);
       return write ? checkPageOne(state, write, authority, grants) : `${op.type} changes more than ${label}.`;
     }
+    default:
+      // Every other operation is judged by its reach, below.
+      break;
   }
   switch (OP_REACH[op.type] ?? 'wider') {
     case 'node':

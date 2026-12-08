@@ -36,30 +36,34 @@ function collect() {
   }
 }
 
-port.on('message', async ({ data: m }) => {
-  try {
-    if ('checks' in m) {
-      let runCodecheckTask: (typeof import('./codecheck-task'))['runCodecheckTask'];
+port.on(
+  'message',
+  ({ data: m }) =>
+    void (async () => {
       try {
-        ({ runCodecheckTask } = await (checks ??= import('./codecheck-task')));
+        if ('checks' in m) {
+          let runCodecheckTask: (typeof import('./codecheck-task'))['runCodecheckTask'];
+          try {
+            ({ runCodecheckTask } = await (checks ??= import('./codecheck-task')));
+          } catch (e) {
+            // A module that failed to load stays failed in this process, so it ends once it has said so: the next batch of
+            // checks gets a fresh worker, and this one's go to the main process.
+            port.postMessage({ id: m.id, ok: false, error: e instanceof Error ? e.message : String(e) });
+            setImmediate(() => process.exit(1));
+            return;
+          }
+          const answers = [];
+          for (const task of m.checks) answers.push(await runCodecheckTask(task));
+          port.postMessage({ id: m.id, ok: true, answers });
+        } else {
+          const { compile } = svelteCompiler();
+          let runs = 0;
+          const outcomes = m.files.map(([path, source]) => compileFile(compile, path, source, () => runs++));
+          port.postMessage({ id: m.id, ok: true, outcomes, runs });
+        }
       } catch (e) {
-        // A module that failed to load stays failed in this process, so it ends once it has said so: the next batch of
-        // checks gets a fresh worker, and this one's go to the main process.
         port.postMessage({ id: m.id, ok: false, error: e instanceof Error ? e.message : String(e) });
-        setImmediate(() => process.exit(1));
-        return;
       }
-      const answers = [];
-      for (const task of m.checks) answers.push(await runCodecheckTask(task));
-      port.postMessage({ id: m.id, ok: true, answers });
-    } else {
-      const { compile } = svelteCompiler();
-      let runs = 0;
-      const outcomes = m.files.map(([path, source]) => compileFile(compile, path, source, () => runs++));
-      port.postMessage({ id: m.id, ok: true, outcomes, runs });
-    }
-  } catch (e) {
-    port.postMessage({ id: m.id, ok: false, error: e instanceof Error ? e.message : String(e) });
-  }
-  setImmediate(collect);
-});
+      setImmediate(collect);
+    })()
+);

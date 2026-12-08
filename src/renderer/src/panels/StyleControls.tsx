@@ -92,7 +92,7 @@ import { OriginControl } from './OriginControl';
 import { TransitionControl } from './TransitionControl';
 import { GridAreaControl, GridAreasControl, describeGridAreas } from './GridAreasControl';
 import { GridTracksControl } from './GridTracksControl';
-import { framedKey, framedRatio, getState, queryKey, selectedRatio, setState, setViewport, useOverlay, useStore } from '../store';
+import { framedKey, framedRatio, getState, queryKey, selectedRatio, setState, useOverlay, useStore } from '../store';
 import { usePanelHidden } from '../lib/hideable';
 import { carriedStyleToken } from '../lib/component-contract';
 import {
@@ -218,7 +218,6 @@ const has = (s: ResponsiveStyles | undefined, scope: StyleScope, state?: StyleSt
 /** The rules of a set of styles in one state (or, with none, its resting rules): what the controls show. */
 const rulesIn = (s: ResponsiveStyles | undefined, state?: StyleState | null) =>
   Object.entries(s ?? {}).flatMap(([k, v]) => (parseStyleScopeKey(k)?.state === (state ?? undefined) ? [v] : []));
-const restingRules = (s: ResponsiveStyles | undefined) => rulesIn(s);
 const listJoin = (items: string[]) =>
   items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 

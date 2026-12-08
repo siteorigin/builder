@@ -301,7 +301,7 @@ export async function captureRegion(drag: ScreenshotRect, hide: () => void, show
     // Closed without giving the keyboard back: what opened over it has it now.
     if (covered && current()) (setState({ regionCapture: null }), (returnFocus = null));
   }
-  if (!current() || !taking) return false;
+  if (!current() || taking === null) return false;
   setState({ regionCapture: null });
   returnFocus = null;
   if (r) return attach(asked, r, true);

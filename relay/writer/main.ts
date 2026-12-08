@@ -148,32 +148,33 @@ async function openHeld(): Promise<void> {
               type: 'button',
               class: 'button danger',
               on: {
-                click: async () => {
-                  const at = navigation;
-                  const confirmed = await confirmDialog(
-                    several ? `Remove these ${stalled.length} links from this browser?` : 'Remove this link from this browser?',
-                    several
-                      ? 'They may already be bound to this browser, so they may not open anywhere else: ask the site owner for new ones to write.'
-                      : 'The link may already be bound to this browser, so it may not open anywhere else: ask the site owner for a new one to write.',
-                    'Remove',
-                    true
-                  );
-                  if (!confirmed || !current(at)) return;
-                  for (const pending of stalled) await forgetClaim(pending);
-                  if (!current(at)) return;
-                  // A link another tab finished opening while the question was up is not removed from here: it may
-                  // already hold what was written there, which only its own removal says it deletes.
-                  const opened = (await Promise.all(stalled.map((p) => claimState(p.lookupId)))).some((state) => state.grant);
-                  if (!current(at)) return;
-                  if (!opened) return void openHeld();
-                  show(
-                    card(
-                      'The link opened in another tab',
-                      'It was not removed, since it may already hold writing from that tab. Open it to see what it holds, and remove it there if you still want to.',
-                      h('button', { type: 'button', class: 'button primary', on: { click: () => void openHeld() } }, 'Open it')
-                    )
-                  );
-                }
+                click: () =>
+                  void (async () => {
+                    const at = navigation;
+                    const confirmed = await confirmDialog(
+                      several ? `Remove these ${stalled.length} links from this browser?` : 'Remove this link from this browser?',
+                      several
+                        ? 'They may already be bound to this browser, so they may not open anywhere else: ask the site owner for new ones to write.'
+                        : 'The link may already be bound to this browser, so it may not open anywhere else: ask the site owner for a new one to write.',
+                      'Remove',
+                      true
+                    );
+                    if (!confirmed || !current(at)) return;
+                    for (const pending of stalled) await forgetClaim(pending);
+                    if (!current(at)) return;
+                    // A link another tab finished opening while the question was up is not removed from here: it may
+                    // already hold what was written there, which only its own removal says it deletes.
+                    const opened = (await Promise.all(stalled.map((p) => claimState(p.lookupId)))).some((state) => state.grant);
+                    if (!current(at)) return;
+                    if (!opened) return void openHeld();
+                    show(
+                      card(
+                        'The link opened in another tab',
+                        'It was not removed, since it may already hold writing from that tab. Open it to see what it holds, and remove it there if you still want to.',
+                        h('button', { type: 'button', class: 'button primary', on: { click: () => void openHeld() } }, 'Open it')
+                      )
+                    );
+                  })()
               }
             },
             'Remove from this browser'

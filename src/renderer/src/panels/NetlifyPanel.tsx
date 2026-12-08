@@ -285,7 +285,7 @@ export function NetlifyPanel({
       }
       if (problem.code === 'not-connected') {
         setSaid(false);
-        refresh();
+        void refresh();
       }
       setListProblem(problem);
     },
@@ -407,7 +407,7 @@ export function NetlifyPanel({
     wantFocus.current = 'site';
     // Already connected, with this account shown still (a token replaced), so nothing else reads the sites again.
     if (connected && (!r.connectionId || r.connectionId === connectionId)) void loadRef.current();
-    refresh();
+    void refresh();
   }
 
   /** Signed in through the browser: kept by the main process, so shown here as a token Netlify accepted is. */

@@ -157,7 +157,7 @@ export async function localEnvOverride(dir: string, name: string): Promise<strin
 export async function publicEnvAlias(dir: string, name: string): Promise<string | null> {
   const usedBy = new Map<string, Set<string>>();
   const uses = (key: string, value: string) => {
-    const refs = [...value.matchAll(/\$\{?([^${}+\-]*)/g)]
+    const refs = [...value.matchAll(/\$\{?([^${}+-]*)/g)]
       .flatMap(([, ref]) => [ref, ref.replace(/:$/, '')])
       .concat(value.match(/[A-Za-z_]\w*/g) ?? []);
     for (const n of refs) usedBy.set(n, (usedBy.get(n) ?? new Set()).add(key));

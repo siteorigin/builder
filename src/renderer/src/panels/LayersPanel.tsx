@@ -25,7 +25,6 @@ import {
   FileInput,
   FileText,
   Group as GroupGlyph,
-  Monitor,
   PanelBottom,
   PanelRight,
   PanelTop,
@@ -34,11 +33,9 @@ import {
   Plus,
   Repeat,
   Search,
-  Smartphone,
   Sparkles,
   Split,
   SquareDashed,
-  Tablet,
   Trash2,
   Unlink,
   X,
@@ -51,7 +48,7 @@ import { scopeForWidth } from '@shared/styles';
 import { canvasCommandKey } from '@shared/shortcuts';
 import { resolveEntrance } from '@engine/entrance';
 import { nodeOwnStyles, ownStylesWords } from '@engine/own-styles';
-import { childLists, codeTakesOverrides, displayName, findParent, subtreeIds } from '@engine/tree';
+import { childLists, displayName, findParent, subtreeIds } from '@engine/tree';
 import {
   aiActivity,
   api,
@@ -115,29 +112,24 @@ import {
   clip,
   contentText,
   slotHiddenBy,
-  everySizeEdits,
   eyeAction,
   eyeFace,
   hiddenAncestor,
-  hideHereEdits,
   holdsSelection,
   isSelectedRow,
   layerLabel,
   rowVisibility,
   selectionKeysOf,
-  showHereEdits,
   sizesText,
   type HiddenBy,
-  type RowVisibility,
-  type Size,
-  type VisibilityEdit
+  type RowVisibility
 } from '@shared/layers';
 import { besideOf, cannotGroup, extendTo, inGroup, layerRef, NOT_SIBLINGS, toggle, type Group } from '../lib/layer-set';
 import { createComponentTarget, refExists, resolveRef, treeFor } from '@shared/model';
 import { repeatAsListTarget } from '../lib/repeat-as-list';
 import { turnIntoSlotItem, turnIntoSlotTarget } from '../lib/turn-into-slot';
 import { placeWords } from '../lib/edit-label';
-import { applyVisibility, hideable, sizeIcon, visibilityCommands } from '../lib/visibility-menu';
+import { applyVisibility, hideable, visibilityCommands } from '../lib/visibility-menu';
 import { describeConditions } from '../lib/conditions';
 import { OutlinePanel } from './OutlinePanel';
 import { templateOwner } from '@shared/template-view';
@@ -1501,7 +1493,7 @@ export function LayersPanel() {
                 label: `Edit ${count} with AI…`,
                 icon: <Sparkles />,
                 shortcut: askAiHint(),
-                onSelect: asPlanned(plan, async (p) => void (p?.selection && askAiAbout(p.selection, true)))
+                onSelect: () => void asPlanned(plan, async (p) => void (p?.selection && askAiAbout(p.selection, true)))()
               }
             ],
         [
@@ -1550,10 +1542,10 @@ export function LayersPanel() {
           ...copyPasteItems({
             cut:
               !fixed && g.owner.kind === 'page' && cutOffered(getState()) && !cutRefusal(plan)
-                ? asPlanned(plan, async (p) => void cutSelection(p))
+                ? () => void asPlanned(plan, async (p) => void cutSelection(p))()
                 : null,
             copy: g.owner.kind === 'page' ? () => copySelection(plan) && announce(`Copied ${count}`) : null,
-            paste: g.owner.kind === 'shell' ? null : asPlanned(plan, async () => pasteFromMenu(true))
+            paste: g.owner.kind === 'shell' ? null : () => void asPlanned(plan, async () => pasteFromMenu(true))()
           }),
           // The copied style onto all of them, reviewed together (#2306): for the layers the menu was opened on.
           ...groupStyleItems(

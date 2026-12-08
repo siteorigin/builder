@@ -293,12 +293,7 @@ export function declaredVariables(css: string): Array<[name: string, value: stri
   return out;
 }
 
-/** The end of the call that opens at `open` (its `(`), or -1 when it never closes. Brackets in a string don't count. */
-function closing(text: string, open: number): number {
-  return closingIn(masked(text), open);
-}
-
-/** closing(), in text already masked. */
+/** The end of the call that opens at `open` (its `(`) in text already masked, or -1 when it never closes. */
 function closingIn(plain: string, open: number): number {
   let depth = 0;
   for (let i = open; i < plain.length; i++) {

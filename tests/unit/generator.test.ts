@@ -188,6 +188,7 @@ describe('the starters’ copyright year (#828)', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       vi.setSystemTime(new Date(year, 6, 1));
+      // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
       return new Function(`return (${expr});`)() as string;
     } finally {
       vi.useRealTimers();
@@ -1053,7 +1054,7 @@ describe('SEO and performance', () => {
   });
 
   it("settles variant options the way the stylesheet does: a range value beats a later option's base value", () => {
-    const { s, section, grid } = manualGrid(fresh());
+    const { s, grid } = manualGrid(fresh());
     ungrid(s, grid);
     const def = defOf(s, 'project.section');
     const inner = def.parts.container.nodeId;
@@ -2006,6 +2007,7 @@ describe('old addresses kept working (#37)', () => {
     expect(() => compile(file, { generate: 'server', filename: 'src/routes/about/+page.svelte' })).not.toThrow();
     expect(() => compile(file, { generate: 'client', filename: 'src/routes/about/+page.svelte' })).not.toThrow();
     // The inline script the page writes, for a destination as the browser would get it.
+    // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
     const go = new Function('to', `return ${file.match(/\tconst go = (.*);\n/)![1]};`);
     expect(go('/studio/')).toBe(
       '<script>var u = "/studio/" + location.search + location.hash; document.currentScript.previousElementSibling.href = u; location.replace(u);</script>'
@@ -2030,11 +2032,13 @@ describe('old addresses kept working (#37)', () => {
     expect(body).toMatch(/<p><a bind:this=\{link\} href=\{to\}>\{"[^"]+"\}<\/a>\{@html go\}<\/p>/);
     // Run the inline script as the browser would at /guide/station/about/?book=44#main: the link already goes to the
     // new address with the query and section when the page leaves for it.
+    // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
     const html = new Function('to', `return ${file.match(/\tconst go = (.*);\n/)![1]};`)('/guide/station/');
     const code = html.replace(/^<script>/, '').replace(/<\/script>$/, '');
     const link = { href: '/guide/station/' };
     const seen: string[] = [];
     const location = { search: '?book=44', hash: '#main', replace: (u: string) => seen.push(`${u} link=${link.href}`) };
+    // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
     new Function('document', 'location', code)({ currentScript: { previousElementSibling: link } }, location);
     expect(seen).toEqual(['/guide/station/?book=44#main link=/guide/station/?book=44#main']);
   });

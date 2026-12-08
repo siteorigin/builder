@@ -2,17 +2,14 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Eye, EyeOff, Link2, Link2Off, X } from 'lucide-react';
 import type { StyleValue, TransformLayer, TransformValue } from '@shared/types';
 import {
-  AXIS_UNITS,
   MAX_TRANSFORM_LAYERS,
   TRANSFORM_KINDS,
   TRANSFORM_NAMES,
   axesOf,
   axisGrammar,
   canonicalTransform,
-  isOperand,
   isTransformValue,
   isZero,
-  parseLiteral,
   startingTransformLayer,
   transformError,
   transformLayerError,

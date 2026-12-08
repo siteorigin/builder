@@ -104,6 +104,7 @@
     "miniflare": "5.20261201.0-beta",
     "npm": "12.2.3",
     "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
     "playwright": "1.65.2",
     "postcss": "8.5.33",
     "prettier": "3.10.2",

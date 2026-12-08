@@ -580,7 +580,7 @@ export function CloudflarePanel({
     // Only the account the target publishes with: another account's token clears no refusal of it.
     if (!r.connectionId) setRefused(false);
     else for (const m of HOSTING_PUBLISH_MODES) if (bindings[m]?.connectionId === r.connectionId) setRefused(false, m);
-    refresh();
+    void refresh();
   };
 
   /** That connection shown here, the one the panel works with now: whether its projects are for the caller to read. */

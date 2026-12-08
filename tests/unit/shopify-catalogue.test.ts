@@ -14,7 +14,7 @@ import {
 } from '@shared/shopify/variants';
 import { MAX_FILTERS, MAX_SHOWN, priceFilter, readFilter, readView, writeView, type BrowseView } from '@shared/shopify/browse';
 import { readDescription, safeHref, type DescriptionNode } from '@shared/shopify/description';
-import type { Product, ProductOption, ProductVariant } from '@shared/shopify/operations';
+import type { Product, ProductOption } from '@shared/shopify/operations';
 import multiVariant from './fixtures/shopify/product.multi-variant.json';
 import collectionFixture from './fixtures/shopify/collection.json';
 

@@ -36,7 +36,6 @@ const HELPER = `${RUNTIME_DIR}/${SEARCH_HELPER_FILE}`;
 const INDEX = `${RUNTIME_DIR}/${SEARCH_INDEX_FILE}`;
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const apply = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
-const pageAt = (s: ProjectState, route: string) => Object.values(s.pages).find((p) => p.route === route)!;
 const home = (s: ProjectState) => ({ kind: 'page' as const, id: s.site.homePageId });
 
 /** A site with Site search on its home page. */

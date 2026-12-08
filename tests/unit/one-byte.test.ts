@@ -26,6 +26,7 @@ function check(bundle: Parameters<oneByte.OneByteScriptsPlugin['generateBundle']
 /** What a module's exports are, run as a script (`export const` read back as an object). */
 function exportsOf(code: string): Record<string, unknown> {
   const body = code.replace(/export const (\w+) =/g, 'out.$1 =');
+  // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
   return new Function('tag', `const out = {}; ${body}; return out;`)((strings: TemplateStringsArray) => strings.raw.join('|')) as Record<
     string,
     unknown

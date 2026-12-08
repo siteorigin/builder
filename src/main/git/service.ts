@@ -53,20 +53,24 @@ export function createGitService(send: (reply: GitReply) => void, opts: ServiceO
     }
     const entry = { timer: null as ReturnType<typeof setTimeout> | null, again: false };
     compacting.set(root, entry);
-    entry.timer = setTimeout(async () => {
-      entry.timer = null;
-      try {
-        for (let pass = 0; pass < 1000; pass++) {
-          const r = await repo(root).compact();
-          if (!r.more) break;
-          await new Promise<void>((resolve) => setImmediate(resolve));
-        }
-      } catch {
-        // Nothing to compact, or the repository could not be read: the save that moved the branch has its answer.
-      }
-      compacting.delete(root);
-      if (entry.again) scheduleCompaction(root);
-    }, compactAfter);
+    entry.timer = setTimeout(
+      () =>
+        void (async () => {
+          entry.timer = null;
+          try {
+            for (let pass = 0; pass < 1000; pass++) {
+              const r = await repo(root).compact();
+              if (!r.more) break;
+              await new Promise<void>((resolve) => setImmediate(resolve));
+            }
+          } catch {
+            // Nothing to compact, or the repository could not be read: the save that moved the branch has its answer.
+          }
+          compacting.delete(root);
+          if (entry.again) scheduleCompaction(root);
+        })(),
+      compactAfter
+    );
     // A worker with nothing else to do is not kept running for this.
     entry.timer.unref?.();
   };

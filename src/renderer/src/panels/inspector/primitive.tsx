@@ -162,7 +162,7 @@ export function PrimitiveInspector({
             label: plan?.several ? `Duplicate ${groupCount(plan.group)}` : 'Duplicate',
             icon: <Copy />,
             shortcut: '⌘D',
-            onSelect: asPlanned(plan, duplicateLayers)
+            onSelect: () => void asPlanned(plan, duplicateLayers)()
           },
           // A group a lock holds (#2404) is not deleted together, so that is not offered.
           ...(plan?.several && heldByLock(state, null, plan.group)

@@ -127,6 +127,7 @@ describe('dates with a time of day (#4228)', () => {
 describe('dates in the exported site', () => {
   it('states a date only when it is one: a bound value that is not a calendar day leaves the words plain', () => {
     const body = /export function isDate\(value\) \{([\s\S]*?)\n\}/.exec(UTIL_JS)![1];
+    // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
     const isDate = new Function('value', body) as (v: unknown) => boolean;
     expect(['2026-11-14', '2024-02-29', '0004-02-29'].map(isDate)).toEqual([true, true, true]);
     expect(['2026-02-30', '1900-02-29', '2026-13-01', '14 November', '', null, '0000-01-01'].map(isDate)).toEqual([

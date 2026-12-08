@@ -384,7 +384,7 @@ describe('a stack as a library use', () => {
       ]
     });
     // The old project is untouched: the replacement wrote a value of its own.
-    expect((home(s).nodes.n_band.styles?.base?.backgroundImage as { layers: Array<{ assetId?: string }> }).layers[0].assetId).toBe(
+    expect((home(s).nodes.n_band.styles!.base!.backgroundImage as { layers: Array<{ assetId?: string }> }).layers[0].assetId).toBe(
       'a_grain'
     );
   });
@@ -439,7 +439,7 @@ describe('a stack as a library use', () => {
     const s = structuredClone(stacked());
     // The picture turned a quarter: each point moves to where that part of it now sits, across and down.
     moveImageFocus(s, 'a_grain', (p) => ({ x: 100 - p.y, y: p.x }));
-    const layers = (home(s).nodes.n_band.styles?.base?.backgroundImage as { layers: BackgroundLayer[] }).layers;
+    const layers = (home(s).nodes.n_band.styles!.base!.backgroundImage as { layers: BackgroundLayer[] }).layers;
     expect(layers[0]).toEqual({ type: 'image', assetId: 'a_grain', position: '80% 20%' });
     expect(layers[2]).toEqual({ type: 'image', assetId: 'a_grain', position: '20% 80%' });
     // Another picture's focus stays where it was.

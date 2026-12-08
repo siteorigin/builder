@@ -60,21 +60,30 @@ class Worker {
     const m = structuredClone(sent);
     this.requests.push(m);
     const delay = 2 + (8 - Worker.all.indexOf(this)) * 2;
-    setTimeout(async () => {
-      if (this.how === 'crash') return this.emit('exit', 1);
-      if (this.how === 'hang') return;
-      if (this.how === 'refuse') return this.emit('message', { id: m.id, ok: false, error: 'no compiler' });
-      let reply: CompileReply;
-      if ('checks' in m) {
-        const answers = [];
-        for (const task of m.checks) answers.push(await runCodecheckTask(task));
-        reply = { id: m.id, ok: true, answers };
-      } else {
-        let runs = 0;
-        reply = { id: m.id, ok: true, outcomes: m.files.map(([p, s]) => compileFile(svelteCompiler().compile, p, s, () => runs++)), runs };
-      }
-      this.emit('message', structuredClone(reply));
-    }, delay);
+    setTimeout(
+      () =>
+        void (async () => {
+          if (this.how === 'crash') return this.emit('exit', 1);
+          if (this.how === 'hang') return;
+          if (this.how === 'refuse') return this.emit('message', { id: m.id, ok: false, error: 'no compiler' });
+          let reply: CompileReply;
+          if ('checks' in m) {
+            const answers = [];
+            for (const task of m.checks) answers.push(await runCodecheckTask(task));
+            reply = { id: m.id, ok: true, answers };
+          } else {
+            let runs = 0;
+            reply = {
+              id: m.id,
+              ok: true,
+              outcomes: m.files.map(([p, s]) => compileFile(svelteCompiler().compile, p, s, () => runs++)),
+              runs
+            };
+          }
+          this.emit('message', structuredClone(reply));
+        })(),
+      delay
+    );
   }
   kill() {
     return true;

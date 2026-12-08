@@ -1501,7 +1501,7 @@ describe('what the review found (#766)', () => {
     expect(g.manager.state).toMatchObject({ previewRevision: 4 });
     // Asked again after a drop, the host says its preview has moved on: the page shown is loaded again.
     const reloads = g.reloads.length;
-    g.manager.snapshot(joinId, true);
+    const fresh = g.manager.snapshot(joinId, true);
     const again = g.socket().last('rpc:request')!;
     g.socket().receive({
       type: 'rpc:response',
@@ -1512,6 +1512,7 @@ describe('what the review found (#766)', () => {
     });
     await until(() => g.reloads.length > reloads, 'the reload');
     expect(g.reloads.at(-1)).toEqual({ joinId, revision: 6 });
+    expect(await fresh).toMatchObject({ revision: 6 });
   });
 
   it('opens once the host’s project fits again, after a first answer that it was too large', async () => {

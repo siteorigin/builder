@@ -192,7 +192,7 @@ async function runCodex() {
   const child = spawn('codex', codexArgs(), { cwd: CLIENT, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
   stopCodex = (sig) => {
     try {
-      if (process.platform === 'win32') child.kill(sig);
+      if (process.platform === 'win32' || child.pid === undefined) child.kill(sig);
       else process.kill(-child.pid, sig);
     } catch {
       // Already gone.

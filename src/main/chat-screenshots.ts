@@ -12,8 +12,6 @@ import {
   fittedSize,
   isScreenshotId,
   MAX_CHAT_SCREENSHOTS,
-  MAX_RECORDING_FRAMES,
-  MAX_RECORDING_MS,
   MIN_SCREENSHOT_SIDE,
   readFrameFacts,
   RECORDING_FRAME_MAX_BYTES,

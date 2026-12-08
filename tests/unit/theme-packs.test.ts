@@ -22,7 +22,6 @@ import {
 } from '@catalogue/index';
 import { createStarterState, starterProblem } from '@catalogue/starters';
 import { applyOperations, assetUsages } from '@pipeline/apply';
-import { contractConflicts } from '@engine/theme-updates';
 import { validateState } from '@pipeline/validate';
 import { FONTS_DIR, generateProject, packFileCopies } from '@generator/index';
 import { buildPack, fileSource, writeRelease } from '../../src/main/packs/build';

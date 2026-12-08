@@ -495,7 +495,7 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
 
   /** One of the design's elements as a page element for this rendering, with its descendants. */
   const element = (src: Exclude<GraphNode, { kind: 'repeat' | 'slot' | 'instance' }>, at: At): string => {
-    const n = clone(src) as GraphNode & Record<string, unknown>;
+    const n = clone(src) as typeof src & Record<string, unknown>;
     n.id = newId('n');
     delete n.when;
     delete n.unless;
@@ -574,6 +574,9 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
       case 'icon':
         n.icon = text(value(n.icon, at));
         if (n.ariaLabel !== undefined) setOptional(n, 'ariaLabel', text(value(n.ariaLabel, at)));
+        break;
+      case 'divider':
+        // Its shape and icon are literals, never bound: nothing to resolve.
         break;
     }
     const layers = layersFor(src.id, at, 0);

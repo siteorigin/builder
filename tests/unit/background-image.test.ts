@@ -870,7 +870,7 @@ describe('a stored background image, checked on load', () => {
 });
 
 describe('the stylesheet', () => {
-  const band = (s: ProjectState) => `.${pageNodeClass('n_band')}`;
+  const band = (_s: ProjectState) => `.${pageNodeClass('n_band')}`;
 
   it('paints the library file under its overlay, the copy each screen needs, and the focus kept in view', () => {
     const s = setBg(studio(), photo('a_hero', { position: '50% 30%' }, 'rgba(0, 0, 0, 0.55)'));

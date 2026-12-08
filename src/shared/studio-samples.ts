@@ -4,7 +4,7 @@
  * long copy or empty fields without touching its starting content or any placement.
  */
 import type { ComponentDefinition, ListItem, ListProp, ObjectProp, PropSchema, ScalarPropSchema, StringProp } from '@shared/types';
-import { isImageBlock, isListBlock, mapRuns, spanRuns, toRichText, type RichBlock, type RichSpan, type RichText } from '@shared/richtext';
+import { isImageBlock, mapRuns, spanRuns, toRichText, type RichBlock, type RichSpan, type RichText } from '@shared/richtext';
 import { MAX_RICH_BLOCKS, MAX_RICH_CHARS } from '@engine/values';
 import { tableSamples } from '@engine/table-fixtures';
 import { FORM_SERVICES, TURNSTILE_PROP, namesFormFields, readsFormServices } from '@shared/form-contract';

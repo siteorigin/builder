@@ -320,17 +320,20 @@ const TYPES = {
   '.svg': 'image/svg+xml',
   '.json': 'application/json'
 };
-const server = createServer(async (req, res) => {
+const answer = async (req, res) => {
   try {
     let path = normalize(join(exportDir, decodeURIComponent(new URL(req.url, 'http://x').pathname)));
     if (!path.startsWith(exportDir)) throw new Error('outside');
     if ((await stat(path)).isDirectory()) path = join(path, 'index.html');
+    // Read before the status goes out, so a file that cannot be read is still a 404.
+    const data = await readFile(path);
     res.writeHead(200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream' });
-    res.end(await readFile(path));
+    res.end(data);
   } catch {
     res.writeHead(404).end();
   }
-});
+};
+const server = createServer((req, res) => void answer(req, res));
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const url = `http://127.0.0.1:${server.address().port}/`;
 const [tab] = await Promise.all([

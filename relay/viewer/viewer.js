@@ -2280,21 +2280,25 @@ ui.noteForm.addEventListener('submit', (event) => {
   event.preventDefault();
   void sendNote();
 });
-ui.handoffCopy.addEventListener('click', async () => {
-  try {
-    await navigator.clipboard.writeText(config.inviteLink);
-    ui.handoffCopy.textContent = 'Copied';
-    announce('Invite link copied.');
-    clearTimeout(copiedTimer);
-    copiedTimer = setTimeout(() => {
-      ui.handoffCopy.textContent = 'Copy link';
-    }, 2000);
-  } catch {
-    // No clipboard here: select the link so the guest can copy it themselves.
-    ui.handoffLink.focus();
-    ui.handoffLink.select();
-  }
-});
+ui.handoffCopy.addEventListener(
+  'click',
+  () =>
+    void (async () => {
+      try {
+        await navigator.clipboard.writeText(config.inviteLink);
+        ui.handoffCopy.textContent = 'Copied';
+        announce('Invite link copied.');
+        clearTimeout(copiedTimer);
+        copiedTimer = setTimeout(() => {
+          ui.handoffCopy.textContent = 'Copy link';
+        }, 2000);
+      } catch {
+        // No clipboard here: select the link so the guest can copy it themselves.
+        ui.handoffLink.focus();
+        ui.handoffLink.select();
+      }
+    })()
+);
 
 // A tap or click anywhere else closes the phone's view options and the handoff. Taps on the site go to its frame, not
 // this page, so the page losing focus to the frame counts as one too.

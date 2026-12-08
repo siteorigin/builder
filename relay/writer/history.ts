@@ -54,10 +54,13 @@ function historyItem(client: MailboxClient, grant: GrantRecord, record: Submissi
             type: 'button',
             class: 'button small',
             on: {
-              click: async (e) => {
-                (e.currentTarget as HTMLButtonElement).disabled = true;
-                if (grant.claim.expiresAt > Date.now()) await send(client, grant, record);
-                onChange();
+              click: (e) => {
+                const button = e.currentTarget as HTMLButtonElement;
+                button.disabled = true;
+                // A send that fails before it records anything (this browser's storage refused) leaves the button to try again.
+                void (async () => {
+                  if (grant.claim.expiresAt > Date.now()) await send(client, grant, record);
+                })().then(onChange, () => (button.disabled = false));
               }
             }
           },

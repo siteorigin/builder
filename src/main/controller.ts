@@ -629,7 +629,7 @@ export class Controller {
       const url = await this.editorial.copyLink(s, GRANT_REF_SCHEMA.parse(ref));
       // Never put on the clipboard once the project it came from has closed, or another opened.
       if (!open()) throw new Error('No project is open.');
-      clipboard.writeText(url);
+      await clipboard.writeText(url);
       return null;
     });
   }

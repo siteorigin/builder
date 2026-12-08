@@ -1,4 +1,4 @@
-import type { ComponentDefinition, GraphNode, ImageValue, InstanceNode, LinkValue, NodeTree, PageDoc, ProjectState } from '@shared/types';
+import type { ComponentDefinition, GraphNode, InstanceNode, LinkValue, NodeTree, PageDoc, ProjectState } from '@shared/types';
 import { SCHEMA_VERSION, GENERATOR_VERSION } from '@shared/types';
 import { installComponent, makeInstance } from '@engine/install';
 import { newId } from '@shared/ids';
@@ -30,7 +30,6 @@ export function themeSamples(themeId: string): StarterAsset[] {
 }
 
 const pageLink = (pageId: string): LinkValue => ({ type: 'page', target: pageId });
-const img = (assetId: string | null, alt: string): ImageValue => ({ assetId, alt });
 
 function page(id: string, title: string, route: string, nodes: GraphNode[], seo: PageDoc['seo'] = {}): PageDoc {
   const map: Record<string, GraphNode> = {};

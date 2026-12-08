@@ -23,7 +23,7 @@ import sharp from 'sharp';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { defKey } from '@shared/component-paths';
 import type { VariantRequest } from '../../src/main/project/media-client';
-import type { ComponentDefinition, ElementNode, InstanceNode, ProjectState } from '@shared/types';
+import type { ComponentDefinition, ElementNode, InstanceNode } from '@shared/types';
 import { SCHEMA_VERSION } from '@shared/types';
 import type { ComponentPackage } from '@shared/component-package';
 
@@ -48,7 +48,6 @@ vi.mock('electron', () => ({
 }));
 
 const { createStarterState } = await import('@catalogue/starters');
-const { applyOperations } = await import('@pipeline/apply');
 const { validateState } = await import('@pipeline/validate');
 const { generateProject } = await import('@generator/index');
 const { effectiveTokens } = await import('@engine/effective-tokens');

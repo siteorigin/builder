@@ -20,7 +20,6 @@ import { VIDEO_LARGE_BYTES, largeVideoMessage } from '@shared/video-files';
 import { bytesText } from '@shared/performance';
 import { audioValuesIn } from '@shared/audio';
 import type {
-  BackgroundImageValue,
   ComponentDefinition,
   GraphNode,
   ImageValue,

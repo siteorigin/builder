@@ -113,7 +113,6 @@ const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 const pageBy = (s, title) => Object.values(s.pages).find((p) => p.title === title);
 
 const head = (title) => win.locator(`${PANEL} .section-head`, { hasText: new RegExp(`^${title}`) }).first();
-const sectionSel = (id) => `${PANEL} .section:has(> .row > .section-head[aria-controls$="${id}"]), ${PANEL} #${id}`;
 const setOpen = async (title, open) => {
   const h = head(title);
   await h.waitFor();

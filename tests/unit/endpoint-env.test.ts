@@ -270,6 +270,7 @@ describe('the project’s environment', () => {
       .replace("import { defineEnvVars } from '@sveltejs/kit/env';", 'const defineEnvVars = (v) => v;')
       .replace("import names from './env-names.json';", `const names = ${readFileSync(join(dir, ENV_NAMES_FILE), 'utf8')};`)
       .replace('export const variables =', 'return');
+    // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
     const variables = new Function(body)() as Record<string, { public: boolean; schema: (v: string | undefined) => unknown }>;
     expect(Object.keys(variables)).toEqual(['CRM_KEY', 'PUBLIC_MAP_KEY']);
     expect(variables.PUBLIC_MAP_KEY.public).toBe(true);

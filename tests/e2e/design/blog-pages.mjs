@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { answerChoosers, createProject, eventually, launch, scratch, withTimeout } from '../harness.mjs';
+import { answerChoosers, createProject, launch, scratch, withTimeout } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('blog pages capture: set DESIGN_CAPTURE=1 to run');

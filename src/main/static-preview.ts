@@ -1,4 +1,4 @@
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createReadStream, existsSync, lstatSync, promises as fs, type BigIntStats } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
@@ -81,7 +81,7 @@ export class StaticPreviews {
       '.md': 'text/markdown; charset=utf-8',
       '.webmanifest': 'application/manifest+json'
     };
-    const server = createServer(async (req, res) => {
+    const answer = async (req: IncomingMessage, res: ServerResponse) => {
       if (!(await sameFolder(root, exported))) {
         res.writeHead(410, PAGE_HEADERS);
         return res.end(MOVED);
@@ -171,7 +171,9 @@ export class StaticPreviews {
         res.writeHead(404, PAGE_HEADERS);
         res.end(notFound(req.url ?? '/', base, existsSync(join(root, 'index.html'))));
       }
-    });
+    };
+    // A request that fails past what answer() handles ends there, rather than leaving the page waiting.
+    const server = createServer((req, res) => void answer(req, res).catch(() => res.destroy()));
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
       server.listen(0, '127.0.0.1', () => {

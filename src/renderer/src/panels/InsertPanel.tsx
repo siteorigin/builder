@@ -59,7 +59,6 @@ import {
 import { patternsOffered } from '../lib/theme-content';
 import { canDuplicate } from '../lib/duplicate-component';
 import {
-  catalogueRole,
   elementWhere,
   nodeLabel,
   placeRefusal,
@@ -73,7 +72,6 @@ import {
 import { BASICS, basicHay, basicSpec, searchItems } from '@shared/insert-search';
 import {
   ALL_VIEW,
-  BLOCKS,
   foreignRootRefusal,
   insertThemes,
   settledView,
@@ -484,7 +482,7 @@ type Usage = ComponentUsage;
  * of the section sketches, so a component and a section read alike.
  */
 export function DesignSketch({ def, st }: { def: ComponentDefinition; st: ProjectState }) {
-  const marks = def.tree ? treeMarks(def.tree.rootIds, def.tree.nodes, st) : codeMarks(def.source ?? '');
+  const marks = def.tree ? treeMarks(def.tree.rootIds, def.tree.nodes) : codeMarks(def.source ?? '');
   // A copy of a theme section whose design says too little to draw keeps that section's shape.
   const from = def.provenance?.componentId;
   if (marks.length < 2 && from && catalogueComponent(st.site.themeId, from)) return <SectionSketch id={from} />;
@@ -500,7 +498,7 @@ export function DesignSketch({ def, st }: { def: ComponentDefinition; st: Projec
     </span>
   );
 }
-function treeMarks(rootIds: string[], nodes: Record<string, GraphNode>, st: ProjectState): ReactNode[] {
+function treeMarks(rootIds: string[], nodes: Record<string, GraphNode>): ReactNode[] {
   let budget = 9;
   const style = (n: GraphNode, key: string) =>
     ((n.styles?.desktop as Record<string, unknown> | undefined)?.[key] ??
@@ -1929,7 +1927,6 @@ export function InsertPanel() {
   // The insert's own history entry, while it is still applied: what the confirmation's Undo takes back.
   const addedEntry = added?.entryId ? snap.history.entries.find((e) => e.applied && e.id === added.entryId) : undefined;
   const undo = addedEntry ? undoAction({ entryId: addedEntry.id, revision: snap.revision, workspaceKey: snap.workspaceKey }) : undefined;
-  const undoKeys = api.platform === 'darwin' ? '⌘Z' : 'Ctrl+Z';
   const clear = () => {
     setQ('');
     searchRef.current?.focus();

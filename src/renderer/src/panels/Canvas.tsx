@@ -203,7 +203,6 @@ import {
   liveGroup
 } from '../lib/actions';
 import { selectionLock, structuralLockWhy } from '../lib/locks';
-import { handleShortcut } from '../Editor';
 import { notePointerInput, openMenus, Spinner, useMenu } from '../components/ui';
 import { Tooltip, quietFocus } from '../components/Tooltip';
 import { PreviewStatus, stoppedAnnouncement, useSlowWait } from './PreviewStatus';

@@ -99,7 +99,7 @@ export const connectSftp: WebServerConnector = (target, signal, log) =>
       // Also one after signing in (no answer to a keepalive, say), which is all that tells why the connection went.
       if (!identity) log?.reply('connection', 'connection', e);
       if (identity) {
-        const { fingerprint, changed } = identity;
+        const { changed } = identity;
         return settle(
           new WebServerError(
             'untrusted-server',

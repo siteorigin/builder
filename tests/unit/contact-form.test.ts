@@ -2481,7 +2481,7 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       }, 20_000);
 
       it('never takes a send the form refused for a message on its way', async () => {
-        await withForm(PROPS, async ({ page, field, button, values, editable, status, leave, arrive, nextPost, fetches }) => {
+        await withForm(PROPS, async ({ field, button, values, editable, status, leave, arrive, nextPost, fetches }) => {
           // Two required answers missing: the form says so and sends nothing.
           await field('Name').fill('Ada');
           await button.click();

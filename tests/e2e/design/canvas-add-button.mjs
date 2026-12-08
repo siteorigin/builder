@@ -161,14 +161,6 @@ const pointIn = async (locator, fx, fy) => {
   return { x: f.x + (r.x + r.width * fx) * k, y: f.y + (r.y + r.height * fy) * k };
 };
 /** Scroll the page so an element of it is in view, with room above it. */
-const scrollTo = async (locator) => {
-  await locator.evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    window.scrollBy(0, r.top - 140);
-  });
-  await pause(500);
-};
-
 // ---- A business site, with fixture sections first on the page ----
 const sites = join(WORK, 'sites');
 await win.evaluate(

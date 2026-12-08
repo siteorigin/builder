@@ -172,9 +172,6 @@ const noisy = async (width: number, height: number, format: 'jpeg' | 'png', alph
 };
 
 /** A record's copies in one format (by their files' extension), as their widths. */
-const widthsIn = (r: { variants?: Array<{ width: number; file: string }> }, ext: string) =>
-  (r.variants ?? []).filter((v) => v.file.endsWith(`.${ext}`)).map((v) => v.width);
-
 /**
  * A picture's copies, exactly: `smaller` in its own format (`ext`), a WebP set reaching `full` (a WebP's own copies are
  * its set), and an AVIF set the same widths, which only an AVIF always has; any other picture has it or not

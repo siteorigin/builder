@@ -486,6 +486,7 @@ describe('collection query scope', () => {
       },
       {
         collectionId: 'team',
+        // oxlint-disable-next-line eslint/no-sparse-arrays -- a value list with a hole is a bad query
         where: [{ field: 'field.years', op: 'in', value: [4, , 12] }]
       }
     ]) {
@@ -978,6 +979,7 @@ describe('collection queries comparing a date with today (#2266)', () => {
     s.collections.posts.entries.en_second.updatedAt = '2026-01-15';
     s.collections.posts.entries.en_third.updatedAt = '2026-12-01';
     const days = ['2025-12-31', '2026-01-10', '2026-02-19', '2026-02-20', '2026-03-02', '2027-01-01'];
+    // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
     const pick = new Function(
       `${TODAY_JS.slice(TODAY_JS.indexOf('export function pickOnDay')).replace(/^export /gm, '')}; return pickOnDay;`
     )() as typeof selectOnDay;
@@ -1004,6 +1006,7 @@ describe('collection queries comparing a date with today (#2266)', () => {
     expect(selectOnDay(dates, { ops: ['gte'], top: 1, sub: [false, true, true, false, true] }, '2026-02-01')).toEqual([1, 2]);
     expect(selectOnDay(dates, { ops: ['gte'], top: 2, sub: [false, true, true, false, true] }, '2026-02-01')).toEqual([1, 2, 3, 4]);
     // The website's copy caps the same way.
+    // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
     const pick = new Function(
       `${TODAY_JS.slice(TODAY_JS.indexOf('export function pickOnDay')).replace(/^export /gm, '')}; return pickOnDay;`
     )() as typeof selectOnDay;
@@ -1139,6 +1142,7 @@ describe('collection queries on a date field that includes a time (#4228)', () =
 
   it('picks the same rows on the website, on each visitor’s day, as the query does', () => {
     const s = events();
+    // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
     const pick = new Function(
       `${TODAY_JS.slice(TODAY_JS.indexOf('export function pickOnDay')).replace(/^export /gm, '')}; return pickOnDay;`
     )() as typeof selectOnDay;

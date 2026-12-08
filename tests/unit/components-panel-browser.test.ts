@@ -180,7 +180,6 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
   // The theme group's cards shown, across its parts (On this site, and each catalogue category open or narrowed).
   const themeCards = () => page.locator('.cmp-group[data-group="theme"] .cmp-card strong').allTextContents();
   const themeGroup = () => page.locator('.cmp-group[data-group="theme"]');
-  const category = (name: string) => themeGroup().getByRole('button', { name: new RegExp(`^${name}, \\d+$`) });
   const search = () => page.getByRole('searchbox', { name: 'Search components' });
 
   it('lists the four groups, each card with its reach and at most one badge', async () => {

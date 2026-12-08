@@ -845,6 +845,7 @@ describe('a counted link on the published site', () => {
     const url = 'https://away.test/book';
     // As the page runs it, with the service's globals on the window.
     const send = (source: string, window: Record<string, unknown>) =>
+      // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
       new Function('window', 'googleEventName', `with (window) return ${source};`)(window, (name: string) => name.replace(/ /g, '_'))(
         'Book a call',
         url

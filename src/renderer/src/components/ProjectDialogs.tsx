@@ -388,33 +388,35 @@ export function TrustProjectModal({ project, onClose }: { project: TrustRequest 
           <button
             className="btn btn-primary"
             disabled={trusting}
-            onClick={async (e) => {
-              keepFocusInDialog(e.currentTarget);
-              setSince(Date.now());
-              memoryRelease.forgone();
-              // Trusted by now, a project restored from a saved version opens straight away (#3837).
-              const sayDamaged = damagedReply(askedIn, (dir) => reopenRepaired(dir, project.replaces));
-              try {
-                // A siteorigin:// link's page (#4578) is shown once the project is open, as without the prompt.
-                const opts = {
-                  ...(project.replaces ? { replaces: project.replaces } : {}),
-                  ...(project.page ? { page: project.page } : {})
-                };
-                const r = await api.projects.trustAndOpen(project.dir, Object.keys(opts).length ? opts : undefined);
-                if (!r.ok) {
-                  // The project behind the dialog, if any, is still open and takes input again.
+            onClick={(e) =>
+              void (async () => {
+                keepFocusInDialog(e.currentTarget);
+                setSince(Date.now());
+                memoryRelease.forgone();
+                // Trusted by now, a project restored from a saved version opens straight away (#3837).
+                const sayDamaged = damagedReply(askedIn, (dir) => reopenRepaired(dir, project.replaces));
+                try {
+                  // A siteorigin:// link's page (#4578) is shown once the project is open, as without the prompt.
+                  const opts = {
+                    ...(project.replaces ? { replaces: project.replaces } : {}),
+                    ...(project.page ? { page: project.page } : {})
+                  };
+                  const r = await api.projects.trustAndOpen(project.dir, Object.keys(opts).length ? opts : undefined);
+                  if (!r.ok) {
+                    // The project behind the dialog, if any, is still open and takes input again.
+                    endEditingHold();
+                    if (r.damaged) sayDamaged(r.damaged);
+                    else if (r.message) toast(r.message, 'error');
+                  }
+                } catch (e) {
                   endEditingHold();
-                  if (r.damaged) sayDamaged(r.damaged);
-                  else if (r.message) toast(r.message, 'error');
+                  toast(`Could not open the project: ${errorText(e)}`, 'error');
+                } finally {
+                  setSince(null);
+                  onClose();
                 }
-              } catch (e) {
-                endEditingHold();
-                toast(`Could not open the project: ${errorText(e)}`, 'error');
-              } finally {
-                setSince(null);
-                onClose();
-              }
-            }}
+              })()
+            }
           >
             Trust and open
           </button>
@@ -1003,14 +1005,16 @@ export function DuplicateProjectModal({ onClose, onOpen }: { onClose: () => void
               className="btn"
               disabled={busy}
               aria-describedby={invalid ? 'duplicate-path-label duplicate-path duplicate-error' : 'duplicate-path-label duplicate-path'}
-              onClick={async () => {
-                const d = await api.dialogs.chooseFolder('Choose where to put the copy', parent || undefined);
-                if (d && live.current) {
-                  setParent(d);
-                  // Choosing a folder again asks afresh, in case it was emptied or its permissions changed meanwhile.
-                  if (problem?.field === 'location' || problem?.field === 'name') setProblem(null);
-                }
-              }}
+              onClick={() =>
+                void (async () => {
+                  const d = await api.dialogs.chooseFolder('Choose where to put the copy', parent || undefined);
+                  if (d && live.current) {
+                    setParent(d);
+                    // Choosing a folder again asks afresh, in case it was emptied or its permissions changed meanwhile.
+                    if (problem?.field === 'location' || problem?.field === 'name') setProblem(null);
+                  }
+                })()
+              }
             >
               Choose…
             </button>
@@ -1885,16 +1889,18 @@ function NewProjectForm({
                 aria-describedby={
                   onLocation ? 'new-project-path-label new-project-path new-project-error' : 'new-project-path-label new-project-path'
                 }
-                onClick={async () => {
-                  const d = await api.dialogs.chooseFolder('Choose where to create the project', parent);
-                  if (d) {
-                    chosenParent.current = true;
-                    setParent(d);
-                    setChecked(null);
-                    setChosenAgain((n) => n + 1);
-                    if (problem && problem.about !== 'other') setProblem(null);
-                  }
-                }}
+                onClick={() =>
+                  void (async () => {
+                    const d = await api.dialogs.chooseFolder('Choose where to create the project', parent);
+                    if (d) {
+                      chosenParent.current = true;
+                      setParent(d);
+                      setChecked(null);
+                      setChosenAgain((n) => n + 1);
+                      if (problem && problem.about !== 'other') setProblem(null);
+                    }
+                  })()
+                }
               >
                 Choose…
               </button>

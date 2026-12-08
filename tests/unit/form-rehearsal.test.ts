@@ -5,7 +5,6 @@
  * itself, is captured and counted here, so nothing ever reaches a real service.
  */
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { chromium, type Browser, type Page, type Request } from 'playwright';
 import { compile } from 'svelte/compiler';
 import { build, type Rolldown } from 'vite';

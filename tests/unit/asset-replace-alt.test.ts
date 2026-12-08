@@ -317,7 +317,7 @@ describe('replacing a library image everywhere in the editor', () => {
     const before = { one: standalone(session.state), rows: gallery(session.state) };
     const applied = await session.apply({ operations: [replace('a_kitchen', 'a_person1')] }, { label: 'Replace Kitchen', source: 'user' });
     expect(applied.ok).toBe(true);
-    expect((applied.results?.[0].altReview as AltReview[]).map((x) => x.alt)).toEqual(['Our kitchen after the refit', '', 'Our kitchen']);
+    expect((applied.results![0].altReview as AltReview[]).map((x) => x.alt)).toEqual(['Our kitchen after the refit', '', 'Our kitchen']);
     const after = { one: standalone(session.state), rows: gallery(session.state) };
     expect(after.one.alt).toBe(PORTRAIT);
     expect(after.rows.map((i) => i.alt)).toEqual([

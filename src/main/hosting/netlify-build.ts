@@ -23,7 +23,7 @@
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { createRequire, isBuiltin } from 'node:module';
-import { dirname, join, posix } from 'node:path';
+import { dirname, join } from 'node:path';
 import { acorn } from '../lazy-packages';
 import { ThreadTaskError, type ThreadPool } from '../thread-pool';
 import { zipEntries } from '../zip';

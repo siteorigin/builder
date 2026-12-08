@@ -241,6 +241,11 @@ function firstInteractive(
           }
           break;
         }
+        case 'divider':
+        case 'icon':
+        case 'image':
+          // Nothing interactive in it.
+          break;
       }
       if (inner) return inner;
     } finally {

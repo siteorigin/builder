@@ -1890,7 +1890,7 @@ export const PAGE_TRANSITION_JS = `/**
  * document, a browser without View Transitions, a tab out of sight and a visitor who asks for reduced motion. So is a
  * change while a fade is still running, which ends that fade: a visitor clicking on through never waits for one.
  */
-import { onNavigate } from '\$app/navigation';
+import { onNavigate } from '$app/navigation';
 
 const ATTR = '${PAGE_FADE_ATTR}';
 // How long SvelteKit is held for the browser's picture of the page before the page simply changes.

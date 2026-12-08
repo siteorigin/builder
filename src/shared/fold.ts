@@ -27,6 +27,7 @@ export const fold = (s: string) => folded(s).text;
 const foldAccents = (c: string) =>
   c
     .normalize('NFD')
+    // oxlint-disable-next-line eslint/no-misleading-character-class -- the combining marks themselves, each removed alone
     .replace(/[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\ufe20-\ufe2f]/gu, '')
     .toLowerCase()
     .replace(/ς/g, 'σ');

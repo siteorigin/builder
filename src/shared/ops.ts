@@ -24,7 +24,7 @@ import {
   type PageTransition
 } from './types';
 import { CONTAINER_SCOPE_HELP } from './styles';
-import { HOVER_PRESETS, HOVER_PRESET_WORDS } from './hover-presets';
+import { HOVER_PRESETS } from './hover-presets';
 import { MAX_COMPONENT_SOURCE } from './code-workspace';
 import { TEXT_LIMITS, tooLongMessage } from './text-limits';
 import { GROUP_NAME_LIMIT, GROUPS_PER_IMAGE } from './asset-groups';

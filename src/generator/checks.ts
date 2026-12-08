@@ -535,10 +535,6 @@ function childRenders(state: ProjectState, frame: Frame, n: GraphNode & { kind: 
 
 export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) {
   let frames = 0;
-  // A page's placements, and the designs inside them, work computed lists out for that page; the shared header and
-  // footer for none.
-  const treeId = (tree as Partial<PageDoc>).id;
-  const pageId = typeof treeId === 'string' && 'route' in tree && Object.hasOwn(state.pages, treeId) ? treeId : undefined;
   // An entry's page: its feeds default to its collection and leave it out, as the generator writes them.
   const entry = visit.entry ?? entryTrees.get(tree);
   // A collection's archive layout: its lists connected to the current collection read that collection.
@@ -774,6 +770,10 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         }
         break;
       }
+      case 'divider':
+      case 'icon':
+        // Seen by visit.node alone.
+        break;
     }
     // An instance hands its id to the definition's root, which reports it there.
     if (ownId && n.kind !== 'instance' && n.kind !== 'repeat' && n.kind !== 'slot') visit.id?.(ownId, reportId);

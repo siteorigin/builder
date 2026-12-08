@@ -520,7 +520,7 @@ describe('ending a live session', () => {
     let roomId: string | null = null;
     const h = host({
       onSocket: (socket) => {
-        socket.addEventListener('open', () => queueMicrotask(() => (ended = h.manager.end())));
+        socket.addEventListener('open', () => queueMicrotask(() => void (ended = h.manager.end())));
         socket.addEventListener('message', (event) => {
           const frame = JSON.parse(String(event.data)) as { type: string; roomId?: string };
           if (frame.type === 'room:ready') roomId = frame.roomId!;
@@ -540,7 +540,7 @@ describe('ending a live session', () => {
 
   it('asks for no room when stopped before the connection opens', async () => {
     let ended: Promise<void> | null = null;
-    const h = host({ onSocket: () => queueMicrotask(() => (ended = h.manager.end())) });
+    const h = host({ onSocket: () => queueMicrotask(() => void (ended = h.manager.end())) });
     expect(await h.manager.start({ opening: '/sites/acme#1', duration: '2h' })).toMatchObject({ ok: false });
     await ended;
     expect(h.manager.state.phase).toBe('idle');

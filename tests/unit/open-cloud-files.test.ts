@@ -445,7 +445,7 @@ describe('opening a project a cloud drive left in the cloud only (#3413)', () =>
     const drive = cloudDrive();
     const evicted = drive.evict(dir);
     // The first file asked for fails while the other fifteen are still on their way, held by the drive.
-    drive.hold();
+    void drive.hold();
     drive.refuses.add(evicted[0]);
     const { c, sent } = controller();
     const answer = await c.trustAndOpen(dir);
@@ -471,7 +471,7 @@ describe('opening a project a cloud drive left in the cloud only (#3413)', () =>
     const dir = await makeProject('cancelled');
     const drive = cloudDrive();
     drive.evict(dir);
-    drive.hold();
+    void drive.hold();
     const { c, sent } = controller();
     const opening = c.trustAndOpen(dir);
     await until(() => drive.inFlight === DOWNLOADS_AT_ONCE, 'the downloads to start');

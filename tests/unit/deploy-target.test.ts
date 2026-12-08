@@ -156,12 +156,14 @@ describe('the deployment target', () => {
       if (module === undefined) return undefined;
       const body = module.replace(/^import .*$/gm, '').replace(/^export (const|function)/gm, '$1');
       // Never prerendered, and answered with or without the trailing slash.
+      // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
       const options = new Function('redirect', 'dev', 'browser', `${body}\nreturn { prerender, trailingSlash };`)();
       expect(options).toEqual({ prerender: false, trailingSlash: 'ignore' });
       // Throws what it answers, as SvelteKit's redirect() does.
       const redirect = (status: number, location: string, options?: unknown) => {
         throw { status, location, options };
       };
+      // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
       const load = new Function('redirect', 'dev', 'browser', `${body}\nreturn load;`)(redirect, env.dev, env.browser);
       try {
         return load({ url: new URL(`http://127.0.0.1/venue/x/${query}`) });

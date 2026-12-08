@@ -614,13 +614,15 @@ export function IntegrationFields({
                       type="button"
                       className="btn btn-sm site-integration-toggle"
                       aria-describedby={`integration-${id}-summary`}
-                      onClick={async () => {
-                        const to = { id, added: false };
-                        follow.current = to;
-                        keep(id);
-                        // Refused, the row stays added, with what is typed in it.
-                        if ((await onChange({ integrations: { [id]: null } })) === null && follow.current === to) follow.current = null;
-                      }}
+                      onClick={() =>
+                        void (async () => {
+                          const to = { id, added: false };
+                          follow.current = to;
+                          keep(id);
+                          // Refused, the row stays added, with what is typed in it.
+                          if ((await onChange({ integrations: { [id]: null } })) === null && follow.current === to) follow.current = null;
+                        })()
+                      }
                     >
                       Remove<span className="sr-only"> {name}</span>
                     </button>
@@ -724,7 +726,7 @@ export function IntegrationFields({
                 {!on && adding === id && (
                   <form
                     className="site-integration-add"
-                    onSubmit={add}
+                    onSubmit={(e) => void add(e)}
                     onKeyDown={(e) => e.key === 'Escape' && !saving && (e.preventDefault(), cancelAdding(id))}
                   >
                     {fields.map((field, i) =>

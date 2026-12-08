@@ -12,7 +12,7 @@
 import { _electron as electron } from 'playwright';
 import { linkSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { openAppSettings } from '../harness.mjs';
 

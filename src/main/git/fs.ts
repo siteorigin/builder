@@ -143,6 +143,7 @@ export function repoFs(gitdir: string, fault?: Fault, packed?: (oid: string) => 
     pending.set(path, tmp);
     const entry: Promise<void> = handle
       .sync()
+      // oxlint-disable-next-line typescript/no-misused-promises -- finally waits for the promise its callback returns
       .finally(() => handle.close())
       .then(
         () => void syncing.delete(entry),

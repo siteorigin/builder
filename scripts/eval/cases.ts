@@ -693,7 +693,6 @@ const phoneRepairChecks = (after: ProjectState, def: ComponentDefinition | undef
       : [];
   const shownAt = def && nodeShowing(after, def, message);
   const lines = new Set(bound.length ? bound : shownAt ? [shownAt] : []);
-  const line = [...lines][0];
   const measure = (width: number) => {
     const m = def ? measureComponent(after, { definitionId: def.id }, width) : { error: 'gone' };
     return 'error' in m ? null : m;

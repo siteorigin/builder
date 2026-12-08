@@ -123,7 +123,6 @@ describe.skipIf(!browserInstalled)('Remove link in the post writer’s toolbar (
   const start = site();
 
   const tool = () => page.locator('#writer [data-tool="unlink"]');
-  const html = () => page.locator('#writer .post-body').innerHTML();
   const links = () => page.locator('#writer .post-body a').allTextContents();
   /** Runs `name` of the page's side of the test (BRIDGE's `t`). */
   const t = <R = void>(name: string, ...args: unknown[]): Promise<R> =>

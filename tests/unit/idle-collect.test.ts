@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { collectGarbage, createIdleCollector, heapGrowth, idleCollectPlugin } from '../../src/runtime/idle-collect';
+import { createIdleCollector, heapGrowth, idleCollectPlugin } from '../../src/runtime/idle-collect';
 
 const QUIET = 3000;
 

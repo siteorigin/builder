@@ -1,13 +1,4 @@
-import type {
-  ComponentDefinition,
-  GraphNode,
-  ResponsiveStyles,
-  StyleScope,
-  StyleValue,
-  TokenDef,
-  TokenGroup,
-  TokenValue
-} from '@shared/types';
+import type { ComponentDefinition, GraphNode, ResponsiveStyles, StyleScope, TokenDef, TokenGroup, TokenValue } from '@shared/types';
 import { isBinding, parseStyleScopeKey } from '@shared/types';
 import { RADIUS_CORNERS, STATE_WORDS, STYLE_PROP_MAP, followToken, isStylePropRef } from '@shared/styles';
 import { parseColor } from '@shared/color';

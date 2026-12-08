@@ -9,7 +9,7 @@
  * (fixtures/component-contract-designs) in place of the release's code.
  */
 import { existsSync } from 'node:fs';
-import { posix, resolve } from 'node:path';
+import { posix } from 'node:path';
 import { compile } from 'svelte/compiler';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';

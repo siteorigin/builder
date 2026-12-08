@@ -451,7 +451,7 @@ function TermChecks({
           checked={ticked(t.id)}
           aria-invalid={!!refusal || undefined}
           aria-describedby={refusal ? failedId(refusal) : undefined}
-          onChange={(e) => toggle(t.id, e.target.checked, t.label)}
+          onChange={(e) => void toggle(t.id, e.target.checked, t.label)}
           // Enter ticks too, as Space does: it is what Enter in the field went here to do.
           onKeyDown={(e) => {
             if (e.key !== 'Enter') return;
@@ -465,7 +465,7 @@ function TermChecks({
   };
   /** Take a chosen term off with its chip, the caret on the next chip (or the Choose button when none is left). */
   const removeChip = (i: number, t: { id: string; label: string }) => {
-    toggle(t.id, false, t.label);
+    void toggle(t.id, false, t.label);
     requestAnimationFrame(() => {
       const left = group.current?.querySelectorAll<HTMLButtonElement>('.post-term-chip button');
       (left?.length ? left[Math.min(i, left.length - 1)] : opener.current)?.focus();

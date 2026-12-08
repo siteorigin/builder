@@ -35,6 +35,7 @@ function handleOf(s: ProjectState, env: { building?: boolean; dev?: boolean } = 
   const code = generateSiteHandle(s)
     .replace(/^import .*$/gm, '')
     .replace('export function siteoriginHandle', 'function siteoriginHandle');
+  // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
   const handle = new Function('building', 'dev', 'publishNotFound', `${code}\nreturn siteoriginHandle;`)(
     !!env.building,
     !!env.dev,

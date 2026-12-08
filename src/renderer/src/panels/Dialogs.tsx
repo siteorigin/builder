@@ -105,7 +105,7 @@ import {
 } from '../lib/page-removal';
 import { SECTION_NODE, sectionOptions } from '../lib/sections';
 import { HistoryNote, historyLock, SavedVersionsPanel } from './SavedVersions';
-import { clock, clockSeconds, dayAndTime, dayKey, dayName, fullWhen, lowerDay } from '../lib/when';
+import { clock, clockSeconds, dayAndTime, dayKey, dayName, fullWhen } from '../lib/when';
 import { appliedCount, historyRuns, historyStep, runStep, type HistoryRun } from '../lib/history-steps';
 import { reviewPlan, stepChangeText, turnName } from '../lib/turn-review';
 import { swapChoices, type SwapChoice } from '../lib/swap-choices';

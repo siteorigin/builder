@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { newId } from '../../src/shared/editorial/bytes';
 import { imageInfo } from '../../src/main/project/media';
 import { attachmentName, pictureHeader } from '../../relay/writer/picture-header';
+import { checkPhoto } from '../../relay/writer/photos';
 import { TEXT_MAX } from '../../src/shared/editorial/content';
 import {
   convertBlock,
@@ -271,5 +272,17 @@ describe('what the writer is told about a submission', () => {
     const name = packageFileName(record({ submissionId: 'AbCdEfGh1234567890abcd' }));
     expect(name).toBe('siteorigin-submission-2026-12-07-AbCdEfGh.json');
     expect(name.toLowerCase()).not.toContain('spring');
+  });
+});
+
+describe('a photo the writer chose', () => {
+  it('that can no longer be read is a problem to show, not a failure that leaves the picker silent', async () => {
+    const gone = {
+      name: 'harbour.jpg',
+      size: 2048,
+      type: 'image/jpeg',
+      arrayBuffer: () => Promise.reject(new DOMException('The file could not be read.', 'NotReadableError'))
+    } as unknown as File;
+    await expect(checkPhoto(gone, [])).resolves.toEqual({ ok: false, problem: 'harbour.jpg could not be read. Choose it again.' });
   });
 });

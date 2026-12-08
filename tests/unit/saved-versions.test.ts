@@ -219,7 +219,7 @@ describe('saved versions', () => {
     120_000
   );
 
-  both('brings back an image after it was replaced and its old files were deleted, with every size', async (mode) => {
+  both('brings back an image after it was replaced and its old files were deleted, with every size', async () => {
     const { dir, s } = await make();
     const a = picture(dir, 'photo', 1);
     await ok(s.apply({ operations: [{ type: 'asset.add', asset: { id: 'a_photo', ...a.asset } }] }, { label: 'Import photo' }));
@@ -438,7 +438,7 @@ describe('saved versions', () => {
     expect(renamed).toMatchObject({ unchanged: false, components: 1, other: false });
   });
 
-  both('puts back a file changed in place outside the app, and the version saved before restoring holds the changed one', async (mode) => {
+  both('puts back a file changed in place outside the app, and the version saved before restoring holds the changed one', async () => {
     const { dir, s } = await make();
     mkdirSync(join(dir, ASSETS), { recursive: true });
     writeFileSync(join(dir, ASSETS, 'logo.svg'), '<svg>blue</svg>');
@@ -562,7 +562,7 @@ describe('saved versions', () => {
     for (const f of a.files) expect(existsSync(join(dir, f))).toBe(true);
   });
 
-  both('renames a version, keeping what it holds and when it was saved', async (mode) => {
+  both('renames a version, keeping what it holds and when it was saved', async () => {
     const { dir, s } = await make();
     const saved = await ok(s.saveVersion('First draft'));
     const [before] = s.versionsInfo().list;
@@ -586,7 +586,7 @@ describe('saved versions', () => {
     expect(again.versionsInfo().list[0]).toEqual(after);
   });
 
-  both('saves though an image is missing, says which, and restores the rest', async (mode) => {
+  both('saves though an image is missing, says which, and restores the rest', async () => {
     const { dir, s } = await make();
     const a = picture(dir, 'photo', 1);
     await ok(s.apply({ operations: [{ type: 'asset.add', asset: { id: 'a_photo', ...a.asset } }] }, { label: 'Import photo' }));
@@ -606,7 +606,7 @@ describe('saved versions', () => {
     expect(existsSync(join(dir, a.files[1]))).toBe(false);
   });
 
-  both('refuses to restore over a change made since the review, while the AI works, or in a read-only project', async (mode) => {
+  both('refuses to restore over a change made since the review, while the AI works, or in a read-only project', async () => {
     const { dir, s } = await make();
     const saved = await ok(s.saveVersion('Start'));
     await describe1(s, 'Later', 'Later');
@@ -650,7 +650,7 @@ describe('saved versions', () => {
     expect(s.versionsInfo().list).toHaveLength(1);
   });
 
-  both('refuses a version saved by a newer app', async (mode) => {
+  both('refuses a version saved by a newer app', async () => {
     const { dir, s } = await make();
     await ok(s.saveVersion('Start'));
     const path = join(dir, '.siteorigin/versions/versions.json');
@@ -700,7 +700,7 @@ describe('saved versions', () => {
     expect(again.versionsInfo().list).toHaveLength(1);
   });
 
-  both('refuses an empty or overlong name', async (mode) => {
+  both('refuses an empty or overlong name', async () => {
     const { s } = await make();
     expect((await s.saveVersion('   ')).ok).toBe(false);
     expect((await s.saveVersion('x'.repeat(81))).ok).toBe(false);
@@ -796,7 +796,7 @@ describe('which saved versions the site matches (#4216)', () => {
 });
 
 describe('saved versions, guarded', () => {
-  both('holds a file anywhere under static/ that a document names by its address, but not generated files', async (mode) => {
+  both('holds a file anywhere under static/ that a document names by its address, but not generated files', async () => {
     const { dir, s } = await make();
     mkdirSync(join(dir, 'static/brand'), { recursive: true });
     writeFileSync(join(dir, 'static/brand/logo.svg'), '<svg>blue</svg>');
@@ -828,7 +828,7 @@ describe('saved versions, guarded', () => {
     expect(read(dir, 'static/brand/logo.svg').toString()).toBe('<svg>blue</svg>');
   });
 
-  both('does not hold a file in the project only because an image came from a file of that name', async (mode) => {
+  both('does not hold a file in the project only because an image came from a file of that name', async () => {
     const { dir, s } = await make();
     const photo = picture(dir, 'mark', 1);
     writeFileSync(join(dir, ASSETS, 'logo.svg'), '<svg>unrelated</svg>');
@@ -844,7 +844,7 @@ describe('saved versions, guarded', () => {
     expect(media).not.toContain(`${ASSETS}/logo.svg`);
   });
 
-  both('refuses a restore when a file changed outside the app after the review', async (mode) => {
+  both('refuses a restore when a file changed outside the app after the review', async () => {
     const { dir, s } = await make();
     mkdirSync(join(dir, ASSETS), { recursive: true });
     writeFileSync(join(dir, ASSETS, 'logo.svg'), '<svg>blue</svg>');
@@ -885,7 +885,7 @@ describe('saved versions, guarded', () => {
     expect(again.versionsInfo().list).toHaveLength(mode === 'git' ? 9 : 5);
   });
 
-  both('refuses to save while a change made outside the app is not loaded yet', async (mode) => {
+  both('refuses to save while a change made outside the app is not loaded yet', async () => {
     const { dir, s } = await make();
     const site = JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8'));
     writeFileSync(join(dir, 'siteorigin/site.json'), JSON.stringify({ ...site, description: 'Edited outside' }));
@@ -893,7 +893,7 @@ describe('saved versions, guarded', () => {
     expect(s.versionsInfo().list).toEqual([]);
   });
 
-  both('puts the files back as they were when saving the documents fails, and reopening says nothing of it', async (mode) => {
+  both('puts the files back as they were when saving the documents fails, and reopening says nothing of it', async () => {
     const { dir, s } = await make();
     mkdirSync(join(dir, ASSETS), { recursive: true });
     writeFileSync(join(dir, ASSETS, 'logo.svg'), '<svg>blue</svg>');
@@ -932,7 +932,7 @@ describe('saved versions, guarded', () => {
     expect((await reopen(dir)).recoveryNotes.join(' ')).not.toMatch(/interrupted/);
   });
 
-  both('says on reopening that a restore stopped part way, and where the work from before is', async (mode) => {
+  both('says on reopening that a restore stopped part way, and where the work from before is', async () => {
     const { dir, s } = await make();
     await s.close();
     mkdirSync(join(dir, '.siteorigin/versions'), { recursive: true });
@@ -976,7 +976,7 @@ describe('saved versions, guarded further', () => {
     return { dir, s, saved };
   }
 
-  both('leaves a file changed by someone else while restoring, rather than putting back over it', async (mode) => {
+  both('leaves a file changed by someone else while restoring, rather than putting back over it', async () => {
     const { dir, s, saved } = await withLogo();
     writeFileSync(join(dir, ASSETS, 'logo.svg'), '<svg>green</svg>');
     await describe1(s, 'Later', 'Later');
@@ -988,7 +988,7 @@ describe('saved versions, guarded further', () => {
     expect(read(dir, `${ASSETS}/logo.svg`).toString()).toBe('<svg>red</svg>');
   });
 
-  both('holds what a restore replaces in the work saved first, even a file the work did not name', async (mode) => {
+  both('holds what a restore replaces in the work saved first, even a file the work did not name', async () => {
     const { dir, s, saved } = await withLogo();
     const logo = Object.values(s.state.components).find((d) => d.name === 'Logo')!;
     await ok(
@@ -1007,7 +1007,7 @@ describe('saved versions, guarded further', () => {
     expect(read(dir, `${ASSETS}/logo.svg`).toString()).toBe('<svg>green, kept by hand</svg>');
   });
 
-  both('says which files an earlier restore put back are left when going back to the work from before', async (mode) => {
+  both('says which files an earlier restore put back are left when going back to the work from before', async () => {
     const { dir, s, saved } = await withLogo();
     const logo = Object.values(s.state.components).find((d) => d.name === 'Logo')!;
     await ok(
@@ -1029,7 +1029,7 @@ describe('saved versions, guarded further', () => {
     expect(Object.values(s.state.components).find((d) => d.name === 'Logo')!.source).toContain('/assets/logo.svg');
   });
 
-  both('treats a missing file that appeared after the review as a change', async (mode) => {
+  both('treats a missing file that appeared after the review as a change', async () => {
     const { dir, s, saved } = await withLogo();
     rmSync(join(dir, ASSETS, 'logo.svg'));
     await describe1(s, 'Later', 'Later');
@@ -1043,7 +1043,7 @@ describe('saved versions, guarded further', () => {
     expect(read(dir, `${ASSETS}/logo.svg`).toString()).toBe('<svg>new</svg>');
   });
 
-  both('holds a file named by its encoded address, and never a private one', async (mode) => {
+  both('holds a file named by its encoded address, and never a private one', async () => {
     const { dir, s } = await make();
     mkdirSync(join(dir, 'static/brand'), { recursive: true });
     writeFileSync(join(dir, 'static/brand/My Logo.svg'), '<svg>mine</svg>');
@@ -1067,7 +1067,7 @@ describe('saved versions, guarded further', () => {
     expect(media).toEqual(['static/brand/My Logo.svg']);
   });
 
-  both('refuses to save while a component added outside the app is not loaded yet', async (mode) => {
+  both('refuses to save while a component added outside the app is not loaded yet', async () => {
     const { dir, s } = await make();
     mkdirSync(join(dir, 'siteorigin/components/proj.outside-abcde'), { recursive: true });
     writeFileSync(join(dir, 'siteorigin/components/proj.outside-abcde/component.json'), '{}');
@@ -1117,7 +1117,7 @@ describe('saved versions, at the edges', () => {
     expect(existsSync(join(other, 'a'.repeat(64)))).toBe(true);
   });
 
-  both('keeps the files once the documents are saved, even when a later step of that save fails', async (mode) => {
+  both('keeps the files once the documents are saved, even when a later step of that save fails', async () => {
     const { dir, s, saved } = await withLogo();
     writeFileSync(join(dir, ASSETS, 'logo.svg'), '<svg>green</svg>');
     await describe1(s, 'Later', 'Later');
@@ -1132,7 +1132,7 @@ describe('saved versions, at the edges', () => {
     expect(existsSync(join(dir, '.siteorigin/versions/restoring.json'))).toBe(false);
   });
 
-  both('keeps the note of a restore it could not fully undo through a later restore', async (mode) => {
+  both('keeps the note of a restore it could not fully undo through a later restore', async () => {
     const { dir, s, saved } = await withLogo();
     writeFileSync(join(dir, ASSETS, 'logo.svg'), '<svg>green</svg>');
     await describe1(s, 'Later', 'Later');
@@ -1149,7 +1149,7 @@ describe('saved versions, at the edges', () => {
     expect((await reopen(dir)).recoveryNotes.join(' ')).toMatch(/Restoring “Blue logo” was interrupted/);
   });
 
-  both('holds a named link, or a library file reached through a link out of the project, as missing', async (mode) => {
+  both('holds a named link, or a library file reached through a link out of the project, as missing', async () => {
     const outside = mkdtempSync(join(tmpdir(), 'so-versions-outside-'));
     dirs.push(outside);
     writeFileSync(join(outside, 'logo.svg'), '<svg>elsewhere</svg>');

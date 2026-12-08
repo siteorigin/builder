@@ -10,7 +10,6 @@ import { editorView } from './editor-feed';
 import { partOf } from './controller-parts';
 
 /** A character the preview refuses in a folder's path that this system lets a folder's name have: Windows allows no “?”. */
-const ODD = process.platform === 'win32' ? '#' : '?';
 
 const trash = vi.hoisted(() => ({ items: [] as string[], fails: null as Error | null, before: null as null | ((path: string) => void) }));
 vi.mock('electron', () => ({

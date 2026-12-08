@@ -94,7 +94,7 @@ const IDLE: ComposerDictationState = { phase: 'idle', mode: null, download: null
  * Words that lead into what follows them (a colon, an opening quote or bracket): a "send" after them is a word. A
  * straight quote opens only after a space or at the start; after a word it closes.
  */
-const opensQuote = (words: string) => /(?:[:“‘([{]|(?:^|[\s(\[{“‘])["'])[^\S\r\n]*$/u.test(words);
+const opensQuote = (words: string) => /(?:[:“‘([{]|(?:^|[\s([{“‘])["'])[^\S\r\n]*$/u.test(words);
 
 const progressOf = (s: DictationModelStatus) =>
   s.state === 'ready' ? 1 : s.state === 'none' || !s.total ? 0 : Math.min(1, s.received / s.total);

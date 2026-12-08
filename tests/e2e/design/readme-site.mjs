@@ -7,8 +7,6 @@ import { fileURLToPath } from 'node:url';
 const PHOTOS = join(dirname(fileURLToPath(import.meta.url)), 'readme-photos');
 export const SITE_NAME = 'Ember & Clay';
 
-const page = (target) => ({ type: 'page', target });
-
 /** Turn the open Business starter into Ember & Clay. Returns the ids the captures need. */
 export async function buildSite(win, { pause = (ms) => win.waitForTimeout(ms) } = {}) {
   const apply = async (operations, label) => {

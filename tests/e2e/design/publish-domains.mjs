@@ -39,6 +39,7 @@ const section = win.getByTestId('publish-domains');
 const row = (name) => section.locator(`[data-testid="publish-domain"][data-domain="${name}"]`);
 const hosting = (method, ...args) => win.evaluate(([m, a]) => window.builder.project[m](...a), [method, args]);
 /** A change to the fake host: `fn` is run in the main process with the fake and `arg`. */
+// oxlint-disable-next-line typescript/no-implied-eval -- the app's main process is handed the function as text
 const fake = (fn, arg) => app.evaluate(new Function('electron', 'arg', `return (${fn})(globalThis.__fakeHost, arg)`), arg);
 
 await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
@@ -132,7 +133,7 @@ const openFold = async () => {
  * Capture a state: `check` must be visible at the moment of capture. Cropped to the section with `pad` around it, or to
  * `region` (a selector, unioned with the section); `full` is the dialog at the usual window size.
  */
-async function shot(state, check, themes = BOTH, { region, full = false, view = null } = {}) {
+async function shot(state, check, themes = BOTH, { region, full = false } = {}) {
   if (ONLY.length && !ONLY.includes(state)) return;
   for (const theme of themes) {
     await win.emulateMedia({ colorScheme: theme });

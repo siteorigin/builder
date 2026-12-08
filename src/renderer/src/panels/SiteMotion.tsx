@@ -102,7 +102,7 @@ export function SiteMotionControls({ state, reset }: { state: ProjectState; rese
         <select
           className="select sm"
           value={motion.entrance}
-          onChange={(e) => choose({ entrance: e.target.value as SiteMotion['entrance'] }, 'Change entrance style')}
+          onChange={(e) => void choose({ entrance: e.target.value as SiteMotion['entrance'] }, 'Change entrance style')}
         >
           <option value="none">None</option>
           {APPEAR_PRESETS.map((p) => (
@@ -116,7 +116,7 @@ export function SiteMotionControls({ state, reset }: { state: ProjectState; rese
         <select
           className="select sm"
           value={motion.speed}
-          onChange={(e) => choose({ speed: e.target.value as MotionSpeed }, 'Change motion speed')}
+          onChange={(e) => void choose({ speed: e.target.value as MotionSpeed }, 'Change motion speed')}
         >
           {MOTION_SPEEDS.map((s) => (
             <option key={s} value={s}>
@@ -132,7 +132,7 @@ export function SiteMotionControls({ state, reset }: { state: ProjectState; rese
         <select
           className="select sm"
           value={motion.pageTransition ?? 'none'}
-          onChange={(e) => choose({ pageTransition: e.target.value as PageTransition }, 'Change page transition')}
+          onChange={(e) => void choose({ pageTransition: e.target.value as PageTransition }, 'Change page transition')}
         >
           {PAGE_TRANSITIONS.map((t) => (
             <option key={t} value={t}>

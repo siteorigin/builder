@@ -549,7 +549,7 @@ describe('a spreadsheet of a collection’s records', () => {
     const unchanged = plan(lost, collectionSheet(lost, 'talks'));
     expect(unchanged.problems).toEqual([]);
     expect(unchanged.records.filter((r) => 'authors' in r.op)).toEqual([]);
-    const elsewhere = sheet.map((r, i) => (r.includes('spaced') ? r.map((c, j) => (j === col ? `'@${A}` : c)) : r));
+    const elsewhere = sheet.map((r) => (r.includes('spaced') ? r.map((c, j) => (j === col ? `'@${A}` : c)) : r));
     expect(plan(lost, elsewhere).problems.join(' ')).toMatch(/has no author au_aaaa1111/);
     expect(said(Array.from({ length: 17 }, (_, i) => `Writer ${i}`).join('; '))).toMatch(/at most 16 authors/);
     // A new record with no author is credited to no one, never to the collection's default.

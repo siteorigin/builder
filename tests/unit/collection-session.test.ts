@@ -274,6 +274,7 @@ describe('collections on disk', () => {
     await refused(
       s.apply(
         { operations: [text(['One']), text(['Two']), text(['Three'])], expectedRevision: s.revision },
+        // oxlint-disable-next-line eslint/no-sparse-arrays -- a step list with a hole is refused
         { label: 'Edit', steps: ['a', , 'c'] as string[] }
       )
     );

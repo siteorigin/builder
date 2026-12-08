@@ -1787,7 +1787,7 @@ describe('a request sent while a collection layout is open', () => {
       operations: [{ type: 'node.insert', owner, primitive: 'paragraph', text: 'Role' }]
     });
     expect(added.ok, JSON.stringify(added.content)).toBe(true);
-    const nodeId = (added.results?.[0] as { nodeId: string }).nodeId;
+    const nodeId = (added.results![0] as { nodeId: string }).nodeId;
     const bound = await tool(h, 'apply_operations', {
       expectedRevision: h.revision(),
       operations: [{ type: 'node.setBinding', owner, nodeId, field: 'text', binding: { $entry: 'field.role' } }]
@@ -2987,7 +2987,7 @@ describe('define_collection archivePreset (#2621)', () => {
   });
 
   it('never replaces a design of the index’s own, which only the author gives up', async () => {
-    const { h, now } = await made();
+    const { now } = await made();
     const designed = applyOperations(now(), [
       { type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' } as EditOperation
     ]).state;

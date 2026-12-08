@@ -15,15 +15,6 @@ const { app, win, errors } = await launch(WORK);
 await createProject(win, { name: 'Harbour Works', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
 
 const snapshot = () => win.evaluate(async () => (await window.builder.project.snapshot()).state);
-const apply = (operations, label) =>
-  win.evaluate(
-    async ([operations, label]) => {
-      const r = await window.builder.project.apply({ operations, label });
-      if (!r.ok) throw new Error(`${label}: ${r.error?.message}`);
-      return r.results;
-    },
-    [operations, label]
-  );
 const rail = (name) => win.getByRole('toolbar', { name: 'Panels' }).getByRole('button', { name, exact: true });
 const panel = win.locator('.side-panel-view:not([hidden]) .components-panel');
 // A group's list, or its lists: the theme group lists what the site has and each catalogue category apart ("Theme components: On this site").

@@ -57,7 +57,7 @@ import {
   type Oid
 } from './git/protocol';
 import { developerOnly, snapshotPlace } from './project/snapshot-inventory';
-import { CUSTOM_SOURCE_RE, isCanonicalPath, isCloudCopyDocument, MANIFEST_FILE, stateToDocs } from './project/documents';
+import { CUSTOM_SOURCE_RE, isCanonicalPath, isCloudCopyDocument, stateToDocs } from './project/documents';
 import { readIfExists, sha } from './project/fsutil';
 import { sameContent } from './project/session';
 import {

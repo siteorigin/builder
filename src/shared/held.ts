@@ -622,6 +622,9 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       }
       return schema ? withRoutes(state, op.value, { schema, value: schema.default }) : gone('property');
     }
+    default:
+      // Not a field edit, so never held.
+      break;
   }
   return null;
 }

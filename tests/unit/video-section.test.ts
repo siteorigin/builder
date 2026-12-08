@@ -85,7 +85,6 @@ const REFUSED = [
   'https://www.youtube.com/embed/videoseries?list=PL123',
   'https://www.youtube.com/embed/live_stream?channel=UC1234567890'
 ];
-const CORPUS = [...ACCEPTED, ...REFUSED];
 
 describe('the site’s copy of the address reader', () => {
   let dir: string;

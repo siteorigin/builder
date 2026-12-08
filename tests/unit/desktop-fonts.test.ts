@@ -2,7 +2,7 @@
  * Desktop fonts (#1460): a TrueType or OpenType file chosen for a font is taken, and the library stores the WOFF2 web
  * font made of it; a file that can't be taken says why, instead of calling a font "not a font".
  */
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

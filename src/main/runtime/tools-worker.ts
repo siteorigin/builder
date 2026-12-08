@@ -12,11 +12,15 @@ const port = (
   }
 ).parentPort;
 
-port.on('message', async ({ data: m }) => {
-  try {
-    const packages = await lockedPackages(m.npmDir, m.dir, {}, m.cache);
-    port.postMessage({ id: m.id, ok: true, packages, ...cacheCoverage(packages, m.caches) });
-  } catch (e) {
-    port.postMessage({ id: m.id, ok: false, error: e instanceof Error ? e.message : String(e) });
-  }
-});
+port.on(
+  'message',
+  ({ data: m }) =>
+    void (async () => {
+      try {
+        const packages = await lockedPackages(m.npmDir, m.dir, {}, m.cache);
+        port.postMessage({ id: m.id, ok: true, packages, ...cacheCoverage(packages, m.caches) });
+      } catch (e) {
+        port.postMessage({ id: m.id, ok: false, error: e instanceof Error ? e.message : String(e) });
+      }
+    })()
+);

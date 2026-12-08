@@ -65,6 +65,7 @@ describe('the live guest guard on each proxy rule', () => {
       '/api': {
         target: 'http://localhost:3000',
         bypass(this: unknown) {
+          // oxlint-disable-next-line typescript/no-this-alias -- records the receiver bypass is called with
           self = this;
           return undefined;
         }

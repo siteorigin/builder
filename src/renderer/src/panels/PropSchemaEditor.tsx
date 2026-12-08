@@ -58,7 +58,6 @@ import {
   optionRows,
   optionText,
   optionValueFrom,
-  propertiesFromRows,
   removeItemField,
   renameNote,
   retype,

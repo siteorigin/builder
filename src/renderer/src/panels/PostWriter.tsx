@@ -7,7 +7,6 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  CircleAlert,
   CircleCheck,
   CircleDot,
   CircleHelp,
@@ -16,13 +15,11 @@ import {
   Code,
   Eye,
   FileCheck,
-  FileText,
   LoaderCircle,
   FileX,
   ImageOff,
   PenLine,
   ImagePlus,
-  Info,
   Italic,
   Link,
   List,
@@ -35,7 +32,6 @@ import {
   Maximize2,
   Minimize2,
   Minus,
-  Newspaper,
   Plus,
   Search,
   Settings2,
@@ -224,7 +220,7 @@ import { EntryValueFields } from './EntryValueFields';
 import { ImagePlaceContext, useAltWriter, type ImagePlace } from '../components/AltWriter';
 import { entryRequest } from '../lib/image-placement';
 import { AddCollection } from './AddCollection';
-import { entriesInSentence, entryNoun, entryNounLower, isArticleCollection, isReadOnlyCollection, pluralNoun } from '@shared/content';
+import { entriesInSentence, entryNoun, entryNounLower, isReadOnlyCollection, pluralNoun } from '@shared/content';
 import { PostByline } from './PostByline';
 import { EntryList } from './EntryList';
 

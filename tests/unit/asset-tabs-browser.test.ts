@@ -6,11 +6,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { findTheme } from '@catalogue/index';
 import type { AssetRecord, ProjectState } from '@shared/types';
-import { sortAssets } from '@shared/asset-order';
 import { controlHeights } from './control-heights';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -18,7 +17,6 @@ const SITE = 'http://asset-tabs.test';
 const DEV = 'http://preview.asset-tabs.test';
 const src = (path: string) => JSON.stringify(resolve('src', path));
 const IMAGES = 4;
-let WIDTH = 260;
 /** The editor's styles and the panel's, which size the tiles: a picture loads only once its box has a size. */
 const CSS = [
   'styles/tokens.css',
@@ -154,7 +152,6 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
   }, 60_000);
 
   async function open(width: number, narrow: boolean): Promise<{ page: Page; close(): Promise<void> }> {
-    WIDTH = width;
     const context: BrowserContext = await browser.newContext({ viewport: { width: 1000, height: 800 } });
     context.setDefaultTimeout(5_000);
     const page = await context.newPage();

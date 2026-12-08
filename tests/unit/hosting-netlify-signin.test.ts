@@ -192,17 +192,21 @@ function fakeServices() {
     a.code = `code_${Math.random().toString(36).slice(2)}`;
     const back = new URL(`http://127.0.0.1:${a.port}${loopbackCallbackPath('netlify')}`);
     back.search = new URLSearchParams({ code: a.code, state }).toString();
-    setTimeout(async () => {
-      if (svc.browser === 'wrong-state-first') {
-        const forged = new URL(back.href);
-        forged.searchParams.set('state', randomState());
-        svc.callbacks.push(await browse(forged.href));
-        const missing = new URL(back.href);
-        missing.searchParams.delete('state');
-        svc.callbacks.push(await browse(missing.href));
-      }
-      svc.callbacks.push(await browse(back.href));
-    }, 5);
+    setTimeout(
+      () =>
+        void (async () => {
+          if (svc.browser === 'wrong-state-first') {
+            const forged = new URL(back.href);
+            forged.searchParams.set('state', randomState());
+            svc.callbacks.push(await browse(forged.href));
+            const missing = new URL(back.href);
+            missing.searchParams.delete('state');
+            svc.callbacks.push(await browse(missing.href));
+          }
+          svc.callbacks.push(await browse(back.href));
+        })(),
+      5
+    );
   };
   return { svc, fetch, openBrowser };
 }

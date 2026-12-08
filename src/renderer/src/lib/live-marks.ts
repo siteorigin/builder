@@ -1,4 +1,4 @@
-import type { LiveActivity, LivePresence, LiveSpotlight, RemotePresence } from '@shared/api';
+import type { LiveActivity, LivePresence, LiveSpotlight } from '@shared/api';
 import type { Cursor, CursorChat, Presence } from '@shared/live/messages';
 import { MAX_CURSORS_SHOWN } from '@shared/live/limits';
 import { refKey, type ElementRef, type ProjectState } from '@shared/types';

@@ -27,7 +27,6 @@ mkdirSync(OUT, { recursive: true });
 const ROOT = resolve(import.meta.dirname, '../../..');
 // Resolved, because Vite fails to import through a symlinked project path (macOS tmpdir is one).
 const SITE = join(realpathSync(tmpdir()), 'so-design-export-forms-site');
-const ENDPOINT = 'https://forms.harbour-lane.test/f/studio';
 const PORT = 5391;
 const ORIGIN = `http://localhost:${PORT}`;
 

@@ -77,7 +77,6 @@ export function VercelHost({
   const [work, setWork] = useState<Work | null>(null);
   const [problem, setProblem] = useState<{ at: Work | 'list'; message: string; code?: string } | null>(null);
   const [scope, setScope] = useState('');
-  const [picked, setPicked] = useState('');
   const [name, setName] = useState<string | null>(null);
   // What testing a token found, said once it worked, until another action.
   const [verified, setVerified] = useState('');
@@ -210,7 +209,6 @@ export function VercelHost({
     setListed(null);
     setLoading(false);
     setScope('');
-    setPicked('');
     if (!connectionId) setName(null);
     else void load();
   }, [connectionId, load]);
@@ -476,7 +474,6 @@ export function VercelHost({
         reads.current++;
         setLoading(false);
         setListed((l) => l && { ...l, sites: [...l.sites.filter((s) => s.id !== r.site.id), r.site] });
-        setPicked(r.site.id);
         setName('');
       }
       const failed = await bind(r.site);
@@ -744,7 +741,6 @@ export function VercelHost({
                     disabled={off}
                     onChange={(e) => {
                       setScope(e.target.value);
-                      setPicked('');
                       setProblem(null);
                     }}
                   >

@@ -4155,6 +4155,7 @@ describe('memory', () => {
         }
       }
     };
+    // oxlint-disable-next-line typescript/no-implied-eval -- runs the built script under test with stand-ins
     new Function('require', 'process', main)((id: string) => (id === 'electron' ? electronStub : undefined), { platform: 'darwin' });
     expect(calls).toEqual([
       'setPath userData /scratch/profile',

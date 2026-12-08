@@ -8,7 +8,7 @@ import type { LiveNoteResult, NoteDraft } from '@shared/live/notes';
 import type { LiveAiTurn } from '@shared/live/ai';
 import { LIVE_BATCH_LABEL_MAX } from '@shared/live/limits';
 import { readsProject } from '@shared/live/roles';
-import { refKey, type ProjectState } from '@shared/types';
+import { refKey } from '@shared/types';
 import { remoteLeftTabs, remoteRightTabs } from './guest-reach';
 export { guestReaches, guestReachesOwner, remoteLeftTabs, remoteRightTabs } from './guest-reach';
 import {

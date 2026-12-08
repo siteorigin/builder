@@ -93,7 +93,6 @@ await app.evaluate(({ ipcMain }) => {
         });
   };
 });
-const testAnswers = (result) => app.evaluate((_electron, r) => void (globalThis.__settingsTestResult = r), result);
 const hostedAccepts = (yes) => app.evaluate((_electron, y) => void (globalThis.__hostedAccepts = y), yes);
 
 const pause = (ms) => win.waitForTimeout(ms);
@@ -104,18 +103,6 @@ const urlInput = win.locator('#settings-local-url');
 const STATUS = '.settings-status';
 const PROBLEM = '.settings-status.problem';
 const statusSays = (text) => win.locator(STATUS, { hasText: text }).first().waitFor({ timeout: 20000 });
-const button = (name) =>
-  win
-    .locator('.modal')
-    .last()
-    .locator('button, [role="radio"], [role="tab"]')
-    .filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) })
-    .first();
-const testButton = win
-  .locator('.modal button')
-  .filter({ hasText: /^\s*Test/ })
-  .first();
-
 async function setTheme(theme) {
   await win.emulateMedia({ colorScheme: theme });
   await pause(250);

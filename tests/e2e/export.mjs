@@ -1781,7 +1781,7 @@ const pixels = async (buf, type) =>
     [buf.toString('base64'), type]
   );
 const red = ([r, g, b]) => r > 180 && g < 90 && b < 90;
-const blue = ([r, g, b]) => r < 90 && b > 150;
+const blue = ([r, , b]) => r < 90 && b > 150;
 for (const f of photoFiles) {
   const published = readFileSync(join(staticOut, f.replace(/^static\//, '')));
   await assertPublicPhoto(published, `the website's ${basename(f)}`, { original: f === photo.file, file: f });

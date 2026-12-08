@@ -7,7 +7,6 @@ import { checkAuthority, type Authority } from '@agent/scope';
 import { executeTool, type ToolHost } from '@agent/tools';
 import { upsertToolSchema } from '@agent/macros';
 import { SELECTION_BRIEFS, selectionTools, type SelectionTarget } from '@agent/selection';
-import { placementBrief } from '@agent/placement-fields';
 import { compactNode } from '@agent/context';
 
 /** A project session's apply, for one authority, with a selection when there is one. */

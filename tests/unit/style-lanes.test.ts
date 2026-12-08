@@ -121,10 +121,10 @@ async function setup() {
     )
   );
   /** A style the placement holds now, wherever its part's styles are kept. */
-  const held = (property: string) => /"([^"]+)":"([^"]*)"/g;
+  const held = () => /"([^"]+)":"([^"]*)"/g;
   const styleOf = (property: string): string | undefined => {
     const json = JSON.stringify(session!.state.pages[home.id].nodes[nodeId]);
-    for (const [, k, v] of json.matchAll(held(property))) if (k === property) return v;
+    for (const [, k, v] of json.matchAll(held())) if (k === property) return v;
     return undefined;
   };
   const top = () => styleOf('top');

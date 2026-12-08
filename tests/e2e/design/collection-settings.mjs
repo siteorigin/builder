@@ -43,7 +43,6 @@ const apply = async (operations, label) => {
   if (!r?.ok) throw new Error(`${label}: ${JSON.stringify(r?.error ?? r)}`);
   return r;
 };
-const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 
 await apply(
   [

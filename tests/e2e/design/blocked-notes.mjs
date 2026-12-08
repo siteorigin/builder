@@ -269,7 +269,6 @@ const [{ definitionId: defId, nodeId: firstSplit }] = await apply(
 );
 const made = (await snapshot()).state.components[defId];
 const column = Object.values(made.tree.nodes).find((x) => x.name === 'Side column').id;
-const mainColumn = Object.values(made.tree.nodes).find((x) => x.name === 'Main column').id;
 const designRoot = made.tree.rootIds[0];
 const [hoursProp, daysProp] = made.tree.nodes[column].children.map((id) => made.tree.nodes[id].text?.$prop);
 await apply(

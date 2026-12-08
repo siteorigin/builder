@@ -77,7 +77,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { DraftInput, Field, SwitchRow, dialogOpener, keepRefusedText, rovingKeys, useMenu, type MenuItem } from '../components/ui';
 import { Tooltip, TOOLTIP_DELAY } from '../components/Tooltip';
 import { isImeComposing } from '../lib/ime';
-import { openArchiveLayout, openLayout, openSeoChat, selectPage, setMode } from '../lib/actions';
+import { openArchiveLayout, openLayout, openSeoChat, selectPage } from '../lib/actions';
 import { viewIndex } from './collection-preview';
 import { headerMenu as findHeaderMenu, footerMenuRoom, headerMenuRoom, headerMenuSlotUnder, shellMenu, shellMenus } from '@engine/tree';
 import { lockedAt } from '@engine/locks';

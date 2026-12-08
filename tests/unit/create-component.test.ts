@@ -19,7 +19,6 @@ import { getTheme } from '@catalogue/index';
 import { developerModeRefusal } from '@pipeline/developer-mode';
 import { repeatedPartList } from '@shared/item-styles';
 import type { EditOperation } from '@shared/ops';
-import type { RichText } from '@shared/richtext';
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));

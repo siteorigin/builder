@@ -8,7 +8,6 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AssetRecord, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { recordTemplate } from '@engine/collection-layouts';
 import { generateRssFeed, RSS_PATH } from '@generator/rss';

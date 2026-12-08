@@ -1279,7 +1279,7 @@ describe('the library through the app (#372)', () => {
     const held = new Promise<void>((r) => (release = r));
     const readdir = fsp.readdir.bind(fsp);
     const spy = vi.spyOn(fsp, 'readdir').mockImplementation((async (...args: Parameters<typeof fsp.readdir>) => {
-      if (String(args[0]) === root && held) {
+      if (String(args[0]) === root) {
         await held;
       }
       return readdir(...args);

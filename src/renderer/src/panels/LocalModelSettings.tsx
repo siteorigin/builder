@@ -557,14 +557,16 @@ export function LocalModelSettings({
             aria-describedby="settings-local-models-note"
             disabled={!settled}
             aria-disabled={loading || undefined}
-            onClick={async () => {
-              if (loading) return;
-              await refresh();
-              // The list can come back empty and take this button with it.
-              requestAnimationFrame(() => {
-                if (document.activeElement === document.body) document.querySelector<HTMLElement>('.settings-status button')?.focus();
-              });
-            }}
+            onClick={() =>
+              void (async () => {
+                if (loading) return;
+                await refresh();
+                // The list can come back empty and take this button with it.
+                requestAnimationFrame(() => {
+                  if (document.activeElement === document.body) document.querySelector<HTMLElement>('.settings-status button')?.focus();
+                });
+              })()
+            }
           >
             <RefreshCw /> {loading ? 'Checking…' : 'Refresh'}
           </button>

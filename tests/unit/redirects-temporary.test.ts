@@ -42,6 +42,7 @@ function answer(files: Map<string, string | Uint8Array>, from: string, asked = '
     throw { status, location };
   };
   try {
+    // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
     new Function('redirect', 'dev', 'browser', `${body}\nreturn load;`)(
       redirect,
       false,
@@ -58,9 +59,11 @@ function visit(page: string, search: string, hash: string) {
     .slice(page.indexOf("import { resolve } from '$app/paths';"), page.indexOf('/** @type'))
     .replace(/^.*import .*$/m, '');
   const go = /const go = (.*);\n/.exec(page)![1];
+  // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
   const script = new Function('resolve', `${declared}\nreturn ${go};`)((p: string) => p) as string;
   let went = '';
   const link = { href: '' };
+  // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
   new Function('location', 'document', script.slice('<script>'.length, -'</script>'.length))(
     { search, hash, replace: (u: string) => (went = u) },
     { currentScript: { previousElementSibling: link } }
@@ -295,6 +298,7 @@ describe('a redirect to an address with a query or a section', () => {
     );
     const hook = generateSiteHandle(s);
     const body = hook.slice(hook.indexOf('const FILES'), hook.indexOf('\n}\n', hook.indexOf('function fileRedirect(')) + 3);
+    // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
     const fileRedirect = new Function('dev', 'building', 'Response', `${body}\nreturn fileRedirect;`)(false, false, Response) as (
       event: unknown
     ) => Response;

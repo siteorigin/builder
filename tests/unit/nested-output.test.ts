@@ -961,6 +961,7 @@ describe('a component placed in a repeated list, in the editor', () => {
     const tab = await browser!.newPage();
     try {
       await tab.setContent(`<!doctype html><html><body>${page.body}</body></html>`);
+      // oxlint-disable-next-line eslint/no-eval -- the page runs this text as written
       const chainAt = async (selector: string) => (await tab.$$eval(selector, (els, fn) => (0, eval)(fn)(els[1]), CHAIN)) as BridgeDesc[];
       const find = async (desc: BridgeDesc) => (await tab.evaluate(`(${FIND})(${JSON.stringify(desc)})`)) as string[];
       for (const [selector, part] of [

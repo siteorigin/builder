@@ -181,11 +181,6 @@ describe.skipIf(!browserInstalled)('the SEO view of a large site (#4304)', { tim
       return el?.getAttribute('data-seo') ?? el?.closest('[data-seo-row]')?.getAttribute('data-seo-row') ?? null;
     });
   const total = async () => Number(await page.locator('.seo-ov-table').getAttribute('aria-rowcount')) - 1;
-  const keys = (of: typeof LIST) =>
-    page
-      .locator(of === TABLE ? TABLE.rows : 'aside .seo-open')
-      .evaluateAll((els, attr) => els.map((e) => (e as unknown as El).getAttribute(attr)), of.key);
-
   beforeAll(async () => {
     [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
   }, 120_000);

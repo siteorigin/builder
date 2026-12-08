@@ -79,7 +79,6 @@ const NOT_CONNECTED = 'This form is not connected to a form service yet';
 const HEADER_ACTION = 'Book a site visit';
 const COPYRIGHT = '© 2026 Test Studio. All rights reserved.';
 /** The header's search link, as its visually hidden label reads. */
-const SEARCH_LINK = 'Search';
 /** The footer's page links, social links and legal links: ways around the site that do nothing on paper. */
 const FOOTER_LINKS = [
   { id: 'fl_work', label: 'Selected projects', link: { type: 'url', target: '/projects/' } },

@@ -14,7 +14,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { ProjectState } from '@shared/types';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
-import { assetUsages } from '@pipeline/apply';
 import { run } from './fixtures/seo-site';
 
 const browserInstalled = existsSync(chromium.executablePath());

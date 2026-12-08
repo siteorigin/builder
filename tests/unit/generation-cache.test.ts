@@ -749,6 +749,7 @@ describe('incremental generation (#183)', () => {
     expect(sameValue({ a: 1, b: 2 }, { a: 1, b: 2 })).toBe(true);
     expect(sameValue({ a: 1, b: 2 }, { b: 2, a: 1 })).toBe(false);
     expect(sameValue({ a: undefined }, {})).toBe(false);
+    // oxlint-disable-next-line eslint/no-sparse-arrays -- a hole is not an undefined
     expect(sameValue([1, , 3], [1, undefined, 3])).toBe(false);
     expect(sameValue(0, -0)).toBe(false);
     expect(sameValue(NaN, NaN)).toBe(true);
