@@ -251,7 +251,7 @@ export function planBulkPageRemoval(
     (id) => !going.has(id) && state.pages[id] && routes.some((r) => routeWithin(state.pages[id].route, r))
   );
   const replacement = replacementId && Object.hasOwn(state.pages, replacementId) ? replacementId : undefined;
-  const redirects = redirectRecords(state).filter((r) => going.has(r.pageId)).length;
+  const redirects = redirectRecords(state).filter((r) => !!r.pageId && going.has(r.pageId)).length;
   const plan = { pageIds: targets, subpages, uses: [] as PageLinkUse[], cards: [] as PageLinkUse[], menu: [] as string[], redirects, kept };
   const refuse = (blocked: string): BulkPageRemovalPlan => ({ ...plan, blocked, operations: null });
   if (!targets.length) return refuse('Choose the pages to delete.');
