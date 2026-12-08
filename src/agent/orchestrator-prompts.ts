@@ -152,7 +152,9 @@ export const STOPPED_ANSWER = '(The user stopped the request.)';
  * IDs as the project has them now.
  */
 export function steerText(text: string, mentioned: Array<Record<string, unknown>>): string {
-  const named = mentioned.length ? `\nEach @[Name](kind:ids) in it is that exact item, as the project has it now: ${JSON.stringify(mentioned)}` : '';
+  const named = mentioned.length
+    ? `\nEach @[Name](kind:ids) in it is that exact item, as the project has it now: ${JSON.stringify(mentioned)}`
+    : '';
   return `The user added this while you worked on their request. Follow it from here, within what this request may change, and keep the work already done unless it says otherwise:\n${text}${named}`;
 }
 
@@ -163,7 +165,8 @@ export const steerReplay = (text: string): string => `While you worked on that r
  * Said with a nudge back to the original request once the author has steered the run (#4540): what they added since
  * may have dropped part of it, which is never brought back.
  */
-export const STEERED_NUDGE = ' If what the user added while you worked changed what they want, follow that instead, and leave out what they dropped.';
+export const STEERED_NUDGE =
+  ' If what the user added while you worked changed what they want, follow that instead, and leave out what they dropped.';
 /** How a request that failed before changing anything says so. */
 export const UNCHANGED = 'Nothing in the site was changed.';
 

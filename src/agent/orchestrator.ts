@@ -2685,7 +2685,10 @@ export class Orchestrator extends ConversationStore {
     let groupsTurn = 0;
     items.push(requestItem);
     /** A message the author sent into the run (#4540), as the model hears it, with the items it names as they are now. */
-    const steerItem = (s: ChatSteer): CanonicalItem => ({ kind: 'user', text: steerText(s.text, mentionedNow(readState(), messageMentions(s.text))) });
+    const steerItem = (s: ChatSteer): CanonicalItem => ({
+      kind: 'user',
+      text: steerText(s.text, mentionedNow(readState(), messageMentions(s.text)))
+    });
     // What an earlier attempt was sent of them goes with the request again: its work went, but they stand (#3866).
     for (const s of turnSteers(msg)) if (s.heard) items.push(steerItem(s));
     /**

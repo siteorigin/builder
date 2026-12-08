@@ -102,7 +102,13 @@ async function setup(turns: Turn[]) {
       expectedRevision: session.revision,
       scope: { kind: 'selection', targetIds: [hero(session.state).id] },
       operations: [
-        { type: 'instance.setProp', owner: { kind: 'page', id: session.state.site.homePageId }, nodeId: hero(session.state).id, prop: 'heading', value }
+        {
+          type: 'instance.setProp',
+          owner: { kind: 'page', id: session.state.site.homePageId },
+          nodeId: hero(session.state).id,
+          prop: 'heading',
+          value
+        }
       ]
     });
   return { session, adapter, orch, run, events, editHeading };

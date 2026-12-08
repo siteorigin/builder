@@ -2550,7 +2550,9 @@ export interface ChatSteer {
 
 /** A turn's steering messages (#4540), in the order they were sent; a transcript read back from disk keeps only well-formed ones. */
 export function turnSteers(m: Pick<ChatMessage, 'steers'>): ChatSteer[] {
-  return Array.isArray(m.steers) ? m.steers.filter((s) => !!s && typeof s === 'object' && typeof s.text === 'string' && !!s.text.trim()) : [];
+  return Array.isArray(m.steers)
+    ? m.steers.filter((s) => !!s && typeof s === 'object' && typeof s.text === 'string' && !!s.text.trim())
+    : [];
 }
 
 /** What `ai.steer` says (#4540): the message went into the running request, or why it could not. */

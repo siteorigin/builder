@@ -56,7 +56,7 @@ import {
   withScreenshots,
   withTextFiles
 } from '../lib/chatDrafts';
-import { queuedFor, withQueued } from '../lib/chatQueue';
+import { queueFor, withQueue } from '../lib/chatQueue';
 import { retargetDrops } from '../lib/chat-drop';
 import { activityPhrase, cutFromRequest, matchExcerpt, runLabel } from '../lib/conversations';
 import { isImeComposing } from '../lib/ime';
@@ -439,13 +439,13 @@ export function ConversationsModal({
   const remove = async (c: ConversationSummary, index: number) => {
     if (busy || editBlocked) return;
     const s = getState();
-    // A follow-up queued in it (#1998) is unsent too.
+    // Follow-ups queued in it (#1998, #4540) are unsent too.
     const unsent =
       !!draftFor(s.chatDrafts, c.id).trim() ||
       imagesFor(s.chatImages, c.id).length > 0 ||
       textFilesFor(s.chatTextFiles, c.id).length > 0 ||
       screenshotsFor(s.chatScreenshots, c.id).length > 0 ||
-      !!queuedFor(s.chatQueue, c.id);
+      !!queueFor(s.chatQueue, c.id);
     const first = c.prompts[0];
     const yes = await confirmDialog({
       title: 'Delete this conversation?',
@@ -496,7 +496,7 @@ export function ConversationsModal({
       chatTextFiles: withTextFiles(now.chatTextFiles, c.id, []),
       chatScreenshots: withScreenshots(now.chatScreenshots, c.id, []),
       chatCopiedComponent: withAttachedCopy(now.chatCopiedComponent, c.id, null),
-      chatQueue: withQueued(now.chatQueue, c.id, null),
+      chatQueue: withQueue(now.chatQueue, c.id, null),
       chatUnread: stillUnread,
       ...(now.conversation?.id === c.id ? { conversation: r.active } : {})
     });

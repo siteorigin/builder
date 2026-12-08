@@ -68,16 +68,19 @@ export function composerAction(opts: {
   waiting: boolean;
   running: boolean;
   queue?: boolean;
+  /** Enter rather than the send chord with ⌘ or Ctrl: while the request runs here, the message steers it (#4540). */
+  steer?: boolean;
   sinceAnswerMs?: number;
-}): 'answer' | 'send' | 'queue' | 'hold' | 'command' | 'none' {
+}): 'answer' | 'send' | 'steer' | 'queue' | 'hold' | 'command' | 'none' {
   if (!opts.text.trim()) return 'none';
   // A built-in command is never sent, not even as an answer: Chat runs it or says why it can't (#1356, #4542).
   if (slashCommand(opts.text)) return 'command';
   if (opts.waiting) return 'answer';
   // The run carries on once answered: the message that comes back is neither sent nor queued by the same Enter.
   if ((opts.sinceAnswerMs ?? Infinity) < ANSWER_ECHO_MS) return 'none';
-  // A request in this conversation takes a follow-up to send after it (#1998); one in another keeps it here.
-  if (opts.running) return opts.queue ? 'queue' : 'hold';
+  // A request in this conversation takes a message into it (#4540) or a follow-up to send after it (#1998); one in
+  // another keeps it here.
+  if (opts.running) return opts.queue ? (opts.steer ? 'steer' : 'queue') : 'hold';
   return 'send';
 }
 

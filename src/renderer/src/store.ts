@@ -90,7 +90,7 @@ import {
   type ChatScreenshots,
   type ChatTextFiles
 } from './lib/chatDrafts';
-import { holdQueuedAfter, keptWithQueue, type ChatQueue } from './lib/chatQueue';
+import { keptWithQueue, pauseQueuesAfter, type ChatQueue } from './lib/chatQueue';
 import type { ScreenshotRect } from '@shared/chat-screenshots';
 import type { ChatModel } from './lib/chatModel';
 import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
@@ -1038,7 +1038,7 @@ export interface State {
     /** A Send of comment pins (#4547): each pin it sends, as it was sent, which leaves the canvas once the request is sent. */
     pins?: Array<{ id: string; key: string }>;
   } | null;
-  /** Follow-ups written while a request ran, each sent after it (#1998): one per conversation, this opening's alone. */
+  /** Follow-ups written while a request ran, sent one at a time after it (#1998, #4540): a queue per conversation, this opening's alone. */
   chatQueue: ChatQueue;
   /**
    * Conversations whose request ended while another one was on screen, not yet looked at (#4546): this opening's alone,
@@ -4574,9 +4574,9 @@ export function applyAiEvent(e: AiEvent) {
     if (!ask) aiEpoch++;
     // A request whose project closed mid-run (tagged with no conversation) ends for no project open now.
     const detached = e.conversationId === '' || (s.activeRunId === e.runId && s.runConversationId === '');
-    // A follow-up queued behind a request the author stops is theirs to send once they have seen how it ended: the
-    // request can still finish cleanly after Stop is pressed (#1998).
-    const stopped = e.status === 'stopping' ? holdQueuedAfter(s.chatQueue, e.runId, 'You stopped the request before it.') : s.chatQueue;
+    // Follow-ups queued behind a request the author stops are theirs to send once they have seen how it ended: the
+    // request can still finish cleanly after Stop is pressed (#1998, #4540).
+    const stopped = e.status === 'stopping' ? pauseQueuesAfter(s.chatQueue, e.runId, 'You stopped the request before it.') : s.chatQueue;
     // A request that ended in a thread other than the one on screen has something new there to read (#4546); one the
     // author stopped has nothing they haven't seen.
     const unread =
