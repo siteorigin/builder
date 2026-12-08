@@ -71,6 +71,11 @@ describe('the question the composer answers', () => {
     // Back to ordinary chat once the question is answered: queued while this conversation's run works (#1998), held
     // while another conversation's does, sent after it ends.
     expect(composerAction({ text: 'Now the footer', waiting: false, running: true, queue: true })).toBe('queue');
+    // Enter sends it into this conversation's request instead (#4540); in another's, it is still kept here.
+    expect(composerAction({ text: 'Now the footer', waiting: false, running: true, queue: true, steer: true })).toBe('steer');
+    expect(composerAction({ text: 'Now the footer', waiting: false, running: true, steer: true })).toBe('hold');
+    expect(composerAction({ text: 'Now the footer', waiting: true, running: true, queue: true, steer: true })).toBe('answer');
+    expect(composerAction({ text: 'Now', waiting: false, running: true, queue: true, steer: true, sinceAnswerMs: 200 })).toBe('none');
     expect(composerAction({ text: 'Now the footer', waiting: false, running: true })).toBe('hold');
     expect(composerAction({ text: 'Now the footer', waiting: false, running: false })).toBe('send');
     expect(composerAction({ text: '', waiting: false, running: false })).toBe('none');

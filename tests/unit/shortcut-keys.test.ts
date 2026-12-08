@@ -56,4 +56,12 @@ describe('shortcut hints for each platform', () => {
     expect(composerKeyHint('linux', false, 'queue')).toBe('Ctrl+Enter to queue');
     expect(composerKeyHint('linux', false, null)).toBe('');
   });
+
+  it('says Enter steers and the send chord queues while a request runs here, Enter only when it sends (#4540)', () => {
+    expect(composerKeyHint('darwin', true, 'steer')).toBe('↩ to steer, ⌘↩ to queue');
+    expect(composerKeyHint('win32', true, 'steer')).toBe('Enter to steer, Ctrl+Enter to queue');
+    // With Enter starting a new line, it never steers: only the queue key is said.
+    expect(composerKeyHint('darwin', false, 'steer')).toBe('⌘↩ to queue');
+    expect(composerKeyHint('linux', false, 'steer')).toBe('Ctrl+Enter to queue');
+  });
 });
