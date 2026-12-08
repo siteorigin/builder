@@ -388,7 +388,7 @@ describe('loading a theme pack release', () => {
               fields: { width: { type: 'token', label: 'Width', tokenGroup: 'container', default: { token: 'grid.columns' } } },
               default: { width: { token: 'grid.columns' } }
             }
-          } as typeof hero.properties;
+          } as unknown as typeof hero.properties;
         }),
       /the property "frame" starts on the site's column count/
     ],
@@ -406,7 +406,7 @@ describe('loading a theme pack release', () => {
               fields: { width: { type: 'token', label: 'Width', tokenGroup: 'container', default: { token: 'container.content' } } },
               default: [{ width: { token: 'grid.columns' } }]
             }
-          } as typeof hero.properties;
+          } as unknown as typeof hero.properties;
         }),
       /the property "bands" starts on the site's column count/
     ],
@@ -425,7 +425,7 @@ describe('loading a theme pack release', () => {
               fields: { frame: { type: 'object', label: 'Frame', fields: { width }, default: { width: width.default } } },
               default: [{ frame: { width: { token: 'grid.columns' } } }]
             }
-          } as typeof hero.properties;
+          } as unknown as typeof hero.properties;
         }),
       /the property "bands" starts on the site's column count/
     ],
@@ -1406,7 +1406,7 @@ describe('loading a theme pack release', () => {
           fields: { token: { type: 'string', label: 'Token', default: '' } },
           default: { token: 'grid.columns' }
         }
-      } as typeof hero.properties;
+      } as unknown as typeof hero.properties;
       const text = m.tokens.find((t) => t.group === 'text')!;
       m.tokens.push({ ...m.tokens.find((t) => t.id === 'grid.gutter')!, id: text.id.replace('.', '-'), label: 'Lookalike', value: '4px' });
     });
