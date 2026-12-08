@@ -579,7 +579,8 @@ export function StyleControls({
   hoverPresets,
   start,
   spacingHints,
-  stacksInCode
+  stacksInCode,
+  laidOutInCode
 }: {
   styles: ResponsiveStyles | undefined;
   inherited: ResponsiveStyles | undefined;
@@ -689,6 +690,11 @@ export function StyleControls({
   spacingHints?: boolean;
   /** The component's own code stacks this box (see `partStacksInCode`), though no style says so. */
   stacksInCode?: boolean;
+  /**
+   * A part of a code component: its own code lays the box out, so a list that offers its gaps or columns without Layout
+   * offers them on a box already laid out as a row, stack or grid (#4934).
+   */
+  laidOutInCode?: boolean;
 }) {
   const scope = useStore((s) => s.styleScope);
   const chosenState = useStore((s) => s.styleState);
@@ -904,6 +910,9 @@ export function StyleControls({
   // Layout controls that only mean something for a stack or grid show when the layout is one at a size the edit
   // reaches, and offsets when the element is positioned there: a stack on phones offers Gap under All sizes.
   const layouts = reached('layout');
+  // A code part whose list names them without Layout is laid out by its own code (a theme section's row of buttons or
+  // grid of cards, #4934): no style says so, and nothing here could make it a stack or grid, so they always show there.
+  const layoutInCode = !!laidOutInCode && !offered('layout');
   const flexLike = layouts.some((l) => l === 'stack' || l === 'row' || l === 'grid');
   const grid = layouts.includes('grid');
   // Text columns need a box that flows: stacked or a grid at every size the edit reaches, they draw nothing. Read size
@@ -935,11 +944,11 @@ export function StyleControls({
       id === 'gridAutoColumns' ||
       id === 'gridTemplateAreas'
     )
-      return grid;
+      return grid || layoutInCode;
     // Wrap is flex-wrap, which a grid ignores: it shows for a stack or row, or once set so it can be reset.
-    if (id === 'wrap') return wrapApplies(layouts);
-    if (id === 'align' || id === 'justify' || id === 'gap' || id === 'rowGap') return flexLike;
-    if (id === 'columnGap') return flexLike || textColumnGap;
+    if (id === 'wrap') return layoutInCode || wrapApplies(layouts);
+    if (id === 'align' || id === 'justify' || id === 'gap' || id === 'rowGap') return flexLike || layoutInCode;
+    if (id === 'columnGap') return flexLike || textColumnGap || layoutInCode;
     // Offsets do nothing until the element is positioned, and show as one box of four.
     if (isInsetSide(id)) return positioned || INSET_SIDES.some(setAnywhere);
     // An origin, duration or easing shows once what it refines is in effect.

@@ -1414,6 +1414,7 @@ export function InstanceInspector({
             wideColumns
             allowed={placementStyleControls(def, styledPart, codeStyled) ?? undefined}
             stacksInCode={partStacksInCode(def, styledPart)}
+            laidOutInCode={def.kind === 'code'}
             // A part inside the code sits in markup no tree describes: only the whole component can be told apart.
             gridChild={styledPart === 'root' && isGridChild(state, selection, scope)}
             gridAreas={styledPart === 'root' ? gridAreasAround(state, selection, scope) : undefined}

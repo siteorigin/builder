@@ -296,6 +296,66 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
     expect(await title('part-text')).toBe('Text');
   });
 
+  it('offers the Actions wrapper its buttons’ labels and links, a way to each button, and its spacing (#4934)', async () => {
+    await show(part('actions'));
+    const order = await sections();
+    expect(order.indexOf('part-content')).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf('part-content')).toBeLessThan(order.indexOf('part-style'));
+    expect(await title('part-content')).toBe('Content');
+    const content = page.locator('[data-section="part-content"]');
+    // Each button's label and link, as its own part offers them.
+    expect(
+      await content
+        .locator('[data-field]')
+        .evaluateAll((els) => els.map((el) => (el as unknown as { dataset: Record<string, string | undefined> }).dataset.field))
+    ).toEqual(['primaryLabel', 'secondaryLabel', 'primaryLink', 'secondaryLink']);
+    const label = content.getByLabel('Secondary button label', { exact: true });
+    expect(await label.inputValue()).toBe(hero.props.secondaryLabel);
+    await label.fill('See our work');
+    await label.blur();
+    expect(await sent()).toEqual([{ type: 'instance.setProp', owner, nodeId: hero.id, prop: 'secondaryLabel', value: 'See our work' }]);
+    // The space between the buttons and how they sit in the row: the code lays them out, so no Layout is needed first.
+    const style = page.locator('[data-section="part-style"]');
+    expect(await style.locator('[data-prop="gap"]').count()).toBe(1);
+    expect(await style.locator('[data-prop="justify"]').count()).toBe(1);
+    // A step to each button.
+    expect(await content.getByRole('button', { name: 'Primary button', exact: true }).count()).toBe(1);
+    await content.getByRole('button', { name: 'Secondary button', exact: true }).click();
+    expect(await page.evaluate(() => (globalThis as unknown as { marked: () => { selection: unknown } }).marked().selection)).toEqual(
+      part('secondaryAction')
+    );
+  });
+
+  it('offers a button left out while its label is empty from the Actions around it (#4934)', async () => {
+    const without = applyOperations(state, [
+      { type: 'instance.setProp', owner, nodeId: hero.id, prop: 'secondaryLabel', value: '' }
+    ]).state;
+    await show(part('actions'), without);
+    const label = page.locator('[data-section="part-content"]').getByLabel('Secondary button label', { exact: true });
+    expect(await label.inputValue()).toBe('');
+    await label.fill('Our work');
+    await label.blur();
+    expect(await sent()).toEqual([{ type: 'instance.setProp', owner, nodeId: hero.id, prop: 'secondaryLabel', value: 'Our work' }]);
+  });
+
+  it('offers a grid’s columns and gap where its code lays it out, but no gap on a part its code does not (#4934)', async () => {
+    const def = getTheme(state.site.themeId).components.find((d) => d.name === 'Services grid')!;
+    const made = applyOperations(state, [{ type: 'node.insert', owner, parentId: null, index: 0, componentId: def.componentId }]);
+    const grid: ElementRef = {
+      owner,
+      instancePath: [made.results[0].nodeId as string],
+      nodeId: 'grid',
+      partId: 'grid'
+    };
+    await show(grid, made.state);
+    const style = page.locator('[data-section="part-style"]');
+    expect(await style.locator('[data-prop="gap"]').count()).toBe(1);
+    expect(await style.locator('[data-prop="columns"]').count()).toBe(1);
+    // The hero's heading names no layout control at all.
+    await show(part('heading'));
+    expect(await page.locator('[data-section="part-style"] [data-prop="gap"]').count()).toBe(0);
+  });
+
   it('shows the picture to set its focus on under the section’s Style → Part: Image (#4219)', async () => {
     const image = hero.props.image as ImageValue;
     const file = state.assets.assets[image.assetId!].file;
@@ -472,6 +532,17 @@ describe.skipIf(!browserInstalled)('a theme section’s picture and button offer
           value: 'Ada Lovelace'
         }
       ]);
+    });
+
+    it('steps from a member’s card to a part inside it for the same member (#4934)', async () => {
+      const person = team.people[1];
+      await show(team.part('card', person.id), team.state, 'part-content');
+      const content = page.locator('[data-section="part-content"]');
+      expect(await content.getByRole('button', { name: 'Portrait', exact: true }).count()).toBe(1);
+      await content.getByRole('button', { name: 'Name', exact: true }).click();
+      expect(await page.evaluate(() => (globalThis as unknown as { marked: () => { selection: unknown } }).marked().selection)).toEqual(
+        team.part('name', person.id)
+      );
     });
 
     it('offers the way to the list for a part shown in every card', async () => {

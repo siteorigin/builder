@@ -101,18 +101,29 @@ function textOf(schema: PropSchema, what: string): CodeTextField | { problem: st
   };
 }
 
+/** An HTML element that never holds anything, so a part written as one has nothing inside it. */
+const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
+
+/** One tag of code markup: an opening tag (`<div …>`, `<SoLink … />`) or a closing one (`</div>`), where it starts and ends. */
+type MarkupTag = { at: number; end: number; name: string; text: string; closing: boolean; selfClosing: boolean };
+
 /**
- * The opening tags of a code component's source that are its part `partId`: written `data-so-part="id"`, or taking the
- * part's class (`so_o?.id`) with no written marker naming another part. Comments are left out.
+ * Every tag of a code component's source, in order, with comments left out; with `markupOnly`, also what its
+ * `<script>` and `<style>` blocks hold, where text that looks like a tag is code or CSS.
  */
-export function codePartTags(source: string, partId: string): string[] {
-  const out: string[] = [];
+function markupTags(source: string, markupOnly = false): MarkupTag[] {
+  const out: MarkupTag[] = [];
   source = source.replace(/<!--[\s\S]*?-->/g, (c) => ' '.repeat(c.length));
-  const esc = partId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const isPart = new RegExp(`\\sdata-so-part\\s*=\\s*["']${esc}["']|\\bso_o\\??\\.${esc}\\b|\\bso_o\\??\\.\\[\\s*["']${esc}["']\\s*\\]`);
+  if (markupOnly)
+    source = source.replace(
+      /(<(script|style)\b[^>]*>)([\s\S]*?)(<\/\2\s*>)/gi,
+      (_, open: string, __: string, body: string, close: string) => open + ' '.repeat(body.length) + close
+    );
   for (let i = 0; i < source.length; i++) {
-    if (source[i] !== '<' || !/[A-Za-z]/.test(source[i + 1] ?? '')) continue;
-    // The opening tag ends at the first `>` outside braces and quotes.
+    if (source[i] !== '<') continue;
+    const closing = source[i + 1] === '/';
+    if (!/[A-Za-z]/.test(source[i + (closing ? 2 : 1)] ?? '')) continue;
+    // The tag ends at the first `>` outside braces and quotes.
     let depth = 0;
     let quote = '';
     let j = i + 1;
@@ -125,11 +136,62 @@ export function codePartTags(source: string, partId: string): string[] {
       else if (c === '}') depth--;
       else if (c === '>' && depth <= 0) break;
     }
-    const tag = source.slice(i, j + 1);
+    const text = source.slice(i, j + 1);
+    const name = /^<\/?([A-Za-z][\w:.-]*)/.exec(text)![1];
+    out.push({ at: i, end: j + 1, name, text, closing, selfClosing: !closing && /\/\s*>$/.test(text) });
     i = j;
-    // A written-out part marker names the tag's part, whatever class it also takes.
-    const written = /\sdata-so-part\s*=\s*["']([^"']*)["']/.exec(tag);
-    if (written ? written[1] === partId : isPart.test(tag)) out.push(tag);
+  }
+  return out;
+}
+
+/** Whether an opening tag is the part `partId`: written `data-so-part="id"`, or taking the part's class with no written marker naming another part. */
+function isPartTag(tag: MarkupTag, partId: string): boolean {
+  if (tag.closing) return false;
+  const written = /\sdata-so-part\s*=\s*["']([^"']*)["']/.exec(tag.text);
+  if (written) return written[1] === partId;
+  const esc = partId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`\\bso_o\\??\\.${esc}\\b|\\bso_o\\??\\.\\[\\s*["']${esc}["']\\s*\\]`).test(tag.text);
+}
+
+/**
+ * The opening tags of a code component's source that are its part `partId`: written `data-so-part="id"`, or taking the
+ * part's class (`so_o?.id`) with no written marker naming another part. Comments are left out.
+ */
+export function codePartTags(source: string, partId: string): string[] {
+  return markupTags(source)
+    .filter((t) => isPartTag(t, partId))
+    .map((t) => t.text);
+}
+
+/**
+ * The other parts a code component's source shows inside its part `partId` (#4934): a part whose tag opens within one
+ * of the part's own elements, as written, at any depth. A Split hero's Actions holds its Primary and Secondary button.
+ * In the order the source writes them; empty for a part written as an element that holds nothing.
+ */
+export function codePartsInside(source: string, partId: string, partIds: readonly string[]): string[] {
+  const tags = markupTags(source, true);
+  const ranges: Array<[number, number]> = [];
+  tags.forEach((tag, i) => {
+    if (!isPartTag(tag, partId) || tag.selfClosing || VOID_TAGS.has(tag.name.toLowerCase())) return;
+    // Where the element closes: the closing tag that balances it, counting the same name opened inside it.
+    let depth = 1;
+    for (let j = i + 1; j < tags.length; j++) {
+      const t = tags[j];
+      if (t.name !== tag.name) continue;
+      if (t.closing) depth--;
+      else if (!t.selfClosing) depth++;
+      if (depth === 0) {
+        ranges.push([tag.end, t.at]);
+        return;
+      }
+    }
+  });
+  if (!ranges.length) return [];
+  const out: string[] = [];
+  for (const tag of tags) {
+    if (tag.closing || !ranges.some(([from, to]) => tag.at >= from && tag.at < to)) continue;
+    for (const id of partIds)
+      if (id !== partId && id !== 'root' && !out.includes(id) && isPartTag(tag, id)) out.push(id);
   }
   return out;
 }

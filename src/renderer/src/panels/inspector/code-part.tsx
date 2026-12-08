@@ -16,7 +16,7 @@ import { Tooltip } from '../../components/Tooltip';
 import { FieldHome, Segmented } from '../../components/ui';
 import { repeatedPartList, placementItems, itemStylesOf } from '@shared/item-styles';
 import { ITEM_REACH_EVENT, itemReachKey, reachByItem, showReach } from '../../lib/item-reach';
-import { codePartTextProps } from '../../../../shared/code-text';
+import { codePartTextProps, codePartsInside } from '../../../../shared/code-text';
 import { countsLinks } from '@shared/link-count';
 import { CountsLinks, PropField, ScalarField, useRevealedItem } from '../PropEditors';
 import { asCodeTakes } from '../../lib/richtext';
@@ -149,16 +149,31 @@ export function CodePartInspector({
     const placed = Object.hasOwn(inst.props ?? {}, prop) ? inst.props[prop] : undefined;
     return schema && types.includes(schema.type) && !isBinding(placed) && !isEntryBinding(placed) ? [{ prop, schema }] : [];
   };
-  const textProps = (def.source ? codePartTextProps(def.source, partId) : []).flatMap((prop) => ownProp(prop, ['string', 'richtext']));
   // A picture the part's one SoImage shows as the placement holds it: a whole property, passed as it is, so its
   // description is the one visitors get. One of a group's or a list item's fields, or a copy the code changes
   // (`{ ...photo, alt: '…' }`), is set in Content.
-  const imageProps =
-    partImage && '$prop' in partImage && partImage.field === undefined && codePartImageProps(def, partId).includes(partImage.$prop)
-      ? ownProp(partImage.$prop, ['image'])
-      : [];
-  const linkProps = codePartLinkProps(def, partId).flatMap((prop) => ownProp(prop, ['link']));
-  const contentProps = [...imageProps, ...textProps, ...linkProps];
+  const contentOf = (p: string) => {
+    const image = p === partId ? partImage : codePartImage(def, p);
+    return {
+      image:
+        image && '$prop' in image && image.field === undefined && codePartImageProps(def, p).includes(image.$prop)
+          ? ownProp(image.$prop, ['image'])
+          : [],
+      text: (def.source ? codePartTextProps(def.source, p) : []).flatMap((prop) => ownProp(prop, ['string', 'richtext'])),
+      link: codePartLinkProps(def, p).flatMap((prop) => ownProp(prop, ['link']))
+    };
+  };
+  const own = contentOf(partId);
+  // The parts its code shows inside it (a hero's Actions holds its buttons, #4934), each a step away. Where neither
+  // shows once per item, what they show is set here too, so a wrapper is never a dead end, and a button its code
+  // leaves out while its label is empty can be given one back.
+  const inside = def.source ? codePartsInside(def.source, partId, Object.keys(def.parts)) : [];
+  const insideContent = repeated ? [] : inside.filter((p) => !repeatedPartList(def, p)).map(contentOf);
+  const imageProps = [...own.image, ...insideContent.flatMap((c) => c.image)];
+  const textProps = [...own.text, ...insideContent.flatMap((c) => c.text)];
+  const linkProps = [...own.link, ...insideContent.flatMap((c) => c.link)];
+  // Each property once: two parts may show the same one.
+  const contentProps = [...imageProps, ...textProps, ...linkProps].filter((x, i, all) => all.findIndex((y) => y.prop === x.prop) === i);
   // A part shown once per item of a list the placement keeps itself (not a feed's rows, nor an entry's): the selected
   // item's own fields, the ones the part shows (a portrait's picture) or, for a part around them (a card), all of them,
   // with a way to that item in the section's list; with no one item picked, the way to the list (#4045).
@@ -214,13 +229,14 @@ export function CodePartInspector({
   // widens the edit to every card.
   const selectSibling = (p: string) => {
     if (p === partId) return focusName();
-    const sameItem = !!itemId && repeatedPartList(def, p) === itemList;
+    // A list's own item or a collection's entry alike: the part picked in it stays in it.
+    const sameItem = !!repeated && !!selection.itemPath?.length && repeatedPartList(def, p) === repeated;
     selectAndFocus({
       owner,
       instancePath: [inst.id],
       nodeId: def.parts[p].nodeId,
       partId: p,
-      ...(sameItem ? { itemPath: [itemId!] } : {})
+      ...(sameItem ? { itemPath: selection.itemPath } : {})
     });
   };
   return (
@@ -279,9 +295,9 @@ export function CodePartInspector({
           <EntrySourceNote state={state} selection={selection} />
         </Section>
       )}
-      {(contentProps.length > 0 || itemFields.length > 0 || listAction) && (
+      {(contentProps.length > 0 || itemFields.length > 0 || listAction || inside.length > 0) && (
         <Section
-          {...(imageProps.length || linkProps.length || itemFields.length || listAction
+          {...(imageProps.length || linkProps.length || itemFields.length || listAction || inside.length
             ? { title: 'Content', id: 'part-content' }
             : { title: 'Text', id: 'part-text' })}
           level={LEVEL}
@@ -359,6 +375,20 @@ export function CodePartInspector({
               <List /> {itemId ? `Show in ${listLabel} list` : `Open ${listLabel} list`}
             </button>
           )}
+          {inside.length > 0 && (
+            <div className="field">
+              <div className="field-label">Parts inside {part.label.toLowerCase()}</div>
+              <div className="insp-part-links">
+                {inside.map((p) => (
+                  <Tooltip key={p} state={`Select ${def.parts[p].label.toLowerCase()}`}>
+                    <button className="btn btn-sm" onClick={() => selectSibling(p)}>
+                      {def.parts[p].label}
+                    </button>
+                  </Tooltip>
+                ))}
+              </div>
+            </div>
+          )}
         </Section>
       )}
       <Section
@@ -414,6 +444,7 @@ export function CodePartInspector({
                 wideColumns
                 allowed={allowed}
                 stacksInCode={partStacksInCode(def, partId)}
+                laidOutInCode
                 grouped={partInInteractionGroup(def, partId, inGroupAt(state, owner, inst.id))}
                 tokens={tokens}
                 // One item's picture: the style every item shares is the strongest rule under the item's own.
@@ -460,6 +491,7 @@ export function CodePartInspector({
                 wideColumns
                 allowed={allowed}
                 stacksInCode={partStacksInCode(def, partId)}
+                laidOutInCode
                 grouped={partInInteractionGroup(def, partId, inGroupAt(state, owner, inst.id))}
                 tokens={tokens}
                 image={codeImage([], itemOwnNote)}
