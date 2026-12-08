@@ -35,15 +35,16 @@ export function groupNameProblem(name: string): string | null {
 }
 
 /**
- * The groups an image is in, each once, as cleaned. A record edited by hand into another shape is in none, and a name
- * no group could have (too long, nothing to see) or a second spelling of one already listed is passed over, so a change
- * planned from it never sends one back for the project to refuse.
+ * The groups an image is in, each once, as cleaned, and no more than one image can be in. A record edited by hand into
+ * another shape is in none, and a name no group could have (too long, nothing to see) or a second spelling of one
+ * already listed is passed over, so a change planned from it never sends one back for the project to refuse.
  */
 export function groupsOf(a: Pick<AssetRecord, 'groups'> | undefined): string[] {
   if (!Array.isArray(a?.groups)) return [];
   const kept: string[] = [];
   const keys = new Set<string>();
   for (const g of a.groups) {
+    if (kept.length >= GROUPS_PER_IMAGE) break;
     if (typeof g !== 'string' || groupNameProblem(g) || keys.has(groupKey(g))) continue;
     keys.add(groupKey(g));
     kept.push(cleanGroupName(g));

@@ -83,6 +83,15 @@ describe('group names', () => {
     expect(ops).toEqual([set('a_kitchen', ['Team'])]);
     expect(groupsOfId(apply(s, ops), 'a_kitchen')).toEqual(['Team']);
     expect(groupsOf({ groups: 'Team' } as unknown as AssetRecord)).toEqual([]);
+    // No more than one image can be in, so taking one away from an overfull list sends one the project takes.
+    const many = image(
+      'm',
+      'M',
+      Array.from({ length: 52 }, (_, i) => `Group ${i}`)
+    );
+    expect(groupsOf(many)).toHaveLength(50);
+    const fewer = removeFromGroupOps([many], 'group 0');
+    expect((fewer[0] as { groups: string[] }).groups).toHaveLength(49);
   });
 
   it('list each group once with its images counted, in the spelling most of them have', () => {

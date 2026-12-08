@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ASSET_SORTS, isAssetSort, numberedSeries, type AssetSeries } from '@shared/asset-order';
 import { assetGroups, type AssetGroup } from '@shared/asset-groups';
 import type { AssetRecord } from '@shared/types';
@@ -46,6 +46,9 @@ export function shortName(name: string, room = 30): string {
 function useChosen<T extends { key: string; label: string }>(list: T[], opening: unknown) {
   const [chosen, setChosen] = useState('');
   const [awaited, setAwaited] = useState<{ to: string; from: string } | null>(null);
+  // As this draw has it, for a rename answered later: only the rename still awaited is taken back.
+  const awaitedNow = useRef(awaited);
+  awaitedNow.current = awaited;
   useEffect(() => {
     setChosen('');
     setAwaited(null);
@@ -67,6 +70,8 @@ function useChosen<T extends { key: string; label: string }>(list: T[], opening:
     setChosen(to);
   }, []);
   const unfollow = useCallback((to: string, from: string) => {
+    const was = awaitedNow.current;
+    if (!was || was.to !== to || was.from !== from) return;
     setChosen((c) => (c === to ? from : c));
     setAwaited(null);
   }, []);

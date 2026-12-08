@@ -7,6 +7,7 @@ import {
   groupKey,
   groupNameProblem,
   groupsOf,
+  GROUPS_PER_IMAGE,
   removeFromGroupOps,
   renameGroupOps,
   renameGroupProblem,
@@ -95,6 +96,8 @@ export function GroupEditor({
         if (!chosen.length) return { problem: 'Select the images first.' };
         const named = assetGroups(all).find((g) => g.key === key)?.label ?? cleanGroupName(name);
         const changing = chosen.filter((a) => groupsOf(a).some((g) => groupKey(g) === key) !== adding);
+        const full = adding ? changing.find((a) => groupsOf(a).length >= GROUPS_PER_IMAGE) : undefined;
+        if (full) return { problem: `${full.name || 'An image'} is already in ${GROUPS_PER_IMAGE} groups, the most one image can be in.` };
         if (!changing.length)
           return {
             problem: adding
@@ -216,6 +219,8 @@ export function GroupTools({
   const id = useId();
   const [renaming, setRenaming] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  // One rename at a time: a second sent before the first lands would be refused, and take the filter back with it.
+  const [sending, setSending] = useState(false);
   if (renaming !== null)
     return (
       <form
@@ -238,12 +243,18 @@ export function GroupTools({
           if ('problem' in first) return setProblem(first.problem);
           // Every image already spelled that way: nothing to change.
           if (!changes) return setRenaming(null);
+          if (sending) return;
+          setSending(true);
           if (toKey !== group.key) follow(toKey, group.key);
-          const r = await applyGroupChange(plan);
-          if (r === true) setRenaming(null);
-          else {
-            if (toKey !== group.key) unfollow(toKey, group.key);
-            if (typeof r === 'string') setProblem(r);
+          try {
+            const r = await applyGroupChange(plan);
+            if (r === true) setRenaming(null);
+            else {
+              if (toKey !== group.key) unfollow(toKey, group.key);
+              if (typeof r === 'string') setProblem(r);
+            }
+          } finally {
+            setSending(false);
           }
         }}
       >
@@ -255,6 +266,7 @@ export function GroupTools({
           className="input sm"
           autoFocus
           value={renaming}
+          disabled={sending}
           aria-describedby={problem ? `${id}-problem` : undefined}
           aria-invalid={problem ? true : undefined}
           onChange={(e) => {
@@ -269,7 +281,7 @@ export function GroupTools({
           }}
         />
         <div className="asset-group-actions">
-          <button type="submit" className="btn btn-sm" disabled={!renaming.trim()}>
+          <button type="submit" className="btn btn-sm" disabled={sending || !renaming.trim()}>
             Rename
           </button>
           <button type="button" className="btn btn-sm btn-ghost" onClick={() => setRenaming(null)}>

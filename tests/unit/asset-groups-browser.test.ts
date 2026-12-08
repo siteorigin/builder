@@ -314,6 +314,11 @@ describe.skipIf(!browserInstalled)('The author’s groups of images in Assets an
   });
 
   it('shows one group’s images on their own in Choose images', async () => {
+    // Past six images, so the picker has its search, two of them a numbered series.
+    for (const name of ['Attic 1', 'Attic 2']) {
+      const id = `img-${name.toLowerCase().replace(' ', '-')}`;
+      lib.state.assets.assets[id] = { ...lib.state.assets.assets['img-garden'], id, name, file: `static/assets/${id}.png`, hash: id };
+    }
     await page.evaluate(([s, schema]) => (globalThis as unknown as { gallery(s: unknown, schema: unknown): void }).gallery(s, schema), [
       lib.state as unknown,
       lib.schema as unknown
@@ -327,5 +332,10 @@ describe.skipIf(!browserInstalled)('The author’s groups of images in Assets an
     await page.getByRole('searchbox').fill('lo');
     await expect.poll(() => page.locator(`${GRID} [role="option"]`).count()).toBe(1);
     await expect.poll(() => page.locator('.insp-pick-result').textContent()).toBe('1 match in the Listing 4 group, out of 7 images');
+    // A series none of the group's images is in leaves nothing, and says so.
+    await page.getByRole('searchbox').fill('');
+    await page.getByLabel('Series', { exact: true }).selectOption({ label: 'Attic (2)' });
+    await expect.poll(() => page.locator(`${GRID} [role="option"]`).count()).toBe(0);
+    await expect.poll(() => page.locator('.insp-pick-nomatch').textContent()).toContain('No images are in both Listing 4 and Attic.');
   });
 });
