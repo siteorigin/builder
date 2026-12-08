@@ -63,6 +63,13 @@ describe('the Match site grid preset', () => {
       'grid-column-end: 5'
     );
     // A shorthand the browser drops whole is not split into a longhand it would keep.
+    expect(fold([{ base: { customCss: 'grid-column: span / +5' } }, { base: { columnStart: '3' } }]).desktop?.customCss).not.toBe(
+      'grid-column-end: +5'
+    );
+    // A keyword alone sets both lines: the end is kept, the start is the stronger one's.
+    expect(fold([{ base: { customCss: 'grid-column: initial' } }, { base: { columnStart: '8' } }]).desktop?.customCss).toBe(
+      'grid-column-end: initial'
+    );
     expect(fold([{ base: { customCss: 'grid-column: inherit / 5' } }, { base: { columnStart: '3' } }]).desktop?.customCss).not.toBe(
       'grid-column-end: 5'
     );

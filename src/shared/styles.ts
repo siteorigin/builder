@@ -3057,19 +3057,22 @@ const clampedLine = (n: number) => `min(${n}, var(${GRID_CAP_VAR}, ${n}))`;
 /** A span of `n` that ends by the matched grid's last line, whatever line it starts on, and always takes one column. */
 const clampedSpan = (n: number) => `span max(1, min(${n}, var(${GRID_CAP_VAR}, 999) + 1 - var(${COLUMN_FROM_VAR}, 1)))`;
 
-/** One grid line as custom CSS can name it plainly: a line number, `span N`, `auto`, or a line's name (no CSS-wide keyword). */
-const PLAIN_LINE = /^([-+]?[1-9]\d*|span \+?[1-9]\d*|auto|(?!(?:inherit|initial|unset|revert|revert-layer|default)$)-?-?[a-z_][\w-]*)$/i;
+/** A keyword every property takes, which a shorthand holds only alone. */
+const CSS_WIDE = /^(inherit|initial|unset|revert|revert-layer)$/i;
+/** One grid line as custom CSS can name it plainly: a line number, `span N`, `auto`, or a line's name. */
+const PLAIN_LINE = /^([-+]?[1-9]\d*|span \+?[1-9]\d*|auto|(?!(?:span|default)$)-?-?[a-z_][\w-]*)$/i;
 /**
  * A custom `grid-column` declaration as its two longhands, or null for one this does not read plainly (importance, a
- * function, a line 0 the browser drops the whole shorthand for). One name alone ends at the same name, as the
- * shorthand reads it; any other single value ends at `auto`.
+ * function, a line 0 or a keyword beside another line, for which the browser drops the whole shorthand). A keyword or
+ * a name alone ends at itself, as the shorthand reads it; any other single value ends at `auto`.
  */
 function splitLines(decl: string): string[] | null {
   const parts = decl
     .slice(decl.indexOf(':') + 1)
     .split('/')
     .map((s) => s.trim());
-  if (parts.length > 2 || !parts.every((v) => PLAIN_LINE.test(v))) return null;
+  if (parts.length === 1 && CSS_WIDE.test(parts[0])) return [`grid-column-start: ${parts[0]}`, `grid-column-end: ${parts[0]}`];
+  if (parts.length > 2 || !parts.every((v) => !CSS_WIDE.test(v) && PLAIN_LINE.test(v))) return null;
   const [start, end = /^(auto|span .*|[-+]?\d+)$/i.test(start) ? 'auto' : start] = parts;
   return [`grid-column-start: ${start}`, `grid-column-end: ${end}`];
 }
