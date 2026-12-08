@@ -83,15 +83,17 @@ describe('group names', () => {
     expect(ops).toEqual([set('a_kitchen', ['Team'])]);
     expect(groupsOfId(apply(s, ops), 'a_kitchen')).toEqual(['Team']);
     expect(groupsOf({ groups: 'Team' } as unknown as AssetRecord)).toEqual([]);
-    // No more than one image can be in, so taking one away from an overfull list sends one the project takes.
-    const many = image(
-      'm',
-      'M',
+    // A list edited past what one image can be in loses no group unasked: the change is refused instead.
+    const s2 = library();
+    s2.assets.assets.a_kitchen = image(
+      'a_kitchen',
+      'Kitchen',
       Array.from({ length: 52 }, (_, i) => `Group ${i}`)
     );
-    expect(groupsOf(many)).toHaveLength(50);
-    const fewer = removeFromGroupOps([many], 'group 0');
-    expect((fewer[0] as { groups: string[] }).groups).toHaveLength(49);
+    expect(groupsOf(s2.assets.assets.a_kitchen)).toHaveLength(52);
+    const fewer = removeFromGroupOps(images(s2), 'group 0');
+    expect((fewer[0] as { groups: string[] }).groups).toEqual(Array.from({ length: 51 }, (_, i) => `Group ${i + 1}`));
+    expect(() => apply(s2, fewer)).toThrow();
   });
 
   it('list each group once with its images counted, in the spelling most of them have', () => {
