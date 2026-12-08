@@ -20,7 +20,14 @@ const src = (path: string) => JSON.stringify(resolve('src', path));
 const IMAGES = 4;
 let WIDTH = 260;
 /** The editor's styles and the panel's, which size the tiles: a picture loads only once its box has a size. */
-const CSS = ['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', 'panels/AssetsPanel.css']
+const CSS = [
+  'styles/tokens.css',
+  'styles/reset.css',
+  'styles/primitives.css',
+  'styles/layout.css',
+  'panels/AssetsPanel.css',
+  'panels/media-hosts/MediaHosts.css'
+]
   .map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))
   .join('\n');
 /** The library's theme, as the editor receives it before it first renders. */
@@ -130,6 +137,11 @@ function library(): ProjectState {
   return state;
 }
 
+/** Wider system type, set on the head's buttons themselves: a button does not inherit letter spacing. */
+const WIDER_TYPE = '.panel-head.asset-head :is(.mh-switch, .asset-add) { letter-spacing: 1px; }';
+type Box = { x: number; y: number; width: number; height: number };
+const apart = (a: Box, b: Box) => a.x + a.width <= b.x + 0.5 || a.y + a.height <= b.y + 0.5;
+
 describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2252)', { timeout: 30_000 }, () => {
   let browser: Browser;
   let script: string;
@@ -152,7 +164,7 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><aside class="side-panel${narrow ? ' narrow' : ''}" style="width: ${width}px; height: 700px; display: flex; flex-direction: column"><div id="root" style="display: contents"></div></aside><script>${BRIDGE}window.__theme = ${THEME};</script><script src="/app.js"></script></body>`
+            body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><aside class="side-panel${width < 250 ? ' narrow' : ''}" style="width: ${width}px; height: 700px; display: flex; flex-direction: column"><div id="root" style="display: contents"></div></aside><script>${BRIDGE}window.__theme = ${THEME};</script><script src="/app.js"></script></body>`
           })
     );
     await page.goto(`${SITE}/`);
@@ -239,6 +251,121 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
     });
   }
 
+  // #4931: "Assets" was cut to "As…" and the search placeholder to "Search imag" at the default width.
+  /** The width the placeholder is drawn in: Chromium's own part of the field, beside whatever else the field holds. */
+  async function placeholderRoom(page: Page): Promise<{ room: number; need: number }> {
+    const cdp = await page.context().newCDPSession(page);
+    type Node = { nodeId: number; attributes?: string[]; children?: Node[]; shadowRoots?: Node[] };
+    const { root } = (await cdp.send('DOM.getDocument', { depth: -1, pierce: true })) as { root: Node };
+    const has = (n: Node, name: string, value: string) =>
+      !!n.attributes?.some((a, i) => i % 2 === 0 && a === name && n.attributes![i + 1].split(' ').includes(value));
+    const find = (n: Node, test: (n: Node) => boolean): Node | undefined => {
+      if (test(n)) return n;
+      for (const c of [...(n.children ?? []), ...(n.shadowRoots ?? [])]) {
+        const got = find(c, test);
+        if (got) return got;
+      }
+      return undefined;
+    };
+    const row = find(root, (n) => has(n, 'class', 'asset-search-row'))!;
+    const part = find(row, (n) => has(n, 'pseudo', '-webkit-input-placeholder'))!;
+    const { model } = await cdp.send('DOM.getBoxModel', { nodeId: part.nodeId });
+    const need = await page.locator('.asset-search-row input').evaluate((input) => {
+      const g = globalThis as any;
+      const words = g.document.createElement('span');
+      words.textContent = (input as any).placeholder;
+      words.style.cssText = `position: absolute; white-space: pre; font: ${g.getComputedStyle(input).font}`;
+      g.document.body.append(words);
+      const width = words.getBoundingClientRect().width;
+      words.remove();
+      return width as number;
+    });
+    // The content box's corners keep the fraction of a pixel that `width` rounds away.
+    return { room: model.content[2] - model.content[0], need };
+  }
+  /** How many pixels of the head's title are cut off. */
+  const titleCut = (page: Page) =>
+    page.locator('.panel-head.asset-head .mh-switch-label').evaluate((e) => {
+      const l = e as unknown as { scrollWidth: number; clientWidth: number };
+      return l.scrollWidth - l.clientWidth;
+    });
+
+  for (const [width, narrow] of [
+    [420, false],
+    [260, false],
+    [250, false],
+    [249, false],
+    [232, true],
+    [200, true]
+  ] as const) {
+    it(`keeps the Assets title and search placeholder whole in the ${width}px sidebar`, async () => {
+      const { page, close } = await open(width, narrow);
+      try {
+        expect(await titleCut(page), 'the title is cut short').toBeLessThanOrEqual(0);
+        const { room, need } = await placeholderRoom(page);
+        expect(room, 'the placeholder is cut short').toBeGreaterThanOrEqual(need);
+      } finally {
+        await close();
+      }
+    });
+  }
+
+  // A system with classic scrollbars reserves one beside the toolbar (scrollbar-gutter), and headless Chromium does on
+  // some platforms only. The same 10px on every one: the narrowest field still shows its word whole, and Add keeps its
+  // icon's gap.
+  it('keeps the placeholder whole at 200px beside a reserved scrollbar', async () => {
+    const { page, close } = await open(200, true);
+    try {
+      await page.addStyleTag({ content: '.asset-tools { scrollbar-gutter: auto !important; padding-inline-end: 20px !important; }' });
+      const { room, need } = await placeholderRoom(page);
+      expect(room, 'the placeholder is cut short').toBeGreaterThanOrEqual(need);
+      expect(await page.locator('.asset-add').evaluate((e) => (globalThis as any).getComputedStyle(e).columnGap)).toBe('4px');
+    } finally {
+      await close();
+    }
+  });
+
+  it('keeps the head on one line at the default width', async () => {
+    const { page, close } = await open(260, false);
+    try {
+      expect((await page.locator('.panel-head.asset-head').boundingBox())!.height).toBe(44);
+    } finally {
+      await close();
+    }
+  });
+
+  for (const tab of ['images', 'videos', 'fonts', 'documents', 'audio']) {
+    it(`keeps the title and the head’s buttons whole on the ${tab} tab at 200px with wider type`, async () => {
+      const { page, close } = await open(200, true);
+      try {
+        await page.addStyleTag({ content: WIDER_TYPE });
+        await page.locator(`#asset-section-tab-${tab}`).click();
+        const head = page.locator('.panel-head.asset-head');
+        const panel = (await page.locator('.side-panel').boundingBox())!;
+        const label = head.locator('.mh-switch-label');
+        expect(await label.evaluate((e) => (e as any).scrollWidth - (e as any).clientWidth), 'the title is cut short').toBeLessThanOrEqual(
+          0
+        );
+        const add = head.locator('.asset-add');
+        expect(
+          await add.evaluate((e) => {
+            const b = e as unknown as { scrollWidth: number; clientWidth: number };
+            return b.scrollWidth - b.clientWidth;
+          }),
+          'Add is cut short'
+        ).toBeLessThanOrEqual(0);
+        const box = (await add.boundingBox())!;
+        expect(box.x + box.width, 'Add is clipped').toBeLessThanOrEqual(panel.x + panel.width);
+        const top = (await head.boundingBox())!;
+        expect(box.y + box.height, 'Add falls out of the head').toBeLessThanOrEqual(top.y + top.height);
+        // On whichever line it sits, Add ends on the head's right edge.
+        expect(top.x + top.width - (box.x + box.width)).toBeCloseTo(8, 0);
+      } finally {
+        await close();
+      }
+    });
+  }
+
   // #3283: the Images head holds Import from URL and Add images.
   for (const [width, narrow] of [
     [260, false],
@@ -252,7 +379,7 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
         const url = (await page.locator('.panel-head').getByRole('button', { name: 'Import from URL' }).boundingBox())!;
         const add = (await page.locator('.panel-head').getByRole('button', { name: 'Add images' }).boundingBox())!;
         expect(url.x).toBeGreaterThanOrEqual(panel.x);
-        expect(url.x + url.width, 'the buttons overlap').toBeLessThanOrEqual(add.x + 0.5);
+        expect(apart(url, add), 'the buttons overlap').toBe(true);
         expect(add.x + add.width, 'Add images is clipped').toBeLessThanOrEqual(panel.x + panel.width);
         // Only images are imported by their address.
         await page.locator('#asset-section-tab-videos').click();
@@ -264,17 +391,17 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
   }
 
   // Linux's system font sets the head's words wider than macOS's: widened past that, both buttons stay whole and inside
-  // the 200px sidebar, and the title is what gives way.
+  // the 200px sidebar, clear of the title.
   it('keeps Import from URL and Add images whole in the 200px sidebar with wider type', async () => {
     const { page, close } = await open(200, true);
     try {
-      await page.addStyleTag({ content: '.panel-head.asset-head { letter-spacing: 1px; }' });
+      await page.addStyleTag({ content: WIDER_TYPE });
       const head = page.locator('.panel-head');
       const panel = (await page.locator('.side-panel').boundingBox())!;
       const url = (await head.getByRole('button', { name: 'Import from URL' }).boundingBox())!;
       const add = head.getByRole('button', { name: 'Add images' });
       const box = (await add.boundingBox())!;
-      expect(url.x + url.width, 'the buttons overlap').toBeLessThanOrEqual(box.x + 0.5);
+      expect(apart(url, box), 'the buttons overlap').toBe(true);
       expect(box.x + box.width, 'Add images is clipped').toBeLessThanOrEqual(panel.x + panel.width);
       expect(
         await add.evaluate(
