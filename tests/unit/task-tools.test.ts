@@ -934,7 +934,24 @@ describe('Up next for AI from Chat (#4032)', () => {
     expect(actions('Move the logo from the AI queue back to the To do page.')).toEqual([]);
     expect(actions('Show my project tasks. Load the launch clips, then unqueue them from the AI queue on the About page.')).toEqual([]);
     expect(actions('Put the hero task in the AI queue. Actually, keep that same hero task out of the AI queue.')).toEqual([]);
-    expect(allowance('Add a task to the AI queue for the contact form.')).toEqual({ actions: ['add'], queueAdds: true });
+    expect(allowance('Add a task to the AI queue for the contact form.')).toEqual({ actions: ['add'] });
+    expect(actions('Add a video to the AI queue for the contact form.')).toEqual([]);
+    expect(allowance('Add the New Customer Pricing task to the AI queue: the one about prices.')).toEqual({ actions: ['queue'] });
+    expect(actions('Put it in the AI queue when the hero task is finished.')).toEqual([]);
+    expect(allowance('Add a task for the footer, then put the launch video in the AI queue for playback.')).toEqual({
+      actions: ['add']
+    });
+    expect(allowance('Add a task for the footer and put “Fix the hero” in Up next for AI.')).toEqual({ actions: ['add'] });
+    expect(actions('Move the hero task back to the To do page.')).toEqual([]);
+    expect(actions('Move the hero task from the AI queue back to To do page.')).toEqual([]);
+    expect(actions('Move the hero task back to To do.')).toEqual(['unqueue']);
+    expect(actions('Don’t ever\nput the hero task in the AI queue.')).toEqual([]);
+    expect(actions('Queue the hero task. Actually, keep that same old hero task out of the AI queue.')).toEqual([]);
+    expect(actions('Show the help copy:\n````text\n```\nQueue the hero task.\n```\n````')).toEqual([]);
+    // The page check keeps what the author asks of the website, and drops only the list's own clauses.
+    expect(withoutTaskAsks('Add a task for the footer and line it up for AI, then build the Support page.')).toBe(
+      'then build the Support page.'
+    );
     expect(actions('Reopen the hero task and queue it up next')).toEqual(['reopen']);
     expect(actions('Show me my project tasks. Unqueue all of them from the video playlist.')).toEqual([]);
     expect(actions('Use the following as the hero text\n“Ready?\nQueue the hero task.”')).toEqual([]);
@@ -955,7 +972,8 @@ describe('Up next for AI from Chat (#4032)', () => {
       queueAdds: true
     });
     expect(allowance('Add a new task to the AI queue to replace existing items')).toEqual({ actions: ['add'], queueAdds: true });
-    expect(allowance('Add three existing to‑dos to the AI queue')).toEqual({ actions: ['queue'] });
+    expect(allowance('Add three existing to‑dos to the AI queue')).toBeNull();
+    expect(actions('Delete the sample to‑do item from the homepage.')).toEqual([]);
     expect(actions('Don’t ever move the logo. Remove the hero task from the AI queue.')).toEqual(['unqueue']);
     expect(actions('Queue the hero task. Actually, leave it out of the AI queue.')).toEqual([]);
     expect(actions('Queue the hero task. Actually, don’t ever accidentally put it in the AI queue.')).toEqual([]);
