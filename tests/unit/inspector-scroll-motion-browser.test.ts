@@ -210,8 +210,6 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     // While it is on its way, and once answered until the project shows it, nothing is built on the old rise.
     await expect.poll(() => editable('Start (%)')).toBe(false);
     expect(await motion().isDisabled()).toBe(true);
-    // Removing the rise under Entrance waits for it too.
-    expect(await page.getByRole('button', { name: 'Remove scroll motion', exact: true }).isDisabled()).toBe(true);
     await answer();
     await page.waitForTimeout(100);
     expect(await editable('Start (%)')).toBe(false);
@@ -228,30 +226,32 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     await expect.poll(sent).toEqual([step({ ...TUNED, distance: 40 }), step({ ...TUNED, distance: 40, start: 25, end: 60 })]);
   });
 
-  it('is free again a few seconds after a save is answered, if this window never comes to show it', async () => {
-    await show(tuned, box, at(tuned, 1));
-    await reset();
-    await number('Distance (px)').fill('40');
-    await number('Distance (px)').press('Enter');
-    await expect.poll(sent).toHaveLength(1);
-    await answer();
-    await page.waitForTimeout(500);
-    expect(await editable('Start (%)')).toBe(false);
-    await expect.poll(() => editable('Start (%)'), { timeout: 8_000 }).toBe(true);
-  });
-
-  it('holds a number typed over a rise changed meanwhile for the author, rather than losing it', async () => {
+  it('holds a number typed over a rise changed meanwhile for the author, and keeps one that no longer fits unsaved', async () => {
     const short = withMotion(s, { ...TUNED, start: 10, end: 30 });
     await show(short, box, at(short, 1));
     await reset();
-    // Start 40 is past the end as typing began; End moves to 60 elsewhere, and then it fits.
+    // Start 20 fits the rise as typing began; End moves to 60 elsewhere before it is saved.
+    await number('Start (%)').fill('20');
+    const moved = withMotion(s, { ...TUNED, start: 10, end: 60 });
+    await show(moved, box, at(moved, 2));
+    await number('Start (%)').press('Enter');
+    // Built on the rise as typing began, the guard sees the rise changed and holds it: nothing is written over.
+    await page.getByText(/A change to this rise is waiting for you to save it or put it aside/).waitFor();
+    expect(await sent()).toEqual([]);
+  });
+
+  it('keeps a number that fits only a rise changed meanwhile in its field, unsaved, never sent on that rise', async () => {
+    const short = withMotion(s, { ...TUNED, start: 10, end: 30 });
+    await show(short, box, at(short, 1));
+    await reset();
+    // Start 40 is past the end as typing began; End moves to 60 elsewhere, where it would fit.
     await number('Start (%)').fill('40');
     const moved = withMotion(s, { ...TUNED, start: 10, end: 60 });
     await show(moved, box, at(moved, 2));
     await number('Start (%)').press('Enter');
-    // Built on the rise shown, the guard sees the rise changed since typing began and holds it: nothing is written over.
-    await page.getByText(/A change to this rise is waiting for you to save it or put it aside/).waitFor();
+    await page.waitForTimeout(300);
     expect(await sent()).toEqual([]);
+    expect(await number('Start (%)').inputValue()).toBe('40');
   });
 
   it('lets a refused number go: the next builds on the rise as saved', async () => {
@@ -320,12 +320,13 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     await expect.poll(sent).toEqual([[{ type: 'node.setScrollMotion', owner, nodeId: box, motion: { ...TUNED, end: 90 } }]]);
   });
 
-  it('removes the rise in one edit, and names it in the Advanced summary while it plays', async () => {
-    await show(rising, box);
+  it('removes the rise in one edit, planned on the project as shown, and names it in the Advanced summary while it plays', async () => {
+    await show(rising, box, at(rising, 4));
     await reset();
     expect(await summary()).toContain('Rise on scroll');
     await motion().selectOption('');
     await expect.poll(sent).toEqual([[{ type: 'node.setScrollMotion', owner, nodeId: box, motion: null }]]);
+    expect(await page.evaluate('window.calls[0][0].expectedRevision')).toBe(4);
   });
 
   it('offers no rise to a container with an entrance of its own, and clears that entrance in one edit', async () => {

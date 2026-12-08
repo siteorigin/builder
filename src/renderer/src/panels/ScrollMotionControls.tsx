@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { ElementNode, OwnerRef, ProjectState } from '@shared/types';
 import { isAppearPreset } from '@shared/types';
 import { treeFor } from '@shared/model';
@@ -51,9 +51,6 @@ function readWhole(text: string, unit: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
-/** How long a save answered waits for this window to show it before the control is free again. */
-const ANSWERED_WAIT_MS = 5000;
-
 /** A save of this control on its way: until it is refused, or lands and the project shows it, the control waits. */
 interface Flight {
   nodeId: string;
@@ -85,13 +82,6 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
   const [oneValue] = useState(() => ({}));
   const held = useRiseHeld(owner, node.id);
   const shown = useStore((s) => s.snapshot?.revision ?? 0);
-  // A save answered whose project this window never comes to show (a live session's refresh that failed) holds the
-  // control only a few seconds: every number is still checked against the rise it was typed over.
-  useEffect(() => {
-    if (flight?.revision === undefined) return;
-    const t = setTimeout(() => setFlight((f) => (f === flight ? null : f)), ANSWERED_WAIT_MS);
-    return () => clearTimeout(t);
-  }, [flight]);
   if (owner.kind !== 'page') return null;
   const page = { kind: 'page' as const, id: owner.id };
   const waiting = !!flight && flight.nodeId === node.id && (flight.revision === undefined || shown < flight.revision);
@@ -120,7 +110,12 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
         label="Scroll motion"
         hint="Kept, but it doesn’t play here: only a container reached from the page’s top level through other containers moves with the scroll, never one inside a list, a slot or a section’s content."
         action={
-          <button type="button" className="link-btn" disabled={waiting || held} onClick={() => send(null)}>
+          <button
+            type="button"
+            className="link-btn"
+            disabled={waiting || held}
+            onClick={() => send(null, undefined, getState().snapshot?.revision)}
+          >
             Remove
           </button>
         }
@@ -135,14 +130,12 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
   const still = waiting || held;
   const change = (patch: Partial<ScrollMotion>, edit?: PendingEdit) => {
     if (still) return false;
-    // The rise the typed guard checks: as the author saw it when they began typing. When the rise changed meanwhile so
-    // that the number no longer fits it (an end moved past the start typed), the number goes on the rise shown, which
-    // the guard then holds for the author to look at, rather than being lost.
+    // The rise the typed guard checks: as the author saw it when they began typing. A number that doesn't fit it (an end
+    // moved past the start typed, elsewhere, meanwhile) is refused and stays in its field, unsaved, never sent on
+    // another rise.
     const typed = typedBase();
-    const from = [typed ? riseIn(typed.state, owner, node.id) : saved, saved].find(
-      (m): m is ScrollMotion => !!m && !scrollMotionProblem({ ...m, ...patch })
-    );
-    if (!from) return false;
+    const from = typed ? riseIn(typed.state, owner, node.id) : saved;
+    if (!from || scrollMotionProblem({ ...from, ...patch })) return false;
     const next = { ...from, ...patch };
     if (next.distance === from.distance && next.start === from.start && next.end === from.end) return;
     send(next, edit);
@@ -184,7 +177,7 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
           disabled={still}
           onChange={(e) => {
             const v = e.target.value;
-            if (!v) send(null);
+            if (!v) send(null, undefined, getState().snapshot?.revision);
             // Planned on the project as shown: a rise set elsewhere that this window hasn't shown yet is never replaced.
             else if (!saved) send({ ...DEFAULT_SCROLL_MOTION, preset: v as ScrollMotionPreset }, undefined, getState().snapshot?.revision);
           }}
