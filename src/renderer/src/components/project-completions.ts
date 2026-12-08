@@ -5,11 +5,10 @@
  */
 import type { Completion, CompletionContext, CompletionResult, CompletionSection } from '@codemirror/autocomplete';
 import type { EditorState } from '@codemirror/state';
-import { syntaxTree } from '@codemirror/language';
 import { resolveCssColor } from '../lib/color';
 import {
   completionSpot,
-  declaredVariables,
+  fileVariables,
   documentClasses,
   pathOptions,
   type CompletionSpot,
@@ -75,33 +74,6 @@ function variableInfo(v: VariableHint): HTMLElement {
   return root;
 }
 
-/** Whether every character of `part` is in `name`, in order: what CodeMirror's matching needs at the least. */
-function inOrder(part: string, name: string): boolean {
-  let at = 0;
-  for (const ch of part) {
-    at = name.indexOf(ch, at) + 1;
-    if (!at) return false;
-  }
-  return true;
-}
-
-/** The most custom properties one file offers of its own: a stylesheet of thousands lists its first. */
-const MOST_OWN = 2000;
-
-/** The file's stylesheet text: a component's style blocks, as its syntax tree has them, or the whole of a stylesheet. */
-function styleText(state: EditorState, importer: string): string {
-  if (!importer.toLowerCase().endsWith('.svelte')) return state.doc.toString();
-  let out = '';
-  syntaxTree(state).iterate({
-    enter: (n) => {
-      if (n.name !== 'StyleSheet') return;
-      out += `${state.sliceDoc(n.from, n.to)}\n`;
-      return false;
-    }
-  });
-  return out;
-}
-
 function variables(
   ctx: CompletionContext,
   spot: Extract<CompletionSpot, { kind: 'variable' }>,
@@ -109,23 +81,7 @@ function variables(
   importer: string
 ): CompletionResult {
   const typed = ctx.state.sliceDoc(spot.from, spot.to);
-  const known = new Set(index.variables.map((v) => v.name));
-  known.add(typed);
-  const own: VariableHint[] = [];
-  // The file's own custom properties, apart from the one being typed: in a component, only what its styles declare.
-  // Those the list would match (what is typed, in order, as CodeMirror's own matching allows) fill the cap, so none
-  // that matches is left out.
-  const part = typed.replace(/^-+/, '').toLowerCase();
-  let capped = false;
-  for (const [name, value] of declaredVariables(styleText(ctx.state, importer))) {
-    if (known.has(name) || !inOrder(part, name.toLowerCase())) continue;
-    if (own.length >= MOST_OWN) {
-      capped = true;
-      break;
-    }
-    known.add(name);
-    own.push({ name, value, resolved: value, source: 'This file' });
-  }
+  const { own, capped } = fileVariables(ctx.state, importer, typed, index.variables);
   const options = [...own, ...index.variables].map((v): VariableCompletion => {
     const swatch = colorOf(v.resolved);
     return {

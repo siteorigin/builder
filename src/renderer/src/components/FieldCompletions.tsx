@@ -224,6 +224,8 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
       if (e.key === 'Escape') {
         spend();
         escaping = true;
+        // What was typed before it is heard as seen, so its late selection event does not bring the list back.
+        seen = el.value;
         close();
         return;
       }

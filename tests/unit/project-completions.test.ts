@@ -12,14 +12,12 @@ import { javascript } from '@codemirror/lang-javascript';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { tokenVar } from '@shared/styles';
-import { CompletionContext } from '@codemirror/autocomplete';
-import { projectCompletions } from '../../src/renderer/src/components/project-completions';
 import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import {
   completionSpot,
   declaredVariables,
-  EMPTY_INDEX,
+  fileVariables,
   documentClasses,
   outsidePath,
   pathOptions,
@@ -29,7 +27,8 @@ import {
   staysInProject,
   stylesheetClasses,
   type CompletionSpot,
-  type ProjectIndex
+  type ProjectIndex,
+  type VariableHint
 } from '../../src/renderer/src/lib/project-completions';
 
 const LANGS = { svelte: svelte(), css: css(), ts: javascript({ typescript: true }) };
@@ -330,6 +329,7 @@ describe('paths', () => {
       'src/lib/format.ts',
       'src/lib/util/dates.js',
       'src/lib/util/dates.d.ts',
+      'src/lib/util/model.d.ts',
       'src/lib/both.ts',
       'src/lib/both.js',
       'src/lib/theme.css',
@@ -360,6 +360,9 @@ describe('paths', () => {
     expect(got).toContain('#lib/both.ts');
     expect(got).toContain('#lib/both.js');
     expect(got).not.toContain('#lib/util/dates.d.ts');
+    // A declaration file alone is offered by the module it declares.
+    expect(got).toContain('#lib/util/model.js');
+    expect(got.some((l) => l.endsWith('.d.ts'))).toBe(false);
     expect(got).toEqual(expect.arrayContaining(['zod', '@scope/pkg']));
     // Beside it only, until a `.` asks for more.
     expect(got).not.toContain('../../format.js');
@@ -423,23 +426,41 @@ describe('paths', () => {
   });
 });
 
-describe('the completion source', () => {
-  const ask = (text: string, importer = 'src/lib/app.css') => {
-    const { state, pos } = at('css', text);
-    const source = projectCompletions(() => ({ index: { ...EMPTY_INDEX, ready: true }, importer }));
-    return source(new CompletionContext(state, pos, true));
+describe("a file's own variables", () => {
+  const own = (text: string, typed: string, importer = 'src/lib/app.css', site: VariableHint[] = []) => {
+    const { state } = at(importer.toLowerCase().endsWith('.svelte') ? 'svelte' : 'css', `${text}|`);
+    return fileVariables(state, importer, typed, site);
   };
-  const labels = (r: ReturnType<ReturnType<typeof projectCompletions>>) => (r ? r.options.map((o) => o.label) : []);
 
-  it('offers a file’s own variable past thousands of others, and by an abbreviation of its name', () => {
-    const many = Array.from({ length: 2100 }, (_, i) => `--alpha-${i}: ${i}px;`).join(' ');
-    const sheet = `:root { ${many} --quartz: red; --brand-primary: blue; }\n.a { color: var(--`;
-    // Cut at the cap, it is asked again at every key rather than kept.
-    const first = ask(`${sheet}|) }`);
-    expect(first?.validFor).toBeUndefined();
-    expect(labels(ask(`${sheet}q|) }`))).toContain('--quartz');
-    expect(labels(ask(`:root { --brand-primary: blue; }\n.a { color: var(--bp|) }`))).toContain('--brand-primary');
-    // Not cut, it is kept while more is typed.
-    expect(ask(`:root { --brand-primary: blue; }\n.a { color: var(--b|) }`)?.validFor).toBeTypeOf('function');
+  it('lists those that match what is typed best, past thousands of others, and by an abbreviation of a name', () => {
+    const many = Array.from({ length: 2100 }, (_, i) => `--alpha-quartz-${i}: ${i}px;`).join(' ');
+    const sheet = `:root { ${many} --quartz: red; --brand-primary: blue; }`;
+    const capped = own(sheet, '--');
+    expect(capped.capped).toBe(true);
+    expect(capped.own).toHaveLength(2000);
+    // Those it starts come before those that only hold its characters.
+    const quar = own(sheet, '--quar');
+    expect(quar.own[0].name).toBe('--quartz');
+    expect(quar.capped).toBe(true);
+    expect(own(':root { --brand-primary: blue; }', '--bp').own.map((v) => v.name)).toEqual(['--brand-primary']);
+    expect(own(':root { --brand-primary: blue; }', '--b').capped).toBe(false);
+    // Not the one being typed, nor one the site has.
+    expect(
+      own(':root { --a: 1; --b: 2 }', '--a', 'src/lib/app.css', [{ name: '--b', value: '2', resolved: '2', source: 'Custom CSS' }]).own
+    ).toEqual([]);
+  });
+
+  it('follows each to what it comes to, through the file and the site, and reads a component’s styles only', () => {
+    const site: VariableHint[] = [{ name: '--site', value: '#00aaff', resolved: '#00aaff', source: 'Project token' }];
+    const got = own(':root { --base: red; --brand: var(--base); --edge: var(--site) }', '--', 'src/lib/app.css', site);
+    expect(Object.fromEntries(got.own.map((v) => [v.name, v.resolved]))).toEqual({
+      '--base': 'red',
+      '--brand': 'red',
+      '--edge': '#00aaff'
+    });
+    // A script's text that looks like a declaration, or a <style> in a string, is not the component's.
+    const component = `<script>const rx = /[/*]/; const s = '<style>'; const fake = "--ghost: red;";</script>\n<p>--markup: 1;</p>\n<style>.a { --mine: red; }</style>`;
+    expect(own(component, '--', 'src/lib/siteorigin/custom/Card.svelte').own.map((v) => v.name)).toEqual(['--mine']);
+    expect(own(component, '--', 'src/lib/siteorigin/custom/Card.SVELTE').own.map((v) => v.name)).toEqual(['--mine']);
   });
 });

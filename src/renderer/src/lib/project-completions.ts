@@ -524,6 +524,69 @@ export function projectVariables(state: ProjectState): VariableHint[] {
   return found.map((v) => ({ ...v, resolved: resolveValue(v.value, values, new Set([v.name]), memo) }));
 }
 
+/** Whether every character of `part` is in `name`, in order: what CodeMirror's matching needs at the least. */
+function inOrder(part: string, name: string): boolean {
+  let at = 0;
+  for (const ch of part) {
+    at = name.indexOf(ch, at) + 1;
+    if (!at) return false;
+  }
+  return true;
+}
+
+/** The most custom properties one file offers of its own: a stylesheet of thousands lists those that match best. */
+const MOST_OWN = 2000;
+
+/** A file's stylesheet text: a component's style blocks, as its syntax tree has them, or the whole of a stylesheet. */
+export function styleText(state: EditorState, importer: string): string {
+  if (!importer.toLowerCase().endsWith('.svelte')) return state.doc.toString();
+  let out = '';
+  syntaxTree(state).iterate({
+    enter: (n) => {
+      if (n.name !== 'StyleSheet') return;
+      out += `${state.sliceDoc(n.from, n.to)}\n`;
+      return false;
+    }
+  });
+  return out;
+}
+
+/**
+ * The custom properties a file declares of its own (in a component, only in its styles), for a list at `typed`: none
+ * the site already has, nor the one being typed. Those `typed` starts come first, then those with its characters in
+ * order (as CodeMirror's matching allows), up to a cap; `capped` says some were left out. Each comes to what it reads
+ * among the file's and the site's variables together.
+ */
+export function fileVariables(
+  state: EditorState,
+  importer: string,
+  typed: string,
+  site: readonly VariableHint[]
+): { own: VariableHint[]; capped: boolean } {
+  const declared = new Map(declaredVariables(styleText(state, importer)));
+  const known = new Set(site.map((v) => v.name));
+  const part = typed.replace(/^-+/, '').toLowerCase();
+  const starts: Array<[string, string]> = [];
+  const others: Array<[string, string]> = [];
+  for (const [name, value] of declared) {
+    if (known.has(name) || name === typed) continue;
+    const plain = name.replace(/^-+/, '').toLowerCase();
+    if (plain.startsWith(part)) starts.push([name, value]);
+    else if (inOrder(part, plain)) others.push([name, value]);
+  }
+  const chosen = [...starts, ...others];
+  const values = new Map(site.map((v) => [v.name, v.value]));
+  for (const [name, value] of declared) values.set(name, value);
+  const memo = new Map<string, string | null>();
+  const own = chosen.slice(0, MOST_OWN).map(([name, value]) => ({
+    name,
+    value,
+    resolved: resolveValue(value, values, new Set([name]), memo),
+    source: 'This file'
+  }));
+  return { own, capped: chosen.length > MOST_OWN };
+}
+
 // --- Classes -------------------------------------------------------------------------------------------------------------
 
 const classCache = new Map<string, string[]>();
@@ -624,7 +687,8 @@ export interface PathOption {
 
 /** How a script names a file: TypeScript as the JavaScript it becomes, unless that name is another file's. */
 function scriptSpelling(path: string, files: ReadonlySet<string>): string {
-  if (/\.d\.[cm]?ts$/.test(path)) return path;
+  // A declaration file with no code beside it is imported by the name of the module it declares.
+  if (/\.d\.[cm]?ts$/.test(path)) return path.replace(/\.d\.([cm]?)ts$/, (_m, m: string) => `.${m}js`);
   const js = path.replace(TS_SOURCE, (_m, m: string) => `.${m}js`);
   return js !== path && !files.has(js) ? js : path;
 }
@@ -645,9 +709,15 @@ export function pathOptions(spot: Extract<CompletionSpot, { kind: 'path' }>, ind
   const fits = (p: string) =>
     p !== importer &&
     (!component || host !== 'script' || p.startsWith('src/lib/')) &&
-    (host === 'script' ? SCRIPT_FILE.test(p) && !/\.d\.[cm]?ts$/.test(p) : host === 'import' ? p.endsWith('.css') : !CODE_FILE.test(p));
-  const files = index.files.filter(fits);
+    (host === 'script' ? SCRIPT_FILE.test(p) && !beside(p) : host === 'import' ? p.endsWith('.css') : !CODE_FILE.test(p));
   const all = new Set(index.files);
+  // A declaration file is offered only when no code it declares is beside it (`model.d.ts` alone, not `dates.d.ts`
+  // beside `dates.js`): TypeScript reads it for the module of that name.
+  const beside = (p: string) => {
+    const m = /^(.*)\.d\.([cm]?)ts$/.exec(p);
+    return !!m && ['ts', 'js', 'tsx', 'jsx'].some((ext) => all.has(`${m[1]}.${m[2]}${ext}`));
+  };
+  const files = index.files.filter(fits);
   const spell = (p: string) => (host === 'script' ? scriptSpelling(p, all) : p);
   const out: PathOption[] = [];
   const seen = new Set<string>();
