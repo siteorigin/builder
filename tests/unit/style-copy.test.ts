@@ -119,10 +119,20 @@ describe('copy style', () => {
     expect(hero.label).toBe('Split hero');
     expect(hero.where).toBe('on the Home page');
     // Foundation's hero is code: its parts offer the lists its manifest names, with Hidden on the ones it styles, and
-    // Image focus on the picture it crops to an aspect ratio (#1777), and Parallax where its manifest lists it (#3504).
+    // Image focus on the box it crops its picture to an aspect ratio in (#1777, #4903), and Parallax where its manifest
+    // lists it (#3504).
     expect(hero.targets.find((t) => t.part === 'root')!.offered).toEqual(['paddingBlock', 'background', 'color', 'minHeight', 'hidden']);
-    expect(hero.targets.find((t) => t.part === 'media')!.offered).toEqual([
+    expect(hero.targets.find((t) => t.part === 'figure')!.offered).toEqual([
+      'width',
+      'maxWidth',
+      'height',
       'aspectRatio',
+      'objectFit',
+      'objectPosition',
+      'columnSpan',
+      'hidden'
+    ]);
+    expect(hero.targets.find((t) => t.part === 'media')!.offered).toEqual([
       'objectFit',
       'objectPosition',
       'parallax',

@@ -123,9 +123,10 @@ describe.each(CASES)("Foundation's $componentId", (c) => {
     expect(placementStyleControls(def, c.part, true)).toContain('parallax');
     const detail = componentDetail(def) as { parts: Record<string, { styleControls: string[] }> };
     expect(detail.parts[c.part].styleControls).toContain('parallax');
-    // A box's picture is its background image; the split hero's is the image it crops.
+    // A box's picture is its background image; the split hero's is the image it frames, cropped to its Image
+    // container's shape (#4903).
     if (c.frame === 'box') expect(detail.parts[c.part].styleControls).toContain('backgroundImage');
-    else expect(detail.parts[c.part].styleControls).toEqual(expect.arrayContaining(['aspectRatio', 'objectPosition']));
+    else expect(detail.parts[c.part].styleControls).toEqual(expect.arrayContaining(['objectFit', 'objectPosition']));
     for (const other of Object.keys(def.parts).filter((p) => p !== c.part))
       expect(partStyleControls(def, other) ?? [], other).not.toContain('parallax');
   });
@@ -396,7 +397,7 @@ describe("Foundation's split hero image, framed", () => {
   it('is still preloaded from the page’s head as the first section’s picture: its frame loads the same picture the same way', () => {
     const { def } = twice(CASES[3]);
     expect(def.source).toContain('frame={so_px?.media}');
-    expect(eagerCodeImage(def.source!, 'image', true)).toEqual({ thumbnail: false, sizes: '(min-width: 1024px) 54vw, 100vw' });
+    expect(eagerCodeImage(def.source!, 'image', true)).toEqual({ thumbnail: false, sizes: '(min-width: 1280px) 690px, (min-width: 1024px) 58vw, 100vw' });
   });
 });
 
