@@ -188,6 +188,8 @@ describe.skipIf(!browserInstalled)('the background image overlay in the panel (#
     await swatch.click();
     const picker = page.getByRole('dialog');
     await picker.waitFor();
+    // A gradient opens the picker in Gradient mode (#4520): its colours are copied from Color mode.
+    await picker.getByRole('radio', { name: 'Color', exact: true }).click();
     // A site colour copied into the overlay: the very one clicked.
     const background = picker
       .getByRole('toolbar', { name: 'Copy a site color' })
