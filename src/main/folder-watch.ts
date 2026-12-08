@@ -67,6 +67,12 @@ const POLL_MS = 2000;
 /** How many paths are looked at together: enough to keep the disk busy, few enough not to queue the whole tree at once. */
 const STAT_LIMIT = 32;
 
+/**
+ * How many changes told by the watches may wait their turn one by one. Past it (a burst of thousands while a large
+ * folder is read), a change is looked at as its whole folder read again, once per folder, so the queue stays small.
+ */
+const PENDING_LIMIT = 1000;
+
 /** A path's own metadata (a link's, not what it leads to), or null when it is not there. */
 async function lstat(path: string): Promise<fs.Stats | null> {
   try {
@@ -214,13 +220,16 @@ class TreeWatch extends EventEmitter implements FolderWatch {
   /** A folder's watch told of a change: it is reported now, and what it calls for looked at in turn. */
   private onEvent(dir: string, watcher: FSWatcher, current: () => boolean, event: string, name: string | null) {
     this.report(event, name === null ? (dir === this.root ? null : dir) : join(dir, name));
+    // Too many waiting: the folder is read again instead, as for a change that does not say what changed. A folder's own
+    // move is still looked at as itself, since its watch is made again for it.
+    const look = this.pending.size >= PENDING_LIMIT && name !== basename(dir) ? null : name;
     // The same change told again before its looking-at has begun needs no second look.
-    const key = JSON.stringify([dir, event, name]);
+    const key = JSON.stringify([dir, look === null ? '' : event, look]);
     if (this.closed || this.pending.get(key) === watcher) return;
     this.pending.set(key, watcher);
     void this.enqueue(async () => {
       if (this.pending.get(key) === watcher) this.pending.delete(key);
-      if (current()) await this.settle(dir, event, name);
+      if (current()) await this.settle(dir, event, look);
     });
   }
 
@@ -371,9 +380,10 @@ class TreeWatch extends EventEmitter implements FolderWatch {
     try {
       watcher = this.watchOne(dir);
     } catch (e) {
-      // Gone again already: its parent's watch tells of that.
-      if (isGone(e)) return;
-      throw e;
+      // Gone again already: its parent's watch tells of that, and its parent is read again at the next poll in case not.
+      if (!isGone(e)) throw e;
+      this.stamps.delete(dirname(dir));
+      return;
     }
     this.folders.set(dir, { watcher, id });
     await this.scan(dir, report);
@@ -421,9 +431,13 @@ class TreeWatch extends EventEmitter implements FolderWatch {
         continue;
       }
       // Not a folder (any more), or a link to one, which is not followed.
-      if (this.folders.has(path) || !stat?.isDirectory()) continue;
-      if (report !== 'quiet') this.report('rename', path);
-      await this.add(path, identity(stat), report === 'quiet' ? 'quiet' : 'all');
+      if (!stat?.isDirectory()) continue;
+      const known = this.folders.get(path);
+      if (known?.id === identity(stat)) continue;
+      // Another folder put in the place of one watched, whose own watch has not told of it (yet): watched in its place.
+      if (known) this.forget(path);
+      if (report !== 'quiet' || known) this.report('rename', path);
+      await this.add(path, identity(stat), report === 'quiet' && !known ? 'quiet' : 'all');
     }
     if (this.closed || !this.folders.has(dir)) return;
     this.files.set(dir, currentFiles);
@@ -463,8 +477,12 @@ class TreeWatch extends EventEmitter implements FolderWatch {
     this.close();
   }
 
-  /** Stop watching a folder and everything below it. */
+  /**
+   * Stop watching a folder and everything below it. Its parent is read again at the next poll: a folder put in its place
+   * may not have been told of, and the parent's stamp may have been taken with it already there.
+   */
   private forget(path: string) {
+    if (path !== this.root) this.stamps.delete(dirname(path));
     const below = path + sep;
     for (const [dir, { watcher }] of this.folders) {
       if (dir !== path && !dir.startsWith(below)) continue;
