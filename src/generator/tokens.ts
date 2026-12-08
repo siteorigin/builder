@@ -2,6 +2,8 @@
 import type { ProjectState, TextStyleValue, TokenDef, TokenValue } from '@shared/types';
 import {
   isSafeCssValue,
+  GRID_CAP_PROPERTY,
+  MEDIA_QUERIES,
   linkOf,
   TEXT_VAR_SUFFIXES,
   followedText,
@@ -19,6 +21,7 @@ import { colorSchemeMode, darkValue } from '@shared/color-scheme';
 import { derived, type GenerationCache } from './cache';
 import { websiteState, FONTS_DIR } from './primitives';
 import { effectiveTokens } from '@engine/effective-tokens';
+import { GRID_COLUMNS, GRID_COLUMNS_AT_WIDTH, gridColumnsValue, siteGridColumnsAt } from '@shared/site-grid';
 
 function tokenCssValue(v: TokenValue | unknown): string {
   if (v && typeof v === 'object' && 'token' in (v as object)) return `var(${tokenVar((v as { token: string }).token)})`;
@@ -258,17 +261,42 @@ export function tokenDeclarations(state: ProjectState): {
       push(`${name}-variations`, (typeof ts.variations === 'string' && normalSettings(ts.variations, 'variations')) || 'normal');
     } else {
       push(name, tokenCssValue(t.value));
+      // Match site grid's counts on a tablet and a phone (#4902), worked out here so the stylesheet needs no math.
+      const count = t.id === GRID_COLUMNS ? gridColumnsValue(t.value) : null;
+      if (count !== null) for (const size of SITE_GRID_NARROW) push(`${name}-${size}`, String(siteGridColumnsAt(size, Number(count))));
     }
   }
   const mode = colorSchemeMode(state.tokens);
   return { mode, root, dark: mode === 'single' ? null : darkDeclarations(state, tokens) };
 }
 
+/** The screen sizes that lay out fewer of the site's columns than it has, widest first. */
+const SITE_GRID_NARROW = ['tablet', 'phone'] as const;
+
+/**
+ * The site grid's count at the width the page shows at (#4902), which Match site grid lays its columns out on: each
+ * narrow size's own count, under that size's media query. Nothing on a desktop, where the site's count applies. Written
+ * before the root's own declarations, at no weight, so the stylesheet still opens on the site's tokens and nothing reads
+ * these as them.
+ */
+function siteGridWidthCss(root: TokenDecl[]): string {
+  const name = tokenVar(GRID_COLUMNS);
+  const rules = SITE_GRID_NARROW.filter((size) => root.some(([n]) => n === `${name}-${size}`)).map(
+    (size) => `@media ${MEDIA_QUERIES[size]} {\n\t:where(:root) {\n\t\t${GRID_COLUMNS_AT_WIDTH}: var(${name}-${size});\n\t}\n}`
+  );
+  return rules.length ? `/* The site grid's columns at this width, for Match site grid. */\n${rules.join('\n')}\n` : '';
+}
+
 export function generateTokensCss(state: ProjectState): string {
   // Web fonts come first, so the tokens below can name their families: the theme's, then the project's own.
   const { mode, root, dark } = tokenDeclarations(state);
+  // The site grid's count at the width shown, and what a grid matching it holds its items to (#4902): before the
+  // root's declarations, so a palette's own rules still follow them.
+  const grid = siteGridWidthCss(root);
   const lines: string[] = [
     tokenFontFaces(state) + '/* Site tokens. Generated from the theme defaults and siteorigin/tokens.json. */',
+    ...(grid ? [grid.trimEnd()] : []),
+    GRID_CAP_PROPERTY,
     ':root {',
     ...root.map(([name, value]) => `\t${name}: ${value};`)
   ];

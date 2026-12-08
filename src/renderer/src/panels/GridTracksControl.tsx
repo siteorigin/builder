@@ -16,6 +16,7 @@ import {
   type TrackList
 } from '@shared/grid-tracks';
 import { trackBreadth } from '@shared/styles';
+import { SITE_GRID_PRESET } from '@shared/site-grid';
 import { DraftInput, Segmented, openMenus, type DraftHandle } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 
@@ -87,6 +88,8 @@ export function GridTracksControl({
   const list: TrackList | null =
     read ?? (text ? null : { tracks: kind === 'auto' ? [{ kind: 'size', size: 'auto' }] : [], autoFit: false });
   const custom = list === null;
+  // Match site grid (#4902) has no tracks of its own to show or edit: the site's grid sets them.
+  const site = kind === 'columns' && text === SITE_GRID_PRESET;
   const latest = useRef(list);
   latest.current = list;
 
@@ -237,13 +240,15 @@ export function GridTracksControl({
 
   const presetValue = options?.find((o) => o.value === shownText && here !== undefined)?.value ?? '';
   const textMode = custom || asText;
-  const count = !list
-    ? 'Custom'
-    : list.autoFit
-      ? `As many ${many} as fit`
-      : list.tracks.length
-        ? `${list.tracks.length} ${list.tracks.length === 1 ? one : many}`
-        : `No ${many}`;
+  const count = site
+    ? 'Site grid'
+    : !list
+      ? 'Custom'
+      : list.autoFit
+        ? `As many ${many} as fit`
+        : list.tracks.length
+          ? `${list.tracks.length} ${list.tracks.length === 1 ? one : many}`
+          : `No ${many}`;
   const inherited = here === undefined && (under !== undefined || fromFallback);
   const blockedAdd = addBlocked(list);
   return (
@@ -270,8 +275,8 @@ export function GridTracksControl({
             ))}
           </select>
         )}
-        {!custom && (
-          <Tooltip label={asText ? 'Edit as tracks' : 'Edit as CSS'}>
+        {(!custom || site) && (
+          <Tooltip label={asText ? (site ? 'Show the site grid' : 'Edit as tracks') : 'Edit as CSS'}>
             <button
               type="button"
               className="btn sm ghost style-tracks-mode"
@@ -305,7 +310,12 @@ export function GridTracksControl({
           {fromFallback ? `Showing ${fallback!.from}.` : `Showing the ${many} from elsewhere.`} A change here saves {many} of its own.
         </p>
       )}
-      {textMode ? (
+      {site && !asText ? (
+        <p className="style-custom-hint" data-site-grid>
+          The site's columns and the gutter between them, from Site styles, Layout: up to 8 on a tablet. Choose another preset, or Edit as
+          CSS, to set columns of its own.
+        </p>
+      ) : textMode ? (
         <TracksText
           key={shownText}
           kind={kind}

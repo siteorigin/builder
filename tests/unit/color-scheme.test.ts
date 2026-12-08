@@ -354,7 +354,9 @@ describe('what the site gets in each mode', () => {
   it('gives a site with one palette exactly what it always had, whatever dark colors it keeps', () => {
     const plain = fresh();
     const css = tokensCss(plain);
-    expect(css).not.toMatch(/color-scheme|@media|data-so-theme/);
+    // No palette rules: the only media rules are the site grid's count at each width (#4902).
+    expect(css).not.toMatch(/color-scheme|data-so-theme/);
+    expect(css.match(/@media [^{]*\{\n\t[^{]*\{\n\t\t([\w-]+):/g)?.every((r) => r.includes('--so-grid-columns-at-width'))).toBe(true);
     expect(css.endsWith('}\n')).toBe(true);
     // Turned on and off again: the kept dark colors change nothing.
     const off = withMode(

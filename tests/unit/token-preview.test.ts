@@ -51,6 +51,20 @@ describe('the declarations a token change shows before its save', () => {
     expect(saved.get('--so-color-brand')).toBe('#ff0000');
   });
 
+  it('shows the site’s column count with its tablet and phone counts, changed or not (#4902)', () => {
+    // From the theme's 12 to 16: the tablet and phone counts stay 8 and 4, declared again over an earlier change still shown.
+    expect(byRule(tokenPreviewRules(starter(), [set('grid.columns', '16')]))['all|:root']).toEqual({
+      '--so-grid-columns': '16',
+      '--so-grid-columns-tablet': '8',
+      '--so-grid-columns-phone': '4'
+    });
+    expect(byRule(tokenPreviewRules(starter(), [set('grid.columns', '3')]))['all|:root']).toEqual({
+      '--so-grid-columns': '3',
+      '--so-grid-columns-tablet': '3',
+      '--so-grid-columns-phone': '3'
+    });
+  });
+
   it('declares a link as the var() it follows, so a chain follows on the page', () => {
     const rules = tokenPreviewRules(starter(), [set('color.brand-strong', { token: 'color.accent' })]);
     expect(byRule(rules)['all|:root']).toEqual({ '--so-color-brand-strong': 'var(--so-color-accent)' });
