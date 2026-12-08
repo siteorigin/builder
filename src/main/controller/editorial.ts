@@ -39,7 +39,7 @@ import {
 import { RELAY_URL_ENV, type ResolvedRelayUrl } from '@shared/live/relay-url';
 import { applyPageProposal, type PageApplyHost } from '../editorial/apply-pages';
 import { decideEntryProposal, type DecisionSession } from '../editorial/entries';
-import { decideReview, reviewDetail, reviewInbox, reviewMedia, type ReviewSource } from '../editorial/review';
+import { decideReview, finishReplies, reviewDetail, reviewInbox, reviewMedia, type ReviewSource } from '../editorial/review';
 import type {
   ReviewDecisionInput,
   ReviewDecisionResult,
@@ -191,6 +191,10 @@ export class EditorialService {
             this.host.log(`editorial approval: ${(err as Error).message}`)
           );
       }
+      // The owner's approvals whose answer a stop kept from being sealed: sealed now, and sent.
+      const src = this.running === running ? await this.reviewSource(running.session).catch(() => null) : null;
+      if (src && (await finishReplies(src).catch((err: unknown) => (this.host.log(`editorial review: ${(err as Error).message}`), false))))
+        running.sync.wake();
       this.reviewChanged(running);
     });
   }

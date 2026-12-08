@@ -662,7 +662,12 @@ function Detail({
       {round.replySent === false && (
         <p className="muted">Your answer is waiting to reach the writer. Builder sends it while this project is open.</p>
       )}
-      {deciding && <p className="review-effect">{detail.effect}</p>}
+      {deciding && (
+        <p className="review-effect">
+          {detail.effect}
+          {detail.publishes ? ' It goes live on your website with your next publish.' : ''}
+        </p>
+      )}
       {detail.blocked && (
         <p className="review-blocked" role="alert">
           {detail.blocked}

@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { considerUnattended, fenceKey, TrustFence, unattendedTrust, type ApprovalDeps } from '../../src/main/editorial/approval';
+import { finishReplies } from '../../src/main/editorial/review';
+import { createStarterState } from '@catalogue/starters';
 import { deployBaseline, printDigest, samePrint } from '../../src/main/editorial/deploy';
 import { stageSubmission } from '../../src/main/editorial/intake';
 import {
@@ -385,6 +387,28 @@ describe('an unattended approval', () => {
     expect(d.calls).toEqual([]);
     expect(await staging.autoStart(ref)).toBeNull();
     expect(await staging.reply(ref)).toBeNull();
+  });
+
+  it('seals the answer to an owner’s approval a stop kept from being sealed, once (#4345)', async () => {
+    const { ref, digest } = await received(NO_TRUST);
+    lastRef = ref;
+    const src = { staging, authority: (await keys.authority(copy()))!, state: () => createStarterState('blank', 'Harbour', false) };
+    // Not decided yet: nothing to answer.
+    expect(await finishReplies(src)).toBe(false);
+    await staging.putDecision({
+      ...ref,
+      payloadDigest: digest,
+      decision: 'approve',
+      collectionId: 'c',
+      entryId: 'e',
+      outcome: 'updated',
+      at: Date.now()
+    });
+    expect(await finishReplies(src)).toBe(true);
+    const delivery = (await staging.delivery({ mailboxId: ref.mailboxId, kind: 'submission', messageId: ref.submissionId }))!;
+    expect(await replyBody(delivery)).toEqual({ v: 1, decision: 'accept' });
+    expect(await staging.reply(ref)).toMatchObject({ decision: 'accept' });
+    expect(await finishReplies(src)).toBe(false);
   });
 
   it('records the approval as Accepted for next site publish when the site is not exactly what was last published', async () => {

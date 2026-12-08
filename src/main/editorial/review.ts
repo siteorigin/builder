@@ -51,7 +51,7 @@ import { compilePageProposal } from '@engine/editorial-pages';
 import { keepReply } from './approval';
 import { acceptedPageId, type NewPageOverrides, type PageApplyResult } from './apply-pages';
 import { editorialEntryId, type EntryDecisionResult } from './entries';
-import type { EditorialAuthority, StoredGrant } from './keys';
+import { generationOf, type EditorialAuthority, type StoredGrant } from './keys';
 import { verifyDelivery, type Delivery, type EditorialStaging, type EntryDecision, type ReceiptRef, type StagedProposal } from './staging';
 
 /** What the inbox reads: the project's staged records, the owner's keys and grants, and the project as it is now. */
@@ -120,11 +120,12 @@ async function stateOf(staging: EditorialStaging, ref: ReviewRef): Promise<Round
 async function gather(src: ReviewSource): Promise<Map<string, Kept[]>> {
   const a = src.authority;
   const ownerKey = a.owner.signing.publicKey;
-  const grantOf = (grantId: string, generation: number) =>
-    a.grants.find((g) => scopeOf(g).grantId === grantId && scopeOf(g).generation === generation) ?? null;
-  // Of the grant's ID at any generation: a reissued link's work is the same writer's thread.
-  const named = (grantId: string) =>
-    a.grants.filter((g) => scopeOf(g).grantId === grantId).sort((x, y) => scopeOf(y).generation - scopeOf(x).generation)[0] ?? null;
+  // The grant at the very generation that sealed a message, a generation a reissue replaced among them: a reply goes
+  // only to the link that sent the work, never to one issued since, which may be in someone else's hands.
+  const grantOf = (grantId: string, generation: number) => {
+    const g = a.grants.find((x) => scopeOf(x).grantId === grantId);
+    return g ? generationOf(g, generation) : null;
+  };
   const deliveries: Delivery[] = [];
   for (const d of await src.staging.deliveries().catch(() => []))
     if (d.mailboxId === a.mailboxId && (await verifyDelivery(ownerKey, d))) deliveries.push(d);
@@ -156,7 +157,7 @@ async function gather(src: ReviewSource): Promise<Map<string, Kept[]>> {
       ref,
       delivery: d,
       proposal,
-      writer: grantOf(context.grantId, context.generation) ?? named(context.grantId),
+      writer: grantOf(context.grantId, context.generation),
       thread,
       state: await stateOf(src.staging, ref),
       recommendations
@@ -648,6 +649,24 @@ async function land(
   if (stopped || r.status !== 'applied') return stopped ?? refused('It could not be accepted.');
   await record(action, pageId, r.unchanged ? 'unchanged' : 'updated');
   return { message: action === 'approve' ? 'Approved.' : 'The draft page has the changes.' };
+}
+
+/**
+ * Seal the writer's answer to each approval the owner landed whose answer was never kept: an approval is recorded
+ * before its answer is sealed, so a stop between the two leaves the writer waiting. What an unattended approval began
+ * is finished by it (considerUnattended), never here. True when one was kept.
+ */
+export async function finishReplies(src: ReviewSource & Pick<DecisionHost, 'now'>): Promise<boolean> {
+  const now = src.now ?? Date.now;
+  let kept = false;
+  for (const rounds of (await gather(src)).values())
+    for (const k of rounds) {
+      if (!k.writer || !(await src.staging.decision(k.ref, 'approve')) || (await src.staging.reply(k.ref))) continue;
+      if (await src.staging.autoStart(k.ref).catch(() => true)) continue;
+      await keepReply(src.staging, src.authority, k.delivery, k.writer, { v: 1, decision: 'accept' }, now());
+      kept = true;
+    }
+  return kept;
 }
 
 /**
