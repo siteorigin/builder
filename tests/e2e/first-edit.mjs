@@ -54,11 +54,13 @@ await eventually(async () => assert.equal(await savedHeading(), original, 'the h
 await eventually(async () => assert.match(await count.innerText(), /0 of\s*\/?5/));
 
 step('the next press selects as any press does');
+// The edit left the heading selected, so the press keeps it selected, and begins no edit of its own.
 await clickPreview(win, h1);
 await eventually(async () =>
-  assert.equal(await win.locator('.ov-chip .label').first().innerText(), 'Split hero', 'the press selects the section')
+  assert.equal(await win.locator('.ov-chip .label').first().innerText(), 'Heading', 'the heading stays selected')
 );
-assert.equal(await h1.getAttribute('contenteditable'), null, 'and begins no edit');
+await win.waitForTimeout(800);
+assert.equal(await h1.getAttribute('contenteditable'), null, 'no edit begins');
 
 step('Get started selects the heading’s words on the page, to type over');
 await win.locator('.gs-step', { hasText: 'main heading' }).click();
