@@ -981,7 +981,7 @@ describe('the chat card and History’s words for an earlier AI turn (issue 164)
     expect(undoableId([card], s.historyInfo())).toBeUndefined();
     expect(reviewEntryId(card, s.historyInfo(), false)).toBe(entryId);
     expect(reviewNote(card, s.historyInfo(), true, true)).toMatch(
-      /^Changes were made after this turn, so it can no longer be undone from here\. Review it in History/
+      /^Changes were made after this turn\. Undoing its changes here keeps those later ones where they don’t depend on it: review it in History/
     );
     // An older card just offers the review, a card with nothing to review says nothing, and a turn that changed
     // nothing has none.

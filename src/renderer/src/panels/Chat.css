@@ -885,6 +885,183 @@
     color: var(--text-2);
     user-select: text;
   }
+  /* What a turn changed, one row each (#4549): a header with how many and the lines they added and took out, beside
+     Undo all (and Keep all, when the author asked to be asked); then each change, which opens to show what changed in
+     it, with its standing, the way to it, and its own Undo. Counts are coloured as the code diffs are, and read out in
+     words. */
+  .turn-changes {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .turn-changes-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    min-height: 24px;
+  }
+  .turn-changes-head .result-label:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: var(--r-xs);
+  }
+  .turn-changes-actions {
+    display: inline-flex;
+    gap: 6px;
+    margin-inline-start: auto;
+  }
+  .turn-changes-actions svg {
+    width: 13px;
+    height: 13px;
+  }
+  .turn-counts {
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .turn-counts > span[aria-hidden] {
+    display: inline-flex;
+    gap: 6px;
+  }
+  .turn-added {
+    color: var(--green);
+  }
+  .turn-removed {
+    color: var(--red-ink);
+  }
+  .result-body .turn-rows {
+    margin: 0 -6px;
+    gap: 1px;
+  }
+  .turn-row-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    border-radius: var(--r-sm);
+  }
+  .turn-row-head:hover {
+    background: var(--hover);
+  }
+  .turn-row-toggle {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 8px;
+    min-width: 0;
+    min-height: 28px;
+    padding: 5px 0 5px 22px;
+    position: relative;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text);
+    text-align: start;
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .turn-row-toggle .caret {
+    position: absolute;
+    inset-inline-start: 4px;
+    top: 7px;
+    width: 14px;
+    height: 14px;
+    color: var(--text-3);
+    transition: transform 120ms;
+  }
+  .turn-row-toggle[aria-expanded='true'] .caret {
+    transform: rotate(90deg);
+  }
+  .turn-row-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-weight: 500;
+  }
+  .turn-row-kind {
+    color: var(--text-2);
+  }
+  .turn-row.undone .turn-row-name {
+    color: var(--text-2);
+    font-weight: 400;
+  }
+  .turn-row-actions {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 6px 4px 0;
+  }
+  .turn-row-actions .btn svg {
+    width: 13px;
+    height: 13px;
+  }
+  .turn-row-diff {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 2px 6px 8px 28px;
+  }
+  .result-body .turn-row-changes {
+    gap: 2px;
+    color: var(--text-2);
+    user-select: text;
+  }
+  .turn-row-changes li {
+    font-size: 12px;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+  }
+  .turn-diff {
+    max-height: 320px;
+    overflow: auto;
+    margin: 0;
+    padding: 4px 0;
+    list-style: none;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--panel);
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.5;
+    scrollbar-width: thin;
+    user-select: text;
+  }
+  .turn-diff li {
+    display: flex;
+    gap: 8px;
+    padding: 0 8px;
+    white-space: pre;
+  }
+  .turn-diff li.gap {
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px dashed var(--border);
+  }
+  .turn-diff li.removed {
+    background: var(--red-soft);
+  }
+  .turn-diff li.added {
+    background: var(--green-soft);
+  }
+  .turn-diff li.more {
+    padding-top: 4px;
+    font-family: inherit;
+    white-space: normal;
+  }
+  .turn-diff-mark,
+  .turn-diff-line {
+    flex: none;
+    color: var(--text-2);
+    user-select: none;
+  }
+  .turn-diff-line {
+    min-width: 3ch;
+    text-align: right;
+  }
+  .turn-diff code {
+    font: inherit;
+  }
   .result-section {
     display: flex;
     flex-direction: column;

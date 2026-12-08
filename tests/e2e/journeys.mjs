@@ -174,8 +174,8 @@ try {
   await click(editor('button', ALLOW));
   const allowed = await wait(allowRun.runId, at);
   assert.deepEqual([allowed.reason, allowed.run.status], ['terminal', 'completed'], JSON.stringify(allowed.run.steps));
-  // A turn that changed the site is shown as a card with its own Undo turn.
-  await until('ui.present', editor('button', 'Undo turn'));
+  // A turn that changed the site is shown as a card with its own Undo all.
+  await until('ui.present', editor('button', 'Undo all'));
   await until('ui.present', { role: 'link', name: NEW_NAME, scope: 'preview' });
   await until('save.settled');
   const renamed = await summary(HEADING);

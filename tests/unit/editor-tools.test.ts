@@ -274,7 +274,7 @@ describe('Chat explains how to stop a request and recover (#2751)', () => {
     const system = adapter.requests[0].system.replace(/\s+/g, ' ');
     expect(system).toContain('Stop and undo, which cancels it and reverts the changes it has already made');
     expect(system).toContain('A question, which changes nothing on the site, has plain Stop');
-    expect(system).toMatch(/Once a request has finished: Undo turn .*Review in history.*Undo in the toolbar.*Saved versions/);
+    expect(system).toMatch(/Once a request has finished: Undo all .*Undo beside one of the changes.*Review in history.*Undo in the toolbar.*Saved versions/);
     expect(system).toContain('Stop capture, which keeps them');
     expect(system).toContain('asking how is not asking you to undo');
   });

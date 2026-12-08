@@ -81,7 +81,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   canCompose: boolean;
   asking: WaitingQuestion | null;
   onUndo: (runId: string) => void;
-  onReview: (entryId: string) => void;
+  onReview: (entryId: string, items?: string[]) => void;
   /** Carry on from the request before this turn (given this turn's ID), when it can be. */
   onContinue?: (id: string) => void;
   /** Send the request before this turn again (given this turn's ID), when it can be. */

@@ -32,12 +32,14 @@ export interface TurnReviewPlan {
 export function reviewPlan(review: AiTurnReview, entries: readonly Entry[]): TurnReviewPlan {
   const index = entries.findIndex((e) => e.id === review.entryId);
   const kept = review.later.map((l) => l.label);
+  // Of some of the turn's changes (#4549): the turn's others stay too.
+  const some = review.items?.length ?? 0;
+  const what = !some ? 'what this turn changed' : some === 1 ? 'this change' : 'these changes';
+  const keeps = [some ? 'the turn’s other changes' : '', kept.length ? `the ${changes(kept.length)} made after it` : ''].filter(Boolean);
   const revert: TurnReviewPlan['revert'] = review.revert.ok
     ? {
         ok: true,
-        text: kept.length
-          ? `Takes back what this turn changed and keeps the ${changes(kept.length)} made after it.`
-          : 'Takes back what this turn changed.',
+        text: keeps.length ? `Takes back ${what} and keeps ${keeps.join(' and ')}.` : `Takes back ${what}.`,
         keeps: kept,
         ...(review.redoable ? { lost: `${changes(review.redoable)} you undid can no longer be redone.` } : {})
       }

@@ -183,7 +183,10 @@ describe('an AI turn’s changes, one row each (#4549)', () => {
     const faq = await s.revertAiEntry(entryId, reviewed(s), [pagePath(FAQ)]);
     expect(faq).toMatchObject({
       ok: false,
-      error: { code: 'CONFLICT', message: expect.stringMatching(/^Undoing it on its own would leave a problem: .*FAQ/) }
+      error: {
+        code: 'CONFLICT',
+        message: 'Undoing it on its own would leave a problem: Header: a link points to a page that no longer exists.'
+      }
     });
     expect(s.state.pages[FAQ]).toBeDefined();
 

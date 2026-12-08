@@ -1,7 +1,7 @@
 /**
  * The AI conversation log stays at its end while the author is there, and offers Jump to latest only once they scroll
  * back (#4188). Two cases used to leave new content out of sight with no scrolling by the author: a message sent
- * straight after Undo turn, with the run strip and a queued follow-up taking height from the log as they appeared, and a
+ * straight after Undo all, with the run strip and a queued follow-up taking height from the log as they appeared, and a
  * turn's details opened at the foot of the log, which opened entirely below its bottom edge. The real Chat panel, store
  * and stylesheet run in a real browser, in a panel short enough for the log to scroll.
  */
@@ -38,7 +38,7 @@ const ENTRY = [
   "const ctx = (state, mode) => ({ pageId: state.site.homePageId, pageTitle: 'About', selection: null, selectionLabel: null, viewport: 1280, mode });",
   // A long summary, so one turn fills most of the short panel.
   "const long = (n) => Array.from({ length: n }, (_, i) => 'Line ' + (i + 1) + ' of what the turn found and did.').join('\\n\\n');",
-  // `edits`: earlier site renames, the latest of them the newest step in History, so its card offers Undo turn.
+  // `edits`: earlier site renames, the latest of them the newest step in History, so its card offers Undo all.
   // `answer`: questions, the latest answered with a reply long enough to fill the log and details under its foot.
   'window.mount = (state, kind) => {',
   'const messages = [];',
@@ -64,7 +64,7 @@ const ENTRY = [
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
   '};',
   'window.so = {',
-  // History reports the latest turn undone, as it does once Undo turn has gone through (src/shared/turns.ts).
+  // History reports the latest turn undone, as it does once Undo all has gone through (src/shared/turns.ts).
   '  undone: () => {',
   '    const snap = useStore.getState().snapshot;',
   "    const entries = snap.history.entries.map((e) => (e.runId === 'run_3' ? { ...e, applied: false } : e));",
@@ -243,10 +243,10 @@ describe.skipIf(!browserInstalled)('the AI log follows its end and shows what wa
   });
 
   for (const how of ['Enter', 'Send'] as const)
-    it(`shows a message sent by ${how} straight after Undo turn, with the run strip and a queued follow-up under it`, async () => {
+    it(`shows a message sent by ${how} straight after Undo all, with the run strip and a queued follow-up under it`, async () => {
       await open('edits');
       const last = page.locator('[data-message-id="m_a3"]');
-      await last.getByRole('button', { name: /Undo turn/ }).click();
+      await last.getByRole('button', { name: /Undo all/ }).click();
       await expect.poll(() => page.evaluate<number>("so.calls('ai.undoTurn').length")).toBe(1);
       await page.evaluate('so.undone()');
       await last.getByRole('button', { name: 'Before the undo' }).waitFor();
@@ -359,7 +359,7 @@ describe.skipIf(!browserInstalled)('the AI log follows its end and shows what wa
   it('shows as much of the report as fits once Before the undo is opened at the end of the log', async () => {
     await open('edits');
     const last = page.locator('[data-message-id="m_a3"]');
-    await last.getByRole('button', { name: /Undo turn/ }).click();
+    await last.getByRole('button', { name: /Undo all/ }).click();
     await page.evaluate('so.undone()');
     await last.getByRole('button', { name: 'Before the undo' }).waitFor();
     await frames();

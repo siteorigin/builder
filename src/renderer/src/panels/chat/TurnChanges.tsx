@@ -38,17 +38,16 @@ function useTurnChanges(entryId: string, workspaceKey: string): AiTurnChanges | 
     let live = true;
     let run = loading.get(key);
     if (!run) {
-      run = api.project.aiTurnChanges(entryId, workspaceKey).then(
-        (r) => {
+      run = api.project
+        .aiTurnChanges(entryId, workspaceKey)
+        .then((r) => {
           // Not open as asked is no answer about the step: asked again next time.
-          if (r.state !== 'unavailable') {
-            loaded.set(key, r);
-            for (const old of loaded.keys()) if (loaded.size > KEPT_STEPS) loaded.delete(old);
-          }
-          loading.delete(key);
-        },
-        () => void loading.delete(key)
-      );
+          if (r?.state !== 'found' && r?.state !== 'gone') return;
+          loaded.set(key, r);
+          for (const old of loaded.keys()) if (loaded.size > KEPT_STEPS) loaded.delete(old);
+        })
+        .catch(() => undefined)
+        .finally(() => loading.delete(key));
       loading.set(key, run);
     }
     void run.then(() => live && loadedNow());
@@ -175,7 +174,7 @@ export function TurnChanges({
           {rows ? `${rows.length} ${rows.length === 1 ? 'change' : 'changes'}${conflicted ? ' kept' : ''}` : label}
         </h4>
         {counts && <Counts counts={counts} />}
-        {left.length > 0 && (
+        {(!rows || left.length > 0) && (
           <span className="turn-changes-actions">
             {ask && pending.length > 0 && (
               <button className="btn btn-sm" disabled={off} onClick={() => void keep(pending)}>
@@ -261,7 +260,7 @@ function TurnRow({
         </button>
         <span className="turn-row-actions">
           {standing !== 'pending' ? (
-            <span className={`turn-row-state ${standing}`}>{STANDING_LABEL[standing]}</span>
+            <span className={`badge turn-row-state${standing === 'kept' ? ' green' : ''}`}>{STANDING_LABEL[standing]}</span>
           ) : (
             <span className="sr-only">{STANDING_LABEL[standing]}</span>
           )}

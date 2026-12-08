@@ -48,6 +48,7 @@ import { Md } from './Markdown';
 import { Locations, openChange } from './Locations';
 import { GeneratedFiles } from './GeneratedFiles';
 import { Steps, HandledBy, DeveloperModeOffer, SaveReviewSheet } from './TurnParts';
+import { TurnChanges } from './TurnChanges';
 
 export function ResultCard({
   m,
@@ -72,7 +73,8 @@ export function ResultCard({
   latest: boolean;
   canCompose: boolean;
   onUndo: (runId: string) => void;
-  onReview: (entryId: string) => void;
+  /** Open History at the turn's step to review it: of its changes `items` only, when given (#4549). */
+  onReview: (entryId: string, items?: string[]) => void;
   onContinue?: () => void;
   onRetry?: () => void;
   /** The note Continue and Try again are read with: what goes with them, when that is news to the model. */
@@ -116,8 +118,8 @@ export function ResultCard({
   };
   const switchFrom = () => rebuilt && openSwitch(rebuilt.from, rebuilt.definitionId, startOf());
   const resultText = summaryOf({ ...r, summary: summaryNow(turn) });
-  // Only the conversation's latest turn is ever continued, so only it is told how. Its Undo turn going once later
-  // changes came after it is said too, beside the way to review it (issue 164).
+  // Only the conversation's latest turn is ever continued, so only it is told how. What Undo keeps once later changes
+  // came after it is said too, beside the way to review it (issue 164).
   const note = standingNote(m, history, latest) ?? reviewNote(m, history, latest, !!reviewEntry);
   const reviewId = useId();
   const head = turn.undoneEarlier ? { icon: <RotateCcw />, label: 'Undone earlier' } : outcome(r);
@@ -145,6 +147,9 @@ export function ResultCard({
   const edition = typeof r.reviewEdition?.editionId === 'string' ? r.reviewEdition.editionId : null;
   /** The files the turn made (#1926): kept however its changes ended, so offered whatever became of them. */
   const files = storedGeneratedFiles(r.files);
+  /** The turn's own History step, while History holds it: its changes are listed from it, each to open and undo (#4549). */
+  const entryId = useStore((s) => s.snapshot?.history.entries.find((e) => e.source === 'ai' && !!m.runId && e.runId === m.runId)?.id);
+  const rowsShown = !!entryId && !!workspaceKey && !!m.runId && r.canUndo && !undone;
   const [reportOpened, setShowReport] = useState(false);
   const reportToggle = useRef<HTMLButtonElement>(null);
   // The report opens under its toggle, in the card's body, with what follows it there.
@@ -201,7 +206,9 @@ export function ResultCard({
   const stockStop = r.status === 'cancelled' && /^stopped\.?$/i.test(r.summary.trim());
   const copyable = !!resultText.trim() && !stockStop && (!reverted || showReport);
   // An older card whose only way on is to try again keeps that on its last row, quietly, rather than a footer of its own.
-  const inlineRetry = quiet && retryable && !(r.canUndo && undoable) && !reviewEntry && !repair && !onContinue && !onRetry && !edition;
+  // Undo all is in the list of the turn's changes, while it is shown (#4549).
+  const footUndo = r.canUndo && undoable && !rowsShown;
+  const inlineRetry = quiet && retryable && !footUndo && !reviewEntry && !repair && !onContinue && !onRetry && !edition;
   return (
     <div className={`result-card ${r.status}${quiet ? ' settled' : ''}${reverted ? ' reverted' : ''}`}>
       <div className="result-head">
@@ -294,7 +301,19 @@ export function ResultCard({
                 ))}
               </ul>
             )}
-            {r.changes.length > 0 &&
+            {rowsShown ? (
+              <TurnChanges
+                runId={m.runId!}
+                entryId={entryId!}
+                workspaceKey={workspaceKey!}
+                changes={r.changes}
+                conflicted={r.status === 'conflicted'}
+                latest={undoable}
+                onUndoTurn={() => onUndo(m.runId!)}
+                onReview={onReview}
+              />
+            ) : (
+              r.changes.length > 0 &&
               !reverted &&
               (undone && ownChanges.length > 0 ? (
                 <div className="result-section">
@@ -342,7 +361,8 @@ export function ResultCard({
                     <p className="result-hint">Open a change to check it on the page.</p>
                   )}
                 </div>
-              ))}
+              ))
+            )}
             {/* The components the turn changed, as they looked before it and after it (#3477). */}
             {pictured && workspaceKey && <TurnPictures entryId={pictured} workspaceKey={workspaceKey} load={api.project.aiTurnCaptures} />}
           </>
@@ -404,7 +424,7 @@ export function ResultCard({
       )}
       {/* Retrying puts the request back in the composer, so it is offered only while there is one to write in. */}
       {!inlineRetry &&
-        ((r.canUndo && undoable) || reviewEntry || retryable || repair || onContinue || onRetry || edition || canCompare) && (
+        (footUndo || reviewEntry || retryable || repair || onContinue || onRetry || edition || canCompare) && (
           <div className="result-foot">
             {edition && <SaveReviewSheet editionId={edition} />}
             {canCompare && rebuilt && (
@@ -454,9 +474,9 @@ export function ResultCard({
                 <RefreshCw /> Try again
               </button>
             )}
-            {r.canUndo && undoable && (
+            {footUndo && (
               <button className="btn btn-sm" onClick={() => onUndo(m.runId!)}>
-                <RotateCcw /> Undo turn
+                <RotateCcw /> Undo all
               </button>
             )}
             {/* An earlier turn is reviewed in History: what it changed, what came after it, and the safe way to undo it. */}

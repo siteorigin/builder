@@ -278,7 +278,7 @@ export function standingNote(
 }
 
 /**
- * The turn that offers Undo turn: the one whose step is the newest applied in History, whichever way History got
+ * The turn whose Undo all is History's own Undo: the one whose step is the newest applied in History, whichever way History got
  * there. History undoes in order, so any later edit, manual or AI, takes it away, and a Redo from the toolbar or
  * History that reapplies the turn brings it back (issue 276).
  */
@@ -292,7 +292,7 @@ export function undoableId(messages: ChatMessage[], history: (TurnHistory & { ca
 
 /**
  * The History step an AI turn's card offers to review there (issue 164): the turn's own step, while History still
- * holds it, on every card that does not offer Undo turn. A turn that changed nothing has none.
+ * holds it, on every card whose Undo all is not History's own Undo. A turn that changed nothing has none.
  */
 export function reviewEntryId(
   m: Pick<ChatMessage, 'role' | 'runId' | 'result' | 'text'>,
@@ -305,7 +305,7 @@ export function reviewEntryId(
 
 /**
  * The History step whose components a result card pictures before and after its turn (#3477): the turn's own AI step,
- * when it changed components in place. Whether the card also offers Undo turn or Review in history changes nothing.
+ * when it changed components in place. Whether its Undo all is History's own Undo or it offers Review in history changes nothing.
  */
 export function picturedEntryId(
   m: Pick<ChatMessage, 'role' | 'runId'>,
@@ -316,8 +316,8 @@ export function picturedEntryId(
 }
 
 /**
- * Why the latest card no longer offers Undo turn, when its turn is in the site but later changes came after it: the
- * card says so beside Review in history, so the button going is never a mystery (issue 164).
+ * What Undo does on the latest card once later changes came after its turn, which it is in the site with: it keeps
+ * them (#4549), as Review in history beside it shows, so Undo all is no longer History's own Undo (issue 164).
  */
 export function reviewNote(
   m: Pick<ChatMessage, 'runId' | 'result' | 'text'>,
@@ -326,7 +326,7 @@ export function reviewNote(
   reviewable: boolean
 ): string | undefined {
   if (!latest || !reviewable || turnState(m, history)?.standing !== 'applied') return undefined;
-  return 'Changes were made after this turn, so it can no longer be undone from here. Review it in History to see what undoing it would take back.';
+  return 'Changes were made after this turn. Undoing its changes here keeps those later ones where they don’t depend on it: review it in History to see what undoing it would take back.';
 }
 
 /**

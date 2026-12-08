@@ -125,7 +125,7 @@ export function currentStep(activities: ChatActivity[] | undefined): string | un
 /** What a turn's buttons do, as Chat last rendered them (see `turnActions`). */
 export interface TurnActions {
   undoTurn: (runId: string) => unknown;
-  reviewTurn: (entryId: string) => void;
+  reviewTurn: (entryId: string, items?: string[]) => void;
   continueRequest: (user: ChatMessage | undefined, turn?: ChatMessage) => void;
   retryRequest: (user: ChatMessage | undefined) => void;
   msgs: ChatMessage[];

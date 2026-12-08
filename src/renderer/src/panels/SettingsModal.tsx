@@ -2087,6 +2087,21 @@ export function SettingsModal() {
                           </div>
                         </>
                       )}
+                      {/* How a turn's changes are offered on its card (#4549): applied with Undo, or each to keep or undo. */}
+                      <h3 className="settings-group-title" id="settings-ai-changes-title">
+                        AI changes
+                      </h3>
+                      <div className="settings-group" role="group" aria-labelledby="settings-ai-changes-title">
+                        <div className="settings-row">
+                          <SwitchRow
+                            id="settings-ask-to-keep"
+                            checked={!!settings.ai.askToKeepChanges}
+                            onChange={(askToKeepChanges) => void update({ ai: { askToKeepChanges } })}
+                            label="Ask me to keep AI changes"
+                            hint="Each change the AI makes waits on its result card for you to keep or undo it. Off, its changes are applied, each with Undo beside it."
+                          />
+                        </div>
+                      </div>
                       {describer && (
                         <>
                           <h3 className="settings-group-title" id="settings-alt-ai-title">

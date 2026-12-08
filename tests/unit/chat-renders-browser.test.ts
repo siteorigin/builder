@@ -448,7 +448,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     );
   });
 
-  it('shows the components a turn changed before and after it on its card, beside Undo turn (#3477)', async () => {
+  it('shows the components a turn changed before and after it on its card, beside Undo all (#3477)', async () => {
     const pic = await page.evaluate<string>(
       `(() => { const c = document.createElement('canvas'); c.width = 40; c.height = 20; return c.toDataURL('image/png'); })()`
     );
@@ -458,7 +458,7 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await pictures.waitFor();
     expect(await pictures.getByRole('img', { name: 'Card before this turn' }).getAttribute('src')).toBe(pic);
     expect(await pictures.getByRole('img', { name: 'Card after this turn' }).getAttribute('src')).toBe(pic);
-    expect(await live.getByRole('button', { name: /Undo turn/ }).count()).toBe(1);
+    expect(await live.getByRole('button', { name: /Undo all/ }).count()).toBe(1);
     expect(await page.evaluate('so.calls("project.aiTurnCaptures")')).toEqual([['h_live', 'w']]);
   });
 
