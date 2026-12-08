@@ -6104,6 +6104,31 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'settings.language',
+    area: 'settings',
+    intent: 'Use the editor in another language, or in this computer’s',
+    start: 'A project, Settings › General › Language',
+    routes: ['dialog:Settings › General › Language'],
+    outcome:
+      'System default reads in the first of this computer’s languages the editor has; choosing a language switches the screens, their direction, the application menu and the native dialogs at once, and is kept for a reload and the next launch',
+    scenario: 'Blank starter · none',
+    proof: [
+      {
+        test: 'tests/e2e/editor-language.mjs',
+        kind: 'e2e',
+        step: 'on System default the editor is first drawn in the first of this computer’s languages it has'
+      },
+      {
+        test: 'tests/e2e/editor-language.mjs',
+        kind: 'e2e',
+        step: 'choosing Arabic switches the screens, the direction, the menu and the native dialogs at once'
+      },
+      { test: 'tests/e2e/editor-language.mjs', kind: 'e2e', step: 'choosing English in the picker switches back at once' },
+      { test: 'tests/e2e/editor-language.mjs', kind: 'e2e', step: 'the language is kept for the next launch' },
+      { test: 'tests/unit/editor-language.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'settings.site-settings',
     area: 'settings',
     intent: 'Open the website’s own settings in a workspace of their own, and be taken to the field anything names',

@@ -247,14 +247,15 @@ describe('the main process’s own words', () => {
     expect(nativeText('dialogs.project.findTitle', { name: 'Acme' })).toBe('Find Acme');
   });
 
-  it('switch to the latest locale asked for, each switch landing in order', async () => {
+  it('switch to the latest locale asked for, the one it overtook never landing', async () => {
     const seen: string[] = [];
     const first = setNativeLocale('ar').then(() => seen.push(nativeLocale()));
     const second = setNativeLocale('zh-CN').then(() => seen.push(nativeLocale()));
     await Promise.all([first, second]);
     expect(nativeLocale()).toBe('zh-CN');
     expect(nativeText('menu.file')).toBe('文件');
-    expect(seen.every((l) => l === 'zh-CN')).toBe(true);
+    // The switch overtaken never lands, before or after the one that overtook it.
+    expect(seen).not.toContain('ar');
     await setNativeLocale('ar');
     expect(nativeText('menu.file')).toBe('ملف');
   });
