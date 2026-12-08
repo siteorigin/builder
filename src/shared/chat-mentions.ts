@@ -261,15 +261,15 @@ export function maskMentions(text: string): string {
  * that sums up what was asked, where a long snippet would crowd out the author's own words.
  */
 /**
- * The author's own words, for reading what they ask (#4545): each file and code chip is `@file` or `@code`, so neither
- * the code nor a file's name can ask for anything, consent to anything or name anything.
+ * The author's own words, for reading what they ask (#4545): each file and code chip is a bare `@`, so neither the code,
+ * nor a file's name, nor a word standing in for them (a page may be called Code) can ask for, consent to or name anything.
  */
 export function maskCode(text: string): string {
   let out = '';
   let at = 0;
   for (const s of mentionSpans(text)) {
     if (s.mention.kind !== 'code' && s.mention.kind !== 'file') continue;
-    out += `${text.slice(at, s.start)}@${s.mention.kind}`;
+    out += `${text.slice(at, s.start)}@`;
     at = s.end;
   }
   return out + text.slice(at);

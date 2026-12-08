@@ -1837,7 +1837,7 @@ export class Orchestrator extends ConversationStore {
     /** What the author wrote in this conversation, this request included: their own words, without a note quoted in them. */
     const authorTexts = [userMsg, ...earlier]
       .filter((m) => m?.role === 'user' && typeof m.text === 'string')
-      .map((m) => withoutNoteFeedback(m.text));
+      .map((m) => withoutNoteFeedback(maskCode(m.text)));
     const groupAsked: Record<ToolGroup, boolean> = {
       open_page: asksToOpenPage(gateText, session.state),
       editor_views: asksToOpenInEditor(gateText, session.state),
@@ -2121,7 +2121,7 @@ export class Orchestrator extends ConversationStore {
       const typed = (m: ChatMessage) => (Array.isArray(m.questions) ? m.questions : []).flatMap((q) => typedAnswer(q) ?? []);
       for (const m of earlier)
         for (const said of m.role === 'user' ? (typeof m.text === 'string' ? [m.text] : []) : typed(m))
-          webPages.name(maskMentions(withoutNoteFeedback(said)), true);
+          webPages.name(maskMentions(withoutNoteFeedback(maskCode(said))), true);
       webPages.name(masked);
     }
     /** The run's tools, with update_project_brief when the author's message asked to change the brief. A narrower scope
@@ -5371,7 +5371,7 @@ export class Orchestrator extends ConversationStore {
               ...(shopifyHost?.changes() ?? []).map((label) => ({ label })),
               ...noteChangeLabels(noteStage.changes()).map((label) => ({ label }))
             ];
-            const label = turnName(finalText, userMsg.text);
+            const label = turnName(finalText, withoutCode(userMsg.text));
             // The versions asked for as the changes leave the site (#1947) are saved only from a finished request whose last
             // change was made: never one that left pages unbuilt or a change refused.
             // Nor one whose reply says part of it needs Developer mode: that part was never made.
@@ -5502,7 +5502,7 @@ export class Orchestrator extends ConversationStore {
               items.push({ kind: 'user', text: UNAPPLIED_EDIT_NUDGE });
               continue outer;
             }
-            const committed = await completeRun(noted ? `AI: ${turnName(finalText, userMsg.text)}` : 'AI (no changes)');
+            const committed = await completeRun(noted ? `AI: ${turnName(finalText, withoutCode(userMsg.text))}` : 'AI (no changes)');
             const kept: { changes?: Array<{ label: string }>; canUndo?: boolean } =
               committed && noted ? { changes: noteChangeLabels(noteStage.changes()).map((label) => ({ label })), canUndo: true } : {};
             msg.text = finalText;

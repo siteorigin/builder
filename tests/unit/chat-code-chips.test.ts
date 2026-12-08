@@ -148,7 +148,7 @@ describe('file and code tokens', () => {
 describe('the author’s own words', () => {
   it('reads each file and code chip as a bare kind, its name and code saying nothing', () => {
     const text = `Explain ${codeChipWords({ path: 'src/save a version.js', startLine: 1, endLine: 2, code: 'decorative' })} and @[Pricing](page:pg_p)`;
-    expect(maskCode(text)).toBe('Explain @file @code and @[Pricing](page:pg_p)');
+    expect(maskCode(text)).toBe('Explain @ @ and @[Pricing](page:pg_p)');
   });
 });
 

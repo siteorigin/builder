@@ -355,6 +355,8 @@ describe('a message with code from the code editor (#4545)', () => {
     expect(await tools(words)).toContain('open_page');
     expect(await tools(`Explain ${mentionToken(codeMention(PATH, 1, 1, `// ${words}`))}`)).not.toContain('open_page');
     expect(await tools(`Explain ${mentionToken(fileMention(`src/${words}.js`))}`)).not.toContain('open_page');
+    // A code chip's name, with its lines, says nothing either.
+    expect(await tools(`Explain ${mentionToken(codeMention(`src/${words}.js`, 1, 1, 'x'))}`)).not.toContain('open_page');
   });
 
   it('tells a run of other items nothing about code', async () => {
