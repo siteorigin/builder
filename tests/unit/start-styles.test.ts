@@ -97,12 +97,12 @@ describe('a basic element straight from Insert', () => {
 
   it('starts an uneven layout with its own column sizes, spans and sticky sidebar as no changes', () => {
     const { s: start, owner } = blank();
-    for (const id of ['bento', 'sidebar', 'split']) {
+    for (const id of ['bento', 'grid-12', 'split-5-7', 'split-7-5', 'sidebar-4-8', 'columns-4', 'card']) {
       const { s, id: grid } = insertBasic(start, owner, id);
       for (const n of made(s, grid)) expect(changesOf(n), `${id}: ${n.name}`).toBe(0);
     }
-    const { s, id: grid } = insertBasic(start, owner, 'sidebar');
-    const sidebar = node(s, (node(s, grid) as ElementNode).children[1]);
+    const { s, id: grid } = insertBasic(start, owner, 'sidebar-4-8');
+    const sidebar = node(s, (node(s, grid) as ElementNode).children[0]);
     expect(sidebar.name).toBe('Sidebar');
     expect(sidebar.startStyles?.desktop).toMatchObject({ position: 'sticky' });
     // The bento's featured tile starts with its span, as no change.

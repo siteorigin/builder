@@ -86,12 +86,20 @@ describe('column layouts in Insert (#514)', () => {
   it('finds the uneven layout starters by their names and by what they are for (#665)', () => {
     expect(names('bento')[0]).toBe('Bento grid');
     expect(names('featured tiles')[0]).toBe('Bento grid');
-    expect(names('sidebar')[0]).toBe('Sidebar + main');
-    expect(names('sticky')).toContain('Sidebar + main');
-    expect(names('asymmetric')).toEqual(expect.arrayContaining(['Bento grid', 'Sidebar + main', 'Asymmetric split']));
-    expect(names('wide narrow')[0]).toBe('Asymmetric split');
-    // Foundation's Split layout offers a 2:1 split among its proportions too.
-    expect(names('2:1')).toEqual(['Split layout', 'Asymmetric split']);
+    expect(names('sidebar')[0]).toBe('4 / 8 sidebar');
+    expect(names('sticky')).toContain('4 / 8 sidebar');
+    expect(names('asymmetric')).toEqual(expect.arrayContaining(['Bento grid', '4 / 8 sidebar', '5 / 7 split', '7 / 5 split']));
+  });
+
+  it('finds the twelve-column starters and the card by their names and by what they are for (#4898)', () => {
+    expect(names('12 column')[0]).toBe('Twelve-column grid');
+    expect(names('twelve')[0]).toBe('Twelve-column grid');
+    expect(names('5/7')[0]).toBe('5 / 7 split');
+    expect(names('7/5')[0]).toBe('7 / 5 split');
+    expect(names('4/8')[0]).toBe('4 / 8 sidebar');
+    expect(names('4 columns')[0]).toBe('4 columns');
+    expect(names('card')).toContain('Card');
+    expect(names('box')).toContain('Card');
   });
 
   it('adds a Grid that starts with its columns, offered with the Row and Grid ahead of the other elements', () => {
@@ -102,9 +110,12 @@ describe('column layouts in Insert (#514)', () => {
     expect(BASICS.filter((b) => b.layout).map((b) => b.name)).toEqual([
       '2 columns',
       '3 columns',
+      'Twelve-column grid',
+      '5 / 7 split',
+      '7 / 5 split',
+      '4 / 8 sidebar',
+      '4 columns',
       'Bento grid',
-      'Sidebar + main',
-      'Asymmetric split',
       'Row',
       'Grid'
     ]);

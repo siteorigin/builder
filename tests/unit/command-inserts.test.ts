@@ -67,11 +67,12 @@ describe('what the command menu inserts', () => {
 
   it('finds the basic elements and column layouts by the words Insert finds them by', () => {
     const choices = insertChoices(site().state, false);
-    // Even columns first, then the uneven two-column starters (#665).
+    // Even columns first, then the uneven two-column starters on twelve tracks (#665, #4898).
     expect(found(choices, 'two columns').map((c) => [c.id, c.kind, c.spec])).toEqual([
       ['ins:e:columns-2', 'Layout', { primitive: 'grid', columns: 2 }],
-      ['ins:e:sidebar', 'Layout', { primitive: 'grid', starter: 'sidebar' }],
-      ['ins:e:split', 'Layout', { primitive: 'grid', starter: 'split' }]
+      ['ins:e:split-5-7', 'Layout', { primitive: 'grid', starter: 'split-5-7' }],
+      ['ins:e:split-7-5', 'Layout', { primitive: 'grid', starter: 'split-7-5' }],
+      ['ins:e:sidebar-4-8', 'Layout', { primitive: 'grid', starter: 'sidebar-4-8' }]
     ]);
     // Foundation's Feature bento section answers to the word too, after the layout.
     expect(found(choices, 'bento').map((c) => [c.id, c.kind, c.spec])).toEqual([
