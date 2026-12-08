@@ -59,7 +59,9 @@ const env = vi.hoisted(() => ({
   /** Every folder whose website tools were looked at (dependenciesReady), as each look finished. */
   toolsLooked: [] as string[],
   /** Run as each look at a folder's website tools finishes, before it answers. */
-  onToolsLooked: null as null | ((dir: string) => void)
+  onToolsLooked: null as null | ((dir: string) => void),
+  /** What every look at a folder's website tools answers instead of its own finding, when set. */
+  toolsReady: null as null | boolean
 }));
 const workers: FakeWorker[] = [];
 vi.mock('electron', () => ({
@@ -91,7 +93,7 @@ vi.mock('../../src/main/runtime/manager', async (importOriginal) => {
       const ready = await real.dependenciesReady(...args);
       env.toolsLooked.push(args[0]);
       env.onToolsLooked?.(args[0]);
-      return ready;
+      return env.toolsReady ?? ready;
     }
   };
 });
@@ -124,6 +126,7 @@ beforeEach(() => {
   env.stuck = [];
   env.toolsLooked = [];
   env.onToolsLooked = null;
+  env.toolsReady = null;
 });
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -1013,6 +1016,22 @@ describe('the preview started while a project opens (#4396)', () => {
     expect(checks.found).toBe(true);
     expect(forkedIn(dir)).toHaveLength(0);
     expect(said()).toContain('early start skipped: its configuration changed since it was checked');
+  });
+
+  it('gives up before the publication, writing nothing, when the website tools found ready have no SvelteKit', async () => {
+    const c = controller();
+    const dir = await makeProject('early-no-kit');
+    // Said to be set up, with no SvelteKit where the server loads it from.
+    env.toolsReady = true;
+    rmSync(join(dir, 'node_modules/@sveltejs/kit/package.json'));
+    const said = traced();
+    let output: boolean | null = null;
+    atOpeningPublication(dir, () => (output = existsSync(join(dir, '.svelte-kit'))));
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await until(() => output !== null, 'the opening’s publication');
+    expect(output).toBe(false);
+    expect(said()).toContain('early start skipped: the website tools have no SvelteKit');
+    expect(said()).not.toContain('early start: forking');
   });
 
   it('forks nothing when the website tools go after its checks, and the start says they need setting up', async () => {
