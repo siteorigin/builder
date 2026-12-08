@@ -73,6 +73,7 @@ async function dragBy(testId, dx, dy = 0, { shift = false } = {}) {
   if (shift) await win.keyboard.down('Shift');
   await win.mouse.move(x + (dx * z) / 2, y + (dy * z) / 2, { steps: 6 });
   await win.mouse.move(x + dx * z, y + dy * z, { steps: 6 });
+  return { x: x + dx * z, y: y + dy * z };
 }
 const node = (id) => frame.locator(`[data-so-node="${id}"]`).first();
 const size = (id) =>
@@ -173,7 +174,7 @@ try {
   // A column edge well inside the heading: the edge is dragged to 5 page pixels short of it, inside the magnet.
   const target = colEdges.filter((x) => x < startRight - 150 * z).at(-1);
   assert.ok(target !== undefined, 'a column edge to snap to');
-  await dragBy('layout-size-width-right', (target - startRight) / z - 5);
+  const held = await dragBy('layout-size-width-right', (target - startRight) / z - 5);
   await eventually(async () => assert.ok(Math.abs((await rightEdge()) - target) <= 1.5 * z, 'the edge is on the column’s edge'));
   const guide = win.getByTestId('grid-guide');
   await eventually(async () => {
@@ -184,10 +185,9 @@ try {
   await win.screenshot({ path: join(OUT, 'heading-grid-snap.png') });
 
   step('Alt or Option during the same drag lets it go off the grid to the pixel; let go, it snaps back, and a release saves it');
-  const { x: hx, y: hy } = await centre('layout-size-width-right');
   await win.keyboard.down('Alt');
-  // The pointer to 2 page pixels past the column's edge: exact, the edge follows it there.
-  await win.mouse.move(hx + 2 * z, hy, { steps: 2 });
+  // The pointer from 5 page pixels short of the column's edge to 2 past it: exact, the edge follows it there.
+  await win.mouse.move(held.x + 7 * z, held.y, { steps: 2 });
   await eventually(async () => assert.equal(await guide.count(), 0, 'no guide while exact'));
   await eventually(async () => assert.match(await hud.innerText(), /Exact pixels/));
   await eventually(async () => {
