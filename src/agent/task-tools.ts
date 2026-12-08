@@ -9,7 +9,6 @@ import { z } from 'zod';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState, ProjectTask, ProjectTaskTarget, TaskSiteField } from '@shared/types';
 import {
-  AI_QUEUE_ASK,
   MAX_TASKS,
   newTaskId,
   projectTasks,
@@ -182,7 +181,7 @@ export const NOTES_PLACE = String.raw`(?:\s+(?:on|from|for)(?:\s+(?!(?:tasks?|to
  * Up next for AI (#4032): the lane of open tasks lined up for the assistant, by the names the editor and an author give
  * it ("Up next for AI", "the AI queue", "the AI's lane").
  */
-const AI_QUEUE = String.raw`(?:(?:the|my|our|your)\s+)?(?:up\s+next\s+(?:lane\s+)?for\s+(?:the\s+)?(?:ai|assistant)|up\s+next\s+lane|(?:ai|assistant)(?:['’]s)?\s+(?:queue|lane)|queue\s+for\s+(?:the\s+)?(?:ai|assistant))\b(?!\s+(?:section|sections|block|component|card|cards|grid|widget|app|page|pages|template|link|links|button|buttons|menu|nav|navigation|tab|tabs|heading|headline|title|label|icon|column|columns|board|view|feature|tracker|manager|demo|copy|text|image|images|graphic|illustration|diagram)\b)`;
+const AI_QUEUE = String.raw`(?:(?:the|my|our|your)\s+)?[“"‘'\x60]?(?:up\s+next\s+(?:lane\s+)?for\s+(?:the\s+)?(?:ai|assistant)|up\s+next\s+lane|(?:ai|assistant)(?:['’]s)?\s+(?:queue|lane)|queue\s+for\s+(?:the\s+)?(?:ai|assistant))\b(?!\s+(?:(?:on|in|at|of)\s+(?:(?:the|my|our|this|a)\s+)?(?:[\w’'-]+\s+){0,2})?(?:section|sections|block|component|card|cards|grid|widget|app|page|pages|template|link|links|button|buttons|menu|nav|navigation|tab|tabs|heading|headline|title|label|icon|column|columns|board|view|feature|tracker|manager|demo|copy|text|image|images|graphic|illustration|diagram)\b)`;
 /** For the assistant: "for the AI", "for AI", "for you", never a thing named for it ("for the AI landing page"). */
 const FOR_AI = String.raw`\bfor\s+(?:the\s+)?(?:ai|assistant|you)\b(?=\s*(?:$|[.,!?;:]|(?:to|and|then|too|later|next|first|now|instead|as|please)\b))`;
 /** What a queue change is done to: a task, or a word standing for one. */
@@ -210,10 +209,11 @@ const ADD_FOR_AI = new RegExp(
   'i'
 );
 /**
- * A sentence about a queue never deletes a task (#4032): taking a task out of Up next for AI, or putting one in, leaves
- * it on the list however the lane is named, quoted or punctuated, so it is read loosely, in the author's own words.
+ * A message about a queue never deletes a task (#4032): taking a task out of Up next for AI, or putting one in, leaves
+ * it on the list however the lane is named, quoted, punctuated or broken over lines, so it is read loosely, in the
+ * author's own words. Deleting is asked for in a message of its own.
  */
-const ABOUT_A_QUEUE = /\b(?:(?:un|de)?queu\w*|up\s+next|lanes?)\b/i;
+const ABOUT_A_QUEUE = /\b(?:(?:un|de)?queu\w*|up[\s-]*next|lanes?)\b/i;
 /** The project's notes, by the words that never make them another kind ("release notes", "the task's notes"). */
 const PROJECT_NOTES = String.raw`(?:(?:all|each|both)\s+(?:of\s+)?)?(?:(?:my|our|the|these|those)\s+)?(?:(?:open|unresolved|outstanding|remaining|pinned|feedback|review|client|guest|reviewer|viewer|new|latest|two|three|\d+)\s+)*notes?\b`;
 
@@ -344,9 +344,9 @@ const JOINT = /(\s*[,;:]\s*(?:(?:and|then|but)\s+)?|\s+\b(?:and|then|but)\b\s+)/
 export function masked(text: string): string {
   const blank = (m: string) => m.replace(/[^\n]/g, 'Q');
   // Work on with AI's request quotes each task, its link and its note on lines of their own (#4032): whatever their
-  // words hold, quote marks and fences included, they are the tasks, never what the author asks.
-  const handoff = text.startsWith(AI_QUEUE_ASK.one) || text.startsWith(AI_QUEUE_ASK.many);
-  return (handoff ? text.replace(/^(?:\d+\.|[ \t]+Note:)[ \t]+“.*$/gm, blank) : text)
+  // words hold, quote marks, fences and line separators included, they are the tasks, never what the author asks.
+  return text
+    .replace(/^(?:\d+\.|[ \t]+Note:)[ \t]+“[^\n]*$/gm, blank)
     .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, blank)
     .replace(/^[ \t]*>.*$/gm, blank)
     .replace(/`[^`\n]*`|“[^”\n]*”|"[^"\n]*"/g, blank)
@@ -412,7 +412,10 @@ function clauseAsks(c: ClauseSpan, plain: string, { about, lane }: Named): { act
   });
   // New tasks for the lane: "add a task for the AI", "add a task to the AI queue", "add these to Up next for AI: …".
   const introducesList = /^\s*:/.test(plain.slice(c.to));
-  const queueAdds = ADD_FOR_AI.test(c.text) || ADD_NEW_TO_QUEUE.test(c.text) || (introducesList && ADD_TO_QUEUE.test(c.text));
+  const queueAdds =
+    ADD_FOR_AI.test(c.text) ||
+    ADD_NEW_TO_QUEUE.test(c.text) ||
+    (introducesList && ADD_TO_QUEUE.test(c.text) && !/\b(?:existing|current|open)\b/i.test(c.text));
   if (!queueAdds) return { acts, queueAdds };
   return { acts: [...new Set<TaskAction>(['add', ...acts.filter((a) => a !== 'queue')])], queueAdds };
 }
@@ -444,13 +447,15 @@ export function taskWriteIntent(text: string): TaskWriteAllowance | null {
     for (const a of asks.acts) {
       if (a === 'queue' && lineUpAdded) continue;
       // Read in the author's own words, quotes and all, since masking could hide how they name the lane.
-      if (a === 'remove' && ABOUT_A_QUEUE.test((text ?? '').slice(c.whole.from, c.whole.to))) continue;
+      if (a === 'remove' && ABOUT_A_QUEUE.test(text ?? '')) continue;
       found.add(a);
     }
   }
-  const actions = TASK_ACTIONS.filter((a) => found.has(a) && !VETOES[a].test(plain) && !(a === 'add' && NO_CONVERSION.test(plain)));
+  // What the message says not to do, in its own words too: a lane it names in quotes still takes a veto back.
+  const vetoed = (a: TaskAction) => VETOES[a].test(plain) || VETOES[a].test(text ?? '');
+  const actions = TASK_ACTIONS.filter((a) => found.has(a) && !vetoed(a) && !(a === 'add' && NO_CONVERSION.test(plain)));
   if (!actions.length) return null;
-  const adds = queueAdds && actions.includes('add') && !VETOES.queue.test(plain);
+  const adds = queueAdds && actions.includes('add') && !vetoed('queue');
   return adds ? { actions, queueAdds: true } : { actions };
 }
 
