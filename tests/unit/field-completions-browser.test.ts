@@ -240,6 +240,8 @@ describe.skipIf(!browserInstalled)('completions in the site’s Custom CSS (#462
     await field().click();
     await page.keyboard.type('.a { color: var(--');
     await options().first().waitFor();
+    // The typing's own selection events, which can ask for the list again, have all been heard.
+    await page.evaluate(`new Promise((done) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(done)), 50))`);
     await page.evaluate(`document.querySelector('.field-completions').dispatchEvent(new Event('scroll'))`);
     expect(await list().count()).toBe(1);
     await page.evaluate(`document.dispatchEvent(new Event('scroll'))`);

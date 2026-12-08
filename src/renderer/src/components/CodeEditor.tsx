@@ -700,6 +700,13 @@ export function CodeEditor({
               editorCompletions({
                 project: completing ? projectCompletions(() => hints.current, { typescript: smart }) : undefined,
                 ask: smart ? () => asker.current : undefined
+              }),
+              // A list put away with Escape is not brought back when the project's files arrive.
+              EditorView.domEventHandlers({
+                keydown: (e) => {
+                  if (e.key === 'Escape') missed.current = null;
+                  return false;
+                }
               })
             ]
           : []),

@@ -55,6 +55,8 @@ describe('where the caret is', () => {
     expect(spot('css', '.a { color: var(--so|-color) }')).toMatchObject({ from: 16, to: 26 });
     expect(spot('svelte', '<style>.a { --my|: 1; }</style>')).toMatchObject({ kind: 'variable', declaring: true });
     expect(spot('css', '.a {\n\t--|\n}')).toMatchObject({ kind: 'variable', declaring: true });
+    // Another function whose name ends in var.
+    expect(spot('css', '.a { color: foo-var(--|) }')).toBeNull();
     // Not an ordinary property, nor a value.
     expect(spot('css', '.a { col| }')).toBeNull();
     expect(spot('css', '.a { color: re| }')).toBeNull();
@@ -224,6 +226,7 @@ describe('the site’s variables', () => {
       ['--brand', 'var(--accent, blue)']
     ]);
     expect(resolveValue('var(--brand)', named)).toBe('red');
+    expect(resolveValue('foo-var(--ok) évar(--ok)', named)).toBe('foo-var(--ok) évar(--ok)');
     // A bracket in a fallback's string does not end it.
     expect(resolveValue('var(--missing, "a)b")', vars)).toBe('"a)b"');
   });

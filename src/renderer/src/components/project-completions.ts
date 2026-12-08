@@ -5,6 +5,7 @@
  */
 import type { Completion, CompletionContext, CompletionResult, CompletionSection } from '@codemirror/autocomplete';
 import type { EditorState } from '@codemirror/state';
+import { syntaxTree } from '@codemirror/language';
 import { resolveCssColor } from '../lib/color';
 import {
   completionSpot,
@@ -77,23 +78,35 @@ function variableInfo(v: VariableHint): HTMLElement {
 /** The most custom properties one file offers of its own: a stylesheet of thousands lists its first. */
 const MOST_OWN = 2000;
 
-/** The file's stylesheet text: a component's `<style>` blocks (its script and markup blanked out), or the whole file. */
-function styleText(state: EditorState): string {
-  const doc = state.doc.toString();
-  if (!/<style[\s>]/i.test(doc)) return doc;
+/** The file's stylesheet text: a component's style blocks, as its syntax tree has them, or the whole of a stylesheet. */
+function styleText(state: EditorState, importer: string): string {
+  if (!importer.endsWith('.svelte')) return state.doc.toString();
   let out = '';
-  for (const m of doc.matchAll(/<style\b[^>]*>([\s\S]*?)(?:<\/style\s*>|$)/gi)) out += `${m[1]}\n`;
+  syntaxTree(state).iterate({
+    enter: (n) => {
+      if (n.name !== 'StyleSheet') return;
+      out += `${state.sliceDoc(n.from, n.to)}\n`;
+      return false;
+    }
+  });
   return out;
 }
 
-function variables(ctx: CompletionContext, spot: Extract<CompletionSpot, { kind: 'variable' }>, index: ProjectIndex): CompletionResult {
+function variables(
+  ctx: CompletionContext,
+  spot: Extract<CompletionSpot, { kind: 'variable' }>,
+  index: ProjectIndex,
+  importer: string
+): CompletionResult {
   const typed = ctx.state.sliceDoc(spot.from, spot.to);
   const known = new Set(index.variables.map((v) => v.name));
   known.add(typed);
   const own: VariableHint[] = [];
   // The file's own custom properties, apart from the one being typed: in a component, only what its styles declare.
-  for (const [name, value] of declaredVariables(styleText(ctx.state))) {
-    if (known.has(name)) continue;
+  // Those with what is typed in their names come first to the cap, so none that matches is left out.
+  const part = typed.replace(/^-+/, '');
+  for (const [name, value] of declaredVariables(styleText(ctx.state, importer))) {
+    if (known.has(name) || (part && !name.includes(part))) continue;
     known.add(name);
     own.push({ name, value, resolved: value, source: 'This file' });
     if (own.length >= MOST_OWN) break;
@@ -109,7 +122,8 @@ function variables(ctx: CompletionContext, spot: Extract<CompletionSpot, { kind:
       ...(swatch ? { swatch } : {})
     };
   });
-  return { from: spot.from, to: spot.to, options, validFor: /^[\w-]*$/ };
+  // Narrowed by what was typed, the list holds for more typing only; deleting back asks again.
+  return { from: spot.from, to: spot.to, options, validFor: (text) => /^[\w-]*$/.test(text) && text.startsWith(typed) };
 }
 
 function classes(ctx: CompletionContext, spot: Extract<CompletionSpot, { kind: 'class' }>, index: ProjectIndex, importer: string) {
@@ -138,7 +152,7 @@ export function projectCompletions(hints: () => ProjectHints | null, { typescrip
     const spot = completionSpot(ctx.state, ctx.pos);
     if (!spot) return undefined;
     if (spot.kind === 'none') return null;
-    if (spot.kind === 'variable') return variables(ctx, spot, got.index);
+    if (spot.kind === 'variable') return variables(ctx, spot, got.index, got.importer);
     if (spot.kind === 'class') {
       // A class list opens as a name is begun, at the attribute's quote, or as a `.` in a selector is typed: not at
       // every space between names.

@@ -132,7 +132,7 @@ function cssSpot(state: EditorState, node: SyntaxNode, pos: number): CompletionS
     to: pos + after(state, pos, /^[\w-]*/),
     declaring
   });
-  let m = /\bvar\(\s*(-{0,2}[\w-]*)$/i.exec(back);
+  let m = /(?<![\w\u0080-\uffff-])var\(\s*(-{0,2}[\w-]*)$/i.exec(back);
   if (m) return inString ? null : name(m[1], false);
   // A declaration's name: the first thing after the `{`, `;` or `}` before it, on its line or an earlier one.
   m = /(?:^|[{;}])\s*(--[\w-]*)$/.exec(back);
@@ -324,7 +324,7 @@ interface Following {
 const MOST_WORK = 2000;
 
 /** The variables each variable's value reads, its fallbacks' included. */
-const reads = (value: string) => [...masked(value).matchAll(/(?<![\w-])var\(\s*(--[\w-]+)/gi)].map((m) => m[1]);
+const reads = (value: string) => [...masked(value).matchAll(/(?<![\w\u0080-\uffff-])var\(\s*(--[\w-]+)/gi)].map((m) => m[1]);
 
 const loopsOf = new WeakMap<ReadonlyMap<string, string>, ReadonlySet<string>>();
 
@@ -439,7 +439,7 @@ function variable(name: string, vars: ReadonlyMap<string, string>, seen: Readonl
 const DEEPEST = 64;
 
 /** A `var(` that is the function itself, not the end of another's name (`foo-var(`). */
-const VAR_CALL = /(?<![\w-])var\(/gi;
+const VAR_CALL = /(?<![\w\u0080-\uffff-])var\(/gi;
 
 /**
  * `value` with its var()s followed, null when one of them comes to nothing and gives no fallback, or TOO_LONG when it

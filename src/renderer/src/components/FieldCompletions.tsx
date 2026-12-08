@@ -257,6 +257,9 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
       if (!li || !host.current?.contains(li)) return;
       // The field keeps focus, so its text is not saved and left as the entry is picked.
       e.preventDefault();
+      // A list made for text that has changed since is put away rather than picked from.
+      const o = openRef.current;
+      if (!o || o.text !== el.value || o.caret !== el.selectionStart || el.selectionEnd !== el.selectionStart) return void close();
       accept(Number(li.dataset.index));
     };
 
