@@ -1141,6 +1141,12 @@ describe('what a constrained local run sends first (#364)', () => {
    * the section and part runs.
    */
   const CORNER_BYTES = 130;
+  /**
+   * Named grid areas (#4818): gridTemplateAreas and gridArea in the style tool's grammar and brief and in the selection's
+   * grid guidance, already trimmed once, about 180 bytes between the budgets and the savings floor on the section and part runs. The per-corner
+   * radius (#4817) reuses the corner properties budgeted above and added nothing to the prompt.
+   */
+  const AREA_BYTES = 185;
   const BUDGETS = {
     // The site runs offer every catalogue section to insert, so a new section (the Carousel's ~830 bytes) grows them.
     // They also start with the open page's sections (#513): about 1 KB for the starter's eight-section home page.
@@ -1251,7 +1257,8 @@ describe('what a constrained local run sends first (#364)', () => {
         PARALLAX_BYTES +
         THEME_MOTION_BYTES +
         EFFECT_BYTES +
-        CORNER_BYTES,
+        CORNER_BYTES +
+        AREA_BYTES,
       audit: 0,
       frosted: FROSTED_BYTES,
       copy: COPY_BYTES,
@@ -1274,7 +1281,7 @@ describe('what a constrained local run sends first (#364)', () => {
       tools: REQUEST_TOOLS_BYTES,
       entrance: HEADING_ENTRANCE_BYTES + THEME_MOTION_BYTES,
       parallax: PARALLAX_BYTES,
-      effects: EFFECT_BYTES + CORNER_BYTES
+      effects: EFFECT_BYTES + CORNER_BYTES + AREA_BYTES
     },
     part: {
       code: false,
@@ -1291,7 +1298,8 @@ describe('what a constrained local run sends first (#364)', () => {
         START_BYTES +
         REQUEST_TOOLS_BYTES +
         PART_EFFECT_BYTES +
-        CORNER_BYTES,
+        CORNER_BYTES +
+        AREA_BYTES,
       audit: 0,
       frosted: FROSTED_BYTES,
       copy: COPY_BYTES,
@@ -1314,7 +1322,7 @@ describe('what a constrained local run sends first (#364)', () => {
       tools: REQUEST_TOOLS_BYTES,
       entrance: 0,
       parallax: 0,
-      effects: PART_EFFECT_BYTES + CORNER_BYTES
+      effects: PART_EFFECT_BYTES + CORNER_BYTES + AREA_BYTES
     },
     ask: {
       code: false,
