@@ -73,7 +73,8 @@ const list = () => page.getByTestId('style-cursor-list');
 const shown = () => list().locator('[role="option"] .option-select-name').allTextContents();
 const groupNames = () => list().locator('.option-select-group-name').allTextContents();
 const sets = () => page.evaluate(() => (globalThis as never as { sets: unknown[] }).sets);
-const focusedName = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.id ?? '');
+const focusedName = () => page.evaluate<string>(`document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.id ?? ''`);
+const focusedRole = () => page.evaluate<string | null>(`document.activeElement?.getAttribute('role') ?? null`);
 
 describe.skipIf(!browserInstalled)('the cursor picker', () => {
   beforeAll(async () => {
@@ -110,11 +111,11 @@ describe.skipIf(!browserInstalled)('the cursor picker', () => {
     await expect.poll(() => list().isVisible()).toBe(true);
     expect(await groupNames()).toEqual([...CURSOR_GROUPS]);
     expect(await shown()).toEqual(['Default', ...CURSORS.map((c) => c.label)]);
-    const glyphs = await list()
+    const glyphs = (await list()
       .locator('[role="option"] svg[data-cursor]')
-      .evaluateAll((svgs) =>
-        svgs.map((svg) => ({ cursor: svg.getAttribute('data-cursor'), html: svg.innerHTML, w: svg.getBoundingClientRect().width }))
-      );
+      .evaluateAll(
+        `(svgs) => svgs.map((svg) => ({ cursor: svg.getAttribute('data-cursor'), html: svg.innerHTML, w: svg.getBoundingClientRect().width }))`
+      )) as Array<{ cursor: string; html: string; w: number }>;
     // After the Default choice, one per keyword, each drawn differently, at 16px.
     expect(glyphs.slice(1).map((g) => g.cursor)).toEqual(CURSORS.map((c) => c.value));
     expect(new Set(glyphs.slice(1).map((g) => g.html)).size).toBe(CURSORS.length);
@@ -143,7 +144,7 @@ describe.skipIf(!browserInstalled)('the cursor picker', () => {
     await expect.poll(sets).toEqual(['zoom-out']);
     await expect.poll(() => list().isVisible()).toBe(false);
     // Focus is back on the picker, which shows the choice.
-    expect(await page.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('combobox');
+    expect(await focusedRole()).toBe('combobox');
     await expect.poll(() => picker().textContent()).toContain('Zoom out');
   });
 
@@ -156,7 +157,7 @@ describe.skipIf(!browserInstalled)('the cursor picker', () => {
     await page.keyboard.press('Escape');
     await expect.poll(() => list().isVisible()).toBe(false);
     expect(await sets()).toEqual([]);
-    expect(await page.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('combobox');
+    expect(await focusedRole()).toBe('combobox');
   });
 
   it('opens on a letter typed on the picker with that letter searched, and takes the change away with the first choice', async () => {

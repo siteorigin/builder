@@ -331,8 +331,9 @@ export function OptionSelect<T extends string>({
   };
 
   // Options in their groups, a group listed only while it has some; options of no group are listed on their own.
+  // With a search, the headings stay while it narrows the list to one group.
   const listed =
-    groups.length > 1
+    groups.length > 1 || (search && new Set(all.map((o) => o.group ?? '')).size > 1)
       ? groups.map((g, gi) =>
           g ? (
             <div key={g} role="group" aria-labelledby={`${id}-g${gi}`} className="option-select-group">
