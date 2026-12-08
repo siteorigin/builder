@@ -1815,11 +1815,8 @@ export function CommandMenu() {
     []
   );
   const pick = (c: Cmd | undefined) => {
-    // Whatever runs now, an Enter held for the search's answer is let go, and so is the row chosen: what it runs (a
-    // Show more row's next rows) puts the highlight where it goes next.
+    // Whatever runs now, an Enter held for the search's answer is let go.
     heldEnter.current = null;
-    chosenRow.current = null;
-    // A Show more row, clicked or entered, hands the highlight to the first row it reveals, in its place.
     if (!c || unavailable(c) || selecting.current) return;
     if (c.selects) {
       const selects = c.selects;
@@ -1851,8 +1848,10 @@ export function CommandMenu() {
   // Tied to the result, so a screen reader hears the change when a different result takes a row's place.
   const optionId = (c: Cmd) => `${listId}-${c.id.replace(/[^\w-]/g, (ch) => `_${ch.charCodeAt(0).toString(16)}`)}`;
   const onDialogKey = useDialogFocus(ref, () => setState({ modal: null }));
-  // The id of the row the keys or the pointer chose (see the layout effect after moveTo).
+  // The row highlighted at the last commit, by its id, while the keys or the pointer have chosen one, and the answer
+  // that commit listed (see the layout effect after moveTo).
   const chosenRow = useRef<string | null>(null);
+  const answerShown = useRef(listedAnswer);
   // An Enter pressed before the worker answered the search typed then (see the field's keys), and the project it was
   // pressed over: any change to either lets it go, so it never runs a row that was not there, or not available, then.
   const heldEnter = useRef<{
@@ -1870,34 +1869,40 @@ export function CommandMenu() {
     follow.current = true;
     setActive(0);
     setChosen(false);
-    chosenRow.current = null;
   };
   const moveTo = (i: number) => {
     heldEnter.current = null;
     follow.current = true;
     setActive(i);
     setChosen(true);
-    chosenRow.current = filtered[i]?.id ?? null;
   };
-  // When the project worker's answer joins the list (#4298), a row chosen meanwhile stays chosen where the answer puts
-  // it, and a choice whose row is gone goes back to the first row, in view.
+  // When the project worker's answer joins the list (#4298), the row chosen before it stays chosen where the answer
+  // puts it, however it was chosen (the keys, the pointer, a scroll, a Show more row's first new row), and a choice
+  // whose row is gone goes back to the first row. Scrolled to here, from the rows just drawn, and nothing the keys
+  // asked for meanwhile scrolls it away again.
   useLayoutEffect(() => {
+    const landed = answerShown.current !== listedAnswer;
+    answerShown.current = listedAnswer;
     const id = chosenRow.current;
-    if (!chosen || id === null) return;
-    const at = filtered.findIndex((c) => c.id === id);
-    if (at === cur) return;
-    // Scrolled to here, from the rows just drawn: the list's own scrolling follows only the keys and the search.
-    const list = listRef.current;
-    if (at >= 0) {
-      setActive(at);
-      list?.querySelector(`[data-index="${at}"]`)?.scrollIntoView({ block: 'nearest' });
-    } else {
-      chosenRow.current = null;
-      setActive(0);
-      setChosen(false);
-      if (list) list.scrollTop = 0;
+    if (landed && chosen && id !== null) {
+      const at = filtered.findIndex((c) => c.id === id);
+      if (at !== cur) {
+        follow.current = false;
+        const list = listRef.current;
+        if (at >= 0) {
+          setActive(at);
+          list?.querySelector(`[data-index="${at}"]`)?.scrollIntoView({ block: 'nearest' });
+        } else {
+          chosenRow.current = null;
+          setActive(0);
+          setChosen(false);
+          if (list) list.scrollTop = 0;
+        }
+        return;
+      }
     }
-  }, [listedAnswer]);
+    chosenRow.current = chosen ? (filtered[cur]?.id ?? null) : null;
+  });
   useEffect(() => {
     if (!follow.current) return;
     follow.current = false;
@@ -1930,10 +1935,7 @@ export function CommandMenu() {
       const b = el.getBoundingClientRect();
       return b.top >= top && b.bottom <= box.bottom + 1 ? [i] : [];
     });
-    if (!inView.length) return;
-    const to = row.top < top ? inView[0] : inView[inView.length - 1];
-    setActive(to);
-    if (chosenRow.current !== null) chosenRow.current = filtered[to]?.id ?? null;
+    if (inView.length) setActive(row.top < top ? inView[0] : inView[inView.length - 1]);
   };
   // Announced once typing pauses, not on every keystroke.
   const hits = answers.filter((c) => c.id !== 'find:all' && !c.stay).length;
