@@ -222,7 +222,7 @@ import {
 import type { ScreenshotRect } from '@shared/chat-screenshots';
 import { saveGeneratedFile } from './chat-downloads';
 import { atomicWrite } from './project/fsutil';
-import { endpointCheck, setEndpointCheckRunner } from './project/endpoint-checks';
+import { latestEndpointDiagnostics, setEndpointCheckRunner } from './project/endpoint-checks';
 import { MAX_ENDPOINT_BYTES } from '@shared/endpoints';
 import { MAX_ENV_NAMES } from '@shared/endpoint-env';
 import { installHostingTestHook } from './hosting/test-hook';
@@ -2325,13 +2325,14 @@ function registerIpc() {
   handle('project:shopifyAllowDemo', (allow: unknown, opening: unknown) => controller.shopifyAllowDemo(allow, opening));
   handle('project:shopifyRemap', (request: unknown, opening: unknown) => controller.shopifyRemap(request, opening));
   // What the Endpoints editor marks as an endpoint is typed (#3050): it reads only the text it is given, never the disk,
-  // and parses it in a task thread (#4281, setEndpointCheckRunner).
+  // and parses it in a task thread (#4281, setEndpointCheckRunner), one check at a time with the newest waiting.
+  const endpointDiagnostics = latestEndpointDiagnostics();
   handle('project:checkEndpoint', async (text: unknown, language: unknown, declared: unknown) => {
     // Text larger than an endpoint may be is refused as it is saved: it is not parsed here.
     if (typeof text !== 'string' || Buffer.byteLength(text) > MAX_ENDPOINT_BYTES || (language !== 'ts' && language !== 'js'))
       return { diagnostics: [] };
     const names = Array.isArray(declared) ? declared.filter((n): n is string => typeof n === 'string').slice(0, MAX_ENV_NAMES) : null;
-    return { diagnostics: await endpointCheck({ kind: 'diagnostics', language, text, declared: names }) };
+    return { diagnostics: await endpointDiagnostics({ kind: 'diagnostics', language, text, declared: names }) };
   });
   handle('project:storage', (key: unknown) => (typeof key === 'string' ? controller.storageInfo(key) : null));
   handle('project:reclaimStorage', (plan: unknown, key: unknown) =>

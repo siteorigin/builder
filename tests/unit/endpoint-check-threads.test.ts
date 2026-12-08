@@ -33,8 +33,11 @@ afterEach(async () => {
   for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true });
 });
 
-/** The app's runner, on real task threads, with the tasks it sent. */
-function onThreads(): string[] {
+/**
+ * The app's runner, on real task threads, with how each task the threads were sent ended: a check the threads failed
+ * would still answer, made on the main process, so the threads' own answers are counted apart.
+ */
+function onThreads(): Array<'answered' | 'failed'> {
   const p = createThreadPool(
     () => {
       const t = spawnThread(FIXTURE, { execArgv: ['--import', 'tsx'], env: { TSX_TSCONFIG_PATH: resolve('tsconfig.node.json') } });
@@ -44,8 +47,16 @@ function onThreads(): string[] {
     { size: 1 }
   );
   pool = p;
-  const ran: string[] = [];
-  setEndpointCheckRunner((run) => (ran.push('endpoint-check'), p.run('endpoint-check', run)));
+  const ran: Array<'answered' | 'failed'> = [];
+  setEndpointCheckRunner((run) =>
+    p.run<typeof import('../../src/main/thread-tasks/endpoint-check').default>('endpoint-check', run).then(
+      (a) => (ran.push('answered'), a),
+      (e: unknown) => {
+        ran.push('failed');
+        throw e;
+      }
+    )
+  );
   return ran;
 }
 
@@ -77,7 +88,7 @@ describe('endpoint checks on the task threads', () => {
     const all = checks();
     for (const check of all)
       expect(await endpointCheck(check), `${check.kind} ${check.language}: ${check.text}`).toEqual(checkEndpointHere(check));
-    expect(ran).toHaveLength(all.length);
+    expect(ran).toEqual(all.map(() => 'answered'));
     // The answers say something: a mark, a refusal, a prerendered endpoint, and a module's matchers.
     expect(await endpointCheck({ kind: 'diagnostics', language: 'js', text: TEXTS[1], declared: [] })).toEqual([
       expect.objectContaining({ line: 1, severity: 'error' })
@@ -105,7 +116,7 @@ describe('endpoint checks on the task threads', () => {
     expect(await endpointMatcherProblem(dir, '/api/posts/[id=slug]')).toMatch(
       /uses the matcher slug, which src\/params\/index\.ts does not define/
     );
-    expect(ran).toEqual(['endpoint-check', 'endpoint-check']);
+    expect(ran).toEqual(['answered', 'answered']);
   });
 
   it('reserve room for an endpoint at its largest within the pool', () => {
@@ -124,12 +135,66 @@ describe('endpoint checks on the task threads', () => {
 
   it('are made on the main process when the threads refuse or fail them, and any other failure stands', async () => {
     const check: EndpointCheck = { kind: 'diagnostics', language: 'ts', text: TEXTS[2], declared: [] };
-    for (const code of ['too-large', 'queue-full', 'stopped', 'worker-failed', 'task-failed'] as const) {
+    for (const code of ['too-large', 'queue-full', 'stopped', 'worker-failed', 'task-failed', 'unknown-task', 'invalid-result'] as const) {
       setEndpointCheckRunner(() => Promise.reject(new ThreadTaskError(code, 'The threads could not.')));
       expect(await endpointCheck(check), code).toEqual(checkEndpointHere(check));
     }
     const own: EndpointCheckRunner = () => Promise.reject(new Error('Not a thread’s failure.'));
     setEndpointCheckRunner(own);
     await expect(endpointCheck(check)).rejects.toThrow('Not a thread’s failure.');
+  });
+
+  it('are called off with their signal, waiting or running, and never made on the main process instead', async () => {
+    const check: EndpointCheck = { kind: 'syntax', language: 'js', text: 'export const a = 1;' };
+    const stop = new AbortController();
+    stop.abort(new Error('Stopped.'));
+    let asked = 0;
+    setEndpointCheckRunner(() => (asked++, Promise.reject(new ThreadTaskError('worker-failed', 'The thread stopped.'))));
+    await expect(endpointCheck(check, stop.signal)).rejects.toThrow('Stopped.');
+    expect(asked).toBe(0);
+    const later = new AbortController();
+    setEndpointCheckRunner(
+      (run) =>
+        new Promise((_, reject) =>
+          run.signal!.addEventListener('abort', () => reject(new ThreadTaskError('stopped', 'Called off.')), { once: true })
+        )
+    );
+    const pending = endpointCheck(check, later.signal);
+    later.abort(new Error('Stopped later.'));
+    await expect(pending).rejects.toThrow('Called off.');
+  });
+});
+
+describe('the Endpoints editor’s checks as it is typed', () => {
+  const at = (text: string): Extract<EndpointCheck, { kind: 'diagnostics' }> => ({
+    kind: 'diagnostics',
+    language: 'js',
+    text,
+    declared: []
+  });
+
+  it('keep one on the threads and the newest waiting, each replaced one answered with the newest one’s marks', async () => {
+    const sent: string[] = [];
+    const answers: Array<(a: unknown) => void> = [];
+    setEndpointCheckRunner(async (run) => {
+      const { value } = await run.prepare(new AbortController().signal);
+      sent.push(value.text);
+      return new Promise((answer) => answers.push(answer));
+    });
+    const check = latestEndpointDiagnostics();
+    const first = check(at('a'));
+    const replaced = [check(at('b')), check(at('c'))];
+    const newest = check(at('d'));
+    await expect.poll(() => sent).toEqual(['a']);
+    answers[0]([{ message: 'a', line: 1, column: 0, severity: 'error' }]);
+    expect(await first).toEqual([expect.objectContaining({ message: 'a' })]);
+    await expect.poll(() => sent).toEqual(['a', 'd']);
+    answers[1]([{ message: 'd', line: 1, column: 0, severity: 'error' }]);
+    for (const p of [...replaced, newest]) expect(await p).toEqual([expect.objectContaining({ message: 'd' })]);
+    // Idle again, the next check goes straight to the threads, and a failure reaches only the checks it was for.
+    setEndpointCheckRunner(() => Promise.reject(new Error('Not a thread’s failure.')));
+    await expect(check(at('e'))).rejects.toThrow('Not a thread’s failure.');
+    setEndpointCheckRunner(null);
+    expect(await check(at('export const a = 1;'))).toEqual([]);
   });
 });

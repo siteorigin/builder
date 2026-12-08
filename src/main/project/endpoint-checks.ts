@@ -25,18 +25,64 @@ export function setEndpointCheckRunner(next: EndpointCheckRunner | null): void {
  */
 export const endpointCheckBytes = (bytes: number): number => 16 * 1024 * 1024 + 128 * bytes;
 
-/** `check`'s answer, from the task threads when they are set up and take it, else made here. */
-export async function endpointCheck<C extends EndpointCheck>(check: C): Promise<EndpointCheckAnswers[C['kind']]> {
+/**
+ * `check`'s answer, from the task threads when they are set up and take it, else made here. With `signal`, a check
+ * called off rejects with its reason, waiting or running, and is never made here instead.
+ */
+export async function endpointCheck<C extends EndpointCheck>(check: C, signal?: AbortSignal): Promise<EndpointCheckAnswers[C['kind']]> {
+  signal?.throwIfAborted();
   const run = runner;
   if (run)
     try {
       return (await run({
         bytes: endpointCheckBytes(Buffer.byteLength(check.text)),
+        ...(signal ? { signal } : {}),
         prepare: () => ({ value: check })
       })) as EndpointCheckAnswers[C['kind']];
     } catch (e) {
-      // Only the threads' refusal or failure is worked around: anything else is the check's own.
-      if (!(e instanceof ThreadTaskError)) throw e;
+      // Only the threads' refusal or failure is worked around: a check called off, or anything else, stands.
+      if (signal?.aborted || !(e instanceof ThreadTaskError)) throw e;
     }
   return checkEndpointHere(check);
+}
+
+/**
+ * The Endpoints editor's check as it is typed, at most one on the task threads and the newest waiting behind it: each
+ * pause in typing asks again, and a pool slowed by other work (a publish) would otherwise queue one check per pause, each
+ * holding its text, until the queue refuses every other task. A check that a newer one replaced before it started
+ * answers with the newer one's marks, which the editor sets aside as being for text it no longer shows.
+ */
+export function latestEndpointDiagnostics(): (
+  check: Extract<EndpointCheck, { kind: 'diagnostics' }>
+) => Promise<EndpointCheckAnswers['diagnostics']> {
+  type Check = Extract<EndpointCheck, { kind: 'diagnostics' }>;
+  type Answer = EndpointCheckAnswers['diagnostics'];
+  interface Waiting {
+    check: Check;
+    settle: Array<{ resolve(a: Answer): void; reject(e: unknown): void }>;
+  }
+  let busy = false;
+  let waiting: Waiting | null = null;
+  const start = (next: Waiting): void => {
+    busy = true;
+    void endpointCheck(next.check)
+      .then(
+        (a) => next.settle.forEach((s) => s.resolve(a)),
+        (e: unknown) => next.settle.forEach((s) => s.reject(e))
+      )
+      .finally(() => {
+        busy = false;
+        const after = waiting;
+        waiting = null;
+        if (after) start(after);
+      });
+  };
+  return (check) =>
+    new Promise<Answer>((resolve, reject) => {
+      if (!busy) start({ check, settle: [{ resolve, reject }] });
+      else if (waiting) {
+        waiting.check = check;
+        waiting.settle.push({ resolve, reject });
+      } else waiting = { check, settle: [{ resolve, reject }] };
+    });
 }

@@ -178,7 +178,8 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
       return readEndpoint(dir, file);
     },
 
-    check: (language, text) => endpointCheck({ kind: 'syntax', language, text }),
+    // Called off with the run, so a Stop never waits for a check behind other work on the threads.
+    check: (language, text) => endpointCheck({ kind: 'syntax', language, text }, signal),
 
     async create(route, language: EndpointLanguage, text) {
       const no = await deps.blocked(true);
@@ -187,7 +188,11 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
       if (problem) return { ok: false, message: problem };
       if (Buffer.byteLength(text) > MAX_ENDPOINT_BYTES)
         return { ok: false, message: `An endpoint can be at most ${MAX_ENDPOINT_BYTES / 1024} KB.` };
-      const syntax = await endpointCheck({ kind: 'syntax', language, text });
+      const syntax = await endpointCheck({ kind: 'syntax', language, text }, signal).catch((e: unknown) => {
+        if (signal.aborted) return null;
+        throw e;
+      });
+      if (!syntax) return canceled;
       if (!syntax.ok) return { ok: false, message: `The code does not parse, so nothing was saved. ${syntax.message}` };
       const file = endpointFileFor(route, language);
       const refused = await endpointRefusal(dir, file);
@@ -215,7 +220,11 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
       if (refused) return { ok: false, message: refused };
       if (Buffer.byteLength(text) > MAX_ENDPOINT_BYTES)
         return { ok: false, message: `An endpoint can be at most ${MAX_ENDPOINT_BYTES / 1024} KB.` };
-      const syntax = await endpointCheck({ kind: 'syntax', language: endpointLanguage(file), text });
+      const syntax = await endpointCheck({ kind: 'syntax', language: endpointLanguage(file), text }, signal).catch((e: unknown) => {
+        if (signal.aborted) return null;
+        throw e;
+      });
+      if (!syntax) return canceled;
       if (!syntax.ok) return { ok: false, message: `The code does not parse, so nothing was saved. ${syntax.message}` };
       let now: string | null;
       try {
