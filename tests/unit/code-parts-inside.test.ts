@@ -4,7 +4,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import { getTheme } from '@catalogue/index';
-import { codePartTags, codePartsInside } from '@shared/code-text';
+import { codePartTags, codePartsInside as readInside } from '@shared/code-text';
+
+/** The parts read inside, by ID. */
+const codePartsInside = (source: string, partId: string, parts: readonly string[]) => readInside(source, partId, parts).map((x) => x.part);
 
 const PARTS = ['root', 'content', 'actions', 'action', 'secondaryAction', 'media', 'note'];
 
@@ -12,7 +15,10 @@ describe('the parts a code part holds', () => {
   it('reads a Split hero’s Actions as holding its two buttons, and the buttons as holding nothing', () => {
     const def = getTheme('foundation').components.find((d) => d.name === 'Split hero')!;
     const parts = Object.keys(def.parts);
-    expect(codePartsInside(def.source!, 'actions', parts)).toEqual(['action', 'secondaryAction']);
+    expect(readInside(def.source!, 'actions', parts)).toEqual([
+      { part: 'action', only: true },
+      { part: 'secondaryAction', only: true }
+    ]);
     expect(codePartsInside(def.source!, 'action', parts)).toEqual([]);
     expect(codePartsInside(def.source!, 'container', parts)).toEqual(expect.arrayContaining(['heading', 'actions', 'action', 'media']));
   });
@@ -58,10 +64,44 @@ describe('the parts a code part holds', () => {
     expect(codePartsInside(link, 'actions', PARTS)).toEqual(['action']);
   });
 
+  it('reads a part shown twice inside once, and a child after the wrapper’s own inner element closes', () => {
+    const source = `<div class={so_o?.actions}><div><a class={so_o?.action}>A</a></div><a class={so_o?.action}>B</a><span class={so_o?.note}>N</span></div><img class={so_o?.media}><span class={so_o?.secondaryAction}></span>`;
+    expect(codePartsInside(source, 'actions', PARTS)).toEqual(['action', 'note']);
+    // A void element holds nothing, even written without a closing slash.
+    expect(codePartsInside(source, 'media', PARTS)).toEqual([]);
+  });
+
+  it('says which parts are shown only inside, and offers none a tag may be another part’s (#4934)', () => {
+    const source = `<a class={so_o?.action}>outside</a>
+<div class={so_o?.actions}>
+  <a class={so_o?.action}>A</a>
+  <a class={so_o?.secondaryAction}>B</a>
+  <p class={featured ? so_o?.note : so_o?.media}>Q</p>
+</div>`;
+    expect(readInside(source, 'actions', PARTS)).toEqual([
+      { part: 'action', only: false },
+      { part: 'secondaryAction', only: true }
+    ]);
+    const def = getTheme('foundation').components.find((d) => d.name === 'Testimonials')!;
+    const card = readInside(def.source!, 'card', Object.keys(def.parts)).map((x) => x.part);
+    expect(card).not.toContain('quote');
+    expect(card).not.toContain('featuredQuote');
+  });
+
+  it('skips an expression between tags that holds a closing tag, an escaped quote or a comment', () => {
+    const source = `<div class={so_o?.actions}>{'It\\'s </div>'}{/* ' */ text}<a class={so_o?.action}>A</a></div>`;
+    expect(codePartsInside(source, 'actions', PARTS)).toEqual(['action']);
+  });
+
   it('leaves the tags a part is read from as they were', () => {
     const source = `<div class={so_o?.actions}><a data-so-part="action" class={so_o?.secondaryAction}>A</a></div>`;
     expect(codePartTags(source, 'actions')).toEqual(['<div class={so_o?.actions}>']);
     expect(codePartTags(source, 'action')).toEqual(['<a data-so-part="action" class={so_o?.secondaryAction}>']);
     expect(codePartTags(source, 'secondaryAction')).toEqual([]);
+  });
+
+  it('reads a part’s tag past an escaped quote, and past text that looks like a closing tag', () => {
+    const source = `<div>{'</div'}<SoLink class={so_o?.action} aria-label={'It\\'s'} link={primaryLink}>A</SoLink></div>`;
+    expect(codePartTags(source, 'action')).toEqual([`<SoLink class={so_o?.action} aria-label={'It\\'s'} link={primaryLink}>`]);
   });
 });

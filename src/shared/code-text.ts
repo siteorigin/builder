@@ -126,7 +126,8 @@ function markupTags(source: string, markupOnly = false): MarkupTag[] {
       continue;
     }
     if (source[i] !== '<') continue;
-    const closing = source[i + 1] === '/';
+    // Closing tags are read only where expressions are skipped: elsewhere `{'</div'}` would read as one.
+    const closing = markupOnly && source[i + 1] === '/';
     if (!/[A-Za-z]/.test(source[i + (closing ? 2 : 1)] ?? '')) continue;
     // The tag ends at the first `>` outside braces and quotes.
     let depth = 0;
@@ -160,6 +161,13 @@ function expressionEnd(source: string, from: number): number {
     if (quote) {
       if (c === '\\') i++;
       else if (c === quote) quote = '';
+    } else if (c === '/' && source[i + 1] === '/') {
+      // A comment's quotes and braces are not code.
+      const eol = source.indexOf('\n', i);
+      i = eol < 0 ? source.length : eol;
+    } else if (c === '/' && source[i + 1] === '*') {
+      const close = source.indexOf('*/', i + 2);
+      i = close < 0 ? source.length : close + 1;
     } else if (c === '"' || c === "'" || c === '`') quote = c;
     else if (c === '{') depth++;
     else if (c === '}' && --depth === 0) return i + 1;
@@ -189,9 +197,11 @@ export function codePartTags(source: string, partId: string): string[] {
 /**
  * The other parts a code component's source shows inside its part `partId` (#4934): a part whose tag opens within one
  * of the part's own elements, as written, at any depth. A Split hero's Actions holds its Primary and Secondary button.
- * In the order the source writes them; empty for a part written as an element that holds nothing.
+ * `only` says every tag of the part is inside, so what the part shows is all shown there. A tag that may be either of
+ * two parts (`item.featured ? so_o?.featuredQuote : so_o?.quote`) is neither for sure, and counts for none. In the
+ * order the source writes them; empty for a part written as an element that holds nothing.
  */
-export function codePartsInside(source: string, partId: string, partIds: readonly string[]): string[] {
+export function codePartsInside(source: string, partId: string, partIds: readonly string[]): Array<{ part: string; only: boolean }> {
   const tags = markupTags(source, true);
   const ranges: Array<[number, number]> = [];
   tags.forEach((tag, i) => {
@@ -210,12 +220,21 @@ export function codePartsInside(source: string, partId: string, partIds: readonl
     }
   });
   if (!ranges.length) return [];
-  const out: string[] = [];
+  const others = partIds.filter((id) => id !== partId && id !== 'root');
+  /** Parts with a tag surely theirs inside, in the order they are written; parts with a tag elsewhere or in doubt. */
+  const inside: string[] = [];
+  const elsewhere = new Set<string>();
   for (const tag of tags) {
-    if (tag.closing || !ranges.some(([from, to]) => tag.at >= from && tag.at < to)) continue;
-    for (const id of partIds) if (id !== partId && id !== 'root' && !out.includes(id) && isPartTag(tag, id)) out.push(id);
+    if (tag.closing) continue;
+    const parts = others.filter((id) => isPartTag(tag, id));
+    const within = ranges.some(([from, to]) => tag.at >= from && tag.at < to);
+    for (const id of parts) {
+      if (within && parts.length === 1) {
+        if (!inside.includes(id)) inside.push(id);
+      } else elsewhere.add(id);
+    }
   }
-  return out;
+  return inside.map((part) => ({ part, only: !elsewhere.has(part) }));
 }
 
 /**

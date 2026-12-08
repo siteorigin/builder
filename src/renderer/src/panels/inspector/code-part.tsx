@@ -167,8 +167,10 @@ export function CodePartInspector({
   // The parts its code shows inside it (a hero's Actions holds its buttons, #4934), each a step away. Where neither
   // shows once per item, what they show is set here too, so a wrapper is never a dead end, and a button its code
   // leaves out while its label is empty can be given one back.
-  const inside = def.source ? codePartsInside(def.source, partId, Object.keys(def.parts)) : [];
-  const insideContent = repeated ? [] : inside.filter((p) => !repeatedPartList(def, p)).map(contentOf);
+  const within = def.source ? codePartsInside(def.source, partId, Object.keys(def.parts)) : [];
+  const inside = within.map((x) => x.part);
+  // Only a part shown nowhere else: its fields are all this part's.
+  const insideContent = repeated ? [] : within.filter((x) => x.only && !repeatedPartList(def, x.part)).map((x) => contentOf(x.part));
   const imageProps = [...own.image, ...insideContent.flatMap((c) => c.image)];
   const textProps = [...own.text, ...insideContent.flatMap((c) => c.text)];
   const linkProps = [...own.link, ...insideContent.flatMap((c) => c.link)];
