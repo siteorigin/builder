@@ -219,6 +219,17 @@ export const TOOLBAR_DETAIL_ROOM: Readonly<Record<ToolbarSession, number>> = {
   guest: 0
 };
 /**
+ * The room the full toolbar needs beyond TOOLBAR_FULL_MIN for the column grid's toggle (#4514) beside Zoom: its 28px
+ * and a gap, after every other detail has its room, so a project and a page name of about 20 characters stay whole
+ * beside it (from 1470px locally, 1570px hosting and 1590px as a guest, with a dark palette's Preview colors too). With
+ * less, the grid is Zoom's menu row alone, and Zoom's trigger notes it.
+ */
+export const TOOLBAR_GRID_ROOM: Readonly<Record<ToolbarSession, number>> = {
+  local: 310,
+  hosting: 130,
+  guest: 110
+};
+/**
  * Where macOS's traffic lights end, in CSS pixels from the window's left edge, until the window reports them (#3384):
  * 16px in and 52px wide, as they were before macOS 26. The toolbar's start keeps the bar's 12px beyond them.
  */
