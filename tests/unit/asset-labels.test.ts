@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AssetRecord, ProjectState } from '@shared/types';
-import { labels, libraryLabels } from '../../src/renderer/src/panels/prop-editors/asset-labels';
+
+// Loaded by a path the Node type check does not follow: the module's imports reach the window.
+const load = (path: string) => import(/* @vite-ignore */ path);
+const { labels, libraryLabels } = (await load('../../src/renderer/src/panels/prop-editors/asset-labels')) as {
+  labels: (state: ProjectState, id: string) => string | undefined;
+  libraryLabels: (assets: ProjectState['assets']) => { names: Map<string, { label: string }> };
+};
 
 const image = (id: string, name: string, createdAt = '2026-03-04T10:00:00.000Z') => ({ id, name, kind: 'image', createdAt }) as AssetRecord;
 
@@ -32,6 +38,7 @@ describe('image names in the library', () => {
     const written = dates.mock.calls.length;
     expect(first).toMatch(/^Team \(added \d+ /);
     expect(labels(state, 'b')).toMatch(/^Team \(added \d+ /);
+    expect(labels(state, 'b')).not.toBe(first);
     expect(labels(state, 'c')).toBe('Office');
     expect(labels(state, 'gone')).toBeUndefined();
     expect(libraryLabels(state.assets).names.get('c')?.label).toBe('Office');
@@ -45,6 +52,9 @@ describe('image names in the library', () => {
     const after = project([image('a', 'Team'), image('b', 'Board')]);
     expect(labels(after.state, 'a')).toBe('Team');
     expect(after.passes).toHaveBeenCalledTimes(1);
+    // The library before it keeps its own names, as an undo shows them.
+    expect(labels(before.state, 'a')).toMatch(/^Team \(added/);
+    expect(before.passes).toHaveBeenCalledTimes(1);
   });
 
   it('writes its dates again in a new time zone', () => {
