@@ -645,7 +645,8 @@ describe.skipIf(!browserInstalled)('image files dropped on the post writer’s t
     // The Picture button opens the dialog over the text: a drop meanwhile is not taken up.
     await page.locator('#writer [data-tool="image"]').click();
     await dialog().waitFor();
-    await drop(['kiln.jpg'], 1);
+    // Nor kept from the window, which opens a folder dropped where nothing takes it (#4563).
+    expect(await drop(['kiln.jpg'], 1)).toMatchObject({ accepted: false, taken: false });
     expect(await heard()).toMatchObject({ reviews: [], imports: [] });
   });
   it('offers Import… in the Add picture dialog: the imported photo is chosen, ready for its description and caption (#1375)', async () => {

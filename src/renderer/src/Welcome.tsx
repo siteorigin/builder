@@ -63,7 +63,7 @@ import { prefetchKeptPage, releaseKeptPage } from './lib/kept-page';
 import { WORDPRESS_SOURCE_KINDS, WORDPRESS_SOURCE_SHORT, WORDPRESS_SOURCE_WHERE } from '@shared/wordpress-sources';
 import { SourceMark } from './components/SourceMark';
 import { droppedProject, isFileDrag } from './lib/welcome-drop';
-import { forgetHandedPath, takeHandedPaths } from './lib/folder-handoff';
+import { chosenIn, forgetHandedPath, takeHandedPaths } from './lib/folder-handoff';
 import { Tooltip } from './components/Tooltip';
 import { registerLinkOpener } from './lib/deep-links';
 
@@ -412,8 +412,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     // The disabled buttons show it; this also stops the Open project menu command, which no button state reaches.
     if (openingRef.current) return;
     openingRef.current = true;
-    // Whatever opens now takes the place of a folder the system handed over that has waited (lib/folder-handoff).
-    forgetHandedPath();
+    // A project or folder named now takes the place of one the system handed over that has waited (lib/folder-handoff);
+    // one chosen in a chooser does once it is chosen, so a chooser cancelled leaves the handed one to open.
+    if (dir !== undefined) forgetHandedPath();
     perfMark('open.requested', { chosen: dir === undefined ? 'dialog' : 'path' });
     // Nothing a closed project left is given back from here on: this open may need it (lib/release-memory.ts).
     memoryRelease.forgone();
@@ -449,6 +450,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       const retried = opts?.replaces === undefined && opts?.page === undefined ? undefined : { replaces: opts.replaces, page: opts.page };
       const sayDamaged = damagedReply(undefined, (d) => void open(d, retried));
       const r = await api.projects.open(dir, opts);
+      if (dir === undefined && chosenIn(r)) forgetHandedPath();
       opened = r.ok && !r.needsTrust;
       if (r.needsTrust) setTrust({ ...r.needsTrust, replaces: opts?.replaces });
       // A WordPress site dropped here starts a new project from it (#3698).

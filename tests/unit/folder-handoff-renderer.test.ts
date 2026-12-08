@@ -4,7 +4,7 @@
  * with a word to the author.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { forgetHandedPath, handOffPath, RETRY_MS, takeHandedPaths, WAIT_MS } from '../../src/renderer/src/lib/folder-handoff';
+import { chosenIn, forgetHandedPath, handOffPath, RETRY_MS, takeHandedPaths, WAIT_MS } from '../../src/renderer/src/lib/folder-handoff';
 
 describe('a folder handed to the app', () => {
   const stops: (() => void)[] = [];
@@ -80,5 +80,11 @@ describe('a folder handed to the app', () => {
     const late: string[] = [];
     stops.push(takeHandedPaths((p) => (late.push(p), true)));
     expect(late).toEqual([]);
+  });
+
+  it('tells a chooser cancelled from one that chose', () => {
+    expect(chosenIn({ ok: false })).toBe(false);
+    expect(chosenIn({ ok: true })).toBe(true);
+    expect(chosenIn({ ok: false, message: 'That folder is not a project.' } as { ok: boolean })).toBe(true);
   });
 });

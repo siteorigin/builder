@@ -3441,11 +3441,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                     }}
                     onDrop={(e) => {
                       if (!e.dataTransfer.types.includes('Files')) return;
-                      e.preventDefault();
                       setDropLine(null);
                       const el = root.current;
+                      // Files the text can't take now (as its drag-over said) are the window's: it opens a folder (#4563).
+                      if (!el || dialog || !picturesOn()) return;
+                      e.preventDefault();
                       const paths = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
-                      if (!el || !paths.length || dialog || !picturesOn()) return;
+                      if (!paths.length) return;
                       const { at, before } = dropPoint(el, e.clientY);
                       void dropImages(paths, at, before);
                     }}

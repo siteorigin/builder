@@ -48,6 +48,9 @@ export function handOffPath(path: string, expired: (path: string) => void) {
   offer();
 }
 
+/** Whether an open's reply says something was chosen in its chooser: a chooser cancelled answers with nothing but `ok`. */
+export const chosenIn = (reply: { ok: boolean }) => reply.ok || Object.keys(reply).some((k) => k !== 'ok');
+
 /** Lets a waiting path go without a word: the author has opened something themselves, which takes its place. */
 export function forgetHandedPath() {
   pending = null;

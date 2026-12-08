@@ -191,7 +191,7 @@ import {
 } from './lib/layout';
 import { closeProject, endEditingHold, saveNow } from './lib/leave';
 import { watchWindowDrops } from './lib/window-drop';
-import { forgetHandedPath, takeHandedPaths } from './lib/folder-handoff';
+import { chosenIn, forgetHandedPath, takeHandedPaths } from './lib/folder-handoff';
 import { shortcutLabel } from './lib/shortcut-keys';
 import { askAiHint, isAskAiKey } from './lib/ask-ai-key';
 import { canvasCommandKey } from '@shared/shortcuts';
@@ -996,8 +996,9 @@ export function Editor() {
   ) => {
     if (openingProject.current) return;
     openingProject.current = true;
-    // Whatever opens now takes the place of a folder the system handed over that has waited (lib/folder-handoff).
-    forgetHandedPath();
+    // A project or folder named now takes the place of one the system handed over that has waited (lib/folder-handoff);
+    // one chosen in a chooser does once it is chosen, so a chooser cancelled leaves the handed one to open.
+    if (dir !== undefined) forgetHandedPath();
     perfMark('open.requested', { chosen: dir === undefined ? 'dialog' : 'path' });
     // The project this was asked over: an offer in the reply belongs to it, and goes when it does.
     const askedIn = getState().snapshot?.workspaceKey;
@@ -1021,6 +1022,7 @@ export function Editor() {
       )
       .then(
         (r) => {
+          if (dir === undefined && chosenIn(r)) forgetHandedPath();
           if (r.needsTrust) setSwitching({ kind: 'trust', ...r.needsTrust, replaces: opts?.replaces });
           // A website or a WordPress site dropped here starts a new project from it, as on Welcome (#3698, #4562); a
           // folder of projects and websites offers them (#4563). This project stays open until one is chosen and made.
