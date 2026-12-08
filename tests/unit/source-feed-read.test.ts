@@ -390,3 +390,83 @@ describe('a hostile feed (#4557 review)', () => {
     expect(looksLikeFeed(`<?xml version="1.0"?><!--${'x'.repeat(80_000)}--><rss version="2.0"/>`)).toBe(true);
   });
 });
+
+describe('a hostile feed, again (#4557 review)', () => {
+  it('never joins a stray `<` with what follows a dropped element', () => {
+    expect(cleanHtml('<<meta>b>example</b>', FEED)).toBe('&lt;b>example</b>');
+    expect(cleanHtml('<p>2 < 3</p></script>', FEED)).toBe('<p>2 &lt; 3</p>');
+    expect(cleanHtml('<frame src="https://x.example/"><p>Kept</p>', FEED)).toBe('<p>Kept</p>');
+    expect(cleanHtml('<p>x</p >', FEED)).toBe('<p>x</p>');
+  });
+
+  it('takes only an <img> as a post’s picture', () => {
+    const [r] = readFeed(
+      `<rss><channel><item><title>a</title><guid>g</guid><description><![CDATA[<img-box src="/placeholder.jpg"><img src="/real.jpg">]]></description></item></channel></rss>`,
+      FEED
+    ).records;
+    expect(r.image).toBe('https://blog.example.com/real.jpg');
+  });
+
+  it('reads a title to its own end tag only', () => {
+    const html = `<head><title data-x="</title>">A </title-other> <link rel=alternate type=application/rss+xml href=/fake.xml></title>
+      <link rel=alternate type=application/rss+xml href=/real.xml></head>`;
+    expect(discoverFeeds(html, 'https://www.example.com/').map((f) => f.url)).toEqual(['https://www.example.com/real.xml']);
+  });
+
+  it('reads against a base an element declares, even the feed’s own', () => {
+    const [r] = readFeed(
+      `<rss><channel><item><title>a</title><link>https://blog.example.com/articles/one/</link>
+        <guid xml:base="https://cdn.example/post/">entry</guid>
+        <description xml:base="./"><![CDATA[<img src="x.jpg">]]></description></item></channel></rss>`,
+      FEED
+    ).records;
+    expect(r.content).toBe('<img src="https://blog.example.com/feed/x.jpg">');
+    expect(r.link).toBe('https://blog.example.com/articles/one/');
+    const [p] = readFeed(
+      `<rss><channel><item><title>a</title><guid xml:base="https://cdn.example/post/">entry</guid></item></channel></rss>`,
+      FEED
+    ).records;
+    expect(p.link).toBe('https://cdn.example/post/entry');
+  });
+
+  it('knows two long GUIDs alike but for their ends as two', () => {
+    const stem = `tag:x,2026:${'a'.repeat(2100)}`;
+    const items = `<item><title>A</title><guid>${stem}1</guid></item><item><title>B</title><guid>${stem}2</guid></item>`;
+    const records = readFeed(`<rss><channel>${items}</channel></rss>`, FEED).records;
+    expect(records).toHaveLength(2);
+    expect(records[0].id).not.toBe(records[1].id);
+    expect(records[0].guid).toHaveLength(2048);
+  });
+
+  it('keeps an untitled item’s ID when its text is edited', () => {
+    const one = (d: string) =>
+      readFeed(
+        `<rss><channel><item><pubDate>Mon, 01 Jun 2026 00:00:00 GMT</pubDate><description>${d}</description></item></channel></rss>`,
+        FEED
+      ).records[0].id;
+    expect(one('Old')).toBe(one('New'));
+  });
+
+  it('takes offsets up to a clock’s, and PUBLIC only with both identifiers', () => {
+    expect(feedDate('2026-05-05T09:30:00+14:00')).toBe('2026-05-05T09:30:00+14:00');
+    expect(feedDate('2026-05-05T09:30:00+14:59')).toBeUndefined();
+    expect(() => readFeed('<!DOCTYPE rss PUBLIC "id"><rss><channel/></rss>', FEED)).toThrow(/document type/);
+    expect(
+      readFeed(
+        '<!DOCTYPE rss PUBLIC "-//Netscape Communications//DTD RSS 0.91//EN" "http://my.netscape.com/publish/formats/rss-0.91.dtd"><rss><channel/></rss>',
+        FEED
+      ).format
+    ).toBe('rss');
+  });
+
+  it('never lets XHTML content grow past what a feed may hold', () => {
+    const base = `https://x.example/${'a'.repeat(2000)}/`;
+    const links = '<a href="b">x</a>'.repeat(20_000);
+    expect(() =>
+      readFeed(
+        `<feed xmlns="http://www.w3.org/2005/Atom" xml:base="${base}"><entry><id>x</id><title>T</title><content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml">${links}</div></content></entry></feed>`,
+        FEED
+      )
+    ).toThrow(/larger than a sync reads/);
+  });
+});

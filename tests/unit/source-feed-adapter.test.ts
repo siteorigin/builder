@@ -81,6 +81,13 @@ describe('a blog or news feed as a source (#4557)', () => {
     expect(r.feeds).toBeUndefined();
   });
 
+  it('never reads a feed by a page’s charset written in its comments', async () => {
+    const body = `<!-- <meta charset="windows-1252"> ${'x'.repeat(5000)} --><rss><channel><item><title>Café</title><guid>g</guid></item></channel></rss>`;
+    const web = await cannedWeb({ [FEED]: () => reply(body, 'application/rss+xml') });
+    const r = await run(request(FEED), web.fetch);
+    expect(r.ok && r.records[0].title).toBe('Café');
+  });
+
   it('reads a feed its server calls a web page, by what it is', async () => {
     const web = await cannedWeb({ [FEED]: () => reply(RSS, 'text/html; charset=utf-8') });
     expect((await run(request(FEED), web.fetch)).ok).toBe(true);

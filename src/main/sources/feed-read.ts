@@ -77,6 +77,8 @@ interface Node {
   attrs: Record<string, string>;
   children: Array<Node | string>;
   base: string;
+  /** Whether it or an element around it declares its base (`xml:base`), though that may be the feed's own address. */
+  declared: boolean;
 }
 
 /** The longest base address kept: a longer one is passed over, so no relative address grows past it. */
@@ -99,7 +101,7 @@ function resolveBase(raw: string | undefined, base: string): string {
  */
 type Scope = Readonly<Record<string, string>>;
 
-function named(el: XmlElement, scope: Scope, base: string): Node {
+function named(el: XmlElement, scope: Scope, base: string, declared = false): Node {
   let own: Record<string, string> | null = null;
   for (const [k, v] of Object.entries(el.attrs)) {
     if (k === 'xmlns') (own ??= Object.create(scope) as Record<string, string>)['p:'] = v;
@@ -118,12 +120,14 @@ function named(el: XmlElement, scope: Scope, base: string): Node {
   }
   const xmlBase = el.attrs['xml:base'];
   const b = xmlBase !== undefined ? resolveBase(xmlBase, base) : base;
+  const d = declared || xmlBase !== undefined;
   return {
     ns,
     local: el.name.slice(colon + 1),
     attrs,
     base: b,
-    children: el.children.map((c) => (typeof c === 'string' ? c : named(c, s, b)))
+    declared: d,
+    children: el.children.map((c) => (typeof c === 'string' ? c : named(c, s, b, d)))
   };
 }
 
@@ -195,7 +199,7 @@ const DROPPED_ELEMENTS = new Set([
   'link'
 ]);
 /** Elements dropped with nothing inside them: void, or never closed. */
-const VOID_DROPPED = new Set(['embed', 'base', 'meta', 'link']);
+const VOID_DROPPED = new Set(['embed', 'base', 'meta', 'link', 'frame']);
 
 /** Where the first case-insensitive `needle` is in `text` from `from`, or -1: read once, never lowercasing all of it. */
 function indexOfCI(text: string, needle: string, from: number): number {
@@ -294,9 +298,17 @@ export function cleanHtml(html: string, base: string, budget?: { left: number })
     }
     const tag = readTag(html, lt);
     if (!tag) {
-      // A closing tag, or a `<` that opens none, as written: a browser reads no attribute of either.
-      out += '<';
-      i = lt + 1;
+      // A closing tag is written again by its name alone (a dropped element's not at all); any other `<` is text, so
+      // nothing dropped after it can join it into a tag no one read.
+      const close = /^<\/([a-zA-Z][a-zA-Z0-9:_-]*)[^<>]*>/.exec(html.slice(lt, lt + 300));
+      if (close) {
+        const name = close[1].toLowerCase();
+        if (!DROPPED_ELEMENTS.has(name)) out += `</${name}>`;
+        i = lt + close[0].length;
+      } else {
+        out += '&lt;';
+        i = lt + 1;
+      }
       continue;
     }
     if (DROPPED_ELEMENTS.has(tag.name)) {
@@ -343,7 +355,10 @@ export function cleanHtml(html: string, base: string, budget?: { left: number })
     // Addresses made whole can make a post's text longer than it was sent: never past what a feed's posts may hold.
     if (budget && out.length > budget.left) throw new FeedError('its posts’ text is larger than a sync reads');
   }
-  if (budget) budget.left -= out.length;
+  if (budget) {
+    if (out.length > budget.left) throw new FeedError('its posts’ text is larger than a sync reads');
+    budget.left -= out.length;
+  }
   return out;
 }
 
@@ -361,7 +376,8 @@ function firstPicture(html: string | undefined, base: string): string | undefine
   const re = /<img\b/gi;
   for (let n = 0, m = re.exec(html); m && n < 200; n++, m = re.exec(html)) {
     const tag = readTag(html, m.index);
-    const src = tag?.attrs.find(([k]) => k === 'src')?.[1];
+    if (tag?.name !== 'img') continue;
+    const src = tag.attrs.find(([k]) => k === 'src')?.[1];
     const url = src ? webUrl(decodeEntities(src), base) : undefined;
     if (url) return url;
   }
@@ -369,14 +385,17 @@ function firstPicture(html: string | undefined, base: string): string | undefine
 }
 
 /** An XHTML element written back out as HTML, prefixes dropped. */
-function xhtml(n: Node): string {
+function xhtml(n: Node, budget: { left: number }): string {
+  if (budget.left <= 0) throw new FeedError('its posts’ text is larger than a sync reads');
   // Each address against the base where it is written, which an element's own xml:base changes.
   const attrs = Object.entries(n.attrs)
     .map(([k, v]) => [k, URL_ATTRS.has(k) ? (linkInText(v, n.base) ?? null) : v] as const)
     .filter((a): a is readonly [string, string] => a[1] !== null)
     .map(([k, v]) => ` ${k}="${escapeAttr(v)}"`)
     .join('');
-  const inner = n.children.map((c) => (typeof c === 'string' ? escapeText(c) : xhtml(c))).join('');
+  // Charged as it is made, so no expanded address outgrows the budget before it is counted.
+  budget.left -= attrs.length;
+  const inner = n.children.map((c) => (typeof c === 'string' ? escapeText(c) : xhtml(c, budget))).join('');
   return `<${n.local}${attrs}>${inner}</${n.local}>`;
 }
 
@@ -390,12 +409,17 @@ const textAsHtml = (t: string) =>
     .join('');
 
 /** An Atom text construct (`title`, `summary`, `content`) as HTML, by its type. Undefined for out-of-line content. */
-function atomHtml(n: Node | undefined): string | undefined {
+function atomHtml(n: Node | undefined, budget: { left: number }): string | undefined {
   if (!n || n.attrs.src !== undefined) return undefined;
   const type = (n.attrs.type ?? 'text').toLowerCase();
   if (type === 'xhtml') {
     const div = n.children.find(isNode);
-    return div ? div.children.map((c) => (typeof c === 'string' ? escapeText(c) : xhtml(c))).join('') : escapeText(textIn(n));
+    if (!div) return escapeText(textIn(n));
+    // What the serializing charged is given back: cleaning the result charges it once, as written.
+    const before = budget.left;
+    const html = div.children.map((c) => (typeof c === 'string' ? escapeText(c) : xhtml(c, budget))).join('');
+    budget.left = before;
+    return html;
   }
   if (type === 'html' || type === 'text/html') return textIn(n);
   // Text, written plainly; any other type (a picture, a file in base64) is no text an entry can show.
@@ -449,7 +473,7 @@ const pad = (n: number | string, w = 2) => String(n).padStart(w, '0');
 function zoneReal(z: string | undefined): boolean {
   if (!z || /^z$/i.test(z)) return true;
   const m = /^[+-](\d{2}):?(\d{2})$/.exec(z);
-  return !!m && +m[1] <= 14 && +m[2] <= 59;
+  return !!m && +m[2] <= 59 && (+m[1] < 14 || (+m[1] === 14 && +m[2] === 0));
 }
 
 /** Whether the day and time are ones the calendar and clock have. */
@@ -510,7 +534,7 @@ function unique(list: string[]): string[] {
 
 /** RSS's `author` is an email address, with a name in brackets after it when it has one. */
 function rssAuthor(raw: string): string {
-  const t = raw.trim();
+  const t = raw.trim().slice(0, 500);
   const m = /^\S+@\S+\s*\((.+)\)$/.exec(t);
   return (m ? m[1] : t).trim();
 }
@@ -539,7 +563,7 @@ export const MAX_FEED_TEXT = 32 * 1024 * 1024;
 
 /** The base a post's HTML is read against: the one its own element declares, else its post's page, as feed readers do. */
 const htmlBase = (n: Node | undefined, feedUrl: string, link: string | undefined, fallback: string) =>
-  n && n.base !== feedUrl ? n.base : (link ?? fallback);
+  n && (n.declared || n.base !== feedUrl) ? n.base : (link ?? fallback);
 
 /** A title as plain text, when anything is left of it once read as HTML: an entry's title is read so. */
 const titled = (t: string) => (htmlAsText(t) ? t : '');
@@ -548,7 +572,7 @@ function rssItem(item: Node, rdf: boolean, feedUrl: string, budget: { left: numb
   const base = item.base;
   const guidNode = kid(item, RSS_NS, 'guid');
   const guid = textIn(guidNode).trim() || (rdf ? item.attrs.about?.trim() : undefined) || undefined;
-  const permalink = guidNode && guidNode.attrs.isPermaLink?.toLowerCase() !== 'false' ? webUrl(guid, base) : undefined;
+  const permalink = guidNode && guidNode.attrs.isPermaLink?.toLowerCase() !== 'false' ? webUrl(guid, guidNode.base) : undefined;
   const link = kidUrl(item, RSS_NS, 'link') ?? permalink ?? kidUrl(item, [ATOM], 'link');
   const description = kidText(item, RSS_NS, 'description');
   const encoded = kidText(item, [CONTENT], 'encoded');
@@ -582,7 +606,7 @@ function rssItem(item: Node, rdf: boolean, feedUrl: string, budget: { left: numb
       .trim()
   );
   return {
-    ...(guid ? { guid: guid.slice(0, 2048) } : {}),
+    ...(guid ? { guid } : {}),
     title,
     ...(link ? { link } : {}),
     ...(published ? { published } : {}),
@@ -615,8 +639,8 @@ function atomItem(entry: Node, feedAuthor: string | undefined, budget: { left: n
   const guid = kidText(entry, ATOM_NS, 'id') || undefined;
   const contentNode = kid(entry, ATOM_NS, 'content');
   const summaryNode = kid(entry, ATOM_NS, 'summary');
-  const fromContent = atomHtml(contentNode);
-  const html = fromContent ?? atomHtml(summaryNode);
+  const fromContent = atomHtml(contentNode, budget);
+  const html = fromContent ?? atomHtml(summaryNode, budget);
   // Read against the base of the element its HTML came from.
   const base = (fromContent !== undefined ? contentNode : summaryNode)?.base ?? entry.base;
   const content = html ? cleanHtml(html, base, budget) : undefined;
@@ -628,7 +652,7 @@ function atomItem(entry: Node, feedAuthor: string | undefined, budget: { left: n
       .find(Boolean) ?? feedAuthor;
   const summary = atomText(summaryNode) || (contentNode && !summaryNode ? htmlAsText(html ?? '') : '');
   return {
-    ...(guid ? { guid: guid.slice(0, 2048) } : {}),
+    ...(guid ? { guid } : {}),
     title: titled(atomText(kid(entry, ATOM_NS, 'title')).slice(0, 2000)),
     ...(link ? { link } : {}),
     ...(published ? { published } : {}),
@@ -772,8 +796,9 @@ export function readFeed(text: string, url: string, opts: { maxItems?: number; s
     if (records.length >= max) break;
     const r = read(n);
     const t = r.title ? r : { ...r, title: r.summary ? r.summary.slice(0, 80) : (r.link ?? r.published ?? 'Untitled') };
+    // Known by the whole GUID or link, never a cut of it; and with neither, by what an edit to its text keeps.
     const given = r.guid || r.link;
-    let id = given ? (given.length > MAX_ID ? hashed(given) : given) : madeId(t);
+    let id = given ? (given.length > MAX_ID ? hashed(given) : given) : madeId(r);
     if (seen.has(id)) {
       // A GUID or link given twice is the feed repeating an item. Two items with neither, titled and dated alike, are two.
       if (given) continue;
@@ -781,7 +806,7 @@ export function readFeed(text: string, url: string, opts: { maxItems?: number; s
       for (let k = 2; seen.has(id); k++) id = `${made}-${k}`;
     }
     seen.add(id);
-    records.push({ ...t, id, slug: slugOf(t, from) });
+    records.push({ ...t, ...(t.guid ? { guid: t.guid.slice(0, 2048) } : {}), id, slug: slugOf(t, from) });
   }
   return { format, ...(title ? { title: title.slice(0, 200) } : {}), records };
 }
@@ -831,7 +856,14 @@ export function discoverFeeds(html: string, pageUrl: string): FeedLink[] {
     // What is inside a script, a style or a title is text, never a tag, however it looks.
     const raw = RAW_TEXT.find((name) => atCI(html, lt, `<${name}`) && /[\s/>]/.test(html[lt + name.length + 1] ?? ''));
     if (raw) {
-      const close = indexOfCI(html, `</${raw}`, lt + 1);
+      // From past its own tag (whose attributes may hold anything) to a whole end tag of its name.
+      let from = readTag(html, lt)?.end ?? lt + 1;
+      let close = -1;
+      for (;;) {
+        close = indexOfCI(html, `</${raw}`, from);
+        if (close < 0 || /[\s/>]/.test(html[close + raw.length + 2] ?? '>')) break;
+        from = close + 2;
+      }
       at = close < 0 ? html.length : close + 2;
       continue;
     }

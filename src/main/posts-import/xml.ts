@@ -74,7 +74,7 @@ function externalDoctypeEnd(text: string, from: number): number {
 
 /** A declaration of a document's type by an outside DTD alone, its identifiers quoted: `<!DOCTYPE rss PUBLIC "…" "…">`. */
 const EXTERNAL_DOCTYPE =
-  /^<!DOCTYPE\s+[A-Za-z_][\w.:-]*\s+(?:SYSTEM\s+(?:"[^"]*"|'[^']*')|PUBLIC\s+(?:"[^"]*"|'[^']*')(?:\s+(?:"[^"]*"|'[^']*'))?)\s*>$/i;
+  /^<!DOCTYPE\s+[A-Za-z_][\w.:-]*\s+(?:SYSTEM\s+(?:"[^"]*"|'[^']*')|PUBLIC\s+(?:"[^"]*"|'[^']*')\s+(?:"[^"]*"|'[^']*'))\s*>$/i;
 
 /** How many tags and runs of text the reader takes between telling `onProgress` how far it has got. */
 const PROGRESS_EVERY = 2048;

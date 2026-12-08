@@ -465,13 +465,16 @@ function shownFeeds(feeds: FeedChoice | undefined, values: readonly string[]): {
   if (!feeds) return {};
   // Each address as written and as its escapes read, so a secret spelled %-encoded in a path is still found.
   const urls = [feeds.page, ...feeds.feeds.map((f) => f.url)];
-  const decoded = urls.map((u) => {
-    try {
-      return decodeURIComponent(u);
-    } catch {
-      return u;
-    }
-  });
+  // Each run of escapes on its own, so one that can't be read leaves the rest read.
+  const decoded = urls.map((u) =>
+    u.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
+      try {
+        return decodeURIComponent(run);
+      } catch {
+        return run;
+      }
+    })
+  );
   return holdsSecret(textOf([feeds, decoded]), values) ? {} : { feeds };
 }
 
