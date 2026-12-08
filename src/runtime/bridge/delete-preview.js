@@ -18,8 +18,9 @@ import { STAND_IN } from './stand-ins.js';
  * and ends on nodes of its own, or is one element alone (hotBoundary in generator/markup.ts), so an element taken out
  * is never the end of a walk the update makes, and the comment that stands in its place goes with the walk. A list's
  * rows are the exception: each row is a block of its own, started and ended by its first and last elements, which
- * Svelte walks and places others before whenever the list changes. An element that stands at a row's top level is
- * hidden in its place instead (DELETE_HIDDEN), so a row is never left without its ends.
+ * Svelte walks and places others before whenever the list changes. An element that stands at a row's top level (the
+ * editor says which, `row`, from the project's tree) is hidden in its place instead (DELETE_HIDDEN), so a row is never
+ * left without its ends.
  */
 const MARK = 'so-deleted';
 /** On a page's own element a deletion hides rather than takes out: one at the top level of a list's row. */
@@ -55,15 +56,6 @@ const sel = (d) => `[data-so-ctx="${cssEscape(d.ctx)}"][data-so-node="${cssEscap
 const ownEls = (d) =>
   [...document.querySelectorAll(sel(d))].filter((el) => !CLOSEST.call(el, `[${STAND_IN}], [${MOVE_COPY}], [${DELETE_HIDDEN}]`));
 const itemsOf = (el) => GET.call(el, 'data-so-items') || '';
-/**
- * Whether `unit`, of the row `items`, stands at the top level of its row: none of the elements around it the page
- * addresses is of the same row. Unsure (an unaddressed wrapper of the row's around it), it is taken as standing there.
- */
-function rowTop(unit, items) {
-  if (!items) return false;
-  const holder = unit.parentElement && CLOSEST.call(unit.parentElement, '[data-so-node]');
-  return !holder || itemsOf(holder) !== items;
-}
 /** Where an element of a deletion stands: the comment in its place, or the element itself when hidden in place. */
 const placeOf = (p) => p.mark || p.unit;
 
@@ -88,7 +80,7 @@ function park(d, again = false) {
   d.parked = d.parked.filter((p) => !stale.includes(p));
   for (const u of top) {
     let mark = null;
-    if (rowTop(u.unit, u.items)) SET.call(u.unit, DELETE_HIDDEN, '');
+    if (u.desc.row) SET.call(u.unit, DELETE_HIDDEN, '');
     else {
       mark = document.createComment(MARK);
       REPLACE.call(u.unit, mark);
@@ -98,10 +90,13 @@ function park(d, again = false) {
   return true;
 }
 
-/** Leave an element of a deletion where the page has it: its comment dropped, or shown again where it was hidden. */
-function drop(p) {
+/**
+ * Leave an element of a deletion where the page has it: its comment dropped, or shown again where it was hidden; one
+ * hidden stays hidden through a navigation, which keeps the deletion's elements off the page however it ends.
+ */
+function drop(p, away = false) {
   if (p.mark) p.mark.remove();
-  else REMOVE.call(p.unit, DELETE_HIDDEN);
+  else if (!away) REMOVE.call(p.unit, DELETE_HIDDEN);
 }
 
 /** Frame each container the deletion leaves empty, as the page will once it renders the change (see emptyFrameAttr). */
@@ -124,10 +119,11 @@ function end(d, restore) {
   if (shown.get(d.id) !== d) return;
   shown.delete(d.id);
   clearTimeout(d.timer);
+  const away = d.navigationId !== bridge.navigationId;
   for (const p of d.parked) {
     if (!placeOf(p).parentNode) continue;
     if (p.mark && (restore === true || (restore === 'again' && p.again))) p.mark.replaceWith(p.unit);
-    else drop(p);
+    else drop(p, away && !restore);
   }
   if (restore)
     for (const el of d.emptied) {
@@ -192,7 +188,9 @@ export function settleDeletes() {
 }
 
 const descOf = (v) =>
-  v && typeof v === 'object' && typeof v.ctx === 'string' && typeof v.node === 'string' ? { ctx: v.ctx, node: v.node } : null;
+  v && typeof v === 'object' && typeof v.ctx === 'string' && typeof v.node === 'string'
+    ? { ctx: v.ctx, node: v.node, row: v.row === true }
+    : null;
 const emptyOf = (v) => {
   const d = descOf(v);
   return d && typeof v.label === 'string' ? { ...d, label: v.label.slice(0, 200) } : null;

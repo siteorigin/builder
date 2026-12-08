@@ -45,7 +45,8 @@ const state = () =>
           list: { id: 'list', kind: 'repeat', children: ['title', 'inner'] },
           title: { id: 'title', kind: 'text', tag: 'h3', text: 'Title' },
           inner: { id: 'inner', kind: 'repeat', children: ['item'] },
-          item: { id: 'item', kind: 'text', tag: 'p', text: 'Item' },
+          item: { id: 'item', kind: 'element', tag: 'div', children: ['in1'] },
+          in1: { id: 'in1', kind: 'text', tag: 'p', text: 'Item' },
           h: { id: 'h', kind: 'instance', definitionId: 'hero', props: {} }
         }
       }
@@ -65,11 +66,14 @@ describe('what the page takes off for a deletion', () => {
   it('names each element as the page finds it in every row, a placement by the root its design renders', () => {
     expect(deletionShow(state(), page, ['w1'])).toEqual({ descs: [{ ctx: 'page:p', node: 'w1' }], empty: [] });
     expect(deletionShow(state(), page, ['h'])?.descs).toEqual([{ ctx: 'page:p|h', node: 'hr' }]);
-    // A list by the elements each of its rows renders, nested lists' too.
+    // A list by the elements each of its rows renders, nested lists' too, each at the top level of its row.
     expect(deletionShow(state(), page, ['list'])?.descs).toEqual([
-      { ctx: 'page:p', node: 'title' },
-      { ctx: 'page:p', node: 'item' }
+      { ctx: 'page:p', node: 'title', row: true },
+      { ctx: 'page:p', node: 'item', row: true }
     ]);
+    expect(deletionShow(state(), page, ['title'])?.descs).toEqual([{ ctx: 'page:p', node: 'title', row: true }]);
+    // One a row's element holds is inside the row, and is taken out.
+    expect(deletionShow(state(), page, ['in1'])?.descs).toEqual([{ ctx: 'page:p', node: 'in1' }]);
     // Where else the canvas shows them (a design edited everywhere, through each placement).
     const through = (ref: ElementRef) => [
       { ctx: `page:p|one`, node: ref.nodeId },
@@ -209,6 +213,22 @@ describe('a walk of the designs a page places', () => {
       }
     } as unknown as ProjectState;
     expect(placementsShown(st, 'card', 'p')).toHaveLength(31);
+  });
+
+  it('finds every placement reached through a long chain of designs, however many copies of the chain', () => {
+    // 199 copies of a chain of ten designs, the last placing the card.
+    const components: Record<string, unknown> = { card: design('card', []) };
+    for (let k = 0; k < 10; k++) components[`c${k}`] = design(`c${k}`, [place(`c${k}n`, k < 9 ? `c${k + 1}` : 'card')]);
+    const st = {
+      site: { shell: { header: { rootIds: [], nodes: {} }, footer: { rootIds: [], nodes: {} } } },
+      pages: {
+        p: { id: 'p', rootIds: [], nodes: Object.fromEntries(Array.from({ length: 199 }, (_, k) => [`o${k}`, place(`o${k}`, 'c0')])) }
+      },
+      components
+    } as unknown as ProjectState;
+    const found = placementsShown(st, 'card', 'p');
+    expect(found).toHaveLength(199);
+    expect(found[0].instancePath).toHaveLength(10);
   });
 
   it('finds the page’s own placements before those deep inside other designs, however many those are', () => {

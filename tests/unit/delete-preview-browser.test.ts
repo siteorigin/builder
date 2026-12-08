@@ -144,7 +144,7 @@ describe.skipIf(!browserInstalled)('the page’s side of an element deleted on t
     // At a row's top level, where Svelte keeps each row's ends: hidden in place in every row, and its outline goes.
     await send('track', { selected: { ...d('x'), items: 'r1' }, hovered: null });
     expect((await lastRects()).selected).toHaveLength(1);
-    await del([d('x')]);
+    await del([{ ...d('x'), row: true }]);
     const shownRows = () =>
       inFrame<string[]>(
         `return [...doc.querySelectorAll('#rows li')].filter((el) => el.getClientRects().length).map((el) => el.dataset.soNode + el.dataset.soItems);`
@@ -267,14 +267,19 @@ describe.skipIf(!browserInstalled)('the page’s side of an element deleted on t
     expect(await marks()).toBe(0);
   });
 
-  it('drops a deletion when another page arrives, putting nothing back on it', async () => {
+  it('drops a deletion when another page arrives, putting nothing back on it and showing nothing it hid', async () => {
     const go = (to: string) => inFrame(`history.pushState(null, '', ${JSON.stringify(to)}); dispatchEvent(new PopStateEvent('popstate'));`);
-    await del([d('b')]);
+    const hidden = () => inFrame<number>(`return doc.querySelectorAll('[data-so-delete-hidden]').length;`);
+    await del([d('b'), { ...d('x'), row: true }]);
+    expect(await hidden()).toBe(2);
     await go('/frame?tab=2');
     await settle();
     expect(await marks()).toBe(0);
+    // What stays mounted through the navigation stays off the page until it renders the change.
+    expect(await hidden()).toBe(2);
     await send('deletePreview', { id: `d${n}`, clear: true });
     expect(await nodes('#list li')).toEqual(['a', 'c']);
+    expect(await hidden()).toBe(2);
     await go('/frame');
   });
 

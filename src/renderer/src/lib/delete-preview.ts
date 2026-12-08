@@ -18,6 +18,11 @@ import type { ElementRef, NodeTree, OwnerRef, ProjectState } from '@shared/types
 export interface DeletionDesc {
   ctx: string;
   node: string;
+  /**
+   * The element stands at the top level of a list's row: the page hides it in its place rather than take it out, since
+   * a row's first and last elements are the ends Svelte finds and moves the row by.
+   */
+  row?: true;
 }
 
 /** What the page is asked to take off (the bridge's `deletePreview` message), its id aside. */
@@ -59,21 +64,23 @@ export function placementsShown(state: ProjectState, definitionId: string, pageI
     return found;
   };
   // Nearest first, so the placements the page itself holds are never crowded out by ones deep inside other designs.
-  // Only a design that leads to the one edited is ever looked inside, so the walk is bounded by the placements it finds
-  // and the designs on the way to them, however many copies those repeat: at most LOOKS of those in all.
+  // Only a design that leads to the one edited is ever looked inside, and at most LOOKS placements on the way to it,
+  // however many copies the designs repeat: each one queued is looked inside, so a placement already on its way is
+  // found.
   const LOOKS = 2000;
   const out: ElementRef[] = [];
   const queue: Array<{ owner: OwnerRef; tree: NodeTree | undefined; path: string[] }> = [
     { kind: 'page', id: pageId } as OwnerRef,
     ...partsShown(page).map((id) => ({ kind: 'shell', id }) as OwnerRef)
   ].map((owner) => ({ owner, tree: treeFor(state, owner), path: [] }));
-  for (let i = 0; i < queue.length && out.length < 200 && queue.length + out.length < LOOKS; i++) {
+  for (let i = 0; i < queue.length && out.length < 200; i++) {
     const { owner, tree, path } = queue[i];
     for (const n of Object.values(tree?.nodes ?? {})) {
       if (n.kind !== 'instance') continue;
       if (n.definitionId === definitionId) out.push({ owner, instancePath: path, nodeId: n.id });
-      else if (path.length < 10 && reach(n.definitionId)) queue.push({ owner, tree: managed(n.definitionId), path: [...path, n.id] });
-      if (out.length >= 200 || queue.length + out.length >= LOOKS) break;
+      else if (path.length < 10 && queue.length < LOOKS && reach(n.definitionId))
+        queue.push({ owner, tree: managed(n.definitionId), path: [...path, n.id] });
+      if (out.length >= 200) break;
     }
   }
   return out.slice(0, 200);
@@ -100,7 +107,14 @@ export function deletionShow(
   const tree = treeFor(state, owner);
   if (!tree || !ids.length || ids.some((id) => !Object.hasOwn(tree.nodes, id))) return null;
   const at = (nodeId: string) => addresses({ owner, instancePath: [], nodeId });
-  const descs = ids.flatMap((id) => rendered(tree, id)).flatMap(at);
+  // An element whose parent is a list stands at the top level of each of its rows.
+  const inRow = (id: string) => {
+    const pid = findParent(tree, id)?.parentId;
+    return !!pid && tree.nodes[pid]?.kind === 'repeat';
+  };
+  const descs = ids
+    .flatMap((id) => rendered(tree, id))
+    .flatMap((id) => (inRow(id) ? at(id).map((d): DeletionDesc => ({ ...d, row: true })) : at(id)));
   if (!descs.length) return null;
   // A container whose every element goes is left empty, which the page frames while editing (emptyFrameAttr in
   // generator/markup.ts): named as it names it.
