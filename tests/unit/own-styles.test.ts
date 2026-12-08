@@ -182,7 +182,8 @@ describe('what ownStyleChanges reads, and what it leaves out', () => {
     const tree = s.components[DEF].tree!;
     tree.nodes.n_inner = { id: 'n_inner', kind: 'instance', definitionId: DEF, props: {} } as never;
     (tree.nodes.root as { children: string[] }).children.push('n_inner');
-    s.components[DEF].variantAxes!.tone.options.dark.styles!.n_inner = { base: { opacity: 0.5 } };
+    const axes = s.components[DEF].variantAxes as Record<string, { options: Record<string, { styles?: Record<string, unknown> }> }>;
+    axes.tone.options.dark.styles!.n_inner = { base: { opacity: 0.5 } };
     s.components = { ...s.components };
     expect(at(s, (e) => e.nodeId === 'n_inner')).toEqual([
       expect.objectContaining({
