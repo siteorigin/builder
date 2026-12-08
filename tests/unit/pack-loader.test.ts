@@ -332,13 +332,11 @@ describe('loading a theme pack release', () => {
         ['part of a column', '8.5'],
         ['a column count with a unit', '12px']
       ] as const
-    ).map(
-      ([what, count]): [string, (dir: string) => void, RegExp] => [
-        `a site grid of ${what}`,
-        (d) => edit(d, (m) => (m.tokens.find((t) => t.id === 'grid.columns')!.value = count)),
-        /is not a column count for Grid columns\. Use a whole number from 1 to 24/
-      ]
-    ),
+    ).map(([what, count]): [string, (dir: string) => void, RegExp] => [
+      `a site grid of ${what}`,
+      (d) => edit(d, (m) => (m.tokens.find((t) => t.id === 'grid.columns')!.value = count)),
+      /is not a column count for Grid columns\. Use a whole number from 1 to 24/
+    ]),
     [
       'a site grid count that follows another style',
       (d) => edit(d, (m) => (m.tokens.find((t) => t.id === 'grid.columns')!.value = { token: 'container.content' })),

@@ -2503,8 +2503,7 @@ export function SiteStyles() {
           />
         </span>
       );
-    const wide =
-      !!follows || g === 'border' || !!clampRange(value) || asCss || (g !== 'shadow' && px === null && value.length > 12);
+    const wide = !!follows || g === 'border' || !!clampRange(value) || asCss || (g !== 'shadow' && px === null && value.length > 12);
     const commit = (v: string) => set(t.id, v);
     const typed = (v: string | null) => live(t.id, v);
     return (
@@ -2563,15 +2562,7 @@ export function SiteStyles() {
         ) : g === 'shadow' ? (
           <ShadowControl value={value} name={name} onCommit={commit} onLive={typed} css={asCss} />
         ) : (
-          <SizeControl
-            value={value}
-            name={name}
-            onCommit={commit}
-            onLive={typed}
-            cssToggle={false}
-            negative={g === 'space'}
-            css={asCss}
-          />
+          <SizeControl value={value} name={name} onCommit={commit} onLive={typed} cssToggle={false} negative={g === 'space'} css={asCss} />
         )}
       </div>
     );

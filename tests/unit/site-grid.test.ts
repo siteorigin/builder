@@ -119,7 +119,15 @@ describe('where sizes are chosen', () => {
     expect(namedInGroup(GRID_GUTTER, 'space')).toBe(true);
     const { state, id } = section(site());
     const s = apply(state, [
-      { type: 'node.setStyle', owner: owner(state), nodeId: id, partId: 'root', scope: 'base', property: 'gap', value: { token: GRID_GUTTER } }
+      {
+        type: 'node.setStyle',
+        owner: owner(state),
+        nodeId: id,
+        partId: 'root',
+        scope: 'base',
+        property: 'gap',
+        value: { token: GRID_GUTTER }
+      }
     ]);
     expect(validateState(s).filter((d) => d.code === 'TOKEN_GROUP')).toEqual([]);
   });
@@ -135,7 +143,14 @@ describe('where sizes are chosen', () => {
     expect(groupTokens(site(), 'container').map((t) => t.token)).not.toContain(GRID_COLUMNS);
     expect(groupTokens(site(), 'space').map((t) => t.token)).toContain(GRID_GUTTER);
     const { state, id } = section(site());
-    const setMaxWidth = { type: 'node.setStyle', owner: owner(state), nodeId: id, partId: 'root', scope: 'base', property: 'maxWidth' } as const;
+    const setMaxWidth = {
+      type: 'node.setStyle',
+      owner: owner(state),
+      nodeId: id,
+      partId: 'root',
+      scope: 'base',
+      property: 'maxWidth'
+    } as const;
     expect(() => apply(state, [{ ...setMaxWidth, value: { token: GRID_COLUMNS } }])).toThrow(/needs a container or space token/);
     // A style that names it all the same (a hand edit) is reported.
     const s = apply(state, [{ ...setMaxWidth, value: { token: 'container.reading' } }]);

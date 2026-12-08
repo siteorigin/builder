@@ -126,7 +126,9 @@ export function tokenSet(state: ProjectState, op: Op<'token.set'>, carried?: rea
     fail(`${tdef.label} takes a width of its own, from 0px to 8px, not another style.`);
   // The site's column count is a number, never another style's size (#4899).
   if (tdef.id === GRID_COLUMNS && v && typeof v === 'object')
-    fail(`${tdef.label} takes a count of its own, a whole number from ${GRID_COLUMNS_RANGE.min} to ${GRID_COLUMNS_RANGE.max}, not another style.`);
+    fail(
+      `${tdef.label} takes a count of its own, a whole number from ${GRID_COLUMNS_RANGE.min} to ${GRID_COLUMNS_RANGE.max}, not another style.`
+    );
   if (v && typeof v === 'object' && !Array.isArray(v) && 'token' in v)
     state.tokens.overrides[op.tokenId] = { token: tokenLinkTarget(effectiveTokens(state), tdef, v) };
   else tokenSetLiteral(state, tdef, op.value, carried);
@@ -543,7 +545,9 @@ export function tokenReplace(state: ProjectState, fromId: string, toId: string):
   if (from.id === to.id) fail('Choose a different site style to replace it with.');
   // The column count is no size, and no size stands in for it (#4899).
   if (from.id === GRID_COLUMNS || to.id === GRID_COLUMNS)
-    fail(`"${from.id === GRID_COLUMNS ? from.label : to.label}" is the site's column count: it can't replace a size, or be replaced by one.`);
+    fail(
+      `"${from.id === GRID_COLUMNS ? from.label : to.label}" is the site's column count: it can't replace a size, or be replaced by one.`
+    );
   if (from.group !== to.group)
     fail(`"${from.label}" is a ${from.group} style and "${to.label}" is a ${to.group} style; replace it with a ${from.group} style.`);
   let replaced = 0;
