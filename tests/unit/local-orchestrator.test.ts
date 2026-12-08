@@ -1184,6 +1184,12 @@ describe('what a constrained local run sends first (#364)', () => {
    * full-schema runs). Made room for the same way.
    */
   const LAYER_BYTES = 425;
+  /**
+   * The transform stack, its origins, perspective and back face (#4925, for #4600): four more property names in the style
+   * tool's grammar and brief, and the shape of a stack's layers in its signature, 602 bytes measured on the section run
+   * and 603 on the part run (to be re-measured on the rebased tree). Made room for the same way.
+   */
+  const TRANSFORM_BYTES = 610;
   const BUDGETS = {
     // The site runs offer every catalogue section to insert, so a new section (the Carousel's ~830 bytes) grows them.
     // They also start with the open page's sections (#513): about 1 KB for the starter's eight-section home page.
@@ -1301,7 +1307,8 @@ describe('what a constrained local run sends first (#364)', () => {
         POSITION_BYTES +
         TRACK_BYTES +
         MULTICOL_BYTES +
-        LAYER_BYTES,
+        LAYER_BYTES +
+        TRANSFORM_BYTES,
       audit: 0,
       frosted: FROSTED_BYTES,
       copy: COPY_BYTES,
@@ -1334,7 +1341,8 @@ describe('what a constrained local run sends first (#364)', () => {
         POSITION_BYTES +
         TRACK_BYTES +
         MULTICOL_BYTES +
-        LAYER_BYTES
+        LAYER_BYTES +
+        TRANSFORM_BYTES
     },
     part: {
       code: false,
@@ -1358,7 +1366,8 @@ describe('what a constrained local run sends first (#364)', () => {
         POSITION_BYTES +
         TRACK_BYTES +
         MULTICOL_BYTES +
-        LAYER_BYTES,
+        LAYER_BYTES +
+        TRANSFORM_BYTES,
       audit: 0,
       frosted: FROSTED_BYTES,
       copy: COPY_BYTES,
@@ -1391,7 +1400,8 @@ describe('what a constrained local run sends first (#364)', () => {
         POSITION_BYTES +
         TRACK_BYTES +
         MULTICOL_BYTES +
-        LAYER_BYTES
+        LAYER_BYTES +
+        TRANSFORM_BYTES
     },
     ask: {
       code: false,

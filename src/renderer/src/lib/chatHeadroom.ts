@@ -31,9 +31,10 @@ export const LOCAL_OVERHEAD_TOKENS = { constrained: 4608, focused: 11_264, compa
  * among the style properties (#4523), and to 4112 (4104 measured) with the four offsets, float and clear in place of one
  * offset (#4869) to 4120 with a grid's Row sizes and Extra column widths (#4598), to 4194 with the text column
  * properties and their guidance (#4526), and to 4202 with background layers in place of one picture and background clip
- * among the style properties (#4602, 5 measured over the 4120 before it).
+ * among the style properties (#4602, 5 measured over the 4120 before it), and to 4360 with the transform stack, its
+ * origins, perspective and back face (#4925, to be re-measured on the rebased tree).
  */
-export const SMALL_OVERHEAD_TOKENS = 4202;
+export const SMALL_OVERHEAD_TOKENS = 4360;
 /** The smallest reply worth asking for, as the assistant keeps it free (budget.ts MIN_OUTPUT_TOKENS). */
 const REPLY_TOKENS = 1024;
 
