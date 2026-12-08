@@ -589,7 +589,7 @@ export function readableShade(
   tokenId: string,
   read: ColorReader = parseColor
 ): { value: string; darker: boolean } | null {
-  const own = pairsOf(pairs, tokenId, tokens);
+  const own = pairsOf(pairs, tokenId, tokens, { owned: true });
   if (!own.length) return null;
   const before = evaluatePairs([...tokens], pairs, read);
   const ownIds = new Set(own.map((p) => p.id));

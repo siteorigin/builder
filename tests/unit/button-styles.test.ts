@@ -96,7 +96,9 @@ describe.each(THEMES)('the %s theme', (themeId) => {
     expect(result(grey, 'secondary-button-edge-background')).toMatchObject({ status: 'fail' });
     // Primary text's own fix takes in the hover that follows it; the edge, which only a colour of its own can fix, is the edge's.
     expect(pairsOf(pairs, 'color.text', theme.tokens).map((p) => p.id)).toContain('secondary-button-hover-surface');
-    expect(pairsOf(pairs, 'color.text', theme.tokens).map((p) => p.id)).not.toContain('secondary-button-edge-surface');
+    expect(pairsOf(pairs, 'color.text', theme.tokens, { owned: true }).map((p) => p.id)).not.toContain('secondary-button-edge-surface');
+    // A palette made anew still keeps it readable: it depends on the text all the same.
+    expect(pairsOf(pairs, 'color.text', theme.tokens).map((p) => p.id)).toContain('secondary-button-edge-surface');
     // Through a colour it follows, too.
     const alias = [
       ...theme.tokens.map((t) => (t.id === 'color.button-secondary' ? { ...t, value: { token: 'color.custom-ink' } } : t)),

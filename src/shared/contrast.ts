@@ -306,9 +306,14 @@ export function suggestForeground(
 /**
  * The pairs that involve a token, as foreground or background, hover mixes included. Given the project's tokens, also
  * the pairs whose colours follow it (Brand set to follow Accent: changing Accent changes the button), and those whose
- * colour is the text it is drawn in (a secondary button's, CURRENT_COLOR_INK), where a shade of it can fix them.
+ * colour is the text it is drawn in (a secondary button's, CURRENT_COLOR_INK).
  */
-export function pairsOf(pairs: readonly ContrastPair[], tokenId: string, tokens: readonly TokenDef[] = []): ContrastPair[] {
+export function pairsOf(
+  pairs: readonly ContrastPair[],
+  tokenId: string,
+  tokens: readonly TokenDef[] = [],
+  { owned = false }: { owned?: boolean } = {}
+): ContrastPair[] {
   const byId = new Map(tokens.map((t) => [t.id, t]));
   const refOf = (v: unknown) => (v && typeof v === 'object' && 'token' in v ? String((v as { token: unknown }).token) : null);
   /** A token's value with its links followed. */
@@ -336,7 +341,10 @@ export function pairsOf(pairs: readonly ContrastPair[], tokenId: string, tokens:
   };
   const [linked, drawn] = [closure(false), closure(true)];
   const ends = (p: ContrastPair) => [p.fg, ...(typeof p.bg === 'string' ? [p.bg] : [p.bg.mix[0], p.bg.mix[2]])];
-  // One that only draws this colour's text (a secondary button's) counts where its fix is this colour's: an edge, which
-  // no shade of the text may reach (fixable: false), is the edge's own to fix.
-  return pairs.filter((p) => ends(p).some((id) => linked.has(id)) || (p.fixable !== false && ends(p).some((id) => drawn.has(id))));
+  // `owned`: the pairs this colour's row speaks for and its shade answers. One that only draws this colour's text (a
+  // secondary button's edge) and no shade of it may fix (fixable: false) is left to its own row; a palette made anew
+  // still keeps it readable.
+  return pairs.filter(
+    (p) => ends(p).some((id) => linked.has(id)) || ((!owned || p.fixable !== false) && ends(p).some((id) => drawn.has(id)))
+  );
 }

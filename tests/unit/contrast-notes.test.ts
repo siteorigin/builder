@@ -166,7 +166,9 @@ describe('the notes under a colour’s row', () => {
     expect(text(flags(untouched, 'color.text'))).toContain(
       'Hard to read in 7 places. Worst: secondary button text on hover on alternate sections, 2.74:1.'
     );
-    expect(text(flags(untouched, 'color.text'))).toContain('A darker shade of Primary text makes all of them readable.');
+    expect(text(flags(untouched, 'color.text'))).toContain(
+      'A darker shade of Primary text makes all of them readable.Darken Primary text#676767'
+    );
     expect(text(flags(untouched, 'color.button-secondary-edge'))).toMatch(/Secondary button edges on alternate sections/);
   });
 
