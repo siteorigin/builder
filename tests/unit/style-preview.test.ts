@@ -586,6 +586,15 @@ describe('style preview: backgrounds, borders, corners and shadows', () => {
     };
     const fixed = own(state, owner, 'background', '#ff0000');
     expect(paints(fixed)).toEqual([...painted, 'background-attachment']);
+    // A clip of its own alone paints the background again too, as the stylesheet does.
+    (state.pages[owner.id].nodes.box as { styles?: object }).styles = { phone: { backgroundClip: 'padding-box' } };
+    expect(paints(own(state, owner, 'background', '#ff0000'))).toEqual(expect.arrayContaining(painted));
+    // A rule whose own layers are an empty stack waits for its save: the stylesheet writes the stack after the colour.
+    (state.pages[owner.id].nodes.box as { styles?: object }).styles = { base: { backgroundImage: { layers: [] } } };
+    expect(own(state, owner, 'background', 'linear-gradient(#000, #fff)')).toBeNull();
+    (state.pages[owner.id].nodes.box as { styles?: object }).styles = {
+      phone: { backgroundImage: { layers: [{ type: 'image', assetId: 'photo', attachment: 'fixed' }] } }
+    };
     const savedFixed = setOwn(state, owner, 'box', 'background', '#ff0000');
     expect(
       ruleDecls(savedFixed, `.${fixed!.cls}`, null)

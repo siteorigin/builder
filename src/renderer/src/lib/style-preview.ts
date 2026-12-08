@@ -40,7 +40,7 @@ import {
 } from '@generator/style-rules';
 import { safeDecl } from '@generator/tokens';
 import { paintDecls } from '@generator/background';
-import { hasBackgroundImage } from '@shared/background-image';
+import { hasBackgroundPaint, isBackgroundImageValue } from '@shared/background-image';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { treeFor } from '@shared/model';
 import { sendingHeldPicks } from './pick-gate';
@@ -289,7 +289,7 @@ function previewTarget(p: StylePick): Target | null {
       frame: () => ruleFrame(p.state, undefined, node),
       link: node.kind === 'link',
       edge: () => node.kind === 'link',
-      picture: () => node.kind !== 'link' && hasBackgroundImage(node.styles)
+      picture: () => node.kind !== 'link' && hasBackgroundPaint(node.styles)
     };
   }
   const partId = p.partId;
@@ -319,7 +319,7 @@ function previewTarget(p: StylePick): Target | null {
           frame: () => ruleFrame(p.state, def, undefined, node, partId),
           link: false,
           edge: () => true,
-          picture: () => hasBackgroundImage(node.overrides?.[partId])
+          picture: () => hasBackgroundPaint(node.overrides?.[partId])
         }
       : null;
   }
@@ -338,7 +338,7 @@ function previewTarget(p: StylePick): Target | null {
     frame: () => ruleFrame(p.state, def, at, node, partId),
     link: at.kind === 'link',
     edge: () => mayDrawLink(def, nodeId),
-    picture: () => at.kind !== 'link' && (designMedia(p.state, def, nodeId) || hasBackgroundImage(node.overrides?.[partId]))
+    picture: () => at.kind !== 'link' && (designMedia(p.state, def, nodeId) || hasBackgroundPaint(node.overrides?.[partId]))
   };
 }
 
@@ -373,7 +373,15 @@ export function stylePreview(p: StylePick): StyleShow | null {
   // The background shorthand resets a picture's longhands, so its rule paints them again (see the generator's addRules).
   const repaints = p.property === 'background' && written.length > 0 && t.picture();
   // As many longhands as the stylesheet paints again: a layer's scrolling, origin or clip kept while the colour shows.
-  if (repaints) written.push(...paintDecls(backgroundImageLayers(value), backgroundExtrasOf(p.state)));
+  const extras = backgroundExtrasOf(p.state);
+  if (repaints) written.push(...paintDecls(backgroundImageLayers(value), extras));
+  // Left to the save: a link's clip, which its rule cuts again after the shorthand, and a rule whose own layers are an
+  // empty stack, which the stylesheet writes after the shorthand's picture.
+  if (p.property === 'background' && written.length > 0) {
+    if (t.link && extras.has('clip')) return null;
+    const mine = t.styles[styleScopeKey(p.scope)]?.backgroundImage;
+    if (isBackgroundImageValue(mine) && !mine.layers.length) return null;
+  }
   // What the stylesheet leaves out is never shown.
   if (!written.every(safeDecl)) return null;
   const decls = written.map(split);

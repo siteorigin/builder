@@ -561,6 +561,26 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
     expect(await css('box', 'background-color')).toBe('rgb(0, 0, 255)');
   });
 
+  it('takes the scrolling, origin and clip a stack’s rule paints again with a background (#4602)', async () => {
+    await showOwn(
+      'a',
+      1,
+      'box',
+      [
+        ['background', 'rgb(0, 0, 255)'],
+        ['background-image', 'linear-gradient(rgb(1, 1, 1), rgb(2, 2, 2))'],
+        ['background-attachment', 'fixed'],
+        ['background-origin', 'content-box'],
+        ['-webkit-background-clip', 'padding-box'],
+        ['background-clip', 'padding-box']
+      ],
+      { rule: undefined }
+    );
+    expect(await css('box', 'background-attachment')).toBe('fixed');
+    expect(await css('box', 'background-origin')).toBe('content-box');
+    expect(await css('box', 'background-clip')).toBe('padding-box');
+  });
+
   it('shows a secondary button’s border while it is hovered, over the theme’s hover border', async () => {
     await inFrame(`
       doc.getElementById('go').classList.add('so-btn--secondary');
