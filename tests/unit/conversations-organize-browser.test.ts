@@ -1,0 +1,251 @@
+/**
+ * Organizing AI conversations in the manager (#4546): Pin keeps a conversation at the top of its group, Archive hides
+ * it until Show archived, Unread and Pinned narrow the list (and moving by hand waits meanwhile), sections are added and
+ * folded, a conversation moves with Alt+Up and Alt+Down or a drag, and Ctrl+Tab opens the next conversation listed
+ * with the manager still open. The real manager, store and stylesheets run in a real browser.
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://conversations-organize.test';
+const src = (path: string) => JSON.stringify(resolve('src', path));
+const CSS = ['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'panels/Dialogs.css', 'panels/Conversations.css']
+  .map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))
+  .join('\n');
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { ConversationsModal } from ${src('renderer/src/panels/Conversations')};`,
+  `import { useStore } from ${src('renderer/src/store')};`,
+  'window.switched = [];',
+  'window.mount = (listing, unread) => {',
+  "  const thread = (id) => ({ id, title: 'Thread ' + id, createdAt: '2026-12-01T00:00:00.000Z', messages: [] });",
+  "  flushSync(() => useStore.setState({ screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', revision: 1 }, conversation: thread('c_a'), chatUnread: unread || {}, runStatus: null, runConversationId: null }));",
+  '  const onSwitched = (c) => (window.switched.push(c.id), useStore.setState({ conversation: c }));',
+  "  flushSync(() => createRoot(document.getElementById('root')).render(h(ConversationsModal, { listing, opening: 'w', onOpened: () => {}, onSwitched, onClose: () => {} })));",
+  '};'
+].join('\n');
+
+const BRIDGE = `
+  window.calls = [];
+  const answers = {
+    'ai.organizeConversations': (organization, revision) => ({ organization, revision: revision + 1 }),
+    'ai.openConversation': (id) => ({ id, title: 'Thread ' + id, createdAt: '2026-12-01T00:00:00.000Z', messages: [] })
+  };
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: (_, __, args) => (window.calls.push([path, args]), path === 'on' ? () => {} : Promise.resolve(typeof answers[path] === 'function' ? answers[path](...args) : answers[path]))
+  });
+  window.builder = any('');
+`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'conversations-organize',
+        enforce: 'pre',
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The conversation manager did not bundle');
+  return chunk.code;
+}
+
+/** Conversations c_a … c_d, newest first, as main lists them. */
+const LIST = ['a', 'b', 'c', 'd'].map((id, i) => ({
+  id: `c_${id}`,
+  title: `Thread ${id}`,
+  createdAt: '2026-12-01T00:00:00.000Z',
+  updatedAt: new Date(Date.UTC(2026, 11, 8, 12) - i * 60_000).toISOString(),
+  prompts: [`Asked in ${id}`],
+  replies: [],
+  changes: []
+}));
+const EMPTY = { sections: [], inbox: [], pinned: [], archived: [] };
+
+describe.skipIf(!browserInstalled)('organizing conversations in the manager (#4546)', { timeout: 30_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  const open = async (organization: object = EMPTY, unread: Record<string, true> = {}) => {
+    context = await browser.newContext({ viewport: { width: 1000, height: 800 }, reducedMotion: 'reduce' });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><style>${CSS}
+              body { margin: 0; font: 13px/1.5 sans-serif; }
+              .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+            </style><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+          })
+    );
+    await page.goto(`${SITE}/`);
+    await page.evaluate(([listing, u]) => (globalThis as unknown as { mount(l: unknown, u: unknown): void }).mount(listing, u), [
+      { list: LIST, organization, revision: 3 },
+      unread
+    ] as const);
+    await page.getByRole('textbox', { name: 'Find a conversation' }).waitFor();
+  };
+
+  /** Each group listed: its heading (none without sections) and its conversations, in order. */
+  const listed = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.conversation-section')].map((s) => ({
+        head:
+          s
+            .querySelector('.conversation-section-head')
+            ?.textContent?.replace(/\d+ conversations?$/, '')
+            .trim() ?? null,
+        rows: [...s.querySelectorAll('li[data-conversation-id]')].map((li) => li.getAttribute('data-conversation-id'))
+      }))
+    );
+  const row = (id: string) => page.locator(`li[data-conversation-id="${id}"]`);
+  const saves = () =>
+    page.evaluate(() =>
+      (globalThis as unknown as { calls: Array<[string, unknown[]]> }).calls
+        .filter(([p]) => p === 'ai.organizeConversations')
+        .map(([, a]) => a)
+    );
+
+  it('pins a conversation to the top of its group and archives one out of sight until Show archived', async () => {
+    await open();
+    await page.getByRole('button', { name: 'Pin “Thread c”' }).click();
+    await expect.poll(listed).toEqual([{ head: null, rows: ['c_c', 'c_a', 'c_b', 'd'.replace('d', 'c_d')] }]);
+    await expect(row('c_c').getByTestId('conversation-pinned').textContent()).resolves.toBe('Pinned');
+    // Saved whole, at the revision the list was read at, in the opening it was read from.
+    await expect.poll(saves).toEqual([[{ ...EMPTY, pinned: ['c_c'] }, 3, 'w']]);
+    // Focus stays on the button, which now unpins.
+    await expect(page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).resolves.toBe('Unpin “Thread c”');
+
+    await page.getByRole('button', { name: 'Archive “Thread b”' }).click();
+    await expect.poll(listed).toEqual([{ head: null, rows: ['c_c', 'c_a', 'c_d'] }]);
+    await expect(page.locator('.conversation-count').textContent()).resolves.toBe('3 conversations, 1 archived');
+    // The next save goes at the revision the last one left.
+    await expect.poll(async () => (await saves()).at(-1)?.[1]).toBe(4);
+    await page.getByRole('button', { name: 'Show archived' }).click();
+    await expect(row('c_b').getByTestId('conversation-archived').textContent()).resolves.toBe('Archived');
+    await page.getByRole('button', { name: 'Unarchive “Thread b”' }).click();
+    await expect.poll(async () => (await saves()).at(-1)?.[0]).toEqual({ ...EMPTY, pinned: ['c_c'] });
+  });
+
+  it('narrows by Unread and Pinned, and holds moving by hand while it does', async () => {
+    await open({ ...EMPTY, pinned: ['c_d'] }, { c_b: true });
+    await expect(row('c_b').getByTestId('conversation-unread').textContent()).resolves.toBe('Unread');
+    await expect(row('c_a').getAttribute('draggable')).resolves.toBe('true');
+    await page.getByRole('button', { name: 'Unread' }).click();
+    await expect.poll(listed).toEqual([{ head: null, rows: ['c_b'] }]);
+    await expect(page.locator('.conversation-moves-off').textContent()).resolves.toBe(
+      'Clear the search and filters to move conversations.'
+    );
+    await expect(row('c_b').getAttribute('draggable')).resolves.toBe('false');
+    // Alt+Down says why nothing moved, and saves nothing.
+    await row('c_b').locator('.conversation-open').focus();
+    await page.keyboard.press('Alt+ArrowDown');
+    await expect(page.getByRole('status').filter({ hasText: 'Clear the search and filters' }).count()).resolves.toBe(1);
+    expect(await saves()).toEqual([]);
+    await page.getByRole('button', { name: 'Unread' }).click();
+    await page.getByRole('button', { name: 'Pinned' }).click();
+    await expect.poll(listed).toEqual([{ head: null, rows: ['c_d'] }]);
+    await page.getByRole('textbox', { name: 'Find a conversation' }).fill('asked in a');
+    await expect(page.locator('.conversation-empty').textContent()).resolves.toContain('No conversation has “asked in a”');
+  });
+
+  it('adds a section, moves a conversation into it with Alt+Up and out with a drag, and folds it', async () => {
+    await open();
+    await page.getByRole('button', { name: 'New section' }).click();
+    await page.getByRole('textbox', { name: 'Name for the new section' }).fill('  Homepage  ');
+    await page.getByRole('button', { name: 'Add section' }).click();
+    await expect.poll(listed).toEqual([
+      { head: 'Homepage', rows: [] },
+      { head: 'Other conversations', rows: ['c_a', 'c_b', 'c_c', 'c_d'] }
+    ]);
+    // The first conversation in no section steps up into the section, and keeps focus.
+    await row('c_a').locator('.conversation-open').focus();
+    await page.keyboard.press('Alt+ArrowUp');
+    await expect.poll(listed).toEqual([
+      { head: 'Homepage', rows: ['c_a'] },
+      { head: 'Other conversations', rows: ['c_b', 'c_c', 'c_d'] }
+    ]);
+    await expect(page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).resolves.toBe('Open “Thread a”');
+    await expect(page.getByRole('status').filter({ hasText: 'Moved “Thread a” to Homepage, 1 of 1.' }).count()).resolves.toBe(1);
+    // Thread d dragged onto the top half of Thread a lands before it.
+    await page.dragAndDrop('li[data-conversation-id="c_d"]', 'li[data-conversation-id="c_a"]', { targetPosition: { x: 20, y: 4 } });
+    await expect.poll(listed).toEqual([
+      { head: 'Homepage', rows: ['c_d', 'c_a'] },
+      { head: 'Other conversations', rows: ['c_b', 'c_c'] }
+    ]);
+    const last = (await saves()).at(-1)!;
+    expect(last[0]).toMatchObject({ sections: [{ name: 'Homepage', ids: ['c_d', 'c_a'] }] });
+    // Folded, its conversations leave the list, and its heading says how many it holds.
+    const fold = page.locator('.conversation-section-fold');
+    await fold.click();
+    await expect(fold.getAttribute('aria-expanded')).resolves.toBe('false');
+    await expect.poll(listed).toEqual([
+      { head: 'Homepage', rows: [] },
+      { head: 'Other conversations', rows: ['c_b', 'c_c'] }
+    ]);
+    await expect(fold.textContent()).resolves.toContain('2 conversations');
+  });
+
+  it('opens the next and previous conversation listed with Ctrl+Tab and Ctrl+Shift+Tab, the manager staying open', async () => {
+    await open({ ...EMPTY, pinned: ['c_c'] });
+    // Listed: c_c (pinned), c_a (open now), c_b, c_d.
+    await page.getByRole('textbox', { name: 'Find a conversation' }).focus();
+    await page.keyboard.press('Control+Tab');
+    await expect.poll(() => row('c_b').getAttribute('aria-current')).toBe('true');
+    await expect(page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).resolves.toBe('Open “Thread b”');
+    await page.keyboard.press('Control+Tab');
+    await expect.poll(() => row('c_d').getAttribute('aria-current')).toBe('true');
+    // Past the end it wraps to the first.
+    await page.keyboard.press('Control+Tab');
+    await expect.poll(() => row('c_c').getAttribute('aria-current')).toBe('true');
+    await page.keyboard.press('Control+Shift+Tab');
+    await expect.poll(() => row('c_d').getAttribute('aria-current')).toBe('true');
+    await expect(page.evaluate(() => (globalThis as unknown as { switched: string[] }).switched)).resolves.toEqual([
+      'c_b',
+      'c_d',
+      'c_c',
+      'c_d'
+    ]);
+    await expect(page.getByRole('dialog').count()).resolves.toBe(1);
+  });
+});

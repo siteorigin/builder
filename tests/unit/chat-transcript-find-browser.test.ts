@@ -76,7 +76,7 @@ const ENTRY = [
 
 const BRIDGE = `
   window.calls = [];
-  const answers = { 'ai.localContext': { server: 'http://127.0.0.1:9/v1', reportedWindow: null }, 'ai.localModels': { ok: true, models: ['test-model'] }, 'ai.providers': ${PROVIDERS}, 'ai.conversations': { list: [] } };
+  const answers = { 'ai.localContext': { server: 'http://127.0.0.1:9/v1', reportedWindow: null }, 'ai.localModels': { ok: true, models: ['test-model'] }, 'ai.providers': ${PROVIDERS}, 'ai.conversations': { list: [], organization: { sections: [], inbox: [], pinned: [], archived: [] }, revision: 0 } };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => (window.calls.push([path, args]), path === 'on' ? () => {} : path === 'pathForFile' ? '' : window.rejectNext === path ? Promise.reject(new Error('Could not read the conversations folder.')) : Promise.resolve(answers[path]))
