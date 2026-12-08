@@ -349,6 +349,8 @@ describe('the app environment', () => {
       SITEORIGIN_HOME: '/r/workspace',
       OPENAI_API_KEY: '',
       ANTHROPIC_API_KEY: '',
+      // The editor's System default language, never the computer's own (#4565).
+      SITEORIGIN_SYSTEM_LANGUAGES: 'en-US',
       SITEORIGIN_HEADLESS: '1'
     });
     expect(sessionEnv(paths, { base, headed: true })).toMatchObject({ SITEORIGIN_HEADED: '1' });
