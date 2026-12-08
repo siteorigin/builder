@@ -32,9 +32,10 @@ export const LOCAL_OVERHEAD_TOKENS = { constrained: 4608, focused: 11_264, compa
  * offset (#4869) to 4120 with a grid's Row sizes and Extra column widths (#4598), to 4194 with the text column
  * properties and their guidance (#4526), and to 4202 with background layers in place of one picture and background clip
  * among the style properties (#4602, 5 measured over the 4120 before it), and to 4370 (4362 measured) with the
- * transform stack, its origins, perspective and back face (#4925).
+ * transform stack, its origins, perspective and back face (#4925), and to 4551 (4543 measured) with text decoration,
+ * text shadow, wrapping and truncation (#4525).
  */
-export const SMALL_OVERHEAD_TOKENS = 4370;
+export const SMALL_OVERHEAD_TOKENS = 4551;
 /** The smallest reply worth asking for, as the assistant keeps it free (budget.ts MIN_OUTPUT_TOKENS). */
 const REPLY_TOKENS = 1024;
 
@@ -154,7 +155,8 @@ export function headroomWarning(input: HeadroomInput): HeadroomWarning | null {
  * model's request, or a local one's from FOCUSED_WINDOW_TOKENS up. Measured on the business starter's Home page with
  * a native-tools model and rounded up (tests/unit/chat-headroom.test.ts keeps it honest). It grew from 34_816 to
  * 34_944 (34_823 measured) with background layers and background clip among the style properties (#4602), and to
- * 35_104 (35_096 measured) with the transform stack, its origins, perspective and back face (#4925).
+ * 35_104 (35_096 measured) with the transform stack, its origins, perspective and back face (#4925), and to 35_328
+ * (35_309 measured) with text decoration, text shadow, wrapping and truncation (#4525).
  */
 export const FULL_OVERHEAD_TOKENS = 35_104;
 /** The same for a whole-site request, which carries the general tools (see FOCUSED_WINDOW_TOKENS), measured the same way. It grew from 84_992 to 86_016 (85_994 measured) with background layers and clip (#4602), and to 86_736 (86_726 measured) with the transform stack, its origins, perspective and back face (#4925), and to 86_864 (86_848 measured) with property rules and conditional defaults in the code properties help (#4531). */
