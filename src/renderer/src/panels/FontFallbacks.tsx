@@ -2,13 +2,19 @@ import './FontFallbacks.css';
 import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { ArrowDown, ArrowUp, GripVertical, X } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
-import { fontStackEntries, fontStackEntry, joinFontStack, projectFontFamilies, stackEntryKey, stackEntryName } from '@shared/fonts';
+import {
+  MAX_FONT_STACK,
+  fontStackEntries,
+  fontStackEntry,
+  joinFontStack,
+  projectFontFamilies,
+  stackEntryKey,
+  stackEntryName,
+  webFamilyEntry
+} from '@shared/fonts';
 import { installedFonts } from '@catalogue/fonts';
 import { Tooltip } from '../components/Tooltip';
 import { usePreviewStack, useThemeFontAliases } from '../lib/editor-fonts';
-
-/** The longest stack a font style takes (token.set refuses a longer one). */
-const MAX_STACK = 200;
 
 /** Generic families: a kind of face each device fills with its own font. */
 const GENERIC_FAMILIES: ReadonlyArray<{ entry: string; label: string }> = [
@@ -97,6 +103,7 @@ export function FontFallbacks({
   const entries = fontStackEntries(stack);
   const [primary, ...saved] = entries;
   // The order as the author last left it, until the saved stack catches up: a second move starts from the first.
+  // Cleared once its save is answered, so an Undo, a refusal or a change from elsewhere shows the stack as saved.
   const [draft, setDraft] = useState<{ from: string; fallbacks: string[] } | null>(null);
   const fallbacks = draft && draft.from === stack ? draft.fallbacks : saved;
   const rootRef = useRef<HTMLDetailsElement>(null);
@@ -122,8 +129,11 @@ export function FontFallbacks({
   if (!primary || /[()]/.test(stack) || /^inherit$/i.test(primary)) return null;
 
   const save = (next: string[]) => {
-    setDraft({ from: stack, fallbacks: next });
-    onChange(joinFontStack([primary, ...next]));
+    const mine = { from: stack, fallbacks: next };
+    setDraft(mine);
+    void Promise.resolve(onChange(joinFontStack([primary, ...next])))
+      .catch(() => undefined)
+      .finally(() => setDraft((d) => (d === mine ? null : d)));
   };
   const move = (from: number, to: number, control?: string) => {
     if (to < 0 || to >= fallbacks.length || from === to) return;
@@ -134,7 +144,11 @@ export function FontFallbacks({
     save(next);
   };
   const remove = (i: number) => {
-    const next = fallbacks.filter((_, j) => j !== i);
+    // A theme font goes with the plain name its stack names beside it ('Inter Variable', 'Inter'): saved alone, that
+    // name would bring the theme font back in front of itself (resolveFontStack).
+    const t = themeFamily(fallbacks[i]);
+    const plain = t && stackEntryKey(webFamilyEntry(t.name));
+    const next = fallbacks.filter((e, j) => j !== i && !(plain && stackEntryKey(e) === plain));
     // Focus goes to the row that takes its place, else the one before, else the add menu.
     const after = next[i] ?? next[i - 1];
     refocus.current = after ? { key: stackEntryKey(after), control: '[data-remove]' } : { key: '', control: '[data-fallback-add]' };
@@ -143,15 +157,16 @@ export function FontFallbacks({
 
   const inStack = new Set([primary, ...fallbacks].map(stackEntryKey));
   const length = joinFontStack([primary, ...fallbacks]).length;
-  const fits = (entry: string) => length + 2 + entry.length <= MAX_STACK;
+  const fits = (entry: string) => length + 2 + entry.length <= MAX_FONT_STACK;
   const offer = (entry: string) => !inStack.has(stackEntryKey(entry));
   const generic = GENERIC_FAMILIES.filter((g) => offer(g.entry));
   const own = projectFontFamilies(state)
-    .map((f) => ({ entry: fontStackEntry(f.family), label: f.family }))
+    .map((f) => ({ entry: webFamilyEntry(f.family), label: f.family }))
     .filter((f) => offer(f.entry));
-  const themes = theme.map((f) => ({ entry: fontStackEntry(f.family), label: f.name })).filter((f) => offer(f.entry));
+  const themes = theme.map((f) => ({ entry: webFamilyEntry(f.family), label: f.name })).filter((f) => offer(f.entry));
   const system = SYSTEM_FAMILIES.map((name) => ({ entry: fontStackEntry(name), label: name })).filter((f) => offer(f.entry));
-  const anyFits = [...generic, ...own, ...themes, ...system].some((f) => fits(f.entry));
+  const offered = [...generic, ...own, ...themes, ...system];
+  const anyFits = offered.some((f) => fits(f.entry));
 
   /** The family an entry is drawn in: the project's own file, the theme's once its face is here, else the system's. */
   const face = (entry: string) => {
@@ -290,7 +305,10 @@ export function FontFallbacks({
         onChange={(e) => {
           const entry = e.target.value;
           if (!entry) return;
-          refocus.current = { key: '', control: '[data-fallback-add]' };
+          // With no room left the menu is disabled, so focus goes to the family just added.
+          const after = joinFontStack([primary, ...fallbacks, entry]).length;
+          const full = !offered.some((f) => f.entry !== entry && after + 2 + f.entry.length <= MAX_FONT_STACK);
+          refocus.current = full ? { key: stackEntryKey(entry), control: '[data-remove]' } : { key: '', control: '[data-fallback-add]' };
           save([...fallbacks, entry]);
         }}
       >

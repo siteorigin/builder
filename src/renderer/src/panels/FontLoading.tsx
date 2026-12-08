@@ -13,7 +13,7 @@ interface WebFamily {
 }
 
 /** The site's web font families, by name: the project's own first where one shares a theme font's family. */
-export function webFontFamilies(state: ProjectState): WebFamily[] {
+function webFontFamilies(state: ProjectState): WebFamily[] {
   const out = new Map<string, WebFamily>();
   for (const f of projectFontFamilies(state)) out.set(fontDisplayKey(f.family), { family: f.family, name: f.family, from: 'imported' });
   for (const f of installedFonts(state)) {
@@ -52,9 +52,9 @@ export function FontLoading({
         What visitors see while a font downloads. Each choice applies to every page that uses the font.
       </p>
       <ul className="font-loading-list">
-        {families.map((f) => {
+        {families.map((f, i) => {
           const display = fontDisplayFor(state.tokens, f.family);
-          const selectId = `${id}-${fontDisplayKey(f.family).replace(/\s+/g, '-')}`;
+          const selectId = `${id}-${i}`;
           const face = f.from === 'imported' ? shown(`'${f.family}'`) : (themeAlias(f.family) ?? `'${f.family}'`);
           return (
             <li className="font-loading-row" key={f.family}>

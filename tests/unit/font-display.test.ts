@@ -41,7 +41,7 @@ describe('how each web font loads (font-display, #4528)', () => {
     ]);
     expect(displays(tokensCss(s), 'Brand Sans')).toEqual(['swap', 'swap']);
     // Any case names the family; the choice is kept under its CSS name, case folded.
-    s = apply(s, [{ type: 'token.setFontDisplay', family: 'brand  SANS', display: 'optional' }]);
+    s = apply(s, [{ type: 'token.setFontDisplay', family: 'BRAND sans', display: 'optional' }]);
     expect(s.tokens.fontDisplay).toEqual({ 'brand sans': 'optional' });
     const css = tokensCss(s);
     expect(displays(css, 'Brand Sans')).toEqual(['optional', 'optional']);
@@ -67,7 +67,8 @@ describe('how each web font loads (font-display, #4528)', () => {
       /not one of this site's web fonts/
     );
     expect(validateOperation({ type: 'token.setFontDisplay', family: 'Brand Sans', display: 'fast' }).ok).toBe(false);
-    expect(validateOperation({ type: 'token.setFontDisplay', family: 'Brand Sans', display: 'block' }).ok).toBe(true);
+    for (const display of ['swap', 'optional', 'fallback', 'block', 'auto', null])
+      expect(validateOperation({ type: 'token.setFontDisplay', family: 'Brand Sans', display }).ok).toBe(true);
   });
 
   it('is put back to swap with the rest of the site styles', () => {
@@ -77,6 +78,44 @@ describe('how each web font loads (font-display, #4528)', () => {
     ]);
     expect(s.tokens.fontDisplay).toEqual({ 'brand sans': 'block' });
     expect(apply(s, [{ type: 'token.resetAll' }]).tokens.fontDisplay).toBeUndefined();
+  });
+
+  it('keeps each family its own choice: one taken back leaves the others, and a name spaced differently is another family', () => {
+    const s = apply(fresh(), [
+      { type: 'asset.add', asset: face('f1') },
+      { type: 'asset.add', asset: face('f2', 'Brand  Sans') },
+      { type: 'token.set', tokenId: 'font.display', value: "'Brand Sans', 'Brand  Sans', serif" },
+      { type: 'token.setFontDisplay', family: 'Brand Sans', display: 'auto' },
+      { type: 'token.setFontDisplay', family: 'Brand  Sans', display: 'block' }
+    ]);
+    expect(s.tokens.fontDisplay).toEqual({ 'brand sans': 'auto', 'brand  sans': 'block' });
+    const css = tokensCss(s);
+    expect(displays(css, 'Brand Sans')).toEqual(['auto']);
+    expect(displays(css, 'Brand  Sans')).toEqual(['block']);
+    expect(apply(s, [{ type: 'token.setFontDisplay', family: 'Brand Sans', display: null }]).tokens.fontDisplay).toEqual({
+      'brand  sans': 'block'
+    });
+  });
+
+  it('moves the choice with a family renamed in Assets, unless the new name has its own', () => {
+    const s = apply(fresh(), [
+      { type: 'asset.add', asset: face('f1') },
+      { type: 'token.set', tokenId: 'font.display', value: importedFontStack('Brand Sans') },
+      { type: 'token.setFontDisplay', family: 'Brand Sans', display: 'optional' }
+    ]);
+    const rename = (to: string) => ({
+      type: 'asset.update' as const,
+      assetId: 'f1',
+      font: { family: to, weight: '400', style: 'normal' as const }
+    });
+    const renamed = apply(s, [rename('Brand Text')]);
+    expect(renamed.tokens.fontDisplay).toEqual({ 'brand text': 'optional' });
+    expect(displays(tokensCss(renamed), 'Brand Text')).toEqual(['optional']);
+    const taken = apply(s, [
+      { type: 'asset.add', asset: face('f2', 'Brand Text') },
+      { type: 'token.setFontDisplay', family: 'Brand Text', display: 'block' }
+    ]);
+    expect(apply(taken, [rename('Brand Text')]).tokens.fontDisplay).toEqual({ 'brand sans': 'optional', 'brand text': 'block' });
   });
 
   it('never lets a hand-edited value reach the stylesheet, and says so when the project is checked', () => {

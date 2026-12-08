@@ -2,6 +2,8 @@ import { useId, useRef, useState, useEffect } from 'react';
 import type { FontCategory, ProjectState } from '@shared/types';
 import {
   FAMILY_KEYWORDS,
+  fontStackEntries,
+  stackEntryKey,
   importedFontStack,
   isFontCategory,
   projectFontFamilies,
@@ -52,6 +54,20 @@ export function fontChoiceStacks(state: ProjectState): string[] {
     f.category ? [importedFontStack(f.family, f.category)] : FALLBACK_CHOICES.map((c) => importedFontStack(f.family, c.value))
   );
   return [...imported, ...installedFonts(state).map((f) => f.stack), ...SYSTEM_FONT_CHOICES.map((f) => f.value)];
+}
+
+/**
+ * The stack the font a stack leads with came with: the theme's value for the style, or the stack it is offered with,
+ * by its first family. Its fallbacks are the font's own, so only the ones beyond them are the author's (#4528).
+ */
+export function fontPreset(state: ProjectState, stack: string, themeValue?: string): string | undefined {
+  const lead = fontStackEntries(stack)[0];
+  if (!lead) return undefined;
+  const key = stackEntryKey(lead);
+  return [...(themeValue ? [themeValue] : []), ...fontChoiceStacks(state)].find((p) => {
+    const first = fontStackEntries(p)[0];
+    return !!first && stackEntryKey(first) === key;
+  });
 }
 
 /**

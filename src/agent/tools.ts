@@ -4726,6 +4726,11 @@ async function runTool(
           'INVALID_ARGUMENT',
           'token.setMotion is not available here. Set the site\'s motion style with update_site_brand motionEntrance and motionSpeed, and its page transition with pageTransition. A section\'s own entrance is node.setContent with field "appear".'
         );
+      if (ops.some((o) => o.type === 'token.setFontDisplay'))
+        return toolError(
+          'INVALID_ARGUMENT',
+          "token.setFontDisplay is not available here. How a font loads for visitors is the author's to choose in Site styles."
+        );
       // A theme update is one component the request needs, through its own tool: never every outdated one at once.
       if (ops.some((o) => o.type === 'theme.refresh'))
         return toolError(

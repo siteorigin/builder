@@ -414,6 +414,9 @@ export function fontStackEntry(name: string): string {
   return BARE_SYSTEM_NAMES.get(key) ?? `'${n.replace(/['"]/g, '')}'`;
 }
 
+/** A web font family (the project's own or a theme's) as an entry of a stack: always quoted, whatever it is called, so one named like a keyword ("Serif") is still the font. */
+export const webFamilyEntry = (family: string) => `'${unquote(family).replace(/['"]/g, '')}'`;
+
 /** The family of a stack's entry, as compared: case folded, a run of spaces as one; a generic keyword keeps its bare word. */
 export const stackEntryKey = (entry: string) =>
   isGenericEntry(entry) ? `generic:${searchText(entry.trim())}` : searchText(unquote(entry));
@@ -427,7 +430,7 @@ export const joinFontStack = (entries: readonly string[]) => entries.join(', ');
  * the author's. Each fallback the author added (one not in the preset) goes straight after the new font, in the order
  * they had, ahead of the new font's own; without a preset, or with nothing added, the new font's own stack is taken.
  */
-export function carryFallbacks(current: string, chosen: string, preset: string | undefined): string {
+export function carryFallbacks(current: string, chosen: string, preset: string | undefined, max = Infinity): string {
   if (!preset) return chosen;
   const own = new Set(fontStackEntries(preset).map(stackEntryKey));
   const next = fontStackEntries(chosen);
@@ -442,7 +445,17 @@ export function carryFallbacks(current: string, chosen: string, preset: string |
       return true;
     });
   if (!added.length) return chosen;
-  return joinFontStack([next[0], ...added, ...next.slice(1).filter((e) => !taken.has(stackEntryKey(e)))]);
+  // Past the longest stack a style takes, the new font's own named fallbacks give way first, then its generic ones;
+  // when the author's alone are too long, the new font's own stack is taken as it is.
+  const itsOwn = next.slice(1).filter((e) => !taken.has(stackEntryKey(e)));
+  const fits = (tail: string[]) => joinFontStack([next[0], ...added, ...tail]).length <= max;
+  let tail = itsOwn;
+  while (!fits(tail) && tail.some((e) => !isGenericEntry(e))) {
+    const at = tail.findIndex((e) => !isGenericEntry(e));
+    tail = tail.filter((_, i) => i !== at);
+  }
+  while (!fits(tail) && tail.length) tail = tail.slice(0, -1);
+  return fits(tail) ? joinFontStack([next[0], ...added, ...tail]) : chosen;
 }
 
 /** Does the stack lead with this family? */
@@ -473,6 +486,9 @@ export function dropFontFamily(
     slot.set(withoutFamily(slot.get(), family) || FALLBACK_STACK);
   }
 }
+
+/** The longest font stack a font style takes (token.set refuses a longer one). */
+export const MAX_FONT_STACK = 200;
 
 /** The ways a web font can load, in the order Site styles offers them: the default first. */
 export const FONT_DISPLAYS: readonly FontDisplay[] = ['swap', 'optional', 'fallback', 'block', 'auto'];
@@ -508,8 +524,11 @@ export const FONT_DISPLAY_CHOICES: Readonly<Record<FontDisplay, { label: string;
   }
 };
 
-/** A family as `fontDisplay` keys it: its CSS name without quotes, a run of spaces as one, case folded. */
-export const fontDisplayKey = (family: string) => searchText(unquote(family)).trim();
+/**
+ * A family as `fontDisplay` keys it: its CSS name without quotes, case folded. Its spaces are kept as they are, since
+ * a quoted family name is matched space for space ("Brand  Sans" is another family than "Brand Sans").
+ */
+export const fontDisplayKey = (family: string) => unquote(family).toLowerCase();
 
 /**
  * How a family's text shows while its file loads, as the site says (`fontDisplay` in tokens.json), else `swap`. A
@@ -521,6 +540,22 @@ export function fontDisplayFor(tokens: Pick<TokensDoc, 'fontDisplay'>, family: s
   const key = fontDisplayKey(family);
   const v = Object.hasOwn(map, key) ? (map as Record<string, unknown>)[key] : undefined;
   return isFontDisplay(v) ? v : DEFAULT_FONT_DISPLAY;
+}
+
+/**
+ * A family renamed once no file provides its old name keeps how it loads (#4528): the choice moves to the new name,
+ * unless the new name has one of its own, or a theme font still goes by the old one (its choice stays with it).
+ */
+export function carryFontDisplay(state: ProjectState, from: string, to: string, themeFamilies: readonly string[] = []) {
+  const map: unknown = state.tokens.fontDisplay;
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return;
+  const was = fontDisplayKey(from);
+  const now = fontDisplayKey(to);
+  const display = (map as Record<string, unknown>)[was];
+  if (was === now || !Object.hasOwn(map, was) || !isFontDisplay(display) || Object.hasOwn(map, now)) return;
+  const next = { ...(map as Record<string, FontDisplay>), [now]: display };
+  if (!themeFamilies.some((f) => fontDisplayKey(f) === was)) delete next[was];
+  state.tokens.fontDisplay = next;
 }
 
 /** The public URL of a file under static/. */

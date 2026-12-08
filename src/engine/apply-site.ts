@@ -53,7 +53,7 @@ import { VERIFICATION_SERVICES, readVerification, verificationService } from '@s
 import { collectionIndexRoutes } from '@shared/archives';
 import { getTheme } from '@catalogue/index';
 import { installedFonts, resolveFontStack } from '@catalogue/fonts';
-import { DEFAULT_FONT_DISPLAY, FONT_DISPLAYS, fontDisplayKey, isFontDisplay, projectFontFamilies } from '@shared/fonts';
+import { DEFAULT_FONT_DISPLAY, FONT_DISPLAYS, MAX_FONT_STACK, fontDisplayKey, isFontDisplay, projectFontFamilies } from '@shared/fonts';
 import { isDraftPage } from './published-state';
 import { effectiveTokens } from './effective-tokens';
 import { fail, EngineError } from './tree';
@@ -347,7 +347,7 @@ function tokenSetLiteral(state: ProjectState, tdef: TokenDef, v: unknown, carrie
     state.tokens.overrides[id] = merged as unknown as TokenValue;
   } else if (tdef.group === 'font') {
     const s = String(v);
-    if (!/^[\p{L}\p{N}_\s'",.-]+$/u.test(s) || s.length > 200 || !isSafeCssValue(s))
+    if (!/^[\p{L}\p{N}_\s'",.-]+$/u.test(s) || s.length > MAX_FONT_STACK || !isSafeCssValue(s))
       fail('Font stacks may contain names, quotes, commas and hyphens only.');
     const font = resolveFontStack(state, s, carried);
     if ('error' in font) fail(font.error);

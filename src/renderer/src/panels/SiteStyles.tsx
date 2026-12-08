@@ -11,7 +11,7 @@ import {
   type ReactNode
 } from 'react';
 import { Check, CircleAlert, Globe, Link2, RotateCcw, TriangleAlert } from 'lucide-react';
-import type { ProjectState, TextStyleValue, TokenDef } from '@shared/types';
+import type { FontDisplay, ProjectState, TextStyleValue, TokenDef } from '@shared/types';
 import type { PackRefusal } from '@shared/api';
 import { followToken, followedText, inheritsFont, textMetrics, tokenVar } from '@shared/styles';
 import { buttonOnlyIds, buttonStyleIds, hasButtonStyles, tokenFollowers } from '@shared/button-styles';
@@ -29,7 +29,17 @@ import { variationSwatches } from '../lib/site-look';
 import { recordedVariation } from '@shared/style-variation';
 import { REDESIGN_EVENT } from '../lib/redesign';
 import { installedFonts } from '@catalogue/fonts';
-import { carryFallbacks, fontStackEntries, stackEntryKey } from '@shared/fonts';
+import {
+  DEFAULT_FONT_DISPLAY,
+  FONT_DISPLAY_CHOICES,
+  MAX_FONT_STACK,
+  carryFallbacks,
+  fontDisplayKey,
+  fontStackEntries,
+  isFontDisplay,
+  projectFontFamilies,
+  stackEntryKey
+} from '@shared/fonts';
 import {
   activePairing,
   activeTypeScale,
@@ -69,7 +79,7 @@ import { measuringScheme } from '@shared/measuring-frame';
 import { useDeviceDark } from '../lib/appearance';
 import { usePanelHidden, useShownValue } from '../lib/hideable';
 import { CustomTokens } from './CustomTokens';
-import { FontSelect, familyName, fontChoiceStacks } from './FontSelect';
+import { FontSelect, familyName, fontPreset } from './FontSelect';
 import { FontFallbacks } from './FontFallbacks';
 import { FontLoading } from './FontLoading';
 import { SiteMotionControls, describe as describeMotion, resetSiteMotion } from './SiteMotion';
@@ -1574,7 +1584,15 @@ export function SiteStyles() {
   const changedIds = tokens.map((t) => t.id).filter(changed);
   // The site's own motion style, which Review lists beside them and Reset all removes (token.resetAll, #3510).
   const ownMotion = siteMotion(st.tokens);
-  const changesCount = changedIds.length + (ownMotion ? 1 : 0);
+  // How web fonts load (#4528): Review lists the families that load their own way, and Reset all puts them back to swap.
+  const loadingChoices = Object.entries(
+    st.tokens.fontDisplay && typeof st.tokens.fontDisplay === 'object' && !Array.isArray(st.tokens.fontDisplay) ? st.tokens.fontDisplay : {}
+  ).filter((e): e is [string, FontDisplay] => isFontDisplay(e[1]) && e[1] !== DEFAULT_FONT_DISPLAY);
+  const loadingName = (key: string) =>
+    projectFontFamilies(st).find((f) => fontDisplayKey(f.family) === key)?.family ??
+    installedFonts(st).find((f) => fontDisplayKey(f.family) === key)?.name ??
+    key;
+  const changesCount = changedIds.length + (ownMotion ? 1 : 0) + (loadingChoices.length ? 1 : 0);
   const themeMotionWords = ((m) => (m ? describeMotion(m) : 'none'))(themeMotion(st.site.themeId));
   // A dark palette that was made (shown, or kept while the site has one palette) is made again by Reset all. Colours
   // only brought by imported components, for a palette never turned on, are not one.
@@ -2024,19 +2042,6 @@ export function SiteStyles() {
     );
   };
 
-  /**
-   * The stack the font a stack leads with came with: the theme's value for the style, or the stack it is offered with,
-   * by its first family. Its fallbacks are the font's own, so only the ones beyond them are the author's (#4528).
-   */
-  const presetOf = (stack: string, themeValue: string) => {
-    const lead = fontStackEntries(stack)[0];
-    if (!lead) return undefined;
-    const key = stackEntryKey(lead);
-    return [themeValue, ...fontChoiceStacks(st)].find((p) => {
-      const first = fontStackEntries(p)[0];
-      return !!first && stackEntryKey(first) === key;
-    });
-  };
   const fontRow = (t: TokenDef) => {
     const stack = fontStack(t.id);
     const ref = refOf(t.value);
@@ -2068,7 +2073,9 @@ export function SiteStyles() {
             follows={ref ? (byId(ref)?.label ?? 'a style that is no longer available') : null}
             importable={t.label}
             fallbackChoice={!!ref}
-            onChoose={(next) => set(t.id, carryFallbacks(stack, next, presetOf(stack, resolvedText(baseTokens, t.id))))}
+            onChoose={(next) =>
+              set(t.id, carryFallbacks(stack, next, fontPreset(st, stack, resolvedText(baseTokens, t.id)), MAX_FONT_STACK))
+            }
           />
           {!ref && <FontFallbacks state={st} stack={stack} label={t.label} onChange={(next) => set(t.id, next)} />}
         </div>
@@ -2956,6 +2963,22 @@ export function SiteStyles() {
                           <span className="ss-review-was">{` instead of the theme’s ${themeMotionWords}`}</span>
                         </span>
                         <ResetDot label="Motion" theme={`motion, ${themeMotionWords}`} onReset={resetSiteMotion} />
+                      </li>
+                    )}
+                    {reviewing && loadingChoices.length > 0 && (
+                      <li key="font-loading">
+                        <button
+                          type="button"
+                          className="link-btn ss-review-name"
+                          onClick={() => openSection('tok-basics', { focus: '.font-loading > summary' })}
+                        >
+                          Font loading
+                          <span className="sr-only">, go to it</span>
+                        </button>
+                        <span className="ss-review-vals">
+                          {loadingChoices.map(([k, v]) => `${loadingName(k)} (${FONT_DISPLAY_CHOICES[v].label.toLowerCase()})`).join(', ')}
+                          <span className="ss-review-was"> instead of showing text at once</span>
+                        </span>
                       </li>
                     )}
                     {reviewing && (

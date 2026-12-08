@@ -17,6 +17,7 @@ import {
   joinFontStack,
   stackEntryKey,
   stackEntryName,
+  webFamilyEntry,
   importedFontStack,
   projectFontFamilies,
   renameFontFamily,
@@ -817,6 +818,7 @@ describe('a font stack as an ordered list of families (#4528)', () => {
       'serif'
     ]);
     expect(fontStackEntries("'Odd, Name', serif")).toEqual(["'Odd, Name'", 'serif']);
+    expect(fontStackEntries('"Odd, Name", "It\'s", serif')).toEqual(['"Odd, Name"', '"It\'s"', 'serif']);
     expect(fontStackEntries(' , ')).toEqual([]);
     expect(joinFontStack(fontStackEntries("'Lora',Georgia,  serif"))).toBe("'Lora', Georgia, serif");
   });
@@ -829,12 +831,17 @@ describe('a font stack as an ordered list of families (#4528)', () => {
     expect(fontStackEntry('Segoe   UI')).toBe("'Segoe UI'");
     expect(fontStackEntry("'Noto Sans JP'")).toBe("'Noto Sans JP'");
     expect(fontStackEntry('Arial')).toBe("'Arial'");
+    expect(fontStackEntry('monospace')).toBe('monospace');
+    // A web font is always the font, even when it is named like a keyword.
+    expect(webFamilyEntry('Serif')).toBe("'Serif'");
+    expect(webFamilyEntry('inherit')).toBe("'inherit'");
   });
 
   it('tells a generic keyword from a font of the same name, and compares names as CSS does', () => {
     expect(isGenericEntry('serif')).toBe(true);
     expect(isGenericEntry("'serif'")).toBe(false);
     expect(isGenericEntry('Arial')).toBe(false);
+    expect(isGenericEntry('Serif')).toBe(true);
     expect(stackEntryName('"Segoe   UI"')).toBe('Segoe UI');
     expect(stackEntryKey("'Segoe UI'")).toBe(stackEntryKey('segoe  ui'));
     expect(stackEntryKey('serif')).not.toBe(stackEntryKey("'serif'"));
@@ -856,6 +863,16 @@ describe('a font stack as an ordered list of families (#4528)', () => {
     );
     // A stack no font came with is taken as it is chosen.
     expect(carryFallbacks(custom, lora, undefined)).toBe(lora);
+    // Every added fallback is carried, in its order.
+    expect(carryFallbacks("'Inter Variable', 'A', 'B', 'C', sans-serif", lora, inter)).toBe(
+      "'Lora Variable', 'A', 'B', 'C', 'Lora', Georgia, 'Times New Roman', serif"
+    );
+    // Past the limit, the new font's named fallbacks give way first, then its generic one; when the author's alone are
+    // too long the new font's own stack is taken.
+    const long = (c: string) => `'${c.repeat(60)}'`;
+    const fitted = carryFallbacks(`'Inter Variable', ${long('N')}, ${long('M')}, sans-serif`, lora, inter, 160);
+    expect(fitted).toBe(`'Lora Variable', ${long('N')}, ${long('M')}, serif`);
+    expect(carryFallbacks(`'Inter Variable', ${long('N')}, ${long('M')}, ${long('O')}`, lora, inter, 160)).toBe(lora);
   });
 });
 

@@ -3,7 +3,8 @@ import type { AssetRecord, ProjectState, AltReview } from '@shared/types';
 import type { Op } from '@shared/ops';
 import { defaultAssetName } from '@shared/asset-name';
 import { altUnchecked, libraryAlt } from '@shared/asset-alt';
-import { projectFontFamilies, renameFontFamily, isValidFontAsset } from '@shared/fonts';
+import { carryFontDisplay, projectFontFamilies, renameFontFamily, isValidFontAsset } from '@shared/fonts';
+import { installedFonts } from '@catalogue/fonts';
 import { isDocumentMime, documentFormat } from '@shared/document-files';
 import { isVideoMime, videoFormat } from '@shared/video-files';
 import { videoAssetId } from '@shared/video';
@@ -98,8 +99,15 @@ export function assetUpdate(state: ProjectState, op: Op<'asset.update'>): OpResu
     const category = op.font.category ?? a.font?.category;
     a.font = { family: op.font.family, weight: op.font.weight, style: op.font.style, ...(category ? { category } : {}) };
     // Once no file provides the old family name, styles that named it follow the rename.
-    if (from && from !== op.font.family && !projectFontFamilies(state).some((f) => f.family.toLowerCase() === from.toLowerCase()))
+    if (from && from !== op.font.family && !projectFontFamilies(state).some((f) => f.family.toLowerCase() === from.toLowerCase())) {
       renameFontFamily(state, from, op.font.family);
+      carryFontDisplay(
+        state,
+        from,
+        op.font.family,
+        installedFonts(state).map((f) => f.family)
+      );
+    }
   }
   return {};
 }

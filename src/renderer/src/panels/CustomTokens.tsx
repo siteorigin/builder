@@ -13,8 +13,9 @@ import { colorFieldProblem } from '@shared/color';
 import { normalizeColorText } from '@shared/color-names';
 import { DisclosureMark, DraftInput, Facts, Field } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
-import { FontSelect, familyName } from './FontSelect';
+import { FontSelect, familyName, fontPreset } from './FontSelect';
 import { FontFallbacks } from './FontFallbacks';
+import { MAX_FONT_STACK, carryFallbacks } from '@shared/fonts';
 import { usePreviewStack } from '../lib/editor-fonts';
 import { perfTimed } from '../lib/perf';
 
@@ -514,7 +515,14 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
     const spec = GROUPS.find((g) => g.group === t.group);
     const own =
       t.group === 'font' ? (
-        <FontSelect id={`${uid}-value`} state={state} stack={literal} importable={t.label} onChoose={(next) => set(next)} />
+        <FontSelect
+          id={`${uid}-value`}
+          state={state}
+          stack={literal}
+          importable={t.label}
+          fallbackChoice={false}
+          onChoose={(next) => set(carryFallbacks(literal, next, fontPreset(state, literal), MAX_FONT_STACK))}
+        />
       ) : t.group === 'color' ? (
         <span className="ss-custom-value">
           <ColorPick

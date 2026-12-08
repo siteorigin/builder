@@ -31,7 +31,8 @@ const ENTRY = [
   '  const [stack, setStack] = useState(window.__stack);',
   '  window.setStack = setStack;',
   "  return h('div', null,",
-  "    h(FontFallbacks, { state, stack, label: 'Body', onChange: (next) => { window.chosen.push(next); setStack(next); } }),",
+  // A refused save (window.refuse) answers without changing the stack, as Site styles does when token.set fails.
+  "    h(FontFallbacks, { state, stack, label: 'Body', onChange: (next) => { window.chosen.push(next); if (window.refuse) return Promise.resolve(null); setStack(next); return Promise.resolve({}); } }),",
   '    h(FontLoading, { state, onChoose: (family, name, display) => window.loading.push([family, name, display]) }));',
   '}',
   "createRoot(document.getElementById('root')).render(h(Host));"
@@ -90,6 +91,7 @@ describe.skipIf(!browserInstalled)("a font style's fallbacks and the site's font
   let errors: string[];
   const state = createStarterState('business', 'Fonts', false);
   state.assets.assets.brand = face('brand', 'Brand Sans');
+  state.assets.assets.kw = face('kw', 'Serif');
   state.tokens.fontDisplay = { 'brand sans': 'optional' };
   const project = JSON.stringify(state).replace(/</g, '\\u003c');
   const theme = JSON.stringify(findTheme(state.site.themeId)).replace(/</g, '\\u003c');
@@ -128,18 +130,8 @@ describe.skipIf(!browserInstalled)("a font style's fallbacks and the site's font
     await open("'Brand Sans', 'Noto Sans JP', Georgia, serif");
     expect(await page.locator('.font-fallbacks > summary .font-fallbacks-summary').textContent()).toBe('Noto Sans JP, Georgia, Any serif');
     expect(await names()).toEqual(['Noto Sans JP', 'Georgia', 'Any serif']);
-    expect(
-      await page
-        .locator('.font-fallback-name')
-        .nth(0)
-        .evaluate((e) => (e as HTMLElement).style.fontFamily)
-    ).toContain('Noto Sans JP');
-    expect(
-      await page
-        .locator('.font-fallback-name')
-        .nth(2)
-        .evaluate((e) => (e as HTMLElement).style.fontFamily)
-    ).toBe('serif');
+    expect(await page.locator('.font-fallback-name').nth(0).getAttribute('style')).toContain('Noto Sans JP');
+    expect(await page.locator('.font-fallback-name').nth(2).getAttribute('style')).toBe('font-family: serif;');
     await page.getByRole('button', { name: 'Move Noto Sans JP down' }).click();
     expect(await chosen()).toEqual(["'Brand Sans', Georgia, 'Noto Sans JP', serif"]);
     expect(await names()).toEqual(['Georgia', 'Noto Sans JP', 'Any serif']);
@@ -166,6 +158,26 @@ describe.skipIf(!browserInstalled)("a font style's fallbacks and the site's font
     await open("'Brand Sans', 'Noto Sans JP', Georgia, serif");
     await page.getByRole('button', { name: 'Any serif, 3 of 3' }).dragTo(page.locator('.font-fallback').nth(0));
     expect(await chosen()).toEqual(["'Brand Sans', serif, 'Noto Sans JP', Georgia"]);
+    // Downward: dropped on a row, it goes before it.
+    await page.getByRole('button', { name: 'Any serif, 1 of 3' }).dragTo(page.locator('.font-fallback').nth(2));
+    expect((await chosen()).at(-1)).toBe("'Brand Sans', 'Noto Sans JP', serif, Georgia");
+  });
+
+  it('shows the stack as saved again when a save is refused', async () => {
+    await open("'Brand Sans', 'Noto Sans JP', Georgia, serif");
+    await page.evaluate('window.refuse = true');
+    await page.getByRole('button', { name: 'Move Noto Sans JP down' }).click();
+    expect(await chosen()).toEqual(["'Brand Sans', Georgia, 'Noto Sans JP', serif"]);
+    await expect.poll(names).toEqual(['Noto Sans JP', 'Georgia', 'Any serif']);
+  });
+
+  it("takes a theme font's plain name out with it, and adds a font named like a keyword as the font", async () => {
+    const lora = findTheme(state.site.themeId)!.fonts.find((f) => f.name === 'Lora')!;
+    await open(`'Brand Sans', '${lora.family}', 'Lora', serif`);
+    await page.getByRole('button', { name: `Remove ${lora.family}` }).click();
+    expect(await chosen()).toEqual(["'Brand Sans', serif"]);
+    await page.getByLabel('Add a fallback to Body').selectOption({ label: 'Serif' });
+    expect((await chosen()).at(-1)).toBe("'Brand Sans', serif, 'Serif'");
   });
 
   it('removes fallbacks down to the font alone, then adds generic, system and project families', async () => {
@@ -209,9 +221,9 @@ describe.skipIf(!browserInstalled)("a font style's fallbacks and the site's font
     await page.locator('.font-loading > summary').click();
     const rows = page.locator('.font-loading-row');
     const themeFonts = findTheme(state.site.themeId)!.fonts;
-    expect(await rows.count()).toBe(themeFonts.length + 1);
+    expect(await rows.count()).toBe(themeFonts.length + 2);
     expect(await page.locator('.font-loading > summary .font-fallbacks-summary').textContent()).toBe(
-      `1 of ${themeFonts.length + 1} fonts load their own way`
+      `1 of ${themeFonts.length + 2} fonts load their own way`
     );
     const brand = page.getByLabel('Brand Sans', { exact: true });
     expect(await brand.inputValue()).toBe('optional');
