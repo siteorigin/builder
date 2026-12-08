@@ -280,7 +280,7 @@ export function styleReached(input: StyleSourceInput): StyleValue[] {
 /**
  * Whether a row that refines another control has something to refine yet: an origin needs a scale, rotation or
  * transform stack (a perspective origin, a children perspective), a
- * duration or easing a transition preset other than none, at some size the edit reaches (`valuesOf` gives a
+ * duration or easing a transition preset other than none (a list times itself), at some size the edit reaches (`valuesOf` gives a
  * property's value at each). A row with a value there, or whose control is not on offer here, always shows.
  * Undefined for every other property.
  */
@@ -294,7 +294,8 @@ export function refinementShown(
   if (prop === 'transformOrigin') return any(prop) || moves.some(any) || !moves.some(offered);
   if (prop === 'perspectiveOrigin') return any(prop) || any('perspective') || !offered('perspective');
   if (prop === 'transitionDuration' || prop === 'transitionEasing')
-    return any(prop) || valuesOf('transition').some((v) => v !== 'none') || !offered('transition');
+    // A list times each of its own transitions: only a preset is timed by these.
+    return any(prop) || valuesOf('transition').some((v) => typeof v === 'string' && v !== 'none') || !offered('transition');
   return undefined;
 }
 

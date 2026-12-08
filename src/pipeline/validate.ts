@@ -1,6 +1,7 @@
 import type { ExportNote } from '@shared/api';
 import { filterColors } from '@shared/filters';
 import { textShadowColors } from '@shared/text-shadows';
+import { isTransitionValue } from '@shared/transitions';
 import { healthRulesOf, withoutTurnedOff } from '@shared/health-rules';
 import { ASSET_ALT_UNCHECKED, altUnchecked } from '@shared/asset-alt';
 import { isLinkedFileKind } from '@shared/document-files';
@@ -3053,6 +3054,20 @@ function styleChecker({ state, tokenIds, groupOf }: StyleContext, out: Diagnosti
         // style: a link or anything else writes nothing.
         if ((prop === 'clipPath' || prop === 'transform' || prop === 'transitionEasing') && !isStylePropRef(v)) {
           const invalid = validateStyleValue(prop, v as StyleValue);
+          if (invalid)
+            out.push({
+              severity: 'error',
+              code: 'STYLE_VALUE_INVALID',
+              message: `${label}: ${invalid} Nothing is written for it until it is fixed.`,
+              owner,
+              nodeId,
+              site: `${nodeId ?? ''}|${layer}|${scopeId}|${prop}`
+            });
+          continue;
+        }
+        // A transition list is checked whole, as the stylesheet reads it; a preset is plain text, checked as any other.
+        if (prop === 'transition' && isTransitionValue(v)) {
+          const invalid = validateStyleValue(prop, v);
           if (invalid)
             out.push({
               severity: 'error',

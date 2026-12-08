@@ -1304,7 +1304,8 @@ describe('transforms and transitions', () => {
     const components = css(s, 'components');
     const node = `.${GRID_CLASS}__grid`;
     expect(ruleOf(section(components, null), `:where(${node})`)).toBe(
-      `:where(${node}) {\n\ttransition-duration: 200ms;\n\t--_so-translate-x: 0px;\n\t--_so-translate-y: 0px;\n`
+      // A transition follows the other named properties in a rule (styleDeclOrder), so a list wins Duration's longhand.
+      `:where(${node}) {\n\t--_so-translate-x: 0px;\n\t--_so-translate-y: 0px;\n\ttransition-duration: 200ms;\n`
     );
     // Both axes write the same translate once, and nothing else is merged.
     const own = ruleOf(section(components, null), node);
@@ -1321,11 +1322,11 @@ describe('transforms and transitions', () => {
         .slice(1)
         .map((d) => d.trim())
         .filter(Boolean);
-    expect(decls(ruleOf(phone, `.${cls}.${cls}`))).toEqual(['transition-property: box-shadow;', '--_so-translate-y: -4px;', `${SHIFT};`]);
+    expect(decls(ruleOf(phone, `.${cls}.${cls}`))).toEqual(['--_so-translate-y: -4px;', `${SHIFT};`, 'transition-property: box-shadow;']);
     expect(decls(ruleOf(phone, `:where(.${cls}.${cls})`))).toEqual([
-      'transition-duration: 200ms;',
       '--_so-translate-x: 0px;',
-      '--_so-translate-y: 0px;'
+      '--_so-translate-y: 0px;',
+      'transition-duration: 200ms;'
     ]);
     expect(section(css(s, 'site'), null)).not.toContain(cls);
   });

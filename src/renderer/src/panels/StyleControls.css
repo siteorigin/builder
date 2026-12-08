@@ -1430,6 +1430,129 @@
     flex: none;
     font-size: 11px;
   }
+  /* A transition list (#4601): the whole row under its label, as background layers take it, so a duration's slider
+     has room beside its time; each layer its grip, name and actions, then its property, timing and easing. */
+  .style-row:has(> .style-control > .style-transition) > :is(.style-control, .style-source) {
+    grid-column: 1 / -1;
+  }
+  .style-row:has(> .style-control > .style-transition) {
+    margin-bottom: 6px;
+  }
+  .style-transition {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+  }
+  .style-transition > ol {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .style-transition-layer {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .style-transition-layer.is-dragging {
+    opacity: 0.5;
+  }
+  /* Where a dragged layer lands: a line above the layer it goes before, or under the last. */
+  .style-transition-layer.drop-before::before,
+  .style-transition-layer.drop-after::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    left: 0;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--accent);
+    pointer-events: none;
+  }
+  .style-transition-layer.drop-before::before {
+    top: -6px;
+  }
+  .style-transition-layer.drop-after::after {
+    bottom: -6px;
+  }
+  .style-transition-head {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    font-size: 12px;
+  }
+  .style-transition-grip {
+    flex: none;
+    color: var(--text-3);
+    cursor: grab;
+  }
+  .style-transition-grip:active {
+    cursor: grabbing;
+  }
+  .style-transition-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .style-transition-layer.is-hidden .style-transition-name {
+    color: var(--text-3);
+  }
+  .style-transition-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .style-transition-field {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .style-transition-field > .style-piece-name {
+    flex: 0 0 56px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .style-transition-field > :is(.input, .select, button) {
+    flex: 1;
+    min-width: 0;
+  }
+  .style-transition-range {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    accent-color: var(--accent);
+  }
+  .style-transition-duration > .input {
+    flex: 0 0 72px;
+  }
+  /* A layer's easing is the Easing style's own row, beside the field's name. */
+  .style-transition-easing > .style-easing {
+    flex: 1;
+    min-width: 0;
+  }
+  .style-transition > .style-custom-hint,
+  .style-transition .style-custom-error {
+    flex: none;
+  }
+  .style-transition-add {
+    align-self: flex-start;
+  }
+  @media (forced-colors: active) {
+    .style-transition-layer.drop-before::before,
+    .style-transition-layer.drop-after::after {
+      background: Highlight;
+    }
+  }
   /* A clip shape (#4523): the row names it beside a drawing of it, and opens to presets and a sample to drag. */
   .style-clip {
     display: flex;

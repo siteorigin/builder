@@ -33,9 +33,10 @@ export const LOCAL_OVERHEAD_TOKENS = { constrained: 4608, focused: 11_264, compa
  * properties and their guidance (#4526), and to 4202 with background layers in place of one picture and background clip
  * among the style properties (#4602, 5 measured over the 4120 before it), and to 4370 (4362 measured) with the
  * transform stack, its origins, perspective and back face (#4925), and to 4551 (4543 measured) with text decoration,
- * text shadow, wrapping and truncation (#4525).
+ * text shadow, wrapping and truncation (#4525), and to 4691 (4683 measured) with the transition list in place of the
+ * preset words (#5022).
  */
-export const SMALL_OVERHEAD_TOKENS = 4551;
+export const SMALL_OVERHEAD_TOKENS = 4691;
 /** The smallest reply worth asking for, as the assistant keeps it free (budget.ts MIN_OUTPUT_TOKENS). */
 const REPLY_TOKENS = 1024;
 
@@ -157,11 +158,12 @@ export function headroomWarning(input: HeadroomInput): HeadroomWarning | null {
  * 34_944 (34_823 measured) with background layers and background clip among the style properties (#4602), and to
  * 35_104 (35_096 measured) with the transform stack, its origins, perspective and back face (#4925), and to 35_328
  * (35_309 measured) with text decoration, text shadow, wrapping and truncation (#4525), and to 35_392 (35_380 measured)
- * with the footer's newsletter sign-up: its slot, and where a sign-up for every page goes (#4131).
+ * with the footer's newsletter sign-up: its slot, and where a sign-up for every page goes (#4131), and to 35_520 (35_471
+ * measured) with the transition list in place of the preset words (#5022).
  */
-export const FULL_OVERHEAD_TOKENS = 35_392;
-/** The same for a whole-site request, which carries the general tools (see FOCUSED_WINDOW_TOKENS), measured the same way. It grew from 84_992 to 86_016 (85_994 measured) with background layers and clip (#4602), and to 86_736 (86_726 measured) with the transform stack, its origins, perspective and back face (#4925), and to 86_864 (86_848 measured) with property rules and conditional defaults in the code properties help (#4531), and to 87_360 (87_336 measured) with text decoration, text shadow, wrapping and truncation (#4974), and to 87_488 (87_480 measured) with the footer's newsletter sign-up (#4131). */
-export const SITE_OVERHEAD_TOKENS = 87_488;
+export const FULL_OVERHEAD_TOKENS = 35_520;
+/** The same for a whole-site request, which carries the general tools (see FOCUSED_WINDOW_TOKENS), measured the same way. It grew from 84_992 to 86_016 (85_994 measured) with background layers and clip (#4602), and to 86_736 (86_726 measured) with the transform stack, its origins, perspective and back face (#4925), and to 86_864 (86_848 measured) with property rules and conditional defaults in the code properties help (#4531), and to 87_360 (87_336 measured) with text decoration, text shadow, wrapping and truncation (#4974), and to 87_488 (87_480 measured) with the footer's newsletter sign-up (#4131), and to 87_808 (87_755 measured) with the transition list in place of the preset words (#5022). */
+export const SITE_OVERHEAD_TOKENS = 87_808;
 
 /** About what a request takes before its messages, by the tools it gets: as messageRoom charges them, the full set too. */
 export function requestOverhead(

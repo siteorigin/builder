@@ -90,7 +90,11 @@ describe('hover presets in the document', () => {
     let s = withTargets();
     s = apply(s, [preset(s, 'n_card', 'lift-card', true)]);
     expect(node(s, 'n_card').styles).toEqual({
-      base: { background: '#ffffff', radius: '12px', transition: 'common', transitionDuration: 200, transitionEasing: 'smooth' },
+      base: {
+        background: '#ffffff',
+        radius: '12px',
+        transition: { transitions: [{ property: 'common', duration: '200ms', easing: 'smooth' }] }
+      },
       'base:hover': { translateY: '-4px', shadow: { token: 'shadow.md' } },
       'base:focus': { translateY: '-4px', shadow: { token: 'shadow.md' } }
     });
@@ -191,7 +195,7 @@ describe('hover presets in the document', () => {
     let s = withTargets();
     s = apply(s, [preset(s, 'n_pic', 'zoom-image', true)]);
     expect(node(s, 'n_pic').styles).toEqual({
-      base: { transition: 'transform', transitionDuration: 300, transitionEasing: 'smooth' },
+      base: { transition: { transitions: [{ property: 'movement', duration: '300ms', easing: 'smooth' }] } },
       'base:hover': { scale: 1.04 }
     });
     expect(hoverPresetMatch(node(s, 'n_pic').styles, 'zoom-image')).toBe('all');
@@ -328,7 +332,7 @@ describe('hover presets in the document', () => {
     let s = withTargets();
     s = apply(s, [preset(s, 'n_link', 'underline-link', true)]);
     expect(node(s, 'n_link').styles).toEqual({
-      base: { underlineReveal: 'hidden', transition: 'colors', transitionDuration: 200, transitionEasing: 'smooth' },
+      base: { underlineReveal: 'hidden', transition: { transitions: [{ property: 'colors', duration: '200ms', easing: 'smooth' }] } },
       'base:hover': { underlineReveal: 'shown' },
       'base:focus': { underlineReveal: 'shown' }
     });

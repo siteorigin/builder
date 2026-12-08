@@ -3,6 +3,7 @@ import { FontSettingsField, textFontStack, textStyleMetrics } from './FontSettin
 import { describeFilter } from '@shared/filters';
 import { describeOrigin, describeTransform } from '@shared/transforms';
 import { describeTextShadow } from '@shared/text-shadows';
+import { describeTransition, isTransitionValue } from '@shared/transitions';
 import { describeClipPath } from '@shared/clip-path';
 import { describeEasing } from '@shared/easing';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
@@ -88,6 +89,7 @@ import { StyleParts } from './StyleParts';
 import { FilterControl, TextShadowControl } from './FilterControl';
 import { TransformControl } from './TransformControl';
 import { OriginControl } from './OriginControl';
+import { TransitionControl } from './TransitionControl';
 import { GridAreaControl, GridAreasControl, describeGridAreas } from './GridAreasControl';
 import { GridTracksControl } from './GridTracksControl';
 import { framedKey, framedRatio, getState, queryKey, selectedRatio, setState, setViewport, useOverlay, useStore } from '../store';
@@ -283,6 +285,7 @@ export function describeStyleValue(
   if (def.kind === 'transform') return raw === undefined ? '' : describeTransform(raw);
   if (def.kind === 'origin') return raw === undefined ? '' : describeOrigin(raw);
   if (def.kind === 'textShadow') return raw === undefined ? '' : describeTextShadow(raw);
+  if (def.kind === 'transition' && isTransitionValue(raw)) return describeTransition(raw);
   if (def.kind === 'clipPath') return raw === undefined ? '' : describeClipPath(raw);
   if (def.kind === 'easing') return raw === undefined ? '' : describeEasing(raw);
   if (def.kind === 'areas') return raw === undefined ? '' : describeGridAreas(raw);
@@ -1407,6 +1410,28 @@ export function StyleControls({
               describedBy={lines.length ? sourceId : undefined}
               onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
             />
+          ) : p.kind === 'transition' ? (
+            // A preset reads as the one layer it is, timed by the Duration and Easing in effect here.
+            (() => {
+              const duration = own.transitionDuration ?? shownUnder('transitionDuration');
+              const easing = own.transitionEasing ?? shownUnder('transitionEasing');
+              return (
+                <TransitionControl
+                  key={`${scope}:${state ?? ''}`}
+                  label={label}
+                  value={value}
+                  under={under}
+                  underText={underText}
+                  clears={scope === 'base' && !state && under === undefined}
+                  presetTiming={{
+                    durationMs: typeof duration === 'number' ? duration : undefined,
+                    easing: typeof easing === 'string' ? easing : undefined
+                  }}
+                  describedBy={lines.length ? sourceId : undefined}
+                  onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
+                />
+              );
+            })()
           ) : p.kind === 'fontFeatures' || p.kind === 'fontVariations' ? (
             // What the element's font offers (#4527): its own font, else its text style's, else Body's.
             (() => {

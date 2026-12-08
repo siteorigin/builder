@@ -33,11 +33,14 @@ export interface PresetRule {
   value: StyleValue;
 }
 
-/** The epic's motion timing: short, eased out, never a bounce. */
-const TIMING = (ms: number): PresetRule[] => [
-  { property: 'transitionDuration', value: ms },
-  { property: 'transitionEasing', value: 'smooth' }
-];
+/**
+ * What eases, in the epic's motion timing: short, eased out, never a bounce. A list (#4601), so it times every
+ * property it names itself, with no delay, whatever a list at another size or a Duration elsewhere says.
+ */
+const EASES = (property: string, ms: number): PresetRule => ({
+  property: 'transition',
+  value: { transitions: [{ property, duration: `${ms}ms`, easing: 'smooth' }] }
+});
 
 /**
  * The rules each preset writes, at whichever size it is applied for. The resting rules say what eases; the state rules
@@ -46,18 +49,16 @@ const TIMING = (ms: number): PresetRule[] => [
  */
 const RECIPES: Record<HoverPreset, PresetRule[]> = {
   'lift-card': [
-    { property: 'transition', value: 'common' },
-    ...TIMING(200),
+    EASES('common', 200),
     ...(['hover', 'focus'] as const).flatMap((state): PresetRule[] => [
       { state, property: 'translateY', value: '-4px' },
       { state, property: 'shadow', value: { token: 'shadow.md' } }
     ])
   ],
-  'zoom-image': [{ property: 'transition', value: 'transform' }, ...TIMING(300), { state: 'hover', property: 'scale', value: 1.04 }],
+  'zoom-image': [EASES('movement', 300), { state: 'hover', property: 'scale', value: 1.04 }],
   'underline-link': [
     { property: 'underlineReveal', value: 'hidden' },
-    { property: 'transition', value: 'colors' },
-    ...TIMING(200),
+    EASES('colors', 200),
     ...(['hover', 'focus'] as const).map((state): PresetRule => ({ state, property: 'underlineReveal', value: 'shown' }))
   ]
 };

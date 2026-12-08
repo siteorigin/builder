@@ -15502,84 +15502,91 @@ describe('a theme component’s code changed on a project copy (#1078)', () => {
     let fork = '';
     const reads: Read[] = [];
     const last = () => reads.at(-1)!;
-    const env = await setup([
-      () => [
-        call('f1', 'apply_operations', {
-          expectedRevision: session.revision,
-          scope: site,
-          operations: [
-            {
-              type: 'component.fork',
-              definitionId: placed.theme,
-              placements: [{ owner: pageOwner(placed.home), nodeId: placed.homeTables[0] }]
-            }
-          ]
-        })
+    const env = await setup(
+      [
+        () => [
+          call('f1', 'apply_operations', {
+            expectedRevision: session.revision,
+            scope: site,
+            operations: [
+              {
+                type: 'component.fork',
+                definitionId: placed.theme,
+                placements: [{ owner: pageOwner(placed.home), nodeId: placed.homeTables[0] }]
+              }
+            ]
+          })
+        ],
+        (req) => {
+          fork = resultOf(req).results[0].definitionId;
+          return [call('r1', 'read_source', { definitionId: fork })];
+        },
+        // Code that marks its note for typing over, with properties that have no note: refused. The table's code already
+        // takes the editor's text marker, so the note's marker is all the patch adds.
+        (req) => {
+          reads.push(resultOf(req));
+          expect(last().source).toContain('\t\tso_text,\n');
+          return [
+            call(
+              'p1',
+              'apply_source_patch',
+              patch(fork, last(), {
+                source: withNote(last().source).replace(
+                  '<p class="so-table__note">',
+                  `<p class="so-table__note" data-so-text={so_text?.('note')}>`
+                )
+              })
+            )
+          ];
+        },
+        // The heading renamed in the properties alone: the code still takes “heading”.
+        () => {
+          const { heading, ...rest } = last().properties;
+          return [
+            call(
+              'p2',
+              'apply_source_patch',
+              patch(fork, last(), { properties: { ...rest, title: heading }, renames: [{ from: 'heading', to: 'title' }] })
+            )
+          ];
+        },
+        // Written against properties that have changed since: refused.
+        () => [
+          call('p3', 'apply_source_patch', {
+            ...patch(fork, last(), { properties: { ...last().properties, note: NOTE } }),
+            expectedPropertiesHash: 'stale'
+          })
+        ],
+        // The rename with the code that reads the new name, and marks it under that name: every placement keeps its
+        // heading as its title.
+        () => {
+          const { heading, ...rest } = last().properties;
+          const declared = "\t\theading = 'Workshop timetable',\n";
+          expect(last().source).toContain(declared);
+          expect(last().source).toContain("so_text?.('heading')");
+          const source = last()
+            .source.replace(declared, "\t\ttitle: heading = 'Workshop timetable',\n")
+            .replaceAll("so_text?.('heading')", "so_text?.('title')");
+          return [
+            call(
+              'p4',
+              'apply_source_patch',
+              patch(fork, last(), { source, properties: { ...rest, title: heading }, renames: [{ from: 'heading', to: 'title' }] })
+            )
+          ];
+        },
+        () => [call('r2', 'read_source', { definitionId: fork })],
+        (req) => {
+          reads.push(resultOf(req));
+          return finish('Renamed it.');
+        }
+        // The run reads the table's source three times beside every operation it is offered: a window with room for all of
+        // it, as the transition list joined the style values (#5022), so it is the code check that is tested here.
       ],
-      (req) => {
-        fork = resultOf(req).results[0].definitionId;
-        return [call('r1', 'read_source', { definitionId: fork })];
-      },
-      // Code that marks its note for typing over, with properties that have no note: refused. The table's code already
-      // takes the editor's text marker, so the note's marker is all the patch adds.
-      (req) => {
-        reads.push(resultOf(req));
-        expect(last().source).toContain('\t\tso_text,\n');
-        return [
-          call(
-            'p1',
-            'apply_source_patch',
-            patch(fork, last(), {
-              source: withNote(last().source).replace(
-                '<p class="so-table__note">',
-                `<p class="so-table__note" data-so-text={so_text?.('note')}>`
-              )
-            })
-          )
-        ];
-      },
-      // The heading renamed in the properties alone: the code still takes “heading”.
-      () => {
-        const { heading, ...rest } = last().properties;
-        return [
-          call(
-            'p2',
-            'apply_source_patch',
-            patch(fork, last(), { properties: { ...rest, title: heading }, renames: [{ from: 'heading', to: 'title' }] })
-          )
-        ];
-      },
-      // Written against properties that have changed since: refused.
-      () => [
-        call('p3', 'apply_source_patch', {
-          ...patch(fork, last(), { properties: { ...last().properties, note: NOTE } }),
-          expectedPropertiesHash: 'stale'
-        })
-      ],
-      // The rename with the code that reads the new name, and marks it under that name: every placement keeps its
-      // heading as its title.
-      () => {
-        const { heading, ...rest } = last().properties;
-        const declared = "\t\theading = 'Workshop timetable',\n";
-        expect(last().source).toContain(declared);
-        expect(last().source).toContain("so_text?.('heading')");
-        const source = last()
-          .source.replace(declared, "\t\ttitle: heading = 'Workshop timetable',\n")
-          .replaceAll("so_text?.('heading')", "so_text?.('title')");
-        return [
-          call(
-            'p4',
-            'apply_source_patch',
-            patch(fork, last(), { source, properties: { ...rest, title: heading }, renames: [{ from: 'heading', to: 'title' }] })
-          )
-        ];
-      },
-      () => [call('r2', 'read_source', { definitionId: fork })],
-      (req) => {
-        reads.push(resultOf(req));
-        return finish('Renamed it.');
+      {
+        capabilities: { contextWindowTokens: 130_000 }
       }
-    ]);
+    );
     session = env.session;
     placed = await placeTables(session);
     expect(
