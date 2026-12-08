@@ -731,10 +731,18 @@ describe('pictures and files (#4653)', () => {
   });
 
   it('treats a picture with a description and no asset as none yet, and one of the wrong kind as shown only', async () => {
-    const api = await sanity([{ ...draft, mainImage: { _type: 'image', alt: 'Waiting' }, episode: { asset: { _ref: IMG } } }]);
+    const api = await sanity([
+      {
+        ...published,
+        mainImage: { _type: 'image', alt: 'Waiting', asset: null },
+        episode: { _upload: true, asset: { _ref: 'file-f00d-mp3' } }
+      },
+      { ...draft, mainImage: { _type: 'image', alt: 'Waiting' }, episode: { asset: { _ref: IMG } } }
+    ]);
     const r = await run(api.origin, { kind: 'read', id: 'post-1' }, MEDIA);
     const d = r.ok && r.draft.kind === 'read' ? r.draft.document : null;
     expect(d?.draft).toEqual({ title: 'Draft title' });
+    expect(d?.published).toEqual({ title: 'Live title' });
     expect(d?.locked).toEqual(['value:episode']);
   });
 
@@ -746,6 +754,12 @@ describe('pictures and files (#4653)', () => {
     });
     // The same asset again changes nothing: its crop and hotspot stay.
     expect(detailsPatch(doc, MEDIA, { featuredImage: { ref: IMG } })).toBeNull();
+    // A hotspot alone is cleared alone.
+    expect(
+      detailsPatch({ _id: 'x', mainImage: { asset: { _ref: IMG }, hotspot: { x: 0.5 } } }, MEDIA, { featuredImage: { ref: NEXT } })
+    ).toMatchObject({
+      unset: ['mainImage.hotspot']
+    });
     // A picture with no crop drawn has none to clear.
     expect(
       detailsPatch({ _id: 'x', mainImage: { _type: 'image', asset: { _ref: IMG }, alt: 'A' } }, MEDIA, { featuredImage: { ref: NEXT } })

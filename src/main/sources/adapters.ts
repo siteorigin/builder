@@ -477,16 +477,26 @@ const sanityBase = (config: SourceConfig, env: AdapterEnv, signed: boolean) =>
  * `asset.url`, as `asset->url` would: a featured image, a recording (#4653) or a picture in the text is then read like
  * any other. A file is given one only outside a picture (`_type: "image"`), which is never read as one.
  */
-export function sanityImageUrls(v: unknown, config: SourceConfig, depth = 0): unknown {
+export function sanityImageUrls(v: unknown, config: SourceConfig, depth = 0, inPicture = false): unknown {
   if (depth > 32 || !v || typeof v !== 'object') return v;
   if (Array.isArray(v)) return v.map((x) => sanityImageUrls(x, config, depth + 1));
+  const picture = (v as { _type?: unknown })._type === 'image';
   // Own keys whatever they are named: a "__proto__" in the reply stays one of the document's details.
-  const out: Record<string, unknown> = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, sanityImageUrls(x, config, depth + 1)]));
+  const out: Record<string, unknown> = Object.fromEntries(
+    Object.entries(v).map(([k, x]) => [k, sanityImageUrls(x, config, depth + 1, picture && k === 'asset')])
+  );
+  const at = (ref: unknown) => (typeof ref === 'string' ? sanityAssetUrl(ref, config.projectId ?? '', config.dataset ?? '') : null);
+  // A file is never given an address inside a picture, which is never read as one.
+  const fits = (ref: unknown, within: boolean) => typeof ref === 'string' && (ref.startsWith('image-') || !within);
   const asset = out.asset as { _ref?: unknown; url?: unknown } | undefined;
   const ref = asset && typeof asset === 'object' && !Array.isArray(asset) && asset.url === undefined ? asset._ref : undefined;
-  const url = typeof ref === 'string' ? sanityAssetUrl(ref, config.projectId ?? '', config.dataset ?? '') : null;
-  if (url && (ref as string).startsWith('image-')) out.asset = { ...asset, url };
-  else if (url && out._type !== 'image') out.asset = { ...asset, url };
+  const url = at(ref);
+  if (url && fits(ref, picture)) out.asset = { ...asset, url };
+  // An asset's reference on its own, as a query that gives a picture's `asset` alone has it, gets its address too.
+  else if (out.asset === undefined && out.url === undefined && fits(out._ref, inPicture)) {
+    const own = at(out._ref);
+    if (own) out.url = own;
+  }
   return out;
 }
 

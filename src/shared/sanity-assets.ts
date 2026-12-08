@@ -55,8 +55,7 @@ export const SANITY_IMAGE_UPLOADS: Readonly<Record<string, string>> = Object.fre
   jpeg: 'image/jpeg',
   png: 'image/png',
   gif: 'image/gif',
-  webp: 'image/webp',
-  svg: 'image/svg+xml'
+  webp: 'image/webp'
 });
 
 /** The local files uploaded as a file: a recording, as the collection's audio field holds one. */

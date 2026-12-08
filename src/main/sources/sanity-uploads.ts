@@ -36,35 +36,8 @@ export const uploadFilters = (asset: SanityAssetKind) => [
     : { name: 'Recordings', extensions: Object.keys(SANITY_FILE_UPLOADS) }
 ];
 
-/**
- * Whether `bytes` are an SVG drawing: text, with an `<svg>` element as its root after at most an XML declaration,
- * comments and a doctype that declares nothing (no entities, which a reader would expand).
- */
-export function isSvg(bytes: Buffer): boolean {
-  if (bytes.includes(0)) return false;
-  let text: string;
-  try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch {
-    return false;
-  }
-  if (/<!ENTITY/i.test(text)) return false;
-  let rest = text.replace(/^﻿/, '');
-  for (;;) {
-    const before = rest;
-    rest = rest
-      .replace(/^\s+/, '')
-      .replace(/^<\?xml[^>]*\?>/i, '')
-      .replace(/^<!--[\s\S]*?-->/, '')
-      .replace(/^<!DOCTYPE[^>[]*>/i, '');
-    if (rest === before) break;
-  }
-  return /^<svg[\s>/]/.test(rest);
-}
-
 /** Whether `bytes` are a file of extension `ext`, by the signature its kind starts with. */
 function bytesAre(ext: string, bytes: Buffer): boolean {
-  if (ext === 'svg') return isSvg(bytes);
   const head = bytes.subarray(0, 64);
   const as = ext === 'jpeg' ? 'jpg' : ext === 'oga' || ext === 'opus' ? 'ogg' : ext;
   return headIs(as, head) === true;
@@ -82,9 +55,14 @@ export async function readUpload(
   const name = basename(path).normalize('NFC');
   const ext = extname(name).slice(1).toLowerCase();
   const types = asset === 'image' ? SANITY_IMAGE_UPLOADS : SANITY_FILE_UPLOADS;
-  const kinds = Object.keys(types)
-    .map((x) => x.toUpperCase())
-    .join(', ');
+  const kinds = asset === 'image' ? 'JPEG, PNG, GIF and WebP' : 'MP3, M4A, WAV, Ogg, Opus and FLAC';
+  // A drawing is never uploaded from here: the collection's sync takes only photos' kinds of picture, so a document
+  // naming one would stop the collection syncing once it is published.
+  if (asset === 'image' && ext === 'svg')
+    return {
+      ok: false,
+      message: `SVG drawings are not uploaded here: the collection’s sync takes ${kinds} pictures. Choose one of those.`
+    };
   if (!Object.hasOwn(types, ext)) return { ok: false, message: `Choose ${asset === 'image' ? 'a picture' : 'a recording'}: ${kinds}.` };
   if (!name || name.length > MAX_NAME || /[\0-\x1f\x7f]/.test(name))
     return { ok: false, message: 'Its file name is too long, or holds characters that cannot be sent. Rename it and try again.' };

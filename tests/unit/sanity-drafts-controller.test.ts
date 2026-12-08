@@ -629,21 +629,58 @@ describe('uploading a picture or a file (#4653)', () => {
     expect(env.sent).toEqual([]);
   });
 
-  it('uploads an SVG drawing only when it is one, declaring no entities', async () => {
+  it('never uploads an SVG drawing, which the collection’s sync could not take once it is published', async () => {
     const o = await ready();
-    env.draft = () => ({ ok: true, draft: { kind: 'uploaded', ref: 'image-abc-24x24-svg' } });
-    o.choose(
-      'logo.svg',
-      Buffer.from('<?xml version="1.0"?>\n<!-- a logo -->\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"></svg>')
-    );
-    expect(await o.upload()).toMatchObject({ ok: true, ref: 'image-abc-24x24-svg' });
-    expect(env.sent.map((m) => (m.action as { type?: string }).type)).toEqual(['image/svg+xml']);
-    env.sent = [];
-    o.choose('page.svg', Buffer.from('<html><svg></svg></html>'));
-    expect(await o.upload()).toMatchObject({ ok: false, code: 'refused' });
-    o.choose('bomb.svg', Buffer.from('<!DOCTYPE svg [<!ENTITY a "aaaa">]><svg>&a;</svg>'));
-    expect(await o.upload()).toMatchObject({ ok: false, code: 'refused' });
+    o.choose('logo.svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"></svg>'));
+    expect(await o.upload()).toMatchObject({
+      ok: false,
+      code: 'refused',
+      message: expect.stringMatching(/SVG drawings are not uploaded here/)
+    });
     expect(env.sent).toEqual([]);
+  });
+
+  it('checks secrets saved while the chooser was open, and read-only that came meanwhile, sending nothing', async () => {
+    const o = await ready();
+    const LATE = 'sk-late-5e6f7a8b9c0d1e2f';
+    o.choose('bed.png', Buffer.concat([PNG, Buffer.from(LATE)]));
+    const sources = (o.c as unknown as Sources).sources;
+    const choose = sources.chooseSanityUpload;
+    sources.chooseSanityUpload = async (asset) => {
+      await o.secrets.set(o.projectId, 'late', LATE);
+      return choose(asset);
+    };
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'refused', message: expect.stringMatching(/secrets/) });
+    sources.chooseSanityUpload = async (asset) => {
+      (o.c.session as unknown as { readOnly: unknown }).readOnly = { reason: 'Another app is editing this project.', canUnlock: true };
+      return choose(asset);
+    };
+    o.choose('bed.png');
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'read-only' });
+    expect(env.sent).toEqual([]);
+  });
+
+  it('refuses a file name too long to send, and says a chooser that failed rather than taking it for closed', async () => {
+    const o = await ready();
+    o.choose(`${'a'.repeat(197)}.png`);
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'refused', message: expect.stringMatching(/file name is too long/) });
+    (o.c as unknown as Sources).sources.chooseSanityUpload = async () => {
+      throw new Error('no window');
+    };
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/chooser could not be opened/) });
+    expect(env.sent).toEqual([]);
+  });
+
+  it('uploads one file at a time for a detail, whichever dialog asks', async () => {
+    const o = await ready();
+    o.choose('bed.png');
+    env.draft = (m) => (m.action?.kind === 'upload' ? { hold: true } : undefined);
+    const first = o.upload();
+    await vi.waitFor(() => expect(env.sent.some((m) => m.action?.kind === 'upload')).toBe(true));
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'busy' });
+    expect(env.sent.filter((m) => m.action?.kind === 'upload')).toHaveLength(1);
+    await o.c.close();
+    await first;
   });
 
   it('refuses a detail that takes no file, a document no list named, and a read-only project, choosing nothing', async () => {
@@ -662,6 +699,8 @@ describe('uploading a picture or a file (#4653)', () => {
     o.choose('bed.png');
     env.draft = () => ({ ok: false, code: 'failed' });
     expect(await o.upload()).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/Sanity did not take the file/) });
+    env.draft = () => ({ ok: false, code: 'auth' });
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'auth', message: expect.stringMatching(/may edit documents/) });
     env.draft = () => ({ ok: true, draft: { kind: 'uploaded', ref: 'file-f00d-mp3' } });
     expect(await o.upload()).toMatchObject({ ok: false, code: 'invalid' });
   });

@@ -16,7 +16,7 @@ import { holdsSecret, sampleSource, sourceDraftState, syncSource, type SourceSam
 import { writingFingerprint } from '../sources/approvals';
 import { DraftRunError } from '../sources/client';
 import { changesDocument, draftFailureMessage, uploadFailureMessage } from '../sources/draft-editing';
-import { isAssetKind, sanityDraftFields, type SanityDraftRequest, type SanityDraftResult } from '@shared/sanity-drafts';
+import { isAssetKind, sanityDraftFields, type DraftField, type SanityDraftRequest, type SanityDraftResult } from '@shared/sanity-drafts';
 import type { SanityAssetKind } from '@shared/sanity-assets';
 import { readUpload, uploadFilters } from '../sources/sanity-uploads';
 import type { DraftAction } from '../sources/sanity-drafts';
@@ -262,6 +262,9 @@ export class SourceCoordinator {
     return r.canceled || !r.filePaths.length ? null : r.filePaths[0];
   };
 
+  /** The uploads under way (#4653), by opening, source, document and detail: one at a time for each. */
+  private uploads = new Set<string>();
+
   /**
    * The documents a source's draft list last named (#4651), by the opening, the source and the settings approved to
    * edit it: with its entries' own, the ones it may act on. Another project, or the same source pointed elsewhere, starts
@@ -503,7 +506,7 @@ export class SourceCoordinator {
         });
     }
     if (request.kind === 'upload')
-      return this.uploadSanityAsset(request, {
+      return this.uploadSanityAsset(request, `${opening}\n${sourceId}\n${request.id}\n${request.key}`, {
         fields,
         guarded,
         ask,
@@ -590,6 +593,7 @@ export class SourceCoordinator {
    */
   private async uploadSanityAsset(
     request: Extract<SanityDraftRequest, { kind: 'upload' }>,
+    slot: string,
     at: {
       fields: ReturnType<typeof sanityDraftFields>['fields'];
       guarded: readonly string[];
@@ -606,7 +610,29 @@ export class SourceCoordinator {
     const field = at.fields.find((f) => f.key === request.key);
     if (!field || !isAssetKind(field.kind))
       return at.clean({ ok: false, code: 'invalid', message: 'That detail does not take a file uploaded here.' });
-    const path = await this.chooseSanityUpload(field.kind).catch(() => null);
+    // One upload at a time for a detail, whichever dialog asked: a second is refused while the first is under way.
+    if (this.uploads.has(slot))
+      return { ok: false, code: 'busy', message: 'A file is already being uploaded for it. Wait for it to finish.' };
+    this.uploads.add(slot);
+    try {
+      return await this.uploadChosen(request, { ...field, kind: field.kind }, at);
+    } finally {
+      this.uploads.delete(slot);
+    }
+  }
+
+  /** An upload's own steps, once it holds its detail's slot: the chooser, the checks, and the worker's upload. */
+  private async uploadChosen(
+    request: Extract<SanityDraftRequest, { kind: 'upload' }>,
+    field: DraftField & { kind: SanityAssetKind },
+    at: Parameters<SourceCoordinator['uploadSanityAsset']>[2]
+  ): Promise<SanityDraftResult> {
+    let path: string | null;
+    try {
+      path = await this.chooseSanityUpload(field.kind);
+    } catch {
+      return { ok: false, code: 'failed', message: 'The file chooser could not be opened. Try again.' };
+    }
     if (!path) return { ok: false, code: 'canceled', message: 'Canceled.' };
     // The chooser waits on the author: the project, the source and what may be changed are checked again after it.
     if (!at.current()) return at.ended();
@@ -619,6 +645,9 @@ export class SourceCoordinator {
     if (!at.current()) return at.ended();
     if (!read.ok) return at.clean({ ok: false, code: 'refused', message: read.message });
     const { upload } = read;
+    // Read-only may have come while the file was read: nothing is sent from a project that may not change.
+    const lockedNow = at.readOnly();
+    if (lockedNow !== null) return { ok: false, code: 'read-only', message: lockedNow };
     try {
       const r = await at.ask({
         kind: 'upload',

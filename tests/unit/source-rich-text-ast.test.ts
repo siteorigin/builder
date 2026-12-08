@@ -235,6 +235,13 @@ describe('what the CMSs send', () => {
     ) as { episode: { asset: { url?: string } }; bad: { asset: { url?: string } } };
     expect(withFile.episode.asset.url).toBe('https://cdn.sanity.io/files/p1/production/f00d.mp3');
     expect(withFile.bad.asset.url).toBeUndefined();
+    // An asset's reference given alone (a query's `"photo": mainImage.asset`) gets its address, in the dataset read.
+    const alone = sanityImageUrls(
+      { photo: { _ref: 'image-abc123-800x600-jpg', _type: 'reference' }, author: { _ref: 'person-1', _type: 'reference' } },
+      { projectId: 'p1', dataset: 'staging' }
+    ) as { photo: { url?: string }; author: { url?: string } };
+    expect(alone.photo.url).toBe('https://cdn.sanity.io/images/p1/staging/abc123-800x600.jpg');
+    expect(alone.author.url).toBeUndefined();
     // A detail named "__proto__" stays one of the document's own.
     const odd = sanityImageUrls(JSON.parse('{"__proto__": {"x": 1}, "title": "A"}'), { projectId: 'p1', dataset: 'production' }) as object;
     expect(Object.hasOwn(odd, '__proto__')).toBe(true);

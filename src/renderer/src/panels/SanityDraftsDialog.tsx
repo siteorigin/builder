@@ -92,7 +92,9 @@ export function SanityDraftsDialog({
   const [form, setForm] = useState<Record<string, FormValue>>({});
   const [errors, setErrors] = useState<DraftFieldError[]>([]);
   /** What the dialog says now: a failure, a conflict, or what was done. */
-  const [notice, setNotice] = useState<{ tone: 'error' | 'info'; text: string; retry?: boolean; aside?: boolean } | null>(null);
+  const [notice, setNotice] = useState<{ tone: 'error' | 'info'; text: string; retry?: boolean; aside?: boolean; upload?: string } | null>(
+    null
+  );
   /**
    * The author's own changes, set aside when the document changed in Sanity meanwhile: kept until put back or let go,
    * across later saves and conflicts, and Publish waits for them.
@@ -234,6 +236,8 @@ export function SanityDraftsDialog({
   const doc = shown?.document;
   const dirty = shown ? changedKeys(fields, form, shown.was).filter((k) => !doc!.locked.includes(k)) : [];
   const writing = WRITES.has(busy);
+  /** Held open while a change or an upload is under way: closed, an upload would go on with nobody to use it. */
+  const holding = KEPT.has(busy);
   /** Why Publish waits, while it does. */
   const publishWait = dirty.length
     ? 'Save the draft before publishing it.'
@@ -378,8 +382,18 @@ export function SanityDraftsDialog({
     const back: Record<string, FormValue> = {};
     /** Texts whose kept blocks (pictures, code) are not the ones the draft holds now: their words are not restored here. */
     const elsewhere: string[] = [];
+    /**
+     * Pictures and files (#4653) stay as the draft holds them: an earlier version's asset would go back without its own
+     * description, caption, crop and hotspot, and one it did not have would take out the picture there now.
+     */
+    const media: string[] = [];
     for (const f of fields) {
       if (doc.locked.includes(f.key) || from.locked.includes(f.key)) continue;
+      if (isAssetKind(f.kind)) {
+        const then = formValue(f, Object.hasOwn(details, f.key) ? details[f.key] : null);
+        if (then !== form[f.key]) media.push(f.label);
+        continue;
+      }
       const v = formValue(f, Object.hasOwn(details, f.key) ? details[f.key] : null);
       const now = form[f.key];
       if (isTextForm(v) && isTextForm(now) && !sameLayout(v, now)) elsewhere.push(f.label);
@@ -394,7 +408,7 @@ export function SanityDraftsDialog({
         elsewhere.length
           ? ` ${elsewhere.join(', ')} is left as it is: the pictures, code or other blocks in it have changed since, so restore it in Sanity Studio.`
           : ''
-      }`
+      }${media.length ? ` ${media.join(', ')} is left as it is now: restore an earlier picture or file in Sanity Studio.` : ''}`
     });
   };
 
@@ -422,7 +436,8 @@ export function SanityDraftsDialog({
       setErrors((es) => es.filter((e) => e.key !== f.key));
       setNotice({
         tone: 'info',
-        text: `${r.name} is uploaded to Sanity. Save the draft for ${f.label} to show it.`
+        text: `${r.name} is uploaded to Sanity. Save the draft for ${f.label} to show it.`,
+        upload: f.key
       });
     } finally {
       uploading.current = null;
@@ -478,7 +493,12 @@ export function SanityDraftsDialog({
                   type="button"
                   className="btn btn-sm btn-ghost"
                   disabled={locked || readOnly || busy !== null}
-                  onClick={() => (setForm((x) => ({ ...x, [f.key]: '' })), setErrors((es) => es.filter((e) => e.key !== f.key)))}
+                  onClick={() => {
+                    setForm((x) => ({ ...x, [f.key]: '' }));
+                    setErrors((es) => es.filter((e) => e.key !== f.key));
+                    // What an upload said for it no longer holds.
+                    setNotice((n) => (n?.upload === f.key ? null : n));
+                  }}
                   data-testid="sanity-draft-remove"
                 >
                   Remove
@@ -824,7 +844,7 @@ export function SanityDraftsDialog({
       wide
       title={doc ? title(doc) : `${source.name}: Sanity drafts`}
       onClose={onClose}
-      busy={writing}
+      busy={holding}
       dismissOnBackdrop={false}
       footer={
         doc ? (
