@@ -4,7 +4,7 @@ import type { MediaHostConnection, MediaHostFile, MediaHostPreview } from '@shar
 import { api } from '../../store';
 import { CopiedStatus, Facts, Modal, Spinner, useCopyText } from '../../components/ui';
 import { formatBytes } from '../../lib/storage';
-import { NO_PUBLIC_ADDRESS } from '../../lib/media-hosts';
+import { NO_PUBLIC_ADDRESS } from '../../lib/media-host-rules';
 
 /**
  * A hosted file's preview (#4644): the picture, or a player that waits to be started (it never plays by itself), read

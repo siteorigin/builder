@@ -1,7 +1,7 @@
 import { ChevronDown, FolderOpen, Plus, RefreshCw } from 'lucide-react';
 import type { MediaHostConnection } from '@shared/media-hosts';
 import { useMenu, type MenuItem } from '../../components/ui';
-import { PROJECT_SOURCE, providerName } from '../../lib/media-hosts';
+import { PROJECT_SOURCE, providerName } from '../../lib/media-host-rules';
 import { ProviderMark } from './ProviderMark';
 import './MediaHosts.css';
 

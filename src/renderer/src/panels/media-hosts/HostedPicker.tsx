@@ -4,11 +4,14 @@ import type { MediaHostFile } from '@shared/media-hosts';
 import { getState, useStore } from '../../store';
 import { Modal } from '../../components/ui';
 import { isRemoteShell } from '../../lib/remote-session';
-import { PROJECT_SOURCE, providerName, rememberedSource, useMediaHosts, type HostedPickKind } from '../../lib/media-hosts';
+import { rememberedSource, useMediaHosts } from '../../lib/media-hosts';
+import { PROJECT_SOURCE, providerName, type HostedPickKind } from '../../lib/media-host-rules';
 import { HostedMedia } from './HostedMedia';
 
+const WHAT: Record<HostedPickKind, string> = { video: 'a video', audio: 'a recording', document: 'a file' };
+
 /**
- * "From a media host…" beside a field that plays a video or a recording by its address (#4644): a picker over the
+ * "From a media host…" beside a field that plays a video or a recording, or links to a file, by its address (#4644): a picker over the
  * project's connected hosts, where Use puts the chosen file's public address in the field. Only while the project has a
  * host connected, and never in a live guest's window, which reaches none. Image fields pick from the library alone, so
  * they never offer it.
@@ -38,7 +41,7 @@ export function HostedPickButton({
         type="button"
         className="btn btn-sm insp-link-import"
         disabled={disabled}
-        aria-label={`Choose ${kind === 'video' ? 'a video' : 'a recording'} for ${label} from a media host`}
+        aria-label={`Choose ${WHAT[kind]} for ${label} from a media host`}
         onClick={() => setOpen({ opening, selection: JSON.stringify(getState().selection ?? null) })}
         data-testid="hosted-pick"
       >
@@ -86,7 +89,7 @@ function HostedPicker({
   const [chosen, setChosen] = useState(() => (start !== PROJECT_SOURCE && list.some((c) => c.id === start) ? start : list[0]?.id));
   const connection = list.find((c) => c.id === chosen) ?? list[0];
   return (
-    <Modal title={`Choose ${kind === 'video' ? 'a video' : 'a recording'} for ${label}`} icon={<CloudDownload />} onClose={onClose} wide>
+    <Modal title={`Choose ${WHAT[kind]} for ${label}`} icon={<CloudDownload />} onClose={onClose} wide>
       <div className="mh-picker" data-testid="hosted-picker">
         {list.length > 1 && (
           <label className="mh-picker-host">

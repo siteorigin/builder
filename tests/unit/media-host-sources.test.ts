@@ -3,7 +3,13 @@
  * cap on a drop, and which hosted files a video or audio field can take.
  */
 import { describe, expect, it } from 'vitest';
-import { folderCrumbs, hostedPickProblem, PROJECT_SOURCE, sourceShown, uploadCountProblem } from '../../src/renderer/src/lib/media-hosts';
+import {
+  folderCrumbs,
+  hostedPickProblem,
+  PROJECT_SOURCE,
+  sourceShown,
+  uploadCountProblem
+} from '../../src/renderer/src/lib/media-host-rules';
 import type { MediaHostConnection, MediaHostFile } from '../../src/shared/media-hosts';
 
 const host = {

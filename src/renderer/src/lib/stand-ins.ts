@@ -298,7 +298,6 @@ export function shownDesc(entries: readonly StandInEntry[] | null, nodeId: strin
   return null;
 }
 
-
 /** The canvas's way to its page's bridge (Canvas.tsx sets it while it shows a page in Edit). */
 export interface StandInSink {
   /** Show the entries on the page; false when the canvas cannot (Preview, Component Studio, the AI working). */

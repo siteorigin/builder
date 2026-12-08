@@ -1,23 +1,14 @@
 /**
  * The editor's side of a project's external media hosts (#4644): the connections the open project has, shared by the
  * Assets panel's source switcher and the fields that pick a hosted file; which source Assets last showed for each
- * project; and the small rules the hosted browser follows (its breadcrumbs, what a drop may hold, what a field takes).
+ * project; and word of a folder changed, so whichever view shows it lists it again. The rules apart from state are in
+ * media-host-rules.ts.
  */
 import { useEffect, useSyncExternalStore } from 'react';
-import {
-  MEDIA_HOST_LABELS,
-  MEDIA_HOST_MAX_UPLOADS,
-  mediaHostPreviewKind,
-  type MediaHostConnection,
-  type MediaHostFile
-} from '@shared/media-hosts';
-import { checkVideoUrl } from '@shared/video';
-import { audioUrlProblem } from '@shared/audio';
+import type { MediaHostConnection } from '@shared/media-hosts';
 import { api, getState } from '../store';
 import { isRemoteShell } from './remote-session';
-
-/** What Assets shows: the project's own library, or a connection by its ID. */
-export const PROJECT_SOURCE = 'project';
+import { PROJECT_SOURCE } from './media-host-rules';
 
 /** The connections of the project at one opening, as last listed: null until the first list comes, or when it failed. */
 interface Listed {
@@ -56,10 +47,31 @@ export function loadMediaHosts(opening: string): void {
 /** Put a connection just saved in the list, or take one just removed out of it, without listing again. */
 export function changeMediaHosts(opening: string, change: { saved: MediaHostConnection } | { removed: string }): void {
   if (listed?.opening !== opening) return;
+  // A list asked for before the change would answer without it: it is dropped, and what is known now stands.
+  asked++;
   const now = listed.connections ?? [];
   const next =
     'saved' in change ? [...now.filter((c) => c.id !== change.saved.id), change.saved] : now.filter((c) => c.id !== change.removed);
-  set({ ...listed, connections: next });
+  set({ ...listed, connections: next, loading: false });
+}
+
+/** A folder of a host that a change was made in. */
+export interface ChangedFolder {
+  opening: string;
+  id: string;
+  folder: string;
+}
+const folderWatchers = new Set<(at: ChangedFolder) => void>();
+
+/** Say a change was made in a folder of a host, once it is done: whichever view shows that folder now lists it again. */
+export function folderChanged(at: ChangedFolder): void {
+  for (const fn of folderWatchers) fn(at);
+}
+
+/** Call `fn` with each folder a change is made in. Returns what stops it. */
+export function onFolderChanged(fn: (at: ChangedFolder) => void): () => void {
+  folderWatchers.add(fn);
+  return () => void folderWatchers.delete(fn);
 }
 
 const subscribe = (fn: () => void) => {
@@ -112,47 +124,4 @@ export function rememberSource(projectId: string, source: string): void {
   } catch {
     // Not kept: the panel opens on Project next time.
   }
-}
-
-/**
- * The source to show of the one kept: a connection still in the list, Project once the list shows it gone, and the
- * kept one while the list is not known (it may yet come).
- */
-export function sourceShown(kept: string, connections: readonly MediaHostConnection[] | null): string {
-  if (kept === PROJECT_SOURCE || !connections) return kept;
-  return connections.some((c) => c.id === kept) ? kept : PROJECT_SOURCE;
-}
-
-/** The folders leading to `folder`, from the bucket's or zone's top: each with its own path. */
-export function folderCrumbs(folder: string): Array<{ key: string; name: string }> {
-  const parts = folder.split('/').filter(Boolean);
-  return parts.map((name, i) => ({ key: `${parts.slice(0, i + 1).join('/')}/`, name }));
-}
-
-/** Why a drop of `count` files cannot be uploaded at once, or null. */
-export function uploadCountProblem(count: number): string | null {
-  return count > MEDIA_HOST_MAX_UPLOADS
-    ? `Upload at most ${MEDIA_HOST_MAX_UPLOADS} files at a time. ${count} were dropped, so none were uploaded.`
-    : null;
-}
-
-/** The provider a connection is on, in words. */
-export const providerName = (c: Pick<MediaHostConnection, 'provider'>): string => MEDIA_HOST_LABELS[c.provider];
-
-/** Why a file of a host without a public address cannot be used on the site. */
-export const NO_PUBLIC_ADDRESS =
-  'This host has no public address, so visitors couldn’t load the file. Remove the connector and add it again with one.';
-
-/** What kind of field picks a hosted file: a video plays one, an audio player plays a recording. */
-export type HostedPickKind = 'video' | 'audio';
-
-/** Why `file` cannot be what a field of `kind` plays, or null when it can. */
-export function hostedPickProblem(file: MediaHostFile, kind: HostedPickKind): string | null {
-  if (!file.url) return 'No public address.';
-  if (kind === 'video') {
-    if (mediaHostPreviewKind(file.name) !== 'video' || checkVideoUrl(file.url).status !== 'ok') return 'Not an MP4 or WebM video.';
-    return null;
-  }
-  if (mediaHostPreviewKind(file.name) !== 'audio') return 'Not a recording.';
-  return audioUrlProblem(file.url);
 }

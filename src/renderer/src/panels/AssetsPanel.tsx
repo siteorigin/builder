@@ -114,15 +114,8 @@ import { contentMode } from '../lib/content-mode';
 import './AssetsPanel.css';
 import { AltRunStrip } from './AltRunDialog';
 import { isRemoteShell } from '../lib/remote-session';
-import {
-  changeMediaHosts,
-  loadMediaHosts,
-  PROJECT_SOURCE,
-  rememberedSource,
-  rememberSource,
-  sourceShown,
-  useMediaHosts
-} from '../lib/media-hosts';
+import { changeMediaHosts, loadMediaHosts, rememberedSource, rememberSource, useMediaHosts } from '../lib/media-hosts';
+import { PROJECT_SOURCE, sourceShown } from '../lib/media-host-rules';
 import { SourceSwitcher } from './media-hosts/SourceSwitcher';
 import { HostedMedia } from './media-hosts/HostedMedia';
 import { ConnectorDialog } from './media-hosts/ConnectorDialog';
@@ -1102,6 +1095,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const remoteShell = useStore(isRemoteShell);
   const mediaHosts = useMediaHosts(remoteShell ? undefined : snap?.workspaceKey);
   const [source, setSource] = useState(() => rememberedSource(projectId));
+  const sourceNow = useRef(source);
+  sourceNow.current = source;
   useEffect(() => setSource(rememberedSource(projectId)), [projectId]);
   const [connecting, setConnecting] = useState<string | null>(null);
   const chooseSource = (to: string) => {
@@ -3573,10 +3568,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             opening={snap.workspaceKey}
             connection={hosted}
             readOnly={snap.readOnly?.reason ?? null}
-            onRemoved={() => {
-              changeMediaHosts(snap.workspaceKey, { removed: hosted.id });
-              chooseSource(PROJECT_SOURCE);
-              toast(`${hosted.label} was disconnected. Its files are still on the host.`);
+            onRemoved={(removed) => {
+              changeMediaHosts(removed.opening, { removed: removed.id });
+              // Another source chosen while the removal was on its way stays chosen.
+              if (sourceNow.current === removed.id && getState().snapshot?.workspaceKey === removed.opening) chooseSource(PROJECT_SOURCE);
+              toast(`${removed.label} was disconnected. Its files are still on the host.`);
             }}
           />
         </div>

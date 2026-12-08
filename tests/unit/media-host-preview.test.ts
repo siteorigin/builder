@@ -43,7 +43,7 @@ const file =
 describe('media host previews', () => {
   it('serves the file as the type its name says, never the host’s, and passes a range through', async () => {
     previews = new MediaHostPreviews();
-    const { url } = await previews.open(file('0123456789'), 'video/mp4', 'intro clip.mp4');
+    const { url } = await previews.open(file('0123456789'), 'video/mp4', 'intro clip.mp4', 'mh_1');
     expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{48}\/intro%20clip\.mp4$/);
     const whole = await get(url);
     expect(whole).toMatchObject({ status: 200, body: '0123456789' });
@@ -62,7 +62,7 @@ describe('media host previews', () => {
 
   it('answers only its own tickets, by this computer’s address, and only reads', async () => {
     previews = new MediaHostPreviews();
-    const { url, ticket } = await previews.open(file('abc'), 'image/png', 'a.png');
+    const { url, ticket } = await previews.open(file('abc'), 'image/png', 'a.png', 'mh_1');
     const port = new URL(url).port;
     expect((await get(`http://127.0.0.1:${port}/${'0'.repeat(48)}/a.png`)).status).toBe(404);
     expect((await get(url, { method: 'POST' })).status).toBe(405);
@@ -75,53 +75,128 @@ describe('media host previews', () => {
 
   it('says the host failed, without its words, when it refuses the read', async () => {
     previews = new MediaHostPreviews();
-    const { url } = await previews.open(async () => replyOf(403, '<Error>AccessDenied for secret-key</Error>'), 'image/jpeg', 'a.jpg');
+    const { url } = await previews.open(
+      async () => replyOf(403, '<Error>AccessDenied for secret-key</Error>'),
+      'image/jpeg',
+      'a.jpg',
+      'mh_1'
+    );
     const r = await get(url);
     expect(r.status).toBe(502);
     expect(r.body).toBe('');
-    const missing = await previews.open(async () => replyOf(404), 'image/jpeg', 'b.jpg');
+    const missing = await previews.open(async () => replyOf(404), 'image/jpeg', 'b.jpg', 'mh_1');
     expect((await get(missing.url)).status).toBe(404);
-    const broken = await previews.open(async () => Promise.reject(new Error('ENOTFOUND')), 'image/jpeg', 'c.jpg');
+    const broken = await previews.open(async () => Promise.reject(new Error('ENOTFOUND')), 'image/jpeg', 'c.jpg', 'mh_1');
     expect((await get(broken.url)).status).toBe(502);
   });
 
-  it('stops a read under way when its preview ends', async () => {
-    previews = new MediaHostPreviews();
+  /** A preview of a file whose host sends a little and then holds the rest, and what its read was given. */
+  async function held(connection = 'mh_1') {
     const body = new PassThrough();
-    let signal: AbortSignal | undefined;
-    const { url, ticket } = await previews.open(
+    const seen: { signal?: AbortSignal } = {};
+    const opened = await previews.open(
       async (_range, s) => {
-        signal = s;
+        seen.signal = s;
         return { status: 200, headers: {}, body } satisfies MediaResponse;
       },
       'video/mp4',
-      'long.mp4'
+      'long.mp4',
+      connection
     );
-    const got = new Promise<number>((done) => {
-      const r = request(url, (res) => {
+    let response: import('node:http').IncomingMessage | undefined;
+    let req: import('node:http').ClientRequest | undefined;
+    const closed = new Promise<boolean>((done) => {
+      req = request(opened.url, (res) => {
+        response = res;
         res.on('data', () => undefined);
-        res.on('close', () => done(res.statusCode ?? 0));
+        res.on('close', () => done(!res.complete));
       });
-      r.on('error', () => done(-1));
-      r.end();
+      req.on('error', () => done(true));
+      req.end();
     });
     body.write('first bytes');
     await new Promise((r) => setTimeout(r, 30));
-    expect(signal?.aborted).toBe(false);
-    previews.release(ticket);
-    expect(signal?.aborted).toBe(true);
-    body.destroy();
-    await got;
+    return { ...opened, seen, closed, body, response: () => response, req: () => req! };
+  }
+
+  it('stops a read under way, and its response, when its preview ends', async () => {
+    previews = new MediaHostPreviews();
+    const h = await held();
+    expect(h.seen.signal?.aborted).toBe(false);
+    previews.release(h.ticket);
+    expect(h.seen.signal?.aborted).toBe(true);
+    // The response ends cut short, though the host's reply never ended.
+    expect(await h.closed).toBe(true);
+  });
+
+  it('stops the read when the player lets go', async () => {
+    previews = new MediaHostPreviews();
+    const h = await held();
+    h.req().destroy();
+    await expect.poll(() => h.seen.signal?.aborted).toBe(true);
+    expect(previews.size).toBe(1);
+  });
+
+  it('ends the previews of a connection that was removed, and only those', async () => {
+    previews = new MediaHostPreviews();
+    const gone = await held('mh_gone');
+    const kept = await previews.open(file('abc'), 'image/png', 'a.png', 'mh_kept');
+    previews.releaseConnection('mh_gone');
+    expect(gone.seen.signal?.aborted).toBe(true);
+    expect((await get(gone.url)).status).toBe(404);
+    expect((await get(kept.url)).status).toBe(200);
+  });
+
+  it('says a refused range holds nothing, and reads none of a file for HEAD', async () => {
+    previews = new MediaHostPreviews();
+    const refused = await previews.open(
+      async () => ({
+        status: 416,
+        headers: { 'content-length': '120', 'content-range': 'bytes */10' },
+        body: Readable.from(['<Error>InvalidRange</Error>'])
+      }),
+      'video/mp4',
+      'a.mp4',
+      'mh_1'
+    );
+    const r = await get(refused.url, { headers: { range: 'bytes=50-' } });
+    expect(r).toMatchObject({ status: 416, body: '' });
+    expect(r.headers['content-length']).toBe('0');
+    expect(r.headers['content-range']).toBe('bytes */10');
+    let pulled = 0;
+    const big = new Readable({
+      read() {
+        pulled++;
+        this.push(Buffer.alloc(64 * 1024));
+      }
+    });
+    const head = await previews.open(
+      async () => ({ status: 200, headers: { 'content-length': '999999999' }, body: big }),
+      'video/mp4',
+      'b.mp4',
+      'mh_1'
+    );
+    expect((await get(head.url, { method: 'HEAD' })).status).toBe(200);
+    expect(big.destroyed).toBe(true);
+    expect(pulled).toBeLessThan(5);
+  });
+
+  it('hands out no preview opened as the project closed', async () => {
+    previews = new MediaHostPreviews();
+    const opening = previews.open(file('abc'), 'image/png', 'a.png', 'mh_1');
+    previews.stop();
+    await expect(opening).rejects.toThrow();
+    expect(previews.size).toBe(0);
   });
 
   it('lets a preview left unasked for lapse, and stops everything when the project closes', async () => {
     let now = 1_000;
     previews = new MediaHostPreviews({ now: () => now });
-    const { url } = await previews.open(file('abc'), 'image/png', 'a.png');
+    const { url } = await previews.open(file('abc'), 'image/png', 'a.png', 'mh_1');
     expect((await get(url)).status).toBe(200);
     now += MEDIA_HOST_PREVIEW_IDLE_MS + 1;
     expect((await get(url)).status).toBe(404);
-    const again = await previews.open(file('abc'), 'image/png', 'a.png');
+    const again = await previews.open(file('abc'), 'image/png', 'a.png', 'mh_1');
     previews.stop();
     expect(previews.size).toBe(0);
     await expect(get(again.url)).rejects.toThrow();

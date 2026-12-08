@@ -885,6 +885,9 @@ describe('previews of a host’s files (#4644)', () => {
     expect(reader.kind).toBe('audio');
     expect(await readReply(await reader.read(undefined))).toBe('ID3-song');
     expect(world.requests.at(-1)?.headers?.accesskey).toBe(ZONE_PASSWORD);
+    expect(world.requests.at(-1)?.headers?.range).toBeUndefined();
+    await readReply(await reader.read('bytes=0-2'));
+    expect(world.requests.at(-1)?.headers?.range).toBe('bytes=0-2');
   });
 
   it('previews only pictures, videos and recordings, of the project’s own connections, by a key that stays in its place', async () => {

@@ -204,7 +204,7 @@ describe.skipIf(!browserInstalled)('the Assets source switcher and hosted media 
       expect(await source.getAttribute('aria-label')).toBe('Assets source: media, Cloudflare R2');
       // The library's own head buttons step aside for the host's tools.
       expect(await page.locator('.asset-add').count()).toBe(0);
-      expect(await page.evaluate(() => localStorage.getItem('siteorigin.assets.source.proj-1'))).toBe(MEDIA.id);
+      expect(await page.evaluate<string | null>("localStorage.getItem('siteorigin.assets.source.proj-1')")).toBe(MEDIA.id);
       // Opened again, the panel shows the host kept for the project.
       await page.evaluate(() => (globalThis as unknown as { unmount(): void }).unmount());
       await mount(page, [MEDIA, PRIVATE]);
@@ -213,7 +213,7 @@ describe.skipIf(!browserInstalled)('the Assets source switcher and hosted media 
       // Project again forgets it.
       await choose(page, /Project/);
       await page.locator('#asset-section-tab-images').waitFor();
-      expect(await page.evaluate(() => localStorage.getItem('siteorigin.assets.source.proj-1'))).toBeNull();
+      expect(await page.evaluate<string | null>("localStorage.getItem('siteorigin.assets.source.proj-1')")).toBeNull();
     } finally {
       await close();
     }
@@ -227,7 +227,7 @@ describe.skipIf(!browserInstalled)('the Assets source switcher and hosted media 
       await page.evaluate(() => (globalThis as unknown as { unmount(): void }).unmount());
       await mount(page, []);
       await page.locator('#asset-section-tab-images').waitFor();
-      await expect.poll(() => page.evaluate(() => localStorage.getItem('siteorigin.assets.source.proj-1'))).toBeNull();
+      await expect.poll(() => page.evaluate<string | null>("localStorage.getItem('siteorigin.assets.source.proj-1')")).toBeNull();
       expect(await page.getByTestId('asset-source').getAttribute('aria-label')).toBe('Assets source: Project');
     } finally {
       await close();
@@ -259,32 +259,37 @@ describe.skipIf(!browserInstalled)('the Assets source switcher and hosted media 
     }
   });
 
-  it('uploads a drop of up to 100 files into the folder shown, and refuses more', async () => {
+  it('uploads a drop of up to 100 files into the folder shown, refuses more, and takes none dropped on a preview', async () => {
     const { page, close } = await open([MEDIA], {
-      setup: `window.answers['project.mediaHostUpload'] = () => ({ ok: true, results: [] });`
+      setup: `window.answers['project.mediaHostUpload'] = () => ({ ok: true, results: [] }); window.answers['project.mediaHostPreview'] = () => new Promise(() => {});
+      window.drop = (selector, count) => {
+        const el = document.querySelector(selector);
+        const dt = new DataTransfer();
+        for (let i = 0; i < count; i++) dt.items.add(new File(['x'], 'f' + i + '.jpg', { type: 'image/jpeg' }));
+        for (const type of ['dragenter', 'dragover', 'drop']) el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
+      };`
     });
     try {
       await choose(page, /media/);
+      await page.getByTestId('mh-folder').click();
+      await page.getByRole('navigation', { name: 'Folders' }).getByRole('button', { name: 'clips' }).waitFor();
       await page.getByTestId('mh-list').waitFor();
-      const drop = (n: number) =>
-        page.getByTestId('mh-host').evaluate((el, count) => {
-          const dt = new DataTransfer();
-          for (let i = 0; i < count; i++) dt.items.add(new File(['x'], `f${i}.jpg`, { type: 'image/jpeg' }));
-          for (const type of ['dragenter', 'dragover', 'drop'])
-            el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
-        }, n);
-      await drop(101);
+      const drop = (selector: string, n: number) => page.evaluate(`window.drop(${JSON.stringify(selector)}, ${n})`);
+      await drop('[data-testid="mh-host"]', 101);
       await page.waitForTimeout(50);
       expect(await calls<unknown[]>(page, 'project.mediaHostUpload')).toHaveLength(0);
-      await drop(2);
+      await drop('[data-testid="mh-list"]', 2);
       await expect.poll(() => calls<unknown[]>(page, 'project.mediaHostUpload')).toHaveLength(1);
-      const [[request, opening]] = await page.evaluate(() =>
-        (globalThis as unknown as { calls: Record<string, Array<[{ id: string; folder: string; files: File[] }, string]>> }).calls[
-          'project.mediaHostUpload'
-        ].map(([r, o]) => [{ id: r.id, folder: r.folder, files: r.files.length }, o])
+      const sent = await page.evaluate<Array<[{ id: string; folder: string; files: number }, string]>>(
+        `window.calls['project.mediaHostUpload'].map(([r, o]) => [{ id: r.id, folder: r.folder, files: r.files.length }, o])`
       );
-      expect(request).toEqual({ id: MEDIA.id, folder: '', files: 2 });
-      expect(opening).toBe('w');
+      expect(sent).toEqual([[{ id: MEDIA.id, folder: 'clips/', files: 2 }, 'w']]);
+      // A file dropped on a preview opened from the host is not uploaded behind it.
+      await page.getByTestId('mh-file').locator('.mh-open').click();
+      await page.getByTestId('mh-preview').waitFor();
+      await drop('[data-testid="mh-preview"]', 1);
+      await page.waitForTimeout(50);
+      expect(await calls<unknown[]>(page, 'project.mediaHostUpload')).toHaveLength(1);
     } finally {
       await close();
     }
@@ -299,7 +304,12 @@ describe.skipIf(!browserInstalled)('the Assets source switcher and hosted media 
       await page.getByTestId('mh-file-menu').click();
       await page.getByRole('menuitem', { name: /^Rename/ }).click();
       const input = page.getByTestId('mh-name-input');
-      expect(await input.evaluate((e) => [(e as HTMLInputElement).selectionStart, (e as HTMLInputElement).selectionEnd])).toEqual([0, 5]);
+      expect(
+        await input.evaluate((e) => [
+          (e as unknown as { selectionStart: number }).selectionStart,
+          (e as unknown as { selectionEnd: number }).selectionEnd
+        ])
+      ).toEqual([0, 5]);
       await input.fill('welcome.mp4');
       await input.press('Enter');
       await expect

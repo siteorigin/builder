@@ -125,7 +125,11 @@ export class MediaHostCoordinator {
   async mediaHostRemove(request: unknown, opening: unknown): Promise<{ ok: true } | Failure> {
     const at = this.at(opening, { write: true });
     if ('message' in at) return at;
-    return this.hosts.remove(at.owner, (request as { id?: unknown } | null)?.id);
+    const id = (request as { id?: unknown } | null)?.id;
+    const r = await this.hosts.remove(at.owner, id);
+    // Its previews read with its credentials: they end with it.
+    if (r.ok && typeof id === 'string') this.previews.releaseConnection(id);
+    return r;
   }
 
   mediaHostList(request: unknown, opening: unknown): Promise<MediaHostListing> {
@@ -198,7 +202,7 @@ export class MediaHostCoordinator {
     if (!this.stillOpen(at.s, at.scope)) return { ok: false, message: 'The project was closed.' };
     try {
       const name = typeof r.key === 'string' ? r.key.slice(r.key.lastIndexOf('/') + 1) : 'file';
-      const opened = await this.previews.open(got.read, got.contentType, name);
+      const opened = await this.previews.open(got.read, got.contentType, name, r.id as string);
       // The project closed while the listener started: the preview it opened ends with it.
       if (!this.stillOpen(at.s, at.scope)) {
         this.previews.release(opened.ticket);

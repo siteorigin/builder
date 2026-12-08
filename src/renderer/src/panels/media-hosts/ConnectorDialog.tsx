@@ -28,6 +28,9 @@ const BUNNY_REGIONS: Record<string, string> = {
   JH: 'Johannesburg (JH)'
 };
 
+/** The form as it starts, and as it starts again for another provider. */
+const BLANK: Readonly<Record<string, string>> = { jurisdiction: 'default', storageHost: BUNNY_STORAGE_HOSTS.DE, addressing: 'path' };
+
 /** What the dialog asks, by provider: R2 and Bunny find what a token reaches unless Advanced asks for keys. */
 type Way = 'find' | 'keys';
 
@@ -56,12 +59,24 @@ export function ConnectorDialog({
   const [chosen, setChosen] = useState<string | null>(null);
   // The public address of the bucket or zone chosen: what the host said, until the author changes it.
   const [publicUrl, setPublicUrl] = useState('');
-  const [f, setF] = useState<Record<string, string>>({ jurisdiction: 'default', storageHost: BUNNY_STORAGE_HOSTS.DE, addressing: 'path' });
+  const [f, setF] = useState<Record<string, string>>(BLANK);
   const field = (k: string) => f[k] ?? '';
   const put = (k: string) => (e: { target: { value: string } }) => {
     const v = e.target.value;
     setF((was) => ({ ...was, [k]: v }));
     setProblem(null);
+    // What was found is what the token or key typed then reaches: changing it means finding again.
+    if (!keys && found) {
+      turn.current++;
+      setFound(null);
+      setChosen(null);
+      setPublicUrl('');
+    }
+  };
+  const close = () => {
+    turn.current++;
+    if (busy === 'discover') void api.project.mediaHostCancel('discover');
+    onClose();
   };
   // Each call is answered only while it is still the dialog's latest: a provider changed, or the dialog closed, drops it.
   const turn = useRef(0);
@@ -140,7 +155,7 @@ export function ConnectorDialog({
   const save = async (e?: FormEvent) => {
     e?.preventDefault();
     if (busy) return;
-    if (!keys && !found) return void discover();
+    if (!keys && !found?.length) return void discover();
     const d = draft();
     if (!d) return setProblem('Choose a bucket or zone to connect.');
     const mine = ++turn.current;
@@ -273,15 +288,11 @@ export function ConnectorDialog({
     <Modal
       title="Add connector"
       icon={<CloudUpload />}
-      onClose={() => {
-        turn.current++;
-        if (busy === 'discover') void api.project.mediaHostCancel('discover');
-        onClose();
-      }}
+      onClose={close}
       busy={busy === 'save'}
       footer={
         <>
-          <button type="button" className="btn" onClick={onClose} disabled={busy === 'save'}>
+          <button type="button" className="btn" onClick={close} disabled={busy === 'save'}>
             Cancel
           </button>
           <button type="submit" form={`${id}-form`} className="btn btn-primary" disabled={!!busy} data-testid="mh-submit">
@@ -290,7 +301,7 @@ export function ConnectorDialog({
               ? 'Looking…'
               : busy === 'save'
                 ? 'Connecting…'
-                : !keys && !found
+                : !keys && !found?.length
                   ? provider === 'r2'
                     ? 'Find buckets'
                     : 'Find zones'
@@ -308,6 +319,8 @@ export function ConnectorDialog({
           onChange={(p) => {
             if (p === provider) return;
             restart();
+            // Keys typed for one provider are never sent to another.
+            setF(BLANK);
             setProvider(p);
             setWay('find');
           }}

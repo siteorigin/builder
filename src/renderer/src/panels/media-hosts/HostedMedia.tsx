@@ -29,7 +29,8 @@ import { api, confirmDialog, toast } from '../../store';
 import { Facts, Spinner, useMenu, type MenuItem } from '../../components/ui';
 import { Tooltip } from '../../components/Tooltip';
 import { formatBytes, plural } from '../../lib/storage';
-import { folderCrumbs, hostedPickProblem, NO_PUBLIC_ADDRESS, uploadCountProblem, type HostedPickKind } from '../../lib/media-hosts';
+import { folderCrumbs, hostedPickProblem, NO_PUBLIC_ADDRESS, uploadCountProblem, type HostedPickKind } from '../../lib/media-host-rules';
+import { folderChanged, onFolderChanged } from '../../lib/media-hosts';
 import { HostedPreview } from './HostedPreview';
 import './MediaHosts.css';
 
@@ -59,15 +60,23 @@ export function HostedMedia({
   readOnly: string | null;
   /** In a field's picker: what the field plays, and what Use does with the file. */
   pick?: { kind: HostedPickKind; onPick: (file: MediaHostFile) => void };
-  /** After the connector is removed. */
-  onRemoved?: () => void;
+  /** After the connector is removed: which one, at which opening. */
+  onRemoved?: (removed: { opening: string; id: string; label: string }) => void;
 }) {
   const [folder, setFolder] = useState('');
   const [listing, setListing] = useState<MediaHostListing | null>(null);
   const [loading, setLoading] = useState(true);
-  const [renaming, setRenaming] = useState<{ key: string; problem: string | null } | null>(null);
-  const [making, setMaking] = useState<{ problem: string | null } | null>(null);
-  const [working, setWorking] = useState<string | null>(null);
+  // Each name typed in place, and each change under way, is its own (`n`): one that finishes late never ends a newer one.
+  const [renaming, setRenaming] = useState<{ key: string; n: number; problem: string | null } | null>(null);
+  const [making, setMaking] = useState<{ n: number; problem: string | null } | null>(null);
+  const [working, setWorking] = useState<{ n: number; text: string } | null>(null);
+  const counter = useRef(0);
+  const begin = (text: string) => {
+    const n = ++counter.current;
+    setWorking({ n, text });
+    return n;
+  };
+  const end = (n: number) => setWorking((w) => (w?.n === n ? null : w));
   const [previewing, setPreviewing] = useState<MediaHostFile | null>(null);
   const [over, setOver] = useState(false);
   const depth = useRef(0);
@@ -120,10 +129,14 @@ export function HostedMedia({
     []
   );
 
-  /** List the folder again once a change made in it is done, if it is still the one shown. */
-  const after = (at: { opening: string; id: string; folder: string }) => {
-    if (here(at)) load(at.folder);
-  };
+  /**
+   * Once a change made in a folder is done, whichever view shows that folder lists it again: this one, or another opened
+   * on it meanwhile (the author left for another host and came back).
+   */
+  const after = (at: { opening: string; id: string; folder: string }) => folderChanged(at);
+  const loadNow = useRef(load);
+  loadNow.current = load;
+  useEffect(() => onFolderChanged((at) => here(at) && loadNow.current(at.folder)), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const upload = async (files?: File[]) => {
     if (!changeable) return;
@@ -133,11 +146,11 @@ export function HostedMedia({
       if (!files.length) return;
     }
     const at = { opening, id: connection.id, folder };
-    setWorking(files ? `Uploading ${plural(files.length, 'file', 'files')}…` : 'Uploading…');
+    const n = begin(files ? `Uploading ${plural(files.length, 'file', 'files')}…` : 'Uploading…');
     const r = await api.project
       .mediaHostUpload({ id: connection.id, folder, ...(files ? { files } : {}) }, opening)
       .catch((e: Error) => ({ ok: false as const, message: e.message }));
-    setWorking(null);
+    end(n);
     if (!r.ok) {
       if (!('canceled' in r && r.canceled)) toast(r.message, 'error');
       return;
@@ -159,32 +172,37 @@ export function HostedMedia({
     after(at);
   };
 
-  const makeFolder = async (name: string) => {
+  const makeFolder = async (edit: number, name: string) => {
     const problem = mediaHostNameProblem(name);
-    if (problem) return setMaking({ problem });
+    if (problem) return setMaking({ n: edit, problem });
     const at = { opening, id: connection.id, folder };
-    setWorking('Making the folder…');
+    const n = begin('Making the folder…');
     const r = await api.project
       .mediaHostCreateFolder({ id: connection.id, folder, name }, opening)
       .catch((e: Error) => ({ ok: false as const, message: e.message }));
-    setWorking(null);
-    if (!r.ok) return here(at) ? setMaking({ problem: r.message }) : toast(r.message, 'error');
-    setMaking(null);
+    end(n);
+    const mine = (m: typeof making) => m?.n === edit;
+    if (!r.ok) {
+      if (!here(at)) return toast(r.message, 'error');
+      return setMaking((m) => (mine(m) ? { n: edit, problem: r.message } : m));
+    }
+    setMaking((m) => (mine(m) ? null : m));
     after(at);
   };
 
-  const rename = async (file: MediaHostFile, name: string) => {
-    if (name === file.name) return setRenaming(null);
+  const rename = async (file: MediaHostFile, edit: number, name: string) => {
+    const mine = (e: typeof renaming) => e?.n === edit;
+    if (name === file.name) return setRenaming((e) => (mine(e) ? null : e));
     const problem = mediaHostNameProblem(name);
-    if (problem) return setRenaming({ key: file.key, problem });
+    if (problem) return setRenaming({ key: file.key, n: edit, problem });
     const at = { opening, id: connection.id, folder };
-    setWorking(`Renaming ${file.name}…`);
+    const n = begin(`Renaming ${file.name}…`);
     const r = await api.project
       .mediaHostRename({ id: connection.id, key: file.key, name }, opening)
       .catch((e: Error) => ({ ok: false as const, message: e.message }));
-    setWorking(null);
-    if (r.ok) setRenaming(null);
-    else if (here(at)) setRenaming({ key: file.key, problem: r.message });
+    end(n);
+    if (r.ok) setRenaming((e) => (mine(e) ? null : e));
+    else if (here(at)) setRenaming((e) => (mine(e) ? { key: file.key, n: edit, problem: r.message } : e));
     else toast(r.message, 'error');
     // Listed again either way: a rename that copied but could not remove the old name leaves both.
     after(at);
@@ -192,11 +210,11 @@ export function HostedMedia({
 
   const replace = async (file: MediaHostFile) => {
     const at = { opening, id: connection.id, folder };
-    setWorking(`Replacing ${file.name}…`);
+    const n = begin(`Replacing ${file.name}…`);
     const r = await api.project
       .mediaHostReplace({ id: connection.id, key: file.key }, opening)
       .catch((e: Error) => ({ ok: false as const, message: e.message }));
-    setWorking(null);
+    end(n);
     if (!r.ok) {
       if (r.message !== 'Canceled.') toast(r.message, 'error');
       return;
@@ -220,11 +238,11 @@ export function HostedMedia({
       ]
     });
     if (!ok || !here({ opening: at.opening, id: at.id })) return;
-    setWorking(`Deleting ${file.name}…`);
+    const n = begin(`Deleting ${file.name}…`);
     const r = await api.project
       .mediaHostDelete({ id: connection.id, key: file.key }, opening)
       .catch((e: Error) => ({ ok: false as const, message: e.message }));
-    setWorking(null);
+    end(n);
     if (!r.ok) toast(r.message, 'error');
     after(at);
   };
@@ -247,7 +265,7 @@ export function HostedMedia({
       .mediaHostRemove({ id: connection.id }, opening)
       .catch((e: Error) => ({ ok: false as const, message: e.message }));
     if (!r.ok) return toast(r.message, 'error');
-    onRemoved?.();
+    onRemoved?.({ opening, id: connection.id, label: connection.label });
   };
 
   const copyAddress = (file: MediaHostFile) => {
@@ -278,7 +296,7 @@ export function HostedMedia({
               icon: <PencilLine />,
               disabled: !!readOnly,
               description: readOnly ?? 'Its address changes: pages using the old one stop showing it.',
-              onSelect: () => setRenaming({ key: file.key, problem: null })
+              onSelect: () => setRenaming({ key: file.key, n: ++counter.current, problem: null })
             },
             {
               label: 'Replace…',
@@ -321,7 +339,9 @@ export function HostedMedia({
     );
 
   // Files dropped anywhere on the host upload into the folder shown.
-  const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes('Files');
+  // Only files over the host itself: a dialog opened from it (a preview) is portalled elsewhere in the page, but React
+  // still bubbles its events here, and a file dropped on a preview is no upload.
+  const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes('Files') && e.currentTarget.contains(e.target as Node);
   const dropProps = changeable
     ? {
         onDragEnter: (e: DragEvent) => {
@@ -381,7 +401,7 @@ export function HostedMedia({
               label="New folder name"
               start=""
               problem={making.problem}
-              onDone={(name) => (name === null ? setMaking(null) : void makeFolder(name))}
+              onDone={(name) => (name === null ? setMaking(null) : void makeFolder(making.n, name))}
             />
           </li>
         )}
@@ -404,7 +424,7 @@ export function HostedMedia({
                   label={`New name for ${f.name}`}
                   start={f.name}
                   problem={renaming.problem}
-                  onDone={(name) => (name === null ? setRenaming(null) : void rename(f, name))}
+                  onDone={(name) => (name === null ? setRenaming(null) : void rename(f, renaming.n, name))}
                 />
               </li>
             );
@@ -486,7 +506,7 @@ export function HostedMedia({
                 className="icon-btn md"
                 aria-label="New folder"
                 disabled={!changeable || !list}
-                onClick={() => setMaking({ problem: null })}
+                onClick={() => setMaking({ n: ++counter.current, problem: null })}
                 data-testid="mh-new-folder"
               >
                 <FolderPlus />
@@ -528,7 +548,7 @@ export function HostedMedia({
       </div>
       {(working || (loading && listing)) && (
         <p className="mh-working" role="status">
-          <Spinner decorative /> {working ?? 'Loading…'}
+          <Spinner decorative /> {working?.text ?? 'Loading…'}
         </p>
       )}
       <div className="mh-body">{body}</div>
