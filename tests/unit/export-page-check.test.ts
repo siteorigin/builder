@@ -792,7 +792,7 @@ describe('who wrote a picture’s sizes, as the export’s performance report sa
     const s = placed();
     const home = writersAt(s, '/');
     // The Business starter’s split hero and gallery, Foundation’s sections, on the same page as the project’s code.
-    expect(home('(min-width: 1024px) 54vw, 100vw')).toEqual([]);
+    expect(home('(min-width: 1280px) 690px, (min-width: 1024px) 58vw, 100vw')).toEqual([]);
     expect(home('(min-width: 1024px) 400px, (min-width: 768px) 50vw, 100vw')).toEqual([]);
     // Only a whole value is the component’s, not one its own sizes contains.
     expect(home('50vw')).toEqual([]);
@@ -805,9 +805,13 @@ describe('who wrote a picture’s sizes, as the export’s performance report sa
   it('names nobody for a value the website’s own markup could have written too', () => {
     // A copy of a theme section’s code that keeps its sizes: the picture may be the theme section’s.
     const copy = placed([
-      { name: 'Hero copy', source: helper('SoImage', '<SoImage {image} sizes="(min-width: 1024px) 54vw, 100vw" />'), route: '/' }
+      {
+        name: 'Hero copy',
+        source: helper('SoImage', '<SoImage {image} sizes="(min-width: 1280px) 690px, (min-width: 1024px) 58vw, 100vw" />'),
+        route: '/'
+      }
     ]);
-    expect(writersAt(copy, '/')('(min-width: 1024px) 54vw, 100vw')).toEqual([]);
+    expect(writersAt(copy, '/')('(min-width: 1280px) 690px, (min-width: 1024px) 58vw, 100vw')).toEqual([]);
     // A library picture straight on a page, whose sizes the helper writes as 100vw: the Badge’s may be that picture’s.
     let s = placed();
     const owner = { kind: 'page' as const, id: s.site.pageOrder.find((p) => s.pages[p].route === '/about/')! };
