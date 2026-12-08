@@ -204,15 +204,13 @@ export function TransformControl({
     if (!d) return;
     dragRef.current = null;
     setDrag(null);
-    const result = !commit
-      ? undefined
-      : d.key === 'perspective'
-        ? setPerspective(d.perspective, d.revision)
-        : change(d.key, d.patch, d.revision);
-    // Let go where it began, called off, or refused (a project changed since it began): the page shows what is saved.
-    // A save hands the preview over to itself.
     const off = () => preview.current?.(null);
-    if (result === undefined || result === false) off();
+    // Called off, let go where it began, or its layer gone meanwhile: the page shows what is saved.
+    const gone = d.key !== 'perspective' && !keys.current.includes(d.key);
+    if (!commit || gone || JSON.stringify(dragged(d)) === JSON.stringify(latest.current)) return off();
+    const result = d.key === 'perspective' ? setPerspective(d.perspective, d.revision) : change(d.key, d.patch, d.revision);
+    // Refused (the project changed since the drag began): the same. A save hands the preview over to itself.
+    if (result === false) off();
     else void Promise.resolve(result).then((r) => (r === null || r === false ? off() : undefined), off);
   };
 
@@ -250,7 +248,7 @@ export function TransformControl({
             <button
               type="button"
               className="icon-btn sm style-transform-link"
-              aria-label={`Scale ${name} X and Y together`}
+              aria-label={`Link ${name} X and Y`}
               aria-pressed={together}
               data-link
               onClick={() => setLinked((m) => new Map(m).set(key, !together))}
