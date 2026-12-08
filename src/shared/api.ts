@@ -72,6 +72,9 @@ import type {
   HostingDetectLinksResult,
   CloudHostingProviderId,
   HostingSetEnvResult,
+  HostingPublishScriptsResult,
+  HostingSetPublishHooksRequest,
+  HostingSetPublishHooksResult,
   HostingRemoveEnvRequest,
   HostingRemoveEnvResult,
   WebServerBindingRequest,
@@ -4777,6 +4780,10 @@ export interface BuilderApi {
     hostingSetEnv(request: HostingSetEnvRequest): Promise<HostingSetEnvResult>;
     /** Remove one variable from the full site's target, once the author confirmed it (#3202). */
     hostingRemoveEnv(request: HostingRemoveEnvRequest): Promise<HostingRemoveEnvResult>;
+    /** The scripts the open project's package.json declares, for a target's publish scripts (#4560). Developer mode only. */
+    hostingPublishScripts(): Promise<HostingPublishScriptsResult>;
+    /** Keep the package.json scripts a publish to the target runs before and after it is sent (#4560). Developer mode only. */
+    hostingSetPublishHooks(request: HostingSetPublishHooksRequest): Promise<HostingSetPublishHooksResult>;
     /** The author's own domains on the target (`bindingId`) for the way the website goes out now, as its host has them (#2645). */
     hostingDomains(bindingId: string): Promise<HostingDomainsResult>;
     /**

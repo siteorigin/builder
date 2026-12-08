@@ -30,6 +30,7 @@ import {
   isHostingProvider,
   isHostingPublishMode,
   isHostingTargetKind,
+  publishHooksProblem,
   webServerAccountId,
   webServerFolderOk,
   webServerSiteName,
@@ -319,7 +320,9 @@ export function bindingOk(v: unknown): v is HostingBinding {
     // The records the author's own domains replaced (#3327): only a Cloudflare Pages project's domains replace any.
     (v.replacedDns === undefined || (v.provider === 'cloudflare' && v.kind === 'pages' && replacedDnsOk(v.replacedDns))) &&
     // A static site's preview (#3882), only at a host and kind of target that makes them.
-    (v.preview === undefined || (v.mode === 'static' && HOSTING_PREVIEW_KINDS[v.provider].includes(v.kind) && previewOk(v.preview)))
+    (v.preview === undefined || (v.mode === 'static' && HOSTING_PREVIEW_KINDS[v.provider].includes(v.kind) && previewOk(v.preview))) &&
+    // The package.json scripts a publish here runs (#4560).
+    (v.publishHooks === undefined || publishHooksProblem(v.publishHooks) === null)
   );
 }
 
@@ -360,6 +363,10 @@ const plain = (b: HostingBinding): HostingBinding => ({
   ...(b.app ? { app: plainApp(b.app) } : {}),
   ...(b.replacedDns && Object.keys(b.replacedDns).length ? { replacedDns: plainReplaced(b.replacedDns) } : {}),
   ...(b.preview ? { preview: plainPreview(b.preview) } : {}),
+  // Kept only while either list names a script.
+  ...(b.publishHooks && (b.publishHooks.beforePublish.length || b.publishHooks.afterPublish.length)
+    ? { publishHooks: { beforePublish: [...b.publishHooks.beforePublish], afterPublish: [...b.publishHooks.afterPublish] } }
+    : {}),
   receipt: b.receipt && {
     url: b.receipt.url,
     revision: b.receipt.revision,

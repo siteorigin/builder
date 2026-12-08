@@ -2706,6 +2706,11 @@ function registerIpc() {
   handle('project:hostingEnv', (bindingId: unknown) => controller.hostingEnv(bindingId));
   handle('project:hostingSetEnv', (request: unknown) => unlessReadOnly(READ_ONLY, () => controller.hostingSetEnv(request)));
   handle('project:hostingRemoveEnv', (request: unknown) => unlessReadOnly(READ_ONLY, () => controller.hostingRemoveEnv(request)));
+  // The project's own scripts a publish runs (#4560): listed by anyone, chosen only by the editor holding the project.
+  handle('project:hostingPublishScripts', () => controller.hostingPublishScripts());
+  handle('project:hostingSetPublishHooks', (request: unknown) =>
+    unlessReadOnly(READ_ONLY, () => controller.hostingSetPublishHooks(request))
+  );
   // The author's own domains on the target (#2645): listed by anyone, changed only by the editor holding the project. A
   // check is a change too: Netlify adds a domain waiting for its TXT record again when it is asked after it.
   handle('project:hostingDomains', (bindingId: unknown) => controller.hostingDomains(bindingId));

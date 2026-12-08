@@ -1809,7 +1809,10 @@ export function ExportModal() {
   // So does a rollback (#3880) while the host is asked to put the earlier deployment back.
   const publishSaid = hosting.busy
     ? hostingStageText(
-        hosting.finalizing && hosting.progress?.stage !== 'smoke' && hosting.progress?.stage !== 'rollback'
+        hosting.finalizing &&
+          hosting.progress?.stage !== 'smoke' &&
+          hosting.progress?.stage !== 'rollback' &&
+          hosting.progress?.stage !== 'after-scripts'
           ? { stage: 'finalize' }
           : hosting.progress,
         hosting.host,

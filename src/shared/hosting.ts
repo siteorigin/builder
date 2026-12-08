@@ -851,6 +851,49 @@ export interface HostingReplacedDns {
 export const HOSTING_REPLACED_RECORDS_MAX = 20;
 export const HOSTING_REPLACED_DOMAINS_MAX = 50;
 
+/**
+ * The project's own package.json scripts a publish to a target runs (#4560), in Developer mode: `beforePublish` in
+ * order once the website is built, before anything is sent (one that fails stops the publish), and `afterPublish` in
+ * order once the host confirmed the upload. Each runs in the staging copy the website was built in, never the project.
+ */
+export interface HostingPublishHooks {
+  beforePublish: string[];
+  afterPublish: string[];
+}
+
+/** The most scripts each list of publish scripts runs. */
+export const PUBLISH_HOOKS_MAX = 8;
+/** The longest script name a list takes. */
+export const PUBLISH_HOOK_NAME_MAX = 128;
+
+/** Why `name` can't be a publish script's name, or null: npm's own words for a script are never one (a leading `-`). */
+export function publishHookNameProblem(name: unknown): string | null {
+  if (typeof name !== 'string' || !name.trim() || name !== name.trim()) return 'That is not a script’s name.';
+  if (name.length > PUBLISH_HOOK_NAME_MAX) return 'That script’s name is too long.';
+  // Read by npm as an option, and nothing a script is named with: never sent as one.
+  if (name.startsWith('-') || /[\u0000-\u001f\u007f]/.test(name)) return 'That is not a script’s name.';
+  return null;
+}
+
+/** Why `v` is not a target's publish scripts, or null: each list at most PUBLISH_HOOKS_MAX names, none twice. */
+export function publishHooksProblem(v: unknown): string | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return 'Those are not publish scripts.';
+  const hooks = v as Record<string, unknown>;
+  if (Object.keys(hooks).some((k) => k !== 'beforePublish' && k !== 'afterPublish')) return 'Those are not publish scripts.';
+  for (const key of ['beforePublish', 'afterPublish'] as const) {
+    const list = hooks[key];
+    if (!Array.isArray(list)) return 'Those are not publish scripts.';
+    if (list.length > PUBLISH_HOOKS_MAX)
+      return `Choose at most ${PUBLISH_HOOKS_MAX} scripts to run ${key === 'beforePublish' ? 'before' : 'after'} publishing.`;
+    for (const name of list) {
+      const problem = publishHookNameProblem(name);
+      if (problem) return problem;
+    }
+    if (new Set(list).size !== list.length) return 'A script is chosen twice in the same list.';
+  }
+  return null;
+}
+
 /** A project's deployment target and its last receipt, as kept in `.siteorigin/deploy.json`. */
 export interface HostingBinding extends HostingTarget {
   /** Opaque and random; a new one each time the target changes, so a publish never records onto another target. */
@@ -886,6 +929,8 @@ export interface HostingBinding extends HostingTarget {
    * (which uses it up) or discarded. Only a static site's target at a host that makes previews has one.
    */
   preview?: HostingPreview;
+  /** The package.json scripts a publish here runs (#4560), in Developer mode; none when left out. */
+  publishHooks?: HostingPublishHooks;
 }
 
 /**
@@ -931,22 +976,26 @@ export interface HostingLiveDeployment {
 export type HostingBindings = Record<HostingPublishMode, HostingBinding | null>;
 
 /** The stages of a publish run, in order. */
-export type HostingStage = 'prepare' | 'tools' | 'build' | 'verify' | 'upload' | 'restart' | 'rollback' | 'smoke' | 'finalize';
+export type HostingStage =
+  'prepare' | 'tools' | 'build' | 'verify' | 'before-scripts' | 'upload' | 'restart' | 'rollback' | 'smoke' | 'after-scripts' | 'finalize';
 /**
  * `tools`: a host's build tools being added to the project before its first build for that host (#3820). `restart`: a
  * web server's Node.js app asked to restart again, with nothing built or sent (#3340). `rollback`: the host asked to
  * put an earlier deployment back live, with nothing built or sent (#3880). `smoke`: a full site, live at the host,
- * being checked there (#2524).
+ * being checked there (#2524). `before-scripts` and `after-scripts`: the project's publish scripts (#4560), run before
+ * anything is sent and once the host has it; `done` and `total` count them.
  */
 export const HOSTING_STAGES: readonly HostingStage[] = [
   'prepare',
   'tools',
   'build',
+  'before-scripts',
   'verify',
   'upload',
   'restart',
   'rollback',
   'smoke',
+  'after-scripts',
   'finalize'
 ];
 
@@ -1310,6 +1359,8 @@ export type HostingPublishResult =
       formPage?: HostingFormPage | null;
       /** The files a first publish to a web server replaced, backed up first at the author's word (#2659). */
       backup?: WebServerBackup;
+      /** What the project's own scripts run after publishing did not do (#4560): the site was published all the same. */
+      afterPublishIssue?: string;
     }
   | {
       /**
@@ -1329,6 +1380,7 @@ export type HostingPublishResult =
       laterEdits?: true;
       formTests: HostingFormTest[];
       formPage?: HostingFormPage | null;
+      afterPublishIssue?: string;
     }
   | (HostingFailure & { warnings: string[]; details?: string; backup?: WebServerBackup })
   /** The target serves a deployment this project did not put there: nothing was built or sent (#2656). */
@@ -1582,6 +1634,19 @@ export interface HostingEnvValueFailure {
  * set, but not yet in use there, and what to do about it (a web server's app that couldn't be restarted, #3342).
  */
 export type HostingSetEnvResult = { ok: true; variable: HostingEnvVariable; notice?: string } | HostingFailure | HostingEnvValueFailure;
+
+/** The scripts the open project's package.json declares, which a target's publish can run (#4560), in Developer mode. */
+export type HostingPublishScriptsResult = { ok: true; scripts: string[] } | HostingFailure;
+
+/** The package.json scripts a publish to the project's target (its binding's ID, as the author confirmed it) runs (#4560). */
+export interface HostingSetPublishHooksRequest {
+  mode: HostingPublishMode;
+  bindingId: string;
+  hooks: HostingPublishHooks;
+}
+
+/** The target as it is kept with them. */
+export type HostingSetPublishHooksResult = { ok: true; binding: HostingBinding } | HostingFailure;
 
 /** Remove one variable from the project's target (its binding's ID, as the author confirmed it) (#3202): a declared name. */
 export interface HostingRemoveEnvRequest {

@@ -43,6 +43,8 @@ describe('the hosting IPC', () => {
     'hostingEnv',
     'hostingSetEnv',
     'hostingRemoveEnv',
+    'hostingPublishScripts',
+    'hostingSetPublishHooks',
     'hostingDomains',
     'hostingAddDomain',
     'hostingCheckDomain',
@@ -60,7 +62,7 @@ describe('the hosting IPC', () => {
     expect(body).toContain(`controller.${method}(`);
   });
 
-  it('refuses choosing the target, publishing, restarting a web server’s app, rolling back, discarding a preview, setting a host variable or adding, checking and removing a domain in a project open read-only, before the controller is asked', () => {
+  it('refuses choosing the target, publishing, restarting a web server’s app, rolling back, discarding a preview, setting a host variable, choosing publish scripts or adding, checking and removing a domain in a project open read-only, before the controller is asked', () => {
     for (const method of [
       'hostingSetBinding',
       'hostingSetWebServer',
@@ -73,6 +75,7 @@ describe('the hosting IPC', () => {
       'hostingDiscardPreview',
       'hostingSetEnv',
       'hostingRemoveEnv',
+      'hostingSetPublishHooks',
       'hostingAddDomain',
       'hostingCheckDomain',
       'hostingRemoveDomain',
@@ -110,6 +113,9 @@ describe('the hosting IPC', () => {
     );
     expect(body('hostingSetEnv')).toMatch(/\(request: unknown\) =>[^\n]*controller\.hostingSetEnv\(request\)/);
     expect(body('hostingRemoveEnv')).toMatch(/\(request: unknown\) =>[^\n]*controller\.hostingRemoveEnv\(request\)/);
+    // The publish scripts kept for a target (#4560), as the editor asked, and listed with nothing asked.
+    expect(body('hostingSetPublishHooks')).toMatch(/\(request: unknown\) =>[^\n]*controller\.hostingSetPublishHooks\(request\)/);
+    expect(body('hostingPublishScripts')).toContain('() => controller.hostingPublishScripts()');
     expect(body('hostingDomains')).toContain('(bindingId: unknown) => controller.hostingDomains(bindingId)');
     expect(body('hostingDnsManager')).toContain('(names: unknown) => controller.hostingDnsManager(names)');
     for (const method of ['hostingAddDomain', 'hostingCheckDomain', 'hostingDomainDns', 'hostingRemoveDomain'])

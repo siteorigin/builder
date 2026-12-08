@@ -89,6 +89,8 @@ import type {
 import type {
   HostingEnvResult,
   HostingSetEnvResult,
+  HostingPublishScriptsResult,
+  HostingSetPublishHooksResult,
   HostingRemoveEnvResult,
   HostingBinding,
   HostingBindingResult,
@@ -2397,6 +2399,14 @@ export class Controller {
 
   hostingEnv(bindingId: unknown): Promise<HostingEnvResult> {
     return this.hosting.hostingEnv(bindingId);
+  }
+
+  hostingPublishScripts(): Promise<HostingPublishScriptsResult> {
+    return this.hosting.hostingPublishScripts();
+  }
+
+  hostingSetPublishHooks(request: unknown): Promise<HostingSetPublishHooksResult> {
+    return this.hosting.hostingSetPublishHooks(request);
   }
 
   hostingSetEnv(request: unknown): Promise<HostingSetEnvResult> {

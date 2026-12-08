@@ -2036,6 +2036,56 @@
     font-weight: 600;
     color: var(--text);
   }
+  /* The project's own scripts a publish runs (#4560): two short ordered lists, each with a way to add one. */
+  .publish-scripts-count {
+    margin-inline-start: 6px;
+    padding: 0 5px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-sm);
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .publish-scripts-phase {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .publish-scripts-phase h5 {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .publish-scripts-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .publish-scripts-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    min-height: 28px;
+  }
+  .publish-scripts-missing {
+    font-size: 11px;
+    color: var(--red);
+  }
+  .publish-scripts-actions {
+    display: flex;
+    gap: 2px;
+    margin-inline-start: auto;
+  }
+  .publish-scripts-add {
+    align-self: flex-start;
+    max-width: 100%;
+  }
   /* How variables work, right under the intro it adds to. */
   .publish-env-how {
     margin-top: -4px;

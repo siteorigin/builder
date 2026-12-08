@@ -80,6 +80,17 @@ import { createNetlifyAdapter } from '../hosting/netlify';
 import { createVercelAdapter } from '../hosting/vercel';
 import { createCloudflareAdapter } from '../hosting/cloudflare';
 import { deployBuilt, hostingStageOf, PREVIEW_CHANGED, siteAddress } from '../hosting/publish';
+import {
+  declaredScripts,
+  linkChanged,
+  PREVIEW_SCRIPTS_DIFFER,
+  publishHookEnv,
+  readPackageJson,
+  runPublishHooks,
+  stagedLinks,
+  type PublishHookPhase,
+  type PublishHooksOutcome
+} from '../hosting/publish-hooks';
 import { checkTarget, TARGET_CHECK_MS } from '../hosting/target-check';
 import { smokeAsks, smokeCheck, smokeMessage, type SmokeOptions } from '../hosting/smoke';
 import { connectWebServer } from '../hosting/web-server-connect';
@@ -131,7 +142,12 @@ import {
   hostingKindNoun,
   isHostingPublishMode,
   isHostingTargetKind,
+  publishHookNameProblem,
+  publishHooksProblem,
   type HostingCapabilities,
+  type HostingPublishHooks,
+  type HostingPublishScriptsResult,
+  type HostingSetPublishHooksResult,
   type HostingEnvResult,
   type HostingEnvSetup,
   type HostingEnvVariable,
@@ -220,7 +236,8 @@ import {
 } from '@shared/hosting';
 import { redactSecrets } from '../sources/redact';
 import { holdsSecretValue } from '@shared/sources';
-import { buildProject } from '../runtime/manager';
+import { buildProject, npmCliPath, projectEnv } from '../runtime/manager';
+import { toolsLocation } from '../runtime/project-tools';
 import { canonicalDir } from '../../runtime/policy';
 import { loadSettings } from '../settings';
 import { listEndpoints } from '../project/endpoints';
@@ -439,6 +456,8 @@ export class HostingPublishing {
     closed: AbortController;
     provider: HostingProviderId | null;
     finalizing: boolean;
+    /** Stops the project's own scripts run once the host has it (#4560): Cancel publish, while they run. */
+    scripts?: AbortController | null;
   } | null = null;
 
   /**
@@ -464,6 +483,9 @@ export class HostingPublishing {
 
   /** The projects whose web server target is being kept as it was saved (hostingSetWebServer): no publish starts meanwhile. */
   private webServerSaving = new Set<ProjectSession>();
+
+  /** The projects whose publish scripts are being kept (#4560, hostingSetPublishHooks): no publish starts meanwhile. */
+  private publishHooksSaving = new Set<ProjectSession>();
 
   /**
    * The projects testing a web server for the site with a server, by how many tests (#3343): no full site's publish starts
@@ -2314,6 +2336,8 @@ export class HostingPublishing {
         connectionId: same ? was!.connectionId : `hc_${randomBytes(12).toString('hex')}`,
         replaces: null,
         receipt: same ? was!.receipt : null,
+        // The scripts its publish runs (#4560) stay with the same target.
+        ...(same && was!.publishHooks ? { publishHooks: was!.publishHooks } : {}),
         // The identity it just signed in with.
         server: { ...server, trustedFingerprint: fingerprint },
         // Set up by the author in cPanel where Builder can't see the server's Node.js apps (#3343), until they say it is.
@@ -2370,7 +2394,7 @@ export class HostingPublishing {
           if ((all[mode]?.id ?? null) !== (before[mode]?.id ?? null)) return void (busy = true);
           if ((all[mode]?.server?.trustedFingerprint ?? null) !== (before[mode]?.server?.trustedFingerprint ?? null))
             return void (busy = true);
-          if (same && all[mode]) written = { ...next, receipt: all[mode]!.receipt };
+          if (same && all[mode]) written = { ...next, receipt: all[mode]!.receipt, publishHooks: all[mode]!.publishHooks };
           // The author's word that the app is set up holds for the very same app, reached the same way (#3343).
           const prior = same ? all[mode] : null;
           // Not once its server was found to run no Node.js apps: a test that can't tell since asks for their word again.
@@ -3057,13 +3081,14 @@ export class HostingPublishing {
     if (this.previewDiscarding) return fail('busy', 'A preview is being discarded. Publish once it is done.');
     const s = this.context.session;
     if (s && this.webServerSaving.has(s)) return fail('busy', 'The web server is being saved. Publish once it is done.');
+    if (s && this.publishHooksSaving.has(s)) return fail('busy', 'The publish scripts are being saved. Publish once they are.');
     if (s && mode === 'full' && this.webServerTestingFull.has(s))
       return fail('busy', 'The web server is being tested for the site with a server. Publish once it is done.');
     if (this.settingEnv(s)) return fail('busy', 'A variable or a domain is being changed at the host. Publish once it is done.');
     if (!s || this.context.closing) return fail('closed', 'No project open.');
     // Registered before anything is waited for, so calling it off, or the project closing, stops it at any point.
     // `closed` ends what is still done once the host has the deployment (its check there): only the project closing does.
-    const run: { id: string; abort: AbortController; closed: AbortController; provider: HostingProviderId | null; finalizing: boolean } = {
+    const run: NonNullable<HostingPublishing['hostingRun']> = {
       id: (r.id as string | undefined) ?? '',
       abort: new AbortController(),
       closed: new AbortController(),
@@ -3148,7 +3173,13 @@ export class HostingPublishing {
       if (binding.app?.nodeUnavailable)
         return fail('unsupported-target', webServerNodeUnavailableMessage(binding.app.nodeUnavailable, binding.app.minNode));
       if (webServerAppAwaitsSetup(binding)) return fail('invalid', WEB_SERVER_APP_SETUP_NEEDED);
+      // Unattended (#4341), nothing a script of the author's would do was approved: such a site waits for its author,
+      // Developer mode or not (what its scripts made may be what is live there now).
+      if (editorial && binding.publishHooks)
+        return fail('failed', 'This site runs its own scripts when it is published, so its author publishes it from SiteOrigin Builder.');
       run.provider = binding.provider;
+      // The project's own scripts this publish runs (#4560): only in Developer mode, and kept for it while it is off.
+      const hooks = binding.publishHooks && (await loadSettings()).settings.developerMode === true ? binding.publishHooks : null;
       // Every secret saved as the publish starts, before a renewal can replace any: one retired since is still searched for.
       try {
         secretValues.push(...(await this.hostingSecretValues()));
@@ -3268,8 +3299,97 @@ export class HostingPublishing {
       };
       const outcome: { result?: HostingPublishOutcome } = {};
       let notSent: (() => Promise<void>) | null = null;
+      // The project's own scripts (#4560), each the very one the staged package.json declared before any of them ran.
+      let pinned: Record<string, string> | null = null;
+      const runHooks = async (
+        project: string,
+        phase: PublishHookPhase,
+        names: readonly string[],
+        stop: AbortSignal,
+        url?: string
+      ): Promise<PublishHooksOutcome> =>
+        runPublishHooks(phase, names, {
+          ...(phase === 'afterPublish' ? { keepGoing: true } : {}),
+          dir: project,
+          pinned: (pinned ??= declaredScripts(await readPackageJson(project))),
+          env: publishHookEnv(
+            projectEnv(),
+            {
+              publishEnv: preview ? 'preview' : 'production',
+              destination: `${bound.provider}:${bound.siteName}`,
+              ...(url ? { url } : {})
+            },
+            secretValues
+          ),
+          npmCli: npmCliPath(),
+          execPath: process.execPath,
+          toolsBin: toolsLocation(project).bin,
+          signal: stop,
+          run: this.context.projectTestRunner,
+          redact,
+          onScript: (done, total) => say(phase === 'beforePublish' ? 'before-scripts' : 'after-scripts', done, total)
+        });
+      // Those to run before publishing, on the staged build before it is checked: one that fails stops it, nothing sent.
+      const beforeScripts = async (project: string) => {
+        pinned = declaredScripts(await readPackageJson(project));
+        if (!hooks?.beforePublish.length) return null;
+        const halt = { ok: false as const, message: '', warnings: [] };
+        // A secret saved while the website was built is kept from them too: none run while they cannot all be read.
+        const fresh = await this.exports.publicationSecrets(s);
+        if (signal.aborted || this.context.session !== s) {
+          outcome.result = stopped();
+          return halt;
+        }
+        if ('failed' in fresh) {
+          outcome.result = fail('failed', fresh.failed.replace('so it was not prepared', 'so it was not published'));
+          return halt;
+        }
+        secretValues.push(...fresh.values.filter((v) => !secretValues.includes(v)));
+        // Every link in the staged copy, and the folders it is in, as the scripts find them.
+        const links = await stagedLinks(project, signal);
+        // Not looked at whole, it could not be compared after them: none is run.
+        if (links.unread && !signal.aborted) {
+          outcome.result = fail(
+            'failed',
+            redact(
+              `The copy of the project could not be looked at whole for links a script put in it (at ${links.unread}), so nothing was published.`
+            )
+          );
+          return halt;
+        }
+        const ran = await runHooks(project, 'beforePublish', hooks.beforePublish, signal);
+        if (!ran.ok) {
+          outcome.result = ran.cancelled && signal.aborted ? stopped() : fail('failed', redact(`${ran.message} Nothing was published.`));
+          return halt;
+        }
+        if (signal.aborted || this.context.session !== s) {
+          outcome.result = stopped();
+          return halt;
+        }
+        // What is checked and sent is still the build in the staged copy: never through a link a script put in its place.
+        const linked = linkChanged(links, await stagedLinks(project, signal));
+        if (signal.aborted || this.context.session !== s) {
+          outcome.result = stopped();
+          return halt;
+        }
+        if (linked) {
+          outcome.result = fail(
+            'failed',
+            redact(
+              linked === '.'
+                ? 'A script run before publishing moved the copy of the project it ran in, so nothing was published.'
+                : typeof linked === 'object'
+                  ? `The copy of the project could not be looked at whole for links a script put in it (at ${linked.unread}), so nothing was published.`
+                  : `A script run before publishing put a link at ${linked} in the copy of the project, so nothing was published.`
+            )
+          );
+          return halt;
+        }
+        return null;
+      };
       const deploy: DeployHandoff = async ({
         out,
+        project,
         server: built,
         live,
         state,
@@ -3624,7 +3744,12 @@ export class HostingPublishing {
             // own: the new version is there, so nothing says the live site hasn't changed.
             outcome.result = fail(
               web && d.mayBeLive ? 'outcome-unknown' : d.code,
-              web && d.code === 'outcome-unknown' ? WEB_SERVER_OUTCOME_UNKNOWN : d.message,
+              web && d.code === 'outcome-unknown'
+                ? WEB_SERVER_OUTCOME_UNKNOWN
+                : // Scripts run before publishing (#4560) told a preview from the live site may have made it differently.
+                  d.message === PREVIEW_CHANGED && binding.publishHooks?.beforePublish.length
+                  ? `${d.message} ${PREVIEW_SCRIPTS_DIFFER}`
+                  : d.message,
               { warnings, ...(web?.backup ? { backup: web.backup } : {}), ...(d.permission ? { permission: d.permission } : {}) }
             );
           }
@@ -3841,11 +3966,32 @@ export class HostingPublishing {
         // The addresses visitors now reach are the project's published ones, as a website export records them. A holding
         // website (#2616) answers at none of them but Home: they are kept for the whole site's return.
         if (!isHoldingWebsite(live)) await this.exports.notePublished(s, live, warn, (n) => void notes.push(n), day);
+        // The project's scripts to run once the host has it (#4560): whatever they do, the site was published. Cancel
+        // publish stops them, and nothing else, now; so does the project closing, or each one's deadline.
+        let afterPublishIssue: string | undefined;
+        if (hooks?.afterPublish.length) {
+          const stop = new AbortController();
+          run.scripts = stop;
+          try {
+            const ran = await runHooks(
+              project,
+              'afterPublish',
+              hooks.afterPublish,
+              AbortSignal.any([run.closed.signal, stop.signal]),
+              receipt.url
+            );
+            if (!ran.ok)
+              afterPublishIssue = redact(`The site was published, but ${ran.message.charAt(0).toLowerCase()}${ran.message.slice(1)}`);
+          } finally {
+            run.scripts = null;
+          }
+        }
         const shown = clean(notes);
         const next = {
           firstPublish: !bound.receipt,
           formTests,
-          formPage: formTestPage(forms, bound.receipt?.forms ?? null, bound.provider, live.site, receipt.url)
+          formPage: formTestPage(forms, bound.receipt?.forms ?? null, bound.provider, live.site, receipt.url),
+          ...(afterPublishIssue ? { afterPublishIssue } : {})
         };
         outcome.result =
           smoke && smoke.status !== 'passed'
@@ -3931,6 +4077,8 @@ export class HostingPublishing {
               provider: bound.provider,
               server,
               handoff: deploy,
+              // Its packages stay in the staged copy for the project's own scripts until it is handed over (#4560).
+              ...(hooks && (hooks.beforePublish.length || hooks.afterPublish.length) ? { scripts: { before: beforeScripts } } : {}),
               publicUrl,
               hostProtected,
               ...(checked !== undefined ? { checked } : {}),
@@ -4608,6 +4756,80 @@ export class HostingPublishing {
   }
 
   /**
+   * The scripts the open project's package.json declares (#4560), which a target's publish can run: in Developer mode
+   * alone. Those whose names npm would read as something else are not offered.
+   */
+  async hostingPublishScripts(): Promise<HostingPublishScriptsResult> {
+    const s = this.context.session;
+    if (!s || this.context.closing) return { ok: false, code: 'closed', message: 'No project open.' };
+    if (!(await loadSettings()).settings.developerMode)
+      return { ok: false, code: 'invalid', message: 'Publish scripts need Developer mode. Turn it on in Settings.' };
+    const scripts = Object.keys(declaredScripts(await readPackageJson(s.dir))).filter((n) => publishHookNameProblem(n) === null);
+    return { ok: true, scripts };
+  }
+
+  /**
+   * Keep the package.json scripts a publish to the target the author confirmed (`bindingId`) runs (#4560): each a
+   * script the project's package.json declares, or one the target already runs (so one taken out of package.json can
+   * still be left in place while another is changed). In Developer mode, and not while a publish is under way.
+   */
+  async hostingSetPublishHooks(request: unknown): Promise<HostingSetPublishHooksResult> {
+    const r = (request && typeof request === 'object' ? request : {}) as Record<string, unknown>;
+    if (!isHostingPublishMode(r.mode))
+      return { ok: false, code: 'invalid', message: 'Choose whether to publish a static site or a site with a server.' };
+    const mode = r.mode;
+    if (typeof r.bindingId !== 'string' || !DEPLOY_BINDING_ID_RE.test(r.bindingId))
+      return { ok: false, code: 'invalid', message: 'Choose the site to publish to.' };
+    const bindingId = r.bindingId;
+    const problem = publishHooksProblem(r.hooks);
+    if (problem) return { ok: false, code: 'invalid', message: problem };
+    const given = r.hooks as HostingPublishHooks;
+    const hooks: HostingPublishHooks = { beforePublish: [...given.beforePublish], afterPublish: [...given.afterPublish] };
+    const s = this.context.session;
+    if (!s || this.context.closing) return { ok: false, code: 'closed', message: 'No project open.' };
+    const busy: HostingSetPublishHooksResult = {
+      ok: false,
+      code: 'busy',
+      message: 'Wait for the publish under way to finish, then choose its scripts.'
+    };
+    if (this.hostingRun || this.publishHooksSaving.has(s)) return busy;
+    // No publish starts until they are kept, or not, from here: it would run the scripts kept before.
+    this.publishHooksSaving.add(s);
+    const owner = this.deployOwner(s);
+    let out: HostingSetPublishHooksResult = busy;
+    try {
+      if (!(await loadSettings()).settings.developerMode)
+        return { ok: false, code: 'invalid', message: 'Publish scripts need Developer mode. Turn it on in Settings.' };
+      const wrote = await this.context.writeFence(s)(async () => {
+        if (this.hostingRun || this.settingEnv(s)) return void (out = busy);
+        if (this.context.session !== s || this.context.closing)
+          return void (out = { ok: false, code: 'closed', message: 'The project was closed before its publish scripts were kept.' });
+        const all = await readDeployBindingsToReplace(s.dir, owner);
+        const now = all[mode];
+        if (!now || now.id !== bindingId)
+          return void (out = {
+            ok: false,
+            code: 'not-bound',
+            message: 'The site this project publishes to has changed. Check it, then choose its scripts again.'
+          });
+        const declared = declaredScripts(await readPackageJson(s.dir));
+        const kept = new Set([...(now.publishHooks?.beforePublish ?? []), ...(now.publishHooks?.afterPublish ?? [])]);
+        const unknown = [...hooks.beforePublish, ...hooks.afterPublish].find((n) => !Object.hasOwn(declared, n) && !kept.has(n));
+        if (unknown) return void (out = { ok: false, code: 'invalid', message: `The project’s package.json has no ${unknown} script.` });
+        const next = { ...now, publishHooks: hooks };
+        await writeDeployBindings(s.dir, owner, { ...all, [mode]: next });
+        out = { ok: true, binding: (await readDeployBinding(s.dir, owner, mode)) ?? next };
+      });
+      if (!wrote) return { ok: false, code: 'closed', message: 'The project was closed before its publish scripts were kept.' };
+      return out;
+    } catch (e) {
+      return { ok: false, code: 'failed', message: `The publish scripts could not be kept: ${(e as Error).message}` };
+    } finally {
+      this.publishHooksSaving.delete(s);
+    }
+  }
+
+  /**
    * Set or replace one variable on the target the author confirmed (#2522, #2526): to the value they entered, or to
    * the one the project's .env holds (`source: 'local'`), read here and never sent to the editor. Only a name
    * src/env-names.json declares, and not while a publish is under way. The value reaches the host's adapter and
@@ -5255,7 +5477,12 @@ export class HostingPublishing {
   hostingCancel(id: unknown): HostingCancelResult {
     const run = this.hostingRun;
     if (!run || typeof id !== 'string' || !run.id || run.id !== id) return 'not-found';
-    if (run.finalizing) return 'too-late';
+    // Once the host has it, only the project's own scripts still running after publishing (#4560) can be stopped.
+    if (run.finalizing) {
+      if (!run.scripts) return 'too-late';
+      run.scripts.abort();
+      return 'requested';
+    }
     run.abort.abort(STOPPED);
     return 'requested';
   }
