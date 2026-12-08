@@ -254,20 +254,28 @@ export function PropRulesEditor({
       conditionalDefaults: defaults.map((x, j) => (j === i ? d : x)),
       ...(keeping && taken && refused?.[i] ? { refused: refusedWithout(i, false) } : {})
     });
-  // Each default keeps its field (and what is typed there) by a key of its own: one removed here takes its key with it
-  // once the list is one shorter, a removal that is refused leaves them all, and one added gets a new key at the end.
-  const keyed = useRef<{ keys: number[]; next: number; removing: { at: number; from: number } | null }>({
+  // Each default keeps its field (and what is typed there) by a key of its own. One removed here takes its key with it
+  // once the list is one shorter, and one added here gets a new key at the end; a list that changes any other way (an
+  // Undo, another window) is drawn anew, so no field keeps what was typed in another's place.
+  const keyed = useRef<{ keys: number[]; next: number; change: { add: boolean; at: number; from: number } | null }>({
     keys: [],
     next: 0,
-    removing: null
+    change: null
   }).current;
-  if (keyed.removing && defaults.length === keyed.removing.from - 1) keyed.keys = keyed.keys.filter((_, j) => j !== keyed.removing!.at);
-  if (keyed.removing && defaults.length !== keyed.removing.from) keyed.removing = null;
-  while (keyed.keys.length < defaults.length) keyed.keys.push(keyed.next++);
-  keyed.keys.length = defaults.length;
+  if (keyed.keys.length !== defaults.length) {
+    const c = keyed.change;
+    if (c && !c.add && defaults.length === c.from - 1) keyed.keys = keyed.keys.filter((_, j) => j !== c.at);
+    else if (c?.add && defaults.length === c.from + 1) keyed.keys = [...keyed.keys, keyed.next++];
+    else keyed.keys = defaults.map(() => keyed.next++);
+    keyed.change = null;
+  }
   const removeDefault = (i: number) => {
-    keyed.removing = { at: i, from: defaults.length };
+    keyed.change = { add: false, at: i, from: defaults.length };
     onChange({ conditionalDefaults: defaults.filter((_, j) => j !== i), ...(keeping ? { refused: refusedWithout(i, true) } : {}) });
+  };
+  const addDefault = (src: RuleSource) => {
+    keyed.change = { add: true, at: defaults.length, from: defaults.length };
+    onChange(newDefault(src));
   };
   // A new rule or default tests the first source that leaves no circle (one reading this property itself would make
   // one), so it can be added and then pointed elsewhere.
@@ -389,7 +397,7 @@ export function PropRulesEditor({
               : 'The same default on every placement.'}
           </p>
           {!readOnly && defaultSource && defaults.length < MAX_PROP_RULES && (
-            <button type="button" className="btn btn-sm btn-ghost prop-rule-add" onClick={() => onChange(newDefault(defaultSource))}>
+            <button type="button" className="btn btn-sm btn-ghost prop-rule-add" onClick={() => addDefault(defaultSource)}>
               <Plus aria-hidden="true" /> Add default
             </button>
           )}

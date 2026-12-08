@@ -217,9 +217,15 @@ export function schemaProblems(rows: SchemaRow[], rules?: { variantAxes?: Compon
   return out;
 }
 
-/** The component as its properties' rules read it, the rows as they stand (#4531). */
+/** The name a row's rules call it by: its last name of its own while its new one is empty or taken (#4531). */
+export const ruleKey = (row: SchemaRow) => (row.ruleName ?? row.name).trim();
+
+/**
+ * The component as its properties' rules read it, the rows as they stand, each by the name rules call it (ruleKey), so
+ * a condition picked while a rename waits names the row it was picked for (#4531).
+ */
 export const ruleDefinition = (rows: SchemaRow[], variantAxes?: ComponentDefinition['variantAxes']) => ({
-  properties: propertiesFromRows(rows) as Record<string, PropSchema>,
+  properties: Object.fromEntries(rows.map((r) => [ruleKey(r), schemaOf(r)])) as unknown as Record<string, PropSchema>,
   variantAxes
 });
 

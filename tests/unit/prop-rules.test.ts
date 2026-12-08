@@ -26,11 +26,17 @@ import {
   ruleCycle,
   ruleHiddenProps,
   ruleReaders,
-  ruleSources
+  ruleSources,
+  sourceCondition
 } from '@shared/prop-rules';
-import { formRoutingChanges } from '@engine/form-routing';
-import { guestDestinationChange } from '@engine/guest-edits';
-import { rowsFromProperties, schemaProblems, withOptions, withRowRemoved, withRowRenamed } from '../../src/renderer/src/lib/prop-schema';
+import {
+  ruleDefinition,
+  rowsFromProperties,
+  schemaProblems,
+  withOptions,
+  withRowRemoved,
+  withRowRenamed
+} from '../../src/renderer/src/lib/prop-schema';
 
 type Def = Pick<ComponentDefinition, 'properties' | 'variantAxes'>;
 
@@ -326,20 +332,26 @@ describe('validating rules with the whole definition', () => {
     ]);
     // A choice the form doesn't read for where it sends may still follow one.
     expect(invalid('look', { ...follows, label: 'Look' })).toEqual([]);
-    // Where a form sends is read as each placement shows it, so a default that follows a choice is a change of where
-    // it sends: asked about, and never a guest's to make.
-    const placed = step([{ type: 'node.insert', owner, parentId: null, definitionId: band }])[0].nodeId as string;
-    const following = (equals: string): EditOperation => ({
-      type: 'component.setPropSchema',
-      definitionId: band,
-      prop: 'service',
-      schema: { ...service, conditionalDefaults: [{ when: { axis: 'tone', equals }, value: 'endpoint' }] }
-    });
-    expect(formRoutingChanges(state, applyOperations(state, [following('plain')]).state)).not.toEqual([]);
-    const held = applyOperations(state, [following('bold')]).state;
-    const switched = applyOperations(held, [{ type: 'instance.setVariant', owner, nodeId: placed, axis: 'tone', variant: 'bold' }]).state;
-    expect(formRoutingChanges(held, switched)).not.toEqual([]);
-    expect(guestDestinationChange(held, switched)).toMatch(/Only the host can change where “Contact band” sends/);
+    // Code that places a form through a design of its own (one passing nothing on) may send by any of its settings.
+    const code = (id: string, name: string, dependencies: string[]) =>
+      ({
+        id,
+        name,
+        kind: 'code',
+        owner: 'project',
+        source: `<script>/* ${name} */</script>`,
+        dependencies,
+        properties: { desk: { ...follows, label: 'Desk' } },
+        variantAxes: { tone: { label: 'Tone', default: 'plain', options: { plain: { label: 'Plain' }, bold: { label: 'Bold' } } } }
+      }) as unknown as ComponentDefinition;
+    const wrapped = structuredClone(state);
+    wrapped.components.cmp_inner = { ...code('cmp_inner', 'Inner code', ['foundation.contact.form']), properties: {} };
+    wrapped.components.cmp_office = code('cmp_office', 'Office code', ['cmp_inner']);
+    wrapped.components.cmp_clock = code('cmp_clock', 'Clock code', []);
+    const refused = validateState(wrapped, { sectionLinks: false }).filter((d) => d.code === 'PROP_RULE_INVALID');
+    expect(refused.map((d) => d.message)).toEqual([
+      'Office code: “Desk” is a setting of code that places a contact form, which may decide where it sends visitors’ messages, so its default can’t follow a choice.'
+    ]);
   });
 
   it('starts a new rule on the first source that closes no circle', () => {
@@ -418,7 +430,18 @@ describe('validating rules with the whole definition', () => {
     rows = withRowRenamed(rows, 1, { ...rows[1], name: 'a' });
     rows = withRowRenamed(rows, 2, { ...rows[2], name: 'b' });
     expect(reads()).toEqual({ prop: 'b', equals: true });
+    // A condition picked meanwhile names each row as the rules call it: C, shown as "b", is still "c" to them.
+    const picking = ruleDefinition(rows);
+    expect(Object.keys(picking.properties)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    const c = ruleSources(picking, 'd').find((x) => x.label === 'C')!;
+    const at = rows.findIndex((r) => r.name === 'd');
+    rows = rows.map((r, i) =>
+      i === at
+        ? { ...r, schema: { ...r.schema, rules: [...(r.schema.rules as unknown[]), { effect: 'show', when: sourceCondition(c, true) }] } }
+        : r
+    );
     rows = withRowRemoved(rows, 0);
+    expect((rows.find((r) => r.name === 'd')!.schema.rules as Array<{ when: unknown }>)[1].when).toEqual({ prop: 'b', equals: true });
     expect(rows.map((r) => r.name)).toEqual(['a', 'b', 'd', 'e']);
     expect(reads()).toEqual({ prop: 'a', equals: true });
     expect(follows()).toEqual({ prop: 'a', equals: true });
@@ -737,8 +760,16 @@ describe('the engine', () => {
     expect(emptied.some((d) => madeRequiredBy(before, after, ops, d))).toBe(false);
   });
 
-  it('refuses a schema edit emptying a required field whose every possible default before was filled', () => {
-    for (const statically of [false, true]) {
+  it('refuses a schema edit emptying a required field whose every possible default before was filled, and only then', () => {
+    // Red while the bound layout is split (a second split default never wins) and red anyway while enforced; or, in
+    // the last case, maybe none while split. Plain then turns on and gives None.
+    const cases = [
+      { statically: false, split: 'red', refused: true },
+      { statically: true, split: 'red', refused: true },
+      { statically: false, split: '', refused: false },
+      { statically: true, split: '', refused: false }
+    ];
+    for (const { statically, split, refused } of cases) {
       const { s, defId } = project();
       const outer = applyOperations(s, [{ type: 'component.create', name: 'Panel' }]);
       nestBound(outer.state.components[outer.results[0].definitionId as string], defId);
@@ -760,10 +791,10 @@ describe('the engine', () => {
             { value: 'red', label: 'Red' }
           ],
           rules: [{ effect: 'required', when: { prop: 'enforce', equals: true } }],
-          // None while plain; red while the bound layout is split, and red anyway while enforced: red either way.
           conditionalDefaults: [
             { when: { prop: 'plain', equals: true }, value: '' },
-            { when: { axis: 'layout', equals: 'split' }, value: 'red' },
+            { when: { axis: 'layout', equals: 'split' }, value: split },
+            { when: { axis: 'layout', equals: 'split' }, value: '' },
             { when: { prop: 'enforce', equals: true }, value: 'red' }
           ]
         })
@@ -781,7 +812,7 @@ describe('the engine', () => {
       const after = applyOperations(before, ops).state;
       const emptied = introducedDiagnostics(saving(before), saving(after)).filter((d) => nestedTone(after).some((n) => n.site === d.site));
       expect(emptied).toHaveLength(1);
-      expect(madeRequiredBy(before, after, ops, emptied[0])).toBe(false);
+      expect(madeRequiredBy(before, after, ops, emptied[0])).toBe(!refused);
     }
   });
 

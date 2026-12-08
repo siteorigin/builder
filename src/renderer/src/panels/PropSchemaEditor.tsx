@@ -51,6 +51,7 @@ import {
   addItemField,
   groupedRuleProblems,
   ruleDefinition,
+  ruleKey,
   itemFieldNote,
   newOption,
   optionProblem,
@@ -947,10 +948,10 @@ function RowEditor({
           <div className="schema-rules">
             <PropRulesEditor
               def={ruled.def}
-              prop={row.name.trim()}
+              prop={ruleKey(row)}
               schema={s as unknown as PropSchema}
               readOnly={readOnly}
-              problems={ruled.problems.get(row.name.trim())}
+              problems={ruled.problems.get(ruleKey(row))}
               refused={ruleDraftsOf(drafts)}
               onTyping={typing}
               onChange={({ refused, ...patch }) =>
@@ -1394,7 +1395,7 @@ function problemStops(rows: SchemaRow[], lastNamed: string | null, ruleProblems:
     const at = [...path, rowTitle(r)].join(' › ');
     // A property's rules (#4531): its problems are listed under them.
     if (!parents.length)
-      (ruleProblems.get(r.name.trim()) ?? []).forEach((message, i) =>
+      (ruleProblems.get(ruleKey(r)) ?? []).forEach((message, i) =>
         out.push({
           id: `${r.key}:rules:${i}`,
           where: `${at} › Rules`,

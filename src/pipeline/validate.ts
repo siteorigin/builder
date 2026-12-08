@@ -148,7 +148,7 @@ import { FONT_DISPLAYS, fontStacksIn, isFontDisplay, projectFontFamilies } from 
 import { codeNeeds } from '@engine/definitions';
 import { contentFieldHolding, type ContentField } from '@engine/content-field';
 import { collectionSourceProblems, loopMembers } from '@engine/collection-sources';
-import { formDestinationLookup } from '@engine/form-destinations';
+import { formDestinationLookup, formWrappers } from '@engine/form-destinations';
 import { SHELL_PARTS, showsPart } from '@shared/page-shell';
 import { isDraftEntry, siteEntries } from '@shared/collections';
 import { liveRedirects } from '@shared/redirects';
@@ -776,25 +776,31 @@ function definitionDiagnostics(state: ProjectState): Diagnostic[] {
         owner: { kind: 'component', id: def.id },
         site: `prop-rule:${p.prop}:${p.site}`
       });
-  // So is a default that follows a choice on a property deciding where a contact form sends, however deep it is passed
-  // on: who may change where visitors' messages go is checked against its one default (#1128).
+  // So is a default that follows a choice on a property that decides where a contact form sends, however deep it is
+  // passed on, and on any setting of code that places a form (whose source may pass on any of them): where visitors'
+  // messages go is checked, by the assistant's approval and a live session's guests, against one default (#1128).
   const followers = Object.values(state.components).filter((d) => Object.values(d.properties ?? {}).some((s) => hasConditionalDefaults(s)));
   if (followers.length) {
     const routes = formDestinationLookup(state);
+    let wrappers: Set<string> | undefined;
+    const wraps = (id: string) => (wrappers ??= formWrappers(state)).has(id);
     for (const def of followers)
-      for (const [name, s] of Object.entries(def.properties))
-        if (
-          hasConditionalDefaults(s) &&
-          routes(def.id, name) &&
-          !out.some((d) => d.site === `prop-rule:${name}:defaults` && d.owner?.id === def.id)
-        )
+      for (const [name, s] of Object.entries(def.properties)) {
+        if (!hasConditionalDefaults(s) || out.some((d) => d.site === `prop-rule:${name}:defaults` && d.owner?.id === def.id)) continue;
+        const why = routes(def.id, name)
+          ? 'decides where a contact form sends visitors’ messages'
+          : def.kind === 'code' && wraps(def.id)
+            ? 'is a setting of code that places a contact form, which may decide where it sends visitors’ messages'
+            : null;
+        if (why)
           out.push({
             severity: 'error',
             code: 'PROP_RULE_INVALID',
-            message: `${def.name}: “${s.label}” decides where a contact form sends visitors’ messages, so its default can’t follow a choice.`,
+            message: `${def.name}: “${s.label}” ${why}, so its default can’t follow a choice.`,
             owner: { kind: 'component', id: def.id },
             site: `prop-rule:${name}:routing`
           });
+      }
   }
   // Component definitions: one root to carry the component, bindings that resolve in scope, and declared parts.
   for (const def of Object.values(state.components)) {

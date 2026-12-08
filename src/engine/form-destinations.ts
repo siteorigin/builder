@@ -4,8 +4,7 @@
  * them (./guest-edits), and no entry or row of a collection may fill them (./collection-sources), so neither a guest nor
  * an entry's text (written in the editor, or synced from an outside CMS) sends visitors' messages anywhere else.
  */
-import type { ComponentDefinition, InstanceNode, ProjectState } from '@shared/types';
-import { placementDefault } from '@shared/prop-rules';
+import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { FORM_DESTINATIONS, FORM_SERVICES, sendsFormMessages } from '@shared/form-contract';
 import { codeImports } from './code-imports';
 import { enclosingRepeatProp } from './tree';
@@ -14,13 +13,9 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 
 /** A setting's value as text to compare, `undefined` included. */
 export const routingText = (value: unknown) => (value === undefined ? 'undefined' : JSON.stringify(value));
-/**
- * The default a placement without its own value shows for a property: the first of its conditional defaults that
- * holds for the placement's choices (#4531), else the design's own. A choice that moves a default to another service
- * or address changes where the form sends, as setting it would.
- */
-export const shownDefault = (def: ComponentDefinition | undefined, prop: string, n?: Pick<InstanceNode, 'props' | 'variants'>): unknown =>
-  def && Object.hasOwn(def.properties, prop) ? placementDefault(def, prop, { props: n?.props ?? {}, variants: n?.variants }) : undefined;
+/** A design's default for one of its properties, or undefined when it has no such property. */
+export const propDefault = (def: ComponentDefinition | undefined, prop: string): unknown =>
+  def && Object.hasOwn(def.properties, prop) ? (def.properties[prop] as { default?: unknown }).default : undefined;
 /** The values (as routingText) that send a form nowhere: a setting left empty. */
 export const EMPTY_ROUTING = new Set(['undefined', 'null', '""']);
 
@@ -71,6 +66,39 @@ export function formDestinationProps(state: ProjectState): Map<string, Set<strin
     }
   }
   return out;
+}
+
+/** The designs that place a contact form, however deep: a form, a design with one in it, and code that imports one. */
+export function formBearing(state: ProjectState, protectedProps: Map<string, Set<string>>): Set<string> {
+  const out = new Set(protectedProps.keys());
+  const defs = Object.values(state.components);
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const d of defs) {
+      if (out.has(d.id)) continue;
+      const places =
+        d.kind === 'code'
+          ? [...out].some((id) => codeImports(state, d, id))
+          : Object.values(d.tree?.nodes ?? {}).some((n) => n.kind === 'instance' && out.has(n.definitionId));
+      if (!places) continue;
+      out.add(d.id);
+      changed = true;
+    }
+  }
+  return out;
+}
+
+/**
+ * Code that places a contact form, however deep, and is not one (#4531): what it passes on, and how, is in its source,
+ * so every setting of it may decide where the form sends, as the assistant's routing check holds it (./form-routing).
+ */
+export function formWrappers(state: ProjectState): Set<string> {
+  return new Set(
+    [...formBearing(state, formDestinationProps(state))].filter((id) => {
+      const d = state.components[id];
+      return d?.kind === 'code' && !sendsFormMessages(d) && !FORM_DESTINATIONS.some((k) => Object.hasOwn(d.properties, k));
+    })
+  );
 }
 
 /** Whether a property of a design decides where a contact form sends (formDestinationProps). */

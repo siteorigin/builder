@@ -9,7 +9,7 @@ import { isBinding, isBindingRef, isEntryBinding } from '@shared/types';
 import { entryFieldSchema } from '@shared/entry-fields';
 import { entryListField, listBindingMap, mappedListProp } from '@shared/entry-list-binding';
 import { fieldsOf, hasRequired, isEmptyPropValue, requiredGap, requiredHint, requiredMessage } from '@shared/required';
-import { conditionWords, propRuleState, UNKNOWN, type PropRuleState } from '@shared/prop-rules';
+import { conditionKey, conditionWords, propRuleState, UNKNOWN, type PropRuleState } from '@shared/prop-rules';
 import { allTrees } from './tree';
 import { boundSchema } from './schema';
 
@@ -142,10 +142,15 @@ function ruleRequirement(def: ComponentDefinition, rules: PropRuleState, name: s
  */
 function possibleDefaults(s: PropSchema, rules: PropRuleState): unknown[] {
   const out: unknown[] = [];
+  // A condition an earlier default already tests never gives its own value: the earlier one wins whenever it holds.
+  const tested = new Set<string>();
   for (const d of Array.isArray(s.conditionalDefaults) ? s.conditionalDefaults : []) {
     if (!d) continue;
     const holds = rules.holds(d.when);
     if (holds === false) continue;
+    const key = `${conditionKey(d.when)}=${JSON.stringify(d.when.equals)}`;
+    if (tested.has(key)) continue;
+    tested.add(key);
     out.push(d.value);
     if (holds === true) return out;
   }

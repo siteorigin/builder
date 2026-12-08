@@ -9,8 +9,7 @@ import type { FormRoutingPrompt } from '@shared/api';
 import type { ComponentDefinition, GraphNode, NodeTree, ProjectState } from '@shared/types';
 import { listThemes } from '@catalogue/index';
 import { FORM_DESTINATIONS, FORM_PROVIDERS, FORM_SERVICES, sendsFormMessages } from '@shared/form-contract';
-import { codeImports } from './code-imports';
-import { EMPTY_ROUTING, formDestinationProps, routingText, shownDefault } from './form-destinations';
+import { EMPTY_ROUTING, formBearing, formDestinationProps, propDefault, routingText } from './form-destinations';
 import { allTrees, childLists } from './tree';
 import { HEAD_CODE_TEXT, type HeadCodeChange } from './head-code-review';
 import { searchServiceText, type SearchServiceChange } from './search-review';
@@ -230,8 +229,7 @@ const VARIANTS = '\u0001variants';
 const variantsOf = (d: ComponentDefinition | undefined, own?: Record<string, string>) =>
   Object.fromEntries(Object.entries(d?.variantAxes ?? {}).map(([axis, a]) => [axis, own?.[axis] ?? a.default]));
 /** A design's default for a setting (its variant defaults, for VARIANTS), as what a fresh placement is given. */
-const defaultOf = (d: ComponentDefinition | undefined, prop: string): unknown =>
-  prop === VARIANTS ? variantsOf(d) : shownDefault(d, prop);
+const defaultOf = (d: ComponentDefinition | undefined, prop: string): unknown => (prop === VARIANTS ? variantsOf(d) : propDefault(d, prop));
 
 /** Whether a value reads a property or an item's field (`key`), anywhere in it: a whole binding, a list item's, a field's. */
 function reads(value: unknown, key: '$prop' | '$item'): boolean {
@@ -259,8 +257,7 @@ const unlisted = (value: unknown): unknown =>
 function valueOf(state: ProjectState, tree: NodeTree, scope: string, n: Instance, prop: string, copy = false): string {
   if (prop === VARIANTS) return routingText(variantsOf(state.components[n.definitionId], n.variants as Record<string, string> | undefined));
   const own = n.props && Object.hasOwn(n.props, prop) ? n.props[prop] : undefined;
-  const value =
-    own ?? shownDefault(Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined, prop, n);
+  const value = own ?? propDefault(Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined, prop);
   const text = routingText(copy ? unlisted(value) : value);
   const item = reads(value, '$item');
   const bound = item || reads(value, '$prop') ? `${text}\u0000${scope}` : text;
@@ -272,27 +269,7 @@ function valueOf(state: ProjectState, tree: NodeTree, scope: string, n: Instance
 const resolved = (state: ProjectState, n: Instance, prop: string): unknown =>
   (prop === VARIANTS ? variantsOf(state.components[n.definitionId], n.variants as Record<string, string> | undefined) : undefined) ??
   (n.props && Object.hasOwn(n.props, prop) ? n.props[prop] : undefined) ??
-  shownDefault(Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined, prop, n);
-
-/** The designs that place a contact form, however deep: a form, a design with one in it, and code that imports one. */
-function formBearing(state: ProjectState, protectedProps: Map<string, Set<string>>): Set<string> {
-  const out = new Set(protectedProps.keys());
-  const defs = Object.values(state.components);
-  for (let changed = true; changed;) {
-    changed = false;
-    for (const d of defs) {
-      if (out.has(d.id)) continue;
-      const places =
-        d.kind === 'code'
-          ? [...out].some((id) => codeImports(state, d, id))
-          : Object.values(d.tree?.nodes ?? {}).some((n) => n.kind === 'instance' && out.has(n.definitionId));
-      if (!places) continue;
-      out.add(d.id);
-      changed = true;
-    }
-  }
-  return out;
-}
+  propDefault(state.components[n.definitionId], prop);
 
 const codeOf = (d: ComponentDefinition | undefined) =>
   d?.kind === 'code' ? `${d.source ?? ''}\u0000${JSON.stringify(d.dependencies ?? [])}` : null;
