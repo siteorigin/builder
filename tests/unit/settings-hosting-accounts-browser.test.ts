@@ -40,6 +40,7 @@ type Setup = {
   holdDisconnect?: boolean;
   holdUsers?: boolean;
   ends?: string;
+  holdReach?: boolean;
   guest?: boolean;
 };
 
@@ -48,15 +49,19 @@ const bridge = (setup: Setup) => `
   window.bridge = { calls: [], setup: ${JSON.stringify(setup)} };
   const b = window.bridge;
   const connection = (provider) => ({ provider, available: true, connected: !!(b.setup.accounts[provider] || []).length, accounts: b.setup.accounts[provider] || [], capabilities: {} });
+  b.held = [];
+  const reached = (id) => (b.setup.reach || {})[id]
+    ? { ok: true, connectionId: id, sites: [], accounts: b.setup.reach[id].map((name, i) => ({ id: 'a' + i, name })) }
+    : { ok: false, code: 'failed', message: 'Offline.' };
   const answers = {
     'project.hostingStatus': () => b.setup.statusProblem
       ? { ok: false, code: 'failed', message: b.setup.statusProblem }
       : { ok: true, connections: ['cloudflare', 'netlify', 'vercel', 'web-server'].map(connection) },
     'project.hostingListSites': (_, id) => b.setup.ends === id
       ? (b.setup.accounts.cloudflare = b.setup.accounts.cloudflare.filter((a) => a.id !== id), { ok: false, code: 'refused', message: 'Cloudflare ended that sign-in.' })
-      : (b.setup.reach || {})[id]
-      ? { ok: true, connectionId: id, sites: [], accounts: b.setup.reach[id].map((name, i) => ({ id: 'a' + i, name })) }
-      : { ok: false, code: 'failed', message: 'Offline.' },
+      : b.setup.holdReach
+      ? new Promise((done) => b.held.push(() => done(reached(id))))
+      : reached(id),
     'project.hostingConnectionUsers': () => b.setup.holdUsers
       ? new Promise((done) => (b.release = () => done(['Corner Bakery'])))
       : ['Corner Bakery'],
@@ -306,6 +311,27 @@ describe.skipIf(!browserInstalled)('connected hosting accounts in App settings (
   it('drops a sign-in Cloudflare ends as its accounts are asked for, and says why', async () => {
     await mount({ accounts: { cloudflare: ACCOUNTS.cloudflare }, ends: 'hc_cf' });
     await page.getByTestId('settings-hosting-none').waitFor();
+    await page.getByText('Cloudflare ended that sign-in.').waitFor();
+  });
+
+  const TWO: Setup['accounts'] = {
+    cloudflare: [
+      { id: 'hc_1', name: 'Studio', method: 'token' },
+      { id: 'hc_2', name: 'Studio', method: 'token' }
+    ]
+  };
+
+  it('numbers the question as the rows are, for one asked before Cloudflare has answered', async () => {
+    await mount({ accounts: TWO, reach: { hc_1: ['Studio', 'Agency'], hc_2: ['Studio', 'Agency'] }, holdReach: true });
+    await page.getByRole('button', { name: 'Disconnect Studio (2) at Cloudflare' }).click();
+    await page.evaluate(() => (globalThis as unknown as { bridge: { held: (() => void)[] } }).bridge.held.forEach((answer) => answer()));
+    await question().waitFor();
+    expect(await question().textContent()).toContain('Disconnect Studio and Agency (2)?');
+  });
+
+  it('still says why a sign-in ended when another connection’s read fails too', async () => {
+    await mount({ accounts: TWO, ends: 'hc_1' });
+    await expect.poll(() => rows().count()).toBe(1);
     await page.getByText('Cloudflare ended that sign-in.').waitFor();
   });
 });

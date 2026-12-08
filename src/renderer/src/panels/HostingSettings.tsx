@@ -84,8 +84,8 @@ export function HostingSettings() {
   const [failed, setFailed] = useState<{ id: string; message: string } | null>(null);
   // Said once an account is gone, which takes its row with it.
   const [said, setSaid] = useState('');
-  // Why a connection the list showed is no longer kept: a sign-in Cloudflare ended, found as its accounts were asked for.
-  const [ended, setEnded] = useState('');
+  // Disconnected here: what Cloudflare said of one while it was kept is no news once the author has let it go.
+  const letGo = useRef(new Set<string>());
   const mounted = useRef(false);
   const reads = useRef(0);
   const asked = useRef(new Map<string, Promise<Reach>>());
@@ -122,13 +122,11 @@ export function HostingSettings() {
           (): Reach => NO_ANSWER
         );
       asked.current.set(id, answer);
-      void answer.then(async (r) => {
+      void answer.then((r) => {
         if (!mounted.current) return;
         setReach((x) => ({ ...x, [id]: r }));
-        if (Array.isArray(r)) return;
         // Asking renews a sign-in, and one Cloudflare refuses to renew is forgotten: read again rather than list it still.
-        const next = await readStatus();
-        if (next && 'connections' in next && !next.connections.some((c) => c.accounts.some((a) => a.id === id))) setEnded(r.problem);
+        if (!Array.isArray(r)) void readStatus();
       });
       return answer;
     },
@@ -154,8 +152,12 @@ export function HostingSettings() {
     };
   }, [refresh]);
 
-  /** `listed`: the connection's saved name as numbered; `row`: what its row calls it. */
-  const disconnect = async (provider: CloudHostingProviderId, account: HostingConnectedAccount, listed: string, row: string) => {
+  /** `accounts`: the host's connections as listed, `account` among them. */
+  const disconnect = async (
+    provider: CloudHostingProviderId,
+    account: HostingConnectedAccount,
+    accounts: readonly HostingConnectedAccount[]
+  ) => {
     if (busy !== null) return;
     setBusy(account.id);
     setFailed(null);
@@ -167,14 +169,23 @@ export function HostingSettings() {
       else toast(message, 'error');
     };
     try {
-      const reached =
+      // Every one's, as the others' accounts decide whether this one's name needs a number.
+      const settled: Record<string, Reach> =
         provider === 'cloudflare'
-          ? await Promise.race([reachOf(account.id), new Promise<Reach>((resolve) => setTimeout(() => resolve(NO_ANSWER), REACH_WAIT_MS))])
-          : undefined;
+          ? Object.fromEntries(
+              await Promise.all(
+                accounts.map(async (a) => {
+                  const late = new Promise<Reach>((resolve) => setTimeout(() => resolve(NO_ANSWER), REACH_WAIT_MS));
+                  return [a.id, await Promise.race([reachOf(a.id), late])] as const;
+                })
+              )
+            )
+          : {};
       if (!mounted.current) return;
-      const { several } = disconnectNames(Array.isArray(reached) ? reached : undefined, listed);
-      // What the row calls it, so two named alike are still told apart; every account, if the row doesn't name them yet.
-      const name = several && row === listed ? disconnectNames(reached as HostingAccount[], listed).name! : row;
+      const reached = settled[account.id];
+      // As its row calls it once everything has answered, so two named alike are still told apart.
+      const name = rowNames(accounts, settled).get(account.id)!;
+      const { several } = disconnectNames(Array.isArray(reached) ? reached : undefined, name);
       const yes = await confirmDisconnect(provider, account.id, name, account.method, several, {
         usersOf: (p, id) => here().hostingConnectionUsers(p, id),
         still: () => mounted.current,
@@ -188,6 +199,7 @@ export function HostingSettings() {
       try {
         const r = await here().hostingDisconnect(provider, account.id);
         if (!r.ok) return fail(r.message);
+        letGo.current.add(account.id);
         // Said whether or not this is still shown: the author may have the app to remove at the host.
         if (r.warning) warnings[provider]({ message: `${name}: ${r.warning}`, revokeUrl: r.revokeUrl });
         if (!mounted.current) return;
@@ -216,6 +228,16 @@ export function HostingSettings() {
         })
       : null;
 
+  const kept = read && 'connections' in read ? read.connections.flatMap((c) => c.accounts.map((a) => a.id)) : null;
+  // Why a connection asked about is no longer kept: a sign-in Cloudflare ended, found as its accounts were asked for.
+  const ended = kept
+    ? [
+        ...new Set(
+          Object.entries(reach).flatMap(([id, r]) => (Array.isArray(r) || kept.includes(id) || letGo.current.has(id) ? [] : [r.problem]))
+        )
+      ]
+    : [];
+
   return (
     <div className="settings-hosting" ref={panel} tabIndex={-1} data-testid="settings-hosting">
       <p className="field-hint settings-hosting-intro">
@@ -224,11 +246,11 @@ export function HostingSettings() {
       <span className="sr-only" role="status">
         {said}
       </span>
-      {ended && (
-        <p className="field-hint settings-hosting-intro" role="status">
-          {ended}
+      {ended.map((why) => (
+        <p key={why} className="field-hint settings-hosting-intro" role="status">
+          {why}
         </p>
-      )}
+      ))}
       {!read ? (
         <span className="field-hint settings-git-status" role="status">
           <Spinner decorative /> Reading your accounts…
@@ -248,7 +270,6 @@ export function HostingSettings() {
         </p>
       ) : (
         connected!.map(({ provider, accounts }) => {
-          const labels = accountLabels(accounts);
           const names = rowNames(accounts, reach);
           const host = HOSTING_PROVIDER_LABELS[provider];
           return (
@@ -258,9 +279,8 @@ export function HostingSettings() {
               </h3>
               <ul className="settings-group settings-hosting-list">
                 {accounts.map((account) => {
-                  const listed = labels.get(account.id) ?? account.name;
                   const reached = provider === 'cloudflare' ? reach[account.id] : undefined;
-                  const name = names.get(account.id) ?? listed;
+                  const name = names.get(account.id) ?? account.name;
                   const label = disconnectLabel(account.method);
                   return (
                     <li key={account.id} className="settings-row settings-hosting-account" data-testid="settings-hosting-account">
@@ -288,7 +308,7 @@ export function HostingSettings() {
                         className="btn btn-sm"
                         aria-label={`${label === 'Sign out' ? 'Sign out of' : label} ${name} at ${host}`}
                         aria-disabled={busy !== null || undefined}
-                        onClick={() => void disconnect(provider, account, listed, name)}
+                        onClick={() => void disconnect(provider, account, accounts)}
                       >
                         {busy === account.id && <Spinner decorative />}
                         {label}
