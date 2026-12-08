@@ -3,7 +3,7 @@
  * step wrote is named by what it holds (a page by its title, the site settings, the header), and each property that
  * changed there by the name the Inspector gives it, with the value it had and the value it was given.
  */
-import type { StepChange } from '@shared/api';
+import type { AiTurnRow, AiTurnRowKind, ChatChange, StepChange } from '@shared/api';
 import type { GraphNode, NodeTree, ProjectState, SiteDoc } from '@shared/types';
 import { keptPublishedAddresses } from '@shared/collections';
 import { displayName } from '@engine/tree';
@@ -24,7 +24,9 @@ import {
   collectionDocPath,
   collectionPathOf,
   componentDocPath,
+  converterPathOf,
   entryDocPath,
+  sourceDocPath,
   sourcePathOf
 } from './documents';
 
@@ -494,6 +496,227 @@ export function stepChanges(docs: DocVersions[], state: ProjectState): StepChang
 }
 
 /**
+ * One change of an AI turn as its card lists it (#4549, AiTurnRow), with what it is made of: the documents it puts back
+ * when it is undone on its own (`paths`), the project files (`files`, an API endpoint's), and the turn's pinned notes.
+ */
+export interface TurnRowPlan extends AiTurnRow {
+  paths: string[];
+  files: string[];
+  notes: boolean;
+}
+
+/** The key of a change that is a project file an AI run wrote (#1974), told apart from a document's path. */
+const fileKey = (path: string) => `file:${path}`;
+/** The key of the turn's pinned notes (#2000). */
+export const NOTES_KEY = 'notes';
+
+/** What a document of these kinds is called on a card, whatever changed in it. */
+const FIXED_NAMES: Record<string, [AiTurnRowKind, string, ChatChange['view']?]> = {
+  [`${DOC_DIR}/site.json`]: ['site', 'Site settings', { kind: 'siteSettings', group: 'details' }],
+  [`${DOC_DIR}/tokens.json`]: ['styles', 'Site styles', { kind: 'siteStyles', section: 'tok-basics' }],
+  [`${DOC_DIR}/theme-lock.json`]: ['styles', 'Site styles', { kind: 'siteStyles', section: 'tok-basics' }],
+  [`${DOC_DIR}/assets.json`]: ['library', 'Library', { kind: 'assets' }],
+  [MANIFEST_FILE]: ['project', 'Project details', { kind: 'brief' }],
+  [BRIEF_FILE]: ['project', 'Project brief', { kind: 'brief' }],
+  [HANDOVER_FILE]: ['project', 'Handover note', { kind: 'brief', field: 'handover' }],
+  [TASKS_FILE]: ['project', 'To-do list', { kind: 'tasks' }],
+  [AUTHORS_FILE]: ['project', 'Authors']
+};
+
+/**
+ * An AI turn's changes, one row each (#4549), from its History step's documents (`docs`, each parsed), the project
+ * files it wrote (`files`, each version's text, null for none) and its pinned notes (`notes`, sideChanges' rows for
+ * them). A row is one document, as History puts documents back whole, but for a code component, whose definition and
+ * code go together (one can't be put back without the other), and an external source with its converter. `skip` are
+ * documents whose change is no row of the turn's (a page whose translation review alone it flagged, #2127).
+ *
+ * A document whose change another document of the step says (a theme component an element it placed brought in, a
+ * page's place in the page order, a theme pin) is no row: `silent` lists those, which only taking the whole turn back
+ * puts back.
+ */
+export function turnRows(
+  docs: DocVersions[],
+  files: Record<string, { before: string | null; after: string | null }>,
+  notes: StepChange[],
+  state: ProjectState,
+  skip: ReadonlySet<string> = new Set()
+): { rows: TurnRowPlan[]; silent: string[] } {
+  const context = stepContext(docs);
+  const byPath = new Map(docs.map((d) => [d.path, d]));
+  const taken = new Set<string>();
+  const rows: TurnRowPlan[] = [];
+  const silent: string[] = [];
+  /** A code component's definition, as the step has it, else as the project has it now. */
+  const defOf = (path: string): Obj | null => {
+    const d = byPath.get(path);
+    const doc = isObj(d?.after) ? d.after : isObj(d?.before) ? d.before : null;
+    if (doc) return doc;
+    const id = path.match(COMPONENT_DOC)?.[1];
+    const now = id ? state.components[id] : undefined;
+    return now ? (now as unknown as Obj) : null;
+  };
+  /** The definition document whose code is at `path`: one of the step's, else one of the project's. */
+  const ownerOf = (path: string): string | null => {
+    for (const d of docs) {
+      if (!COMPONENT_DOC.test(d.path)) continue;
+      const v = [d.before, d.after].find((x) => isObj(x) && x.sourcePath === path);
+      if (v) return d.path;
+    }
+    const def = Object.values(state.components).find((x) => x.sourcePath === path);
+    return def ? componentDocPath(def.id) : null;
+  };
+  const change = (list: DocVersions[]): AiTurnRow['change'] =>
+    list.every((d) => d.before === null) ? 'added' : list.every((d) => d.after === null) ? 'removed' : 'changed';
+  const textOf = (v: unknown) => (typeof v === 'string' ? v : '');
+  for (const d of docs) {
+    if (taken.has(d.path) || skip.has(d.path)) continue;
+    // A row's documents: a code component's definition and code, a source's settings and converter, or the one.
+    let group = [d];
+    let key = d.path;
+    const code = CUSTOM_SOURCE_RE.test(d.path) ? ownerOf(d.path) : null;
+    const component = d.path.match(COMPONENT_DOC)?.[1] ?? code?.match(COMPONENT_DOC)?.[1];
+    if (component) {
+      const defPath = componentDocPath(component);
+      const sourcePath = defOf(defPath)?.sourcePath;
+      key = defPath;
+      group = [defPath, typeof sourcePath === 'string' ? sourcePath : null]
+        .flatMap((p) => (p && byPath.has(p) && !skip.has(p) ? [byPath.get(p)!] : []))
+        .filter((x, i, all) => all.indexOf(x) === i);
+      if (!group.length) group = [d];
+      if (!group.some((x) => x.path === defPath)) key = group[0].path;
+    }
+    const source = sourcePathOf(d.path) ?? converterPathOf(d.path);
+    if (source !== null) {
+      key = sourceDocPath(source);
+      group = docs.filter((x) => !skip.has(x.path) && (sourcePathOf(x.path) ?? converterPathOf(x.path)) === source);
+      if (!group.some((x) => x.path === key)) key = group[0].path;
+    }
+    for (const x of group) taken.add(x.path);
+    const said = group.flatMap((x) => {
+      let list: StepChange[] | null;
+      try {
+        list = docChanges(x, state, context);
+      } catch {
+        list = [];
+      }
+      if (list === null) return [];
+      return list.length
+        ? list
+        : [
+            {
+              owner: docOwner(x),
+              property: 'Details',
+              change: x.before === null ? 'added' : x.after === null ? 'removed' : 'changed'
+            } as StepChange
+          ];
+    });
+    // Said by another document of the step: put back only with the whole turn.
+    if (!said.length) {
+      silent.push(...group.map((x) => x.path));
+      continue;
+    }
+    const changes =
+      said.length > MAX_PER_DOC
+        ? [
+            ...said.slice(0, MAX_PER_DOC),
+            { owner: said[0].owner, property: 'Other changes', change: 'changed' as const, detail: `${said.length - MAX_PER_DOC} more` }
+          ]
+        : said;
+    const primary = group.find((x) => x.path === key) ?? group[0];
+    const doc = isObj(primary.after) ? primary.after : isObj(primary.before) ? primary.before : null;
+    const there = group.some((x) => x.after !== null);
+    let kind: AiTurnRowKind = 'project';
+    let name = docOwner(primary);
+    let target: ChatChange | undefined;
+    const page = key.match(PAGE_DOC)?.[1];
+    const fixed = FIXED_NAMES[key];
+    const collection = collectionPathOf(key);
+    const codeDoc = group.find((x) => CUSTOM_SOURCE_RE.test(x.path) || converterPathOf(x.path) !== null);
+    if (page) {
+      kind = 'page';
+      name = words(doc?.title) ?? 'A page';
+      if (there) target = { label: name, pageId: page };
+    } else if (component) {
+      const def = defOf(componentDocPath(component));
+      kind = codeDoc || typeof def?.sourcePath === 'string' ? 'code' : 'component';
+      name = words(def?.name) ?? component;
+      if (there) target = { label: name, definitionId: component, owner: { kind: 'component', id: component } };
+    } else if (source !== null) {
+      kind = 'source';
+      const settings = byPath.get(sourceDocPath(source));
+      const named = isObj(settings?.after) ? settings.after : isObj(settings?.before) ? settings.before : null;
+      name = words(named?.name) ?? words(state.sources?.[source]?.name) ?? source;
+    } else if (collection) {
+      kind = collection.entryId ? 'entry' : 'collection';
+      name = words(doc?.title) ?? words(doc?.name) ?? collection.entryId ?? collection.collectionId;
+      if (there)
+        target = { label: name, collectionId: collection.collectionId, ...(collection.entryId ? { entryId: collection.entryId } : {}) };
+    } else if (fixed) {
+      [kind, name] = fixed;
+      if (fixed[2]) target = { label: name, view: fixed[2] };
+    }
+    rows.push({
+      key,
+      kind,
+      name,
+      change: change(group),
+      changes,
+      ...(codeDoc ? { text: { before: textOf(codeDoc.before), after: textOf(codeDoc.after) } } : {}),
+      ...(target ? { target } : {}),
+      paths: group.map((x) => x.path),
+      files: [],
+      notes: false
+    });
+  }
+  // The project files it wrote (an API endpoint's code, the environment variables it declares), each a row.
+  for (const [path, f] of Object.entries(files)) {
+    if (f.before === f.after) continue;
+    const said = fileChange(path, f.before === null ? 'added' : f.after === null ? 'removed' : 'changed');
+    const endpoint = isApiEndpointFile(path);
+    rows.push({
+      key: fileKey(path),
+      kind: 'endpoint',
+      name: said.owner,
+      change: said.change,
+      changes: [said],
+      // An endpoint's code is shown; the environment's files are named only.
+      ...(endpoint ? { text: { before: f.before ?? '', after: f.after ?? '' } } : {}),
+      ...(endpoint && f.after !== null
+        ? {
+            target: {
+              label: said.owner,
+              view: { kind: 'siteSettings' as const, group: 'deployment' as const, section: 'site-endpoints' as const }
+            }
+          }
+        : {}),
+      paths: [],
+      files: [path],
+      notes: false
+    });
+  }
+  if (notes.length)
+    rows.push({
+      key: NOTES_KEY,
+      kind: 'notes',
+      name: 'Pinned notes',
+      change: 'changed',
+      changes: notes,
+      paths: [],
+      files: [],
+      notes: true
+    });
+  return { rows, silent };
+}
+
+/** A project file an AI run wrote (#1974), named by what it is: an endpoint by its route. */
+function fileChange(path: string, change: StepChange['change']): StepChange {
+  if (isApiEndpointFile(path)) return { owner: `API endpoint ${endpointRoute(path)}`, property: 'Code', change };
+  if (path === ENV_NAMES_FILE) return { owner: 'Environment variables', property: 'Names', change };
+  if (path === ENV_DECLARATIONS_FILE) return { owner: 'Environment variables', property: 'Declarations', change };
+  return { owner: path, property: 'File', change };
+}
+
+/**
  * What a History step did besides its documents: the project files an AI run wrote (#1974), each named by what it is,
  * an endpoint by its route; and the pinned notes it pinned, resolved or reopened (#2000), counted the way the to-do
  * list is, in the direction the step makes them (`notesBack`: a step that takes a turn back takes them back).
@@ -506,11 +729,7 @@ export function sideChanges(step: {
   const out: StepChange[] = [];
   for (const [path, f] of Object.entries(step.files ?? {})) {
     if (!f || f.before === f.after) continue;
-    const change = f.before === null ? 'added' : f.after === null ? 'removed' : 'changed';
-    if (isApiEndpointFile(path)) out.push({ owner: `API endpoint ${endpointRoute(path)}`, property: 'Code', change });
-    else if (path === ENV_NAMES_FILE) out.push({ owner: 'Environment variables', property: 'Names', change });
-    else if (path === ENV_DECLARATIONS_FILE) out.push({ owner: 'Environment variables', property: 'Declarations', change });
-    else out.push({ owner: path, property: 'File', change });
+    out.push(fileChange(path, f.before === null ? 'added' : f.after === null ? 'removed' : 'changed'));
   }
   const notes = (Array.isArray(step.notes) ? step.notes : []).flatMap((c) => {
     const r = NOTE_CHANGE_SCHEMA.safeParse(c);

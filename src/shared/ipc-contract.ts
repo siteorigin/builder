@@ -383,6 +383,7 @@ const settingsPatch = shape({
       frontier: opt(nullable(oneOf('openai', 'anthropic'))),
       sendOnEnter: opt(bool),
       setupAcknowledged: opt(bool),
+      askToKeepChanges: opt(bool),
       models: opt(shape({ siteorigin: opt(str), openai: opt(str), anthropic: opt(str), local: opt(str) })),
       local: opt(
         shape({
@@ -535,9 +536,11 @@ export const IPC = {
   'project:pasteComponent': ch('project.pasteComponent', str, obj, str, num, opt(obj)),
   'project:undo': ch('project.undo', opt(historyExpectation), opt(historyExpectation)),
   'project:undoEntry': ch('project.undoEntry', str, str),
-  'project:reviewAiTurn': ch('project.reviewAiTurn', str, str),
+  'project:reviewAiTurn': ch('project.reviewAiTurn', str, str, opt(strings)),
   'project:aiTurnCaptures': ch('project.aiTurnCaptures', str, str),
-  'project:revertAiTurn': ch('project.revertAiTurn', str, shape({ revision: num, history: str }), str),
+  'project:revertAiTurn': ch('project.revertAiTurn', str, shape({ revision: num, history: str }), str, opt(strings)),
+  'project:aiTurnChanges': ch('project.aiTurnChanges', str, str),
+  'project:keepAiTurnChanges': ch('project.keepAiTurnChanges', str, strings, str),
   'project:redo': ch('project.redo', opt(historyExpectation)),
   'project:stepHistory': ch('project.stepHistory', str, oneOf('undo', 'redo'), shape({ revision: opt(int), count: opt(int) }), str),
   'project:reviewImport': ch('project.reviewImport', opt(strings), opt(oneOf('image', 'font', 'document', 'video', 'audio')), opt(bool)),

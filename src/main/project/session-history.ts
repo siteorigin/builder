@@ -336,6 +336,9 @@ export function recordStep(
       coalesceKey: opts.coalesceKey,
       runId: opts.runId,
       ...(opts.revertsRunId ? { revertsRunId: opts.revertsRunId } : {}),
+      ...(opts.revertsItems?.keys.length
+        ? { revertsItems: { runId: opts.revertsItems.runId, keys: [...opts.revertsItems.keys].sort() } }
+        : {}),
       ...(opts.guestName ? { guestName: opts.guestName } : {}),
       ...(opts.guestName && opts.guestGrant ? { guestGrant: opts.guestGrant } : {}),
       ...(opts.guestName && opts.guestGrant && opts.guestAccess ? { guestAccess: structuredClone(opts.guestAccess) } : {}),
@@ -980,6 +983,8 @@ export function historyInfo(session: HistoryHost) {
       applied: i < h.cursor,
       runId: e.runId,
       ...(e.revertsRunId ? { revertsRunId: e.revertsRunId } : {}),
+      ...(e.revertsItems ? { revertsItems: { runId: e.revertsItems.runId, keys: [...e.revertsItems.keys] } } : {}),
+      ...(e.source === 'ai' && e.kept?.length ? { kept: [...e.kept] } : {}),
       ...(e.guestName ? { guestName: e.guestName } : {}),
       ...(e.source === 'ai' && e.components?.length ? { components: e.components.length } : {})
     })),

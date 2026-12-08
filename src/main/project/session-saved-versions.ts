@@ -13,6 +13,7 @@ import { PUBLISHED_FILE } from '@shared/published';
 import { AUTHORS_FILE, newAuthorReferencesProblem } from '@shared/authors';
 import type { ApplyResult, ToolErrorCode } from '@shared/ops';
 import type {
+  AiTurnChanges,
   AiTurnReview,
   CloudCopy,
   RestoreVersionItemResult,
@@ -77,7 +78,9 @@ import {
   sideChanges,
   siteAddresses,
   siteBases,
-  stepChanges
+  stepChanges,
+  type TurnRowPlan,
+  turnRows
 } from './turn-review';
 import { atomicWrite, removeDurable, RenameConflict, safeJoin, sha, toJson, WriteNotDurable } from './fsutil';
 import { isRunFile, readRunFile, runFileHash } from './run-files';
@@ -272,9 +275,7 @@ function historyKey(h: HistoryFile): string {
 export interface SavedVersionsHost {
   activeRun: ActiveRunInfo | null;
   readonly cloudCopies: CloudCopy[];
-  aiTurnReview: (
-    entryId: string
-  ) => Promise<{ error: string } | { review: AiTurnReview; next?: ProjectState; entry: HistoryEntry & { runId: string } }>;
+  aiTurnReview: (entryId: string, keys?: readonly string[]) => Promise<{ error: string } | AiTurnReviewed>;
   captureAuto: (name: string, opts?: Omit<CaptureOptions, 'auto' | 'plain'>) => Promise<SavedVersion>;
   captureGitVersion: (git: VersionsGit, name: string, opts: CaptureOptions) => Promise<SavedVersion>;
   captureVersion: (name: string, opts?: CaptureOptions) => Promise<SavedVersion>;
@@ -293,6 +294,7 @@ export interface SavedVersionsHost {
   getBlob: (h: string) => Promise<string>;
   handoverContents: () => Promise<Array<[string, string]>>;
   readonly history: HistoryFile;
+  installHistory: (history: HistoryFile) => Promise<void>;
   inHistoryNow: (path: string, text: string) => string;
   readonly landing: Set<string> | null;
   readonly leaving: boolean;
@@ -3182,13 +3184,74 @@ export function aiTurnComponents(
  */
 export function reviewAiEntry(
   session: SavedVersionsHost,
-  entryId: string
+  entryId: string,
+  keys?: readonly string[]
 ): Promise<{ ok: boolean; message?: string; review?: AiTurnReview }> {
   // Queued behind any save, so it reads a settled project and History.
   return session.serialize(async () => {
-    const r = await session.aiTurnReview(entryId);
+    const r = await session.aiTurnReview(entryId, keys);
     return 'error' in r ? { ok: false, message: r.error } : { ok: true, review: r.review };
   }, false);
+}
+
+/**
+ * AI step `entryId`'s changes, one row each (#4549): what changed in each, for its card to show. It never writes, and
+ * what it says of a step never changes while History holds it: where each change stands is History's to say.
+ */
+export function aiTurnChanges(session: SavedVersionsHost, entryId: string): Promise<AiTurnChanges> {
+  return session.serialize(async () => {
+    const entry = session.history.entries.find((e) => e.id === entryId);
+    if (!entry || entry.source !== 'ai' || !entry.runId) return { state: 'gone' as const };
+    const versions = await session.stepVersions(entry);
+    if (!versions) return { state: 'gone' as const };
+    const flagged = versions.filter((v) => reviewOnlyChange(v.before, v.after)).map((v) => v.path);
+    const plan = await turnPlan(session, entry, versions, new Set(flagged.length < versions.length ? flagged : []));
+    return {
+      state: 'found' as const,
+      entryId,
+      runId: entry.runId,
+      rows: plan.rows.map(({ paths: _paths, files: _files, notes: _notes, ...row }) => row),
+      // As aiTurnReview says (#1974): such a turn is taken back whole, with Undo or from History.
+      ...(entry.files && Object.keys(entry.files).length
+        ? { wholeOnly: 'It also changed the site’s API endpoints or the environment variables they read, so it can only be undone whole.' }
+        : {})
+    };
+  }, false);
+}
+
+/**
+ * Record that the author keeps AI step `entryId`'s changes `keys` (#4549), when asked to review them: on the step, in
+ * History's file, with no change to the project and no step of its own. Refused, recording nothing, while a request
+ * holds the project, for a change that is not one of the step's, or one already undone.
+ */
+export function keepAiItems(
+  session: SavedVersionsHost,
+  entryId: string,
+  keys: readonly string[]
+): Promise<{ ok: boolean; message?: string }> {
+  return session.serialize(async () => {
+    if (session.activeRun) return { ok: false, message: 'Wait for the AI to finish, then try again.' };
+    if (session.readOnly) return { ok: false, message: session.readOnly.reason };
+    const h = session.history;
+    const at = h.entries.findIndex((e) => e.id === entryId);
+    const entry = h.entries[at];
+    if (!entry || entry.source !== 'ai' || !entry.runId) return { ok: false, message: 'That change is no longer in History.' };
+    if (at >= h.cursor || h.entries.slice(0, h.cursor).some((e) => e.revertsRunId === entry.runId))
+      return { ok: false, message: 'Those changes were undone.' };
+    const versions = await session.stepVersions(entry);
+    if (!versions) return { ok: false, message: 'History no longer holds what this turn changed.' };
+    const flagged = versions.filter((v) => reviewOnlyChange(v.before, v.after)).map((v) => v.path);
+    const { rows } = await turnPlan(session, entry, versions, new Set(flagged.length < versions.length ? flagged : []));
+    if (keys.some((k) => !rows.some((r) => r.key === k))) return { ok: false, message: 'That change is not one of this turn’s.' };
+    const undone = itemsUndone(h, entry.runId);
+    if (keys.some((k) => undone.has(k))) return { ok: false, message: 'That change was undone.' };
+    const kept = [...new Set([...(entry.kept ?? []), ...keys])].sort();
+    if (kept.length === (entry.kept ?? []).length) return { ok: true };
+    if (session.unsettled || !(await session.stillOwner())) return { ok: false, message: 'The project is busy. Try again in a moment.' };
+    await session.installHistory({ ...h, entries: h.entries.map((e) => (e === entry ? { ...e, kept } : e)) });
+    session.emit('history');
+    return { ok: true };
+  });
 }
 
 /**
@@ -3200,7 +3263,8 @@ export function reviewAiEntry(
 export function revertAiEntry(
   session: SavedVersionsHost,
   entryId: string,
-  expected: { revision?: number; history?: string } = {}
+  expected: { revision?: number; history?: string } = {},
+  keys?: readonly string[]
 ): Promise<ApplyResult> {
   return session.serialize(async () => {
     if (session.activeRun)
@@ -3218,9 +3282,9 @@ export function revertAiEntry(
         revision: session.revision,
         error: { code: 'STALE_REVISION', message: 'The project changed. Review the turn again.', recoverable: true }
       };
-    const r = await session.aiTurnReview(entryId);
+    const r = await session.aiTurnReview(entryId, keys);
     if ('error' in r) return { ok: false, revision: session.revision, error: { code: 'CONFLICT', message: r.error, recoverable: false } };
-    const { review, next, entry } = r;
+    const { review, next, entry, selection } = r;
     // Content mode (#2403) takes back only a turn made in it, as Undo does (travel).
     if (contentModeOn(session.state) && !entry.contentMode)
       return {
@@ -3242,8 +3306,10 @@ export function revertAiEntry(
           recoverable: false
         }
       };
-    // As in travel: an edit made outside the app that has not been loaded yet would slip past the checks.
-    const unloaded = await session.unloadedEdit(new Set(Object.keys(entry.docs)));
+    // As in travel: an edit made outside the app that has not been loaded yet would slip past the checks. Taking back
+    // some of the turn (#4549) leaves its other documents as they are, so only those it writes are checked as it lands.
+    const part = selection && !selection.whole ? selection : null;
+    const unloaded = await session.unloadedEdit(new Set(part ? (part.writes ?? []) : Object.keys(entry.docs)));
     if (unloaded)
       return {
         ok: false,
@@ -3254,15 +3320,26 @@ export function revertAiEntry(
           recoverable: true
         }
       };
-    // The notes the turn changed (#2000) go back with it, as this new step's own: undoing it makes them again.
-    const notes = notesOf(entry, 'back');
+    // The notes the turn changed (#2000) go back with it, as this new step's own: undoing it makes them again. Taking
+    // back some of its changes (#4549) takes them back only when they are one of those.
+    const notes = !part || part.rows.some((row) => row.notes) ? notesOf(entry, 'back') : [];
+    const turn = entry.label.replace(/^AI(?: \(partial\))?: /, '');
+    const label = !part
+      ? `Undo AI turn: ${turn}`
+      : part.rows.length === 1
+        ? `Undo AI change: ${part.rows[0].name}`
+        : part.complete
+          ? `Undo AI turn: ${turn}`
+          : `Undo ${part.rows.length} AI changes: ${turn}`;
     let ev: SessionEvent;
     try {
-      // Taking back what the turn's own sync wrote, which taking this back puts back again.
+      // Taking back what the turn's own sync wrote, which taking this back puts back again. A step that takes back some
+      // of the turn says which (#4549); the one that leaves nothing of it takes back the turn.
       ev = await session.persist(next, {
-        label: `Undo AI turn: ${entry.label.replace(/^AI(?: \(partial\))?: /, '')}`,
+        label,
         source: 'user',
-        revertsRunId: entry.runId,
+        ...(!part || part.complete ? { revertsRunId: entry.runId } : {}),
+        ...(part ? { revertsItems: { runId: entry.runId, keys: part.rows.map((row) => row.key) } } : {}),
         contentMode: !!entry.contentMode,
         ...(entry.synced?.length ? { synced: entry.synced } : {}),
         ...(notes.length ? { notes: entry.notes, notesBack: true as const, notesPending: notes } : {})
@@ -3328,8 +3405,9 @@ export function docName(session: SavedVersionsHost, path: string): string {
  */
 export async function aiTurnReview(
   session: SavedVersionsHost,
-  entryId: string
-): Promise<{ error: string } | { review: AiTurnReview; next?: ProjectState; entry: HistoryEntry & { runId: string } }> {
+  entryId: string,
+  keys?: readonly string[]
+): Promise<{ error: string } | AiTurnReviewed> {
   const h = session.history;
   const at = h.entries.findIndex((e) => e.id === entryId);
   const found = h.entries[at];
@@ -3344,6 +3422,25 @@ export async function aiTurnReview(
   const reviewOnly = new Set(flagged.length < Object.keys(entry.docs).length ? flagged : []);
   const applied = at < h.cursor;
   const reverter = h.entries.slice(0, h.cursor).find((e) => e.revertsRunId === entry.runId);
+  // Its changes, one row each (#4549), and those already undone on their own by a step still applied. Asked for some
+  // of them (`keys`), the review is of those; asked for none, of every one not undone yet: the whole turn while none is.
+  const plan = versions ? await turnPlan(session, entry, versions, reviewOnly) : null;
+  const undone = itemsUndone(h, entry.runId);
+  if (keys && !plan) return { error: 'History no longer holds what this turn changed.' };
+  const unknown = keys?.find((k) => !plan!.rows.some((r) => r.key === k));
+  if (unknown !== undefined) return { error: 'That change is not one of this turn’s.' };
+  const remaining = (plan?.rows ?? []).filter((r) => !undone.has(r.key));
+  const chosen = keys ? (plan?.rows ?? []).filter((r) => keys.includes(r.key)) : remaining;
+  /** The turn as a whole, as before any of it could be undone on its own. */
+  const whole = !keys && !undone.size;
+  // Taken back with every change not undone yet: what the turn's rows don't say (its pages' places in the page order,
+  // a theme component an element it placed brought in) goes back with them, where nothing has changed it since.
+  const bookkeeping = new Set(!whole && !keys ? (plan?.silent ?? []) : []);
+  const selected = new Set(whole ? Object.keys(entry.docs) : chosen.flatMap((r) => r.paths));
+  /** Each document as this run's own steps that took some of it back left it: what is there now unless changed since. */
+  const leftBy = new Map<string, string | null>();
+  for (const e of h.entries.slice(at + 1, h.cursor))
+    if (e.revertsItems?.runId === entry.runId) for (const [path, d] of Object.entries(e.docs)) leftBy.set(path, d.after);
   // What the turn made or published that taking it back takes away (by page, and by the address it answers at), and
   // the designs it changed that later work may build on.
   const made = new Map<string, { title: string; how: 'added' | 'published' }>();
@@ -3351,7 +3448,7 @@ export async function aiTurnReview(
   const moved = new Map<string, string>();
   const designs = new Set<string>();
   let siteBefore: unknown = null;
-  for (const v of versions ?? []) {
+  for (const v of (versions ?? []).filter((v) => selected.has(v.path))) {
     const page = v.path.match(PAGE_DOC)?.[1];
     const [b, a] = [v.before as Partial<PageDoc> | null, v.after as Partial<PageDoc> | null];
     const title = a && typeof a === 'object' && typeof a.title === 'string' ? a.title : 'a page';
@@ -3394,9 +3491,11 @@ export async function aiTurnReview(
   for (const e of h.entries.slice(at + 1, h.cursor)) {
     const own = await session.stepVersions(e);
     for (const v of own ?? []) if (!atTurn.has(v.path)) atTurn.set(v.path, v.before);
-    // Nor is a later step that only flagged one of the turn's pages for an edit of another version built on it.
+    // Nor is a later step that only flagged one of the turn's pages for an edit of another version built on it, nor
+    // one that took some of the turn's own changes back (#4549).
     const onlyFlagged = new Set((own ?? []).filter((v) => reviewOnlyChange(v.before, v.after)).map((v) => v.path));
-    const paths = Object.keys(e.docs).filter((p) => Object.hasOwn(entry.docs, p) && !reviewOnly.has(p) && !onlyFlagged.has(p));
+    const ours = e.revertsItems?.runId === entry.runId;
+    const paths = ours ? [] : Object.keys(e.docs).filter((p) => selected.has(p) && !reviewOnly.has(p) && !onlyFlagged.has(p));
     const shared = paths.find((p) => entry.docs[p].before === null && entry.docs[p].after !== null) ?? paths[0];
     let reason: string | undefined;
     if (shared)
@@ -3406,7 +3505,7 @@ export async function aiTurnReview(
           : `It changes ${session.docName(shared)}, which this turn changed too.`;
     // Only what this change itself added, and what of it is still there, counts: a link it kept or that a later
     // change took out again, or a placement it left alone or deleted, is no reason.
-    for (const v of own ?? []) {
+    for (const v of ours ? [] : (own ?? [])) {
       if (reason) break;
       const current = now(v.path);
       // By where each link goes: one swapped for a link elsewhere into what the turn made is a new link.
@@ -3444,18 +3543,28 @@ export async function aiTurnReview(
     history: historyKey(h),
     applied,
     ...(reverter ? { revertedBy: { entryId: reverter.id, label: reverter.label } } : {}),
-    changes: [...(versions ? stepChanges(versions, session.state) : []), ...sideChanges(entry)],
+    changes: whole ? [...(versions ? stepChanges(versions, session.state) : []), ...sideChanges(entry)] : chosen.flatMap((r) => r.changes),
     ...(versions ? {} : { detailsLost: true }),
     later,
     redoable: h.entries.length - h.cursor,
-    revert: { ok: true }
+    revert: { ok: true },
+    ...(whole ? {} : { items: chosen.map((r) => ({ key: r.key, name: r.name })) })
   };
+  /** This review leaves nothing of the turn in the site: the step that takes it back takes back the whole turn. */
+  const complete = !!plan && remaining.every((r) => chosen.includes(r));
+  const selection: TurnSelection = { whole, complete, rows: chosen };
   const refuse = (reason: string) => {
     review.revert = { ok: false, reason };
-    return { review, entry };
+    return { review, entry, selection };
   };
   if (reverter) return refuse(`It was already undone on its own by “${reverter.label}”. Undo that change to bring the turn back.`);
   if (!applied) return refuse('It is already undone.');
+  const gone = chosen.filter((r) => undone.has(r.key));
+  if (keys && gone.length)
+    return refuse(
+      `${gone.length === 1 ? `“${gone[0].name}” was` : 'Those changes were'} already undone on ${gone.length === 1 ? 'its' : 'their'} own. Undo that change in History to bring ${gone.length === 1 ? 'it' : 'them'} back.`
+    );
+  if (!whole && !chosen.length) return refuse('Nothing of it is left to undo.');
   // A turn that also changed the site's API endpoint files (#1974) is taken back whole, with Undo or from History.
   if (entry.files && Object.keys(entry.files).length)
     return refuse(
@@ -3468,20 +3577,28 @@ export async function aiTurnReview(
       `${depends.length === 1 ? 'A later change depends' : `${depends.length} later changes depend`} on it, so it can only be undone together with ${depends.length === 1 ? 'that change' : 'them'}.`
     );
   // Every one of its documents is still as it left them: no later step touched one, so only a change made outside
-  // History (none is ever made without a step) could tell them apart.
+  // History (none is ever made without a step) could tell them apart. One this run's own step took some of the turn
+  // back from is as that step left it (#4549).
   const docs = new Map(session.docs);
-  const stepOf = new Map((versions ?? []).map((v) => [v.path, v]));
+  const stepOf = new Map((versions ?? []).filter((v) => selected.has(v.path) || bookkeeping.has(v.path)).map((v) => [v.path, v]));
   for (const [path, d] of Object.entries(entry.docs)) {
-    if (reviewOnly.has(path)) continue;
+    if (reviewOnly.has(path) || (!selected.has(path) && !bookkeeping.has(path))) continue;
     const cur = docs.get(path);
+    const left = leftBy.has(path) ? leftBy.get(path)! : d.after;
     // A page whose translation review alone was changed since (an edit of another version flagged it) is put back
     // all the same: its records are taken back one by one below.
     if (
-      (cur === undefined ? null : sha(cur)) !== d.after &&
+      (cur === undefined ? null : sha(cur)) !== left &&
       !reviewOnlyChange(stepOf.get(path)?.after, now(path)) &&
-      !(await session.sameInHistory(path, cur, d.after))
-    )
+      !(await session.sameInHistory(path, cur, left))
+    ) {
+      // What the rows don't say is put back only while nothing has changed it since: the rest is the author's now.
+      if (bookkeeping.has(path)) {
+        stepOf.delete(path);
+        continue;
+      }
       return refuse(`${session.docName(path)} has changed since.`);
+    }
     if (d.before === null) docs.delete(path);
     else docs.set(path, session.inHistoryNow(path, await session.getBlob(d.before)));
   }
@@ -3491,6 +3608,12 @@ export async function aiTurnReview(
   if (restored.duplicates.length) return refuse(`${restored.duplicates[0]} would share its entry ID with another entry.`);
   // The documents it does not change are the very objects the project holds (shareUnchanged).
   const next = { ...shareUnchanged(session.state, session.docs, docsToState(docs, session.state), docs) };
+  // Some of the turn taken back (#4549): each page it added or deleted that goes or comes back takes its place in the
+  // page order with it, and leaves every other page where it is.
+  if (!whole) {
+    const order = pageOrderWith(next.site.pageOrder, next.pages, versions ?? []);
+    if (order !== next.site.pageOrder) next.site = { ...next.site, pageOrder: order };
+  }
   // Each page the turn wrote waits on what it waited on before the turn, but for records changed since (#2127):
   // the review is taken back as the turn changed it, not worked out again from the words it puts back.
   for (const [path, v] of stepOf) {
@@ -3586,5 +3709,99 @@ export async function aiTurnReview(
   const loop = componentCycle(next);
   if (loop && !componentCycle(session.state))
     return problem(`${loop.map((id) => next.components[id]?.name ?? id).join(' → ')} would each render the next, without end.`);
-  return { review, next, entry };
+  // Only what was chosen goes back (#4549): a change worked out from the documents put back (a component's code kept
+  // from the project as it is now, a definition without the code it names) that reaches another change of the turn,
+  // or anything else, is refused rather than made.
+  if (!whole) {
+    const nextDocs = stateToDocs(next);
+    const writes = new Set([...nextDocs.keys(), ...session.docs.keys()].filter((p) => nextDocs.get(p) !== session.docs.get(p)));
+    const allowed = new Set([...selected, ...stepOf.keys()]);
+    const outside = [...writes].find(
+      (p) =>
+        !allowed.has(p) &&
+        // A page's place in the page order goes with it.
+        !(p === `${DOC_DIR}/site.json` && sameValue({ ...next.site, pageOrder: [] }, { ...session.state.site, pageOrder: [] }))
+    );
+    if (outside) return refuse(`Undoing it on its own would also change ${session.docName(outside)}. Undo it together with that change.`);
+    selection.writes = [...writes];
+  }
+  return { review, next, entry, selection };
+}
+
+/** Which of an AI turn's changes a review is of (#4549), and what taking them back writes. */
+export interface TurnSelection {
+  /** The whole turn, as before any of it could be undone on its own. */
+  whole: boolean;
+  /** Taking them back leaves nothing of the turn in the site. */
+  complete: boolean;
+  rows: TurnRowPlan[];
+  /** The documents taking them back writes, when not the whole turn. */
+  writes?: string[];
+}
+
+/** An AI turn's review, the project with what it is of taken back when that can be done, and which changes it is of. */
+export type AiTurnReviewed = {
+  review: AiTurnReview;
+  next?: ProjectState;
+  entry: HistoryEntry & { runId: string };
+  selection?: TurnSelection;
+};
+
+/**
+ * The changes of AI run `runId` that steps History holds applied took back on their own (#4549), by their keys.
+ */
+export function itemsUndone(h: HistoryFile, runId: string): Set<string> {
+  const out = new Set<string>();
+  for (const e of h.entries.slice(0, h.cursor)) if (e.revertsItems?.runId === runId) for (const k of e.revertsItems.keys) out.add(k);
+  return out;
+}
+
+/**
+ * The page order with each page the turn added or deleted (`versions`, its step's documents) in it while the project
+ * (`pages`) has it, and out of it once it does not (#4549): one coming back takes the place it had before the turn.
+ * Every other page stays where it is. The very order when nothing moves.
+ */
+export function pageOrderWith(order: string[], pages: Record<string, unknown>, versions: DocVersions[]): string[] {
+  const turnPages = new Set<string>();
+  let before: string[] = [];
+  for (const v of versions) {
+    const id = v.path.match(PAGE_DOC)?.[1];
+    if (id && (v.before === null || v.after === null)) turnPages.add(id);
+    const site = v.path === `${DOC_DIR}/site.json` && v.before && typeof v.before === 'object' ? (v.before as Partial<SiteDoc>) : null;
+    if (site && Array.isArray(site.pageOrder)) before = site.pageOrder;
+  }
+  let out = order.filter((id) => !turnPages.has(id) || Object.hasOwn(pages, id));
+  for (const id of turnPages) {
+    if (!Object.hasOwn(pages, id) || out.includes(id)) continue;
+    // After the nearest page before it that is still in the order, else first; at the end when it had no place.
+    const at = before.indexOf(id);
+    let i = out.length;
+    if (at >= 0) {
+      const prev = before
+        .slice(0, at)
+        .reverse()
+        .find((p) => out.includes(p));
+      i = prev === undefined ? 0 : out.indexOf(prev) + 1;
+    }
+    out = [...out.slice(0, i), id, ...out.slice(i)];
+  }
+  return out.length === order.length && out.every((id, i) => id === order[i]) ? order : out;
+}
+
+/**
+ * What a turn's changes are made of (turn-review.ts turnRows), from its step's documents (`versions`) and the project
+ * files it wrote, each read from History: `skip` are pages whose translation review alone it flagged.
+ */
+async function turnPlan(
+  session: SavedVersionsHost,
+  entry: HistoryEntry,
+  versions: DocVersions[],
+  skip: ReadonlySet<string>
+): Promise<{ rows: TurnRowPlan[]; silent: string[] }> {
+  const files: Record<string, { before: string | null; after: string | null }> = {};
+  for (const [path, f] of Object.entries(entry.files ?? {})) {
+    const read = async (hash: string | null) => (hash === null ? null : await session.getBlob(hash).catch(() => ''));
+    files[path] = { before: await read(f.before), after: await read(f.after) };
+  }
+  return turnRows(versions, files, sideChanges({ notes: entry.notes }), session.state, skip);
 }

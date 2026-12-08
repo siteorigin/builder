@@ -1490,6 +1490,11 @@ const MICROPHONE_SETTINGS: Partial<Record<NodeJS.Platform, string>> = {
   win32: 'ms-settings:privacy-microphone'
 };
 
+/** A list of an AI turn's change keys (#4549), as the editor sends them: a few short texts. */
+function isKeyList(v: unknown): v is string[] {
+  return Array.isArray(v) && v.length <= 500 && v.every((k) => typeof k === 'string' && k.length > 0 && k.length <= 1000);
+}
+
 function isEditorUrl(url: string): boolean {
   try {
     const u = new URL(url);
@@ -2035,20 +2040,34 @@ function registerIpc() {
           error: { code: 'INVALID_ARGUMENT', message: 'Nothing to undo.', recoverable: false }
         }
   );
-  handle('project:reviewAiTurn', (entryId: unknown, key: unknown) =>
-    typeof entryId === 'string' && typeof key === 'string'
-      ? controller.reviewAiTurn(entryId, key)
+  handle('project:reviewAiTurn', (entryId: unknown, key: unknown, items?: unknown) =>
+    typeof entryId === 'string' && typeof key === 'string' && (items === undefined || isKeyList(items))
+      ? controller.reviewAiTurn(entryId, key, items)
       : { ok: false, message: 'Nothing to review.' }
+  );
+  handle('project:aiTurnChanges', (entryId: unknown, key: unknown) =>
+    typeof entryId === 'string' && typeof key === 'string'
+      ? controller.aiTurnChanges(entryId, key)
+      : { state: 'unavailable', message: 'Nothing to show.' }
+  );
+  handle('project:keepAiTurnChanges', (entryId: unknown, items: unknown, key: unknown) =>
+    typeof entryId === 'string' && typeof key === 'string' && isKeyList(items) && items.length
+      ? controller.keepAiTurnChanges(entryId, items, key)
+      : { ok: false, message: 'Nothing to keep.' }
   );
   handle('project:aiTurnCaptures', (entryId: unknown, key: unknown) =>
     typeof entryId === 'string' && typeof key === 'string'
       ? controller.aiTurnCaptures(entryId, key)
       : { state: 'unavailable', message: 'Nothing to show.' }
   );
-  handle('project:revertAiTurn', (entryId: unknown, expected: unknown, key: unknown) => {
+  handle('project:revertAiTurn', (entryId: unknown, expected: unknown, key: unknown, items?: unknown) => {
     const { revision, history } = (expected ?? {}) as { revision?: unknown; history?: unknown };
-    return typeof entryId === 'string' && typeof key === 'string' && Number.isInteger(revision) && typeof history === 'string'
-      ? learnHistory('review', () => controller.revertAiTurn(entryId, { revision: revision as number, history }, key))
+    return typeof entryId === 'string' &&
+      typeof key === 'string' &&
+      Number.isInteger(revision) &&
+      typeof history === 'string' &&
+      (items === undefined || (isKeyList(items) && items.length > 0))
+      ? learnHistory('review', () => controller.revertAiTurn(entryId, { revision: revision as number, history }, key, items))
       : {
           ok: false,
           revision: controller.session?.revision ?? 0,

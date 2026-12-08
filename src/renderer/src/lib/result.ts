@@ -271,6 +271,9 @@ export function standingNote(
       ? 'These changes were undone, so this request can only be continued once they are redone.'
       : `These changes were undone.${again}`;
   }
+  // Some of them undone on their own (#4549): undoing that step puts them back.
+  if (turn.partlyUndone)
+    return last ? 'Some of these changes were undone, so this request can only be continued once they are back.' : undefined;
   return `History no longer shows whether these changes are in the site.${again}`;
 }
 

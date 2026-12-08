@@ -13,6 +13,7 @@ import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@s
 import { sourceConnectRefusal, sourceRemoveRefusal, sourceWriteRefusal } from '../sources/grant';
 import { type ApplyResult, type EditBatch, type EditOperation, type ToolError, validateOperation } from '@shared/ops';
 import type {
+  AiTurnChanges,
   AiTurnReview,
   CloudCopy,
   ConflictChoice,
@@ -3095,6 +3096,8 @@ export class ProjectSession extends EventEmitter {
       components?: number | undefined;
       guestName?: string | undefined;
       revertsRunId?: string | undefined;
+      revertsItems?: { runId: string; keys: string[] } | undefined;
+      kept?: string[] | undefined;
       id: string;
       label: string;
       source: 'system' | 'user' | 'ai';
@@ -3374,11 +3377,17 @@ export class ProjectSession extends EventEmitter {
   aiTurnComponents(entryId: string): { entryId: string; runId: string; components: Array<{ id: string; name: string }> } | null {
     return savedVersions.aiTurnComponents(this.host, entryId);
   }
-  reviewAiEntry(entryId: string): Promise<{ ok: boolean; message?: string; review?: AiTurnReview }> {
-    return savedVersions.reviewAiEntry(this.host, entryId);
+  reviewAiEntry(entryId: string, keys?: readonly string[]): Promise<{ ok: boolean; message?: string; review?: AiTurnReview }> {
+    return savedVersions.reviewAiEntry(this.host, entryId, keys);
   }
-  revertAiEntry(entryId: string, expected: { revision?: number; history?: string } = {}): Promise<ApplyResult> {
-    return savedVersions.revertAiEntry(this.host, entryId, expected);
+  revertAiEntry(entryId: string, expected: { revision?: number; history?: string } = {}, keys?: readonly string[]): Promise<ApplyResult> {
+    return savedVersions.revertAiEntry(this.host, entryId, expected, keys);
+  }
+  aiTurnChanges(entryId: string): Promise<AiTurnChanges> {
+    return savedVersions.aiTurnChanges(this.host, entryId);
+  }
+  keepAiItems(entryId: string, keys: readonly string[]): Promise<{ ok: boolean; message?: string }> {
+    return savedVersions.keepAiItems(this.host, entryId, keys);
   }
   private stepVersions(entry: HistoryEntry): Promise<DocVersions[] | null> {
     return savedVersions.stepVersions(this.host, entry);
@@ -3386,10 +3395,8 @@ export class ProjectSession extends EventEmitter {
   private docName(path: string): string {
     return savedVersions.docName(this.host, path);
   }
-  private aiTurnReview(
-    entryId: string
-  ): Promise<{ error: string } | { review: AiTurnReview; next?: ProjectState; entry: HistoryEntry & { runId: string } }> {
-    return savedVersions.aiTurnReview(this.host, entryId);
+  private aiTurnReview(entryId: string, keys?: readonly string[]): Promise<{ error: string } | savedVersions.AiTurnReviewed> {
+    return savedVersions.aiTurnReview(this.host, entryId, keys);
   }
 
   // -------------------------------------------------------------------------

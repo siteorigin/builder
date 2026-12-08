@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
 import type {
   AiTurnCaptures,
+  AiTurnChanges,
   AiTurnReview,
   CollectionCsvResult,
   ContentImportResult,
@@ -1273,16 +1274,22 @@ export class Controller {
     return this.editing.undoEntry(entryId, key);
   }
 
-  reviewAiTurn(entryId: string, key: string): Promise<{ ok: boolean; message?: string; review?: AiTurnReview }> {
-    return this.editing.reviewAiTurn(entryId, key);
+  reviewAiTurn(entryId: string, key: string, items?: string[]): Promise<{ ok: boolean; message?: string; review?: AiTurnReview }> {
+    return this.editing.reviewAiTurn(entryId, key, items);
+  }
+  aiTurnChanges(entryId: string, key: string): Promise<AiTurnChanges> {
+    return this.editing.aiTurnChanges(entryId, key);
+  }
+  keepAiTurnChanges(entryId: string, items: string[], key: string): Promise<{ ok: boolean; message?: string }> {
+    return this.editing.keepAiTurnChanges(entryId, items, key);
   }
 
   aiTurnCaptures(entryId: string, key: string): Promise<AiTurnCaptures> {
     return this.editing.aiTurnCaptures(entryId, key);
   }
 
-  revertAiTurn(entryId: string, expected: { revision: number; history: string }, key: string): Promise<ApplyResult> {
-    return this.editing.revertAiTurn(entryId, expected, key);
+  revertAiTurn(entryId: string, expected: { revision: number; history: string }, key: string, items?: string[]): Promise<ApplyResult> {
+    return this.editing.revertAiTurn(entryId, expected, key, items);
   }
 
   stepHistory(

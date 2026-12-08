@@ -87,7 +87,8 @@ const DEFAULTS: SettingsFile = {
       routing: 'fixed',
       frontier: null,
       sendOnEnter: true,
-      setupAcknowledged: false
+      setupAcknowledged: false,
+      askToKeepChanges: false
     }
   },
   recents: [],
@@ -346,6 +347,7 @@ export function settingsPatch(raw: unknown): SettingsPatch {
     take(raw.ai, ai, 'frontier', (v) => v === null || isFrontierProvider(v));
     take(raw.ai, ai, 'sendOnEnter', bool);
     take(raw.ai, ai, 'setupAcknowledged', bool);
+    take(raw.ai, ai, 'askToKeepChanges', bool);
     if (isRecord(raw.ai.models)) {
       const models: Record<string, unknown> = {};
       for (const provider of PROVIDERS) take(raw.ai.models, models, provider, text);

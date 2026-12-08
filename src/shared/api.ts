@@ -281,6 +281,11 @@ export interface AppSettings {
     local: LocalProviderSettings;
     sendOnEnter: boolean;
     setupAcknowledged: boolean;
+    /**
+     * Ask me to keep AI changes (#4549): each change an AI turn makes waits on its card for the author to Keep or Undo
+     * it. Off, the default, a change is shown applied, with Undo beside it. The changes land either way.
+     */
+    askToKeepChanges: boolean;
   };
 }
 
@@ -519,6 +524,13 @@ export interface HistoryInfo {
     runId?: string;
     /** The AI run this step took back on its own, keeping the edits made after it (issue 164). */
     revertsRunId?: string;
+    /**
+     * The changes of an AI run this step took back on their own (#4549), by their keys (AiTurnRow.key), keeping the
+     * run's other changes. The step that takes back the last of them takes back the whole run, and has `revertsRunId` too.
+     */
+    revertsItems?: { runId: string; keys: string[] };
+    /** On an AI run's step, the changes the author chose to keep when asked to review them (#4549), by their keys. */
+    kept?: string[];
     /** The live-session guest who made this step, by the name the host let them in under (#765). */
     guestName?: string;
     /** On an AI run's step, how many components it changed in place: each pictured before and after it (#3477). */
@@ -580,7 +592,42 @@ export interface AiTurnReview {
   redoable: number;
   /** Whether the turn can be taken back on its own, keeping every later change; otherwise why not. */
   revert: { ok: true } | { ok: false; reason: string };
+  /** The changes of the turn this review is of (#4549), by their keys and names, when it is of some of them only. */
+  items?: Array<{ key: string; name: string }>;
 }
+
+/** What one change of an AI turn is, as its card lists it (#4549). */
+export type AiTurnRowKind =
+  'page' | 'component' | 'code' | 'site' | 'styles' | 'library' | 'collection' | 'entry' | 'source' | 'project' | 'notes' | 'endpoint';
+
+/**
+ * One change of an AI turn, as its result card lists it (#4549): one document the turn's History step wrote (a page,
+ * the site settings with the header and footer, a component with its code), named the way the editor names it. It is
+ * undone on its own as a whole, by its `key`, which stays the same for as long as History holds the step.
+ */
+export interface AiTurnRow {
+  key: string;
+  kind: AiTurnRowKind;
+  /** What it is: a page by its title, a component by its name, "Site settings". */
+  name: string;
+  change: 'added' | 'removed' | 'changed';
+  /** What changed in it, property by property, with the values it had and was given. */
+  changes: StepChange[];
+  /** Its code before and after the turn (empty where there was none), compared line by line: code and text files only. */
+  text?: { before: string; after: string };
+  /** Where it is in the editor, as a change the card can open: absent when there is nowhere to show it. */
+  target?: ChatChange;
+}
+
+/**
+ * The changes of AI turn `entryId` (a History step), one row each (#4549). `wholeOnly` says why none of them can be
+ * undone on its own, when that is so (the turn also changed the site's API endpoints). `gone` when History no longer
+ * holds the step or what it changed; `unavailable` when the project is not open as asked.
+ */
+export type AiTurnChanges =
+  | { state: 'found'; entryId: string; runId: string; rows: AiTurnRow[]; wholeOnly?: string }
+  | { state: 'gone' }
+  | { state: 'unavailable'; message: string };
 
 /**
  * The pictures of one component an AI turn changed in place, before and after it (#3466): still being taken, both
@@ -3965,12 +4012,34 @@ export interface BuilderApi {
      * edits allow it, and refused with CONFLICT otherwise.
      */
     undoEntry(entryId: string, workspaceKey: string): Promise<ApplyResult>;
-    /** What an AI turn's History step changed and what came after it (issue 164). It never writes. */
-    reviewAiTurn(entryId: string, workspaceKey: string): Promise<{ ok: boolean; message?: string; review?: AiTurnReview }>;
+    /**
+     * What an AI turn's History step changed and what came after it (issue 164): of its changes `items` only, by their
+     * keys (#4549), or of every one not undone yet. It never writes.
+     */
+    reviewAiTurn(
+      entryId: string,
+      workspaceKey: string,
+      items?: string[]
+    ): Promise<{ ok: boolean; message?: string; review?: AiTurnReview }>;
     /** The pictures of the components AI turn `entryId` (a History step) changed, before and after it (#3466). It starts none. */
     aiTurnCaptures(entryId: string, workspaceKey: string): Promise<AiTurnCaptures>;
-    /** Take an AI turn back on its own, keeping every later change, as reviewed at `expected.revision` (issue 164). */
-    revertAiTurn(entryId: string, expected: { revision: number; history: string }, workspaceKey: string): Promise<ApplyResult>;
+    /**
+     * Take an AI turn back on its own, keeping every later change, as reviewed at `expected.revision` (issue 164): only
+     * its changes `items`, by their keys (#4549), keeping its others, or every one not undone yet.
+     */
+    revertAiTurn(
+      entryId: string,
+      expected: { revision: number; history: string },
+      workspaceKey: string,
+      items?: string[]
+    ): Promise<ApplyResult>;
+    /** AI turn `entryId`'s changes, one row each, with what changed in each (#4549). It never writes. */
+    aiTurnChanges(entryId: string, workspaceKey: string): Promise<AiTurnChanges>;
+    /**
+     * Record that the author keeps AI turn `entryId`'s changes `items` (#4549), when asked to review them: on the
+     * turn's History step, with no change to the project and nothing to undo.
+     */
+    keepAiTurnChanges(entryId: string, items: string[], workspaceKey: string): Promise<{ ok: boolean; message?: string }>;
     /** Redo the next History step. `expected` as for undo. Undefined when no project is open. */
     redo(expected?: HistoryExpectation): Promise<ApplyResult | undefined>;
     /**
