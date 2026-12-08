@@ -2,6 +2,7 @@
 // width. The editor's own view, never part of the site. Pure and DOM-free, so the unit tests compile it as it is.
 
 import { scopeForWidth } from '@shared/styles';
+import { siteGridColumnsAt } from '@shared/site-grid';
 import { readNumberDraft } from './number-draft';
 
 /**
@@ -106,7 +107,8 @@ export function siteColumns(width: number, own: number | null): number {
   const auto = autoColumns(width);
   const { min, max } = COLUMN_GRID_LIMITS.columns;
   if (own === null || !Number.isInteger(own) || own < min || own > max) return auto;
-  return scopeForWidth(width) === 'desktop' ? own : Math.min(own, auto);
+  // The same caps Match site grid lays a Grid or Section out with (#4902), so the two line up at every width.
+  return siteGridColumnsAt(scopeForWidth(width), own);
 }
 
 export interface ColumnGridLayout {

@@ -40,3 +40,32 @@ export const isGroupValue = (t: { id: string; group: string }, group: string): b
  * it is: a name starting with the group's (`space.lg`), or the grid gutter as a spacing size.
  */
 export const namedInGroup = (id: string, group: string): boolean => id.startsWith(`${group}.`) || (id === GRID_GUTTER && group === 'space');
+
+/**
+ * Match site grid (#4902): the Column sizes preset that lays a Grid or Section out on the site's own columns, so its
+ * tracks and gutter follow `grid.columns` and `grid.gutter` wherever they change.
+ */
+export const SITE_GRID_PRESET = 'site';
+
+/**
+ * The most of the site's columns each screen size lays out, as the canvas's column grid draws them: all of them on a
+ * desktop, no more than 8 on a tablet and 4 on a phone.
+ */
+export const SITE_GRID_SIZE_CAPS = { phone: 4, tablet: 8, desktop: GRID_COLUMNS_RANGE.max } as const;
+
+/** The site's count at one screen size: its own, capped for that size. */
+export const siteGridColumnsAt = (size: keyof typeof SITE_GRID_SIZE_CAPS, own: number): number => Math.min(own, SITE_GRID_SIZE_CAPS[size]);
+
+/**
+ * The count at the width a page shows at: tokens.css sets it on a tablet and a phone from the integers it derives for
+ * them (`--so-grid-columns-tablet`, `--so-grid-columns-phone`), so the stylesheet needs no math in a repeat() count.
+ * Unset on a desktop, where the site's own count applies.
+ */
+export const GRID_COLUMNS_AT_WIDTH = '--so-grid-columns-at-width';
+
+/** The site's count at the width shown, with the fallbacks an exported page needs without tokens.css. */
+export const SITE_GRID_COUNT = `var(${GRID_COLUMNS_AT_WIDTH}, var(--so-grid-columns, 12))`;
+/** The column tracks Match site grid writes: as many equal columns as that count. */
+export const SITE_GRID_TRACKS = `repeat(${SITE_GRID_COUNT}, minmax(0, 1fr))`;
+/** The space between those columns: the site's grid gutter, or its large spacing size. */
+export const SITE_GRID_GAP = 'var(--so-grid-gutter, var(--so-space-lg))';
