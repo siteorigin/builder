@@ -943,7 +943,7 @@ describe('an exported project with sources', () => {
     const cli = await buildSyncCli();
     // (The generator's record of the committed releases' digests is in it, as in the app, but no release's text is.)
     expect(cli).not.toContain(shipped.description!);
-    expect(cli).not.toContain(shipped.components.find((c) => c.componentId === 'site.header')!.description!);
+    expect(cli).not.toContain(shipped.components.find((c) => c.componentId === 'shell.header')!.description!);
     // The script is the size of its code, with no theme's text in it.
     expect(cli.length).toBeLessThan(4_000_000);
     const dest = temp('so-sync-shipped-');

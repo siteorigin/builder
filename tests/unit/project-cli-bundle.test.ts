@@ -68,7 +68,7 @@ describe('siteorigin.mjs', () => {
     // No theme of its own (#5059): the app's Foundation release is read from its resources, not carried.
     // (The generator's record of the committed releases' digests is in it, as in the app, but no release's text is.)
     expect(text).not.toContain(getTheme('foundation').description!);
-    expect(text).not.toContain(getTheme('foundation').components.find((c) => c.componentId === 'site.header')!.description!);
+    expect(text).not.toContain(getTheme('foundation').components.find((c) => c.componentId === 'shell.header')!.description!);
     // The Svelte compiler it checks a release's code with is in it, with its licence.
     expect(text).toMatch(/\nsvelte \d+\.\d+\.\d+\n/);
   });
