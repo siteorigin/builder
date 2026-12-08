@@ -49,6 +49,7 @@ const event = (id: string, title: string, starts: string, extra: Record<string, 
 function events(): ProjectState {
   return run(
     createStarterState('business', 'Studio', false),
+    op({ type: 'site.update', baseUrl: 'https://example.com' }),
     op({
       type: 'collection.create',
       collectionId: 'events',
@@ -242,7 +243,7 @@ describe('archive dates (#4227)', () => {
   it('refuses a field that is not one of its date fields, and null lists every entry again', () => {
     const s = events();
     expect(() => dated(s, 'upcoming', 'field.featured')).toThrow(/date fields.*“Featured” is not one/);
-    expect(() => dated(s, 'upcoming', 'publishedAt')).toThrow(/"publishedAt" is not one/);
+    expect(() => dated(s, 'upcoming', 'publishedAt')).toThrow(/“Publication date” is not one/);
     expect(() => dated(s, 'upcoming', 'field.nothing')).toThrow(/"field.nothing" is not one/);
     const update = (archiveDates: unknown) => validateOperation(op({ type: 'collection.update', collectionId: 'events', archiveDates }));
     expect(update({ field: 'field.ends', show: 'past' }).ok).toBe(true);
@@ -324,9 +325,11 @@ describe('archive dates (#4227)', () => {
     const s = dated(events(), 'past');
     const summary = projectSummary(s, 1) as unknown as { collections: Array<{ id: string; archiveDates?: unknown }> };
     expect(summary.collections.find((c) => c.id === 'events')?.archiveDates).toEqual({ field: 'field.starts', show: 'past' });
-    const args = DEFINE_COLLECTION_ARGS.safeParse({ collectionId: 'events', archiveDates: { field: 'field.starts', show: 'upcoming' } });
-    expect(args.success).toBe(true);
-    expect(DEFINE_COLLECTION_ARGS.safeParse({ collectionId: 'events', archiveDates: null }).success).toBe(true);
+    const define = (archiveDates: unknown) =>
+      DEFINE_COLLECTION_ARGS.safeParse({ action: 'update', collectionId: 'events', archiveDates }).success;
+    expect(define({ field: 'field.starts', show: 'upcoming' })).toBe(true);
+    expect(define(null)).toBe(true);
+    expect(define({ field: 'field.starts', show: 'soon' })).toBe(false);
   });
 });
 
