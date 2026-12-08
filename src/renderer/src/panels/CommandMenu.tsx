@@ -1886,7 +1886,7 @@ export function CommandMenu() {
     const id = chosenRow.current;
     if (landed && chosen && id !== null) {
       const at = filtered.findIndex((c) => c.id === id);
-      if (at !== cur) {
+      if (at !== cur || at < 0) {
         follow.current = false;
         const list = listRef.current;
         if (at >= 0) {
@@ -1935,7 +1935,10 @@ export function CommandMenu() {
       const b = el.getBoundingClientRect();
       return b.top >= top && b.bottom <= box.bottom + 1 ? [i] : [];
     });
-    if (inView.length) setActive(row.top < top ? inView[0] : inView[inView.length - 1]);
+    if (!inView.length) return;
+    setActive(row.top < top ? inView[0] : inView[inView.length - 1]);
+    // The row now highlighted is the one Enter runs, and the one kept when the site's content joins the list.
+    setChosen(true);
   };
   // Announced once typing pauses, not on every keystroke.
   const hits = answers.filter((c) => c.id !== 'find:all' && !c.stay).length;
