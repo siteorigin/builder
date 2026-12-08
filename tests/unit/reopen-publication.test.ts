@@ -22,18 +22,21 @@ import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { applyOperations } from '@pipeline/apply';
 import { createStarterState } from '@catalogue/starters';
-import { generateProject } from '@generator/index';
+import { generateProject, packFileCopies } from '@generator/index';
 import { STATIC_PAGE_JS } from '@generator/static-pages';
 import { yieldsToOwnFile } from '@generator/host-redirects';
 import { ProjectSession } from '../../src/main/project/session';
 import { stateToAuthoredSources } from '../../src/main/project/documents';
 import { sha } from '../../src/main/project/fsutil';
+import { packFileInfo } from '../../src/main/packs/files';
 import { REOPEN_RECORD, ReopenMemo, reopenKey, setReopenRecords } from '../../src/main/project/reopen-record';
 import { setSiteIconRenderer, SITE_ICON_PATHS, type SiteIconRenderer } from '../../src/main/project/site-icons';
 
 const dirs: string[] = [];
 const sessions: ProjectSession[] = [];
 let profile: string;
+/** How many times the icons were drawn. */
+let draws = 0;
 const tmp = () => {
   const d = mkdtempSync(join(tmpdir(), 'so-reopen-'));
   dirs.push(d);
@@ -44,10 +47,11 @@ beforeEach(() => {
   profile = tmp();
   setReopenRecords({ id: 'test build', records: join(profile, 'reopen-records') });
   // Icons drawn at once, the same bytes for the same input, as the media worker draws them under one renderer.
-  const draw: SiteIconRenderer = async (data, _mime, icons) => ({
-    ok: true,
-    icons: icons.map((i) => Buffer.from(`icon ${i.size} ${sha(data)}`))
-  });
+  draws = 0;
+  const draw: SiteIconRenderer = async (data, _mime, icons) => {
+    draws++;
+    return { ok: true, icons: icons.map((i) => Buffer.from(`icon ${i.size} ${sha(data)}`)) };
+  };
   setSiteIconRenderer(draw, { id: 'test renderer', records: join(profile, 'site-icons') });
 });
 afterEach(async () => {
@@ -225,19 +229,51 @@ describe('reopening a settled project (#4395)', () => {
     const dir = await project();
     const path = pageOf(dir);
     const file = join(dir, path);
-    const was = statSync(file);
-    // The same size, its modification time put back: only its change time says it changed.
-    const text = readFileSync(file, 'utf8');
-    writeFileSync(
-      file,
-      text.replace(/[a-z]/, (c) => (c === 'x' ? 'y' : 'x'))
-    );
-    utimesSync(file, was.atime, was.mtime);
+    // Its modification time set to a whole second, which can be put back exactly; the next opening reads it once and
+    // takes it, its new stat with it.
+    const second = Math.floor(realNow() / 1000) - 60;
+    utimesSync(file, second, second);
+    later(10_000);
+    let opened = await open(dir);
+    expect(opened.generated).toBe(0);
+    await opened.s.close();
+    const was = statSync(file, { bigint: true });
+    // Edited in place at the same size, its modification time put back: only its change time says it changed.
+    const edited = readFileSync(file, 'utf8').replace(/[a-z]/, (c) => (c === 'x' ? 'y' : 'x'));
+    writeFileSync(file, edited);
+    utimesSync(file, second, second);
+    const now = statSync(file, { bigint: true });
+    expect([now.dev, now.ino, now.size, now.mtimeNs]).toEqual([was.dev, was.ino, was.size, was.mtimeNs]);
+    expect(now.ctimeNs).not.toBe(was.ctimeNs);
+    later(20_000);
+    opened = await open(dir);
+    expect(opened.generated).toBeGreaterThan(0);
+    expect(opened.s.conflicts).toContainEqual(expect.objectContaining({ path, kind: 'generated' }));
+    expect(readFileSync(file, 'utf8')).toBe(edited);
+  });
+
+  it('falls back to the full publication when a file it read is not the file found there after', async () => {
+    const dir = await project();
+    const file = join(dir, pageOf(dir));
+    // Its stat changed, so the opening reads it: the read comes back with the right bytes, but of another file than the
+    // one at its path (a folder on the way swapped for the read and back).
+    const second = Math.floor(realNow() / 1000) - 60;
+    utimesSync(file, second, second);
+    type ReadHash = (abs: string, keep?: unknown) => Promise<{ hash: string | null; stamp: string | null }>;
+    const proto = ProjectSession.prototype as unknown as { readHash: ReadHash };
+    const readHash = proto.readHash;
+    let swapped = false;
+    vi.spyOn(proto, 'readHash').mockImplementation(async function (this: unknown, abs: string, keep?: unknown) {
+      const got = await readHash.call(this, abs, keep);
+      if (abs !== file || swapped || !got.stamp) return got;
+      swapped = true;
+      return { ...got, stamp: got.stamp.replace(/^\d+/, (dev) => String(Number(dev) + 1)) };
+    });
     later(10_000);
     const { s, generated } = await open(dir);
+    expect(swapped).toBe(true);
     expect(generated).toBeGreaterThan(0);
-    expect(s.conflicts).toContainEqual(expect.objectContaining({ path, kind: 'generated' }));
-    expect(readFileSync(file, 'utf8')).not.toBe(text);
+    expect(s.conflicts).toEqual([]);
   });
 
   it('falls back to the full publication for a generated file or preview variant deleted while it was closed', async () => {
@@ -273,6 +309,13 @@ describe('reopening a settled project (#4395)', () => {
     opened = await open(dir);
     expect(opened.generated).toBe(0);
     expect(opened.s.keptPageModules).toEqual([module]);
+    await opened.s.close();
+    // A preview variant of the kept module put back: the publication removes it, so no opening takes the record over it.
+    writeFileSync(join(devRoot(dir), module), STATIC_PAGE_JS);
+    later(25_000);
+    opened = await open(dir);
+    expect(opened.generated).toBeGreaterThan(0);
+    expect(existsSync(join(devRoot(dir), module))).toBe(false);
     await opened.s.close();
     // A server hook of the project's own: SvelteKit runs one, so the generated one goes.
     expect(manifest(dir).files['src/hooks.server.js']).toBeDefined();
@@ -399,11 +442,85 @@ describe('reopening a settled project (#4395)', () => {
   });
 
   it('keeps no record without a build to name, and takes none then', async () => {
+    // One kept by a build that named itself is not taken by one that cannot.
+    const kept = await project();
     setReopenRecords(null);
+    later(10_000);
+    expect((await open(kept)).generated).toBeGreaterThan(0);
     const dir = await project();
     expect(existsSync(join(dir, '.siteorigin', 'cache', REOPEN_RECORD))).toBe(false);
+  });
+
+  it('falls back to the full publication when a theme font the website copies changed in its pack, even at the same size', async () => {
+    const state = createStarterState('business', 'Reopen', false);
+    const [font] = packFileCopies(state);
+    expect(font).toBeDefined();
+    const info = packFileInfo(font.pack, font.file)!;
+    const original = info.abs;
+    // The pack's file as a copy the test can change, as a pack's files can be after it was loaded.
+    const copy = join(tmp(), 'font');
+    writeFileSync(copy, readFileSync(original));
+    info.abs = copy;
+    try {
+      const dir = await project(state);
+      later(10_000);
+      let opened = await open(dir);
+      expect(opened.generated).toBe(0);
+      await opened.s.close();
+      const bytes = readFileSync(copy);
+      bytes[bytes.length - 1] ^= 0xff;
+      writeFileSync(copy, bytes);
+      later(20_000);
+      opened = await open(dir);
+      expect(opened.generated).toBeGreaterThan(0);
+      // The copy the project holds stays, still claimed; the record of the preview's own files no longer names it.
+      expect(manifest(dir).files[font.path]).toBe(info.sha256);
+      expect(JSON.parse(opened.s.cleanRecord!)[font.path]).toBeUndefined();
+    } finally {
+      info.abs = original;
+    }
+  });
+
+  it('readies the icons for an export after it without drawing them again or publishing anything', async () => {
+    const dir = await project();
     later(10_000);
-    expect((await open(dir)).generated).toBeGreaterThan(0);
+    const { s, generated } = await open(dir);
+    expect(generated).toBe(0);
+    const drawn = draws;
+    const generate = vi.spyOn(ProjectSession.prototype as unknown as { generate: (...a: unknown[]) => unknown }, 'generate');
+    await s.prepareSiteIcons();
+    expect(await s.refreshSiteIcons()).toMatchObject({ published: true, drawing: false });
+    expect(draws).toBe(drawn);
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it.skipIf(process.platform === 'win32')('writes and removes no record through a cache folder that is a link elsewhere', async () => {
+    const theirs = 'not the app’s\n';
+    /** The project's cache folder moved elsewhere, a link to it in its place, and a file of the record's name there. */
+    const linkCache = (dir: string) => {
+      const elsewhere = join(tmp(), 'cache');
+      renameSync(join(dir, '.siteorigin', 'cache'), elsewhere);
+      symlinkSync(elsewhere, join(dir, '.siteorigin', 'cache'), 'dir');
+      writeFileSync(join(elsewhere, REOPEN_RECORD), theirs);
+      return join(elsewhere, REOPEN_RECORD);
+    };
+    // Opened with the link there: the full publication keeps no record through it.
+    const linked = await project();
+    const outside = linkCache(linked);
+    later(10_000);
+    expect((await open(linked)).generated).toBeGreaterThan(0);
+    expect(readFileSync(outside, 'utf8')).toBe(theirs);
+    // The link put there while a session that took the record is open: a conflict leaves no record to keep, and the
+    // one it took is not removed through the link.
+    const dir = await project();
+    later(20_000);
+    const { s, generated } = await open(dir);
+    expect(generated).toBe(0);
+    const there = linkCache(dir);
+    writeFileSync(join(dir, pageOf(dir)), 'edited outside\n');
+    await s.checkGeneratedFiles();
+    expect(s.conflicts.length).toBeGreaterThan(0);
+    expect(readFileSync(there, 'utf8')).toBe(theirs);
   });
 
   it('keeps no record while a generated file is in conflict, and removes the one it had', async () => {
@@ -431,6 +548,8 @@ describe('reopening a settled project (#4395)', () => {
     // The same documents read in another order.
     const reordered: ProjectState = { ...state, pages: Object.fromEntries(Object.entries(state.pages).reverse()) };
     expect(reopenKey(memo, reordered, [], '2026-12-08')).not.toBe(key);
+    const components: ProjectState = { ...state, components: Object.fromEntries(Object.entries(state.components).reverse()) };
+    expect(reopenKey(memo, components, [], '2026-12-08')).not.toBe(key);
     setReopenRecords({ id: 'another build', records: join(profile, 'reopen-records') });
     expect(reopenKey(memo, state, [], '2026-12-08')).not.toBe(key);
     setReopenRecords(null);

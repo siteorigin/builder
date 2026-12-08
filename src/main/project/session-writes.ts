@@ -1568,7 +1568,8 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
     const read = await readFileAt(safeJoin(session.dir, c.path));
     if (typeof read === 'object' && textOfBytes(read.bytes) !== null) c.convert = { definitionId: design.id };
   }
-  // What this publication published, for the next opening to take as it is (reopen-record.ts).
+  // What this publication published, for the next opening to take as it is (reopen-record.ts). Only ever a shortcut:
+  // a record that cannot be kept costs the next opening its shortcut, never this publication.
   next('session.publish.record');
   const absOf = new Map(project.map((f) => [f.path, f.abs]));
   await recordReopen(session, {
@@ -1583,7 +1584,7 @@ export async function publishGeneratedNow(session: WritesHost, initial: boolean,
     yielded,
     icons: { key: icons.key, made: !!icons.files, standIn: icons.standIn },
     heldBack: heldBack || Object.keys(nextFiles).some((path) => !absOf.has(path))
-  });
+  }).catch(() => undefined);
   stretch();
   return changedFiles;
 }
@@ -1632,7 +1633,12 @@ export async function recallSiteIcons(session: WritesHost): Promise<IconInput | 
   session.iconsRecord = text;
   // Read and hashed just now: the publication finds them so, as it finds a file it generated before.
   for (const [abs, k] of known) session.contentHashes.set(abs, k);
+  const adopting = session.siteIcons.madeId(input.key) === null;
   session.siteIcons.adopt(input.key, files);
+  // An opening that took the last publication's record (reopen-record.ts) published the icons the project holds
+  // without naming their drawing: this is it.
+  if (adopting && session.iconsPublished?.key === input.key && session.iconsPublished.id === null)
+    session.iconsPublished = { key: input.key, id: session.siteIcons.madeId(input.key) };
   return input;
 }
 

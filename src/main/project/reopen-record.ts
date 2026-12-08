@@ -11,14 +11,14 @@
  */
 import { promises as fs } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { GENERATOR_VERSION, type ProjectState } from '@shared/types';
 import { listThemes, packsGeneration } from '@catalogue/index';
 import { packFileCopies, SERVER_HOOK_FILE } from '@generator/index';
 import type { GenerationCache } from '@generator/cache';
 import { todayDate } from '@shared/dates';
-import { packFileInfo } from '../packs/files';
-import { atomicWrite, FolderPass, inBatches, safeJoin, safeJoinLooking, sha } from './fsutil';
+import { packFileInfo, readPackFile } from '../packs/files';
+import { atomicWrite, FolderPass, inBatches, safeJoin, safeJoinLooking, sha, syncDir } from './fsutil';
 import { absent, lookAt, readTextAt, stampOf, statTrusted } from './stable-read';
 import { ownServerHook } from './server-hook';
 import { ownRouteFiles } from './page-module';
@@ -228,6 +228,18 @@ function parseRecord(text: string): ReopenRecord | null {
 /** Where this app keeps its digest of the project's record: in its own profile, by the project's folder. Null when it keeps none. */
 const digestFile = (dir: string) => (keeping ? join(keeping.records, `${sha(dir)}.json`) : null);
 
+/** The digest as writeRecord writes it: the record's SHA-256 and its length in bytes. */
+function parseDigest(text: string | undefined): { hash: string; length: number } | null {
+  const m = text === undefined ? null : /^([0-9a-f]{64}) (\d{1,12})$/.exec(text);
+  return m ? { hash: m[1], length: Number(m[2]) } : null;
+}
+
+/** A small file of the app's own (a record, a digest): its text, read through one handle, else undefined. */
+async function readMeta(abs: string): Promise<string | undefined> {
+  perf.count('files.read');
+  return (await readTextAt(abs))?.text;
+}
+
 /** Whether a stamp's change and modification times were left alone more than `settleMs` before `now` (statTrusted). */
 function stampSettled(stamp: string, now: number, settleMs: number): boolean {
   const [, , , mtime, ctime] = stamp.split(':');
@@ -256,7 +268,7 @@ function ownFile(dir: string, rel: string, pass?: FolderPass) {
 async function iconsRecorded(dir: string, input: IconInput, files: Record<string, string>): Promise<boolean> {
   const where = siteIconRecord(dir);
   if (!where) return false;
-  const text = (await readTextAt(where.file))?.text;
+  const text = await readMeta(where.file);
   let record: { renderer?: unknown; dir?: unknown; key?: unknown; files?: Record<string, unknown> } | null = null;
   try {
     record = text ? JSON.parse(text) : null;
@@ -291,26 +303,25 @@ export async function reopenPublished(host: ReopenHost, cleanHashesFile: string)
   if (!manifest || host.generated.generator !== GENERATOR_VERSION || (pending && Object.keys(pending).length)) return false;
   if (manifest.text !== manifestText(files)) return false;
   const local = `${LOCAL_DIR}/cache`;
-  const at = ownFile(host.dir, `${local}/${REOPEN_RECORD}`);
-  const read = at && (await readTextAt(at.abs));
+  // Only a record this app wrote counts as one: its digest, in the app's profile, is looked for first and names the
+  // record's length, so no other file there is read whole. Any other record is written over by the publication.
   const digest = digestFile(host.dir);
-  // Only a record this app wrote counts as one: any other is written over by the publication.
-  memo.text = read && digest && (await readTextAt(digest))?.text === sha(read.text) ? read.text : null;
-  if (!read || memo.text === null) return false;
-  const rec = parseRecord(read.text);
+  const signed = digest ? parseDigest(await readMeta(digest)) : null;
+  const at = signed && ownFile(host.dir, `${local}/${REOPEN_RECORD}`);
+  const text = at && at.st.size === BigInt(signed.length) ? await readMeta(at.abs) : undefined;
+  memo.text = text !== undefined && signed && sha(text) === signed.hash ? text : null;
+  if (memo.text === null) return false;
+  const rec = parseRecord(memo.text);
   if (!rec || rec.day !== day || rec.key !== reopenKey(memo, host.state, host.absentSources, day)) return false;
   // The manifest claims exactly the files the record lists, each as the record has it.
   const clean = Object.entries(rec.clean);
   if (clean.length !== Object.keys(files).length || clean.some(([path, [hash]]) => files[path] !== hash)) return false;
   const known = (path: string) => Object.hasOwn(files, path);
-  // The project's own server hook and route files, found as the publication finds them (both look for files alone).
-  if ((ownServerHook(host.dir, known(SERVER_HOOK_FILE)) ?? null) !== rec.hook) return false;
-  const kept = rec.pageModules.filter((path) => ownRouteFiles(host.dir, path, known)).sort();
-  if (kept.join('\0') !== [...rec.kept].sort().join('\0')) return false;
   // A kept page's preview variant stays gone, as the publication removes it.
-  for (const path of kept) if (!(await absent(join(host.local('cache', 'dev'), ...path.split('/'))))) return false;
-  // A file of the project's own that the publication gave way to is still there, and still not what it generates (it
-  // would claim one that is).
+  for (const path of rec.kept) if (!(await absent(join(host.local('cache', 'dev'), ...path.split('/'))))) return false;
+  // A file of the project's own that the publication gave way to is still there, still read as it is, and still not
+  // what it generates (it would claim one that is).
+  const yieldedRead: Array<{ path: string; abs: string }> = [];
   for (const [path, [hash, stamp]] of Object.entries(rec.yielded)) {
     let abs: string;
     try {
@@ -322,24 +333,31 @@ export async function reopenPublished(host: ReopenHost, cleanHashesFile: string)
     if (st === 'missing') return false;
     if (stamp !== null && typeof st !== 'string' && stampOf(st) === stamp) continue;
     const there = (await host.readHash(abs)).hash;
-    if (there === null || there === hash) return false;
+    if (there === null || there === hash || !HASH.test(there)) return false;
+    yieldedRead.push({ path, abs });
   }
-  // The theme's font sources the copies come from are still the pack's files as it lists them (readPackFile).
+  // The theme's font copies are still what their pack supplies, read and checked as the publication reads them
+  // (readPackFile), and held as it holds them, so the next save copies them from those bytes as it would.
+  const fonts = new Map<string, Buffer>();
   for (const c of packFileCopies(host.state, host.generation)) {
     if (!known(c.path)) continue;
-    const src = packFileInfo(c.pack, c.file);
-    if (!src || src.sha256 !== files[c.path]) return false;
-    const st = await fs.lstat(src.abs, { bigint: true }).catch(() => null);
-    if (!st?.isFile() || st.size !== BigInt(src.size)) return false;
+    if (packFileInfo(c.pack, c.file)?.sha256 !== files[c.path]) return false;
+    const bytes = await readPackFile(c.pack, c.file).catch(() => null);
+    if (!bytes) return false;
+    fonts.set(c.path, bytes);
   }
   // The icons are made from what they were, and the record of them names that drawing.
   const input = await host.siteIcons.input(host.dir, host.state);
   if (input.key !== rec.icons.key || (siteIconRecord(host.dir)?.renderer ?? null) !== rec.icons.renderer) return false;
   if (SITE_ICON_PATHS.some(known) && !(await iconsRecorded(host.dir, input, files))) return false;
-  // The record of the app's own files the preview reads, a regular file of the project's own, as written.
-  const recordAt = ownFile(host.dir, `${local}/dev/${cleanHashesFile}`);
-  const cleanRecord = recordAt && (await readTextAt(recordAt.abs));
-  if (!cleanRecord || sha(cleanRecord.text) !== rec.cleanHashes) return false;
+  // The record of the app's own files the preview reads: a regular file of the project's own, with no other name (the
+  // publication writes it afresh), read as it stood, as written.
+  const cleanHashesAt = `${local}/dev/${cleanHashesFile}`;
+  const recordAt = ownFile(host.dir, cleanHashesAt);
+  const cleanRecord = recordAt && recordAt.st.nlink === 1n ? await readTextAt(recordAt.abs) : null;
+  perf.count('files.read');
+  if (!recordAt || !cleanRecord?.st || sha(cleanRecord.text) !== rec.cleanHashes) return false;
+  if (process.platform !== 'win32' && stampOf(cleanRecord.st) !== stampOf(recordAt.st)) return false;
   // Every generated file and preview variant: looked at together in one pass, each a regular file reached with no link
   // on the way, from the project's folder down (the cache's folders included). One whose stat is the one recorded holds
   // the recorded bytes; any other is read.
@@ -357,37 +375,57 @@ export async function reopenPublished(host: ReopenHost, cleanHashesFile: string)
     ];
     return found.every((f) => f.at) ? (found as Output[]) : null;
   };
-  let outputs = look();
+  const outputs = look();
   if (!outputs) return false;
   const proven = (o: Output) => o.e[1] !== null && stampOf(o.at.st) === o.e[1];
-  const unproven = outputs.filter((o) => !proven(o));
-  if (unproven.length) {
-    const hashes = await inBatches(unproven, (o) => host.readHash(o.at.abs));
-    if (hashes.some((h, i) => h.hash !== unproven[i].e[0])) return false;
-    // Looked at again, after the reads: every stat as it was, and no folder on the way changed into a link meanwhile.
-    const again = look();
-    if (!again || again.some((o, i) => stampOf(o.at.st) !== stampOf(outputs![i].at.st))) return false;
-    outputs = again;
-  }
-  // The manifest is still the file the opening read, and nothing else moved on while this looked.
-  const now = await fs.lstat(join(host.dir, 'siteorigin', 'generated-manifest.json'), { bigint: true }).catch(() => null);
-  if (!now?.isFile() || stampOf(now) !== manifest.stamp || packsGeneration() !== packs || todayDate() !== day) return false;
-  // Taken: the session is as that publication left it. Each file is known by its stat and hash, never its content.
-  for (const o of outputs) if (proven(o)) host.seenOnDisk.set(o.at.abs, { stamp: o.e[1]!, hash: o.e[0] });
-  host.contentHashes = new Map(outputs.map((o) => [o.at.abs, { hash: o.e[0] }]));
+  const unproven = outputs.flatMap((o, i) => (proven(o) ? [] : [{ o, i }]));
+  const hashes = unproven.length ? await inBatches(unproven, ({ o }) => host.readHash(o.at.abs)) : [];
+  if (hashes.some((h, j) => h.hash !== unproven[j].o.e[0] || h.stamp === null)) return false;
+  // The manifest is still the file the opening read. Its folder is flushed, as the publication flushes it when it
+  // leaves the manifest as it is (writeManifest): the file the last writer put there stays, even if that writer stopped
+  // before flushing it.
+  const manifestPath = join(host.dir, 'siteorigin', 'generated-manifest.json');
+  const now = await fs.lstat(manifestPath, { bigint: true }).catch(() => null);
+  if (!now?.isFile() || stampOf(now) !== manifest.stamp) return false;
+  await syncDir(dirname(manifestPath));
+  // Looked at again with nothing awaited from here until the session is set: nothing moved on meanwhile, the project's
+  // own server hook and route files are as the publication found them (both look for files alone), every file is as
+  // first looked at (each one read is the very file read), and no folder on the way became a link.
+  if (packsGeneration() !== packs || todayDate() !== day) return false;
+  if ((ownServerHook(host.dir, known(SERVER_HOOK_FILE)) ?? null) !== rec.hook) return false;
+  const kept = rec.pageModules.filter((path) => ownRouteFiles(host.dir, path, known)).sort();
+  if (kept.join('\0') !== [...rec.kept].sort().join('\0')) return false;
+  const final = look();
+  if (!final || final.some((o, i) => stampOf(o.at.st) !== stampOf(outputs[i].at.st))) return false;
+  if (unproven.some(({ i }, j) => hashes[j].stamp !== stampOf(final[i].at.st))) return false;
+  const recordNow = ownFile(host.dir, cleanHashesAt);
+  if (!recordNow || stampOf(recordNow.st) !== stampOf(recordAt.st)) return false;
+  // Taken: the session is as that publication left it. Each file is known by its stat and hash, never its content,
+  // but for the font copies, held as the pack's bytes.
+  for (const o of final) if (proven(o)) host.seenOnDisk.set(o.at.abs, { stamp: o.e[1]!, hash: o.e[0] });
+  host.contentHashes = new Map(
+    final.map((o) => {
+      const content = o.table === 'clean' ? fonts.get(o.path) : undefined;
+      return [o.at.abs, content === undefined ? { hash: o.e[0] } : { content, hash: o.e[0] }];
+    })
+  );
   host.cleanRecord = cleanRecord.text;
   host.keptPageModules = kept;
   host.filesDay = day;
   host.lateConflict = false;
   host.iconsAsked = input.key;
   host.iconsPublished = { key: input.key, id: null };
-  perf.count('files.reopenProven', outputs.length - unproven.length);
+  perf.count('files.reopenProven', final.length - unproven.length);
   // The files it knew by their bytes alone were read just now: their stats go in as they stand, so the next opening
   // need read none of them.
-  if (unproven.length) {
+  if (unproven.length || yieldedRead.length) {
     const at = Date.now();
-    for (const o of unproven) rec[o.table][o.path] = [o.e[0], standingStamp(host, o.at.abs, o.e[0], at)];
-    await writeRecord(host, rec);
+    for (const { o } of unproven) rec[o.table][o.path] = [o.e[0], standingStamp(host, o.at.abs, o.e[0], at)];
+    for (const { path, abs } of yieldedRead) {
+      const [hash] = rec.yielded[path];
+      rec.yielded[path] = [hash, standingStamp(host, abs, hash, at, false)];
+    }
+    await writeRecord(host, rec).catch(() => undefined);
   }
   return true;
 }
@@ -403,22 +441,39 @@ function standingStamp(host: ReopenHost, abs: string, hash: string, now: number,
   return stampSettled(seen.stamp, now, host.settleMs) ? seen.stamp : null;
 }
 
+/**
+ * Whether the project's cache folder is a folder of its own, not a link elsewhere: the record is only ever written or
+ * removed there.
+ */
+async function cacheOwn(host: ReopenHost): Promise<boolean> {
+  for (const dir of [host.local(), host.local('cache')]) {
+    const st = await fs.lstat(dir).catch(() => null);
+    if (!st?.isDirectory()) return false;
+  }
+  return true;
+}
+
+/** Remove the record from the project's cache folder, when that folder is its own. */
+async function dropRecord(host: ReopenHost): Promise<void> {
+  if (await cacheOwn(host)) await fs.rm(host.local('cache', REOPEN_RECORD), { force: true }).catch(() => undefined);
+}
+
 /** Write the record, then this app's digest of it; either failing leaves none that any opening takes. */
 async function writeRecord(host: ReopenHost, record: ReopenRecord): Promise<void> {
   const memo = host.reopen;
-  const where = host.local('cache', REOPEN_RECORD);
   const digest = digestFile(host.dir);
   const text = JSON.stringify(record) + '\n';
   if (!digest || text === memo.text) return;
   memo.text = null;
+  if (!(await cacheOwn(host))) return;
   try {
     // The digest after the record: either missing or changed alone leaves a record no opening takes.
-    await atomicWrite(where, text, { durable: false });
-    await fs.mkdir(join(digest, '..'), { recursive: true });
-    await atomicWrite(digest, sha(text), { durable: false });
+    await atomicWrite(host.local('cache', REOPEN_RECORD), text, { durable: false });
+    await fs.mkdir(dirname(digest), { recursive: true });
+    await atomicWrite(digest, `${sha(text)} ${Buffer.byteLength(text)}`, { durable: false });
     memo.text = text;
   } catch {
-    await fs.rm(where, { force: true }).catch(() => undefined);
+    await dropRecord(host);
   }
 }
 
@@ -467,7 +522,7 @@ export async function recordReopen(host: ReopenHost, p: Published): Promise<void
       : null;
   if (key === null) {
     // A record of an earlier publication no longer describes the files: it goes, as one that cannot be taken anyway.
-    if (memo.text !== null) await fs.rm(host.local('cache', REOPEN_RECORD), { force: true }).catch(() => undefined);
+    if (memo.text !== null) await dropRecord(host);
     memo.text = null;
     return;
   }

@@ -246,6 +246,7 @@ export interface ConflictsHost {
   serialize: <T>(fn: () => Promise<T>, writes?: boolean) => Promise<T>;
   setRefusedSources: (standing: Map<string, RefusedSource>, opts?: { quiet?: boolean }) => void;
   readonly siteIcons: SiteIconMaker;
+  recallSiteIcons: () => Promise<unknown>;
   siteIconSource: (dir?: string) => Promise<string>;
   sourcePathOf: (blob: string | null | undefined) => Promise<string | null>;
   state: ProjectState;
@@ -1196,7 +1197,11 @@ export function checkGeneratedFiles(session: ConflictsHost, paths?: Iterable<str
  * cannot be: an export then finds them ready rather than going out with icons a save stopped waiting for.
  */
 export async function prepareSiteIcons(session: ConflictsHost): Promise<void> {
-  if (!session.readOnly) await session.siteIcons.make(session.dir, session.state, Infinity);
+  if (session.readOnly) return;
+  // Icons the project holds that are known to be the very drawing (recallSiteIcons) are taken before any is drawn: an
+  // opening that took the last publication's record (reopen-record.ts) has not looked at them yet.
+  await session.serialize(() => session.recallSiteIcons(), false);
+  await session.siteIcons.make(session.dir, session.state, Infinity);
 }
 
 /** The key naming what the website's icons are made from now, read from the project or from a copy of it in `dir`. */

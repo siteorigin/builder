@@ -425,9 +425,11 @@ export const open: Scenario = {
       );
     const clean = variant('clean');
     const dev = variant('dev');
-    if (publish && !reopened && !clean.length) m.need('session.generate (clean)', undefined);
-    if (publish && !reopened && !dev.length) m.need('session.generate (dev)', undefined);
-    if (reopened && !clean.length && !dev.length) m.ms('open.generate', 0);
+    // One that says so yet generated is held to both.
+    const generatedNone = reopened && !clean.length && !dev.length;
+    if (publish && !generatedNone && !clean.length) m.need('session.generate (clean)', undefined);
+    if (publish && !generatedNone && !dev.length) m.need('session.generate (dev)', undefined);
+    if (generatedNone) m.ms('open.generate', 0);
     else if (clean.length && dev.length)
       m.ms(
         'open.generate',
