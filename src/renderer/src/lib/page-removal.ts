@@ -223,6 +223,11 @@ export interface BulkPageRemovalPlan {
   redirects: number;
   /** Pages filed under one that goes and that stay, at their own addresses. */
   kept: string[];
+  /**
+   * Whether the lists are only close: a removal on its own would be refused on the way (a language clash the next
+   * removal settles), so what follows it was reviewed without it. The batch itself is checked whole.
+   */
+  approximate: boolean;
   /** Why the pages can't be deleted as things stand, or null. */
   blocked: string | null;
   /** The edits to send as one batch (one Undo step), or null while blocked. */
@@ -264,7 +269,16 @@ export function planBulkPageRemoval(
   );
   const replacement = replacementId && Object.hasOwn(state.pages, replacementId) ? replacementId : undefined;
   const redirects = redirectRecords(state).filter((r) => !!r.pageId && going.has(r.pageId)).length;
-  const plan = { pageIds: targets, subpages, uses: [] as PageLinkUse[], cards: [] as PageLinkUse[], menu: [] as string[], redirects, kept };
+  const plan = {
+    approximate: false,
+    pageIds: targets,
+    subpages,
+    uses: [] as PageLinkUse[],
+    cards: [] as PageLinkUse[],
+    menu: [] as string[],
+    redirects,
+    kept
+  };
   const refuse = (blocked: string): BulkPageRemovalPlan => ({ ...plan, blocked, operations: null });
   if (!targets.length) return refuse('Choose the pages to delete.');
   if (going.has(state.site.homePageId))
@@ -303,7 +317,8 @@ export function planBulkPageRemoval(
     try {
       working = applyOperations(working, [operations[i]]).state;
     } catch {
-      /* keep reviewing against the last state that applied */
+      // Reviewed on against the last state that applied: close, not exact.
+      plan.approximate = true;
     }
   });
   return { ...plan, blocked: null, operations };

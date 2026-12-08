@@ -2957,7 +2957,7 @@ export function DeletePagesModal({ pageIds, opening }: { pageIds: string[]; open
   const blocked =
     plan.blocked ??
     (guest && (plan.operations?.length ?? 0) > LIVE_BATCH_MAX_OPERATIONS
-      ? `In a live session, up to ${LIVE_BATCH_MAX_OPERATIONS} pages can be deleted at once.`
+      ? `As a collaborator, you can delete up to ${LIVE_BATCH_MAX_OPERATIONS} pages at once.`
       : null);
   const operations = blocked ? null : plan.operations;
   // Every page deleted some other way (the assistant, an undo elsewhere), or another project opened: nothing is left
@@ -3044,6 +3044,12 @@ export function DeletePagesModal({ pageIds, opening }: { pageIds: string[]; open
                 .map((id) => `“${st.pages[id].title}”`)
                 .concat(plan.kept.length > 2 ? [`${plan.kept.length - 2} more`] : [])
             )} stay on your site at their own addresses.`
+    });
+  if (plan.approximate)
+    details.push({
+      kind: 'note',
+      icon: <Info />,
+      text: 'Deleted one at a time, these pages would clash on the way, so the lists above may differ a little from what changes. The deletion is checked as a whole.'
     });
   // Undo is the host's in a live session: a collaborator's deletion is taken back there.
   details.push({ kind: 'note', icon: <Undo2 />, text: guest ? 'The host can undo this in one step.' : 'You can undo this in one step.' });
