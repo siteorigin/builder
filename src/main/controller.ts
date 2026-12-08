@@ -528,7 +528,7 @@ export class Controller {
    */
   private async contributors<T>(
     opening: unknown,
-    run: (s: ProjectSession) => Promise<T> | T,
+    run: (s: ProjectSession, open: () => boolean) => Promise<T> | T,
     { read = false }: { read?: boolean } = {}
   ): Promise<ContributorsResult<T>> {
     const s = this.session;
@@ -536,7 +536,7 @@ export class Controller {
     if (!s || typeof opening !== 'string' || !open()) return { ok: false, message: 'No project is open.' };
     if (!read && s.readOnly) return { ok: false, message: s.readOnly.reason };
     try {
-      const value = await run(s);
+      const value = await run(s, open);
       return open() ? { ok: true, value } : { ok: false, message: 'No project is open.' };
     } catch (e) {
       return { ok: false, message: e instanceof z.ZodError ? 'That request is not one the app can make.' : (e as Error).message };
@@ -580,8 +580,11 @@ export class Controller {
 
   /** Put a link on the clipboard: the editor never sees its secret. */
   editorialCopyLink(opening: unknown, ref: unknown): Promise<ContributorsResult<null>> {
-    return this.contributors(opening, async (s) => {
-      clipboard.writeText(await this.editorial.copyLink(s, GRANT_REF_SCHEMA.parse(ref)));
+    return this.contributors(opening, async (s, open) => {
+      const url = await this.editorial.copyLink(s, GRANT_REF_SCHEMA.parse(ref));
+      // Never put on the clipboard once the project it came from has closed, or another opened.
+      if (!open()) throw new Error('No project is open.');
+      clipboard.writeText(url);
       return null;
     });
   }

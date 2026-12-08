@@ -30,7 +30,6 @@ import {
   WAKE_MESSAGE_SCHEMA,
   WATCH_PING,
   WATCH_PONG,
-  type GrantStanding,
   type GrantStatus,
   type Lease,
   type MailboxError,
@@ -146,7 +145,7 @@ export interface MailboxClient {
   register(data: { registration: GrantRegistration; sealed: SealedInvite }): Promise<GrantStatus>;
   revoke(data: { grantId: string; generation: number }): Promise<GrantStatus>;
   /** How the mailbox holds these grants now (#4344): each one it holds, claimed or not; one it never saw is left out. */
-  grantStatuses(grantIds: readonly string[]): Promise<GrantStanding[]>;
+  grantStatuses(grantIds: readonly string[]): Promise<GrantStatus[]>;
   acquireLease(holderId: string): Promise<{ lease: Lease; expiresAt: number }>;
   renewLease(lease: Lease): Promise<{ lease: Lease; expiresAt: number }>;
   releaseLease(lease: Lease): Promise<void>;

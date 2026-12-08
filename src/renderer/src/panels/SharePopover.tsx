@@ -403,7 +403,7 @@ function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | n
           Client review pages…
         </button>
       </p>
-      <p className="share-hint share-review-hint">
+      <p className="share-hint share-contributors-hint">
         Writers can draft posts and pages from a personal link, and send them while Builder is closed.{' '}
         <button
           type="button"

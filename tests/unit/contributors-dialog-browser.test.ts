@@ -23,8 +23,9 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { ContributorsDialog, useMovedContributorsNotice } from ${renderer('panels/ContributorsDialog')};`,
-  `import { useStore } from ${renderer('store')};`,
+  `import { getConfirm, useStore } from ${renderer('store')};`,
   'window.__store = useStore;',
+  'window.__confirm = getConfirm;',
   'const state = window.__project;',
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: state.site.homePageId, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [], history: { canUndo: false, canRedo: false } }, selection: null }));",
   "function App() { useMovedContributorsNotice('w1'); return h(ContributorsDialog, { opening: 'w1', collectionId: window.__collectionId }); }",
@@ -50,6 +51,9 @@ const BRIDGE = `
       return { ok: true, value: { grantId: 'gr_new', generation: 1 } };
     },
     editorialCopyLink: () => ({ ok: true, value: null }),
+    editorialReissue: (_, ref) => ({ ok: true, value: { grantId: ref.grantId, generation: ref.generation + 1 } }),
+    editorialRevoke: () => ({ ok: true, value: null }),
+    editorialEnable: () => ({ ok: true, value: null }),
     editorialSetTrust: () => ({ ok: true, value: null }),
     editorialRebind: () => {
       window.__view = window.__afterRebind;
@@ -195,6 +199,11 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
     p.evaluate<Array<{ args: unknown[] }>>(
       `window.__calls.filter((c) => c.name === ${JSON.stringify(name)}).map((c) => ({ args: c.args }))`
     );
+  /** Answer the question the dialog asked (its title), once it is asked. */
+  const answer = async (p: Page, title: string, ok: boolean) => {
+    await expect.poll(() => p.evaluate<string | null>('window.__confirm()?.title ?? null')).toBe(title);
+    await p.evaluate(`window.__confirm().resolve(${ok})`);
+  };
   const toasts = (p: Page) =>
     p.evaluate<Array<{ kind: string; text: string; action: string | null }>>(
       'window.__store.getState().toasts.map((t) => ({ kind: t.kind, text: t.text, action: t.action?.label ?? null }))'
@@ -253,6 +262,16 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
     await row('Sam Rivers').getByRole('button', { name: 'Copy link' }).click();
     await expect.poll(() => calls(p, 'editorialCopyLink')).toEqual([{ args: ['w1', { grantId: 'gr_sam', generation: 1 }] }]);
     await expect.poll(() => toasts(p)).toEqual([expect.objectContaining({ kind: 'success', text: expect.stringContaining('Sam Rivers') })]);
+
+    // A fresh link and a revocation are asked first, and only made once the owner says so.
+    await row('Old link').getByRole('button', { name: 'Fresh link' }).click();
+    await answer(p, 'Give Old link a fresh link?', false);
+    await row('Old link').getByRole('button', { name: 'Fresh link' }).click();
+    await answer(p, 'Give Old link a fresh link?', true);
+    await expect.poll(() => calls(p, 'editorialReissue')).toEqual([{ args: ['w1', { grantId: 'gr_old', generation: 1 }] }]);
+    await row('Sam Rivers').getByRole('button', { name: 'Revoke' }).click();
+    await answer(p, 'Revoke Sam Rivers’s link?', true);
+    await expect.poll(() => calls(p, 'editorialRevoke')).toEqual([{ args: ['w1', { grantId: 'gr_sam', generation: 1 }] }]);
   });
 
   it('makes a link from what the owner chose, shows it, then copies it', async () => {
@@ -334,8 +353,10 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
     await expect
       .poll(() => toasts(p))
       .toEqual([{ kind: 'info', text: expect.stringContaining('This project was moved'), action: 'Contributor links…' }]);
-    // Keep paused takes nothing in.
+    // Keep paused takes nothing in, and closes the dialog.
+    await p.evaluate(`window.__store.setState({ modal: { kind: 'contributors', opening: 'w1' } })`);
     await p.getByRole('button', { name: 'Keep paused' }).click();
+    await expect.poll(() => p.evaluate<unknown>('window.__store.getState().modal')).toBeNull();
     expect(await calls(p, 'editorialRebind')).toEqual([]);
     await p.getByRole('button', { name: 'Receive contributions here' }).click();
     await expect.poll(() => calls(p, 'editorialRebind')).toEqual([{ args: ['w1'] }]);
@@ -357,5 +378,7 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
     await on.waitFor();
     expect(await on.isEnabled()).toBe(true);
     expect(await p.getByRole('dialog').innerText()).toContain('siteorigin.link');
+    await on.click();
+    await expect.poll(() => calls(p, 'editorialEnable')).toEqual([{ args: ['w1'] }]);
   });
 });

@@ -54,6 +54,23 @@ function site(): ProjectState {
       route: '/gallery/',
       fields: { cover: { type: 'image', label: 'Cover', required: true, default: { assetId: 'as_cover1', alt: 'Harbour at dawn' } } }
     } as EditOperation,
+    // A list that must have a row, each with a photo of its own.
+    {
+      type: 'collection.create',
+      collectionId: 'tours',
+      name: 'Tours',
+      route: '/tours/',
+      fields: {
+        stops: {
+          type: 'list',
+          label: 'Stops',
+          itemLabel: 'Stop',
+          titleField: 'name',
+          min: 1,
+          fields: { name: { type: 'string', label: 'Name', required: true }, photo: { type: 'image', label: 'Photo', required: true } }
+        }
+      }
+    } as EditOperation,
     { type: 'page.create', pageId: 'pg_about001', title: 'About', route: '/about/' } as EditOperation,
     { type: 'page.create', pageId: 'pg_empty001', title: 'Contact', route: '/contact/' } as EditOperation,
     {
@@ -256,6 +273,13 @@ describe('a new link’s invitation', () => {
       '“Write a new entry for Gallery” needs a picture in Cover, and this link does not take photos.'
     );
     await expect(inviteFor(state, a, input(true), NOW)).resolves.toMatchObject({ grant: { scope: { allowAttachments: true } } });
+    // A row the entry must have, whose photo is required.
+    const tours = draft({ targets: [{ kind: 'collection', collectionId: 'tours' }] });
+    const plain = { ...input(false), assignments: draftAssignments(state, tours) };
+    await expect(inviteFor(state, a, plain, NOW)).rejects.toThrow('needs a picture in Stops');
+    // One that asks for none is made without photos.
+    const stories = { ...input(false), assignments: draftAssignments(state, draft()) };
+    await expect(inviteFor(state, a, stories, NOW)).resolves.toMatchObject({ grant: { scope: { allowAttachments: false } } });
   });
 });
 

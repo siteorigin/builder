@@ -20,7 +20,7 @@ import { createInvitation } from '@shared/editorial/bootstrap';
 import type { InvitationPayload } from '@shared/editorial/briefs';
 import { newId } from '@shared/editorial/bytes';
 import { MAX_GRANTS } from '@shared/editorial/limits';
-import { formatWriterLink, mailboxIdForKeys, mailboxOrigin, MESSAGE_RETENTION_MS, type GrantStanding } from '@shared/editorial/mailbox';
+import { formatWriterLink, mailboxIdForKeys, mailboxOrigin, MESSAGE_RETENTION_MS, type GrantStatus } from '@shared/editorial/mailbox';
 import {
   DEFAULT_INVITE_WINDOW,
   type ContributorHost,
@@ -111,8 +111,10 @@ export class EditorialService {
    * once the link is claimed, revoked, reissued or the project closes. What the owner copies.
    */
   private readonly links = new Map<string, { generation: number; url: string }>();
-  /** What the relay said last of each grant (grants/status). */
-  private readonly statuses = new Map<string, GrantStanding>();
+  /** What the relay said last of each grant (grants/status), for the project open now. */
+  private readonly statuses = new Map<string, GrantStatus>();
+  /** Counts the calls to `opened`: only the latest starts a sync, however their reads of the key store interleave. */
+  private openings = 0;
 
   constructor(private readonly host: EditorialHost) {
     this.keys = createEditorialKeyStore(() => join(host.userData(), EDITORIAL_KEYS_FILE));
@@ -122,11 +124,13 @@ export class EditorialService {
   async opened(s: ProjectSession): Promise<void> {
     // A late call for a project no longer open (Turn on finishing after it closed) leaves the one open now running.
     if (!this.host.stillOpen(s)) return;
+    const opening = ++this.openings;
     await this.closed();
-    if (s.readOnly || !this.host.stillOpen(s)) return;
+    if (s.readOnly || !this.host.stillOpen(s) || opening !== this.openings) return;
     const copy = copyOf(s);
     const binding = await this.keys.binding(copy).catch(() => null);
-    if (binding?.state !== 'bound' || !this.host.stillOpen(s)) return;
+    // Another call since (Turn on and the project's own opening at once) starts the sync in its place.
+    if (binding?.state !== 'bound' || !this.host.stillOpen(s) || opening !== this.openings) return;
     const staging = createEditorialStaging(s.dir);
     const spoolRoot = join(this.host.userData(), EDITORIAL_SPOOL);
     const running: Running = {
@@ -224,11 +228,13 @@ export class EditorialService {
     payload: InvitationPayload,
     kept: { name: string; policy: TrustPolicy; authorId: string | null; days: number }
   ): Promise<string> {
+    const closed = () => !this.host.stillOpen(running.session) || this.running !== running;
     const a = await this.keys.authority(running.copy);
     if (!a || payload.mailboxId !== a.mailboxId) throw new Error('That invitation is for another mailbox.');
     const link = await createInvitation(payload, a.owner.signing);
     const { grantId, generation } = payload.grant.scope;
-    if (!this.host.stillOpen(running.session) || this.running !== running) throw new EditorialKeyError('The project was closed.');
+    if (closed()) throw new EditorialKeyError('The project was closed.');
+    const now = Date.now();
     await this.keys.putGrant(
       running.copy,
       {
@@ -243,23 +249,26 @@ export class EditorialService {
         policy: kept.policy,
         unregistered: link.sealed
       },
-      // Asked in turn with every other change to the grants: only ever a later generation of a grant, and never over a
-      // revocation the relay has not had, since a reissue replaces the grant's one record here and what it replaced
-      // must be out of use first. Once it may, the trust an approval under way rests on changes with it, before the
-      // change is kept: an approval that starts after this reads the grants once it has landed.
+      // Asked in turn with every other change to the grants: only while this opening runs, only ever a later generation
+      // of a grant, and never over a revocation the relay has not had while the link it ends could still be used. Once
+      // it may, the trust an approval under way rests on changes with it, before the change is kept: an approval that
+      // starts after this reads the grants once it has landed.
       (was) => {
+        if (closed()) throw new EditorialKeyError('The project was closed.');
         if (was && was.registration.header.grant.generation >= generation)
           throw new EditorialKeyError('That link was reissued already. Look at it again.');
-        if (was?.revoked && !was.revokeConfirmed)
+        if (was?.revoked && !was.revokeConfirmed && effectiveExpiry(was) > now)
           throw new EditorialKeyError('The relay has not been told of that link’s revocation yet. Try again once it has.');
         // A brand-new grant is in no approval's trust: only one that replaces a generation stops what rests on it.
         if (was) this.fence.changed();
-      }
+      },
+      // Full: the oldest record nothing more can come under makes room.
+      (g) => EditorialService.spent(g, now)
     );
     const url = formatWriterLink(a.relay, a.mailboxId, link.fragment);
     // Kept only while this opening runs: one closed meanwhile never gets a secret back. Its grant is kept all the same,
     // and the dialog offers a fresh link for it.
-    if (this.running === running && this.host.stillOpen(running.session)) this.links.set(grantId, { generation, url });
+    if (!closed()) this.links.set(grantId, { generation, url });
     running.sync.wake();
     return url;
   }
@@ -282,11 +291,14 @@ export class EditorialService {
     return createMailboxClient({ relay: a.relay, mailboxId: a.mailboxId, owner: a.owner.signing, transport: this.host.transport });
   }
 
-  /** What the relay says of `ref` now, kept for the dialog: null when it holds no such generation. */
-  private async standing(a: EditorialAuthority, ref: GrantRef): Promise<GrantStanding | null> {
-    const [said] = await this.client(a).grantStatuses([ref.grantId]);
-    if (said) this.statuses.set(said.grantId, said);
-    return said?.generation === ref.generation ? said : null;
+  /**
+   * Keep what the relay said of a grant, for the dialog: only for the project `running` is still open on, and never
+   * over what it said of a later generation (an answer that took longer than the one after it).
+   */
+  private remember(running: Running | null, said: GrantStatus): void {
+    if (!running || this.running !== running) return;
+    const was = this.statuses.get(said.grantId);
+    if (!was || was.generation <= said.generation) this.statuses.set(said.grantId, said);
   }
 
   /**
@@ -317,14 +329,10 @@ export class EditorialService {
     const running = this.runningFor(s);
     const a = await this.keys.authority(running.copy);
     if (!a) throw new EditorialKeyError('This folder does not receive the project’s contributions.');
-    if (a.grants.length >= MAX_GRANTS) {
-      // Full: the records nothing more can come under make room, oldest first as kept.
-      const now = Date.now();
-      await this.keys.forgetGrants(running.copy, (g) => EditorialService.spent(g, now), a.grants.length - MAX_GRANTS + 1);
-      const left = await this.keys.authority(running.copy);
-      if (!left || left.grants.length >= MAX_GRANTS)
-        throw new EditorialKeyError(`This project has as many working links as it can keep (${MAX_GRANTS}). Revoke one to make room.`);
-    }
+    // Said before anything is made; the key store makes the room itself, as it keeps the new link (issueGrant).
+    const now = Date.now();
+    if (a.grants.filter((g) => !EditorialService.spent(g, now)).length >= MAX_GRANTS)
+      throw new EditorialKeyError(`This project has as many working links as it can keep (${MAX_GRANTS}). Revoke one to make room.`);
     const policy = await this.policyFor(s, draft.role, draft.trust);
     const ref = { grantId: newId(), generation: 1 };
     const payload = await inviteFor(
@@ -349,8 +357,9 @@ export class EditorialService {
   /**
    * A fresh link for the grant `ref` names (its writer moved to another browser, or the owner wants another link): the
    * same assignments, read from the project again, under the next generation and a new key. The link it replaces stops
-   * working once the relay registers this one. Its trust starts at Review before applying again, since a new link may
-   * be in someone else's hands.
+   * working once the relay registers this one; what it sent before then is still taken in, for review (the key store
+   * keeps the generation it replaced). Its trust starts at Review before applying again, since a new link may be in
+   * someone else's hands.
    */
   async reissue(s: ProjectSession, ref: GrantRef): Promise<GrantRef> {
     const running = this.runningFor(s);
@@ -358,18 +367,6 @@ export class EditorialService {
     // One still waiting for the relay can be replaced only once it can never be registered: ended, or revoked there.
     if (grant.unregistered && effectiveExpiry(grant) > Date.now() && !(grant.revoked && grant.revokeConfirmed))
       throw new EditorialKeyError('That link is still waiting for the relay. Copy it once it is registered.');
-    // What the old link sent and Builder has not taken in yet would be refused once it is replaced: taken in first.
-    if (!grant.unregistered) {
-      const said = await this.standing(a, ref).catch(() => {
-        throw new EditorialKeyError('The relay could not be reached to replace the link. Try again once it can.');
-      });
-      if (said && said.waiting > 0) {
-        running.sync.wake();
-        throw new EditorialKeyError(
-          `Builder is still taking in what ${grant.name ?? 'the writer'} sent from this link. Try again in a moment.`
-        );
-      }
-    }
     const scope = grant.registration.header.grant;
     const days = grant.days ?? DEFAULT_INVITE_WINDOW;
     const next = { grantId: ref.grantId, generation: ref.generation + 1 };
@@ -406,21 +403,32 @@ export class EditorialService {
     await this.keys.updateGrant(running.copy, ref.grantId, ref.generation, (g) => void (g.policy = policy));
   }
 
-  /** The link of `ref`, to copy: only while it is registered, unclaimed and was issued while this project was open. */
+  /**
+   * The link of `ref`, to copy: only while it is registered and unclaimed, as the relay says now, and was issued while
+   * this project was open.
+   */
   async copyLink(s: ProjectSession, ref: GrantRef): Promise<string> {
     const running = this.runningFor(s);
-    const { grant } = await this.grantFor(running, ref);
-    const held = this.links.get(ref.grantId);
     const gone = () => new EditorialKeyError('That link can no longer be copied. Make a fresh link instead.');
-    if (!held || held.generation !== ref.generation || grant.revoked || grant.deviceKey || effectiveExpiry(grant) <= Date.now())
-      throw gone();
+    const usable = (g: StoredGrant) => !g.revoked && !g.deviceKey && effectiveExpiry(g) > Date.now();
+    const { a, grant } = await this.grantFor(running, ref);
+    const held = this.links.get(ref.grantId);
+    if (!held || held.generation !== ref.generation || !usable(grant)) throw gone();
     if (grant.unregistered) throw new EditorialKeyError('That link is still waiting for the relay. Copy it once it is registered.');
     // Asked of the relay now: a browser may have claimed it, or its day to be opened in may have passed, since the
-    // dialog last looked. What it said last stands in when it cannot be reached.
-    const a = await this.keys.authority(running.copy);
-    const said = a ? await this.standing(a, ref).catch(() => this.statuses.get(ref.grantId) ?? null) : null;
-    if (said && (said.generation !== ref.generation || said.state !== 'unclaimed' || said.expiresAt <= Date.now())) throw gone();
-    if (this.running !== running || this.links.get(ref.grantId)?.generation !== ref.generation) throw gone();
+    // dialog last looked. Never copied on an older word than that.
+    const [said] = await this.client(a)
+      .grantStatuses([ref.grantId])
+      .catch(() => {
+        throw new EditorialKeyError('The relay could not be reached to check the link. Try again once it can.');
+      });
+    if (said) this.remember(running, said);
+    if (!said || said.generation !== ref.generation || said.state !== 'unclaimed' || said.expiresAt <= Date.now()) throw gone();
+    // And as kept now: the sync may have seen it claimed, or the owner revoked or reissued it, while the relay answered.
+    const now = await this.grantFor(running, ref).catch(() => {
+      throw gone();
+    });
+    if (!usable(now.grant) || this.running !== running || !this.host.stillOpen(s) || this.links.get(ref.grantId) !== held) throw gone();
     return held.url;
   }
 
@@ -459,6 +467,7 @@ export class EditorialService {
    */
   async view(s: ProjectSession, refresh: boolean): Promise<ContributorsView> {
     if (s.readOnly) return { state: 'read-only', reason: s.readOnly.reason };
+    const running = this.running?.session === s ? this.running : null;
     const copy = copyOf(s);
     const binding = await this.keys.binding(copy);
     if (binding.state === 'unenrolled') {
@@ -472,7 +481,7 @@ export class EditorialService {
     const registered = a.grants.filter((g) => !g.unregistered).map((g) => g.registration.header.grant.grantId);
     if (refresh && a.provisioned && registered.length) {
       try {
-        for (const status of await this.client(a).grantStatuses(registered)) this.statuses.set(status.grantId, status);
+        for (const status of await this.client(a).grantStatuses(registered)) this.remember(running, status);
       } catch (e) {
         statusProblem = `The relay could not be asked how the links stand: ${(e as Error).message}`;
       }
@@ -525,7 +534,8 @@ export class EditorialService {
       days: g.days ?? DEFAULT_INVITE_WINDOW,
       assignments: g.briefs.map((b) => ({ target: b.target, mode: b.target === 'page-copy' ? 'assigned' : b.mode, title: b.title })),
       state,
-      revokePending: g.revoked && !g.revokeConfirmed,
+      // Nothing left to tell the relay once the link has ended: it serves it no longer either way.
+      revokePending: g.revoked && !g.revokeConfirmed && expiresAt > now,
       checked: checked && !!relay,
       policy: { autoAccept: g.policy.autoAccept, autoDeploy: g.policy.autoDeploy?.bindingId ?? null },
       copyable: state === 'unclaimed' && this.links.get(scope.grantId)?.generation === scope.generation

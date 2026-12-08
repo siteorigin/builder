@@ -512,7 +512,7 @@ describe('the owner’s view of its links (#4344)', () => {
     const before = await mailbox.as('owner', 'grants/status', { grantIds: ids });
     expect(before).toMatchObject({
       status: 200,
-      body: { grants: [{ grantId: writer.scope.grantId, generation: 1, state: 'unclaimed', waiting: 0 }] }
+      body: { grants: [{ grantId: writer.scope.grantId, generation: 1, state: 'unclaimed' }] }
     });
     expect(before.body.grants).toHaveLength(1);
     expect(before.body.grants[0].expiresAt).toBeGreaterThanOrEqual(Math.min(writer.scope.expiresAt, registeredFrom + UNCLAIMED_LINK_MS));
@@ -525,13 +525,9 @@ describe('the owner’s view of its links (#4344)', () => {
       transport: relayTransport(relay)
     });
     const [claimed] = await client.grantStatuses(ids);
-    expect(claimed).toMatchObject({ grantId: writer.scope.grantId, generation: 1, state: 'claimed', waiting: 0 });
+    expect(claimed).toMatchObject({ grantId: writer.scope.grantId, generation: 1, state: 'claimed' });
     expect(claimed.expiresAt).toBeLessThanOrEqual(writer.scope.expiresAt);
     expect(await client.grantStatuses([])).toEqual([]);
-    // What the writer sent and the owner has not taken yet is counted: a reissue waits for it.
-    const sealed = await writerSubmission(mailbox.world, Date.now());
-    expect((await mailbox.as('writer', 'submissions', { envelope: sealed.envelope, body: frames64(sealed.body) })).status).toBe(201);
-    expect((await client.grantStatuses(ids))[0]).toMatchObject({ grantId: writer.scope.grantId, waiting: 1 });
     // A writer's device never reads it, even with a proof the relay issued it, and a grant named twice is no request.
     const data = { grantIds: ids };
     const proved = await mailbox.proof('writer', 'grants/status', data);
@@ -1118,6 +1114,92 @@ describe('the owner’s Builder', () => {
       await until(async () => !!(await keys.authority(copy))!.grants[0].revokeConfirmed);
       const second = await writerSubmission(world, Date.now());
       expect((await mailbox.as('writer', 'submissions', { envelope: second.envelope, body: frames64(second.body) })).status).toBe(403);
+      await sync.stop();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('a reissued grant (#4344)', () => {
+  it('takes in, for review, what the generation it replaced sent before the relay had the new one', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'so-editorial-sync-'));
+    try {
+      const keys = createEditorialKeyStore(() => join(root, 'userData', 'editorial-keys.json'));
+      mkdirSync(join(root, 'userData'));
+      const copy = { projectId: 'p_site', dir: join(root, 'site') };
+      mkdirSync(copy.dir);
+      writeFileSync(join(copy.dir, 'siteorigin.project.json'), JSON.stringify({ projectId: copy.projectId }));
+      const ownerKeys = await newOwnerKeys();
+      const mailboxId = await mailboxIdForKeys({ encryptionKey: ownerKeys.encryption.publicKey, signingKey: ownerKeys.signing.publicKey });
+      await keys.enroll(copy, { mailboxId, relay: ORIGIN, owner: ownerKeys });
+      const owner = (await keys.authority(copy))!.owner;
+      const world = await makeWorld({ now: Date.now(), certified: true, writerRole: 'author', owner });
+      const mailbox = new Mailbox(relay, world);
+      expect((await mailbox.create()).status).toBe(201);
+      await keys.markProvisioned(copy);
+      const link = await mailbox.register('writer');
+      const trusted = { autoAccept: true, autoDeploy: null };
+      await keys.putGrant(copy, {
+        registration: link.registration,
+        briefs: [world.brief],
+        deviceKey: null,
+        claimedBefore: null,
+        revoked: false,
+        policy: trusted
+      });
+      expect((await mailbox.claim(link.fragment, world.writer.device)).status).toBe(201);
+      const first = await writerSubmission(world, Date.now());
+      const sent = (await mailbox.as('writer', 'submissions', { envelope: first.envelope, body: frames64(first.body) })).body;
+
+      // Reissued before Builder took it in, and the relay has the new generation: the old link sends nothing more.
+      const grantId = world.writer.scope.grantId;
+      const next = await newLink(world, {
+        ...world.writer.invitation,
+        grant: { ...world.writer.invitation.grant, scope: { ...world.writer.scope, generation: 2 } }
+      });
+      await keys.putGrant(copy, {
+        registration: next.registration,
+        briefs: [world.brief],
+        deviceKey: null,
+        claimedBefore: null,
+        revoked: false,
+        policy: NO_TRUST
+      });
+      const ownerClient = createMailboxClient({ relay: ORIGIN, mailboxId, owner: owner.signing, transport: relayTransport(relay) });
+      await ownerClient.register({ registration: next.registration, sealed: next.sealed });
+      const late = await writerSubmission(world, Date.now());
+      expect((await mailbox.as('writer', 'submissions', { envelope: late.envelope, body: frames64(late.body) })).status).not.toBe(201);
+
+      const staging = createEditorialStaging(copy.dir);
+      const events: SyncEvent[] = [];
+      const sync = startMailboxSync({
+        copy,
+        keys,
+        staging,
+        stage: (incoming) =>
+          stageSubmission(
+            { keys, spoolRoot: join(root, 'userData', 'editorial-spool'), sanitize: sanitizeContributorPicture },
+            copy,
+            incoming
+          ),
+        client: (a) =>
+          createMailboxClient({ relay: a.relay, mailboxId: a.mailboxId, owner: a.owner.signing, transport: relayTransport(relay) }),
+        event: (e) => events.push(e),
+        backoff: () => 50
+      });
+      await until(() => events.some((e) => e.kind === 'submission' || e.kind === 'refused'));
+      expect(events.filter((e) => e.kind !== 'holding')).toEqual([
+        { kind: 'submission', submissionId: first.envelope.context.submissionId }
+      ]);
+      const ref = { mailboxId, submissionId: first.envelope.context.submissionId };
+      expect((await staging.trustedProposal(ref, owner.signing.publicKey))?.proposal.context).toMatchObject({ grantId, generation: 1 });
+      expect((await mailbox.as('owner', 'inbox/fetch', { seq: sent.seq })).status).toBe(404);
+      // The device that sent it is kept with the generation it came under; the new one waits for its own claim.
+      const kept = (await keys.authority(copy))!.grants[0];
+      expect(kept).toMatchObject({ deviceKey: null, policy: NO_TRUST });
+      expect(kept.retired?.[0]).toMatchObject({ deviceKey: world.writer.device.publicKey });
+      expect(kept.retired?.[0].claimedBefore).toBeGreaterThan(0);
       await sync.stop();
     } finally {
       rmSync(root, { recursive: true, force: true });

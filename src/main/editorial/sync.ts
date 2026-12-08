@@ -38,7 +38,7 @@ import { CONSUMER_LEASE_MS, type Lease, type MailboxMessage, type Receipt } from
 import { signingKeyId } from '@shared/editorial/signatures';
 import type { DecisionEnvelope, SubmissionEnvelope } from '@shared/editorial/wire';
 import type { IncomingSubmission, IntakeResult } from './intake';
-import { effectiveExpiry, type EditorialAuthority, type EditorialKeyStore, type StoredGrant, type WorkingCopy } from './keys';
+import { effectiveExpiry, generationOf, type EditorialAuthority, type EditorialKeyStore, type StoredGrant, type WorkingCopy } from './keys';
 import { MailboxRequestError, type MailboxClient } from './mailbox-client';
 import { EditorialConflictError, signDelivery, verifyDelivery, type Delivery, type EditorialStaging } from './staging';
 
@@ -304,7 +304,10 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
     return a;
   };
 
-  /** The grant a message's signer names, checked against the owner's records and the signer's own proof. */
+  /**
+   * The grant a message's signer names, checked against the owner's records and the signer's own proof: at its current
+   * generation, or one a reissue replaced (generationOf), whose work is taken in for review only.
+   */
   const checkSigner = async (
     a: EditorialAuthority,
     msg: MailboxMessage,
@@ -312,9 +315,10 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
     generation: number,
     deviceKeyId: string
   ): Promise<{ grant: StoredGrant; deviceKey: string }> => {
-    const grant = a.grants.find((g) => g.registration.header.grant.grantId === grantId);
-    if (!grant || grant.registration.header.grant.generation !== generation)
-      throw new Refused('The message is from a grant this project did not issue, or a generation of it since replaced.');
+    const held = a.grants.find((g) => g.registration.header.grant.grantId === grantId);
+    const grant = held ? generationOf(held, generation) : null;
+    if (!held || !grant)
+      throw new Refused('The message is from a grant this project did not issue, or a generation of it it no longer keeps.');
     if (grant.revoked) throw new Refused('The message is from a grant that was revoked.');
     if (!msg.signer || canonicalJson(msg.signer.registration) !== canonicalJson(grant.registration))
       throw new Refused('The message’s signer is not the grant as the owner registered it.');
@@ -325,10 +329,18 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
     let kept = grant;
     if (!grant.deviceKey) {
       live();
-      kept = await deps.keys.updateGrant(deps.copy, grantId, generation, (g) => {
-        g.deviceKey = proved.deviceKey;
-        g.claimedBefore = msg.signer!.claim.claim.challengeExpiresAt;
+      // The device that claimed it, kept for good: on the grant, or on the replaced generation it keeps.
+      const claimedBefore = msg.signer.claim.claim.challengeExpiresAt;
+      const current = held.registration.header.grant.generation;
+      const updated = await deps.keys.updateGrant(deps.copy, grantId, current, (g) => {
+        const at = current === generation ? g : g.retired?.find((r) => r.registration.header.grant.generation === generation);
+        if (!at || at.deviceKey) return;
+        at.deviceKey = proved.deviceKey;
+        at.claimedBefore = claimedBefore;
       });
+      const now = generationOf(updated, generation);
+      if (!now || now.deviceKey !== proved.deviceKey) throw new Refused('The grant is bound to another device.');
+      kept = now;
     }
     // Accepted by the relay while the grant still held: by the relay's clock, as early as the claim could have been.
     if (msg.receipt.acceptedAt >= effectiveExpiry(kept)) throw new Refused('The message came after its grant lapsed.');

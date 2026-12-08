@@ -144,10 +144,14 @@ async function briefsFor(state: ProjectState, given: readonly Assignment[], auth
  */
 function needsPicture(brief: Brief): string | null {
   if (brief.target !== 'entry') return null;
+  const pictured = (kind: string) => kind === 'image' || kind === 'gallery';
   for (const f of brief.fields) {
-    if (!f.required || (f.kind !== 'image' && f.kind !== 'gallery')) continue;
     const v: unknown = brief.mode === 'create' ? undefined : brief.snapshot.values[f.name];
-    if (v === undefined || v === null || (Array.isArray(v) && v.length === 0)) return f.label;
+    const empty = v === undefined || v === null || (Array.isArray(v) && v.length === 0);
+    if (!empty) continue;
+    if (f.required && pictured(f.kind)) return f.label;
+    // A list that must have a row, each of which must hold a picture.
+    if (f.kind === 'list' && (f.required || (f.min ?? 0) > 0) && f.fields.some((c) => c.required && pictured(c.kind))) return f.label;
   }
   return null;
 }

@@ -103,7 +103,10 @@ export function ContributorsDialog({ opening, collectionId }: { opening: string;
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(!!collectionId);
   const [fresh, setFresh] = useState<string | null>(null);
-  /** The look under way, which a look asked for meanwhile is taken after (`again`): awaiting it sees both. */
+  /**
+   * The look under way. A change asks for one more after it (`again`), and awaiting it sees both; the timer's looks
+   * never queue, so a slow relay never keeps a change waiting on look after look.
+   */
   const asking = useRef<Promise<void> | null>(null);
   const again = useRef(false);
   /** The view the last look gave, read by what acts on a link once it has looked again. */
@@ -119,9 +122,9 @@ export function ContributorsDialog({ opening, collectionId }: { opening: string;
   const close = () => setState({ modal: null });
 
   const load = useCallback(
-    (refresh: boolean): Promise<void> => {
+    (refresh: boolean, after = false): Promise<void> => {
       if (asking.current) {
-        again.current = true;
+        if (after) again.current = true;
         return asking.current;
       }
       const look = (async () => {
@@ -160,7 +163,7 @@ export function ContributorsDialog({ opening, collectionId }: { opening: string;
     try {
       return await ask(request());
     } finally {
-      await load(true);
+      if (shown.current) await load(true, true);
       if (shown.current) setBusy(false);
     }
   };
@@ -211,7 +214,7 @@ export function ContributorsDialog({ opening, collectionId }: { opening: string;
           if (!shown.current) return;
           setCreating(false);
           setFresh(ref.grantId);
-          await load(true);
+          await load(true, true);
           await copyMade(ref, name);
         }}
       />
@@ -432,7 +435,7 @@ function LinkRow({
   const reissue = async () => {
     const ok = await confirmDialog({
       title: `Give ${link.name} a fresh link?`,
-      body: `The link they have now stops working once the relay has the new one, and anything not sent from it stays in that browser. The new link gives them the same things to write, read from the project as it is now, for ${link.days === 1 ? '1 day' : `${link.days} days`}.${trustedBefore ? ` Their work is reviewed before it is applied again${link.policy.autoDeploy ? ', and not deployed,' : ''} until you turn Auto-accept back on.` : ''}`,
+      body: `The link they have now stops working once the relay has the new one. What they sent from it before then still comes to you to review; anything not sent stays in that browser. The new link gives them the same things to write, read from the project as it is now, for ${link.days === 1 ? '1 day' : `${link.days} days`}.${trustedBefore ? ` Their work is reviewed before it is applied again${link.policy.autoDeploy ? ', and not deployed,' : ''} until you turn Auto-accept back on.` : ''}`,
       confirmLabel: 'Make a fresh link'
     });
     if (!ok) return;
@@ -705,6 +708,7 @@ function NewLinkForm({
             <Segmented
               radio
               full
+              label="Role"
               value={role}
               options={(['contributor', 'author', 'editor'] as const).map((r) => ({ value: r, label: ROLE_LABELS[r] }))}
               onChange={(r) => {
@@ -846,6 +850,7 @@ function NewLinkForm({
             <Segmented
               radio
               full
+              label="Link works for"
               value={String(days)}
               options={INVITE_WINDOWS.map((d) => ({ value: String(d), label: WINDOW_LABELS[d] }))}
               onChange={(v) => setDays(Number(v) as InviteWindow)}
@@ -869,6 +874,7 @@ function NewLinkForm({
               <Segmented
                 radio
                 full
+                label="Their work"
                 value={autoAccept ? 'auto' : 'review'}
                 options={[
                   { value: 'review', label: 'Review before applying' },
