@@ -185,6 +185,21 @@ describe.skipIf(!browserInstalled)('The Position box (#4604)', { timeout: 60_000
     ]);
   });
 
+  it('sends a step back the other way while the one before it is still saving', async () => {
+    await open({ base: { position: 'fixed', top: '0px' } });
+    await side('Top').focus();
+    await page.evaluate('window.late = 300');
+    await page.keyboard.press('ArrowUp');
+    await page.waitForTimeout(150);
+    await page.keyboard.press('ArrowUp');
+    // The first save has arrived and the second has not: the field shows 1px, which is also where Down goes.
+    await expect.poll(() => side('Top').inputValue()).toBe('1px');
+    await page.keyboard.press('ArrowDown');
+    await expect
+      .poll(() => page.evaluate<Array<[string, string]>>('window.sets').then((s) => s.map(([, v]) => v)))
+      .toEqual(['1px', '2px', '1px']);
+  });
+
   it('steps a side in the unit it is written in, leaves math as text, and resets one side alone', async () => {
     await open({ base: { position: 'absolute', top: '2rem', bottom: 'calc(1rem + 2px)' } });
     await side('Top').press('ArrowDown');

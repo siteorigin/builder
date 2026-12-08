@@ -2252,12 +2252,18 @@ function InsetField({
   ...field
 }: Omit<Parameters<typeof CheckedValueInput>[0], 'handle' | 'clearable' | 'autoFocus'> & { under: StyleValue | undefined }) {
   const handle = useRef<DraftHandle | null>(null);
-  // The last step made here, until its save lands: a held key steps on from it, never from an earlier step's save
-  // arriving and showing in the field meanwhile.
-  const stepped = useRef<string | null>(null);
-  if (stepped.current === field.value) stepped.current = null;
+  // The steps sent from here and not yet shown saved: a held key steps on from the last, never from an earlier step's
+  // save arriving and showing in the field meanwhile. Any other value arriving (a step refused, a change made
+  // elsewhere) is where the next step starts.
+  const stepped = useRef<string[]>([]);
+  const seen = useRef(field.value);
+  if (seen.current !== field.value) {
+    seen.current = field.value;
+    const at = stepped.current.indexOf(String(field.value));
+    stepped.current = at < 0 ? [] : stepped.current.slice(at + 1);
+  }
   const forget = () => {
-    stepped.current = null;
+    stepped.current = [];
   };
   return (
     <div
@@ -2270,11 +2276,11 @@ function InsetField({
         if (e.key === 'Escape' || e.key === 'Enter' || e.metaKey || e.ctrlKey) return forget();
         if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.altKey || e.nativeEvent.isComposing) return;
         if (!(input instanceof HTMLInputElement) || input.readOnly) return;
-        const next = stepOffset(stepped.current ?? input.value, under, (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1));
+        const next = stepOffset(stepped.current.at(-1) ?? input.value, under, (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1));
         // Math is left for typing, with the arrows moving the caret as usual.
         if (next === null) return;
         e.preventDefault();
-        stepped.current = next;
+        stepped.current.push(next);
         handle.current?.commit(next, { inPlace: true });
       }}
     >

@@ -29,18 +29,32 @@ export function heldInFrame(el) {
   return false;
 }
 
+/** Whether a box is what the Fixed elements inside it are placed in, so they move with it. */
+const holdsFixed = (s) =>
+  [s.transform, s.translate, s.rotate, s.scale, s.perspective, s.filter, s.backdropFilter].some((v) => v && v !== 'none') ||
+  /paint|layout|strict|content/.test(s.contain);
+
 /** Whether an element is held on the screen by Fixed positioning, its own or a box's around it: no scroll moves it. */
 export function screenFixed(el) {
-  for (let n = el; n && n !== document.body; n = n.parentElement)
-    // A fixed box inside a transformed one moves with it, and has an offset parent.
-    if (getComputedStyle(n).position === 'fixed') return n.offsetParent === null;
-  return false;
+  let held = false;
+  for (let n = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+    const s = getComputedStyle(n);
+    if (held && holdsFixed(s)) held = false;
+    if (s.position === 'fixed') held = true;
+  }
+  return held;
 }
 
-/** Whether a screen-fixed element is drawn in front of the site's header: nothing of the header covers it there. */
+/** Whether a screen-fixed element reaching into the site's header is drawn in front of it there. */
 export function inFront(el) {
   if (!screenFixed(el)) return false;
   const r = el.getBoundingClientRect();
-  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-  return !!hit && el.contains(hit);
+  const top = Math.max(r.top, 0);
+  const bottom = Math.min(r.bottom, coveredTop());
+  if (bottom <= top) return false;
+  const left = Math.max(r.left, 0);
+  const right = Math.min(r.right, document.documentElement.clientWidth);
+  const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+  // The method itself: a form's field named "contains" hides the form's own.
+  return !!hit && Node.prototype.contains.call(el, hit);
 }

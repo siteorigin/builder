@@ -2548,6 +2548,8 @@ function DraftField({
     else retainRefused(draftKey, null);
   });
   const aiRan = (from: { ai: number }) => !!useStore.getState().snapshot?.aiBusy || aiActivity() !== from.ai;
+  /** A step made in place is being committed (the handle's `inPlace`). */
+  const stepping = useRef(false);
   /** Commit what was typed; returns what the commit returned (false: the project refused it; TOO_LONG: the
    *  text is over the limit and was not sent). `refused` hears if the project refuses it once it is sent. */
   const commit = (text: string, refused?: () => void): unknown => {
@@ -2556,7 +2558,7 @@ function DraftField({
     // is sent as leaving sends it (the same text again too), so saving and leaving follow it and hear if it is refused.
     const pending = inflight.current;
     inflight.current = null;
-    if (!from || (text === from.value && !pending)) {
+    if (!from || (text === from.value && !pending && !stepping.current)) {
       // Left as it was last saved, but the project has moved on since (a change made elsewhere while the field held other
       // text): the field shows what the project holds now, so typing in it again starts from what the author sees.
       const snap = useStore.getState().snapshot;
@@ -3024,7 +3026,10 @@ function DraftField({
         edit.current++;
         draftRef.current = text;
         setDraft(text);
+        // A step is sent even when it matches what the field shows: an earlier step still saving would otherwise stand.
+        stepping.current = !!opts?.inPlace;
         leave(text, el);
+        stepping.current = false;
         // The button that did this goes with the problem it fixed: focus stays with the field.
         el.focus();
       },
