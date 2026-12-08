@@ -3430,7 +3430,11 @@ function registerIpc() {
     const opening = request.opening;
     if (!session || controller.quitting || opening !== controller.openingKey)
       return { ok: false, reason: 'cancelled', message: 'The project was closed before the draft was written.' };
-    return personalizer.draft(session, request, () => !controller.quitting && controller.session === session && controller.openingKey === opening);
+    return personalizer.draft(
+      session,
+      request,
+      () => !controller.quitting && controller.session === session && controller.openingKey === opening
+    );
   });
   handle('ai:cancelPersonalize', (requestId: string) => personalizer.cancel(requestId));
   // The preload asks once per editor page, before its first paint: a page reloaded since the window opened gets the

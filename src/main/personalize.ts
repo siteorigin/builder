@@ -56,7 +56,8 @@ export function createPersonalizer(deps: PersonalizerDeps) {
     if (session.readOnly) return { ok: false, reason: 'failed', message: 'This project is open read-only.' };
     if (session.revision !== request.revision) return { ok: false, reason: 'changed', message: CHANGED };
     const target = personalizeTarget(session.state);
-    if (!target) return { ok: false, reason: 'changed', message: 'The home page no longer opens with a section a draft can be written for.' };
+    if (!target)
+      return { ok: false, reason: 'changed', message: 'The home page no longer opens with a section a draft can be written for.' };
     // Registered before anything is awaited, so a cancel can never miss it.
     const ctl = new AbortController();
     running.set(request.requestId, ctl);

@@ -65,10 +65,7 @@ function keep(next: PersonalizeRecord) {
 const closeForGood = () => keep({ closed: true });
 
 type Phase =
-  | { kind: 'offer' }
-  | { kind: 'brief'; problem?: string }
-  | { kind: 'drafting'; requestId: string }
-  | { kind: 'done'; undo: UndoTarget };
+  { kind: 'offer' } | { kind: 'brief'; problem?: string } | { kind: 'drafting'; requestId: string } | { kind: 'done'; undo: UndoTarget };
 
 export function PersonalizeCard() {
   const local = useStore((s) => !isRemoteShell(s));
@@ -194,7 +191,8 @@ export function PersonalizeCard() {
           <Sparkles aria-hidden="true" />
         </span>
         <span className="canvas-notice-text">
-          <strong id={titleId}>{LABEL}</strong> <span className="canvas-notice-more">Write your home page’s opening for {state.site.name}.</span>
+          <strong id={titleId}>{LABEL}</strong>{' '}
+          <span className="canvas-notice-more">Write your home page’s opening for {state.site.name}.</span>
         </span>
         <span className="canvas-notice-actions">
           <button type="button" className="btn btn-sm btn-primary" onClick={() => setPhase({ kind: 'brief' })}>
@@ -212,8 +210,7 @@ export function PersonalizeCard() {
           <Check aria-hidden="true" />
         </span>
         <span className="canvas-notice-text" role="status">
-          <strong id={titleId}>Drafted on this computer</strong>{' '}
-          <span className="canvas-notice-more">Nothing was sent online.</span>
+          <strong id={titleId}>Drafted on this computer</strong> <span className="canvas-notice-more">Nothing was sent online.</span>
         </span>
         <span className="canvas-notice-actions">
           <button type="button" className="btn btn-sm btn-ghost" onClick={undo}>

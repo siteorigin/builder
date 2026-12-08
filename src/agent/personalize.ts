@@ -42,8 +42,7 @@ export interface PersonalizeInput {
 }
 
 export type PersonalizeDraftResult =
-  | { ok: true; draft: PersonalizeDraft }
-  | { ok: false; reason: 'invalid' | 'cancelled' | 'failed'; message: string };
+  { ok: true; draft: PersonalizeDraft } | { ok: false; reason: 'invalid' | 'cancelled' | 'failed'; message: string };
 
 /** The request's one message: the business, the brief, what the section says now and the fields to write. */
 export function personalizePrompt(input: PersonalizeInput): string {
@@ -95,7 +94,10 @@ export async function draftPersonalization(
     const draft = readPersonalizeDraft(text, input.target);
     if (typeof draft !== 'string') return { ok: true, draft };
     problem = draft;
-    items.push({ kind: 'assistant', text, toolCalls: [] }, { kind: 'user', text: `${draft} Reply again with only the JSON object, every key filled in.` });
+    items.push(
+      { kind: 'assistant', text, toolCalls: [] },
+      { kind: 'user', text: `${draft} Reply again with only the JSON object, every key filled in.` }
+    );
   }
   return { ok: false, reason: 'invalid', message: problem };
 }

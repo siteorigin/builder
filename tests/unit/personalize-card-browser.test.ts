@@ -97,7 +97,10 @@ async function bundle(): Promise<string> {
 interface T {
   requests: PersonalizeRequest[];
   cancels: string[];
-  applied: Array<{ batch: { operations: Array<{ type: string; prop: string; value: unknown }>; expectedRevision?: number }; opts: { label: string } }>;
+  applied: Array<{
+    batch: { operations: Array<{ type: string; prop: string; value: unknown }>; expectedRevision?: number };
+    opts: { label: string };
+  }>;
   saved: Array<{ state: { personalize?: PersonalizeRecord }; key: string }>;
   undone: Array<{ id: string; key: string }>;
 }
@@ -140,11 +143,15 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
   });
 
   const show = (record: PersonalizeRecord | null = null, s: ProjectState = state) =>
-    page.evaluate(([s, r]) => (globalThis as unknown as { show(s: unknown, r: unknown): void }).show(s, r), [s as unknown, record] as const);
+    page.evaluate(([s, r]) => (globalThis as unknown as { show(s: unknown, r: unknown): void }).show(s, r), [
+      s as unknown,
+      record
+    ] as const);
   const model = (status: { state: string }) =>
     page.evaluate((s) => (globalThis as unknown as { emit(c: string, p: unknown): void }).emit('ai:bundledModel', s), status);
   const t = () => page.evaluate<T>('window.t');
-  const answer = (r: PersonalizeResult) => page.evaluate((r) => (globalThis as unknown as { t: { answer(r: unknown): void } }).t.answer(r), r);
+  const answer = (r: PersonalizeResult) =>
+    page.evaluate((r) => (globalThis as unknown as { t: { answer(r: unknown): void } }).t.answer(r), r);
   const offer = () => page.getByRole('group', { name: 'Personalize with AI' });
   const brief = () => page.getByRole('form', { name: 'Personalize with AI' });
   const fill = async () => {
@@ -251,19 +258,27 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
     await model({ state: 'ready' });
     await page.waitForTimeout(100);
     expect(await offer().count()).toBe(0);
-    await page.evaluate(() => (globalThis as unknown as { useStore: { setState(p: unknown): void } }).useStore.setState({ personalize: null }));
+    await page.evaluate(() =>
+      (globalThis as unknown as { useStore: { setState(p: unknown): void } }).useStore.setState({ personalize: null })
+    );
     await expect.poll(() => offer().count()).toBe(1);
     // Another page shown: the card waits for the home page.
-    await page.evaluate(() => (globalThis as unknown as { useStore: { setState(p: unknown): void } }).useStore.setState({ pageId: 'other' }));
+    await page.evaluate(() =>
+      (globalThis as unknown as { useStore: { setState(p: unknown): void } }).useStore.setState({ pageId: 'other' })
+    );
     await expect.poll(() => offer().count()).toBe(0);
     // A site the author has already changed is not offered it.
     const edited = structuredClone(state);
     edited.site.name = 'Renamed';
     await page.evaluate(
-      (s) => (globalThis as unknown as { useStore: { getState(): { snapshot: object }; setState(p: unknown): void } }).useStore.setState({
-        pageId: s.site.homePageId,
-        snapshot: { ...(globalThis as unknown as { useStore: { getState(): { snapshot: object } } }).useStore.getState().snapshot, state: s }
-      }),
+      (s) =>
+        (globalThis as unknown as { useStore: { getState(): { snapshot: object }; setState(p: unknown): void } }).useStore.setState({
+          pageId: s.site.homePageId,
+          snapshot: {
+            ...(globalThis as unknown as { useStore: { getState(): { snapshot: object } } }).useStore.getState().snapshot,
+            state: s
+          }
+        }),
       edited as unknown as ProjectState
     );
     await page.waitForTimeout(100);

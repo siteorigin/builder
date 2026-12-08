@@ -173,7 +173,11 @@ describe('the edit', () => {
       const asked = session.revision;
       const home = session.state.site.homePageId;
       const typed = await session.apply(
-        { operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: target.nodeId, prop: 'heading', value: 'Mine' }] },
+        {
+          operations: [
+            { type: 'instance.setProp', owner: { kind: 'page', id: home }, nodeId: target.nodeId, prop: 'heading', value: 'Mine' }
+          ]
+        },
         { label: 'Edit heading', source: 'user' }
       );
       expect(typed.ok).toBe(true);
@@ -191,7 +195,12 @@ describe('the edit', () => {
 });
 
 describe('the request to the model', () => {
-  const input = { name: NAME, language: 'en', brief: { doing: 'We roast coffee for cafés', next: 'Order beans' }, target: targetOf('business')! };
+  const input = {
+    name: NAME,
+    language: 'en',
+    brief: { doing: 'We roast coffee for cafés', next: 'Order beans' },
+    target: targetOf('business')!
+  };
 
   it('names the business, the brief, what the section says now, its button’s destination and each field’s limit', async () => {
     const adapter = new FakeAdapter([said(JSON.stringify(DRAFT))]);
@@ -287,7 +296,9 @@ describe('main’s request', () => {
 
   it('is cancelled by its ID, and by the project closing meanwhile', async () => {
     const waits = () => (signal: AbortSignal) =>
-      new Promise<ModelEvent[]>((r) => signal.addEventListener('abort', () => r([{ type: 'error', code: 'cancelled', message: 'Canceled' }])));
+      new Promise<ModelEvent[]>((r) =>
+        signal.addEventListener('abort', () => r([{ type: 'error', code: 'cancelled', message: 'Canceled' }]))
+      );
     const adapter = new FakeAdapter([waits()]);
     const model = createBundledModel();
     model.attach(fakeRuntime(adapter));
@@ -323,7 +334,10 @@ describe('main’s request', () => {
     ]);
     const model = createBundledModel();
     model.attach(fakeRuntime(adapter));
-    expect(await createPersonalizer({ model, aiOn: () => true }).draft(s, request, () => true)).toMatchObject({ ok: false, reason: 'changed' });
+    expect(await createPersonalizer({ model, aiOn: () => true }).draft(s, request, () => true)).toMatchObject({
+      ok: false,
+      reason: 'changed'
+    });
   });
 });
 
