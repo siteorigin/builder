@@ -16,6 +16,7 @@ import {
   cleanGroupName,
   groupKey,
   groupNameProblem,
+  groupsOf,
   inGroup,
   removeFromGroupOps,
   removeGroupOps,
@@ -66,6 +67,22 @@ describe('group names', () => {
     expect(groupNameProblem('   ')).toMatch(/name/);
     expect(groupNameProblem('x'.repeat(61))).toMatch(/60/);
     expect(groupNameProblem('x'.repeat(60))).toBeNull();
+    // Nothing to see is no name; one accented letter is one group however it was typed.
+    expect(groupNameProblem('\u200b')).toMatch(/name/);
+    expect(groupKey('J\u030c')).toBe(groupKey('\u01f0'));
+    expect(cleanGroupName('Cafe\u0301')).toBe('Café');
+  });
+
+  it('read a hand-edited list as each group once, passing over names no group could have', () => {
+    const odd = { ...image('a', 'A'), groups: ['Team', 'team', 'x'.repeat(61), '\u200b', 7, 'Kitchen'] } as unknown as AssetRecord;
+    expect(groupsOf(odd)).toEqual(['Team', 'Kitchen']);
+    // A change planned from it sends a list the project takes.
+    const s = library();
+    s.assets.assets.a_kitchen = { ...odd, id: 'a_kitchen' };
+    const ops = removeFromGroupOps(images(s), 'kitchen');
+    expect(ops).toEqual([set('a_kitchen', ['Team'])]);
+    expect(groupsOfId(apply(s, ops), 'a_kitchen')).toEqual(['Team']);
+    expect(groupsOf({ groups: 'Team' } as unknown as AssetRecord)).toEqual([]);
   });
 
   it('list each group once with its images counted, in the spelling most of them have', () => {
@@ -90,11 +107,15 @@ describe('planning a change to groups', () => {
   it('adds images to a group in its own spelling, and leaves those already in it alone', () => {
     expect(addToGroupOps(all, 'kitchen', all)).toEqual([set('b', ['Kitchen'])]);
     expect(addToGroupOps([all[1]], ' Open  day ', all)).toEqual([set('b', ['Open day'])]);
+    // An image in other groups keeps them, the new one after.
+    expect(addToGroupOps([all[2]], 'Open day', all)).toEqual([set('c', ['Kitchen', 'Team', 'Open day'])]);
   });
 
   it('takes images out of a group, leaving their other groups', () => {
     expect(removeFromGroupOps(all, 'kitchen')).toEqual([set('a', []), set('c', ['Team'])]);
     expect(removeGroupOps(all, 'team')).toEqual([set('c', ['Kitchen'])]);
+    // The groups left keep their order.
+    expect(removeFromGroupOps([image('d', 'D', ['One', 'Two', 'Three'])], 'two')).toEqual([set('d', ['One', 'Three'])]);
   });
 
   it('renames a group on every image in it, and refuses a name another group has', () => {
@@ -105,6 +126,10 @@ describe('planning a change to groups', () => {
     expect(renameGroupProblem(all, 'kitchen', 'team')).toMatch(/already a group named “Team”/);
     expect(renameGroupOps(all, 'kitchen', 'team')).toEqual([]);
     expect(renameGroupProblem(all, 'kitchen', ' ')).toMatch(/name/);
+    // The name shown is the most images' spelling: renaming to it still reaches an image spelled otherwise.
+    const mixed = [image('a', 'A', ['Team']), image('b', 'B', ['Team']), image('c', 'C', ['TEAM'])];
+    expect(assetGroups(mixed)[0].label).toBe('Team');
+    expect(renameGroupOps(mixed, 'team', 'Team')).toEqual([set('c', ['Team'])]);
   });
 });
 
@@ -145,6 +170,14 @@ describe('groups in the project', () => {
       const shipped = await libraryAsShipped(dir, s);
       expect(shipped.assets.assets.a_kitchen).toBeDefined();
       expect(shipped.assets.assets.a_kitchen).not.toHaveProperty('groups');
+      // An editable project handed over keeps them, as it keeps the image's note.
+      expect((await libraryAsShipped(dir, s, { keepGroups: true })).assets.assets.a_kitchen.groups).toEqual(['Listing 4']);
+      // A list edited by hand into another shape goes too.
+      const odd = {
+        ...s,
+        assets: { ...s.assets, assets: { ...s.assets.assets, a_kitchen: { ...s.assets.assets.a_kitchen, groups: null } } }
+      };
+      expect((await libraryAsShipped(dir, odd as unknown as ProjectState)).assets.assets.a_kitchen).not.toHaveProperty('groups');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -1054,7 +1054,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   // click on an image opens its details.
   const [picking, setPicking] = useState<string[] | null>(null);
   // What a toast's Add to a group runs: set on every render, so it acts on the panel as it is then.
-  const selectImported = useRef<(ids: string[]) => void>(() => {});
+  const selectImported = useRef<(ids: string[], opening: string) => void>(() => {});
   const [replacing, setReplacing] = useState(false);
   const replaceSession = useRef(0);
   const replacingNow = useRef(false);
@@ -1462,6 +1462,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     replaceSession.current++;
     setPickQ('');
     pickSeries.choose('');
+    pickGroup.choose('');
     setChoosing(null);
     setReplacing(true);
     // The picker starts at what is being replaced, however far down the details were scrolled.
@@ -1480,10 +1481,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
    * Select images just imported, to put them in a group (#4223): every image shows, so none is hidden by a search,
    * filter, series or group, and the group's name is the next thing to type.
    */
-  selectImported.current = (ids) => {
-    const doc = getState().snapshot?.state.assets.assets ?? {};
+  selectImported.current = (ids, from) => {
+    const s = getState().snapshot;
+    if (!s || s.workspaceKey !== from || s.readOnly) return;
+    const doc = s.state.assets.assets;
     const here = ids.filter((id) => Object.hasOwn(doc, id) && doc[id]?.kind === 'image');
-    if (!here.length) return;
+    if (!here.length) return toast('Those images are no longer in Assets.', 'info');
+    // The sidebar may show another panel by now: Assets comes back to show them.
+    setState({ leftTab: 'assets' });
     setSection('images');
     setSelected(null);
     if (replacing) closeReplace();
@@ -1492,7 +1497,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     browseSeries.choose('');
     browseGroup.choose('');
     setPicking(here);
-    requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.asset-group-foot .asset-group-form input')?.focus());
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.asset-group-foot .asset-group-form input')?.focus())
+    );
   };
   /**
    * Import through the app's picker (no paths) or dropped files, and say exactly what arrived. HEIC photos, large
@@ -1547,7 +1554,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       const imageIds = added.filter((id) => doc[id]?.kind === 'image');
       const group =
         imageIds.length && !replacing && !getState().snapshot?.readOnly
-          ? { label: 'Add to a group', run: () => selectImported.current(imageIds), opening: plan.choices.opening }
+          ? { label: 'Add to a group', run: () => selectImported.current(imageIds, plan.choices.opening), opening: plan.choices.opening }
           : undefined;
       // Nothing is said about a project that has been closed or opened again since.
       if (parts.length && getState().snapshot?.workspaceKey === plan.choices.opening)
@@ -1574,11 +1581,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     // replacement). Files dropped on the panel may be of any kind: each goes to its own tab.
     const { ids, added, reviewed, chosen } = await importFiles(paths, replacing || !paths ? 'image' : undefined);
     if (replacing && replaceSession.current === session) {
-      // A file that was already here is a candidate too: the search and series make way for the first file given.
+      // A file that was already here is a candidate too: the search, series and group make way for the first file given.
       const next = ids.find((id) => id !== sel?.id);
       if (!next) return chosen > 0;
       setPickQ('');
       pickSeries.choose('');
+      pickGroup.choose('');
       focusTile(next);
       return true;
     }
@@ -2287,7 +2295,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       />
       {/* The group shown can be renamed or removed: its images stay either way. */}
       {!replacing && !picking && group.key && !snap.readOnly && (
-        <GroupTools key={group.key} group={group.list.find((g) => g.key === group.key)!} onRenamed={group.follow} />
+        <GroupTools key={group.key} group={group.list.find((g) => g.key === group.key)!} follow={group.follow} unfollow={group.unfollow} />
       )}
       {!replacing && (unused.length > 0 || damaged.length > 0 || unchecked.length > 0) && (
         <Segmented
@@ -2434,6 +2442,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               if (!next) return;
               setPickQ('');
               pickSeries.choose('');
+              pickGroup.choose('');
               focusTile(next);
             }
           }}
@@ -3241,7 +3250,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             >
               {allShown ? `Clear the ${shownIds.length} shown` : `Select the ${shownIds.length} shown`}
             </button>
-            <button className="btn btn-sm" onClick={() => setPicking(null)}>
+            <button
+              className="btn btn-sm"
+              onClick={() => {
+                setPicking(null);
+                // Done goes with the foot: focus goes back to the toggle that started selecting.
+                requestAnimationFrame(() => document.querySelector<HTMLElement>('.asset-select')?.focus());
+              }}
+            >
               Done
             </button>
           </div>

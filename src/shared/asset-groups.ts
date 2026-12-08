@@ -17,20 +17,39 @@ export const GROUPS_PER_IMAGE = 50;
 /** A group name as it is kept: trimmed, its runs of spaces made one, in composed form. */
 export const cleanGroupName = (name: string): string => name.normalize('NFC').replace(/\s+/gu, ' ').trim();
 
-/** What tells groups apart: "Kitchen" and "kitchen " are the same group. */
-export const groupKey = (name: string): string => cleanGroupName(name).toLocaleLowerCase('en');
+/**
+ * What tells groups apart: "Kitchen" and "kitchen " are the same group, and so are two spellings of one accented letter
+ * however it was typed (lowercasing can take a letter apart from its accent, so the key is composed again after).
+ */
+export const groupKey = (name: string): string => cleanGroupName(name).toLocaleLowerCase('en').normalize('NFC');
+
+/** A name with something to see: a letter, number, mark of punctuation or symbol, not only spaces or zero-width characters. */
+const VISIBLE = /[\p{L}\p{N}\p{P}\p{S}]/u;
 
 /** Why a name can't be a group's, or null when it can. */
 export function groupNameProblem(name: string): string | null {
   const clean = cleanGroupName(name);
-  if (!clean) return 'Give the group a name.';
+  if (!VISIBLE.test(clean)) return 'Give the group a name.';
   if ([...clean].length > GROUP_NAME_LIMIT) return `A group name is at most ${GROUP_NAME_LIMIT} characters.`;
   return null;
 }
 
-/** The groups an image is in, as stored; an image record edited by hand into another shape is in none. */
-export const groupsOf = (a: Pick<AssetRecord, 'groups'> | undefined): string[] =>
-  Array.isArray(a?.groups) ? a.groups.filter((g): g is string => typeof g === 'string' && !!cleanGroupName(g)) : [];
+/**
+ * The groups an image is in, each once, as cleaned. A record edited by hand into another shape is in none, and a name
+ * no group could have (too long, nothing to see) or a second spelling of one already listed is passed over, so a change
+ * planned from it never sends one back for the project to refuse.
+ */
+export function groupsOf(a: Pick<AssetRecord, 'groups'> | undefined): string[] {
+  if (!Array.isArray(a?.groups)) return [];
+  const kept: string[] = [];
+  const keys = new Set<string>();
+  for (const g of a.groups) {
+    if (typeof g !== 'string' || groupNameProblem(g) || keys.has(groupKey(g))) continue;
+    keys.add(groupKey(g));
+    kept.push(cleanGroupName(g));
+  }
+  return kept;
+}
 
 export const inGroup = (a: Pick<AssetRecord, 'groups'>, key: string): boolean => groupsOf(a).some((g) => groupKey(g) === key);
 
@@ -67,11 +86,13 @@ export function assetGroups(images: readonly AssetRecord[]): AssetGroup[] {
     .sort((x, y) => compareAssetNames(x.label, y.label) || raw(x.key, y.key));
 }
 
-/** An image's groups after a change, or null when it is unchanged. */
+/** An image's groups after a change, or null when the list stored is already exactly that. */
 const update = (a: AssetRecord, next: string[]): EditOperation | null => {
-  const now = groupsOf(a);
-  if (now.length === next.length && now.every((g, i) => g === next[i]) && (Array.isArray(a.groups) || !next.length)) return null;
-  return { type: 'asset.update', assetId: a.id, groups: next };
+  const stored: unknown = a.groups;
+  const same = Array.isArray(stored)
+    ? stored.length === next.length && stored.every((g, i) => g === next[i])
+    : stored === undefined && !next.length;
+  return same ? null : { type: 'asset.update', assetId: a.id, groups: next };
 };
 
 /**

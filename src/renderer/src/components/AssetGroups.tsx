@@ -2,11 +2,11 @@ import { useId, useState } from 'react';
 import { FolderPlus, FolderMinus, X } from 'lucide-react';
 import {
   addToGroupOps,
+  assetGroups,
   cleanGroupName,
   groupKey,
   groupNameProblem,
   groupsOf,
-  GROUP_NAME_LIMIT,
   removeFromGroupOps,
   renameGroupOps,
   renameGroupProblem,
@@ -19,29 +19,41 @@ import { commitOps, getState, toast, undoAction } from '../store';
 import { plural } from '../lib/storage';
 import { Tooltip } from './Tooltip';
 
+/** A change to groups as planned: its operations, its History label and what is said once it lands; or why not. */
+type Planned = { ops: EditOperation[]; label: string; said: string } | { problem: string };
+
 /**
- * Apply a change to the author's groups (#4223) as one step of History, planned against the project as it is now: a
- * change made meanwhile (another window, the AI) is refused rather than undone by this one. True once it has landed.
+ * Apply a change to the author's groups (#4223) as one step of History, planned, counted and named from the project as
+ * it is at that moment, and sent against that revision: a change made meanwhile (another window, the AI) is refused
+ * rather than undone by this one. True once it has landed (or there was nothing to change), the problem when there was
+ * one to say, false when it was refused.
  */
-async function applyGroupChange(plan: (images: AssetRecord[]) => EditOperation[], label: string, said: string): Promise<boolean> {
+async function applyGroupChange(plan: (images: AssetRecord[]) => Planned): Promise<true | false | string> {
   const snap = getState().snapshot;
   if (!snap) return false;
-  const images = Object.values(snap.state.assets.assets).filter((a) => a?.kind === 'image');
-  const ops = plan(images);
-  if (!ops.length) return true;
-  const r = await commitOps(ops, label, undefined, snap.revision);
+  const planned = plan(Object.values(snap.state.assets.assets).filter((a) => a?.kind === 'image'));
+  if ('problem' in planned) return planned.problem;
+  if (!planned.ops.length) return true;
+  const r = await commitOps(planned.ops, planned.label, undefined, snap.revision);
   if (!r) return false;
-  toast(said, 'info', undoAction(r));
+  toast(planned.said, 'info', undoAction(r));
   return true;
 }
 
 const imagesWord = (n: number) => plural(n, 'image', 'images');
 
-/** The images still in the library among `ids`, as the project has them now. */
-const current = (ids: readonly string[]) => {
-  const doc = getState().snapshot?.state.assets.assets ?? {};
-  return ids.flatMap((id) => (Object.hasOwn(doc, id) && doc[id]?.kind === 'image' ? [doc[id]] : []));
+/** The images among `all` that `ids` names, in the order named. */
+const among = (all: readonly AssetRecord[], ids: readonly string[]) => {
+  const byId = new Map(all.map((a) => [a.id, a]));
+  return ids.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
 };
+
+/** The images still in the library among `ids`, as the project has them now. */
+const current = (ids: readonly string[]) =>
+  among(
+    Object.values(getState().snapshot?.state.assets.assets ?? {}).filter((a) => a?.kind === 'image'),
+    ids
+  );
 
 /**
  * Put images in a group of the author's, or take them out of one: a name, typed or chosen from the groups there are,
@@ -73,28 +85,36 @@ export function GroupEditor({
   const run = async (adding: boolean) => {
     const why = groupNameProblem(name);
     if (why) return setProblem(why);
-    if (!images.length) return setProblem('Select the images first.');
     setProblem(null);
     setBusy(true);
     try {
+      // Which images change, and how many to say, are read from the project as it is when the button is pressed.
       const key = groupKey(name);
-      const changing = images.filter((a) => groupsOf(a).some((g) => groupKey(g) === key) !== adding);
-      if (!changing.length)
-        return setProblem(
-          adding
-            ? `${images.length === 1 ? 'It is' : 'They are'} already in ${label}.`
-            : `${images.length === 1 ? 'It isn’t' : 'None of them are'} in ${label}.`
-        );
-      const n = changing.length;
-      const said = adding ? `Added ${imagesWord(n)} to ${label}.` : `Took ${imagesWord(n)} out of ${label}. They stay in the library.`;
-      await applyGroupChange(
-        (all) =>
-          adding
-            ? addToGroupOps(current(changing.map((a) => a.id)), name, all)
-            : removeFromGroupOps(current(changing.map((a) => a.id)), key),
-        adding ? `Add ${imagesWord(n)} to group ${label}` : `Take ${imagesWord(n)} out of group ${label}`,
-        said
-      );
+      const r = await applyGroupChange((all): Planned => {
+        const chosen = among(all, ids);
+        if (!chosen.length) return { problem: 'Select the images first.' };
+        const named = assetGroups(all).find((g) => g.key === key)?.label ?? cleanGroupName(name);
+        const changing = chosen.filter((a) => groupsOf(a).some((g) => groupKey(g) === key) !== adding);
+        if (!changing.length)
+          return {
+            problem: adding
+              ? `${chosen.length === 1 ? 'It is' : 'They are'} already in ${named}.`
+              : `${chosen.length === 1 ? 'It isn’t' : 'None of them are'} in ${named}.`
+          };
+        const n = changing.length;
+        return adding
+          ? {
+              ops: addToGroupOps(changing, name, all),
+              label: `Add ${imagesWord(n)} to group ${named}`,
+              said: `Added ${imagesWord(n)} to ${named}.`
+            }
+          : {
+              ops: removeFromGroupOps(changing, key),
+              label: `Take ${imagesWord(n)} out of group ${named}`,
+              said: `Took ${imagesWord(n)} out of ${named}. They stay in the library.`
+            };
+      });
+      if (typeof r === 'string') setProblem(r);
     } finally {
       setBusy(false);
     }
@@ -115,7 +135,6 @@ export function GroupEditor({
         className="input sm"
         list={`${id}-groups`}
         value={name}
-        maxLength={GROUP_NAME_LIMIT}
         placeholder={groups.length ? 'Choose or name a group' : 'Name a new group'}
         aria-describedby={problem ? `${id}-problem` : undefined}
         aria-invalid={problem ? true : undefined}
@@ -163,11 +182,11 @@ export function ImageGroups({ image, disabled }: { image: AssetRecord; disabled?
                 className="icon-btn sm"
                 aria-label={`Take it out of ${g}`}
                 onClick={() =>
-                  void applyGroupChange(
-                    () => removeFromGroupOps(current([image.id]), groupKey(g)),
-                    `Take ${image.name || 'image'} out of group ${g}`,
-                    `Took it out of ${g}. It stays in the library.`
-                  )
+                  void applyGroupChange((all) => ({
+                    ops: removeFromGroupOps(among(all, [image.id]), groupKey(g)),
+                    label: `Take ${image.name || 'image'} out of group ${g}`,
+                    said: `Took it out of ${g}. It stays in the library.`
+                  }))
                 }
               >
                 <X />
@@ -182,33 +201,50 @@ export function ImageGroups({ image, disabled }: { image: AssetRecord; disabled?
 
 /**
  * Rename or remove the group being shown. Neither touches an image's file or its uses: renaming changes the name every
- * image in it carries, and removing takes every image out of it, each as one step of History.
+ * image in it carries, and removing takes every image out of it, each as one step of History. A rename moves the filter
+ * to the new name (`follow`), which it shows once its images arrive, and back (`unfollow`) if the rename doesn't land.
  */
-export function GroupTools({ group, onRenamed }: { group: AssetGroup; onRenamed: (key: string) => void }) {
-  // `onRenamed` is told the new name's group as the rename is sent, so the filter follows it once its images arrive,
-  // and told the old one back if the rename doesn't land.
+export function GroupTools({
+  group,
+  follow,
+  unfollow
+}: {
+  group: AssetGroup;
+  follow: (to: string, from: string) => void;
+  unfollow: (to: string, from: string) => void;
+}) {
   const id = useId();
   const [renaming, setRenaming] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const all = () => (getState().snapshot ? Object.values(getState().snapshot!.state.assets.assets).filter((a) => a?.kind === 'image') : []);
   if (renaming !== null)
     return (
       <form
         className="asset-group-form"
         onSubmit={async (e) => {
           e.preventDefault();
-          const why = renameGroupProblem(all(), group.key, renaming);
-          if (why) return setProblem(why);
           const to = cleanGroupName(renaming);
-          if (to === group.label) return setRenaming(null);
-          onRenamed(groupKey(to));
-          const done = await applyGroupChange(
-            (images) => renameGroupOps(images, group.key, to),
-            `Rename group ${group.label} to ${to}`,
-            `Renamed ${group.label} to ${to}.`
-          );
-          if (done) setRenaming(null);
-          else onRenamed(group.key);
+          const toKey = groupKey(to);
+          let changes = 0;
+          const plan = (all: AssetRecord[]): Planned => {
+            const why = renameGroupProblem(all, group.key, renaming);
+            if (why) return { problem: why };
+            const ops = renameGroupOps(all, group.key, to);
+            changes = ops.length;
+            return { ops, label: `Rename group ${group.label} to ${to}`, said: `Renamed ${group.label} to ${to}.` };
+          };
+          // Planned first without sending, so the filter follows only a rename that will be sent.
+          const images = Object.values(getState().snapshot?.state.assets.assets ?? {}).filter((a) => a?.kind === 'image');
+          const first = plan(images);
+          if ('problem' in first) return setProblem(first.problem);
+          // Every image already spelled that way: nothing to change.
+          if (!changes) return setRenaming(null);
+          if (toKey !== group.key) follow(toKey, group.key);
+          const r = await applyGroupChange(plan);
+          if (r === true) setRenaming(null);
+          else {
+            if (toKey !== group.key) unfollow(toKey, group.key);
+            if (typeof r === 'string') setProblem(r);
+          }
         }}
       >
         <label className="asset-order-label" htmlFor={`${id}-rename`}>
@@ -219,7 +255,6 @@ export function GroupTools({ group, onRenamed }: { group: AssetGroup; onRenamed:
           className="input sm"
           autoFocus
           value={renaming}
-          maxLength={GROUP_NAME_LIMIT}
           aria-describedby={problem ? `${id}-problem` : undefined}
           aria-invalid={problem ? true : undefined}
           onChange={(e) => {
@@ -257,11 +292,14 @@ export function GroupTools({ group, onRenamed }: { group: AssetGroup; onRenamed:
         type="button"
         className="btn btn-sm btn-ghost"
         onClick={() =>
-          void applyGroupChange(
-            (images) => removeGroupOps(images, group.key),
-            `Remove group ${group.label}`,
-            `Removed the group ${group.label}. Its ${imagesWord(group.count)} stay in the library.`
-          )
+          void applyGroupChange((all) => {
+            const ops = removeGroupOps(all, group.key);
+            return {
+              ops,
+              label: `Remove group ${group.label}`,
+              said: `Removed the group ${group.label}. Its ${imagesWord(ops.length)} stay in the library.`
+            };
+          })
         }
       >
         Remove group

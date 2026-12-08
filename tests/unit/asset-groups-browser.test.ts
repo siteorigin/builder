@@ -60,9 +60,12 @@ const ENTRY = [
   '    window.sent.push(batch);',
   '    const snap = useStore.getState().snapshot;',
   '    if (batch.expectedRevision !== undefined && batch.expectedRevision !== snap.revision) return { ok: false, error: { code: "STALE_REVISION", message: "Changed meanwhile." } };',
+  // Refused, as a change made meanwhile is; or answered before the project it made reaches the window.
+  '    if (window.refuseNext) { window.refuseNext = false; return { ok: false, error: { code: "STALE_REVISION", message: "Changed meanwhile." } }; }',
   '    const next = applyOperations(snap.state, batch.operations).state;',
   '    revision++;',
-  '    useStore.setState({ snapshot: { ...snapshot(next) } });',
+  '    const show = () => useStore.setState({ snapshot: { ...snapshot(next) } });',
+  '    if (window.late) { window.late = false; window.showLate = show; } else show();',
   '    return { ok: true, revision, results: batch.operations.map(() => ({})) };',
   '  }',
   '};',
@@ -203,7 +206,10 @@ describe.skipIf(!browserInstalled)('The author’s groups of images in Assets an
     await openAssets();
     await page.getByRole('button', { name: 'Select images' }).click();
     await page.locator('[data-asset="img-garden"]').click();
-    await page.locator('[data-asset="img-hannah"]').click();
+    // The keyboard selects too: a tile is a button, pressed or not.
+    await page.locator('[data-asset="img-hannah"]').focus();
+    await page.keyboard.press('Space');
+    expect(await page.locator('[data-asset="img-hannah"]').getAttribute('aria-pressed')).toBe('true');
     expect(await page.locator('[data-asset="img-garden"]').getAttribute('aria-pressed')).toBe('true');
     // A click selects rather than opens the image.
     expect(await page.locator('.asset-detail').count()).toBe(0);
@@ -231,8 +237,11 @@ describe.skipIf(!browserInstalled)('The author’s groups of images in Assets an
       { type: 'asset.update', assetId: 'img-hannah', groups: ['Team'] }
     ]);
     // Every image is still in the library.
-    await page.getByRole('button', { name: 'Done' }).click();
+    await page.getByRole('button', { name: 'Done' }).focus();
+    await page.keyboard.press('Enter');
     await expect.poll(tiles).toHaveLength(5);
+    // Focus goes back to the toggle that started selecting.
+    await expect.poll(() => page.evaluate("document.activeElement?.getAttribute('aria-label')")).toBe('Select images');
   });
 
   it('renames and removes the group shown, never an image', async () => {
@@ -245,10 +254,22 @@ describe.skipIf(!browserInstalled)('The author’s groups of images in Assets an
     await page.getByRole('button', { name: 'Rename', exact: true }).click();
     await expect.poll(() => page.getByRole('alert').textContent()).toBe('There is already a group named “Listing 4”.');
     expect(await sent()).toEqual([]);
-    await field.fill('Staff');
+    // A rename the project refuses leaves the group shown as it was.
+    await field.fill('Crew');
+    await page.evaluate('window.refuseNext = true');
     await page.getByRole('button', { name: 'Rename', exact: true }).click();
     await expect.poll(async () => (await sent()).length).toBe(1);
-    expect((await sent())[0].operations).toEqual([
+    await expect.poll(() => page.getByLabel('Group', { exact: true }).first().inputValue()).toBe('team');
+    await expect.poll(tiles).toEqual(['img-hannah', 'img-porch']);
+    // Answered before its images reach the window: the old group stays shown until the renamed one arrives.
+    await field.fill('Staff');
+    await page.evaluate('window.late = true');
+    await page.getByRole('button', { name: 'Rename', exact: true }).click();
+    await expect.poll(async () => (await sent()).length).toBe(2);
+    await page.waitForTimeout(100);
+    expect(await tiles()).toEqual(['img-hannah', 'img-porch']);
+    await page.evaluate('window.showLate()');
+    expect((await sent())[1].operations).toEqual([
       { type: 'asset.update', assetId: 'img-hannah', groups: ['Staff'] },
       { type: 'asset.update', assetId: 'img-porch', groups: ['Listing 4', 'Staff'] }
     ]);
@@ -256,8 +277,8 @@ describe.skipIf(!browserInstalled)('The author’s groups of images in Assets an
     await expect.poll(() => page.getByLabel('Group', { exact: true }).first().inputValue()).toBe('staff');
     await expect.poll(tiles).toEqual(['img-hannah', 'img-porch']);
     await page.getByRole('button', { name: 'Remove group' }).click();
-    await expect.poll(async () => (await sent()).length).toBe(2);
-    expect((await sent())[1].operations).toEqual([
+    await expect.poll(async () => (await sent()).length).toBe(3);
+    expect((await sent())[2].operations).toEqual([
       { type: 'asset.update', assetId: 'img-hannah', groups: [] },
       { type: 'asset.update', assetId: 'img-porch', groups: ['Listing 4'] }
     ]);
@@ -272,6 +293,7 @@ describe.skipIf(!browserInstalled)('The author’s groups of images in Assets an
     await page.getByRole('button', { name: 'Take it out of Team' }).click();
     await expect.poll(async () => (await sent()).length).toBe(1);
     expect((await sent())[0].operations).toEqual([{ type: 'asset.update', assetId: 'img-porch', groups: ['Listing 4'] }]);
+    await expect.poll(() => groups.getByRole('listitem').allTextContents()).toEqual(['Listing 4']);
     await page.locator('.asset-detail .asset-group-form input').fill('Exterior');
     await page.locator('.asset-detail').getByRole('button', { name: 'Add to new group' }).click();
     await expect.poll(async () => (await sent()).length).toBe(2);
@@ -286,6 +308,8 @@ describe.skipIf(!browserInstalled)('The author’s groups of images in Assets an
     expect(await page.locator(`${GRID} [role="option"]`).count()).toBe(5);
     await page.locator('.insp-image-pop').getByLabel('Group', { exact: true }).selectOption({ label: 'Team (2)' });
     await expect.poll(() => page.locator(`${GRID} [role="option"]`).count()).toBe(2);
+    const named = await page.locator(`${GRID} [role="option"]`).allTextContents();
+    expect(named.some((t) => t.includes('Hannah')) && named.some((t) => t.includes('Porch'))).toBe(true);
     await expect.poll(() => page.locator('.insp-image-pop .insp-pick-result').textContent()).toBe('2 in the Team group, out of 5 images');
   });
 
@@ -298,6 +322,10 @@ describe.skipIf(!browserInstalled)('The author’s groups of images in Assets an
     await page.locator(`${GRID} [role="option"]`).first().waitFor();
     await page.getByLabel('Group', { exact: true }).selectOption({ label: 'Listing 4 (3)' });
     await expect.poll(() => page.locator(`${GRID} [role="option"]`).count()).toBe(3);
-    await expect.poll(() => page.locator('.insp-pick-result').textContent()).toBe('3 in the Listing 4 group, out of 5 images');
+    await expect.poll(() => page.locator('.insp-pick-result').textContent()).toBe('3 in the Listing 4 group, out of 7 images');
+    // The search narrows within the group.
+    await page.getByRole('searchbox').fill('lo');
+    await expect.poll(() => page.locator(`${GRID} [role="option"]`).count()).toBe(1);
+    await expect.poll(() => page.locator('.insp-pick-result').textContent()).toBe('1 match in the Listing 4 group, out of 7 images');
   });
 });

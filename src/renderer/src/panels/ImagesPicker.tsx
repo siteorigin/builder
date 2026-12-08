@@ -536,7 +536,11 @@ export function ImagesPicker({
             />
           ) : (
             <div className="insp-pick-nomatch">
-              <p className="faint insp-note">{`No images ${within.short ? `in ${within.short} ` : ''}match “${q.trim()}”.`}</p>
+              <p className="faint insp-note">
+                {q.trim()
+                  ? `No images ${within.short ? `in ${within.short} ` : ''}match “${q.trim()}”.`
+                  : `No images are in both ${within.short}.`}
+              </p>
               {needle && (
                 <button
                   className="btn btn-sm"

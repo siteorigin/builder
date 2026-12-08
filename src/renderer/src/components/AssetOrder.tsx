@@ -39,30 +39,38 @@ export function shortName(name: string, room = 30): string {
 
 /**
  * One of `list` chosen to show, by key. A choice the list no longer has (renamed, removed, undone) is dropped rather
- * than left hiding everything; a new `opening` starts with none. `follow` chooses one the list is about to have (a
- * group being renamed, whose images reach the window after the change is answered): it is kept until the list has it.
+ * than left hiding everything; a new `opening` starts with none. `follow(to, from)` moves the choice to one the list is
+ * about to have (a group being renamed, whose images reach the window after the change is answered): until it does,
+ * `from` stays shown, and `unfollow` goes back to `from` when the change doesn't land, unless another was chosen since.
  */
 function useChosen<T extends { key: string; label: string }>(list: T[], opening: unknown) {
   const [chosen, setChosen] = useState('');
-  const [awaited, setAwaited] = useState('');
+  const [awaited, setAwaited] = useState<{ to: string; from: string } | null>(null);
   useEffect(() => {
     setChosen('');
-    setAwaited('');
+    setAwaited(null);
   }, [opening]);
-  const key = chosen && list.some((s) => s.key === chosen) ? chosen : '';
+  const has = (k: string) => list.some((s) => s.key === k);
+  const waiting = awaited && chosen === awaited.to ? awaited : null;
+  const key = chosen && has(chosen) ? chosen : waiting && has(waiting.from) ? waiting.from : '';
+  const arrived = !!waiting && has(waiting.to);
   useEffect(() => {
-    if (awaited && key === awaited) setAwaited('');
-    else if (chosen && !key && chosen !== awaited) setChosen('');
-  }, [chosen, key, awaited]);
+    if (awaited && (arrived || chosen !== awaited.to)) setAwaited(null);
+    else if (chosen && !key && !waiting) setChosen('');
+  }, [chosen, key, awaited, waiting, arrived]);
   const choose = useCallback((k: string) => {
-    setAwaited('');
+    setAwaited(null);
     setChosen(k);
   }, []);
-  const follow = useCallback((k: string) => {
-    setAwaited(k);
-    setChosen(k);
+  const follow = useCallback((to: string, from: string) => {
+    setAwaited({ to, from });
+    setChosen(to);
   }, []);
-  return { list, key, choose, follow, label: list.find((s) => s.key === key)?.label ?? '' };
+  const unfollow = useCallback((to: string, from: string) => {
+    setChosen((c) => (c === to ? from : c));
+    setAwaited(null);
+  }, []);
+  return { list, key, choose, follow, unfollow, label: list.find((s) => s.key === key)?.label ?? '' };
 }
 
 /**

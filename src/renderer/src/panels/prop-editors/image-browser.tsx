@@ -202,7 +202,9 @@ export function ImageBrowser({
     setQ('');
     search.current?.focus();
   };
-  const noMatch = q.trim() ? `No images ${within.short ? `in ${within.short} ` : ''}match “${q.trim()}”.` : `No images in ${within.short}.`;
+  const noMatch = q.trim()
+    ? `No images ${within.short ? `in ${within.short} ` : ''}match “${q.trim()}”.`
+    : `No images are in both ${within.short}.`;
   return createPortal(
     <div
       ref={box}
