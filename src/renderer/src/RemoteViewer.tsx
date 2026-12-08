@@ -14,6 +14,7 @@ import { admittedRemote, confirmLeaveLive, LOCAL_PROJECT_COMMANDS } from './lib/
 import { remotePill } from './lib/remote-view';
 import { openDialogs, Spinner } from './components/ui';
 import { copyText } from './lib/live-host';
+import { takeHandedPaths } from './lib/folder-handoff';
 import { SettingsModal } from './panels/SettingsModal';
 
 /**
@@ -41,9 +42,18 @@ export function RemoteViewer() {
       else if (cmd === 'settings') setState({ modal: { kind: 'settings' } });
     };
     window.addEventListener('builder-command', onCmd);
+    // A folder handed to the app (#4563) opens a project of this computer's: never over the host's.
+    const offPaths = takeHandedPaths(() => {
+      if (openDialogs.length) return false;
+      toast('Leave the live session first: a project of your own opens once you have left.', 'info');
+      return true;
+    });
     // A File menu command chosen while no screen could take it is sent again now that this one can.
     api.menuReady();
-    return () => window.removeEventListener('builder-command', onCmd);
+    return () => {
+      window.removeEventListener('builder-command', onCmd);
+      offPaths();
+    };
   }, []);
   if (!remote) return null;
   return (

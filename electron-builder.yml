@@ -65,6 +65,14 @@ mac:
     NSMicrophoneUsageDescription: SiteOrigin Builder turns what you say into text on this computer, for dictating to the AI assistant. Your voice is never sent anywhere.
     # The macOS 26 icon, from the asset catalog build/after-pack.cjs adds (scripts/app-icon/build.mjs).
     CFBundleIconName: AppIcon
+    # A folder dropped on the Dock icon, or opened with the app from Finder (#4563), reaches it as `open-file`
+    # (src/main/early-links.ts): a project opens, a website starts one, and a folder of them offers them. Never the
+    # default app for folders.
+    CFBundleDocumentTypes:
+      - CFBundleTypeName: Folder
+        CFBundleTypeRole: Viewer
+        LSHandlerRank: Alternate
+        LSItemContentTypes: [public.folder]
   # The DMG for people to download; the zip for updates, which Squirrel.Mac installs only from a zip.
   target: [dmg, zip]
   # The disk image's icon, and the app's on macOS before 26. Every icon file is written by scripts/app-icon/build.mjs.

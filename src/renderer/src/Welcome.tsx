@@ -29,7 +29,7 @@ import {
   Wrench,
   X
 } from 'lucide-react';
-import type { RecentProject, TrustRequest, WebsiteStart, WordPressStart } from '@shared/api';
+import type { RecentProject, SiteDiscovery, TrustRequest, WebsiteStart, WordPressStart } from '@shared/api';
 import {
   api,
   errorText,
@@ -45,7 +45,7 @@ import {
 import { nearbyOffer } from './lib/nearby-project';
 import { damagedReply } from './lib/damaged-project';
 import { Disclosure, openDialogs, openRecentDir, Spinner } from './components/ui';
-import { NewProjectModal, TrustProjectModal } from './components/ProjectDialogs';
+import { NewProjectModal, SitePickerModal, TrustProjectModal } from './components/ProjectDialogs';
 import { compactPath, recentGroups, whereLabels } from './lib/recent-places';
 import { SettingsModal } from './panels/SettingsModal';
 import { ltrText, useI18n } from './lib/i18n';
@@ -63,6 +63,7 @@ import { prefetchKeptPage, releaseKeptPage } from './lib/kept-page';
 import { WORDPRESS_SOURCE_KINDS, WORDPRESS_SOURCE_SHORT, WORDPRESS_SOURCE_WHERE } from '@shared/wordpress-sources';
 import { SourceMark } from './components/SourceMark';
 import { droppedProject, isFileDrag } from './lib/welcome-drop';
+import { chosenIn, forgetHandedPath, takeHandedPaths } from './lib/folder-handoff';
 import { Tooltip } from './components/Tooltip';
 import { registerLinkOpener } from './lib/deep-links';
 
@@ -213,6 +214,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   const devThemeDirs = useStore((st) => st.packs.devDirs);
   // New project, open; `wordpress`: started from a WordPress site (#3698), whose import review the project opens on.
   const [creating, setCreating] = useState<{ wordpress?: WordPressStart; website?: WebsiteStart } | null>(null);
+  // The projects and websites found in a folder dropped here, handed to the app or chosen (#4563), to choose one from.
+  const [picking, setPicking] = useState<SiteDiscovery | null>(null);
   // A project to trust before it opens, with the missing entry it was chosen for (Find folder…), if any.
   const [trust, setTrust] = useState<(TrustRequest & { replaces?: string }) | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
@@ -323,6 +326,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
 
   // File → Open Recent's handler (below), read through a ref so the menu's listener, added once, sees the list as it is now.
   const openRecent = useRef<(dir: string) => void>(() => undefined);
+  const openDropped = useRef<(dir: string) => boolean>(() => false);
+  useEffect(() => takeHandedPaths((dir) => openDropped.current(dir)), []);
   useEffect(() => {
     refresh(takeEarlyRecents());
     const onCmd = (e: Event) => {
@@ -407,6 +412,9 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     // The disabled buttons show it; this also stops the Open project menu command, which no button state reaches.
     if (openingRef.current) return;
     openingRef.current = true;
+    // A project or folder named now takes the place of one the system handed over that has waited (lib/folder-handoff);
+    // one chosen in a chooser does once it is chosen, so a chooser cancelled leaves the handed one to open.
+    if (dir !== undefined) forgetHandedPath();
     perfMark('open.requested', { chosen: dir === undefined ? 'dialog' : 'path' });
     // Nothing a closed project left is given back from here on: this open may need it (lib/release-memory.ts).
     memoryRelease.forgone();
@@ -442,12 +450,15 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       const retried = opts?.replaces === undefined && opts?.page === undefined ? undefined : { replaces: opts.replaces, page: opts.page };
       const sayDamaged = damagedReply(undefined, (d) => void open(d, retried));
       const r = await api.projects.open(dir, opts);
+      if (dir === undefined && chosenIn(r)) forgetHandedPath();
       opened = r.ok && !r.needsTrust;
       if (r.needsTrust) setTrust({ ...r.needsTrust, replaces: opts?.replaces });
       // A WordPress site dropped here starts a new project from it (#3698).
       else if (!r.ok && r.wordpress) setCreating({ wordpress: r.wordpress });
       // So does a plain website's folder (#4562).
       else if (!r.ok && r.website) setCreating({ website: r.website });
+      // A folder holding projects or websites further down offers them to choose from (#4563).
+      else if (!r.ok && r.sites) setPicking(r.sites);
       else if (!r.ok && r.damaged) sayDamaged(r.damaged);
       else if (!r.ok && r.missing && dir !== undefined) findInstead = dir;
       // A folder beside a project offers that project (#1433), still for the missing entry it was chosen for, if any.
@@ -476,6 +487,12 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   // File → Open Recent's project (#4146), opened as its card would. Whether its folder is still there is asked again
   // rather than taken from the cards, which may be older than the menu: a missing one is looked for by Find folder… (#217).
   openRecent.current = (dir: string) => void open(dir, { recent: true });
+  // A folder or file the system handed to the app (#4563), opened as one dropped here is, once nothing is in the way.
+  openDropped.current = (dir: string) => {
+    if (openingRef.current || covered || openDialogs.length) return false;
+    void open(dir, { dropped: true });
+    return true;
+  };
 
   const filtering = filter.trim().toLowerCase();
   // The project to come back to: the newest, in the full, unfiltered list (a missing one too, with its Find folder),
@@ -1201,11 +1218,14 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             <FolderOpen size={28} />
             <strong>Drop to open</strong>
             <span>
-              A project folder or its ZIP file, or a website’s folder or a WordPress export, database dump or backup to start a new project
-              from
+              A project folder or its ZIP file, a folder holding projects or websites, or a website’s folder or a WordPress export, database
+              dump or backup to start a new project from
             </span>
           </div>
         </div>
+      )}
+      {picking && !covered && (
+        <SitePickerModal sites={picking} onClose={() => setPicking(null)} onChoose={(dir) => void open(dir, { dropped: true })} />
       )}
       {trust && !covered && <TrustProjectModal project={trust} onClose={() => setTrust(null)} />}
       {modal?.kind === 'settings' && !covered && <SettingsModal />}

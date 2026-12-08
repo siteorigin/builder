@@ -1914,6 +1914,8 @@ export function PagesPanel() {
                     if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropAt((x) => (x?.id === id ? null : x));
                   }}
                   onDrop={(e) => {
+                    // Only a page's own move is this row's to take: a folder from the desktop goes to the window (#4563).
+                    if (!dragId) return;
                     e.preventDefault();
                     // Worked out again from where the page was let go, by the same rule as the line.
                     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();

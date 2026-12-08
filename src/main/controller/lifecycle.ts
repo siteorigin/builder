@@ -14,7 +14,7 @@ import { sampleFixtures } from '@pipeline/sample-content';
 import { constants as fsConstants, existsSync, promises as fs, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import type { PackageSpot, PackageUsage, SavedVersionPage, WebsiteStart, WordPressStart } from '@shared/api';
+import type { PackageSpot, PackageUsage, SavedVersionPage, SiteDiscovery, WebsiteStart, WordPressStart } from '@shared/api';
 import type {
   ConflictChoice,
   CreateProjectOptions,
@@ -62,7 +62,8 @@ import { findTheme } from '@catalogue/index';
 import { slugify } from '@shared/routes';
 import { EXPORT_HISTORY_FILE, readExportHistory, type ExportHistory } from '../export-history';
 import { VERCEL_CONFIG_FILE } from '@generator/host-redirects';
-import { notAProject, NOT_A_PROJECT } from '../near-project';
+import { aroundChosen, notAProject, NOT_A_PROJECT } from '../near-project';
+import { discoverSites } from '../site-discovery';
 import { expectedFolder, filesToWrite, NOT_A_PROJECT_ZIP, readProjectZip, unpackProject, WEBSITE_ZIP, ZipError } from '../unzip';
 import {
   copyProjectSource,
@@ -664,6 +665,43 @@ async function droppedWordPress(path: string): Promise<WordPressStart | { damage
 }
 /** A folder dropped on Welcome that Import reads as a plain website starts a new project from it too (#4562). */
 const droppedWebsite = (path: string): Promise<WebsiteStart | null> => websiteStart(path).catch(() => null);
+
+/**
+ * What a folder (or a file in one) that is no project, chosen or dropped, is answered with (#4563): the project it is
+ * inside, or an exported website, as notAProject says; else the projects and websites it holds further down, to choose
+ * from, however few; else why nothing could be opened, saying so when only part of it could be looked through.
+ */
+async function chosenFolder(
+  path: string,
+  signal: AbortSignal,
+  dropped: boolean
+): Promise<Pick<OpenResult, 'message' | 'nearby' | 'sites'>> {
+  const folder = await fs.stat(path).then(
+    (s) => s.isDirectory(),
+    () => false
+  );
+  // A file dropped on the window that goes somewhere else (a picture, a PDF) is said to be what it looks like, with
+  // where it goes instead, even one inside a project.
+  const kind = dropped && !folder ? await identifyImport(path).catch(() => null) : null;
+  if (kind?.kind === 'other' && kind.instead) return { message: `${kind.looks} ${kind.instead}` };
+  const { dir, said } = await aroundChosen(path);
+  if (said) return said;
+  if (!folder) return notAProject(path);
+  let sites: SiteDiscovery;
+  try {
+    sites = await discoverSites(dir, { signal });
+  } catch {
+    // It can't be looked into: notAProject says why, as it does for one chosen with Open project….
+    return notAProject(path);
+  }
+  // Named by the folder's real path, which every site found is inside.
+  if (sites.found.length) return { sites };
+  return { message: sites.partial ? NOTHING_FOUND_PARTIAL : NOT_A_PROJECT };
+}
+
+/** A folder holding no project or website as far as it was looked through, which was not all of it. */
+export const NOTHING_FOUND_PARTIAL =
+  'That folder is not a SiteOrigin Builder project, and no project or website was found in it, though not all of it could be looked through. Drop or choose the folder of the project or website itself.';
 
 /** Is `path` a ZIP file (a folder that happens to end in .zip is still a folder)? */
 async function isZipFile(path: string): Promise<boolean> {
@@ -1741,13 +1779,26 @@ export class ProjectLifecycle {
       if (abort.signal.aborted) return { ok: false };
       if (wordpress && 'damaged' in wordpress) return { ok: false, message: wordpress.damaged };
       if (wordpress) return { ok: false, wordpress };
-      // A plain website's folder (#4562), never one SiteOrigin Builder exported (notAProject says what that is).
-      const website = dropped ? await droppedWebsite(dir) : null;
+      // A plain website's folder (#4562), never one SiteOrigin Builder exported (notAProject says what that is): dropped,
+      // handed to the app, or chosen with Open project… (#4563), where its sections would otherwise be offered as sites.
+      // Chosen, a folder inside a project offers that project first (#1433), whatever it holds.
+      const chooser = dirArg === undefined && replaces === undefined;
+      if (!dropped && chooser) {
+        const { said } = await aroundChosen(dir);
+        if (abort.signal.aborted) return { ok: false };
+        if (said) return { ok: false, ...said };
+      }
+      const website = dropped || chooser ? await droppedWebsite(dir) : null;
       if (abort.signal.aborted) return { ok: false };
       if (website) return { ok: false, website };
-      // A chosen folder that is not a project is most often one beside it: the project is named and offered (#1433).
-      // A folder or file dropped on Welcome (#2406) was chosen too, by hand rather than in the picker.
-      if (dirArg === undefined || dropped) return { ok: false, ...(await notAProject(dir)) };
+      // A folder dropped on the window or handed to the app (#4563), or chosen with Open project…, that holds projects
+      // or websites further down offers them to choose from; one inside a project offers that project (#1433).
+      if (dropped || chooser) {
+        const chosen = await chosenFolder(dir, abort.signal, dropped);
+        return abort.signal.aborted ? { ok: false } : { ok: false, ...chosen };
+      }
+      // A folder or file chosen with Find folder… is most often beside the project: the project is named and offered.
+      if (dirArg === undefined) return { ok: false, ...(await notAProject(dir)) };
       return { ok: false, message: projectNotFound(dir) };
     }
     // A project reached through a link (macOS: /var is /private/var) is opened by its real path. Trust is never

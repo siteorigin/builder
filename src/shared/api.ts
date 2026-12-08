@@ -3176,6 +3176,24 @@ export interface WebsiteStart {
   folder: string;
   siteName: string | null;
 }
+/**
+ * A site found inside a folder that is neither a project nor a website itself (#4563): a SiteOrigin Builder project to
+ * open, or a plain static website to start a new project from (#4562), with the name it is shown by.
+ */
+export interface DiscoveredSite {
+  kind: 'project' | 'website';
+  dir: string;
+  name: string;
+}
+/**
+ * The sites a dropped or handed-off folder holds a level or more down (#4563), and whether only part of the folder was
+ * looked through (a limit on how deep, how many folders or how long was reached, or a folder could not be read).
+ */
+export interface SiteDiscovery {
+  folder: string;
+  found: DiscoveredSite[];
+  partial: boolean;
+}
 export interface ContentImportTarget {
   collectionId: string | null;
   pages?: boolean;
@@ -3884,6 +3902,9 @@ export interface BuilderApi {
       damaged?: DamagedProject;
       wordpress?: WordPressStart;
       website?: WebsiteStart;
+      /** A folder dropped on the window, handed to the app or chosen with Open project… that holds projects or websites
+       *  further down (#4563): they are offered to choose from, each opened again as a drop. */
+      sites?: SiteDiscovery;
       /** With `recent` (Open Recent, #4146), `dir` holds no project any more: nothing was opened or said, and the screen
        *  looks for it with Find folder… (#217). */
       missing?: true;

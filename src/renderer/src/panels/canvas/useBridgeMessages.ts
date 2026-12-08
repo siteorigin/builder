@@ -109,7 +109,7 @@ import {
 } from '../../lib/canvas-drafts';
 import { dismissTooltip, pointerInFrame } from '../../components/Tooltip';
 import { replayHolds, variantReply } from '../../lib/variant-preview';
-
+import { PAGE_FILE_DRAG } from '../../lib/window-drop';
 /** Whether two reports measured the same element (or both nothing). */
 const sameMeasured = (a: BridgeDesc | null, b: BridgeDesc | null) =>
   a === b ||
@@ -1263,6 +1263,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           );
           break;
         }
+        case 'fileDrag':
+          // A file dragged from the desktop straight onto the page (#4563): the window takes the drag from here.
+          window.dispatchEvent(new Event(PAGE_FILE_DRAG));
+          break;
         case 'externalLink': {
           // Previewing: a link that leaves the site opens outside the app, after the visitor's-eye check here.
           const link = externalLink(p.href);

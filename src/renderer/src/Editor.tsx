@@ -8,11 +8,12 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode
 } from 'react';
-import { EXTERNAL_SOURCE_REFUSED, type TrustRequest } from '@shared/api';
+import { EXTERNAL_SOURCE_REFUSED, type SiteDiscovery, type TrustRequest, type WebsiteStart, type WordPressStart } from '@shared/api';
 import {
   Check,
   ClipboardCopy,
   Component,
+  FolderOpen,
   LockOpen,
   MessageCircleQuestion,
   NotebookPen,
@@ -149,7 +150,7 @@ import { ImportSiteDialog } from './panels/ImportSiteDialog';
 import './panels/SourceDialog.css';
 import './panels/SanityDraftsDialog.css';
 import { PasteStyleModal } from './panels/StylePaste';
-import { DuplicateProjectModal, NewProjectModal, TrustProjectModal } from './components/ProjectDialogs';
+import { DuplicateProjectModal, NewProjectModal, SitePickerModal, TrustProjectModal } from './components/ProjectDialogs';
 import { REDESIGN_EVENT } from './lib/redesign';
 import { showProjectTasks } from './lib/project-tasks';
 import {
@@ -189,6 +190,8 @@ import {
   type PanelSide
 } from './lib/layout';
 import { closeProject, endEditingHold, saveNow } from './lib/leave';
+import { watchWindowDrops } from './lib/window-drop';
+import { chosenIn, forgetHandedPath, takeHandedPaths } from './lib/folder-handoff';
 import { shortcutLabel } from './lib/shortcut-keys';
 import { askAiHint, isAskAiKey } from './lib/ask-ai-key';
 import { canvasCommandKey } from '@shared/shortcuts';
@@ -972,7 +975,11 @@ export function Editor() {
   // New project, or a project to trust, chosen from here: asked over this project, which stays open until the new
   // one has opened (#80).
   const [switching, setSwitching] = useState<
-    null | { kind: 'new'; redesign?: boolean } | { kind: 'duplicate' } | ({ kind: 'trust'; replaces?: string } & TrustRequest)
+    | null
+    | { kind: 'new'; redesign?: boolean; wordpress?: WordPressStart; website?: WebsiteStart }
+    | { kind: 'duplicate' }
+    | ({ kind: 'trust'; replaces?: string } & TrustRequest)
+    | { kind: 'sites'; sites: SiteDiscovery }
   >(null);
   // A project being opened from here takes no second Open or New project until it has answered: its reply (a
   // trust prompt, the switch itself) must not land over a dialog started meanwhile.
@@ -980,10 +987,18 @@ export function Editor() {
   // Open a project from here (a chooser with no `dir`): cancelling, or a project that cannot be opened, leaves this
   // one as it is. Duplicate's Open copy uses it too. `recent`: chosen from Open Recent (#4146), so a project whose folder
   // has gone since it was listed is looked for as Welcome's Find folder… does (#217), with no error. `replaces`: that
-  // missing entry, which the project found takes over.
-  const openProject = (dir?: string, opts?: { folder?: boolean; replaces?: string; recent?: boolean; page?: string }) => {
+  // missing entry, which the project found takes over. `dropped`: a folder or file dropped on the window or handed to the
+  // app (#4563), answered as Welcome answers a drop: a website or WordPress site starts a new project, and a folder of
+  // them offers them to choose from.
+  const openProject = (
+    dir?: string,
+    opts?: { folder?: boolean; replaces?: string; recent?: boolean; page?: string; dropped?: boolean }
+  ) => {
     if (openingProject.current) return;
     openingProject.current = true;
+    // A project or folder named now takes the place of one the system handed over that has waited (lib/folder-handoff);
+    // one chosen in a chooser does once it is chosen, so a chooser cancelled leaves the handed one to open.
+    if (dir !== undefined) forgetHandedPath();
     perfMark('open.requested', { chosen: dir === undefined ? 'dialog' : 'path' });
     // The project this was asked over: an offer in the reply belongs to it, and goes when it does.
     const askedIn = getState().snapshot?.workspaceKey;
@@ -995,14 +1010,29 @@ export function Editor() {
     void api.projects
       .open(
         dir,
-        opts?.folder || opts?.replaces !== undefined || opts?.recent || opts?.page
-          ? { folder: opts.folder, replaces: opts.replaces, recent: opts.recent, page: opts.page }
+        opts?.folder || opts?.replaces !== undefined || opts?.recent || opts?.page || opts?.dropped
+          ? {
+              folder: opts.folder,
+              replaces: opts.replaces,
+              recent: opts.recent,
+              page: opts.page,
+              ...(opts.dropped ? { dropped: true } : {})
+            }
           : undefined
       )
       .then(
         (r) => {
+          if (dir === undefined && chosenIn(r)) forgetHandedPath();
           if (r.needsTrust) setSwitching({ kind: 'trust', ...r.needsTrust, replaces: opts?.replaces });
-          else if (!r.ok && r.missing && dir !== undefined) {
+          // A website or a WordPress site dropped here starts a new project from it, as on Welcome (#3698, #4562); a
+          // folder of projects and websites offers them (#4563). This project stays open until one is chosen and made.
+          // Nothing was asked of this project for them (no hold to let go), and none is offered over it once it is
+          // being closed, or another has taken its place.
+          else if (!r.ok && (r.wordpress || r.website || r.sites)) {
+            if (getState().leaving || getState().snapshot?.workspaceKey !== askedIn) return;
+            if (r.sites) setSwitching({ kind: 'sites', sites: r.sites });
+            else setSwitching({ kind: 'new', wordpress: r.wordpress, website: r.website });
+          } else if (!r.ok && r.missing && dir !== undefined) {
             // Answered before anything was asked of this project (no save, no question), so it holds nothing to let go.
             // Looked for once this open has ended, and only while this project is still the one shown.
             findInstead = () => {
@@ -1037,6 +1067,33 @@ export function Editor() {
         findInstead?.();
       });
   };
+  // A folder or file dragged onto the window from the desktop where no part of the editor takes it (#4563): a cue over
+  // the window, and a drop opens it as one dropped on Welcome is, over this project, which stays open until the other
+  // opens. Not while a project is on its way, a dialog or menu is up, this one is closing, or another computer's is shown.
+  const [folderDrop, setFolderDrop] = useState(false);
+  const openDropped = useRef(openProject);
+  openDropped.current = openProject;
+  useEffect(
+    () =>
+      watchWindowDrops(window, {
+        takes: () => !openingProject.current && !openDialogs.length && !openMenus.count && !getState().leaving && !showsRemote(),
+        cue: setFolderDrop,
+        pathOf: (f) => api.pathForFile(f),
+        dropped: (what) => ('message' in what ? toast(what.message, 'error') : openDropped.current(what.path, { dropped: true }))
+      }),
+    []
+  );
+  // A folder or file the system handed to the app (#4563), opened as one dropped here is, once nothing is in the way.
+  useEffect(
+    () =>
+      takeHandedPaths((path) => {
+        if (openingProject.current || openDialogs.length || openMenus.count || getState().leaving) return false;
+        if (showsRemote()) toast('Leave the live session first: a project of your own opens once you have left.', 'info');
+        else openDropped.current(path, { dropped: true });
+        return true;
+      }),
+    []
+  );
   // Joined, so each new snapshot (a fresh array over IPC) does not repeat the same notes.
   const recovery = useStore((s) => s.snapshot?.recoveryNotes.join('\n') ?? '');
 
@@ -2016,7 +2073,36 @@ export function Editor() {
           slot={modal.slot}
         />
       )}
-      {switching?.kind === 'new' && <NewProjectModal redesign={switching.redesign} onClose={() => setSwitching(null)} />}
+      {switching?.kind === 'new' && (
+        <NewProjectModal
+          redesign={switching.redesign}
+          wordpress={switching.wordpress}
+          website={switching.website}
+          onClose={() => setSwitching(null)}
+        />
+      )}
+      {folderDrop && (
+        <div className="window-drop" aria-hidden="true">
+          <div className="window-drop-card">
+            <FolderOpen size={28} />
+            <strong>Drop to open</strong>
+            <span>
+              A project folder or its ZIP file, a folder holding projects or websites, or a website’s folder or a WordPress export, database
+              dump or backup to start a new project from. This project stays open until then.
+            </span>
+          </div>
+        </div>
+      )}
+      {switching?.kind === 'sites' && (
+        <SitePickerModal
+          sites={switching.sites}
+          onClose={() => setSwitching(null)}
+          onChoose={(dir) => {
+            if (showsRemote()) toast('Leave the live session first: a project of your own opens once you have left.', 'info');
+            else if (!getState().leaving) openProject(dir, { dropped: true });
+          }}
+        />
+      )}
       {switching?.kind === 'duplicate' && (
         <DuplicateProjectModal
           onClose={() => setSwitching(null)}

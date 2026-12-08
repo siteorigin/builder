@@ -36,7 +36,7 @@ import { NOT_A_PROJECT_ZIP, WEBSITE_ZIP } from '../../src/main/unzip';
 import { zipDirectory } from '../../src/main/zip';
 import { NEITHER_ZIP } from '../../src/main/wordpress-start';
 import { siteFiles, wpress } from './fixtures/wpress';
-import { linkedPage } from '../../src/main/controller/lifecycle';
+import { linkedPage, NOTHING_FOUND_PARTIAL } from '../../src/main/controller/lifecycle';
 import type { ProjectState } from '../../src/shared/types';
 
 /** A character the preview refuses in a folder's path that this system lets a folder's name have: Windows allows no “?”. */
@@ -139,18 +139,25 @@ describe('opening a received project', () => {
     expect(r).toEqual({ ok: false, message: NOT_A_PROJECT });
   });
 
-  // #1433: the folder the project is kept in, or one inside it, names that project and offers it.
+  // #1433: a folder inside a project names that project and offers it; the folder projects are kept in offers the
+  // projects in it to choose from (#4563).
   it('offers the project beside a chosen folder that is not one', async () => {
     const holder = tmp('so-websites-');
     const dir = join(holder, 'fynbos-and-fern');
     mkdirSync(join(dir, 'siteorigin'), { recursive: true });
     writeFileSync(join(dir, 'siteorigin.project.json'), JSON.stringify({ name: 'Fynbos and Fern' }));
     const c = new Controller(() => ({}) as never);
-    for (const chosen of [holder, join(dir, 'siteorigin')]) {
-      vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({ canceled: false, filePaths: [chosen] });
-      const r = await c.open(undefined, { folder: true });
-      expect(r).toEqual({ ok: false, message: expect.stringContaining('“Fynbos and Fern”'), nearby: { dir, name: 'Fynbos and Fern' } });
-    }
+    vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({ canceled: false, filePaths: [join(dir, 'siteorigin')] });
+    expect(await c.open(undefined, { folder: true })).toEqual({
+      ok: false,
+      message: expect.stringContaining('“Fynbos and Fern”'),
+      nearby: { dir, name: 'Fynbos and Fern' }
+    });
+    vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({ canceled: false, filePaths: [holder] });
+    expect(await c.open(undefined, { folder: true })).toEqual({
+      ok: false,
+      sites: { folder: holder, found: [{ kind: 'project', dir, name: 'Fynbos and Fern' }], partial: false }
+    });
     // Find folder… for a missing recent project is answered the same way.
     vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({ canceled: false, filePaths: [holder] });
     expect((await c.open(undefined, { replaces: join(holder, 'gone') })).nearby).toEqual({ dir, name: 'Fynbos and Fern' });
@@ -168,7 +175,12 @@ describe('opening a received project', () => {
     writeFileSync(join(dir, 'siteorigin', 'notes.txt'), 'x');
     const c = new Controller(() => null);
     const pickers = vi.mocked(dialog.showOpenDialog).mock.calls.length;
-    for (const dropped of [holder, join(dir, 'siteorigin'), join(dir, 'siteorigin', 'notes.txt')]) {
+    // The folder it is kept in offers it to choose (#4563), however few it holds.
+    expect(await c.open(holder, { dropped: true })).toEqual({
+      ok: false,
+      sites: { folder: holder, found: [{ kind: 'project', dir, name: 'Fynbos and Fern' }], partial: false }
+    });
+    for (const dropped of [join(dir, 'siteorigin'), join(dir, 'siteorigin', 'notes.txt')]) {
       expect(await c.open(dropped, { dropped: true }), dropped).toEqual({
         ok: false,
         message: expect.stringContaining('“Fynbos and Fern”'),
@@ -827,6 +839,81 @@ describe('starting a new project from a website folder given to Welcome (#4562)'
     mkdirSync(join(dir, '_app'));
     expect(await c.open(dir, { dropped: true })).toEqual({ ok: false, message: WEBSITE_FOLDER });
     expect(dialog.showOpenDialog).not.toHaveBeenCalled();
+  });
+
+  it('offers the projects and websites a dropped folder holds further down, and says when it found none (#4563)', async () => {
+    const holder = tmp('so-clients-');
+    const bakery = join(holder, 'clients', 'bakery');
+    mkdirSync(bakery, { recursive: true });
+    writeFileSync(join(bakery, 'index.html'), '<html><head><title>Riverside Bakery</title></head><body>Hi</body></html>');
+    const cafe = join(holder, 'cafe');
+    mkdirSync(cafe);
+    writeFileSync(join(cafe, 'siteorigin.project.json'), JSON.stringify({ name: 'Cafe' }));
+    // A website SiteOrigin Builder exported is never offered.
+    const exported = join(holder, 'build');
+    mkdirSync(join(exported, '_app'), { recursive: true });
+    writeFileSync(join(exported, 'index.html'), '<p>Built</p>');
+    const c = new Controller(() => null);
+    expect(await c.open(holder, { dropped: true })).toEqual({
+      ok: false,
+      sites: {
+        folder: holder,
+        found: [
+          { kind: 'project', dir: cafe, name: 'Cafe' },
+          { kind: 'website', dir: bakery, name: 'Riverside Bakery' }
+        ],
+        partial: false
+      }
+    });
+    // Each offered is opened as a drop of its own folder.
+    expect((await c.open(bakery, { dropped: true })).website).toEqual({ path: bakery, folder: 'bakery', siteName: 'Riverside Bakery' });
+    expect((await c.open(cafe, { dropped: true })).needsTrust).toMatchObject({ dir: cafe, name: 'Cafe' });
+    // Asked for by its folder (a Recent projects card), it is still just not found.
+    expect((await c.open(holder)).sites).toBeUndefined();
+    // A folder holding neither says so.
+    const empty = tmp('so-empty-');
+    mkdirSync(join(empty, 'notes'));
+    expect(await c.open(empty, { dropped: true })).toEqual({ ok: false, message: NOT_A_PROJECT });
+    // One too deep to look through whole says so too.
+    mkdirSync(join(empty, 'a', 'b', 'c', 'd'), { recursive: true });
+    expect(await c.open(empty, { dropped: true })).toEqual({ ok: false, message: NOTHING_FOUND_PARTIAL });
+    expect(dialog.showOpenDialog).not.toHaveBeenCalled();
+  });
+
+  it('says what a dropped file that is no project looks like, and where it goes instead, inside a project too (#4563)', async () => {
+    const dir = tmp('so-files-');
+    writeFileSync(join(dir, 'siteorigin.project.json'), JSON.stringify({ name: 'Cafe' }));
+    mkdirSync(join(dir, 'assets'));
+    const picture = join(dir, 'assets', 'photo.png');
+    writeFileSync(picture, Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'));
+    const r = await new Controller(() => null).open(picture, { dropped: true });
+    expect(r).toEqual({ ok: false, message: expect.stringContaining('Pictures are added in Assets.') });
+  });
+
+  it('starts a project from a website’s folder chosen with Open project…, never offering its sections (#4563)', async () => {
+    const dir = tmp('so-site-');
+    writeFileSync(join(dir, 'index.html'), '<html><head><title>Riverside Bakery</title></head><body>Hi</body></html>');
+    mkdirSync(join(dir, 'about'));
+    writeFileSync(join(dir, 'about', 'index.html'), '<p>About</p>');
+    answer([dir]);
+    expect(await new Controller(() => ({}) as never).open(undefined, { folder: true })).toEqual({
+      ok: false,
+      website: { path: dir, folder: basename(dir), siteName: 'Riverside Bakery' }
+    });
+  });
+
+  it('offers the project a folder chosen with Open project… is inside, though the folder looks like a website (#1433, #4563)', async () => {
+    const dir = tmp('so-project-');
+    writeFileSync(join(dir, 'siteorigin.project.json'), JSON.stringify({ name: 'Fynbos and Fern' }));
+    const examples = join(dir, 'static', 'examples');
+    mkdirSync(examples, { recursive: true });
+    writeFileSync(join(examples, 'index.html'), '<html><head><title>Example</title></head><body>Hi</body></html>');
+    answer([examples]);
+    expect(await new Controller(() => ({}) as never).open(undefined, { folder: true })).toEqual({
+      ok: false,
+      message: expect.stringContaining('“Fynbos and Fern”'),
+      nearby: { dir, name: 'Fynbos and Fern' }
+    });
   });
 
   it('chooses a website’s folder with Start from a website folder, and says what anything else is', async () => {

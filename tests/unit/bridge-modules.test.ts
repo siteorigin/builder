@@ -23,7 +23,7 @@ const MODULES = readdirSync(DIR)
   .filter((f) => f.endsWith('.js'))
   .sort();
 
-/** The installs, in the order the bridge has always run them. */
+/** The installs, in the order the bridge runs them: a file dragged over the page is told to the editor (#4563). */
 const STARTUP = [
   'installNavigation',
   'installGhost',
@@ -38,6 +38,7 @@ const STARTUP = [
   'installReplay',
   'installCommands',
   'installPageWatch',
+  'installFileDrag',
   'installReporting',
   'installViteOverlay'
 ];

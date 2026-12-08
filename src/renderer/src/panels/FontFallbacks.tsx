@@ -184,6 +184,8 @@ export function FontFallbacks({
     move(i, i + (e.key === 'ArrowUp' ? -1 : 1), control);
   };
   const drop = (e: DragEvent, to: number) => {
+    // Only a fallback's own move is this list's to take: a folder from the desktop goes to the window (#4563).
+    if (dragging === null) return;
     e.preventDefault();
     const from = dragging;
     setDragging(null);

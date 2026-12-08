@@ -53,6 +53,12 @@ describe('the packaged app’s metadata', () => {
     expect(config.protocols).toEqual([expect.objectContaining({ schemes: ['siteorigin'] })]);
   });
 
+  it('takes a folder dropped on its Dock icon, never as the default app for folders (#4563)', () => {
+    expect(config.mac.extendInfo?.CFBundleDocumentTypes).toEqual([
+      { CFBundleTypeName: 'Folder', CFBundleTypeRole: 'Viewer', LSHandlerRank: 'Alternate', LSItemContentTypes: ['public.folder'] }
+    ]);
+  });
+
   it('files the app under graphics on macOS and Linux, not under developer tools', () => {
     expect(config.mac.category).toBe('public.app-category.graphics-design');
     expect(config.linux.category).toBe('Graphics;Publishing');

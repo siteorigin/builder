@@ -352,6 +352,48 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [{ missing: 'No e2e script drops a ZIP file on the built app’s Welcome window', owner: 'projects' }]
   },
   {
+    id: 'projects.open-dropped-folder',
+    area: 'projects',
+    intent: 'Open a site by dropping its folder, or the folder I keep my sites in, on the window or the Dock icon',
+    start: 'Welcome or an open project, with a folder of projects and plain websites on the desktop',
+    routes: [
+      'welcome:Drop a folder on the window',
+      'canvas:Drop a folder on the editor window where no panel takes it',
+      'dialog:Choose a site to open',
+      'status:A folder dropped on the Dock icon or named at launch'
+    ],
+    outcome:
+      'A project opens, a plain website starts a new project, and a folder of them offers them in a picker that says when it was only partly looked through; a part of the editor that takes the drag keeps it',
+    scenario: 'fixture folders · none',
+    proof: [
+      {
+        test: 'tests/unit/open-project.test.ts',
+        kind: 'unit',
+        step: 'offers the projects and websites a dropped folder holds further down, and says when it found none'
+      },
+      { test: 'tests/unit/site-discovery.test.ts', kind: 'unit' },
+      {
+        test: 'tests/unit/open-outline-browser.test.ts',
+        kind: 'unit',
+        step: 'offers the projects and websites a dropped folder holds, and opens the one chosen as a drop of its own folder'
+      },
+      { test: 'tests/unit/window-drop-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/folder-handoff.test.ts', kind: 'unit' },
+      { test: 'tests/unit/folder-handoff-renderer.test.ts', kind: 'unit' },
+      {
+        test: 'tests/unit/menu-commands.test.ts',
+        kind: 'unit',
+        step: 'carries a folder the system handed to the app to the screen on show'
+      }
+    ],
+    gaps: [
+      {
+        missing: 'No e2e script drops a folder on the built app’s editor window or Dock icon, or starts it naming a folder',
+        owner: 'projects'
+      }
+    ]
+  },
+  {
     id: 'projects.trust',
     area: 'projects',
     intent: 'Decide whether to trust a project I was given',
