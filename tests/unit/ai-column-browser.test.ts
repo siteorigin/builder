@@ -328,6 +328,40 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
       ]);
     });
 
+  for (const dockOpen of [false, true])
+    it(`leaves Site settings’ Close clear of the ${dockOpen ? 'open' : 'hidden'} right panel’s seam tooltip, tabbed to from the last field (#4950)`, async () => {
+      await open(1440);
+      await page!.evaluate(`window.__set({ leftTab: 'site', siteSettingsGroup: 'details', dockOpen: ${dockOpen} })`);
+      const view = page!.getByRole('region', { name: 'Site settings' });
+      await view.getByRole('textbox', { name: 'Email' }).focus();
+      await page!.keyboard.press('Tab');
+      await expect.poll(focused).toBe('Resize right panel');
+      const tip = page!.locator('.tip');
+      await tip.waitFor();
+      await expect.poll(() => tip.textContent()).toContain(dockOpen ? 'Drag to resize' : 'Hidden. Press Enter to show it.');
+      const close = (await view.getByRole('button', { name: 'Close' }).boundingBox())!;
+      const bubble = (await tip.boundingBox())!;
+      // Under the whole of the bar Close stands in, and still on screen.
+      const bar = (await view.locator('.ssv-bar').boundingBox())!;
+      expect(bubble.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+      expect(bubble.y).toBeGreaterThanOrEqual(close.y + close.height);
+      expect(bubble.y + bubble.height).toBeLessThanOrEqual(860);
+    });
+
+  it('keeps the seam’s tooltip under the SEO view’s bar too, clear of its Close (#4950)', async () => {
+    await open(1440);
+    await page!.evaluate(`window.__set({ leftTab: 'seo', dockOpen: false })`);
+    const bar = page!.locator('.seo-bar');
+    await bar.waitFor();
+    // Reached from the keyboard, so the focus is one that shows the tooltip.
+    await page!.keyboard.press('Shift');
+    await page!.getByRole('separator', { name: 'Resize right panel' }).focus();
+    const tip = page!.locator('.tip');
+    await tip.waitFor();
+    const box = (await bar.boundingBox())!;
+    expect((await tip.boundingBox())!.y).toBeGreaterThanOrEqual(box.y + box.height);
+  });
+
   it('keeps the width a drag gave the right side when Cmd+J brings the AI forward mid-drag (#3021)', async () => {
     await open(1728);
     const seam = page!.getByRole('separator', { name: 'Resize right panel' });

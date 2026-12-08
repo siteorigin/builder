@@ -473,6 +473,9 @@ function saveWidth(side: PanelSide) {
 /** A shortcut as this platform writes it, as the toolbar's hints do. */
 const shortcutKeys = (k: string) => shortcutLabel(k, api.platform);
 
+/** From a seam's top to below the 44px bar of Site settings or the SEO view, and its rule. */
+const VIEW_BAR_CLEARANCE = 48;
+
 /** Each splitter's name, the panel it sizes (its aria-controls), and its grip's name. */
 const SPLIT: Record<SeamSide, { label: string; panel: string; hide: string; grip: string }> = {
   left: { label: 'Resize sidebar', panel: 'editor-sidebar', hide: 'Hide sidebar', grip: 'Sidebar width' },
@@ -496,7 +499,22 @@ const CLOSED = { left: { leftTab: null }, right: { dockOpen: false }, ai: { aiOp
  * right-click on the seam, or Shift+F10) offers the same steps without dragging. A step the limit turns into no
  * change leaves the preferred width alone, so a panel squeezed by a small window gets its room back later.
  */
-function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number; max: number; at: number; restore: () => void }) {
+function Seam({
+  side,
+  width,
+  max,
+  at,
+  restore,
+  underBar
+}: {
+  side: SeamSide;
+  width: number;
+  max: number;
+  at: number;
+  restore: () => void;
+  /** A view with a bar of its own is beside the seam (Site settings, SEO): the tooltip goes under it, clear of Close. */
+  underBar?: boolean;
+}) {
   // The side whose width this seam sets: the AI's seam and the right panel's both set the right side's (#3021).
   const panel = SEAM_PANEL[side];
   // `drawn` is the width the drag last left the panel at: if anything else changes it mid-drag (the other
@@ -706,6 +724,7 @@ function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number
         side={atLeft ? 'right' : 'left'}
         align="start"
         offset={18}
+        alignOffset={underBar ? VIEW_BAR_CLEARANCE : 0}
         state={
           collapsed
             ? 'Hidden. Press Enter to show it.'
@@ -1861,6 +1880,7 @@ export function Editor() {
           max={panelMax('right', windowWidth, prefs)}
           at={RAIL_WIDTH + shown.right}
           restore={() => setState(rightSeam === 'ai' ? { aiOpen: true } : { dockOpen: true })}
+          underBar={siteSetting || seoing}
         />
         <aside
           id="editor-dock"

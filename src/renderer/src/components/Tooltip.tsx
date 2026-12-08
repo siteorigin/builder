@@ -251,6 +251,7 @@ export function Tooltip({
   side = 'bottom',
   align = 'center',
   offset = 6,
+  alignOffset,
   skip,
   silent,
   clipped = false,
@@ -266,6 +267,8 @@ export function Tooltip({
   align?: Align;
   /** From the control's edge: past a band the control sits in (the rail). */
   offset?: number;
+  /** Along that side, from where `align` puts it: past a bar beside the control that the bubble must not cover. */
+  alignOffset?: number;
   /** Asked as it would open: true keeps it shut. */
   skip?: (control: HTMLElement) => boolean;
   /** Nothing to show for now (a name that is not cut short): the control keeps its place and its description, and the tooltip stays shut. */
@@ -290,6 +293,7 @@ export function Tooltip({
         side={side}
         align={align}
         offset={offset}
+        alignOffset={alignOffset}
         skip={skip}
         silent={silent}
         clipped={clipped}
@@ -309,6 +313,7 @@ function Shown({
   side,
   align,
   offset,
+  alignOffset,
   skip,
   silent,
   clipped,
@@ -322,6 +327,7 @@ function Shown({
   side: Side;
   align: Align;
   offset: number;
+  alignOffset?: number;
   skip?: (control: HTMLElement) => boolean;
   silent?: boolean;
   clipped: boolean | string;
@@ -524,6 +530,7 @@ function Shown({
           side={side}
           align={align}
           sideOffset={offset}
+          alignOffset={alignOffset}
           collisionPadding={8}
           aria-hidden
           // The bubble stands in a portal but React still bubbles to the control's owner: a press on it is not one on a row.
