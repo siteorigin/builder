@@ -149,6 +149,19 @@ describe.skipIf(!browserInstalled)('a code component that threw while the page r
     await o.page.close();
   });
 
+  it('does not load again a page the editor asked for once Vite tells its channel of a build error, overlay or not (#4509)', async () => {
+    const told = `<script>const t = setInterval(() => { if (!window.__siteoriginBridge) return; clearInterval(t);
+      window.__fire('vite:error', { err: { message: 'Broken import', id: '/src/routes/+page.svelte' } }); }, 5);</script>`;
+    const o = await open('/missing', [
+      { status: 500, body: `<!doctype html><title>Error 500</title>${told}<script type="module" src="/bridge.js"></script>` },
+      { status: 200, body: FRESH }
+    ]);
+    await expect.poll(async () => (await o.errors()).map((e) => e.message), { timeout: 10000 }).toEqual(['Broken import']);
+    await o.page.waitForTimeout(800);
+    expect(o.loads()).toBe(1);
+    await o.page.close();
+  });
+
   it('reports a note that appears later once per file and message, and every note again for another page', async () => {
     const o = await open('/frame', [{ status: 500, body: BROKEN }]);
     await expect.poll(async () => (await o.errors()).length, { timeout: 10000 }).toBe(1);

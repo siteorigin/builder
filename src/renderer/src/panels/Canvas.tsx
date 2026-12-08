@@ -1348,8 +1348,8 @@ export function Canvas() {
         const canServe = await api.project.previewRouteReady(route, revision).catch(() => false);
         if (seq !== recoverySeq.current || !canServe || frameRef.current !== frame) continue;
         if (samePath(route, frameAt.current) && !frameLoadFailed.current) return;
-        // A build error stands on the page: its loads are build recovery's, within its cap (#4509).
-        if (recovering()) return;
+        // A build error stands on the page: its loads are build recovery's, within its cap, where it can load it (#4509).
+        if (recovering() && recoveryLoads()) return;
         frameLoadFailed.current = false;
         // The same page, loaded again: it comes back where the author had it (#4511).
         reloadingFrame(scrollMemory.current, openingSession);
@@ -1378,6 +1378,14 @@ export function Canvas() {
     const s = getState();
     return !!buildIssue.current && s.previewIssue === buildIssue.current && !showsStudio() && !isRemoteShell(s);
   };
+  /**
+   * Whether build recovery can load the page again: Preview's only where the page said where it is, and not for an
+   * error told before it did (the address the frame last named is then another page's), which Try again is left for.
+   */
+  const recoveryLoads = () => {
+    const s = getState();
+    return s.mode !== 'preview' || (s.frameReady && !buildUnplaced.current);
+  };
   recoveryHooks.current = {
     probe: async () => {
       const s = getState();
@@ -1385,7 +1393,7 @@ export function Canvas() {
       // The address the page is on (a visitor's, while previewing), or the editor's page while none has arrived.
       // A visitor's page that has not said where it is (it broke as it loaded) is left to Try again: the address the frame
       // last named is the page they left.
-      if (s.mode === 'preview' && (!s.frameReady || buildUnplaced.current)) return false;
+      if (!recoveryLoads()) return false;
       const route = frameAt.current ?? shownView(s.snapshot.state, s.pageId, s.templateMode)?.route;
       if (!route) return false;
       return (await api.project.previewRouteReady(route, s.snapshot.revision).catch(() => false)) === true;
@@ -1394,7 +1402,7 @@ export function Canvas() {
       // Try again or Revert is loading the page already.
       if (!recovering() || retrying || reverting) return;
       const s = getState();
-      if (s.mode === 'preview' && (!s.frameReady || buildUnplaced.current)) return;
+      if (!recoveryLoads()) return;
       const at = frameAt.current;
       const shown = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode)?.route : undefined;
       const frame = frameRef.current;

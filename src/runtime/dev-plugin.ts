@@ -372,11 +372,13 @@ const VITE_CLIENT_TAG = '<script type="module" src="/@vite/client"></script>';
 const OVERLAY_WATCH_TAG = `<script>${VITE_OVERLAY_WATCH_JS}</script>`;
 /** What watchErrorPages uses of Node's response. */
 type ErrorPageResponse = {
+  statusCode?: number;
   getHeader(name: string): unknown;
   removeHeader(name: string): void;
   writeHead(...args: unknown[]): unknown;
   write(...args: unknown[]): unknown;
   end(...args: unknown[]): unknown;
+  flushHeaders(): unknown;
 };
 
 /**
@@ -388,11 +390,19 @@ type ErrorPageResponse = {
  */
 export function watchErrorPages(req: { method?: string }, res: ErrorPageResponse, next: () => void): void {
   if (req.method !== 'GET') return next();
-  const { writeHead, write, end } = res;
+  const { writeHead, write, end, flushHeaders } = res;
   let head: unknown[] | null = null;
+  let seen = false;
+  /** The status line held back goes out as it was given, and from now on everything passes straight through. */
+  const release = () => {
+    seen = true;
+    if (head) writeHead.apply(res, head);
+    head = null;
+  };
   const first = (chunk: unknown) => {
-    Object.assign(res, { writeHead, write, end });
-    const status = head?.length === 1 ? Number(head[0]) : 0;
+    if (seen) return chunk;
+    // Given to writeHead alone, as SvelteKit gives it, or set on the response and sent with the body.
+    const status = head ? (head.length === 1 ? Number(head[0]) : 0) : (res.statusCode ?? 0);
     let out = chunk;
     if (
       status >= 400 &&
@@ -400,19 +410,30 @@ export function watchErrorPages(req: { method?: string }, res: ErrorPageResponse
       String(res.getHeader('content-type') ?? '').startsWith('text/html') &&
       !res.getHeader('content-encoding')
     ) {
-      const html = Buffer.from(chunk).toString('utf8');
-      if (html.includes(VITE_CLIENT_TAG) && !html.includes('__siteoriginBuildError')) {
-        out = html.replace(VITE_CLIENT_TAG, OVERLAY_WATCH_TAG + VITE_CLIENT_TAG);
+      // Looked at and put together as bytes: a character split across this piece and the next stays whole.
+      const bytes = Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+      const at = bytes.indexOf(VITE_CLIENT_TAG);
+      if (at >= 0 && !bytes.includes('__siteoriginBuildError')) {
+        out = Buffer.concat([bytes.subarray(0, at), Buffer.from(OVERLAY_WATCH_TAG), bytes.subarray(at)]);
         res.removeHeader('content-length');
       }
     }
-    if (head) writeHead.apply(res, head);
+    release();
     return out;
   };
+  // Left in place, never put back: a middleware below that wraps these in turn keeps its own.
   Object.assign(res, {
-    writeHead: (...args: unknown[]) => ((head = args), res),
+    writeHead: (...args: unknown[]) => {
+      if (seen) writeHead.apply(res, args);
+      else head = args;
+      return res;
+    },
     write: (chunk: unknown, ...rest: unknown[]) => write.call(res, first(chunk), ...rest),
-    end: (chunk?: unknown, ...rest: unknown[]) => end.call(res, first(chunk), ...rest)
+    end: (chunk?: unknown, ...rest: unknown[]) => end.call(res, first(chunk), ...rest),
+    flushHeaders: () => {
+      release();
+      return flushHeaders.call(res);
+    }
   });
   next();
 }

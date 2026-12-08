@@ -1266,7 +1266,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             raiseBuildError(
               p,
               typeof p.revision === 'number' && Number.isSafeInteger(p.revision) ? p.revision : null,
-              m.navigationId !== EARLY_NAVIGATION
+              m.navigationId !== EARLY_NAVIGATION && p.unplaced !== true
             );
             if (!showsStudio()) break;
           }

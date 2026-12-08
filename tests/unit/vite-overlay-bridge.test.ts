@@ -7,7 +7,8 @@
  * a change shown meanwhile says the build error still stands.
  */
 import { existsSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, type ServerResponse } from 'node:http';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import type { AddressInfo } from 'node:net';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -68,24 +69,32 @@ const BROKEN_AT_LOAD = PAGE(DRAW_HERO);
 /** SvelteKit's own error page in development (kit's static_error_page), for when the site's layout cannot load. */
 const STATIC_ERROR_PAGE =
   '<!doctype html><html lang="en"><head><meta charset="utf-8" /><title>Internal Error</title><script type="module" src="/@vite/client"></script></head><body><h1>500</h1><p>Internal Error</p></body></html>';
-/** What the editor's preview serves for an answer SvelteKit's development server writes as given (kit's setResponse). */
-async function throughPreview(body: string, status: number, { type = 'text/html; charset=utf-8', method = 'GET' } = {}) {
-  const server = createServer((req, res) =>
-    watchErrorPages(req, res as never, () => {
-      res.setHeader('content-type', type);
-      res.setHeader('content-length', String(Buffer.byteLength(body)));
-      res.writeHead(status);
-      if (method !== 'HEAD') res.write(new TextEncoder().encode(body));
-      res.end();
-    })
-  );
+/** What the editor's preview serves for an answer written as `answer` writes it below the preview's own middleware. */
+async function served(answer: (res: ServerResponse) => void, method = 'GET') {
+  const server = createServer((req, res) => watchErrorPages(req, res as never, () => answer(res)));
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   try {
-    const answer = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`, { method });
-    return { status: answer.status, body: await answer.text(), length: answer.headers.get('content-length') };
+    const got = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`, { method });
+    const bytes = Buffer.from(await got.arrayBuffer());
+    return { status: got.status, body: bytes.toString('utf8'), bytes, length: got.headers.get('content-length'), headers: got.headers };
   } finally {
     server.close();
   }
+}
+/** An answer as SvelteKit's development server writes it (kit's setResponse): headers set, the status line, then the body. */
+async function throughPreview(body: string, status: number, { type = 'text/html; charset=utf-8', method = 'GET' } = {}) {
+  const {
+    status: got,
+    body: text,
+    length
+  } = await served((res) => {
+    res.setHeader('content-type', type);
+    res.setHeader('content-length', String(Buffer.byteLength(body)));
+    res.writeHead(status);
+    if (method !== 'HEAD') res.write(new TextEncoder().encode(body));
+    res.end();
+  }, method);
+  return { status: got, body: text, length };
 }
 
 let browser: Browser;
@@ -289,6 +298,22 @@ describe.skipIf(!browserInstalled)('Vite’s error overlay on the page (#4509)',
     await o.page.close();
   });
 
+  it('says a build error heard as the page is being left belongs to the page that comes next, not to it', async () => {
+    const o = await open(PAGE());
+    await o.frame().evaluate(`window.__fire('vite:error', { err: { message: 'Broken here', id: '/src/a.svelte' } })`);
+    await o.frame().evaluate(`window.dispatchEvent(new Event('beforeunload'))`);
+    await o.frame().evaluate(`window.__fire('vite:error', { err: { message: 'Broken there', id: '/src/b.svelte' } })`);
+    await expect
+      .poll(async () => (await o.messages()).filter((m) => m.type === 'runtimeError').map((m) => [m.payload.message, m.payload.unplaced]), {
+        timeout: 5000
+      })
+      .toEqual([
+        ['Broken here', undefined],
+        ['Broken there', true]
+      ]);
+    await o.page.close();
+  });
+
   it('says nothing while an update of the file leaves the overlay it reported on the page', async () => {
     const o = await open(PAGE());
     await o.frame().evaluate(`window.__drawOverlay({ message: 'Still broken', file: '/src/d.svelte' })`);
@@ -340,7 +365,7 @@ describe.skipIf(!browserInstalled)('Vite’s error overlay on the page (#4509)',
     expect(answer.body).toBe(
       STATIC_ERROR_PAGE.replace('<script type="module" src="/@vite/client">', `<script>${VITE_OVERLAY_WATCH_JS}</script>$&`)
     );
-    expect((await throughPreview(STATIC_ERROR_PAGE, 404)).body).toBe(answer.body);
+    for (const status of [404, 503]) expect((await throughPreview(STATIC_ERROR_PAGE, status)).body).toBe(answer.body);
     const o = await open(answer.body, { ready: false });
     await o
       .frame()
@@ -358,6 +383,45 @@ describe.skipIf(!browserInstalled)('Vite’s error overlay on the page (#4509)',
     expect(await throughPreview(STATIC_ERROR_PAGE, 200)).toEqual({ status: 200, body: STATIC_ERROR_PAGE, length });
     expect(await throughPreview(STATIC_ERROR_PAGE, 500, { type: 'text/plain' })).toEqual({ status: 500, body: STATIC_ERROR_PAGE, length });
     expect(await throughPreview(STATIC_ERROR_PAGE, 500, { method: 'HEAD' })).toEqual({ status: 500, body: '', length });
+  });
+
+  it('is put in an error page by the preview’s server byte for byte, whatever the status line was given by', async () => {
+    // A character split between the first piece and the next stays whole.
+    const page = Buffer.from(STATIC_ERROR_PAGE.replace('<h1>500</h1>', '<h1>Erreur é</h1>'));
+    const split = page.indexOf(Buffer.from('é')) + 1;
+    const answer = await served((res) => {
+      res.statusCode = 500;
+      res.setHeader('content-type', 'text/html; charset=utf-8');
+      res.write(page.subarray(0, split));
+      res.end(page.subarray(split));
+    });
+    expect(answer.body).toBe(
+      page.toString('utf8').replace('<script type="module" src="/@vite/client">', `<script>${VITE_OVERLAY_WATCH_JS}</script>$&`)
+    );
+  });
+
+  it('passes every other answer through the preview’s server as it is written: flushed, wrapped again, or streamed', async () => {
+    // A status and headers flushed before the body keep both.
+    const flushed = await served((res) => {
+      res.writeHead(201, { 'content-type': 'text/event-stream', 'x-made': 'here' });
+      res.flushHeaders();
+      res.end('data: one\n\n');
+    });
+    expect([flushed.status, flushed.headers.get('x-made'), flushed.body]).toEqual([201, 'here', 'data: one\n\n']);
+    // A middleware below that wraps the response's writing keeps it for every piece, not just the first.
+    const gzipped = await served((res) => {
+      const write = res.write.bind(res);
+      const end = res.end.bind(res);
+      Object.assign(res, {
+        write: (chunk: string) => write(gzipSync(chunk)),
+        end: (chunk?: string) => (chunk ? end(gzipSync(chunk)) : end())
+      });
+      res.setHeader('content-type', 'application/octet-stream');
+      res.writeHead(200);
+      res.write('first');
+      res.end('second');
+    });
+    expect(String(gunzipSync(gzipped.bytes))).toBe('firstsecond');
   });
 
   it('leaves the telling to the bridge once it has started: each overlay is reported once', async () => {

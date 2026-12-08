@@ -5,6 +5,7 @@
 
 import { bridge, documentId, measuring } from './state.js';
 import { RENDER_ERROR_ATTR } from './reporting.js';
+import { buildBroken } from './vite-overlay.js';
 
 /**
  * The page's path as the project spells its routes ("/お問い合わせ/"), where the browser keeps it escaped
@@ -64,6 +65,8 @@ export function askedFor(path) {
     // Without storage, a page not there yet stays missing until the editor asks again.
   }
 }
+/** A build error on the page: Vite's overlay, one the head script saw, or one the bridge heard on Vite's channel. */
+const buildErrorStands = () => !!document.querySelector('vite-error-overlay') || !!window.__siteoriginBuildError || buildBroken();
 /** Load the page again when it is one the editor asked for and the server did not have yet; true when it will. */
 export function reloadMissingPage() {
   // The marker is the canvas's (frames of one origin share their session storage): a measuring frame leaves it be.
@@ -81,7 +84,7 @@ export function reloadMissingPage() {
   if (document.querySelector(`[${RENDER_ERROR_ATTR}]`) && !document.querySelector('.so-not-found')) return false;
   // The page is broken by a build error (#4509): loading it again shows the same until the build mends, which the
   // editor watches for and loads it again at most a few times a minute, once the page has said it is ready.
-  if (document.querySelector('vite-error-overlay') || window.__siteoriginBuildError) return false;
+  if (buildErrorStands()) return false;
   try {
     sessionStorage.setItem(ASKED_KEY, JSON.stringify({ path: asked.path, tries: asked.tries + 1 }));
   } catch {
@@ -90,7 +93,7 @@ export function reloadMissingPage() {
   setTimeout(
     () => {
       // A build error drawn meanwhile is the page's problem, which the bridge has told: the editor loads it again.
-      if (!document.querySelector('vite-error-overlay') && !window.__siteoriginBuildError) location.reload();
+      if (!buildErrorStands()) location.reload();
     },
     250 * (asked.tries + 1)
   );
