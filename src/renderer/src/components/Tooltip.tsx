@@ -267,7 +267,7 @@ export function Tooltip({
   align?: Align;
   /** From the control's edge: past a band the control sits in (the rail). */
   offset?: number;
-  /** Asked as it opens: how far along that side from where `align` puts it, past a bar beside the control. */
+  /** Asked as it opens, and as it is drawn again: how far along that side from where `align` puts it, past a bar beside the control. */
   alignOffset?: (control: HTMLElement) => number;
   /** Asked as it would open: true keeps it shut. */
   skip?: (control: HTMLElement) => boolean;
@@ -423,6 +423,11 @@ function Shown({
   useEffect(() => {
     if (shownNow && empty) setShown(false);
   }, [shownNow, empty]);
+
+  // Asked again at each draw while it is up: what it keeps clear of can move under it (a panel resized from the keyboard).
+  useEffect(() => {
+    if (shownNow && alignOffset && trigger.current) setAlong(alignOffset(trigger.current));
+  });
 
   const change = (next: boolean) => {
     const byFocus = focusing.current;

@@ -421,6 +421,21 @@ describe.skipIf(!browserInstalled)('focus writing mode in the article writer (#3
     await expect.poll(async () => (await tip.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(bar.y + bar.height);
   });
 
+  it('follows the writer’s bar down as a resize from the seam wraps it under an open tooltip (#4950)', async () => {
+    // Wide enough for one row as it opens; the right panel at its widest leaves the writer too narrow for one.
+    await open(1280);
+    await set({ aiOpen: false, dockOpen: true });
+    const bar = page!.locator('.post-writer-holder .post-bar');
+    const oneRow = (await bar.boundingBox())!.height;
+    await page!.locator('.seam.right .resizer').focus();
+    const tip = page!.locator('.tip');
+    await tip.waitFor();
+    await page!.keyboard.press('End');
+    await expect.poll(async () => (await bar.boundingBox())!.height).toBeGreaterThan(oneRow);
+    const box = (await bar.boundingBox())!;
+    await expect.poll(async () => (await tip.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(box.y + box.height);
+  });
+
   it('is not offered in a record’s form', async () => {
     await open();
     await set({ post: { collectionId: 'team', entryId: 'en_ana' } });
