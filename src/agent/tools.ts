@@ -1870,7 +1870,8 @@ function askTools(
 /**
  * The site's author directory (#4332): read_site_authors while the site has posts to credit or authors already, and
  * update_site_authors beside it for any run but a live session guest's, whose request never changes the directory. A
- * site with neither is offered neither: a first collection's posts credit names written out until the next request.
+ * site with neither is offered neither until its first collection is made: they come with it at the run's next step
+ * (LIVE_TOOLS), as the collection's index tool does.
  */
 function authorTools(state: ProjectState, delegated: boolean): ToolDefinition[] {
   if (!hasCollections(state) && !Object.keys(state.authors?.authors ?? {}).length) return [];

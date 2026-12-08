@@ -3,7 +3,7 @@
  * shared header and footer, each labelled by page, section and field. A replacement is one batch of ordinary edits,
  * reviewed against a dry run first, so it undoes in one step and shows every text and destination it changes.
  */
-import { creditTextProblem, entryByline, isProfileCredit, projectAuthors } from './authors';
+import { AUTHOR_ID_RE, creditTextProblem, entryByline, isProfileCredit, projectAuthors } from './authors';
 import { RSS_HREF } from '@shared/rss-files';
 import { storefrontPath } from '@shared/storefront/routes';
 import type { EditorDestination } from '@shared/api';
@@ -523,8 +523,8 @@ function authorFields(state: ProjectState): ContentField[] {
 /**
  * An entry's credits as Find reads them (#4332): each name written out, as written, and each author of the directory as
  * `{ authorId, name }`, their name now, which Find reads in the directory instead (authorFields), never here. Null when it
- * writes out no name, so there is nothing of its own to find, and when a credit is neither, or names an author the
- * directory lacks (a hand edit): a write of the whole list would carry it, and the project refuses that.
+ * writes out no name, so there is nothing of its own to find, and when a credit is neither, or an author's ID is not
+ * one (a hand edit): a write of the whole list would carry it, and the project refuses that.
  */
 function entryCredits(state: ProjectState, e: { authors?: unknown }): unknown[] | null {
   if (!Array.isArray(e.authors)) return null;
@@ -532,8 +532,10 @@ function entryCredits(state: ProjectState, e: { authors?: unknown }): unknown[] 
   const credits: unknown[] = [];
   for (const c of e.authors as unknown[]) {
     if (isProfileCredit(c)) {
-      if (!Object.hasOwn(authors, c.authorId)) return null;
-      const name = authors[c.authorId].name;
+      // An ID the directory lacks is kept as it is, as the project keeps one an entry already has; one that is no ID at
+      // all is refused, with the whole list.
+      if (!AUTHOR_ID_RE.test(c.authorId)) return null;
+      const name = Object.hasOwn(authors, c.authorId) ? authors[c.authorId].name : '';
       credits.push({ authorId: c.authorId, name: typeof name === 'string' ? name.replace(/\s+/g, ' ').trim() : '' });
       continue;
     }

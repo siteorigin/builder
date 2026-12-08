@@ -2117,9 +2117,9 @@ describe('posts in an AI turn', () => {
       'read_collection_entry',
       'upsert_collection_entry',
       'search_assets',
-      'read_site_authors',
       'request_clarification',
       'step_history',
+      'read_site_authors',
       'request_tools'
     ]);
     expect(first.system).toMatch(/one entry/);

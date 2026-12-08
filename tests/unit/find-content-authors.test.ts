@@ -167,13 +167,20 @@ describe('Find and replace in the site’s authors and bylines (#4332)', () => {
     expect(planReplace(s, sam, 'Sam  ').replaced ?? []).toEqual([]);
   });
 
-  it('leaves out a byline with a credit that is neither a name nor an author of the directory (a hand edit)', () => {
+  it('leaves out a byline with a credit that is neither a name nor an author’s ID (a hand edit), and keeps one the directory lost', () => {
     const s = withAuthors();
     (s.collections.posts.entries.en_plans as { authors: unknown[] }).authors = [null, { credit: 'Jo Quill' }];
     expect(findContent(s, 'Quill').filter((m) => m.field.entry)).toEqual([]);
-    (s.collections.posts.entries.en_plans as { authors: unknown[] }).authors = [{ authorId: 'au_gone1234' }, { credit: 'Jo Quill' }];
+    (s.collections.posts.entries.en_plans as { authors: unknown[] }).authors = [{ credit: 'Jo Quill' }, { authorId: 'not an id' }];
     expect(findContent(s, 'Quill').filter((m) => m.field.entry)).toEqual([]);
     expect(contentFields(s).some((f) => f.entry?.entryId === 'en_plans' && f.entry.field === 'author')).toBe(false);
+    // An author the directory no longer has stays credited as the project keeps them, and the names beside them are found.
+    (s.collections.posts.entries.en_plans as { authors: unknown[] }).authors = [{ authorId: 'au_gone1234' }, { credit: 'Jo Quill' }];
+    const ms = findContent(s, 'Quill').filter((m) => m.field.entry);
+    expect(ms).toHaveLength(1);
+    expect(planReplace(s, ms, 'Reed').operations).toEqual([
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_plans', authors: [{ authorId: 'au_gone1234' }, { credit: 'Jo Reed' }] }
+    ]);
   });
 
   it('says a role taken away leaves the author without one, not a default', () => {

@@ -2250,7 +2250,13 @@ export function PostsPanel() {
       start={typeof authorsOpen === 'object' ? authorsOpen : undefined}
       onClose={() => {
         setAuthorsOpen(false);
-        requestAnimationFrame(() => document.querySelector<HTMLElement>('.posts-panel [data-authors]')?.focus());
+        // Back to Authors in Content's list, or, over a collection's entries, to the panel's first control.
+        requestAnimationFrame(() =>
+          (
+            document.querySelector<HTMLElement>('.posts-panel [data-authors]') ??
+            document.querySelector<HTMLElement>('.posts-panel button:not([disabled])')
+          )?.focus()
+        );
       }}
     />
   );
