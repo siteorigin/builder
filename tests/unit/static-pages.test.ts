@@ -479,7 +479,7 @@ describe('pages served as plain HTML, on a site whose pages cross-fade (#5050)',
     const on = twoPlainPages(true);
     expect(staticPageIds(on).sort()).toEqual([LANDING, SECOND].sort());
     const clean = generateProject(on);
-    expect(clean.get('src/routes/+layout.svelte')).toContain(`{#if page.data?.${STATIC_HTML_DATA}}{@html ${JSON.stringify(STYLE)}}{/if}`);
+    expect(clean.get('src/routes/+layout.svelte')).toContain(`{#if page.data?.${STATIC_HTML_DATA}}{@html ${JSON.stringify(STYLE).replace(/</g, '\\u003c')}}{/if}`);
     for (const id of [LANDING, SECOND]) {
       const head = await renderedHead(clean, on.pages[id].route.replace(/\/$/, ''), pageFile(on.pages[id]));
       expect(head).toContain(STYLE);
