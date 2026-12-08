@@ -4,6 +4,8 @@ import {
   dialAngle,
   gradientCss,
   isStopColor,
+  mixSpace,
+  mixStops,
   paintsGradient,
   parseGradient,
   sortedStops,
@@ -170,6 +172,9 @@ describe('gradientCss', () => {
     // A long striped gradient of pairs still fits after its angle changes.
     const stripes = `linear-gradient(${Array.from({ length: 18 }, () => '#12345678 0% 100%').join(', ')})`;
     expect(gradientCss({ ...parseGradient(stripes)!, angle: 90 })).toBe(stripes.replace('(', '(90deg, '));
+    // A pair left alone, its other stops removed, is written as two stops.
+    const alone = parseGradient('linear-gradient(red 0% 50%, blue 100%)')!;
+    expect(gradientCss({ ...alone, stops: alone.stops.slice(0, 2) })).toBe('linear-gradient(red 0%, red 50%)');
     // A half recoloured is a stop of its own.
     const recoloured = { ...g, stops: g.stops.map((s, i) => (i === 1 ? { ...s, color: 'red' } : s)) };
     expect(gradientCss(recoloured)).toBe('linear-gradient(45deg, #11223344 0%, red 50%, #55667788 50% 100%)');
@@ -250,5 +255,26 @@ describe('one stop colour, and an overlay centred once', () => {
     expect(isScrim('conic-gradient(at center, #000c, #0000)')).toBe(true);
     expect(isScrim('conic-gradient(from 0 at 20% 30%, #000c, #0000)')).toBe(true);
     expect(isScrim('radial-gradient(at center left, #000c, #0000)')).toBe(true);
+  });
+});
+
+describe('mixStops', () => {
+  it('mixes a stop added between two as a browser paints the gradient there', () => {
+    // White fading out stays white, weighed by opacity.
+    expect(mixStops({ r: 255, g: 255, b: 255, a: 1 }, { r: 0, g: 0, b: 0, a: 0 }, 0.5, 'srgb')).toEqual({ r: 255, g: 255, b: 255, a: 0.5 });
+    expect(mixStops({ r: 0, g: 0, b: 0, a: 1 }, { r: 255, g: 255, b: 255, a: 1 }, 0.5, 'srgb').r).toBeCloseTo(127.5);
+    // Linear light is lighter halfway, and OKLab between the two.
+    expect(Math.round(mixStops({ r: 0, g: 0, b: 0, a: 1 }, { r: 255, g: 255, b: 255, a: 1 }, 0.5, 'srgb-linear').r)).toBe(188);
+    const ok = mixStops({ r: 0, g: 0, b: 0, a: 1 }, { r: 255, g: 255, b: 255, a: 1 }, 0.5, 'oklab').r;
+    expect(ok).toBeGreaterThan(90);
+    expect(ok).toBeLessThan(110);
+  });
+
+  it('takes the space a gradient names, or OKLab for colours written the newer way', () => {
+    expect(mixSpace({ interpolation: 'in srgb-linear' }, ['black', 'white'])).toBe('srgb-linear');
+    expect(mixSpace({ interpolation: 'in oklab' }, ['black', 'white'])).toBe('oklab');
+    expect(mixSpace({ interpolation: 'in hsl longer hue' }, ['black', 'white'])).toBe('srgb');
+    expect(mixSpace({ interpolation: null }, ['#000', 'rgb(255 255 255)'])).toBe('srgb');
+    expect(mixSpace({ interpolation: null }, ['#000', 'oklch(0.9 0.1 200)'])).toBe('oklab');
   });
 });

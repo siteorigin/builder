@@ -17,7 +17,8 @@ import {
   between,
   dialAngle,
   gradientCss,
-  isStopColor,
+  mixSpace,
+  mixStops,
   parseGradient,
   round2,
   sortedStops,
@@ -28,6 +29,7 @@ import {
   type RadialSize
 } from '@shared/gradient';
 import { normalizeColorText } from '@shared/color-names';
+import { isStrictColor } from '@shared/styles';
 import { resolveCssColor } from '../lib/color';
 import { Area, Presets, Track, type ColorPreset } from './ColorPick';
 import { DraftInput, Segmented } from './ui';
@@ -201,10 +203,15 @@ export function GradientEditor({
       }
     };
   };
-  /** Show a step of a change at once, and on the swatch at most once a frame; the first step begins it. */
-  const edit = (next: Gradient, kind: 'pointer' | 'key') => {
-    if (kind === 'pointer' && dead.current) return;
+  /**
+   * Show a step of a change at once, and on the swatch at most once a frame; the first step begins it. False for a step
+   * that doesn't count (a drag called off still moving).
+   */
+  const edit = (next: Gradient, kind: 'pointer' | 'key'): boolean => {
+    if (kind === 'pointer' && dead.current) return false;
     begin(kind);
+    // A drag taken up while a key is held is a drag from here: it ends as the pointer is let go, not the key.
+    if (kind === 'pointer') gesture.current!.kind = 'pointer';
     draftRef.current = next;
     setDraft(next);
     setProblem(null);
@@ -213,6 +220,7 @@ export function GradientEditor({
         frame.current = 0;
         if (gesture.current && draftRef.current) latest.current.live(gradientCss(draftRef.current));
       });
+    return true;
   };
   /** Follow a pointer from a press until it is let go (saved) or lost (called off). */
   const track = (el: HTMLElement, pointer: number, move: (e: PointerEvent) => void) => {
@@ -257,8 +265,8 @@ export function GradientEditor({
     return clampPct(Math.round(((clientX - r.left - INSET) / Math.max(1, r.width - INSET * 2)) * 100));
   };
   /**
-   * The colour the gradient paints at a place: its neighbours mixed as a browser mixes them (each weighed by its opacity,
-   * so white fading to transparent stays white), or the nearest one's colour as written.
+   * The colour the gradient paints at a place: its neighbours mixed as a browser mixes them (in the gradient's space,
+   * each weighed by its opacity, so white fading to transparent stays white), or the nearest one's colour as written.
    */
   const colorAt = (gr: Gradient, at: number) => {
     const { before, after, t } = between(gr.stops, at);
@@ -266,9 +274,7 @@ export function GradientEditor({
     const b = resolveCssColor(paintOf(after.color));
     if (t <= 0 || !a || !b) return t < 0.5 || !b ? before.color : after.color;
     if (t >= 1) return after.color;
-    const alpha = a.a + (b.a - a.a) * t;
-    const mix = (x: number, y: number) => (alpha > 0 ? (x * a.a * (1 - t) + y * b.a * t) / alpha : x + (y - x) * t);
-    return colorText({ r: mix(a.r, b.r), g: mix(a.g, b.g), b: mix(a.b, b.b), a: alpha });
+    return colorText(mixStops(a, b, t, mixSpace(gr, [paintOf(before.color), paintOf(after.color)])));
   };
   /** Focus the chosen stop once the bar has drawn: whichever it is then, after a sort or a stop taken away. */
   const focusStop = () =>
@@ -527,8 +533,8 @@ export function GradientEditor({
             check={(t) => {
               const color = normalizeColorText(t.trim());
               const next = gradientCss(withStop(g, chosen, { color }));
-              // One colour: `90deg, red` would read as a direction and a stop.
-              return isStopColor(color) && parseGradient(next)?.stops.length === stops.length
+              // One colour a browser paints: `90deg, red` would read as a direction and a stop, and `rgb(junk)` drops the gradient.
+              return isStrictColor(color) && parseGradient(next)?.stops.length === stops.length
                 ? latest.current.problemOf(next)
                 : { message: 'A stop’s color is one color, such as #1c2742, rgb(28 39 66 / 0.5) or a site color.' };
             }}
@@ -733,7 +739,8 @@ function StopColor({
 }: {
   color: string;
   paint: (css: string) => string;
-  onEdit: (color: string, kind: 'pointer' | 'key') => void;
+  /** False when the step doesn't count (a drag called off): the controls then stay where they are. */
+  onEdit: (color: string, kind: 'pointer' | 'key') => boolean;
   /** A drag let go: saved. */
   onEnd: () => void;
   /** A held key let go, or focus leaving: saved, and only a change made from the keys. */
@@ -745,26 +752,29 @@ function StopColor({
   const [hsv, setHsv] = useState<Hsva>(() => (painted ? rgbToHsv(painted) : GREY));
   /** The colour this last sent, so its own steps coming back never move the controls. */
   const sent = useRef(color);
-  // The stop's colour changing from elsewhere (a site colour chosen, an Undo): the controls follow, keeping the hue a
-  // grey or black has no say in.
-  useEffect(() => {
-    if (color === sent.current) return;
-    sent.current = color;
-    const c = resolveCssColor(paint(color));
+  /** Put the controls on a colour, keeping the hue a grey or black has no say in. */
+  const follow = (to: string) => {
+    sent.current = to;
+    const c = resolveCssColor(paint(to));
     if (!c) return;
     const next = rgbToHsv(c);
     setHsv((cur) => ({ ...next, h: next.s === 0 || next.v === 0 ? cur.h : next.h, s: next.v === 0 ? cur.s : next.s }));
+  };
+  // The stop's colour changing from elsewhere (a site colour chosen, an Undo, a drag called off and the saved colour
+  // shown again): the controls follow.
+  useEffect(() => {
+    if (color !== sent.current) follow(color);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [color]);
   const change = (next: Hsva, how?: 'key' | 'press') => {
-    setHsv(next);
     // Unchanged, the colour keeps its text (a site colour stays one); changed, it is written in the form it was in where
     // the picker can write that form (hex, rgb(), hsl()), and as hex or rgb() otherwise.
     const same = !!painted && toHex6(hsvToRgb(next)) === toHex6(painted) && Math.abs(painted.a - next.a) < 0.0005;
     const base = painted && /^(#|rgba?\(|hsla?\()/i.test(color.trim()) ? color : colorText(painted ?? hsvToRgb(GREY));
     const out = same ? color : colorFromPicker(base, toHex6(hsvToRgb(next)), painted, next.a);
+    if (!onEdit(out, how === 'press' ? 'pointer' : 'key')) return;
+    setHsv(next);
     sent.current = out;
-    onEdit(out, how === 'press' ? 'pointer' : 'key');
   };
   const hueCss = toHex6(hsvToRgb({ h: hsv.h, s: 1, v: 1, a: 1 }));
   const solid = toHex6(hsvToRgb({ ...hsv, a: 1 }));

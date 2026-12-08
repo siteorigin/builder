@@ -320,10 +320,8 @@ describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4
     await page.mouse.move(area.x + area.width * 0.3, area.y + area.height * 0.3);
     await page.mouse.down();
     await page.mouse.move(area.x + area.width * 0.7, area.y + area.height * 0.4, { steps: 3 });
-    await page.evaluate(() =>
-      document
-        .querySelector('.gradient-stop-color .color-pop-area')!
-        .dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, bubbles: true }))
+    await page.evaluate(
+      "document.querySelector('.gradient-stop-color .color-pop-area').dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, bubbles: true }))"
     );
     await page.mouse.up();
     await page.waitForTimeout(100);
@@ -357,12 +355,36 @@ describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4
     await page.context().close();
   });
 
+  it('puts the hue back where it was when a hue drag is called off, so the next key steps from the saved colour', async () => {
+    const { page, errors } = await open({ assetId: 'a_hero', scrim: 'linear-gradient(#ff0000, #ffffff)' });
+    await stops(page).nth(0).focus();
+    const hue = (await page.locator('.gradient-stop-color .color-pop-track.hue').boundingBox())!;
+    await page.mouse.move(hue.x + 2, hue.y + hue.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(hue.x + hue.width * 0.66, hue.y + hue.height / 2, { steps: 4 });
+    await page.keyboard.press('Escape');
+    await page.mouse.move(hue.x + hue.width * 0.7, hue.y + hue.height / 2, { steps: 2 });
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+    expect(await saved(page)).toEqual([]);
+    // One step up from red is still red, not from the blue the drag reached.
+    await page.getByRole('dialog').getByRole('slider', { name: 'Hue' }).press('ArrowRight');
+    await expect.poll(async () => (await last(page))?.scrim).toMatch(/^linear-gradient\(#ff0[0-9a-f]00, #ffffff\)$/);
+    expect(errors).toEqual([]);
+    await page.context().close();
+  });
+
   it('refuses a stop colour typed with a direction in it', async () => {
     const { page, errors } = await open({ assetId: 'a_hero', scrim: 'linear-gradient(#000000, #ffffff)' });
     const field = page.getByRole('textbox', { name: 'Stop 1 color' });
     await field.fill('90deg, #ff0000');
     await field.press('Enter');
     await page.getByRole('dialog').getByRole('alert').waitFor();
+    await page.waitForTimeout(100);
+    expect(await saved(page)).toEqual([]);
+    // Nor a colour function a browser would drop, with the whole gradient.
+    await field.fill('rgb(junk)');
+    await field.press('Enter');
     await page.waitForTimeout(100);
     expect(await saved(page)).toEqual([]);
     await field.fill('#ff0000');
@@ -383,7 +405,7 @@ describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4
     await expect.poll(async () => (await last(page))?.scrim).toBe('linear-gradient(#000000, #ffffff 90%)');
     await expect.poll(() => thumb(page)).not.toBe(before);
     // Undo: the saved overlay goes back to A.
-    await page.evaluate((scrim) => (window as unknown as { __set: (v: unknown) => void }).__set({ assetId: 'a_hero', scrim }), A);
+    await page.evaluate(`window.__set(${JSON.stringify({ assetId: 'a_hero', scrim: A })})`);
     await expect.poll(() => thumb(page)).toBe(before);
     expect(errors).toEqual([]);
     await page.context().close();

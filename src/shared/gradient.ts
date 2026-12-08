@@ -11,6 +11,7 @@
  */
 import type { StyleValue } from './types';
 import { isBackgroundImageValue } from './background-image';
+import { oklabToRgb, rgbToOklab, type Rgba } from './color';
 import { isColorText, isGradient, splitTop } from './styles';
 
 export type GradientKind = 'linear' | 'radial' | 'conic';
@@ -298,18 +299,62 @@ function stopTexts(g: Gradient): string[] {
     if (!off.includes(true)) break;
     off.forEach((o, i) => o && (places[i] = exact(sorted[i].at)));
   }
-  const out: string[] = [];
-  for (let i = 0; i < sorted.length; i++) {
-    const s = sorted[i];
-    const next = sorted[i + 1];
-    // A stop read at two places is written at two places again, while its halves still sit side by side.
-    if (next && s.read && next.read?.part === s.read.part && next.color === s.color && places[i] !== null && places[i + 1] !== null) {
-      out.push(`${s.color} ${places[i]} ${places[++i]}`);
-      continue;
+  const write = (pairs: boolean) => {
+    const out: string[] = [];
+    for (let i = 0; i < sorted.length; i++) {
+      const s = sorted[i];
+      const next = sorted[i + 1];
+      // A stop read at two places is written at two places again, while its halves still sit side by side.
+      const pair =
+        pairs &&
+        next &&
+        s.read &&
+        next.read?.part === s.read.part &&
+        next.color === s.color &&
+        places[i] !== null &&
+        places[i + 1] !== null;
+      if (pair) out.push(`${s.color} ${places[i]} ${places[++i]}`);
+      else out.push(places[i] === null ? s.color : `${s.color} ${places[i]}`);
     }
-    out.push(places[i] === null ? s.color : `${s.color} ${places[i]}`);
-  }
-  return out;
+    return out;
+  };
+  // A gradient left with one entry (a pair, its other stops removed) is written as two: some readers count entries.
+  const out = write(true);
+  return out.length >= MIN_STOPS ? out : write(false);
+}
+
+/** The space a gradient mixes its colours in, as far as the editor follows it: sRGB, linear sRGB or OKLab. */
+export type MixSpace = 'srgb' | 'srgb-linear' | 'oklab';
+
+/**
+ * The space `g` mixes in: the one it names, or (naming none) sRGB for colours written the old way (hex, rgb(), hsl(),
+ * names) and OKLab once one of the two is written in a newer form, as browsers do. A space the editor doesn't follow is
+ * taken as sRGB.
+ */
+export function mixSpace(g: Pick<Gradient, 'interpolation'>, colors: string[]): MixSpace {
+  const named = /^in (\S+)/i.exec(g.interpolation ?? '')?.[1].toLowerCase();
+  if (named) return named === 'oklab' || named === 'srgb-linear' ? named : 'srgb';
+  return colors.some((c) => /^(oklch|oklab|lab|lch|color|hwb)\(/i.test(c.trim())) ? 'oklab' : 'srgb';
+}
+
+const linear = (v: number) => {
+  const c = Math.min(255, Math.max(0, v)) / 255;
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+};
+const gamma = (c: number) => {
+  const v = Math.min(1, Math.max(0, c));
+  return 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
+};
+
+/** The colour a gradient paints `t` of the way from `a` to `b`: mixed in `space`, each weighed by its opacity, as browsers mix. */
+export function mixStops(a: Rgba, b: Rgba, t: number, space: MixSpace): Rgba {
+  const into = (c: Rgba): number[] =>
+    space === 'oklab' ? rgbToOklab(c) : space === 'srgb-linear' ? [linear(c.r), linear(c.g), linear(c.b)] : [c.r, c.g, c.b];
+  const alpha = a.a + (b.a - a.a) * t;
+  const [x, y] = [into(a), into(b)];
+  const mixed = x.map((v, i) => (alpha > 0 ? (v * a.a * (1 - t) + y[i] * b.a * t) / alpha : v + (y[i] - v) * t));
+  const [r, g, bl] = space === 'oklab' ? oklabToRgb(mixed[0], mixed[1], mixed[2]) : space === 'srgb-linear' ? mixed.map(gamma) : mixed;
+  return { r, g, b: bl, a: alpha };
 }
 
 function newLead(g: Gradient): string {
