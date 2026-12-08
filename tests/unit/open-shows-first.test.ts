@@ -639,7 +639,7 @@ describe('what saved versions take, measured once the editor has the project (#4
       expect((await c.trustAndOpen(dir)).ok).toBe(true);
       await until(() => seen.stats > 0, 'the sizes to be measured');
       const session = c.session!;
-      expect(session.versions.sizesKnown).toBe(false);
+      expect(session.versionSizesKnown).toBe(false);
       // Held on its stats, the measurement is no reason for the close to wait.
       expect(await c.closeProject()).toEqual({ ok: true });
       expect(c.session).toBeNull();
@@ -647,7 +647,7 @@ describe('what saved versions take, measured once the editor has the project (#4
       release();
       await new Promise((r) => setTimeout(r, 100));
       expect(sent.slice(after).filter(([ch]) => ch === 'project:changed')).toEqual([]);
-      expect(session.versions.sizesKnown).toBe(false);
+      expect(session.versionSizesKnown).toBe(false);
     } finally {
       release();
     }

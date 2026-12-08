@@ -2677,7 +2677,7 @@ export class ProjectLifecycle {
     void this.firstAssetCheck(session);
     // Nor is what the saved versions take on disk (#4398): the list shows their sizes once they are measured. A new
     // project's are known from the start, so there is nothing to tell.
-    if (!session.versions.sizesKnown) void this.firstVersionSizes(session, opening);
+    if (!session.versionSizesKnown) void this.firstVersionSizes(session, opening);
     return opening;
   }
 

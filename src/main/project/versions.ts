@@ -397,7 +397,7 @@ export class VersionStore {
       };
       await Promise.all(Array.from({ length: Math.min(SIZE_STATS, names.length) }, worker));
       if (stale()) return false;
-      await this.measureGitNow();
+      await this.measureGitNow(stale);
       // A capture's measurement begun meanwhile read the repository later: the sizes are whole once it has ended too.
       for (let latest = this.gitLatest; ; latest = this.gitLatest) {
         await latest;
@@ -423,14 +423,15 @@ export class VersionStore {
     await this.measureGitNow();
   }
 
-  private measureGitNow(): Promise<void> {
+  /** `stop`: the measurement is no longer wanted (the project closing): it looks no further, and keeps nothing. */
+  private measureGitNow(stop: () => boolean = () => false): Promise<void> {
     const measuring = (async () => {
       const end = perf.span('versions.measureGit');
       // Only the latest measurement counts: an earlier one that ends after it read the repository before it changed.
       const measure = ++this.gitMeasures;
-      const bytes = await repositoryBytes(this.project).catch(() => this.gitBytes);
+      const bytes = await repositoryBytes(this.project, stop).catch(() => this.gitBytes);
       end();
-      if (measure !== this.gitMeasures) return;
+      if (measure !== this.gitMeasures || stop()) return;
       if (bytes !== this.gitBytes) {
         this.gitBytes = bytes;
         this.sized++;
@@ -671,7 +672,9 @@ export class VersionStore {
       await atomicWrite(this.indexPath, toJson({ format: VERSIONS_FORMAT, versions: next } satisfies VersionsFile), STORE_FILE);
     } catch (e) {
       // The new list may be on disk even so (only flushing its folder failed): whatever is there is what counts, so a
-      // collection never takes what it names. The objects are as they were: their sizes stand.
+      // collection never takes what it names. The objects are as they were: their sizes stand, but each is checked
+      // against its hash again before it is reused, as after a reload.
+      this.verified.clear();
       await this.readIndex().catch(() => {
         this.problem = VERSIONS_UNREADABLE;
       });

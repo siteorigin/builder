@@ -10116,7 +10116,12 @@ export const versionsScenario: Scenario = {
     await ctx.mark('versions.window', { scenario, window: 'reopen', edge: 'start' });
     await openFromWelcome(ctx);
     await ctx.mark('versions.window', { scenario, window: 'reopen', edge: 'end' });
-    const reopened = await snapshotOf(win);
+    // What the versions take is measured once the editor has the project (#4398): its figures are compared once known.
+    let reopened = await snapshotOf(win);
+    for (let i = 0; i < 600 && reopened?.versions?.sizesPending; i++) {
+      await sleep(50);
+      reopened = await snapshotOf(win);
+    }
     expect(reopened && reopened.dir === projectDir && !reopened.readOnly, 'the project did not open again, writable');
     const info = reopened.versions;
     expect(info && !info.problem, `the saved versions could not be read after the reopen: ${info?.problem ?? 'none listed'}`);

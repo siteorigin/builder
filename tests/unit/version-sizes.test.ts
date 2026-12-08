@@ -4,10 +4,23 @@
  * the list never wait for it.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdtempSync, promises as fsp, readdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  promises as fsp,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { VersionStore, VERSIONS_UNREADABLE, type SavedVersion } from '../../src/main/project/versions';
+import { repositoryBytes } from '../../src/main/project/versions-git';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -118,17 +131,23 @@ describe('measuring what saved versions take (#4398)', () => {
   it('keeps nothing of a measurement told to stop, or begun before the list was loaded again', async () => {
     const dir = project();
     const saving = storeOf(dir);
-    await saveVersion(saving, 'First', ['one', 'two', 'three']);
+    await saveVersion(
+      saving,
+      'First',
+      Array.from({ length: 40 }, (_, i) => `page ${i}`)
+    );
     const store = storeOf(dir);
     await store.load();
 
     let stop = false;
     const held = holdObjectStats();
     const stopped = store.measureSizes(() => stop);
-    await tick();
+    for (let i = 0; i < 50 && held.state.inFlight < 16; i++) await tick();
     stop = true;
     held.release();
     expect(await stopped).toBe(false);
+    // Told to stop, it looks at no more objects than it had already asked about.
+    expect(held.state.held).toBe(16);
     expect(store.sizesKnown).toBe(false);
     expect(store.totalBytes()).toBe(0);
     vi.restoreAllMocks();
@@ -186,13 +205,15 @@ describe('measuring what saved versions take (#4398)', () => {
     await store.load();
     expect(await store.putText('the same page')).toBe(h);
     expect(statSync(path).mtimeMs).toBe(past.getTime());
-    // Checked, so its size is known already; the rest come with the measurement.
+    // Checked, so its size is known already, as is the one written: neither waits for the measurement.
     await saveVersion(store, 'Second', ['the same page', 'another page']);
+    expect(store.sizesKnown).toBe(false);
+    expect(store.totalBytes()).toBe('the same page'.length + 'another page'.length);
     expect(await store.measureSizes()).toBe(true);
     expect(store.totalBytes()).toBe('the same page'.length + 'another page'.length);
   });
 
-  it('measures nothing and collects nothing while the list cannot be read', async () => {
+  it('counts nothing and collects nothing while the list cannot be read', async () => {
     const dir = project();
     const saving = storeOf(dir);
     await saveVersion(saving, 'First', ['one']);
@@ -226,5 +247,23 @@ describe('measuring what saved versions take (#4398)', () => {
     expect(store.versions.map((v) => v.name)).toEqual(['First']);
     expect(store.sizesKnown).toBe(true);
     expect(store.totalBytes()).toBe(total);
+    // What was checked before is checked again, as after a reload: an object damaged in place, size and all, is
+    // written again rather than reused.
+    const [h] = Object.values(store.versions[0].docs);
+    writeFileSync(join(objectsDir(dir), h), 'xyz');
+    expect(await store.putText('one')).toBe(h);
+    expect(readFileSync(join(objectsDir(dir), h), 'utf8')).toBe('one');
+  });
+
+  it('looks no further into the versions repository once told to stop', async () => {
+    const dir = project();
+    const git = join(dir, '.siteorigin', 'versions.git');
+    for (const sub of ['objects/aa', 'objects/bb', 'refs/heads']) mkdirSync(join(git, sub), { recursive: true });
+    for (const f of ['HEAD', 'objects/aa/one', 'objects/bb/two', 'refs/heads/versions']) writeFileSync(join(git, f), 'x'.repeat(10));
+    expect(await repositoryBytes(dir)).toBe(40);
+    // Wanted as it starts, and not after: nothing in the repository is counted.
+    let asked = 0;
+    expect(await repositoryBytes(dir, () => asked++ > 0)).toBe(0);
+    expect(asked).toBeGreaterThan(1);
   });
 });
