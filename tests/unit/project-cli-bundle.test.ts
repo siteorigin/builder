@@ -1,10 +1,11 @@
 /**
  * The project CLI as it ships (#4576): `siteorigin.mjs`, built as the app's build builds it, run by plain Node from a
  * folder with nothing installed, with its real exit statuses; and `siteorigin mcp` (#4577) served from it to the
- * official MCP SDK client and to raw lines, ending cleanly when its client closes its input.
+ * official MCP SDK client and to raw lines, ending cleanly when its client closes its input. It sits where a packaged
+ * app unpacks it, beside the releases the app ships, and reads installed themes from the app's user data (#5059).
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -12,22 +13,34 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
+import { getTheme } from '@catalogue/index';
+import type { ProjectState } from '@shared/types';
 import { stateToDocs } from '../../src/main/project/documents';
 import { buildProjectCli, PROJECT_CLI_BANNER } from '../../scripts/sync-cli';
+import { projectOnRelease, TEST_KEY_ID, TEST_KEYS, writeSignedRelease } from './fixtures/installed-release';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
 let root: string;
 let script: string;
+let userData: string;
+/** What the script runs with: nothing of this process's environment but the PATH, and the app's user data. */
+let env: Record<string, string>;
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'so-cli-bundle-'));
-  script = join(root, 'siteorigin.mjs');
-  writeFileSync(script, await buildProjectCli());
+  // As a packaged app has it: unpacked from the app's archive, with the releases the app ships in its resources.
+  script = join(root, 'app.asar.unpacked', 'out', 'main', 'siteorigin.mjs');
+  mkdirSync(dirname(script), { recursive: true });
+  writeFileSync(script, await buildProjectCli({ testKeys: { [TEST_KEY_ID]: TEST_KEYS.publicKey } }));
+  cpSync(join(process.cwd(), 'resources', 'packs'), join(root, 'resources', 'packs'), { recursive: true });
+  userData = join(root, 'user-data');
+  mkdirSync(userData);
+  env = { PATH: process.env.PATH ?? '', SITEORIGIN_USER_DATA: userData };
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const run = (args: string[], input?: string) => {
-  const r = spawnSync(process.execPath, [script, ...args], { cwd: root, encoding: 'utf8', input, env: { PATH: process.env.PATH ?? '' } });
+  const r = spawnSync(process.execPath, [script, ...args], { cwd: root, encoding: 'utf8', input, env });
   let json: Record<string, unknown> | null = null;
   try {
     json = JSON.parse(r.stdout);
@@ -37,9 +50,9 @@ const run = (args: string[], input?: string) => {
   return { status: r.status, stdout: r.stdout, stderr: r.stderr, json };
 };
 
-function project(name: string) {
+function project(name: string, state: ProjectState = createStarterState('business', 'Harbour', false)) {
   const dir = join(root, name);
-  for (const [p, t] of stateToDocs(createStarterState('business', 'Harbour', false))) {
+  for (const [p, t] of stateToDocs(state)) {
     mkdirSync(dirname(join(dir, p)), { recursive: true });
     writeFileSync(join(dir, p), t);
   }
@@ -52,6 +65,28 @@ describe('siteorigin.mjs', () => {
     expect(text.startsWith('#!/usr/bin/env node\n')).toBe(true);
     expect(text.startsWith(PROJECT_CLI_BANNER)).toBe(true);
     expect(text).not.toMatch(/from\s*["']electron["']/);
+    // No theme of its own (#5059): the app's Foundation release is read from its resources, not carried.
+    expect(text).not.toContain(getTheme('foundation').digest!);
+    // The Svelte compiler it checks a release's code with is in it, with its licence.
+    expect(text).toMatch(/\nsvelte \d+\.\d+\.\d+\n/);
+  });
+
+  it("checks and changes a project on a signed theme installed in the app's user data, and names one that is not there", async () => {
+    const release = writeSignedRelease(join(userData, 'packs'));
+    const dir = project('installed', await projectOnRelease(release.dir));
+    const doctor = run(['doctor', '--project', dir, '--json']);
+    expect(doctor, doctor.stderr).toMatchObject({ status: 0, json: { ok: true, result: { themeId: 'studio', counts: { error: 0 } } } });
+    // A change with the release's own code, which the loader checked with the compiler the script carries.
+    const made = run(['pages', 'create', '--title', 'Services', '--project', dir, '--apply', '--json']);
+    expect(made).toMatchObject({ status: 0, json: { result: { status: 'applied' } } });
+    // A Foundation project, from the app's own resources, beside it.
+    expect(run(['doctor', '--project', project('beside'), '--json'])).toMatchObject({ status: 0 });
+    rmSync(release.dir, { recursive: true });
+    const absent = run(['doctor', '--project', dir]);
+    expect(absent.status).toBe(3);
+    expect(absent.stdout).toContain(
+      'This project uses the theme "studio" 1.0.0, so the siteorigin CLI cannot check or change it. It is not installed in SiteOrigin Builder.'
+    );
   });
 
   it('runs every kind of command with its exit status', () => {
@@ -102,7 +137,7 @@ describe('siteorigin.mjs', () => {
       command: process.execPath,
       args: [script, 'mcp', '--project', dir],
       cwd: root,
-      env: { PATH: process.env.PATH ?? '' },
+      env,
       stderr: 'pipe'
     });
     const client = new Client({ name: 'project-cli-bundle-test', version: '1.0.0' });
@@ -131,7 +166,7 @@ describe('siteorigin.mjs', () => {
     expect(run(['mcp', '--project', join(root, 'nowhere')]).status).toBe(3);
 
     // No --project: the folder it is started in is the project.
-    const child = spawn(process.execPath, [script, 'mcp'], { cwd: dir, env: { PATH: process.env.PATH ?? '' } });
+    const child = spawn(process.execPath, [script, 'mcp'], { cwd: dir, env });
     const exited = new Promise<number | null>((r) => child.on('exit', (code) => r(code)));
     const lines: string[] = [];
     const answered = new Map<number, () => void>();

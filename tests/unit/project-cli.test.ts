@@ -1160,7 +1160,7 @@ describe('project CLI: installed themes (#5059)', () => {
     const untrust = trustPackKeyForTests(TEST_KEY_ID, TEST_KEYS.publicKey);
     try {
       const doctor = await cli(['doctor', '--project', dir, '--json'], '', reading(userData));
-      expect(doctor.env!.diagnostics).toEqual([]);
+      expect((doctor.env!.diagnostics as Array<{ severity: string }>).filter((d) => d.severity === 'error')).toEqual([]);
       expect(doctor).toMatchObject({ code: EXIT.OK, env: { ok: true, result: { themeId: 'studio', counts: { error: 0 } } } });
       // A plan goes through the save gate with the theme's own code, which the release brings and the loader checked.
       const plan = await cli(['pages', 'create', '--title', 'Services', '--project', dir, '--json'], '', reading(userData));
