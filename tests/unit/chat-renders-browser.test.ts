@@ -33,7 +33,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { Chat } from ${src('renderer/src/panels/Chat')};`,
-  `import { applyAiEvent, getConfirm, pendingConfirms, useStore } from ${src('renderer/src/store')};`,
+  `import { applyAiEvent, getConfirm, pendingConfirms, stopAiRun, useStore } from ${src('renderer/src/store')};`,
   "const time = '2026-11-24T00:00:00.000Z';",
   'window.mount = (state) => {',
   'window.state = state;',
@@ -117,6 +117,8 @@ const ENTRY = [
   "  reached: () => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), model: { provider: 'local', id: 'test-model', label: 'Test model', localServer: 'http://127.0.0.1:9/v1' } } })),",
   "  stopping: () => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'status', status: 'stopping', mode: 'ask' })),",
   '  queued: () => useStore.getState().chatQueue.c_r ?? null,',
+  // Stop pressed outside the chat, as the canvas's Stop does (#4540).
+  "  stopElsewhere: () => flushSync(() => void stopAiRun('run_live')),",
   // Another request in this conversation (#4540): the one a queued message started, as main sends it, then its end.
   '  begun: (runId) => flushSync(() => {',
   "    const context = { pageId: window.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, mode: 'ask' };",
@@ -1380,6 +1382,34 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       await page.evaluate('so.confirm(true)');
       await page.waitForFunction("so.shown() === 'c_clear'");
       expect(await page.evaluate<number>('Object.keys(so.queueAll()).length')).toBe(0);
+    });
+
+    it('pauses the queue when Stop is pressed outside the chat, even if the request then ends cleanly (#4540)', async () => {
+      await queue();
+      await page.evaluate('so.stopElsewhere()');
+      expect(await page.evaluate("so.calls('ai.stop')")).toEqual([['run_live']]);
+      // Main finished the request before it heard Stop: no stopping status came, and the queue still waits.
+      await page.evaluate("so.ended('no-changes')");
+      await page.evaluate('so.result({})');
+      await expect.poll(() => card().locator('.queued-head').innerText()).toBe('Paused: You stopped the request before it.');
+      expect(await sends()).toEqual([]);
+    });
+
+    it('leaves the queue as it was when the author keeps their draft rather than edit a queued message (#4540)', async () => {
+      await queue('Now the footer');
+      await queue('And the header');
+      await box().fill('Something else');
+      await items().nth(0).getByRole('button', { name: 'Edit' }).click();
+      await page.waitForFunction("so.confirming() === 'Replace your draft?'");
+      await page.evaluate('so.confirm(false)');
+      await expect.poll(() => card().locator('.queued-head').innerText()).toContain('Queued');
+      expect(await items().count()).toBe(2);
+      expect(await box().inputValue()).toBe('Something else');
+      // And it goes when the request ends, as before.
+      await page.evaluate("so.ended('no-changes')");
+      await page.evaluate('so.result({})');
+      await expect.poll(sends).toHaveLength(1);
+      expect(((await sends())[0] as [string])[0]).toBe('Now the footer');
     });
 
     it('puts it back in the box with Edit, and drops it with Remove', async () => {

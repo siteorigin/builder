@@ -47,6 +47,7 @@ import {
   markDraft,
   NO_MEASURES,
   openRunThread,
+  stopAiRun,
   overlayView,
   questionShownInChat,
   saveLocal,
@@ -6048,7 +6049,7 @@ export function Canvas() {
                       // That request, and its thread as it is now (it may end before the thread opens): the chat goes
                       // back to it, where its outcome shows.
                       const thread = getState().runConversationId;
-                      if (activeRunId) void api.ai.stop(activeRunId);
+                      if (activeRunId) void stopAiRun(activeRunId);
                       void openRunThread(thread);
                     }}
                   >

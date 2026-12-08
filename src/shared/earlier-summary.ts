@@ -19,8 +19,11 @@ export interface SummaryTurn {
   asked?: string;
   /** The questions the assistant asked during the turn, with the author's answer; none when it was never answered. */
   answers?: Array<{ q: string; a?: string }>;
-  /** What the author sent into the turn while it ran (#4540) and the model heard, shortened. */
-  added?: string[];
+  /**
+   * What the author sent into the turn while it ran (#4540) and the model heard, shortened, each with how many of
+   * `answers` came before it, so it is said in its place among them.
+   */
+  added?: Array<{ a: string; at: number }>;
   /** What the turn said it did, shortened. */
   said?: string;
   /** The changes it listed. */
@@ -117,17 +120,23 @@ function answerOf(q: NonNullable<ChatMessage['questions']>[number]): string | un
 /** Take the assistant's part of an exchange into `turn`. */
 function takeReply(turn: SummaryTurn, m: ChatMessage) {
   const answers: NonNullable<SummaryTurn['answers']> = [];
+  /** How many answers are kept before each question the turn asked. */
+  const before: number[] = [];
   for (const q of turnQuestions(m)) {
+    before.push(answers.length);
     // A transcript is read back from disk: anything malformed is left out.
     if (typeof q?.text !== 'string' || !q.text.trim()) continue;
     const a = answerOf(q);
     answers.push({ q: brief(q.text, QUESTION_CHARS), ...(a !== undefined ? { a } : {}) });
   }
   if (answers.length) turn.answers = answers;
-  const added = turnSteers(m)
-    .filter((s) => s.heard)
-    .map((s) => brief(s.text, ANSWER_CHARS))
-    .filter(Boolean);
+  // Each where the model heard it: before the question it had not asked yet, or after them all.
+  const added = turnSteers(m).flatMap((s) => {
+    const a = s.heard ? brief(s.text, ANSWER_CHARS) : '';
+    if (!a) return [];
+    const asked = typeof s.asked === 'number' && Number.isInteger(s.asked) && s.asked >= 0 ? s.asked : before.length;
+    return [{ a, at: asked < before.length ? before[asked] : answers.length }];
+  });
   if (added.length) turn.added = added;
   const raw = m.result && typeof m.result === 'object' ? m.result : null;
   if (raw) {
@@ -165,7 +174,10 @@ function isTurn(t: unknown, covered: number): t is SummaryTurn {
     optional(x.runId, isText) &&
     optional(x.answers, (v) => Array.isArray(v) && v.every((a) => !!a && typeof a === 'object' && isText(a.q) && optional(a.a, isText))) &&
     optional(x.changes, (v) => Array.isArray(v) && v.every(isText)) &&
-    optional(x.added, (v) => Array.isArray(v) && v.every(isText)) &&
+    optional(
+      x.added,
+      (v) => Array.isArray(v) && v.every((a) => !!a && typeof a === 'object' && isText(a.a) && Number.isInteger(a.at) && a.at >= 0)
+    ) &&
     optional(x.changed, (v) => v === true) &&
     optional(x.unfinished, (v) => v === true) &&
     optional(x.undoneOnce, (v) => v === true) &&
@@ -404,9 +416,17 @@ export function summaryText(summary: EarlierSummary, history?: TurnHistory | nul
   summary.turns.forEach((t, i) => {
     const parts: string[] = [];
     if (t.asked) parts.push(`The author asked: "${t.asked}"`);
-    for (const a of t.answers ?? [])
+    const answers = t.answers ?? [];
+    /** What the author added before the answer at `i`, or after the last when `i` is past them. */
+    const added = (i: number) => {
+      for (const x of t.added ?? [])
+        if (i < answers.length ? x.at === i : x.at >= answers.length) parts.push(`While it worked, the author added: "${x.a}".`);
+    };
+    answers.forEach((a, i) => {
+      added(i);
       parts.push(a.a !== undefined ? `Asked "${a.q}"; the author answered "${a.a}".` : `Asked "${a.q}"; it was never answered.`);
-    for (const added of t.added ?? []) parts.push(`While it worked, the author added: "${added}".`);
+    });
+    added(answers.length);
     if (t.said) parts.push(`Reply: ${t.said}`);
     if (t.changes?.length) parts.push(`Changes: ${t.changes.join('; ')}.`);
     const standing = standingText(t, history);

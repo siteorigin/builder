@@ -70,7 +70,10 @@ import {
   openThread,
   navigationMark,
   openRunThread,
+  QUEUE_STOPPED,
   replaceThread,
+  stopAiRun,
+  stoppedRun,
   toastWithId,
   dismissToast
 } from '../store';
@@ -134,7 +137,6 @@ import {
   dispatched,
   enqueue,
   pauseQueue,
-  pauseQueuesAfter,
   queuedContext,
   queueFor,
   queuedStep,
@@ -2972,9 +2974,7 @@ export function Chat() {
         : null,
     [configured, next?.provider, next?.id, settings?.ai.local.baseURL, routed, paidFrontier]
   );
-  const STOPPED = 'You stopped the request before it.';
-  /** Requests the author pressed Stop for: a queue that waits for one is paused from the press, before main says so. */
-  const stoppedRuns = useRef(new Set<string>());
+  const STOPPED = QUEUE_STOPPED;
   const setQueue = (next: ChatQueue) => {
     if (next !== getState().chatQueue) setState({ chatQueue: next });
   };
@@ -3044,7 +3044,7 @@ export function Chat() {
    */
   const addToQueue = (conversationId: string, text: string, ctx: ChatContext, afterRunId: string, asked: number): string => {
     const s = getState();
-    const stopping = stoppedRuns.current.has(afterRunId) || (s.runStatus === 'stopping' && s.activeRunId === afterRunId);
+    const stopping = stoppedRun(afterRunId) || (s.runStatus === 'stopping' && s.activeRunId === afterRunId);
     const left = s.conversation?.id !== conversationId;
     const item: QueuedMessage = { id: newId('queued'), text, context: ctx, recipient: destination };
     const paused = stopping ? STOPPED : left ? 'You left this conversation before they were sent.' : undefined;
@@ -3062,7 +3062,8 @@ export function Chat() {
   };
   /** Queue what the composer holds, to go after this conversation's request and anything queued before it. */
   const queueDraft = () => {
-    if (!conversation || !runHere || !activeRunId || sending || !draft.trim()) return;
+    // A message on its way into the request is still in the box: nothing goes ahead of it, nor twice.
+    if (!conversation || !runHere || !activeRunId || sending || steering || !draft.trim()) return;
     const m = composerMessage('queue');
     if (!m) return;
     // Questions the request asked before this was written were already seen: only a later one pauses it.
@@ -3085,32 +3086,30 @@ export function Chat() {
     const conversationId = conversation.id;
     const opening = snap.workspaceKey;
     const asked = working ? turnQuestions(working).length : 0;
-    const why = steerRefusal(m.ctx, runMode ?? 'edit');
-    clearSent(conversationId, m.text, m.ctx);
+    const why = steerRefusal(m.ctx, runMode ?? 'edit', workingUser?.context);
     if (why) {
       addToQueue(conversationId, m.text, m.ctx, runId, asked);
+      clearSent(conversationId, m.text, m.ctx);
       return void toast(`Queued to go after this request. ${why}`, 'info');
     }
+    // The box keeps it until the request has taken it or said why not: a project closed meanwhile keeps it with its
+    // draft, and nothing is queued ahead of it.
     setSteering(true);
     const r = await api.ai.steer(runId, m.text.trim()).catch((e: unknown): SteerResult => ({
       ok: false,
       message: e instanceof Error && e.message ? e.message : 'Your message could not be sent.'
     }));
     setSteering(false);
-    if (r.ok) return void setAnnounce('Sent. The AI reads it at its next step.');
     if (getState().snapshot?.workspaceKey !== opening) return;
+    if (r.ok) {
+      clearSent(conversationId, m.text, m.ctx);
+      return void setAnnounce('Sent. The AI reads it at its next step.');
+    }
     addToQueue(conversationId, m.text, m.ctx, runId, asked);
+    clearSent(conversationId, m.text, m.ctx);
     toast(`${r.message} It was queued to go after the request.`, 'info');
   };
-  /**
-   * Stop a request. A queue that waits for it is paused from the press: the request may finish cleanly before main
-   * hears it, and the author has said they want to see how it ended first.
-   */
-  const stopRun = (runId: string) => {
-    stoppedRuns.current.add(runId);
-    setQueue(pauseQueuesAfter(getState().chatQueue, runId, STOPPED));
-    void api.ai.stop(runId);
-  };
+  const stopRun = (runId: string) => void stopAiRun(runId);
   /** Send a queued message into the request running here (#4540); refused, it stays queued, and says why. */
   const steerQueued = (q: ConversationQueue, item: QueuedMessage) => {
     const runId = activeRunId;
@@ -3162,9 +3161,7 @@ export function Chat() {
       keepFocus: auto,
       // Once main has started its request, the rest wait for that one; Stop pressed for it already pauses them.
       started: (run) =>
-        setQueue(
-          dispatched(getState().chatQueue, conversationId, it.id, run.runId, stoppedRuns.current.has(run.runId) ? STOPPED : undefined)
-        )
+        setQueue(dispatched(getState().chatQueue, conversationId, it.id, run.runId, stoppedRun(run.runId) ? STOPPED : undefined))
     }).then((sent) => {
       if (!sent) return failed();
       // Sent without a request to wait for: it leaves the queue all the same.
@@ -3178,18 +3175,19 @@ export function Chat() {
   };
   /**
    * Put a queued message back in the box with its own target, mode and attachments; it leaves the queue once it is
-   * there. The rest wait meanwhile, paused, so none goes ahead of it.
+   * there. Nothing in the queue goes while it is on its way, and the rest wait for the author after it, paused, so none
+   * goes ahead of it; kept in the queue, it is as it was.
    */
   const editQueued = async (q: ConversationQueue, item: QueuedMessage) => {
-    // Nothing sends or removes it while it goes back.
+    // Nothing sends or removes it, or anything after it, while it goes back.
     setQueue(updateQueued(getState().chatQueue, q.conversationId, item.id, { editing: true }));
-    if (q.items.length > 1) pause(q.conversationId, 'You took a queued message back to edit it.');
     const back = await putBackRequest(
       q.conversationId,
       { text: item.text, context: item.context },
       'Your queued message goes back into the message box, so you can change it and send it again.'
     ).catch(() => false);
     setQueue(updateQueued(getState().chatQueue, q.conversationId, item.id, back ? null : { editing: false }));
+    if (back) pause(q.conversationId, 'You took a queued message back to edit it.');
   };
   const removeQueued = (q: ConversationQueue, item: QueuedMessage) => {
     setQueue(updateQueued(getState().chatQueue, q.conversationId, item.id, null));
@@ -3244,7 +3242,7 @@ export function Chat() {
     if (runHere) {
       if (waiting) return 'Answer the question first';
       if (runStatus === 'stopping') return 'Available when the current request finishes';
-      const why = steerRefusal(item.context, runMode ?? 'edit');
+      const why = steerRefusal(item.context, runMode ?? 'edit', workingUser?.context);
       return why ? `Goes once this request finishes. ${why}` : undefined;
     }
     if (running || aiBusy) return 'Available when the current request finishes';
@@ -5313,7 +5311,7 @@ export function Chat() {
                 <Tooltip state={dropping ? 'Available once the dropped files are added' : 'Sends after this request, in order'}>
                   <button
                     className="send-btn queue-btn"
-                    disabled={!draft.trim() || (!command && (sending || waiting || dropping))}
+                    disabled={!draft.trim() || (!command && (sending || steering || waiting || dropping))}
                     onClick={(e) => {
                       if (e.detail > 1) return;
                       dictation.cancel();

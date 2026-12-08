@@ -22,6 +22,7 @@ import {
   type ChatTextFiles
 } from './chatDrafts';
 import { checksOf, continueContext } from './result';
+import { requestTarget } from './chatTarget';
 
 /** One queued follow-up. */
 export interface QueuedMessage {
@@ -176,24 +177,44 @@ export function queuedStep(
   const reason = heldReason(turn, q.asked);
   if (reason) return { kind: 'hold', reason };
   // Only the request's own result says it ended: its status arrives before it, and says nothing about its checks.
-  if (!turn?.result || !idle || q.items[0].editing) return { kind: 'wait' };
+  // Nor while a message goes back into the box: what comes after it waits for it.
+  if (!turn?.result || !idle || q.items.some((i) => i.editing)) return { kind: 'wait' };
   return { kind: 'send' };
 }
 
+/** A whole-site edit: what it may change is the site, wherever it was written from. */
+const siteEdit = (ctx: ChatContext) => ctx.scope === 'site' && ctx.mode !== 'ask';
+/** What a message is about, by name: its post, layout or component, else its page and the element chosen on it. */
+function aboutName(ctx: ChatContext): string | null {
+  const named = ctx.post ? ctx.post.title || 'Untitled' : ctx.template ? ctx.template.name : ctx.component ? ctx.component.name : null;
+  return named ?? (ctx.selection && ctx.selectionLabel ? `${ctx.pageTitle} → ${ctx.selectionLabel}` : ctx.pageTitle);
+}
+/**
+ * What a message is about or may change, as one key (`requestTarget`): never its attachments, the width it was written
+ * at, or labels. A whole-site edit's is the site, from wherever it was written.
+ */
+const targetKey = (ctx: ChatContext): string =>
+  siteEdit(ctx) ? JSON.stringify(['site', ctx.task ?? null, ctx.rebuild?.definitionId ?? null]) : requestTarget({ context: ctx });
+
 /**
  * Why a queued message or a draft cannot be sent into the request running now (#4540), or null when it can: only words
- * (and the items they name with `@`) reach a running request, and only as the kind of request it is.
+ * (and the items they name with `@`) reach a running request, only as the kind of request it is, and only about what it
+ * is about (`running`, the context it was sent with, when known): a message written for something else goes with that.
  */
-export function steerRefusal(
-  ctx: Pick<ChatContext, 'mode' | 'assetIds' | 'textFiles' | 'screenshots' | 'copiedComponent' | 'pins'>,
-  runMode: 'ask' | 'edit'
-): string | null {
+export function steerRefusal(ctx: ChatContext, runMode: 'ask' | 'edit', running?: ChatContext | null): string | null {
   if (ctx.assetIds?.length || ctx.textFiles?.length || ctx.screenshots?.length || ctx.copiedComponent || ctx.pins?.length)
     return 'It has attachments, which go with a request of their own.';
   if ((ctx.mode === 'ask' ? 'ask' : 'edit') !== runMode)
     return runMode === 'ask'
       ? 'It is an edit, and the request running is a question.'
       : 'It is a question, and the request running is an edit.';
+  if (running && targetKey(ctx) !== targetKey(running)) {
+    const mine = siteEdit(ctx) ? 'the whole site' : aboutName(ctx);
+    const theirs = siteEdit(running) ? 'the whole site' : aboutName(running);
+    return mine && theirs && mine !== theirs
+      ? `It is about ${mine}, and the request running is about ${theirs}.`
+      : 'It is about something other than what the request running is about.';
+  }
   return null;
 }
 
@@ -205,7 +226,7 @@ export function queuedTarget(ctx: ChatContext): string {
   const ask = ctx.mode === 'ask';
   const named = ctx.post ? ctx.post.title || 'Untitled' : ctx.template ? ctx.template.name : ctx.component ? ctx.component.name : null;
   // Whole site chosen with a post, layout or component design open (#1961) still names what it is from.
-  const about = named ?? (ctx.selection && ctx.selectionLabel ? `${ctx.pageTitle} → ${ctx.selectionLabel}` : ctx.pageTitle);
+  const about = aboutName(ctx);
   const head =
     ctx.scope === 'site' && !ask
       ? named
@@ -300,10 +321,10 @@ export function keptWithQueue(
   for (const q of kept) {
     const id = q.conversationId;
     const typed = draftFor(d, id);
-    const words = q.items.map((m) => m.text.trim()).filter(Boolean);
-    d = withDraft(d, id, [...words, ...(typed.trim() ? [typed] : [])].join('\n\n'));
+    const words: string[] = [];
     // Nothing the draft holds is ever dropped to make room: each queued message's attachments come back, oldest first,
-    // only while they fit beside the draft's own and those already back.
+    // only while they fit beside the draft's own and those already back. What does not fit is named under its words,
+    // for the author to attach again: one draft carries no more than one message.
     let ids: string[] = [];
     let own: ReturnType<typeof textFilesFor> = [];
     let ownShots: ReturnType<typeof screenshotsFor> = [];
@@ -315,16 +336,34 @@ export function keptWithQueue(
       const nextFiles = [...own, ...(m.context.textFiles ?? []).filter((x) => !own.some((o) => o.id === x.id))];
       const allIds = [...nextIds, ...draftIds.filter((x) => !nextIds.includes(x))];
       const allFiles = [...nextFiles, ...draftFiles.filter((x) => !nextFiles.some((o) => o.id === x.id))];
+      const left: string[] = [];
       if (allIds.length <= MAX_CHAT_IMAGES && allFiles.length <= MAX_TEXT_FILES && filesBytes(allFiles) <= MAX_TEXT_MESSAGE_BYTES) {
         ids = nextIds;
         own = nextFiles;
+      } else {
+        const images = (m.context.assetIds ?? []).filter((x) => !ids.includes(x) && !draftIds.includes(x)).length;
+        if (images) left.push(images === 1 ? '1 image' : `${images} images`);
+        for (const file of m.context.textFiles ?? [])
+          if (!own.some((o) => o.id === file.id) && !draftFiles.some((o) => o.id === file.id)) left.push(`“${file.name}”`);
       }
       // Screenshots come back whenever they fit themselves (#4538): their pictures are kept only while a message or a
       // draft names them, so they never wait on the images' or files' room.
       const nextShots = [...ownShots, ...(m.context.screenshots ?? []).filter((x) => !ownShots.some((o) => o.id === x.id))];
       if ([...nextShots, ...draftShots.filter((x) => !nextShots.some((o) => o.id === x.id))].length <= MAX_CHAT_SCREENSHOTS)
         ownShots = nextShots;
+      else {
+        const missed = (m.context.screenshots ?? []).filter(
+          (x) => !ownShots.some((o) => o.id === x.id) && !draftShots.some((o) => o.id === x.id)
+        ).length;
+        if (missed) left.push(missed === 1 ? '1 screenshot' : `${missed} screenshots`);
+      }
+      const said = [
+        m.text.trim(),
+        left.length ? `(Attach again: ${left.join(', ')}. The queued messages came back as one, which can’t carry them all.)` : ''
+      ].filter(Boolean);
+      if (said.length) words.push(said.join('\n'));
     }
+    d = withDraft(d, id, [...words, ...(typed.trim() ? [typed] : [])].join('\n\n'));
     if (ids.length || own.length) {
       i = withImages(i, id, [...ids, ...draftIds.filter((x) => !ids.includes(x))]);
       f = withTextFiles(f, id, [...own, ...draftFiles.filter((x) => !own.some((o) => o.id === x.id))]);

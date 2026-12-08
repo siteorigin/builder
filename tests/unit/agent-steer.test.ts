@@ -9,10 +9,13 @@ import { join } from 'node:path';
 import type { AiEvent, ChatContext, ChatMessage } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import { Orchestrator } from '@agent/orchestrator';
+import { LIMITS } from '@agent/orchestrator-shared';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { summarizeEarlier, summaryText } from '@shared/earlier-summary';
+import { createWebPageHost } from '../../src/main/web-page/host';
+import { inProcessParser } from './web-page-parser';
 
 type Turn = (req: CanonicalModelRequest) => ModelEvent[] | Promise<ModelEvent[]>;
 
@@ -66,7 +69,7 @@ const hero = (s: ProjectState) => {
 };
 const heading = (s: ProjectState) => hero(s).props.heading;
 
-async function setup(turns: Turn[]) {
+async function setup(turns: Turn[], deps: Partial<ConstructorParameters<typeof Orchestrator>[0]> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'so-steer-'));
   dirs.push(dir);
   const session = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
@@ -79,7 +82,8 @@ async function setup(turns: Turn[]) {
     emit: (e) => events.push(e),
     compileAll: async () => [],
     inspectLayout: async () => ({ issues: [] }),
-    onBusyChange: (b) => (busy = b)
+    onBusyChange: (b) => (busy = b),
+    ...deps
   });
   const ctx: ChatContext = {
     pageId: session.state.site.homePageId,
@@ -159,23 +163,87 @@ describe('steering a running request (#4540)', () => {
     expect(env.orch.steer(turn.runId!, 'One more thing')).toEqual({ ok: false, message: expect.stringContaining('finishing') });
   });
 
-  it('hears a message sent while a tool runs at the next step, and names the items it mentions', async () => {
+  it('hears a message sent while a tool runs at the next step, once, and names the items it mentions', async () => {
+    let orch: Orchestrator | null = null;
+    let sent: ReturnType<Orchestrator['steer']> | null = null;
+    const env = await setup([() => [call('l1', 'inspect_layout', { pageId: '/', viewport: 'phone' })], () => finish('Measured it.')], {
+      // Sent while the step's call is being carried out: the measurement waits for it.
+      inspectLayout: async () => {
+        sent = orch!.steer(orch!.runId!, `Look at @[Home](page:${env.session.state.site.homePageId}) too`);
+        return { issues: [], previewRevision: env.session.revision };
+      }
+    });
+    orch = env.orch;
+    const { turn } = await env.run('Does the home page fit a phone?', { mode: 'ask', scope: undefined });
+    expect(sent).toEqual({ ok: true });
+    expect(userTexts(env.adapter.requests[0]).join('\n')).not.toContain('Look at');
+    const said = userTexts(env.adapter.requests[1]).filter((t) => t.includes('Look at'));
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain(`Look at @[Home](page:${env.session.state.site.homePageId}) too`);
+    expect(said[0]).toMatch(/exact item, as the project has it now: \[\{"kind":"page"/);
+    expect(turn.steers?.map((s) => [s.heard, s.asked])).toEqual([[true, 0]]);
+    expect(turn.result?.status).toBe('no-changes');
+  });
+
+  it('leaves a message unheard when no request with it reaches the model, as at the step limit', async () => {
     let orch: Orchestrator | null = null;
     const env = await setup([
+      () => [env.editHeading('Fresh bread daily')],
       () => {
-        const home = env.session.state.site.homePageId;
-        // Sent while the step's call is being carried out.
-        queueMicrotask(() => orch!.steer(orch!.runId!, `Look at @[Home](page:${home}) too`));
-        return [call('r1', 'read_page', { pageId: home })];
-      },
-      () => finish('Read it.')
+        orch!.steer(orch!.runId!, 'Also mention the café');
+        return finish('Updated the heading.');
+      }
     ]);
     orch = env.orch;
-    const { turn } = await env.run('What is on the home page?', { mode: 'ask', scope: undefined });
-    const said = userTexts(env.adapter.requests[1]).at(-1)!;
-    expect(said).toContain(`Look at @[Home](page:${env.session.state.site.homePageId}) too`);
-    expect(said).toMatch(/exact item, as the project has it now: \[\{"kind":"page"/);
-    expect(turn.result?.status).toBe('no-changes');
+    const turns = LIMITS.modelTurns;
+    LIMITS.modelTurns = 2;
+    try {
+      const { turn } = await env.run('Change the hero heading');
+      // The step that would have heard it is past the limit: it was never sent, so it is not said to be heard.
+      expect(env.adapter.requests).toHaveLength(2);
+      for (const req of env.adapter.requests) expect(userTexts(req).join('\n')).not.toContain('Also mention the café');
+      expect(turn.steers?.map((s) => [s.text, s.heard])).toEqual([['Also mention the café', undefined]]);
+      expect(turn.result?.error).toBe('turn limit');
+      expect(heading(env.session.state)).toBe('Fresh bread daily');
+    } finally {
+      LIMITS.modelTurns = turns;
+    }
+  });
+
+  it('keeps the answer the model gives after a message, not the one it was asked to link before it (#1949)', async () => {
+    let orch: Orchestrator | null = null;
+    const env = await setup([
+      () => finish('Open Site styles → Site details → Images → Favicon.'),
+      () => {
+        // Sent while the model is asked to find the labels it named.
+        orch!.steer(orch!.runId!, 'Never mind where it is, just say what a favicon is');
+        return finish('Open Site styles → Site details → Images → Favicon.');
+      },
+      () => finish('A favicon is the small picture a browser shows beside the page title.')
+    ]);
+    orch = env.orch;
+    const { turn } = await env.run('How do I change the favicon?', { mode: 'ask', scope: undefined });
+    expect(env.adapter.requests).toHaveLength(3);
+    expect(turn.text).toBe('A favicon is the small picture a browser shows beside the page title.');
+  });
+
+  it('lets the model read a web page the author names in a message sent into the run (#3270)', async () => {
+    let orch: Orchestrator | null = null;
+    const env = await setup(
+      [
+        () => {
+          orch!.steer(orch!.runId!, 'Compare it with https://example.com/about');
+          return [call('l1', 'inspect_layout', { pageId: '/', viewport: 'phone' })];
+        },
+        () => finish('Compared.')
+      ],
+      { webPages: (signal) => createWebPageHost(signal, { parser: inProcessParser }) }
+    );
+    orch = env.orch;
+    await env.run('Does the home page fit a phone?', { mode: 'ask', scope: undefined });
+    const tools = (i: number) => env.adapter.requests[i].tools.map((t) => t.name);
+    expect(tools(0)).not.toContain('fetch_web_page');
+    expect(tools(1)).toContain('fetch_web_page');
   });
 
   it('is refused while a question waits, and once the run is stopped, leaving a message never heard as it was', async () => {

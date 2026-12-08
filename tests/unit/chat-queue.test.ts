@@ -181,15 +181,16 @@ describe('queued follow-up messages (#1998, #4540)', () => {
     ).toMatchObject({ kind: 'hold' });
   });
 
-  it('never sends or pauses again a paused queue, one with a message on its way, or one whose first goes back into the box', () => {
+  it('never sends or pauses again a paused queue, one with a message on its way, or one with a message going back into the box', () => {
     for (const q of [
       line({ paused: 'The request before it was stopped.' }),
       line({ sending: 'q1' }),
       line({ items: [queued({ editing: true })] }),
+      line({ items: [queued(), queued({ id: 'q2', editing: true })] }),
       line({ items: [] })
     ]) {
       expect(queuedStep(q, { result: result() }, true)).toEqual({ kind: 'wait' });
-      if (!q.items[0]?.editing) expect(queuedStep(q, { result: result({ status: 'failed' }) }, true)).toEqual({ kind: 'wait' });
+      if (!q.items.some((i) => i.editing)) expect(queuedStep(q, { result: result({ status: 'failed' }) }, true)).toEqual({ kind: 'wait' });
     }
   });
 
@@ -203,6 +204,31 @@ describe('queued follow-up messages (#1998, #4540)', () => {
     expect(steerRefusal({ ...page, assetIds: ['a1'] }, 'edit')).toBe(attached);
     expect(steerRefusal({ ...page, textFiles: [{ id: 't1', name: 'a.txt', text: 'x' }] }, 'edit')).toBe(attached);
     expect(steerRefusal({ ...page, assetIds: [] }, 'edit')).toBeNull();
+  });
+
+  it('sends into the request only a message about what it is about, whatever width or label it was written with (#4540)', () => {
+    const page = queued().context;
+    const heading = { owner: { kind: 'page' as const, id: 'home' }, instancePath: [], nodeId: 'n_heading' };
+    const running = { ...page, selection: heading, selectionLabel: 'Heading' };
+    expect(steerRefusal({ ...running, viewport: 390, selectionLabel: 'Title' }, 'edit', running)).toBeNull();
+    // Unknown, it is not compared.
+    expect(steerRefusal(page, 'edit', null)).toBeNull();
+    // Another page's heading, or the page without it: it goes with what it was written for.
+    const about = { ...running, pageId: 'about', pageTitle: 'About' };
+    expect(steerRefusal(about, 'edit', running)).toBe('It is about About → Heading, and the request running is about Home → Heading.');
+    expect(steerRefusal(page, 'edit', running)).toBe('It is about Home, and the request running is about Home → Heading.');
+    // Two elements with the same label are still two.
+    expect(steerRefusal({ ...running, selection: { ...heading, nodeId: 'n_other' } }, 'edit', running)).toBe(
+      'It is about something other than what the request running is about.'
+    );
+    const post = { ...page, post: { collectionId: 'blog', entryId: 'p1', title: 'Launch' } };
+    expect(steerRefusal({ ...post, post: { ...post.post, entryId: 'p2', title: 'Recap' } }, 'edit', post)).toBe(
+      'It is about Recap, and the request running is about Launch.'
+    );
+    // A whole-site edit may change anything, wherever either was written from.
+    const site = { ...page, scope: 'site' as const };
+    expect(steerRefusal({ ...about, scope: 'site' }, 'edit', site)).toBeNull();
+    expect(steerRefusal(running, 'edit', site)).toBe('It is about Home → Heading, and the request running is about the whole site.');
   });
 
   it('goes by itself only to the provider, model and local server it was queued for', () => {
@@ -285,7 +311,12 @@ describe('queued follow-up messages (#1998, #4540)', () => {
     // One message cannot carry both drafts' images: the draft keeps its own, and the queued words still come back.
     const full = { c1: line({ items: [queued({ context: { ...queued().context, assetIds: ['a', 'b', 'c'] } })] }) };
     const over = keptWithQueue({ c1: 'Next' }, { c1: ['d', 'e'] }, { c1: [file] }, full, 'w1');
-    expect(over).toEqual({ drafts: { c1: 'Now the footer\n\nNext' }, images: { c1: ['d', 'e'] }, files: { c1: [file] }, shots: {} });
+    expect(over).toEqual({
+      drafts: { c1: 'Now the footer\n(Attach again: 3 images. The queued messages came back as one, which can’t carry them all.)\n\nNext' },
+      images: { c1: ['d', 'e'] },
+      files: { c1: [file] },
+      shots: {}
+    });
     // With nothing typed since, the box comes back with the queued message alone.
     expect(keptWithQueue({}, {}, {}, queue, 'w1').drafts).toEqual({ c1: 'Now the footer' });
   });
@@ -301,9 +332,25 @@ describe('queued follow-up messages (#1998, #4540)', () => {
       })
     };
     const kept = keptWithQueue({ c1: 'Mine' }, { c1: ['e'] }, {}, several, 'w1');
-    expect(kept.drafts).toEqual({ c1: 'First\n\nThird\n\nMine' });
-    // Up to four images in one message: the draft's own and the first two messages' fit; the third's new one does not.
+    // Up to four images in one message: the draft's own and the first two messages' fit; the third's new one does not,
+    // and is named for the author to attach again (one it shares with the first is back already).
+    const again = '(Attach again: 1 image. The queued messages came back as one, which can’t carry them all.)';
+    expect(kept.drafts).toEqual({ c1: `First\n\nThird\n${again}\n\nMine` });
     expect(kept.images).toEqual({ c1: ['a', 'b', 'c', 'e'] });
+    // A message with nothing but attachments that don't fit still says so.
+    const file = (n: number) => ({ id: `tf_${n}`, name: `notes-${n}.txt`, text: 'Words' });
+    const files = {
+      c1: line({
+        items: [
+          queued({ text: 'Four', context: { ...queued().context, textFiles: [1, 2, 3, 4].map(file) } }),
+          queued({ id: 'q2', text: '', context: { ...queued().context, textFiles: [file(5)] } })
+        ]
+      })
+    };
+    expect(keptWithQueue({}, {}, {}, files, 'w1')).toMatchObject({
+      drafts: { c1: 'Four\n\n(Attach again: “notes-5.txt”. The queued messages came back as one, which can’t carry them all.)' },
+      files: { c1: [1, 2, 3, 4].map(file) }
+    });
   });
 
   it('says what a queued message goes with, Whole site from a post or layout included (#1961)', () => {

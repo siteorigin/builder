@@ -2689,24 +2689,46 @@ export class Orchestrator extends ConversationStore {
       kind: 'user',
       text: steerText(s.text, mentionedNow(readState(), messageMentions(s.text)))
     });
-    // What an earlier attempt was sent of them goes with the request again: its work went, but they stand (#3866).
-    for (const s of turnSteers(msg)) if (s.heard) items.push(steerItem(s));
     /**
-     * Send the model what the author has sent into the run since its last step, in the order they sent it (#4540): true
-     * when there was any. Each is marked heard once it is in the request, with how many questions the turn had asked by
-     * then, so a later request replays it in its place.
+     * An address the author's message names is one they named (#3270), as one typed in an answer is: never one inside a
+     * mention, which is the project's own.
+     */
+    const nameSteer = (s: ChatSteer) => webPages?.name(maskMentions(s.text));
+    // What an earlier attempt's model heard of them goes with the request again: its work went, but they stand (#3866).
+    for (const s of turnSteers(msg))
+      if (s.heard) {
+        items.push(steerItem(s));
+        nameSteer(s);
+      }
+    /** The messages in the request the model is answering, not yet heard: heard once it has answered it. */
+    const staged: ChatSteer[] = [];
+    /**
+     * Put what the author has sent into the run since its last step into the next request, in the order they sent it
+     * (#4540): true when there was any. Each keeps how many questions the turn had asked by then, so a later request
+     * replays it in its place.
      */
     const hearSteers = (): boolean => {
-      const waiting = turnSteers(msg).filter((s) => !s.heard);
+      const waiting = turnSteers(msg).filter((s) => !s.heard && !staged.includes(s));
       if (!waiting.length) return false;
       const asked = turnQuestions(msg).length;
       for (const s of waiting) {
         items.push(steerItem(s));
-        s.heard = true;
+        nameSteer(s);
         s.asked = asked;
+        staged.push(s);
       }
-      this.emitMessage(msg, runId);
       return true;
+    };
+    /**
+     * The model has answered a request with them in it: they are heard. A request that never reached it (a limit met, a
+     * refusal for its length, Stop) leaves them unheard, which the turn says.
+     */
+    const heardSteers = () => {
+      if (!staged.length) return;
+      for (const s of staged.splice(0)) s.heard = true;
+      // An answer kept from before them no longer fits what the author asked for, as after an answered question.
+      unlinked = '';
+      this.emitMessage(msg, runId);
     };
 
     let mutated = false;
@@ -5192,6 +5214,7 @@ export class Orchestrator extends ConversationStore {
           continue;
         }
         truncations = 0;
+        heardSteers();
         items.push({ kind: 'assistant', text: done.text, toolCalls: done.toolCalls, providerData: done.providerData });
         if (done.stopReason === 'refusal') {
           await revertAndFinish('failed', 'The model declined this request.', 'refusal');
