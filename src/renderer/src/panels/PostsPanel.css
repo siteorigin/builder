@@ -258,6 +258,20 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
+  /* Content's Close (#4932), at the bar's end whether or not actions come before it. */
+  .post-leave {
+    flex: none;
+    margin-inline-start: auto;
+  }
+  .post-bar-actions + .post-leave {
+    margin-inline-start: 0;
+  }
+  /* A narrow writer gives the crumbs and actions the room: Close's words go, and its name stays. */
+  @container writer (max-width: 640px) {
+    .post-leave-words {
+      display: none;
+    }
+  }
   .post-save-state {
     display: inline-flex;
     align-items: center;
