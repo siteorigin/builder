@@ -3530,7 +3530,13 @@ export class ProjectLifecycle {
         (state !== 'starting' && state !== 'ready'))
     ) {
       await this.dropEarly(session);
-      // Read the lock again before running anything in the folder (a takeover found here has queued its own start).
+      // The configuration still the one trusted (one changed since it was looked at above is why the server may be
+      // replaced), then the lock read again before running anything in the folder (a takeover found here has queued
+      // its own start).
+      if (!(await isTrusted(session.dir, await configHash(session.dir)))) {
+        if (this.context.session === session) this.status({ state: 'error', message: TRUST_CHANGED });
+        return;
+      }
       if (this.context.session !== session || !(await session.stillOwner()) || this.context.session !== session) return;
       early = null;
     }

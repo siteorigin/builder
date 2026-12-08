@@ -952,6 +952,24 @@ describe('the preview started while a project opens (#4396)', () => {
     expect(serving(c)).toBe(`http://127.0.0.1:${workers.length}`);
   });
 
+  it('is replaced by nothing when its configuration changes while its takeover is checked, and the start says it changed', async () => {
+    const c = controller();
+    const dir = await makeProject('early-config-late');
+    mkdirSync(join(dir, '.svelte-kit'));
+    // The look at the tools the takeover makes once the publication is done: after the server was forked, and after
+    // the takeover looked at the configuration's trust.
+    env.onToolsLooked = (at) => {
+      if (at !== dir || forkedIn(dir).length !== 1) return;
+      env.onToolsLooked = null;
+      writeFileSync(join(dir, 'vite.config.js'), 'export default { plugins: [] };');
+    };
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'error' && forkedIn(dir)[0]?.exited, 'the preview to stop');
+    expect(c.snapshot()?.runtime).toMatchObject({ state: 'error', message: TRUST_CHANGED });
+    await sleep(100);
+    expect(forkedIn(dir)).toHaveLength(1);
+  });
+
   it('forks nothing when the configuration changes after its checks, and the start says it changed', async () => {
     const c = controller();
     const dir = await makeProject('early-config');
