@@ -250,7 +250,14 @@ export interface ConflictsHost {
 export async function putBlob(session: ConflictsHost, content: string): Promise<string> {
   const h = sha(content);
   const p = session.local('history', 'blobs', `${h}.json`);
-  if (!existsSync(p)) await atomicWrite(p, content);
+  // Looked for without blocking: a save made during an AI request stores its versions through here.
+  if (
+    !(await fs.access(p).then(
+      () => true,
+      () => false
+    ))
+  )
+    await atomicWrite(p, content);
   return h;
 }
 

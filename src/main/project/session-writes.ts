@@ -329,7 +329,7 @@ export async function persist(session: WritesHost, next: ProjectState, opts: Per
  * the main thread. One that cannot be looked at is stored again: writing a version is always safe, as it is named by
  * its content.
  */
-export async function unstoredBlobs(session: Pick<WritesHost, 'local'>, named: Map<string, string>): Promise<Map<string, string>> {
+async function unstoredBlobs(session: WritesHost, named: Map<string, string>): Promise<Map<string, string>> {
   const versions = [...named];
   perf.count('files.stats', versions.length);
   const stored = await inBatches(versions, ([h]) =>

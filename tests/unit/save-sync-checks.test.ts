@@ -4,7 +4,7 @@
  * still stores each version a change names exactly once, keeps the ones already stored, and drops a variant only
  * while it is there.
  */
-import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, promises as fsp, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -45,7 +45,6 @@ async function make() {
 const blobDir = (dir: string) => join(dir, '.siteorigin', 'history', 'blobs');
 const blobFile = (dir: string, h: string) => join(blobDir(dir), `${h}.json`);
 const pagePath = (id: string) => `siteorigin/pages/${id}.json`;
-/** The synchronous looks at history versions and preview variants since the test started. */
 /** Make the session's next call of `method` fail as a full disk does, once. */
 function failOnce(s: Session, method: string) {
   const session = s as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
@@ -55,6 +54,7 @@ function failOnce(s: Session, method: string) {
     throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
   };
 }
+/** The synchronous looks at history versions and preview variants since the test started. */
 const syncProbes = () =>
   probes.paths.filter((p) => p.includes(`history${sep}blobs`) || p.includes(['.siteorigin', 'cache', 'dev'].join(sep)));
 
@@ -125,6 +125,51 @@ describe('a save looks for history versions without blocking (#4295)', () => {
     expect(reopened.historyInfo().undoLabel).toBe('Batch');
     expect((await reopened.undo()).ok).toBe(true);
     expect([home, about].map((id) => reopened.state.pages[id].title)).toEqual(titles);
+  });
+
+  it('keeps a stored version a save finds, looking for it once, while a sweep waits its turn behind the save', async () => {
+    const { dir, s } = await make();
+    const home = s.state.site.pageOrder[0];
+    const page = () => readFileSync(join(dir, pagePath(home)), 'utf8');
+    const rename = async (to: string, label: string) =>
+      expect((await s.apply({ operations: [{ type: 'page.update', pageId: home, title: to }] }, { label })).ok).toBe(true);
+    await rename('First', 'First');
+    const first = page();
+    expect((await s.undo()).ok).toBe(true);
+    // A new step drops the undone one: the first version is stored still, but nothing names it.
+    await rename('Second', 'Second');
+    const second = page();
+    expect(readFileSync(blobFile(dir, sha(first)), 'utf8')).toBe(first);
+    // A version nothing will name, which the sweep removes.
+    const orphan = blobFile(dir, 'f'.repeat(64));
+    writeFileSync(orphan, '{}');
+    // A sweep asked for as the next save looks for the first version, which that save names again, runs after it.
+    const access = fsp.access.bind(fsp);
+    const looked: string[] = [];
+    let sweep: Promise<void> | null = null;
+    const spy = vi.spyOn(fsp, 'access').mockImplementation((path, mode) => {
+      const p = String(path);
+      if (p.startsWith(blobDir(dir))) looked.push(p);
+      if (p === blobFile(dir, sha(first)) && !sweep) sweep = (s as unknown as { collectGarbage(): Promise<void> }).collectGarbage();
+      return access(path, mode);
+    });
+    try {
+      await rename('First', 'First again');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(page()).toBe(first);
+    expect(sweep).not.toBeNull();
+    await sweep;
+    // Each version the save names was looked for once, and the one it found is kept: Undo and Redo still reach it.
+    expect(looked.sort()).toEqual([blobFile(dir, sha(first)), blobFile(dir, sha(second))].sort());
+    expect(() => statSync(orphan)).toThrow(/ENOENT/);
+    expect(readFileSync(blobFile(dir, sha(first)), 'utf8')).toBe(first);
+    expect((await s.undo()).ok).toBe(true);
+    expect(page()).toBe(second);
+    expect((await s.redo()).ok).toBe(true);
+    expect(page()).toBe(first);
+    expect(syncProbes()).toEqual([]);
   });
 });
 
