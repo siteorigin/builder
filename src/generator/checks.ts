@@ -117,6 +117,8 @@ const BUTTONS = new Set(['primary', 'secondary', 'text', 'light']);
 
 export interface Scope {
   props: Record<string, unknown>;
+  /** Inside a loop walked without rows (Visit.loopsOnce): what a row would decide is unknown, so nothing is left out. */
+  unrowed?: boolean;
   /** The UI state of the definition being walked, at the values every placement starts with. */
   ui?: Record<string, unknown>;
   /** Every value the UI state can take, not only the one it starts at: a condition on it lets content render. */
@@ -228,6 +230,11 @@ export interface Visit {
    * row, with the conditions and values each row decides. Without it those lists are not walked at all.
    */
   loops?: ReadonlyMap<string, Pick<LoopRows, 'rows' | 'schema'>>;
+  /**
+   * Walk what a page's loop repeats once when given no rows for it, no condition inside leaving anything out: for a
+   * check of what is placed there (#4555).
+   */
+  loopsOnce?: boolean;
   /**
    * Walk what a visitor can reach by changing a component's UI state too (a tab not chosen at first, a closed
    * disclosure), not only what shows at first.
@@ -539,6 +546,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
     // A page's own nodes always render, but for what a row of one of its lists decides (Visit.loops).
     const shows =
       (!frame.def && !frame.scope.item) ||
+      !!frame.scope.unrowed ||
       ((!n.when || lets(n.when, false, frame.scope, state)) && (!n.unless || lets(n.unless, true, frame.scope, state)));
     if (!shows && !kept) {
       // An image its own condition leaves out while no image is chosen (a team member with no portrait yet).
@@ -547,7 +555,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
     }
     // A kept panel its state hides is walked as hidden content, and so is everything inside it.
     if (!shows && !frame.scope.keptHidden) frame = { ...frame, scope: { ...frame.scope, keptHidden: true } };
-    if (frame.def && n.kind === 'element' && n.collapseEmpty && !childRenders(state, frame, n, new Set())) return;
+    if (frame.def && !frame.scope.unrowed && n.kind === 'element' && n.collapseEmpty && !childRenders(state, frame, n, new Set())) return;
     if (visit.prune?.(n, frame.scope, frame.reportId ?? n.id, frame.def)) return;
     const inner = new Set(path).add(key);
     const reportId = frame.reportId ?? n.id;
@@ -575,6 +583,8 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
           // frame of its own, also inside a code component's slot: what a row decides, its slots show for that row.
           const rows = visit.loops?.get(n.id);
           const repeats = (frame.scope.repeats ?? 0) + 1;
+          if (!rows && visit.loopsOnce)
+            for (const c of n.children) walk({ ...frame, origin: undefined, scope: { ...frame.scope, repeats, unrowed: true } }, c, inner);
           for (const item of rows?.rows ?? [])
             for (const c of n.children)
               walk(
@@ -704,6 +714,7 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
               ...(ui ? { ui } : {}),
               ...(visit.everyState ? { everyState: true, ...(gatesOf(def).size ? { gates: gatesOf(def) } : {}) } : {}),
               ...(chosen !== n.variants ? { chosen } : {}),
+              ...(frame.scope.unrowed ? { unrowed: true } : {}),
               ...where,
               ...(feedProps.size ? { feedProps } : {}),
               ...(fedLists.size ? { fedLists } : {})
@@ -2147,6 +2158,32 @@ export function accessibilityProblems(
     }
   });
   return { controls, videos };
+}
+
+/**
+ * The code components a tree shows, each at the element of the tree that shows it (#4555). One placed in a collection
+ * loop counts wherever the loop is, whatever its rows hold today: a health check does not work out every page's rows.
+ */
+export function codePlacements(
+  state: ProjectState,
+  tree: NodeTree
+): Array<{ def: ComponentDefinition; nodeId: string; name: string; hidden: boolean }> {
+  const out: Array<{ def: ComponentDefinition; nodeId: string; name: string; hidden: boolean }> = [];
+  const path: Array<{ n: GraphNode; scope: Scope; def: ComponentDefinition | undefined }> = [];
+  walkRendered(state, tree, {
+    loopsOnce: true,
+    everyState: true,
+    node: (n, scope, _reportId, _inDef, def) => {
+      path.push({ n, scope, def });
+    },
+    done: () => {
+      path.pop();
+    },
+    code: (def, _props, reportId, _placement, n) => {
+      out.push({ def, nodeId: reportId, name: displayName(state, n), hidden: hiddenOnPath(path) });
+    }
+  });
+  return out;
 }
 
 /** The unlinked buttons one node of a page or shell tree renders: the node itself, or those inside a placement. */

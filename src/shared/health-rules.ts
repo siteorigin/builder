@@ -88,6 +88,8 @@ export const HEALTH_RULES: Readonly<Record<string, string>> = {
   LINK_NAME_MISSING: 'Links with no name',
   BUTTON_NAME_MISSING: 'Buttons with no name',
   VIDEO_TITLE_MISSING: 'Videos with no title',
+  VIDEO_AUTOPLAY_UNSAFE: 'Videos that start by themselves without muted or controls',
+  LINK_NOOPENER_MISSING: 'New-tab links without noopener',
   VIDEO_URL_UNSUPPORTED: 'Video addresses that can’t be played',
   EMBED_TITLE_MISSING: 'Embeds with no title',
   EMBED_URL_UNSUPPORTED: 'Embed addresses that can’t be shown',

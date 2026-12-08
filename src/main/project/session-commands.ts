@@ -37,6 +37,7 @@ import { toJson } from './fsutil';
 import { collectionPathOf, DOC_DIR, MANIFEST_FILE } from './documents';
 import type { ActiveRunInfo, PersistOptions, ReadOnlyInfo, SessionEvent } from './session-types';
 import { browserGlobalDiagnostics, DiskConflictError, missingCodeMessage, PAGE_DOC } from './session-shared';
+import { codeMarkupDiagnostics } from './code-markup-health';
 
 const SITE_DOC = `${DOC_DIR}/site.json`;
 
@@ -478,7 +479,7 @@ function adviceOf(session: CommandsHost, state: ProjectState): AdviceValidation 
 
 /** What Project health shows of `state` with `advice` among its other problems, in the order `validateState` gives them. */
 function problemsWith(session: CommandsHost, state: ProjectState, advice: AdviceValidation): Diagnostic[] {
-  return [...joinValidation(session.coreOf(state), advice), ...browserGlobalDiagnostics(state)];
+  return [...joinValidation(session.coreOf(state), advice), ...browserGlobalDiagnostics(state), ...codeMarkupDiagnostics(state)];
 }
 
 /** Problems that stop a state from being saved. */

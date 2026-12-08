@@ -20,6 +20,11 @@ export interface Diagnostic {
    */
   entryId?: string;
   /**
+   * For a finding about what a code component renders: where in its source, which Project health opens in the code
+   * workspace. `owner` and `nodeId` stay the element the website shows it in. No part of telling it apart.
+   */
+  codeLocation?: { definitionId: string; line: number; column: number };
+  /**
    * For sample content (pipeline/sample-content.ts): what holds it, named within its section or setting ("Eyebrow",
    * "Card 1 → Title", "Heading", "Search description"), and the words or the photo's name it still shows, so Project
    * health can list it in short under its page and section. No part of telling it apart either.
