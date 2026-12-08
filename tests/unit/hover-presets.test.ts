@@ -425,7 +425,7 @@ describe('hover presets in the document', () => {
         : c
     );
     const bare = foundationAs('bare', ['features.bento'], ({ clippedPictures: _clipped, ...c }) => c);
-    const shop = foundationAs('shop', ['features.bento'], (c) => c, 'user');
+    const shop = foundationAs('shop', ['features.bento'], (c) => c, 'unsigned');
     const loaded = listThemes();
     try {
       registerPacks([...loaded, acme, bare, shop]);

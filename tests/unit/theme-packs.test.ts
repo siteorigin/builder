@@ -31,7 +31,7 @@ import { readPackFile, registerPackFiles } from '../../src/main/packs/files';
 import { ProjectSession, ThemeUnavailableError } from '../../src/main/project/session';
 import { editedGeneratedFile } from '../../src/main/export';
 import { sha } from '../../src/main/project/fsutil';
-import { ROOT, metaOf, restorePacks } from './fixtures/packs';
+import { ROOT, metaOf, releaseAs, restorePacks } from './fixtures/packs';
 import { LOCKED_RELEASES } from '../../scripts/packs/locked-releases';
 
 const dirs: string[] = [];
@@ -352,7 +352,7 @@ describe('starting a project on a theme', () => {
 
 /** Register the built-in packs plus an installed pack with this digest. */
 function withInstalled(digest: string, over: Partial<AuthoredPack> = {}): ThemePack {
-  const pack: ThemePack = { ...buildPack(studio(over)).pack, source: 'user', digest };
+  const pack: ThemePack = { ...buildPack(studio(over)).pack, ...releaseAs('unsigned'), digest };
   registerPacks([...listThemes().filter((t) => t.source === 'bundled'), pack]);
   return pack;
 }
@@ -431,7 +431,7 @@ describe('pinning an installed pack', () => {
     registerPacks(listThemes().map((t) => (t.id === 'foundation' ? shipped : t)));
     expect(themePinProblem(made)).toBeNull();
     // A project made with an installed copy of a theme is not opened with a development release of that ID.
-    registerPacks([...listThemes(), { ...buildPack(studio()).pack, source: 'dev', digest: 'dev' }]);
+    registerPacks([...listThemes(), { ...buildPack(studio()).pack, ...releaseAs('dev'), digest: 'dev' }]);
     expect(
       themePinProblem({ site: { themeId: 'studio' }, themeLock: { theme: { id: 'studio', version: '1.0.0', digest: 'd1' } } })
     ).toMatch(/a development release with that ID is loaded in its place/);
@@ -701,7 +701,7 @@ describe('switching to a pack with other fonts', () => {
     });
     const serif: ThemePack = {
       ...buildPack(serifAuthor.define(components.map((c) => serifAuthor.adopt(c)))).pack,
-      source: 'user',
+      ...releaseAs('unsigned'),
       digest: 's1'
     };
     const studioPack = withInstalled('d1', onlyInter());
@@ -725,7 +725,7 @@ describe('switching to a pack with other fonts', () => {
     });
     registerPacks([
       ...listThemes(),
-      { ...buildPack(serifAuthor.define(components.map((c) => serifAuthor.adopt(c)))).pack, source: 'user', digest: 's1' }
+      { ...buildPack(serifAuthor.define(components.map((c) => serifAuthor.adopt(c)))).pack, ...releaseAs('unsigned'), digest: 's1' }
     ]);
     const face = {
       id: 'f1',

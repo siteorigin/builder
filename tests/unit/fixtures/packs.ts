@@ -89,15 +89,31 @@ export function projectDesign(state: ProjectState, spec: DesignSpec): ComponentD
 }
 
 /**
- * Another theme the app bundles (`source`), made of Foundation's own sections named in `componentIds` under its
- * identity (`<id>.<componentId>`), each through `change` (to drop or alter what it declares): for a test that a
- * feature reads what any bundled theme's sections declare, with nothing in the Builder naming the theme. Register it
- * beside the releases (`registerPacks([...listThemes(), pack])`), and the releases alone again after.
+ * How a test's release reached the app, as the loader marks it (#4981): committed to this repository, installed with
+ * SiteOrigin's signature (both first-party), installed unsigned, or a theme author's development build (neither).
  */
-export function foundationAs(id: string, componentIds: readonly string[], change: (c: ComponentDefinition) => ComponentDefinition = (c) => c, source: ThemePack['source'] = 'bundled'): ThemePack {
+export type ReleaseKind = 'committed' | 'signed' | 'unsigned' | 'dev';
+const RELEASES: Record<ReleaseKind, Pick<ThemePack, 'source' | 'signed' | 'firstParty'>> = {
+  committed: { source: 'bundled', signed: undefined, firstParty: true },
+  signed: { source: 'user', signed: true, firstParty: true },
+  unsigned: { source: 'user', signed: undefined, firstParty: undefined },
+  dev: { source: 'dev', signed: undefined, firstParty: undefined }
+};
+
+/** What the loader says of a release that reached the app as `kind`: its source, signature and first-party flag. */
+export const releaseAs = (kind: ReleaseKind): Pick<ThemePack, 'source' | 'signed' | 'firstParty'> => ({ ...RELEASES[kind] });
+
+/**
+ * Another theme, made of Foundation's own sections named in `componentIds` under its identity
+ * (`<id>.<componentId>`), each through `change` (to drop or alter what it declares), and reaching the app as `kind`
+ * (committed with it by default): for a test that a feature reads what any first-party theme's sections declare, with
+ * nothing in the Builder naming the theme. Register it beside the releases (`registerPacks([...listThemes(), pack])`),
+ * and the releases alone again after.
+ */
+export function foundationAs(id: string, componentIds: readonly string[], change: (c: ComponentDefinition) => ComponentDefinition = (c) => c, kind: ReleaseKind = 'committed'): ThemePack {
   const f = foundation();
   const components = f.components.filter((c) => componentIds.includes(c.componentId)).map((c) => change({ ...structuredClone(c), id: `${id}.${c.componentId}`, provenance: { ...c.provenance!, pack: id } }));
-  return { ...f, id, name: id, devOnly: undefined, source, components };
+  return { ...f, id, name: id, devOnly: undefined, ...releaseAs(kind), components };
 }
 
 /** An author for a small pack of a test's own, on Foundation's tokens under its own identity. */

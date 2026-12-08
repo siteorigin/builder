@@ -1,7 +1,8 @@
 /**
- * A theme release as one installed in the app is on disk (#5059): a third-party theme, Foundation's sections (its code
- * components among them) under the theme's own identity and an MIT licence, written as a release folder and signed with
- * a key the test trusts. A release signed so may bring code of its own, which the loader checks with the Svelte
+ * A theme release as one installed in the app is on disk (#5059): a theme other than Foundation, Foundation's sections
+ * (its code components among them) under the theme's own identity and an MIT licence, written as a release folder and
+ * signed with a key the test trusts, so the loader reads it as first-party (#4981), as it reads a release SiteOrigin
+ * signed. Without its `pack.sig` it is an unsigned release. A release signed so may bring code of its own, which the loader checks with the Svelte
  * compiler. A project made on it pins it by its digest, as the app pins an installed theme.
  */
 import { writeFileSync, readFileSync } from 'node:fs';
@@ -11,7 +12,7 @@ import { createPack } from '@catalogue/dsl';
 import { findTheme, listThemes, registerPacks } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import type { ProjectState } from '@shared/types';
+import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { buildPack, writeRelease } from '../../../src/main/packs/build';
 import { loadPackDir } from '../../../src/main/packs/loader';
 import { PACK_SIGNATURE, newPackKeyPair, signPackManifest, trustPackKeyForTests } from '../../../src/main/packs/signing';
@@ -23,9 +24,14 @@ export const TEST_KEYS = newPackKeyPair();
 
 /**
  * Write the release `id` at `version` into `<root>/<id>`, signed, and return its folder and digest (the SHA-256 of
- * its pack.json, which a project's theme lock records).
+ * its pack.json, which a project's theme lock records). `change` alters each section as the release ships it.
  */
-export function writeSignedRelease(root: string, id = 'studio', version = '1.0.0'): { dir: string; digest: string } {
+export function writeSignedRelease(
+  root: string,
+  id = 'studio',
+  version = '1.0.0',
+  change: (c: ComponentDefinition) => ComponentDefinition = (c) => c
+): { dir: string; digest: string } {
   const foundation = findTheme('foundation');
   if (!foundation) throw new Error('Foundation is not registered.');
   const author = createPack(
@@ -43,7 +49,7 @@ export function writeSignedRelease(root: string, id = 'studio', version = '1.0.0
       defaults: undefined
     })
   );
-  const { pack, files } = buildPack(author.define(foundation.components.map((c) => author.adopt(c))), ROOT);
+  const { pack, files } = buildPack(author.define(foundation.components.map((c) => change(author.adopt(c)))), ROOT);
   const dir = join(root, id);
   const digest = writeRelease(dir, pack, files);
   signRelease(dir);
