@@ -52,6 +52,7 @@ import { isGuestNotes, type GuestNotes, type LiveNoteResult } from '@shared/live
 import { parseInviteLink, relaySocketUrl, roomPreviewOrigin, roomSocketPath } from '@shared/live/relay-url';
 import { canCall, readsProject, type LiveMethod } from '@shared/live/roles';
 import { checkRpcRequest } from '@shared/live/capabilities';
+import { LOCK_COMMAND_SCHEMA, readLockChanged, readLockView, type LockChanged, type LockView } from '@shared/live/element-locks';
 import { GuestPreviewServer, redeemPreviewTicket, REMOTE_PREVIEW_HEADER, type RedeemResult } from './guest-preview';
 import { isChunkPayload, SnapshotAssembly } from './snapshot-chunks';
 import type { LiveSocketFactory } from './host';
@@ -76,7 +77,14 @@ import type { LiveSocketFactory } from './host';
 const NOTES_RETRIES = 5;
 
 export type RemoteChannel =
-  'remote:state' | 'remote:changed' | 'remote:reload' | 'remote:presence' | 'remote:ai' | 'remote:notes' | 'remote:undone';
+  | 'remote:state'
+  | 'remote:changed'
+  | 'remote:reload'
+  | 'remote:presence'
+  | 'remote:ai'
+  | 'remote:notes'
+  | 'remote:undone'
+  | 'remote:element-lock';
 
 export interface LiveGuestContext {
   emit(channel: 'remote:state', payload: RemoteState): void;
@@ -86,6 +94,8 @@ export interface LiveGuestContext {
   emit(channel: 'remote:ai', payload: RemoteAi): void;
   emit(channel: 'remote:notes', payload: { joinId: string; notes: GuestNotes }): void;
   emit(channel: 'remote:undone', payload: { joinId: string; label: string }): void;
+  /** `change` null: the host forgot every claim (it took the room on a new connection), so each is made again. */
+  emit(channel: 'remote:element-lock', payload: { joinId: string; change: LockChanged | null }): void;
 }
 
 /** How many of its own AI requests a join keeps, newest last. */
@@ -706,6 +716,9 @@ export class LiveGuestManager {
         // the connection it is on now. Where it was is no longer known either: it says again once it holds the room
         // (onRoster in host.ts).
         const pointer = (!frame.connected || replaced) && join.cursors.delete(HOST_CURSOR);
+        // So did whatever this app had selected to edit (#4647): the editor claims it again.
+        if (replaced && join.role === 'collaborator' && join.phase === 'admitted')
+          this.ctx.emit('remote:element-lock', { joinId: join.joinId, change: null });
         const place = (gone || replaced) && join.hostPresence !== null;
         if (place) join.hostPresence = null;
         if (pointer || place) {
@@ -987,6 +1000,13 @@ export class LiveGuestManager {
       const undone = readHistoryUndone(frame.payload);
       if (undone && this.current === join && !join.ended && join.opened)
         this.ctx.emit('remote:undone', { joinId: join.joinId, label: undone.label });
+      return;
+    }
+    // This app's claim on the element it selected changed (#4647): the editor is told, while it is a collaborator.
+    if (frame.event === 'lock:changed') {
+      const change = readLockChanged(frame.payload);
+      if (change && join.role === 'collaborator' && this.current === join && !join.ended)
+        this.ctx.emit('remote:element-lock', { joinId: join.joinId, change });
       return;
     }
     // The notes changed: asked for again, once the editor has wanted them.
@@ -1640,6 +1660,22 @@ export class LiveGuestManager {
     if (cursor !== null && cursorBytes(cursor) > MAX_CURSOR_BYTES) return false;
     // Checked as the relay will read it: nothing it would refuse is sent.
     return this.sendFrame(join, { type: 'cursor:update', cursor } as GuestToRelay);
+  }
+
+  /**
+   * Claim the element this app selected (or nothing), or take over the one its claim waits for (#4647), while a
+   * collaborator and the host is there: answered with the claim as the host keeps it, or null when the host could not
+   * be asked or did not answer. Sent at once, after whatever this app sent before it, so the host reads claims in the
+   * order they were made.
+   */
+  async elementLock(joinId: unknown, command: unknown): Promise<LockView | null> {
+    const join = this.current;
+    if (!join || join.joinId !== joinId || join.ended || join.phase !== 'admitted' || join.role !== 'collaborator') return null;
+    if (!join.hostConnected || !LOCK_COMMAND_SCHEMA.safeParse(command).success) return null;
+    const answer = await this.call(join, 'live.elementLock', [command]);
+    // Made a viewer or a copy editor while it was asked: what it answered is about a claim that no longer counts.
+    if (!answer.ok || this.current !== join || join.ended || join.role !== 'collaborator') return null;
+    return readLockView(answer.result);
   }
 
   /** A viewer shares nothing: what it last said stops being sent. */

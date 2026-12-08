@@ -24,7 +24,7 @@ import { StyleControls } from '../StyleControls';
 import { useStyleCopyItems } from '../StylePaste';
 import { resolveRef, refLabel, placedFeedRows } from '@shared/model';
 import { partInInteractionGroup } from '@shared/interaction-groups';
-import { openPost } from '../../lib/actions';
+import { followChange, openPost } from '../../lib/actions';
 import { unlinkedAt, hideButtonOp, unlinkedNote } from '../../lib/unlinked';
 import { teaserFieldNote } from '../../lib/page-teasers';
 import { forwardedBinding } from '../../lib/design-content';
@@ -267,13 +267,13 @@ export function PartInspector({
     ? {
         label: 'Hide button',
         run: async () => {
-          if (
-            await applyOps(
-              [hideButtonOp(instOwner, instNodeId, unlinked.hide!)],
-              `Hide ${unlinked.label ? `“${unlinked.label}” ` : ''}button in ${subjectWords(state, refTo(instOwner, instNodeId))}`
-            )
-          )
-            selectAndFocus(parent);
+          // The section is selected once the button is hidden, unless the author has picked something else meanwhile.
+          const watch = followChange(getState().snapshot?.workspaceKey ?? '');
+          const hidden = await applyOps(
+            [hideButtonOp(instOwner, instNodeId, unlinked.hide!)],
+            `Hide ${unlinked.label ? `“${unlinked.label}” ` : ''}button in ${subjectWords(state, refTo(instOwner, instNodeId))}`
+          ).finally(watch.stop);
+          if (hidden && watch.still()) selectAndFocus(parent);
         }
       }
     : undefined;

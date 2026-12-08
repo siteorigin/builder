@@ -27,9 +27,18 @@ export const COPY_EDITOR_METHODS = ['project.snapshot', ...VIEWER_METHODS, 'proj
  * A collaborator also makes visual edits, resolves and deletes the project's pinned notes (#770), and shares its own
  * presence (the relay passes on no viewer's). A collaborator may also ask the host's AI to edit, and stop or answer its
  * own request (#769): the relay passes those on for any collaborator, and the host refuses each one unless it has
- * allowed that collaborator AI editing, which it never does by itself.
+ * allowed that collaborator AI editing, which it never does by itself. It claims what it selects to edit, and takes
+ * over an element someone else is editing (#4647).
  */
-export const COLLABORATOR_METHODS = [...COPY_EDITOR_METHODS, 'notes.resolve', 'notes.delete', 'ai.send', 'ai.stop', 'ai.answer'] as const;
+export const COLLABORATOR_METHODS = [
+  ...COPY_EDITOR_METHODS,
+  'notes.resolve',
+  'notes.delete',
+  'ai.send',
+  'ai.stop',
+  'ai.answer',
+  'live.elementLock'
+] as const;
 /** Every method any guest may call: all a forwarded call or the host's answer can name. */
 export const LIVE_METHODS = COLLABORATOR_METHODS;
 export type LiveMethod = (typeof LIVE_METHODS)[number];

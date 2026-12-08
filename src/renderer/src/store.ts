@@ -128,6 +128,7 @@ import type { RevealedItem, TypedText } from './lib/reveal';
 import { withoutAltReview, type AltReviewRecord } from './lib/alt-review-saved';
 import type { StyleCopy } from './lib/style-copy';
 import type { LayerSet } from './lib/layer-set';
+import type { ElementLockClaim } from './lib/element-lock';
 import { slotTargetHolds, type SlotTarget } from '@shared/slot-target';
 import { leaveField } from './lib/leave-field';
 import type { PostRef } from './lib/posts';
@@ -863,6 +864,11 @@ export interface State {
    * collaborator's latest edit while they are shown (#768), as the main process last said; null with no session.
    */
   livePresence: LivePresence | null;
+  /**
+   * This editor's claim on editing what it selected, in a live session it hosts or collaborates in (#4647,
+   * lib/element-lock.ts), and the host's answer about it once it has come; null with no claim.
+   */
+  elementLock: ElementLockClaim | null;
   /** The Share popover is open. */
   shareOpen: boolean;
   /** Why the last live session started from the open Share popover did not start (#4207), until Share closes or starts again. */
@@ -1257,6 +1263,7 @@ const live = create<State>((set) => ({
   liveClock: null,
   liveNotice: { id: 0, text: '' },
   livePresence: null,
+  elementLock: null,
   shareOpen: false,
   shareStartFailure: null,
   hostingRun: null,

@@ -15,19 +15,21 @@ const CSS = ['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', '
   .join('\n');
 
 const ENTRY = [
-  "import { createElement as h } from 'react';",
+  "import { createElement as h, useState } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { useMenu } from ${JSON.stringify(resolve('src/renderer/src/components/ui'))};`,
   'function Host() {',
   '  const menu = useMenu();',
+  '  const [, setShown] = useState(0);',
+  '  window.rerender = () => flushSync(() => setShown((n) => n + 1));',
   '  const rows = [',
   '    { heading: "Recent conversations" },',
   '    { label: "Build a custom interactive Svelte 5 Sourdough Formula calculator", hint: "22:02", checked: true, onSelect: () => {} },',
   '    { separator: true },',
   '    { label: "Clear history…", danger: true, disabled: true, description: "Available when the AI finishes.", onSelect: () => {} }',
   '  ];',
-  '  return h("div", null, h("button", { id: "a", ...menu.triggerProps("a"), onClick: (e) => menu.openAt(e.currentTarget, rows, "Conversations") }, "A"), menu.node);',
+  '  return h("div", { className: "side-panel-view" }, h("button", { id: "other" }, "Other"), h("div", { id: "zone" }, h("button", { id: "a", ...menu.triggerProps("a"), onClick: (e) => menu.openAt(e.currentTarget, rows, "Conversations") }, "A")), menu.node);',
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Host)));"
 ].join('\n');
@@ -91,6 +93,19 @@ describe.skipIf(!browserInstalled)('the Recent conversations menu', { timeout: 3
   });
   afterEach(async () => {
     await page.context().close();
+  });
+
+  it('closes once its button turns read-only, as when someone else in a live session takes over what it is about (#4647)', async () => {
+    // Opened from the keyboard, so focus is in the menu when it closes.
+    await page.focus('#a');
+    await page.keyboard.press('Enter');
+    await page.getByRole('menu').waitFor();
+    await expect.poll(() => page.evaluate("!!document.activeElement?.closest('[role=menu]')")).toBe(true);
+    await page.evaluate("document.getElementById('zone').setAttribute('inert', '')");
+    await page.evaluate('window.rerender()');
+    await page.getByRole('menu').waitFor({ state: 'detached' });
+    // Focus stays in the panel, on what can still be used there, not on the read-only button.
+    await expect.poll(() => page.evaluate('document.activeElement?.id')).toBe('other');
   });
 
   it('puts a disabled row’s reason on its own line under the label', async () => {

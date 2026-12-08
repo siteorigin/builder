@@ -141,6 +141,7 @@ import type { SessionDuration } from './live/expiry';
 import type { GuestRole } from './live/limits';
 import type { Cursor, ElementTarget, LiveHistoryState, Participant, Presence, Spotlight } from './live/messages';
 import type { LiveEditBatch } from './live/capabilities';
+import type { LockChanged, LockCommand, LockView } from './live/element-locks';
 import type { LiveApplyResult, LiveProjectSnapshot } from './live/snapshot';
 import type { LiveAiAccess, LiveAiContext, LiveAiTurn } from './live/ai';
 import type { ContributorsResult, ContributorsView, ContributorTargets, GrantRef, InviteDraft, TrustInput } from './editorial/management';
@@ -3234,6 +3235,14 @@ export interface LivePresence extends LiveRun {
   cursors: Record<string, Cursor>;
 }
 
+/**
+ * The host's own claim on the element it selected changed without its asking (#4647, `live:element-lock`): a
+ * collaborator it waited for let go, so it edits it now, or one took it over from it (`change.takenBy`).
+ */
+export interface LiveElementLock extends LiveRun {
+  change: LockChanged;
+}
+
 /** A guest asking to join, sent once when it starts waiting (`live:request`). */
 export interface LiveJoinRequest extends LiveRun {
   roomId: string;
@@ -4901,6 +4910,11 @@ export interface BuilderApi {
      */
     cursor(run: LiveRun, cursor: Cursor | null): Promise<boolean>;
     /**
+     * Claim the element the host selected (or nothing), or take over the one its claim waits for (#4647): answered with
+     * the claim as it stands. Null for a session that has ended.
+     */
+    elementLock(run: LiveRun, command: LockCommand): Promise<LockView | null>;
+    /**
      * Let a collaborator ask this computer's AI to edit (#769), or stop letting it, with a limit on its requests (null:
      * none). Its requests run here, with this computer's provider; turning it off stops the one it has running.
      */
@@ -4943,6 +4957,11 @@ export interface BuilderApi {
     presence(joinId: string, presence: Presence): Promise<boolean>;
     /** Where this app's pointer is on its canvas (#4645), or null: sent at once while a collaborator, never kept. */
     cursor(joinId: string, cursor: Cursor | null): Promise<boolean>;
+    /**
+     * Claim the element this app selected (or nothing), or take over the one its claim waits for (#4647), while a
+     * collaborator: answered with the claim as the host keeps it. Null when the host could not be asked or did not answer.
+     */
+    elementLock(joinId: string, command: LockCommand): Promise<LockView | null>;
     /** This app's requests to the host's AI in the join named (#769); null when not admitted. */
     ai(joinId: string): Promise<RemoteAi | null>;
     /** Ask the host's AI to edit the page or selection named, when the host allows it. Runs on the host's computer. */
@@ -5035,6 +5054,8 @@ export interface BuilderApi {
   on(channel: 'live:request', cb: (request: LiveJoinRequest) => void): () => void;
   /** A collaborator in the live session moved to another page or selection, or left. */
   on(channel: 'live:presence', cb: (presence: LivePresence) => void): () => void;
+  /** The host's claim on the element it selected changed without its asking (#4647). */
+  on(channel: 'live:element-lock', cb: (lock: LiveElementLock) => void): () => void;
   /** This app's place in another computer's live session changed: waiting, admitted, a new role, a drop, or an ending. */
   on(channel: 'remote:state', cb: (state: RemoteState) => void): () => void;
   /** The host's project changed, as guests are given it. */
@@ -5052,6 +5073,9 @@ export interface BuilderApi {
   on(channel: 'remote:notes', cb: (notes: { joinId: string; notes: GuestNotes }) => void): () => void;
   /** The host undid one of this app's changes in its live session (#2192), named as the host's History names it. */
   on(channel: 'remote:undone', cb: (undone: { joinId: string; label: string }) => void): () => void;
+  /** This app's claim on the element it selected changed without its asking (#4647). */
+  /** `change` null: the host forgot every claim, so the editor makes its own again. */
+  on(channel: 'remote:element-lock', cb: (lock: { joinId: string; change: LockChanged | null }) => void): () => void;
   /** The shown project's pinned notes changed, or whether guests may leave them (#770). */
   on(channel: 'notes:changed', cb: (notes: NotesChangedEvent) => void): () => void;
   /** The personal component library changed outside the editor's own controls: an AI request saved to it (#1970). */

@@ -15,7 +15,8 @@ import { DefinitionNodeInspector } from './inspector/definition-node';
 import { PartInspector } from './inspector/part';
 import { DefinitionOverview } from './inspector/definition-overview';
 import { PageSettings } from './inspector/page-settings';
-import { LockNotice } from './inspector/chrome';
+import { EditLockNotice, LockNotice } from './inspector/chrome';
+import { heldBy } from '../lib/element-lock';
 import { CodePartInspector } from './inspector/code-part';
 import { SlotInspector } from './inspector/slot';
 import { InstanceInspector } from './inspector/instance';
@@ -85,6 +86,9 @@ function InspectorBody() {
   const definitionMode = useStore((s) => s.definitionMode);
   const templateMode = useStore((s) => s.templateMode);
   const workspace = useStore(activeWorkspace);
+  // Someone else in the live session editing what is selected (#4647): shown as it stands, read-only, until it is theirs
+  // no longer. A page's or the shared header's and footer's element only: nothing else is claimed (lib/element-lock).
+  const held = useStore(heldBy);
   // The theme catalogue, which a reload of development themes (#3781) replaces at the same project revision.
   const loadedPacks = useStore((s) => s.packs);
   const tokens = useMemo(() => (snap ? effectiveTokens(snap.state) : []), [snap?.state.tokens, snap?.state.site.themeId, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -162,14 +166,16 @@ function InspectorBody() {
   if (!selection) return pageId ? <PageSettings key={`${pageId}:${handoff}`} page={st.pages[pageId]} state={st} /> : null;
   const r = resolveRef(st, selection);
   // A part a code component's author marked: the code has no nodes, so the part is named by its contract alone.
-  // Locked, or inside a locked section (#2404): what it is shows, unchangeable, under the way to unlock it.
+  // Locked, or inside a locked section (#2404): what it is shows, unchangeable, under the way to unlock it (once nobody
+  // else in the live session edits it: unlocking is an edit too).
   const lock = selectionLock(st, selection);
+  const blocked = !!lock || !!held;
   if (!r.node && isCodePart(st, selection))
     return (
       <div className="panel-body insp" key={JSON.stringify(selection)}>
-        {lock && <LockNotice state={st} selection={selection} lock={lock} />}
-        <div className={lock ? 'insp-locked' : 'insp-open'} inert={!!lock || undefined}>
-          <ImagePlaceContext.Provider value={lock ? null : placeFor(selection)}>
+        {held ? <EditLockNotice holder={held} /> : lock && <LockNotice state={st} selection={selection} lock={lock} />}
+        <div className={blocked ? 'insp-locked' : 'insp-open'} inert={blocked || undefined}>
+          <ImagePlaceContext.Provider value={blocked ? null : placeFor(selection)}>
             <CodePartInspector state={st} selection={selection} tokens={tokens} />
           </ImagePlaceContext.Provider>
         </div>
@@ -206,9 +212,9 @@ function InspectorBody() {
     );
   return (
     <div className="panel-body insp" key={JSON.stringify(selection)}>
-      {lock && <LockNotice state={st} selection={selection} lock={lock} />}
-      <ImagePlaceContext.Provider value={lock ? null : placeFor(selection)}>
-        <div className={lock ? 'insp-locked' : 'insp-open'} inert={!!lock || undefined}>
+      {held ? <EditLockNotice holder={held} /> : lock && <LockNotice state={st} selection={selection} lock={lock} />}
+      <ImagePlaceContext.Provider value={blocked ? null : placeFor(selection)}>
+        <div className={blocked ? 'insp-locked' : 'insp-open'} inert={blocked || undefined}>
           {definitionMode && selection.instancePath.length === 1 && r.def?.id === definitionMode.definitionId ? (
             <DefinitionNodeInspector state={st} def={r.def} node={r.node} tokens={tokens} />
           ) : !selection.instancePath.length && r.node.kind === 'instance' ? (
