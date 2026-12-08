@@ -40,7 +40,7 @@ A packaged build reads the variable too. Every release in those folders loads th
 
 Each release also records, in its `pack.json`, the code of the components that render the same without JavaScript, which lets a page built from them be served as plain HTML. The generator takes that record from a release the app ships or one SiteOrigin signed, and ignores it in any other installed release. Which components count is declared once per theme in `STATIC_HTML_CHECKS` (`scripts/packs/locked-releases.ts`), after reading their code; `npm run build:packs` writes the SHA-256 of each one's code into the release's `pack.json` (so the lock's digest pins it), and the check above fails when a release's record and the declaration disagree. When a refresh changes the code of a component the committed release records as checked, it stops before replacing anything: read the new code, then run it again accepting each one it names (`-- --accept-static-html=foundation/hero.split`), or take a component that now needs scripts out of the declaration. Declare a component `static` only when its code needs no script for any value or variant it can be given.
 
-What a theme ships beyond its components (page layouts, patterns, site kits, style variations, collection layouts and sample pictures), how themes mix, switch and redesign, and how sold themes are signed and installed from `.sopack` files are described in [docs/themes.md](docs/themes.md).
+What a theme ships beyond its components (page layouts, patterns, site kits, style variations, collection layouts and sample pictures), how themes mix, switch and redesign, and how signed themes are installed from `.sopack` files are described in [docs/themes.md](docs/themes.md).
 
 ## Checks
 

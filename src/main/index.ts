@@ -73,7 +73,6 @@ import {
 import { devPackDirs, withoutInstalled } from './packs/dev-packs';
 import { installPackFile, PACK_FILE_EXTENSION, removeInstalledPack } from './packs/install-file';
 import { reusesBeyond } from './packs/loader';
-import { addLicense, listLicenses, OFFLINE_STORE, removeLicense } from './packs/licenses';
 import { createPacksGate } from './packs/gate';
 import { usePackThreads } from './packs/loader';
 import { createCloudProviders } from './cloud-providers';
@@ -1713,7 +1712,7 @@ function registerIpc() {
   });
   handle('app:quit', () => app.quit(), { anytime: true });
   handle('packs:preview', (packId: unknown, file: unknown, release: unknown) => packPreview(packId, file, release));
-  // My themes: install a theme from its .sopack file, remove one, and keep the license keys bought themes came with.
+  // My themes: install a theme from its .sopack file, and remove one.
   handle('packs:installFile', async () => {
     const r = await dialog.showOpenDialog(win!, {
       title: nativeText('dialogs.theme.installTitle'),
@@ -1760,12 +1759,6 @@ function registerIpc() {
   });
   // Settings → Themes: load the development theme folders again after a rebuild (#3781), queued with installs and removals.
   handle('packs:reloadDev', () => themeChanges(reloadDevThemes));
-  handle('packs:licenses', () => listLicenses(app.getPath('userData')));
-  handle('packs:addLicense', (key: unknown) =>
-    typeof key === 'string' ? addLicense(app.getPath('userData'), key.slice(0, 200)) : { ok: false, message: 'That is not a license key.' }
-  );
-  handle('packs:removeLicense', (id: unknown) => (typeof id === 'string' ? removeLicense(app.getPath('userData'), id) : undefined));
-  handle('packs:store', async () => OFFLINE_STORE.catalogue([]));
   // The language as it is on disk, never one still being written (#4565).
   handle('app:getSettings', async () => ({ ...(await loadSettings()).settings, language: committedLanguage() }));
   // Asked before Welcome's first paint, so it never waits for the theme packs.

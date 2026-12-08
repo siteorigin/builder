@@ -20,25 +20,25 @@ describe('componentThemesNotice', () => {
 
   it('names a removed theme and the site theme, each with its licence', () => {
     const s = createStarterState('business', 'Mixed', false);
-    withComponent(s, 'acme.hero', 'acme-pro', 'LicenseRef-SiteOrigin-Commercial-1.0');
+    withComponent(s, 'acme.hero', 'acme-pro', 'GPL-3.0-or-later');
     withComponent(s, 'free.hero', s.site.themeId, 'MIT-0');
     const text = componentThemesNotice(s);
     expect(text).toContain('acme-pro');
-    expect(text).toContain('LicenseRef-SiteOrigin-Commercial-1.0');
+    expect(text).toContain('GPL-3.0-or-later');
     expect(text).toContain(`\`${s.site.themeId}\``);
     expect(text).toContain('MIT-0');
   });
 
-  it('names a commercial component of the site theme under another licence', () => {
+  it('names a component of the site theme under another licence', () => {
     const s = createStarterState('business', 'Mixed', false);
     withComponent(s, 'free.hero', s.site.themeId, 'MIT-0');
-    withComponent(s, 'paid.hero', s.site.themeId, 'LicenseRef-SiteOrigin-Commercial-1.0');
-    expect(componentThemesNotice(s)).toContain('LicenseRef-SiteOrigin-Commercial-1.0');
+    withComponent(s, 'paid.hero', s.site.themeId, 'GPL-3.0-or-later');
+    expect(componentThemesNotice(s)).toContain('GPL-3.0-or-later');
   });
 
   it('stays a generated README', () => {
     const s = createStarterState('business', 'Mixed', false);
-    withComponent(s, 'acme.hero', 'acme-pro', 'LicenseRef-SiteOrigin-Commercial-1.0');
+    withComponent(s, 'acme.hero', 'acme-pro', 'GPL-3.0-or-later');
     const readme = projectReadme(
       'Mixed',
       false,
