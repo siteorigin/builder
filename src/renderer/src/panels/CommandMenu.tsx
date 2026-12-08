@@ -1408,10 +1408,11 @@ export function CommandMenu() {
     };
     const { sections, sectionTotal } = result;
     // A fold that would hide one section shows it instead.
-    const placed = sections.slice(0, sectionTotal <= sectionLimit + 1 ? sectionTotal : sectionLimit).map((x, i) => {
+    const placed = sections.slice(0, sectionTotal <= sectionLimit + 1 ? sectionTotal : sectionLimit).map((x) => {
       const { owner } = x.ref;
       return {
-        id: `sec:${i}:${x.label}`,
+        // By the element, not its place in the list: a row the next answer puts where it was is another row.
+        id: `sec:${owner.kind}-${owner.id}-${x.ref.nodeId}:${x.label}`,
         label: x.name,
         // Always the section first and its page under it, so the two lines mean the same thing on every row.
         place: trail(owner, x.where),
@@ -1807,7 +1808,8 @@ export function CommandMenu() {
   const advice = /\s/.test(typed) ? 'Try fewer words or check the spelling.' : 'Check the spelling or try another word.';
   const chosenAt = chosenId === null ? -1 : filtered.findIndex((c) => c.id === chosenId);
   const choice = chosen && (chosenId === null || chosenAt >= 0);
-  const cur = chosenAt >= 0 ? chosenAt : onlyAi && !choice ? -1 : Math.min(active, filtered.length - 1);
+  // A choice whose row is gone leaves the highlight where a search puts it.
+  const cur = chosenAt >= 0 ? chosenAt : onlyAi && !choice ? -1 : chosen && !choice ? 0 : Math.min(active, filtered.length - 1);
   // A result that selects (see Cmd.selects) is on its way: another pick waits for it.
   const selecting = useRef(false);
   const open = useRef(true);
@@ -1820,6 +1822,8 @@ export function CommandMenu() {
   const pick = (c: Cmd | undefined) => {
     // Whatever runs now, an Enter held for the search's answer is let go.
     heldEnter.current = null;
+    // A Show more row, clicked or entered, hands the highlight to the first row it reveals, in its place.
+    if (c?.stay) setChosenId(null);
     if (!c || unavailable(c) || selecting.current) return;
     if (c.selects) {
       const selects = c.selects;
@@ -2137,10 +2141,7 @@ export function CommandMenu() {
                     onMouseDown={(e) => e.preventDefault()}
                     // A Show more row clicked hands the highlight to the first row it reveals, as Enter does.
                     onClick={() => {
-                      if (c.stay) {
-                        setActive(i);
-                        setChosenId(null);
-                      }
+                      if (c.stay) setActive(i);
                       pick(c);
                     }}
                   >

@@ -7124,7 +7124,7 @@ export const cmdk: Scenario = {
     );
     // As many sections as the menu lists before Show more, and as many of the site's words as it previews: the search
     // matches more of both on the large fixture.
-    const sections = typed.filter((r) => /^sec_3a\d/.test(r)).length;
+    const sections = typed.filter((r) => /^sec_3a(?!more)/.test(r)).length;
     const words = typed.filter((r) => r.startsWith('find_3a') && !r.startsWith('find_3aall')).length;
     expect(sections >= 6, `typing “${CMDK_QUERY}” lists ${sections} sections on the site, not the 6 it lists before Show more`);
     expect(words >= 5, `typing “${CMDK_QUERY}” lists ${words} of the site’s words, not the 5 it previews`);

@@ -324,6 +324,22 @@ describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)
     expect(errors).toEqual([]);
   });
 
+  it('hands the highlight to the first row Show more reveals, entered from the keyboard', async () => {
+    await type('council');
+    await expect.poll(() => rows().count()).toBe(9);
+    await page.locator('.cmdk-list[aria-busy="false"]').waitFor({ state: 'attached' });
+    // Down to the Show more row, then Enter on it.
+    for (let i = 0; i < 30 && !((await first().textContent()) ?? '').startsWith('Show'); i++) await page.keyboard.press('ArrowDown');
+    expect(await first().textContent()).toMatch(/^Show 6 more/);
+    const at = await first().getAttribute('data-index');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => rows().count()).toBe(14);
+    // The ninth match now sits where Show more was, highlighted.
+    expect(await first().getAttribute('data-index')).toBe(at);
+    expect(await first().textContent()).not.toMatch(/^Show/);
+    expect(errors).toEqual([]);
+  });
+
   it('stops Show more before a large collection takes the row cap, and says what is left', async () => {
     await type('bulk');
     for (let i = 0; i < 4; i++) {
