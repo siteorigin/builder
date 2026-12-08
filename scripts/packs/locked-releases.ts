@@ -489,7 +489,10 @@ export async function refreshReleases(
  * (none is committed yet). Any other that no pin proves, or whose `pack.json` is not a manifest, is null: nothing proves
  * what was checked. A proven manifest that records no checks has none ({}).
  */
-export function committedStaticHtml(root: string, releases: readonly LockedRelease[] = LOCKED_RELEASES): Record<string, unknown> {
+export function committedStaticHtml(
+  root: string,
+  releases: readonly LockedRelease[] = LOCKED_RELEASES
+): Record<string, Record<string, StaticHtmlRow> | null> {
   const atHead = (path: string): Buffer | null => {
     try {
       // A release's pack.json is larger than the default buffer holds.
@@ -522,7 +525,7 @@ export function committedStaticHtml(root: string, releases: readonly LockedRelea
     const pin: unknown = Object.hasOwn(lock, id) ? lock[id] : undefined;
     return pin && typeof pin === 'object' ? (pin as { digest?: unknown }).digest : undefined;
   };
-  const out: Record<string, unknown> = {};
+  const out: Record<string, Record<string, StaticHtmlRow> | null> = {};
   for (const r of releases) {
     // Wherever it was committed: a release that moved between the folders is the same release.
     const paths = [r.dir, ...RELEASE_FOLDERS.filter((f) => f !== r.dir)].map((dir) => `${dir}/${r.id}/${PACK_MANIFEST}`);
@@ -531,11 +534,13 @@ export function committedStaticHtml(root: string, releases: readonly LockedRelea
     const want = [pinOf(pinned.tree, r.id), pinOf(pinned.head, r.id)];
     if (!tree.length && !head.length && want.every((p) => p === undefined)) continue;
     const text = tree.find((b) => sha256Bytes(b) === want[0]) ?? head.find((b) => sha256Bytes(b) === want[1]) ?? null;
-    let record: unknown = null;
+    let record: Record<string, StaticHtmlRow> | null = null;
     try {
       const manifest: unknown = text === null ? null : JSON.parse(text.toString('utf8'));
-      if (manifest && typeof manifest === 'object' && !Array.isArray(manifest))
-        record = Object.hasOwn(manifest, 'staticHtml') ? (manifest as { staticHtml: unknown }).staticHtml : {};
+      if (manifest && typeof manifest === 'object' && !Array.isArray(manifest)) {
+        const rows = Object.hasOwn(manifest, 'staticHtml') ? (manifest as { staticHtml: unknown }).staticHtml : {};
+        record = isStaticHtmlRecord(rows) ? rows : null;
+      }
     } catch {
       record = null;
     }

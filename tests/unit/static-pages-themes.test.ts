@@ -21,11 +21,15 @@ const signalSource = (foundation: string) => `${foundation}\n<!-- Signal's split
 /** The third theme, loaded from `where`, recording its split hero as checked. */
 let signal: (where: Pick<ThemePack, 'source' | 'signed'>) => ThemePack;
 let releases: ThemePack[];
+/** The third theme's split hero without the editor's markers. */
+let unmarkedSignal: string;
 beforeAll(async () => {
   releases = listThemes();
   const foundation = findTheme('foundation')!;
   const source = signalSource(foundation.components.find((c) => c.componentId === 'hero.split')!.source!);
-  const row = { check: 'static' as const, shipped: sha256Hex(source), unmarked: sha256Hex(await withoutCodeMarkers(source)) };
+  unmarkedSignal = await withoutCodeMarkers(source);
+  expect(unmarkedSignal).not.toBe(source);
+  const row = { check: 'static' as const, shipped: sha256Hex(source), unmarked: sha256Hex(unmarkedSignal) };
   signal = (where) => ({
     ...foundation,
     id: 'signal',
@@ -88,6 +92,9 @@ describe('plain-HTML pages from any theme whose word the app takes', () => {
     try {
       registerPacks([...releases, signal({ source: 'user', signed: true })]);
       expect(blocked(page)).toBeNull();
+      // As both exports ship it, without the editor's markers, too.
+      const def = Object.values(page.components).find((c) => c.source?.includes('Signal'))!;
+      expect(blocked({ ...page, components: { ...page.components, [def.id]: { ...def, source: unmarkedSignal } } })).toBeNull();
       // Only the site's own theme's: the same signed release vouches for nothing on a site made with Foundation, as
       // the standalone sync, which has only the shipped themes and the site's own, would not either.
       expect(blocked(landing(signalSource))).toMatchObject({ blocker: 'code', name: 'Split hero' });

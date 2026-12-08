@@ -454,8 +454,10 @@ describe('the committed theme releases', () => {
     rmSync(join(pinnedOnly, 'resources', 'packs', 'foundation'), { recursive: true });
     expect(committedStaticHtml(pinnedOnly).foundation).toBeNull();
     const nulled = committedCopy();
-    repin(nulled, 'foundation', (m) => void Object.assign(m, { staticHtml: null }));
-    expect(committedStaticHtml(nulled).foundation).toBeNull();
+    for (const staticHtml of [null, [], 'rows', { 'hero.split': { check: 'static', shipped: 'x', unmarked: 'y' } }]) {
+      repin(nulled, 'foundation', (m) => void Object.assign(m, { staticHtml }));
+      expect(committedStaticHtml(nulled).foundation).toBeNull();
+    }
     // Moved to the other release folder, it is the same release.
     const moved = committedCopy();
     cpSync(join(moved, 'resources', 'packs-dev', 'foundation-alt'), join(moved, 'resources', 'packs', 'foundation-alt'), {

@@ -2264,6 +2264,9 @@ describe('signed releases (packs/signing.ts) and installing from a file (packs/i
     expect(await reason((m) => void (m.staticHtml!['hero.split'] = m.staticHtml!['hero.centered']), false)).toEqual([
       'The pack records a plain-HTML check of hero.split for code other than the code it ships.'
     ]);
+    expect(await reason((m) => void (m.staticHtml!['hero.split'] = { ...m.staticHtml!['hero.split'], unmarked: 'abc' }))).toEqual([
+      expect.stringMatching(/staticHtml/)
+    ]);
     // Whether a release is signed is the loader's to say, never its manifest's.
     expect(await reason((m) => void Object.assign(m, { signed: true }), false)).toEqual([expect.stringMatching(/signed/)]);
     expect(await reason((m) => void (m.staticHtml!['hero.split'] = { ...m.staticHtml!['hero.split'], check: 'maybe' as never }))).toEqual([
