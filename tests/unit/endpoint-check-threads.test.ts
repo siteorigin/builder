@@ -4,7 +4,7 @@
  * and the matchers a params module defines. Each answers on a real thread (the app's pool and memory limits, its tasks
  * run from source) exactly as it does on the main process, and a check the threads refuse or fail is made here instead.
  */
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Worker } from 'node:worker_threads';
@@ -13,6 +13,7 @@ import { MAX_ENDPOINT_BYTES } from '../../src/shared/endpoints';
 import {
   endpointCheck,
   endpointCheckBytes,
+  latestEndpointDiagnostics,
   setEndpointCheckRunner,
   type EndpointCheckRunner
 } from '../../src/main/project/endpoint-checks';
@@ -117,6 +118,33 @@ describe('endpoint checks on the task threads', () => {
       /uses the matcher slug, which src\/params\/index\.ts does not define/
     );
     expect(ran).toEqual(['answered', 'answered']);
+  });
+
+  it('never read or parse a params module larger than an endpoint may be, nor one reached through a link', async () => {
+    const asked: unknown[] = [];
+    setEndpointCheckRunner(async (run) => (asked.push(run), new Map()));
+    const dir = await mkdtemp(join(tmpdir(), 'endpoint-check-threads-'));
+    const elsewhere = await mkdtemp(join(tmpdir(), 'endpoint-check-elsewhere-'));
+    dirs.push(dir, elsewhere);
+    await mkdir(join(dir, 'src'), { recursive: true });
+    const define =
+      "import { defineParams } from '@sveltejs/kit/params';\nexport const params = defineParams({ integer: (p) => Number(p) });\n";
+    await writeFile(join(dir, 'src', 'params.ts'), define + `// ${'x'.repeat(MAX_ENDPOINT_BYTES)}\n`);
+    expect(await endpointMatcherProblem(dir, '/api/posts/[id=integer]')).toMatch(
+      /^src\/params\.ts is larger than Builder reads to look for matchers \(512 KB\), so \/api\/posts\/\[id=integer\] cannot be checked for the matcher integer: add this endpoint by hand/
+    );
+    expect(asked).toEqual([]);
+    // A params folder that is a link is not the site's: it is never followed.
+    await rm(join(dir, 'src', 'params.ts'));
+    await writeFile(join(elsewhere, 'index.ts'), define);
+    await symlink(elsewhere, join(dir, 'src', 'params'), 'junction');
+    expect(await endpointMatcherProblem(dir, '/api/posts/[id=integer]')).toMatch(/the site has no params module to define it/);
+    expect(asked).toEqual([]);
+    // At its largest it is read and checked.
+    await rm(join(dir, 'src', 'params'));
+    await writeFile(join(dir, 'src', 'params.ts'), define.padEnd(MAX_ENDPOINT_BYTES, ' '));
+    expect(await endpointMatcherProblem(dir, '/api/posts/[id=integer]')).toMatch(/does not define/);
+    expect(asked).toHaveLength(1);
   });
 
   it('reserve room for an endpoint at its largest within the pool', () => {

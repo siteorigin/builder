@@ -2,12 +2,13 @@
  * The site's parameter matchers (#3040), as a new endpoint's address names them (`/api/posts/[id=integer]`): SvelteKit
  * refuses to build a site, the preview included, with a route whose matcher its params module does not export, so an
  * endpoint is made at such an address only once the module appears to define it. The module is found as SvelteKit
- * finds it, read without following a link, and parsed (endpoint-parse.ts paramsModuleMatchers, on a task thread), never
+ * finds it, read without following a link (and only up to an endpoint's size), and parsed (endpoint-parse.ts paramsModuleMatchers, on a task thread), never
  * run.
  */
-import { promises as fs, constants as fsConstants, type Stats } from 'node:fs';
+import { promises as fs, type Stats } from 'node:fs';
 import { join } from 'node:path';
-import { newEndpointParams } from '@shared/endpoints';
+import { MAX_ENDPOINT_BYTES, newEndpointParams } from '@shared/endpoints';
+import { openRegularFile, readAtMost } from '../regular-file';
 import { endpointCheck } from './endpoint-checks';
 
 /** The extensions SvelteKit gives a module it resolves (`moduleExtensions`), in its order. */
@@ -32,16 +33,24 @@ async function kind(dir: string, rel: string): Promise<'file' | 'folder' | null>
   return null;
 }
 
+/** The largest params module whose matchers are looked for: as large as an endpoint may be (MAX_ENDPOINT_BYTES). */
+const MAX_PARAMS_BYTES = MAX_ENDPOINT_BYTES;
+
 /**
- * The text of the regular file at `abs`, found as one by `kind`: read through a handle that does not follow a link, so
- * a file put back as a link since it was looked at is refused rather than read wherever it points. Throws when it
- * cannot be read, as a read of the module always has.
+ * The text of the params module at `rel` below `dir`, found as a file by `kind`, or 'too-large' past MAX_PARAMS_BYTES.
+ * Read through a handle on the file that was checked (regular-file.ts), with the folders on its way looked at again
+ * once it is open, so a file or folder swapped for a link since it was looked at is refused rather than read wherever
+ * it leads. Throws when it cannot be read, as a read of the module always has.
  */
-async function readPlain(abs: string): Promise<string> {
-  const handle = await fs.open(abs, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0));
+async function readParamsModule(dir: string, rel: string): Promise<string | 'too-large'> {
+  const abs = join(dir, rel);
+  const { handle, stat } = await openRegularFile(abs);
   try {
-    if (!(await handle.stat()).isFile()) throw new Error(`${abs} is no longer a file.`);
-    return await handle.readFile('utf8');
+    const now = (await kind(dir, rel)) === 'file' ? await fs.lstat(abs) : null;
+    if (!now || now.ino !== stat.ino || now.dev !== stat.dev) throw new Error(`${rel} changed while it was being read.`);
+    if (stat.size > MAX_PARAMS_BYTES) return 'too-large';
+    const bytes = await readAtMost(handle, stat.size, MAX_PARAMS_BYTES);
+    return bytes ? bytes.toString('utf8') : 'too-large';
   } finally {
     await handle.close().catch(() => undefined);
   }
@@ -94,11 +103,11 @@ export async function endpointMatcherProblem(dir: string, route: string): Promis
   const file = await resolveEntry(dir, 'src/params');
   if (!file)
     return `${route} uses the matcher ${matchers[0]}, and the site has no params module to define it: add src/params.ts with ${EXAMPLE(matchers[0])}, or leave the matcher out.`;
-  const defined = await endpointCheck({
-    kind: 'matchers',
-    language: file.endsWith('.ts') ? 'ts' : 'js',
-    text: await readPlain(join(dir, file))
-  });
+  const text = await readParamsModule(dir, file);
+  // Larger than any params module Builder reads: its matchers are not looked for, and the author adds the endpoint.
+  if (text === 'too-large')
+    return `${file} is larger than Builder reads to look for matchers (${MAX_PARAMS_BYTES / 1024} KB), so ${route} cannot be checked for the matcher ${matchers[0]}: add this endpoint by hand, or leave the matcher out.`;
+  const defined = await endpointCheck({ kind: 'matchers', language: file.endsWith('.ts') ? 'ts' : 'js', text });
   if (!defined) return null;
   const missing = matchers.find((m) => !defined.has(m));
   if (missing)
