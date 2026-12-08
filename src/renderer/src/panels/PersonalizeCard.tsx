@@ -39,7 +39,8 @@ function readStatus(s: unknown): BundledModelStatus {
   if (!s || typeof s !== 'object') return { state: 'unavailable' };
   const { state, model } = s as { state?: unknown; model?: unknown };
   if (typeof state !== 'string' || !MODEL_STATES.includes(state)) return { state: 'unavailable' };
-  return typeof model === 'string' ? { state: state as BundledModelState, model } : { state: state as BundledModelState };
+  if (model !== undefined && typeof model !== 'string') return { state: 'unavailable' };
+  return model ? { state: state as BundledModelState, model } : { state: state as BundledModelState };
 }
 
 /**

@@ -282,6 +282,9 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
     await model({ state: 'yes' });
     await page.waitForTimeout(100);
     expect(await offer().count()).toBe(0);
+    await model({ state: 'ready', model: 42 } as { state: string });
+    await page.waitForTimeout(100);
+    expect(await offer().count()).toBe(0);
     await model({ state: 'ready' });
     await page.getByRole('button', { name: 'Start' }).click();
     await fill();
@@ -293,6 +296,8 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
     await draftButton().click();
     await expect.poll(async () => (await t()).requests.length).toBe(2);
     await model({ state: 'warming' });
+    // Rendered warming first, so only the status heard can tell the reply the model is ready.
+    await page.waitForTimeout(100);
     await page.evaluate(() => {
       const w = globalThis as unknown as { emit(c: string, p: unknown): void; t: { answer(r: unknown): void } };
       w.emit('ai:bundledModel', { state: 'ready' });
@@ -325,6 +330,7 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
     await answer(ok());
     await page.waitForTimeout(100);
     expect((await t()).applied).toHaveLength(1);
+    expect(await drafted()).toBe(1);
   });
 
   it('keeps its Undo when History refuses it, and offers Preview your site', async () => {
