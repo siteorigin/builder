@@ -42,7 +42,7 @@ describe('canonical JSON', () => {
     expect(() => canonicalJson(deep)).toThrow();
     // An array with a hole has no JSON spelling: JSON.stringify would write null, a join would write nothing.
     expect(() => canonicalJson(Array(2))).toThrow();
-    // oxlint-disable-next-line eslint/no-sparse-arrays -- a hole has no JSON form
+    // oxlint-disable-next-line eslint/no-sparse-arrays -- the canonical encoder refuses a sparse array
     expect(() => canonicalJson([1, , 3])).toThrow();
   });
 

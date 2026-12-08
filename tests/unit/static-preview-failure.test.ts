@@ -7,11 +7,14 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const lstat = vi.hoisted(() => ({ fails: false }));
+const lstat = vi.hoisted(() => ({ fails: false, failed: [] as string[] }));
 vi.mock('node:fs', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs')>();
   const lstatSync = ((...args: Parameters<typeof real.lstatSync>) => {
-    if (lstat.fails) throw Object.assign(new Error('ENOENT: no such file or directory'), { code: 'ENOENT' });
+    if (lstat.fails) {
+      lstat.failed.push(String(args[0]));
+      throw Object.assign(new Error('ENOENT: no such file or directory'), { code: 'ENOENT' });
+    }
     return real.lstatSync(...args);
   }) as typeof real.lstatSync;
   return { ...real, lstatSync, default: { ...real, lstatSync } };
@@ -27,6 +30,10 @@ describe('the export preview, when answering fails part way', () => {
     const previews = new StaticPreviews();
     try {
       const url = await previews.serve(root);
+      // As it is: the site's own not-found page answers the missing address.
+      const missing = await fetch(new URL('missing/', url), { signal: AbortSignal.timeout(5_000) });
+      expect(missing.status).toBe(404);
+      expect(await missing.text()).toBe('<h1>Not here</h1>');
       // The not-found page is there when looked for, and gone by the time it is checked.
       lstat.fails = true;
       const failure = await fetch(new URL('missing/', url), { signal: AbortSignal.timeout(5_000) }).then(
@@ -34,8 +41,10 @@ describe('the export preview, when answering fails part way', () => {
         (e: Error) => e
       );
       lstat.fails = false;
-      // The connection closed (fetch's TypeError), rather than the request timing out waiting.
+      expect(lstat.failed).toEqual([join(root, '404.html')]);
+      // The connection closed (fetch's TypeError, from the socket), rather than the request timing out waiting.
       expect(failure?.name).toBe('TypeError');
+      expect(String((failure as Error & { cause?: unknown }).cause)).toMatch(/socket|closed|terminated/i);
       const home = await fetch(url, { signal: AbortSignal.timeout(5_000) });
       expect(home.status).toBe(200);
       expect(await home.text()).toBe('<h1>Home</h1>');

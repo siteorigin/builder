@@ -110,7 +110,8 @@ export type SavedReport = EvalReport & { suiteVersion: number; tier: Tier; label
 
 /** A summary from a file `eval:agent` wrote: its summary as it is, or a full report, summarized as it was run. */
 export function readSummary(json: unknown, file = 'input'): TierSummary {
-  // A file read from disk, checked field by field below before it is trusted as either shape.
+  // A file read from disk, walked loosely: the fields that tell the two shapes apart are checked below, the rest is
+  // taken as written.
   // oxlint-disable-next-line typescript/no-explicit-any -- see above
   const o = (json && typeof json === 'object' ? json : {}) as Record<string, any>;
   const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v);

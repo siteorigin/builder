@@ -192,7 +192,7 @@ const STYLES = [
  * In the page, given a jump chip scrolled to in its strip: whether any of its address is outside the chip or the
  * strip, or cut short. Built from text, as this file is checked without the DOM's types.
  */
-// oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
+// oxlint-disable-next-line typescript/no-implied-eval -- a page helper written as text, as the comment above says
 const ADDRESS_CUT = new Function(
   'el',
   `

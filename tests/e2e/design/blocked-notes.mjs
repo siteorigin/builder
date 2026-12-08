@@ -268,6 +268,8 @@ const [{ definitionId: defId, nodeId: firstSplit }] = await apply(
   'Create Split'
 );
 const made = (await snapshot()).state.components[defId];
+// The design keeps both columns of the split it was made from, as the captures below show them.
+if (!Object.values(made.tree.nodes).some((x) => x.name === 'Main column')) throw new Error('Split lost its main column');
 const column = Object.values(made.tree.nodes).find((x) => x.name === 'Side column').id;
 const designRoot = made.tree.rootIds[0];
 const [hoursProp, daysProp] = made.tree.nodes[column].children.map((id) => made.tree.nodes[id].text?.$prop);

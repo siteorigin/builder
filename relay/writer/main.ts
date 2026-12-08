@@ -148,9 +148,9 @@ async function openHeld(): Promise<void> {
               type: 'button',
               class: 'button danger',
               on: {
-                click: () =>
+                click: () => {
+                  const at = navigation;
                   void (async () => {
-                    const at = navigation;
                     const confirmed = await confirmDialog(
                       several ? `Remove these ${stalled.length} links from this browser?` : 'Remove this link from this browser?',
                       several
@@ -166,7 +166,7 @@ async function openHeld(): Promise<void> {
                     // already hold what was written there, which only its own removal says it deletes.
                     const opened = (await Promise.all(stalled.map((p) => claimState(p.lookupId)))).some((state) => state.grant);
                     if (!current(at)) return;
-                    if (!opened) return void openHeld();
+                    if (!opened) return openHeld();
                     show(
                       card(
                         'The link opened in another tab',
@@ -174,7 +174,25 @@ async function openHeld(): Promise<void> {
                         h('button', { type: 'button', class: 'button primary', on: { click: () => void openHeld() } }, 'Open it')
                       )
                     );
-                  })()
+                  })().catch((error: unknown) => {
+                    // This browser's storage refused part way: some links may be gone already, so the card that lists
+                    // them all is not shown again. Reloading reads what is left, as the page does when it opens.
+                    console.error(error);
+                    if (!current(at)) return;
+                    show(
+                      card(
+                        several ? 'The links could not all be removed' : 'The link could not be removed',
+                        'This browser could not change what it keeps for this site. Reload the page to see what is left, and try again.',
+                        h(
+                          'button',
+                          { type: 'button', class: 'button primary', on: { click: () => location.reload() } },
+                          icon(ICONS.alert),
+                          'Reload'
+                        )
+                      )
+                    );
+                  });
+                }
               }
             },
             'Remove from this browser'
