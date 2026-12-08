@@ -8,7 +8,7 @@ import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
-import { endTokenPreview, pointTokens, setTokenPreviewSink, type TokenRule } from '../../src/renderer/src/lib/token-preview';
+import { pointTokens, setTokenPreviewSink, type TokenRule } from '../../src/renderer/src/lib/token-preview';
 import { VariationPointer } from '../../src/renderer/src/lib/variation-preview';
 
 const state = createStarterState('business', 'Looks', false);
@@ -19,11 +19,13 @@ const brandOf = (id: string) => pack.styleVariations!.find((v) => v.id === id)!.
 const sent: Array<[string, string, unknown]> = [];
 const brand = (rules: TokenRule[]) => rules.flatMap((r) => r.decls).find(([n]) => n === '--so-color-brand')?.[1] ?? null;
 setTokenPreviewSink(null);
+/** Each choice shows under an id of its own: told here by the kind of look alone. */
+const look = (id: string) => id.replace(/^(variation:chosen):\d+$/, '$1');
 const sink = () =>
   setTokenPreviewSink({
-    show: (id, _seq, rules) => (sent.push(['show', id, brand(rules)]), true),
-    handoff: (id) => void sent.push(['handoff', id, null]),
-    clear: (id) => void sent.push(['clear', id, null])
+    show: (id, _seq, rules) => (sent.push(['show', look(id), brand(rules)]), true),
+    handoff: (id) => void sent.push(['handoff', look(id), null]),
+    clear: (id) => void sent.push(['clear', look(id), null])
   });
 let quiet = false;
 let current: ProjectState = state;
@@ -37,7 +39,6 @@ const pointed = () => {
 
 afterEach(() => {
   pointTokens(null);
-  endTokenPreview('variation:chosen');
   setTokenPreviewSink(null);
   sent.length = 0;
   quiet = false;

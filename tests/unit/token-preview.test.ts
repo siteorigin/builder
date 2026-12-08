@@ -309,15 +309,16 @@ describe('a look pointed at or chosen, on its way to the canvas (#4594)', () => 
   const sent: Array<[string, ...unknown[]]> = [];
   const sink = (accept = true) =>
     setTokenPreviewSink({
-      show: (id, seq, _rules, pointed) => (sent.push(['show', id, seq, pointed === true]), accept),
-      handoff: (id, seq, revision) => void sent.push(['handoff', id, seq, revision]),
-      clear: (id, seq) => void sent.push(['clear', id, seq])
+      show: (id, seq, _rules, pointed) => (sent.push(['show', look(id), seq, pointed === true]), accept),
+      handoff: (id, seq, revision) => void sent.push(['handoff', look(id), seq, revision]),
+      clear: (id, seq) => void sent.push(['clear', look(id), seq])
     });
+  /** Each choice shows under an id of its own: told here by the kind of look alone, its number apart. */
+  const look = (id: string) => id.replace(/^(variation:chosen):\d+$/, '$1');
   const tick = () => new Promise((r) => setTimeout(r, 0));
   const rules: TokenRule[] = [{ media: 'all', selector: ':root', decls: [['--so-color-brand', '#ff0000']] }];
   afterEach(() => {
     pointTokens(null);
-    endTokenPreview('variation:chosen');
     endTokenPreview('a');
     setTokenPreviewSink(null);
     sent.length = 0;
@@ -360,6 +361,27 @@ describe('a look pointed at or chosen, on its way to the canvas (#4594)', () => 
     await tick();
     expect(sent.map((m) => [m[0], m[1]])).toContainEqual(['show', 'variation:chosen']);
     expect(sent.at(-1)?.slice(0, 2)).toEqual(['clear', 'variation:chosen']);
+  });
+
+  it('keeps a first choice under a second made before its save answers, and shows it again if the second is refused', async () => {
+    const raw: unknown[][] = [];
+    setTokenPreviewSink({
+      show: (...a) => (raw.push(['show', ...a.slice(0, 2)]), true),
+      handoff: (...a) => void raw.push(['handoff', ...a]),
+      clear: (...a) => void raw.push(['clear', ...a])
+    });
+    let answer!: (r: unknown) => void;
+    const first = chooseTokens(rules, () => new Promise((r) => (answer = r)));
+    await chooseTokens(rules, () => Promise.resolve(null));
+    await tick();
+    const [[, a, na], [, b, nb]] = raw;
+    expect(a).not.toBe(b);
+    // The second refused: only it comes off.
+    expect(raw.slice(2)).toEqual([['clear', b, nb]]);
+    answer({ ok: true, revision: 5 });
+    await first;
+    await tick();
+    expect(raw.at(-1)).toEqual(['handoff', a, na, 5]);
   });
 
   it('tells the next canvas to take off a look let go while there was none', () => {

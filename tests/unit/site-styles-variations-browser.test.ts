@@ -33,7 +33,9 @@ const ENTRY = [
   // What the canvas is told of the looks pointed at and chosen (#4594): each message, with the brand colour it shows.
   'window.told = [];',
   "const brand = (rules) => rules.flatMap((r) => r.decls).find(([n]) => n === '--so-color-brand')?.[1] ?? null;",
-  "setTokenPreviewSink({ show: (id, seq, rules, pointed) => (window.told.push(['show', id, seq, brand(rules), !!pointed]), true), handoff: (id, seq, revision) => window.told.push(['handoff', id, seq, revision]), clear: (id, seq) => window.told.push(['clear', id, seq]) });",
+  // Each choice shows under an id of its own: told here by the kind of look alone, its number apart.
+  "const look = (id) => id.replace(/^(variation:chosen):\\d+$/, '$1');",
+  "setTokenPreviewSink({ show: (id, seq, rules, pointed) => (window.told.push(['show', look(id), seq, brand(rules), !!pointed]), true), handoff: (id, seq, revision) => window.told.push(['handoff', look(id), seq, revision]), clear: (id, seq) => window.told.push(['clear', look(id), seq]) });",
   'let revision = 0;',
   'window.palette = (previewScheme) => flushSync(() => useStore.setState({ previewScheme }));',
   "window.show = (state) => flushSync(() => useStore.setState({ screen: 'editor', snapshot: { state, revision: ++revision, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",

@@ -370,6 +370,7 @@ export function showTyped(state: ProjectState | undefined, op: Op<'token.set'>, 
 const POINTED_ID = 'variation:pointed';
 /** The look chosen, kept until the page shows its save. */
 const CHOSEN_ID = 'variation:chosen';
+let chosen = 0;
 let pointedSeq: number | null = null;
 
 /**
@@ -407,7 +408,9 @@ function clearPointed(n: number): void {
  * what `save` returns.
  */
 export function chooseTokens<R>(rules: TokenRule[] | null, save: () => R): R {
-  const shown = showRules(CHOSEN_ID, rules, false);
+  // Each choice under its own id: a second chosen before the first's save answers shows over it, and the first stays
+  // under it until its own save is answered (a refused second then shows the first, not the look before both).
+  const shown = showRules(`${CHOSEN_ID}:${++chosen}`, rules, false);
   pointTokens(null);
   let saved: R;
   try {
