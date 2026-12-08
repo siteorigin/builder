@@ -35,6 +35,7 @@ ul{margin:0;padding:0}
   <div style="display:flex;flex-direction:column;height:300px"><div id="shared" class="so-part--shared sq" style="flex:1 0 auto;min-height:0"></div><div style="flex:1 0 0px"></div></div>
   <div style="display:flex;flex-direction:column;height:240px"><div id="deeper" class="so-part--deeper sq" style="flex:1 0 auto;min-height:0"></div><div style="flex:1 0 0px"></div></div>
   <div style="display:flex;flex-direction:column;height:150px"><div id="deepest" class="so-part--deepest sq" style="flex:1 0 auto;min-height:0"></div><div style="flex:1 0 0px"></div></div>
+  <div style="display:grid;height:540px;align-items:stretch"><div id="row" class="so-part--row sq" style="height:auto"></div><div></div></div>
   <div id="scroller" style="height:200px;overflow:auto"><div style="height:100px"></div><div id="kept" class="so-part--kept sq"></div><div style="height:400px"></div></div>
   <div id="twins" style="height:200px;overflow:auto;overflow-anchor:none"><div style="height:100px"></div><div id="twin" class="so-part--twin sq" style="width:100px"></div><div class="so-part--twin sq" style="width:200px"></div><div style="height:40px"></div></div>
   <div data-so-ctx="page:p" data-so-node="btn"><img id="stray" class="so-part--media" alt="" src="${PIC}" style="width:40px"></div></section>
@@ -156,6 +157,8 @@ describe.skipIf(!browserInstalled)('the pageâ€™s side of a code component partâ€
     expect(await least('shared')).toEqual(['top', 300]);
     expect(await least('deeper')).toEqual(['top', 300]);
     expect(await least('deepest')).toEqual(['top', 300]);
+    // A row that stretches it: no shape of its own shows as asked, so it has no shape edge.
+    expect(await least('row')).toEqual([null, 0]);
     // In a box scrolled down with less room left below than it is tall, it is not tried as short as it can be (that would
     // lose the box's place): it only grows. With the room, it is.
     await page.evaluate(`frames[0].document.getElementById('scroller').scrollTop = 350`);

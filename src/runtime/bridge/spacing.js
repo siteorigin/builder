@@ -407,13 +407,22 @@ function shiftsOf(el, desc) {
       const rise = both(shorter ? shaped(Math.max(shorter, 1 - h)) : undefined, shaped(TRY));
       if (rise === null || rise === undefined) return { rise: null, least: null };
       // How short a shape of its own can make it: asked as flat as it can be, it stops where what it holds (an aspect
-      // ratio's automatic minimum), its min height, padding and border, or its container keep it. Not where a box it
-      // sits in leaves no room to try it so, nor where it grows down a column, taking back what it gives up shared with
-      // the boxes beside it (a shape then shows some other height than it asks): there, as tall as it is.
-      const grows = !!ps && /(^|\s|-)flex$/.test(ps.display) && /^column/.test(ps.flexDirection) && pxOf(cs.flexGrow) > 0;
-      if (!deep || grows) return { rise, least: r0.height };
-      trySheet.replaceSync(`html{padding-bottom:${longer}px!important}${sel}{aspect-ratio:${w}/1!important}`);
-      return { rise, least: boxOf(el).height };
+      // ratio's automatic minimum), its min height, padding and border, or its container keep it. Down to there it must
+      // show just the height a shape asks (not where its container shares out the height it gives up, as a column of
+      // boxes that grow or rows that stretch do), tried at three heights between; and a box it sits in must leave room
+      // to try it so. Otherwise, as tall as it is.
+      if (!deep) return { rise, least: r0.height };
+      const edges = r0.height - h;
+      const tall = (hh) => {
+        trySheet.replaceSync(`html{padding-bottom:${longer}px!important}${sel}{aspect-ratio:${w}/${hh}!important}`);
+        return boxOf(el).height;
+      };
+      const least = tall(1);
+      const shows = (k) => {
+        const asked = least + ((r0.height - least) * k) / 4;
+        return Math.abs(tall(asked - edges) - asked) <= 1;
+      };
+      return { rise, least: r0.height - least < 4 || (shows(1) && shows(2) && shows(3)) ? least : r0.height };
     };
     const shaping = ratio();
     return keep({
