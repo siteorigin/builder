@@ -22,6 +22,7 @@ import { generateSiteCss } from '@generator/style-rules';
 import { EDIT_HOLD_JS, siteRises } from '@generator/scroll-motion';
 import { STATIC_PAGE_JS, staticPageIds, staticPageModule } from '@generator/static-pages';
 import { toolsForRun } from '@agent/tools';
+import { readFields } from '@shared/held';
 import { COLLABORATOR_OPERATIONS } from '@shared/live/capabilities';
 import { ProjectSession } from '../../src/main/project/session';
 
@@ -195,6 +196,15 @@ describe('setting scroll motion', () => {
     const broken = structuredClone(s);
     nodeOf(broken, section).scrollMotion = { ...RISE, distance: 500 };
     expect(nodeOf(applyOperations(broken, [setAppear(page(LANDING), section, 'lift')]).state, section).appear).toBe('lift');
+  });
+
+  it('is read back as one field, so a rise changed meanwhile is never written over by a typed edit (#5054)', () => {
+    const { s, section } = landing();
+    const op = setMotion(page(LANDING), section, RISE);
+    expect(readFields(s, [op])).toEqual([{ found: true, value: { kind: 'element', value: undefined } }]);
+    const rising = applyOperations(s, [op]).state;
+    expect(readFields(rising, [op])).toEqual([{ found: true, value: { kind: 'element', value: RISE } }]);
+    expect(readFields(s, [setMotion(page(LANDING), 'n_missing', RISE)])?.[0].found).toBe(false);
   });
 
   it('changes none of a page’s words, so no translation is flagged for review', () => {

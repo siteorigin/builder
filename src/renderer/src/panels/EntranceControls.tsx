@@ -29,6 +29,9 @@ import {
 import { designModifiers, entranceCapable, entranceModifiers } from '@engine/tree';
 import { inheritedEntrance, resolveEntrance, type EntranceResolution, type EntranceSource } from '@engine/entrance';
 import { wordsCapable } from '@engine/schema';
+import { treeFor } from '@shared/model';
+import { activeScrollMotion } from '@shared/scroll-motion';
+import { fieldKey } from '@shared/held';
 import { applyOps, getState, useStore } from '../store';
 import { Field, SwitchRow } from '../components/ui';
 import { Disclosure } from '../components/Disclosure';
@@ -40,6 +43,13 @@ import { replayEntrance } from '../lib/entrance-replay';
 function named(what: string, owner: OwnerRef, nodeId: string): string {
   const st = getState().snapshot?.state;
   return st ? forLabel(st, what, refTo(owner, nodeId)) : what;
+}
+
+/** Whether an edit of the rise of `nodeId` is held for the author to save or put aside (an edit made while the AI ran). */
+export function useRiseHeld(owner: OwnerRef, nodeId: string): boolean {
+  const key =
+    owner.kind === 'page' ? fieldKey([{ type: 'node.setScrollMotion', owner: { kind: 'page', id: owner.id }, nodeId, motion: null }]) : '';
+  return useStore((s) => !!key && s.heldEdits.some((h) => h.key === key && h.workspace === s.snapshot?.workspaceKey));
 }
 
 /** Each entrance as the editor names it. */
@@ -205,6 +215,11 @@ const HINT =
 const WORDS_HINT =
   'Words: its words rise in one after another the first time it scrolls into view. Lines: its lines rise one after another, each out of its own line. A heading whose lines can’t be set apart without changing how it wraps brings its words in instead, and one that can’t be split at all fades in whole. Without JavaScript, in print and for visitors who ask for reduced motion, it simply shows.';
 
+const SCROLL_HINT =
+  'This container rises with the scroll. A container enters once or rises with the scroll, not both: remove its scroll motion to give it an entrance.';
+const BOTH_HINT =
+  'This container also keeps a rise, which doesn’t play while it has an entrance. A container enters once or rises with the scroll, not both: remove its scroll motion to keep the entrance, or clear the entrance to let it rise.';
+
 /** Why Replay is off while the canvas shows reduced motion. */
 export const REPLAY_REDUCED = 'Replay is off while the canvas shows reduced motion.';
 
@@ -275,6 +290,8 @@ export function EntranceField({
       )
     );
   const reduced = useCanvasReduced();
+  // An edit of its rise held for the author: removing the rise waits for that to be saved or put aside.
+  const riseHeld = useRiseHeld(owner, node.id);
   if (node.kind === 'text') {
     return (
       <>
@@ -299,6 +316,10 @@ export function EntranceField({
   const leftover = node.kind === 'instance' && !entranceCapable(state, state.components[node.definitionId]);
   const resolved = resolveEntrance(state, owner, node.id);
   const playable = !!replayable(state, owner, node.id);
+  // A page's container that keeps a rise (#5051) takes no entrance until its scroll motion is removed, even one edited by
+  // hand to have both, where the entrance plays: the engine refuses any other entrance while the rise is there.
+  const tree = node.kind === 'element' ? treeFor(state, owner) : undefined;
+  const rising = !!tree && !!activeScrollMotion(owner.kind, tree, node, false);
   return (
     <>
       <Field
@@ -306,10 +327,33 @@ export function EntranceField({
         hint={
           <>
             {entranceWords(resolved)}
-            <span className="field-hint-note">{playable && reduced ? `${HINT} ${REPLAY_REDUCED}` : HINT}</span>
+            <span className="field-hint-note">
+              {rising ? (isAppearPreset(node.appear) ? BOTH_HINT : SCROLL_HINT) : playable && reduced ? `${HINT} ${REPLAY_REDUCED}` : HINT}
+            </span>
           </>
         }
-        action={<ReplayButton owner={owner} node={node} />}
+        action={
+          rising ? (
+            <button
+              type="button"
+              className="link-btn"
+              disabled={riseHeld}
+              onClick={() =>
+                void applyOps(
+                  [{ type: 'node.setScrollMotion', owner: owner as { kind: 'page'; id: string }, nodeId: node.id, motion: null }],
+                  named('Remove scroll motion', owner, node.id),
+                  undefined,
+                  // Planned on the project as shown: a rise changed elsewhere meanwhile refuses it rather than being removed.
+                  getState().snapshot?.revision
+                )
+              }
+            >
+              Remove scroll motion
+            </button>
+          ) : (
+            <ReplayButton owner={owner} node={node} />
+          )
+        }
       >
         <select className="select" value={value} onChange={(e) => set(e.target.value)}>
           <option value="">Follow ({inherited.source ? entranceWords(inherited) : 'no entrance'})</option>
@@ -317,7 +361,7 @@ export function EntranceField({
             None
           </option>
           {APPEAR_PRESETS.map((p) => (
-            <option key={p} value={p} disabled={leftover}>
+            <option key={p} value={p} disabled={leftover || rising}>
               {APPEAR_LABELS[p]}
             </option>
           ))}
