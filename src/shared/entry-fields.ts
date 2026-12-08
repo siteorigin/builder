@@ -713,7 +713,8 @@ function authorRows(state: Pick<ProjectState, 'authors' | 'assets'>, entry: Pick
     if (isProfileCredit(c)) {
       const a = Object.hasOwn(authors, c.authorId) ? authors[c.authorId] : undefined;
       const name = typeof a?.name === 'string' ? a.name.replace(/\s+/g, ' ').trim() : '';
-      if (!a || !name) continue;
+      // An author credited twice (a hand edit) is one row, so each row's ID is its own.
+      if (!a || !name || rows.some((r) => r.id === c.authorId)) continue;
       const portrait = pictureValue(state, a.avatar);
       const site = typeof a.url === 'string' ? checkProfileUrl(a.url) : undefined;
       rows.push({

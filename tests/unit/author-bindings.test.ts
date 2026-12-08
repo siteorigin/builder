@@ -14,11 +14,8 @@ import { generateProject } from '@generator/index';
 import { publishedState } from '@engine/published-state';
 import { entryNeighbours, materializeTemplate } from '@generator/entry-template';
 import { resolveRichText } from '@generator/resolve';
-import { documentGraph, archiveGraphScript, SITE_CONTRIBUTORS } from '@generator/structured-data';
-import { buildArchiveGraph, type GraphContributor } from '@generator/seo-graph';
-import { archiveMetadata, createSeoResolver } from '@generator/seo-metadata';
+import { documentGraph, archiveGraphScript } from '@generator/structured-data';
 import { generateCollectionRssFeed } from '@generator/rss';
-import { archivePages } from '@shared/archives';
 import { entryFieldSchemas, entryFieldValue } from '@shared/entry-fields';
 import { rowFieldSchemas } from '@shared/collection-rows';
 
@@ -414,6 +411,8 @@ describe('the authors in structured data, at the edges', () => {
     const graph = documentGraph(s, { kind: 'entry', collectionId: 'posts', entryId: 'en_sam1' })!['@graph'];
     expect(graph.find((n) => n['@type'] === 'BlogPosting')!.author).toEqual([{ '@id': `${SITE}/#author-sam1` }]);
     expect(graph.filter((n) => n['@type'] === 'Person')).toHaveLength(1);
+    // And one row, so a repeat's rows keep keys of their own.
+    expect((read(s, 'en_sam1', 'authors') as ListItem[]).map((r) => r.id)).toEqual(['au_sam1']);
   });
 
   it('gives a Person the archive they have in another collection, under a site’s path, when this one has none', () => {
@@ -436,15 +435,26 @@ describe('the authors in structured data, at the edges', () => {
     expect(graph.find((n) => n['@id'] === `${SITE}/studio/#author-sam1`)).toMatchObject({ url: `${SITE}/studio/blog/author/sam/` });
   });
 
-  it('keeps an author’s archive page their ProfilePage beside a FAQ its layout shows', () => {
-    const s = publishedState(blog());
-    const archive = archivePages(s).find((p) => p.authorId === 'au_ana1' && p.page === 1)!;
-    const faq: GraphContributor = ({ ids }) => ({
-      extend: [{ id: ids.webpage, add: { '@type': 'FAQPage' }, set: { mainEntity: [{ '@type': 'Question', name: 'Who?' }] } }]
-    });
-    const graph = buildArchiveGraph(s, createSeoResolver(s), archiveMetadata(s, archive), [faq, ...SITE_CONTRIBUTORS])!['@graph'];
-    const page = graph.find((n) => n['@type'] && (n['@type'] as string[]).includes?.('ProfilePage'))!;
-    expect(page.mainEntity).toEqual([{ '@type': 'Question', name: 'Who?' }, { '@id': `${SITE}/#author-ana1` }]);
+  it('says a FAQ page that is an author’s archive is about the author, without claiming to be their profile', () => {
+    const withLayout = run(blog(), { type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' } as EditOperation);
+    const s = run(withLayout, {
+      type: 'node.insert',
+      owner: { kind: 'archive', id: 'posts' },
+      parentId: null,
+      componentId: 'faq.list'
+    } as EditOperation);
+    const graphAt = (route: string) =>
+      (
+        JSON.parse(
+          archiveGraphScript(publishedState(s), 'posts', route)!.replace(/^<script type="application\/ld\+json">|<\/script>$/g, '')
+        ) as {
+          '@graph': Array<Record<string, unknown>>;
+        }
+      )['@graph'];
+    const page = graphAt('/blog/author/ana/').find((n) => n['@id'] === `${SITE}/blog/author/ana/#webpage`)!;
+    expect(page['@type']).toEqual(['WebPage', 'CollectionPage', 'FAQPage']);
+    expect(page.about).toEqual({ '@id': `${SITE}/#author-ana1` });
+    expect((page.mainEntity as Array<Record<string, unknown>>).every((q) => q['@type'] === 'Question')).toBe(true);
   });
 
   it('writes a creator for each credit in a collection’s own feed too, in order', () => {

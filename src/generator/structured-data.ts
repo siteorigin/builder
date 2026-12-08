@@ -580,10 +580,13 @@ const archivePage: GraphContributor = ({ state, meta, ids }) => {
   const { authorId, collectionId } = meta.subject;
   const person = authorId ? personNode(state, ids, collectionId, authorId) : null;
   if (!person) return { extend: [{ id: ids.webpage, add: { '@type': 'CollectionPage' } }] };
+  // A profile page is about one person alone. One whose layout shows a FAQ is a FAQ page about its questions (see
+  // pageContent), so it says it is about the author instead of claiming to be their profile.
+  if (contentShown(state, meta.subject)?.faq.length)
+    return { nodes: [person], extend: [{ id: ids.webpage, add: { '@type': 'CollectionPage' }, set: { about: { '@id': person['@id'] } } }] };
   return {
     nodes: [person],
-    // Added beside, not set: a layout's FAQ on the same page names its questions as main entities too.
-    extend: [{ id: ids.webpage, add: { '@type': ['CollectionPage', 'ProfilePage'], mainEntity: { '@id': person['@id'] } } }]
+    extend: [{ id: ids.webpage, add: { '@type': ['CollectionPage', 'ProfilePage'] }, set: { mainEntity: { '@id': person['@id'] } } }]
   };
 };
 
