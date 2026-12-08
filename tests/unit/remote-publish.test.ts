@@ -616,6 +616,18 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing to a Git reposit
     c.gitRemoteCancel();
     expect(await stoppedCheck).toEqual({ ok: false, code: 'cancelled', message: 'Checking the branch was stopped.' });
     expect(await c.gitRemoteCheck(bindingId)).toMatchObject({ ok: true, relation: 'current' });
+    // A check in the background (#4622) gives way to a publication asked for after it, so a refresh never holds a push up;
+    // one with nothing after it answers as any check does.
+    const refresh = c.gitRemoteCheck(bindingId, { background: true });
+    const pushed = c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId, sharedBranchConfirmed: true });
+    expect(await refresh).toEqual({ ok: false, code: 'cancelled', message: 'Checking the branch was stopped.' });
+    expect(await pushed).toEqual({ ok: true, commit: published.commit, uploaded: false, reconciled: false });
+    expect(await c.gitRemoteCheck(bindingId, { background: true })).toEqual({
+      ok: true,
+      relation: 'current',
+      tip: published.commit,
+      local: published.commit
+    });
     expect(await c.gitRemoteStatus()).toMatchObject({
       ok: true,
       remote: { bindingId, branch: 'main', acknowledged: { commit: published.commit } }
