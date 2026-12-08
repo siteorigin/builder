@@ -724,11 +724,13 @@ function RowEditor({
                   }
                 >
                   {/* A type this editor does not offer (several choices, set in code) is still shown as what it is. */}
-                  {typeOptions(typeChoice(s), !!list, new Set(tokens.filter((t) => isGroupValue(t, t.group)).map((t) => t.group))).map(([v, l]) => (
-                    <option key={v} value={v}>
-                      {l}
-                    </option>
-                  ))}
+                  {typeOptions(typeChoice(s), !!list, new Set(tokens.filter((t) => isGroupValue(t, t.group)).map((t) => t.group))).map(
+                    ([v, l]) => (
+                      <option key={v} value={v}>
+                        {l}
+                      </option>
+                    )
+                  )}
                 </select>
               </span>
             </Field>
