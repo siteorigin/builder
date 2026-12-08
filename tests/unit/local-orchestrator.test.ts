@@ -1195,6 +1195,12 @@ describe('what a constrained local run sends first (#364)', () => {
    * and 603 on the part run (to be re-measured on the rebased tree). Made room for the same way.
    */
   const TRANSFORM_BYTES = 610;
+  /**
+   * The transition list (#4601): the shape of its layers in the style tool's signature, and its sentence in the brief in
+   * place of the preset words. 430 bytes over the limit before it measured on the section run and 431 on the part run.
+   * Made room for the same way.
+   */
+  const TRANSITION_BYTES = 435;
   const BUDGETS = {
     // The site runs offer every catalogue section to insert, so a new section (the Carousel's ~830 bytes) grows them.
     // They also start with the open page's sections (#513): about 1 KB for the starter's eight-section home page.
@@ -1314,7 +1320,8 @@ describe('what a constrained local run sends first (#364)', () => {
         MULTICOL_BYTES +
         LAYER_BYTES +
         TRANSFORM_BYTES +
-        TEXT_EFFECT_BYTES,
+        TEXT_EFFECT_BYTES +
+        TRANSITION_BYTES,
       audit: 0,
       frosted: FROSTED_BYTES,
       copy: COPY_BYTES,
@@ -1349,7 +1356,8 @@ describe('what a constrained local run sends first (#364)', () => {
         MULTICOL_BYTES +
         LAYER_BYTES +
         TRANSFORM_BYTES +
-        TEXT_EFFECT_BYTES
+        TEXT_EFFECT_BYTES +
+        TRANSITION_BYTES
     },
     part: {
       code: false,
@@ -1375,7 +1383,8 @@ describe('what a constrained local run sends first (#364)', () => {
         MULTICOL_BYTES +
         LAYER_BYTES +
         TRANSFORM_BYTES +
-        TEXT_EFFECT_BYTES,
+        TEXT_EFFECT_BYTES +
+        TRANSITION_BYTES,
       audit: 0,
       frosted: FROSTED_BYTES,
       copy: COPY_BYTES,
@@ -1410,7 +1419,8 @@ describe('what a constrained local run sends first (#364)', () => {
         MULTICOL_BYTES +
         LAYER_BYTES +
         TRANSFORM_BYTES +
-        TEXT_EFFECT_BYTES
+        TEXT_EFFECT_BYTES +
+        TRANSITION_BYTES
     },
     ask: {
       code: false,
