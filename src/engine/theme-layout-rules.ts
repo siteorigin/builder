@@ -10,7 +10,7 @@ import { ELEMENT_TAGS, TEXT_TAGS } from '@shared/types';
 
 /** Properties a theme rule can set that decide what the guardrails read. */
 const DECIDING =
-  /^(position|inset|top|bottom|overflow(-x|-y|-block|-inline)?|display|grid(-[a-z-]+)?|transform|translate|rotate|scale|filter|backdrop-filter|-webkit-backdrop-filter|perspective|contain|container(-type)?|will-change|content-visibility)$/;
+  /^(position|inset|inset-block(-start|-end)?|top|bottom|overflow(-x|-y|-block|-inline)?|display|grid(-[a-z-]+)?|transform|translate|rotate|scale|filter|backdrop-filter|-webkit-backdrop-filter|perspective|contain|container(-type)?|will-change|content-visibility)$/;
 
 /**
  * Properties that can make a box what an absolutely positioned element inside it is placed in, each with the values

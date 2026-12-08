@@ -4,7 +4,7 @@
 // ---------------------------------------------------------------------------
 
 import { bridge } from './state.js';
-import { coveredTop } from './header.js';
+import { coveredTop, inFront } from './header.js';
 import { caretRect } from './toolbar.js';
 
 /** The editor's own controls on the page (the link field, the formatting toolbar): presses there are for them. */
@@ -132,7 +132,8 @@ export function placeChrome() {
   const r = bridge.editing.el.getBoundingClientRect();
   const edge = CHROME_EDGE * k;
   const doc = document.documentElement;
-  const roof = coveredTop() + edge;
+  // Text in front of the header (a Fixed box layered above it) is under nothing.
+  const roof = (inFront(bridge.editing.el) ? 0 : coveredTop()) + edge;
   const floor = doc.clientHeight - edge;
   // Text scrolled wholly out of sight (under the site's header, or past the frame's foot) takes its controls with it,
   // rather than leaving them over other words, unless they have the keyboard; reaching them brings the text back.

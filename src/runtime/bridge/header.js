@@ -28,3 +28,19 @@ export function heldInFrame(el) {
   }
   return false;
 }
+
+/** Whether an element is held on the screen by Fixed positioning, its own or a box's around it: no scroll moves it. */
+export function screenFixed(el) {
+  for (let n = el; n && n !== document.body; n = n.parentElement)
+    // A fixed box inside a transformed one moves with it, and has an offset parent.
+    if (getComputedStyle(n).position === 'fixed') return n.offsetParent === null;
+  return false;
+}
+
+/** Whether a screen-fixed element is drawn in front of the site's header: nothing of the header covers it there. */
+export function inFront(el) {
+  if (!screenFixed(el)) return false;
+  const r = el.getBoundingClientRect();
+  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  return !!hit && el.contains(hit);
+}

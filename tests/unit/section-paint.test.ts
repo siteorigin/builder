@@ -311,15 +311,19 @@ function propsOf(decls: Array<{ prop: string; value: string }>): StyleProps {
     // The weight of the text style its size is: the model's text style says both.
     else if (prop === 'font-weight' && !(styled && value === `var(--so-text-${size}-weight)`)) out.fontWeight = value;
     else if (prop === 'position') out.position = value;
-    else if (/^(top|right|bottom|left)$/.test(prop)) out[prop] = value;
-    else if (/^inset-(block|inline)-(start|end)$/.test(prop))
-      out[
-        ({ 'block-start': 'top', 'block-end': 'bottom', 'inline-start': 'left', 'inline-end': 'right' } as const)[
-          prop.slice(6) as 'block-start'
-        ]
-      ] = value;
-    else if (/^inset(-block|-inline)?$/.test(prop)) for (const side of ['top', 'right', 'bottom', 'left']) out[side] = value;
-    else if (
+    else if (/^(top|right|bottom|left|inset(-[a-z-]+)?)$/.test(prop)) {
+      // A horizontal page's block and inline offsets, as the sides they set; the releases write one value for each.
+      const sides: Record<string, string[]> = {
+        inset: ['top', 'right', 'bottom', 'left'],
+        'inset-block': ['top', 'bottom'],
+        'inset-inline': ['left', 'right'],
+        'inset-block-start': ['top'],
+        'inset-block-end': ['bottom'],
+        'inset-inline-start': ['left'],
+        'inset-inline-end': ['right']
+      };
+      for (const side of sides[prop] ?? [prop]) out[side] = value;
+    } else if (
       /^(background-image|background-clip|transform|translate|rotate|scale|filter|backdrop-filter|mix-blend-mode|visibility|-webkit-text-fill-color|content-visibility|zoom)$/.test(
         prop
       )

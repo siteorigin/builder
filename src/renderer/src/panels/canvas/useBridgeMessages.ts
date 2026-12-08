@@ -770,7 +770,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             selected: sameRects(selected, was.selected),
             hovered: kept ? was.hovered : sameRects(hovered, was.hovered),
             revealed: sameRects(rectList(p.revealed), was.revealed),
-            headers: sameRects(rectList(p.headers), was.headers)
+            headers: sameRects(rectList(p.headers), was.headers),
+            front: p.front === true
           };
           const remeasured =
             !sameMeasured(measuredBefore.selected, rectsFor.current.selected) ||
@@ -783,7 +784,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             next.selected !== was.selected ||
             next.hovered !== was.hovered ||
             next.revealed !== was.revealed ||
-            next.headers !== was.headers
+            next.headers !== was.headers ||
+            next.front !== !!was.front
           )
             measured.rects = next;
           // The others' marks: kept only when they move, as the slots' are.

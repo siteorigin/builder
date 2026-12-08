@@ -6,7 +6,7 @@ import { bridge } from './state.js';
 import { anchorOf, findAll, rectOf, send } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { stopKeeping } from './keep-in-view.js';
-import { coveredTop, heldInFrame } from './header.js';
+import { coveredTop, heldInFrame, screenFixed } from './header.js';
 import { endHiddenWait } from './hidden-reveal.js';
 
 /** How long a scroll waits for its element: long enough for the site to build and mount a new section. */
@@ -143,6 +143,11 @@ export function settleShown() {
     return;
   }
   if (h.still < STILL_FRAMES || !r) return;
+  // Held on the screen, it is as much in view as it can be: scrolling would only move the page behind it.
+  if (screenFixed(target)) {
+    h.at = r.top + scrollY;
+    return;
+  }
   // The header measured again. In view is clear of it as it is now; put back, it is put clear of the most it has
   // covered meanwhile, so a header that grows as the page scrolls is cleared, and one that goes away there (or shows
   // only there) is not chased back and forth.

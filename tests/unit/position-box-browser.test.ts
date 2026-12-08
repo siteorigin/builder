@@ -37,7 +37,11 @@ const ENTRY = [
   '    inherited: undefined,',
   "    allowed: ['position', 'top', 'right', 'bottom', 'left', 'zIndex', 'float', 'clear'],",
   '    tokens: window.__theme.tokens,',
-  '    onSet: (prop, value) => { window.sets.push([prop, value]); setStyles((s) => write(s, [[prop, value]])); },',
+  '    onSet: (prop, value) => {',
+  '      window.sets.push([prop, value]);',
+  '      const apply = () => setStyles((s) => write(s, [[prop, value]]));',
+  '      if (window.late) setTimeout(apply, window.late); else apply();',
+  '    },',
   '    onSetMany: (changes, doing) => {',
   '      window.batches.push([doing, changes]);',
   '      setStyles((s) => write(s, changes.map((c) => [c.property, c.value])));',
@@ -159,6 +163,26 @@ describe.skipIf(!browserInstalled)('The Position box (#4604)', { timeout: 60_000
     expect(await pressed()).toEqual(['Pin top right']);
     await pin('Fill').click();
     expect(await pressed()).toEqual(['Fill']);
+  });
+
+  it('steps on from its own last step while earlier saves are still arriving', async () => {
+    await open({ base: { position: 'fixed', top: '0px' } });
+    await side('Top').focus();
+    // Each save lands late, so the field is shown an earlier step while the next key is pressed.
+    await page.evaluate('window.late = 60');
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press('ArrowUp');
+      await page.waitForTimeout(25);
+    }
+    await expect.poll(() => side('Top').inputValue()).toBe('6px');
+    expect((await page.evaluate<Array<[string, string]>>('window.sets')).map(([, v]) => v)).toEqual([
+      '1px',
+      '2px',
+      '3px',
+      '4px',
+      '5px',
+      '6px'
+    ]);
   });
 
   it('steps a side in the unit it is written in, leaves math as text, and resets one side alone', async () => {

@@ -1600,6 +1600,11 @@
   .style-inset .style-row .reset-dot {
     margin-inline: 0;
   }
+  /* A side's name is one short word, never broken to fit its narrow cell. */
+  .style-inset > .style-row > .style-label > span {
+    max-width: none;
+    overflow-wrap: normal;
+  }
   .style-inset .style-source {
     grid-column: 1;
     align-items: center;

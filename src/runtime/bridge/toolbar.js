@@ -5,7 +5,7 @@
 import { bridge } from './state.js';
 import { scheduleRects } from './rects.js';
 import { commitEdit, endEditByKey, noteChanged } from './inline-text.js';
-import { coveredTop } from './header.js';
+import { coveredTop, screenFixed } from './header.js';
 import { CHROME_CSS, CHROME_EDGE, CHROME_GAP, editorHost, glyph, keyName, placeChrome } from './chrome.js';
 import { closeLinkEditor, coveredText, linkAt, openLinkEditor } from './link-editor.js';
 import { addItem, caretAt, markLists, moveItem, offsetIn, removeItem, toggleList } from './lists.js';
@@ -305,7 +305,7 @@ export function caretRect() {
  * pixels tall, before the controls take the keyboard: the whole text when it fits, else the caret's line.
  */
 export function revealEdit(h, range) {
-  if (!bridge.editing) return;
+  if (!bridge.editing || screenFixed(bridge.editing.el)) return;
   const k = 1 / bridge.chromeScale;
   const roof = coveredTop() + 16 * k;
   const floor = document.documentElement.clientHeight - CHROME_EDGE * k;

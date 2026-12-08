@@ -40,12 +40,13 @@ const OFFSET = /^(-?(?:\d+(?:\.\d+)?|\.\d+))(px|rem|em|%|vw|vh|svh|dvh|ch|ex)?$/
 const EM_STEP = 0.25;
 
 /**
- * An offset after an arrow key: one step (ten with Shift) in the unit it is written in. From nothing or auto it starts
- * at the offset showing through, or 0px. Null for math such as calc(), which is only edited as text.
+ * An offset after an arrow key: one step (ten with Shift) in the unit it is written in. An empty field starts at the
+ * offset showing through; auto, which frees the side from it, starts at 0px. Null for math such as calc(), which is
+ * only edited as text.
  */
 export function stepOffset(text: string, shown: StyleValue | undefined, steps: number): string | null {
   const own = text.trim();
-  const start = own === '' || own === 'auto' ? String(shown ?? '0').trim() : own;
+  const start = own === '' ? String(shown ?? '0').trim() : own;
   const read = OFFSET.exec(start === 'auto' ? '0' : start);
   if (!read) return null;
   const unit = read[2] ?? 'px';

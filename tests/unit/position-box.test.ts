@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { INSET_PINS, activePin, pinValues, stepOffset } from '../../src/renderer/src/lib/inset-pins';
 import { styleUnder } from '../../src/renderer/src/lib/style-source';
-import { INSET_SIDES, STICKY_BELOW_HEADER, cascadeStyles, cssCovers, flattenStyles, styleSetFor } from '@shared/styles';
+import {
+  INSET_SIDES,
+  STICKY_BELOW_HEADER,
+  cascadeStyles,
+  cssCovers,
+  flattenStyles,
+  styleSetFor,
+  styleToCss,
+  validateStyleValue
+} from '@shared/styles';
 
 describe('position offsets (#4604)', () => {
   it('offers the four sides, Float and Clear wherever Position is offered', () => {
@@ -21,13 +30,32 @@ describe('position offsets (#4604)', () => {
     ).toMatchObject({ top: STICKY_BELOW_HEADER.top, bottom: '0' });
   });
 
+  it('writes each side as its own declaration', () => {
+    expect(INSET_SIDES.flatMap((side) => styleToCss(side, '4px'))).toEqual(['top: 4px', 'right: 4px', 'bottom: 4px', 'left: 4px']);
+  });
+
+  it('refuses two math functions run together', () => {
+    expect(validateStyleValue('top', 'calc(1px)calc(2px)')).toContain('is not one offset');
+    expect(validateStyleValue('top', 'calc(1px + max(2px, 3px))')).toBeNull();
+  });
+
   it('counts the CSS inset shorthand as setting each side', () => {
     for (const side of INSET_SIDES) expect(cssCovers('inset', side), side).toBe(true);
     expect(cssCovers('top', 'left')).toBe(false);
   });
 
   it('gives each pin the sides it holds at 0 and frees the rest', () => {
-    expect(INSET_PINS).toHaveLength(9);
+    expect(Object.fromEntries(INSET_PINS.map((pin) => [pin.id, [...pin.sides].sort().join(' ')]))).toEqual({
+      'top-left': 'left top',
+      top: 'top',
+      'top-right': 'right top',
+      left: 'left',
+      fill: 'bottom left right top',
+      right: 'right',
+      'bottom-left': 'bottom left',
+      bottom: 'bottom',
+      'bottom-right': 'bottom right'
+    });
     for (const pin of INSET_PINS) {
       const written = Object.fromEntries(pinValues(pin).map((c) => [c.property, c.value]));
       expect(Object.keys(written)).toEqual([...INSET_SIDES]);
@@ -49,7 +77,9 @@ describe('position offsets (#4604)', () => {
     expect(stepOffset('1rem', undefined, 1)).toBe('1.25rem');
     expect(stepOffset('10%', undefined, 1)).toBe('11%');
     expect(stepOffset('', '2em', -1)).toBe('1.75em');
-    expect(stepOffset('auto', '5vh', 1)).toBe('6vh');
+    // Auto frees the side from what shows through, so it never steps from it.
+    expect(stepOffset('auto', '100px', 1)).toBe('1px');
+    expect(stepOffset('auto', 'calc(1px + 2px)', 1)).toBe('1px');
     expect(stepOffset('', undefined, 1)).toBe('1px');
     expect(stepOffset('', 'auto', 1)).toBe('1px');
     expect(stepOffset('calc(1px + 2px)', undefined, 1)).toBeNull();

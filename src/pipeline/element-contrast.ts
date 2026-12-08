@@ -783,9 +783,11 @@ function treeContrast(
         )
           next.off = true;
         // Placed or moved away from where it sits, it may be over anything.
-        const position = at.position;
+        const position = at.position === undefined ? undefined : String(at.position).trim();
         const offset =
-          position !== undefined && position !== 'static' && INSET_SIDES.some((side) => at[side] !== undefined && at[side] !== 'auto');
+          position !== undefined &&
+          position !== 'static' &&
+          INSET_SIDES.some((side) => at[side] !== undefined && String(at[side]).trim() !== 'auto');
         if (
           position === 'absolute' ||
           position === 'fixed' ||

@@ -2481,7 +2481,7 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
           ? null
           : `"${s.slice(0, 40)}" is not a valid ${def.label.toLowerCase()}. Use 0 or one length such as 2px or 0.25rem, at most ${OUTLINE_LIMITS.px}px${propId === 'outlineOffset' ? ' either way' : ''}.`;
       // One offset: spaces inside calc() and friends do not separate values.
-      if (isInsetSide(propId) && splitTop(s, (ch) => /\s/.test(ch)).length > 1)
+      if (isInsetSide(propId) && (splitTop(s, (ch) => /\s/.test(ch)).length > 1 || (FN_RE.test(s) && !wholeCall(s))))
         return `"${s.slice(0, 40)}" is not one offset. Use one length such as 0 or 12px, or auto.`;
       if (FN_RE.test(s)) return null;
       if (s === 'auto') return AUTO_LENGTHS.has(propId) ? null : `${def.label} cannot be auto. Use a length such as 24px.`;

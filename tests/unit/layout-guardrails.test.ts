@@ -331,6 +331,7 @@ describe('a grid child spanning more columns than its grid has', () => {
     expect(guardrails(bento(undefined, { base: { layout: 'grid' } }))).toEqual([]);
     // Placed absolutely, it makes no columns (whatever else is said about it).
     expect(guardrails(bento({ base: { columnSpan: '3', position: 'absolute' } }), SPAN)).toEqual([]);
+    expect(guardrails(bento({ base: { columnSpan: '3', position: 'fixed' } }), SPAN)).toEqual([]);
     // Custom CSS on either may place it some other way.
     expect(guardrails(bento({ base: { columnSpan: '3', customCss: 'grid-column: 1 / -1' } }))).toEqual([]);
     expect(

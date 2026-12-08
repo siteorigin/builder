@@ -2252,17 +2252,29 @@ function InsetField({
   ...field
 }: Omit<Parameters<typeof CheckedValueInput>[0], 'handle' | 'clearable' | 'autoFocus'> & { under: StyleValue | undefined }) {
   const handle = useRef<DraftHandle | null>(null);
+  // The last step made here, until its save lands: a held key steps on from it, never from an earlier step's save
+  // arriving and showing in the field meanwhile.
+  const stepped = useRef<string | null>(null);
+  if (stepped.current === field.value) stepped.current = null;
+  const forget = () => {
+    stepped.current = null;
+  };
   return (
     <div
       className="style-typed"
+      onInput={forget}
+      onBlur={forget}
       onKeyDownCapture={(e) => {
         const input = e.target;
-        if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.metaKey || e.ctrlKey || e.altKey || e.nativeEvent.isComposing) return;
+        // Escape, Enter and shortcuts (Undo) change what the field holds some other way.
+        if (e.key === 'Escape' || e.key === 'Enter' || e.metaKey || e.ctrlKey) return forget();
+        if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.altKey || e.nativeEvent.isComposing) return;
         if (!(input instanceof HTMLInputElement) || input.readOnly) return;
-        const next = stepOffset(input.value, under, (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1));
+        const next = stepOffset(stepped.current ?? input.value, under, (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1));
         // Math is left for typing, with the arrows moving the caret as usual.
         if (next === null) return;
         e.preventDefault();
+        stepped.current = next;
         handle.current?.commit(next, { inPlace: true });
       }}
     >
