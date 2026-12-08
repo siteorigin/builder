@@ -38,7 +38,7 @@ import { settlePageModules } from '../../src/main/export';
 import { ProjectSession } from '../../src/main/project/session';
 import { projectDesign } from './fixtures/packs';
 import { LOCKED_RELEASES } from '../../scripts/packs/locked-releases';
-import { PAGE_TRANSITION_JS, STATIC_PAGE_TRANSITION_CSS } from '@generator/runtime-files';
+import { PAGE_TRANSITION_JS, STATIC_PAGE_FADE_TYPE, STATIC_PAGE_TRANSITION_CSS } from '@generator/runtime-files';
 
 const LANDING = 'pg_landing';
 const MARKER = `<script>document.documentElement.classList.add("${SCRIPTS_CLASS}");</script>`;
@@ -490,7 +490,7 @@ describe('pages served as plain HTML, on a site whose pages cross-fade (#5050)',
     }
     // The browser's transition only follows a visitor who has not asked for reduced motion.
     expect(STATIC_PAGE_TRANSITION_CSS).toMatch(
-      /^@media \(prefers-reduced-motion: no-preference\) \{ @view-transition \{ navigation: auto; \} \}$/m
+      /^@media \(prefers-reduced-motion: no-preference\) \{ @view-transition \{ navigation: auto; types: so-page-fade; \} \}$/m
     );
     // A page whose scripts run fades with them, as before, and never opts in to the browser's own.
     const home = await renderedHead(clean, '/', pageFile(on.pages[on.site.homePageId]));
@@ -519,12 +519,12 @@ describe('pages served as plain HTML, on a site whose pages cross-fade (#5050)',
         expect(head).not.toMatch(EXECUTABLE);
         docs.set(
           s.pages[id].route,
-          `<!doctype html><html><head><meta charset="utf-8">${head}</head><body style="margin:0;background:#fff"><a id="next" href="${next}">Next</a><p style="height:2000px">${id}</p></body></html>`
+          `<!doctype html><html><head><meta charset="utf-8">${head}</head><body style="margin:0;background:#fff"><a id="next" href="${next}">Next</a><p style="height:2000px;view-transition-name:own">${id}</p></body></html>`
         );
       }
       const browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
       try {
-        /** Whether following the link from the landing page reveals the next with a view transition. */
+        /** How the next page arrives from a link on the landing page: faded by the site's transition, or none. */
         const transitions = async (reducedMotion: 'reduce' | 'no-preference') => {
           const tab = await browser.newPage({ reducedMotion });
           await tab.route('**/*', (route) => {
@@ -532,26 +532,33 @@ describe('pages served as plain HTML, on a site whose pages cross-fade (#5050)',
             const doc = url.origin === ORIGIN ? docs.get(url.pathname) : undefined;
             return doc ? route.fulfill({ contentType: 'text/html', body: doc }) : route.abort();
           });
-          // The test's own listener, added to every document before the page's: the page itself carries no script.
-          await tab.addInitScript(() => {
-            addEventListener('pagereveal', (e) => {
-              (window as unknown as { revealed: boolean | null }).revealed = !!(e as Event & { viewTransition?: unknown }).viewTransition;
-            });
-          });
+          // The test's own listener, added to every document before the page's: the page itself carries no script. It
+          // records whether the next page arrives with a transition that runs (ready), of the site's type, with nothing
+          // on the page captured on its own.
+          await tab.addInitScript(`addEventListener('pagereveal', (e) => {
+            const t = e.viewTransition;
+            if (!t) return void (window.revealed = 'none');
+            t.ready.then(
+              () => (window.revealed = document.documentElement.matches(':active-view-transition-type(${STATIC_PAGE_FADE_TYPE})') && getComputedStyle(document.querySelector('p')).viewTransitionName === 'none' ? 'faded' : 'untyped'),
+              () => (window.revealed = 'skipped')
+            );
+          });`);
           await tab.goto(`${ORIGIN}/landing/`);
-          expect(await tab.evaluate(() => document.scripts.length)).toBe(0);
+          expect(await tab.evaluate('document.scripts.length')).toBe(0);
+          // Outside a transition the page's own names stand: the rules hold only while it fades.
+          expect(await tab.evaluate(`getComputedStyle(document.querySelector('p')).viewTransitionName`)).toBe('own');
           await tab.click('#next');
           await tab.waitForURL(`${ORIGIN}/second/`);
-          await tab.waitForFunction(() => typeof (window as unknown as { revealed?: unknown }).revealed === 'boolean');
-          const revealed = await tab.evaluate(() => (window as unknown as { revealed: boolean }).revealed);
+          await tab.waitForFunction("typeof window.revealed === 'string'");
+          const revealed = (await tab.evaluate('window.revealed')) as string;
           // The next page is there either way, with no script of its own.
-          expect(await tab.evaluate(() => document.scripts.length)).toBe(0);
+          expect(await tab.evaluate('document.scripts.length')).toBe(0);
           expect(await tab.textContent('p')).toBe(SECOND);
           await tab.close();
           return revealed;
         };
-        expect(await transitions('no-preference')).toBe(true);
-        expect(await transitions('reduce')).toBe(false);
+        expect(await transitions('no-preference')).toBe('faded');
+        expect(await transitions('reduce')).toBe('none');
       } finally {
         await browser.close();
       }

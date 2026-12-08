@@ -1860,16 +1860,20 @@ html[${PAGE_FADE_ATTR}]::view-transition-group(root) { animation: none; }
 @keyframes so-page-fade { to { opacity: 0; } }
 `;
 
+/** The type of the browser's cross-document transition between pages served as plain HTML (STATIC_PAGE_TRANSITION_CSS). */
+export const STATIC_PAGE_FADE_TYPE = 'so-page-fade';
+
 /**
  * The cross-fade between two pages served as plain HTML (#5050), which load as whole documents and run no script: the
  * browser's own cross-document View Transitions, opted into by both pages with `@view-transition`, in a style element in
  * the head of each (see generator/routes.ts). Only while the visitor has not asked for reduced motion, so the browser
  * then loads the next page at once, as one without View Transitions does. As on the pages whose scripts run, the page
- * is one picture, nothing on it moves on its own, and the visitor can click and scroll the next page from the start.
+ * is one picture while it fades, nothing on it moving on its own, and the fade takes no pointer events of its own; the
+ * rules hold only during the transition (its type), so they change nothing about the page otherwise.
  */
-export const STATIC_PAGE_TRANSITION_CSS = `@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
-::view-transition { pointer-events: none; }
-html * { view-transition-name: none !important; }`;
+export const STATIC_PAGE_TRANSITION_CSS = `@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; types: ${STATIC_PAGE_FADE_TYPE}; } }
+html:active-view-transition-type(${STATIC_PAGE_FADE_TYPE})::view-transition { pointer-events: none; }
+html:active-view-transition-type(${STATIC_PAGE_FADE_TYPE}) * { view-transition-name: none !important; }`;
 
 /**
  * Cross-fades one page into the next as a visitor moves around the site (#3511). The root layout calls it once, on
