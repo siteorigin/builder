@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ImageValue, InstanceNode, LinkValue, ProjectState } from '@shared/types';
 import type { ThemePack } from '@catalogue/pack';
-import type { ThemeContent } from '@catalogue/content';
+import type { SiteKit, ThemeContent } from '@catalogue/content';
 import { collectionLink, kitPage, pageLayout, pageLink, pattern, sampleImage, siteKit, styleVariation } from '@catalogue/content-dsl';
 import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { createStarterState, startersFor, starterProblem } from '@catalogue/starters';
@@ -14,6 +14,7 @@ import { carryOver } from '@engine/redesign';
 import { layoutNote } from '../../src/renderer/src/lib/theme-content';
 import { validateState } from '@pipeline/validate';
 import { generateTokensCss } from '@generator/tokens';
+import { packKitProblems } from '../../src/main/packs/build';
 import { restorePacks } from './fixtures/packs';
 
 const CONTENT: ThemeContent = {
@@ -60,6 +61,8 @@ const CONTENT: ThemeContent = {
         id: 'mini',
         name: 'Mini',
         description: 'Two pages and a journal.',
+        siteTypes: ['portfolio', 'publication'],
+        tags: ['studio', 'makers'],
         siteDescription: '{siteName} makes things.',
         variation: 'ink',
         pages: [
@@ -201,8 +204,31 @@ describe('site kits', () => {
     const offered = startersFor('foundation');
     expect(offered[0]).toMatchObject({ id: 'mini', kit: true, samples: true, pages: ['Home', 'About'] });
     expect(offered.map((o) => o.id)).toContain('blank');
+    // With the kinds of site each is for, and its own search words, for a gallery to filter and search kits by (#5057).
+    expect(offered[0]).toMatchObject({ siteTypes: ['portfolio', 'publication'], tags: ['studio', 'makers'] });
+    expect(offered.filter((o) => !o.kit).every((o) => o.siteTypes === undefined && o.tags === undefined)).toBe(true);
+    // A kit naming neither still offers both, empty, so a filter reads every kit the same way.
+    const themes = listThemes();
+    const theme = getTheme('foundation');
+    const bare = { ...theme.siteKits![0], id: 'bare', siteTypes: undefined, tags: undefined };
+    try {
+      registerPacks([...themes.filter((t) => t.id !== 'foundation'), { ...theme, siteKits: [...theme.siteKits!, bare] }]);
+      expect(startersFor('foundation').find((o) => o.id === 'bare')).toMatchObject({ kit: true, siteTypes: [], tags: [] });
+    } finally {
+      registerPacks(themes);
+    }
     expect(starterProblem('mini', 'foundation')).toBeNull();
     expect(starterProblem('missing', 'foundation')).toMatch(/no starting point/);
+  });
+
+  it('each name a kind of site in a theme the Builder offers, or the release is refused, naming the kit (#5057)', () => {
+    const kit = (id: string, siteTypes?: SiteKit['siteTypes']) => ({ id, name: id.toUpperCase(), siteTypes });
+    expect(packKitProblems({})).toEqual([]);
+    expect(packKitProblems({ siteKits: [kit('a', ['business']), kit('b', ['other', 'personal'])] })).toEqual([]);
+    expect(packKitProblems({ siteKits: [kit('a', ['shop']), kit('b'), kit('c', [])] })).toEqual([
+      'The B site kit (b) names no site type: give it one or more of SITE_TYPES.',
+      'The C site kit (c) names no site type: give it one or more of SITE_TYPES.'
+    ]);
   });
 
   it('make every page, resolving links between them, the collection, its entries, menus and the variation', () => {

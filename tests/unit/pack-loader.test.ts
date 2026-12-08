@@ -9,6 +9,7 @@ import { delimiter, join } from 'node:path';
 import sharp from 'sharp';
 import type { ComponentDefinition } from '@shared/types';
 import { BUNDLED_PACK_IDS, type AuthoredPack, type PackManifest } from '@catalogue/pack';
+import { SITE_TYPES } from '@catalogue/content';
 import { P, createPack } from '@catalogue/dsl';
 import { builtinFont } from '@catalogue/builtin-fonts';
 import { buildPack, fileSource, writeRelease } from '../../src/main/packs/build';
@@ -278,6 +279,30 @@ describe('loading a theme pack release', () => {
     ]) {
       edit(plain, (m) => (m.defaults = { motion: bad as never }));
       await expect(loadPackDir(plain, user(root)), JSON.stringify(bad)).rejects.toThrow(/malformed at defaults\.motion/);
+    }
+  });
+
+  it('loads the kinds of site a kit names from the shared list, and refuses one outside it, none, or one twice (#5057)', async () => {
+    const root = tmp();
+    shipped(root, 'foundation');
+    const dir = join(root, 'foundation');
+    const load = () => loadPackDir(dir, { dir: root, source: 'bundled' });
+    // A kit naming none still loads: only a theme the Builder offers must name one for each (packKitProblems).
+    edit(dir, (m) => m.siteKits!.forEach((k) => delete k.siteTypes));
+    expect((await load()).pack.siteKits!.every((k) => k.siteTypes === undefined)).toBe(true);
+    edit(dir, (m) => (m.siteKits![0] = { ...m.siteKits![0], siteTypes: ['business', 'other'], tags: ['services', 'small business'] }));
+    expect((await load()).pack.siteKits![0]).toMatchObject({ siteTypes: ['business', 'other'], tags: ['services', 'small business'] });
+    // Every kind on the list, all at once.
+    edit(dir, (m) => (m.siteKits![0].siteTypes = [...SITE_TYPES]));
+    expect((await load()).pack.siteKits![0].siteTypes).toEqual([...SITE_TYPES]);
+    for (const [bad, reason] of [
+      [['bakery'], /malformed at siteKits\.0\.siteTypes\.0/],
+      [[], /malformed at siteKits\.0\.siteTypes/],
+      [['shop', 'shop'], /malformed at siteKits\.0\.siteTypes: names a site type twice/],
+      ['business', /malformed at siteKits\.0\.siteTypes/]
+    ] as const) {
+      edit(dir, (m) => (m.siteKits![0].siteTypes = bad as never));
+      await expect(load(), JSON.stringify(bad)).rejects.toThrow(reason);
     }
   });
 

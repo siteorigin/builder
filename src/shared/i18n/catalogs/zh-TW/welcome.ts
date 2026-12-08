@@ -32,5 +32,14 @@ export default {
   'recents.lastOpened': '上次開啟的專案',
   'recents.pinned': '已釘選',
   'recents.pinnedList': '已釘選的專案',
-  'recents.recent': '最近'
+  'recents.recent': '最近',
+  'siteType.business': '企業與服務',
+  'siteType.portfolio': '作品集與創意作品',
+  'siteType.publication': '部落格與出版物',
+  'siteType.hospitality': '餐廳、咖啡館與場地',
+  'siteType.shop': '商店',
+  'siteType.community': '社群與非營利組織',
+  'siteType.personal': '個人',
+  'siteType.product': '產品與應用程式',
+  'siteType.other': '其他'
 } satisfies Translation<typeof english>;

@@ -26,7 +26,7 @@ import { existsSync, realpathSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { AuthoredPack } from '@catalogue/pack';
-import { buildPack, buildPackMedia, packTokenProblems, writeRelease } from '../src/main/packs/build';
+import { buildPack, buildPackMedia, packKitProblems, packTokenProblems, writeRelease } from '../src/main/packs/build';
 import { loadPackDir } from '../src/main/packs/loader';
 import { renderPreviews } from './packs/previews';
 import { packManifestProblems } from '../src/main/codecheck';
@@ -62,6 +62,9 @@ const ids = LOCKED_RELEASES.map((r) => r.id).join(', ');
 /** A release built into a staging folder in `dir`, the folder it goes in, loaded back as the app will load it. */
 async function stage(authored: AuthoredPack, fontRoot: string, dir: string): Promise<StagedRelease> {
   const built = buildPack(authored, fontRoot);
+  // Every kit names the kinds of site it is for, which New project and the catalogue show kits by.
+  const unsorted = packKitProblems(built.pack);
+  if (unsorted.length) throw new Error(`The ${built.pack.id} pack has site kits without a site type:\n${unsorted.join('\n')}`);
   // The theme's sample pictures, made into the WebP files the release ships.
   const { media, bytes: mediaBytes } = await buildPackMedia(authored);
   const pack = { ...built.pack, ...(media.length ? { media } : {}) };

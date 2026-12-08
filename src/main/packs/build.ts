@@ -20,7 +20,7 @@ import {
   type PackManifest,
   type ThemePack
 } from '@catalogue/pack';
-import { mediaFile, type PackMedia } from '@catalogue/content';
+import { mediaFile, type PackMedia, type SiteKit } from '@catalogue/content';
 import { sha } from '../project/fsutil';
 import { themeTokenVars, tokenReadProblems } from '@catalogue/token-reads';
 import type { PackFileSource } from './files';
@@ -173,6 +173,17 @@ export function packTokenProblems(pack: Pick<ThemePack, 'tokens' | 'baseCss' | '
     for (const p of tokenReadProblems(c.source, { vars, portable: true })) out.push(`${c.name} (${c.id}) line ${p.line}: ${p.message}`);
   }
   return out;
+}
+
+/**
+ * The site kits of a pack that name no site type (SITE_TYPES), as messages naming each kit. A theme the Builder offers
+ * must have none (`npm run build:packs` fails on one), so New project and the catalogue can show every kit by the kind
+ * of site it is for. The pack format alone refuses only an unknown site type: a kit with none still loads.
+ */
+export function packKitProblems(pack: { siteKits?: readonly Pick<SiteKit, 'id' | 'name' | 'siteTypes'>[] }): string[] {
+  return (pack.siteKits ?? [])
+    .filter((kit) => !kit.siteTypes?.length)
+    .map((kit) => `The ${kit.name} site kit (${kit.id}) names no site type: give it one or more of SITE_TYPES.`);
 }
 
 /** The inventory entry of a file on disk. */

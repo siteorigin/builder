@@ -154,8 +154,32 @@ export interface KitCollection {
   inMenu?: boolean;
 }
 
+/**
+ * The kinds of site a kit is for, one list across every theme, so New project and the catalogue can show kits from any
+ * theme by the kind of site someone is making. A kit's `tags` are its author's own words for search; these are not.
+ * Each one's label is the editor message `welcome.siteType.<id>` (shared/i18n/catalogs), translated with the editor.
+ */
+export const SITE_TYPES = [
+  'business',
+  'portfolio',
+  'publication',
+  'hospitality',
+  'shop',
+  'community',
+  'personal',
+  'product',
+  'other'
+] as const;
+export type SiteType = (typeof SITE_TYPES)[number];
+
 /** A complete starting website: its pages, shared header and footer, collections and look. */
 export interface SiteKit extends ContentCard {
+  /**
+   * The kinds of site it is for, one or more, each once. A theme the Builder offers names at least one for every kit
+   * (packKitProblems, which `npm run build:packs` and builder-themes hold); the pack format refuses an ID outside
+   * SITE_TYPES.
+   */
+  siteTypes?: SiteType[];
   /** One of the theme's style variations, applied when the site is made. */
   variation?: string;
   /** The site's description; `{siteName}` is replaced. */

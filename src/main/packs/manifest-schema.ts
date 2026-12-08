@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { AppearPreset, MotionSpeed } from '@shared/types';
 import { APPEAR_PRESETS, COMPONENT_CATEGORIES, MOTION_SPEEDS, SLOT_PRIMITIVES } from '@shared/types';
 import { PACK_FILE_RE, PACK_FORMAT, PACK_ID_RE, PACK_VERSION_RE } from '@catalogue/pack';
-import { PAGE_LAYOUT_CATEGORIES } from '@catalogue/content';
+import { PAGE_LAYOUT_CATEGORIES, SITE_TYPES } from '@catalogue/content';
 import { FONT_FAMILY_RE } from '@shared/fonts';
 
 const ID = z
@@ -211,6 +211,11 @@ const kitCollection = z.strictObject({
 });
 const siteKit = z.strictObject({
   ...card,
+  siteTypes: z
+    .array(z.enum(SITE_TYPES))
+    .min(1)
+    .refine((ids) => new Set(ids).size === ids.length, 'names a site type twice')
+    .optional(),
   variation: CONTENT_ID.optional(),
   siteDescription: text(400).optional(),
   header: packTree,

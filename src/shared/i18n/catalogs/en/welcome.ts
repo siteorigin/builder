@@ -1,6 +1,10 @@
+import type { SiteType } from '@catalogue/content';
 import type { Catalog } from '../../types';
 
-/** Welcome: its ways to start or open a project, and its list of recent projects (Welcome.tsx). */
+/**
+ * Welcome: its ways to start or open a project, and its list of recent projects (Welcome.tsx), and the label of each
+ * kind of site a site kit is for (`siteType.<id>`, one for every ID of SITE_TYPES in catalogue/content.ts).
+ */
 export default {
   'actions.newProject': 'New project…',
   'actions.newProjectHint': 'Start from a ready-made site',
@@ -31,5 +35,14 @@ export default {
   'recents.lastOpened': 'Last opened project',
   'recents.pinned': 'Pinned',
   'recents.pinnedList': 'Pinned projects',
-  'recents.recent': 'Recent'
-} as const satisfies Catalog;
+  'recents.recent': 'Recent',
+  'siteType.business': 'Business and services',
+  'siteType.portfolio': 'Portfolio and creative work',
+  'siteType.publication': 'Blog and publication',
+  'siteType.hospitality': 'Restaurants, cafés and venues',
+  'siteType.shop': 'Shop',
+  'siteType.community': 'Community and nonprofit',
+  'siteType.personal': 'Personal',
+  'siteType.product': 'Product and app',
+  'siteType.other': 'Other'
+} as const satisfies Catalog & Record<`siteType.${SiteType}`, string>;

@@ -53,5 +53,14 @@ export default {
   'recents.lastOpened': 'آخر مشروع فُتح',
   'recents.pinned': 'المثبّتة',
   'recents.pinnedList': 'المشاريع المثبّتة',
-  'recents.recent': 'الأخيرة'
+  'recents.recent': 'الأخيرة',
+  'siteType.business': 'الأعمال والخدمات',
+  'siteType.portfolio': 'معارض الأعمال والمشاريع الإبداعية',
+  'siteType.publication': 'مدونة ومنشورات',
+  'siteType.hospitality': 'مطاعم ومقاهٍ وأماكن الفعاليات',
+  'siteType.shop': 'متجر',
+  'siteType.community': 'مجتمع ومنظمات غير ربحية',
+  'siteType.personal': 'شخصي',
+  'siteType.product': 'منتج وتطبيق',
+  'siteType.other': 'أخرى'
 } satisfies Translation<typeof english>;
