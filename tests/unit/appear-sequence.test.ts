@@ -335,7 +335,10 @@ describe('direction and delay through structural edits', () => {
 describe('the observer and its rules', () => {
   it('adds a lift from above and a step rule for every wait up to the cap, only for motion on screens', () => {
     const APPEAR_CSS = appearCss();
-    expect(APPEAR_CSS).toContain('@keyframes so-appear-drop { from { transform: translateY(-1.25rem); } }');
+    // Ending on nothing added, so it lands on a transform stack of the element's own (#4600).
+    expect(APPEAR_CSS).toContain(
+      '@keyframes so-appear-drop { from { transform: translateY(-1.25rem); } to { transform: translateY(0); } }'
+    );
     expect(APPEAR_CSS).toMatch(
       /\[data-appear="lift"\]\[data-appear-from="above"\]\[data-appear-state="running"\]:not\(:focus-within\) \{ animation-name: so-appear-fade, so-appear-drop; \}/
     );
