@@ -302,9 +302,28 @@ export class VersionStore {
     return join(this.objectDir, h);
   }
 
-  /** Read the index. Only a missing one means no versions; anything unreadable is left alone and reported. */
+  /**
+   * Read the index, as the project opens. Only a missing one means no versions; anything unreadable is left alone and
+   * reported. What the objects and the repository take is measured later (measureSizes), once the editor has the
+   * project: only the sizes shown wait for it (#4398).
+   */
   async load(): Promise<void> {
     const end = perf.span('versions.load');
+    await this.readIndex();
+    this.loads++;
+    this.sizes.clear();
+    this.sizedAll = false;
+    this.sizing = null;
+    // A measurement of the repository under way is of the store before: dropped when it ends.
+    this.gitMeasures++;
+    this.gitBytes = 0;
+    this.sized++;
+    this.verified.clear();
+    end({ versions: this.versions.length });
+  }
+
+  /** Read versions.json into the list, or say why it can't be. */
+  private async readIndex(): Promise<void> {
     this.versions = [];
     this.problem = null;
     this.listed = false;
@@ -334,18 +353,6 @@ export class VersionStore {
         this.problem = VERSIONS_UNREADABLE;
       }
     }
-    // What the objects and the repository take is measured later (measureSizes), once the editor has the project: only
-    // the sizes shown wait for it.
-    this.loads++;
-    this.sizes.clear();
-    this.sizedAll = false;
-    this.sizing = null;
-    // A measurement of the repository under way is of the store before: dropped when it ends.
-    this.gitMeasures++;
-    this.gitBytes = 0;
-    this.sized++;
-    this.verified.clear();
-    end({ versions: this.versions.length });
   }
 
   /**
@@ -664,8 +671,8 @@ export class VersionStore {
       await atomicWrite(this.indexPath, toJson({ format: VERSIONS_FORMAT, versions: next } satisfies VersionsFile), STORE_FILE);
     } catch (e) {
       // The new list may be on disk even so (only flushing its folder failed): whatever is there is what counts, so a
-      // collection never takes what it names.
-      await this.load().catch(() => {
+      // collection never takes what it names. The objects are as they were: their sizes stand.
+      await this.readIndex().catch(() => {
         this.problem = VERSIONS_UNREADABLE;
       });
       throw e;
