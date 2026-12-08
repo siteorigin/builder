@@ -7,16 +7,23 @@
  * only: the change is saved exactly as before, and nothing of it reaches the website. Plain functions, tested without
  * a renderer.
  */
-import { isCarouselTrack } from '@engine/card-links';
+import { isCardLink, isCarouselTrack } from '@engine/card-links';
 import { elementKind, findParent, isEmptyLayout } from '@engine/tree';
 import { descOf, treeFor } from '@shared/model';
+import { partsShown } from '@shared/page-shell';
 import type { ApplyResult } from '@shared/ops';
-import type { ElementRef, NodeTree, OwnerRef, ProjectState } from '@shared/types';
+import { isBinding, type ElementRef, type NodeTree, type OwnerRef, type ProjectState } from '@shared/types';
 
 /** An element as the page finds it, in every row it is repeated in. */
 export interface DeletionDesc {
   ctx: string;
   node: string;
+  /**
+   * The element is one of what a list's row, a placement's slot or a slot's own content renders: the page hides it in
+   * its place rather than take it out, since the first and last of those (as rendered, which the tree alone cannot
+   * tell) are the ends Svelte finds and moves that content by.
+   */
+  edge?: true;
 }
 
 /** What the page is asked to take off (the bridge's `deletePreview` message), its id aside. */
@@ -31,6 +38,53 @@ export interface DeletionShow {
 export function deletionAddress(state: ProjectState, ref: ElementRef): DeletionDesc[] {
   const d = descOf(state, ref);
   return d.part === undefined && d.slot === undefined ? [{ ctx: d.ctx, node: d.node }] : [];
+}
+
+/**
+ * Every placement of the design `definitionId` the page `pageId` shows: in the page's own tree and the shared header
+ * and footer it shows, and inside the designs placed there (a card placed in a section's design), each with the path
+ * of placements it is reached through, as the page names it.
+ */
+export function placementsShown(state: ProjectState, definitionId: string, pageId: string): ElementRef[] {
+  const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
+  if (!page) return [];
+  const managed = (id: string) => {
+    const def = Object.hasOwn(state.components, id) ? state.components[id] : undefined;
+    return def?.kind === 'managed' ? def.tree : undefined;
+  };
+  // Whether a design places the one edited, itself or through a design it places: only those are looked inside, each
+  // judged once however often it is placed (a design that places itself, refused by validation, places nothing more).
+  const reaches = new Map<string, boolean>();
+  const reach = (id: string): boolean => {
+    if (id === definitionId) return true;
+    const known = reaches.get(id);
+    if (known !== undefined) return known;
+    reaches.set(id, false);
+    const found = Object.values(managed(id)?.nodes ?? {}).some((n) => n.kind === 'instance' && reach(n.definitionId));
+    reaches.set(id, found);
+    return found;
+  };
+  // Nearest first, so the placements the page itself holds are never crowded out by ones deep inside other designs.
+  // Only a design that leads to the one edited is ever looked inside, and at most LOOKS placements on the way to it,
+  // however many copies the designs repeat: each one queued is looked inside, so a placement already on its way is
+  // found.
+  const LOOKS = 2000;
+  const out: ElementRef[] = [];
+  const queue: Array<{ owner: OwnerRef; tree: NodeTree | undefined; path: string[] }> = [
+    { kind: 'page', id: pageId } as OwnerRef,
+    ...partsShown(page).map((id) => ({ kind: 'shell', id }) as OwnerRef)
+  ].map((owner) => ({ owner, tree: treeFor(state, owner), path: [] }));
+  for (let i = 0; i < queue.length && out.length < 200; i++) {
+    const { owner, tree, path } = queue[i];
+    for (const n of Object.values(tree?.nodes ?? {})) {
+      if (n.kind !== 'instance') continue;
+      if (n.definitionId === definitionId) out.push({ owner, instancePath: path, nodeId: n.id });
+      else if (path.length < 10 && queue.length < LOOKS && reach(n.definitionId))
+        queue.push({ owner, tree: managed(n.definitionId), path: [...path, n.id] });
+      if (out.length >= 200) break;
+    }
+  }
+  return out.slice(0, 200);
 }
 
 /** The nodes the page shows elements for: a list's own elements for a list (a Repeat renders none of its own). */
@@ -54,7 +108,24 @@ export function deletionShow(
   const tree = treeFor(state, owner);
   if (!tree || !ids.length || ids.some((id) => !Object.hasOwn(tree.nodes, id))) return null;
   const at = (nodeId: string) => addresses({ owner, instancePath: [], nodeId });
-  const descs = ids.flatMap((id) => rendered(tree, id)).flatMap(at);
+  // What a list's row, a placement's slot or a slot's own content renders: a block of Svelte's, whose ends are among
+  // them. So is what a container renders through a component or a snippet of its own (generator/markup.ts): a card's
+  // link, a carousel's track, a tag chosen by a property.
+  const atEdge = (id: string) => {
+    const pid = findParent(tree, id)?.parentId;
+    const parent = pid ? tree.nodes[pid] : undefined;
+    if (parent?.kind === 'repeat' || parent?.kind === 'instance' || parent?.kind === 'slot') return true;
+    // A card with an action of its own renders its elements in place, the action wrapping the card as a whole.
+    const acting = parent?.kind === 'element' && parent.action !== undefined && parent.action !== null;
+    return parent?.kind === 'element' && ((isCardLink(parent) && !acting) || isCarouselTrack(parent) || isBinding(parent.tag));
+  };
+  // Each element where each placement shows it, nearest placement first for every element alike (the page takes the
+  // first MAX_DESCS of them), so the placements nearest the page show every element deleted.
+  const per = ids
+    .flatMap((id) => rendered(tree, id))
+    .map((id) => (atEdge(id) ? at(id).map((d): DeletionDesc => ({ ...d, edge: true })) : at(id)));
+  const descs: DeletionDesc[] = [];
+  for (let i = 0; per.some((list) => i < list.length); i++) for (const list of per) if (i < list.length) descs.push(list[i]);
   if (!descs.length) return null;
   // A container whose every element goes is left empty, which the page frames while editing (emptyFrameAttr in
   // generator/markup.ts): named as it names it.
