@@ -151,7 +151,8 @@ function classify(from, { specifier, glob }, aliases, files) {
     const tests = glob.include.flatMap((pattern) => {
       const segments = pattern.split('/');
       const first = segments.findIndex((segment) => GLOB_SYNTAX.test(segment));
-      const base = repositoryPath(from, (first < 0 ? segments : segments.slice(0, first)).join('/') || '.', aliases);
+      const literal = (first < 0 ? segments : segments.slice(0, first)).join('/');
+      const base = repositoryPath(from, literal || (pattern.startsWith('/') ? '/' : '.'), aliases);
       if (base === undefined) return [];
       if (first < 0) return [(file) => fold(file) === fold(base)];
       const match = picomatch(segments.slice(first).join('/'), { dot: false, noextglob: true, nocase });
@@ -210,6 +211,8 @@ const keyOf = (property) =>
 export function importsOf(path, text) {
   const chunks = path.endsWith('.svelte') ? svelteScripts(path, text) : [{ code: text, offset: 0 }];
   const out = [];
+  // `require`, and what `createRequire(…)` made: calling one loads a module.
+  const requires = new Set(['require']);
   for (const { code, offset } of chunks) {
     const kind = /\.[cm]?jsx$/.test(path)
       ? ts.ScriptKind.JSX
@@ -237,11 +240,31 @@ export function importsOf(path, text) {
         name(node.moduleReference.expression, node.isTypeOnly);
       else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) name(node.argument.literal, true);
       else if (
-        ts.isCallExpression(node) &&
-        (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))
+        ts.isVariableDeclaration(node) &&
+        ts.isIdentifier(node.name) &&
+        node.initializer &&
+        ts.isCallExpression(unwrap(node.initializer)) &&
+        /(?:^|\.)createRequire$/.test(unwrap(node.initializer).expression.getText(source))
       )
-        name(node.arguments[0]);
-      else if (ts.isCallExpression(node) && node.expression.getText(source) === 'import.meta.glob' && node.arguments.length) {
+        requires.add(node.name.text);
+      else if (
+        ts.isCallExpression(node) &&
+        (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+          (ts.isIdentifier(node.expression) && requires.has(node.expression.text)) ||
+          (ts.isCallExpression(node.expression) && /(?:^|\.)createRequire$/.test(node.expression.expression.getText(source))))
+      ) {
+        const arg = node.arguments[0] && unwrap(node.arguments[0]);
+        // A template with substitutions is a glob to Vite (`import(`./pages/${name}.ts`)`).
+        if (arg && ts.isTemplateExpression(arg) && /^\.{1,2}\//.test(arg.head.text))
+          out.push({
+            specifier: arg.getText(source),
+            line: lineAt(text, offset + arg.getStart(source)),
+            typeOnly: false,
+            noCode: false,
+            glob: { caseSensitive: true, include: [arg.head.text + arg.templateSpans.map((span) => `*${span.literal.text}`).join('')] }
+          });
+        else name(arg);
+      } else if (ts.isCallExpression(node) && node.expression.getText(source) === 'import.meta.glob' && node.arguments.length) {
         const [first, options] = node.arguments.map(unwrap);
         const patterns = (ts.isArrayLiteralExpression(first) ? first.elements.map(unwrap) : [first])
           .filter(ts.isStringLiteralLike)
@@ -275,8 +298,14 @@ export function importsOf(path, text) {
           url.expression.text === 'URL' &&
           url.arguments?.length === 2 &&
           url.arguments[1].getText(source) === 'import.meta.url'
-        )
-          name(url.arguments[0]);
+        ) {
+          // The address is relative to the module, `./` or not.
+          const address = unwrap(url.arguments[0]);
+          if (ts.isStringLiteralLike(address)) {
+            const specifier = /^(?:\.{1,2}\/|\/|[a-z][\w+.-]*:)/i.test(address.text) ? address.text : `./${address.text}`;
+            out.push({ specifier, line: lineAt(text, offset + address.getStart(source)), typeOnly: false, noCode: loadsNoCode(specifier) });
+          }
+        }
       }
       ts.forEachChild(node, visit);
     };

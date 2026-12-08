@@ -108,10 +108,17 @@ describe('import boundaries', () => {
 
   it('reports src/engine and src/generator importing src/main or Electron', () => {
     const violations = check([
+      {
+        path: 'src/engine/load.ts',
+        content:
+          "import { createRequire } from 'node:module';\nconst load = createRequire(import.meta.url);\nexport const e = load('electron');\nexport const m = createRequire(import.meta.url)('../main/m');\n"
+      },
       { path: 'src/engine/a.ts', content: "import { x } from '../main/x';\nimport { app } from 'electron/main';\n" },
       { path: 'src/generator/b.ts', content: "import { app } from 'electron';\nexport { y } from '../main/project/y';\n" }
     ]);
     expect(edges(violations)).toEqual([
+      ['src/engine/load.ts', 3, 'src/engine -> electron'],
+      ['src/engine/load.ts', 4, 'src/engine -> src/main'],
       ['src/engine/a.ts', 1, 'src/engine -> src/main'],
       ['src/engine/a.ts', 2, 'src/engine -> electron'],
       ['src/generator/b.ts', 1, 'src/generator -> electron'],
@@ -213,6 +220,7 @@ describe('import boundaries', () => {
           "import { adapt } from '../../../lib/adapter.js';",
           "import { dir } from '@engine/dir';",
           "import { group } from '../../pipeline/(group)/adapter';",
+          "import { w } from '@engine/starter';",
           ''
         ].join('\n')
       },
@@ -234,6 +242,12 @@ describe('import boundaries', () => {
         content: "const all = import.meta.glob('./*.ts', { eager: true });\nexport const group = 1;\n"
       },
       { path: 'src/pipeline/(group)/server.ts', content: "import fs from 'node:fs';\n" },
+      // A worker started from an address without `./`, beside the module that starts it.
+      {
+        path: 'src/engine/starter.ts',
+        content: "export const w = new Worker(new URL('bare-job.ts', import.meta.url), { type: 'module' });\n"
+      },
+      { path: 'src/engine/bare-job.ts', content: "import os from 'node:os';\n" },
       { path: 'src/engine/inline-job.ts', content: "import os from 'node:os';\n" },
       { path: 'src/engine/s-one.ts', content: "import os from 'node:os';\n" },
       { path: 'src/engine/shared-job.ts', content: "import os from 'node:os';\n" },
@@ -263,7 +277,8 @@ describe('import boundaries', () => {
         ['src/engine/shared-job.ts', 1, 'src/renderer -> node'],
         ['src/engine/build.d.ts', 1, 'src/renderer -> node'],
         ['src/engine/pick.js', 1, 'src/renderer -> node'],
-        ['src/pipeline/(group)/server.ts', 1, 'src/renderer -> node']
+        ['src/pipeline/(group)/server.ts', 1, 'src/renderer -> node'],
+        ['src/engine/bare-job.ts', 1, 'src/renderer -> node']
       ].sort()
     );
     expect(violations.find((v) => v.file === 'src/engine/walk.ts')?.message).toContain(
@@ -294,13 +309,15 @@ describe('import boundaries', () => {
           "const deep = import.meta.glob('../../../main/**/*-worker.ts');",
           "const flat = import.meta.glob('../../../main/**/index.ts');",
           "const root = import.meta.glob('/src/*/index.ts');",
-          "const asserted = import.meta.glob('../../../main/index.ts' as const, { eager: true });",
+          "const asserted = import.meta.glob(['../../../main/index.ts' as const], { eager: true });",
+          'const page = (name: string) => import(`../../../main/runtime/${name}-worker.ts`);',
+          "const rooted = import.meta.glob('/**/runtime/*-worker.ts');",
           ''
         ].join('\n')
       }
     ]);
     expect(edges(violations)).toEqual(
-      [1, 3, 4, 6, 7, 8, 11, 12, 13, 14].map((line) => ['src/renderer/src/lib/load.ts', line, 'src/renderer -> src/main'])
+      [1, 3, 4, 6, 7, 8, 11, 12, 13, 14, 15, 16].map((line) => ['src/renderer/src/lib/load.ts', line, 'src/renderer -> src/main'])
     );
     expect(violations[0].message).toContain('resolves to src/main/index.ts');
     expect(violations[2].message).toContain('resolves to src/main/job.ts');
