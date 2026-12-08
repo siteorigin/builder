@@ -16,6 +16,7 @@ import {
   draggedSize,
   groupSignature,
   groupTokens,
+  hintNames,
   paddingGripAt,
   planHandle,
   previewDecls,
@@ -282,12 +283,7 @@ export function SpacingHandles({
     const st = getState().snapshot?.state;
     /** A value in words: its site style (as measured, or by name until it is) and size. */
     const said = (properties: string[], px: number, scale: Scale) =>
-      restLabel(
-        st ? shownSpacing(st, t, shown, properties) : undefined,
-        px,
-        current(scale) ?? [],
-        st ? groupTokens(st, SCALE_GROUP[scale]) : []
-      );
+      restLabel(st ? shownSpacing(st, t, shown, properties) : undefined, px, current(scale) ?? [], st ? hintNames(st) : []);
     /** A spacing scale's stops as amounts, from none up. */
     const spaceStops = (stops: SpaceStop[]) => [0, ...spaceScale(stops).map((x) => x.px)];
     /** The largest a slider goes: the scale's largest stop, or the value now if that is larger. */

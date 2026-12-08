@@ -232,6 +232,44 @@ describe.skipIf(!browserInstalled)('Site styles’ tabs (#2896)', { timeout: 60_
     expect(await own.locator('.ss-custom-intro').textContent()).toMatch(/^No element sets style values of its own/);
   });
 
+  it('show the site grid in Layout as a group of its own beside the page widths, its count a whole number (#4899)', async () => {
+    const pane = page.locator('#site-styles-panel-tok-layout');
+    await page.evaluate(`window.mount(${JSON.stringify(createStarterState('business', 'Test Studio', false))}, ${PANEL_DEFAULTS.right})`);
+    await page.locator('.ss-head [role="tab"]', { hasText: /^Layout$/ }).click();
+    const grid = pane.getByRole('group', { name: 'Grid' });
+    await expect.poll(() => grid.isVisible()).toBe(true);
+    expect(
+      await pane
+        .locator(':scope > .ss-pane-body > [role="group"]')
+        .evaluateAll((els) => els.map((e) => (e as unknown as { getAttribute(name: string): string | null }).getAttribute('aria-label')))
+    ).toEqual(['Spacing', 'Page widths', 'Grid', 'Corners', 'Shadows', 'Borders']);
+    // Each grid style is shown once, in Grid, never with the sizes it is filed with.
+    for (const id of ['grid.columns', 'grid.gutter']) expect(await pane.locator(`[data-token-id="${id}"]`).count()).toBe(1);
+    expect(
+      await grid
+        .locator('[data-token-id]')
+        .evaluateAll((els) => els.map((e) => (e as unknown as { getAttribute(name: string): string | null }).getAttribute('data-token-id')))
+    ).toEqual(['grid.columns', 'grid.gutter']);
+    const count = grid.getByRole('textbox', { name: /Grid columns, a whole number from 1 to 24/ });
+    expect(await count.inputValue()).toBe('12');
+    expect(await grid.locator('[data-token-id="grid.columns"] .ss-columns i').count()).toBe(12);
+    // The gutter follows Large spacing, as Foundation sets it.
+    expect(await grid.locator('[data-token-id="grid.gutter"] .ss-follows').textContent()).toMatch(/Same as Large \(24px\)/);
+    // A count the site can't take is said under the field, and nothing is saved.
+    await count.fill('30');
+    await count.press('Enter');
+    await expect
+      .poll(() => grid.locator('.ss-size-error').textContent())
+      .toBe('"30" is not a column count for Grid columns. Use a whole number from 1 to 24, such as 12.');
+    // The site's own count and gutter are shown as set.
+    const s = createStarterState('business', 'Test Studio', false);
+    s.tokens.overrides = { ...s.tokens.overrides, 'grid.columns': '8', 'grid.gutter': '32px' };
+    await page.evaluate(`window.mount(${JSON.stringify(s)}, ${PANEL_DEFAULTS.right})`);
+    await expect.poll(() => count.inputValue()).toBe('8');
+    expect(await grid.locator('[data-token-id="grid.columns"] .ss-columns i').count()).toBe(8);
+    expect(await grid.getByRole('textbox', { name: /Grid gutter, in pixels/ }).inputValue()).toBe('32');
+  });
+
   it('let Buttons set the secondary button’s colours and edge, drawn in its sample (#4184)', async () => {
     const pane = page.locator('#site-styles-panel-tok-buttons');
     const sample = () =>

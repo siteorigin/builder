@@ -8,6 +8,7 @@ import { effectiveTokens } from '@engine/effective-tokens';
 import { followToken, tokenVar } from '@shared/styles';
 import { attachableRef } from './chatDrafts';
 import { pageChoices } from './page-switch';
+import { GRID_COLUMNS } from '@shared/site-grid';
 
 /**
  * The `@` menu of the AI chat composer (#1999): what is being typed after an `@`, the project's items that match it,
@@ -175,7 +176,10 @@ export function tokenSiblings(
     group: own.group,
     // Same-named tokens of the group are told apart by their IDs, as the `@` menu tells them.
     rows: withTwinIds(
-      tokens.filter((t) => t.group === own.group).map((t) => ({ ...tokenRow(tokens, t), detail: tokenValueText(tokens, t) })),
+      // The site's column count is no size: it swaps with no width, and no width with it (#4899).
+      tokens
+        .filter((t) => t.group === own.group && (t.id === GRID_COLUMNS) === (own.id === GRID_COLUMNS))
+        .map((t) => ({ ...tokenRow(tokens, t), detail: tokenValueText(tokens, t) })),
       'tokenId'
     )
   };

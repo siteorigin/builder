@@ -77,6 +77,7 @@ import {
 import { hasDarkPalette, deriveDarkPalette } from '@shared/color-scheme';
 import type { OpResult } from './apply-types';
 import { own } from './apply-helpers';
+import { GRID_COLUMNS, GRID_COLUMNS_RANGE, gridColumnsError, gridColumnsValue } from '@shared/site-grid';
 
 // ---------------------------------------------------------------------------
 // Tokens and site
@@ -123,6 +124,11 @@ export function tokenSet(state: ProjectState, op: Op<'token.set'>, carried?: rea
   // border takes (a percentage) or more than its padding can give way to.
   if (tdef.id === BUTTON_SECONDARY_EDGE_WIDTH && v && typeof v === 'object')
     fail(`${tdef.label} takes a width of its own, from 0px to 8px, not another style.`);
+  // The site's column count is a number, never another style's size (#4899).
+  if (tdef.id === GRID_COLUMNS && v && typeof v === 'object')
+    fail(
+      `${tdef.label} takes a count of its own, a whole number from ${GRID_COLUMNS_RANGE.min} to ${GRID_COLUMNS_RANGE.max}, not another style.`
+    );
   if (v && typeof v === 'object' && !Array.isArray(v) && 'token' in v)
     state.tokens.overrides[op.tokenId] = { token: tokenLinkTarget(effectiveTokens(state), tdef, v) };
   else tokenSetLiteral(state, tdef, op.value, carried);
@@ -143,6 +149,8 @@ function tokenLinkTarget(tokens: TokenDef[], tdef: TokenDef, v: Record<string, u
   if (tdef.group === 'text')
     fail(`"${tdef.label}" is a text style, and a text style cannot follow another text style. Change its font, size or spacing instead.`);
   const target = tokens.find((t) => t.id === v.token) ?? fail(`Token "${v.token}" does not exist.`);
+  if (target.id === GRID_COLUMNS)
+    fail(`"${tdef.label}" can't follow "${target.label}": that is the site's column count, a number of columns, not a size.`);
   if (target.group !== tdef.group)
     fail(
       `"${tdef.label}" can only follow another ${TOKEN_KIND[tdef.group]} style, and "${target.label}" is a ${TOKEN_KIND[target.group]} style.`
@@ -157,6 +165,7 @@ function tokenLinkTarget(tokens: TokenDef[], tdef: TokenDef, v: Record<string, u
         `"${target.label}" follows "${cur}", which does not exist. Link to another style, or give "${target.label}" its own value first.`
       );
     if (next.group !== tdef.group) fail(`"${target.label}" follows "${next.label}", which is a ${TOKEN_KIND[next.group]} style.`);
+    if (next.id === GRID_COLUMNS) fail(`"${target.label}" follows "${next.label}", the site's column count, which is no size.`);
     cur = linkOf(next.value, next.group);
   }
   return target.id;
@@ -385,6 +394,11 @@ function tokenSetLiteral(state: ProjectState, tdef: TokenDef, v: unknown, carrie
       fail(`"${(s || String(v)).slice(0, 60)}" is not an edge width for ${tdef.label}. Use a width from 0px to 8px, such as 1px or 2px.`);
     // Written with its unit: the theme subtracts it from a length, where a bare 0 is not one.
     state.tokens.overrides[id] = `${m[1]}${m[2]}`;
+  } else if (id === GRID_COLUMNS) {
+    // A count, kept in its one spelling: `--so-grid-columns: 12`.
+    const count = gridColumnsValue(v);
+    if (count === null) fail(gridColumnsError(v, tdef.label)!);
+    state.tokens.overrides[id] = count;
   } else if (tdef.group === 'space' || tdef.group === 'container' || tdef.group === 'radius') {
     const s = typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '';
     const negative = tdef.group === 'space';
@@ -530,6 +544,11 @@ export function tokenReplace(state: ProjectState, fromId: string, toId: string):
   const from = tokens.find((t) => t.id === fromId) ?? fail(`Token "${fromId}" does not exist.`);
   const to = tokens.find((t) => t.id === toId) ?? fail(`Token "${toId}" does not exist.`);
   if (from.id === to.id) fail('Choose a different site style to replace it with.');
+  // The column count is no size, and no size stands in for it (#4899).
+  if (from.id === GRID_COLUMNS || to.id === GRID_COLUMNS)
+    fail(
+      `"${from.id === GRID_COLUMNS ? from.label : to.label}" is the site's column count: it can't replace a size, or be replaced by one.`
+    );
   if (from.group !== to.group)
     fail(`"${from.label}" is a ${from.group} style and "${to.label}" is a ${to.group} style; replace it with a ${from.group} style.`);
   let replaced = 0;

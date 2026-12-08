@@ -283,6 +283,8 @@ export const CORE_TOKEN_IDS: readonly string[] = [
   'container.reading',
   'container.content',
   'container.gutter',
+  'grid.columns',
+  'grid.gutter',
   'radius.sm',
   'radius.md',
   'radius.lg',

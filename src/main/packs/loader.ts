@@ -25,7 +25,7 @@ import { clippedPicturesProblems } from '@shared/hover-presets';
 import { publishedProblem } from '@shared/table-cells';
 import { isCarouselTrack } from '@engine/card-links';
 import { boundSchema, shopifyDefaultProblem, styleBindingSites } from '@engine/schema';
-import { hasStylePropRef, styleBindingProblem } from '@shared/styles';
+import { hasStylePropRef, styleBindingProblem, tokenVarNames } from '@shared/styles';
 import { designHasMedia } from '@engine/design-styles';
 import { slotIdent } from '@shared/component-names';
 import {
@@ -46,6 +46,29 @@ import packManifest from '../thread-tasks/pack-manifest';
 import packFiles from '../thread-tasks/pack-files';
 import type { PackRefusal } from '@shared/api';
 import { perf } from '../perf';
+import { GRID_COLUMNS, GRID_GUTTER, gridColumnsError, gridColumnsValue } from '@shared/site-grid';
+
+/**
+ * Whether a component property starts a token on the site's column count: its own default as a token property, or, at
+ * any depth of an object's or list's fields, a token field's default or a value any default above gives it (`given`).
+ */
+function namesCount(prop: unknown, given: unknown[] = []): boolean {
+  if (!prop || typeof prop !== 'object') return false;
+  const p = prop as { type?: unknown; default?: unknown; fields?: unknown };
+  const values = [p.default, ...given];
+  if (p.type === 'token') return values.some((v) => !!v && typeof v === 'object' && (v as { token?: unknown }).token === GRID_COLUMNS);
+  if (!p.fields || typeof p.fields !== 'object') return false;
+  // An object's value, or each item of a list's.
+  const rows = values
+    .flatMap((v) => (Array.isArray(v) ? v : [v]))
+    .filter((r): r is Record<string, unknown> => !!r && typeof r === 'object');
+  return Object.entries(p.fields as Record<string, unknown>).some(([k, f]) =>
+    namesCount(
+      f,
+      rows.map((r) => r[k])
+    )
+  );
+}
 
 /**
  * A folder of releases, and what its releases are: the app's own (`bundled`), a theme author's build output named at
@@ -360,6 +383,9 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
       if (prop.type === 'object' && (!isRecord(prop.fields) || !Object.keys(prop.fields as object).length || !isRecord(prop.default)))
         refuse(`${where}: the object property "${name}" has no fields or no default.`);
       if (prop.type === 'token' && !tokenOk(prop)) refuse(`${where}: the token property "${name}" has no token group or no default token.`);
+      // Nor does any take the site's column count, at whatever depth of a list or object (#4899).
+      if (namesCount(prop))
+        refuse(`${where}: the property "${name}" starts on the site's column count, which is no size a property can take.`);
       // A Shopify property says what it takes, and starts with nothing: a pack knows no project's store.
       const shopifyOk = (t: { bindingKind?: unknown; default?: unknown }) =>
         (t.bindingKind === 'product' || t.bindingKind === 'collection') && t.default === null;
@@ -507,7 +533,39 @@ function checkContent(m: PackManifest, source: PackRoot['source']) {
     'sample pictures',
     (m.media ?? []).map((x) => x.id)
   );
+  unique(
+    'site styles',
+    m.tokens.map((t) => t.id)
+  );
+  // Nor two that write the same custom property, the later overwriting the earlier on the page.
+  const varOf = new Map<string, string>();
+  for (const t of m.tokens)
+    for (const name of tokenVarNames([t])) {
+      const other = varOf.get(name);
+      if (other !== undefined && other !== t.id) refuse(`The site styles "${other}" and "${t.id}" both write ${name}.`);
+      varOf.set(name, t.id);
+    }
   const tokenIds = new Set(m.tokens.map((t) => t.id));
+  // The site's column count is a whole number in range (#4899), whatever a theme or its variation gives it, written as
+  // the editor writes it; no other style follows it, as no size is a count. A theme that leaves it out is drawn on the
+  // editor's own count.
+  const countProblem = (v: unknown, label: string) => {
+    const canonical = gridColumnsValue(v);
+    if (canonical === null) return gridColumnsError(v, label);
+    return canonical === v ? null : `"${String(v)}" is a column count for ${label} written another way: write it as ${canonical}.`;
+  };
+  const followsCount = (v: unknown) => !!v && typeof v === 'object' && (v as { token?: unknown }).token === GRID_COLUMNS;
+  const columns = m.tokens.find((t) => t.id === GRID_COLUMNS);
+  if (columns) {
+    if (columns.group !== 'container') refuse(`The theme files ${GRID_COLUMNS} with its ${columns.group} styles; it is a page width.`);
+    const problem = countProblem(columns.value, columns.label);
+    if (problem) refuse(problem);
+  }
+  for (const t of m.tokens)
+    if (followsCount(t.value))
+      refuse(`The site style ${t.label} follows the site's column count, which is a number of columns, not a size.`);
+  const gutter = m.tokens.find((t) => t.id === GRID_GUTTER);
+  if (gutter && gutter.group !== 'space') refuse(`The theme files ${GRID_GUTTER} with its ${gutter.group} styles; it is a spacing size.`);
   const refs = (where: string, v: unknown, pages?: ReadonlySet<string>, collections?: ReadonlySet<string>) => {
     if (typeof v === 'string') {
       const r = CONTENT_REF_RE.exec(v);
@@ -558,8 +616,13 @@ function checkContent(m: PackManifest, source: PackRoot['source']) {
   }
   for (const l of m.collectionLayouts ?? []) tree(`Collection layout ${l.name}`, l.tree);
   for (const v of m.styleVariations ?? [])
-    for (const id of Object.keys(v.tokens))
+    for (const id of Object.keys(v.tokens)) {
       if (!tokenIds.has(id)) refuse(`Style variation ${v.name} sets "${id}", which the pack does not define.`);
+      const problem = id === GRID_COLUMNS ? countProblem(v.tokens[id], `style variation ${v.name}`) : null;
+      if (problem) refuse(problem);
+      if (followsCount(v.tokens[id]))
+        refuse(`Style variation ${v.name} has "${id}" follow the site's column count, which is a number of columns, not a size.`);
+    }
   const layouts = new Set((m.pageLayouts ?? []).map((l) => l.id));
   const variations = new Set((m.styleVariations ?? []).map((v) => v.id));
   const collectionLayouts = new Map((m.collectionLayouts ?? []).map((l) => [l.id, l]));

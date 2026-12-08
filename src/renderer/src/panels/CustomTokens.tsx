@@ -20,6 +20,7 @@ import { usePreviewStack } from '../lib/editor-fonts';
 import { perfTimed } from '../lib/perf';
 import type { ProjectAnswer } from '../lib/project-worker/use-project-answer';
 import { tokenUsage, type TokenUsage } from '../lib/project-worker/queries/token-uses';
+import { isGroupValue } from '@shared/site-grid';
 
 /**
  * The project's own site styles, Site styles' Yours tab: create, rename, change and remove them, with how many places use
@@ -428,7 +429,8 @@ export function StyleRow({
   }
   // A colour that follows the text around it (a theme's secondary button) has no colour of its own to follow or take.
   const others = tokens.filter(
-    (x) => x.group === t.group && x.id !== t.id && !followers.has(x.id) && !(x.group === 'color' && followsText(followedText(tokens, x.id)))
+    (x) =>
+      isGroupValue(x, t.group) && x.id !== t.id && !followers.has(x.id) && !(x.group === 'color' && followsText(followedText(tokens, x.id)))
   );
   // What the menu shows is what Remove sends: text styles cannot keep a plain value.
   // A text style, or one a component property chooses, can only move to another style: neither keeps a plain value.

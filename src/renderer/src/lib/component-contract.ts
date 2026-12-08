@@ -28,6 +28,7 @@ import { cellWords } from '@shared/table-cells';
 import { axesOf } from '@shared/variants';
 import { toCodeName } from './prop-schema';
 import type { ContentField } from './design-content';
+import { namedInGroup } from '@shared/site-grid';
 
 /** The most properties a component can have (see applyPropSchema). */
 export const MAX_PROPERTIES = 60;
@@ -259,7 +260,7 @@ export function carriedStyleToken(styleProp: string, start: StyleValue | undefin
   const groups: TokenGroup[] =
     style.tokenGroup === undefined ? [] : Array.isArray(style.tokenGroup) ? style.tokenGroup : [style.tokenGroup];
   const token = start.token;
-  const group = groups.find((g) => token.startsWith(`${g}.`) && !stylePropBindingError(styleProp, 'new', { type: 'token', tokenGroup: g }));
+  const group = groups.find((g) => namedInGroup(token, g) && !stylePropBindingError(styleProp, 'new', { type: 'token', tokenGroup: g }));
   return group ? { token, group } : null;
 }
 

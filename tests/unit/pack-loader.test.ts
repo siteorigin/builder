@@ -324,6 +324,138 @@ describe('loading a theme pack release', () => {
       /depends on "studio\.nope", which the pack does not have/
     ],
     ['a newer release format', (d) => edit(d, (m) => (m.format = 3)), /release format 3; this app reads format 2/],
+    // The site grid's count is a whole number of columns in range, the theme's own and a variation's (#4899).
+    ...(
+      [
+        ['no columns', '0'],
+        ['too many columns', '25'],
+        ['part of a column', '8.5'],
+        ['a column count with a unit', '12px']
+      ] as const
+    ).map(([what, count]): [string, (dir: string) => void, RegExp] => [
+      `a site grid of ${what}`,
+      (d) => edit(d, (m) => (m.tokens.find((t) => t.id === 'grid.columns')!.value = count)),
+      /is not a column count for Grid columns\. Use a whole number from 1 to 24/
+    ]),
+    [
+      'a site grid count spelt other than the editor writes it',
+      (d) => edit(d, (m) => (m.tokens.find((t) => t.id === 'grid.columns')!.value = '012')),
+      /"012" is a column count for Grid columns written another way: write it as 12/
+    ],
+    [
+      'a site style listed twice',
+      (d) => edit(d, (m) => m.tokens.push({ ...m.tokens.find((t) => t.id === 'grid.columns')!, value: '30' })),
+      /Two site styles have the ID "grid\.columns"/
+    ],
+    [
+      'a width that follows the site grid count',
+      (d) => edit(d, (m) => (m.tokens.find((t) => t.id === 'container.content')!.value = { token: 'grid.columns' })),
+      /follows the site's column count, which is a number of columns, not a size/
+    ],
+    [
+      'a style variation that has a width follow the site grid count',
+      (d) =>
+        edit(d, (m) => {
+          m.styleVariations = [
+            { id: 'odd', name: 'Odd', description: 'A width on the count.', tokens: { 'container.content': { token: 'grid.columns' } } }
+          ];
+        }),
+      /Style variation Odd has "container\.content" follow the site's column count/
+    ],
+    [
+      'a style variation whose site grid count is spelt other than the editor writes it',
+      (d) =>
+        edit(d, (m) => {
+          m.styleVariations = [{ id: 'odd', name: 'Odd', description: 'Eight columns.', tokens: { 'grid.columns': '008' } }];
+        }),
+      /"008" is a column count for style variation Odd written another way: write it as 8/
+    ],
+    [
+      'two site styles that write the same custom property',
+      (d) => edit(d, (m) => m.tokens.push({ ...m.tokens.find((t) => t.id === 'grid.columns')!, id: 'grid-columns', value: '30' })),
+      /"grid\.columns" and "grid-columns" both write --so-grid-columns/
+    ],
+    [
+      'a width property inside an object that starts on the site grid count',
+      (d) =>
+        edit(d, (m) => {
+          const hero = m.components.find((c) => c.componentId === 'hero.centered')!;
+          hero.properties = {
+            ...hero.properties,
+            frame: {
+              type: 'object',
+              label: 'Frame',
+              fields: { width: { type: 'token', label: 'Width', tokenGroup: 'container', default: { token: 'grid.columns' } } },
+              default: { width: { token: 'grid.columns' } }
+            }
+          } as unknown as typeof hero.properties;
+        }),
+      /the property "frame" starts on the site's column count/
+    ],
+    [
+      'a list whose token field’s starting item is on the site grid count',
+      (d) =>
+        edit(d, (m) => {
+          const hero = m.components.find((c) => c.componentId === 'hero.centered')!;
+          hero.properties = {
+            ...hero.properties,
+            bands: {
+              type: 'list',
+              label: 'Bands',
+              itemLabel: 'Band',
+              fields: { width: { type: 'token', label: 'Width', tokenGroup: 'container', default: { token: 'container.content' } } },
+              default: [{ width: { token: 'grid.columns' } }]
+            }
+          } as unknown as typeof hero.properties;
+        }),
+      /the property "bands" starts on the site's column count/
+    ],
+    [
+      'a list item whose object’s token field is on the site grid count',
+      (d) =>
+        edit(d, (m) => {
+          const hero = m.components.find((c) => c.componentId === 'hero.centered')!;
+          const width = { type: 'token', label: 'Width', tokenGroup: 'container', default: { token: 'container.content' } };
+          hero.properties = {
+            ...hero.properties,
+            bands: {
+              type: 'list',
+              label: 'Bands',
+              itemLabel: 'Band',
+              fields: { frame: { type: 'object', label: 'Frame', fields: { width }, default: { width: width.default } } },
+              default: [{ frame: { width: { token: 'grid.columns' } } }]
+            }
+          } as unknown as typeof hero.properties;
+        }),
+      /the property "bands" starts on the site's column count/
+    ],
+    [
+      'a spacing style that overwrites a text style’s metric',
+      (d) =>
+        edit(d, (m) => {
+          const text = m.tokens.find((t) => t.group === 'text')!;
+          m.tokens.push({ ...m.tokens.find((t) => t.id === 'grid.gutter')!, id: `${text.id}-size`, value: '4px' });
+        }),
+      /both write --so-text-.*-size/
+    ],
+    [
+      'a site grid count that follows another style',
+      (d) => edit(d, (m) => (m.tokens.find((t) => t.id === 'grid.columns')!.value = { token: 'container.content' })),
+      /Grid columns needs a column count/
+    ],
+    [
+      'a style variation that gives the site grid too many columns',
+      (d) =>
+        edit(d, (m) => {
+          m.styleVariations = [{ id: 'wide', name: 'Wide', description: 'Many columns.', tokens: { 'grid.columns': '30' } }];
+        }),
+      /"30" is not a column count for style variation Wide/
+    ],
+    [
+      'a site grid gutter filed as a corner',
+      (d) => edit(d, (m) => (m.tokens.find((t) => t.id === 'grid.gutter')!.group = 'radius')),
+      /files grid\.gutter with its radius styles; it is a spacing size/
+    ],
     ['a missing name', (d) => edit(d, (m) => delete (m as Partial<PackManifest>).name), /malformed at name/],
     // Theme content names components by their ID in the pack: a project's definition could be one the project lacks.
     [
@@ -1259,6 +1391,27 @@ describe('loading a theme pack release', () => {
     const dir = await release(root);
     await damage(dir);
     await expect(loadPackDir(dir, user(root))).rejects.toThrow(reason);
+  });
+
+  it('loads a text field that happens to be called token, and a style named like a text style it writes no metric of (#4899)', async () => {
+    const root = tmp();
+    const dir = await release(root);
+    edit(dir, (m) => {
+      const hero = m.components.find((c) => c.componentId === 'hero.centered')!;
+      hero.properties = {
+        ...hero.properties,
+        note: {
+          type: 'object',
+          label: 'Note',
+          fields: { token: { type: 'string', label: 'Token', default: '' } },
+          default: { token: 'grid.columns' }
+        }
+      } as unknown as typeof hero.properties;
+      const text = m.tokens.find((t) => t.group === 'text')!;
+      m.tokens.push({ ...m.tokens.find((t) => t.id === 'grid.gutter')!, id: text.id.replace('.', '-'), label: 'Lookalike', value: '4px' });
+    });
+    const { pack } = await loadPackDir(dir, user(root));
+    expect(pack.components.find((c) => c.componentId === 'hero.centered')!.properties.note).toBeDefined();
   });
 
   it('loads two components whose IDs differ only in punctuation, each with files of its own (#3799)', async () => {

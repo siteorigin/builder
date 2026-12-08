@@ -261,7 +261,7 @@ import { hairlineBox } from './canvas/hairline';
 import { canvasDraftBase, canvasView, releaseCanvasDrafts, restoreSeen, setLiveCanvasDrafts } from '../lib/canvas-drafts';
 import { SelectionChip } from './canvas/SelectionChrome';
 import { ColumnGridOverlay } from './canvas/ColumnGridOverlay';
-import { columnGridLayout, type SiteContainer } from '../lib/column-grid';
+import { columnGridLayout, type SiteGrid } from '../lib/column-grid';
 import { moveAxis, type MoveAxis } from './canvas/move-direction';
 import { CanvasChrome } from './canvas/CanvasChrome';
 import { useDevicePixelRatio } from '../lib/device-pixel-ratio';
@@ -1205,7 +1205,7 @@ export function Canvas() {
   const gridWanted = gridShown && mode === 'edit' && frameReady && !!url && !studioView;
   const gridWatch = useRef(0);
   const gridAsked = useRef(false);
-  const [gridSizes, setGridSizes] = useState<(SiteContainer & { width: number }) | null>(null);
+  const [gridSizes, setGridSizes] = useState<(SiteGrid & { width: number }) | null>(null);
   useEffect(() => {
     setGridSizes(null);
     if (!gridWanted) {
@@ -2171,7 +2171,7 @@ export function Canvas() {
     const size = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100_000 ? v : null);
     const width = size(p.width);
     if (width === null || width === 0) return;
-    setGridSizes({ width, content: size(p.content), gutter: size(p.gutter) });
+    setGridSizes({ width, content: size(p.content), margin: size(p.margin), columns: size(p.columns), gutter: size(p.gutter) });
   }
 
   /**

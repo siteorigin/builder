@@ -198,6 +198,7 @@ import {
 import { FORM_FIELDS_PROP, takesChoiceSources, withChoiceSources } from '@shared/form-choice-sources';
 
 import type { Diagnostic, SampleNaming } from '@engine/diagnostics';
+import { GRID_COLUMNS, gridColumnsError } from '@shared/site-grid';
 export type { Diagnostic, SampleNaming };
 
 /** A diagnostic's `at`, when there is one to give. */
@@ -2819,6 +2820,13 @@ function structureDiagnostics(state: ProjectState, keep: Keeper): Diagnostic[] {
             message: `${site.label}: a component property uses the site style "${id}", which does not exist.`,
             ...where
           });
+        else if (id === GRID_COLUMNS)
+          found.push({
+            severity: 'error',
+            code: 'TOKEN_MISSING',
+            message: `${site.label}: a component property uses the site's column count "${id}", which is a number of columns, not a ${site.tokenGroup} size.`,
+            ...where
+          });
         else if (groupOf.get(id) !== site.tokenGroup)
           found.push({
             severity: 'error',
@@ -3164,7 +3172,16 @@ function styleChecker({ state, tokenIds, groupOf }: StyleContext, out: Diagnosti
         const groups: readonly string[] =
           style.tokenGroup === undefined ? [] : Array.isArray(style.tokenGroup) ? style.tokenGroup : [style.tokenGroup];
         const group = groupOf.get(token);
-        if (group === 'container' && style.containerTokens && !style.containerTokens.includes(token))
+        if (token === GRID_COLUMNS)
+          out.push({
+            severity: 'error',
+            code: 'TOKEN_GROUP',
+            message: `${label}: ${style.label} uses the site's column count "${token}", which is a number of columns, not a size.`,
+            owner,
+            nodeId,
+            site: `${nodeId ?? ''}|${layer}|${scopeId}|${prop}`
+          });
+        else if (group === 'container' && style.containerTokens && !style.containerTokens.includes(token))
           out.push({
             severity: 'error',
             code: 'TOKEN_GROUP',
@@ -3574,6 +3591,14 @@ function slotDeclarationDiagnostics(state: ProjectState): Diagnostic[] {
 /** What is wrong with the site styles (their links, the dark palette, cycles), then the first definition that places itself. */
 function tokenDiagnostics(state: ProjectState, { tokenIds, groupOf }: StyleContext): Diagnostic[] {
   const out: Diagnostic[] = [];
+  // The site's column count, as tokens.json has it: a whole number in range, following nothing (#4899).
+  // A link to another kind of style is reported with every other such link, below.
+  const count = state.tokens.overrides[GRID_COLUMNS];
+  const ref = count && typeof count === 'object' && Object.keys(count).length === 1 ? (count as { token?: unknown }).token : undefined;
+  if (Object.hasOwn(state.tokens.overrides, GRID_COLUMNS) && !(typeof ref === 'string' && groupOf.get(ref) !== groupOf.get(GRID_COLUMNS))) {
+    const problem = gridColumnsError(count, 'Grid columns');
+    if (problem) out.push({ severity: 'error', code: 'TOKEN_GROUP', message: `${problem} Set it in Site styles, Layout, Grid.` });
+  }
   for (const [id, v] of [...Object.entries(state.tokens.overrides), ...state.tokens.custom.map((t) => [t.id, t.value] as const)]) {
     // Editing refuses these; one written by hand or by an older version still exports, metric by metric.
     if (groupOf.get(id) === 'text' && v && typeof v === 'object' && 'token' in v)
@@ -3596,6 +3621,12 @@ function tokenDiagnostics(state: ProjectState, { tokenIds, groupOf }: StyleConte
         severity: 'error',
         code: 'TOKEN_MISSING',
         message: `The site style "${id}" refers to "${ref}", which is not a ${want} style.`
+      });
+    else if (ref === GRID_COLUMNS)
+      out.push({
+        severity: 'error',
+        code: 'TOKEN_MISSING',
+        message: `The site style "${id}" refers to "${ref}", the site's column count, which is a number of columns, not a size.`
       });
   }
   if (state.tokens.variation !== undefined && !recordedVariation(state.tokens))

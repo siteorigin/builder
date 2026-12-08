@@ -56,6 +56,7 @@ import { replaceDefinition } from './upsert';
 import { definitionRequiredProblems } from './required';
 import { FONT_FAMILY_RE, familiesUsedBy, fontStacksIn, projectFontFamilies } from '@shared/fonts';
 import { fontFamilies, installedFontFamilies, siteHasFamily } from '@catalogue/fonts';
+import { GRID_COLUMNS, GRID_GUTTER, gridColumnsValue } from '@shared/site-grid';
 
 type OpResult = Record<string, unknown>;
 
@@ -1229,7 +1230,16 @@ function tokenShapeOk(t: PackageToken): boolean {
   // A dark colour is a colour's alone, with its links followed.
   const dark =
     t.dark === undefined || (t.group === 'color' && typeof t.dark === 'string' && !validateStyleValue('color', normalizeColorText(t.dark)));
-  return t.id.startsWith(`${t.group}.`) && (literal(t.value) || link(t.value)) && literal(t.resolved) && dark;
+  // The site grid's styles are named for the grid and filed with the page widths and spacing sizes (#4899); its count
+  // is a count of its own, never a link.
+  // Both are the theme's, never a project's own.
+  const named =
+    t.id === GRID_COLUMNS
+      ? !t.custom && t.group === 'container' && gridColumnsValue(t.value) !== null && gridColumnsValue(t.resolved) !== null
+      : t.id === GRID_GUTTER
+        ? !t.custom && t.group === 'space'
+        : t.id.startsWith(`${t.group}.`);
+  return named && (literal(t.value) || link(t.value)) && literal(t.resolved) && dark;
 }
 
 /**
@@ -1588,6 +1598,9 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
       // The theme's own style: this site's version of it, or a look-alike of the site's own when its theme lacks it
       // (the same look-alike an earlier import made, under whichever name it took, when it still looks the same).
       if (existing && existing.group === t!.group) to = id;
+      else if (id === GRID_COLUMNS)
+        // A count has no look-alike to make among the page widths: the component reads a grid this site's theme lacks.
+        fail(`${quoted(by)} uses the site's column count, which this site's theme does not define.`);
       else {
         const base = `${t!.group}.custom-${slugify(t!.label) || 'style'}`;
         const value = relinked(t!.resolved, t!.group, t!.label);

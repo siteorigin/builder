@@ -77,6 +77,7 @@ import {
   type TypeChoice,
   type SchemaRow
 } from '../lib/prop-schema';
+import { isGroupValue } from '@shared/site-grid';
 
 export { hiddenEdits, propertiesFromRows, renamesFromRows, rowsFromProperties, schemaProblems, type SchemaRow } from '../lib/prop-schema';
 
@@ -442,7 +443,7 @@ function RowEditor({
   const ruled = useContext(RulesContext);
   const state = useStore((x) => x.snapshot?.state);
   const tokens = state ? declaredTokens(state) : NO_TOKENS;
-  const groupTokens = type === 'token' ? tokens.filter((t) => t.group === s.tokenGroup) : NO_TOKENS;
+  const groupTokens = type === 'token' ? tokens.filter((t) => isGroupValue(t, String(s.tokenGroup))) : NO_TOKENS;
   /** onLive for a text setting showing `value`: typing counts until the text matches it again. */
   const live = (value: string) => (text: string) => typing(text !== value);
   const options = Array.isArray(s.options) ? (s.options as Array<{ value: string; label: string }>) : [];
@@ -723,11 +724,13 @@ function RowEditor({
                   }
                 >
                   {/* A type this editor does not offer (several choices, set in code) is still shown as what it is. */}
-                  {typeOptions(typeChoice(s), !!list, new Set(tokens.map((t) => t.group))).map(([v, l]) => (
-                    <option key={v} value={v}>
-                      {l}
-                    </option>
-                  ))}
+                  {typeOptions(typeChoice(s), !!list, new Set(tokens.filter((t) => isGroupValue(t, t.group)).map((t) => t.group))).map(
+                    ([v, l]) => (
+                      <option key={v} value={v}>
+                        {l}
+                      </option>
+                    )
+                  )}
                 </select>
               </span>
             </Field>

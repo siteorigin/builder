@@ -61,6 +61,7 @@ import { normalizeProp } from './values';
 import { declaredTokens } from './tokens';
 import { ICONS } from '@shared/icons';
 import { resolveAssetIcon } from '@shared/asset-icons';
+import { isGroupValue } from '@shared/site-grid';
 
 const PROP_TYPES = [
   'string',
@@ -361,7 +362,7 @@ export function normalizePropSchema(raw: unknown, state: ProjectState, name: str
       if (typeof group !== 'string' || !(TOKEN_PROP_GROUPS as readonly string[]).includes(group))
         fail(`${label}: tokenGroup must be one of ${TOKEN_PROP_GROUPS.join(', ')}.`);
       out.tokenGroup = group;
-      const first = declaredTokens(state).find((t) => t.group === group);
+      const first = declaredTokens(state).find((t) => isGroupValue(t, group));
       if (!first) fail(`${label}: the site has no ${group} tokens to choose from.`);
       out.default = { token: first.id };
       break;

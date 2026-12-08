@@ -4,6 +4,7 @@ import { CODE_STARTER_PROPERTIES } from '@shared/code-starter';
 import { propRuleProblems, renameRuleRefs } from '@shared/prop-rules';
 import { checkPropName } from '@engine/schema';
 import { DEFAULT_TEXT_MAX, normalizeProp } from '@engine/values';
+import { isGroupValue } from '@shared/site-grid';
 
 /** Text as a valid code name, or null when it makes none: "Hero Title" becomes heroTitle. */
 export function toCodeName(text: string): string | null {
@@ -240,7 +241,7 @@ export function retype(row: SchemaRow, choice: TypeChoice, tokens: ReadonlyArray
   if (group) {
     // It starts on the group's first token, as the engine would start it, so the row shows what it holds.
     schema.tokenGroup = group;
-    const first = tokens.find((t) => t.group === group);
+    const first = tokens.find((t) => isGroupValue(t, group));
     if (first) schema.default = { token: first.id };
   }
   // A choice, or several choices (an item field), starts with two options to edit rather than none. Several choices

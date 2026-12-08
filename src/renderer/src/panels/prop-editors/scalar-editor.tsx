@@ -15,6 +15,7 @@ import { ImageEditor } from './image-editor';
 import { AudioEditor, VideoEditor } from './media-editors';
 import { IconPicker } from './icon-picker';
 import { ChoicesEditor } from './choices-editor';
+import { isGroupValue } from '@shared/site-grid';
 
 /**
  * A number property's field. Text that is not a number in range ("12px") is never sent: it stays in the field with
@@ -292,7 +293,7 @@ export function ScalarEditor({
       // The site's tokens of the property's group, by name. One a theme switch took away stays shown until changed.
       const ref = value && typeof value === 'object' ? (value as { token?: unknown }).token : undefined;
       const current = typeof ref === 'string' ? ref : schema.default.token;
-      const tokens = declaredTokens(state).filter((t) => t.group === schema.tokenGroup);
+      const tokens = declaredTokens(state).filter((t) => isGroupValue(t, schema.tokenGroup));
       return (
         <select className="select" {...wired} value={current} onChange={(e) => onChange({ token: e.target.value })} aria-label={name}>
           {!tokens.some((t) => t.id === current) && <option value={current}>Missing style: {current}</option>}

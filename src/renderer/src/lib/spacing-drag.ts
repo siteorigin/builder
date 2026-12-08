@@ -10,6 +10,7 @@ import { liveItemStyles, repeatedPartList } from '@shared/item-styles';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { styleSelection, type ReachChoice } from './style-copy';
 import { treeFor } from '@shared/model';
+import { GRID_GUTTER, isGroupValue } from '@shared/site-grid';
 
 export type SpacingSide = 'top' | 'bottom' | 'left' | 'right';
 export type SpacingBox = 'padding' | 'margin';
@@ -172,10 +173,16 @@ export function restLabel(
   return dragLabel({ value: '', px: size, ...(named ? { stop: { token: named.token, label: named.label, px: size } } : {}) });
 }
 
-/** The site styles of one group a drag snaps to, with the CSS variable the page holds each one's size in. */
+/**
+ * The site styles of one group a drag snaps to, with the CSS variable the page holds each one's size in. The site grid
+ * (#4899) is no step of a scale: its count is no size, and its gutter, though offered with the spacing sizes in menus,
+ * would only stand beside the step it follows (Large spacing) and take a drag that lands there.
+ */
+const onScale = (t: { id: string; group: string }, group: TokenGroup) => isGroupValue(t, group) && t.id !== GRID_GUTTER;
+
 export function groupTokens(state: ProjectState, group: TokenGroup): Array<{ token: string; label: string; cssVar: string }> {
   return effectiveTokens(state)
-    .filter((t) => t.group === group)
+    .filter((t) => onScale(t, group))
     .map((t) => ({ token: t.id, label: t.label, cssVar: tokenVar(t.id) }));
 }
 
@@ -183,7 +190,7 @@ export function groupTokens(state: ProjectState, group: TokenGroup): Array<{ tok
 export const groupSignature = (state: ProjectState, group: TokenGroup) =>
   JSON.stringify(
     effectiveTokens(state)
-      .filter((t) => t.group === group)
+      .filter((t) => onScale(t, group))
       .map((t) => [t.id, t.value])
   );
 
@@ -358,10 +365,25 @@ export const sameStyleValue = (a: StyleValue | undefined, b: StyleValue | undefi
 /**
  * Whether a drag that lands on `landed` (at `px`) saves nothing: it is what is stored, or, for a side left at its
  * default (nothing stored), it is the size the box already showed when the drag began (`start`, in frame pixels;
- * null when the edit sets sides that showed other sizes, so only the stored value counts).
+ * null when the edit sets sides that showed other sizes, so only the stored value counts). A side that follows the grid
+ * gutter (#4899), which the scale leaves out, keeps following it when let go at the size it began at.
  */
-export const spacingUnchanged = (stored: StyleValue | undefined, landed: StyleValue, px: number, start: number | null): boolean =>
-  stored === undefined && start !== null ? Math.abs(px - start) < 0.05 : sameStyleValue(stored, landed);
+export const spacingUnchanged = (stored: StyleValue | undefined, landed: StyleValue, px: number, start: number | null): boolean => {
+  const near = start !== null && Math.abs(px - start) < 0.05;
+  if (stored === undefined && start !== null) return near;
+  const gutter = typeof stored === 'object' && stored !== null && stored.token === GRID_GUTTER;
+  return sameStyleValue(stored, landed) || (gutter && typeof landed === 'object' && landed !== null && near);
+};
+
+/** The site styles a spacing hint names a side by: the scales' steps, and the grid gutter, which a gap can follow. */
+export function hintNames(state: ProjectState): Array<{ token: string; label: string }> {
+  const gutter = effectiveTokens(state).find((t) => t.id === GRID_GUTTER);
+  return [
+    ...groupTokens(state, 'space'),
+    ...groupTokens(state, 'container'),
+    ...(gutter ? [{ token: gutter.id, label: gutter.label }] : [])
+  ];
+}
 
 /** The one edit a drag saves. */
 export function spacingOp(target: SpacingTarget, scope: ResponsiveScope, property: string, value: StyleValue): EditOperation {

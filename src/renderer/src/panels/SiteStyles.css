@@ -2089,6 +2089,19 @@
     border-width: 0 1.5px;
     background: linear-gradient(var(--border-control), var(--border-control)) center / 100% 2px no-repeat;
   }
+  /* The site's columns, side by side across the sample's width: more of them, narrower each. */
+  .ss-columns {
+    display: flex;
+    gap: 1px;
+    width: 40px;
+    height: 20px;
+  }
+  .ss-columns i {
+    flex: 1;
+    min-width: 0;
+    background: var(--text-3);
+    opacity: 0.45;
+  }
   .ss-corner {
     position: relative;
     display: block;
