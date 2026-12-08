@@ -143,28 +143,24 @@ export function pickGate({ quiet = 0, most = Infinity }: PickPace = {}): PickGat
 /** A lane's pace: a burst of steps saves its first and its last, and at most every 1.5s while it goes on. */
 export const LANE_PACE: PickPace = { quiet: 300, most: 1500 };
 
-/**
- * Each control lane's gate, while any of its saves is held or on its way and until its steps have paused, and the
- * newest save it was given.
- */
-const lanes = new Map<string, { gate: PickGate; open: number; newest: Promise<unknown>; idle?: ReturnType<typeof setTimeout> }>();
+/** Each control lane's gate, while any of its saves is held or on its way and until its steps have paused. */
+const lanes = new Map<string, { gate: PickGate; open: number; idle?: ReturnType<typeof setTimeout> }>();
 
 /**
  * Send a control's save through its lane, `key` (one destination: a style of one element at one size, a site style):
  * at once when none of the lane's saves is on its way and its steps have paused, and otherwise held in place of the
  * one held before it (pickGate, paced by LANE_PACE). Resolves to what the save resolves to. A save let go unsent
- * resolves to what the save that took its place resolves to: the value it stood for was overtaken by that one, so a
- * control that follows its saves hears it landed or was refused with it.
+ * resolves to null at once, as a refused one does: its value is never written, so a control that follows each value it
+ * sent until the project shows it (a font axis, a grid track, a clip-path point) lets go of it and shows the newer one.
  */
 export function sendInLane(key: string, send: () => unknown, pace: PickPace = LANE_PACE): Promise<unknown> {
   let lane = lanes.get(key);
-  if (!lane) lanes.set(key, (lane = { gate: pickGate(pace), open: 0, newest: Promise.resolve() }));
+  if (!lane) lanes.set(key, (lane = { gate: pickGate(pace), open: 0 }));
   const mine = lane;
   let answer!: (r: unknown) => void;
   const answered = new Promise<unknown>((resolve) => (answer = resolve));
   clearTimeout(mine.idle);
   mine.open++;
-  mine.newest = answered;
   // Kept while its steps may still be coming, so a step taken just after the last was answered is part of the burst.
   const close = () => {
     if (--mine.open === 0)
@@ -184,8 +180,8 @@ export function sendInLane(key: string, send: () => unknown, pace: PickPace = LA
       answer(saved);
       return saved;
     },
-    // Let go for the save taken just now, which is the lane's newest.
-    () => answer(mine.newest)
+    // Let go for the save taken just now: never written.
+    () => answer(null)
   );
   return answered;
 }

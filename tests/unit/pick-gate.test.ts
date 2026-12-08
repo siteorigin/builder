@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appliesLanded, resetPendingForTests, savesInFlight } from '../../src/renderer/src/lib/pending';
-import { LANE_PACE, laneCount, pickGate, sendHeldPicks, sendInLane } from '../../src/renderer/src/lib/pick-gate';
+import { LANE_PACE, laneCount, pickGate, picksSoFar, sendHeldPicks, sendInLane } from '../../src/renderer/src/lib/pick-gate';
 
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 
@@ -207,10 +207,11 @@ describe('a control lane: a style or site style stepped with the keys (#4596)', 
     await pass(quiet);
     expect(p.sent).toEqual(['1px', '20px']);
     expect(p.most()).toBe(1);
-    // Every step heard an answer: the first its own, each overtaken one the save that took its place.
+    // Every step heard an answer: the first and the last their own saves', each overtaken one that it was never written.
     expect(answers).toHaveLength(20);
     expect(answers[0]).toEqual({ ok: true, revision: 1 });
-    expect(answers.slice(1)).toEqual(Array(19).fill({ ok: true, revision: 2 }));
+    expect(answers.at(-1)).toEqual({ ok: true, revision: 2 });
+    expect(answers.slice(1, -1)).toEqual(Array(18).fill(null));
     expect(laneCount()).toBe(0);
   });
 
@@ -278,6 +279,19 @@ describe('a control lane: a style or site style stepped with the keys (#4596)', 
     expect(p.sent).toEqual(['#000000', '#111111', 'reset']);
   });
 
+  it('sends ahead of an edit only the steps taken before it was made', () => {
+    const p = project();
+    void sendInLane('style:cutoff:a', p.save('a1'));
+    void sendInLane('style:cutoff:a', p.save('a2'));
+    // A typed edit is made now, and reaches the project after others ahead of it in turn.
+    const madeAt = picksSoFar();
+    void sendInLane('style:cutoff:b', p.save('b1'));
+    void sendInLane('style:cutoff:b', p.save('b2'));
+    sendHeldPicks(madeAt);
+    // A's step was taken before the edit and goes ahead of it; B's was taken after, and waits for its own lane.
+    expect(p.sent).toEqual(['a1', 'b1', 'a2']);
+  });
+
   it('sends a lane’s held step before a colour step held after it, saved through the same lane', () => {
     const p = project();
     void sendInLane('style:background', p.save('red'));
@@ -289,21 +303,25 @@ describe('a control lane: a style or site style stepped with the keys (#4596)', 
     expect(p.sent).toEqual(['red', '#000000', 'green', 'blue']);
   });
 
-  it('answers a step overtaken while it waited with the refusal of the step that took its place', async () => {
+  it('answers a step overtaken while it waited as never written, at once, and the step that took its place with its own save', async () => {
     vi.useFakeTimers();
     const p = project();
     const first = sendInLane('token:color.primary', p.save('a'));
     const second = sendInLane('token:color.primary', p.save('b'));
+    let heard: unknown = 'nothing';
+    void second.then((r) => (heard = r));
     const third = sendInLane('token:color.primary', p.save('c'));
+    // Let go when the third took its place, before any save has been answered.
+    await pass(0);
+    expect(heard).toBeNull();
     await answer(p, { ok: true, revision: 2 });
     expect(await first).toEqual({ ok: true, revision: 2 });
     // Sent once the steps pause.
     expect(p.sent).toEqual(['a']);
     await pass(quiet);
     expect(p.sent).toEqual(['a', 'c']);
-    await answer(p, null);
-    expect(await second).toBeNull();
-    expect(await third).toBeNull();
+    await answer(p, { ok: true, revision: 3 });
+    expect(await third).toEqual({ ok: true, revision: 3 });
   });
 
   it('keeps a settle waiting for a step held until the keys pause', async () => {

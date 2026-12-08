@@ -306,8 +306,10 @@ describe('sending focal point changes one after another', () => {
     const apply = (text: string, rev?: number) => (sent.push([text, rev]), new Promise((r) => answers.push(r)));
     // Across is stepped from the keyboard: the first step goes, every step after it waits behind that save.
     const steps = [51, 52, 53, 54].map((x) => commits.send((b) => formatFocus({ ...b, x }), apply, 'base'));
-    // Then Down, held while Across's first save is still on its way: it joins the same waiting change.
-    steps.push(commits.send((b) => formatFocus({ ...b, y: 70 }), apply, 'base'));
+    // Then Down, held while Across's first save is still on its way: it joins the same waiting change, which is sent by
+    // the newest change's own save.
+    const newest = (text: string, rev?: number) => apply(`${text} (down)`, rev);
+    steps.push(commits.send((b) => formatFocus({ ...b, y: 70 }), newest, 'base'));
     await settle();
     expect(sent).toEqual([['51% 50%', 1]]);
     // Those after the first are one change: one promise, one save.
@@ -317,7 +319,7 @@ describe('sending focal point changes one after another', () => {
     // Built on the accepted first step, with both the last Across and Down, at the revision the first step made.
     expect(sent).toEqual([
       ['51% 50%', 1],
-      ['54% 70%', 2]
+      ['54% 70% (down)', 2]
     ]);
     answers[1]({ revision: 3 });
     expect(await steps[0]).toEqual({ text: '51% 50%', made: 2 });

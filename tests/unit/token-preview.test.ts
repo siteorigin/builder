@@ -417,5 +417,7 @@ describe('the lane a token change is saved in (#4596)', () => {
     const colour: Op<'token.set'> = { type: 'token.set', tokenId: 'color.primary', value: '#123456' };
     expect(tokenLane({ ...colour, value: '#654321' })).toBe(tokenLane(colour));
     expect(tokenLane({ ...colour, scheme: 'dark' })).not.toBe(tokenLane(colour));
+    expect(tokenLane({ ...colour, tokenId: 'color.accent' })).not.toBe(tokenLane(colour));
+    expect(tokenLane({ ...size, tokenId: 'text.small' })).not.toBe(tokenLane(size));
   });
 });

@@ -35,6 +35,9 @@ interface StylingModule {
   ): (property: string, value: StyleValue | null, expectedRevision?: number) => unknown;
 }
 
+/** Loaded by path, so the Node type check never follows them into renderer code. */
+const STORE_PATH = '../../src/renderer/src/store';
+const STYLING_PATH = '../../src/renderer/src/panels/inspector/styling';
 let store: StoreModule;
 let styling: StylingModule;
 let session: ProjectSession | null = null;
@@ -81,8 +84,8 @@ beforeAll(async () => {
       }
     }
   };
-  store = (await import(/* @vite-ignore */ '../../src/renderer/src/store')) as StoreModule;
-  styling = (await import(/* @vite-ignore */ '../../src/renderer/src/panels/inspector/styling')) as StylingModule;
+  store = (await import(/* @vite-ignore */ STORE_PATH)) as StoreModule;
+  styling = (await import(/* @vite-ignore */ STYLING_PATH)) as StylingModule;
   store.provideEditing(applyOperations);
 });
 
@@ -174,21 +177,19 @@ describe('a style stepped from the keyboard (#4596)', () => {
   });
 
   it('sends a held step ahead of another edit at once, without waiting for the keys to pause', async () => {
-    const { step, top, styleOf, save } = await setup();
+    const { top, styleOf, save } = await setup();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-    void step('1px');
-    void step('2px');
+    // Steps of a control that saves as it is chosen (no typed draft): each reaches the project as it is sent.
+    void save('top', '1px');
+    void save('top', '2px');
+    void save('top', '3px');
     expect(applied).toHaveLength(1);
-    // Another edit is about to reach the project: store.ts sends what each lane holds ahead of it. No time passes, so
-    // only that can send the held step.
-    store.sendPicksAhead();
+    // Another edit is sent (store.ts sends what each lane holds ahead of it). No time passes, so only that can send the
+    // held step, and it reaches the project before the edit.
     void save('left', '5px');
-    // (A typed step the other edit lands ahead of is checked and written again, as any typed edit is.)
-    await vi.waitFor(async () => {
-      await answerAll();
-      expect(top()).toBe('2px');
-    });
-    expect([...new Set(applied.map((ops) => (ops[0] as { value: unknown }).value))].sort()).toEqual(['1px', '2px', '5px']);
+    expect(applied.map((ops) => (ops[0] as { property: string; value: unknown }).value)).toEqual(['1px', '3px', '5px']);
+    await answerAll();
+    expect(top()).toBe('3px');
     expect(styleOf('left')).toBe('5px');
   });
 });
