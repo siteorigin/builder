@@ -232,6 +232,7 @@ describe('a save stopped at each fault point', () => {
     scripted(async (sim, home) => {
       const homeDoc = `siteorigin/pages/${home}.json`;
       const steps = sim.history().entries.length;
+      const start = [sim.disk.readText(homeDoc), sim.disk.readText(ABOUT_DOC)];
       expect(await sim.step(0, { kind: 'edit', ops: [title(home, 'Home 2'), title(ABOUT, 'About 2')], fault: 'doc-rename' })).toMatchObject(
         { outcome: 'write-failed', kind: 'unfinished' }
       );
@@ -243,7 +244,21 @@ describe('a save stopped at each fault point', () => {
       expect(sim.session.conflicts).toEqual([]);
       expect(sim.history().entries.length).toBe(steps + 1);
       expect(sim.disk.read(JOURNAL)).toBeNull();
-      expect(await sim.step(2, { kind: 'edit', ops: [title(ABOUT, 'After')] })).toMatchObject({ outcome: 'applied' });
+      // The finished save is one step, and undoing it puts both documents back as they were, byte for byte.
+      expect(await sim.step(2, { kind: 'undo' })).toMatchObject({ outcome: 'undo-applied' });
+      expect([sim.disk.readText(homeDoc), sim.disk.readText(ABOUT_DOC)]).toEqual(start);
+      expect(await sim.step(3, { kind: 'edit', ops: [title(ABOUT, 'After')] })).toMatchObject({ outcome: 'applied' });
+    }));
+
+  it('keeps the clock running through a power loss, so an edit after it is a step of its own', () =>
+    scripted(async (sim) => {
+      const steps = sim.history().entries.length;
+      await sim.step(0, { kind: 'edit', ops: [title(ABOUT, 'Before')], coalesce: true });
+      const time = Date.now();
+      expect(await sim.step(1, { kind: 'crash', wait: 0 })).toMatchObject({ outcome: 'recovered' });
+      expect(Date.now()).toBeGreaterThanOrEqual(time);
+      await sim.step(2, { kind: 'edit', ops: [title(ABOUT, 'After')], coalesce: true });
+      expect(sim.history().entries.length).toBe(steps + 2);
     }));
 
   it('documents in place whose folder cannot be flushed at the end have landed, but are not durable until a retry', () =>
@@ -344,7 +359,10 @@ describe('an external edit racing a save', () => {
       expect(kept.map((c) => sim.disk.readText(c.file))).toEqual([mine]);
       expect(sim.externals.size).toBe(0);
       expect(sim.session.conflicts).toEqual([]);
-      expect(await sim.step(3, { kind: 'edit', ops: [title(ABOUT, 'Settled')] })).toMatchObject({ outcome: 'applied' });
+      // Undoing the choice puts the session's version back.
+      expect(await sim.step(3, { kind: 'undo' })).toMatchObject({ outcome: 'undo-applied' });
+      expect(sim.disk.readText(path)).toBe(mine);
+      expect(await sim.step(4, { kind: 'edit', ops: [title(ABOUT, 'Settled')] })).toMatchObject({ outcome: 'applied' });
     }));
 });
 
@@ -380,14 +398,14 @@ describe('edits, history and the lock', () => {
       const start = sim.disk.readText(ABOUT_DOC);
       const steps = sim.history().entries.length;
       await sim.step(0, { kind: 'edit', ops: [title(ABOUT, 'Typing')], coalesce: true });
-      await sim.step(1, { kind: 'edit', ops: [title(ABOUT, 'Typing more')], coalesce: true, wait: 1_000 });
+      await sim.step(1, { kind: 'edit', ops: [title(ABOUT, 'Typing more')], coalesce: true, wait: 3_500 });
       expect(titleOf(sim, ABOUT_DOC)).toBe('Typing more');
       expect(sim.history().entries.length).toBe(steps + 1);
       expect(await sim.step(2, { kind: 'undo' })).toMatchObject({ outcome: 'undo-applied' });
       expect(sim.disk.readText(ABOUT_DOC)).toBe(start);
-      // Apart by more than History waits, the same edits are two steps.
+      // Apart by more than History waits (four seconds), the same edits are two steps.
       await sim.step(3, { kind: 'edit', ops: [title(ABOUT, 'One')], coalesce: true });
-      await sim.step(4, { kind: 'edit', ops: [title(ABOUT, 'Two')], coalesce: true });
+      await sim.step(4, { kind: 'edit', ops: [title(ABOUT, 'Two')], coalesce: true, wait: 4_500 });
       expect(sim.history().entries.length).toBe(steps + 2);
     }));
 

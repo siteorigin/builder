@@ -38,6 +38,7 @@ import { resolve } from 'node:path';
 import { vi } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { ApplyResult } from '@shared/ops';
+import { normalizeRoute } from '@shared/routes';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '../../src/pipeline/apply';
@@ -287,6 +288,8 @@ class Simulation {
   private fixed = new Map<string, string>();
   /** The fixture's own error diagnostics: a step may add none. */
   private baseline = new Set<string>();
+  /** The command that left the session unsettled, with what was there before it: what a power loss may go back to. */
+  private pendingSave: { action: Action; before: Before } | null = null;
   /** Lock claims a power loss brought back from a process it ended: no one is left to take them away. */
   readonly orphanClaims = new Set<string>();
   /** The unfinished save's journal was reported not durable (its folder could not be flushed) and not yet settled. */
@@ -623,25 +626,41 @@ class Simulation {
   /**
    * The power goes between commands: the disk keeps only what was flushed, the app's process is gone (its timers with
    * it, its lock left behind), and the project is opened again, which finishes an unfinished save from its journal.
-   * What it opens to must be what the session had saved; or, with a save unfinished, that save finished, where its
-   * journal was reported in place, and finished or not at all where it was not; or, with a save that landed but was not
-   * durable, that save or the version before it. An external edit is the external edit's (check() holds it).
+   * What it opens to must be what the session had saved; or, with a save unfinished whose journal survived, that save
+   * finished, as its operations ask, with any external edit of a document it writes held in conflict beside it; or,
+   * where its journal did not survive, each document as it was before that save or as the save would leave it.
    */
   private async crash(): Promise<StepRecord> {
     const was = this.session;
-    const unsettled = inner(was).unsettled;
-    const journal = unsettled ? this.journal() : null;
-    const reliable = !!journal && !this.journalUndurable;
+    const journal = inner(was).unsettled ? this.journal() : null;
+    const journalText = journal ? this.disk.readText(JOURNAL) : null;
     const memory = this.memory();
     const history = structuredClone(this.history());
-    const landed = was.saveFailure?.kind === 'landed' ? history.entries[history.cursor - 1] : undefined;
+    const pending = this.pendingSave;
+    const claims = new Set(this.disk.files('.siteorigin').filter((p) => VOLATILE.test(p)));
+    const time = Date.now();
     this.disk.powerLoss();
+    // The process goes, and its timers with it. Clearing them puts the fake clock back where it started, so it is run
+    // on to where it was (no timer is left to fire on the way).
     vi.clearAllTimers();
+    vi.advanceTimersByTime(time - Date.now());
     this.live.delete(was);
     // An external edit the power loss took (written into a file whose name was not yet flushed in its folder) is gone
     // from the disk before the app could see it: nothing the app does can keep it.
     for (const [p, text] of this.externals) if (this.disk.readText(p) !== text) this.externals.delete(p);
-    for (const p of this.disk.files('.siteorigin')) if (VOLATILE.test(p) && p !== '.siteorigin/lock.json') this.orphanClaims.add(p);
+    for (const p of this.disk.files('.siteorigin'))
+      if (VOLATILE.test(p) && p !== '.siteorigin/lock.json' && !claims.has(p)) this.orphanClaims.add(p);
+    // The journal the power loss left: the unfinished save's, or none where it was reported not durable. Reopening must
+    // finish the save from it whenever it is there, with the versions it names.
+    const survived = this.disk.readText(JOURNAL);
+    if (survived !== null && survived !== journalText) this.fail('A power loss brought back another journal than the unfinished save’s.');
+    if (journal && survived === null && !this.journalUndurable)
+      this.fail("The unfinished save's journal, reported in place, did not survive a power loss.");
+    const stored = (blob: string) => {
+      const text = journal?.versions?.[blob] ?? this.disk.readText(`.siteorigin/history/blobs/${blob}.json`);
+      return text !== null && sha(text) === blob;
+    };
+    const reliable = !!journal && survived !== null && journal.writes.every((w) => stored(w.blob));
     const id = `sim-c${++this.others}`;
     let next: ProjectSession;
     try {
@@ -655,20 +674,38 @@ class Simulation {
     this.instance = id;
     this.undone = null;
     this.journalUndurable = false;
+    this.pendingSave = null;
     const now = this.memory();
     const hashOf = (t: string | null | undefined) => (t === null || t === undefined ? null : sha(t));
-    for (const p of new Set([...memory.keys(), ...now.keys()])) {
-      if (this.externals.has(p)) continue;
+    const preSave = pending?.before.memory;
+    const named = (p: string) => ({
+      w: journal?.writes.find((x) => x.path === p),
+      d: journal?.deletes.find((x) => x.path === p)
+    });
+    const journaled = [...(journal?.writes ?? []), ...(journal?.deletes ?? [])].map((x) => x.path);
+    const isHeld = (p: string) => next.conflicts.some((c) => c.path === p);
+    for (const p of new Set([...memory.keys(), ...now.keys(), ...journaled, ...(preSave?.keys() ?? [])])) {
+      const { w, d } = named(p);
+      if (this.externals.has(p)) {
+        // An external edit of a document the save writes, made while it was unfinished: kept on disk as it is, held in
+        // conflict, with the save's own version beside it in the project, for the user to choose between.
+        if (!reliable || !(w || d)) continue;
+        if (this.disk.readText(p) !== this.externals.get(p))
+          this.fail(`${p}: finishing the unfinished save after a power loss replaced an external edit.`);
+        if (w && !isHeld(p))
+          this.fail(`${p}: finishing the unfinished save after a power loss did not hold an external edit of it in conflict.`);
+        if (w && hashOf(now.get(p)) !== w.blob)
+          this.fail(`${p}: the project reopened beside an external edit without the unfinished save's version of it.`);
+        continue;
+      }
       const got = hashOf(now.get(p));
       const allowed = new Set<string | null>();
-      const w = journal?.writes.find((x) => x.path === p);
-      const d = journal?.deletes.find((x) => x.path === p);
       if (reliable && (w || d)) allowed.add(w ? w.blob : null);
       else {
         allowed.add(hashOf(memory.get(p)));
+        if (preSave) allowed.add(hashOf(preSave.get(p)));
         if (w) allowed.add(w.blob);
         if (d) allowed.add(null);
-        if (landed?.docs[p]) allowed.add(landed.docs[p].before);
       }
       if (!allowed.has(got))
         this.fail(`${p}: after a power loss the project opened to a version that is neither what was saved nor the unfinished save.`);
@@ -678,9 +715,22 @@ class Simulation {
       this.fail(
         `After a power loss the project opened holding ${held.map((c) => c.path).join(', ')} in conflict, with no external edit there.`
       );
-    const reopened = this.history();
-    const expected = reliable && journal?.history ? journal.history : !unsettled && !landed ? history : null;
-    if (expected && stable({ c: reopened.cursor, e: reopened.entries }) !== stable({ c: expected.cursor, e: expected.entries }))
+    // A finished save is the edit its command asked for, measured from what was there before it, not from its journal:
+    // a journal that left out part of the edit is caught here. Documents an external edit took that the project loaded
+    // (not held), and any another command changed since, are not the edit's.
+    if (reliable && pending?.action.kind === 'edit') {
+      const skip = new Set([...this.externals.keys()].filter((p) => !isHeld(p)));
+      for (const p of new Set([...memory.keys(), ...pending.before.memory.keys()]))
+        if (memory.get(p) !== pending.before.memory.get(p) && !pending.before.writes.includes(p)) skip.add(p);
+      this.expectEdit(pending.before.state, pending.action.ops, skip);
+    }
+    // History: the journal's where it survived (or, carrying none, the History the session had saved); where it did
+    // not, the History from before the save or the one it would leave.
+    const as = (h: HistoryFile) => stable({ c: h.cursor, e: h.entries });
+    const options = reliable
+      ? [journal!.history ?? history]
+      : [history, ...(journal?.history ? [journal.history] : []), ...(pending ? [pending.before.history] : [])];
+    if (!options.some((h) => as(h) === as(this.history())))
       this.fail('After a power loss the project opened with other History than it had saved.');
     return { outcome: 'recovered' };
   }
@@ -957,7 +1007,7 @@ class Simulation {
    * state after it, field for field. A page made is checked by its title, and the site's settings only when a page was
    * made or removed (its page list changes then).
    */
-  private expectEdit(prior: ProjectState, ops: EditOperation[]) {
+  private expectEdit(prior: ProjectState, ops: EditOperation[], skip = new Set<string>()) {
     const want = structuredClone(prior);
     const made = new Map<string, { title: string; route: string }>();
     for (const op of ops) {
@@ -1000,6 +1050,17 @@ class Simulation {
       } else this.fail(`The simulator cannot say what a ${o.type} should leave: give it an expectation before scripting one.`);
     }
     const state = structuredClone(this.session.state);
+    // Documents `skip` names are not the edit's to answer for: they are compared as they are.
+    const skipped = new Set<string>();
+    for (const p of skip) {
+      const id = /^siteorigin\/pages\/([^/]+)\.json$/.exec(p)?.[1];
+      if (!id) continue;
+      skipped.add(id);
+      made.delete(id);
+      delete want.pages[id];
+      delete state.pages[id];
+    }
+    const siteSkipped = skip.has('siteorigin/site.json');
     // A page made is new and empty, at the route it was given; it goes into the page list and nothing else of the site.
     for (const [id, { title, route }] of made) {
       const page = state.pages[id];
@@ -1007,13 +1068,14 @@ class Simulation {
         this.fail(`${id} was not saved as made: a new, empty page titled "${title}" at ${route}.`);
       delete state.pages[id];
     }
-    const order = (st: ProjectState) => [...st.site.pageOrder].sort();
+    const order = (st: ProjectState) => [...st.site.pageOrder].filter((id) => !skipped.has(id)).sort();
     const listed = order(want)
       .filter((id) => id in want.pages)
       .concat([...made.keys()])
       .sort();
-    if (stable(order(state)) !== stable(listed)) this.fail(`The page list is ${order(state).join(', ')}, not ${listed.join(', ')}.`);
-    const strip = (st: ProjectState) => ({ ...st, site: { ...st.site, pageOrder: null } });
+    if (!siteSkipped && stable(order(state)) !== stable(listed))
+      this.fail(`The page list is ${order(state).join(', ')}, not ${listed.join(', ')}.`);
+    const strip = (st: ProjectState) => ({ ...st, site: siteSkipped ? null : { ...st.site, pageOrder: null } });
     if (stable(strip(state)) !== stable(strip(want))) {
       const differs = [...new Set([...Object.keys(want.pages), ...Object.keys(state.pages)])].filter(
         (id) => stable(want.pages[id] ?? null) !== stable(state.pages[id] ?? null)
@@ -1051,16 +1113,36 @@ class Simulation {
       'node.rename': ['type', 'owner', 'nodeId', 'name'],
       'node.setLocked': ['type', 'owner', 'nodeId', 'locked']
     };
+    // Each with every one of its fields, and in the form the engine keeps (trimmed text, a normalized route), so what
+    // it leaves is the field as given.
+    const text = (v: unknown) => typeof v === 'string' && v.length > 0 && v === v.trim();
+    const made = new Set<string>();
+    const touches = new Map<string, number>();
     for (const op of ops) {
+      const o = op as unknown as Record<string, unknown>;
+      const owner = o.owner as Record<string, unknown> | undefined;
+      const page = o.pageId ?? owner?.id;
       const allowed = fields[op.type];
-      const keys = Object.keys(op);
-      if (!allowed || keys.some((k) => !allowed.includes(k)) || (op.type === 'page.create' && !keys.includes('route')))
+      const ok =
+        !!allowed &&
+        stable(Object.keys(o).sort()) === stable([...allowed].sort()) &&
+        text(page) &&
+        (o.title === undefined || text(o.title)) &&
+        (o.name === undefined || text(o.name)) &&
+        (o.route === undefined || (typeof o.route === 'string' && o.route !== '/' && normalizeRoute(o.route) === o.route)) &&
+        (o.locked === undefined || typeof o.locked === 'boolean') &&
+        (owner === undefined || (owner.kind === 'page' && Object.keys(owner).length === 2));
+      if (!ok)
         this.fail(
           `The simulator cannot say what ${JSON.stringify(op)} should leave: it knows ${Object.entries(fields)
             .map(([t, f]) => `${t} (${f.slice(1).join(', ')})`)
-            .join('; ')}.`
+            .join('; ')}, each field given, with trimmed text and a normalized route other than /.`
         );
+      touches.set(page as string, (touches.get(page as string) ?? 0) + 1);
+      if (op.type === 'page.create') made.add(page as string);
     }
+    // A page made is checked as made: a batch may do nothing else to it.
+    for (const id of made) if (touches.get(id)! > 1) this.fail(`A batch that makes ${id} may not do anything else to it.`);
   }
 
   async step(i: number, action: Action = this.choose()) {
@@ -1081,6 +1163,8 @@ class Simulation {
     await settle(this.session.exclusive(async () => undefined));
     this.delivered();
     await this.check(rec, before, action);
+    if (!inner(this.session).unsettled) this.pendingSave = null;
+    else if (!this.pendingSave && action.kind !== 'crash') this.pendingSave = { action, before };
     this.counts[rec.outcome] = (this.counts[rec.outcome] ?? 0) + 1;
     this.trace.push(this.line(i, action, rec));
     return rec;

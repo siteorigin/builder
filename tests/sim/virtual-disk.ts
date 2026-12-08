@@ -578,6 +578,16 @@ export class VirtualDisk {
       }
     };
     walk(this.top);
+    // A file's links are the names that came back for it.
+    const links = new Map<Inode, number>();
+    const count = (node: Inode) => {
+      for (const child of node.entries.values()) {
+        if (child.dir) count(child);
+        else links.set(child, (links.get(child) ?? 0) + 1);
+      }
+    };
+    count(this.top);
+    for (const [node, n] of links) node.nlink = n;
     this.log.push('power-loss');
   }
 
