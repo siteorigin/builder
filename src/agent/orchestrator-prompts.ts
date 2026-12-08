@@ -2,7 +2,8 @@ import { installedFonts } from '@catalogue/fonts';
 import { projectFontFamilies } from '@shared/fonts';
 import { libraryFamiliesToAdd } from './brand';
 import { type ChatImageRef, type ChatTextFile, type ProviderId } from '@shared/api';
-import { CODE_TEXT_NOTE, TABLE_CODE_CONTRACT, type EditOperation } from '@shared/ops';
+import { CODE_PROPERTIES_HELP, CODE_TEXT_NOTE, TABLE_CODE_CONTRACT, type EditOperation } from '@shared/ops';
+import { codeWriterSystem } from './code-writer';
 import { hasSources } from './source-tools';
 import type { ProjectState } from '@shared/types';
 import { isSyncedCollection, POSTS_COLLECTION_ID } from '@shared/collections';
@@ -917,6 +918,24 @@ const CODE_MOTION_SHORT = `Motion in code: use the helpers from '../runtime/moti
 const CODE_SOURCE_GUIDANCE = `${CODE_SOURCE_BASICS} ${TABLE_CODE_CONTRACT} ${CODE_TEXT_NOTE} ${CODE_MOTION}`;
 
 /**
+ * The frontier model's system message when a hosted run hands it a component's code (#4923, code-writer.ts): every
+ * rule a code component's source keeps, as a run writing code itself is told them, and the property schema's format.
+ */
+export const codeWriterInstructions = (): string =>
+  codeWriterSystem(
+    CODE_SOURCE_GUIDANCE.replace("Writing a code component's source (component.createCode): it", 'The source'),
+    CODE_PROPERTIES_HELP
+  );
+
+/** The frontier model a run may hand a component's code to (#4923), when it is offered write_component_code. */
+const codeWriterOf = (run: RunTools): string | undefined =>
+  run.tools.some((t) => t.name === 'write_component_code') ? run.codeWriter : undefined;
+
+/** What a run that may hand code on hears (#4923): when to, what goes where, and what stays its own to do. */
+const codeWriterGuidance = (writer: string): string =>
+  `Complex code: write_component_code hands one code component to ${writer}, a frontier model over the internet: it is sent the task you write and, to rewrite a component, that component's source and properties, and its code comes back saved and checked like your own. Use it for code with many parts, real logic, state or motion; write small changes yourself. Put the whole brief in task (what it shows, what authors change on each placement, how it behaves), place a new component yourself, fix what its result reports, and say in your reply that ${writer} wrote the code.`;
+
+/**
  * A code component open in Component Studio (#1410): its source and properties are the whole design, changed for every
  * placement. Without Developer mode its source cannot change, which the run says instead.
  */
@@ -1193,7 +1212,8 @@ function minimalSplit(
       ? ['Content marked locked: true, and everything in it, cannot be changed: leave it, and say the author can unlock it in the editor.']
       : []),
     ...(!ask && offered('upsert_page_with_sections') ? [SAMPLE_PRICES] : []),
-    ...(!ask && describerOf(run) ? [describeShort(describerOf(run)!).trim()] : [])
+    ...(!ask && describerOf(run) ? [describeShort(describerOf(run)!).trim()] : []),
+    ...(!ask && codeWriterOf(run) ? [codeWriterGuidance(codeWriterOf(run)!)] : [])
   ];
   const stable = `You are SiteOrigin Builder's assistant. The user's message ends with <editor_context>: what is open and selected, the project, and allowedScope, what this request may change.\n${lines.map((l) => `- ${l}`).join('\n')}`;
   const content =
@@ -1286,6 +1306,7 @@ function instructions(state: ProjectState, run: RunTools, constrained: boolean, 
       : run.mode !== 'ask' && describerOf(run)
         ? describeShort(describerOf(run)!)
         : '') +
+    (run.mode !== 'ask' && codeWriterOf(run) ? `\n\n${codeWriterGuidance(codeWriterOf(run)!)}` : '') +
     (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') +
     (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') +
     (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') +

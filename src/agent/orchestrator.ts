@@ -241,7 +241,8 @@ import {
 } from '@engine/form-routing';
 import { FORM_ROUTING_PROPS } from '@engine/form-destinations';
 import { guestEditProblem } from '@engine/guest-edits';
-import { recordedStream, withoutPictures, type CallContext, type ChatRecord } from './learning';
+import { recordedAdapter, recordedStream, withoutPictures, type CallContext, type ChatRecord } from './learning';
+import { askCodeWriter, codeWriterName, codeWriterOutside, type CodeWriterAnswer } from './code-writer';
 import { teacherCapabilities, teacherFor, teacherNote, teacherRefusal } from './teacher';
 import { checkEditBatch } from '@shared/live/capabilities';
 import { sourceHash } from '@pipeline/apply';
@@ -350,6 +351,7 @@ import {
   batchChecks,
   claimsEdit,
   codeDesignIn,
+  codeWriterInstructions,
   editingComponent,
   hasPrivateContext,
   mutatingCall,
@@ -2000,6 +2002,29 @@ export class Orchestrator extends ConversationStore {
             .describer({ provider: ad.provider, model: ad.model, localServer: ad.provider === 'local' ? (ad.localServer ?? null) : null })
             .catch(() => null)
         : null;
+    /**
+     * The frontier model a hosted attempt may hand one component's code to (#4923, code-writer.ts): the one automatic
+     * routing would send code work to now, in a chat that routes automatically (a chat sent to one model sends every
+     * request there), with Developer mode on as Settings say it (never taken as on when the app cannot say). Never a
+     * collaborator's (whose chat never routes), a teacher's (#4919), a question's, or an attempt handed on.
+     */
+    const codeWriterTarget: RouteTarget | null =
+      run.routed &&
+      ctl.target?.tier === 'hosted' &&
+      !ctl.carried &&
+      ad.provider === 'siteorigin' &&
+      !delegation &&
+      !teacher &&
+      !ask &&
+      codeEnabled &&
+      !!this.deps.codeEnabled &&
+      this.deps.routes
+        ? await this.deps
+            .routes()
+            .then((o): RouteTarget | null => (o.frontier ? { tier: 'frontier', recipient: o.frontier } : null))
+            .catch(() => null)
+        : null;
+    const codeWriter = codeWriterTarget ? codeWriterName(codeWriterTarget.recipient) : null;
     /** What the describer made of each library picture this run had described, for the result card. */
     const described = new Map<string, Described>();
     /** The author asked for a picture to be decorative, in their request or an answer to the run's question. */
@@ -2277,6 +2302,7 @@ export class Orchestrator extends ConversationStore {
               ...(open('download') ? { downloadRequest: true } : {}),
               ...(webPages?.named() && this.deps.inspectWebsite ? { websiteRequest: true } : {}),
               ...(describer ? { describer } : {}),
+              ...(codeWriter ? { codeWriter } : {}),
               ...(notesWanted?.list ? { notesRequest: notesWanted } : {}),
               attachedImages: !!userMsg.images?.length,
               attachedFiles: attachedFiles.size > 0,
@@ -2804,6 +2830,63 @@ export class Orchestrator extends ConversationStore {
     let repairs = 0;
     let activeMs = 0;
     let lastResume = Date.now();
+    /**
+     * The frontier model writes one component's code (#4923): checked as still offered by automatic routing and opened
+     * only when a call needs it, sent one request with no tools, ended by Stop and by the run's time limit, and recorded
+     * by learning mode in the run's conversation as a call of its own (`frontier_code`) beside the hosted request whose
+     * tool call asked for it. It writes nothing to the project: the tool lands what comes back.
+     */
+    const writeCode = async (
+      target: RouteTarget,
+      request: { items: CanonicalItem[]; rewritten?: string },
+      callId: string
+    ): Promise<CodeWriterAnswer & { by?: string }> => {
+      const by = codeWriterName(target.recipient);
+      const cancelled = { ok: false as const, reason: 'cancelled' as const, message: 'Canceled', by };
+      const left = limitMs - (activeMs + Date.now() - lastResume);
+      if (signal.aborted) return cancelled;
+      if (left <= 0) return { ok: false, reason: 'failed', message: 'The request ran out of time.', by };
+      const child = new AbortController();
+      let expired = false;
+      const stop = () => child.abort();
+      signal.addEventListener('abort', stop, { once: true });
+      const deadline = setTimeout(() => {
+        expired = true;
+        child.abort();
+      }, left);
+      try {
+        // Only where routing would still send code work: a key removed or another model chosen in Settings meanwhile
+        // sends nothing.
+        if (!(await this.offeredNow(target)))
+          return { ok: false, reason: 'unavailable', message: 'automatic routing no longer offers it, so nothing was sent.', by };
+        if (child.signal.aborted) return expired ? { ok: false, reason: 'failed', message: 'The request ran out of time.', by } : cancelled;
+        const opened = await this.deps.adapter(child.signal, target.recipient);
+        if ('error' in opened) return { ok: false, reason: 'unavailable', message: opened.error, by };
+        if (opened.provider !== target.recipient.provider || opened.model !== target.recipient.model)
+          return { ok: false, reason: 'unavailable', message: 'Settings would now send it to another model, so nothing was sent.', by };
+        if (child.signal.aborted) return expired ? { ok: false, reason: 'failed', message: 'The request ran out of time.', by } : cancelled;
+        // Its own request index, after the hosted request that asked for it, so no two requests of a turn share one.
+        const parentRequestIndex = requests;
+        const adapter = run.learn
+          ? recordedAdapter(opened.adapter, run.learn, {
+              call: 'frontier_code',
+              provider: opened.provider,
+              requestIndex: ++requests,
+              step: turns,
+              parentRequestIndex,
+              toolCallId: callId
+            })
+          : opened.adapter;
+        const answer = await askCodeWriter(adapter, opened.model, codeWriterInstructions(), request.items, child.signal, request.rewritten);
+        // The time limit, not Stop, ended it: the run's own clock ends the run at its next step.
+        if (!answer.ok && answer.reason === 'cancelled' && expired && !signal.aborted)
+          return { ok: false, reason: 'failed', message: 'The request ran out of time while the code was being written.', by };
+        return { ...answer, by };
+      } finally {
+        clearTimeout(deadline);
+        signal.removeEventListener('abort', stop);
+      }
+    };
     const failures = new Map<string, number>();
     /**
      * Each snapshot read a question made (#2858), by snapshotReadKey: the result it was sent, as sent. A read whose result
@@ -3949,6 +4032,7 @@ export class Orchestrator extends ConversationStore {
             }
           }
         : {}),
+      ...(codeWriterTarget ? { writeComponentCode: (request, callId) => writeCode(codeWriterTarget, request, callId) } : {}),
       ...(describer
         ? {
             describeImage: async (args: { assetId: string; pageId?: string; collectionId?: string; entryId?: string }) => {
@@ -5951,7 +6035,13 @@ export class Orchestrator extends ConversationStore {
                         tools.find((t) => t.name === call.name),
                         args
                       )
-                    : null;
+                    : // The frontier model writes only what the run's offer names (#4923): nothing is sent for anything else.
+                      offered && call.name === 'write_component_code'
+                      ? codeWriterOutside(
+                          tools.find((t) => t.name === call.name),
+                          args
+                        )
+                      : null;
           // Content mode (#2407) refuses a design tool by name, offered earlier or not, so the model can tell the user why.
           const protectedDesign = contentModeToolRefusal(session.state, call.name);
           // A question asking again for a read it already has is answered from it (#2858), and ends once it has been
