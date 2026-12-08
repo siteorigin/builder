@@ -600,6 +600,12 @@ describe('a page’s version in another language, in one step (#4164)', () => {
     // One that leads nowhere yet is left out of the website: the address is free.
     const nowhere = apply(s, { type: 'redirect.add', from: '/es/about/', to: '/coming-soon/' } as never);
     expect(translate(nowhere, about, { language: 'es' }).page.route).toBe('/es/about/');
+    // Nor does one to a draft, which the website leaves out; one by address to a published page is kept.
+    const draft = apply(s, { type: 'page.update', pageId: byTitle(s, 'Contact').id, draft: true });
+    const toDraft = apply(draft, { type: 'redirect.add', from: '/es/about/', pageId: byTitle(s, 'Contact').id } as never);
+    expect(newPageAddressProblem(toDraft, '/es/about/')).toBeNull();
+    const byAddress = apply(s, { type: 'redirect.add', from: '/es/about/', to: '/contact/' } as never);
+    expect(newPageAddressProblem(byAddress, '/es/about/')).toMatch(/old address kept working/);
     // A collection's address is never a page's.
     const blog = apply(s, { type: 'collection.create', collectionId: 'posts' });
     expect(newPageAddressProblem(blog, '/blog/')).toMatch(/is the address of/);

@@ -7,8 +7,8 @@ import type { PageDoc, ProjectState } from './types';
 import { isLanguageCode, languageKey, pageLanguage, translationGroup, translationMembers, translationPeers } from './languages';
 import { normalizeRoute, validateRoute } from './routes';
 import { routeFolder, routeWithin } from './page-tree';
-import { liveRedirects } from './redirects';
-import { collectionRouteOwner } from './collections';
+import { resolveRedirects } from './redirects';
+import { collectionRouteOwner, isDraftEntry } from './collections';
 
 /** The longest language code a page can be given, as its Page language field takes it. */
 const TRANSLATION_LANGUAGE_MAX = 20;
@@ -115,8 +115,28 @@ export function translationLanguageProblem(state: ProjectState, page: PageDoc, l
   return twin.id === page.id ? `“${page.title}” is in ${name} already.` : `“${twin.title}” is already the ${name} version.`;
 }
 
-/** Why a new page can't be at `route` (as typed), or null when it can. */
-export function newPageAddressProblem(state: ProjectState, route: string): string | null {
+/**
+ * The old addresses the website sends visitors on from, in lower case. One that leads nowhere yet, or to a draft, is
+ * left out of the website (engine/published-state.ts), so a new page there takes nothing over. Damaged project data
+ * that can't be worked out keeps none.
+ */
+export function liveOldAddresses(state: ProjectState): Set<string> {
+  try {
+    return new Set(
+      resolveRedirects(state, 'website')
+        .live.filter((r) => (r.page ? r.page.draft !== true : r.entry ? !isDraftEntry(r.entry.entry) : true))
+        .map((r) => r.from.toLowerCase())
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * Why a new page can't be at `route` (as typed), or null when it can. `kept` is liveOldAddresses(state), when the caller
+ * has worked it out already: the dialog does once per project state, and checks an address on every key.
+ */
+export function newPageAddressProblem(state: ProjectState, route: string, kept?: ReadonlySet<string>): string | null {
   if (!route.trim()) return 'A page needs an address.';
   const r = normalizeRoute(route);
   if (r === '/') return 'Only the Home page can be at "/".';
@@ -128,17 +148,22 @@ export function newPageAddressProblem(state: ProjectState, route: string): strin
   const held = collectionRouteOwner(state, r);
   if (held) return `${r} is the address of ${held.label}. Choose another address.`;
   // An old address kept working sends links and bookmarks on: a new page there would take them over unasked.
-  // One that leads nowhere yet is left out of the website (liveRedirects), so nothing is taken over.
-  if (liveRedirects(state).some((k) => k.from.toLowerCase() === key))
+  if ((kept ?? liveOldAddresses(state)).has(key))
     return `${r} is an old address kept working for links and bookmarks. Choose another address.`;
   return null;
 }
 
 /** The first reason a new version of `page` in `language` at `route` can't be made, or null when it can. */
-export function translationCopyProblem(state: ProjectState, page: PageDoc, language: string, route: string): TranslationCopyProblem | null {
+export function translationCopyProblem(
+  state: ProjectState,
+  page: PageDoc,
+  language: string,
+  route: string,
+  kept?: ReadonlySet<string>
+): TranslationCopyProblem | null {
   const lang = translationLanguageProblem(state, page, language);
   if (lang) return { field: 'language', message: lang };
-  const addr = newPageAddressProblem(state, route);
+  const addr = newPageAddressProblem(state, route, kept);
   if (addr) return { field: 'route', message: addr };
   // The language's part of the website starts at its version of Home: its pages go under it.
   const home = enclosingHome(state, languageKey(language.trim()));

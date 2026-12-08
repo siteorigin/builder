@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Languages } from 'lucide-react';
 import { pageLanguage } from '@shared/languages';
 import {
   languageName,
+  liveOldAddresses,
   setLanguageKeys,
   translationAddress,
   translationCopyProblem,
@@ -48,13 +49,15 @@ export function AddTranslationModal({ pageId }: { pageId: string }) {
   useEffect(() => {
     if (st && !page) setState({ modal: null });
   }, [st, page]);
+  // Worked out once per project state, as the address is checked on every key.
+  const kept = useMemo(() => (st ? liveOldAddresses(st) : new Set<string>()), [st]);
   if (!snap || !st || !page) return null;
   const title = typedTitle ?? page.title;
   const code = codeOf(language);
   const languageProblem = translationLanguageProblem(st, page, code);
   const suggested = languageProblem ? '' : translationAddress(st, page, code);
   const address = route ?? suggested;
-  const routeProblem = languageProblem ? null : (translationCopyProblem(st, page, code, address)?.message ?? null);
+  const routeProblem = languageProblem ? null : (translationCopyProblem(st, page, code, address, kept)?.message ?? null);
   const titleProblem = title.trim() ? null : 'A page needs a title.';
   const shownLanguageProblem = (leftLanguage && language.trim()) || tried ? languageProblem : null;
   const hold = projectBlock(snap, 'add a translation', runStatus);
