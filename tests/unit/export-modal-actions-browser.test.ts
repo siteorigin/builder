@@ -461,6 +461,8 @@ const HOSTING_BRIDGE = `
     key === 'hostingStatus' ? async () => ({ ok: true, connections: [...['cloudflare', 'netlify', 'vercel'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), accounts: window.__connected.includes(provider) ? (window.__hostAccounts?.[provider] ?? [{ id: provider === 'cloudflare' ? 'hc_0f0123456789abcdef012345' : 'hc_0123456789abcdef01234567', name: 'Studio', method: window.__methods?.[provider] ?? 'token' }]) : [], ...((window.__signIn ?? []).includes(provider) ? { browserSignIn: true, ...(provider === 'netlify' ? { browserSignInNotice: 'Reaches your whole account.' } : {}) } : {}), capabilities: { targets: provider === 'cloudflare' ? (window.__cfTargets ?? { pages: { modes: ['static'], env: false, domains: false } }) : { site: { modes: ['static', 'full'], env: !window.__noEnv, domains: !!window.__domainsOn } } } })), { provider: 'web-server', available: true, connected: true, accounts: [], capabilities: { targets: window.__webServerTargets ?? { folder: { modes: ['static'], env: false, domains: false } } } }] })
     // A target for each way of publishing (#2530): window.__binding, the one chosen last, and window.__other, the other way's.
     : key === 'hostingBinding' ? async (mode) => ({ ok: true, binding: [window.__binding, window.__other].find((b) => b && (!mode || b.mode === mode)) ?? null })
+    // Named destinations (#4559): none, unless a test sets window.__destinations.
+    : key === 'hostingDestinations' ? async () => ({ ok: true, destinations: window.__destinations ?? [] })
     : key === 'hostingConnect' ? async (provider, token, replace) => (window.__calls.push(['connect', token, ...(replace ? [replace] : [])]), window.__connectAnswer ?? (window.__connected = ['netlify'], { ok: true, connection: { provider, available: true, connected: true, accounts: [], capabilities: { targets: {} } }, accounts: window.__teams, user: 'Sam Example' }))
     // The recent projects that publish with a connection (#3080), as window.__users has them by its ID.
     : key === 'hostingConnectionUsers' ? async (provider, connectionId) => (window.__calls.push(['users', provider, connectionId]), window.__users?.[connectionId] ?? [])
@@ -4132,7 +4134,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Netlify');
     await frames();
     const settled = await geometry();
-    expect(settled.height).toBeLessThan(checking.height);
+    // A height of its own, not the one held while checking: what it settles on (with its named destinations, #4559) is
+    // taller, and it fits that exactly.
+    expect(settled.height).toBeGreaterThan(checking.height);
     expect(Math.abs(settled.slack)).toBeLessThan(1);
     expect([settled.top, settled.title, settled.held]).toEqual([checking.top, checking.title, '']);
   });

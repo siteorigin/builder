@@ -67,6 +67,8 @@ const BRIDGE = `
   const calls = {
     hostingStatus: () => answer('status', [], () => ({ ok: true, connections: connections() })),
     hostingBinding: async () => ({ ok: true, binding: window.__binding }),
+    // Named destinations (#4559): none here.
+    hostingDestinations: async () => ({ ok: true, destinations: [] }),
     // Several accounts (#2653): window.__hostAccounts, each connection's listing in window.__listings by its ID, and the
     // account a token connects in window.__nextAccount.
     hostingConnect: (...a) => answer('connect', a, () => window.__connectFails ?? (window.__connected.push('vercel'), window.__nextAccount && window.__hostAccounts.push(window.__nextAccount), { ok: true, connection: connections().find((c) => c.provider === 'vercel'), connectionId: window.__nextAccount?.id ?? 'hc_0e0123456789abcdef012345', accounts: window.__accounts })),
