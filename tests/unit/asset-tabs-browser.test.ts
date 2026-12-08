@@ -310,12 +310,13 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
     });
   }
 
-  // A system with classic scrollbars reserves one beside the toolbar (scrollbar-gutter), which headless Chromium does
-  // not: with that room gone too, the narrowest field still shows its word whole, and Add keeps its icon's gap.
+  // A system with classic scrollbars reserves one beside the toolbar (scrollbar-gutter), and headless Chromium does on
+  // some platforms only. The same 10px on every one: the narrowest field still shows its word whole, and Add keeps its
+  // icon's gap.
   it('keeps the placeholder whole at 200px beside a reserved scrollbar', async () => {
     const { page, close } = await open(200, true);
     try {
-      await page.addStyleTag({ content: '.asset-tools { padding-inline-end: 20px !important; }' });
+      await page.addStyleTag({ content: '.asset-tools { scrollbar-gutter: auto !important; padding-inline-end: 20px !important; }' });
       const { room, need } = await placeholderRoom(page);
       expect(room, 'the placeholder is cut short').toBeGreaterThanOrEqual(need);
       expect(await page.locator('.asset-add').evaluate((e) => (globalThis as any).getComputedStyle(e).columnGap)).toBe('4px');
