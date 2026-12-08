@@ -245,6 +245,7 @@ const HOST_ONLY_METHODS = [
   'ai.openConversation',
   'ai.renameConversation',
   'ai.deleteConversation',
+  'ai.organizeConversations',
   'ai.clearHistory',
   'ai.undoTurn',
   'ai.fixCode',

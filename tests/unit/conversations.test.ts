@@ -836,6 +836,75 @@ describe('managing conversations (#235)', () => {
   });
 });
 
+describe('organizing conversations (#4546)', () => {
+  const organized = {
+    sections: [{ id: 's_homepage', name: 'Homepage', ids: ['c_brief1'] }],
+    inbox: [],
+    pinned: ['c_brief1'],
+    archived: ['c_brief2']
+  };
+
+  it('saves sections, pins and the archive beside the conversations, and lists them with the conversations', async () => {
+    const env = await setup();
+    env.write(thread('c_brief1', [['Design a calm homepage', '2026-11-20T09:00:00.000Z']]));
+    env.write(thread('c_brief2', [['Plan the gallery page', '2026-11-21T09:00:00.000Z']]));
+    expect((await env.orch.loadConversations()).organization).toEqual({ sections: [], inbox: [], pinned: [], archived: [] });
+    expect(await env.orch.organizeConversations({ ...organized, junk: true, pinned: ['c_brief1', '../escape'] })).toEqual(organized);
+    expect((await env.orch.loadConversations()).organization).toEqual(organized);
+    // Its own file: no conversation's file changes, and it is never listed as a conversation.
+    expect(env.stored('c_brief1').title).toBe('New conversation');
+    expect(readdirSync(env.chatDir).sort()).toEqual(['c_brief1.json', 'c_brief2.json', 'organization.json']);
+    expect((await env.orch.loadConversations()).list.map((c) => c.id)).toEqual(['c_brief2', 'c_brief1']);
+    // A fresh opening of the project reads it back.
+    expect((await env.make().loadConversations()).organization).toEqual(organized);
+  });
+
+  it('reads a broken organization file as an empty one', async () => {
+    const env = await setup();
+    env.write(thread('c_brief1', [['Design a calm homepage', '2026-11-20T09:00:00.000Z']]));
+    writeFileSync(join(env.chatDir, 'organization.json'), '{ not json');
+    const { list, organization } = await env.orch.loadConversations();
+    expect(list.map((c) => c.id)).toEqual(['c_brief1']);
+    expect(organization).toEqual({ sections: [], inbox: [], pinned: [], archived: [] });
+  });
+
+  it('organizes while a request runs, and the request’s save never writes over it', async () => {
+    const env = await setup();
+    env.write(thread('c_brief1', [['Design a calm homepage', '2026-11-20T09:00:00.000Z']]));
+    await env.orch.openConversation('c_brief1');
+    env.adapter.hold = true;
+    expect(await env.orch.send('Keep going', env.ctx, 'c_brief1')).toMatchObject({ ok: true });
+    await until(() => env.adapter.waiting, 'the request to stream');
+    await env.orch.organizeConversations({ ...organized, archived: [] });
+    env.adapter.release();
+    await until(() => !env.orch.busy, 'the request to finish');
+    await until(() => env.stored('c_brief1').messages.length > 2, 'the transcript to be saved');
+    expect((await env.orch.loadConversations()).organization.pinned).toEqual(['c_brief1']);
+  });
+
+  it('refuses a read-only project, a clear under way, and never brings back a deleted conversation', async () => {
+    const env = await setup();
+    env.write(thread('c_brief1', [['Design a calm homepage', '2026-11-20T09:00:00.000Z']]));
+    env.write(thread('c_brief2', [['Plan the gallery page', '2026-11-21T09:00:00.000Z']]));
+    env.session.readOnly = { reason: 'Another app is editing this project.', canUnlock: false } as typeof env.session.readOnly;
+    await expect(env.orch.organizeConversations(organized)).rejects.toThrow(/Another app/);
+    env.session.readOnly = null;
+    expect(existsSync(join(env.chatDir, 'organization.json'))).toBe(false);
+
+    await env.orch.deleteConversation('c_brief2');
+    expect((await env.orch.organizeConversations(organized)).archived).toEqual([]);
+
+    const release = hold(env.orch);
+    const clearing = env.orch.clearHistory();
+    await expect(env.orch.organizeConversations(organized)).rejects.toThrow(/being cleared/);
+    release();
+    await clearing;
+    // Clear history takes the organization with the conversations.
+    expect(existsSync(env.chatDir)).toBe(false);
+    expect((await env.orch.loadConversations()).organization.sections).toEqual([]);
+  });
+});
+
 describe('a run saves the conversation it was sent in (#1122)', () => {
   /** Another thread made the open one while a request in `first` runs, the way a thread switch mid-run would. */
   const switchMidRun = (env: Awaited<ReturnType<typeof setup>>) => {
