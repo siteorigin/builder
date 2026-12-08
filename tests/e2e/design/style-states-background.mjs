@@ -124,7 +124,10 @@ await dock.locator(`${bgRow} .style-media-options`).first().waitFor({ timeout: 1
 await showRow();
 await shot('bg-picture', bgRow, BOTH);
 await setCard('backgroundImage', {
-  layers: [{ type: 'color', color: 'rgba(0, 0, 0, 0.45)' }, { type: 'image', assetId: asset, position: '30% 20%' }]
+  layers: [
+    { type: 'color', color: 'rgba(0, 0, 0, 0.45)' },
+    { type: 'image', assetId: asset, position: '30% 20%' }
+  ]
 });
 await dock.locator(`${bgRow} .style-layer`).nth(1).waitFor({ timeout: 15000 });
 await showRow();
@@ -217,7 +220,12 @@ await pause(300);
 await shot('narrow-states-focus', '.style-scope', LIGHT);
 await card.click({ modifiers: ['Alt'], position: { x: 6, y: 6 } });
 await expandStyle();
-await setCard('backgroundImage', { layers: [{ type: 'color', color: 'rgba(0, 0, 0, 0.65)' }, { type: 'image', assetId: asset }] });
+await setCard('backgroundImage', {
+  layers: [
+    { type: 'color', color: 'rgba(0, 0, 0, 0.65)' },
+    { type: 'image', assetId: asset }
+  ]
+});
 await dock.locator(`${bgRow} .style-layer`).first().waitFor({ timeout: 15000 });
 await showRow();
 await shot('narrow-bg-scrim', bgRow, LIGHT);

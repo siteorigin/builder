@@ -1,7 +1,15 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { ArrowDown, ArrowUp, X } from 'lucide-react';
 import { SCRIM_PRESETS } from '@shared/scrim-color';
-import type { BackgroundImageLayer, BackgroundImageValue, BackgroundLayer, ResponsiveScope, StyleScope, StyleValue, TokenDef } from '@shared/types';
+import type {
+  BackgroundImageLayer,
+  BackgroundImageValue,
+  BackgroundLayer,
+  ResponsiveScope,
+  StyleScope,
+  StyleValue,
+  TokenDef
+} from '@shared/types';
 import {
   BACKGROUND_SIZES,
   DEFAULT_CLIP,
@@ -371,7 +379,11 @@ export function BackgroundImageControl({
     const over = layers
       .slice(0, i)
       .flatMap((x, n) => (x.type === 'image' ? [] : [paintOf(x, n)].filter((p): p is string => !!p).map(overlayLayer)));
-    return { backgroundImage: [...over, `url("${assetUrl(devUrl, asset.file)}")`].join(', '), backgroundSize: 'cover', backgroundPosition: 'center' };
+    return {
+      backgroundImage: [...over, `url("${assetUrl(devUrl, asset.file)}")`].join(', '),
+      backgroundSize: 'cover',
+      backgroundPosition: 'center'
+    };
   };
 
   const pictureCard = (key: number | 'new', assetId: string | null, name: string) => (
@@ -507,7 +519,9 @@ export function BackgroundImageControl({
 
   const paintFields = (l: Extract<BackgroundLayer, { type: 'gradient' | 'color' }>, key: number, name: string) => {
     const text = l.type === 'gradient' ? l.gradient : l.color;
-    const presets = SCRIM_PRESETS.filter((p) => /gradient\(/.test(p.value) === (l.type === 'gradient') && overlayPaint(p.value, tokens) !== undefined);
+    const presets = SCRIM_PRESETS.filter(
+      (p) => /gradient\(/.test(p.value) === (l.type === 'gradient') && overlayPaint(p.value, tokens) !== undefined
+    );
     const preset = presets.some((p) => p.value === text) ? text : '';
     const set = (next: string) => change(key, l.type, l.type === 'gradient' ? { gradient: next } : { color: next });
     return (
