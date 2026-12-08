@@ -2342,8 +2342,6 @@ export function planPostImport(
         for (let hops = 0; typeof end.to === 'string' && kept.has(redirectTargetKey(end.to)) && hops < 20; hops++)
           end = kept.get(redirectTargetKey(end.to))!;
         if (typeof end.to === 'string' && redirectTargetKey(end.to) === lower(to)) return null;
-        const holder = taken.get(k);
-        if (holder) return lose(heldBy(holder));
         // An author's archive in another collection, which an import into that one sent it to (#4339): it stays there.
         const elsewhere =
           typeof end.to === 'string'
@@ -2354,11 +2352,9 @@ export function planPostImport(
                   authorArchiveTail(c.settings.route, redirectTargetKey(end.to as string)) !== null
               )
             : undefined;
-        return lose(
-          elsewhere
-            ? `it already sends visitors to an author’s archive in the ${elsewhere.settings.name} collection`
-            : 'it already sends visitors somewhere else'
-        );
+        if (elsewhere) return lose(`it already sends visitors to an author’s archive in the ${elsewhere.settings.name} collection`);
+        const holder = taken.get(k);
+        return lose(holder ? heldBy(holder) : 'it already sends visitors somewhere else');
       }
       if (planned.has(k)) return lose('it is the address of an imported post');
       if (!tax && aliases.has(k)) return lose('it is the address of a post or page already here');

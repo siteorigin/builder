@@ -1100,7 +1100,8 @@ describe('planning an import', () => {
     const source = await readWordPress(join(dir, 'export.xml'), {});
     Object.assign(source.posts[0], { unread: true, body: [] });
     const plan = planPostImport(first, source, '2026-11-24');
-    expect(plan.posts[0].existing).toEqual({ draft: false, unread: true });
+    // Its byline credits the profile the first import made (#4339), which updating keeps either way.
+    expect(plan.posts[0].existing).toEqual({ draft: false, unread: true, keepCredits: true });
     expect(plan.posts[0].notes).toContain('Its text could not be read this time, so updating leaves the post already here as it is.');
     expect(selectPlan(plan, 'update').posts.map((p) => p.title)).toEqual(['Spring menu', 'Summer plans']);
   });
@@ -1397,6 +1398,8 @@ describe('planning an import from a read it may spend', () => {
   const byKey = (plan: ReturnType<typeof planPostImport>) => {
     let text = JSON.stringify(plan);
     for (const p of plan.posts) text = text.replaceAll(p.entryId, `entry:${p.key}`);
+    // And each author profile it makes (#4339) by the WordPress user it is made from.
+    for (const a of plan.authors ?? []) text = text.replaceAll(a.authorId, `author:${a.imported.authorId}`);
     return text;
   };
 

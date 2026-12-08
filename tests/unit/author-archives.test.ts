@@ -152,8 +152,9 @@ describe("an author's archive", () => {
         .filter((p) => isIndexArchive(p))
         .map((p) => p.route)
     ).toEqual(['/blog/', '/blog/page/2/', '/blog/page/3/', '/blog/page/4/']);
-    // An author's archive is no link of the term kind: a page reading its address back finds nothing there.
-    expect(Object.hasOwn(linkRoutes(s), '/blog/author/ana/')).toBe(false);
+    // A page reading an author's archive's address back finds a link to it (#4339), as it does a term's.
+    expect(linkRoutes(s)['/blog/author/ana/']).toEqual({ type: 'collection', target: 'posts', authorId: 'au_ana1' });
+    expect(Object.hasOwn(linkRoutes(s), '/blog/author/ana/page/2/')).toBe(false);
     expect(
       archiveWords(
         s,
@@ -694,10 +695,15 @@ describe("an author's archive's old addresses", () => {
     expect(validateState(s).filter((d) => d.code === 'ARCHIVE_ADDRESS_TAKEN')).toEqual([]);
     // Not an author's own: a page address in the folder stays the archive's.
     expect(() => run(blog(), { type: 'redirect.add', from: '/blog/author/ana/', to: '/' } as EditOperation)).toThrow();
-    // Nor one leading on to another author's address, which could loop once author pages are off.
-    expect(() =>
-      run(blog(), { type: 'redirect.add', from: '/blog/author/jane/', to: '/blog/author/ana/', archiveOf: 'posts' } as EditOperation)
-    ).toThrow(/not an author's/);
+    // One leading to an author's archive (a WordPress author whose profile has another slug here, #4339) goes there.
+    const toAna = run(blog(), {
+      type: 'redirect.add',
+      from: '/blog/author/jane/',
+      to: '/blog/author/ana/',
+      archiveOf: 'posts'
+    } as EditOperation);
+    expect(sent(toAna)).toMatchObject({ '/blog/author/jane/': '/blog/author/ana/' });
+    // Never to a later page of one, nor to an address no author of the directory has.
     expect(() =>
       run(blog(), {
         type: 'redirect.add',
@@ -705,7 +711,20 @@ describe("an author's archive's old addresses", () => {
         to: '/blog/author/ana/page/2/',
         archiveOf: 'posts'
       } as EditOperation)
-    ).toThrow(/not an author's/);
+    ).toThrow(/not another of its pages/);
+    expect(() =>
+      run(blog(), { type: 'redirect.add', from: '/blog/author/jane/', to: '/blog/author/lee/', archiveOf: 'posts' } as EditOperation)
+    ).toThrow(/not another of its pages/);
+    // Nor one that would come back round once the author pages are off.
+    const toSam = run(blog(), {
+      type: 'redirect.add',
+      from: '/blog/author/ana/',
+      to: '/blog/author/sam/',
+      archiveOf: 'posts'
+    } as EditOperation);
+    expect(() =>
+      run(toSam, { type: 'redirect.add', from: '/blog/author/sam/', to: '/blog/author/ana/', archiveOf: 'posts' } as EditOperation)
+    ).toThrow(/loop/);
     // Nor changed to lead to one later.
     expect(() =>
       run(s, rename('jane'), { type: 'redirect.update', from: '/blog/author/jane/', to: '/blog/author/sam/' } as EditOperation)
