@@ -3660,6 +3660,7 @@ type SessionSees = {
   lockState: ProjectSession['lockState'];
   lockToken: ProjectSession['lockToken'];
   manifestRead: ProjectSession['manifestRead'];
+  measureVersionSizes: ProjectSession['measureVersionSizes'];
   markerFit: ProjectSession['markerFit'];
   memo: ProjectSession['memo'];
   mentionCount: ProjectSession['mentionCount'];
