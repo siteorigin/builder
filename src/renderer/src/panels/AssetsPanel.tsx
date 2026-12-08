@@ -22,7 +22,11 @@ import {
   ImagePlus,
   Info,
   Link,
+  LayoutGrid,
+  List as ListRows,
   ListChecks,
+  Maximize2,
+  Minimize2,
   MapPin,
   Newspaper,
   PanelTop,
@@ -57,7 +61,7 @@ import {
   useStore,
   type Toast
 } from '../store';
-import { Disclosure, DisclosureMark, Field, DraftInput, Segmented, Spinner, Tabs, openSection } from '../components/ui';
+import { Disclosure, DisclosureMark, Facts, Field, DraftInput, Segmented, Spinner, Tabs, openSection, useMenu } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { altUnchecked, libraryAlt } from '@shared/asset-alt';
@@ -121,6 +125,15 @@ import { PROJECT_SOURCE, sourceShown } from '../lib/media-host-rules';
 import { SourceSwitcher } from './media-hosts/SourceSwitcher';
 import { HostedMedia } from './media-hosts/HostedMedia';
 import { ConnectorDialog } from './media-hosts/ConnectorDialog';
+import {
+  ASSET_VIEWS,
+  assetsExpandedShown,
+  listFileName,
+  middleParts,
+  rememberAssetView,
+  rememberedAssetView,
+  type AssetView
+} from '../lib/asset-view';
 
 /** Whether a library file is still in the project, for text kept for its fields (see DraftInput's keepWhile). */
 const assetAlive = (id: string) => () => Object.hasOwn(getState().snapshot?.state.assets.assets ?? {}, id);
@@ -139,8 +152,8 @@ const DRAG_START = 5;
 
 /** The library's kinds, each shown on its own: a long image grid never buries videos, fonts, documents or recordings. */
 type Section = 'images' | 'videos' | 'fonts' | 'documents' | 'audio';
-/** Smaller thumbnails, for scanning a long library by eye. Kept while the app runs, whichever project is open. */
-let compactPref = false;
+/** Each view's glyph, on its menu item and on the button that opens the menu. */
+const VIEW_ICONS: Record<AssetView, React.ReactNode> = { grid: <LayoutGrid />, list: <ListRows />, compact: <Grid3x3 /> };
 
 /**
  * What is wrong with an image's files: every file gone (nothing can show it), only the original gone (its
@@ -186,7 +199,8 @@ interface TileProps {
   /** Chosen so far (true or false) where picking is not yet acting on it; undefined elsewhere. */
   picked: boolean | undefined;
   tabbable: boolean;
-  compact: boolean;
+  /** Grid, List or Compact (#4637). */
+  view: AssetView;
   devUrl: string | null;
   /** In the library, where a damaged tile says where its repair is. */
   drag: boolean;
@@ -208,10 +222,11 @@ const AssetTile = memo(function AssetTile({
   apart,
   picked,
   tabbable,
-  compact,
+  view,
   devUrl,
   drag
 }: TileProps) {
+  const compact = view === 'compact';
   const big = a.bytes > LARGE && !gone;
   // Two imports can share a name ("hero"): their size, the day they were added or their uses tell them apart.
   const name = apart ? `${nameOf(a)} (${apart})` : nameOf(a);
@@ -230,6 +245,73 @@ const AssetTile = memo(function AssetTile({
           : `smaller copies ${wrong}`;
   // In the library, a damaged tile says where its repair is: opening it shows the details, which hold it.
   const repair = gone && !reason && drag ? (hurt === 'copies' ? 'Open it to make the copies again.' : 'Open it to locate the file.') : '';
+  const label = gone ? `${name}, ${missingLabel}` : big ? `${name}, large file, ${formatBytes(a.bytes)}` : name;
+  const thumb =
+    hurt === 'all' ? (
+      // Nothing is left to show: a picture still on screen would only be the browser's memory of it.
+      <span className="asset-thumb asset-thumb-gone">
+        <ImageOff aria-hidden="true" />
+        {repair && view === 'grid' && (
+          <span className="asset-thumb-repair" aria-hidden="true">
+            Open to repair
+          </span>
+        )}
+      </span>
+    ) : (
+      <Thumb key={thumbKey} a={a} devUrl={devUrl} />
+    );
+  const check = picked && (
+    <span className="asset-picked" aria-hidden="true">
+      <Check />
+    </span>
+  );
+  const goneChip = gone && (
+    <span className={`asset-size asset-gone${hurt === 'copies' ? (copies === 1 ? ' copy' : ' copies') : ''}`} aria-hidden="true">
+      <TriangleAlert />
+      {chipShort === chip ? (
+        <span>{chip}</span>
+      ) : (
+        <>
+          <span className="asset-chip-long">{chip}</span>
+          <span className="asset-chip-short">{chipShort}</span>
+        </>
+      )}
+    </span>
+  );
+  if (view === 'list') {
+    // A row: the picture, its name as a file name (cut in the middle, so its ending and extension always show), and its
+    // facts on a line of their own, there from the first frame whatever the record holds, so no row ever changes height.
+    const { stem, ext } = listFileName(nameOf(a), a.file);
+    const { head, tail } = middleParts(stem, ext);
+    return (
+      <Tooltip label={name} state={reason || repair || undefined} side="right">
+        <button
+          data-asset={a.id}
+          className={`asset-tile asset-row${reason ? ' blocked' : ''}${picked ? ' picked' : ''}`}
+          tabIndex={tabbable ? 0 : -1}
+          aria-pressed={picked}
+          aria-disabled={reason ? true : undefined}
+          aria-label={label}
+        >
+          {thumb}
+          {check}
+          <span className="asset-row-text" aria-hidden="true">
+            <span className="asset-row-name">
+              {head && <span className="asset-row-head">{head}</span>}
+              <span className="asset-row-tail">{tail}</span>
+            </span>
+            <Facts className="asset-row-facts">
+              {a.width && a.height ? `${a.width} × ${a.height}` : ''}
+              {big ? <span className="asset-row-large">{formatBytes(a.bytes)}</span> : formatBytes(a.bytes)}
+              {formatType(a.mime)}
+              {apart ?? ''}
+            </Facts>
+          </span>
+          {goneChip}
+        </button>
+      </Tooltip>
+    );
+  }
   // Its name where the tile has no room for it whole: a compact tile shows none, a long name is cut short, in words or by the box.
   return (
     <Tooltip
@@ -244,39 +326,11 @@ const AssetTile = memo(function AssetTile({
         tabIndex={tabbable ? 0 : -1}
         aria-pressed={picked}
         aria-disabled={reason ? true : undefined}
-        aria-label={gone ? `${name}, ${missingLabel}` : big ? `${name}, large file, ${formatBytes(a.bytes)}` : name}
+        aria-label={label}
       >
-        {hurt === 'all' ? (
-          // Nothing is left to show: a picture still on screen would only be the browser's memory of it.
-          <span className="asset-thumb asset-thumb-gone">
-            <ImageOff aria-hidden="true" />
-            {repair && !compact && (
-              <span className="asset-thumb-repair" aria-hidden="true">
-                Open to repair
-              </span>
-            )}
-          </span>
-        ) : (
-          <Thumb key={thumbKey} a={a} devUrl={devUrl} />
-        )}
-        {picked && (
-          <span className="asset-picked" aria-hidden="true">
-            <Check />
-          </span>
-        )}
-        {gone && (
-          <span className={`asset-size asset-gone${hurt === 'copies' ? (copies === 1 ? ' copy' : ' copies') : ''}`} aria-hidden="true">
-            <TriangleAlert />
-            {chipShort === chip ? (
-              <span>{chip}</span>
-            ) : (
-              <>
-                <span className="asset-chip-long">{chip}</span>
-                <span className="asset-chip-short">{chipShort}</span>
-              </>
-            )}
-          </span>
-        )}
+        {thumb}
+        {check}
+        {goneChip}
         {big && (
           <span className="asset-size" aria-hidden="true">
             <Info />
@@ -1154,11 +1208,17 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   // Files are being written: only once the author has confirmed what comes in, never while they review it.
   const [adding, setAdding] = useState(false);
   const [section, setSection] = useState<Section>('images');
-  const [compact, setCompactState] = useState(compactPref);
-  const setCompact = (v: boolean) => {
-    compactPref = v;
-    setCompactState(v);
-  };
+  // Grid, List or Compact (#4637), kept for each project: a project opened in this panel shows its own from the first
+  // frame drawn for it, never the last project's.
+  const [viewKept, setViewKept] = useState(() => ({ projectId, view: rememberedAssetView(projectId) }));
+  let view = viewKept.view;
+  if (viewKept.projectId !== projectId) {
+    view = rememberedAssetView(projectId);
+    setViewKept({ projectId, view });
+  }
+  const viewMenu = useMenu();
+  // Widened over the canvas (#4637): the editor lays the panel out from the left rail to the right side.
+  const wide = useStore(assetsExpandedShown);
   // The grid's one Tab stop: the tile focused last, while it is still shown.
   const [activeTile, setActiveTile] = useState<string | null>(null);
   // Each image's record as its tile last drew it, handed on again while what the tile shows of it is unchanged.
@@ -1190,7 +1250,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     else if (scrollTop !== undefined && bodyRef.current) bodyRef.current.scrollTop = scrollTop;
     return find();
   };
-  // The tile to keep in view when the thumbnails change size: once the grid has been drawn at the new size.
+  // The tile to keep in view when the view or the panel's width changes: once the grid has been drawn the new way.
   const densityAnchor = useRef<string | null>(null);
   useEffect(() => {
     const id = densityAnchor.current;
@@ -1198,7 +1258,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     if (!id) return;
     const frame = requestAnimationFrame(() => tileFor(id)?.scrollIntoView({ block: 'start' }));
     return () => cancelAnimationFrame(frame);
-  }, [compact]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view, wide]); // eslint-disable-line react-hooks/exhaustive-deps
   const [nameError, setNameError] = useState<string | null>(null);
   const [allPlaces, setAllPlaces] = useState(false);
   // Replacing in some places: the uses ticked (by key) and the image picked for them. Null: every place, as picked.
@@ -1302,6 +1362,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const [shownFont, setShownFont] = useState<string | null>(null);
   const fontRevealed = useCallback(() => setShownFont(null), []);
   const sel = selected && assetsDoc ? (assetsDoc[selected] ?? null) : null;
+  // Widening is for browsing the project's images: an image's details, Replace, choosing places, another kind's tab or a
+  // media host's files go back to the sidebar, and offer no Expand.
+  const hostShown =
+    !remoteShell && !choosing && !picking && shownSource !== PROJECT_SOURCE && !!mediaHosts.connections?.some((c) => c.id === shownSource);
+  const widens = !sel && !replacing && !choosing && section === 'images' && !hostShown;
+  useEffect(() => {
+    if (wide && !widens) setState({ assetsExpanded: null });
+  }, [wide, widens]);
   const recordsLocation = useRecordsLocation(sel);
   const webPlan = useWebCopyPlan(sel, snap?.workspaceKey ?? '', !!(sel && missingOf.get(sel.id)?.original));
   const [copying, setCopying] = useState(false);
@@ -1574,7 +1642,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   /** Search typed or cleared: where the grid is when one begins is kept for when it ends. */
   const search = (next: string) => {
     const view = replacing ? 'pick' : 'browse';
-    const key = JSON.stringify([opening, replacing ? selected : '', assetSort, mode, kindShown, series.key, group.key, compact]);
+    const key = JSON.stringify([opening, replacing ? selected : '', assetSort, mode, kindShown, series.key, group.key, view, wide]);
     const searching = searchTerms(next).length > 0;
     if (!needle && searching) {
       const body = bodyRef.current;
@@ -1625,15 +1693,26 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     el?.focus({ preventScroll: !!body });
     if (body && el?.matches('[data-asset]')) el.scrollIntoView({ block: 'nearest' });
   };
-  /** Change the thumbnail size and keep the picture in view: the focused tile, else the first one showing. */
-  const toggleCompact = () => {
+  /** Before the view or the width changes: the picture to keep in view after, the focused tile, else the first one showing. */
+  const keepInView = () => {
     const body = gridBody();
     const focused = document.activeElement?.closest<HTMLElement>('[data-asset]');
     const top = body?.getBoundingClientRect().top ?? 0;
     const first =
       focused ?? [...(body?.querySelectorAll<HTMLElement>('[data-asset]') ?? [])].find((t) => t.getBoundingClientRect().bottom > top + 8);
     densityAnchor.current = body && body.scrollTop > 0 ? (first?.dataset.asset ?? null) : null;
-    setCompact(!compact);
+  };
+  /** Show the images as a grid, a list or smaller thumbnails, kept for the project; the picture in view stays in view. */
+  const chooseView = (next: AssetView) => {
+    if (next === view) return;
+    keepInView();
+    rememberAssetView(projectId, next);
+    setViewKept({ projectId, view: next });
+  };
+  /** Widen the panel over the canvas, or put it back in the sidebar; the picture in view stays in view. */
+  const toggleWide = () => {
+    keepInView();
+    setState({ assetsExpanded: wide ? null : (opening ?? null) });
   };
   const openReplace = () => {
     replaceSession.current++;
@@ -2376,7 +2455,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           apart={sameNames.get(a.id)}
           picked={pressed ? pressed.has(a.id) : picked === undefined ? undefined : picked === a.id}
           tabbable={a.id === roving}
-          compact={compact}
+          view={view}
           devUrl={devUrl}
           drag={!!drag}
         />
@@ -2388,7 +2467,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           Arrow keys move between images.
         </span>
         <WindowedGrid
-          className={`asset-grid${compact ? ' compact' : ''}`}
+          className={`asset-grid${view === 'grid' ? '' : ` ${view}`}`}
           role="group"
           aria-label={label}
           aria-describedby="asset-grid-keys"
@@ -2398,7 +2477,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           keep={[shown.findIndex((a) => a.id === roving)]}
           measures={(needle ? searchMeasures : drag || chosen ? browseMeasures : pickMeasures).current}
           // The rows measured hold while the same images are shown the same size.
-          layoutKey={JSON.stringify([compact, assetSort, needle, series.key, group.key, mode, kindShown])}
+          layoutKey={JSON.stringify([view, wide, assetSort, needle, series.key, group.key, mode, kindShown])}
           api={gridApi}
           onKeyDown={gridKeys}
           onFocus={(e) => {
@@ -2569,12 +2648,29 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             </Tooltip>
           )}
         </div>
-        {/* A toggle keeps one name; whether it is on is its pressed state, drawn and spoken. */}
-        <Tooltip side="right" label="Smaller thumbnails">
-          <button className="icon-btn asset-density" aria-pressed={compact} aria-label="Smaller thumbnails" onClick={toggleCompact}>
-            <Grid3x3 />
+        {/* Grid, List or Compact (#4637): the button shows the view chosen, the menu names them all. */}
+        <Tooltip side="right" label="View">
+          <button
+            className="icon-btn asset-view"
+            aria-label="View"
+            {...viewMenu.triggerProps()}
+            onClick={(e) =>
+              viewMenu.openAt(
+                e.currentTarget,
+                ASSET_VIEWS.map((v) => ({
+                  label: v.label,
+                  icon: VIEW_ICONS[v.value],
+                  checked: v.value === view,
+                  onSelect: () => chooseView(v.value)
+                })),
+                'View'
+              )
+            }
+          >
+            {VIEW_ICONS[view]}
           </button>
         </Tooltip>
+        {viewMenu.node}
         {/* Selecting images to put in a group or take out of one (#4223): a click then selects rather than opens. */}
         {!replacing && !snap.readOnly && (
           <Tooltip side="right" label="Select images">
@@ -3755,6 +3851,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           <Tooltip side="right" label="Font library" state="Open-license fonts that come with SiteOrigin Builder, or any from Fontsource">
             <button className="icon-btn md asset-lib" onClick={() => setFontLibrary(true)} disabled={importing} aria-label="Font library">
               <BookType />
+            </button>
+          </Tooltip>
+        )}
+        {/* A toggle keeps one name; whether it is on is its pressed state, drawn and spoken. */}
+        {widens && (
+          <Tooltip side="right" label="Expand" state={wide ? 'Put Assets back in the sidebar' : 'Widen Assets across the editor'}>
+            <button className="icon-btn md asset-expand" aria-pressed={wide} aria-label="Expand" onClick={toggleWide}>
+              {wide ? <Minimize2 /> : <Maximize2 />}
             </button>
           </Tooltip>
         )}

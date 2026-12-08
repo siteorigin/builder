@@ -875,6 +875,20 @@
   .side-panel-view[hidden] {
     display: none;
   }
+  /* Assets widened over the canvas (#4637): the sidebar keeps its room, so the canvas under it never moves, and the Assets
+     view is laid over the workspace from the left rail to the right side (its insets are set inline, from the panels'
+     widths). Above the canvas, as the SEO view is. */
+  .side-panel.assets-wide {
+    position: static;
+  }
+  .side-panel.assets-wide > .side-panel-view:not([hidden]) {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 3;
+    background: var(--panel);
+    border-inline-end: 1px solid var(--border);
+  }
   .list-item.selected.shared {
     background: var(--green-soft);
     color: var(--green);

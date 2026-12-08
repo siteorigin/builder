@@ -696,6 +696,11 @@ export interface State {
    */
   /** `compare`: a design of the author's own made from it (#3478), shown beside it. */
   /** `start`: the placement Make it my own was asked from, which Switch placements chooses first (#3479). */
+  /**
+   * The Assets panel widened over the canvas (#4637), by the opening it was widened in: let go of as the Assets tab
+   * closes or the project changes, and by the panel itself when it leaves the project's images (lib/asset-view).
+   */
+  assetsExpanded: string | null;
   componentPreview: {
     opening: string;
     id: string;
@@ -1223,6 +1228,7 @@ const live = create<State>((set) => ({
   componentsPicked: null,
   componentsStudio: null,
   componentPreview: null,
+  assetsExpanded: null,
   viewport: 1280,
   previewScheme: 'system',
   previewReducedMotion: false,
@@ -1795,6 +1801,14 @@ export const setState = (p: Partial<State>) => {
     )
   )
     p = { ...p, componentPreview: null };
+  // Assets widened over the canvas goes back to the sidebar as its tab closes or the project changes (#4637).
+  if (
+    before.assetsExpanded &&
+    !('assetsExpanded' in p) &&
+    (('leftTab' in p ? p.leftTab : before.leftTab) !== 'assets' ||
+      ('snapshot' in p ? p.snapshot?.workspaceKey : before.snapshot?.workspaceKey) !== before.assetsExpanded)
+  )
+    p = { ...p, assetsExpanded: null };
   leaveInspectorField(p);
   // Asked of the caller's own update: the scope `scopeFollows` puts back by itself is no choice.
   const narrowed = p.chatContextEnabled?.scope === 'selection';

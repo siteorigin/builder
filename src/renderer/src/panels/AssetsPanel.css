@@ -335,6 +335,87 @@
     grid-template-columns: repeat(auto-fill, minmax(75px, 1fr));
     gap: 6px;
   }
+  /* List (#4637): a row an image, every row one fixed height, so the windowed grid's estimate for rows not yet drawn is
+     exact and nothing moves as pictures load or a record gains its size. Widened over the canvas, rows take columns. */
+  .asset-grid.list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px 12px;
+    padding: 8px 8px 16px;
+  }
+  .side-panel.assets-wide .asset-grid.list {
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  }
+  .asset-grid.list .asset-row {
+    container-type: normal;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    height: 52px;
+    padding: 4px 6px 4px 4px;
+  }
+  .asset-grid.list .asset-row:hover {
+    background: var(--hover);
+  }
+  .asset-grid.list .asset-row .asset-thumb {
+    width: 44px;
+    height: 44px;
+  }
+  .asset-grid.list .asset-row:is(.blocked, .picked)::before {
+    inset: 0;
+    border-radius: var(--r-sm);
+  }
+  .asset-grid.list .asset-picked {
+    top: 2px;
+    inset-inline-start: 2px;
+  }
+  .asset-row-text {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    gap: 2px;
+  }
+  /* The name's head gives way to an ellipsis; its tail (the ending and the extension) is never cut. */
+  .asset-row-name {
+    display: flex;
+    min-width: 0;
+    height: 18px;
+    font-size: 12px;
+    line-height: 18px;
+    font-weight: 500;
+    color: var(--text);
+    white-space: pre;
+  }
+  .asset-row-head {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .asset-row-tail {
+    flex: none;
+  }
+  /* One line, reserved whatever the record holds: facts that do not fit wrap out of sight whole, never cut in a word. */
+  .asset-row-facts {
+    display: flex;
+    height: 16px;
+    overflow: hidden;
+    font-size: 11px;
+    line-height: 16px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .asset-row-large {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .asset-tile.blocked .asset-row-name {
+    color: var(--disabled-ink);
+  }
+  .asset-grid.list .asset-row .asset-size.asset-gone {
+    position: static;
+    flex: none;
+  }
   /* Each tile is a size container, so its chips choose their words by the tile's own width (see .asset-chip-short). */
   .asset-tile {
     container-type: inline-size;
