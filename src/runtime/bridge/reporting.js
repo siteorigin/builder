@@ -6,6 +6,7 @@ import { bridge } from './state.js';
 import { nextNavigation, shownPath, showsErrorPage } from './navigation.js';
 import { reconcileMove } from './move-preview.js';
 import { reconcileStandIns } from './stand-ins.js';
+import { reconcileDeletes } from './delete-preview.js';
 import { send, setEmptySpace } from './dom.js';
 import { releaseGhost } from './ghost.js';
 import { scheduleRects } from './rects.js';
@@ -135,6 +136,7 @@ function reportNav() {
   // are stand-ins (stand-ins.js).
   reconcileMove();
   reconcileStandIns();
+  reconcileDeletes();
   // A style shown before its save was of the page left (its save, if any, shows on the page it is of).
   clearStyle();
   // What the page drew is of the page it was on: the editor draws its own (or none) before it goes.
