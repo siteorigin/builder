@@ -10,6 +10,7 @@ import { darkValue } from '@shared/color-scheme';
 import { backgroundPaints, isBackgroundImageValue } from '@shared/background-image';
 import { filterColors, isFilterValue } from '@shared/filters';
 import { isTransformValue, transformTexts } from '@shared/transforms';
+import { isTextShadowValue, textShadowColors } from '@shared/text-shadows';
 import { buttonOnlyIds, buttonStyleIds } from '@shared/button-styles';
 import type { SiteStylesSection } from '@shared/api';
 
@@ -218,6 +219,7 @@ export function cssVarTexts(state: ProjectState): CssVarText[] {
     for (const sc of Object.values((rs ?? {}) as Record<string, Record<string, unknown>>))
       for (const x of Object.values(sc ?? {})) {
         if (isFilterValue(x)) for (const color of filterColors(x)) add(place, color);
+        else if (isTextShadowValue(x)) for (const color of textShadowColors(x)) add(place, color);
         else if (isTransformValue(x)) for (const text of transformTexts(x)) add(place, text);
         else if (isBackgroundImageValue(x)) for (const paint of backgroundPaints(x)) add(place, paint);
         else add(place, x);

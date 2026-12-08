@@ -1,5 +1,6 @@
 import type { ExportNote } from '@shared/api';
 import { filterColors } from '@shared/filters';
+import { textShadowColors } from '@shared/text-shadows';
 import { healthRulesOf, withoutTurnedOff } from '@shared/health-rules';
 import { ASSET_ALT_UNCHECKED, altUnchecked } from '@shared/asset-alt';
 import { isLinkedFileKind } from '@shared/document-files';
@@ -2909,6 +2910,15 @@ const GRAMMAR_PROPS = new Set([
   'outlineWidth',
   'outlineOffset',
   'outlineColor',
+  'textDecorationLine',
+  'textDecorationStyle',
+  'textDecorationThickness',
+  'textDecorationColor',
+  'textDecorationSkipInk',
+  'truncate',
+  'whiteSpace',
+  'wordBreak',
+  'overflowWrap',
   'cursor',
   'pointerEvents',
   'position',
@@ -3054,21 +3064,21 @@ function styleChecker({ state, tokenIds, groupOf }: StyleContext, out: Diagnosti
             });
           continue;
         }
-        if (prop === 'filter' && !isStylePropRef(v)) {
+        if ((prop === 'filter' || prop === 'textShadow') && !isStylePropRef(v)) {
           const site = `${nodeId ?? ''}|${layer}|${scopeId}|${prop}`;
           const invalid = validateStyleValue(prop, v as StyleValue);
           const missing = invalid
             ? undefined
-            : filterColors(v)
-                .map((color) => missingScrimColor(state, color))
-                .find(Boolean);
+            : (prop === 'filter' ? filterColors(v) : textShadowColors(v)).map((color) => missingScrimColor(state, color)).find(Boolean);
           if (invalid || missing)
             out.push({
               severity: invalid ? 'error' : 'warning',
               code: 'STYLE_VALUE_INVALID',
               message: invalid
                 ? `${label}: ${invalid} Nothing is written for it until it is fixed.`
-                : `${label}: a drop shadow names ${missing}, which is not one of the site's colors, so the filter shows nothing until it is changed.`,
+                : prop === 'filter'
+                  ? `${label}: a drop shadow names ${missing}, which is not one of the site's colors, so the filter shows nothing until it is changed.`
+                  : `${label}: a text shadow names ${missing}, which is not one of the site's colors, so no text shadow shows until it is changed.`,
               owner,
               nodeId,
               site

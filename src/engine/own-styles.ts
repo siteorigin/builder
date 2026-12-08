@@ -11,6 +11,7 @@ import { liveItemStyles, placementItems } from '@shared/item-styles';
 import { hasArchivePages } from '@shared/collections';
 import { tokenVar } from '@shared/styles';
 import { isFilterValue, filterColors } from '@shared/filters';
+import { isTextShadowValue, textShadowColors } from '@shared/text-shadows';
 import { isTransformValue, transformTexts } from '@shared/transforms';
 import { backgroundPaints, isBackgroundImageValue } from '@shared/background-image';
 import { variantOptions } from '@shared/variants';
@@ -73,11 +74,13 @@ const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined 
 function varTokens(state: ProjectState, value: StyleValue): string[] {
   const texts = isFilterValue(value)
     ? filterColors(value)
-    : isTransformValue(value)
-      ? transformTexts(value)
-      : isBackgroundImageValue(value)
-        ? backgroundPaints(value)
-        : [value];
+    : isTextShadowValue(value)
+      ? textShadowColors(value)
+      : isTransformValue(value)
+        ? transformTexts(value)
+        : isBackgroundImageValue(value)
+          ? backgroundPaints(value)
+          : [value];
   const names = texts.flatMap((t) => (typeof t === 'string' ? [...t.matchAll(/var\(\s*(--so-[A-Za-z0-9-]+)/gi)].map((m) => m[1]) : []));
   if (!names.length) return [];
   const tokens = declaredTokens(state);

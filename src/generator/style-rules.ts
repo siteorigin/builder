@@ -898,6 +898,26 @@ export function parallaxNodes(state: ProjectState): ReadonlySet<string> {
   return set;
 }
 
+/** Whether a set of styles cuts text off with an ellipsis at some size, in some range or for some item. */
+const setsTruncate = (styles: ResponsiveStyles | undefined): boolean =>
+  !!styles &&
+  typeof styles === 'object' &&
+  Object.values(styles).some((props) => !!props && typeof props === 'object' && props.truncate === 'ellipsis');
+
+const findTruncatedNodes = (state: ProjectState): readonly string[] => findStyledNodes(state, setsTruncate);
+
+/**
+ * The nodes some style anywhere in the project cuts off with an ellipsis, keyed as `parallaxNodes` keys them. A link
+ * among them wraps its label in a box of its own (see `linkContent`): a button lays its content out in a row, where
+ * an ellipsis never reaches bare text.
+ */
+export function truncatedNodes(state: ProjectState): ReadonlySet<string> {
+  const keys = isTracked(state)
+    ? derived(state, 'truncatedNodes', findTruncatedNodes)
+    : perRun(state, 'truncatedNodes', findTruncatedNodes);
+  return new Set(keys);
+}
+
 /** Each list of framed nodes as a set to look in, made once per list. */
 const PARALLAX_SETS = new WeakMap<readonly string[], ReadonlySet<string>>();
 

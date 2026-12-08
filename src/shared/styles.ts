@@ -4,6 +4,7 @@ import { HEX_COLOR_RE, isNamedColor } from './color-names';
 import { backgroundImageError, backgroundLonghands, canonicalBackgroundImage, isBackgroundImageValue } from './background-image';
 import { canonicalFilter, filterCss, filterError, isFilterLength, isFilterValue } from './filters';
 import { canonicalTransform, isOperand, isOriginValue, isTransformValue, isZero, transformCss, transformError } from './transforms';
+import { canonicalTextShadow, isTextShadowValue, textShadowCss, textShadowError } from './text-shadows';
 import { areaNameError, canonicalGridAreas, parseGridAreas } from './grid-areas';
 import { canonicalClipPath, clipPathError } from './clip-path';
 import { easingCss, easingError } from './easing';
@@ -13,6 +14,7 @@ import type {
   ContainerScope,
   FilterValue,
   TransformValue,
+  TextShadowValue,
   ResponsiveScope,
   ResponsiveStyles,
   StyleScope,
@@ -56,7 +58,8 @@ export type StyleValueKind =
   | 'clipPath'
   | 'transform'
   | 'origin'
-  | 'easing';
+  | 'easing'
+  | 'textShadow';
 
 export interface StylePropDef {
   id: string;
@@ -648,6 +651,124 @@ export const STYLE_PROPS: StylePropDef[] = [
   { id: 'lineHeight', label: 'Line height', group: 'typography', kind: 'length', placeholder: '1.5' },
   { id: 'letterSpacing', label: 'Letter spacing', group: 'typography', kind: 'length', placeholder: '0em' },
   {
+    id: 'textDecorationLine',
+    label: 'Text decoration',
+    group: 'typography',
+    kind: 'enum',
+    advanced: true,
+    options: [
+      { value: 'none', label: 'None' },
+      { value: 'underline', label: 'Underline' },
+      { value: 'overline', label: 'Overline' },
+      { value: 'line-through', label: 'Line through' },
+      { value: 'underline overline', label: 'Underline and overline' },
+      { value: 'underline line-through', label: 'Underline and line through' },
+      { value: 'overline line-through', label: 'Overline and line through' },
+      { value: 'underline overline line-through', label: 'All three lines' }
+    ]
+  },
+  {
+    id: 'textDecorationStyle',
+    label: 'Decoration style',
+    group: 'typography',
+    kind: 'enum',
+    advanced: true,
+    options: [
+      { value: 'solid', label: 'Solid' },
+      { value: 'double', label: 'Double' },
+      { value: 'dotted', label: 'Dotted' },
+      { value: 'dashed', label: 'Dashed' },
+      { value: 'wavy', label: 'Wavy' }
+    ]
+  },
+  {
+    id: 'textDecorationThickness',
+    label: 'Decoration thickness',
+    group: 'typography',
+    kind: 'length',
+    advanced: true,
+    placeholder: '2px',
+    options: [
+      { value: 'auto', label: 'Automatic' },
+      { value: 'from-font', label: 'From the font' }
+    ],
+    description: 'How thick the line is: auto, from-font, a length in px, rem or em, or a percentage of the text size.'
+  },
+  { id: 'textDecorationColor', label: 'Decoration color', group: 'typography', kind: 'color', tokenGroup: 'color', advanced: true },
+  {
+    id: 'textDecorationSkipInk',
+    label: 'Skip descenders',
+    group: 'typography',
+    kind: 'enum',
+    advanced: true,
+    description: 'Whether an underline or overline breaks around the letters it would cross, such as g and y.',
+    options: [
+      { value: 'auto', label: 'Break around letters' },
+      { value: 'none', label: 'Run straight through' }
+    ]
+  },
+  {
+    id: 'textShadow',
+    label: 'Text shadow',
+    group: 'typography',
+    kind: 'textShadow',
+    advanced: true,
+    description: 'Shadows behind the letters, the first on top. A state or a size with its own list replaces the whole list.'
+  },
+  {
+    id: 'truncate',
+    label: 'Cut off long text',
+    group: 'typography',
+    kind: 'enum',
+    advanced: true,
+    description:
+      'Keeps the text on one line and ends it with an ellipsis where it runs out of room. It needs a limit on its width to run out of, from what holds it or from Max width.',
+    options: [
+      { value: 'ellipsis', label: 'One line with an ellipsis' },
+      { value: 'none', label: 'Show it all' }
+    ]
+  },
+  {
+    id: 'whiteSpace',
+    label: 'Line wrapping',
+    group: 'typography',
+    kind: 'enum',
+    advanced: true,
+    options: [
+      { value: 'normal', label: 'Wrap' },
+      { value: 'nowrap', label: 'Keep on one line' },
+      { value: 'pre', label: 'Keep spaces, no wrapping' },
+      { value: 'pre-wrap', label: 'Keep spaces and wrap' },
+      { value: 'pre-line', label: 'Keep line breaks' },
+      { value: 'break-spaces', label: 'Keep and break spaces' }
+    ]
+  },
+  {
+    id: 'wordBreak',
+    label: 'Word breaking',
+    group: 'typography',
+    kind: 'enum',
+    advanced: true,
+    options: [
+      { value: 'normal', label: 'Between words' },
+      { value: 'break-all', label: 'Anywhere in a word' },
+      { value: 'keep-all', label: 'Never split CJK text' }
+    ]
+  },
+  {
+    id: 'overflowWrap',
+    label: 'Long words',
+    group: 'typography',
+    kind: 'enum',
+    advanced: true,
+    description: 'What a word or address too long for its line does.',
+    options: [
+      { value: 'normal', label: 'Run past the edge' },
+      { value: 'break-word', label: 'Break to fit' },
+      { value: 'anywhere', label: 'Break to fit and shrink' }
+    ]
+  },
+  {
     id: 'fontFeatureSettings',
     label: 'OpenType features',
     group: 'typography',
@@ -1115,13 +1236,22 @@ export const STYLE_PROP_MAP: Record<string, StylePropDef> = Object.fromEntries(S
  * hover could take the pointer off it and flicker, and it can cut away a focus ring.
  */
 const RESTING_ONLY_APPEARANCE = new Set(['clipPath']);
+/** The text effects a state may change beside appearance: none of them moves anything. */
+const TEXT_STATE_PROPS = new Set([
+  'textDecorationLine',
+  'textDecorationStyle',
+  'textDecorationThickness',
+  'textDecorationColor',
+  'textDecorationSkipInk',
+  'textShadow'
+]);
 /**
  * The style properties a rule for an interactive state (hover, focus, pressed, selected) may set: how the element looks (its
- * colors, background, borders, corners, shadow, opacity and backdrop blur), never its layout, size or visibility, which
+ * colors, background, borders, corners, shadow, opacity and backdrop blur, and its text decoration and shadow), never its layout, size or visibility, which
  * would move what is around it, or the transition that animates the change (that belongs on its resting style).
  */
 export const STATE_STYLE_PROPS: readonly string[] = STYLE_PROPS.filter(
-  (p) => p.group === 'appearance' && !RESTING_ONLY_APPEARANCE.has(p.id)
+  (p) => TEXT_STATE_PROPS.has(p.id) || (p.group === 'appearance' && !RESTING_ONLY_APPEARANCE.has(p.id))
 ).map((p) => p.id);
 /**
  * What an element's own hover and keyboard focus may set besides: a shift or scale, which moves the element as drawn
@@ -1269,6 +1399,19 @@ export function styleSetFor(node: { kind: string; rich?: boolean }): string[] | 
   const end = [...motion, 'hidden', 'customCss'];
   // A picture that drifts inside its frame: an image's own crop, or a box's background image.
   const drifting = [...motion, 'parallax', 'hidden', 'customCss'];
+  // Lines, shadows and how its words wrap or are cut off, on a block of text and a link (#4525).
+  const textEffects = [
+    'textDecorationLine',
+    'textDecorationStyle',
+    'textDecorationThickness',
+    'textDecorationColor',
+    'textDecorationSkipInk',
+    'textShadow',
+    'truncate',
+    'whiteSpace',
+    'wordBreak',
+    'overflowWrap'
+  ];
   switch (node.kind) {
     case 'text':
       return [
@@ -1284,6 +1427,8 @@ export function styleSetFor(node: { kind: string; rich?: boolean }): string[] | 
         'fontVariationSettings',
         'textAlign',
         'maxWidth',
+        // Rich text holds blocks of its own, so no one line of it can be cut off.
+        ...textEffects.filter((p) => !node.rich || p !== 'truncate'),
         // Rich text holds paragraphs of its own to flow into columns; any block of text can span a box's columns.
         ...(node.rich ? [...MULTICOL_PROPS, 'columnGap'] : []),
         'multicolSpan',
@@ -1326,6 +1471,7 @@ export function styleSetFor(node: { kind: string; rich?: boolean }): string[] | 
         'fontWeight',
         'textTransform',
         'letterSpacing',
+        ...textEffects,
         'color',
         'background',
         ...borders,
@@ -1720,6 +1866,7 @@ export function canonicalStyleValue(v: StyleValue): StyleValue {
   if (isBackgroundImageValue(v)) return backgroundImageError(v, isScrim) ? v : canonicalBackgroundImage(v);
   if (isFilterValue(v)) return filterError(v, isStrictColor) ? v : canonicalFilter(v);
   if (isTransformValue(v)) return transformError(v) ? v : canonicalTransform(v);
+  if (isTextShadowValue(v)) return textShadowError(v, isStrictColor) ? v : canonicalTextShadow(v);
   if (typeof v !== 'object' || v === null || typeof v.token !== 'string') return v;
   // A malformed link (another key, a strength out of range) is left as it is, so it never compares equal to a good one.
   if (
@@ -2637,6 +2784,9 @@ function colorError(s: string): string {
   return `"${shown}" is not a color. Use a hex value such as #1c2742, a color name such as red, rgb(), hsl() or oklch().`;
 }
 
+/** The colour properties that take only a whole colour, or a site colour by its variable. */
+export const STRICT_COLOR_PROPS: ReadonlySet<string> = new Set(['outlineColor', 'textDecorationColor']);
+
 /** Validate a literal style value. Returns an error message or null. */
 export function validateStyleValue(propId: string, value: StyleValue): string | null {
   const def = Object.hasOwn(STYLE_PROP_MAP, propId) ? STYLE_PROP_MAP[propId] : undefined;
@@ -2645,6 +2795,7 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
   if (def.kind === 'media') return backgroundImageError(value, isScrim);
   if (def.kind === 'filter') return filterError(value, isStrictColor);
   if (def.kind === 'transform') return transformError(value);
+  if (def.kind === 'textShadow') return textShadowError(value, isStrictColor);
   if (def.kind === 'clipPath') return clipPathError(value);
   if (def.kind === 'easing') return easingError(value);
   if (typeof value === 'object' && value !== null) {
@@ -2711,7 +2862,7 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
         return isValidGradient(s)
           ? null
           : `"${s.slice(0, 60)}" is not a supported gradient. Use colors, angles and percentages inside linear-gradient(), radial-gradient() or conic-gradient().`;
-      return (propId === 'outlineColor' ? isStrictColor(s) : isColorText(s)) ? null : colorError(s);
+      return (STRICT_COLOR_PROPS.has(propId) ? isStrictColor(s) : isColorText(s)) ? null : colorError(s);
     case 'length':
       if (def.options?.some((o) => o.value === s)) return null;
       if (propId === 'lineHeight' && /^\d*\.?\d+$/.test(s)) return null;
@@ -2734,6 +2885,10 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
       // One offset: spaces inside calc() and friends do not separate values.
       if (isInsetSide(propId) && (splitTop(s, (ch) => /\s/.test(ch)).length > 1 || (FN_RE.test(s) && !wholeCall(s))))
         return `"${s.slice(0, 40)}" is not one offset. Use one length such as 0 or 12px, or auto.`;
+      if (propId === 'textDecorationThickness')
+        return isFilterLength(s, OUTLINE_LIMITS, false) || (/^(\d+(\.\d+)?|\.\d+)%$/.test(s) && Number.parseFloat(s) <= 100)
+          ? null
+          : `"${s.slice(0, 40)}" is not a valid thickness. Use auto, from-font, a length such as 2px or 0.1em up to ${OUTLINE_LIMITS.px}px, or a percentage up to 100%.`;
       if (propId === 'columnRuleWidth')
         return isFilterLength(s, OUTLINE_LIMITS, false)
           ? null
@@ -2808,6 +2963,14 @@ const CHECKED_AT_OUTPUT = new Set([
   'zIndex',
   'fontStyle',
   'textTransform',
+  'textDecorationLine',
+  'textDecorationStyle',
+  'textDecorationThickness',
+  'textDecorationSkipInk',
+  'truncate',
+  'whiteSpace',
+  'wordBreak',
+  'overflowWrap',
   'translateX',
   'translateY',
   'scale',
@@ -2867,6 +3030,7 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
   if (propId === 'filter') return filterError(raw, isStrictColor) ? [] : [`filter: ${filterCss(raw as FilterValue)}`];
   // The same for a transform stack: its self perspective first, then each layer showing, or none.
   if (propId === 'transform') return transformError(raw) ? [] : [`transform: ${transformCss(raw as TransformValue)}`];
+  if (propId === 'textShadow') return textShadowError(raw, isStrictColor) ? [] : [`text-shadow: ${textShadowCss(raw as TextShadowValue)}`];
   // A shape is written as it is stored, canonical; one a hand-edited document holds outside the grammar writes nothing.
   if (propId === 'clipPath') {
     const css = canonicalClipPath(raw);
@@ -3033,6 +3197,29 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
       return [`line-height: ${v}`];
     case 'letterSpacing':
       return [`letter-spacing: ${v}`];
+    case 'textDecorationLine':
+      return [`text-decoration-line: ${v}`];
+    case 'textDecorationStyle':
+      return [`text-decoration-style: ${v}`];
+    case 'textDecorationThickness':
+      return [`text-decoration-thickness: ${v}`];
+    case 'textDecorationColor':
+      // A hand-edited literal is read again; a link was checked above.
+      return typeof value === 'string' && !isStrictColor(value) ? [] : [`text-decoration-color: ${v}`];
+    case 'textDecorationSkipInk':
+      return [`text-decoration-skip-ink: ${v}`];
+    case 'truncate':
+      // One property for the whole recipe, so a size or a look turns all of it on or off together. It is written
+      // before the others of its rule (styleDeclOrder), so a line wrapping set beside it still wins.
+      return value === 'ellipsis'
+        ? ['white-space: nowrap', 'overflow: hidden', 'text-overflow: ellipsis']
+        : ['white-space: normal', 'overflow: visible', 'text-overflow: clip'];
+    case 'whiteSpace':
+      return [`white-space: ${v}`];
+    case 'wordBreak':
+      return [`word-break: ${v}`];
+    case 'overflowWrap':
+      return [`overflow-wrap: ${v}`];
     case 'fontFeatureSettings':
     case 'fontVariationSettings': {
       // Only tags and numbers, in their one spelling: anything else writes nothing.
@@ -3172,6 +3359,9 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
  */
 export function styleFallbackCss(propId: string, raw: StyleValue): string[] {
   if (!styleToCss(propId, raw).length) return [];
+  // Text kept on one line is as wide as its words unless something limits it: at most what holds it, until a rule
+  // that names it says otherwise.
+  if (propId === 'truncate') return raw === 'ellipsis' ? ['max-width: 100%'] : [];
   // Neither comes from a grid item around this one.
   if (propId === 'columnStart' || propId === 'columnSpan') return [`${COLUMN_LINE_VAR}: initial`, `${COLUMN_FULL_VAR}: initial`];
   if (propId === 'translateX' || propId === 'translateY') return [`${TRANSLATE_VARS.translateX}: 0px`, `${TRANSLATE_VARS.translateY}: 0px`];
@@ -3407,7 +3597,10 @@ export function winningRival(prop: string, scope: string, styles: ResponsiveStyl
  * win, custom CSS after the named properties, and visibility last so it can override the display a layout sets.
  */
 export function styleDeclOrder(prop: string): number {
-  return prop === 'textStyle' || prop === 'gap' || prop === 'gridArea' ? 0 : prop === 'customCss' ? 2 : prop === 'hidden' ? 3 : 1;
+  if (prop === 'textStyle' || prop === 'gap' || prop === 'gridArea' || prop === 'truncate') return 0;
+  // A line set beside a drawn underline, which turns the usual one off, is the one asked for.
+  if (prop === 'textDecorationLine') return 1.5;
+  return prop === 'customCss' ? 2 : prop === 'hidden' ? 3 : 1;
 }
 
 /**
@@ -3632,6 +3825,8 @@ function covers(short: string, long: string): boolean {
   // `border` resets each side's width, style and colour, never the corners or an image; `background` never its blend mode.
   if (short === 'border' && /radius|image/.test(long)) return false;
   if (short === 'background' && long === 'background-blend-mode') return false;
+  // `text-decoration` resets its line, style, colour and thickness, never whether it skips letters.
+  if (short === 'text-decoration' && long === 'text-decoration-skip-ink') return false;
   // `outline` resets its width, style and colour, never how far off it sits.
   if (short === 'outline' && long === 'outline-offset') return false;
   return long.startsWith(`${short}-`);

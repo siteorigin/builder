@@ -31,8 +31,8 @@ export const FILTER_FACTORS = {
 } as const;
 export const MAX_HUE_ROTATION = 360;
 /** How far a drop shadow can be offset or a blur can spread, by unit. */
-const BLUR_MAX = { px: 64, rem: 4, em: 4 } as const;
-const OFFSET_MAX = { px: 500, rem: 32, em: 32 } as const;
+export const BLUR_MAX = { px: 64, rem: 4, em: 4 } as const;
+export const OFFSET_MAX = { px: 500, rem: 32, em: 32 } as const;
 
 const LENGTH = /^(-?(?:\d+(?:\.\d+)?|\.\d+))(px|rem|em)?$/;
 

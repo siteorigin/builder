@@ -129,6 +129,12 @@ describe('state rules in the style map', () => {
 
   it('change only how an element looks, and on hover or focus where it is drawn: layout, size, visibility and timing stay on the resting style', () => {
     expect(STATE_STYLE_PROPS).toEqual([
+      'textDecorationLine',
+      'textDecorationStyle',
+      'textDecorationThickness',
+      'textDecorationColor',
+      'textDecorationSkipInk',
+      'textShadow',
       'color',
       'background',
       'backgroundImage',

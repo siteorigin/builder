@@ -1071,6 +1071,9 @@
   .style-filter > .select {
     width: 100%;
   }
+  .style-filter > .btn {
+    align-self: flex-start;
+  }
   /* A hint or an error fills a row's width elsewhere; in this column that would be its whole height. */
   .style-filter > .style-custom-hint,
   .style-filter .style-custom-error {

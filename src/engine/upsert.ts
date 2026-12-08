@@ -10,6 +10,7 @@ import { framed, settleZoomFrame } from './hover-presets';
 import { isBackgroundImageValue } from '@shared/background-image';
 import { isFilterValue } from '@shared/filters';
 import { isTransformValue } from '@shared/transforms';
+import { isTextShadowValue } from '@shared/text-shadows';
 import type {
   AppearDelay,
   AppearFrom,
@@ -1086,6 +1087,7 @@ function applyStyles(
         !isBackgroundImageValue(value) &&
         !isFilterValue(value) &&
         !isTransformValue(value) &&
+        !isTextShadowValue(value) &&
         !['string', 'number', 'boolean'].includes(typeof value)
       )
         fail(`${at}: "${property}" needs a value, {"token": "..."} or {"$prop": "..."}.`);

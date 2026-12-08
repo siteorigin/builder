@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Eye, EyeOff, X } from 'lucide-react';
-import type { FilterLayer, FilterValue, StyleValue, TokenDef } from '@shared/types';
+import type { FilterLayer, StyleValue, TextShadowLayer, TokenDef } from '@shared/types';
 import {
   FILTER_FACTORS,
   FILTER_KINDS,
@@ -14,6 +14,14 @@ import {
   startingFilterLayer,
   type FilterKind
 } from '@shared/filters';
+import {
+  MAX_TEXT_SHADOWS,
+  canonicalTextShadow,
+  isTextShadowValue,
+  startingTextShadow,
+  textShadowError,
+  textShadowLayerError
+} from '@shared/text-shadows';
 import { isStrictColor } from '@shared/styles';
 import { DraftInput } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
@@ -21,21 +29,7 @@ import { PartColor, PartLength } from './StyleParts';
 
 type Patch = Partial<{ amount: string | number; x: string; y: string; blur: string; color: string; hidden: boolean }>;
 
-/**
- * The layers of a `filter` value (#4522): add, change, reorder, hide and remove, each change saving the whole list. A
- * size or state with no list of its own shows the one showing through, and its first change saves a list of its own.
- */
-export function FilterControl({
-  label,
-  value,
-  under,
-  underText,
-  clears,
-  colors,
-  paint,
-  describedBy,
-  onSet
-}: {
+interface ListProps {
   label: string;
   value: StyleValue | undefined;
   /** What shows through where nothing is set here. */
@@ -43,7 +37,7 @@ export function FilterControl({
   underText: string;
   /**
    * Removing the last layer removes the rule: only for the resting rule of all sizes with nothing beneath it. Any
-   * other size or state keeps an empty list, so no filter from elsewhere comes back.
+   * other size or state keeps an empty list, so nothing from elsewhere comes back.
    */
   clears: boolean;
   /** The site's colours. */
@@ -52,7 +46,123 @@ export function FilterControl({
   paint: (tokenId: string) => string;
   describedBy?: string;
   onSet: (v: StyleValue | null) => unknown;
-}) {
+}
+
+type Layer = FilterLayer | TextShadowLayer;
+type Shadow = TextShadowLayer;
+
+/** What a list of layers holds and how it is read and written: filters, or text shadows. */
+interface ListKind {
+  read: (v: unknown) => Layer[] | null;
+  /** The value saving these layers writes: tidied, except a layer a hand-edited document holds wrong, left to be refused. */
+  write: (layers: Layer[]) => StyleValue;
+  layerError: (layer: Layer) => string | null;
+  /** A layer's heading. */
+  title: (layer: Layer) => string;
+  /** Whether it is an offset shadow, with X, Y, blur and colour, rather than one amount. */
+  isShadow: (layer: Layer) => layer is Layer & Shadow;
+  max: number;
+  /** Said where the list is set and empty. */
+  none: string;
+}
+
+const FILTERS: ListKind = {
+  read: (v) => (isFilterValue(v) ? v.layers : null),
+  write: (layers) => {
+    const list = { layers: layers as FilterLayer[] };
+    return filterError(list, isStrictColor) ? list : canonicalFilter(list);
+  },
+  layerError: (l) => filterLayerError(l, isStrictColor),
+  title: (l) => {
+    const kind = (l as { kind?: unknown } | null)?.kind;
+    return typeof kind === 'string' && Object.hasOwn(FILTER_NAMES, kind) ? FILTER_NAMES[kind as FilterKind] : 'Unknown filter';
+  },
+  isShadow: (l): l is Layer & Shadow => (l as { kind?: unknown }).kind === 'drop-shadow',
+  max: MAX_FILTER_LAYERS,
+  none: 'No filter here, whatever shows through.'
+};
+
+const TEXT_SHADOWS: ListKind = {
+  read: (v) => (isTextShadowValue(v) ? v.shadows : null),
+  write: (layers) => {
+    const list = { shadows: layers as Shadow[] };
+    return textShadowError(list, isStrictColor) ? list : canonicalTextShadow(list);
+  },
+  layerError: (l) => textShadowLayerError(l, isStrictColor),
+  title: () => 'Shadow',
+  isShadow: (_l): _l is Layer & Shadow => true,
+  max: MAX_TEXT_SHADOWS,
+  none: 'No text shadow here, whatever shows through.'
+};
+
+/** The layers of a `filter` value (#4522). */
+export function FilterControl(props: ListProps) {
+  return (
+    <LayerList
+      {...props}
+      list={FILTERS}
+      adder={(full, add) => (
+        <select
+          className={`select sm style-select${props.value === undefined ? ' is-inherited' : ' is-set'}`}
+          aria-label={`Add to ${props.label.toLowerCase()}`}
+          data-filter-add
+          value=""
+          disabled={full}
+          onChange={(e) => {
+            if (e.target.value) add(startingFilterLayer(e.target.value as FilterKind));
+          }}
+        >
+          <option value="">{full ? `At most ${MAX_FILTER_LAYERS} filters` : 'Add a filter…'}</option>
+          {FILTER_KINDS.map((k) => (
+            <option key={k} value={k}>
+              {FILTER_NAMES[k]}
+            </option>
+          ))}
+        </select>
+      )}
+    />
+  );
+}
+
+/** The shadows of a `textShadow` value (#4525), the first on top. */
+export function TextShadowControl(props: ListProps) {
+  return (
+    <LayerList
+      {...props}
+      list={TEXT_SHADOWS}
+      adder={(full, add) => (
+        <button
+          type="button"
+          className="btn sm"
+          aria-label={`Add to ${props.label.toLowerCase()}`}
+          data-filter-add
+          disabled={full}
+          onClick={() => add(startingTextShadow())}
+        >
+          {full ? `At most ${MAX_TEXT_SHADOWS} shadows` : 'Add a shadow'}
+        </button>
+      )}
+    />
+  );
+}
+
+/**
+ * A list of layers: add, change, reorder, hide and remove, each change saving the whole list. A size or state with no
+ * list of its own shows the one showing through, and its first change saves a list of its own.
+ */
+function LayerList({
+  label,
+  value,
+  under,
+  underText,
+  clears,
+  colors,
+  paint,
+  describedBy,
+  onSet,
+  list: kinds,
+  adder
+}: ListProps & { list: ListKind; adder: (full: boolean, add: (layer: Layer) => void) => ReactNode }) {
   // What was sent and has not come back as the saved value yet, oldest first ('' for the rule removed): the next
   // change is made to the newest, so two made before the first save lands both hold.
   const saved = value === undefined ? '' : JSON.stringify(value);
@@ -77,7 +187,7 @@ export function FilterControl({
   }, [saved]);
 
   const shown: unknown = pending === null ? (value ?? under) : pending === '' ? under : JSON.parse(pending);
-  const layers = isFilterValue(shown) ? shown.layers : [];
+  const layers = kinds.read(shown) ?? [];
   const latest = useRef(layers);
   latest.current = layers;
   const draft = pending === null ? value === undefined : pending === '';
@@ -94,20 +204,14 @@ export function FilterControl({
   const picked = useRef(new Map<number, string>());
 
   // `restructured`: layers were added, moved or removed, so a refusal leaves no layer's key known to be its own.
-  const save = (changed: FilterLayer[], restructured = false) => {
+  const save = (changed: Layer[], restructured = false) => {
     const next = changed.map((l, i) => {
       const color = picked.current.get(keys.current[i]);
-      return color !== undefined && l.kind === 'drop-shadow' ? { ...l, color } : l;
+      return color !== undefined && kinds.isShadow(l) ? { ...l, color } : l;
     });
     picked.current.clear();
     latest.current = next;
-    const list: FilterValue | null =
-      !next.length && clears
-        ? null
-        : // A layer a hand-edited document holds wrong is left for the project to refuse, not tidied.
-          filterError({ layers: next }, isStrictColor)
-          ? { layers: next }
-          : canonicalFilter({ layers: next });
+    const list: StyleValue | null = !next.length && clears ? null : kinds.write(next);
     const text = list ? JSON.stringify(list) : '';
     sent.current.push(text);
     setPending(text);
@@ -128,9 +232,9 @@ export function FilterControl({
     const at = keys.current.indexOf(key);
     const layer = latest.current[at];
     if (!layer) return;
-    const next = { ...layer, ...patch } as FilterLayer;
+    const next = { ...layer, ...patch } as Layer;
     // A layer a hand-edited document holds wrong is only ever removed, never saved on.
-    if (filterLayerError(next, isStrictColor)) return false;
+    if (kinds.layerError(next)) return false;
     if (JSON.stringify(next) === JSON.stringify(layer)) return;
     return save(latest.current.map((l, i) => (i === at ? next : l)));
   };
@@ -154,8 +258,8 @@ export function FilterControl({
     focus(after === undefined ? '[data-filter-add]' : `[data-layer="${after}"] [data-remove]`);
   };
 
-  const fields = (layer: FilterLayer, key: number, name: string) => {
-    if (layer.kind === 'drop-shadow') {
+  const fields = (layer: Layer, key: number, name: string) => {
+    if (kinds.isShadow(layer)) {
       const part = (p: 'x' | 'y' | 'blur', words: string, negative: boolean) => (
         <PartLength
           name={words}
@@ -165,7 +269,7 @@ export function FilterControl({
           draft={draft}
           autoFocus={false}
           describedBy={describedBy}
-          refusal={(next) => filterLayerError({ ...layer, [p]: next }, isStrictColor)}
+          refusal={(next) => kinds.layerError({ ...layer, [p]: next } as Layer)}
           onCommit={(next) => change(key, { [p]: next })}
         />
       );
@@ -198,12 +302,20 @@ export function FilterControl({
         </div>
       );
     }
-    return <Amount layer={layer} name={name} draft={draft} describedBy={describedBy} onCommit={(amount) => change(key, { amount })} />;
+    return (
+      <Amount
+        layer={layer as AmountLayer}
+        name={name}
+        draft={draft}
+        describedBy={describedBy}
+        onCommit={(amount) => change(key, { amount })}
+      />
+    );
   };
 
   return (
     <div className="style-filter" ref={root} role="group" aria-label={`${label} layers`} aria-describedby={describedBy}>
-      {value !== undefined && !layers.length && <p className="style-custom-hint">No filter here, whatever shows through.</p>}
+      {value !== undefined && !layers.length && <p className="style-custom-hint">{kinds.none}</p>}
       {draft && underText && layers.length > 0 && (
         <p className="style-custom-hint">Showing the list from elsewhere. A change here saves a list of its own.</p>
       )}
@@ -211,11 +323,10 @@ export function FilterControl({
         <ol>
           {layers.map((layer, i) => {
             const key = keys.current[i];
-            const problem = filterLayerError(layer, isStrictColor);
-            const kind =
-              typeof layer?.kind === 'string' && Object.hasOwn(FILTER_NAMES, layer.kind) ? FILTER_NAMES[layer.kind] : 'Unknown filter';
+            const problem = kinds.layerError(layer);
+            const kind = kinds.title(layer);
             // Two of a kind are told apart by their place.
-            const name = layers.filter((l) => l?.kind === layer?.kind).length > 1 ? `${kind} ${i + 1}` : kind;
+            const name = layers.filter((l) => kinds.title(l) === kind).length > 1 ? `${kind} ${i + 1}` : kind;
             return (
               <li className={`style-filter-layer${layer?.hidden ? ' is-hidden' : ''}`} key={key} data-layer={key}>
                 <div className="style-filter-head">
@@ -271,30 +382,17 @@ export function FilterControl({
           })}
         </ol>
       )}
-      <select
-        className={`select sm style-select${value === undefined ? ' is-inherited' : ' is-set'}`}
-        aria-label={`Add to ${label.toLowerCase()}`}
-        data-filter-add
-        value=""
-        disabled={layers.length >= MAX_FILTER_LAYERS}
-        onChange={(e) => {
-          if (!e.target.value) return;
-          const next = [...latest.current, startingFilterLayer(e.target.value as FilterKind)];
-          save(next, true);
-          // The full list's menu is disabled, so focus goes to the layer just added.
-          if (next.length >= MAX_FILTER_LAYERS) focus('li:last-child [data-remove]');
-        }}
-      >
-        <option value="">{layers.length >= MAX_FILTER_LAYERS ? `At most ${MAX_FILTER_LAYERS} filters` : 'Add a filter…'}</option>
-        {FILTER_KINDS.map((k) => (
-          <option key={k} value={k}>
-            {FILTER_NAMES[k]}
-          </option>
-        ))}
-      </select>
+      {adder(layers.length >= kinds.max, (layer) => {
+        const next = [...latest.current, layer];
+        save(next, true);
+        // A full list's control is disabled, so focus goes to the layer just added.
+        if (next.length >= kinds.max) focus('li:last-child [data-remove]');
+      })}
     </div>
   );
 }
+
+type AmountLayer = Exclude<FilterLayer, { kind: 'drop-shadow' }>;
 
 /** One layer's amount as it is typed: a percentage, degrees or a length. Text it cannot take stays, with the reason. */
 function Amount({
@@ -304,7 +402,7 @@ function Amount({
   describedBy,
   onCommit
 }: {
-  layer: Exclude<FilterLayer, { kind: 'drop-shadow' }>;
+  layer: AmountLayer;
   name: string;
   draft: boolean;
   describedBy?: string;

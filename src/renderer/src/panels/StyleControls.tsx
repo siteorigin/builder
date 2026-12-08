@@ -2,6 +2,7 @@ import './StyleControls.css';
 import { FontSettingsField, textFontStack, textStyleMetrics } from './FontSettingsControl';
 import { describeFilter } from '@shared/filters';
 import { describeOrigin, describeTransform } from '@shared/transforms';
+import { describeTextShadow } from '@shared/text-shadows';
 import { describeClipPath } from '@shared/clip-path';
 import { describeEasing } from '@shared/easing';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
@@ -84,7 +85,7 @@ import { Tooltip } from '../components/Tooltip';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { FontSelect } from './FontSelect';
 import { StyleParts } from './StyleParts';
-import { FilterControl } from './FilterControl';
+import { FilterControl, TextShadowControl } from './FilterControl';
 import { TransformControl } from './TransformControl';
 import { OriginControl } from './OriginControl';
 import { GridAreaControl, GridAreasControl, describeGridAreas } from './GridAreasControl';
@@ -274,6 +275,7 @@ export function describeStyleValue(
   if (def.kind === 'filter') return raw === undefined ? '' : describeFilter(raw);
   if (def.kind === 'transform') return raw === undefined ? '' : describeTransform(raw);
   if (def.kind === 'origin') return raw === undefined ? '' : describeOrigin(raw);
+  if (def.kind === 'textShadow') return raw === undefined ? '' : describeTextShadow(raw);
   if (def.kind === 'clipPath') return raw === undefined ? '' : describeClipPath(raw);
   if (def.kind === 'easing') return raw === undefined ? '' : describeEasing(raw);
   if (def.kind === 'areas') return raw === undefined ? '' : describeGridAreas(raw);
@@ -1340,6 +1342,20 @@ export function StyleControls({
           ) : p.kind === 'filter' ? (
             // Each size and state has its own fields, as the other layered editors do.
             <FilterControl
+              key={`${scope}:${state ?? ''}`}
+              label={label}
+              value={value}
+              under={under}
+              underText={underText}
+              clears={scope === 'base' && !state && under === undefined}
+              colors={tokens.filter((t) => t.group === 'color')}
+              paint={(id) => linkedColor(tokens, { token: id })}
+              describedBy={lines.length ? sourceId : undefined}
+              onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
+            />
+          ) : p.kind === 'textShadow' ? (
+            // Each size and state has its own fields, as the other layered editors do.
+            <TextShadowControl
               key={`${scope}:${state ?? ''}`}
               label={label}
               value={value}
