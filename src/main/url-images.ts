@@ -60,7 +60,7 @@ export function urlImageProblem(url: string): string | null {
 }
 
 /** What `bytes` are, by what they hold rather than what their server calls them, as the extension the importer knows; or why they are no picture. */
-async function pictureIn(bytes: Buffer, mime: string, url: string): Promise<{ ext: string } | { problem: string }> {
+async function pictureIn(bytes: Buffer, mime: string, url: string, signal: AbortSignal): Promise<{ ext: string } | { problem: string }> {
   if (!bytes.length) return { problem: 'The file at this address is empty.' };
   const type = photoType(bytes);
   if (!type) {
@@ -70,7 +70,7 @@ async function pictureIn(bytes: Buffer, mime: string, url: string): Promise<{ ex
       return { problem: mime === 'text/html' || PAGE_START.test(head) ? A_PAGE : NOT_A_PICTURE };
     if (bytes.length > MAX_FILE_BYTES) return { problem: tooLarge(MAX_FILE_BYTES) };
     // Checked in the media worker (#4282), where one made to be slow to read is stopped at SVG_CHECK_MS and refused.
-    const checked = await sanitizeSvgInWorker(bytes);
+    const checked = await sanitizeSvgInWorker(bytes, signal);
     if (checked.ok) return { ext: '.svg' };
     if (checked.timedOut) return { problem: 'This SVG is too complex to import.' };
     if (checked.error) return { problem: `This SVG can’t be imported: ${checked.error.replace(/\.$/, '')}.` };
@@ -122,6 +122,7 @@ async function one(url: string, dir: string, signal: AbortSignal, opts: UrlImage
   const timer = AbortSignal.timeout(opts.timeoutMs ?? URL_IMAGE_TIMEOUT_MS);
   const ended = AbortSignal.any([signal, timer]);
   let gaveUp: (() => void) | undefined;
+  let released: (() => void) | undefined;
   // The hop being asked, which a redirect can have led to another host: what went wrong is told of that one.
   let hop = url;
   try {
@@ -143,8 +144,14 @@ async function one(url: string, dir: string, signal: AbortSignal, opts: UrlImage
     };
     const got = await Promise.race([(opts.fetchImage ?? platformFetchImage)(url, MAX_PHOTO_BYTES, ended, check), over]);
     const bytes = got.bytes ? Buffer.from(got.bytes.buffer, got.bytes.byteOffset, got.bytes.byteLength) : Buffer.alloc(0);
-    // An SVG's check is waited for in the media worker: a release or the time limit meanwhile keeps nothing.
-    const picture = await Promise.race([pictureIn(bytes, got.mime.split(';')[0].trim().toLowerCase(), hop), over]);
+    // The picture has arrived: an SVG's check, in the media worker, may wait there behind an import's photos, which is
+    // never the host's doing, so only a release stops it (and then keeps nothing).
+    const off = new Promise<never>((_, reject) => {
+      released = () => reject(signal.reason as Error);
+      signal.addEventListener('abort', released, { once: true });
+    });
+    signal.throwIfAborted();
+    const picture = await Promise.race([pictureIn(bytes, got.mime.split(';')[0].trim().toLowerCase(), hop, signal), off]);
     if ('problem' in picture) return { url, problem: picture.problem };
     await mkdir(dir, { mode: 0o700 });
     const path = join(dir, fileName(url, picture.ext));
@@ -152,11 +159,13 @@ async function one(url: string, dir: string, signal: AbortSignal, opts: UrlImage
     return { url, path };
   } catch (e) {
     if (signal.aborted) return { url, problem: 'Canceled.' };
-    if (timer.aborted) return { url, problem: `${new URL(hop).host} took too long to send the image. Try again.` };
+    // Saving runs past the time limit once the picture has arrived: a failure there is this computer's, not the host's.
     if ((e as NodeJS.ErrnoException).syscall) return { url, problem: 'The image could not be saved on this computer.' };
+    if (timer.aborted) return { url, problem: `${new URL(hop).host} took too long to send the image. Try again.` };
     return { url, problem: failure(hop, e) };
   } finally {
     if (gaveUp) ended.removeEventListener('abort', gaveUp);
+    if (released) signal.removeEventListener('abort', released);
   }
 }
 

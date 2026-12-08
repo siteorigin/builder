@@ -385,13 +385,16 @@ describe('the folder downloaded images are kept in', () => {
       await vi.waitFor(() => expect(inlineMedia.kinds).toEqual(['svg']));
       await pasted.release('svg');
       expect(await off).toEqual([{ url: 'https://example.com/a.svg', problem: 'Canceled.' }]);
+      // The worker's late answer keeps nothing either, once it has arrived and anything it led to has run.
+      const answered = inlineMedia.answered;
+      answer();
+      await vi.waitFor(() => expect(inlineMedia.answered).toBe(answered + 1));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(readdirSync(root)).toEqual([]);
     } finally {
       answer();
       inlineMedia.held = null;
     }
-    // The worker's late answer keeps nothing either.
-    await new Promise((r) => setTimeout(r, 50));
-    expect(readdirSync(root)).toEqual([]);
   });
 
   it('takes no name twice, no name that is none, and no more batches than there is room for', async () => {

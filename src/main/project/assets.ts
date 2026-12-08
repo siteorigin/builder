@@ -37,6 +37,8 @@ import {
   CONVERT_NOT_STILL,
   CONVERT_TIMEOUT_MS,
   createVariantClient,
+  SVG_CHECK_MS,
+  SVG_IMPORT_MS,
   MAX_VARIANT_PIXELS,
   WEB_EDGE,
   webCopySize,
@@ -673,10 +675,12 @@ async function prepareBytes(
   if (problem) throw refuse(unusableReason(problem, mime));
   if (mime === 'image/svg+xml') {
     // Save a rebuilt, allowlisted SVG rather than the original bytes, made in the media worker (#4282) within
-    // SVG_CHECK_MS: one made to be slow to read is refused as too complex.
-    const clean = await mediaWorker.sanitizeSvg(buf);
+    // SVG_IMPORT_MS: one made to be slow to read is refused as too complex.
+    const clean = await mediaWorker.sanitizeSvg(buf, SVG_IMPORT_MS);
     if (!clean.ok) {
-      const reason = clean.error ?? 'it could not be checked. Try again';
+      // A worker that failed says nothing of the file: no advice to change it.
+      if (!clean.error) throw refuse('it could not be checked. Try again.');
+      const reason = clean.error;
       throw refuse(reason.startsWith('it is incomplete') ? `${reason}.` : `${reason}. Export a plain SVG or use a PNG instead.`);
     }
     buf = Buffer.from(clean.value, 'utf8');
@@ -687,7 +691,7 @@ async function prepareBytes(
   if (mime.startsWith('font/')) {
     // Its tables are unpacked and read in the media worker (#4282).
     const read = await mediaWorker.fontInfo(buf);
-    if (!read.ok) throw refuse(`${read.error ?? 'it could not be read. Try again'}. ${fontAdvice}`);
+    if (!read.ok) throw refuse(read.error ? `${read.error}. ${fontAdvice}` : 'it could not be read. Try again.');
     ({ joins, ...font } = read.value);
   }
   return {
@@ -2332,20 +2336,17 @@ export const sanitizeContributorPictureInWorker = (data: Buffer, mediaType: stri
   mediaWorker.editorial(data, mediaType);
 
 /**
- * A WOFF or WOFF2 font's family, weight and style, read in the media worker (#4282). Rejects with fontInfo's reason, or
- * saying the font could not be read when the worker failed.
+ * A WOFF or WOFF2 font's family, weight and style, read in the media worker (#4282): fontInfo's reason when it is not a
+ * font the site can use, none when the worker failed. Never rejects.
  */
-export const fontInfoInWorker = async (data: Buffer): Promise<FontInfo> => {
-  const r = await mediaWorker.fontInfo(data);
-  if (!r.ok) throw new Error(r.error ?? 'it could not be read');
-  return r.value;
-};
+export const fontInfoInWorker = (data: Buffer): Promise<FileCheck<FontInfo>> => mediaWorker.fontInfo(data);
 
 /**
- * Check an SVG in the media worker (#4282), within SVG_CHECK_MS: its rebuilt markup, or why not (`timedOut` when it took
- * longer). Never rejects.
+ * Check a downloaded SVG in the media worker (#4282), within SVG_CHECK_MS: its rebuilt markup, or why not (`timedOut`
+ * when it took longer). `signal` skips one still waiting for the worker. Never rejects.
  */
-export const sanitizeSvgInWorker = (data: Buffer): Promise<FileCheck<string>> => mediaWorker.sanitizeSvg(data);
+export const sanitizeSvgInWorker = (data: Buffer, signal?: AbortSignal): Promise<FileCheck<string>> =>
+  mediaWorker.sanitizeSvg(data, SVG_CHECK_MS, signal);
 
 /**
  * End the media workers once they have nothing left to do (a project closed), so none waits out its idle time at

@@ -37,6 +37,12 @@ export const CONVERT_MORE_PICTURES = 'The picture holds more than one image, whi
  * regular expression still running) and refused as too complex, leaving the worker free for the requests behind it.
  */
 export const SVG_CHECK_MS = 1000;
+/**
+ * How long an SVG the author imports may take to check (#4282): far longer than a downloaded one gets, so a large drawing
+ * of their own still comes in, and well within the worker's time for a request, so a slow one never takes the requests
+ * in flight beside it down with the worker.
+ */
+export const SVG_IMPORT_MS = 10_000;
 
 /** The longest side of a web-sized copy: sharp on a large, high-density screen, and far lighter than a camera original. */
 export const WEB_EDGE = 2560;
@@ -279,8 +285,11 @@ export interface VariantClient {
   woff2(buf: Buffer): Promise<FileCheck<Buffer>>;
   /** A WOFF or WOFF2 font's family, weight and style, as fontInfo reads them. Never rejects. */
   fontInfo(buf: Buffer): Promise<FileCheck<FontInfo>>;
-  /** An SVG rebuilt from its allowlist, as sanitizeSvg makes it, within `checkMs` (SVG_CHECK_MS unless given). Never rejects. */
-  sanitizeSvg(buf: Buffer, checkMs?: number): Promise<FileCheck<string>>;
+  /**
+   * An SVG rebuilt from its allowlist, as sanitizeSvg makes it, within `checkMs` (SVG_CHECK_MS unless given). `signal`
+   * skips a request still waiting for the worker (one under way finishes, unseen). Never rejects.
+   */
+  sanitizeSvg(buf: Buffer, checkMs?: number, signal?: AbortSignal): Promise<FileCheck<string>>;
   /** Whether every pixel of a picture with an alpha channel is opaque; null when the worker could not tell. Never rejects. */
   opaque(buf: Buffer, mime: string, pixels?: number): Promise<boolean | null>;
   /** Square PNG icons of a picture, one for each of `icons`, or why there are none. Never rejects. */
@@ -601,18 +610,24 @@ export function createVariantClient(
           : { ok: false, reason: r && !r.ok && r.unreadable ? r.error : 'The picture could not be checked.' }
       ),
     woff2: (buf) =>
-      // Counted as a pixel for each byte: the font, its tables copied out and Brotli's work on them are held at once, so
-      // one near the 64 MB limit has the worker to itself.
-      request({ kind: 'woff2', data: bytes(buf), mime: 'font/ttf', width: 0 }, buf.length).then((r) =>
+      // The font, its tables copied out and Brotli's work on them take about eight bytes of memory for each of its bytes,
+      // where a decoded pixel takes four: counted as two pixels a byte, a large font shares the worker with one other at
+      // most, and one near the 64 MB limit has it to itself.
+      request({ kind: 'woff2', data: bytes(buf), mime: 'font/ttf', width: 0 }, buf.length * 2).then((r) =>
         r?.ok && r.woff2 ? { ok: true as const, value: toBuffer(r.woff2) } : checkFailed(r)
       ),
     fontInfo: (buf) =>
       request({ kind: 'font', data: bytes(buf), mime: 'font/woff2', width: 0 }).then((r) =>
         r?.ok && r.font ? { ok: true as const, value: r.font } : checkFailed(r)
       ),
-    sanitizeSvg: (buf, checkMs) =>
-      request({ kind: 'svg', data: bytes(buf), mime: 'image/svg+xml', width: 0, checkMs: checkMs ?? SVG_CHECK_MS }).then((r) =>
-        r?.ok && typeof r.svg === 'string' ? { ok: true as const, value: r.svg } : checkFailed(r)
+    sanitizeSvg: (buf, checkMs, signal) =>
+      request(
+        { kind: 'svg', data: bytes(buf), mime: 'image/svg+xml', width: 0, checkMs: checkMs ?? SVG_CHECK_MS },
+        undefined,
+        undefined,
+        signal
+      ).then((r) =>
+        signal?.aborted ? { ok: false as const } : r?.ok && typeof r.svg === 'string' ? { ok: true as const, value: r.svg } : checkFailed(r)
       ),
     opaque: (buf, mime, pixels) =>
       request({ kind: 'opaque', data: bytes(buf), mime, width: 0 }, pixels).then((r) =>

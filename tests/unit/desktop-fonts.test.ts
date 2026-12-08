@@ -390,7 +390,7 @@ describe('converting and reading a desktop font in the media worker (#4282)', ()
     );
     const web = await sfntToWoff2(TTF);
     await expect(importAsset(temp(), write('Brand.woff2', web), [], fence)).rejects.toThrow(
-      /^Brand\.woff2 was not imported because it could not be read\. Try again\. Use a WOFF2 or WOFF web font\.$/
+      'Brand.woff2 was not imported because it could not be read. Try again.'
     );
   });
 });

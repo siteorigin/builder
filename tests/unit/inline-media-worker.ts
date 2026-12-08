@@ -7,10 +7,15 @@ import { EventEmitter } from 'node:events';
 import type { VariantRequest } from '../../src/main/project/media-client';
 
 /**
- * What the workers were asked for, in order (each request's kind, 'variants' when it names none), whether they fail, and
- * a promise each answer waits for while it is set.
+ * What the workers were asked for, in order (each request's kind, 'variants' when it names none), whether they fail, a
+ * promise each answer waits for while it is set, and how many answers they have given.
  */
-export const inlineMedia: { kinds: string[]; fail: boolean; held: Promise<void> | null } = { kinds: [], fail: false, held: null };
+export const inlineMedia: { kinds: string[]; fail: boolean; held: Promise<void> | null; answered: number } = {
+  kinds: [],
+  fail: false,
+  held: null,
+  answered: 0
+};
 
 export class InlineMediaWorker extends EventEmitter {
   postMessage(m: VariantRequest) {
@@ -21,7 +26,7 @@ export class InlineMediaWorker extends EventEmitter {
     void import('../../src/main/project/image-variants')
       .then(({ handleVariantRequest }) => handleVariantRequest(m))
       .then(async (r) => (held && (await held), r))
-      .then((r) => this.emit('message', r));
+      .then((r) => (this.emit('message', r), inlineMedia.answered++));
   }
   kill() {
     return true;
