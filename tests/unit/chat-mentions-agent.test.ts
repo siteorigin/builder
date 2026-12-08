@@ -345,15 +345,16 @@ describe('a message with code from the code editor (#4545)', () => {
     expect(file.adapter.requests[0].system).not.toContain(CODE_MENTION_GUIDANCE.trim());
   });
 
-  it('never reads the words of code as the author asking for a tool', async () => {
-    const words = 'Make the page faster by caching what it loads';
+  it('never reads the words of code, or a file’s name, as the author asking for a tool', async () => {
+    const words = 'Open the About page';
     const tools = async (text: string) => {
       const env = await setup();
       expect(await env.send(text, { ...env.base, mentions: messageMentions(text) })).toMatchObject({ ok: true });
       return env.adapter.requests[0].tools.map((t) => t.name);
     };
-    expect(await tools(words)).toContain('audit_performance');
-    expect(await tools(`Explain ${mentionToken(codeMention(PATH, 1, 1, `// ${words}`))}`)).not.toContain('audit_performance');
+    expect(await tools(words)).toContain('open_page');
+    expect(await tools(`Explain ${mentionToken(codeMention(PATH, 1, 1, `// ${words}`))}`)).not.toContain('open_page');
+    expect(await tools(`Explain ${mentionToken(fileMention(`src/${words}.js`))}`)).not.toContain('open_page');
   });
 
   it('tells a run of other items nothing about code', async () => {

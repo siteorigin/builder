@@ -122,7 +122,7 @@ export function mentionToken(m: ChatMention): string {
 // code token's text follows its range as one JSON string, which never holds "@[" as itself (mentionToken writes it
 // escaped): a string left open by hand ends at the next token instead of taking it in.
 const TOKEN =
-  /@\[([^[\]\\\n]{1,80})\]\((?:(page|section|component|collection|entry|asset|token):([^()\s/]{1,1800}(?:\/[^()\s/]{1,1800})?)\)|(file):([^()\s/]{1,9216})\)|(code):([^()\s/]{1,9216})\/([1-9]\d{0,6})-([1-9]\d{0,6})\)("(?:[^"\\\n@]|@(?!\[)|\\.)*"))/g;
+  /@\[([^[\]\\\n]{1,80})\]\((?:(page|section|component|collection|entry|asset|token):([^()\s/]{1,1800}(?:\/[^()\s/]{1,1800})?)\)|(file):([^()\s/]{1,9216})\)|(code):([^()\s/]{1,9216})\/([1-9]\d{0,6})-([1-9]\d{0,6})\)("(?:[^"\\\n@]|@(?!\[)|\\(?:["\\/bfnrt]|u[\dA-Fa-f]{4}))*"))/g;
 
 function decode(part: string, max = MAX_ID): string | null {
   try {
@@ -260,6 +260,21 @@ export function maskMentions(text: string): string {
  * A message with the code of each code token left out, the token still naming its file and lines (#4545): for a line
  * that sums up what was asked, where a long snippet would crowd out the author's own words.
  */
+/**
+ * The author's own words, for reading what they ask (#4545): each file and code chip is `@file` or `@code`, so neither
+ * the code nor a file's name can ask for anything, consent to anything or name anything.
+ */
+export function maskCode(text: string): string {
+  let out = '';
+  let at = 0;
+  for (const s of mentionSpans(text)) {
+    if (s.mention.kind !== 'code' && s.mention.kind !== 'file') continue;
+    out += `${text.slice(at, s.start)}@${s.mention.kind}`;
+    at = s.end;
+  }
+  return out + text.slice(at);
+}
+
 export function withoutCode(text: string): string {
   let out = '';
   let at = 0;

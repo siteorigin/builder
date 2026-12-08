@@ -268,21 +268,19 @@ describe.skipIf(!browserInstalled)('Add to chat from the code editor (#4545)', {
     await selectLines(3, 3);
     await code().press('ControlOrMeta+j');
     await expect.poll(draft).toContain(lines(3, 3));
-    await box().evaluate((b) => b.closest('#chat-column')!.setAttribute('inert', ''));
+    await page.evaluate("document.getElementById('chat-column').setAttribute('inert', '')");
     await page.evaluate('so.leave(true)');
     await code().press('ArrowRight');
-    await box().evaluate((b) => b.closest('#chat-column')!.removeAttribute('inert'));
+    await page.evaluate("document.getElementById('chat-column').removeAttribute('inert')");
     await page.waitForTimeout(200);
     expect(await focused()).toBe('Hero source');
   });
 
   it('leaves Cmd+J to the app in an editor with no chat to add to', async () => {
     await mount('', CODE, false, '');
-    await page.evaluate(() => {
-      const w = window as unknown as { keys: string[] };
-      w.keys = [];
-      window.addEventListener('keydown', (e) => w.keys.push(`${e.key}${e.defaultPrevented ? ' prevented' : ''}`));
-    });
+    await page.evaluate(
+      "window.keys = []; window.addEventListener('keydown', (e) => window.keys.push(e.key + (e.defaultPrevented ? ' prevented' : '')))"
+    );
     await selectLines(1, 1);
     expect(await page.getByRole('button', { name: 'Add to chat' }).count()).toBe(0);
     await code().press('ControlOrMeta+j');

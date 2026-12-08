@@ -9,6 +9,7 @@ import type { ChatMessage } from '@shared/api';
 import {
   codeMention,
   fileMention,
+  maskCode,
   maskMentions,
   MAX_CODE_CHARS,
   MAX_CODE_DRAFT_CHARS,
@@ -77,6 +78,13 @@ describe('file and code tokens', () => {
     expect(mentionSpans(`@[old](code:a/1-1)"unfinished ${next}`).map((x) => x.mention)).toEqual([
       codeMention('src/b.js', 1, 1, 'return 2')
     ]);
+    // A backslash before it escapes nothing JSON knows, so it never takes the token's "@" in either.
+    expect(mentionSpans(`@[old](code:a/1-1)"unfinished \\${next}`).map((x) => x.mention)).toEqual([
+      codeMention('src/b.js', 1, 1, 'return 2')
+    ]);
+    // The writer's own escapes all read back.
+    const escapes = 'a\\b "q" \t\u0001 / @ \\@ @@[x';
+    expect(mentionSpans(mentionToken(codeMention('a.js', 1, 1, escapes)))[0]?.mention).toEqual(codeMention('a.js', 1, 1, escapes));
     // A file token names one path, never a range.
     expect(mentionSpans(`@[a.svelte](file:${enc}/1-2)`)).toEqual([]);
   });
@@ -134,6 +142,13 @@ describe('file and code tokens', () => {
     expect(said).toContain('Keep the existing keyboard behaviour');
     expect(said).toContain('Hero (new).svelte:1–9');
     expect(said).not.toContain('xxxxxxxxxx');
+  });
+});
+
+describe('the author’s own words', () => {
+  it('reads each file and code chip as a bare kind, its name and code saying nothing', () => {
+    const text = `Explain ${codeChipWords({ path: 'src/save a version.js', startLine: 1, endLine: 2, code: 'decorative' })} and @[Pricing](page:pg_p)`;
+    expect(maskCode(text)).toBe('Explain @file @code and @[Pricing](page:pg_p)');
   });
 });
 
