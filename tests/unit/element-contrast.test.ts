@@ -1626,6 +1626,23 @@ describe('text over background layers with no picture (#4602)', () => {
         base: { color: '#ffffff', backgroundImage: { layers: [{ type: 'color', color: '#ffffff', clip: 'content-box' }] } } as never
       })
     ).not.toContain(LOW);
+    // Over a picture around it, a gradient or boxed layer hides the picture too: nothing is asked of the picture.
+    for (const layer of [
+      { type: 'gradient', gradient: 'linear-gradient(#fff, #eee)' },
+      { type: 'color', color: '#ffffff', clip: 'content-box' }
+    ]) {
+      const under = withPhoto(
+        page([
+          el('n_photo', { base: { backgroundImage: stack('as_dark') } } as never, ['n_box']),
+          el('n_box', { base: { color: '#ffffff', backgroundImage: { layers: [layer] } } } as never, ['n_t']),
+          text('n_t')
+        ])
+      );
+      expect(
+        contrast(under).map((d) => d.code),
+        layer.type
+      ).toEqual([]);
+    }
     // Black on black, cut to its letters: the page shows black letters on white.
     const s = page([text('n_t', 'Sail with us', { base: { color: '#000000', background: '#000000', backgroundClip: 'text' } as never })]);
     expect(contrast(s).map((d) => d.code)).not.toContain(LOW);

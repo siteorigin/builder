@@ -246,11 +246,15 @@ export function BackgroundImageControl({
 
   // A picture being chosen for a layer (by its key) or for a new one ('new'): nothing is saved until one is chosen.
   const [choosing, setChoosingState] = useState<number | 'new' | null>(null);
-  // Each choice started is its own: a picker that answers after its choice was given up (and perhaps started again
-  // for the same layer) is told apart by the choice it was opened for.
-  const choice = useRef(0);
+  // Each layer's pictures asked for, counted: a picker that answers after what it was opened for was given up (its
+  // choice cancelled or started again, the layer turned another kind) is told apart by the count it was opened at.
+  // Per layer, so starting a choice on one never drops a picture on its way to another.
+  const asked = useRef(new Map<number | 'new', number>());
+  const askedOf = (key: number | 'new') => asked.current.get(key) ?? 0;
+  const bump = (key: number | 'new') => asked.current.set(key, askedOf(key) + 1);
   const setChoosing = (next: number | 'new' | null) => {
-    choice.current++;
+    if (choosing !== null) bump(choosing);
+    if (next !== null) bump(next);
     setChoosingState(next);
   };
   // A gradient being dragged in its picker, by layer key: shown on the thumbnails before it is saved.
@@ -356,7 +360,7 @@ export function BackgroundImageControl({
     const at = keys.current.indexOf(key);
     const layer = latest.current[at];
     // Any picture asked for before (a replacement on its way too) is for what the layer was.
-    choice.current++;
+    bump(key);
     // Its own kind chosen again while a picture is being picked for it: the pick is given up.
     if (layer?.type === type && choosing === key) setChoosing(null);
     if (!layer || layer.type === type) return;
@@ -384,7 +388,7 @@ export function BackgroundImageControl({
   const chosen = (key: number | 'new', assetId: string | null, opened: number, picking: boolean) => {
     // A picture that comes back after its choice was given up (Cancel, the layer's kind changed, another choice) is
     // not taken, and leaves the choice under way alone.
-    if (opened !== choice.current) return;
+    if (opened !== askedOf(key)) return;
     if (picking) setChoosing(null);
     if (!assetId) return;
     if (key === 'new') {
@@ -428,7 +432,7 @@ export function BackgroundImageControl({
     focus(key === 'new' ? '[data-layer-add]' : `[data-layer="${key}"] [data-type]`);
   };
   const pictureCard = (key: number | 'new', assetId: string | null, name: string) => {
-    const opened = choice.current;
+    const opened = askedOf(key);
     const picking = assetId === null;
     return (
       <>
@@ -440,7 +444,7 @@ export function BackgroundImageControl({
           value={{ assetId, alt: '' }}
           onChange={(v) => {
             if (v.assetId) return chosen(key, v.assetId, opened, picking);
-            if (picking) return opened === choice.current ? cancelChoice(key) : undefined;
+            if (picking) return opened === askedOf(key) ? cancelChoice(key) : undefined;
             if (key !== 'new') remove(key);
           }}
         />
