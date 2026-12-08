@@ -117,11 +117,12 @@ export function ClipPathControl({
     sent.current.push(entry);
     setPending(entry.text);
     const refused = () => {
-      onRefused?.();
       const at = sent.current.indexOf(entry);
-      if (at < 0) return;
-      sent.current.splice(at, 1);
-      setPending(sent.current.at(-1)?.text ?? null);
+      if (at >= 0) {
+        sent.current.splice(at, 1);
+        setPending(sent.current.at(-1)?.text ?? null);
+      }
+      onRefused?.();
     };
     void Promise.resolve(onSet(next, expectedRevision)).then((r) => {
       if (r === null) return refused();
@@ -139,8 +140,8 @@ export function ClipPathControl({
     offset: { x: number; y: number };
     from: ClipShape;
     savedKey: string;
-    /** The project the drag's save applies to; none while one of this control's saves was still on its way. */
-    revision?: number;
+    /** The project the drag's save applies to. */
+    revision: number;
     moved: boolean;
     /** Whether it showed a step on the canvas, which calling it off takes away. */
     shown: boolean;
@@ -169,18 +170,11 @@ export function ClipPathControl({
     if (g.shown) latest.current.onPreview?.(null);
   };
   useEffect(() => cancel, []);
-  // A save coming back retires what was sent up to it. Another value saved under a drag (an undo, another window)
-  // calls the drag off; one of this control's own saves landing does not.
+  // A save coming back retires what was sent up to it. A drag begins only with nothing of this control's on its way, so
+  // any value saved under one (an undo, another window) is someone else's, and calls the drag off.
   useEffect(() => {
-    const ours = retire(savedText);
-    const g = gesture.current;
-    if (!g) return;
-    if (g.savedKey !== savedKey) {
-      if (!ours) return cancel();
-      g.savedKey = savedKey;
-    }
-    // Every save this control had on its way has landed: the drag's own save is guarded from here, as one begun now is.
-    if (g.revision === undefined && !sent.current.length) g.revision = revision;
+    retire(savedText);
+    if (gesture.current && gesture.current.savedKey !== savedKey) cancel();
   }, [savedKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const at = (g: { rect: DOMRect; offset: { x: number; y: number } }, e: { clientX: number; clientY: number }) => ({
@@ -189,7 +183,9 @@ export function ClipPathControl({
   });
 
   const onHandleDown = (handle: string) => (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (e.button !== 0 || gesture.current || !shownShape || !pad.current) return;
+    // Not while a save of this control's is on its way (a nudge, a preset): the drag starts from the project as saved,
+    // so its own save can be refused if another change lands first.
+    if (e.button !== 0 || gesture.current || sent.current.length || !shownShape || !pad.current) return;
     e.preventDefault();
     const el = e.currentTarget;
     el.focus();
@@ -206,7 +202,7 @@ export function ClipPathControl({
       offset: h ? { x: h.x - pointer.x, y: h.y - pointer.y } : { x: 0, y: 0 },
       from: shownShape,
       savedKey,
-      revision: sent.current.length ? undefined : revision,
+      revision,
       moved: false,
       shown: false,
       el
@@ -258,9 +254,9 @@ export function ClipPathControl({
       return;
     }
     // Made only to the project as it was when the drag began (another window's change meanwhile refuses it). A refused
-    // save takes the step the drag showed off the canvas, unless a newer drag is showing its own.
+    // save takes the step the drag showed off the canvas, unless a newer drag or save of this control's shows its own.
     commit(css, g.revision, () => {
-      if (g.shown && !gesture.current) latest.current.onPreview?.(null);
+      if (g.shown && !gesture.current && !sent.current.length) latest.current.onPreview?.(null);
     });
   };
   const onHandleLost = (e: React.PointerEvent<HTMLButtonElement>) => {

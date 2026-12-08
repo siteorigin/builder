@@ -158,7 +158,8 @@ describe('copy style', () => {
       'radiusStartEnd',
       'radiusEndStart',
       'radiusEndEnd',
-      'shadow'
+      'shadow',
+      'clipPath'
     ]);
     const heading = styleSelection(s, part(s, 'content.media', 'heading'))!;
     expect(heading).toMatchObject({ kind: 'single', label: 'Heading in Content with image' });

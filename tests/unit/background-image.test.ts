@@ -286,7 +286,7 @@ describe('the backgroundImage value', () => {
     // A text part keeps its own list, and so does a box that does not let its background change.
     expect(partStyleControls(def, 'lead')).toEqual(['color', 'background']);
     def.parts.root.styleControls = ['paddingBlock', 'color'];
-    expect(partStyleControls(def, 'root')).toEqual(['paddingBlock', 'color']);
+    expect(partStyleControls(def, 'root')).toEqual(['paddingBlock', 'color', 'clipPath']);
   });
 
   it('is offered on the whole of a release section, which is code, so a photo band is made on the section itself (#1473)', () => {

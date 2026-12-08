@@ -357,7 +357,14 @@ describe('where Image focus is offered', () => {
         repeated.some((r) => under(r.id)),
         `${componentId}: ${part} inside its list`
       ).toBe(true);
-      expect(partStyleControls(d, part), componentId).toEqual(['aspectRatio', 'objectPosition', 'parallax', 'radius', ...RADIUS_CORNERS]);
+      expect(partStyleControls(d, part), componentId).toEqual([
+        'aspectRatio',
+        'objectPosition',
+        'parallax',
+        'radius',
+        ...RADIUS_CORNERS,
+        'clipPath'
+      ]);
     }
   });
 
