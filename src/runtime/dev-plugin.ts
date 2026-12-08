@@ -137,7 +137,7 @@ function cleanFiles(dir: string, count?: DevCount) {
     stamp: string;
     trusted: boolean;
     files: Record<string, string>;
-    /** The hashes by path ignoring case, made when first needed: null for a path two entries share. */
+    /** The paths named, by path ignoring case, made when first needed: null for a path two entries share. */
     folded?: Map<string, string | null>;
   } | null = null;
   /** Verified digests by project path, the least recently used first. */
@@ -173,21 +173,24 @@ function cleanFiles(dir: string, count?: DevCount) {
   };
   /**
    * The hash the editor names for a project path: by the name it was written under, or (a disk that ignores case lets
-   * Vite name a file in another case, and finds its variant so too) by the one name that matches it ignoring case.
+   * Vite name a file in another case, and finds its variant so too) by the one name that matches it ignoring case,
+   * while both names open the same file. On a disk that tells case apart, the other name is another file.
    */
-  const hashFor = (files: Record<string, string>, rel: string): string | null => {
-    const named = files[rel];
-    if (typeof named === 'string' && named) return named;
-    if (!manifest || manifest.files !== files) return null;
+  const hashFor = (files: Record<string, string>, rel: string, abs: string): string | null => {
+    const hashOf = (path: string) => (typeof files[path] === 'string' && files[path] ? files[path] : null);
+    const named = hashOf(rel);
+    if (named || !manifest || manifest.files !== files) return named;
     if (!manifest.folded) {
       const folded = new Map<string, string | null>();
-      for (const [path, hash] of Object.entries(files)) {
-        const key = path.toLowerCase();
-        folded.set(key, folded.has(key) || typeof hash !== 'string' || !hash ? null : hash);
-      }
+      for (const path of Object.keys(files)) folded.set(path.toLowerCase(), folded.has(path.toLowerCase()) ? null : path);
       manifest.folded = folded;
     }
-    return manifest.folded.get(rel.toLowerCase()) ?? null;
+    const path = manifest.folded.get(rel.toLowerCase());
+    if (!path) return null;
+    const asked = handleStat(abs);
+    const other = handleStat(join(dir, ...path.split('/')));
+    if (typeof asked === 'string' || typeof other === 'string' || asked.dev !== other.dev || asked.ino !== other.ino) return null;
+    return hashOf(path);
   };
   return {
     /**
@@ -196,8 +199,8 @@ function cleanFiles(dir: string, count?: DevCount) {
      * is at the path yet (a file a publication is adding, its variant landing first).
      */
     editedOutside(rel: string): boolean {
-      const want = hashFor(expected(), rel);
       const abs = join(dir, ...rel.split('/'));
+      const want = hashFor(expected(), rel, abs);
       if (!want) return !nothingAt(abs);
       const key = keyOf(rel);
       const kept = digests.get(key);

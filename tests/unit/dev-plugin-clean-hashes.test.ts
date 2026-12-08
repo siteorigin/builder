@@ -7,6 +7,7 @@
  */
 import { createHash } from 'node:crypto';
 import {
+  existsSync,
   fstatSync,
   mkdirSync,
   mkdtempSync,
@@ -321,16 +322,22 @@ describe('clean-file digests across preview module loads', () => {
     expect(plugin.load(`${dir}/${rel}`)).toBeNull();
   });
 
-  it('checks a file named in another case against the hash the editor names for it', () => {
+  it('checks a file named in another case against the hash the editor names for it, only while it is that file', () => {
     const { dir, load } = project();
     settle();
-    // A disk that ignores case finds the file and its variant by either name (made here so on any disk).
     const alias = REL.replace('hero.svelte', 'Hero.svelte');
-    put(dir, alias, CLEAN);
-    put(dir, `.siteorigin/cache/dev/${alias}`, VARIANT);
-    expect(load('', alias)).toBe(VARIANT);
-    replace(dir, alias, CLEAN.replace('Hero', 'Hera'));
-    expect(load('', alias)).toBeNull();
+    if (existsSync(join(dir, alias))) {
+      // A disk that ignores case: the file and its variant are found by either name, and checked as the file named.
+      expect(load('', alias)).toBe(VARIANT);
+      replace(dir, alias, CLEAN.replace('Hero', 'Hera'));
+      expect(load('', alias)).toBeNull();
+    } else {
+      // A disk that tells case apart: a file by the other name, even with the same bytes, is another file, its own.
+      put(dir, alias, CLEAN);
+      put(dir, `.siteorigin/cache/dev/${alias}`, VARIANT);
+      expect(load('', alias)).toBeNull();
+      expect(load()).toBe(VARIANT);
+    }
   });
 
   it('forgets a digest when the watcher reports its file changed or removed, and only that one', () => {
