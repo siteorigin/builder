@@ -152,9 +152,10 @@ npm run learning:export -- --out /data/teacher/export-1 /data/teacher/run-1
 ```
 
 Name recordings or folders of them (the `.jsonl` files directly in each folder are read, not those in its folders) and a
-new or empty folder for the export, outside the recordings' folders; it and its files are readable only by you, as the
-recordings are. The recordings are only read, never changed, so they can be exported again as the prompts or the
-format change. The export folder gets three files:
+new or empty folder for the export, outside the recordings' folders. On macOS and Linux it and its files are readable
+only by you; on Windows they take the folder's own permissions, so choose one other accounts can't read. The recordings
+are only read, never changed, so they can be exported again as the prompts or the format change. The export folder gets
+three files:
 
 | File | What it holds |
 | --- | --- |
@@ -165,14 +166,14 @@ format change. The export folder gets three files:
 A request is left out, with the reason in the summary, when its teacher block is not one the script reads or its tools
 are not the ones its digest names; when its reply failed, was cut off or was empty, or the app sent it back with a
 message of its own (it claimed a change it never made, say); when it called a tool the request did not offer or with
-arguments its schema refuses, has a call with no result or one that failed, or patched a component's source that then
-did not build (even though the patch itself applied) or whose result was cut short; when it showed pictures, which were
-never recorded; and when its run has no outcome, did not end `completed` or `no-changes`, ended with work still missing
-or saying it changed the site when it had not, was stopped, was handed to another model, took its own edits back, was
-undone (and not redone), or left a source patch that does not build. A request kept after a provider retry, an adapter
-resend, a repeated step, a failed tool call, a source patch that did not build or a message the app added has
-`repaired: true`, and `repairReasons` says which, so a training pipeline can include, weight or leave out those turns
-on purpose.
+arguments its schema refuses, has a call with no result or one that failed, or patched a component's source and then
+reported build errors (even errors that were there before the run, since the recording doesn't say which were) or whose
+result was cut short; when it showed pictures, which were never recorded; and when its run has no outcome, did not end
+`completed` or `no-changes`, ended with work still missing or saying it changed the site when it had not, was stopped,
+was handed to another model, took its own edits back, was undone (and not redone), or left a source patch that does not
+build. A request kept after a provider retry, an adapter resend, a repeated step, a failed tool call, a source patch
+that did not build or a message the app added has `repaired: true`, and `repairReasons` says which, so a training
+pipeline can include, weight or leave out those turns on purpose.
 
 An undo or redo asked of the assistant in a later chat, rather than from the toolbar or History, is not recorded against
 the run it undid, so a recording can show a run as kept that a later chat took back.

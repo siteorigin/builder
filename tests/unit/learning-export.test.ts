@@ -557,20 +557,20 @@ describe('hosted teacher export: what the recording shows of a run', () => {
     expect(r.examples.map((e) => e.meta.repairReasons)).toEqual([['app_nudge'], ['app_nudge']]);
   });
 
-  it('keeps an Ask answer the app only asked to link to the places it names', () => {
+  it('rejects an Ask answer the app sent back to link the places it names', () => {
+    // The app keeps the answer that came back, which may correct the first one's directions.
     const rec = new Recording('c_locate');
     const run = rec.run('run_locate', 'Where do I change the logo?');
     run.turn({ step: 1, items: [user('Where do I change the logo?')], reply: { text: 'Open Site settings, then Logo.' } });
     run.turn({
       step: 2,
       items: [user('Where do I change the logo?'), assistant('Open Site settings, then Logo.', []), user(ASK_LOCATE_NUDGE)],
-      reply: { text: 'Open Site settings, then Logo.' }
+      reply: { text: 'Open Site, then Identity, then Logo.' }
     });
     run.end('no-changes');
-    expect(exported(rec).examples.map((e) => [e.meta.step, e.meta.repairReasons])).toEqual([
-      [1, []],
-      [2, ['app_nudge']]
-    ]);
+    const r = exported(rec);
+    expect(r.examples.map((e) => [e.meta.step, e.meta.repairReasons])).toEqual([[2, ['app_nudge']]]);
+    expect(findings(r, 'run_locate').map((f) => f.code)).toEqual(['nudged_reply']);
   });
 
   it('keeps a run whose only landed write was a to-do list batch that changed nothing', () => {
@@ -585,30 +585,19 @@ describe('hosted teacher export: what the recording shows of a run', () => {
     rec.lines[rec.lines.length - 1] = JSON.stringify({ ...JSON.parse(rec.lines.at(-1)!), mutated: true, ops: [{ type: 'task.update' }] });
     run.end('no-changes');
     expect(exported(rec).report.rejectedBy).toEqual({});
-  });
 
-  it("counts each build error, so a second one like a baseline error is still the patch's", () => {
-    const rec = new Recording('c_twice');
-    const run = rec.run('run_twice', 'Patch.');
-    const twice = { ok: true, revision: 2, hash: 'h', compileErrors: ['E', 'E'] };
-    const once = { ok: true, revision: 3, hash: 'h2', compileErrors: ['E'] };
-    const first = run.turn({
+    // An edit recorded with no ops of its own (an external source synced) did land: taken back, the run goes.
+    const sync = new Recording('c_sync');
+    const synced = sync.run('run_sync', 'Sync the posts.');
+    synced.turn({
       step: 1,
-      items: [user('Patch.')],
-      reply: { calls: [{ id: 'p1', name: 'apply_source_patch', args: { definitionId: 'card' } }] },
-      results: [{ id: 'p1', ok: true, content: twice }]
+      items: [user('Sync the posts.')],
+      reply: { calls: [{ id: 's1', name: 'read_page', args: { pageId: 'home' } }] },
+      results: [{ id: 's1', ok: true, content: { ok: true } }]
     });
-    const items = [user('Patch.'), assistant('', first.calls), result('p1', 'apply_source_patch', twice)];
-    run.turn({
-      step: 2,
-      items,
-      reply: { calls: [{ id: 'p2', name: 'apply_source_patch', args: { definitionId: 'card' } }] },
-      results: [{ id: 'p2', ok: true, content: once }]
-    });
-    run.end('completed', { checks: [{ status: 'pass', text: 'No new build errors.' }] });
-    const r = exported(rec);
-    expect(findings(r, 'run_twice').map((f) => [f.code, f.callId])).toEqual([['compile_error', 'p1']]);
-    expect(r.examples.map((e) => e.meta.repairReasons)).toEqual([['after_compile_error']]);
+    sync.lines[sync.lines.length - 1] = JSON.stringify({ ...JSON.parse(sync.lines.at(-1)!), mutated: true, ops: [] });
+    synced.end('no-changes');
+    expect(exported(sync).report.rejectedBy).toEqual({ rolled_back: 1 });
   });
 
   it('reports a run it cannot read and goes on with the rest', () => {
@@ -661,7 +650,8 @@ describe('hosted teacher export: what the recording shows of a run', () => {
     ]);
   });
 
-  it("takes build errors the run's end says were there before it as not the patch's", () => {
+  it("rejects any patch that reported build errors, though the run's end says the run added none", () => {
+    // The recording cannot tell an error from before the run from one the patch made: the patch is left out, the run kept.
     const rec = new Recording('c_baseline');
     const run = rec.run('run_baseline', 'Patch the card.');
     const before = { ok: true, revision: 3, hash: 'h', compileErrors: ['Broken.svelte: y is not defined'] };
@@ -678,10 +668,10 @@ describe('hosted teacher export: what the recording shows of a run', () => {
     });
     run.end('completed', { checks: [{ status: 'pass', text: 'No new build errors.' }] });
     const r = exported(rec);
-    expect(r.report.rejectedBy).toEqual({});
-    expect(r.examples.map((e) => e.meta.repairReasons)).toEqual([[], []]);
+    expect(findings(r, 'run_baseline').map((f) => [f.code, f.scope, f.callId])).toEqual([['compile_error', 'request', 'p1']]);
+    expect(r.examples.map((e) => [e.meta.step, e.meta.repairReasons])).toEqual([[2, ['after_compile_error']]]);
 
-    // Without that check, the same patch is the run's error.
+    // Without a passing build at its end, the same patch is the run's error.
     const left = new Recording('c_unchecked');
     const unchecked = left.run('run_unchecked', 'Patch the card.');
     unchecked.turn({

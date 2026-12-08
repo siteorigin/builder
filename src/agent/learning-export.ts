@@ -53,8 +53,8 @@ export interface LearningInput {
  * - `tool_error`: a call the app refused or that failed.
  * - `nudged_reply`: the app sent the reply back with a message of its own (it claimed a change it never made, stopped
  *   with work left, missed alt text and so on), so the run did not take it as it was.
- * - `compile_error`: a source patch applied, but it left components that did not build (errors the run's end says were
- *   there before it are not counted).
+ * - `compile_error`: a source patch applied, but components did not all build afterwards: any error counts, since the
+ *   recording does not say which were there before the run.
  * - `compile_unverified`: a source patch's result was cut short, so whether it built cannot be read.
  * - `missing_outcome`, `conflicting_outcome`: the run has no recorded end, or more than one disagreeing.
  * - `unsuccessful_outcome`: the run ended `partial`, `failed`, `cancelled`, `conflicted` and so on.
@@ -223,22 +223,11 @@ function resultContent(item: unknown): Record<string, unknown> | null {
  * What a source patch's result says of the build: `errors` when some component did not build, `clean` when all did,
  * `unknown` when the result was cut short and no longer says, or null when it is no source patch's applied result.
  */
-function compileState(
-  name: string,
-  content: Record<string, unknown> | null,
-  baseline: readonly string[] = []
-): 'errors' | 'clean' | 'unknown' | null {
+function compileState(name: string, content: Record<string, unknown> | null): 'errors' | 'clean' | 'unknown' | null {
   if (name !== 'apply_source_patch' || !content || content.ok !== true) return null;
   const errors = compileErrors(content);
-  if (!errors) return 'unknown';
-  // Counted, not only named: the same message twice is two errors, one of which the baseline may not hold.
-  const left = [...baseline];
-  for (const e of errors) {
-    const at = left.indexOf(e);
-    if (at < 0) return 'errors';
-    left.splice(at, 1);
-  }
-  return 'clean';
+  // Any error at all: the recording does not say which were there before the run, so none is taken to be.
+  return errors ? (errors.length ? 'errors' : 'clean') : 'unknown';
 }
 
 /** A source patch result's compile errors as they were reported, or null when it holds none that can be read. */
@@ -507,28 +496,27 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
   const after = (l: Line) => !lastEscalate || l.no > lastEscalate.no;
   const results = lines.filter((l) => l.record.type === 'tool_result' && isCall(l.record.call));
   // Edits that landed, with an end that lists no change: the run took them back itself (#2838, a kept file).
-  // Site edits only: a to-do list batch that put a note back as it was is mutated, and changes nothing.
+  // A to-do list batch is no site edit: one that put a note back as it was is mutated, and changes nothing. An
+  // edit with no ops of its own (an external source synced) is.
   const landed = results.find(
     (l) =>
       after(l) &&
       l.record.mutated === true &&
-      Array.isArray(l.record.ops) &&
-      l.record.ops.some((o) => isObj(o) && typeof o.type === 'string' && !o.type.startsWith('task.'))
+      !(
+        Array.isArray(l.record.ops) &&
+        l.record.ops.length > 0 &&
+        l.record.ops.every((o) => isObj(o) && typeof o.type === 'string' && o.type.startsWith('task.'))
+      )
   );
   if (outcomes.length && landed && Array.isArray(result.changes) && !result.changes.length)
     runFinding('rolled_back', outcomes[0].no, 'Edits the run made landed, but its end lists no change: they were taken back.');
   if (Array.isArray(result.sourceDrafts) && result.sourceDrafts.some((d) => isObj(d) && d.reason === 'reverted'))
     runFinding('rolled_back', outcomes[0].no, 'A source draft the run made was reverted.');
 
-  // The build at the end: the final checks pass it only when the run added no build error. With errors from before the
-  // run ("No new build errors."), those the run's last patch still reported are taken to be them.
+  // The build at the end: the final checks pass it only when the run added no build error.
   const builtAtEnd = checks.some((c) => c.status === 'pass' && (c.text === BUILT_CLEAN || c.text === BUILT_NO_NEW));
   const patches = results.filter((l) => after(l) && compileState((l.record.call as ToolCall).name, resultContent(l.record.item)) !== null);
   const lastPatch = patches.at(-1);
-  const baseline =
-    lastPatch && checks.some((c) => c.status === 'pass' && c.text === BUILT_NO_NEW)
-      ? (compileErrors(resultContent(lastPatch.record.item)) ?? [])
-      : [];
   if (lastPatch && !builtAtEnd && compileState('apply_source_patch', resultContent(lastPatch.record.item)) === 'errors')
     runFinding('unresolved_compile_error', lastPatch.no, "The run's last source patch left components that do not build.");
 
@@ -569,8 +557,6 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     const items = next && isObj(next.record.request) ? readItems(next.record.request.items) : null;
     if (!next || !items) return false;
     for (const i of nudgesIn(items, next.no)) {
-      // Asked for the places an answer names, in Ask mode: the answer stands, and the app keeps it if none are found.
-      if ((items[i] as { text: string }).text.startsWith(ASK_LOCATE_NUDGE)) continue;
       // The model's turn the nudge answers: the assistant message before it, past its tool results.
       let j = i - 1;
       while (j >= 0 && items[j].kind === 'tool_result') j--;
@@ -729,7 +715,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
           );
           continue;
         }
-        const compiled = compileState(c.name, resultContent(res.record.item), baseline);
+        const compiled = compileState(c.name, resultContent(res.record.item));
         if (compiled === 'errors')
           reject('compile_error', res.no, 'The source patch applied, but components did not build afterwards.', c.id);
         else if (compiled === 'unknown')
@@ -754,7 +740,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     if (resends.length) repairReasons.push('resend');
     if (repeated) repairReasons.push('step_repeated');
     if (items.some((it) => it.kind === 'tool_result' && it.isError)) repairReasons.push('after_tool_error');
-    if (items.some((it) => it.kind === 'tool_result' && compileState(it.name, resultContent(it), baseline) === 'errors'))
+    if (items.some((it) => it.kind === 'tool_result' && compileState(it.name, resultContent(it)) === 'errors'))
       repairReasons.push('after_compile_error');
     if (nudgesIn(items, req.no).length) repairReasons.push('app_nudge');
 
