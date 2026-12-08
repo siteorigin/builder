@@ -1167,6 +1167,11 @@ describe('what a constrained local run sends first (#364)', () => {
    * on the section run and 65 on the part run. Made room for the same way.
    */
   const POSITION_BYTES = 65;
+  /**
+   * A grid's Row sizes and Extra column widths (#4598): two more property names in the style tool's grammar and brief,
+   * 68 bytes measured on the section run and 69 on the part run. Made room for the same way.
+   */
+  const TRACK_BYTES = 70;
   const BUDGETS = {
     // The site runs offer every catalogue section to insert, so a new section (the Carousel's ~830 bytes) grows them.
     // They also start with the open page's sections (#513): about 1 KB for the starter's eight-section home page.
@@ -1281,7 +1286,8 @@ describe('what a constrained local run sends first (#364)', () => {
         AREA_BYTES +
         FONT_FEATURE_BYTES +
         CLIP_BYTES +
-        POSITION_BYTES,
+        POSITION_BYTES +
+        TRACK_BYTES,
       audit: 0,
       frosted: FROSTED_BYTES,
       copy: COPY_BYTES,
@@ -1305,7 +1311,14 @@ describe('what a constrained local run sends first (#364)', () => {
       entrance: HEADING_ENTRANCE_BYTES + THEME_MOTION_BYTES,
       parallax: PARALLAX_BYTES,
       effects:
-        EFFECT_BYTES + CORNER_BYTES + AREA_BYTES + POINTER_BYTES + FONT_FEATURE_BYTES + CLIP_BYTES + POSITION_BYTES
+        EFFECT_BYTES +
+        CORNER_BYTES +
+        AREA_BYTES +
+        POINTER_BYTES +
+        FONT_FEATURE_BYTES +
+        CLIP_BYTES +
+        POSITION_BYTES +
+        TRACK_BYTES
     },
     part: {
       code: false,
@@ -1326,7 +1339,8 @@ describe('what a constrained local run sends first (#364)', () => {
         AREA_BYTES +
         FONT_FEATURE_BYTES +
         CLIP_BYTES +
-        POSITION_BYTES,
+        POSITION_BYTES +
+        TRACK_BYTES,
       audit: 0,
       frosted: FROSTED_BYTES,
       copy: COPY_BYTES,
@@ -1356,7 +1370,8 @@ describe('what a constrained local run sends first (#364)', () => {
         POINTER_BYTES +
         FONT_FEATURE_BYTES +
         CLIP_BYTES +
-        POSITION_BYTES
+        POSITION_BYTES +
+        TRACK_BYTES
     },
     ask: {
       code: false,

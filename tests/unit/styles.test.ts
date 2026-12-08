@@ -13,7 +13,7 @@ import {
   pairSidesOverridden,
   wrapApplies,
   parseCustomCss,
-  parseRowSize,
+  parseAutoTracks,
   styleFallbackCss,
   styleSetFor,
   styleToCss,
@@ -336,7 +336,6 @@ describe('grid tracks and row spans (#352)', () => {
       '1fr var(--so-space-lg)',
       '[side] 16rem 1fr',
       'subgrid',
-      'none',
       'masonry',
       'fit-content(10rem) 1fr',
       '1fr,2fr',
@@ -1625,7 +1624,7 @@ describe('grid packing and row heights (#666)', () => {
     expect(validateStyleValue('gridAutoFlow', { token: 'space.lg' })).toMatch(/cannot use a token/);
   });
 
-  it('takes one row size, keeping a bare fr share so equal rows never shrink below their content', () => {
+  it('takes row sizes used in turn, keeping a bare fr share so equal rows never shrink below their content', () => {
     const written: Record<string, string> = {
       auto: 'auto',
       '1fr': '1fr',
@@ -1637,7 +1636,10 @@ describe('grid packing and row heights (#666)', () => {
       'minmax(12rem, auto)': 'minmax(12rem, auto)',
       'minmax(16rem, auto)': 'minmax(16rem, auto)',
       'minmax(10rem, 1fr)': 'minmax(10rem, 1fr)',
-      'clamp(8rem, 20vw, 20rem)': 'max(0px, clamp(8rem, 20vw, 20rem))'
+      'clamp(8rem, 20vw, 20rem)': 'max(0px, clamp(8rem, 20vw, 20rem))',
+      // A list is used in turn, for rows past it too (#4598).
+      '1fr 2fr': '1fr 2fr',
+      'minmax(12rem, auto) 8rem': 'minmax(12rem, auto) 8rem'
     };
     for (const [value, css] of Object.entries(written)) {
       expect(validateStyleValue('gridAutoRows', value), value).toBeNull();
@@ -1654,11 +1656,10 @@ describe('grid packing and row heights (#666)', () => {
     // Too long, or nested deeper than browsers read.
     const long = `calc(${Array.from({ length: 80 }, () => '1px').join(' + ')})`;
     const deep = `${'calc('.repeat(10)}1px${')'.repeat(10)}`;
-    for (const value of [long, deep]) expect(parseRowSize(value), value.slice(0, 20)).toBeNull();
+    for (const value of [long, deep]) expect(parseAutoTracks(value), value.slice(0, 20)).toBeNull();
     const refused = [
       '12',
       '-4rem',
-      '1fr 2fr',
       'repeat(2, 1fr)',
       'repeat(auto-fit, minmax(12rem, 1fr))',
       'auto-fit-sm',
@@ -1702,7 +1703,7 @@ describe('grid packing and row heights (#666)', () => {
     expect(base).toContain('grid-auto-flow: dense');
     expect(base).toContain('grid-auto-rows: minmax(12rem, auto)');
     expect(ruleOf(section(text, PHONE), `.so-n-${gridId}`)).toContain('grid-auto-rows: auto');
-    expect(() => applyOperations(s, [set('base', 'gridAutoRows', '1fr 2fr')])).toThrow(/not a row size/);
+    expect(() => applyOperations(s, [set('base', 'gridAutoRows', 'repeat(2, 1fr)')])).toThrow(/not a list of row sizes/);
   });
 
   it('writes nothing for a hand-edited value, and says so', () => {

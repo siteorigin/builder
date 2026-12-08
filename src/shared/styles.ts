@@ -168,8 +168,16 @@ const GRID_AREAS_HELP =
   'Columns the areas reach past the column sizes are sized to fit their content. Applies from tablet up unless a phone value is set.';
 
 const GRID_AUTO_ROWS_HELP =
-  'How tall the rows a grid makes for its items are. A preset, or one row size: a length, auto, min-content, max-content, 1fr or minmax(min, max) with a min that is not fr, ' +
+  'How tall the rows a grid makes for its items are, past any Row sizes. A preset, or up to 12 row sizes used in turn: lengths, auto, min-content, max-content, fr shares or minmax(min, max) with a min that is not fr, ' +
   'such as "minmax(12rem, auto)", which keeps every row at least 12rem and lets it grow with its content. A fixed length lets taller content spill out of its row.';
+
+const GRID_TEMPLATE_ROWS_HELP =
+  'The heights of this grid\'s first rows, in order: up to 12 of fr shares, lengths, auto, minmax(min, max) and repeat(count, …), such as "auto 1fr auto". ' +
+  'Rows past them take Row heights: the grid adds rows as needed for its items.';
+
+const GRID_AUTO_COLUMNS_HELP =
+  'How wide the columns a grid makes past its Column sizes are, for items placed beyond them: up to 12 sizes used in turn, ' +
+  'such as "minmax(12rem, 1fr)". Columns the sizes and areas set are not changed.';
 
 /**
  * Parallax: the picture drifts inside its frame as the frame crosses the screen, drawn slightly larger than the frame
@@ -319,6 +327,15 @@ export const STYLE_PROPS: StylePropDef[] = [
     ]
   },
   {
+    id: 'gridTemplateRows',
+    label: 'Row sizes',
+    group: 'layout',
+    kind: 'tracks',
+    advanced: true,
+    placeholder: 'auto 1fr auto',
+    description: GRID_TEMPLATE_ROWS_HELP
+  },
+  {
     id: 'gridAutoFlow',
     label: 'Grid packing',
     group: 'layout',
@@ -344,6 +361,15 @@ export const STYLE_PROPS: StylePropDef[] = [
       { value: 'minmax(12rem, auto)', label: 'At least 12rem' },
       { value: 'minmax(16rem, auto)', label: 'At least 16rem' }
     ]
+  },
+  {
+    id: 'gridAutoColumns',
+    label: 'Extra column widths',
+    group: 'layout',
+    kind: 'tracks',
+    advanced: true,
+    placeholder: 'minmax(12rem, 1fr)',
+    description: GRID_AUTO_COLUMNS_HELP
   },
   {
     id: 'gridTemplateAreas',
@@ -1188,8 +1214,10 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
         'layout',
         'columns',
         'gridTemplate',
+        'gridTemplateRows',
         'gridAutoFlow',
         'gridAutoRows',
+        'gridAutoColumns',
         'gridTemplateAreas',
         'containerType',
         'align',
@@ -1314,8 +1342,10 @@ const COLUMN_CONTROLS = [
   'layout',
   'columns',
   'gridTemplate',
+  'gridTemplateRows',
   'gridAutoFlow',
   'gridAutoRows',
+  'gridAutoColumns',
   'gridTemplateAreas',
   'gap',
   'rowGap',
@@ -1611,6 +1641,12 @@ const LENGTH_UNITS =
 const CSS_NUMBER = '(?:\\d+(?:\\.\\d+)?|\\.\\d+)';
 const TOKEN_LENGTH_RE = new RegExp(`^([+-]?)${CSS_NUMBER}(?:${LENGTH_UNITS})$`, 'i');
 const TOKEN_ZERO_RE = /^[+-]?(?:0+(?:\.0+)?|\.0+)$/;
+/** A plain length above zero: what as many tracks as fit takes as its narrowest, since a zero one makes no room. */
+export function isPositiveLength(raw: string): boolean {
+  const len = raw.trim();
+  const m = TOKEN_LENGTH_RE.exec(len);
+  return !!m && m[1] !== '-' && parseFloat(len.slice(m[1].length)) > 0;
+}
 /**
  * One piece of a math function: CSS whitespace, a function opening, a number or length, or punctuation. Lower
  * case, as the theme writes them. No variables: a style that should follow another links to it instead.
@@ -1717,14 +1753,14 @@ const MAX_TRACKS_TEXT = 300;
 /** How deep brackets nest in a column-size value: browsers drop a declaration whose math nests too deep. */
 const MAX_TRACKS_DEPTH = 8;
 /** The column-size presets that are not a track list of their own. */
-const AUTO_FIT_PRESETS: Record<string, string> = {
+export const AUTO_FIT_PRESETS: Record<string, string> = {
   'auto-fit-sm': 'repeat(auto-fit, minmax(min(100%, 14rem), 1fr))',
   'auto-fit-md': 'repeat(auto-fit, minmax(min(100%, 20rem), 1fr))'
 };
 const isSpace = (ch: string) => ch === ' ' || ch === '\t' || ch === '\n';
 
 /** The arguments of one whole `name(...)` call, split at its top-level commas; null when the value is not one. */
-function callArgs(value: string, name: string): string[] | null {
+export function callArgs(value: string, name: string): string[] | null {
   if (value.slice(0, name.length + 1).toLowerCase() !== `${name}(` || !wholeCall(value)) return null;
   const args: string[] = [];
   let depth = 0;
@@ -1742,7 +1778,7 @@ function callArgs(value: string, name: string): string[] | null {
 type Breadth = { css: string; kind: 'fr' | 'length' | 'keyword'; fr?: number };
 
 /** One size a track can take: a positive fr share, a length that is not negative, or auto / min-content / max-content. */
-function trackBreadth(raw: string): Breadth | null {
+export function trackBreadth(raw: string): Breadth | null {
   const t = raw.trim();
   if (FR_RE.test(t)) {
     const fr = parseFloat(t);
@@ -1769,16 +1805,25 @@ function gridTrack(raw: string): { css: string; fr: number | null } | null {
   return { css: `minmax(${least.css}, ${most.css})`, fr: most.kind === 'fr' && TOKEN_ZERO_RE.test(least.css) ? most.fr! : null };
 }
 
+/** One track on an axis: a bare fr column is written minmax(0, share), so it can shrink below its content; a bare fr row stays as written, so equal rows never do. */
+function axisTrack(raw: string, axis: TrackAxis): { css: string; fr: number | null } | null {
+  if (axis === 'columns') return gridTrack(raw);
+  const size = trackBreadth(raw);
+  return size ? { css: size.css, fr: null } : gridTrack(raw);
+}
+
 /**
- * The height of every row a grid makes for its items: one track size or minmax(), as a column takes, but a bare fr
- * share stays as written, so equal rows never shrink below their content. Null for anything else.
+ * The sizes of the rows or columns a grid makes for items past its own (grid-auto-rows, grid-auto-columns): up to
+ * MAX_GRID_TRACKS sizes or minmax() pairs, used in turn, each as a column takes but with a bare fr share as written.
+ * Null for anything else.
  */
-export function parseRowSize(raw: string): string | null {
+export function parseAutoTracks(raw: string): string | null {
   const value = raw.trim();
   if (!isSafeTrackText(value)) return null;
-  const size = trackBreadth(value);
-  if (size) return size.css;
-  return gridTrack(value)?.css ?? null;
+  const parts = splitTop(value, isSpace);
+  if (!parts.length || parts.length > MAX_GRID_TRACKS) return null;
+  const css = parts.map((part) => axisTrack(part, 'rows')?.css);
+  return css.every(Boolean) ? css.join(' ') : null;
 }
 
 /** Whether a track value is short, safe text whose brackets do not nest deeper than browsers read. */
@@ -1791,28 +1836,35 @@ function isSafeTrackText(value: string): boolean {
 
 /** A column-size value as the stylesheet writes it, with each column's fr share (null for any other size). */
 type GridTemplate = { css: string; fr: Array<number | null> };
+/** Which of a grid's track lists a value sizes. */
+export type TrackAxis = 'columns' | 'rows';
 
 /**
  * Parse a column-size value: a preset, a list of up to MAX_GRID_TRACKS columns (each a size or minmax(), with
  * repeat(count, columns) counted as every column it makes), or, for as many columns as fit,
  * repeat(auto-fit | auto-fill, minimum) with minimum a plain length above zero or minmax(that length, size). That
  * length is capped at the grid's own width, so a card never overflows a narrow screen. A message for anything else.
+ * A row-size value is the same list, with no presets and no as many as fit: a grid's height is what its rows make, so
+ * it would only ever fit one. The grid adds rows as needed for its items. None turns off sizes set elsewhere.
  */
-export function parseGridTemplate(raw: string): GridTemplate | string {
+export function parseGridTemplate(raw: string, axis: TrackAxis = 'columns'): GridTemplate | string {
   const value = raw.trim();
-  const preset = Object.hasOwn(AUTO_FIT_PRESETS, value) ? AUTO_FIT_PRESETS[value] : undefined;
+  // None: no sizes of its own, over any set elsewhere, so the grid makes its tracks as its items need.
+  if (value.toLowerCase() === 'none') return { css: 'none', fr: [] };
+  const preset = axis === 'columns' && Object.hasOwn(AUTO_FIT_PRESETS, value) ? AUTO_FIT_PRESETS[value] : undefined;
   if (preset) return { css: preset, fr: [] };
-  const bad = `"${value.slice(0, 60)}" is not a list of column sizes. Use up to ${MAX_GRID_TRACKS} of: 1fr, a length such as 16rem, auto, minmax(12rem, 1fr) or repeat(3, 1fr); or repeat(auto-fit, minmax(18rem, 1fr)) for as many as fit.`;
+  const bad =
+    axis === 'columns'
+      ? `"${value.slice(0, 60)}" is not a list of column sizes. Use up to ${MAX_GRID_TRACKS} of: 1fr, a length such as 16rem, auto, minmax(12rem, 1fr) or repeat(3, 1fr); or repeat(auto-fit, minmax(18rem, 1fr)) for as many as fit.`
+      : `"${value.slice(0, 60)}" is not a list of row sizes. Use up to ${MAX_GRID_TRACKS} of: 1fr, a length such as 12rem, auto, minmax(8rem, auto) or repeat(3, 1fr).`;
   if (!isSafeTrackText(value)) return bad;
   const auto = callArgs(value, 'repeat');
   if (auto && /^auto-(fit|fill)$/i.test(auto[0])) {
+    if (axis === 'rows') return `${bad} The grid adds rows as needed for its items: as many as fit only sizes columns.`;
     if (auto.length !== 2) return bad;
     const fill = auto[0].toLowerCase();
     // A plain length above zero: a zero minimum (or math that works out to one) makes zero-width columns.
-    const least = (len: string) => {
-      const m = TOKEN_LENGTH_RE.exec(len.trim());
-      return m && m[1] !== '-' && parseFloat(len.trim().slice(m[1].length)) > 0 ? `min(100%, ${len.trim()})` : null;
-    };
+    const least = (len: string) => (isPositiveLength(len) ? `min(100%, ${len.trim()})` : null);
     const single = least(auto[1]);
     if (single) return { css: `repeat(${fill}, ${single})`, fr: [] };
     const args = callArgs(auto[1], 'minmax');
@@ -1828,17 +1880,17 @@ export function parseGridTemplate(raw: string): GridTemplate | string {
     const rep = callArgs(part, 'repeat');
     if (rep) {
       const count = Number(rep[0]);
-      const inner = rep.length === 2 && /^\d+$/.test(rep[0]) && count >= 1 ? splitTop(rep[1], isSpace).map(gridTrack) : [];
+      const inner = rep.length === 2 && /^\d+$/.test(rep[0]) && count >= 1 ? splitTop(rep[1], isSpace).map((t) => axisTrack(t, axis)) : [];
       if (!inner.length || inner.some((t) => !t) || count * inner.length > MAX_GRID_TRACKS) return bad;
       css.push(`repeat(${count}, ${inner.map((t) => t!.css).join(' ')})`);
       for (let i = 0; i < count; i++) fr.push(...inner.map((t) => t!.fr));
     } else {
-      const track = gridTrack(part);
+      const track = axisTrack(part, axis);
       if (!track) return bad;
       css.push(track.css);
       fr.push(track.fr);
     }
-    if (fr.length > MAX_GRID_TRACKS) return `"${value.slice(0, 60)}" makes more than ${MAX_GRID_TRACKS} columns.`;
+    if (fr.length > MAX_GRID_TRACKS) return `"${value.slice(0, 60)}" makes more than ${MAX_GRID_TRACKS} ${axis}.`;
   }
   return css.length ? { css: css.join(' '), fr } : bad;
 }
@@ -2492,11 +2544,11 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
       return length ? null : `"${s}" needs a unit, such as ${s}px or ${s}rem.`;
     case 'tracks': {
       if (typeof value !== 'string') return `${def.label} must be text, such as "${def.placeholder}".`;
-      if (propId === 'gridAutoRows')
-        return parseRowSize(s)
+      if (propId === 'gridAutoRows' || propId === 'gridAutoColumns')
+        return parseAutoTracks(s)
           ? null
-          : `"${s.slice(0, 60)}" is not a row size. Use one of: auto, min-content, max-content, 1fr, a length such as 12rem or minmax(12rem, auto).`;
-      const parsed = parseGridTemplate(s);
+          : `"${s.slice(0, 60)}" is not a list of ${propId === 'gridAutoRows' ? 'row' : 'column'} sizes. Use up to ${MAX_GRID_TRACKS} of: auto, min-content, max-content, 1fr, a length such as 12rem or minmax(12rem, auto).`;
+      const parsed = parseGridTemplate(s, propId === 'gridTemplateRows' ? 'rows' : 'columns');
       return typeof parsed === 'string' ? parsed : null;
     }
     case 'textStyle':
@@ -2530,8 +2582,10 @@ const CHECKED_AT_OUTPUT = new Set([
   'aspectRatio',
   'containerType',
   'gridTemplate',
+  'gridTemplateRows',
   'gridAutoFlow',
   'gridAutoRows',
+  'gridAutoColumns',
   'gridTemplateAreas',
   'columnStart',
   'columnSpan',
@@ -2633,9 +2687,14 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
     }
     case 'gridAutoFlow':
       return [`grid-auto-flow: ${v}`];
-    case 'gridAutoRows': {
-      const size = parseRowSize(v);
-      return size ? [`grid-auto-rows: ${size}`] : [];
+    case 'gridTemplateRows': {
+      const parsed = parseGridTemplate(v, 'rows');
+      return typeof parsed === 'string' ? [] : [`grid-template-rows: ${parsed.css}`];
+    }
+    case 'gridAutoRows':
+    case 'gridAutoColumns': {
+      const sizes = parseAutoTracks(v);
+      return sizes ? [`${propId === 'gridAutoRows' ? 'grid-auto-rows' : 'grid-auto-columns'}: ${sizes}`] : [];
     }
     case 'gridTemplateAreas': {
       const areas = canonicalGridAreas(v);

@@ -4042,7 +4042,11 @@ function valueHint(p: StylePropDef): string {
   if (p.id === 'gridAutoFlow')
     return ' (on a grid: "dense" packs gaps tightly, letting a later item show above an earlier one in a hole it left; keyboard and screen reader order stay as written)';
   if (p.id === 'gridAutoRows')
-    return ' or one row size: a length, auto, min-content, max-content, 1fr or minmax(min, max) with a min that is not fr, such as "minmax(12rem, auto)" (on a grid: the height of each row it makes; a fixed length lets taller content spill out)';
+    return ` or up to ${MAX_GRID_TRACKS} row sizes used in turn: lengths, auto, min-content, max-content, fr shares or minmax(min, max) with a min that is not fr, such as "minmax(12rem, auto)" (on a grid: the height of each row it makes past gridTemplateRows; a fixed length lets taller content spill out)`;
+  if (p.id === 'gridTemplateRows')
+    return ` (on a grid: its first rows' heights in order, up to ${MAX_GRID_TRACKS} of fr shares, lengths, auto, minmax(min, max) and repeat(count, sizes), such as "auto 1fr auto"; rows past them take gridAutoRows)`;
+  if (p.id === 'gridAutoColumns')
+    return ` (on a grid: up to ${MAX_GRID_TRACKS} sizes used in turn for the columns it makes past gridTemplate, for items placed beyond them, such as "minmax(12rem, 1fr)")`;
   if (p.id === 'columnStart')
     return ' (a grid child: the column line it starts on, or "auto"; a line set for all sizes applies from tablet up, set it at scope phone to place it there; Full width always starts on line 1)';
   if (p.id === 'columnSpan' || p.id === 'rowSpan')

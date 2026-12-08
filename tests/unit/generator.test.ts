@@ -892,6 +892,11 @@ describe('SEO and performance', () => {
     gridNode.styles = { base: { layout: 'grid', gridTemplate: '1fr 2fr' } };
     wrap.styles = {};
     expect(gridSizes(s)).toEqual(['(min-width: 1024px) 800px, (min-width: 768px) 66.67vw, 100vw']);
+    // Sized extra columns (#4598) can be wider than the ones the grid sets, and an item placed past them lands in
+    // one: the whole width.
+    gridNode.styles = { base: { layout: 'grid', columns: 2, gridAutoColumns: 'minmax(0px, 6fr)' } };
+    expect(gridSizes(s)).toEqual(['(min-width: 1024px) 1200px, (min-width: 768px) 100vw, 100vw']);
+    gridNode.styles = { base: { layout: 'grid', gridTemplate: '1fr 2fr' } };
     // With a count and column sizes both set, a stronger rule sizing cannot see may pick either: the wider one is assumed.
     gridNode.styles = { base: { layout: 'grid', columns: 1, gridTemplate: '1fr 1fr' } };
     expect(gridSizes(s)).toEqual(['(min-width: 1024px) 1200px, (min-width: 768px) 100vw, 100vw']);

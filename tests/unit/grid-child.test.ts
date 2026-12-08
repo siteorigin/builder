@@ -502,8 +502,10 @@ describe('the Inspector’s style rows for a grid item', () => {
     const containerOnly = [
       'columns',
       'gridTemplate',
+      'gridTemplateRows',
       'gridAutoFlow',
       'gridAutoRows',
+      'gridAutoColumns',
       'align',
       'justify',
       'gap',
