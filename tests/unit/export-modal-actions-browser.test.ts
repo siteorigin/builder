@@ -667,7 +667,7 @@ const HOSTING_BRIDGE = `
 const QUIET_SEO = [
   'const quiet = { state: null, report: { audit: { ok: true, findings: [] }, documents: [], overview: [] } };',
   'export const useSeoReport = () => quiet;',
-  'export const seoReports = { settled: () => Promise.resolve(quiet) };'
+  'export const seoReports = { settled: () => Promise.resolve(quiet), snapshot: () => ({ opening: "", current: quiet, pending: false }), live: () => true };'
 ].join('\n');
 
 /** A site with a Public URL set, so the note about a missing one (#4214) isn't what a test about something else sees. */
