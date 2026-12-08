@@ -10,10 +10,10 @@ import { routeWithin } from './page-tree';
 import { collectionRouteOwner } from './collections';
 
 /** The longest language code a page can be given, as its Page language field takes it. */
-export const TRANSLATION_LANGUAGE_MAX = 20;
+const TRANSLATION_LANGUAGE_MAX = 20;
 
 /** Why the language or the address of a new version can't be used, said beside the field it is about. */
-export interface TranslationCopyProblem {
+interface TranslationCopyProblem {
   field: 'language' | 'route';
   message: string;
 }
