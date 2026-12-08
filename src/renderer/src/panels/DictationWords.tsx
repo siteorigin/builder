@@ -8,13 +8,16 @@ import { Plus } from 'lucide-react';
 import {
   DICTATION_PHRASE_MAX,
   DICTATION_SNIPPET_TEXT_MAX,
+  DICTATION_SNIPPETS_MAX,
+  DICTATION_TERMS_MAX,
   DEFAULT_DICTATION_SETTINGS,
   dictationWordKey,
   spokenKey,
   type DictationSnippet,
   type DictationTerm
 } from '@shared/dictation';
-import { saveSettings, toast, useStore } from '../store';
+import { toast, useStore } from '../store';
+import { changeDictationWords } from '../lib/dictation/words';
 
 const quoted = (list: readonly string[]) => list.map((h) => `“${h}”`).join(', ');
 
@@ -25,7 +28,6 @@ export const heardAsList = (text: string): string[] =>
     .map((h) => h.replace(/\s+/g, ' ').trim())
     .filter(Boolean);
 
-const wordKey = dictationWordKey;
 
 /** Why `word` can't be saved at `at` in `list` (null for a new one), or null when it can. */
 export function termProblem(list: readonly DictationTerm[], word: string, at: number | null): string | null {
@@ -33,8 +35,9 @@ export function termProblem(list: readonly DictationTerm[], word: string, at: nu
   if (!w) return 'Type the word as it should be written.';
   if (w.length > DICTATION_PHRASE_MAX) return `A word can be at most ${DICTATION_PHRASE_MAX} characters.`;
   if (!spokenKey(w)) return 'A word needs a letter or a digit.';
-  const other = list.findIndex((t, i) => i !== at && wordKey(t.word) === wordKey(w));
-  return other >= 0 ? `“${list[other]!.word}” is already in your vocabulary.` : null;
+  const other = list.findIndex((t, i) => i !== at && dictationWordKey(t.word) === dictationWordKey(w));
+  if (other >= 0) return `“${list[other]!.word}” is already in your vocabulary.`;
+  return at === null && list.length >= DICTATION_TERMS_MAX ? `Your vocabulary can hold at most ${DICTATION_TERMS_MAX} words.` : null;
 }
 
 /** Why a snippet with `trigger` and `text` can't be saved at `at` in `list` (null for a new one), or null when it can. */
@@ -46,14 +49,19 @@ export function snippetProblem(list: readonly DictationSnippet[], trigger: strin
   if (!text.trim()) return 'Type the text to write.';
   if (text.length > DICTATION_SNIPPET_TEXT_MAX) return `A snippet’s text can be at most ${DICTATION_SNIPPET_TEXT_MAX} characters.`;
   const other = list.findIndex((s, i) => i !== at && spokenKey(s.trigger) === spokenKey(t));
-  return other >= 0 ? `“${list[other]!.trigger}” is already a snippet’s trigger.` : null;
+  if (other >= 0) return `“${list[other]!.trigger}” is already a snippet’s trigger.`;
+  return at === null && list.length >= DICTATION_SNIPPETS_MAX ? `You can have at most ${DICTATION_SNIPPETS_MAX} snippets.` : null;
 }
 
-const save = (patch: { vocabulary?: DictationTerm[]; snippets?: DictationSnippet[] }) =>
-  saveSettings({ dictation: patch }).catch((e: unknown) => {
+/** Save a change to the lists as they are when it runs, saying why when it can't be. */
+const save = (change: Parameters<typeof changeDictationWords>[0]) =>
+  changeDictationWords(change).catch((e: unknown) => {
     toast(`Dictation’s words couldn’t be saved: ${(e as Error)?.message ?? e}`, 'error');
     throw e;
   });
+
+/** Where the entry first shown as `was` is in `list` now, by its key: -1 once it has gone. */
+const placeOf = <T,>(list: readonly T[], key: (e: T) => string, was: T | null) => (was ? list.findIndex((e) => key(e) === key(was)) : -1);
 
 /** One list's rows, with the row being edited (or added, at the end) as its form. */
 function EntryList<T>({
@@ -168,8 +176,12 @@ function TermForm({ list, at, done }: { list: readonly DictationTerm[]; at: numb
     setTried(true);
     if (problem) return;
     const term = { word: word.replace(/\s+/g, ' ').trim(), heardAs: heardAsList(heard) };
-    const next = at === null ? [...list, term] : list.map((t, i) => (i === at ? term : t));
-    void save({ vocabulary: next }).then(done, () => {});
+    // Made to the list as it is when saved: another change since (a correction saved from the chat) is kept.
+    void save((now) => {
+      const list = now.vocabulary;
+      const i = placeOf(list, (t) => dictationWordKey(t.word), was);
+      return termProblem(list, term.word, i < 0 ? null : i) ?? { vocabulary: i < 0 ? [...list, term] : list.map((t, j) => (j === i ? term : t)) };
+    }).then(done, () => {});
   };
   return (
     <form className="dictation-word-form" onSubmit={submit} onKeyDown={escapes(done)} aria-label={was ? `Edit ${was.word}` : 'Add a word'}>
@@ -218,8 +230,13 @@ function SnippetForm({ list, at, done }: { list: readonly DictationSnippet[]; at
     setTried(true);
     if (problem) return;
     const snippet = { trigger: trigger.replace(/\s+/g, ' ').trim(), text };
-    const next = at === null ? [...list, snippet] : list.map((s, i) => (i === at ? snippet : s));
-    void save({ snippets: next }).then(done, () => {});
+    void save((now) => {
+      const list = now.snippets;
+      const i = placeOf(list, (x) => spokenKey(x.trigger), was);
+      return snippetProblem(list, snippet.trigger, snippet.text, i < 0 ? null : i) ?? {
+        snippets: i < 0 ? [...list, snippet] : list.map((x, j) => (j === i ? snippet : x))
+      };
+    }).then(done, () => {});
   };
   return (
     <form
@@ -263,14 +280,14 @@ export function DictationWords() {
   const { vocabulary, snippets } = dictation;
   const removeTerm = (at: number) => {
     const gone = vocabulary[at]!;
-    void save({ vocabulary: vocabulary.filter((_, i) => i !== at) }).then(
+    void save((now) => ({ vocabulary: now.vocabulary.filter((t) => dictationWordKey(t.word) !== dictationWordKey(gone.word)) })).then(
       () => toast(`“${gone.word}” was removed from your dictation vocabulary.`, 'info'),
       () => {}
     );
   };
   const removeSnippet = (at: number) => {
     const gone = snippets[at]!;
-    void save({ snippets: snippets.filter((_, i) => i !== at) }).then(
+    void save((now) => ({ snippets: now.snippets.filter((x) => spokenKey(x.trigger) !== spokenKey(gone.trigger)) })).then(
       () => toast(`The “${gone.trigger}” snippet was removed.`, 'info'),
       () => {}
     );

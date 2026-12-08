@@ -965,6 +965,60 @@
     font-variant-numeric: tabular-nums;
     color: var(--text-2);
   }
+  /* The Vocabulary and Snippets lists (#4537): an entry's words with its Edit and Delete at the end, the form that
+     adds or edits one in its place, and Add at the foot. */
+  .dictation-words-hint {
+    margin: 0 2px;
+  }
+  .dictation-words {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .dictation-word.settings-row {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+  }
+  .dictation-word-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .dictation-snippet-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    white-space: pre-wrap;
+  }
+  .dictation-words-add.settings-row {
+    align-items: flex-start;
+  }
+  .dictation-words-add .btn > svg {
+    width: 14px;
+    height: 14px;
+  }
+  .dictation-word-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .dictation-word-form .field-label:not(:first-child) {
+    margin-top: 4px;
+  }
+  .dictation-optional {
+    font-weight: 400;
+    color: var(--text-3);
+  }
+  .dictation-word-form-actions {
+    display: flex;
+    gap: 6px;
+    margin-top: 4px;
+  }
   .dictation-folder {
     margin: 4px 2px 0;
   }

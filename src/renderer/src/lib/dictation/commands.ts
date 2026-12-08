@@ -87,14 +87,15 @@ export function parseDictation(text: string): DictationPart[] {
 /**
  * The words to write after `before` (the text up to the caret) and before `after`: a space between them and what is
  * already there unless a space, a line break or an opening bracket or quote is there already, and a capital where a
- * sentence or line begins. Whisper's own capitals and punctuation are kept.
+ * sentence or line begins, unless `keepCase` (they begin with a word as the author spells it, #4537). Whisper's own
+ * capitals and punctuation are kept.
  */
-export function joinDictated(before: string, words: string, after = ''): string {
+export function joinDictated(before: string, words: string, after = '', keepCase = false): string {
   let out = words.trim();
   if (!out) return '';
   const lead = before.trimEnd();
   const startsSentence = lead === '' || /[.!?…]$/u.test(lead) || /\n\s*$/u.test(before);
-  if (startsSentence) out = out.charAt(0).toLocaleUpperCase() + out.slice(1);
+  if (startsSentence && !keepCase) out = out.charAt(0).toLocaleUpperCase() + out.slice(1);
   if (before !== '' && !/(?:[\s(\[{"“‘]|(?:^|[\s(\[{])')$/u.test(before)) out = ` ${out}`;
   if (after !== '' && !/^[\s.,!?;:…)]/u.test(after)) out = `${out} `;
   return out;

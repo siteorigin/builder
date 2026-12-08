@@ -6,6 +6,7 @@ import type { DictationEvent, DictationModelChange, DictationStatus, DictationTi
 import { joinDictated, parseDictation } from '../../src/renderer/src/lib/dictation/commands';
 import { ComposerDictation, HOLD_MS, type ComposerDictationHost, type DictatedRange } from '../../src/renderer/src/lib/dictation/composer';
 import type { DictationHandlers, DictationStarted } from '../../src/renderer/src/lib/dictation/types';
+import type { DictationWords } from '../../src/renderer/src/lib/dictation/vocabulary';
 
 describe('spoken commands', () => {
   it('finds a command said on its own, whatever punctuation Whisper gives it', () => {
@@ -87,7 +88,13 @@ describe('spoken commands', () => {
 type Said = DictationEvent extends infer E ? (E extends DictationEvent ? Omit<E, 'session'> : never) : never;
 
 /** A composer box as text and a caret, with dictation's writes as the host makes them. */
-function stand(opts: { models?: Partial<Record<DictationTier, DictationStatus['models'][DictationTier]>>; tier?: DictationTier } = {}) {
+function stand(
+  opts: {
+    models?: Partial<Record<DictationTier, DictationStatus['models'][DictationTier]>>;
+    tier?: DictationTier;
+    words?: DictationWords;
+  } = {}
+) {
   const box = { text: '', caret: 0 };
   const log = {
     toasts: [] as Array<{ text: string; kind: string; action?: string }>,
@@ -138,7 +145,8 @@ function stand(opts: { models?: Partial<Record<DictationTier, DictationStatus['m
       return () => void modelListeners.delete(cb);
     },
     tier: () => opts.tier ?? 'balanced',
-    write: (words) => insert(joinDictated(box.text.slice(0, box.caret), words, box.text.slice(box.caret))),
+    words: () => opts.words ?? { vocabulary: [], snippets: [] },
+    write: (words, keepCase) => insert(joinDictated(box.text.slice(0, box.caret), words, box.text.slice(box.caret), keepCase)),
     writeBreak: (text) => insert(text),
     before: () => box.text.slice(0, box.caret),
     erase: (r) => {
@@ -360,6 +368,42 @@ describe('a dictation’s words in the composer', () => {
     expect(s.box.text).toBe('Make it blue.');
     s.say({ type: 'text', text: 'Scratch that.' });
     expect(s.box.text).toBe('');
+  });
+
+  it('writes each stretch with the author’s vocabulary and snippets, held or hands-free, a snippet’s “Send.” as words', async () => {
+    const words: DictationWords = {
+      vocabulary: [
+        { word: 'SiteOrigin', heardAs: ['sight origin'] },
+        { word: 'iPhone', heardAs: [] }
+      ],
+      snippets: [
+        { trigger: 'sign off', text: 'Send.' },
+        { trigger: 'my email', text: 'hello@example.com' }
+      ]
+    };
+    const held = stand({ words });
+    held.d.press();
+    await held.listening();
+    held.advance(HOLD_MS);
+    held.say({ type: 'partial', text: 'Open sight origin' });
+    expect(held.box.text).toBe('');
+    held.say({ type: 'text', text: 'Open sight origin on the iphone.' });
+    expect(held.box.text).toBe('Open SiteOrigin on the iPhone.');
+
+    const free = stand({ words });
+    free.d.toggle();
+    await free.listening();
+    // At the start, a word as the author spells it keeps its capitals.
+    free.say({ type: 'text', text: 'iphone first.' });
+    free.say({ type: 'text', text: 'Sign off.' });
+    expect(free.box.text).toBe('iPhone first. Send.');
+    expect(free.log.submitted).toEqual([]);
+    // A snippet is one dictated phrase: "scratch that" takes all of it back.
+    free.say({ type: 'text', text: 'Scratch that. Insert my email.' });
+    expect(free.box.text).toBe('iPhone first. hello@example.com');
+    // A command said is still a command.
+    free.say({ type: 'text', text: 'Send.' });
+    expect(free.log.submitted).toEqual(['iPhone first. hello@example.com']);
   });
 
   it('sends with “send” said on its own: listening stops and the message goes once, with every word before it', async () => {

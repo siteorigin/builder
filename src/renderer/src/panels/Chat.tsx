@@ -69,7 +69,9 @@ import {
   openThread,
   navigationMark,
   openRunThread,
-  replaceThread
+  replaceThread,
+  toastWithId,
+  dismissToast
 } from '../store';
 import {
   afterSendMessage,
@@ -249,6 +251,8 @@ import { DictationBar, DictationButton, useDictationState } from './chat/Dictati
 import { ComposerDictation, type DictatedRange } from '../lib/dictation/composer';
 import { joinDictated } from '../lib/dictation/commands';
 import { startDictation } from '../lib/dictation/session';
+import { CorrectionLearner } from '../lib/dictation/learning';
+import { correctionKnown, dictationNow, saveCorrection } from '../lib/dictation/words';
 import { DEFAULT_DICTATION_SETTINGS } from '@shared/dictation';
 import './Chat.css';
 
@@ -663,7 +667,8 @@ export function Chat() {
         download: (tier) => api.dictation.download(tier),
         onModels: (cb) => api.on('dictation:models', cb),
         tier: () => getState().settings?.dictation.tier ?? DEFAULT_DICTATION_SETTINGS.tier,
-        write: (words) => dictationEdits.current?.write((before, after) => joinDictated(before, words, after)) ?? null,
+        words: dictationNow,
+        write: (words, keepCase) => dictationEdits.current?.write((before, after) => joinDictated(before, words, after, keepCase)) ?? null,
         writeBreak: (text) => dictationEdits.current?.write(() => text) ?? null,
         erase: (range) => dictationEdits.current?.erase(range) ?? false,
         before: () => dictationEdits.current?.before() ?? '',
@@ -681,9 +686,31 @@ export function Chat() {
       })
   );
   useEffect(() => () => dictation.dispose(), [dictation]);
+  /**
+   * Corrections of dictated words (#4537): told every change to the box's text as it shows it, dictation's and the
+   * author's, it offers one made by hand to a phrase within a minute of it being dictated as a toast, to save to the
+   * vocabulary.
+   */
+  const [learner] = useState(
+    () =>
+      new CorrectionLearner({
+        offer: (c) => {
+          const id = toastWithId(`Dictation heard “${c.heard}”. Save “${c.word}” to your dictation vocabulary?`, 'info', {
+            label: 'Save correction',
+            run: () => void saveCorrection(c)
+          });
+          return () => dismissToast(id);
+        },
+        known: (c) => correctionKnown(c)
+      })
+  );
+  useEffect(() => () => learner.dispose(), [learner]);
   // Another conversation, project or question, or the AI column closed: what was being dictated was for the message
   // that was in front of them.
-  useEffect(() => dictation.cancel(), [dictation, conversation?.id, askingKey, snap?.workspaceKey, aiOpen]);
+  useEffect(() => {
+    dictation.cancel();
+    learner.reset();
+  }, [dictation, learner, conversation?.id, askingKey, snap?.workspaceKey, aiOpen]);
   const dictationState = useDictationState(dictation);
   // An `@` put away with Escape belongs to the message it was typed in: a message sent or cleared, or another
   // conversation, starts with the menu ready again.
@@ -2279,7 +2306,17 @@ export function Chat() {
       // Editing the message that came back makes its next Enter a deliberate send.
       answeredAt.current = 0;
       const typedAt = box.selectionStart === box.selectionEnd ? box.selectionStart : null;
-      const next = mentionBox.read(box.value, typedAt, selectChatDraft(getState()), input);
+      const was = selectChatDraft(getState());
+      const next = mentionBox.read(box.value, typedAt, was, input);
+      // An edit by hand (dictation's own are told where it makes them): a correction of dictated words, perhaps.
+      if (!dictationWriting.current)
+        learner.typed(
+          conversation?.id ?? '',
+          shownDraft(was).text,
+          next.shown.text,
+          next.caret,
+          input === 'historyUndo' || input === 'historyRedo'
+        );
       // An Undo or Redo of words this draft never held leaves it as it was, and is no edit of it.
       edited = !next.kept;
       setChatDraft(conversation?.id, next.draft);
@@ -3496,8 +3533,9 @@ export function Chat() {
       queue: runHere,
       sinceAnswerMs: Date.now() - answeredAt.current
     });
-    // Anything still being dictated is let go: the message goes as it stands.
+    // Anything still being dictated is let go: the message goes as it stands. A correction just made is offered now.
     if (action !== 'none') dictation.cancel();
+    if (action === 'send' || action === 'queue') learner.flush();
     if (action === 'answer') {
       // The run waits on a question that has not shown yet: the text is neither an answer nor a follow-up.
       if (asking) void answer(asking, composerText, true);
@@ -3569,7 +3607,9 @@ export function Chat() {
       const at = dictationPoint(shown);
       const words = make(shown.text.slice(0, at), shown.text.slice(at));
       if (!words || !dictatedEdit(at, at, words)) return null;
-      return { start: at, end: at + words.length, text: words };
+      const written = { start: at, end: at + words.length, text: words };
+      learner.dictated(conversation?.id ?? '', shown.text, shownDraft(selectChatDraft(getState())).text, written);
+      return written;
     },
     before: () => {
       const shown = shownDraft(selectChatDraft(getState()));
@@ -3579,8 +3619,11 @@ export function Chat() {
       const now = selectChatDraft(getState());
       // Changed since dictation last wrote (by hand, or replaced whole): what it wrote can't be told from the rest.
       if (dictatedTo.current?.draft !== now) return false;
-      if (shownDraft(now).text.slice(range.start, range.end) !== range.text) return false;
-      return dictatedEdit(range.start, range.end, '');
+      const shown = shownDraft(now).text;
+      if (shown.slice(range.start, range.end) !== range.text) return false;
+      if (!dictatedEdit(range.start, range.end, '')) return false;
+      learner.dictated(conversation?.id ?? '', shown, shownDraft(selectChatDraft(getState())).text);
+      return true;
     },
     submit: () => {
       const from = conversation?.id;
