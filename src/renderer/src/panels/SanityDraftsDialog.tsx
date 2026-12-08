@@ -386,14 +386,16 @@ export function SanityDraftsDialog({
      */
     const media: string[] = [];
     for (const f of fields) {
-      if (doc.locked.includes(f.key) || from.locked.includes(f.key)) continue;
-      if (isAssetKind(f.kind)) {
-        // Back to what the draft holds, the form's own change to it replaced as the others are.
+      if (isAssetKind(f.kind) && !doc.locked.includes(f.key)) {
+        // Back to what the draft holds, the form's own change to it replaced as the others are, whatever the earlier
+        // version held there.
         const saved = shown?.was[f.key] ?? '';
         back[f.key] = saved;
-        if (formValue(f, Object.hasOwn(details, f.key) ? details[f.key] : null) !== saved) media.push(f.label);
+        if (from.locked.includes(f.key) || formValue(f, Object.hasOwn(details, f.key) ? details[f.key] : null) !== saved)
+          media.push(f.label);
         continue;
       }
+      if (doc.locked.includes(f.key) || from.locked.includes(f.key)) continue;
       const v = formValue(f, Object.hasOwn(details, f.key) ? details[f.key] : null);
       const now = form[f.key];
       if (isTextForm(v) && isTextForm(now) && !sameLayout(v, now)) elsewhere.push(f.label);

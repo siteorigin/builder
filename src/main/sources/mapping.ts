@@ -104,6 +104,17 @@ const DATE_WORDS = 'a date written YYYY-MM-DD, such as 2026-11-18';
 /** Whether a record has nothing at a path: no value, or only blank text. */
 const absent = (v: unknown): boolean => v === undefined || v === null || (typeof v === 'string' && !v.trim());
 
+/**
+ * Whether `v` is a Sanity picture or file with no asset in it: one whose asset was removed (#4653), keeping its
+ * description and caption. It holds no picture or file, as a detail with none holds none.
+ */
+const noAsset = (v: unknown): boolean =>
+  !!v &&
+  typeof v === 'object' &&
+  !Array.isArray(v) &&
+  ((v as { _type?: unknown })._type === 'image' || (v as { _type?: unknown })._type === 'file') &&
+  absent((v as { asset?: unknown }).asset);
+
 /** A web address as a picture's, from the address itself or an object holding one (a CMS's asset). */
 function imageUrl(v: unknown): string | undefined {
   if (typeof v === 'string') {
@@ -542,7 +553,7 @@ export function mapRecord(
   const excerpt = text(at('excerpt'));
   if (excerpt?.trim()) r.excerpt = oneLine(plainText(excerpt), 320);
   const image = at('featuredImageUrl');
-  if (image !== undefined && image !== null && image !== '') {
+  if (image !== undefined && image !== null && image !== '' && !noAsset(image)) {
     const alt = text(at('featuredImageAlt'));
     const ref = imageRef(image, alt?.trim() ? oneLine(alt, TEXT_LIMITS.imageAlt) : undefined);
     // An address there that is not a picture's on the web is said, never cleared from the entry.
@@ -614,6 +625,7 @@ export function mapRecord(
     }
     const kind = kindOf(fields[field]);
     const raw = readPath(item, m);
+    if (noAsset(raw)) continue;
     const v = fieldValue(raw, kind, read);
     // A value there that is not one its field holds is said, never cleared from the entry.
     if (v === undefined && raw !== undefined && raw !== null)

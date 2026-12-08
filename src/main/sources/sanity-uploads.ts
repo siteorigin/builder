@@ -14,6 +14,7 @@ import {
   SANITY_IMAGE_UPLOADS,
   type SanityAssetKind
 } from '@shared/sanity-assets';
+import { MIN_SECRET_LENGTH } from '@shared/sources';
 import { holdsSecret, pictureHoldsSecret } from './sync';
 
 /** A file read and checked, ready to upload. */
@@ -100,10 +101,7 @@ export function uploadHoldsSecret(upload: Pick<CheckedUpload, 'name' | 'bytes'>,
   if (holdsSecret(upload.name, secrets) || pictureHoldsSecret(upload.bytes, secrets)) return true;
   return secrets.some(
     (v) =>
-      v.length >= MIN_SECRET &&
+      v.length >= MIN_SECRET_LENGTH &&
       (upload.bytes.includes(Buffer.from(v, 'utf16le')) || upload.bytes.includes(Buffer.from(v, 'utf16le').swap16()))
   );
 }
-
-/** The shortest secret looked for in a file's bytes as UTF-16, as the other checks look for one. */
-const MIN_SECRET = 8;

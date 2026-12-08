@@ -18,6 +18,7 @@ import { createApprovalStore } from '../../src/main/sources/approvals';
 import { createSecretStore } from '../../src/main/sources/secrets';
 import { readSecretNames } from '../../src/main/sources/sync';
 import { draftRequestOf } from '../../src/main/sources/draft-editing';
+import { mapRecord } from '../../src/main/sources/mapping';
 import { sourceDraft, sourceForm, sourceOfCollection, kindChange } from '../../src/renderer/src/lib/sources';
 import {
   asideOf,
@@ -535,6 +536,28 @@ describe('the settings form', () => {
 });
 
 describe('pictures and files (#4653)', () => {
+  it('reads a picture or file whose asset was removed, its description kept, as none: never a record that fails the sync', () => {
+    const item = {
+      _id: 'p1',
+      title: 'A post',
+      mainImage: { _type: 'image', alt: 'Kept', caption: 'Kept too' },
+      episode: { _type: 'file', asset: null },
+      broken: { _type: 'other', alt: 'x' }
+    };
+    const fields = { episode: { type: 'audio' }, photo: { type: 'image' } } as unknown as Parameters<typeof mapRecord>[2];
+    const r = mapRecord(
+      item,
+      { externalId: '_id', title: 'title', featuredImageUrl: 'mainImage', values: { episode: 'episode' } },
+      fields,
+      0
+    );
+    expect(r.featuredImage).toBeUndefined();
+    expect(r.values).toBeUndefined();
+    // Anything else there that is no picture is still said.
+    expect(() => mapRecord(item, { externalId: '_id', title: 'title', featuredImageUrl: 'broken' }, fields, 0)).toThrow(/featured image/);
+    expect(() => mapRecord(item, { externalId: '_id', title: 'title', values: { photo: 'broken' } }, fields, 0)).toThrow(/photo/);
+  });
+
   it('are the featured image and the image and audio fields, edited at the object holding their asset', () => {
     const r = sanityDraftFields(
       editing({}, { mapping: { featuredImageUrl: 'mainImage.asset.url', values: { hero: 'hero', episode: 'episode.asset' } } }),

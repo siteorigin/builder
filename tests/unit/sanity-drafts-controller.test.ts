@@ -667,6 +667,11 @@ describe('uploading a picture or a file (#4653)', () => {
       o.choose('bed.png', Buffer.concat([PNG, enc === 'le' ? text : Buffer.from(text).swap16()]));
       expect(await o.upload()).toMatchObject({ ok: false, code: 'refused', message: expect.stringMatching(/secrets/) });
     }
+    // A short secret as well, as short as one is saved.
+    const SHORT = 'Zq7pX2';
+    await o.secrets.set(o.projectId, 'short', SHORT);
+    o.choose('bed.png', Buffer.concat([PNG, Buffer.from(SHORT, 'utf16le')]));
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'refused', message: expect.stringMatching(/secrets/) });
     expect(env.sent).toEqual([]);
   });
 
