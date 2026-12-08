@@ -692,7 +692,13 @@ export function Canvas() {
     clip: EdgeView | null;
   } | null>(null);
   /** The drag onto the page that is running (see startCanvasDrop); `source`: the selection a move drags. */
-  const insertDrag = useRef<{ end: (commit: boolean) => void; remeasure: () => void; lost: () => void; source?: string } | null>(null);
+  const insertDrag = useRef<{
+    end: (commit: boolean) => void;
+    remeasure: () => void;
+    lost: () => void;
+    revive: () => void;
+    source?: string;
+  } | null>(null);
   /** What the page measured the selected and hovered boxes for, so an Add button is drawn only on the box of what it
    *  belongs to, never on one measured for the selection before. */
   const rectsFor = useRef<{ selected: BridgeDesc | null; hovered: BridgeDesc | null }>({ selected: null, hovered: null });
@@ -3825,12 +3831,19 @@ export function Canvas() {
         measure();
         show();
       },
-      // The page loaded again in a frame of its own (it stopped answering, say): its boxes went with the old frame, so
-      // only Layers' tree takes a drag from Insert now; any other drag ends.
+      // The page loaded again in a frame of its own (it stopped answering, say): its boxes went with the old frame. A drag
+      // from Insert aimed into Layers' tree goes on there, and the page takes it again once the new frame is ready (see
+      // `revive`); any other drag ends.
       lost: () => {
-        if (!tree || released) return end(false);
+        if (!tree || released || !aim.tree) return end(false);
         pageGone = true;
         clearTimeout(timer);
+        show();
+      },
+      revive: () => {
+        if (!pageGone || done) return;
+        pageGone = false;
+        measure();
         show();
       }
     };
@@ -3848,6 +3861,9 @@ export function Canvas() {
   useEffect(() => () => insertDrag.current?.end(false), []);
   useEffect(() => insertDrag.current?.end(false), [view?.key, mode, snapshot?.workspaceKey, !!definitionMode]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => insertDrag.current?.lost(), [session]);
+  useEffect(() => {
+    if (frameReady) insertDrag.current?.revive();
+  }, [frameReady]);
   // A move ends with the selection it drags: another one meanwhile (in Layers, say) is not what it would move.
   const selectedKey = selection ? refKey(selection) : '';
   useEffect(() => {

@@ -979,6 +979,7 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
       // Onto the placement's own row: not into its first slot, which the page doesn't take either.
       expect(await aim(p.split, 0.5)).toMatchObject({ at: null, refused: several });
       expect(await classes(p.split)).toContain('drop-refused');
+      expect(await page.locator('[data-testid="layer-drop-reason"]').allInnerTexts()).toEqual([several]);
       expect(await treeDrop()).toEqual({ owner: p.owner, parentId: p.split, before: null, own: 0, refused: true });
       await page.evaluate('window.letGo()');
     });
@@ -1005,9 +1006,42 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
       // Under the last row: after the last section, at the page's end.
       expect(await aim(words, 0.8)).toMatchObject({ at: { owner, parentId: null, index: end }, refused: null });
       expect(await classes(words)).toContain('drop-after');
+      // Its line at the top level, where sections are, not at the row's own depth.
+      expect(await row(words).getAttribute('style')).toMatch(/--drop-depth: 0(;|$)/);
       expect(await treeDrop()).toEqual({ owner, parentId: null, before: null, own: 0 });
       // Over its top half, a place inside the section still, which takes no section.
       expect(await aim(words, 0.2)).toMatchObject({ at: null, refused: SECTION_TOP });
+      await page.evaluate('window.letGo()');
+    });
+
+    it('takes a section at the page’s end from under an open, empty last section’s slot row', async () => {
+      const home = state.site.homePageId;
+      const owner = { kind: 'page' as const, id: home };
+      const added = applyOperations(state, [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }]);
+      const last = added.results[0].nodeId as string;
+      const s = added.state;
+      await push(s);
+      // Selected, so the tree shows its row; a selection opens only the branches around it.
+      await pick(last);
+      await row(last).waitFor();
+      const end = s.pages[home].rootIds.length;
+      await dragOf({ state: s, owner }, { componentId: 'layout.section' }, 'Section', [
+        { parentId: last, slot: 'content', index: 0 },
+        { parentId: null, index: end }
+      ]);
+      // Held over the closed section, it opens onto its empty Content slot.
+      await aim(last, 0.5);
+      await expect.poll(() => row(last).getAttribute('aria-expanded'), { timeout: 3000 }).toBe('true');
+      const content = page.locator(`.layers-tree [data-row="page:${home}:${last}:slot:content"]`);
+      await content.waitFor();
+      const b = (await content.boundingBox())!;
+      const at = (f: number) =>
+        page.evaluate<{ at: unknown; refused: string | null } | null>(`window.aimAt(${b.x + b.width / 2}, ${b.y + b.height * f})`);
+      expect(await at(0.8)).toMatchObject({ at: { owner, parentId: null, index: end }, refused: null });
+      expect(await content.getAttribute('class')).toContain('drop-after');
+      expect(await treeDrop()).toEqual({ owner, parentId: null, before: null, own: 0 });
+      expect(await at(0.2)).toMatchObject({ at: null, refused: SECTION_TOP });
+      expect(await content.getAttribute('class')).toContain('drop-inside');
       await page.evaluate('window.letGo()');
     });
 
@@ -1039,6 +1073,9 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
       await push(applyOperations(p.state, [{ type: 'node.remove', owner: p.owner, nodeId: p.next }]).state);
       await row(p.next).waitFor({ state: 'detached' });
       await expect.poll(treeDrop).toBeNull();
+      // The drag ended with them: held over a row again, nothing is shown.
+      await fire('dragover', p.section, 0.1);
+      expect(await treeDrop()).toBeNull();
     });
 
     it('aims a drag held still again when the tree draws new rows under it', async () => {
@@ -1078,6 +1115,14 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
       expect(await treeDrop()).toMatchObject({ parentId: p.split, slot: 'sidebar', refused: true });
       expect(await page.locator(slotRow('sidebar')).getAttribute('class')).toContain('drop-refused');
       expect(await page.locator(`${slotRow('sidebar')} [data-testid="layer-drop-reason"]`).count()).toBe(1);
+      // A live edit lets the Sidebar take anything: asked again, it takes the Grid now.
+      const loose = structuredClone(p.state);
+      const def = loose.pages[p.owner.id].nodes[p.split];
+      if (def.kind === 'instance') delete loose.components[def.definitionId].slots!.sidebar.primitives;
+      await push(loose);
+      await fire('dragover', slotRow('sidebar'));
+      await expect.poll(treeDrop).toEqual({ owner: p.owner, parentId: p.split, slot: 'sidebar', before: null, skip: [p.grid] });
+      expect(await page.locator(slotRow('sidebar')).getAttribute('class')).not.toContain('drop-refused');
       await fire('dragleave', slotRow('sidebar'));
       await fire('dragover', slotRow('main'));
       expect(await treeDrop()).toEqual({ owner: p.owner, parentId: p.split, slot: 'main', before: null, skip: [p.grid] });

@@ -201,7 +201,14 @@ const GLYPH = {
 
 /** The layer being dragged (only nodes owned directly by a page or definition tree), with the layers selected
  *  together with it when it is one of them: they move as one, in their order. */
-let dragging: { owner: OwnerRef; nodeId: string; ids: string[]; refusals?: Map<string, string | null> } | null = null;
+let dragging: {
+  owner: OwnerRef;
+  nodeId: string;
+  ids: string[];
+  /** The engine's answers for the places passed over (see moveRefusal), and the project they were asked of. */
+  refusals?: Map<string, string | null>;
+  checked?: ProjectState;
+} | null = null;
 
 /**
  * Why the engine would refuse a move of the dragged layers (a slot already full, say), as it would on the drop: the
@@ -209,7 +216,12 @@ let dragging: { owner: OwnerRef; nodeId: string; ids: string[]; refusals?: Map<s
  */
 function moveRefusal(state: ProjectState, ops: EditOperation[]): string | null {
   if (!dragging) return null;
-  const refusals = (dragging.refusals ??= new Map());
+  // A live edit meanwhile (a slot's contract changed, say) asks again.
+  if (dragging.checked !== state) {
+    dragging.refusals = new Map();
+    dragging.checked = state;
+  }
+  const refusals = dragging.refusals!;
   const key = JSON.stringify(ops);
   if (!refusals.has(key)) {
     let refused: string | null = null;
@@ -3443,7 +3455,8 @@ function SlotRowBody({
   const finding = useContext(Finding);
   const rows = useContext(RowActions);
   // A drop aimed at the slot, refused (a tile from Insert the slot won't take, #4655) or not.
-  const [drop, setDrop] = useState<{ refused?: string } | null>(null);
+  // `end`: the page's end, after the section it is the last row of (see the layer row's insertAim).
+  const [drop, setDrop] = useState<{ refused?: string; end?: boolean } | null>(null);
   const empty = ids.length === 0;
   // The moves a drop here makes (the dragged layers, in their order, to the end of the slot); null when it takes none.
   const dropMove = (): EditOperation[] | null => {
@@ -3460,12 +3473,20 @@ function SlotRowBody({
     setDrop((d) => (d ? null : d));
     rows.mark(rowKey, null);
   };
-  const insertAim = (_y: number, _r: DOMRect, drag: TreeInsertDrag): TreeInsertAim | null => {
+  const insertAim = (y: number, r: DOMRect, drag: TreeInsertDrag, end: boolean): TreeInsertAim | null => {
     rows.dwell(null);
     if (finding) return (clearInsert(), null);
     const at: InsertAt = { owner, parentId: placementId, slot, index: ids.length };
     const check = drag.place(at);
-    setDrop((d) => (d && d.refused === (check.refused ?? undefined) ? d : check.refused ? { refused: check.refused } : {}));
+    if (end && (y - r.top) / r.height >= 0.5 && check.refused === SECTION_TOP) {
+      const last: InsertAt = { owner, parentId: null, index: tree.rootIds.length };
+      const lastCheck = drag.place(last);
+      const refused = lastCheck.refused ?? undefined;
+      setDrop((d) => (d?.end && d.refused === refused ? d : { end: true, ...(refused ? { refused } : {}) }));
+      rows.mark(rowKey, { owner, parentId: null, before: null, own: drag.own, ...(refused ? { refused: true } : {}) });
+      return aimOf(drag, last, lastCheck);
+    }
+    setDrop((d) => (d && !d.end && d.refused === (check.refused ?? undefined) ? d : check.refused ? { refused: check.refused } : {}));
     rows.mark(rowKey, {
       owner,
       parentId: placementId,
@@ -3491,7 +3512,8 @@ function SlotRowBody({
         selected && 'selected',
         empty && 'is-empty',
         (dimmed || outlet) && 'is-hidden',
-        drop && 'drop-inside',
+        drop && !drop.end && 'drop-inside',
+        drop?.end && 'drop-after',
         drop?.refused && 'drop-refused'
       ]
         .filter(Boolean)
@@ -3503,7 +3525,7 @@ function SlotRowBody({
       data-primary={selected || undefined}
       data-name={label}
       aria-label={`${label}, slot of ${placementName}, ${empty ? 'empty' : `${ids.length} ${ids.length === 1 ? 'layer' : 'layers'}`}${outlet ? `, hidden on ${size} by ${outlet.name}` : ''}`}
-      style={depthVar(depth)}
+      style={drop?.end ? ({ ...depthVar(depth), '--drop-depth': 0 } as React.CSSProperties) : depthVar(depth)}
       role="treeitem"
       aria-selected={selected}
       aria-level={depth + 1}
@@ -3542,7 +3564,7 @@ function SlotRowBody({
         e.dataTransfer.dropEffect = 'move';
         // A slot the move doesn't fit (full, or not taking that kind) is shown so before the drop (see moveRefusal).
         const refused = moveRefusal(state, ops) ?? undefined;
-        setDrop((d) => (d && d.refused === refused ? d : refused ? { refused } : {}));
+        setDrop((d) => (d && !d.end && d.refused === refused ? d : refused ? { refused } : {}));
         // The page shows where they land, at the slot's end (#4655).
         rows.mark(rowKey, {
           owner,
