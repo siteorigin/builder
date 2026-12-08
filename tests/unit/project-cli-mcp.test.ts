@@ -6,7 +6,18 @@
  */
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -440,6 +451,21 @@ describe('resources', () => {
     expect(JSON.stringify(s.answers)).not.toContain('sk-test-alias');
   });
 
+  it('are not served from under a folder that is a link, even one that stays in the project', async () => {
+    const dir = project();
+    mkdirSync(join(dir, 'server'));
+    renameSync(join(dir, 'siteorigin', 'pages'), join(dir, 'server', 'pages'));
+    symlinkSync(join('..', 'server', 'pages'), join(dir, 'siteorigin', 'pages'));
+    const s = await connected(dir);
+    const { resources } = (await s.request('resources/list')).result as { resources: { uri: string }[] };
+    expect(resources.some((r) => r.uri.includes('/siteorigin/pages/'))).toBe(false);
+    expect(resources.some((r) => r.uri.endsWith('/siteorigin/site.json'))).toBe(true);
+    const summary = (await s.request('resources/read', { uri: 'siteorigin://project/summary' })).result as { contents: { text: string }[] };
+    const { withheld, counts } = JSON.parse(summary.contents[0].text) as { withheld: string[]; counts: { pages: number } };
+    expect(withheld).toHaveLength(counts.pages);
+    expect(withheld.every((p) => p.startsWith('siteorigin/pages/'))).toBe(true);
+  });
+
   it('are never a path: nothing outside the listed documents is read, secrets and code included', async () => {
     const dir = project();
     writeFileSync(join(dir, '.env'), 'API_KEY=sk-test-secret\n');
@@ -537,7 +563,9 @@ describe('calls in turn, and the end', () => {
     const f = fake(async (name, args) => {
       ran.push(`${name}:start`);
       projects.push(args.project);
+      // Each yields, so two that ran at once would interleave.
       if (name === 'site.update') await gate.promise;
+      else await new Promise((r) => setTimeout(r, 5));
       ran.push(`${name}:end`);
       return okEnvelope(name, { name });
     });
@@ -601,9 +629,8 @@ describe('calls in turn, and the end', () => {
     await tick();
     let ended = false;
     const end = f.server.end('the client closed its input').then(() => (ended = true));
-    await tick();
-    await tick();
-    // Not before the write is done, however long the drain allows.
+    // Well past the drain's 50 ms: the drain only starts once the write is done.
+    await new Promise((r) => setTimeout(r, 150));
     expect(ended).toBe(false);
     gate.resolve();
     await end;
