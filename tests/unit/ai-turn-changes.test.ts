@@ -43,7 +43,7 @@ async function ok(p: Promise<{ ok: boolean; error?: { message: string } }>) {
 }
 
 const RUN = 'run_two';
-const FAQ = 'pg_faq';
+const FAQ = 'pg_faqpage';
 const pagePath = (id: string) => `siteorigin/pages/${id}.json`;
 const homeId = (s: ProjectSession) => s.state.site.homePageId;
 const aboutId = (s: ProjectSession) => s.state.site.pageOrder.find((id) => id !== homeId(s))!;
@@ -268,8 +268,8 @@ describe('what a turn’s rows are made of (#4549)', () => {
           after: { id: 'cmp_banner', name: 'Banner', owner: 'project', kind: 'code', sourcePath: code }
         },
         { path: code, before: null, after: '<p>Banner</p>\n' },
-        { path: 'siteorigin/sources/src_books/source.json', before: { name: 'Books' }, after: { name: 'Books', url: 'x' } },
-        { path: 'siteorigin/sources/src_books/converter.mjs', before: 'export default 1;\n', after: 'export default 2;\n' },
+        { path: 'siteorigin/sources/books/source.json', before: { name: 'Books' }, after: { name: 'Books', url: 'x' } },
+        { path: 'siteorigin/sources/books/converter.mjs', before: 'export default 1;\n', after: 'export default 2;\n' },
         { path: pagePath('pg_new'), before: null, after: page('New') },
         {
           path: 'siteorigin/site.json',
@@ -283,7 +283,7 @@ describe('what a turn’s rows are made of (#4549)', () => {
     );
     expect(rows.map((r) => [r.key, r.kind, r.name, r.change])).toEqual([
       [componentDocPath('cmp_banner'), 'code', 'Banner', 'added'],
-      ['siteorigin/sources/src_books/source.json', 'source', 'Books', 'changed'],
+      ['siteorigin/sources/books/source.json', 'source', 'Books', 'changed'],
       [pagePath('pg_new'), 'page', 'New', 'added'],
       ['file:src/routes/api/lead/+server.ts', 'endpoint', 'API endpoint /api/lead', 'added'],
       ['notes', 'notes', 'Pinned notes', 'changed']
@@ -291,7 +291,7 @@ describe('what a turn’s rows are made of (#4549)', () => {
     expect(rows[0].paths).toEqual([componentDocPath('cmp_banner'), code]);
     expect(rows[0].text).toEqual({ before: '', after: '<p>Banner</p>\n' });
     expect(rows[0].target).toEqual({ label: 'Banner', definitionId: 'cmp_banner', owner: { kind: 'component', id: 'cmp_banner' } });
-    expect(rows[1].paths).toEqual(['siteorigin/sources/src_books/source.json', 'siteorigin/sources/src_books/converter.mjs']);
+    expect(rows[1].paths).toEqual(['siteorigin/sources/books/source.json', 'siteorigin/sources/books/converter.mjs']);
     expect(rows[1].text).toEqual({ before: 'export default 1;\n', after: 'export default 2;\n' });
     expect(rows[3]).toMatchObject({
       files: ['src/routes/api/lead/+server.ts'],

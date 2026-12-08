@@ -1,0 +1,341 @@
+import { useEffect, useId, useReducer, useRef, useState } from 'react';
+import { Check, ChevronRight, RotateCcw, SquareArrowOutUpRight } from 'lucide-react';
+import type { AiTurnChanges, AiTurnRow, ApplyResult, ChatChange, ProjectSnapshot } from '@shared/api';
+import { itemsUndone } from '@shared/turns';
+import { api, getState, revertAiTurn, toast, useStore } from '../../store';
+import { appliedCount } from '../../lib/history-steps';
+import { FIX_LINES_SHOWN, fixLines } from '../../lib/conflict-versions';
+import { canOpen } from '../../lib/result';
+import { isRemoteShell } from '../../lib/remote-session';
+import {
+  STANDING_LABEL,
+  countsText,
+  rowChangeText,
+  rowCounts,
+  rowKindText,
+  rowStanding,
+  rowTarget,
+  turnCounts,
+  type LineCounts,
+  type RowStanding
+} from '../../lib/turn-changes';
+import { openChange } from './Locations';
+
+/**
+ * What each AI turn changed, as History's step holds it (#4549): read once per step, since what a step changed never
+ * changes while History holds it. Where each change stands now is History's to say, from the snapshot.
+ */
+const loaded = new Map<string, AiTurnChanges>();
+const loading = new Map<string, Promise<void>>();
+/** Steps remembered at most, the oldest let go first. */
+const KEPT_STEPS = 200;
+
+function useTurnChanges(entryId: string, workspaceKey: string): AiTurnChanges | null {
+  const key = `${workspaceKey}\n${entryId}`;
+  const [, loadedNow] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    if (loaded.has(key)) return;
+    let live = true;
+    let run = loading.get(key);
+    if (!run) {
+      run = api.project.aiTurnChanges(entryId, workspaceKey).then(
+        (r) => {
+          // Not open as asked is no answer about the step: asked again next time.
+          if (r.state !== 'unavailable') {
+            loaded.set(key, r);
+            for (const old of loaded.keys()) if (loaded.size > KEPT_STEPS) loaded.delete(old);
+          }
+          loading.delete(key);
+        },
+        () => void loading.delete(key)
+      );
+      loading.set(key, run);
+    }
+    void run.then(() => live && loadedNow());
+    return () => {
+      live = false;
+    };
+  }, [key, entryId, workspaceKey]);
+  return loaded.get(key) ?? null;
+}
+
+/** History as it stands in `snap`, the way a review or revert is checked against it. */
+const reviewedAt = (snap: ProjectSnapshot) => ({
+  revision: snap.revision,
+  history: `${appliedCount(snap.history.entries)}:${snap.history.entries.map((e) => e.id).join(',')}`
+});
+
+/**
+ * An AI turn's changes on its card (#4549): how many, and how many lines they added and took out; a row for each, which
+ * opens to show what changed in it and goes to it in the editor; and Undo for each, which takes it back and keeps the
+ * turn's others, beside Undo all. With Ask me to keep AI changes on, each change not reviewed yet offers Keep beside
+ * Undo, and Keep all beside Undo all. A change that can't be undone on its own (something has changed it since, or
+ * another change needs it) opens its review in History, which says why and what can be done instead.
+ */
+export function TurnChanges({
+  runId,
+  entryId,
+  workspaceKey,
+  changes,
+  conflicted,
+  latest,
+  onUndoTurn,
+  onReview
+}: {
+  runId: string;
+  /** The turn's History step. */
+  entryId: string;
+  workspaceKey: string;
+  /** What the turn said it changed: where each element it changed is, for opening a change at it. */
+  changes: readonly ChatChange[];
+  /** The turn ended in a conflict and kept its changes for the author to review. */
+  conflicted: boolean;
+  /** Undo all on a turn that is History's newest step: History's own Undo, which Redo puts back. */
+  latest: boolean;
+  onUndoTurn: () => void;
+  onReview: (entryId: string, items?: string[]) => void;
+}) {
+  const got = useTurnChanges(entryId, workspaceKey);
+  const history = useStore((s) => s.snapshot?.history);
+  const ask = useStore((s) => !!s.settings?.ai.askToKeepChanges);
+  // The host's alone: a guest's grant may not reach every change, and History is the host's.
+  const locked = useStore((s) => !s.snapshot || s.snapshot.aiBusy || !!s.snapshot.readOnly || isRemoteShell(s));
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState('');
+  const headId = useId();
+  const rows = got?.state === 'found' ? got.rows : null;
+  const undone = itemsUndone(runId, history);
+  const kept = history?.entries.find((e) => e.id === entryId)?.kept ?? [];
+  const standing = (row: AiTurnRow) => rowStanding(row.key, { undone, kept, ask });
+  const left = rows?.filter((r) => standing(r) !== 'undone') ?? [];
+  const pending = left.filter((r) => standing(r) === 'pending');
+  const wholeOnly = got?.state === 'found' ? got.wholeOnly : undefined;
+  const counts = rows ? turnCounts(rows) : null;
+  // Each row's toggle, which keeps focus once the row's own buttons go.
+  const toggles = useRef(new Map<string, HTMLButtonElement>());
+  const head = useRef<HTMLElement>(null);
+
+  /** What went wrong, said; a change that can't go back on its own opens its review, which says why. */
+  const refused = (r: ApplyResult, items?: string[]) => {
+    const code = r.error?.code;
+    if (code === 'CONFLICT' && !r.error?.recoverable) return onReview(entryId, items);
+    if (code === 'STALE_REVISION') return toast('The project changed just then. Try again.', 'info');
+    toast(r.error?.message ?? 'That change could not be undone.', 'error');
+  };
+
+  const undo = async (items: AiTurnRow[] | null) => {
+    const snap = getState().snapshot;
+    if (!snap || busy) return;
+    const keys = items?.map((r) => r.key);
+    // A new step would leave the changes History can redo no longer redoable: History's review says so first.
+    if (snap.history.canRedo || (!items && wholeOnly)) return onReview(entryId, keys);
+    setBusy(true);
+    try {
+      const r = await revertAiTurn(entryId, reviewedAt(snap), snap, keys);
+      if (!r.ok) return refused(r, keys);
+      setSaid(items?.length === 1 ? `Undone: ${items[0].name}. The turn’s other changes stay.` : 'The turn’s changes were undone.');
+      // Its buttons have gone: focus stays on the row, or the list.
+      if (items?.length === 1) toggles.current.get(items[0].key)?.focus();
+      else head.current?.focus();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const undoAll = () => {
+    // The newest step whole, as Undo takes it: Redo puts it back. Otherwise what is left of it, on its own.
+    if (latest && !undone.size) return onUndoTurn();
+    void undo(null);
+  };
+
+  const keep = async (items: AiTurnRow[]) => {
+    if (busy || !items.length) return;
+    setBusy(true);
+    try {
+      const r = await api.project.keepAiTurnChanges(
+        entryId,
+        items.map((i) => i.key),
+        workspaceKey
+      );
+      if (!r.ok) return toast(r.message ?? 'Those changes could not be kept.', 'error');
+      setSaid(items.length === 1 ? `Kept: ${items[0].name}.` : 'The turn’s changes were kept.');
+      if (items.length === 1) toggles.current.get(items[0].key)?.focus();
+      else head.current?.focus();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const off = locked || busy;
+  const label = conflicted ? 'Changes kept' : 'Changes';
+  return (
+    <section className="turn-changes" aria-labelledby={headId}>
+      <div className="turn-changes-head">
+        <h4 id={headId} ref={head} tabIndex={-1} className="result-label">
+          {rows ? `${rows.length} ${rows.length === 1 ? 'change' : 'changes'}${conflicted ? ' kept' : ''}` : label}
+        </h4>
+        {counts && <Counts counts={counts} />}
+        {left.length > 0 && (
+          <span className="turn-changes-actions">
+            {ask && pending.length > 0 && (
+              <button className="btn btn-sm" disabled={off} onClick={() => void keep(pending)}>
+                <Check aria-hidden="true" /> Keep all
+              </button>
+            )}
+            <button className="btn btn-sm" disabled={off} onClick={undoAll}>
+              <RotateCcw aria-hidden="true" /> Undo all
+            </button>
+          </span>
+        )}
+      </div>
+      {got?.state === 'gone' && <p className="result-hint">History no longer holds what this turn changed, so its changes can’t be shown here.</p>}
+      {rows && rows.length > 0 && (
+        <ul className="turn-rows" aria-label={label}>
+          {rows.map((row) => (
+            <TurnRow
+              key={row.key}
+              row={row}
+              standing={standing(row)}
+              target={rowTarget(row, changes)}
+              whole={!!wholeOnly}
+              off={off}
+              toggleRef={(el) => (el ? toggles.current.set(row.key, el) : toggles.current.delete(row.key))}
+              onUndo={() => (wholeOnly ? onReview(entryId) : void undo([row]))}
+              onKeep={() => void keep([row])}
+            />
+          ))}
+        </ul>
+      )}
+      <span className="sr-only" role="status">
+        {said}
+      </span>
+    </section>
+  );
+}
+
+/** "+3 −1", read out in words. Nothing when no lines were counted. */
+function Counts({ counts }: { counts: LineCounts }) {
+  if (!counts.added && !counts.removed) return null;
+  return (
+    <span className="turn-counts">
+      <span className="sr-only">{countsText(counts)}</span>
+      <span aria-hidden="true">
+        {counts.added > 0 && <span className="turn-added">+{counts.added}</span>}
+        {counts.removed > 0 && <span className="turn-removed">−{counts.removed}</span>}
+      </span>
+    </span>
+  );
+}
+
+function TurnRow({
+  row,
+  standing,
+  target,
+  whole,
+  off,
+  toggleRef,
+  onUndo,
+  onKeep
+}: {
+  row: AiTurnRow;
+  standing: RowStanding;
+  target: ChatChange | undefined;
+  /** None of the turn's changes can be undone on its own. */
+  whole: boolean;
+  off: boolean;
+  toggleRef: (el: HTMLButtonElement | null) => void;
+  onUndo: () => void;
+  onKeep: () => void;
+}) {
+  const [opened, setOpened] = useState(false);
+  const diffId = useId();
+  const gone = standing === 'undone';
+  return (
+    <li className={`turn-row ${standing}`}>
+      <div className="turn-row-head">
+        <button ref={toggleRef} className="turn-row-toggle" aria-expanded={opened} aria-controls={diffId} onClick={() => setOpened(!opened)}>
+          <ChevronRight className="caret" aria-hidden="true" />
+          <span className="turn-row-name">{row.name}</span>
+          <span className="turn-row-kind">{rowKindText(row)}</span>
+          <Counts counts={rowCounts(row)} />
+        </button>
+        <span className="turn-row-actions">
+          {standing !== 'pending' ? (
+            <span className={`turn-row-state ${standing}`}>{STANDING_LABEL[standing]}</span>
+          ) : (
+            <span className="sr-only">{STANDING_LABEL[standing]}</span>
+          )}
+          {!gone && target && canOpen(target) && (
+            <button className="btn btn-sm btn-ghost" aria-label={`Open ${row.name}`} title="Open" onClick={() => openChange(target)}>
+              <SquareArrowOutUpRight aria-hidden="true" />
+            </button>
+          )}
+          {standing === 'pending' && (
+            <button className="btn btn-sm" disabled={off} aria-label={`Keep ${row.name}`} onClick={onKeep}>
+              Keep
+            </button>
+          )}
+          {!gone && (
+            <button
+              className="btn btn-sm"
+              disabled={off}
+              aria-label={`Undo ${row.name}`}
+              title={whole ? 'This turn can only be undone whole: review it in History.' : undefined}
+              onClick={onUndo}
+            >
+              Undo
+            </button>
+          )}
+        </span>
+      </div>
+      {opened && (
+        <div id={diffId} className="turn-row-diff">
+          {row.text && <CodeDiff text={row.text} name={row.name} />}
+          {(!row.text || row.kind === 'endpoint' || row.changes.length > 1) && (
+            <ul className="turn-row-changes" aria-label={`What changed in ${row.name}`}>
+              {row.changes.map((c, i) => (
+                <li key={i}>{rowChangeText(c, row.name)}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** Lines shown at first and added by each Show more. */
+const MORE_LINES = FIX_LINES_SHOWN;
+
+/** A change's code, line by line: each run of lines taken out, then what was put in, with the unchanged lines folded. */
+function CodeDiff({ text, name }: { text: { before: string; after: string }; name: string }) {
+  const [shown, setShown] = useState(FIX_LINES_SHOWN);
+  const { lines, more, approximate } = fixLines(text.before, text.after, shown);
+  if (!lines.length) return <p className="result-hint">The code reads the same.</p>;
+  return (
+    <>
+      {approximate && <p className="result-hint">Too long to compare line by line: every line from its first change to its last is listed.</p>}
+      <ol className="turn-diff" aria-label={`Code changes in ${name}`}>
+        {lines.map((l, k) => (
+          <li key={k} className={`${l.kind}${l.gap && k > 0 ? ' gap' : ''}`}>
+            <span className="turn-diff-mark" aria-hidden="true">
+              {l.kind === 'removed' ? '−' : '+'}
+            </span>
+            <span className="sr-only">{l.kind === 'removed' ? `Taken out, line ${l.line}: ` : `Added, line ${l.line}: `}</span>
+            <span className="turn-diff-line" aria-hidden="true">
+              {l.line}
+            </span>
+            <code>{l.text || ' '}</code>
+          </li>
+        ))}
+        {more > 0 && (
+          <li className="more">
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setShown((n) => n + MORE_LINES)}>
+              {`Show ${Math.min(more, MORE_LINES)} more of ${more} ${approximate ? '' : 'changed '}line${more === 1 ? '' : 's'}`}
+            </button>
+          </li>
+        )}
+      </ol>
+    </>
+  );
+}

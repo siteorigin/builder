@@ -365,7 +365,11 @@ export const FIX_LINES_SHOWN = 80;
  * puts in. One alignment of the two versions (their shared start and end, the rest by longest common subsequence)
  * places both sides, so a line moved within the code shows as taken out and put back, never skipped.
  */
-export function fixLines(from: string, to: string, shown = FIX_LINES_SHOWN): { lines: FixLine[]; more: number; approximate: boolean } {
+export function fixLines(
+  from: string,
+  to: string,
+  shown = FIX_LINES_SHOWN
+): { lines: FixLine[]; more: number; approximate: boolean; added: number; removed: number } {
   const a = from.replace(/\r\n?/g, '\n').split('\n');
   const b = to.replace(/\r\n?/g, '\n').split('\n');
   let start = 0;
@@ -380,9 +384,12 @@ export function fixLines(from: string, to: string, shown = FIX_LINES_SHOWN): { l
   const m = endB - start;
   const lines: FixLine[] = [];
   let total = 0;
+  // Every line each way, however many are shown (#4549).
+  const count = { added: 0, removed: 0 };
   let gap = start > 0;
   const push = (kind: FixLine['kind'], index: number, text: string) => {
     if (total++ < shown) lines.push({ kind, line: index + 1, text, gap });
+    count[kind]++;
     gap = false;
   };
   const approximate = n * m > DIFF_LIMIT;
@@ -412,7 +419,7 @@ export function fixLines(from: string, to: string, shown = FIX_LINES_SHOWN): { l
       }
     }
   }
-  return { lines, more: Math.max(0, total - shown), approximate };
+  return { lines, more: Math.max(0, total - shown), approximate, ...count };
 }
 
 /** Which lines of `text` (by index) are not in `against`. */
