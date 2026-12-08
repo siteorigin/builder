@@ -1363,8 +1363,9 @@ export function CommandMenu() {
         },
         (e: unknown) => {
           if (asking.signal.aborted) return;
-          // The themes changed as it was asked (a change to the project asks again by itself): asked once more.
-          if (e instanceof ProjectQueryError && e.reason === 'stale' && again) {
+          // The themes changed as it was asked (a change to the project asks again by itself), or the worker was closed
+          // under it by another project taking its place: asked once more, of the worker that is there now.
+          if (e instanceof ProjectQueryError && (e.reason === 'stale' || e.reason === 'closed') && again) {
             again = false;
             void ask();
             return;
