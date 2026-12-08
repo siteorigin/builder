@@ -265,6 +265,7 @@ const SITE_WIDE = new Set<EditOperation['type']>([
   'token.set',
   'token.setColorScheme',
   'token.setMotion',
+  'token.setFontDisplay',
   'token.resetAll',
   'token.create',
   'token.rename',

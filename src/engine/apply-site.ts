@@ -8,6 +8,7 @@ import {
   MOTION_SPEEDS,
   PAGE_TRANSITIONS,
   type SiteMotion,
+  type FontDisplay,
   type TokenValue,
   SCHEMA_VERSION,
   type ProjectTask,
@@ -51,7 +52,8 @@ import { isIntegrationId, integration, integrationFieldProblem } from '@shared/i
 import { VERIFICATION_SERVICES, readVerification, verificationService } from '@shared/site-verification';
 import { collectionIndexRoutes } from '@shared/archives';
 import { getTheme } from '@catalogue/index';
-import { resolveFontStack } from '@catalogue/fonts';
+import { installedFonts, resolveFontStack } from '@catalogue/fonts';
+import { DEFAULT_FONT_DISPLAY, FONT_DISPLAYS, fontDisplayKey, isFontDisplay, projectFontFamilies } from '@shared/fonts';
 import { isDraftPage } from './published-state';
 import { effectiveTokens } from './effective-tokens';
 import { fail, EngineError } from './tree';
@@ -200,6 +202,7 @@ function madeDarkPalette(state: ProjectState) {
 export function tokenResetAll(state: ProjectState): OpResult {
   for (const t of getTheme(state.site.themeId).tokens) delete state.tokens.overrides[t.id];
   delete state.tokens.motion;
+  delete state.tokens.fontDisplay;
   // The theme's own values are the look now, not a variation's.
   delete state.tokens.variation;
   if (state.tokens.darkOverrides && !state.tokens.darkPending) state.tokens.darkOverrides = madeDarkPalette(state);
@@ -226,6 +229,34 @@ export function tokenSetColorScheme(state: ProjectState, op: Op<'token.setColorS
   }
   delete t.darkPending;
   assertNoTokenCycles(state);
+  return {};
+}
+
+/**
+ * How one of the site's web font families loads for visitors (CSS font-display, #4528): its theme's fonts and the
+ * project's own, by the family's CSS name or, for a theme font, the name a person knows it by. `swap` is what a
+ * family without a choice gets, so choosing it, or null, removes the choice.
+ */
+export function tokenSetFontDisplay(state: ProjectState, op: Op<'token.setFontDisplay'>): OpResult {
+  const display: unknown = op.display;
+  if (display !== null && !isFontDisplay(display)) fail(`A font loads as ${FONT_DISPLAYS.join(', ')}.`);
+  const key = fontDisplayKey(String(op.family ?? ''));
+  const own = projectFontFamilies(state).find((f) => fontDisplayKey(f.family) === key)?.family;
+  const theme = installedFonts(state).find((f) => fontDisplayKey(f.family) === key || fontDisplayKey(f.name) === key)?.family;
+  const family = own ?? theme;
+  if (!family)
+    fail(
+      `"${String(op.family).slice(0, 80)}" is not one of this site's web fonts. Choose how a font imported into the project, or one of its theme's fonts, loads.`
+    );
+  const at = fontDisplayKey(family);
+  const was = state.tokens.fontDisplay;
+  const map: Record<string, FontDisplay> = was && typeof was === 'object' && !Array.isArray(was) ? { ...was } : {};
+  if (display === null || display === DEFAULT_FONT_DISPLAY) delete map[at];
+  else map[at] = display;
+  // Only the ways a font can load are kept: a value a hand edit left is dropped with this edit.
+  for (const [k, v] of Object.entries(map)) if (!isFontDisplay(v)) delete map[k];
+  if (Object.keys(map).length) state.tokens.fontDisplay = map;
+  else delete state.tokens.fontDisplay;
   return {};
 }
 

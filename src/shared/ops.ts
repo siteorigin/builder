@@ -1,6 +1,6 @@
 import { ARCHIVE_IMAGE_SHAPES, ARCHIVE_LAYOUTS, ARCHIVE_SHOWN, type ArchiveShown } from './archive-presets';
 import { z } from 'zod';
-import { FONT_FAMILY_RE, FONT_WEIGHT_RE, isUnicodeRange } from './fonts';
+import { FONT_DISPLAYS, FONT_FAMILY_RE, FONT_WEIGHT_RE, isUnicodeRange } from './fonts';
 import { DOCUMENT_EXTENSIONS, DOCUMENT_FORMATS } from './document-files';
 import { VIDEO_EXTENSIONS, VIDEO_FORMATS } from './video-files';
 import { AUDIO_EXTENSIONS, AUDIO_FORMATS } from './audio-files';
@@ -18,6 +18,7 @@ import {
   STYLE_STATES,
   isImportedFile,
   type AppearPreset,
+  type FontDisplay,
   type MotionSpeed,
   type PageTransition
 } from './types';
@@ -1828,6 +1829,24 @@ export const OPERATION_SCHEMAS = {
     })
     .describe(
       'Set or remove the site\'s motion style: one entrance for the top-level sections of its pages and collection layouts, and one speed for every entrance. A section\'s own entrance (node.setContent field "appear", "none" included) and its design\'s come first.'
+    ),
+  'token.setFontDisplay': z
+    .object({
+      type: z.literal('token.setFontDisplay'),
+      family: z
+        .string()
+        .min(1)
+        .max(80)
+        .describe("A web font family the site has: one of its theme's fonts or a font imported into the project, by its CSS family name."),
+      display: z
+        .enum(FONT_DISPLAYS as [FontDisplay, ...FontDisplay[]])
+        .nullable()
+        .describe(
+          'How its text shows while its file loads (CSS font-display): "swap" (the default; fallback text at once, then the font), "optional" (the font only if it is ready almost at once), "fallback" (a brief wait, then the fallback unless the font comes soon), "block" (hidden for up to about three seconds) or "auto" (the browser decides). null: back to swap.'
+        )
+    })
+    .describe(
+      "Choose how one of the site's web font families loads for visitors: the CSS font-display of every @font-face rule of that family."
     ),
   'token.resetAll': z
     .object({ type: z.literal('token.resetAll') })

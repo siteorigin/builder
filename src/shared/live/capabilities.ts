@@ -78,6 +78,7 @@ export const COLLABORATOR_OPERATIONS = [
   'token.set',
   'token.setColorScheme',
   'token.setMotion',
+  'token.setFontDisplay',
   'token.resetAll',
   'token.create',
   'token.rename',

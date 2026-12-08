@@ -143,7 +143,7 @@ import {
 import { type CheckParts } from '@engine/validation-cache';
 import { collectionIndexRoutes, archivePages } from '@shared/archives';
 import { choosesFontAtRunTime, declaresFonts, fontFamilies, installedFonts, siteHasFamily, usedPackFonts } from '@catalogue/fonts';
-import { fontStacksIn, projectFontFamilies } from '@shared/fonts';
+import { FONT_DISPLAYS, fontStacksIn, isFontDisplay, projectFontFamilies } from '@shared/fonts';
 import { codeNeeds } from '@engine/definitions';
 import { contentFieldHolding, type ContentField } from '@engine/content-field';
 import { collectionSourceProblems, loopMembers } from '@engine/collection-sources';
@@ -3499,6 +3499,20 @@ function tokenDiagnostics(state: ProjectState, { tokenIds, groupOf }: StyleConte
       code: 'TOKEN_MISSING',
       message: "The style variation recorded in tokens.json is not one, so Site styles counts the site's changes from its theme."
     });
+  // How each web font loads (#4528): the stylesheet takes swap for anything else, so a hand edit is said here.
+  const display: unknown = state.tokens.fontDisplay;
+  if (display !== undefined) {
+    const map = display && typeof display === 'object' && !Array.isArray(display) ? (display as Record<string, unknown>) : null;
+    const bad = map ? Object.keys(map).filter((k) => !isFontDisplay(map[k])) : [];
+    if (!map || bad.length)
+      out.push({
+        severity: 'warning',
+        code: 'TOKEN_MISSING',
+        message: map
+          ? `How ${bad.map((k) => `"${k.slice(0, 60)}"`).join(', ')} loads in tokens.json is not ${FONT_DISPLAYS.join(', ')}, so ${bad.length === 1 ? 'it loads' : 'they load'} as swap.`
+          : 'How fonts load in tokens.json is not a list of font families, so every font loads as swap.'
+      });
+  }
   // The dark palette's colours: the generated stylesheet leaves out one it cannot use, so each is said here.
   const dark = state.tokens.darkOverrides;
   if (dark !== undefined && (!dark || typeof dark !== 'object' || Array.isArray(dark)))

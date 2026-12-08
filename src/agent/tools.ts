@@ -1142,6 +1142,8 @@ const NEVER_OFFERED = new Set<OperationType>([
   'node.setLocked',
   // The site's motion style is set with the rest of the site's styles, through update_site_brand (#3499).
   'token.setMotion',
+  // How a font loads for visitors is the author's to choose in Site styles (#4528).
+  'token.setFontDisplay',
   'collection.create',
   'collection.update',
   'collection.remove',
