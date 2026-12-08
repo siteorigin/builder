@@ -62,6 +62,8 @@ describe('opening a project (#959)', () => {
     const dir = await project('fatal');
     const sitePath = join(dir, 'siteorigin', 'site.json');
     const site = JSON.parse(readFileSync(sitePath, 'utf8'));
+    // Problems of two kinds, the Home page's first though its message sorts last.
+    site.homePageId = 'pg_nohome';
     site.pageOrder = [...site.pageOrder, 'pg_gone1', 'pg_gone2', 'pg_gone3', 'pg_gone4', 'pg_gone5'];
     writeFileSync(sitePath, JSON.stringify(site, null, 2));
     checked.length = 0;
@@ -72,8 +74,8 @@ describe('opening a project (#959)', () => {
     expect(refused).toBeInstanceOf(ProjectFormatError);
     expect((refused as Error).message).toBe(
       "This project's documents are inconsistent, so it was not opened to protect your site: " +
-        'Page order references missing page pg_gone1. Page order references missing page pg_gone2. ' +
-        'Page order references missing page pg_gone3. Page order references missing page pg_gone4.'
+        'The site has no Home page. Page order references missing page pg_gone1. ' +
+        'Page order references missing page pg_gone2. Page order references missing page pg_gone3.'
     );
     expect(checked).toHaveLength(1);
     expect(advised).toHaveLength(0);

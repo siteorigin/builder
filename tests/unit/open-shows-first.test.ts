@@ -196,13 +196,13 @@ describe('a project opened from Welcome (#959)', () => {
     rmSync(join(dir, route));
     const events: string[] = [];
     const release = holdOpeningPublication(events);
+    advice.heard = () => events.push('advice');
     const { c, snapshots } = controller(events);
     const opened = c.trustAndOpen(dir);
     await until(() => events.includes('publish'), 'the publication to start');
-    // The editor had the documents before the publication began (and, once the preview was forked, Project health's
-    // advice of them, #4397).
-    expect(events[0]).toBe('snapshot');
-    expect(events.filter((e) => e === 'publish')).toHaveLength(1);
+    // The editor had the documents before the publication began: nothing else was sent first but, once the preview was
+    // forked, Project health's advice of them (#4397).
+    expect([['snapshot'], ['snapshot', 'advice', 'snapshot']]).toContainEqual(events.slice(0, events.indexOf('publish')));
     const first = snapshots().find((s) => s.dir === dir)!;
     expect(Object.keys(first.state.pages).length).toBeGreaterThan(0);
     expect(existsSync(join(dir, route))).toBe(false);
@@ -238,7 +238,9 @@ describe('a project opened from Welcome (#959)', () => {
     advice.heard = () => events.push(`advice, ${workers.filter((w) => w.cwd === dir).length} forked`);
     const { c } = controller(events);
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
-    await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
+    // Read without asking for the whole project, which would work the advice out itself.
+    const lifecycle = partOf<{ runtimeStatus(): { state: string } }>(c, 'lifecycle');
+    await until(() => lifecycle.runtimeStatus().state === 'ready', 'the preview');
     // The editor had the documents first, and the publication began with the server forked.
     expect(events.indexOf('snapshot')).toBeGreaterThanOrEqual(0);
     expect(events.indexOf('snapshot')).toBeLessThan(events.indexOf('publish, 1 forked'));
@@ -247,7 +249,7 @@ describe('a project opened from Welcome (#959)', () => {
     const advised = events.findIndex((e) => e.startsWith('advice'));
     expect(events[advised]).toBe('advice, 1 forked');
     expect(events.indexOf('snapshot')).toBeLessThan(advised);
-    expect(events.lastIndexOf('snapshot')).toBeGreaterThan(advised);
+    expect(events[advised + 1]).toBe('snapshot');
     const mine = workers.filter((w) => w.cwd === dir);
     expect(mine).toHaveLength(1);
     expect(mine[0].exited).toBe(false);

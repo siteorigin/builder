@@ -103,17 +103,26 @@ async function openProject(opts: { forkFirst?: boolean } = {}) {
     });
   };
   if (opts.forkFirst) lifecycle.previewForked(session);
+  // Before the opening's hold on its advice begins.
+  const attachedAt = Date.now();
   await lifecycle.attachShown(session, {}, null);
   await c.startingVersion;
-  return { c, session, editor, lifecycle, fork: () => lifecycle.previewForked(session) };
+  return { c, session, editor, lifecycle, attachedAt, fork: () => lifecycle.previewForked(session) };
 }
 
 const addPage = (): EditOperation =>
   ({ type: 'page.create', pageId: 'pg_added', title: 'Added', route: '/added/', draft: false }) as unknown as EditOperation;
 
+const hasAdvice = (editor: { sent: Sent[] }, session: InstanceType<typeof ProjectSession>) =>
+  editor.sent.some((s) => s.state === session.state && s.advised > 0);
 /** Until the editor's copy has the open state's advice, waited for without asking for the whole project (which works it out). */
 const adviceSent = (editor: { sent: Sent[] }, session: InstanceType<typeof ProjectSession>) =>
-  vi.waitFor(() => expect(editor.sent.some((s) => s.state === session.state && s.advised > 0)).toBe(true), { timeout: 10_000 });
+  vi.waitFor(() => expect(hasAdvice(editor, session)).toBe(true), { timeout: 10_000 });
+/** The editor's copy has the open state's advice within a few turns: long before the hold's time limit could have let it go. */
+async function adviceSentSoon(editor: { sent: Sent[] }, session: InstanceType<typeof ProjectSession>) {
+  await turns(10);
+  expect(hasAdvice(editor, session)).toBe(true);
+}
 
 describe('an opening’s Project health advice (#4397)', { timeout: 60_000 }, () => {
   it('sends the first snapshot with the save gate’s checks, then the advice once the preview is forked', async () => {
@@ -123,6 +132,8 @@ describe('an opening’s Project health advice (#4397)', { timeout: 60_000 }, ()
     // Sent at once, its save gate's checks worked out once and its advice not at all, however many turns pass.
     expect(editor.sent[0].advised).toBe(0);
     expect(cored.filter((st) => st === opened)).toHaveLength(1);
+    // What it shows meanwhile is everything but the advice: the save gate's checks and the editor's own findings.
+    expect(editor.sent[0].snapshot!.diagnostics).toEqual(session.diagnosticsWith([[], []]));
     await turns();
     expect(advised).toHaveLength(0);
     expect(editor.sent.every((s) => s.advised === 0)).toBe(true);
@@ -131,7 +142,7 @@ describe('an opening’s Project health advice (#4397)', { timeout: 60_000 }, ()
     // Forked: the advice is worked out on a later turn, once, and sent.
     fork();
     expect(advised).toHaveLength(0);
-    await adviceSent(editor, session);
+    await adviceSentSoon(editor, session);
     expect(advised.filter((st) => st === opened)).toHaveLength(1);
     // Settled, the editor holds exactly what Project health and the AI read (ProjectSession.diagnostics).
     expect(editor.reader.snapshot!.diagnostics).toEqual(session.diagnostics());
@@ -152,7 +163,7 @@ describe('an opening’s Project health advice (#4397)', { timeout: 60_000 }, ()
     expect(editor.reader.snapshot!.state.pages.pg_added).toBeDefined();
     expect(advised).toHaveLength(0);
     fork();
-    await adviceSent(editor, session);
+    await adviceSentSoon(editor, session);
     expect(advised.filter((st) => st === opened)).toHaveLength(0);
     expect(advised.filter((st) => st === edited)).toHaveLength(1);
     expect(editor.reader.snapshot!.diagnostics).toEqual(session.diagnostics());
@@ -183,18 +194,18 @@ describe('an opening’s Project health advice (#4397)', { timeout: 60_000 }, ()
 
   it('works the advice out at once for an opening whose preview was forked before it was attached', async () => {
     const { session, editor } = await openProject({ forkFirst: true });
-    await adviceSent(editor, session);
+    await adviceSentSoon(editor, session);
     expect(advised.filter((st) => st === session.state)).toHaveLength(1);
     expect(editor.reader.snapshot!.diagnostics).toEqual(session.diagnostics());
   });
 
   it('works the advice out after a while for a preview that is never forked', async () => {
-    const { session, editor } = await openProject();
-    const started = Date.now();
+    const { session, editor, attachedAt } = await openProject();
     await turns();
     expect(advised).toHaveLength(0);
     await adviceSent(editor, session);
-    expect(Date.now() - started).toBeGreaterThanOrEqual(OPENING_ADVICE_HOLD_MS - 100);
+    // Not before the hold's time limit (timers may fire a millisecond early).
+    expect(Date.now() - attachedAt).toBeGreaterThanOrEqual(OPENING_ADVICE_HOLD_MS - 5);
     expect(editor.reader.snapshot!.diagnostics).toEqual(session.diagnostics());
   });
 });
