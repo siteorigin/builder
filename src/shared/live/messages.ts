@@ -324,6 +324,7 @@ const rpcResponse = <E extends z.ZodRawShape, N extends typeof method | typeof l
  * collaborator's own AI request as it runs) go only to the one guest they are about, never to everyone (shared/live/ai.ts).
  * `notes:changed` says the project's pinned notes changed (#770), to everyone. `history:undone` tells one guest the host
  * undid a History step of theirs (#2192), and `history:state` what that guest's own Undo and Redo would take now (#4648).
+ * `lock:changed` tells one collaborator its claim on the element it selected changed (#4647, element-locks.ts).
  */
 export const LIVE_EVENTS = [
   'project:changed',
@@ -332,10 +333,11 @@ export const LIVE_EVENTS = [
   'ai:turn',
   'notes:changed',
   'history:undone',
-  'history:state'
+  'history:state',
+  'lock:changed'
 ] as const;
 /** The events the host sends one guest alone: a frame of one with no guest named is never sent, nor passed on. */
-export const PRIVATE_LIVE_EVENTS: readonly LiveEvent[] = ['ai:access', 'ai:turn', 'history:undone', 'history:state'];
+export const PRIVATE_LIVE_EVENTS: readonly LiveEvent[] = ['ai:access', 'ai:turn', 'history:undone', 'history:state', 'lock:changed'];
 export type LiveEvent = (typeof LIVE_EVENTS)[number];
 
 /** The longest step name a `history:undone` event carries. */

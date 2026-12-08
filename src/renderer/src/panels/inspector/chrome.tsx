@@ -9,7 +9,8 @@ import {
   SquareDashed,
   Lock,
   LockOpen,
-  CircleAlert
+  CircleAlert,
+  UserPen
 } from 'lucide-react';
 import type { ProjectState, InstanceNode, GraphNode, ElementRef, PropSchema } from '@shared/types';
 import { followNote, TAGLINE_PROP } from '@shared/site-name';
@@ -24,6 +25,8 @@ import { Section as PanelSection } from '../../components/ui';
 import { contentMode } from '../../lib/content-mode';
 import { isHeadingLevel } from '../../lib/component-contract';
 import { announce } from './reveal';
+import { holderName, type LockHolder } from '@shared/live/element-locks';
+import { takeOverElement } from '../../lib/element-lock';
 
 /**
  * The Inspector's sections that change only the site's design (its styles, a design's choices, columns, a page's
@@ -158,6 +161,30 @@ export function LockNotice({ state, selection, lock }: { state: ProjectState; se
             <LockOpen aria-hidden="true" /> {lock.own ? 'Unlock' : `Unlock “${name}”`}
           </button>
         )}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Someone else in the live session is editing what is selected (#4647): it shows as it stands, read-only, under who is
+ * editing it and the way to take it over from them.
+ */
+export function EditLockNotice({ holder }: { holder: LockHolder }) {
+  const name = holderName(holder);
+  return (
+    <div className="scope-note info blocked-note insp-lock insp-edit-lock" role="status">
+      <UserPen aria-hidden="true" />
+      <span>
+        {name} is editing this, so it can’t be changed here for now.{' '}
+        <button
+          type="button"
+          className="btn btn-sm insp-inline-btn"
+          aria-label={`Take over editing from ${name}`}
+          onClick={() => void takeOverElement()}
+        >
+          Take over
+        </button>
       </span>
     </div>
   );

@@ -66,6 +66,7 @@ import { isAskAiKey } from './lib/ask-ai-key';
 import { canvasCommandKey } from '@shared/shortcuts';
 import { followLive, syncPresence } from './lib/live-host';
 import { followRemote, showsRemotePreview, syncRemotePresence } from './lib/remote-session';
+import { syncElementLock } from './lib/element-lock';
 import { RemoteViewer } from './RemoteViewer';
 import { aiFeaturesOn } from './lib/ai-features';
 import { followNotes } from './lib/notes-feed';
@@ -413,6 +414,8 @@ export function App() {
       // Another computer's live session this app is a guest in, and where it is for the others (#766).
       ...followRemote(),
       syncRemotePresence(),
+      // What this editor selected, as its claim on editing it in either kind of session (#4647).
+      ...syncElementLock(),
       // The shown project's pinned notes (#770).
       followNotes(),
       // The editor's steps in the app's trace (lib/trace.ts).

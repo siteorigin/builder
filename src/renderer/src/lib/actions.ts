@@ -428,17 +428,24 @@ export function detachable(st: ProjectState, ref: ElementRef | null): ElementRef
   return def?.kind === 'managed' && def.tree ? ref : null;
 }
 
-/** Replace a component placed on a page with the elements it renders, one change, and select what replaced it. */
+/**
+ * Replace a component placed on a page with the elements it renders, one change, and select what replaced it: unless
+ * the author has picked something else while it was saved (a live session's round trip can take a while, #4647).
+ */
 export async function detachPlacement(ref: ElementRef | null = getState().selection) {
-  const st = getState().snapshot?.state;
+  const snap = getState().snapshot;
+  const st = snap?.state;
   const t = st ? detachable(st, ref) : null;
-  if (!t || !st) return;
+  if (!t || !st || !snap) return;
   const label = refLabel(st, t);
-  const r = await commitOps([{ type: 'component.detachInstance', owner: t.owner, nodeId: t.nodeId }], editLabel(st, 'Detach', t));
+  const watch = followChange(snap.workspaceKey);
+  const r = await commitOps([{ type: 'component.detachInstance', owner: t.owner, nodeId: t.nodeId }], editLabel(st, 'Detach', t)).finally(
+    watch.stop
+  );
   // A reply that arrives after its project closed has nothing left here to select or announce.
   if (!r?.ok || getState().snapshot?.workspaceKey !== r.workspaceKey) return;
   const id = r.results?.[0]?.nodeId as string | undefined;
-  if (id) setState({ selection: { owner: t.owner, instancePath: [], nodeId: id }, layerSet: null });
+  if (id && watch.still()) setState({ selection: { owner: t.owner, instancePath: [], nodeId: id }, layerSet: null });
   toast(`Detached ${label}. Its elements are now part of this page.`, 'info', undoAction(r));
 }
 
@@ -1197,6 +1204,8 @@ export async function insertPattern(packId: string, patternId: string, label: st
   const pattern = pack?.patterns?.find((p) => p.id === patternId);
   if (!pack || !pattern) return;
   const from = getState();
+  // What the author picks while it is saved stays picked (a live session's round trip can take a while, #4647).
+  const watch = followChange(snap.workspaceKey);
   const op: EditOperation = {
     type: 'pattern.insert',
     owner: at.owner,
@@ -1206,10 +1215,10 @@ export async function insertPattern(packId: string, patternId: string, label: st
     patternId,
     ...(packId === snap.state.site.themeId ? {} : { packId })
   };
-  const done = await commitOps([op], `Insert ${label} ${placeWords(snap.state, at.owner)}`);
+  const done = await commitOps([op], `Insert ${label} ${placeWords(snap.state, at.owner)}`).finally(watch.stop);
   if (done?.samplePicturesProblem) toast(`The pattern’s sample pictures couldn’t be added: ${done.samplePicturesProblem}`, 'info');
   const first = done?.ok ? (done.results?.[0]?.nodeId as string | undefined) : undefined;
-  if (!first) return;
+  if (!first || !watch.still() || getState().snapshot?.workspaceKey !== done?.workspaceKey) return done?.entryId;
   const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: first };
   const now = getState();
   if (now.mode === 'edit' && now.pageId === from.pageId && now.templateMode === from.templateMode) markArrival(ref);

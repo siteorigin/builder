@@ -9,6 +9,7 @@ import { COPY_EDITOR_ENTRY_FIELDS, COPY_EDITOR_OPERATIONS, COPY_EDITOR_PAGE_FIEL
 import { ELEMENT_REF, type Presence, type RpcError, type RpcErrorCode } from './messages';
 import { LIVE_AI_GROUP_MAX, LIVE_AI_LABEL_MAX, LIVE_AI_TEXT_MAX, type LiveAiAnswerValue, type LiveAiContext } from './ai';
 import { NOTE_DRAFT_SCHEMA, NOTE_ID_RE, type NoteDraft } from './notes';
+import { LOCK_COMMAND_SCHEMA, type LockCommand } from './element-locks';
 
 /**
  * What each guest role may do, checked by the host before anything runs: deny by default. Only the methods and
@@ -27,7 +28,8 @@ export { HOST_ONLY_PROPS, LIVE_BATCH_LABEL_MAX };
 type ProjectMethod =
   | `project.${keyof BuilderApi['project'] & string}`
   | `ai.${keyof BuilderApi['ai'] & string}`
-  | `notes.${keyof BuilderApi['notes'] & string}`;
+  | `notes.${keyof BuilderApi['notes'] & string}`
+  | `live.${keyof BuilderApi['live'] & string}`;
 const _methodsExist: readonly ProjectMethod[] = LIVE_METHODS;
 void _methodsExist;
 
@@ -319,7 +321,8 @@ export type LiveCall =
   | { method: 'notes.list'; args: [] }
   | { method: 'notes.add'; args: [NoteDraft] }
   | { method: 'notes.resolve'; args: [string, boolean] }
-  | { method: 'notes.delete'; args: [string] | [string, boolean] };
+  | { method: 'notes.delete'; args: [string] | [string, boolean] }
+  | { method: 'live.elementLock'; args: [LockCommand] };
 
 /**
  * A guest's Undo or Redo (#4648), as the editor offered it: the step of its own it takes back or puts back, by the ID
@@ -484,6 +487,11 @@ export function checkRpcRequest(role: GuestRole, method: string, args: readonly 
         ok: true,
         value: { method, args: [runId, questionId, typeof given === 'string' ? given.trim() : { assetId: given.assetId }] }
       };
+    }
+    case 'live.elementLock': {
+      if (args.length !== 1) return invalid('live.elementLock takes one claim.');
+      const parsed = LOCK_COMMAND_SCHEMA.safeParse(args[0]);
+      return parsed.success ? { ok: true, value: { method, args: [parsed.data] } } : issueOf(method, parsed.error);
     }
     default:
       return denied('That is not something a guest can do.');

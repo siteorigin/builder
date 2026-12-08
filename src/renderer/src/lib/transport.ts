@@ -53,7 +53,9 @@ export const DEVICE_CHANNELS: ReadonlySet<string> = new Set([
   'remote:reload',
   'remote:presence',
   'remote:ai',
-  'remote:notes'
+  'remote:notes',
+  // The remote shell's own claim on what it selected (#4647).
+  'remote:element-lock'
 ]);
 
 /** What the remote shell answers, namespace by namespace: anything missing is refused while it is shown. */

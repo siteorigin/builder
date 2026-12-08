@@ -7,6 +7,7 @@ import {
   type LiveActivity,
   type LiveAiGrant,
   type LiveCommandResult,
+  type LiveElementLock,
   type LiveHostState,
   type LiveJoinRequest,
   type LivePresence,
@@ -108,6 +109,8 @@ import {
   type ResolvedRelayUrl
 } from '@shared/live/relay-url';
 import { PreviewProxy, type LoopbackPreview } from './preview-proxy';
+import { editsElement, ElementLocks, HOST_EDITOR, type LockMoved } from './element-locks';
+import { holderName, LOCK_COMMAND_SCHEMA, type LockChanged, type LockHolder, type LockView } from '@shared/live/element-locks';
 import { chunkJson, encodeWith, SnapshotWire } from './snapshot-wire';
 
 /**
@@ -203,7 +206,10 @@ export interface LiveHostContext {
   notes?: LiveHostNotes;
   /** The session has ended: whatever was kept for its guests (the project as they were given it) can go. */
   ended?(): void;
-  emit(channel: 'live:state' | 'live:request' | 'live:presence', payload: LiveHostState | LiveJoinRequest | LivePresence): void;
+  emit(
+    channel: 'live:state' | 'live:request' | 'live:presence' | 'live:element-lock',
+    payload: LiveHostState | LiveJoinRequest | LivePresence | LiveElementLock
+  ): void;
 }
 
 /** A guest's note call, answered: the notes as they are now, or why not. */
@@ -541,6 +547,8 @@ interface Run {
   activity: Map<string, LiveActivity & { until: number }>;
   /** Where each collaborator's pointer is (#4645), until it has stood still for `cursorMs`. */
   cursors: Map<string, { cursor: Cursor; until: number }>;
+  /** Who edits each element the host and the collaborators have selected, and who waits to (#4647). */
+  locks: ElementLocks;
   /** Takes spotlights, edits and pointers off once their time is up: one timer, for the soonest. */
   marksTimer: ReturnType<typeof setTimeout> | null;
   /**
@@ -714,6 +722,7 @@ export class LiveHostManager {
       spotlights: new Map(),
       activity: new Map(),
       cursors: new Map(),
+      locks: new ElementLocks((editor) => this.lockHolder(run, editor)),
       marksTimer: null,
       presenceAt: -Infinity,
       cursorsTimer: null,
@@ -1494,6 +1503,14 @@ export class LiveHostManager {
         }
       }
     }
+    // Whatever a collaborator gone, away or no longer one edited passes on at once: all of them together, so nothing passes
+    // to another of them on the way (#4647).
+    this.tellLocks(
+      run,
+      run.locks.release(
+        run.locks.editors().filter((e) => e !== HOST_EDITOR && (!this.connected(run, e) || this.collaborator(run, e) === null))
+      )
+    );
     for (const guestId of new Set([...run.presence.keys(), ...run.spotlights.keys(), ...run.activity.keys(), ...run.cursors.keys()])) {
       // A guest gone, or only away: nothing of it is shown until it is back and says where it is again.
       if (!this.connected(run, guestId)) this.dropPresence(run, guestId);
@@ -1557,6 +1574,13 @@ export class LiveHostManager {
     if (!call.ok) return answer(call);
     if (conn.socket.bufferedAmount > RPC_BACKLOG_BYTES) return refuse('BUSY', 'The host is busy sending. Try again shortly.', true);
     if (call.value.method.startsWith('notes.')) return this.onNoteCall(conn, frame, grant, call.value);
+    if (call.value.method === 'live.elementLock') {
+      if (!this.collaborator(run, frame.guestId) || !this.connected(run, frame.guestId))
+        return refuse('PERMISSION_DENIED', 'Only a collaborator edits what it selects.', false);
+      const { view, moved } = run.locks.command(frame.guestId, call.value.args[0]);
+      answer({ ok: true, result: view });
+      return this.tellLocks(run, moved);
+    }
     if (!this.ctx.guestSnapshot || !this.ctx.applyGuest)
       return refuse('UNAVAILABLE', 'The host’s project is not available right now.', true);
     if (call.value.method === 'ai.send' || call.value.method === 'ai.stop' || call.value.method === 'ai.answer')
@@ -1581,9 +1605,12 @@ export class LiveHostManager {
     if (edits >= MAX_GUEST_EDITS_IN_FLIGHT) return refuse('BUSY', 'Your earlier edits are still being made. Try again shortly.', true);
     run.edits.set(guestId, edits + 1);
     const { generation, role } = grant;
+    // An Undo or Redo (#4648) names no elements: only an apply is held to another guest's claim on an element.
+    const batch = method === 'project.apply' ? (call.value as Extract<LiveCall, { method: 'project.apply' }>).args[0] : null;
     // Asked again as the edit's turn comes and just before it is saved: a guest removed, given less to do (a viewer, or a
     // collaborator made a copy editor), or out of time since it asked (even one given its role back since) lands
-    // nothing, and so does an edit whose connection dropped.
+    // nothing, and so does an edit whose connection dropped. Nor does one of an element the guest has selected while
+    // someone else edits it (#4647): taken over from it while the edit was on its way, or selected just before.
     const check = (): RpcError | null => {
       if (this.run !== run || run.phase !== 'active' || run.conn !== conn || conn.closed)
         return { code: 'UNAVAILABLE', message: 'The live session’s connection dropped before your edit was made.', recoverable: true };
@@ -1591,6 +1618,14 @@ export class LiveHostManager {
       if ('code' in now) return now;
       if (now.generation !== generation || narrower(now.role, role))
         return { code: 'PERMISSION_DENIED', message: 'The host changed your access before your edit was made.', recoverable: false };
+      const waiting = run.locks.waiting(guestId);
+      const holder = waiting && editsElement(batch, waiting) ? run.locks.view(guestId)?.holder : null;
+      if (holder)
+        return {
+          code: 'CANCELLED',
+          message: `${holderName(holder)} is editing this element now, so your change was not made. Take it over to change it.`,
+          recoverable: true
+        };
       return null;
     };
     const guest: LiveGuestEdit = { guestId, grantId: run.grants.get(guestId)?.id, displayName: grant.displayName, role, generation, check };
@@ -2005,6 +2040,8 @@ export class LiveHostManager {
   private clearPresence(run: Run): void {
     if (run.marksTimer) clearTimeout(run.marksTimer);
     run.marksTimer = null;
+    // Nor what any of them claims to edit: each claims it again once it hears the host is back (#4647).
+    this.tellLocks(run, run.locks.releaseAllBut(HOST_EDITOR));
     if (!run.presence.size && !run.spotlights.size && !run.activity.size && !run.cursors.size) return;
     run.presence.clear();
     run.spotlights.clear();
@@ -2015,6 +2052,8 @@ export class LiveHostManager {
 
   /** Stop showing a guest: where it is, its edits and pointer, and (unless it may still point) its spotlight. */
   private dropPresence(run: Run, guestId: string, options: { keepSpotlight?: boolean } = {}): void {
+    // What it edited passes on to whoever selected it next; what it waited for, it stops waiting for (#4647).
+    this.tellLocks(run, run.locks.release([guestId]));
     const dropped = [
       run.presence.delete(guestId),
       run.activity.delete(guestId),
@@ -2024,6 +2063,29 @@ export class LiveHostManager {
     if (!dropped) return;
     this.publishPresence(run);
     this.armMarks(run);
+  }
+
+  /** Who an editor is, as everyone else in the session is shown it. */
+  private lockHolder(run: Run, editor: string): LockHolder {
+    if (editor === HOST_EDITOR) return { kind: 'host' };
+    const name = run.room?.participants.find((p) => p.guestId === editor)?.displayName;
+    return { kind: 'guest', guestId: editor, displayName: name ?? 'A collaborator' };
+  }
+
+  /**
+   * Tell each editor whose claim changed without its asking (#4647) what it is now, and the one taken over from who took
+   * it: a collaborator in an event of its own, the host's editor on its own channel. A guest away hears nothing, and
+   * claims again once it is back.
+   */
+  private tellLocks(run: Run, moved: LockMoved[]): void {
+    for (const { editor, takenBy } of moved) {
+      const view = run.locks.view(editor);
+      if (!view) continue;
+      const change: LockChanged = { view, ...(takenBy ? { takenBy: this.lockHolder(run, takenBy) } : {}) };
+      if (editor === HOST_EDITOR) this.ctx.emit('live:element-lock', { workspaceKey: run.workspaceKey, runId: run.runId, change });
+      else if (run.phase === 'active' && run.conn?.stage === 'host')
+        this.sendOn(run.conn, { type: 'rpc:event', event: 'lock:changed', guestId: editor, payload: change });
+    }
   }
 
   private publishPresence(run: Run): void {
@@ -2662,6 +2724,21 @@ export class LiveHostManager {
     if (cursor !== null && cursorBytes(cursor) > MAX_CURSOR_BYTES) return false;
     // Checked as the relay will read it on the way out: nothing it would refuse is sent.
     return this.sendOn(conn, { type: 'cursor:update', cursor } as HostToRelay);
+  }
+
+  /**
+   * The host's own claim on the element it selected, or its taking over one a collaborator edits (#4647), answered with
+   * its claim as it stands. Kept for the whole session, the room taken back included, so the host goes on editing what
+   * it edits while the relay is away. Null for a session that has ended, or a command that is not one.
+   */
+  elementLock(value: unknown, command: unknown): LockView | null {
+    const run = this.matching(value);
+    if (!run || run.ended || run.phase === 'stopping') return null;
+    const parsed = LOCK_COMMAND_SCHEMA.safeParse(command);
+    if (!parsed.success) return null;
+    const { view, moved } = run.locks.command(HOST_EDITOR, parsed.data);
+    this.tellLocks(run, moved);
+    return view;
   }
 }
 
