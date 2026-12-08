@@ -4,6 +4,7 @@
  * is the recorder's.
  */
 import type { AdapterNote, AgentModelAdapter, CanonicalModelRequest, ModelEvent, ToolCall } from './types';
+import type { TeacherNote, TeacherTarget } from './teacher';
 import type { ProviderId } from '@shared/api';
 
 /** One step. `type` names it; the rest is the step's own data, kept whole. */
@@ -12,6 +13,11 @@ export type ChatRecord = { type: string } & Record<string, unknown>;
 export interface ChatRecorder {
   /** Keep one step of a conversation. Never throws, and never makes the caller wait. */
   record(conversationId: string, record: ChatRecord): void;
+  /**
+   * Teacher mode (#4919, teacher.ts): the model a frontier model's runs are held to the contract of, while they are
+   * recorded. Null or absent: runs are recorded as they are.
+   */
+  readonly teacher?: TeacherTarget | null;
 }
 
 /** Where one conversation's steps go. */
@@ -34,15 +40,16 @@ export interface CallContext {
  * The adapter's stream (`open` starts it), unchanged, with the request recorded as it is sent (turned into its line at
  * once, so items added afterwards are not in it), each time the adapter sends it again changed (AdapterNote), and its
  * reply or error once it arrives. A stream that ends with neither (stopped, cut off at a time limit, or broken)
- * records what had arrived before it ended.
+ * records what had arrived before it ended. A teacher run's request (#4919) carries its `student` and `teacher` blocks.
  */
 export async function* recordedStream(
   learn: LearnSink,
   ctx: CallContext,
   request: CanonicalModelRequest,
-  open: (note: (n: AdapterNote) => void) => AsyncIterable<ModelEvent>
+  open: (note: (n: AdapterNote) => void) => AsyncIterable<ModelEvent>,
+  teacher?: TeacherNote | null
 ): AsyncIterable<ModelEvent> {
-  learn({ type: 'request', ...ctx, model: request.model, request });
+  learn({ type: 'request', ...ctx, model: request.model, request, ...(teacher ?? {}) });
   const stream = open((n) => learn({ type: 'resend', ...ctx, ...n }));
   let answered = false;
   let text = '';

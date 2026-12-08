@@ -17,7 +17,8 @@ import {
   parseLearningLabels,
   projectHolding,
   readLearningConfig,
-  type HistoryStep
+  type HistoryStep,
+  type LearningConfig
 } from '../../src/main/learning';
 import { MANIFEST_FILE } from '../../src/main/project/documents';
 import type { ChatRecorder } from '@agent/learning';
@@ -139,10 +140,15 @@ describe('learning mode configuration (#1566)', () => {
     expect(readLearningConfig({ SITEORIGIN_LEARNING: '0' }, '/data/learning')).toBeNull();
     expect(readLearningConfig({ SITEORIGIN_LEARNING: '' }, '/data/learning')).toBeNull();
     expect(readLearningConfig({ SITEORIGIN_LEARNING_DIR: '/elsewhere', SITEORIGIN_LEARNING_LABELS: 'a=b' }, '/data/learning')).toBeNull();
-    expect(readLearningConfig({ SITEORIGIN_LEARNING: '1' }, '/data/learning')).toEqual({ dir: '/data/learning', labels: {}, problems: [] });
-    expect(readLearningConfig({ SITEORIGIN_LEARNING: 'true', SITEORIGIN_LEARNING_DIR: '/elsewhere/rec' }, '/data/learning')?.dir).toBe(
-      resolve('/elsewhere/rec')
-    );
+    expect(readLearningConfig({ SITEORIGIN_LEARNING: '1' }, '/data/learning')).toEqual({
+      dir: '/data/learning',
+      labels: {},
+      problems: [],
+      teacher: null
+    });
+    expect(readLearningConfig({ SITEORIGIN_LEARNING: 'true', SITEORIGIN_LEARNING_DIR: '/elsewhere/rec' }, '/data/learning')).toMatchObject({
+      dir: resolve('/elsewhere/rec')
+    });
   });
 
   it('reads labels as key=value pairs and reports what it cannot read', () => {
@@ -160,7 +166,7 @@ describe('learning mode configuration (#1566)', () => {
     expect(problems[0]).toContain('"broken"');
     expect(problems[1]).toContain('"=x"');
     expect(problems[2]).toContain('"prompt" is given more than once');
-    const config = readLearningConfig({ SITEORIGIN_LEARNING: '1', SITEORIGIN_LEARNING_LABELS: 'ok=1,nope' }, '/d');
+    const config = readLearningConfig({ SITEORIGIN_LEARNING: '1', SITEORIGIN_LEARNING_LABELS: 'ok=1,nope' }, '/d') as LearningConfig;
     expect({ ...config!.labels }).toEqual({ ok: '1' });
     expect(config!.problems).toEqual(['SITEORIGIN_LEARNING_LABELS: "nope" is not a key=value pair, so it was left out.']);
   });
@@ -177,7 +183,7 @@ describe('learning mode recording a chat (#1566)', () => {
     const root = scratch('so-learning-off');
     const dir = join(root, 'learning');
     const config = readLearningConfig({}, dir);
-    const env = await setup([() => finish('Hello.')], config ? recorder(config.dir) : null);
+    const env = await setup([() => finish('Hello.')], config && 'dir' in config ? recorder(config.dir) : null);
     await env.run('Say hello');
     expect(existsSync(dir)).toBe(false);
     expect(readdirSync(root)).toEqual([]);

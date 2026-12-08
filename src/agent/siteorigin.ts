@@ -6,7 +6,7 @@
  */
 import type { ProviderTestResult, TokenUsage } from '@shared/api';
 import { SITEORIGIN_AI_MODEL, type ServiceCheck, type ServiceCheckCause } from '@shared/siteorigin-ai';
-import { modelProfile, noVisionMessage } from './models';
+import { noVisionMessage, siteOriginCapabilities } from './models';
 import { safeJson, SseParser } from './sse';
 import {
   isAbort,
@@ -269,17 +269,7 @@ export class SiteOriginAdapter implements AgentModelAdapter {
   }
 
   capabilities(): ModelCapabilities {
-    return {
-      toolCalling: 'native',
-      streaming: true,
-      strictSchemas: false,
-      parallelToolCalls: true,
-      contextWindowTokens: SITEORIGIN_AI_MODEL.contextWindow,
-      maxOutputTokens: SITEORIGIN_AI_MODEL.maxOutput,
-      contextWindowKnown: true,
-      vision: false,
-      ...modelProfile('siteorigin')
-    };
+    return siteOriginCapabilities();
   }
 
   private body(req: CanonicalModelRequest): Record<string, unknown> {

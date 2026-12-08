@@ -4632,21 +4632,27 @@ if (logging) {
   // A build run from the source traces from here; a packaged one once its settings say Developer mode is on.
   if (!app.isPackaged) beginTrace();
 }
-// Learning mode (#1566, learning.ts): on only when SITEORIGIN_LEARNING turns it on at launch, and never in an automated
-// run, so a test never writes a person's recordings.
-const learningConfig = automated ? null : readLearningConfig(process.env, join(app.getPath('userData'), 'learning'));
-if (learningConfig) {
+// Learning mode (#1566, learning.ts): on only when SITEORIGIN_LEARNING turns it on at launch. An automated run is
+// recorded only when it asks for teacher mode (#4919) with a folder of its own, so a test never writes a person's
+// recordings, whatever environment it inherits.
+const learningConfig = readLearningConfig(process.env, join(app.getPath('userData'), 'learning'), { automated });
+if (learningConfig && 'refused' in learningConfig) mainLog.write('warn', redact(learningConfig.refused));
+else if (learningConfig) {
   learning = new LearningRecorder({
     dir: learningConfig.dir,
     labels: learningConfig.labels,
+    teacher: learningConfig.teacher,
     app: { name: app.name, version: app.getVersion(), commit: BUILD.commit },
     warn: (m) => mainLog.write('warn', m)
   });
   const labels = Object.entries(learningConfig.labels).map(([k, v]) => `${k}=${v}`);
+  const teaching = learningConfig.teacher
+    ? `, in teacher mode: a frontier model's chats are held to the ${learningConfig.teacher} model's tools and limits`
+    : '';
   mainLog.write(
     'start',
     redact(
-      `Learning mode is on: every AI chat is recorded to ${learningConfig.dir}${labels.length ? `, labeled ${labels.join(', ')}` : ''}.`
+      `Learning mode is on: every AI chat is recorded to ${learningConfig.dir}${teaching}${labels.length ? `, labeled ${labels.join(', ')}` : ''}.`
     )
   );
   for (const problem of learningConfig.problems) mainLog.write('warn', redact(problem));

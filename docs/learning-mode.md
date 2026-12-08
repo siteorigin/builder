@@ -5,7 +5,8 @@ afterwards (what was asked, what the model was sent, how it answered, which tool
 build training data from real Builder chats.
 
 **It is off by default.** Nothing in the app turns it on: there is no setting, menu item or default for it. Only an
-environment variable set when the app is launched does, and an automated test run ignores that variable. The files stay
+environment variable set when the app is launched does, and an automated test run ignores that variable unless it asks
+for [teacher mode](#teacher-mode) with a folder of its own. The files stay
 on your computer: they are written to a folder outside every project, so they never reach a project's `siteorigin/` or
 `src/` folder, an export, a git commit or a live session, and nothing is uploaded.
 
@@ -13,10 +14,10 @@ on your computer: they are written to a folder outside every project, so they ne
 
 Set the variables when you launch the app:
 
-| Variable | Meaning |
-| --- | --- |
-| `SITEORIGIN_LEARNING` | `1` (or `true`, `yes`, `on`) turns learning mode on. Anything else, or unset, leaves it off. |
-| `SITEORIGIN_LEARNING_DIR` | The folder the files go to. Unset, it is `learning` in the app's user data folder. Name a folder outside every project: a folder inside a Builder project is never written to, and nothing is recorded while one is named. |
+| Variable                     | Meaning                                                                                                                                                                                                                    |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SITEORIGIN_LEARNING`        | `1` (or `true`, `yes`, `on`) turns learning mode on. Anything else, or unset, leaves it off.                                                                                                                               |
+| `SITEORIGIN_LEARNING_DIR`    | The folder the files go to. Unset, it is `learning` in the app's user data folder. Name a folder outside every project: a folder inside a Builder project is never written to, and nothing is recorded while one is named. |
 | `SITEORIGIN_LEARNING_LABELS` | Labels for every chat recorded in this launch, as comma-separated `key=value` pairs, such as `experiment=sol-baseline,prompt=v3,source=manual`. A part that is not a `key=value` pair is left out and reported in the log. |
 
 For example, on macOS:
@@ -28,6 +29,35 @@ SITEORIGIN_LEARNING=1 SITEORIGIN_LEARNING_LABELS=experiment=sol-baseline,prompt=
 
 The main log (Help > Show Log File) says at launch that learning mode is on and where it is writing.
 
+## Teacher mode
+
+Teacher mode records a frontier model (OpenAI or Anthropic) answering chats as the free SiteOrigin AI model is asked
+them, to fine-tune that model on. Turn it on with learning mode, a folder of its own and the model it teaches for:
+
+| Variable                      | Meaning                                                                                        |
+| ----------------------------- | ---------------------------------------------------------------------------------------------- |
+| `SITEORIGIN_LEARNING_TEACHER` | `siteorigin`, the free SiteOrigin AI tier's model, the only one teacher mode knows.            |
+| `SITEORIGIN_LEARNING`         | Must be on too.                                                                                |
+| `SITEORIGIN_LEARNING_DIR`     | Required: teacher recordings never go to the default folder. It must be outside every project. |
+
+```sh
+SITEORIGIN_LEARNING=1 SITEORIGIN_LEARNING_TEACHER=siteorigin SITEORIGIN_LEARNING_DIR=/data/teacher/run-1 \
+  SITEORIGIN_LEARNING_LABELS=experiment=teacher-v1 "/Applications/SiteOrigin Builder.app/Contents/MacOS/SiteOrigin Builder"
+```
+
+It works the same in an automated launch (a Playwright run, or `SITEORIGIN_HEADLESS=1`), which is otherwise never
+recorded, however `SITEORIGIN_LEARNING` is set in the environment it inherits. A teacher setting that can't be used (an
+unknown model, no folder named, a folder inside a project, or `SITEORIGIN_LEARNING` not on) leaves learning mode off,
+and the main log says why: chats are never recorded some other way instead.
+
+While it is on, a chat sent to OpenAI or Anthropic is held to the SiteOrigin AI model's contract: its context window
+(65,536 tokens) and output cap (4,096 tokens), its small tool set with each tool's short description, `request_tools`
+for the tools of a domain (collections, data sources, a shop and so on), its editor context, and no pictures (a message
+that shows canvas screenshots or a comment pin's crop is refused, as the free tier refuses it, and `describe_image` is
+not offered). Each request is fitted to the window with the SiteOrigin AI model's system message, as that model's own
+request would be. Only the system message the frontier model is sent differs: the full instructions for the tools the
+request offers. A chat sent to the SiteOrigin AI tier itself or to a local model, and a code fix, are recorded as usual.
+
 ## What a file holds
 
 Each conversation has one file, named with the time it was first recorded and the conversation's ID
@@ -38,18 +68,38 @@ chat, gets a file of its own (`…-fix_….jsonl`).
 Each line is one JSON record, in the order the steps happened. Every record has `type`, `conversationId` and `time`;
 the records of a request also name its `runId`, and those of a request a live session guest sent carry `guest`.
 
-| `type` | What it records |
-| --- | --- |
-| `header` | Written each time a launch first adds to the file: the labels, the app's name, version and commit, the time, and `continued` when the file was already there. |
-| `user` | The author's message whole, with the images it attached (by their library IDs and names: the pictures themselves are never sent to a model), its context and the project folder. |
-| `request` | A request to the model as Builder sent it to the provider: `provider`, `model`, and the `request` with its system prompt, items, tool definitions and output budget, before the provider's adapter put it in that provider's own wire format (the header's commit names the adapter that did). `call` is `turn` for a chat's own turns and `fixer` for the code fixer's; `requestIndex` counts a run's requests from 1, `step` says which of its turns the request is for, and `attempt` which retry of it. |
-| `resend` | The provider adapter sent the request again, changed: a correction after a reply it could not use (with that reply), a fallback the server needed, or a smaller output budget. |
-| `response` | The model's answer to a request: its `reply` (text, tool calls, stop reason, token usage) or its `error` (including one that was retried). A request that ended without a reply, stopped or cut off, keeps what had arrived as `partial`. |
-| `tool_result` | A tool call and its result: the item the model was sent, the error whole when it failed, and the edits a change applied. |
-| `question`, `answer` | A question the assistant or the app asked the author, and the answer. |
-| `stop` | The author stopped the request. |
-| `outcome` | How the request ended: its status, and the turn as the chat keeps it, with its result, changes and checks. For a code fix, its result. |
-| `undo`, `redo` | A request's changes were taken back, or brought back, from the chat, the toolbar or History (`via` says which). |
+| `type`               | What it records                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `header`             | Written each time a launch first adds to the file: the labels, the app's name, version and commit, the time, and `continued` when the file was already there. In teacher mode, `teacher` names the model it teaches for.                                                                                                                                                                                                                                                                                    |
+| `user`               | The author's message whole, with the images it attached (by their library IDs and names: the pictures themselves are never sent to a model), its context and the project folder.                                                                                                                                                                                                                                                                                                                            |
+| `request`            | A request to the model as Builder sent it to the provider: `provider`, `model`, and the `request` with its system prompt, items, tool definitions and output budget, before the provider's adapter put it in that provider's own wire format (the header's commit names the adapter that did). `call` is `turn` for a chat's own turns and `fixer` for the code fixer's; `requestIndex` counts a run's requests from 1, `step` says which of its turns the request is for, and `attempt` which retry of it. |
+| `resend`             | The provider adapter sent the request again, changed: a correction after a reply it could not use (with that reply), a fallback the server needed, or a smaller output budget.                                                                                                                                                                                                                                                                                                                              |
+| `response`           | The model's answer to a request: its `reply` (text, tool calls, stop reason, token usage) or its `error` (including one that was retried). A request that ended without a reply, stopped or cut off, keeps what had arrived as `partial`.                                                                                                                                                                                                                                                                   |
+| `tool_result`        | A tool call and its result: the item the model was sent, the error whole when it failed, and the edits a change applied.                                                                                                                                                                                                                                                                                                                                                                                    |
+| `question`, `answer` | A question the assistant or the app asked the author, and the answer.                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `stop`               | The author stopped the request.                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `outcome`            | How the request ended: its status, and the turn as the chat keeps it, with its result, changes and checks. For a code fix, its result.                                                                                                                                                                                                                                                                                                                                                                      |
+| `undo`, `redo`       | A request's changes were taken back, or brought back, from the chat, the toolbar or History (`via` says which).                                                                                                                                                                                                                                                                                                                                                                                             |
+
+### A teacher's request
+
+In teacher mode each `request` of a chat sent to a frontier model has two more fields. `request.system` is what the
+frontier model was sent; `student` is what the SiteOrigin AI model would have been sent instead, made from the same
+project state, tools, scope and brief at the moment the request went out.
+
+| Field                  | What it holds                                                                                                                                                                                                                                                                                               |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `student.system`       | The SiteOrigin AI model's system message for the request.                                                                                                                                                                                                                                                   |
+| `student.stableSystem` | How many of its characters, from the start, stay the same while the run works (as `request.stableSystem` says of the teacher's).                                                                                                                                                                            |
+| `teacher.v`            | The version of this block, `1`: raised whenever its fields, or what they mean, change.                                                                                                                                                                                                                      |
+| `teacher.target`       | The model the run was held to, `siteorigin`.                                                                                                                                                                                                                                                                |
+| `teacher.studentModel` | That model's ID, as its own requests name it (`siteorigin-qwen4-35b-a4b`).                                                                                                                                                                                                                                  |
+| `teacher.toolMode`     | The run's tool mode: `page`, `site`, `selection`, `ask`, `layout`, `entry`, `source`, `definition` or `general`.                                                                                                                                                                                            |
+| `teacher.focused`      | Whether only the small tool set was offered.                                                                                                                                                                                                                                                                |
+| `teacher.groups`       | The tool groups open for the request, sorted: those the request's words opened and those `request_tools` opened.                                                                                                                                                                                            |
+| `teacher.toolsDigest`  | `sha256:` and the SHA-256 of the canonical JSON (object keys sorted) of each offered tool's `[name, description, parameters]`, in the order `request.tools` lists them: the tools as Builder made the request, before a provider's adapter wrote them in its own form, and before the line's key redaction. |
+
+Every other line, and every request of a run without teacher mode, is as described above.
 
 API keys never appear in a file. The requests carry no keys or headers, and every line has anything that looks like an
 OpenAI or Anthropic key removed. Text you type yourself is recorded as you typed it, so do not paste other secrets into

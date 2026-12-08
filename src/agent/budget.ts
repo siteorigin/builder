@@ -42,7 +42,7 @@ export function imageTokens(img: { width: number; height: number }): number {
   return Math.max(anthropic, openai);
 }
 
-function itemTokens(item: CanonicalItem): number {
+function itemTokens(item: CanonicalItem, replay = true): number {
   // A picture of unknown size is counted as the largest a screenshot is kept at (#4538).
   if (item.kind === 'user')
     return (
@@ -51,21 +51,24 @@ function itemTokens(item: CanonicalItem): number {
     );
   if (item.kind === 'tool_result') return estimateTokens(item.content) + 8 + (item.image ? imageTokens(item.image) : 0);
   // Replayed provider data (reasoning included) is what is really sent for this turn.
-  if (item.providerData !== undefined) return estimateTokens(JSON.stringify(item.providerData));
+  if (replay && item.providerData !== undefined) return estimateTokens(JSON.stringify(item.providerData));
   return estimateTokens(item.text) + item.toolCalls.reduce((n, c) => n + estimateTokens(c.arguments) + 8, 0);
 }
 
 /**
  * `constrained`: the tools go out as they are sent to a grammar-constrained model, as signatures in the system prompt
  * (see constrained.ts), not as their JSON schemas, which only the grammar reads. `shared`: their schemas go out with
- * each repeated shape written once, as the cloud adapters send them (wire-schema.ts).
+ * each repeated shape written once, as the cloud adapters send them (wire-schema.ts). `replay` false: the model's
+ * earlier turns are counted by their text and calls, as an adapter that replays no provider data sends them, whatever
+ * data they carry (a teacher run, #4919, is fitted as its target's request).
  */
 export function estimateRequestTokens(
   system: string,
   tools: ToolDefinition[],
   items: CanonicalItem[],
   constrained = false,
-  shared = false
+  shared = false,
+  replay = true
 ): number {
   const toolTokens = constrained
     ? estimateTokens(envelopeInstructions(tools))
@@ -73,7 +76,7 @@ export function estimateRequestTokens(
         (n, t) => n + estimateTokens(t.name + t.description + JSON.stringify(shared ? wireSchema(t.parameters) : t.parameters)),
         0
       );
-  return estimateTokens(system) + toolTokens + items.reduce((n, i) => n + itemTokens(i), 0);
+  return estimateTokens(system) + toolTokens + items.reduce((n, i) => n + itemTokens(i, replay), 0);
 }
 
 const parse = (s: string): Record<string, any> | null => {
@@ -522,6 +525,8 @@ export function applyContextBudget(
      * its earlier conversation, which can be summarised, and only then the parts, which the model has to read again.
      */
     evictAttached?: boolean;
+    /** Whether the model's earlier turns are counted with the provider data they are replayed with (default true): estimateRequestTokens. */
+    replay?: boolean;
   }
 ): BudgetResult {
   const { contextWindowTokens: window, maxOutputTokens } = opts.capabilities;
@@ -531,7 +536,8 @@ export function applyContextBudget(
     opts.tools,
     items,
     opts.capabilities.toolCalling === 'constrained-json',
-    !!opts.capabilities.sharedSchemas
+    !!opts.capabilities.sharedSchemas,
+    opts.replay ?? true
   );
   let tombstoned = 0;
   // Only the latest picture goes with the request (#3273): an earlier one is left out, its result saying so.

@@ -61,7 +61,7 @@ import {
 import { asksForDownload } from './downloads';
 import { canCarryOn, summaryNow, turnState } from '@shared/turns';
 import { diagnosticKey, stopsExportOnly, type Diagnostic } from '@pipeline/validate';
-import type { CanonicalItem, CanonicalModelRequest, ContextOverflow, ModelEvent, ToolCall, ToolDefinition } from './types';
+import type { AdapterNote, CanonicalItem, CanonicalModelRequest, ContextOverflow, ModelEvent, ToolCall, ToolDefinition } from './types';
 import { describeOps, InspectionLog, pagesTouched, type Viewport } from './report';
 import { narrowedInspection } from './layout-targets';
 import { BRIEF_RUN_LABEL, briefOnly, briefWriteIntent, updateBriefTool, withoutBriefAsks } from './brief-tools';
@@ -237,6 +237,7 @@ import {
 import { FORM_ROUTING_PROPS } from '@engine/form-destinations';
 import { guestEditProblem } from '@engine/guest-edits';
 import { recordedStream, withoutPictures, type CallContext, type ChatRecord } from './learning';
+import { teacherCapabilities, teacherFor, teacherNote, teacherRefusal } from './teacher';
 import { checkEditBatch } from '@shared/live/capabilities';
 import { sourceHash } from '@pipeline/apply';
 import { getTree } from '@engine/tree';
@@ -977,7 +978,8 @@ export class Orchestrator extends ConversationStore {
       recipient: named,
       routed,
       transcript,
-      learn
+      learn,
+      teacher: learn ? (recorder?.teacher ?? null) : null
     };
     learn?.({ type: 'user', mode: active.mode, project: session.dir, message: userMsg });
     this.run = active;
@@ -1506,6 +1508,13 @@ export class Orchestrator extends ConversationStore {
       return;
     }
     const label = modelInfo(ad.provider, ad.model).label;
+    /**
+     * Teacher mode (#4919, teacher.ts): a frontier model's attempt, while it is recorded, is held to its target's
+     * contract. Every reading of what the model can do reads the target's capabilities, so its tools, editor context,
+     * window and output cap are the target's; only its system message is the full one (see the request, below).
+     */
+    const teacher = teacherFor(run.teacher, ad.provider);
+    const adCaps = () => (teacher ? teacherCapabilities(teacher) : ad.adapter.capabilities());
     // The message goes only where the composer said it would. The local server may offer another model first now, or
     // its address may have changed since: then nothing is sent, and the composer shows where the next one goes.
     // A local server counts as part of the recipient: two servers can offer the same model ID, and one may be on
@@ -1547,6 +1556,11 @@ export class Orchestrator extends ConversationStore {
     run.reached = false;
     // Where this request goes, for a question about it (#2910): fixed for the run, as the recipient is.
     const destination = askDestination({ provider: ad.provider, localServer: server }, !!run.delegation);
+    /**
+     * Where the system message the request is fitted to says it goes: a teacher's is its student's (#4919), which says
+     * it goes to its target, as the target's own request would. The teacher is told where its request really goes.
+     */
+    const fitDestination = teacher ? askDestination({ provider: teacher }, !!run.delegation) : destination;
     this.emitMessage(msg, runId);
     /** Working time the run may use, not counting time spent waiting for the user's answers. */
     const limitMs = ad.provider === 'local' ? LIMITS.localActiveMs : LIMITS.activeMs;
@@ -1586,7 +1600,7 @@ export class Orchestrator extends ConversationStore {
         // Read in the room this model's window leaves; at the default size when the model can't say.
         let scale: number | undefined;
         try {
-          scale = designReferenceScale(ad.adapter.capabilities().contextWindowTokens);
+          scale = designReferenceScale(adCaps().contextWindowTokens);
         } catch {
           scale = undefined;
         }
@@ -1942,8 +1956,9 @@ export class Orchestrator extends ConversationStore {
     const shopifyHost = !delegation && this.deps.shopify ? this.deps.shopify(session, runId, signal) : null;
     // The image describer (#4267): where it would send a picture, read once for the run's prompts, and never a
     // collaborator's, whose request would send the host's pictures from the host's computer.
+    // A teacher's (#4919) has none, as its target's chat has none: its pictures never go to another provider.
     const describer =
-      !delegation && this.deps.describer && this.deps.describeImage
+      !delegation && !teacher && this.deps.describer && this.deps.describeImage
         ? await this.deps
             .describer({ provider: ad.provider, model: ad.model, localServer: ad.provider === 'local' ? (ad.localServer ?? null) : null })
             .catch(() => null)
@@ -2034,7 +2049,7 @@ export class Orchestrator extends ConversationStore {
     /** The component design the run starts limited to, if any: its definition tools address it for the whole turn. */
     const startDefinition = definitionTarget(authority);
     // Read once: a window a local server reports part way through the run must not take away a tool it already used.
-    const capabilities = ad.adapter.capabilities();
+    const capabilities = adCaps();
     /** The model reads its tools as signatures in the prompt and answers in grammar-constrained JSON. */
     const constrainedJson = capabilities.toolCalling === 'constrained-json';
     /**
@@ -3246,7 +3261,7 @@ export class Orchestrator extends ConversationStore {
       findsOtherThemes: () => findsOtherThemes(current.tools, { ask, delegated: !!delegation }),
       // A small window takes a theme section's design reference in smaller parts (#3447), as a few reads would fill it.
       // The window as the adapter knows it now: a local server may report a smaller one part way through the run.
-      designScale: () => designReferenceScale(Math.min(capabilities.contextWindowTokens, ad.adapter.capabilities().contextWindowTokens)),
+      designScale: () => designReferenceScale(Math.min(capabilities.contextWindowTokens, adCaps().contextWindowTokens)),
       // A question changes nothing, whatever it was sent with.
       siteWide: () => !ask && authority.kind === 'site',
       // What the run may change, asked of edits a tool plans before it sends them (replace_site_text keeps only matches in reach).
@@ -3823,7 +3838,7 @@ export class Orchestrator extends ConversationStore {
               // A small window keeps its room for the work: the design is given in brief, with no picture. A local model
               // that sees still gets one (#3864), its windows being small as a rule: the request leaves it out if it would
               // not fit, as it does any picture.
-              const now = ad.adapter.capabilities();
+              const now = adCaps();
               const compact = onlyFocused || now.contextWindowTokens < FOCUSED_WINDOW_TOKENS;
               const seesPictures = !!capabilities.vision && (!compact || ad.provider === 'local');
               // Stop never waits for the window to be set up or cleared: the inspector, told by the signal, ends on its own.
@@ -4497,7 +4512,7 @@ export class Orchestrator extends ConversationStore {
      */
     const failForContext = async (system: string, tools: ToolDefinition[], error: string, reported?: ContextOverflow) => {
       // A local adapter has already taken in what the error reported, together with any size set in Settings.
-      const caps = ad.adapter.capabilities();
+      const caps = adCaps();
       const windowTokens = caps.contextWindowKnown ? caps.contextWindowTokens : reported?.windowTokens;
       // A refusal of the adapter's own correction says nothing about the request the run sent.
       const v = contextVerdict({
@@ -4545,7 +4560,7 @@ export class Orchestrator extends ConversationStore {
     const narrowTools = () => {
       const size = (run: RunTools) =>
         estimateRequestTokens(
-          systemPrompt(readState(), run, destination, constrainedJson, briefShown, mentioned, minimal),
+          systemPrompt(readState(), run, fitDestination, constrainedJson, briefShown, mentioned, minimal),
           wireTools(run).tools,
           [],
           constrainedJson,
@@ -4561,7 +4576,7 @@ export class Orchestrator extends ConversationStore {
       }
       // A window the server reported since the run began, smaller than the one the tools were chosen for, may take
       // smaller ones still: the page tool's compact form (#3862).
-      const reported = ad.adapter.capabilities().contextWindowTokens;
+      const reported = adCaps().contextWindowTokens;
       if (reported < toolCaps.contextWindowTokens) {
         const was = toolCaps;
         toolCaps = { ...toolCaps, contextWindowTokens: reported };
@@ -4696,13 +4711,13 @@ export class Orchestrator extends ConversationStore {
         let { text: system, stable: stableSystem } = systemSplit(
           readState(),
           current,
-          destination,
+          fitDestination,
           constrainedJson,
           briefShown,
           mentioned,
           minimal
         );
-        const caps = ad.adapter.capabilities();
+        const caps = adCaps();
         // The author's request, past the share of the window chosen in Settings, compacts its conversation first (#4543):
         // weighed once a run, on the first request as it would go out, against this model's window.
         const threshold = run.compactAt;
@@ -4710,7 +4725,7 @@ export class Orchestrator extends ConversationStore {
           run.compactAt = undefined;
           if (threshold && caps.contextWindowTokens > 0)
             compactFirst(threshold, caps.contextWindowTokens, () =>
-              estimateRequestTokens(system, tools, items, caps.toolCalling === 'constrained-json', !!caps.sharedSchemas)
+              estimateRequestTokens(system, tools, items, caps.toolCalling === 'constrained-json', !!caps.sharedSchemas, !teacher)
             );
         }
         // Parts of attached files are kept until everything else that can go has gone (see below).
@@ -4722,7 +4737,9 @@ export class Orchestrator extends ConversationStore {
             isMutation: (n) => MUTATING_TOOLS.has(n as never) && !NOTE_WRITES.has(n),
             argumentsOf: decodedArguments,
             revision: readRevision(),
-            evictAttached
+            evictAttached,
+            // A teacher's (#4919) is fitted as its target's request, which replays none of the teacher's provider data.
+            replay: !teacher
           });
         let budget = fit();
         // Too long before the first call: slot details go first, wherever they are, as a read shows them again.
@@ -4778,7 +4795,7 @@ export class Orchestrator extends ConversationStore {
           ({ text: system, stable: stableSystem } = systemSplit(
             readState(),
             current,
-            destination,
+            fitDestination,
             constrainedJson,
             briefShown,
             mentioned,
@@ -4808,7 +4825,7 @@ export class Orchestrator extends ConversationStore {
           ({ text: system, stable: stableSystem } = systemSplit(
             readState(),
             current,
-            destination,
+            fitDestination,
             constrainedJson,
             briefShown,
             mentioned,
@@ -4820,6 +4837,17 @@ export class Orchestrator extends ConversationStore {
         // Last, the older parts of files the user attached, which the model can read again (#1925): only once the
         // earlier conversation is summarised as far as it goes, so parts that fit beside it are never given up.
         if (budget.overflow && (turns > 1 || caps.contextWindowKnown)) budget = fit(true);
+        /**
+         * A teacher (#4919) is sent the full system message for the tools the request offers, made from the same project
+         * state, brief and tools as the student's it was fitted with (nothing has been awaited since), and the request's
+         * record keeps the student's beside it with what the request was offered.
+         */
+        const taught = teacher
+          ? {
+              system: systemSplit(readState(), current, destination, constrainedJson, briefShown, mentioned, false),
+              note: teacherNote(teacher, { text: system, stable: stableSystem }, current, TOOL_GROUPS.filter(groupOpen), tools)
+            }
+          : null;
         // With only a guessed window the first request goes out regardless, as does the first with tools the model asked
         // for: only the server knows its exact count.
         if (budget.overflow && (!firstFit || caps.contextWindowKnown)) {
@@ -4867,17 +4895,23 @@ export class Orchestrator extends ConversationStore {
             // Reasoning models spend part of the output budget thinking, so the adapter's full budget is used.
             const request: CanonicalModelRequest = {
               model: ad.model,
-              system,
-              stableSystem,
+              system: taught?.system.text ?? system,
+              stableSystem: taught?.system.stable ?? stableSystem,
               items,
               tools,
               stableTools,
               maxOutputTokens: budget.maxOutputTokens
             };
             const learnCall: CallContext = { call: 'turn', provider: ad.provider, requestIndex: ++requests, step: turns, attempt };
-            for await (const ev of run.learn
-              ? recordedStream(run.learn, learnCall, request, (note) => ad.adapter.streamTurn(request, turn.signal, note))
-              : ad.adapter.streamTurn(request, turn.signal)) {
+            // A teacher's request its target could not take is refused as the target's adapter refuses it.
+            const refused = teacher ? teacherRefusal(teacher, request) : null;
+            const send = (note?: (n: AdapterNote) => void): AsyncIterable<ModelEvent> =>
+              refused
+                ? (async function* () {
+                    yield refused;
+                  })()
+                : ad.adapter.streamTurn(request, turn.signal, note);
+            for await (const ev of run.learn ? recordedStream(run.learn, learnCall, request, send, taught?.note) : send()) {
               // Anything but an error is the model answering, so it has this turn's request.
               if (ev.type !== 'error') run.reached = true;
               if (signal.aborted) throw new Error('Canceled');
