@@ -382,12 +382,11 @@ export async function foreignDocument(dir: string, read: DocReader = readDoc): P
     return found.find((f) => f !== null) ?? null;
   };
   // The folders on the way to the documents are checked once for the whole scan, each document's own file every time,
-  // and the scan is made again with every path checked on its own if a folder it trusted changed meanwhile (FolderPass).
-  // A document of another format it found is told of either way: a refusal changes nothing, and the folder may have
-  // changed only after that document was read, which a scan made again would then miss.
+  // and the scan is made again with every path checked on its own if a folder it trusted changed meanwhile (FolderPass):
+  // what it found then may have been read from outside the project, through a folder swapped for a link.
   const pass = new FolderPass();
   const found = await scan(pass);
-  return found ?? (pass.stillOwn() ? null : scan());
+  return pass.stillOwn() ? found : scan();
 }
 
 /** A document of another format is refused, never read as this one. */

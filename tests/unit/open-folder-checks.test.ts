@@ -206,25 +206,20 @@ describe('the folders on the way to the documents (#4399)', () => {
     swapped();
   });
 
-  it('let the scan be made again, finding nothing through a folder swapped for a link part way through it', async () => {
+  it('let the scan be made again, telling of nothing it read through a folder swapped for a link part way through it', async () => {
     const dir = await makeProject();
+    // A document of another format among the entries: once their folder is a link, it is outside the project.
+    const zzzz = `${ENTRY_DIR}/en_zzzz.json`;
+    writeFileSync(join(dir, zzzz), otherFormat('en_zzzz'));
     const reads: string[] = [];
     const swapped = swapAfter(dir, entryPath(0));
     const found = await foreignDocument(dir, async (abs, rel) => (reads.push(rel), readFileSync(abs, 'utf8')));
     swapped();
     expect(found).toBeNull();
-    // Made again with every path checked on its own: the site read twice, no entry read past the link the second time.
+    // Read through the link once, then made again with every path checked on its own: the site read twice, the
+    // entries past the link not again.
+    expect(reads.filter((r) => r === zzzz)).toHaveLength(1);
     expect(reads.filter((r) => r === SITE)).toHaveLength(2);
-    expect(reads.filter((r) => r === entryPath(ENTRIES - 1))).toHaveLength(1);
-  });
-
-  it('let the scan tell of a document of another format read before its folder changed', async () => {
-    const dir = await makeProject();
-    const rel = `${ENTRY_DIR}/en_zzzz.json`;
-    writeFileSync(join(dir, rel), otherFormat('en_zzzz'));
-    const swapped = swapAfter(dir, rel);
-    expect(await foreignDocument(dir)).toEqual({ path: rel, version: SCHEMA_VERSION + 1 });
-    swapped();
   });
 
   it('still refuse an entry file that is a link, and the scan reads nothing through it', async () => {
