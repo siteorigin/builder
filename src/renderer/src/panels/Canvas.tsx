@@ -1645,13 +1645,13 @@ export function Canvas() {
       [...pendingEdits.current.values()].some((e) => e.changed)
     );
   }
+  /** How many text edits the canvas has asked the page to begin: one begun since a request is the author's. */
+  const editsBegun = useRef(0);
   /** The inline edit is over (committed, cancelled, or its page went away): shortcuts work again. */
   function endInlineEdit(editId?: string) {
     // Edits whose page went away (it crashed, or loaded again) without handing their text back: what was kept of it
     // is offered back (lib/canvas-drafts).
     const lost = editId === undefined ? [...pendingEdits.current.keys()] : [];
-    // One the page never began goes where it was asked to instead (Get started's heading, #4994).
-    const owed = editId === undefined ? [...pendingEdits.current.values()].filter((e) => !e.started && e.fallback) : [];
     if (editId === undefined) pendingEdits.current.clear();
     else pendingEdits.current.delete(editId);
     if (lost.length) releaseCanvasDrafts(lost);
@@ -1660,7 +1660,6 @@ export function Canvas() {
     markTypedEdits();
     // A reload of the host's preview waited for the edit (#766): its text is on its way to the host now.
     if (!inlineEdit.active && remoteReloadOwed.current) setTimeout(reloadRemoteFrame);
-    for (const e of owed) e.fallback!();
   }
   /** Start editing an element's text on the page (a double-click, or Edit text in its menu). A double-click passes
    *  its gesture id (`hit`) so the edit starts at the word clicked. Text a code placement's author marked (`code`) is
@@ -1685,6 +1684,7 @@ export function Canvas() {
     if (pageBehind()) return;
     // Kept text put back carries on as the draft it was kept as.
     const editId = restore?.id ?? Math.random().toString(36).slice(2);
+    editsBegun.current++;
     // Where it is typed, to keep its text through a crash (lib/canvas-drafts).
     const kept = canvasDraftBase(getState(), { ref, desc, code, within });
     pendingEdits.current.set(editId, {
@@ -1784,7 +1784,7 @@ export function Canvas() {
       // Where focus was as it was asked for (the step's button): focus somewhere else since is the author's. A text
       // edit open then is let finish (the click on the step ends it); one begun since is the author's too.
       const from = document.activeElement;
-      let editing = inlineEdit.active;
+      const begun = editsBegun.current;
       const finish = () => {
         clearInterval(headingWait.current);
         headingWait.current = undefined;
@@ -1792,12 +1792,11 @@ export function Canvas() {
       const tick = () => {
         const s = getState();
         const focus = document.activeElement;
-        if (!inlineEdit.active) editing = false;
         if (
           s.snapshot?.workspaceKey !== req.opening ||
           !sameRef(s.selection, req.ref) ||
           s.modal ||
-          (inlineEdit.active && !editing) ||
+          editsBegun.current !== begun ||
           (focus !== from && !!focus && focus !== document.body && focus !== frameRef.current)
         )
           return finish();

@@ -100,7 +100,7 @@ import { addressPath, frameEntry, observe, type FrameEntry, type VisitorHistory 
 import { perfCount, perfMark, perfOn, perfWork } from '../../lib/perf';
 import { copyEditing, copyGrant } from '../../lib/copy-only';
 import { leavingForPage, visitWanted, visitWantedReload } from './navigation';
-import { editDescKey, frameTextFocus, inlineEdit, type PendingTextEdit } from './inline-edit-state';
+import { editDescKey, frameTextFocus, type PendingTextEdit } from './inline-edit-state';
 import {
   canvasDraftCommitted,
   canvasDraftRefused,
@@ -977,13 +977,9 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             selectOnPage(text.ref);
             const panel = canvasPickPanel(getState());
             if (panel) setState(panel);
-            // Refused by the page (its heading replaced by an update meanwhile), with no other edit on its way: the next
-            // press may begin one. One a later press or double-click took over from keeps it taken.
-            beginTextEdit(text.ref, text.desc, hit, text.code, undefined, undefined, {
-              fallback: () => {
-                if (!inlineEdit.active) forgetPressOnHeading(opening);
-              }
-            });
+            // Refused by the page (a later press took over, or an update replaced the heading meanwhile): the next press
+            // may begin one.
+            beginTextEdit(text.ref, text.desc, hit, text.code, undefined, undefined, { fallback: () => forgetPressOnHeading(opening) });
             break;
           }
           const next = pick(chain, !!p.alt || !!p.meta);
