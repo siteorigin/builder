@@ -81,6 +81,7 @@ await holds(box, DEFAULT, 'Undo takes the distance back');
 await eventually(async () => assert.equal(await distance.inputValue(), '24', 'the field shows the saved distance'));
 await project('edit-redo');
 await holds(box, { ...DEFAULT, distance: 40 }, 'Redo puts it back');
+await win.locator('#dock-panel-inspect').screenshot({ path: join(SHOTS, 'scroll-motion-inspector.png') });
 
 step('Preview plays the saved rise as the page scrolls');
 await win.getByRole('radio', { name: 'Preview' }).first().click();
