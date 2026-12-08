@@ -1276,7 +1276,20 @@ export async function publishGeneratedNow(
   // The preview serves a variant only while the project file is the one generated here; written before the
   // project files, so a file mid-publication is never mistaken for an edit made outside the app.
   const record = JSON.stringify(desired);
-  await atomicWrite(join(devRoot, CLEAN_HASHES), record, { durable: false });
+  // Left alone when the file already holds these exact bytes (an unchanged reopen, a reload that publishes nothing):
+  // read only through a regular file with no link on the way, and written as ever when it is missing, unreadable,
+  // different, or anything else the check cannot vouch for.
+  const recordFile = (() => {
+    try {
+      return safeJoinLooking(devRoot, CLEAN_HASHES);
+    } catch {
+      return null; // a link on the way: the record is written afresh in its place
+    }
+  })();
+  const recorded = recordFile?.st ? await readFileAt(recordFile.abs) : null;
+  if (!recorded || typeof recorded === 'string' || !recorded.bytes.equals(Buffer.from(record))) {
+    await atomicWrite(join(devRoot, CLEAN_HASHES), record, { durable: false });
+  }
   session.cleanRecord = record;
   next('session.publish.write', { files: plan.length });
   // Claimed before they are written: a publication that stops part way (a crash, an AI run being rolled back)

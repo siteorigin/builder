@@ -9,6 +9,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   utimesSync,
   writeFileSync
@@ -591,5 +592,54 @@ describe('publishing only what an edit changes (#183)', () => {
     expect(s.assetUsages()).not.toBe(usages);
     // With no theme update to offer, an edit that changed only a page keeps the answer it had (#966).
     expect(s.themeUpdates()).toBe(updates);
+  });
+
+  describe("the record of which files are the app's own (#4394)", () => {
+    const record = (dir: string) => join(dir, '.siteorigin', 'cache', 'dev', '.clean-hashes.json');
+    const publishAgain = (s: ProjectSession) =>
+      (s as unknown as { publishGenerated(initial: boolean): Promise<string[]> }).publishGenerated(false);
+    const recordWrites = (replaced: string[]) => replaced.filter((p) => p === 'dev:.clean-hashes.json');
+    /** One publication made while the record is as `prepare` leaves it, and what it replaced. */
+    async function publishAfter(prepare: (dir: string, text: string) => void) {
+      const { dir, s, about } = await make();
+      for (const v of ['Warm one', 'Warm two']) await s.apply({ operations: [headingEdit(s.state, about, v)] }, { label: v });
+      prepare(dir, readFileSync(record(dir), 'utf8'));
+      const { replaced } = await watchFiles(dir, () => publishAgain(s));
+      return { dir, s, replaced };
+    }
+
+    it('writes it when a generated file changed, and leaves it alone when its bytes are already there', async () => {
+      const { dir, s, about } = await make();
+      for (const v of ['Warm one', 'Warm two']) await s.apply({ operations: [headingEdit(s.state, about, v)] }, { label: v });
+      const changed = await watchFiles(dir, () => s.apply({ operations: [headingEdit(s.state, about, 'Another')] }, { label: 'Edit' }));
+      expect(recordWrites(changed.replaced)).toHaveLength(1);
+      const before = readFileSync(record(dir), 'utf8');
+      // Publishing again with no generated change keeps the record, and its mtime for the preview server.
+      const stamp = statSync(record(dir)).mtimeMs;
+      const same = await watchFiles(dir, () => publishAgain(s));
+      expect(recordWrites(same.replaced)).toEqual([]);
+      expect(readFileSync(record(dir), 'utf8')).toBe(before);
+      expect(statSync(record(dir)).mtimeMs).toBe(stamp);
+    });
+
+    it('writes it again when it is missing, tampered with, or a link', async () => {
+      for (const prepare of [
+        (dir: string) => rmSync(record(dir)),
+        (dir: string, text: string) => writeFileSync(record(dir), text.replace('{', '{ ')),
+        (dir: string, text: string) => {
+          const target = join(dir, 'elsewhere.json');
+          writeFileSync(target, text);
+          rmSync(record(dir));
+          symlinkSync(target, record(dir));
+        }
+      ]) {
+        const { dir, s, replaced } = await publishAfter(prepare);
+        expect(recordWrites(replaced)).toHaveLength(1);
+        const text = JSON.stringify(JSON.parse(readFileSync(record(dir), 'utf8')));
+        expect(readFileSync(record(dir), 'utf8')).toBe(text);
+        expect(lstatSync(record(dir)).isSymbolicLink()).toBe(false);
+        expect(s.cleanRecord).toBe(text);
+      }
+    });
   });
 });
