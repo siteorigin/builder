@@ -11,10 +11,10 @@ import { AssetImage } from '../../components/AssetImage';
 import { fitFor } from '../../components/AssetPicture';
 import { type WindowedGridApi, WindowedGrid } from '../../components/WindowedGrid';
 import { useAssetSeries, useAssetGroup, AssetOrderControls, narrowedTo, shortName } from '../../components/AssetOrder';
-import { sortAssets, assetLabels, inSeries } from '@shared/asset-order';
+import { sortAssets, inSeries } from '@shared/asset-order';
 import { inGroup } from '@shared/asset-groups';
 import { windowedPickKeys, missingKey } from '../ImagesPicker';
-import { twinDetails } from './asset-labels';
+import { libraryLabels } from './asset-labels';
 
 /**
  * The image library for one image field, in a popover under the card: search past six pictures, the order and series
@@ -55,17 +55,9 @@ export function ImageBrowser({
   const [q, setQ] = useState('');
   // In the order Assets lists them, and changing the order here changes it there.
   const assetSort = useStore((s) => s.assetSort);
-  const all = state.assets.assets;
-  const images = useMemo(
-    () =>
-      sortAssets(
-        Object.values(all).filter((a) => a.kind === 'image'),
-        assetSort
-      ),
-    [all, assetSort]
-  );
-  const names = useMemo(() => assetLabels(images), [images]);
-  const twins = useMemo(() => twinDetails(images), [images]);
+  const library = libraryLabels(state.assets);
+  const { names, twins } = library;
+  const images = useMemo(() => sortAssets(library.images, assetSort), [library, assetSort]);
   const series = useAssetSeries(images, snapshot?.workspaceKey);
   // The author's group shown (#4223), beside the series.
   const group = useAssetGroup(images, snapshot?.workspaceKey);

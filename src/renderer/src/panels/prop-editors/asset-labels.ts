@@ -19,14 +19,41 @@ export function chosen(
   return { value: { assetId, alt: suggestion || kept, decorative: cur.decorative }, carried: !suggestion && !!kept };
 }
 
-/** An image's name as the library shows it (with its ID when another image has the same name). */
-export const labels = (state: ProjectState, id: string) =>
-  perfTimed('assetLabels', () => {
-    const images = Object.values(state.assets.assets).filter((a) => a.kind === 'image');
-    const own = assetLabels(images).get(id);
-    const twin = twinDetails(images).get(id);
-    return own && twin ? `${own.name} (${twin})` : own?.label;
+type LibraryLabels = {
+  images: readonly AssetRecord[];
+  names: Map<string, { name: string; label: string }>;
+  twins: Map<string, string>;
+};
+
+// Keyed by the library itself, which every change replaces. `written` is how its dates were written, null with none.
+const kept = new WeakMap<ProjectState['assets'], { written: string | null; labels: LibraryLabels }>();
+
+/** Everything about this computer that changes how a date reads: its language, formats and time zone. */
+const dateStyle = () => {
+  const o = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions();
+  return [o.locale, o.calendar, o.numberingSystem, o.hourCycle, o.timeZone].join(' ');
+};
+
+/** The library's images, their names and what tells same-named ones apart, worked out once for each revision of it. */
+export function libraryLabels(assets: ProjectState['assets']): LibraryLabels {
+  const last = kept.get(assets);
+  if (last && (last.written === null || last.written === dateStyle())) return last.labels;
+  const labels = perfTimed('assetLabels', () => {
+    const images = Object.values(assets.assets).filter((a) => a.kind === 'image');
+    const names = assetLabels(images);
+    return { images, names, twins: twinDetails(images, names) };
   });
+  kept.set(assets, { written: labels.twins.size ? dateStyle() : null, labels });
+  return labels;
+}
+
+/** An image's name as the library shows it (with its ID when another image has the same name). */
+export const labels = (state: ProjectState, id: string) => {
+  const { names, twins } = libraryLabels(state.assets);
+  const own = names.get(id);
+  const twin = twins.get(id);
+  return own && twin ? `${own.name} (${twin})` : own?.label;
+};
 
 const added = (iso: string, time: boolean) => {
   const d = new Date(iso);
@@ -39,8 +66,7 @@ const added = (iso: string, time: boolean) => {
  * it came from, else the day it was added (a starter sample or a copy made in Assets has no file of the author's), with
  * the time when that is shared too, and its ID only when nothing else differs. The day comes first, so it survives.
  */
-export function twinDetails(images: readonly AssetRecord[]): Map<string, string> {
-  const named = assetLabels(images);
+function twinDetails(images: readonly AssetRecord[], named: LibraryLabels['names']): Map<string, string> {
   const groups = new Map<string, AssetRecord[]>();
   for (const a of images) {
     const n = named.get(a.id);
