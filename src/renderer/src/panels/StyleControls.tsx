@@ -244,9 +244,16 @@ function tokenText(def: StylePropDef, tokens: TokenDef[], id: string): string {
   return t.label;
 }
 
-/** A text style saved the older way, as its bare ID ("text.h2"), read as the Site styles link it is. */
-const linkOf = (def: StylePropDef, v: StyleValue | undefined): StyleValue | undefined =>
-  def.kind === 'textStyle' && typeof v === 'string' && /^text\.[a-z0-9-]+$/.test(v.trim()) ? { token: v.trim() } : v;
+/**
+ * A value as the panel reads it. A text style saved the older way, as its bare ID ("text.h2"), is the Site styles link
+ * it is. A choice holding some other object (a hand-edited document) reads as that text, so it can be seen and
+ * replaced: such an object may have no way to turn into a string, which would throw and take the panel with it.
+ */
+const linkOf = (def: StylePropDef, v: StyleValue | undefined): StyleValue | undefined => {
+  if (def.kind === 'textStyle' && typeof v === 'string' && /^text\.[a-z0-9-]+$/.test(v.trim())) return { token: v.trim() };
+  if (def.kind === 'enum' && v !== null && typeof v === 'object' && !isToken(v) && !isStylePropRef(v)) return JSON.stringify(v);
+  return v;
+};
 /** Whether a value is a Site styles link, however it was saved. */
 export const isStyleLink = (def: StylePropDef, v: StyleValue | undefined) => isToken(linkOf(def, v));
 /** A unit as the panel writes it after a number: degrees as °, scale as ×. */
