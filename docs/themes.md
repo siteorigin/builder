@@ -449,6 +449,19 @@ Where a launch reads the catalogue from is `src/main/packs/theme-catalogue-sourc
   `test-catalog`. Nothing of a fixture is saved, and the end-to-end harness never passes either variable on from the
   developer's shell.
 
+### Covers
+
+The pickers show a release's covers (`offers.covers`) before it is installed, and the editor gets them only from the
+main process (#5062, `src/main/packs/catalogue-images.ts`): `app.catalogueImage(sha256)` names a cover by its digest
+alone, never an address, and only a cover a release the catalogue offers now lists is served
+(`ThemeCatalogue.offeredCover`). A cover is fetched when first asked for, through `safeFetch` over https, and refused
+unless its size and SHA-256 are the index's; one that isn't is discarded. Accepted covers are kept by digest in
+`catalog-images/` in `userData`, checked again each time they are read, within 64 MB in all (4 MB at most each), and
+the ones used longest ago are removed first. The answer is `ready` with the bytes, `offline` when the server couldn't
+be reached and no copy is kept, or `failed` with the reason; `useCatalogueImage`
+(`src/renderer/src/lib/catalogue-image.ts`) adds the loading state and owns the blob URL a picker draws. An automated
+launch reads covers from its fixture's `images/` folder, each file named by its SHA-256, and fetches and keeps nothing.
+
 ## Development themes
 
 Theme authors see a theme they are making in the editor by naming builder-themes' build output at launch (#3781):
