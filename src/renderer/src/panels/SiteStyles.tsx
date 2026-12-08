@@ -13,6 +13,8 @@ import {
 import { Check, CircleAlert, Globe, Link2, RotateCcw, TriangleAlert } from 'lucide-react';
 import type { FontDisplay, ProjectState, TextStyleValue, TokenDef } from '@shared/types';
 import type { PackRefusal } from '@shared/api';
+import { fluidZoomIssuesFor } from '@shared/fluid-zoom';
+import { FluidZoomNotes } from './FluidZoomNotes';
 import { followToken, followedText, inheritsFont, textMetrics, tokenVar } from '@shared/styles';
 import { buttonOnlyIds, buttonStyleIds, hasButtonStyles, tokenFollowers } from '@shared/button-styles';
 import { effectiveTokens } from '@engine/effective-tokens';
@@ -354,7 +356,8 @@ function SizeControl({
   negative = false,
   css = false,
   relativeEm = false,
-  hint
+  hint,
+  tokens
 }: {
   value: string;
   name: string;
@@ -368,12 +371,23 @@ function SizeControl({
   /** A text size, where one in em follows the surrounding text: edited as the CSS it is, never as pixels. */
   relativeEm?: boolean;
   /** What the size does, under its field and before its Edit as CSS switch. */ hint?: string;
+  /** The site's styles, so a size that reads other styles is checked for zoom as it renders. */
+  tokens?: TokenDef[];
 }) {
   const [ownCss, setAsCss] = useState(false);
   const [order, setOrder] = useState(false);
   // A whole group can be switched to CSS from its heading; a row can also be switched on its own.
   const asCss = ownCss || css;
   const uid = useId();
+  // The size as typed, until it is saved or put back: the zoom check follows each keystroke.
+  const [typed, setTyped] = useState<string | null>(null);
+  useEffect(() => setTyped(null), [value]);
+  const outerLive = onLive;
+  const trackLive = (v: string | null) => {
+    setTyped(v);
+    outerLive?.(v);
+  };
+  const zoom = tokens ? fluidZoomIssuesFor(tokens, typed ?? value) : [];
   const parts = clampParts(value);
   // A text size in em follows the text it sits in: edited as the CSS it is, never as pixels worked out from 16px.
   const relative = relativeEm && hasEm(value);
@@ -381,7 +395,7 @@ function SizeControl({
   const px = relative ? null : toPx(value);
   const simple = !asCss && (range || px !== null);
   // Typed text shows as it comes only once it is a size that would be saved; put back, it shows nothing.
-  const revert = onLive && (() => onLive(null));
+  const revert = () => trackLive(null);
   /** A bound typed as the size it saves: null for no number, 'order' for a smallest above the largest. */
   const boundValue = (i: 0 | 2, s: string): string | null | 'order' => {
     const n = parseNum(s, negative);
@@ -423,13 +437,10 @@ function SizeControl({
             setOrder(false);
             onCommit(v);
           }}
-          onLive={
-            onLive &&
-            ((s) => {
-              const v = boundValue(i, s);
-              onLive(v === 'order' ? null : v);
-            })
-          }
+          onLive={(s: string) => {
+            const v = boundValue(i, s);
+            trackLive(v === 'order' ? null : v);
+          }}
           onRevert={revert}
         />
         <span className="ss-unit">px</span>
@@ -458,7 +469,7 @@ function SizeControl({
               if (v === null) return false;
               onCommit(v);
             }}
-            onLive={onLive && ((s) => onLive(pxValue(s)))}
+            onLive={(s) => trackLive(pxValue(s))}
             onRevert={revert}
           />
           <span className="ss-unit">px</span>
@@ -470,11 +481,12 @@ function SizeControl({
           value={value}
           ariaLabel={`${name} as CSS`}
           onCommit={(v) => (v.trim() ? onCommit(v.trim()) : false)}
-          onLive={onLive && ((v) => onLive(v.trim() || null))}
+          onLive={(v) => trackLive(v.trim() || null)}
           onRevert={revert}
         />
       )}
       {hint && <div className="field-hint">{hint}</div>}
+      <FluidZoomNotes issues={zoom} />
       {(range || px !== null) && !css && (cssToggle || range || asCss) && (
         <div className="ss-size-note">
           {range &&
@@ -2215,6 +2227,7 @@ export function SiteStyles() {
               id={id}
               value={v.size}
               name={`${t.label} size`}
+              tokens={tokens}
               relativeEm
               hint={hint}
               onCommit={(size) => set(t.id, { size })}

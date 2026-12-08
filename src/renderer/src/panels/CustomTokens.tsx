@@ -2,6 +2,8 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { ProjectState, TokenDef, TokenGroup } from '@shared/types';
 import { effectiveTokens } from '@engine/effective-tokens';
+import { fluidZoomIssuesFor } from '@shared/fluid-zoom';
+import { FluidZoomNotes } from './FluidZoomNotes';
 import { followedText, isSafeCssValue, isTokenLength, linkOf, textMetrics, tokenVar } from '@shared/styles';
 import { applyOps, commitOps, getState, toast, undoAction, useStore } from '../store';
 import { previewTokens, sendTokens, showTyped, tokenPreviewId } from '../lib/token-preview';
@@ -518,6 +520,7 @@ export function StyleRow({
           Edit text style<span className="sr-only"> {t.label}</span>
         </button>
         <span className="field-hint">Its size, weight and font are set in Text styles.</span>
+        <FluidZoomNotes issues={fluidZoomIssuesFor(tokens, v.size)} />
       </div>
     ) : (
       <div className="ss-custom-text">
