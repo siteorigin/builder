@@ -6,7 +6,8 @@ import { getState, setState, useStore } from '../store';
 import { shellRole } from '../lib/remote-session';
 import { isCalendarDate } from '@shared/dates';
 import { SOURCE_SYNC_FAILURES, sourceOfCollection, sourceSyncFailureCode } from '@shared/sources';
-import { Segmented, Spinner, dialogOpener, rovingKeys, useDialogOpen } from '../components/ui';
+import { Segmented, Spinner, dialogOpener, useDialogOpen } from '../components/ui';
+import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components/WindowedRows';
 import { Tooltip } from '../components/Tooltip';
 import { Marked, found, fold, shortDate } from '../components/ListText';
 import { Picture } from '../components/AssetPicture';
@@ -72,12 +73,30 @@ function matchLine(r: PostRow, words: string[]): { node: React.ReactNode; text: 
   };
 }
 
+/** An entry as the windowed list lays it out: its row, and its place in the list. */
+interface EntryShape {
+  key: string;
+  kind: string;
+  size: string;
+  r: PostRow;
+  i: number;
+}
+
 /**
- * Where the list was when an entry was opened from it: its find, filter and that entry, so coming back to the
- * collection (the breadcrumb, closing the entry) finds the list as it was left, with that entry's row in view. Taken
- * by the next list shown, whichever collection it is; only the same collection in the same opening uses it.
+ * Where the list was when it went: its find and filter, with the entry opened from it, or, when another workspace or
+ * view took its place, the row keyboard focus was on (if it was in the list) and where the list was scrolled to (the
+ * first row under its toolbar, and how far down the view it was). Coming back to the collection (the breadcrumb,
+ * closing the entry, back to Content) finds the list as it was left: the entry's row in view, or the rows it showed.
+ * Taken by the next list shown, whichever collection it is; only the same collection in the same opening uses it.
  */
-let left: { opening: string; collectionId: string; query: string; status: PostStatus; entryId: string } | null = null;
+let left: {
+  opening: string;
+  collectionId: string;
+  query: string;
+  status: PostStatus;
+  entryId: string | null;
+  view?: { entryId: string; top: number };
+} | null = null;
 
 /**
  * A collection's entries in the Content workspace's main area while none is open: the sidebar's list made roomy, with
@@ -127,13 +146,54 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     };
   }, [opening, collection.settings.id]);
   const listRef = useRef<HTMLDivElement>(null);
+  const rowsApi = useRef<WindowedRowsApi | null>(null);
+  /** A row, put in the page first if the list has left it out (not while React renders or runs effects). */
+  const rowAt = (entryId: string) =>
+    rowsApi.current?.reveal(entryId) ?? listRef.current?.querySelector<HTMLElement>(`[data-entry="${CSS.escape(entryId)}"]`) ?? null;
   /** The row keyboard focus last sat on, which keeps the list's one tab stop. */
   const [focused, setFocused] = useState<string | null>(back?.entryId ?? null);
+  /** The row the list showed first when it went, drawn until it is back in its place. */
+  const [hold, setHold] = useState(back?.view?.entryId ?? null);
+  /** What the list shows now, for where it is when it goes. */
+  const shows = useRef({ opening, id, query, status, focused });
+  shows.current = { opening, id, query, status, focused };
+  // Going without an entry opened from it (another workspace, the canvas, Content's own collections): where it was is
+  // kept for when it comes back. While it is still laid out: the views around it hide after it is gone.
+  useLayoutEffect(
+    () => () => {
+      const { opening, id, query, status, focused } = shows.current;
+      if (!opening || (left && left.opening === opening && left.collectionId === id)) return;
+      const box = scrollRef.current;
+      const list = listRef.current;
+      let view: { entryId: string; top: number } | undefined;
+      if (box && list && box.clientHeight && box.scrollTop > 0) {
+        const top = box.getBoundingClientRect().top + box.clientTop;
+        const under = toolsRef.current?.getBoundingClientRect().bottom ?? top;
+        for (const row of list.querySelectorAll<HTMLElement>('[data-entry]')) {
+          const r = row.getBoundingClientRect();
+          if (!r.height || r.bottom <= under) continue;
+          view = { entryId: row.dataset.entry!, top: r.top - top };
+          break;
+        }
+      }
+      const inList = !!list && list.contains(document.activeElement);
+      left = { opening, collectionId: id, query, status, entryId: inList ? focused : null, view };
+    },
+    []
+  );
   const collections = state?.collections;
   const authors = state?.authors;
   const view = useMemo(
     () => entryListView(collection, query, status, collections, { authors }),
     [collection, query, status, collections, authors]
+  );
+  /** The rows as the windowed list lays them out: a row with a second line is taller than one without, until drawn. */
+  const shapes = useMemo(
+    () =>
+      view.rows.map(
+        (r, i): EntryShape => ({ key: r.id, kind: 'entry', size: r.matched || r.route || r.matchedText ? 'two' : 'one', r, i })
+      ),
+    [view.rows]
   );
   const summaries = useMemo(
     () => (state ? postSummaries(state, collection, Object.keys(collection.entries)) : new Map()),
@@ -209,13 +269,23 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   // Back from an entry: its row in view and, where focus fell with the way back (the breadcrumb goes as the list
   // comes), on it, so the keyboard carries on from there. Focus put by a click shows no ring; the find stands in for a
   // row the find or filter no longer shows.
+  // Its row is kept in the page from the first frame, as the list's tab stop, wherever it sits in a long list.
+  // Back to where it was scrolled, instead: its first row as far down the view as it was.
   useLayoutEffect(() => {
     if (!back) return;
-    const row = listRef.current?.querySelector<HTMLElement>(`[data-entry="${CSS.escape(back.entryId)}"]`);
-    row?.scrollIntoView({ block: 'nearest' });
+    const put = (row: HTMLElement | null) => {
+      const box = scrollRef.current;
+      if (!back.view) return row?.scrollIntoView({ block: 'nearest' });
+      if (row && box) box.scrollTop += row.getBoundingClientRect().top - (box.getBoundingClientRect().top + box.clientTop) - back.view.top;
+    };
+    const first = back.view?.entryId ?? back.entryId;
+    put(first ? (listRef.current?.querySelector<HTMLElement>(`[data-entry="${CSS.escape(first)}"]`) ?? null) : null);
     const raf = requestAnimationFrame(() => {
-      if (document.activeElement && document.activeElement !== document.body) return;
-      (row?.isConnected ? row : (findInput.current ?? emptyFocus()))?.focus({ preventScroll: true });
+      // Once the list has measured the rows it drew, where it was put first by guessed heights is made exact.
+      put(first ? rowAt(first) : null);
+      setHold(null);
+      if (!back.entryId || (document.activeElement && document.activeElement !== document.body)) return;
+      (rowAt(back.entryId) ?? findInput.current ?? emptyFocus())?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(raf);
   }, [back]);
@@ -224,11 +294,16 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     if (at === null || !focused || view.rows.some((r) => r.id === focused)) return;
     // Only while focus fell with the row: never taken from wherever the author has since put it.
     if (document.activeElement && document.activeElement !== document.body) return;
-    const rows = listRef.current?.querySelectorAll<HTMLElement>('[role="option"]');
-    // The last row gone with it: the find, or once the collection is empty, its first action or its heading.
-    const next = rows?.length ? rows[Math.min(at, rows.length - 1)] : (findInput.current ?? emptyFocus());
-    focusAt.current = null;
-    next?.focus();
+    // The row now in its place, drawn or not, once the list has committed (it is put in the page outside React's
+    // effects). The last row gone with it: the find, or once the collection is empty, its first action or its heading.
+    const rows = view.rows;
+    const raf = requestAnimationFrame(() => {
+      focusAt.current = null;
+      if (document.activeElement && document.activeElement !== document.body) return;
+      const next = rows.length ? rowAt(rows[Math.min(at, rows.length - 1)].id) : (findInput.current ?? emptyFocus());
+      next?.focus();
+    });
+    return () => cancelAnimationFrame(raf);
   }, [view.rows, focused]);
   if (!state) return null;
 
@@ -301,7 +376,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
       // Into the list: the first entry found (Enter opens it straight away, as a find's first answer).
       e.preventDefault();
       if (e.key === 'Enter') return open(view.rows[0].id);
-      listRef.current?.querySelector<HTMLElement>('[role="option"]')?.focus();
+      rowAt(view.rows[0].id)?.focus();
     } else if (e.key === 'Escape' && query) {
       e.preventDefault();
       e.stopPropagation();
@@ -373,6 +448,156 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
         {syncingHere ? 'Syncing…' : cooldown > 0 ? syncAgainLabel(cooldown) : shownFailure ? 'Try again' : 'Sync now'}
       </button>
     );
+
+  /** ↑/↓ to the entry before or after, Home/End to the list's first or last, over every entry it holds, drawn or not;
+   *  up from the first goes back to the find. Focus only: opening is Enter or Space. Modified arrows are left alone. */
+  const stepKeys = (e: ReactKeyboardEvent<HTMLElement>) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key) || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    const at = (e.target as HTMLElement).closest<HTMLElement>('[role="option"]')?.dataset.entry;
+    const i = at ? view.rows.findIndex((r) => r.id === at) : -1;
+    if (i < 0) return;
+    if (e.key === 'ArrowUp' && i === 0) {
+      e.preventDefault();
+      return findInput.current?.focus();
+    }
+    const n =
+      e.key === 'Home'
+        ? 0
+        : e.key === 'End'
+          ? view.rows.length - 1
+          : e.key === 'ArrowDown'
+            ? Math.min(view.rows.length - 1, i + 1)
+            : i - 1;
+    if (n === i) return;
+    e.preventDefault();
+    rowAt(view.rows[n].id)?.focus();
+  };
+  const listBlocks: Array<RowBlock<EntryShape>> = [
+    {
+      key: 'entries',
+      rows: shapes,
+      props: {
+        id: `${uid}-list`,
+        className: `entry-list-rows${pictured ? ' pictured' : ''}${hasStatus ? ' has-status' : ''}${datedRows ? ' has-dates' : ''}`,
+        role: 'listbox',
+        'aria-label': collection.settings.name,
+        onKeyDown: stepKeys
+      }
+    }
+  ];
+  /** One entry's row, as the windowed list draws it: what it shows is worked out only for the rows drawn. */
+  const drawRow = ({ r, i }: EntryShape) => {
+    const entry = Object.hasOwn(collection.entries, r.id) ? collection.entries[r.id] : undefined;
+    const pic = entryPicture(state, collection, r.id);
+    const why = matchLine(r, words);
+    const updated = isCalendarDate(entry?.updatedAt) ? entry.updatedAt : null;
+    // An article is dated by its publication; a record by when it was last revised, where it says. Only a
+    // real calendar day is shown: one written wrong by hand is left out, never a crash.
+    const when =
+      dated && isCalendarDate(r.date)
+        ? { at: r.date, text: shortDate(r.date, language, { withYear: true }), label: '' }
+        : updated
+          ? { at: updated, text: shortDate(updated, language, { withYear: true }), label: 'Updated ' }
+          : null;
+    const excerpt = dated ? entry?.excerpt?.trim() : undefined;
+    // A hit already in the row's own line is marked there, keeping its other facts ("Senior Architect,
+    // Civic"); one in a field the line leaves out is said with its field's name.
+    const own = dated ? excerpt : summaries.get(r.id)?.text;
+    const inOwn = !!why && !!own && found(own, words).includes(true);
+    // Kept to a window round the hit when it sits late in a long line, so the ellipsis never hides it.
+    const ownHit = inOwn ? found(own!, words).indexOf(true) : -1;
+    const ownFrom = ownHit > 48 ? ownHit - 16 + Math.max(0, own!.slice(ownHit - 16, ownHit).indexOf(' ') + 1) : 0;
+    const second = inOwn ? (
+      <>
+        {ownFrom > 0 && '…'}
+        <Marked text={own!.slice(ownFrom)} words={words} />
+      </>
+    ) : (
+      (why?.node ?? own)
+    );
+    const spoken = [r.draft ? 'draft' : 'published', when && `${when.label.toLowerCase()}${when.text}`]
+      .filter(Boolean)
+      .join(', ');
+    return (
+      <div
+        key={r.id}
+        className={`entry-list-row${r.draft ? ' draft' : ''}`}
+        role="option"
+        aria-selected={false}
+        data-entry={r.id}
+        data-row={r.id}
+        aria-posinset={i + 1}
+        aria-setsize={view.rows.length}
+        aria-label={`${r.title}, ${spoken}`}
+        aria-description={
+          [
+            (inOwn ? undefined : why?.text) ?? (dated ? excerpt : summaries.get(r.id)?.spoken),
+            r.matched === 'route' ? undefined : r.route
+          ]
+            .filter(Boolean)
+            .join('. ') || undefined
+        }
+        tabIndex={r.id === tabStop ? 0 : -1}
+        onFocus={() => (setFocused(r.id), (focusAt.current = i))}
+        onBlur={(e) => {
+          // Focus put somewhere else on purpose lets go of the row; a row taken away has nowhere it went.
+          if (e.relatedTarget && !listRef.current?.contains(e.relatedTarget)) focusAt.current = null;
+        }}
+        onClick={() => open(r.id)}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget) return;
+          if (e.key === 'Enter' || e.key === ' ') (e.preventDefault(), open(r.id));
+          // Escape leaves the find and keeps this row, now in its place in the whole list.
+          else if (e.key === 'Escape' && query) {
+            e.preventDefault();
+            e.stopPropagation();
+            clearFind();
+            requestAnimationFrame(() => {
+              const row = rowAt(r.id);
+              // Rows put back above it would push it out of view: brought back into it.
+              row?.scrollIntoView({ block: 'nearest' });
+              row?.focus({ preventScroll: true });
+            });
+          }
+        }}
+      >
+        <span className={`entry-list-thumb${pic ? ' pictured' : ''}`} aria-hidden="true">
+          {pic && pictured ? <Picture a={pic} devUrl={devUrl} lazy fallback={<Glyph />} /> : <Glyph />}
+        </span>
+        <span className="entry-list-text">
+          <span className="entry-list-title">
+            <Marked text={r.title} words={words} />
+          </span>
+          {second && <span className={`entry-list-sub${why && !inOwn ? ' found' : ''}`}>{second}</span>}
+          {!second && r.route && <span className="entry-list-sub route">{r.route}</span>}
+        </span>
+        {/* Draft is marked, published is not (as the sidebar has it); the row's name says both. Each sits in a
+            column of its own, shared by every row, so drafts and dates read down the list. */}
+        {(hasStatus || datedRows) && (
+          <span className="entry-list-meta">
+            {hasStatus && (
+                <span className="entry-list-status">
+                  <span className={`badge amber${r.draft ? '' : ' held'}`} aria-hidden={r.draft ? undefined : true}>
+                    Draft
+                  </span>
+                </span>
+              )}
+            {datedRows && (
+              <span className="entry-list-when">
+                {when && (
+                  <time className="entry-list-date" dateTime={when.at}>
+                    {when.label}
+                    {when.text}
+                  </time>
+                )}
+              </span>
+            )}
+          </span>
+        )}
+        <ChevronRight className="entry-list-go" aria-hidden="true" />
+      </div>
+    );
+  };
 
   return (
     <div
@@ -538,132 +763,8 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
                 </button>
               </div>
             ) : (
-              <div
-                ref={listRef}
-                id={`${uid}-list`}
-                className={`entry-list-rows${pictured ? ' pictured' : ''}${hasStatus ? ' has-status' : ''}${datedRows ? ' has-dates' : ''}`}
-                role="listbox"
-                aria-label={collection.settings.name}
-                onKeyDown={(e) => {
-                  const t = e.target as HTMLElement;
-                  // Up from the first entry goes back to the find.
-                  if (
-                    e.key === 'ArrowUp' &&
-                    !e.shiftKey &&
-                    !e.metaKey &&
-                    !e.ctrlKey &&
-                    !e.altKey &&
-                    t === listRef.current?.querySelector('[role="option"]')
-                  ) {
-                    e.preventDefault();
-                    return findInput.current?.focus();
-                  }
-                  rovingKeys(e, 'option', { follow: false });
-                }}
-              >
-                {view.rows.map((r) => {
-                  const entry = Object.hasOwn(collection.entries, r.id) ? collection.entries[r.id] : undefined;
-                  const pic = entryPicture(state, collection, r.id);
-                  const why = matchLine(r, words);
-                  const updated = isCalendarDate(entry?.updatedAt) ? entry.updatedAt : null;
-                  // An article is dated by its publication; a record by when it was last revised, where it says. Only a
-                  // real calendar day is shown: one written wrong by hand is left out, never a crash.
-                  const when =
-                    dated && isCalendarDate(r.date)
-                      ? { at: r.date, text: shortDate(r.date, language, { withYear: true }), label: '' }
-                      : updated
-                        ? { at: updated, text: shortDate(updated, language, { withYear: true }), label: 'Updated ' }
-                        : null;
-                  const excerpt = dated ? entry?.excerpt?.trim() : undefined;
-                  // A hit already in the row's own line is marked there, keeping its other facts ("Senior Architect,
-                  // Civic"); one in a field the line leaves out is said with its field's name.
-                  const own = dated ? excerpt : summaries.get(r.id)?.text;
-                  const inOwn = !!why && !!own && found(own, words).includes(true);
-                  // Kept to a window round the hit when it sits late in a long line, so the ellipsis never hides it.
-                  const ownHit = inOwn ? found(own!, words).indexOf(true) : -1;
-                  const ownFrom = ownHit > 48 ? ownHit - 16 + Math.max(0, own!.slice(ownHit - 16, ownHit).indexOf(' ') + 1) : 0;
-                  const second = inOwn ? (
-                    <>
-                      {ownFrom > 0 && '…'}
-                      <Marked text={own!.slice(ownFrom)} words={words} />
-                    </>
-                  ) : (
-                    (why?.node ?? own)
-                  );
-                  const spoken = [r.draft ? 'draft' : 'published', when && `${when.label.toLowerCase()}${when.text}`]
-                    .filter(Boolean)
-                    .join(', ');
-                  return (
-                    <div
-                      key={r.id}
-                      className={`entry-list-row${r.draft ? ' draft' : ''}`}
-                      role="option"
-                      aria-selected={false}
-                      data-entry={r.id}
-                      aria-label={`${r.title}, ${spoken}`}
-                      aria-description={
-                        [
-                          (inOwn ? undefined : why?.text) ?? (dated ? excerpt : summaries.get(r.id)?.spoken),
-                          r.matched === 'route' ? undefined : r.route
-                        ]
-                          .filter(Boolean)
-                          .join('. ') || undefined
-                      }
-                      tabIndex={r.id === tabStop ? 0 : -1}
-                      onFocus={() => (setFocused(r.id), (focusAt.current = view.rows.indexOf(r)))}
-                      onBlur={(e) => {
-                        // Focus put somewhere else on purpose lets go of the row; a row taken away has nowhere it went.
-                        if (e.relatedTarget && !listRef.current?.contains(e.relatedTarget)) focusAt.current = null;
-                      }}
-                      onClick={() => open(r.id)}
-                      onKeyDown={(e) => {
-                        if (e.target !== e.currentTarget) return;
-                        if (e.key === 'Enter' || e.key === ' ') (e.preventDefault(), open(r.id));
-                        // Escape leaves the find and keeps this row, now in its place in the whole list.
-                        else if (e.key === 'Escape' && query) {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          clearFind();
-                          requestAnimationFrame(() => {
-                            const row = listRef.current?.querySelector<HTMLElement>(`[data-entry="${CSS.escape(r.id)}"]`);
-                            // Rows put back above it would push it out of view: brought back into it.
-                            row?.scrollIntoView({ block: 'nearest' });
-                            row?.focus({ preventScroll: true });
-                          });
-                        }
-                      }}
-                    >
-                      <span className={`entry-list-thumb${pic ? ' pictured' : ''}`} aria-hidden="true">
-                        {pic && pictured ? <Picture a={pic} devUrl={devUrl} lazy fallback={<Glyph />} /> : <Glyph />}
-                      </span>
-                      <span className="entry-list-text">
-                        <span className="entry-list-title">
-                          <Marked text={r.title} words={words} />
-                        </span>
-                        {second && <span className={`entry-list-sub${why && !inOwn ? ' found' : ''}`}>{second}</span>}
-                        {!second && r.route && <span className="entry-list-sub route">{r.route}</span>}
-                      </span>
-                      {/* Draft is marked, published is not (as the sidebar has it); the row's name says both. Each sits in a
-                          column of its own, shared by every row, so drafts and dates read down the list. */}
-                      {(hasStatus || datedRows) && (
-                        <span className="entry-list-meta">
-                          {hasStatus && <span className="entry-list-status">{r.draft && <span className="badge amber">Draft</span>}</span>}
-                          {datedRows && (
-                            <span className="entry-list-when">
-                              {when && (
-                                <time className="entry-list-date" dateTime={when.at}>
-                                  {when.label}
-                                  {when.text}
-                                </time>
-                              )}
-                            </span>
-                          )}
-                        </span>
-                      )}
-                      <ChevronRight className="entry-list-go" aria-hidden="true" />
-                    </div>
-                  );
-                })}
+              <div ref={listRef} className="entry-list-window">
+                <WindowedRows scroller={scrollRef} blocks={listBlocks} row={drawRow} keep={[tabStop, hold]} api={rowsApi} />
               </div>
             )}
           </>
