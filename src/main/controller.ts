@@ -91,6 +91,7 @@ import type {
   HostingRemoveEnvResult,
   HostingBinding,
   HostingBindingResult,
+  HostingDetectLinksResult,
   HostingProductionUrlResult,
   HostingVisitorAccessResult,
   AdoptPublishingResult,
@@ -2301,6 +2302,10 @@ export class Controller {
 
   hostingSetBinding(target: unknown, options?: unknown): Promise<HostingBindingResult> {
     return this.hosting.hostingSetBinding(target, options);
+  }
+
+  hostingDetectLinks(mode: unknown, provider?: unknown): Promise<HostingDetectLinksResult> {
+    return this.hosting.hostingDetectLinks(mode, provider);
   }
 
   hostingSetWebServer(request: unknown): Promise<WebServerBindingResult> {

@@ -78,7 +78,10 @@ const BRIDGE = `
     hostingListSites: (...a) => answer('list', a, () => window.__listFails ?? window.__listings?.[a[1]] ?? { ok: true, connectionId: 'hc_0e0123456789abcdef012345', accounts: window.__accounts, sites: window.__sites }),
     // As main/controller.ts answers: the new site is in the account it was asked for.
     hostingCreateSite: (provider, accountId, name, kind) => answer('create', [provider, accountId, name, kind], () => window.__createFails ?? { ok: true, connectionId: 'hc_0e0123456789abcdef012345', site: { id: 'prj_new', name, accountId, kind: 'site', url: null } }),
-    hostingSetBinding: (...a) => answer('bind', a, () => ({ ok: true, binding: (window.__binding = { ...a[0], id: 'hb_00000000000000000000000' + ++bindings, receipt: null }) })),
+    // An answer a test queues in window.__bindAnswers first (a site serving something else, #2656), then the target saved.
+    hostingSetBinding: (...a) => answer('bind', a, () => window.__bindAnswers?.shift() ?? ({ ok: true, binding: (window.__binding = { ...a[0], id: 'hb_00000000000000000000000' + ++bindings, receipt: null }) })),
+    // The link files in the project (#4561): none unless a test puts them in window.__links.
+    hostingDetectLinks: (...a) => answer('detect', a, () => window.__links ? { ...window.__links, links: window.__links.links.filter((l) => !a[1] || l.hint.provider === a[1]) } : { ok: true, links: [] }),
     hostingPublish: (...a) => answer('publish', a, () => window.__published ?? ({ ok: false, code: 'failed', message: 'Not now.', warnings: [] })),
     hostingProductionUrl: async () => ({ ok: true, url: 'https://harbour-lane.vercel.app/' }),
     staticExportEndpoints: async () => ({ ok: true, routes: [] }),
@@ -246,6 +249,124 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
       expect([box.width, box.height]).toEqual([16, 16]);
     }
     expect(colours[0]).not.toBe(colours[1]);
+  });
+
+  describe('a Vercel link already in the project (#4561)', () => {
+    const target = (siteId: string, siteName: string, accountId: string, accountName: string) => ({
+      provider: 'vercel',
+      accountId,
+      accountName,
+      kind: 'site',
+      siteId,
+      siteName,
+      mode: 'static',
+      connectionId: 'hc_0e0123456789abcdef012345'
+    });
+    const HARBOUR = target('prj_harbour', 'harbour-lane', 'team_harbour', 'Harbour Team');
+    const links = (state: string, targets: unknown[], hint: Record<string, unknown> = { projectName: 'harbour-lane' }) =>
+      `window.__links = ${JSON.stringify({
+        ok: true,
+        links: [
+          {
+            hint: {
+              provider: 'vercel',
+              file: '.vercel/project.json',
+              kind: 'site',
+              siteId: 'prj_harbour',
+              siteName: hint.projectName,
+              ...hint
+            },
+            state,
+            targets
+          }
+        ]
+      })};`;
+    const offer = () => page.getByTestId('publish-link');
+
+    it('offers the project it names with one click, choosing it as a listed project is, and none once there is a target', async () => {
+      await open(`${CONNECTED}${links('ready', [HARBOUR])}`, false);
+      await offer().waitFor();
+      expect(await offer().innerText()).toContain(
+        '.vercel/project.json links this project to the Vercel project harbour-lane, in Harbour Team.'
+      );
+      // Each host asked on its own, so one slow to answer never holds up another's offer.
+      expect(await calls('detect')).toEqual([
+        ['static', 'cloudflare'],
+        ['static', 'netlify'],
+        ['static', 'vercel']
+      ]);
+      // Offered, never chosen on its own.
+      expect(await calls('bind')).toEqual([]);
+      await offer().getByRole('button', { name: 'Use this site', exact: true }).click();
+      await expect.poll(() => calls('bind')).toEqual([[HARBOUR, { onlyUnboundIn: 'w1' }]]);
+      // Chosen: the saved target comes first, and the offer goes.
+      await page.getByTestId('publish-links').waitFor({ state: 'detached' });
+    });
+
+    it('asks which project when more than one account has it, and confirms one the file names no team for', async () => {
+      const other = target('prj_harbour', 'harbour-lane', 'user-1', 'ada');
+      await open(`${CONNECTED}${links('confirm', [HARBOUR, other])}`, false);
+      await offer().waitFor();
+      expect(await offer().innerText()).toContain('which more than one connected account can publish to. Choose which one to use.');
+      const choose = offer().getByRole('button', { name: 'Use this site', exact: true });
+      // Nothing is chosen until the author says which.
+      expect(await choose.isDisabled()).toBe(true);
+      await offer().getByRole('radio', { name: 'harbour-lane in ada' }).check();
+      await choose.click();
+      await expect.poll(() => calls('bind')).toEqual([[other, { onlyUnboundIn: 'w1' }]]);
+    });
+
+    it('says to connect Vercel when no account is connected, and shows its controls from another host', async () => {
+      await open(links('not-connected', [], { projectName: undefined }));
+      await chooseDestination('Netlify');
+      await card().waitFor({ state: 'detached' });
+      await offer().waitFor();
+      expect(await offer().innerText()).toContain(
+        '.vercel/project.json links this project to the Vercel project prj_harbour. Connect Vercel below to publish there.'
+      );
+      expect(await offer().getByRole('button', { name: 'Use this site' }).count()).toBe(0);
+      await offer().getByRole('button', { name: 'Show Vercel', exact: true }).click();
+      await card().waitFor();
+      expect(await calls('bind')).toEqual([]);
+    });
+
+    it('confirms the one project found when the file names no team, nothing chosen until the author says so', async () => {
+      await open(`${CONNECTED}${links('confirm', [HARBOUR], { projectName: 'harbour-lane', accountId: undefined })}`, false);
+      await offer().waitFor();
+      expect(await offer().innerText()).toContain('The file doesn’t say which account it is in, so check that this is the one.');
+      const radio = offer().getByRole('radio', { name: 'harbour-lane in Harbour Team' });
+      const choose = offer().getByRole('button', { name: 'Use this site', exact: true });
+      expect(await radio.isChecked()).toBe(false);
+      expect(await choose.isDisabled()).toBe(true);
+      await radio.check();
+      await choose.click();
+      await expect.poll(() => calls('bind')).toEqual([[HARBOUR, { onlyUnboundIn: 'w1' }]]);
+    });
+
+    it('asks before replacing what the project serves, from its host, and keeps the import’s guard as the author agrees', async () => {
+      const live = { deployId: 'dpl_theirs', deployedAt: '2026-11-20T09:30:00.000Z', url: 'https://harbour-lane.vercel.app/' };
+      const asked = { ok: false, code: 'live-elsewhere', message: 'harbour-lane already has a live site.', siteName: 'harbour-lane', live };
+      await open(
+        `window.__connected = ['vercel', 'netlify']; window.__bindAnswers = [${JSON.stringify(asked)}];${links('ready', [HARBOUR])}`
+      );
+      // Another host shown: importing shows the project's own, where what it serves is asked about.
+      await chooseDestination('Netlify');
+      await card().waitFor({ state: 'detached' });
+      await offer().getByRole('button', { name: 'Use this site', exact: true }).click();
+      const prompt = page.getByTestId('publish-replace-target');
+      await prompt.waitFor();
+      await card().waitFor();
+      // A second import waits on the answer.
+      expect(await offer().getByRole('button', { name: 'Use this site', exact: true }).isDisabled()).toBe(true);
+      await prompt.getByRole('button', { name: 'Replace on next publish', exact: true }).click();
+      await expect
+        .poll(() => calls('bind'))
+        .toEqual([
+          [HARBOUR, { onlyUnboundIn: 'w1' }],
+          [HARBOUR, { replaceLive: 'dpl_theirs', onlyUnboundIn: 'w1' }]
+        ]);
+      await page.getByTestId('publish-links').waitFor({ state: 'detached' });
+    });
   });
 
   it('connects a token with Enter, links to Vercel’s token settings, and says who is connected', async () => {

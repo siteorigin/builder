@@ -19,6 +19,7 @@ import {
   type Ref
 } from 'react';
 import { formTestLine } from '../lib/form-tests';
+import { PublishLinks } from './PublishLinks';
 import {
   CircleAlert,
   CircleCheck,
@@ -31,6 +32,7 @@ import {
   TriangleAlert
 } from 'lucide-react';
 import {
+  accountLabels,
   appRestartPending,
   connectedAccount,
   targetAccountName,
@@ -289,6 +291,8 @@ export interface PendingTarget {
   target: HostingTarget;
   live: HostingLiveDeployment;
   message: string;
+  /** Chosen from a link file in the project (#4561), as this opening: saved only while the way it is for has no target. */
+  onlyUnboundIn?: string;
 }
 
 export interface HostingState {
@@ -563,7 +567,13 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
         const r = options ? await api.project.hostingSetBinding(target, options) : await api.project.hostingSetBinding(target);
         if (live.current !== at) return r;
         // A site serving what this project did not put there waits on the author, named with what it serves (#2656).
-        if (!r.ok && r.code === 'live-elsewhere' && target) setPendingTarget({ target, live: r.live, message: r.message });
+        if (!r.ok && r.code === 'live-elsewhere' && target)
+          setPendingTarget({
+            target,
+            live: r.live,
+            message: r.message,
+            ...(options?.onlyUnboundIn ? { onlyUnboundIn: options.onlyUnboundIn } : {})
+          });
         else setPendingTarget(null);
         if (r.ok) {
           // Only the way it was chosen for changes: none (null) is none for either.
@@ -601,7 +611,10 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
       // could not be saved) is said, never dropped with the prompt.
       const release = hold();
       try {
-        const r = await setTarget(pending.target, { replaceLive: pending.live.deployId });
+        const r = await setTarget(pending.target, {
+          replaceLive: pending.live.deployId,
+          ...(pending.onlyUnboundIn ? { onlyUnboundIn: pending.onlyUnboundIn } : {})
+        });
         if (!r.ok && r.code !== 'live-elsewhere') setProblem(r.message);
       } catch {
         setProblem('The site could not be chosen. Try again.');
@@ -1424,6 +1437,19 @@ export function PublishPanel({
   // The way the website goes out now, for a host's choice that lands after it changed (a project made, then chosen).
   const modeNow = useRef(mode);
   modeNow.current = mode;
+  // The project open, and whom each host is connected as: the link files are read again when either changes (#4561).
+  const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
+  // A host's token refused, then replaced in place (the same connection), reads them again too.
+  // So does a host's controls reading the hosts again (a token replaced in the same connection, a permission allowed).
+  const [hostsRead, setHostsRead] = useState(0);
+  const connectionsKey = connections
+    ? `${connections.map((c) => `${c.provider}:${c.connected ? c.accounts.map((a) => a.id).join(',') : ''}`).join(';')}/${hosting.refused.join(',')}/${hostsRead}`
+    : null;
+  /** A connection as a choice names it: as the host's own controls do, numbered when two share a name. */
+  const connectionLabel = (id: string): string | undefined => {
+    const host = connections?.find((c) => c.accounts.some((a) => a.id === id));
+    return host ? accountLabels(host.accounts).get(id) : undefined;
+  };
   const wrongMode = (p: HostingProviderId) =>
     `Choosing a ${kindFor(p, mode)} for the ${modeSite(mode)} at ${HOSTING_PROVIDER_LABELS[p]} isn’t available in this version yet: export it under Export files to put it online by hand.`;
   // The other way's target, kept for when the website goes out that way again, and how this way gets one of its own.
@@ -2209,6 +2235,28 @@ export function PublishPanel({
         ref={destRef}
       >
         <h3 id={`${targetId}-hosts`}>{boundReady ? 'Publish somewhere else' : 'Where to publish'}</h3>
+        {/* The site a link file in the project names (#4561), while this way has no target: chosen as a listed site is. */}
+        <PublishLinks
+          opening={workspaceKey}
+          mode={mode}
+          bound={!!binding}
+          connectionsKey={connectionsKey}
+          // Not while what a site serves is being asked about: that answer is the one being waited on.
+          disabled={locked || working || hosting.held || choice.saving || !!pendingTarget}
+          connectionName={connectionLabel}
+          onImport={(t) => {
+            if (t.mode !== modeNow.current || !workspaceKey)
+              return Promise.resolve({ ok: false, code: 'unsupported-target', message: wrongMode(t.provider) });
+            // Its host shown, so what it serves is asked about where its controls are.
+            setGitChosen(false);
+            setChosen(t.provider);
+            return hosting.setTarget(t, { onlyUnboundIn: workspaceKey });
+          }}
+          onShowHost={(p) => {
+            setGitChosen(false);
+            setChosen(p);
+          }}
+        />
         {/* Not while a destination's controls are at work (a project being made and chosen): its answer would be lost. */}
         <div className="publish-dest">
           <OptionSelect<Destination>
@@ -2280,6 +2328,7 @@ export function PublishPanel({
                 disabled={locked || hosting.held || choice.saving}
                 refresh={() => {
                   setChosen(shown);
+                  setHostsRead((n) => n + 1);
                   return hosting.refresh();
                 }}
                 // Only a target for the way the website goes out now: a choice that lands after it changed (a project made,

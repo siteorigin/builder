@@ -2660,6 +2660,39 @@
     color: var(--text-3);
     text-wrap: pretty;
   }
+  /* A link file in the project (#4561): what it names, and the button that publishes there, above the hosts. */
+  .publish-links {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .publish-link {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    box-shadow: 0 0 0 1px var(--border);
+  }
+  .publish-link-choices {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font-size: 12.5px;
+  }
+  .publish-link-actions {
+    display: flex;
+    gap: 8px;
+  }
+  .publish-link-problem {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--red);
+  }
   .publish-host {
     display: flex;
     flex-direction: column;

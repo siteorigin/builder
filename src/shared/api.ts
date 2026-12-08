@@ -68,6 +68,8 @@ import type {
   HostingDeploymentsResult,
   HostingSetEnvRequest,
   HostingSetBindingOptions,
+  HostingDetectLinksResult,
+  CloudHostingProviderId,
   HostingSetEnvResult,
   HostingRemoveEnvRequest,
   HostingRemoveEnvResult,
@@ -4490,6 +4492,13 @@ export interface BuilderApi {
      * other way's target as it is; or none for either way (null).
      */
     hostingSetBinding(target: HostingTarget | null, options?: HostingSetBindingOptions): Promise<HostingBindingResult>;
+    /**
+     * The provider link files in the open project's folder (#4561): `.vercel/project.json`, `.netlify/state.json` and
+     * `wrangler.toml`/`.json`/`.jsonc`, each checked against the connected accounts' sites, for publishing the way `mode`
+     * says. None while that way has a target: a saved one always comes first. With `provider`, only that host's files, so
+     * each host's answer is shown as it comes, never held up by another's.
+     */
+    hostingDetectLinks(mode: HostingPublishMode, provider?: CloudHostingProviderId): Promise<HostingDetectLinksResult>;
     /**
      * The address visitors reach the open project's target at, read from the host without publishing (#2640): null when
      * the host has none for it yet. With `bindingId`, only of that target.
