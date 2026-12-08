@@ -22,6 +22,7 @@ import {
   ImagePlus,
   Info,
   Link,
+  ListChecks,
   MapPin,
   Newspaper,
   PanelTop,
@@ -66,7 +67,9 @@ import { FontList } from './FontFiles';
 import { FontLibraryDialog } from './FontLibraryDialog';
 import { UrlImportDialog, type UrlImportDraft } from './UrlImportDialog';
 import { inSeries, sortAssets } from '@shared/asset-order';
-import { AssetOrderControls, shortName, useAssetSeries } from '../components/AssetOrder';
+import { inGroup } from '@shared/asset-groups';
+import { AssetOrderControls, narrowedTo, shortName, useAssetGroup, useAssetSeries } from '../components/AssetOrder';
+import { GroupEditor, GroupTools, ImageGroups } from '../components/AssetGroups';
 import { Picture, Thumb } from '../components/AssetPicture';
 import { gridMeasures, WindowedGrid, type WindowedGridApi } from '../components/WindowedGrid';
 import { openSiteSettings } from '../lib/site-settings';
@@ -1047,6 +1050,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const [over, setOver] = useState(false);
   const dragDepth = useRef(0);
   const [selected, setSelected] = useState<string | null>(null);
+  // Images selected to put in a group or take out of one (#4223), by ID, in the order they were picked; null while a
+  // click on an image opens its details.
+  const [picking, setPicking] = useState<string[] | null>(null);
+  // What a toast's Add to a group runs: set on every render, so it acts on the panel as it is then.
+  const selectImported = useRef<(ids: string[], opening: string) => void>(() => {});
   const [replacing, setReplacing] = useState(false);
   const replaceSession = useRef(0);
   const replacingNow = useRef(false);
@@ -1141,12 +1149,22 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   // series chosen to browse never hides the image wanted in its place.
   const browseSeries = useAssetSeries(assets, opening);
   const pickSeries = useAssetSeries(assets, opening);
+  // The author's group shown (#4223), the same way: picking a replacement starts with every group.
+  const browseGroup = useAssetGroup(assets, opening);
+  const pickGroup = useAssetGroup(assets, opening);
+  // Selecting belongs to the project it began in; an image removed meanwhile (undone, deleted elsewhere) drops out.
+  useEffect(() => setPicking(null), [opening]);
+  useEffect(() => {
+    setPicking((p) =>
+      p && assetsDoc && p.some((id) => !Object.hasOwn(assetsDoc, id)) ? p.filter((id) => Object.hasOwn(assetsDoc, id)) : p
+    );
+  }, [assetsDoc]);
   // A new search, sort, series or filter shows its results from the first one, never from partway down, and Tab
   // enters them at the first result too.
   useEffect(() => {
     if (bodyRef.current) bodyRef.current.scrollTop = 0;
     setActiveTile(null);
-  }, [q, pickQ, filter, browseSeries.key, pickSeries.key, assetSort]);
+  }, [q, pickQ, filter, browseSeries.key, pickSeries.key, browseGroup.key, pickGroup.key, assetSort]);
   const assetUsage = snap?.assetUsage;
   /** What tells apart each image whose name another image has, compared as the AI chat compares names. */
   const sameNames = useMemo(() => sameNameLabels(assets, assetUsage ?? {}, (a) => nameOf(a).toLowerCase()), [assets, assetUsage]);
@@ -1363,7 +1381,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const query = replacing ? pickQ : q;
   const needle = query.trim().toLowerCase();
   const series = replacing ? pickSeries : browseSeries;
+  const group = replacing ? pickGroup : browseGroup;
   const matches = (a: AssetRecord) =>
+    (!group.key || inGroup(a, group.key)) &&
     (!series.key || inSeries(a, series.key)) &&
     (!needle || `${a.name} ${a.description ?? ''} ${a.altSuggestion ?? ''}`.toLowerCase().includes(needle));
   const found = assets.filter((a) => matches(a) && !(replacing && a.id === sel?.id));
@@ -1442,6 +1462,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     replaceSession.current++;
     setPickQ('');
     pickSeries.choose('');
+    pickGroup.choose('');
     setChoosing(null);
     setReplacing(true);
     // The picker starts at what is being replaced, however far down the details were scrolled.
@@ -1456,6 +1477,30 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     requestAnimationFrame(() => document.querySelector<HTMLElement>('.asset-replace-open')?.focus());
   };
 
+  /**
+   * Select images just imported, to put them in a group (#4223): every image shows, so none is hidden by a search,
+   * filter, series or group, and the group's name is the next thing to type.
+   */
+  selectImported.current = (ids, from) => {
+    const s = getState().snapshot;
+    if (!s || s.workspaceKey !== from || s.readOnly) return;
+    const doc = s.state.assets.assets;
+    const here = ids.filter((id) => Object.hasOwn(doc, id) && doc[id]?.kind === 'image');
+    if (!here.length) return toast('Those images are no longer in Assets.', 'info');
+    // The sidebar may show another panel by now: Assets comes back to show them.
+    setState({ leftTab: 'assets' });
+    setSection('images');
+    setSelected(null);
+    if (replacing) closeReplace();
+    setQ('');
+    setFilter('all');
+    browseSeries.choose('');
+    browseGroup.choose('');
+    setPicking(here);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.asset-group-foot .asset-group-form input')?.focus())
+    );
+  };
   /**
    * Import through the app's picker (no paths) or dropped files, and say exactly what arrived. HEIC photos, large
    * photos and files that can't be added are shown in the import review first (see reviewImport).
@@ -1505,8 +1550,15 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         r.note ?? '',
         r.message ?? ''
       ].filter(Boolean);
+      // Images just added can go into a group in one step (#4223): the action selects them, ready to name the group.
+      const imageIds = added.filter((id) => doc[id]?.kind === 'image');
+      const group =
+        imageIds.length && !replacing && !getState().snapshot?.readOnly
+          ? { label: 'Add to a group', run: () => selectImported.current(imageIds, plan.choices.opening), opening: plan.choices.opening }
+          : undefined;
       // Nothing is said about a project that has been closed or opened again since.
-      if (parts.length && getState().snapshot?.workspaceKey === plan.choices.opening) toast(parts.join(' '), r.message ? 'error' : 'info');
+      if (parts.length && getState().snapshot?.workspaceKey === plan.choices.opening)
+        toast(parts.join(' '), r.message ? 'error' : 'info', group);
       return { ids: r.assetIds, added, failed: !!r.message, reviewed: plan.reviewed, chosen: plan.chosen };
     } finally {
       setImporting(false);
@@ -1529,11 +1581,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     // replacement). Files dropped on the panel may be of any kind: each goes to its own tab.
     const { ids, added, reviewed, chosen } = await importFiles(paths, replacing || !paths ? 'image' : undefined);
     if (replacing && replaceSession.current === session) {
-      // A file that was already here is a candidate too: the search and series make way for the first file given.
+      // A file that was already here is a candidate too: the search, series and group make way for the first file given.
       const next = ids.find((id) => id !== sel?.id);
       if (!next) return chosen > 0;
       setPickQ('');
       pickSeries.choose('');
+      pickGroup.choose('');
       focusTile(next);
       return true;
     }
@@ -2001,13 +2054,20 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   };
   /**
    * `blocked` gives the reason a tile can't be picked here, or null. `picked`: the tile chosen so far, when picking
-   * one is not yet acting on it (replacing in some places). `drag`: a tile can be dragged onto the canvas.
+   * one is not yet acting on it (replacing in some places). `drag`: a tile can be dragged onto the canvas. `chosen`:
+   * the images selected to group (#4223), each tile pressed or not.
    */
   const grid = (
     onPick: (a: AssetRecord) => void,
     label: string,
-    { blocked, picked, drag }: { blocked?: (a: AssetRecord) => string | null; picked?: string | null; drag?: boolean } = {}
+    {
+      blocked,
+      picked,
+      drag,
+      chosen
+    }: { blocked?: (a: AssetRecord) => string | null; picked?: string | null; drag?: boolean; chosen?: readonly string[] } = {}
   ) => {
+    const pressed = chosen && new Set(chosen);
     // The records the tiles drew last, kept for the images shown now only, so a removed image's goes with it.
     const drawn = tileRecords.current;
     const kept = new Map<string, AssetRecord>();
@@ -2034,7 +2094,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           thumbKey={gone ? `missing-${gone.original}-${gone.variants.join('|')}` : 'present'}
           gone={!!gone}
           apart={sameNames.get(a.id)}
-          picked={picked === undefined ? undefined : picked === a.id}
+          picked={pressed ? pressed.has(a.id) : picked === undefined ? undefined : picked === a.id}
           tabbable={a.id === roving}
           compact={compact}
           devUrl={devUrl}
@@ -2056,9 +2116,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           tile={tile}
           scroller={bodyRef}
           keep={[shown.findIndex((a) => a.id === roving)]}
-          measures={(drag ? browseMeasures : pickMeasures).current}
+          measures={(drag || chosen ? browseMeasures : pickMeasures).current}
           // The rows measured hold while the same images are shown the same size.
-          layoutKey={JSON.stringify([compact, assetSort, needle, series.key, mode])}
+          layoutKey={JSON.stringify([compact, assetSort, needle, series.key, group.key, mode])}
           api={gridApi}
           onKeyDown={gridKeys}
           onFocus={(e) => {
@@ -2084,40 +2144,42 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       </>
     );
   };
+  // The group and series shown, as a sentence names them: "Kitchen and Swatch".
+  const { short: within, long: withinLong } = narrowedTo(group, series);
   const noMatches = (
     <div className="asset-nomatch">
       <p>
         {needle && mode === 'missing' && found.length ? (
           <>
-            No images {series.key ? `in ${series.label} ` : ''}with missing files match “{query.trim()}”.
+            No images {within ? `in ${within} ` : ''}with missing files match “{query.trim()}”.
           </>
-        ) : series.key && mode === 'missing' ? (
-          <>No images in {series.label} have missing files.</>
+        ) : within && mode === 'missing' ? (
+          <>No images in {within} have missing files.</>
         ) : needle && mode === 'unchecked' && found.length ? (
           <>
-            No images {series.key ? `in ${series.label} ` : ''}with alt text to check match “{query.trim()}”.
+            No images {within ? `in ${within} ` : ''}with alt text to check match “{query.trim()}”.
           </>
-        ) : series.key && mode === 'unchecked' && !needle ? (
-          <>No images in {series.label} have alt text to check.</>
+        ) : within && mode === 'unchecked' && !needle ? (
+          <>No images in {within} have alt text to check.</>
         ) : needle && mode === 'unused' && found.length ? (
           <>
-            No unused images {series.key ? `in ${series.label} ` : ''}match “{query.trim()}”.
+            No unused images {within ? `in ${within} ` : ''}match “{query.trim()}”.
           </>
         ) : needle ? (
           <>
-            No images {series.key ? `in ${series.label} ` : ''}match “{query.trim()}”.
+            No images {within ? `in ${within} ` : ''}match “{query.trim()}”.
           </>
-        ) : series.key && mode === 'unused' ? (
-          <>Every image in {series.label} is in use.</>
-        ) : series.key ? (
-          <>There are no other images in {series.label}.</>
+        ) : within && mode === 'unused' ? (
+          <>Every image in {within} is in use.</>
+        ) : within ? (
+          <>There are no other images in {within}.</>
         ) : replacing ? (
           'There are no other images in this project yet. Import a replacement to use here.'
         ) : (
           'Every image is in use.'
         )}
       </p>
-      {mode !== 'all' && found.length > 0 && (needle || series.key) && (
+      {mode !== 'all' && found.length > 0 && (needle || within) && (
         <button
           className="btn btn-sm"
           onClick={() => {
@@ -2126,6 +2188,17 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           }}
         >
           Show all {found.length}
+        </button>
+      )}
+      {group.key && (
+        <button
+          className="btn btn-sm"
+          onClick={() => {
+            group.choose('');
+            searchRef.current?.focus();
+          }}
+        >
+          Show every group
         </button>
       )}
       {series.key && (
@@ -2152,7 +2225,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       )}
     </div>
   );
-  const filtering = !!(needle || series.key);
+  const filtering = !!(needle || series.key || group.key);
   const browseTools = (
     <div className="asset-tools">
       <div className="asset-search-row">
@@ -2190,6 +2263,19 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             <Grid3x3 />
           </button>
         </Tooltip>
+        {/* Selecting images to put in a group or take out of one (#4223): a click then selects rather than opens. */}
+        {!replacing && !snap.readOnly && (
+          <Tooltip side="right" label="Select images">
+            <button
+              className="icon-btn asset-select"
+              aria-pressed={!!picking}
+              aria-label="Select images"
+              onClick={() => setPicking((p) => (p ? null : []))}
+            >
+              <ListChecks />
+            </button>
+          </Tooltip>
+        )}
         {/* What every image on the site says to a screen reader, its uses in pages and posts included (#4143). */}
         {!replacing && (
           <Tooltip side="right" label="Review alt text">
@@ -2199,7 +2285,18 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           </Tooltip>
         )}
       </div>
-      <AssetOrderControls series={series.list} value={series.key} onSeries={series.choose} />
+      <AssetOrderControls
+        series={series.list}
+        value={series.key}
+        onSeries={series.choose}
+        groups={group.list}
+        group={group.key}
+        onGroup={group.choose}
+      />
+      {/* The group shown can be renamed or removed: its images stay either way. */}
+      {!replacing && !picking && group.key && !snap.readOnly && (
+        <GroupTools key={group.key} group={group.list.find((g) => g.key === group.key)!} follow={group.follow} unfollow={group.unfollow} />
+      )}
       {!replacing && (unused.length > 0 || damaged.length > 0 || unchecked.length > 0) && (
         <Segmented
           radio
@@ -2238,12 +2335,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       )}
       {!replacing && mode === 'unused' && removable.length > 0 && (
         <div className="asset-cleanup">
-          <p>{unusedImagesNote(removable.length, { search: !!needle, series: series.key ? series.label : undefined })}</p>
+          <p>{unusedImagesNote(removable.length, { search: !!needle, series: within || undefined })}</p>
           <button className="btn btn-sm btn-danger" onClick={() => void removeMany(removable)}>
             <Trash2 />{' '}
             {removable.length === 1
               ? 'Remove it'
-              : needle || series.key
+              : needle || within
                 ? `Remove these ${removable.length}`
                 : `Remove all ${removable.length}`}
           </button>
@@ -2252,7 +2349,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       {!replacing && <AltRunStrip />}
       <p className={filtering && shown.length ? 'asset-result' : 'sr-only'} role="status">
         {filtering
-          ? `${series.key ? `${shown.length}${needle ? ' match' : ''} in the ${series.label} series, out of` : `${shown.length} of`} ${mode === 'unused' ? plural(unused.length, 'unused image', 'unused images') : mode === 'missing' ? plural(damaged.length, 'image with missing files', 'images with missing files') : mode === 'unchecked' ? plural(unchecked.length, 'image with alt text to check', 'images with alt text to check') : plural(assets.length - (replacing ? 1 : 0), 'image', 'images')}`
+          ? `${within ? `${shown.length}${needle ? ' match' : ''} in ${withinLong}, out of` : `${shown.length} of`} ${mode === 'unused' ? plural(unused.length, 'unused image', 'unused images') : mode === 'missing' ? plural(damaged.length, 'image with missing files', 'images with missing files') : mode === 'unchecked' ? plural(unchecked.length, 'image with alt text to check', 'images with alt text to check') : plural(assets.length - (replacing ? 1 : 0), 'image', 'images')}`
           : mode === 'missing'
             ? `${plural(shown.length, 'image has', 'images have')} missing files`
             : mode === 'unchecked'
@@ -2345,6 +2442,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               if (!next) return;
               setPickQ('');
               pickSeries.choose('');
+              pickGroup.choose('');
               focusTile(next);
             }
           }}
@@ -3008,6 +3106,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               onCommit={(v) => void applyOps([{ type: 'asset.update', assetId: sel.id, description: v }], 'Edit image note')}
             />
           </Field>
+          {/* The author's own groups it is in (#4223): only for finding images here and when choosing one. */}
+          <Field
+            label="Groups"
+            hint="Your own groups, for finding images together here and when choosing one. The website never shows them."
+          >
+            <ImageGroups image={sel} disabled={!!snap.readOnly} />
+            {!snap.readOnly && <GroupEditor key={sel.id} ids={[sel.id]} groups={browseGroup.list} />}
+          </Field>
           <Field
             label="Suggested alt text"
             action={altAi.action}
@@ -3125,9 +3231,49 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     );
   } else {
     tools = browseTools;
+    if (picking) {
+      const shownIds = shown.map((a) => a.id);
+      const allShown = shownIds.length > 0 && shownIds.every((id) => picking.includes(id));
+      // What is selected, and what can be done with it, stay in view below the images being selected.
+      foot = (
+        <div className="asset-choose-foot asset-group-foot">
+          <p className="asset-choose-sum" role="status">
+            {picking.length ? `${plural(picking.length, 'image', 'images')} selected.` : 'Click images to select them.'}
+          </p>
+          <div className="asset-choose-actions">
+            <button
+              className="btn btn-sm btn-ghost"
+              disabled={!shownIds.length}
+              onClick={() =>
+                setPicking((p) => (allShown ? (p ?? []).filter((id) => !shownIds.includes(id)) : [...new Set([...(p ?? []), ...shownIds])]))
+              }
+            >
+              {allShown ? `Clear the ${shownIds.length} shown` : `Select the ${shownIds.length} shown`}
+            </button>
+            <button
+              className="btn btn-sm"
+              onClick={() => {
+                setPicking(null);
+                // Done goes with the foot: focus goes back to the toggle that started selecting.
+                requestAnimationFrame(() => document.querySelector<HTMLElement>('.asset-select')?.focus());
+              }}
+            >
+              Done
+            </button>
+          </div>
+          <GroupEditor key={group.key} ids={picking} groups={group.list} start={group.label} />
+        </div>
+      );
+    }
     body = (
       <>
-        {shown.length ? grid((a) => openDetails(a.id), 'Images', { drag: true }) : noMatches}
+        {shown.length
+          ? picking
+            ? grid((a) => setPicking((p) => p && (p.includes(a.id) ? p.filter((id) => id !== a.id) : [...p, a.id])), 'Images to select', {
+                chosen: picking
+              })
+            : grid((a) => openDetails(a.id), 'Images', { drag: true })
+          : noMatches}
         {!filtering && mode === 'all' && <p className="asset-drop-hint">You can also drop files anywhere on this panel.</p>}
       </>
     );

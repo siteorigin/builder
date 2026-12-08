@@ -268,9 +268,10 @@ const namingDocsText = (state: ProjectState) =>
  * entry's image, the site's logo), and the fonts whose files the website in `dir` ships (styles name a font by its
  * family, never its record); a picture only a draft showed, or one deleted and kept for undo, leaves no name,
  * description or file name behind. A record whose original ships says what the website has of it: a photo cleaned of
- * its location is another file, of another size.
+ * its location is another file, of another size. The author's groups of images (#4223) are left out of a website's
+ * publication; an editable project handed over (`keepGroups`) keeps them on the records it keeps, as it keeps their notes.
  */
-export async function libraryAsShipped(dir: string, state: ProjectState): Promise<ProjectState> {
+export async function libraryAsShipped(dir: string, state: ProjectState, { keepGroups = false } = {}): Promise<ProjectState> {
   const text = namingDocsText(state);
   // Only a plain file of the publication's, of a size it can hold, is read: never a path that leads elsewhere.
   const files = new Set((await stagedFiles(dir)).filter((rel) => rel.startsWith('static/') && snapshotPlace(rel).kind === 'tree'));
@@ -281,8 +282,10 @@ export async function libraryAsShipped(dir: string, state: ProjectState): Promis
   const assets: ProjectState['assets']['assets'] = {};
   for (const [id, record] of Object.entries(state.assets.assets)) {
     // A cropped picture's source (#1932) is no file of the website's: the publication has the picture its uses show.
-    const { edit, ...rest } = record;
-    const a = edit ? rest : record;
+    // The author's groups (#4223) only sort the library in Assets, and never go out either.
+    const { edit, groups, ...rest } = record;
+    const dropGroups = !keepGroups && Object.hasOwn(record, 'groups');
+    const a = edit || dropGroups ? { ...rest, ...(keepGroups && groups !== undefined ? { groups } : {}) } : record;
     const shipped = await readShipped(a.file);
     // An SVG shown as an icon (#2112) is named as `asset:<id>`.
     if (!text.includes(JSON.stringify(id)) && !namesSvgIcon(text, id) && !(a.kind === 'font' && shipped)) continue;
@@ -514,7 +517,8 @@ export async function projectPublishedOnly(dir: string, state: ProjectState): Pr
   const unclean = uncleanableMessage(photos, media, 'the published content');
   if (unclean) return stop(unclean);
   await shipFeedSizes(dir, projected);
-  projected = await libraryAsShipped(dir, projected);
+  // An editable project: the author's groups of the images it keeps go with them (#4223).
+  projected = await libraryAsShipped(dir, projected, { keepGroups: true });
   await writePublicationDocs(dir, projected);
   // Nothing else under siteorigin/ that a saved version would not hold: no stray copy of a document left out.
   // A document the handoff holds stays, whatever a saved version would make of its path.

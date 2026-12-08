@@ -10,8 +10,9 @@ import { openMenus } from '../../components/ui';
 import { AssetImage } from '../../components/AssetImage';
 import { fitFor } from '../../components/AssetPicture';
 import { type WindowedGridApi, WindowedGrid } from '../../components/WindowedGrid';
-import { useAssetSeries, AssetOrderControls, shortName } from '../../components/AssetOrder';
+import { useAssetSeries, useAssetGroup, AssetOrderControls, narrowedTo, shortName } from '../../components/AssetOrder';
 import { sortAssets, assetLabels, inSeries } from '@shared/asset-order';
+import { inGroup } from '@shared/asset-groups';
 import { windowedPickKeys, missingKey } from '../ImagesPicker';
 import { twinDetails } from './asset-labels';
 
@@ -66,10 +67,14 @@ export function ImageBrowser({
   const names = useMemo(() => assetLabels(images), [images]);
   const twins = useMemo(() => twinDetails(images), [images]);
   const series = useAssetSeries(images, snapshot?.workspaceKey);
+  // The author's group shown (#4223), beside the series.
+  const group = useAssetGroup(images, snapshot?.workspaceKey);
+  const within = narrowedTo(group, series);
   const needle = q.trim().toLowerCase();
   // What tells two same-named pictures apart is searched too, as it is shown.
   const shown = images.filter(
     (a) =>
+      (!group.key || inGroup(a, group.key)) &&
       (!series.key || inSeries(a, series.key)) &&
       (!needle || `${a.name} ${twins.get(a.id) ?? ''} ${a.description ?? ''} ${a.altSuggestion ?? ''}`.toLowerCase().includes(needle))
   );
@@ -192,12 +197,14 @@ export function ImageBrowser({
     )?.focus({ preventScroll: true });
   }, [pos]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Clears the words only: a series chosen stays chosen, and says so in the result line.
+  // Clears the words only: a series or group chosen stays chosen, and says so in the result line.
   const clear = () => {
     setQ('');
     search.current?.focus();
   };
-  const noMatch = q.trim() ? `No images ${series.key ? `in ${series.label} ` : ''}match “${q.trim()}”.` : `No images in ${series.label}.`;
+  const noMatch = q.trim()
+    ? `No images ${within.short ? `in ${within.short} ` : ''}match “${q.trim()}”.`
+    : `No images are in both ${within.short}.`;
   return createPortal(
     <div
       ref={box}
@@ -265,8 +272,17 @@ export function ImageBrowser({
             </button>
           )}
         </div>
-        {/* Kept while a series is chosen, so it can always be cleared. */}
-        {(images.length > 6 || !!series.key) && <AssetOrderControls series={series.list} value={series.key} onSeries={series.choose} />}
+        {/* Kept while a series or group is chosen, so it can always be cleared; the author's groups show however few images there are. */}
+        {(images.length > 6 || !!series.key || group.list.length > 0) && (
+          <AssetOrderControls
+            series={series.list}
+            value={series.key}
+            onSeries={series.choose}
+            groups={group.list}
+            group={group.key}
+            onGroup={group.choose}
+          />
+        )}
       </div>
       {shown.length > 0 ? (
         <WindowedGrid
@@ -280,7 +296,7 @@ export function ImageBrowser({
           count={shown.length}
           keep={[shown.findIndex((a) => a.id === tabStop), chosenAt, ...opening]}
           // The rows measured hold while the same images are shown.
-          layoutKey={JSON.stringify([needle, series.key, assetSort])}
+          layoutKey={JSON.stringify([needle, series.key, group.key, assetSort])}
           tile={(i) => {
             const a = shown[i];
             const hurt = damageOf(a.id);
@@ -360,10 +376,10 @@ export function ImageBrowser({
         <p className="insp-note insp-image-none">No images in Assets yet.</p>
       )}
       {/* Mounted with the browser, so each search's result is announced as it changes. */}
-      <p className={(needle || series.key) && shown.length ? 'faint insp-note insp-pick-result' : 'sr-only'} role="status">
-        {needle || series.key
+      <p className={(needle || within.short) && shown.length ? 'faint insp-note insp-pick-result' : 'sr-only'} role="status">
+        {needle || within.short
           ? shown.length
-            ? `${series.key ? `${shown.length}${needle ? ' match' : ''} in the ${series.label} series, out of` : `${shown.length} of`} ${images.length} ${images.length === 1 ? 'image' : 'images'}`
+            ? `${within.short ? `${shown.length}${needle ? ' match' : ''} in ${within.long}, out of` : `${shown.length} of`} ${images.length} ${images.length === 1 ? 'image' : 'images'}`
             : noMatch
           : ''}
       </p>

@@ -1,5 +1,6 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ASSET_SORTS, isAssetSort, numberedSeries, type AssetSeries } from '@shared/asset-order';
+import { assetGroups, type AssetGroup } from '@shared/asset-groups';
 import type { AssetRecord } from '@shared/types';
 import { setAssetSort, useStore } from '../store';
 import { Tooltip } from './Tooltip';
@@ -37,18 +38,66 @@ export function shortName(name: string, room = 30): string {
 }
 
 /**
+ * One of `list` chosen to show, by key. A choice the list no longer has (renamed, removed, undone) is dropped rather
+ * than left hiding everything; a new `opening` starts with none. `follow(to, from)` moves the choice to one the list is
+ * about to have (a group being renamed, whose images reach the window after the change is answered): until it does,
+ * `from` stays shown, and `unfollow` goes back to `from` when the change doesn't land, unless another was chosen since.
+ */
+function useChosen<T extends { key: string; label: string }>(list: T[], opening: unknown) {
+  const [chosen, setChosen] = useState('');
+  const [awaited, setAwaited] = useState<{ to: string; from: string } | null>(null);
+  // As this draw has it, for a rename answered later: only the rename still awaited is taken back.
+  const awaitedNow = useRef(awaited);
+  awaitedNow.current = awaited;
+  useEffect(() => {
+    setChosen('');
+    setAwaited(null);
+  }, [opening]);
+  const has = (k: string) => list.some((s) => s.key === k);
+  const waiting = awaited && chosen === awaited.to ? awaited : null;
+  const key = chosen && has(chosen) ? chosen : waiting && has(waiting.from) ? waiting.from : '';
+  const arrived = !!waiting && has(waiting.to);
+  useEffect(() => {
+    if (awaited && (arrived || chosen !== awaited.to)) setAwaited(null);
+    else if (chosen && !key && !waiting) setChosen('');
+  }, [chosen, key, awaited, waiting, arrived]);
+  const choose = useCallback((k: string) => {
+    setAwaited(null);
+    setChosen(k);
+  }, []);
+  const follow = useCallback((to: string, from: string) => {
+    setAwaited({ to, from });
+    setChosen(to);
+  }, []);
+  const unfollow = useCallback((to: string, from: string) => {
+    const was = awaitedNow.current;
+    if (!was || was.to !== to || was.from !== from) return;
+    setChosen((c) => (c === to ? from : c));
+    setAwaited(null);
+  }, []);
+  return { list, key, choose, follow, unfollow, label: list.find((s) => s.key === key)?.label ?? '' };
+}
+
+/**
  * The numbered series among these images, and the one chosen to show. A choice the images no longer have (renamed,
  * removed, undone) is dropped rather than left hiding everything; a new `opening` starts with every series.
  */
 export function useAssetSeries(images: readonly AssetRecord[], opening: unknown) {
-  const list = useMemo(() => numberedSeries(images), [images]);
-  const [chosen, setChosen] = useState('');
-  useEffect(() => setChosen(''), [opening]);
-  const key = chosen && list.some((s) => s.key === chosen) ? chosen : '';
-  useEffect(() => {
-    if (chosen && !key) setChosen('');
-  }, [chosen, key]);
-  return { list, key, choose: setChosen, label: list.find((s) => s.key === key)?.label ?? '' };
+  return useChosen(
+    useMemo(() => numberedSeries(images), [images]),
+    opening
+  );
+}
+
+/**
+ * The author's groups among these images (#4223), and the one chosen to show. A group renamed, emptied or undone away
+ * stops hiding the rest; a new `opening` starts with every image.
+ */
+export function useAssetGroup(images: readonly AssetRecord[], opening: unknown) {
+  return useChosen(
+    useMemo(() => assetGroups(images), [images]),
+    opening
+  );
 }
 
 /**
@@ -62,9 +111,25 @@ export function useAssetSeries(images: readonly AssetRecord[], opening: unknown)
  * a series is cleared. Options carry each series' whole name and its count (in words in the closed menu's tooltip),
  * under a group heading that says what a series is, so the explanation is in the open menu where the choice is made.
  */
-export function AssetOrderControls({ series, value, onSeries }: { series: AssetSeries[]; value: string; onSeries: (key: string) => void }) {
+export function AssetOrderControls({
+  series,
+  value,
+  onSeries,
+  groups = [],
+  group = '',
+  onGroup
+}: {
+  series: AssetSeries[];
+  value: string;
+  onSeries: (key: string) => void;
+  /** The author's groups (#4223), shown above the series: the one chosen shows only its images. */
+  groups?: AssetGroup[];
+  group?: string;
+  onGroup?: (key: string) => void;
+}) {
   const sort = useStore((s) => s.assetSort);
   const chosen = series.find((s) => s.key === value);
+  const inGroup = groups.find((g) => g.key === group);
   const id = useId();
   return (
     <div className="asset-order">
@@ -83,6 +148,31 @@ export function AssetOrderControls({ series, value, onSeries }: { series: AssetS
           </option>
         ))}
       </select>
+      {groups.length > 0 && onGroup && (
+        <>
+          <label className="asset-order-label" htmlFor={`${id}-group`}>
+            Group
+          </label>
+          <Tooltip side="right" label={inGroup ? `${inGroup.label} (${countWords(inGroup.count)})` : undefined} clipped>
+            <select
+              id={`${id}-group`}
+              className={`select sm asset-series asset-group-filter${inGroup ? ' active' : ''}`}
+              value={inGroup ? group : ''}
+              onChange={(e) => onGroup(e.target.value)}
+            >
+              {/* No group chosen shows every image, grouped or not; choosing it again clears a group. */}
+              <option value="">All images</option>
+              <optgroup label="Your groups">
+                {groups.map((g) => (
+                  <option key={g.key} value={g.key}>
+                    {g.label} ({g.count})
+                  </option>
+                ))}
+              </optgroup>
+            </select>
+          </Tooltip>
+        </>
+      )}
       {series.length > 0 && (
         <>
           <label className="asset-order-label" htmlFor={`${id}-series`}>
@@ -115,3 +205,14 @@ export function AssetOrderControls({ series, value, onSeries }: { series: AssetS
 }
 
 const countWords = (n: number) => `${n} ${n === 1 ? 'image' : 'images'}`;
+
+/**
+ * The group and series shown, as sentences name them: `short` for "No images in Kitchen and Swatch match", `long` for
+ * "3 in the Kitchen group and the Swatch series". Both empty when neither is chosen.
+ */
+export function narrowedTo(group: { key: string; label: string }, series: { key: string; label: string }): { short: string; long: string } {
+  return {
+    short: [group.key ? group.label : '', series.key ? series.label : ''].filter(Boolean).join(' and '),
+    long: [group.key ? `the ${group.label} group` : '', series.key ? `the ${series.label} series` : ''].filter(Boolean).join(' and ')
+  };
+}

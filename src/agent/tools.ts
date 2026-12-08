@@ -57,6 +57,7 @@ import { catalogueComponent, findTheme, listThemes, searchCatalogue, type Catalo
 import { ICONS } from '@shared/icons';
 import { assetIconValue, isSvgIconAsset } from '@shared/asset-icons';
 import { altUnchecked } from '@shared/asset-alt';
+import { groupsOf } from '@shared/asset-groups';
 import { sourceHash, assetUsages } from '@pipeline/apply';
 import { documentTypeLabel } from '@shared/document-files';
 import { videoTypeLabel } from '@shared/video-files';
@@ -3251,7 +3252,9 @@ export function assetSummary(a: AssetRecord) {
     description: a.description,
     altSuggestion: a.altSuggestion,
     // Words AI wrote that the author has not checked yet (#4263): the author's to confirm in Assets.
-    ...(altUnchecked(a) ? { altSuggestionUnchecked: true as const } : {})
+    ...(altUnchecked(a) ? { altSuggestionUnchecked: true as const } : {}),
+    // The author's groups it is in (#4223).
+    ...(groupsOf(a).length ? { groups: groupsOf(a) } : {})
   };
 }
 
@@ -4608,7 +4611,8 @@ async function runTool(
               x.originalName,
               x.description,
               x.kind === 'document' || x.kind === 'video' || x.kind === 'audio' ? x.format : x.kind === 'font' ? x.family : x.altSuggestion,
-              x.kind === 'image' && x.iconValue ? 'svg icon' : ''
+              x.kind === 'image' && x.iconValue ? 'svg icon' : '',
+              x.kind === 'image' && x.groups ? x.groups.join(' ') : ''
             ]
               .map((t) => (typeof t === 'string' ? t : ''))
               .join(' ')

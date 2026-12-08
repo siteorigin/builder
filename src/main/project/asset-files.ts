@@ -242,10 +242,12 @@ export function assetSearchText(text: string): { text: string; sources: Set<stri
   // Built as own properties, so a record under any id (`__proto__` too) is still searched.
   const assets = Object.fromEntries(
     Object.entries(doc.assets).map(([id, a]) => {
-      const file = a?.edit?.source?.file;
-      if (typeof file !== 'string') return [id, a];
+      // The author's group names (#4223) are words, never a file's: one spelled like a file name doesn't keep it.
+      const own = a && typeof a === 'object' && 'groups' in a ? { ...a, groups: undefined } : a;
+      const file = own?.edit?.source?.file;
+      if (typeof file !== 'string') return [id, own];
       sources.add(file.toLowerCase());
-      return [id, { ...a, edit: { ...a!.edit, source: undefined } }];
+      return [id, { ...own, edit: { ...own!.edit, source: undefined } }];
     })
   );
   return { text: JSON.stringify({ ...doc, assets }), sources };

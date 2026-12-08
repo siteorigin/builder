@@ -70,12 +70,16 @@ const componentPart = ({ source, ...own }: ComponentDefinition) => [own, source]
 
 /**
  * A library file as its part: without the copies made of it after it was added, which follow its file and content, or
- * whether AI's alt text for it has been checked (#4263), which the website never shows.
+ * whether AI's alt text for it has been checked (#4263) and the author's groups it is in (#4223), which the website
+ * never shows.
  */
-const assetPart = ({ variants: _variants, copiesPending: _pending, altSuggestionUnchecked: _unchecked, ...own }: AssetRecord) => (
-  void [_variants, _pending, _unchecked],
-  own
-);
+const assetPart = ({
+  variants: _variants,
+  copiesPending: _pending,
+  altSuggestionUnchecked: _unchecked,
+  groups: _groups,
+  ...own
+}: AssetRecord) => (void [_variants, _pending, _unchecked, _groups], own);
 
 /** A collection's settings as their part: without who new posts are credited to (#4327), which no page shows. */
 const settingsPart = ({ defaultAuthorId: _defaultAuthorId, ...own }: CollectionDoc) => (void _defaultAuthorId, own);
