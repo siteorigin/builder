@@ -151,13 +151,102 @@ export interface DictationStartOptions {
   tier?: DictationTier;
 }
 
-/** The dictation settings: the tier used and the language spoken ('' detects it). */
+/**
+ * A word or name dictation writes as it is spelled here (#4537): a brand, a component's name, a page's title. Heard
+ * with its spaces, hyphens or capitals different ("site origin" for "SiteOrigin"), or as one of `heardAs` (what Whisper
+ * has been heard to write for it), it is written as `word`.
+ */
+export interface DictationTerm {
+  word: string;
+  heardAs: string[];
+}
+
+/** Text dictation writes when its trigger is spoken (#4537), on its own or after "insert" or "paste". */
+export interface DictationSnippet {
+  trigger: string;
+  text: string;
+}
+
+/** The dictation settings: the tier used, the language spoken ('' detects it), and the author's words and snippets. */
 export interface DictationSettings {
   tier: DictationTier;
   language: string;
+  vocabulary: DictationTerm[];
+  snippets: DictationSnippet[];
 }
 
-export const DEFAULT_DICTATION_SETTINGS: DictationSettings = { tier: 'balanced', language: '' };
+export const DEFAULT_DICTATION_SETTINGS: DictationSettings = { tier: 'balanced', language: '', vocabulary: [], snippets: [] };
+
+/** The most words, and snippets, kept; and the longest a word, a trigger or a snippet's text may be. */
+export const DICTATION_TERMS_MAX = 500;
+export const DICTATION_HEARD_AS_MAX = 20;
+export const DICTATION_SNIPPETS_MAX = 200;
+export const DICTATION_PHRASE_MAX = 80;
+export const DICTATION_SNIPPET_TEXT_MAX = 4000;
+
+/** A word or phrase as dictation compares it: lower case, letters and digits only, single spaces. */
+export const spokenKey = (text: string): string =>
+  text
+    .toLocaleLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+
+/** One line of text, its spaces made single and trimmed, or null when it is blank, too long or says no word. */
+const phrase = (v: unknown): string | null => {
+  if (typeof v !== 'string') return null;
+  const s = v.replace(/\s+/g, ' ').trim();
+  return s && s.length <= DICTATION_PHRASE_MAX && spokenKey(s) ? s : null;
+};
+
+/**
+ * The vocabulary as kept: each word once (the first, whatever its capitals), its mishearings each once and never the
+ * word itself, which is always heard; anything malformed left out. Null when `v` is no list at all.
+ */
+export function dictationTerms(v: unknown): DictationTerm[] | null {
+  if (!Array.isArray(v)) return null;
+  const out: DictationTerm[] = [];
+  const at = new Map<string, DictationTerm>();
+  for (const item of v) {
+    if (!item || typeof item !== 'object') continue;
+    const word = phrase((item as { word?: unknown }).word);
+    if (!word) continue;
+    const key = spokenKey(word).replace(/ /g, '');
+    let term = at.get(key);
+    if (!term) {
+      if (out.length >= DICTATION_TERMS_MAX) continue;
+      term = { word, heardAs: [] };
+      at.set(key, term);
+      out.push(term);
+    }
+    const heard = (item as { heardAs?: unknown }).heardAs;
+    for (const h of Array.isArray(heard) ? heard : []) {
+      const said = phrase(h);
+      if (!said || term.heardAs.length >= DICTATION_HEARD_AS_MAX) continue;
+      const k = spokenKey(said);
+      if (k.replace(/ /g, '') === key || term.heardAs.some((x) => spokenKey(x) === k)) continue;
+      term.heardAs.push(said);
+    }
+  }
+  return out;
+}
+
+/** The snippets as kept: each trigger once (the first), with text that is not blank; anything malformed left out. */
+export function dictationSnippets(v: unknown): DictationSnippet[] | null {
+  if (!Array.isArray(v)) return null;
+  const out: DictationSnippet[] = [];
+  const seen = new Set<string>();
+  for (const item of v) {
+    if (!item || typeof item !== 'object' || out.length >= DICTATION_SNIPPETS_MAX) continue;
+    const trigger = phrase((item as { trigger?: unknown }).trigger);
+    const text = (item as { text?: unknown }).text;
+    if (!trigger || typeof text !== 'string' || !text.trim() || text.length > DICTATION_SNIPPET_TEXT_MAX) continue;
+    const key = spokenKey(trigger);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ trigger, text });
+  }
+  return out;
+}
 
 /**
  * The languages Whisper's multilingual models know, by the codes they take, with their English names. '' (Auto-detect)
