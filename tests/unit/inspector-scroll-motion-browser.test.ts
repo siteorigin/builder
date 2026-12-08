@@ -200,7 +200,7 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     ] as const) {
       await number(name).fill(text);
       await number(name).press('Enter');
-      await expect(page.getByText(why)).toBeVisible();
+      await page.getByText(why).waitFor();
       await number(name).press('Escape');
     }
     expect(await sent()).toEqual([]);
@@ -225,7 +225,7 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
       { label: 'None', disabled: false },
       { label: 'Rise', disabled: true }
     ]);
-    await expect(page.getByText(/has the lift entrance, set here/)).toBeVisible();
+    await page.getByText(/has the lift entrance, set here/).waitFor();
     await page.getByRole('button', { name: 'Clear entrance', exact: true }).click();
     await expect.poll(sent).toEqual([[{ type: 'node.setContent', owner, nodeId: box, field: 'appear', value: null }]]);
     // A site's motion style is no conflict: a rise takes the place of the entrance it gives.
@@ -244,20 +244,20 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
       { label: 'Lift', disabled: true },
       { label: 'Subtle scale', disabled: true }
     ]);
-    await expect(page.getByText(/rises with the scroll\. A container enters once/)).toBeVisible();
+    await page.getByText(/rises with the scroll\. A container enters once/).waitFor();
     await page.getByRole('button', { name: 'Remove scroll motion', exact: true }).click();
     await expect.poll(sent).toEqual([[{ type: 'node.setScrollMotion', owner, nodeId: box, motion: null }]]);
   });
 
   it('offers nothing in a list, and only removal of a rise left there', async () => {
     await show(s, item);
-    await expect(entrance()).toBeVisible();
+    await entrance().waitFor();
     expect(await motion().count()).toBe(0);
     const left = structuredClone(s);
     (left.pages[home].nodes[item] as ElementNode).scrollMotion = RISE as never;
     await show(left, item);
     await reset();
-    await expect(page.getByText(/Kept, but it doesn’t play here/)).toBeVisible();
+    await page.getByText(/Kept, but it doesn’t play here/).waitFor();
     expect(await motion().isDisabled()).toBe(true);
     await page.getByRole('button', { name: 'Remove', exact: true }).click();
     await expect.poll(sent).toEqual([[{ type: 'node.setScrollMotion', owner, nodeId: item, motion: null }]]);
