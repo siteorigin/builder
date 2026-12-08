@@ -61,7 +61,7 @@ export function tokenVarValue(tokens: TokenDef[], name: string): string | null {
 function resolveVars(value: string, lookup: (name: string) => string | null, depth = 0): string | null {
   if (depth > 10) return null;
   let failed = false;
-  const out = value.replace(/var\(\s*(--[a-z0-9_-]+)\s*(?:,([^()]*))?\)/gi, (_m, name: string, fallback?: string) => {
+  const out = value.replace(/var\(\s*(--[a-z0-9_-]+)\s*(?:,((?:[^()]|\([^()]*\))*))?\)/gi, (_m, name: string, fallback?: string) => {
     const v = lookup(name) ?? (fallback?.trim() || null);
     const r = v === null ? null : resolveVars(v, lookup, depth + 1);
     if (r === null) failed = true;
@@ -76,7 +76,7 @@ function terms(expr: string): { px: number; rem: number; vw: number } | null {
   // calc(...) around a sum is still a sum.
   const calc = /^calc\((.*)\)$/.exec(s);
   if (calc) s = calc[1];
-  const re = /([+-]?)(\d*\.?\d+)(rem|em|px|vw)/y;
+  const re = /([+-]?)(\d*\.?\d+)(rem|em|px|[sld]?vw)/y;
   let px = 0;
   let rem = 0;
   let vw = 0;
@@ -86,7 +86,7 @@ function terms(expr: string): { px: number; rem: number; vw: number } | null {
     const m = re.exec(s);
     if (!m || (at > 0 && !m[1])) return null;
     const n = parseFloat(m[2]) * (m[1] === '-' ? -1 : 1);
-    if (m[3] === 'vw') vw += n;
+    if (m[3].endsWith('vw')) vw += n;
     else {
       px += n * PX_PER[m[3]];
       if (m[3] !== 'px') rem += n;
@@ -113,7 +113,7 @@ export function fluidZoomIssues(value: string, lookup: (name: string) => string 
     issues.push({
       level: 'error',
       message: `The largest size (${num(hi.px)}px) is more than ${FLUID_MAX_RATIO}× the smallest (${num(lo.px)}px), so text cannot reach 200% of its size when a reader zooms (WCAG 1.4.4).`,
-      suggestion: `${num(safe / 16)}rem`
+      suggestion: `${Math.floor((safe / 16) * 10000) / 10000}rem`
     });
   }
   if (mid.rem <= 0) {

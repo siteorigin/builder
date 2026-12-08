@@ -2499,7 +2499,6 @@ export function SiteStyles() {
           <SizeControl
             value={value}
             name={name}
-            tokens={tokens}
             onCommit={commit}
             onLive={typed}
             cssToggle={false}

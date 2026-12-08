@@ -77,8 +77,6 @@ const valueProblem = (group: TokenGroup, value: string): string | null => {
   }
   return null;
 };
-/** The kinds of style whose value is a length a reader's zoom can scale. */
-const zoomGroup = (g: TokenGroup) => g === 'space' || g === 'container' || g === 'radius';
 const groupOrder = (g: TokenGroup) => {
   const i = GROUPS.findIndex((x) => x.group === g);
   return i < 0 ? GROUPS.length : i;
@@ -288,7 +286,6 @@ function NewStyle({
               }}
             />
           </span>
-          {zoomGroup(group) && <FluidZoomNotes issues={fluidZoomIssuesFor(tokens, value)} />}
         </Field>
       )}
       <div className="ss-new-actions">
@@ -411,13 +408,8 @@ export function StyleRow({
   // A typed value the field refused, said beside it until it is corrected. Closing the row puts the saved value back
   // in the field, so the reason goes with it.
   const [valueRefused, setValueRefused] = useState<string | null>(null);
-  // The value as typed, for the zoom check, until it is saved or put back.
-  const [typedValue, setTypedValue] = useState<string | null>(null);
   useEffect(() => {
-    if (!open) {
-      setValueRefused(null);
-      setTypedValue(null);
-    }
+    if (!open) setValueRefused(null);
   }, [open]);
   // Whether the row was opened by Remove: Cancel then closes it again, and gives focus back to Remove.
   const openedToRemove = useRef(false);
@@ -449,7 +441,6 @@ export function StyleRow({
   const follows = ref ? (tokens.find((x) => x.id === ref)?.label ?? 'a style that is no longer available') : null;
   // The value in effect, a style it follows already followed: what a link shows, and what unlinking keeps.
   const literal = followedText(tokens, t.id);
-  useEffect(() => setTypedValue(null), [literal]);
   // A link to a style that is gone shows nothing to keep, so a value can be typed over it instead.
   const broken = !!ref && !literal;
   /** A picker's changes merge with each other, never with a typed value: undo returns to what was typed. */
@@ -529,6 +520,7 @@ export function StyleRow({
           Edit text style<span className="sr-only"> {t.label}</span>
         </button>
         <span className="field-hint">Its size, weight and font are set in Text styles.</span>
+        <FluidZoomNotes issues={fluidZoomIssuesFor(tokens, v.size)} />
       </div>
     ) : (
       <div className="ss-custom-text">
@@ -587,14 +579,8 @@ export function StyleRow({
           onProblem={(p) => setValueRefused(p?.message ?? null)}
           onCommit={(v) => (!v.trim() || valueProblem(t.group, v) ? false : set(v.trim()))}
           // Shown as typed only once it is a value the save would take.
-          onLive={(v) => {
-            setTypedValue(v);
-            live(v.trim() && !valueProblem(t.group, v) ? v.trim() : null);
-          }}
-          onRevert={() => {
-            setTypedValue(null);
-            live(null);
-          }}
+          onLive={(v) => live(v.trim() && !valueProblem(t.group, v) ? v.trim() : null)}
+          onRevert={() => live(null)}
         />
       );
     fields = (
@@ -852,7 +838,6 @@ export function StyleRow({
                 />
               </Field>
               {fields}
-              {zoomGroup(t.group) && !isRef(t.value) && <FluidZoomNotes issues={fluidZoomIssuesFor(tokens, typedValue ?? literal)} />}
             </>
           ))}
       </div>
