@@ -65,6 +65,7 @@ export const bridge = {
   /** The element `pointerAt` describes. */
   pointerEl: null,
   editing: null, // { el, desc, editId, original, rich }
+  offeredTexts: null, // Map of `${bind} ${rich}` to the element selectedTexts last offered for it
   linkEditor: null, // { host, input, error, range, check }
   toolbar: null, // { host, root, buttons, range, backward }
   /**

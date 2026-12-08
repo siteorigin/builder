@@ -138,6 +138,8 @@ export function marksText(el, desc) {
  * the eyebrow above it (#4948). At most 20; the editor takes the first its project lets be typed over.
  */
 export function selectedTexts(el) {
+  // The element each entry names, so an edit begun on it is of that copy (beginTextEdit), whatever the page shows first.
+  const offered = (bridge.offeredTexts = new Map());
   if (!el || bridge.mode !== 'edit') return [];
   const owner = el.hasAttribute('data-so-code') ? el : partOwner(el);
   if (!owner) return [];
@@ -158,6 +160,7 @@ export function selectedTexts(el) {
     const path = `${bind.split('#')[0]} ${rich}`;
     if (paths.has(path) || !typeableText(t)) continue;
     paths.add(path);
+    offered.set(`${bind} ${rich}`, t);
     out.push({ ...descOf(owner), bind, rich });
   }
   return out;
@@ -166,7 +169,7 @@ export function selectedTexts(el) {
  * Elements in page order, reordered so those in a heading (h1 to h6) inside `within` come first, the highest heading
  * first: what an Edit text on a section begins on (#4948).
  */
-export function byHeading(els, within = document.documentElement) {
+function byHeading(els, within) {
   const level = (t) => {
     const h = Element.prototype.closest.call(t, 'h1, h2, h3, h4, h5, h6');
     return h && Node.prototype.contains.call(within, h) ? Number(h.tagName[1]) : 7;

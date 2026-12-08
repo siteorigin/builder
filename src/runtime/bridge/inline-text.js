@@ -3,20 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import { bridge, MAX_COMMIT_CHARS, RICH_COPY_NODES } from './state.js';
-import {
-  byHeading,
-  descOf,
-  findAll,
-  keepTyped,
-  markMoved,
-  marksText,
-  plainText,
-  sameDesc,
-  send,
-  shownText,
-  TEXT_ATTR,
-  typeableText
-} from './dom.js';
+import { descOf, findAll, keepTyped, markMoved, marksText, plainText, sameDesc, send, shownText, TEXT_ATTR, typeableText } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { stopKeeping } from './keep-in-view.js';
 import { endScrolling, stopShowing } from './scroll-to.js';
@@ -133,14 +120,18 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
     // The text double-clicked has been replaced since (the page updated): what the author meant to edit is gone.
     if (!clicked) return send('textCancel', { desc, editId });
   }
-  // Begun from the editor's controls (Edit text): the first copy that shows, not one hidden at this width, and inside
-  // the selection it was begun from (`within`), where the editor found it (#2263): a copy in a heading first, as the
-  // selection reported it (selectedTexts, #4948).
-  const all = clicked ? [] : desc && desc.bind ? byHeading(findAll(desc)) : findAll(desc);
+  // Begun from the editor's controls (Edit text): the copy the selection offered it as (selectedTexts), a heading
+  // before an eyebrow above it (#4948), while it still is that text inside the selection; else the first copy that
+  // shows, not one hidden at this width, and inside the selection it was begun from (`within`), where the editor found
+  // it (#2263).
+  const all = clicked ? [] : findAll(desc);
   const scope = !clicked && within && typeof within === 'object' ? findAll(within) : [];
   const inScope = all.filter((e) => scope.some((s) => s === e || Node.prototype.contains.call(s, e)));
   const ok = desc && desc.bind ? typeableText : shownText;
-  const el = clicked || inScope.find(ok) || all.find(ok) || all[0];
+  const offered =
+    desc && desc.bind && typeof wantRich === 'boolean' && bridge.offeredTexts ? bridge.offeredTexts.get(`${desc.bind} ${wantRich}`) : null;
+  const el =
+    clicked || (offered && inScope.includes(offered) && ok(offered) ? offered : null) || inScope.find(ok) || all.find(ok) || all[0];
   // The editor is waiting for this edit to end: tell it there is nothing to edit.
   if (!el) return send('textCancel', { desc, editId });
   // Marked text is typed over only where it is the text alone, shown as its property is: rich text through RichText,
