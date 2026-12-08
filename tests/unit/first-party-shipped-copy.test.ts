@@ -16,6 +16,7 @@ import { applyOperations } from '@pipeline/apply';
 import { copyEditableProps } from '@engine/copy-editor';
 import {
   bundledClippedPictures,
+  bundledCode,
   bundledCopyFields,
   bundledPaint,
   bundledRendering,
@@ -53,7 +54,7 @@ async function installed(dir: string, reviewed: ReadonlySet<string> = new Set())
   }
 }
 
-/** The committed Foundation, copied and signed as the catalogue publishes it: byte for byte the same release. */
+/** The committed Foundation as the catalogue publishes it: every file of the release byte for byte, and a `pack.sig` beside them. */
 async function downloadedFoundation(): Promise<ThemePack> {
   const dir = join(tmp(), 'foundation');
   cpSync(join(ROOT, 'resources', 'packs', 'foundation'), dir, { recursive: true });
@@ -192,6 +193,13 @@ describe('another theme installed from a release (#4984)', () => {
       expect(bundledCopyFields(changed)).toEqual([]);
       expect(bundledRendering(changed)).toBeUndefined();
       expect(bundledClippedPictures({ ...structuredClone(bento), name: 'Bento (mine)' })).toEqual([]);
+      // Its placed hero changed: no copy editing, outline or guest hash, and its words leave the Markdown copy.
+      const mine = { ...site.components['studio.hero.split'], name: 'Split hero (mine)' };
+      const renamed = grants({ ...site, components: { ...site.components, [mine.id]: mine } });
+      expect(renamed.copy[mine.id] ?? []).toEqual([]);
+      expect(renamed.outline[mine.id]).toBeUndefined();
+      expect(renamed.hashes[mine.id]).toBeUndefined();
+      expect(renamed.markdown).not.toContain(HEADING);
       // Search, the checks and the canvas read Foundation's markup by its component IDs, so only Foundation's sections.
       expect(g.searchOutline).toEqual({});
       expect(g.rendersAsShipped).toEqual({});
@@ -286,6 +294,10 @@ describe('two first-party themes that share a component ID (#4984)', () => {
         expect(bundledRendering(d), `${d.id} ${d.provenance?.pack}`).toBeUndefined();
         expect(bundledCopyFields(d), `${d.id} ${d.provenance?.pack}`).toEqual([]);
       }
+      // Looked up in the release its provenance names, by its own ID: never found under another ID, or in another release.
+      expect(bundledCode({ ...structuredClone(ours), id: 'studio.wrong' })).toBeUndefined();
+      expect(bundledCode(mixed[3])).toBeUndefined();
+      expect(bundledCode(mixed[2])).toBeUndefined();
       // A guest is given back the code of the release the host vouches for, by its whole hash, and never the other's.
       const hashes = shippedHashes({ components: { [ours.id]: ours, [theirs.id]: theirs } });
       expect(Object.keys(hashes).sort()).toEqual([theirs.id, ours.id].sort());

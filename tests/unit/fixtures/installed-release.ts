@@ -1,7 +1,8 @@
 /**
- * A theme release as one installed in the app is on disk (#5059): a third-party theme, Foundation's sections (its code
- * components among them) under the theme's own identity and an MIT licence, written as a release folder and signed with
- * a key the test trusts. A release signed so may bring code of its own, which the loader checks with the Svelte
+ * A theme release as one installed in the app is on disk (#5059): a theme other than Foundation, Foundation's sections
+ * (its code components among them) under the theme's own identity and an MIT licence, written as a release folder and
+ * signed with a key the test trusts, so the loader reads it as first-party (#4981), as it reads a release SiteOrigin
+ * signed. Without its `pack.sig` it is an unsigned release. A release signed so may bring code of its own, which the loader checks with the Svelte
  * compiler. A project made on it pins it by its digest, as the app pins an installed theme.
  */
 import { writeFileSync, readFileSync } from 'node:fs';

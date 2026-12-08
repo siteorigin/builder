@@ -1559,7 +1559,7 @@ describe('the sections Foundation ships, read as they paint their text (#2200)',
     });
   });
 
-  it('stays opaque on another theme’s section that declares nothing, comes from an installed pack, or was changed (#3809)', () => {
+  it('stays opaque on another theme’s section that declares nothing, comes from an unsigned installed pack, or was changed (#3809)', () => {
     const bare = foundationAs('bare', ['hero.split'], ({ paint: _paint, ...c }) => c);
     const installed = foundationAs('shop', ['hero.split'], (c) => c, 'unsigned');
     const acme = foundationAs('acme', ['hero.split']);

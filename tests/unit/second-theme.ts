@@ -11,7 +11,7 @@ import type { ThemePack } from '@catalogue/pack';
 import { createPack } from '@catalogue/dsl';
 import { getTheme, registerPacks } from '@catalogue/index';
 import { packFileInfo, registerPackFiles, type PackFileSource } from '../../src/main/packs/files';
-import { metaOf, restorePacks } from './fixtures/packs';
+import { metaOf, releaseAs, restorePacks } from './fixtures/packs';
 
 export const SECOND_THEME_ID = 'modern';
 /** The font only the second theme ships. */
@@ -74,7 +74,7 @@ function secondTheme(): { pack: ThemePack; files: Map<string, PackFileSource> } 
   };
   const files = new Map(foundation.fonts.flatMap((f) => f.faces).map((face) => [face.file, packFileInfo(foundation.id, face.file)!]));
   for (const face of inter.faces) files.set(own(face.file), packFileInfo(foundation.id, face.file)!);
-  return { pack: { ...authored, media: undefined, fonts: [...foundation.fonts, mono], source: 'bundled' }, files };
+  return { pack: { ...authored, media: undefined, fonts: [...foundation.fonts, mono], ...releaseAs('committed') }, files };
 }
 
 /** Register the committed releases, their files, and the second theme. */

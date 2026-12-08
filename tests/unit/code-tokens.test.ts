@@ -18,7 +18,7 @@ import { buildPack, packTokenProblems } from '../../src/main/packs/build';
 import { checkSvelteSource, projectTokenVars } from '../../src/main/codecheck';
 import { ProjectSession } from '../../src/main/project/session';
 import { tokenVarNames } from '@shared/styles';
-import { metaOf, restorePacks } from './fixtures/packs';
+import { metaOf, releaseAs, restorePacks } from './fixtures/packs';
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -245,7 +245,7 @@ function studio(read: string): ThemePack {
         : c
     )
   );
-  return { ...buildPack(author.define(components)).pack, source: 'user', digest: 'studio' };
+  return { ...buildPack(author.define(components)).pack, ...releaseAs('unsigned'), digest: 'studio' };
 }
 
 describe('theme packs', () => {
