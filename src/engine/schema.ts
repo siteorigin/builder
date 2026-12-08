@@ -19,7 +19,10 @@ import type {
   ShopifyBindingProp,
   StateRef,
   TokenGroup,
-  UiStateSchema
+  UiStateSchema,
+  ConditionalDefault,
+  PropCondition,
+  PropRule
 } from '@shared/types';
 import {
   repeatProp,
@@ -33,6 +36,7 @@ import {
   STATE_ACTION_OPS,
   TEXT_TAGS,
   UI_STATE_TYPES,
+  PROP_RULE_EFFECTS,
   conditionRef,
   isBinding,
   isBindingRef,
@@ -50,6 +54,7 @@ import { isStylePropRef } from '@shared/styles';
 import { propBindingSchema } from '@shared/bindings';
 import { requiredGap } from '@shared/required';
 import { sampleDefaultProblem } from '@shared/sample-defaults';
+import { CONDITIONAL_DEFAULT_TYPES, MAX_PROP_RULES, conditionShapeProblem, conditionalValueProblem } from '@shared/prop-rules';
 import { publishedProblem } from '@shared/table-cells';
 import { fail, findParent } from './tree';
 import { normalizeProp } from './values';
@@ -417,7 +422,7 @@ export function normalizePropSchema(raw: unknown, state: ProjectState, name: str
     }
   }
   const schema = out as unknown as PropSchema;
-  if (schema.type === 'list' && schema.feed) return schema;
+  if (schema.type === 'list' && schema.feed) return withRules(schema, r, state, label, inList);
   const value =
     r.default === undefined
       ? schema.type === 'list' && schema.min
@@ -425,6 +430,59 @@ export function normalizePropSchema(raw: unknown, state: ProjectState, name: str
         : schema.default
       : r.default;
   (schema as { default: unknown }).default = normalizeDefault(schema, value, state, `${label} default`);
+  return withRules(schema, r, state, label, inList);
+}
+
+/** A condition as it is stored: the property or axis it names, and the value it tests for. */
+const conditionOf = (c: Record<string, unknown>): PropCondition =>
+  typeof c.axis === 'string'
+    ? { axis: c.axis.trim(), equals: c.equals as string }
+    : { prop: String(c.prop).trim(), equals: c.equals as string | boolean };
+
+/**
+ * `schema` with the rules and conditional defaults `r` gives it (PropBase.rules, PropBase.conditionalDefaults), each in
+ * its shape, a conditional default's value as the property takes it. An empty list is the same as none. What their
+ * conditions name is checked with the whole definition (shared/prop-rules.ts propRuleProblems), which is the only place
+ * that knows the component's other properties and its variant axes.
+ */
+function withRules(schema: PropSchema, r: Record<string, unknown>, state: ProjectState, label: string, inList: boolean): PropSchema {
+  const given = (v: unknown) => v !== undefined && !(Array.isArray(v) && v.length === 0);
+  if (given(r.rules)) {
+    if (inList) fail(`${label}: only a component's own properties have rules, not a list's or an object's fields.`);
+    if (!Array.isArray(r.rules) || r.rules.length > MAX_PROP_RULES) fail(`${label}: rules must be a list of at most ${MAX_PROP_RULES}.`);
+    schema.rules = r.rules.map((raw: unknown, i): PropRule => {
+      const at = `${label}: rule ${i + 1}`;
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail(`${at} needs an effect and a condition (when).`);
+      const rule = raw as Record<string, unknown>;
+      if (!(PROP_RULE_EFFECTS as readonly unknown[]).includes(rule.effect)) fail(`${at}: its effect must be show, hide or required.`);
+      if (rule.effect === 'required' && (schema.type === 'boolean' || schema.type === 'number' || schema.type === 'token'))
+        fail(`${at}: a required rule asks nothing of a property that always has a value.`);
+      const shape = conditionShapeProblem(rule.when);
+      if (shape) fail(`${at}: ${shape}.`);
+      return { effect: rule.effect as PropRule['effect'], when: conditionOf(rule.when as Record<string, unknown>) };
+    });
+    // A field a rule can hide is one a placement may not reach: one every placement must fill in is always shown.
+    if (schema.required && schema.rules.some((x) => x.effect !== 'required'))
+      fail(`${label} is required on every placement, so it is always shown: use a rule that makes it required instead of hiding it.`);
+  }
+  if (given(r.conditionalDefaults)) {
+    if (inList) fail(`${label}: only a component's own properties have conditional defaults, not a list's or an object's fields.`);
+    if (!(CONDITIONAL_DEFAULT_TYPES as readonly string[]).includes(schema.type))
+      fail(`${label}: only a yes/no, a choice or a number property has conditional defaults.`);
+    if (!Array.isArray(r.conditionalDefaults) || r.conditionalDefaults.length > MAX_PROP_RULES)
+      fail(`${label}: conditionalDefaults must be a list of at most ${MAX_PROP_RULES}.`);
+    schema.conditionalDefaults = r.conditionalDefaults.map((raw: unknown, i): ConditionalDefault => {
+      const at = `${label}: conditional default ${i + 1}`;
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) fail(`${at} needs a condition (when) and a value.`);
+      const d = raw as Record<string, unknown>;
+      const shape = conditionShapeProblem(d.when);
+      if (shape) fail(`${at}: ${shape}.`);
+      const value = normalizeDefault(schema, d.value, state, at);
+      const problem = conditionalValueProblem(schema, value);
+      if (problem) fail(`${at}: ${problem}.`);
+      return { when: conditionOf(d.when as Record<string, unknown>), value: value as ConditionalDefault['value'] };
+    });
+  }
   return schema;
 }
 

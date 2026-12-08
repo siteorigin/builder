@@ -21,6 +21,7 @@ import type {
   NodeTree,
   OverlayMode,
   ProjectState,
+  PropCondition,
   PropSchema,
   RepeatSource,
   ResponsiveStyles,
@@ -54,6 +55,7 @@ import {
   type Condition
 } from '@shared/types';
 import { INTERACTION_GROUP_CLASS, isInteractionGroup } from '@shared/interaction-groups';
+import { hasConditionalDefaults, propRuleState, UNKNOWN, type PropRuleState } from '@shared/prop-rules';
 import { gridTemplateShares, wideOnlyStyle, withColumnSizes, stylePropVar, STYLE_BINDING_KINDS, INSET_SIDES } from '@shared/styles';
 import { ICONS } from '@shared/icons';
 import { resolveAssetIcon } from '@shared/asset-icons';
@@ -86,6 +88,7 @@ import {
   ownFooterLogo
 } from '@engine/tree';
 import { rendersAsShipped } from '@engine/shipped-copy';
+import { formPlacing } from '@engine/form-destinations';
 import { webMcpOn } from '@shared/webmcp';
 import { declaresFormTool, formTool } from './webmcp';
 import {
@@ -1114,6 +1117,74 @@ function offClasses(ctx: EmitCtx, node: GraphNode): string[] {
 
 export function useImport(ctx: EmitCtx, name: string, path: string) {
   ctx.imports.set(name, relImport(ctx.file, path));
+}
+
+/**
+ * The default an unset property with conditional defaults is given (#4531) where a condition reads a binding the site
+ * knows only as it runs (the design's own property or UI state): its branches folded into one expression, first match
+ * first, each condition read as the placement's own values and choices are passed. A condition known here is folded
+ * away. Its values are yes/no, choice and number values, written as they are.
+ */
+function ruledDefaultExpr(ctx: EmitCtx, def: ComponentDefinition, node: InstanceNode, name: string, st: PropRuleState): string {
+  const axes = new Map(axesOf(def));
+  const folding = new Set<string>();
+  // Another unset property's default the site decides too, worked out once in a local of its own and read by name: a
+  // chain of conditions on conditions grows by a line for each, never doubling as each reads the one before twice.
+  const locals: string[] = [];
+  const named = new Map<string, string>();
+  const valueOf = (prop: string): string => {
+    if (!Object.hasOwn(node.props, prop)) {
+      const known = st.defaultOf(prop);
+      if (known !== UNKNOWN) return js(known);
+      if (folding.has(prop)) return defaultOf(prop);
+      const had = named.get(prop);
+      if (had) return had;
+      const expr = defaultOf(prop);
+      // A marker for now: its name is chosen once the whole expression is known, so it shadows nothing it reads.
+      const local = `\u0000${named.size}\u0000`;
+      named.set(prop, local);
+      locals.push(`const ${local} = ${expr};`);
+      return local;
+    }
+    const v = node.props[prop];
+    return isBindingRef(v) ? `(${bindExpr(ctx, v)})` : js(v);
+  };
+  const condition = (c: PropCondition): string => {
+    const known = st.holds(c);
+    if (known !== UNKNOWN) return String(known);
+    if (!('axis' in c)) return `${valueOf(c.prop)} === ${js(c.equals)}`;
+    // A bound axis shows its default for any value that is not one of its options, as its own choice is passed.
+    const a = axes.get(c.axis);
+    const v = node.variants?.[c.axis];
+    if (!a || !isBindingRef(v)) return 'false';
+    const value = bindExpr(ctx, v);
+    return `(${js(Object.keys(a.options))}.includes(${value}) ? ${value} : ${js(a.default)}) === ${js(c.equals)}`;
+  };
+  function defaultOf(prop: string): string {
+    const s = Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
+    if (!s) return 'undefined';
+    const known = st.defaultOf(prop);
+    if (known !== UNKNOWN) return js(known);
+    // A property read again on its own way (a cycle validation refuses) shows its own default.
+    if (folding.has(prop)) return js(s.default);
+    folding.add(prop);
+    let expr = js(s.default);
+    for (const d of [...(s.conditionalDefaults ?? [])].reverse()) {
+      const holds = st.holds(d.when);
+      if (holds === false) continue;
+      expr = holds === true ? js(d.value) : `(${condition(d.when)} ? ${js(d.value)} : ${expr})`;
+    }
+    folding.delete(prop);
+    return expr;
+  }
+  const expr = defaultOf(name);
+  if (!locals.length) return expr;
+  const body = `(() => { ${locals.join(' ')} return ${expr}; })()`;
+  // Named by a prefix nothing in the expression contains (a design's own property could be called so_default_0).
+  let prefix = 'so_default';
+  while (body.includes(prefix)) prefix += '_';
+  // The markers hold a character no value is written with (js() escapes it).
+  return [...named.values()].reduce((out, marker, n) => out.split(marker).join(`${prefix}_${n}`), body);
 }
 
 function bindExpr(ctx: EmitCtx, v: unknown, schema?: PropSchema): string {
@@ -2625,14 +2696,26 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
   const keyed: ComponentDefinition = design ? { ...def, kind: 'managed' } : def;
   /** The empty-state messages of its connected lists that show no entry, each with when it shows, if not always. */
   const empties: Array<{ text: string; when?: string }> = [];
+  // What the placement's property rules decide (#4531), worked out once it has a conditional default to give.
+  let rules: PropRuleState | undefined;
+  const ruled = () => (rules ??= propRuleState(def, { props: node.props, variants: node.variants }));
+  let placing: boolean | undefined;
+  const placesForm = () => (placing ??= formPlacing(ctx.state).has(def.id));
   for (const [propName, schema] of Object.entries(def.properties).sort(([a], [b]) => a.localeCompare(b))) {
+    // Without a value of its own a placement shows its default: the first conditional one that holds (#4531), worked
+    // out as the site runs where a condition reads a binding (ruledDefaultExpr).
+    // A contact form, or a design that places one, is given its own default: where the form sends never follows a
+    // choice (validation refuses it, and the routing checks read that one default).
+    const unsetRuled = !Object.hasOwn(node.props, propName) && hasConditionalDefaults(schema) && !placesForm();
+    const fallback = unsetRuled ? ruled().defaultOf(propName) : schema.default;
+    const ruledExpr = unsetRuled && fallback === UNKNOWN ? ruledDefaultExpr(ctx, def, node, propName, ruled()) : null;
     // A form's questions connected to a collection offer the entries it has as the site is written, as plain choices.
     const raw = withChoiceSources(
       ctx.state,
       def,
       node,
       propName,
-      Object.hasOwn(node.props, propName) ? node.props[propName] : schema.default
+      Object.hasOwn(node.props, propName) ? node.props[propName] : fallback === UNKNOWN ? schema.default : fallback
     );
     const rctx = code ? { ...ctx.rctx, forCode: true } : ctx.rctx;
     // A computed list is never bound or stored: on a page it is worked out for that page, and inside a design (which
@@ -2662,9 +2745,7 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
         ? ctx.def
           ? designRowsExpr(schema, rctx, entryQuery(def.properties, node.props))
           : js(resolveValue(schema, [], rctx, entryQuery(def.properties, node.props)))
-        : isBinding(raw)
-          ? bindExpr(ctx, raw)
-          : valueExpr(propName, schema, raw, rctx);
+        : (ruledExpr ?? (isBinding(raw) ? bindExpr(ctx, raw) : valueExpr(propName, schema, raw, rctx)));
     // One visitors browse shows the items of its own that match.
     const slot = listing?.browse ? ctx.browse?.get(`prop:${node.id}|${propName}`) : undefined;
     const browsed = slot ? listingBrowse(ctx.state, listing!.collection, listing!.entries) : undefined;

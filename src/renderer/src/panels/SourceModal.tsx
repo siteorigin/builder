@@ -742,7 +742,7 @@ export function ComponentSourceEditor({
     setSaved(false);
     if (propsStale) return setTab('manifest');
     if (codeStale) return setTab('source');
-    if (propsDirty && schemaProblems(rows).length) return showPropertyProblems(setTab);
+    if (propsDirty && schemaProblems(rows, { variantAxes: def?.variantAxes }).length) return showPropertyProblems(setTab);
     let wrote = false;
     setSaving(true);
     try {
@@ -820,7 +820,7 @@ export function ComponentSourceEditor({
   // The code on screen could not be brought up to date: what it is based on is unknown until it loads.
   const refreshFailed = loadFailed && !!src;
   // Property problems the table shows in place. Text still being typed counts once it commits, which Save does.
-  const propIssues = propsDirty && !typing ? schemaProblems(rows).length : 0;
+  const propIssues = propsDirty && !typing ? schemaProblems(rows, { variantAxes: def?.variantAxes }).length : 0;
   // Save waits: for an edit when the listed errors can't be repaired here, for a choice between two versions, for
   // the latest code to load, for the file edited outside the app to be put right, or for the property problems to be fixed.
   // A newer version of the code is in the project but not yet in the editor: saving waits for it to load.
@@ -996,7 +996,13 @@ export function ComponentSourceEditor({
               panel: () =>
                 src?.editable ? (
                   <div className="code-props" onKeyDown={keepDialogOnFieldEscape}>
-                    <PropSchemaEditor rows={rows} onChange={changeRows} readOnly={saving} onTyping={setTyping} />
+                    <PropSchemaEditor
+                      rows={rows}
+                      onChange={changeRows}
+                      readOnly={saving}
+                      onTyping={setTyping}
+                      variantAxes={def.variantAxes}
+                    />
                   </div>
                 ) : (
                   <pre className="code-view" tabIndex={0}>
@@ -1400,7 +1406,7 @@ export function NewCodeComponentModal() {
     const title = name.trim();
     if (!title) return nameInput.current?.focus();
     setErrors([]);
-    if (schemaProblems(rows).length) return showPropertyProblems(setTab);
+    if (schemaProblems(rows, {}).length) return showPropertyProblems(setTab);
     let wrote = false;
     setSaving(true);
     try {
@@ -1434,7 +1440,7 @@ export function NewCodeComponentModal() {
   // created, and creating never sends it to the AI (#4118).
   const reviewing = !!name.trim() && settledErrors > 0;
   const listed = errors.some((p) => !isAdvice(p));
-  const propIssues = !typing ? schemaProblems(rows).length : 0;
+  const propIssues = !typing ? schemaProblems(rows, {}).length : 0;
   const blocked = (reviewing && listed) || propIssues > 0;
   // The AI is offered for code with errors: its fix goes into the editor, to look at before creating.
   const fixable = canFix && (settledErrors > 0 || listed);

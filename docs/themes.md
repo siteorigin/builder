@@ -274,6 +274,44 @@ picture is given styles inline, or classes the test can't read; when a rule that
 `so-img` classes included) positions it `absolute` or `fixed`; or when the part's hook is used anywhere but an
 `SoImage`'s class list, where the test can't follow it.
 
+## Property rules and conditional defaults
+
+A component's property may say when a placement's Content shows its field, when it must be filled in, and, for a
+setting, the default it starts on, each by another property's value or a variant axis's option (#4531,
+`src/shared/prop-rules.ts`):
+
+```json
+"image": {
+  "type": "image", "label": "Image",
+  "rules": [
+    { "effect": "show", "when": { "axis": "layout", "equals": "split" } },
+    { "effect": "required", "when": { "axis": "layout", "equals": "split" } }
+  ]
+},
+"imageSide": {
+  "type": "enum", "label": "Image side", "default": "left", "options": [...],
+  "conditionalDefaults": [{ "when": { "axis": "layout", "equals": "split" }, "value": "right" }]
+}
+```
+
+- A condition tests one choice (`enum`) or yes/no (`boolean`) property of the same component, for one of its option
+  values or `true`/`false`, or one variant axis, for one of its option IDs. It reads what the placement shows: its own
+  value, or the default it shows without one, so conditions can chain; a cycle is refused.
+- A field with `show` rules shows only while one of them holds; a `hide` rule that holds leaves it out whatever its
+  `show` rules say. A hidden field keeps its value, and the component is still given it. A `required` rule that holds
+  makes a shown field required: a variant switch that reveals it empty is reported in Project health, and an edit that
+  empties it is refused. A property that is `required` on every placement takes no `show` or `hide` rule.
+- `conditionalDefaults` are tried in order, the first that holds giving the default, else `default`. Only a `boolean`,
+  `enum` or `number` property has them: settings, never content, so Find and Replace, translations and sample review
+  keep reading a theme section's text as its placements hold it. A theme's placement starts without a copy of such a
+  setting, so it follows its choices until the author sets one, and Reset brings it back.
+- Only a component's own properties have rules, never a list's or an object's fields. Where a condition reads a value
+  bound to the design around a nested placement (its own property or UI state), the editor can't know it: the field
+  stays shown, a requirement is a warning, and the generated site decides the default as it runs.
+
+The loader refuses a release whose rules name what the component doesn't have (`propRuleProblems`), and so does every
+edit to a project's own component.
+
 ## Installed and sold themes
 
 - A `.sopack` is a ZIP of one release folder. Settings → Themes installs it (`src/main/packs/install-file.ts`): it is

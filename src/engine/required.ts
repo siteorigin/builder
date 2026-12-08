@@ -8,7 +8,8 @@ import type { ComponentDefinition, GraphNode, InstanceNode, NodeTree, OwnerRef, 
 import { isBinding, isBindingRef, isEntryBinding } from '@shared/types';
 import { entryFieldSchema } from '@shared/entry-fields';
 import { entryListField, listBindingMap, mappedListProp } from '@shared/entry-list-binding';
-import { fieldsOf, hasRequired, isEmptyPropValue, requiredGap, requiredMessage } from '@shared/required';
+import { fieldsOf, hasRequired, isEmptyPropValue, requiredGap, requiredHint, requiredMessage } from '@shared/required';
+import { conditionKey, conditionWords, propRuleState, UNKNOWN, type PropRuleState } from '@shared/prop-rules';
 import { allTrees } from './tree';
 import { boundSchema } from './schema';
 
@@ -20,6 +21,11 @@ export interface RequiredProblem {
   nodeId?: string;
   /** A binding that could pass an empty value, which binding validation (`bindingProblem`) reports too. */
   bound?: true;
+  /**
+   * Required by a rule whose condition cannot be known in the editor (a variant axis or property bound to the design's
+   * own property or UI state, or an entry's field): the value is empty where the rule may hold, a warning only (#4531).
+   */
+  maybe?: true;
 }
 
 /** Each place a value of `schema` is empty though required: a message with `label` as its path, and a key telling it apart within the value. */
@@ -107,7 +113,50 @@ export function requiredPlacementProblems(
 const hasRequiredProps = (def: ComponentDefinition) =>
   !!def.properties &&
   typeof def.properties === 'object' &&
-  Object.values(def.properties).some((s) => !!s && typeof s === 'object' && hasRequired(s));
+  Object.values(def.properties).some((s) => !!s && typeof s === 'object' && (hasRequired(s) || requiredRules(s)));
+
+/** Whether a property has a rule that can make it required (PropBase.rules, #4531). */
+const requiredRules = (s: PropSchema) => Array.isArray(s.rules) && s.rules.some((r) => !!r && r.effect === 'required');
+
+/** A property's required rules, leaving out any that is not one (a damaged file: validation says so). */
+const requiredRulesOf = (s: PropSchema) =>
+  Array.isArray(s.rules) ? s.rules.filter((r) => !!r && r.effect === 'required' && !!r.when) : [];
+
+/**
+ * Whether a placement's rules make a property required now: true, false, or UNKNOWN where a condition reads a binding.
+ * With the rule that does, in words, for the message.
+ */
+function ruleRequirement(def: ComponentDefinition, rules: PropRuleState, name: string): { at: true | typeof UNKNOWN; when: string } | null {
+  const s = def.properties[name];
+  if (s.required || !requiredRules(s)) return null;
+  const at = rules.requiredByRule(name);
+  if (at === false) return null;
+  const required = requiredRulesOf(s);
+  const rule = required.find((r) => rules.holds(r.when) === true) ?? required[0];
+  return rule ? { at, when: conditionWords(def, rule.when) } : null;
+}
+
+/**
+ * The defaults a placement may show for a property whose default the site decides as it runs (#4531): each conditional
+ * one that may hold, up to the first that surely does, else its own default too.
+ */
+function possibleDefaults(s: PropSchema, rules: PropRuleState): unknown[] {
+  const out: unknown[] = [];
+  // A condition an earlier default already tests never gives its own value: the earlier one wins whenever it holds.
+  const tested = new Set<string>();
+  for (const d of Array.isArray(s.conditionalDefaults) ? s.conditionalDefaults : []) {
+    if (!d) continue;
+    const holds = rules.holds(d.when);
+    if (holds === false) continue;
+    const key = `${conditionKey(d.when)}=${JSON.stringify(d.when.equals)}`;
+    if (tested.has(key)) continue;
+    tested.add(key);
+    out.push(d.value);
+    if (holds === true) return out;
+  }
+  out.push(s.default);
+  return out;
+}
 
 /** A definition's defaults that leave a required value empty: each property's, and each required field's own. */
 function defaultProblems(def: ComponentDefinition): RequiredProblem[] {
@@ -117,6 +166,16 @@ function defaultProblems(def: ComponentDefinition): RequiredProblem[] {
     if (!s || typeof s !== 'object' || !hasRequired(s)) continue;
     for (const p of requiredValueProblems(s, s.default, `${def.name} → ${s.label} (default)`))
       out.push({ key: `default|${def.id}|${k}|${p.key}`, message: p.message, owner });
+    // So is each default it starts on by a placement's choices (#4531).
+    if (Array.isArray(s.conditionalDefaults))
+      s.conditionalDefaults.forEach((d, i) => {
+        if (d && isEmptyPropValue(s, d.value))
+          out.push({
+            key: `default|${def.id}|${k}|when|${i}`,
+            message: requiredMessage(s, `${def.name} → ${s.label} (conditional default ${i + 1})`),
+            owner
+          });
+      });
     // Each field's own default starts every new item, whatever the property's default holds (an import can empty one).
     if (!(s.type === 'list' && s.feed))
       for (const [f, fs] of fieldsOf(s))
@@ -178,6 +237,7 @@ export function madeRequiredBy(
   const was = placement(before);
   if (!now) return false;
   if (!was) return true;
+  if (revealedByRule(before, after, was, now, at)) return true;
   if (was.definitionId !== now.definitionId || !changed.has(now.definitionId)) return false;
   const schema = Object.hasOwn(after.components, now.definitionId) ? after.components[now.definitionId].properties[at.prop] : undefined;
   const prevDef = Object.hasOwn(before.components, was.definitionId) ? before.components[was.definitionId] : undefined;
@@ -190,11 +250,60 @@ export function madeRequiredBy(
         ? s.fields[at.field].type
         : undefined;
   if (!schema || !prev || typeAt(prev) !== typeAt(schema)) return false;
-  const v = was.props && Object.hasOwn(was.props, at.prop) ? was.props[at.prop] : prev.default;
-  if (isBinding(v)) return false;
-  // Empty already before the change, judged by the rule it now has.
+  // What it showed before: its own value, or the default its choices gave it (each it could have, where the page
+  // decides that as it runs).
+  const rules = propRuleState(prevDef!, { props: was.props, variants: was.variants });
+  const fallback = rules.defaultOf(at.prop);
+  const shown =
+    was.props && Object.hasOwn(was.props, at.prop)
+      ? [was.props[at.prop]]
+      : fallback === UNKNOWN
+        ? possibleDefaults(prev, rules)
+        : [fallback];
+  if (shown.some(isBinding)) return false;
+  // Empty already before the change (or maybe so), judged by the rule it now has.
   const head = `${d.owner.kind}|${d.owner.id}|${d.nodeId}|${at.prop}|`;
-  return requiredValueProblems(schema, v, '').some((p) => head + p.key === d.site);
+  return shown.some((v) => requiredValueProblems(schema, v, '').some((p) => head + p.key === d.site));
+}
+
+/**
+ * Whether a property a rule requires (#4531) was left empty by a change to something else: the placement's variant or
+ * another property made the rule hold, and the property's own value (or its having none) and its component's defaults
+ * for it are as they were. Switching a layout that needs a picture is reported, so the author can add one; emptying the
+ * picture while the rule holds is refused.
+ */
+function revealedByRule(
+  before: ProjectState,
+  after: ProjectState,
+  was: InstanceNode,
+  now: InstanceNode,
+  at: { prop: string; field?: string }
+): boolean {
+  if (at.field !== undefined || was.definitionId !== now.definitionId) return false;
+  const schemaIn = (state: ProjectState) => {
+    const def = Object.hasOwn(state.components, now.definitionId) ? state.components[now.definitionId] : undefined;
+    return def && Object.hasOwn(def.properties ?? {}, at.prop) ? def.properties[at.prop] : undefined;
+  };
+  const schema = schemaIn(after);
+  const prev = schemaIn(before);
+  if (!schema || !prev || schema.required || !requiredRules(schema)) return false;
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const ownOf = (n: InstanceNode) => (n.props && Object.hasOwn(n.props, at.prop) ? [n.props[at.prop]] : []);
+  if (
+    !same(ownOf(was), ownOf(now)) ||
+    prev.type !== schema.type ||
+    !same(prev.default, schema.default) ||
+    !same(prev.conditionalDefaults, schema.conditionalDefaults)
+  )
+    return false;
+  // One a rule already required, and filled, before the change: the change emptied it (its default followed the new
+  // choice to nothing), which is refused as any emptying is.
+  const rules = propRuleState(before.components[was.definitionId], { props: was.props, variants: was.variants });
+  if (rules.requiredByRule(at.prop) !== true) return true;
+  const value = Object.hasOwn(was.props ?? {}, at.prop) ? was.props[at.prop] : rules.defaultOf(at.prop);
+  if (isBinding(value)) return true;
+  // One decided as the page runs was empty before only if a default it could have shown was.
+  return value === UNKNOWN ? possibleDefaults(prev, rules).some((v) => isEmptyPropValue(prev, v)) : isEmptyPropValue(prev, value);
 }
 
 /** What one placement of a component with required properties leaves empty, in its own values or (with `bindings`) through a binding. */
@@ -202,21 +311,61 @@ function placementProblems(state: ProjectState, owner: OwnerRef, n: InstanceNode
   const out: RequiredProblem[] = [];
   const def = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
   if (!def || !n.props || typeof n.props !== 'object') return out;
+  // What the placement's property rules decide (#4531), worked out once it has one.
+  let rules: PropRuleState | undefined;
+  const ruled = () => (rules ??= propRuleState(def, { props: n.props, variants: n.variants }));
   for (const [k, s] of Object.entries(def.properties ?? {})) {
-    if (!s || typeof s !== 'object' || !hasRequired(s)) continue;
-    // Without a value of its own, a placement shows the default.
-    const v = Object.hasOwn(n.props, k) ? n.props[k] : s.default;
+    if (!s || typeof s !== 'object') continue;
+    const byRule = requiredRules(s) ? ruleRequirement(def, ruled(), k) : null;
+    if (!hasRequired(s) && !byRule) continue;
+    // Required by a rule: the schema as it would be with the property required, its message naming the rule.
+    const schema: PropSchema = byRule ? { ...s, required: true } : s;
+    // Without a value of its own, a placement shows the default: the conditional one that holds for it, if any. One
+    // the site decides as it runs is any of those it may be: the first of them left empty is checked, and only maybe so
+    // unless every one is.
+    const fallback = Array.isArray(s.conditionalDefaults) && s.conditionalDefaults.length ? ruled().defaultOf(k) : s.default;
+    let varies = false;
+    let v: unknown;
+    if (Object.hasOwn(n.props, k)) v = n.props[k];
+    else if (fallback !== UNKNOWN) v = fallback;
+    else {
+      const possible = possibleDefaults(s, ruled());
+      const empty = possible.filter((x) => isEmptyPropValue(schema, x));
+      v = empty.length ? empty[0] : possible[0];
+      varies = empty.length > 0 && empty.length < possible.length;
+    }
     const key = `${owner.kind}|${owner.id}|${n.id}|${k}`;
     if (isBinding(v)) {
-      if (!bindings) continue;
-      const from = bindingSource(state, owner, n, v, s);
-      const gap = from ? requiredGap(from, s) : null;
+      // One a rule requires is said wherever its binding may pass nothing (#4531): the design around it decides, so
+      // only maybe.
+      if (!bindings && !byRule) continue;
+      const from = bindingSource(state, owner, n, v, schema);
+      const gap = from ? requiredGap(from, schema) : null;
       if (gap)
-        out.push({ key, message: `${label}: ${def.name} → ${s.label} takes “${from!.label}”: ${gap}.`, owner, nodeId: n.id, bound: true });
+        out.push({
+          key,
+          message: `${label}: ${def.name} → ${s.label} takes “${from!.label}”: ${gap}${byRule ? ` while ${byRule.when}` : ''}.`,
+          owner,
+          nodeId: n.id,
+          bound: true,
+          ...(byRule ? { maybe: true as const } : {})
+        });
       continue;
     }
-    for (const p of requiredValueProblems(s, v, `${label}: ${def.name} → ${s.label}`))
-      out.push({ key: `${key}|${p.key}`, message: p.message, owner, nodeId: n.id });
+    const path = `${label}: ${def.name} → ${s.label}`;
+    for (const p of requiredValueProblems(schema, v, path)) {
+      // Only the property itself is required by its rule: its fields' own requirements are as they always are.
+      const ruleOnly = !!byRule && p.key === '';
+      out.push({
+        key: `${key}|${p.key}`,
+        message: ruleOnly
+          ? `${path} is required ${byRule!.at === UNKNOWN ? 'whenever' : 'while'} ${byRule!.when}: ${requiredHint(s)}.`
+          : p.message,
+        owner,
+        nodeId: n.id,
+        ...((ruleOnly && byRule!.at === UNKNOWN) || (varies && p.key === '') ? { maybe: true as const } : {})
+      });
+    }
   }
   return out;
 }

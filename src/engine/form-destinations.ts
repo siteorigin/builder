@@ -68,6 +68,36 @@ export function formDestinationProps(state: ProjectState): Map<string, Set<strin
   return out;
 }
 
+/** The designs that place a contact form, however deep: a form, a design with one in it, and code that imports one. */
+export function formBearing(state: ProjectState, protectedProps: Map<string, Set<string>>): Set<string> {
+  const out = new Set(protectedProps.keys());
+  const defs = Object.values(state.components);
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const d of defs) {
+      if (out.has(d.id)) continue;
+      const places =
+        d.kind === 'code'
+          ? [...out].some((id) => codeImports(state, d, id))
+          : Object.values(d.tree?.nodes ?? {}).some((n) => n.kind === 'instance' && out.has(n.definitionId));
+      if (!places) continue;
+      out.add(d.id);
+      changed = true;
+    }
+  }
+  return out;
+}
+
+/**
+ * The contact forms and the designs that place one, however deep (formBearing), in a project state (#4531). Any setting
+ * of such a design may decide where the form sends (code passes on what its source likes), so its defaults never follow
+ * a choice: validation refuses them, and the site is given the design's own default regardless. Worked out afresh on
+ * each call, so an incremental build records what it read.
+ */
+export function formPlacing(state: ProjectState): Set<string> {
+  return formBearing(state, formDestinationProps(state));
+}
+
 /** Whether a property of a design decides where a contact form sends (formDestinationProps). */
 export type FormDestinationLookup = (definitionId: string, prop: string) => boolean;
 

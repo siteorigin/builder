@@ -19,6 +19,7 @@ import { sampleDefaultProblem } from '@shared/sample-defaults';
 import { copyFieldsProblems } from '@shared/copy-fields';
 import { outlineProblems } from '@shared/section-outline';
 import { shownWhenProblems } from '@shared/shown-when';
+import { propRuleProblems } from '@shared/prop-rules';
 import { paintProblems } from '@shared/section-paint';
 import { clippedPicturesProblems } from '@shared/hover-presets';
 import { publishedProblem } from '@shared/table-cells';
@@ -321,6 +322,9 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
     // Code takes each axis through the property its manifest names for it.
     const axisProblem = codeAxisProblems(def)[0];
     if (axisProblem) refuse(`${where}: ${axisProblem.message}`);
+    // Its properties' rules and conditional defaults name what it has, in no circle (#4531).
+    const ruleProblem = propRuleProblems(def)[0];
+    if (ruleProblem) refuse(`${where}: ${ruleProblem.message}`);
     // A pack has no library of its own: a background image would name a picture no project it installs into has.
     if (def.kind === 'managed' && designHasMedia(def))
       refuse(`${where} sets a background image, which can only name a picture in a project's own library.`);

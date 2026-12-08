@@ -19,6 +19,7 @@ import {
   type ComponentPreviewSpec
 } from '@shared/component-preview';
 import { axesOf } from '@shared/variants';
+import { hasConditionalDefaults } from '@shared/prop-rules';
 import { pageDirection, pageLanguage, siteDirection, siteLanguage } from '@shared/languages';
 import { catalogueComponent, getTheme } from '@catalogue/index';
 import { namesFormFields } from '@shared/form-contract';
@@ -53,7 +54,9 @@ export { PREVIEW_NODE_ID, previewCtx };
  * every preview of it, so each still renders as its own item.
  */
 function startingProps(def: ComponentDefinition): Record<string, unknown> {
-  return settleRows(def, defaultProps(def));
+  // A setting whose default follows the variant shown or another setting (#4531) is left to it.
+  const props = Object.fromEntries(Object.entries(defaultProps(def)).filter(([k]) => !hasConditionalDefaults(def.properties[k])));
+  return settleRows(def, props);
 }
 
 /** `props` with each list's rows given IDs of their own where they lack one (or share one), as startingProps says. */

@@ -595,6 +595,11 @@
     font-size: 12px;
     color: var(--text);
   }
+  /* A property's rules and conditional defaults (PropRulesEditor, #4531), under its settings. */
+  .schema-rules {
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
   .schema-row-foot {
     display: flex;
     align-items: center;

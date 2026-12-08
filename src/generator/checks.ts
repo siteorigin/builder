@@ -1,6 +1,8 @@
 /**
  * Checks on what a page will actually show, evaluated with the same rules the generated components use.
  */
+import { hasConditionalDefaults, placementDefault, UNKNOWN } from '@shared/prop-rules';
+import { formPlacing } from '@engine/form-destinations';
 import { backgroundAssetIds, backgroundPaints } from '@shared/background-image';
 import type {
   ListItem,
@@ -368,6 +370,7 @@ export function effectiveProps(
   const props: Record<string, unknown> = {};
   // An archive page's lists read its collection as `$current`, as the generator writes them (its entry feeds, none).
   const place = entry ? { entry } : archive ? { archive: { collectionId: archive.collectionId, entryIds: [] } } : {};
+  let placing: boolean | undefined;
   for (const [name, schema] of Object.entries(def.properties)) {
     // A list connected to a collection shows its entries, as the generator writes them, never its own items.
     const connected = connectedListItems(state, def, n, name, place);
@@ -392,7 +395,17 @@ export function effectiveProps(
     }
     // A form's questions connected to a collection offer its entries, as the generator writes them: only in a list of
     // the placement's own, never one bound from the design around it, which the website hands over as it is.
-    const evaluated = own ? evaluate(n.props[name], scope) : schema.default;
+    // Without a value of its own, the default: the conditional one that holds where it is placed, if any (#4531).
+    const evaluated = own
+      ? evaluate(n.props[name], scope)
+      : // A contact form, or a design that places one, is given its own default, as the generator writes it.
+        hasConditionalDefaults(schema) && (placing ??= formPlacing(state).has(def.id))
+        ? schema.default
+        : placementDefault(def, name, {
+            props: n.props,
+            variants: n.variants,
+            resolve: (ref) => (isEntryBinding(ref) ? UNKNOWN : evaluate(ref, scope))
+          });
     const value = own && isBinding(n.props[name]) ? evaluated : withChoiceSources(state, def, n, name, evaluated);
     // A page list's own (or default) items show the linked pages' values, which the generator fills in where the list
     // is placed. A list bound from the design around this one arrives as that design was given it.

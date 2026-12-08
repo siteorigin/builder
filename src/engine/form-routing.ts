@@ -9,8 +9,7 @@ import type { FormRoutingPrompt } from '@shared/api';
 import type { ComponentDefinition, GraphNode, NodeTree, ProjectState } from '@shared/types';
 import { listThemes } from '@catalogue/index';
 import { FORM_DESTINATIONS, FORM_PROVIDERS, FORM_SERVICES, sendsFormMessages } from '@shared/form-contract';
-import { codeImports } from './code-imports';
-import { EMPTY_ROUTING, formDestinationProps, propDefault, routingText } from './form-destinations';
+import { EMPTY_ROUTING, formBearing, formDestinationProps, propDefault, routingText } from './form-destinations';
 import { allTrees, childLists } from './tree';
 import { HEAD_CODE_TEXT, type HeadCodeChange } from './head-code-review';
 import { searchServiceText, type SearchServiceChange } from './search-review';
@@ -271,26 +270,6 @@ const resolved = (state: ProjectState, n: Instance, prop: string): unknown =>
   (prop === VARIANTS ? variantsOf(state.components[n.definitionId], n.variants as Record<string, string> | undefined) : undefined) ??
   (n.props && Object.hasOwn(n.props, prop) ? n.props[prop] : undefined) ??
   propDefault(state.components[n.definitionId], prop);
-
-/** The designs that place a contact form, however deep: a form, a design with one in it, and code that imports one. */
-function formBearing(state: ProjectState, protectedProps: Map<string, Set<string>>): Set<string> {
-  const out = new Set(protectedProps.keys());
-  const defs = Object.values(state.components);
-  for (let changed = true; changed;) {
-    changed = false;
-    for (const d of defs) {
-      if (out.has(d.id)) continue;
-      const places =
-        d.kind === 'code'
-          ? [...out].some((id) => codeImports(state, d, id))
-          : Object.values(d.tree?.nodes ?? {}).some((n) => n.kind === 'instance' && out.has(n.definitionId));
-      if (!places) continue;
-      out.add(d.id);
-      changed = true;
-    }
-  }
-  return out;
-}
 
 const codeOf = (d: ComponentDefinition | undefined) =>
   d?.kind === 'code' ? `${d.source ?? ''}\u0000${JSON.stringify(d.dependencies ?? [])}` : null;

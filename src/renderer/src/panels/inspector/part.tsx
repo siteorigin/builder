@@ -1,3 +1,4 @@
+import { placementRuleFields, ruleHiddenProps } from '@shared/prop-rules';
 import { selectedVariantStyles, designLayers, designStyles } from '@shared/variants';
 import { useState, useEffect, useId } from 'react';
 import { Component, List } from 'lucide-react';
@@ -81,6 +82,9 @@ export function PartInspector({
   const r = resolveRef(state, selection);
   const def = r.def!;
   const inst = r.instance!;
+  // What the placement's property rules decide (#4531): a field one hides is left out here as in its Content.
+  const ruled = placementRuleFields(def, inst);
+  const ruleHidden = new Set(ruleHiddenProps(def, inst.props, inst.variants));
   const node = r.node!;
   const nested = selection.instancePath.length > 1;
   const owner = selection.owner;
@@ -96,6 +100,7 @@ export function PartInspector({
   const pushB = (v: unknown, kind: string) => {
     if (!isBinding(v) || '$entry' in v) return;
     const b = '$prop' in v ? { prop: v.$prop, kind } : { item: v.$item, kind };
+    if (b.prop !== undefined && ruleHidden.has(b.prop)) return;
     const seen = bindings.find((x) => x.prop === b.prop && x.item === b.item);
     if (!seen) bindings.push(b);
     // One object can hold a button's label and its link: it is flagged where the link is.
@@ -253,8 +258,10 @@ export function PartInspector({
   // A repeated link whose visible text and destination are two fields of the selected item (a contact method).
   const textField = node.kind === 'link' && isBinding(node.label) && '$item' in node.label ? node.label.$item : undefined;
   const linkField = node.kind === 'link' && isBinding(node.link) && '$item' in node.link ? node.link.$item : undefined;
+  // A list a rule hides keeps its items, their repair and the way to it out of reach here, as Content does (#4531).
+  const listHidden = !!listProp && ruleHidden.has(listProp);
   const linkPair =
-    !nested && listProp && textField && linkField
+    !nested && listProp && !listHidden && textField && linkField
       ? itemLinkPairs(def, listProp).find((p) => p.text === textField && p.link === linkField)
       : undefined;
   const pairedItem = linkPair && itemId ? listItems.find((x) => x.id === itemId) : undefined;
@@ -442,8 +449,8 @@ export function PartInspector({
                     <CountsLinks.Provider value={countsLinks(def)}>
                       <PropField
                         name={b.prop}
-                        schema={asCodeTakes(state, def, b.prop, schema)}
-                        value={inst.props[b.prop] ?? schema.default}
+                        schema={asCodeTakes(state, def, b.prop, ruled.schema(b.prop, schema))}
+                        value={inst.props[b.prop] ?? ruled.fallback(b.prop)}
                         state={state}
                         hint={
                           mixedReach
@@ -537,6 +544,7 @@ export function PartInspector({
               // A computed row's fields come from its page, and an entry's card's from its entry: said once, below.
               if (feedRows || connectedRows) return null;
               if (listProp && listSchema && itemId) {
+                if (listHidden) return null;
                 const field = listSchema.fields[b.item!];
                 const item = listItems.find((x) => x.id === itemId);
                 if (!field || !item) return null;
@@ -623,7 +631,7 @@ export function PartInspector({
               and is changed in that entry. Click one on the page to see which.
             </p>
           )}
-          {listSchema && !feedRows && !connectedRows && perItem && !itemId && (
+          {listSchema && !listHidden && !feedRows && !connectedRows && perItem && !itemId && (
             <p className="muted insp-note">
               Each {itemLabel} has its own text.{' '}
               {everywhere
@@ -633,7 +641,7 @@ export function PartInspector({
                 : 'Click one on the page to change it, or open the list to edit them all.'}
             </p>
           )}
-          {listSchema && !feedRows && !connectedRows && Array.isArray(ownList) && (
+          {listSchema && !listHidden && !feedRows && !connectedRows && Array.isArray(ownList) && (
             <button
               className="btn btn-sm insp-inline-btn"
               onClick={() => openList(parent, listProp!, itemId ?? (listItems[0]?.id as string | undefined), !!itemId)}

@@ -19,6 +19,8 @@ import { isRequiredRefusal } from '@shared/required';
 import { Disclosure, DraftInput, Facts, Field, Section, Segmented, Switch } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { DefaultTableField } from './DefaultTableField';
+import { PropRulesEditor, type PropRulesPatch } from './PropRulesEditor';
+import { propRuleProblems, ruleReaders, ruleSources } from '@shared/prop-rules';
 import { isImeComposing } from '../lib/ime';
 import { designContent, type DesignContent } from '../lib/design-content';
 import { planSlotRemoval } from '../lib/removal-review';
@@ -414,6 +416,9 @@ function RequiredSwitch({
   );
 }
 
+/** How many rules and conditional defaults a property has (#4531). */
+const ruleCount = (schema: PropSchema) => (schema.rules?.length ?? 0) + (schema.conditionalDefaults?.length ?? 0);
+
 /** The component's properties, in the order each placement's Content lists them: rename, reorder, require or remove them. */
 export function PropertiesSection({ def, level }: { def: ComponentDefinition; level: number }) {
   const id = useId();
@@ -467,6 +472,21 @@ export function PropertiesSection({ def, level }: { def: ComponentDefinition; le
       </p>
     );
   };
+  // What the component's property rules name that it no longer has, or a circle among them (#4531).
+  const ruleProblems = propRuleProblems(def);
+  /** Change a property's rules or conditional defaults: refused, with its reason, if they name what the component lacks. */
+  const setRules = async (prop: string, patch: PropRulesPatch) => {
+    const now = current(def.id);
+    const schema = now?.def.properties[prop];
+    if (!now || !schema) return;
+    const next = { ...schema, ...patch } as Record<string, unknown>;
+    for (const k of ['rules', 'conditionalDefaults'] as const) if (Array.isArray(next[k]) && !(next[k] as unknown[]).length) delete next[k];
+    await apply(
+      [{ type: 'component.setPropSchema', definitionId: def.id, prop, schema: next }],
+      `Change the rules of ${schema.label}`,
+      now.snap
+    );
+  };
   const move = (prop: string, delta: -1 | 1) => {
     const now = current(def.id);
     const op = now && movePropOp(now.def, prop, delta);
@@ -491,6 +511,8 @@ export function PropertiesSection({ def, level }: { def: ComponentDefinition; le
   };
   const anyShown = entries.some(([prop]) => propertyUses(def, prop).length > 0);
   const shownNote = `${id}-shown`;
+  const anyRead = entries.some(([prop]) => propertyUses(def, prop).length === 0 && ruleReaders(def, { prop }).length > 0);
+  const readNote = `${id}-read`;
   const levelNote = `${id}-levels`;
   // A move the heading-level rule blocks (not the first row's up or the last row's down) says why, under the list.
   const levelBlocked = entries.some(
@@ -512,6 +534,8 @@ export function PropertiesSection({ def, level }: { def: ComponentDefinition; le
         <ul className="contract-list" aria-label={`Properties of ${def.name}`}>
           {entries.map(([prop, schema], i) => {
             const uses = propertyUses(def, prop);
+            // Another property's rules read it (#4531): those change first, so none is left naming nothing.
+            const readers = ruleReaders(def, { prop });
             const up = movePropOp(def, prop, -1);
             const down = movePropOp(def, prop, 1);
             return (
@@ -558,10 +582,10 @@ export function PropertiesSection({ def, level }: { def: ComponentDefinition; le
                     <Tooltip label="Remove">
                       <button
                         className="icon-btn md"
-                        aria-disabled={uses.length > 0}
-                        aria-describedby={uses.length ? shownNote : undefined}
+                        aria-disabled={uses.length > 0 || readers.length > 0}
+                        aria-describedby={uses.length ? shownNote : readers.length ? readNote : undefined}
                         aria-label={`Remove ${schema.label}`}
-                        onClick={() => uses.length === 0 && void remove(prop)}
+                        onClick={() => uses.length === 0 && readers.length === 0 && void remove(prop)}
                       >
                         <Trash2 />
                       </button>
@@ -583,6 +607,18 @@ export function PropertiesSection({ def, level }: { def: ComponentDefinition; le
                   />
                 </div>
                 {missingNote({ prop }, schema)}
+                {(ruleCount(schema) > 0 || ruleSources(def, prop).length > 0) && (
+                  <Disclosure className="contract-fields" summary={ruleCount(schema) ? `Rules (${ruleCount(schema)})` : 'Rules'}>
+                    <PropRulesEditor
+                      def={def}
+                      prop={prop}
+                      schema={schema}
+                      readOnly={readOnly}
+                      problems={ruleProblems.filter((p) => p.prop === prop).map((p) => p.message)}
+                      onChange={(patch) => void setRules(prop, patch)}
+                    />
+                  </Disclosure>
+                )}
                 {schema.type === 'table' && state && (
                   <Disclosure className="contract-fields" summary="Default table">
                     <DefaultTableField state={state} def={def} prop={prop} />
@@ -617,6 +653,11 @@ export function PropertiesSection({ def, level }: { def: ComponentDefinition; le
             );
           })}
         </ul>
+      )}
+      {anyRead && (
+        <p className="insp-note muted" id={readNote}>
+          To remove a property another property’s rules test, first change those rules.
+        </p>
       )}
       {anyShown && (
         <p className="insp-note muted" id={shownNote}>

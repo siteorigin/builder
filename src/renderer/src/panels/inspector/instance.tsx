@@ -31,6 +31,7 @@ import type {
 } from '@shared/types';
 import { isBinding, refKey, styleScopeKey } from '@shared/types';
 import { contentHiddenProps } from '@shared/hidden-fields';
+import { placementRuleFields } from '@shared/prop-rules';
 import { footerLogoNote, logoUndescribed } from '@shared/header-logo';
 import { sectionHiddenAxes } from '@shared/section-position';
 import { isVideoContract, videoFieldNotes, checkVideoValue } from '@shared/video';
@@ -666,6 +667,9 @@ export function InstanceInspector({
   // form's unused services, a header's logo size without a logo, an embed's height with an aspect ratio, a video's
   // playback unless it is a file, what the Posts section's layout does not use (#2176).
   const hidden = contentHiddenProps(state, def, node.props, node.variants);
+  // What the component's property rules decide for this placement (#4531): the default each field shows while it has
+  // no value of its own, the rule that chose it, and the fields they require now.
+  const ruled = placementRuleFields(def, node);
   // A heading level changes the page outline, not the look: it comes after the content rather than between a
   // heading and the words under it.
   const fields = groupFields(
@@ -1081,7 +1085,12 @@ export function InstanceInspector({
                     key={key}
                     name={key}
                     secret={credentialProp(state.components, def.id, key)}
-                    schema={asCodeTakes(state, def, key, isHeadingLevel(schema) ? { ...schema, description: HEADING_LEVEL_HINT } : schema)}
+                    schema={asCodeTakes(
+                      state,
+                      def,
+                      key,
+                      isHeadingLevel(schema) ? { ...ruled.schema(key, schema), description: HEADING_LEVEL_HINT } : ruled.schema(key, schema)
+                    )}
                     label={label}
                     tooLong={key === TURNSTILE_PROP ? (text) => siteKeyTooLong(def, key, text) : undefined}
                     hint={
@@ -1113,7 +1122,7 @@ export function InstanceInspector({
                         detailHint(key))
                       )
                     }
-                    value={node.props[key] ?? schema.default}
+                    value={node.props[key] ?? ruled.fallback(key)}
                     onChange={(v, edit) => claim(key, {}, () => mapPlace(key, v, edit, false) ?? set(key, v, edit))}
                     onField={(field, v, edit) =>
                       claim(key, { field }, () =>
@@ -1213,6 +1222,8 @@ export function InstanceInspector({
                   <PropDefaultState
                     key={key}
                     own={Object.hasOwn(node.props, key)}
+                    from={ruled.from(key)}
+                    varies={ruled.varies(key)}
                     label={label ?? schema.label}
                     reset={
                       canReset
