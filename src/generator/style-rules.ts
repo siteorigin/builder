@@ -1487,6 +1487,9 @@ export function generateComponentsCss(state: ProjectState, instrument = false): 
       `/* Content a component's state hides on screen, while scripts run (without them, its buttons do nothing). */\n@media not print {\n\t.${SCRIPTS_CLASS} .${STATE_OFF_CLASS}:not(#so-print)${shown} { display: none !important; }\n}\n.${SCRIPTS_CLASS} .${CHOICE_OFF_CLASS}:not(#so-print)${shown} { display: none !important; }`
     );
   if (sortedDefs(state).some(hasOverlays)) parts.push(OVERLAY_CSS);
+  // The canvas's code wrappers passing a matched grid's hold on to what they wrap (#4902): here, which the page canvas
+  // and a component previewed alone both load.
+  if (instrument) parts.push(GRID_CAP_THROUGH_CODE_CSS);
   // Items a list's category filter hides stay in the page, hidden on screen only, so printing shows them all; the
   // row of category buttons is left out of print.
   if (sortedDefs(state).some((def) => def.kind === 'managed' && repeatFilters(def).length)) parts.push(filterCss());
@@ -1807,10 +1810,8 @@ export function generateSiteCss(state: ProjectState, instrument = false): string
   // The buyer's cart, its header button and drawer, while the site sells from a Shopify store.
   const cart = sellsOnline(state) ? `\n${SHOPIFY_CART_CSS}${SHOPIFY_MARKET_CSS}` : '';
   // The draft keeper's note, which every site has with the keeper (see DRAFTS_JS), and the page filling the window.
-  // The canvas's code wrappers passing a matched grid's hold on to what they wrap (#4902).
-  const wrappers = instrument ? `\n${GRID_CAP_THROUGH_CODE_CSS}\n` : '';
   return withScrimProperty(
-    `/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${wrappers}${appear}${pageFade}${parallax}${scroll}${toggle}${consent}${selector}${cart}\n${DRAFT_NOTE_CSS}\n${LAYOUT_FILL_CSS}\n`
+    `/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${pageFade}${parallax}${scroll}${toggle}${consent}${selector}${cart}\n${DRAFT_NOTE_CSS}\n${LAYOUT_FILL_CSS}\n`
   );
 }
 

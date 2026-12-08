@@ -10,7 +10,7 @@ import type { ProjectState, ResponsiveStyles } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { STYLES_DIR, generateProject, generateSiteCss } from '@generator/index';
+import { STYLES_DIR, generateComponentsCss, generateProject, generateSiteCss } from '@generator/index';
 import { generateTokensCss } from '@generator/tokens';
 import {
   STYLE_PROP_MAP,
@@ -60,8 +60,9 @@ describe('the Match site grid preset', () => {
 
   it('passes the hold through the canvas’s code wrappers, and writes nothing of them for the website', () => {
     const state = withColumns('4');
-    expect(generateSiteCss(state, true)).toContain(GRID_CAP_THROUGH_CODE_CSS);
-    expect(generateSiteCss(state)).not.toContain('data-so-code');
+    // In components.css, which the page canvas and a component previewed alone both load.
+    expect(generateComponentsCss(state, true)).toContain(GRID_CAP_THROUGH_CODE_CSS);
+    expect(generateComponentsCss(state)).not.toContain('data-so-code');
   });
 
   it('holds the grid’s items to the site’s count, and any other columns to none', () => {
@@ -182,7 +183,7 @@ describe.skipIf(!installed)('a matched grid in the browser', () => {
     };
     const markup = add(root);
     home.rootIds.push(`n_${root.id}`);
-    return `<style>${generateTokensCss(state)}\n${generateSiteCss(state, instrument)}\n#${root.id} { width: 1000px; }</style>${markup}`;
+    return `<style>${generateTokensCss(state)}\n${generateComponentsCss(state, instrument)}\n${generateSiteCss(state, instrument)}\n#${root.id} { width: 1000px; }</style>${markup}`;
   }
 
   /**
