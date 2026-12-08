@@ -590,8 +590,9 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
 
   it('moves nothing when the row last told of has scrolled well away from the release (#4167)', async () => {
     const before = await order();
-    // Released 200px below the row the drag last heard from, as after a scroll under a pointer nothing was said of.
-    expect(await enterAndDrop(long.sections[5], long.sections[1], 200)).toBe(true);
+    // Released 600px below the row the drag last heard from, as after a scroll under a pointer nothing was said of.
+    // Below the tree itself, so nothing of the list is under the release to take it.
+    expect(await enterAndDrop(long.sections[5], long.sections[1], 600)).toBe(true);
     expect(await order()).toEqual(before);
     expect(await aimed()).toEqual([]);
   });
@@ -624,29 +625,53 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
   });
 
   it('follows a scroll under a pointer held still, and drops where the line shows (#4167)', async () => {
-    const scrollTop = () => page.evaluate<number>(`document.querySelector('.layers-tree').scrollTop`);
-    await page.evaluate(`document.querySelector('.layers-tree').scrollTop = 600`);
-    await settles(() => row(long.sections[0]).count()).toBe(0);
+    const left = () =>
+      page.evaluate<number>(`((t) => Math.ceil(t.scrollHeight - t.clientHeight - t.scrollTop))(document.querySelector('.layers-tree'))`);
+    // Near the end, far enough up that the last sections are not drawn.
+    await page.evaluate(`((t) => (t.scrollTop = t.scrollHeight - t.clientHeight - 700))(document.querySelector('.layers-tree'))`);
+    const last = long.sections[SECTIONS - 1];
+    await settles(() => row(long.sections[SECTIONS - 28]).count()).toBe(1);
+    expect(await row(last).count()).toBe(0);
     const tree = (await page.locator('.layers-tree').boundingBox())!;
-    const [moved, above] = [long.sections[26], long.sections[25]];
+    const [moved, above] = [long.sections[SECTIONS - 28], long.sections[SECTIONS - 29]];
     await settles(() => inView(moved)).toBe(true);
     // The element the browser last told of the drag, for a release that comes with no further update.
     await page.evaluate(
       `for (const type of ['dragenter', 'dragover']) window.addEventListener(type, (e) => { if (e.isTrusted) { window.told = e.target; window.data = e.dataTransfer; } }, true)`
     );
     const x = await pickUp(moved, above);
-    const y = tree.y + 3;
+    const y = tree.y + tree.height - 3;
     await page.mouse.move(x, y);
     // Not a move more: Chromium scrolls on its own.
-    await settles(scrollTop).toBe(0);
-    await settles(aimed).toEqual([long.sections[0]]);
-    expect(await page.evaluate<boolean>(`window.told.closest?.('[data-node="${long.sections[0]}"]') == null`)).toBe(true);
+    await settles(left).toBeLessThanOrEqual(0);
+    await settles(aimed).toEqual([last]);
+    expect(await page.evaluate<boolean>(`window.told.closest?.('[data-node="${last}"]') == null`)).toBe(true);
     await page.evaluate(
       `window.told.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: window.data, clientX: ${x}, clientY: ${y} }))`
     );
-    await settles(async () => (await order())[0]).toBe(moved);
+    await settles(async () => (await order())[SECTIONS - 1]).toBe(moved);
     await page.evaluate('window.release()');
     await page.mouse.up();
+  });
+
+  it('drops on the row under a release that comes before the scroll has been followed (#4167)', async () => {
+    const [moved, over, next] = [long.sections[8], long.sections[1], long.sections[4]];
+    // One task: the drag told of one row, the tree scrolled under it, and the release at once, on the same element.
+    await page.evaluate(`(() => {
+      const row = (node) => document.querySelector('.layers-tree [role="treeitem"][data-node="' + node + '"]');
+      const [from, to, then] = [row(${JSON.stringify(moved)}), row(${JSON.stringify(over)}), row(${JSON.stringify(next)})];
+      const dataTransfer = new DataTransfer();
+      const box = to.getBoundingClientRect();
+      const at = { bubbles: true, cancelable: true, dataTransfer, clientX: box.x + 80, clientY: box.y + 3 };
+      from.dispatchEvent(new DragEvent('dragstart', at));
+      to.dispatchEvent(new DragEvent('dragenter', at));
+      document.querySelector('.layers-tree').scrollTop += then.getBoundingClientRect().top - box.top;
+      to.dispatchEvent(new DragEvent('drop', at));
+      from.dispatchEvent(new DragEvent('dragend', at));
+    })()`);
+    // Before the row it was released over, not the one it was first told of.
+    await settles(async () => (await order()).indexOf(moved)).toBe(4);
+    await page.evaluate('window.release()');
   });
 
   it('opens the branches around a selection made elsewhere and scrolls its row into view, leaving focus where it is', async () => {

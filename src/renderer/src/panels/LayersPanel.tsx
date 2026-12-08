@@ -879,7 +879,14 @@ export function LayersPanel() {
     };
   }, [rowActions]);
   // Layers held still where the tree scrolls them along are still shown where they would land (#4167).
-  useEffect(() => (treeRef.current ? followDragScroll(treeRef.current, () => !!dragging) : undefined), []);
+  useEffect(() => {
+    const stop = treeRef.current ? followDragScroll(treeRef.current, () => !!dragging) : undefined;
+    return () => {
+      stop?.();
+      // A panel gone mid-drag never hears the drag end: what is dragged next is not these layers.
+      dragging = null;
+    };
+  }, []);
   // The row keyboard focus is on stays drawn wherever the tree scrolls: a rename in it, or the next arrow from it.
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   useEffect(() => {
@@ -2899,6 +2906,8 @@ function LayerRowBody({
         onDragStart={(e) => {
           // Nothing starts a drag while finding, not a drag from inside the row (a rename's text) either.
           if (finding) return void e.preventDefault();
+          // Text dragged out of a rename's field is not the row being dragged.
+          if (e.target !== e.currentTarget) return;
           // Dragging one of several layers selected together moves all of them, as one change; any other row, itself.
           const ids = member && picked ? picked.ids : [id];
           dragging = { owner, nodeId: id, ids };

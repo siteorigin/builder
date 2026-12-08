@@ -26,15 +26,33 @@ export function followDragScroll(list: HTMLElement, dragging: () => boolean): ()
     made.add(e);
     to.dispatchEvent(e);
   };
-  // On the element itself, which hears its release even once the list has taken it out of the page.
+  /** What of the list is under the pointer now. */
+  const under = () => {
+    const hit = at && document.elementFromPoint(at.x, at.y);
+    return hit && list.contains(hit) ? hit : null;
+  };
+  /** Tell `hit` of the drag, as the browser would have, letting go of the element that knew of it. */
+  const aim = (hit: Element) => {
+    if (hit === aimed) return fire(hit, 'dragover');
+    const was = aimed;
+    aimed = hit;
+    fire(hit, 'dragenter', was);
+    if (was) fire(was, 'dragleave', hit);
+  };
+  // A release lands on what is under it now: the list may have scrolled since anything was told of. Heard on the element
+  // the browser last told, which gets it even once the list has taken that element out of the page.
   const pass = (e: Event) => {
-    if (made.has(e) || !aimed || aimed === told) return;
-    e.preventDefault();
-    e.stopPropagation();
+    if (made.has(e) || !dragging()) return;
     const release = e as DragEvent;
     at = { x: release.clientX, y: release.clientY };
     data = release.dataTransfer;
-    fire(aimed, 'drop');
+    const hit = under();
+    if (!hit) return;
+    aim(hit);
+    if (hit === told) return;
+    e.preventDefault();
+    e.stopPropagation();
+    fire(hit, 'drop');
   };
   const hear = (to: EventTarget | null) => {
     told?.removeEventListener('drop', pass);
@@ -63,18 +81,17 @@ export function followDragScroll(list: HTMLElement, dragging: () => boolean): ()
     const box = list.getBoundingClientRect();
     if (e.clientY < box.top + SCROLL_BELT || e.clientY > box.bottom - SCROLL_BELT) e.preventDefault();
   };
+  // One pass at a time while it scrolls, and one more after any scroll the pass came too soon to have seen drawn.
+  let again = false;
   const scrolled = () => {
-    if (timer || !at) return;
+    if (!at) return;
+    again = !!timer;
+    if (timer) return;
     timer = window.setTimeout(() => {
       timer = 0;
-      if (!at || !dragging()) return;
-      const hit = document.elementFromPoint(at.x, at.y);
-      if (!hit || !list.contains(hit)) return;
-      if (hit === aimed) return fire(hit, 'dragover');
-      const was = aimed;
-      aimed = hit;
-      fire(hit, 'dragenter', was);
-      if (was) fire(was, 'dragleave', hit);
+      const hit = dragging() ? under() : null;
+      if (hit) aim(hit);
+      if (again) scrolled();
     }, DRAWN_MS);
   };
   const left = (e: DragEvent) => {
