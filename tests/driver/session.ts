@@ -186,6 +186,119 @@ export interface SessionOptions {
    * refuses `headed` and `artifactsDir`. The MCP server's hosts run contained, since its client is a model.
    */
   contained?: boolean;
+  /**
+   * Record the session's AI chats in teacher mode (#4919, #4921; docs/learning-mode.md): the app is launched with
+   * learning mode on, `--learning-teacher=siteorigin` and this folder for its recordings. Only a caller in this process
+   * can ask for it (no request can), and without it the session is never recorded, whatever learning variables the
+   * driver's own environment sets.
+   */
+  teacher?: TeacherCapture;
+}
+
+/** Where, and with what labels, a teacher session's recordings go (SessionOptions.teacher). */
+export interface TeacherCapture {
+  /**
+   * An absolute folder for the recordings, kept after the session: outside the session's run folder and its artifacts,
+   * which closing removes, and outside every project (the app refuses one inside a project, and records nothing).
+   */
+  dir: string;
+  /** Labels for every recorded chat, beside the session's own (TEACHER_LABELS). */
+  labels?: Record<string, string>;
+}
+
+/** The model teacher sessions teach for: the free SiteOrigin AI tier's, the only one teacher mode knows. */
+export const TEACHER_TARGET = 'siteorigin';
+/** The labels the session gives every chat it records itself: a caller's labels may not name them. */
+export const TEACHER_LABELS = ['driver-session', 'fixture', 'provider', 'model'] as const;
+
+/**
+ * A teacher capture as asked for, checked before anything is made: an absolute folder, and labels that survive the
+ * app's `key=value,…` form whole (no comma anywhere, no `=` in a key, no key of the session's own).
+ */
+export function parseTeacher(teacher: TeacherCapture): TeacherCapture {
+  if (typeof teacher.dir !== 'string' || !teacher.dir.trim() || !isAbsolute(teacher.dir))
+    throw new DriverError('BAD_REQUEST', 'A teacher session records into an absolute folder ("teacher.dir").');
+  const labels: Record<string, string> = {};
+  for (const [key, value] of Object.entries(teacher.labels ?? {})) {
+    if (typeof value !== 'string' || !key.trim() || /[,=]/.test(key) || value.includes(','))
+      throw new DriverError('BAD_REQUEST', `The teacher label "${key}" is a key with no "," or "=" and a text value with no ",".`);
+    if ((TEACHER_LABELS as readonly string[]).includes(key.trim()))
+      throw new DriverError('BAD_REQUEST', `The teacher label "${key}" is the session's own: ${TEACHER_LABELS.join(', ')}.`);
+    labels[key.trim()] = value.trim();
+  }
+  return { dir: resolve(teacher.dir), labels };
+}
+
+/**
+ * A folder's canonical path, links resolved, though it may not exist yet: its nearest existing folder's real path with
+ * the rest of the path after it.
+ */
+async function canonical(path: string): Promise<string> {
+  let at = resolve(path);
+  const rest: string[] = [];
+  for (;;) {
+    const real = await realpath(at).catch(() => null);
+    if (real) return join(real, ...rest.reverse());
+    const up = dirname(at);
+    if (up === at) return resolve(path);
+    rest.push(at.slice(up.length).replace(/^[\\/]+/, ''));
+    at = up;
+  }
+}
+
+/**
+ * Refuse a teacher folder closing would remove (the run folder or the session's artifacts, by any link to them), so a
+ * recording the app wrote whole is never deleted under the caller.
+ */
+export async function checkTeacherDir(dir: string, paths: Pick<SessionPaths, 'root' | 'artifacts'>): Promise<void> {
+  const real = await canonical(dir);
+  for (const owned of [paths.root, paths.artifacts]) {
+    const folder = await canonical(owned);
+    if (isInside(folder, real) || isInside(real, folder))
+      throw new DriverError(
+        'BAD_REQUEST',
+        `The teacher folder ${dir} is, holds or is inside ${folder}, which closing the session removes: name a folder of its own.`,
+        { details: { phase: 'root' } }
+      );
+  }
+}
+
+/**
+ * How a session's app is launched: its environment (sessionEnv) and the switches after the app path. Learning mode is
+ * asked for only with `teacher`, by the switch and the learning variables together; every other session has neither.
+ */
+export function sessionLaunch(
+  paths: SessionPaths,
+  {
+    headed = false,
+    teacher,
+    labels = {},
+    base = process.env,
+    platform = process.platform
+  }: {
+    headed?: boolean;
+    teacher?: TeacherCapture | null;
+    /** The session's own labels (TEACHER_LABELS), with a teacher. */
+    labels?: Record<string, string>;
+    base?: NodeJS.ProcessEnv;
+    platform?: NodeJS.Platform;
+  } = {}
+): { env: Record<string, string>; args: string[] } {
+  const env = sessionEnv(paths, { headed, base, platform });
+  // The profile from the first instruction the app runs, so even a build that ignores SITEORIGIN_USER_DATA never
+  // takes the single-instance lock of a Builder already running in the person's own profile.
+  const args = [`--user-data-dir=${paths.profile}`];
+  if (!teacher) return { env, args };
+  const all = { ...teacher.labels, ...labels };
+  Object.assign(env, {
+    SITEORIGIN_LEARNING: '1',
+    SITEORIGIN_LEARNING_DIR: teacher.dir,
+    SITEORIGIN_LEARNING_LABELS: Object.entries(all)
+      .map(([k, v]) => `${k}=${v}`)
+      .join(',')
+  });
+  args.push(`--learning-teacher=${TEACHER_TARGET}`);
+  return { env, args };
 }
 
 /**
@@ -840,6 +953,8 @@ export class Session {
   readonly assistant = new AssistantTracker();
   /** A real provider's setup, when the session was started with one (its key never leaves this object). */
   private live: LiveSetup | null = null;
+  /** Where the app records the session's chats in teacher mode (SessionOptions.teacher), checked; null when it does not. */
+  private teacher: TeacherCapture | null = null;
 
   private readonly options: SessionOptions;
   private readonly appRoot: string;
@@ -2462,6 +2577,7 @@ export class Session {
     // Refused before anything is made: a live session needs the host's own say-so and key.
     this.live = parsed.live ? liveSetup(parsed.live, process.env) : null;
     if (this.live?.key) this.secrets.add(this.live.key);
+    this.teacher = this.options.teacher ? parseTeacher(this.options.teacher) : null;
     this.args = parsed;
     this.state = 'starting';
     let phase: StartPhase = 'build';
@@ -2538,6 +2654,7 @@ export class Session {
     this.build = await buildIdentity(this.appRoot);
     left();
     this.paths = await this.makeRoot();
+    if (this.teacher) await checkTeacherDir(this.teacher.dir, this.paths);
     this.logTimer = setInterval(() => void this.flushLog(), LOG_FLUSH_MS);
     this.logTimer.unref();
     await reach('root');
@@ -2553,12 +2670,11 @@ export class Session {
     // Nothing is launched once the session is closing; a launch already under way is ended as its process appears.
     left();
     at('app.spawned');
+    const { env, args } = sessionLaunch(this.paths, { headed: this.args.headed, teacher: this.teacher, labels: this.teacherLabels() });
     const launch = startElectron({
-      env: sessionEnv(this.paths, { headed: this.args.headed }),
+      env,
       cwd: this.appRoot,
-      // The profile from the first instruction the app runs, so even a build that ignores SITEORIGIN_USER_DATA never
-      // takes the single-instance lock of a Builder already running in the person's own profile.
-      args: [`--user-data-dir=${this.paths.profile}`],
+      args,
       // Playwright's own deadline comes after the session's, which kills the app first: Playwright's leaves waits
       // that reject with no one listening.
       timeoutMs: left() + 30_000,
@@ -2674,6 +2790,20 @@ export class Session {
         'The app does not answer its native choosers from the test: it predates desktop fixtures. Rebuild it (npm run build).',
         { details: { phase: 'isolation' } }
       );
+  }
+
+  /** The labels a teacher session gives every chat it records: which session, fixture, provider and model it was. */
+  private teacherLabels(): Record<string, string> {
+    if (!this.teacher) return {};
+    // A label's value never holds a comma, which would split it.
+    const value = (v: string) => v.replace(/,/g, ' ').trim();
+    const provider = this.live ? this.live.provider : (this.args.provider ?? 'scripted');
+    return {
+      'driver-session': this.id,
+      fixture: this.args.fixture ?? 'welcome',
+      provider,
+      ...(this.live?.model ? { model: value(this.live.model) } : {})
+    };
   }
 
   private async useScriptedProvider(page: Page, baseURL: string, left: () => number) {
