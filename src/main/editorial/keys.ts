@@ -84,13 +84,14 @@ const briefsMatch = (g: { registration: z.infer<typeof GRANT_REGISTRATION_SCHEMA
   g.briefs.length === g.registration.header.grant.assignments.length &&
   g.briefs.every((b, i) => b.assignmentId === g.registration.header.grant.assignments[i].assignmentId);
 
-/** How many generations a reissue replaced a grant keeps for intake (RETIRED_SCHEMA): the latest ones. */
-const MAX_RETIRED = 3;
+/** How many generations a reissue replaced a grant keeps for intake at most (RETIRED_SCHEMA). */
+const MAX_RETIRED = 4;
 
 /**
  * A generation of a grant that a reissue replaced (#4344), kept so what it sent before the relay registered the next
  * one is still taken in, for the owner to review: its registration and briefs as issued, and the device that claimed it.
- * Kept for as long as the relay keeps a message (MESSAGE_RETENTION_MS from when it was replaced).
+ * Kept while the relay may still hold a message from it: until its own end (the relay took nothing from it after) and
+ * MESSAGE_RETENTION_MS more, however late the relay had the generation that replaced it.
  */
 const RETIRED_SCHEMA = z
   .strictObject({
@@ -168,13 +169,17 @@ export function generationOf(g: StoredGrant, generation: number): StoredGrant | 
 }
 
 /**
- * What a grant replaced by `next` keeps of its earlier generations: `was` itself, unless it was revoked (its work is
- * refused for good), and those it kept, while the relay may still hold what they sent; the latest MAX_RETIRED.
+ * What a grant replaced by `next` keeps of its earlier generations: `was` itself and those it kept, while the relay may
+ * still hold what they sent. Nothing once `was` was revoked: the owner refused its work, and everything before it, for
+ * good. Refused (EditorialKeyError) rather than letting one go that may still have work waiting.
  */
 function retiredAfter(was: StoredGrant, next: StoredGrant, now: number): StoredGrant['retired'] {
-  const kept = (was.retired ?? []).filter((r) => r.retiredAt + MESSAGE_RETENTION_MS > now);
-  const older = was.registration.header.grant.generation < next.registration.header.grant.generation;
-  if (older && !was.revoked)
+  if (was.revoked) return undefined;
+  const generation = next.registration.header.grant.generation;
+  const kept = (was.retired ?? []).filter(
+    (r) => r.registration.header.grant.generation < generation && effectiveExpiry(r) + MESSAGE_RETENTION_MS > now
+  );
+  if (was.registration.header.grant.generation < generation)
     kept.push({
       registration: was.registration,
       briefs: was.briefs,
@@ -182,8 +187,11 @@ function retiredAfter(was: StoredGrant, next: StoredGrant, now: number): StoredG
       claimedBefore: was.claimedBefore,
       retiredAt: now
     });
-  const out = kept.filter((r) => r.registration.header.grant.generation < next.registration.header.grant.generation).slice(-MAX_RETIRED);
-  return out.length ? out : undefined;
+  if (kept.length > MAX_RETIRED)
+    throw new EditorialKeyError(
+      `Builder is still keeping what ${was.name ?? 'this writer'}’s last ${MAX_RETIRED} links may have sent. Make a new link for them instead.`
+    );
+  return kept.length ? kept : undefined;
 }
 
 /**
@@ -541,6 +549,7 @@ export function createEditorialKeyStore(file: () => string): EditorialKeyStore {
         const room = at >= 0 || m.grants.length < MAX_GRANTS ? -1 : spent ? m.grants.findIndex(spent) : -1;
         if (at < 0 && m.grants.length >= MAX_GRANTS && room < 0)
           throw new EditorialKeyError(`This project has as many working links as it can keep (${MAX_GRANTS}). Revoke one to make room.`);
+        const retired = at < 0 ? undefined : retiredAfter(m.grants[at], checked.data, Date.now());
         // Asked in turn with every other change, once the store could take it: what it replaces, as it is now.
         check?.(at < 0 ? undefined : m.grants[at]);
         if (at < 0) {
@@ -548,7 +557,6 @@ export function createEditorialKeyStore(file: () => string): EditorialKeyStore {
           m.grants.push(checked.data);
           return;
         }
-        const retired = retiredAfter(m.grants[at], checked.data, Date.now());
         m.grants[at] = retired ? { ...checked.data, retired } : checked.data;
       });
     },

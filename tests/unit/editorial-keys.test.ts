@@ -376,7 +376,8 @@ describe('grants', () => {
   });
 
   it('keeps a generation a reissue replaced for intake, as issued, unless it was revoked', async () => {
-    const world = await makeWorld({ writerRole: 'author' });
+    // On the clock the store prunes by: a replaced generation is kept until the relay can hold nothing from it.
+    const world = await makeWorld({ writerRole: 'author', now: Date.now() });
     const site = project('site');
     await store().enroll(site, mailbox(await newOwnerKeys(), world.mailboxId));
     const at = async (generation: number) => {
@@ -415,16 +416,24 @@ describe('grants', () => {
     expect((await kept()).retired![0].claimedBefore).toBe(2000);
     await expect(store().updateGrant(site, id, 2, (x) => void (x.retired![0].briefs = []))).rejects.toThrow();
     await expect(store().updateGrant(site, id, 2, (x) => void (x.retired = []))).rejects.toThrow('kept as they were issued');
+    await expect(store().updateGrant(site, id, 2, (x) => void (x.retired![0].retiredAt = 5))).rejects.toThrow('kept as they were issued');
 
-    // Revoked, then replaced: its work is refused for good, so it is not kept; the one before it still is.
+    // A revoked grant refuses the generations it replaced too.
     await store().updateGrant(site, id, 2, (x) => void (x.revoked = true));
+    expect(generationOf(await kept(), 1)).toMatchObject({ revoked: true });
+    // Replaced, it keeps none of them: the owner refused that work for good, and a fresh link never takes it back.
     await store().putGrant(site, await grant(3));
     g = await kept();
-    expect(g.retired!.map((r) => r.registration.header.grant.generation)).toEqual([1]);
+    expect(g.retired).toBeUndefined();
+    expect(generationOf(g, 1)).toBeNull();
     expect(generationOf(g, 2)).toBeNull();
-    // A revoked grant refuses the generations it replaced too.
-    await store().updateGrant(site, id, 3, (x) => void (x.revoked = true));
-    expect(generationOf(await kept(), 1)).toMatchObject({ revoked: true });
+    // Four kept at most: one more replacement while they may still hold work is refused, never one of them let go.
+    for (const n of [4, 5, 6, 7]) await store().putGrant(site, await grant(n));
+    const generations = async () => (await kept()).retired!.map((r) => r.registration.header.grant.generation);
+    expect(await generations()).toEqual([3, 4, 5, 6]);
+    await expect(store().putGrant(site, await grant(8))).rejects.toThrow('Make a new link for them instead');
+    expect((await kept()).registration.header.grant.generation).toBe(7);
+    expect(await generations()).toEqual([3, 4, 5, 6]);
   });
 
   it('makes room for a new grant from those the owner says are spent, oldest first, only as it keeps one', async () => {
@@ -446,8 +455,12 @@ describe('grants', () => {
         policy: NO_TRUST
       };
     };
-    for (let i = 0; i < MAX_GRANTS; i++) await store().putGrant(site, await grant(`w${i}`));
     const names = async () => (await store().authority(site))!.grants.map((g) => g.name);
+    // Room is made only when the store is full.
+    await store().putGrant(site, await grant('w0'), undefined, () => true);
+    for (let i = 1; i < MAX_GRANTS; i++) await store().putGrant(site, await grant(`w${i}`), undefined, () => true);
+    expect(await names()).toHaveLength(MAX_GRANTS);
+    expect((await names())[0]).toBe('w0');
     const spent = (g: StoredGrant) => g.name === 'w3' || g.name === 'w5';
     // None spent: refused, in the owner's words.
     await expect(store().putGrant(site, await grant('new'), undefined, () => false)).rejects.toThrow('as many working links');

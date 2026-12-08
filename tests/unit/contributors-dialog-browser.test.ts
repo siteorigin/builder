@@ -270,6 +270,9 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
     await answer(p, 'Give Old link a fresh link?', true);
     await expect.poll(() => calls(p, 'editorialReissue')).toEqual([{ args: ['w1', { grantId: 'gr_old', generation: 1 }] }]);
     await row('Sam Rivers').getByRole('button', { name: 'Revoke' }).click();
+    await answer(p, 'Revoke Sam Rivers’s link?', false);
+    expect(await calls(p, 'editorialRevoke')).toEqual([]);
+    await row('Sam Rivers').getByRole('button', { name: 'Revoke' }).click();
     await answer(p, 'Revoke Sam Rivers’s link?', true);
     await expect.poll(() => calls(p, 'editorialRevoke')).toEqual([{ args: ['w1', { grantId: 'gr_sam', generation: 1 }] }]);
   });

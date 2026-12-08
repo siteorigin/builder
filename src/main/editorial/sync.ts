@@ -340,6 +340,8 @@ export function startMailboxSync(deps: MailboxSyncDeps): MailboxSync {
       });
       const now = generationOf(updated, generation);
       if (!now || now.deviceKey !== proved.deviceKey) throw new Refused('The grant is bound to another device.');
+      // Revoked while its device was being kept: refused as any revoked grant's message is.
+      if (now.revoked) throw new Refused('The message is from a grant that was revoked.');
       kept = now;
     }
     // Accepted by the relay while the grant still held: by the relay's clock, as early as the claim could have been.

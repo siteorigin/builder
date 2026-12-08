@@ -92,6 +92,8 @@ export interface EditorialHost {
 
 /** How long issuing or revoking a link waits for the sync to tell the relay, so the dialog can say it has. */
 const SETTLE_WAIT_MS = 5_000;
+/** How long Copy waits for the relay to say the link is still unclaimed: the owner's copy, not one long after. */
+const COPY_WAIT_MS = 5_000;
 
 type Running = { session: ProjectSession; copy: WorkingCopy; sync: MailboxSync; queue: Promise<void> };
 
@@ -257,7 +259,7 @@ export class EditorialService {
         if (closed()) throw new EditorialKeyError('The project was closed.');
         if (was && was.registration.header.grant.generation >= generation)
           throw new EditorialKeyError('That link was reissued already. Look at it again.');
-        if (was?.revoked && !was.revokeConfirmed && effectiveExpiry(was) > now)
+        if (was?.revoked && !was.revokeConfirmed && this.endsAt(was) > now)
           throw new EditorialKeyError('The relay has not been told of that link’s revocation yet. Try again once it has.');
         // A brand-new grant is in no approval's trust: only one that replaces a generation stops what rests on it.
         if (was) this.fence.changed();
@@ -298,7 +300,17 @@ export class EditorialService {
   private remember(running: Running | null, said: GrantStatus): void {
     if (!running || this.running !== running) return;
     const was = this.statuses.get(said.grantId);
-    if (!was || was.generation <= said.generation) this.statuses.set(said.grantId, said);
+    if (was && was.generation > said.generation) return;
+    // A generation once claimed, revoked or ended is never unclaimed again: a slower answer from before says nothing.
+    if (was && was.generation === said.generation && was.state !== 'unclaimed' && said.state === 'unclaimed') return;
+    this.statuses.set(said.grantId, said);
+  }
+
+  /** When `g` ends, by its own record and by what the relay said of that very generation (an unclaimed link's day). */
+  private endsAt(g: StoredGrant): number {
+    const scope = g.registration.header.grant;
+    const said = this.statuses.get(scope.grantId);
+    return Math.min(effectiveExpiry(g), said?.generation === scope.generation ? said.expiresAt : Infinity);
   }
 
   /**
@@ -365,7 +377,7 @@ export class EditorialService {
     const running = this.runningFor(s);
     const { a, grant } = await this.grantFor(running, ref);
     // One still waiting for the relay can be replaced only once it can never be registered: ended, or revoked there.
-    if (grant.unregistered && effectiveExpiry(grant) > Date.now() && !(grant.revoked && grant.revokeConfirmed))
+    if (grant.unregistered && this.endsAt(grant) > Date.now() && !(grant.revoked && grant.revokeConfirmed))
       throw new EditorialKeyError('That link is still waiting for the relay. Copy it once it is registered.');
     const scope = grant.registration.header.grant;
     const days = grant.days ?? DEFAULT_INVITE_WINDOW;
@@ -416,19 +428,31 @@ export class EditorialService {
     if (!held || held.generation !== ref.generation || !usable(grant)) throw gone();
     if (grant.unregistered) throw new EditorialKeyError('That link is still waiting for the relay. Copy it once it is registered.');
     // Asked of the relay now: a browser may have claimed it, or its day to be opened in may have passed, since the
-    // dialog last looked. Never copied on an older word than that.
-    const [said] = await this.client(a)
-      .grantStatuses([ref.grantId])
+    // dialog last looked. Never copied on an older word than that, nor long after the owner asked.
+    const unreachable = () => new EditorialKeyError('The relay could not be reached to check the link. Try again once it can.');
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const [said] = await Promise.race([
+      this.client(a).grantStatuses([ref.grantId]),
+      new Promise<never>((_, reject) => (timer = setTimeout(() => reject(unreachable()), COPY_WAIT_MS)))
+    ])
       .catch(() => {
-        throw new EditorialKeyError('The relay could not be reached to check the link. Try again once it can.');
-      });
+        throw unreachable();
+      })
+      .finally(() => clearTimeout(timer));
     if (said) this.remember(running, said);
-    if (!said || said.generation !== ref.generation || said.state !== 'unclaimed' || said.expiresAt <= Date.now()) throw gone();
+    const open = (x: GrantStatus | undefined): x is GrantStatus =>
+      !!x && x.generation === ref.generation && x.state === 'unclaimed' && x.expiresAt > Date.now();
+    if (!open(said)) {
+      // Never copied again, whatever a slower answer says: its secret goes now.
+      if (this.links.get(ref.grantId) === held) this.links.delete(ref.grantId);
+      throw gone();
+    }
     // And as kept now: the sync may have seen it claimed, or the owner revoked or reissued it, while the relay answered.
     const now = await this.grantFor(running, ref).catch(() => {
       throw gone();
     });
-    if (!usable(now.grant) || this.running !== running || !this.host.stillOpen(s) || this.links.get(ref.grantId) !== held) throw gone();
+    if (!usable(now.grant) || !open(said) || this.running !== running || !this.host.stillOpen(s) || this.links.get(ref.grantId) !== held)
+      throw gone();
     return held.url;
   }
 
@@ -504,7 +528,7 @@ export class EditorialService {
     const scope = g.registration.header.grant;
     const said = this.statuses.get(scope.grantId);
     const relay = said?.generation === scope.generation ? said : null;
-    const expiresAt = Math.min(effectiveExpiry(g), relay?.expiresAt ?? Infinity);
+    const expiresAt = this.endsAt(g);
     const state: ContributorLinkState =
       g.revoked || relay?.state === 'revoked'
         ? 'revoked'
