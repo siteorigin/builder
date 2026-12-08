@@ -105,15 +105,15 @@ const DATE_WORDS = 'a date written YYYY-MM-DD, such as 2026-11-18';
 const absent = (v: unknown): boolean => v === undefined || v === null || (typeof v === 'string' && !v.trim());
 
 /**
- * Whether `v` is a Sanity picture or file with no asset in it: one whose asset was removed (#4653), keeping its
- * description and caption. It holds no picture or file, as a detail with none holds none.
+ * Whether `v`, read as no picture or file, is a Sanity picture or file with no asset in it: one whose asset was removed
+ * (#4653), keeping its description and caption, under whatever type its schema names. It says nowhere a file is, so it
+ * holds none, as a detail with none holds none. Checked only once `v` is read as no picture or file.
  */
-const noAsset = (v: unknown): boolean =>
-  !!v &&
-  typeof v === 'object' &&
-  !Array.isArray(v) &&
-  ((v as { _type?: unknown })._type === 'image' || (v as { _type?: unknown })._type === 'file') &&
-  absent((v as { asset?: unknown }).asset);
+const noAsset = (v: unknown): boolean => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+  const o = v as Record<string, unknown>;
+  return typeof o._type === 'string' && absent(o.asset) && !['url', 'src', 'source_url', 'file', 'fields'].some((k) => Object.hasOwn(o, k));
+};
 
 /** A web address as a picture's, from the address itself or an object holding one (a CMS's asset). */
 function imageUrl(v: unknown): string | undefined {
@@ -553,13 +553,13 @@ export function mapRecord(
   const excerpt = text(at('excerpt'));
   if (excerpt?.trim()) r.excerpt = oneLine(plainText(excerpt), 320);
   const image = at('featuredImageUrl');
-  if (image !== undefined && image !== null && image !== '' && !noAsset(image)) {
+  if (image !== undefined && image !== null && image !== '') {
     const alt = text(at('featuredImageAlt'));
     const ref = imageRef(image, alt?.trim() ? oneLine(alt, TEXT_LIMITS.imageAlt) : undefined);
     // An address there that is not a picture's on the web is said, never cleared from the entry.
-    if (!ref)
+    if (!ref && !noAsset(image))
       throw new MappingError(`${where}’s featured image at ${mapping.featuredImageUrl!.slice(0, 60)} is not a picture’s web address`);
-    r.featuredImage = ref;
+    if (ref) r.featuredImage = ref;
   }
   const rawBody = at('body');
   const body = richTextOf(rawBody, mapping.bodyFormat, read);
@@ -625,10 +625,10 @@ export function mapRecord(
     }
     const kind = kindOf(fields[field]);
     const raw = readPath(item, m);
-    if (noAsset(raw)) continue;
     const v = fieldValue(raw, kind, read);
-    // A value there that is not one its field holds is said, never cleared from the entry.
-    if (v === undefined && raw !== undefined && raw !== null)
+    // A value there that is not one its field holds is said, never cleared from the entry: a picture or recording whose
+    // asset was taken out is none.
+    if (v === undefined && raw !== undefined && raw !== null && !((kind === 'image' || kind === 'audio') && noAsset(raw)))
       throw new MappingError(`${where}’s ${field.slice(0, 60)} at ${m.slice(0, 60)} is not ${KIND_WORDS[kind ?? ''] ?? 'text'}`);
     if (v !== undefined) values[field] = v;
   }

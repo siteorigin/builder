@@ -541,21 +541,30 @@ describe('pictures and files (#4653)', () => {
       _id: 'p1',
       title: 'A post',
       mainImage: { _type: 'image', alt: 'Kept', caption: 'Kept too' },
+      hero: { _type: 'heroImage', alt: 'A type of the schema’s own' },
+      projected: { _type: 'image', url: 'https://cdn.sanity.io/images/p/d/abc-800x600.jpg' },
       episode: { _type: 'file', asset: null },
-      broken: { _type: 'other', alt: 'x' }
+      noType: { alt: 'x' },
+      named: { _type: 'person', name: 'Ann' }
     };
-    const fields = { episode: { type: 'audio' }, photo: { type: 'image' } } as unknown as Parameters<typeof mapRecord>[2];
-    const r = mapRecord(
-      item,
-      { externalId: '_id', title: 'title', featuredImageUrl: 'mainImage', values: { episode: 'episode' } },
-      fields,
-      0
-    );
-    expect(r.featuredImage).toBeUndefined();
-    expect(r.values).toBeUndefined();
-    // Anything else there that is no picture is still said.
-    expect(() => mapRecord(item, { externalId: '_id', title: 'title', featuredImageUrl: 'broken' }, fields, 0)).toThrow(/featured image/);
-    expect(() => mapRecord(item, { externalId: '_id', title: 'title', values: { photo: 'broken' } }, fields, 0)).toThrow(/photo/);
+    const fields = { episode: { type: 'audio' }, photo: { type: 'image' }, who: { type: 'text' } } as unknown as Parameters<
+      typeof mapRecord
+    >[2];
+    const map = (mapping: Partial<Parameters<typeof mapRecord>[1]>) =>
+      mapRecord(item, { externalId: '_id', title: 'title', ...mapping }, fields, 0);
+    const none = map({ featuredImageUrl: 'mainImage', values: { episode: 'episode', photo: 'hero' } });
+    expect(none.featuredImage).toBeUndefined();
+    expect(none.values).toBeUndefined();
+    expect(map({ featuredImageUrl: 'hero' }).featuredImage).toBeUndefined();
+    // A picture read by its address is still that picture.
+    expect(map({ featuredImageUrl: 'projected', values: { photo: 'projected' } })).toMatchObject({
+      featuredImage: { $image: { url: 'https://cdn.sanity.io/images/p/d/abc-800x600.jpg' } },
+      values: { photo: { $image: { url: 'https://cdn.sanity.io/images/p/d/abc-800x600.jpg' } } }
+    });
+    // Anything else there that is no picture is still said, and a detail that is no picture or recording is read as ever.
+    expect(() => map({ featuredImageUrl: 'noType' })).toThrow(/featured image/);
+    expect(() => map({ values: { photo: 'noType' } })).toThrow(/photo/);
+    expect(() => map({ values: { who: 'named' } })).toThrow(/who/);
   });
 
   it('are the featured image and the image and audio fields, edited at the object holding their asset', () => {
