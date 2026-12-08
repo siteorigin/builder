@@ -1708,7 +1708,9 @@ describe('a Worker’s build read on the task threads (#4286)', () => {
         });
         const refused = await failure(deploy(adapter, mapped('../../../../src/lib/server/run.ts'), { signal: ctrl.signal }).run);
         // Cancelled as the author asked; the app quitting stops the publish rather than reading the build here.
-        expect(refused, `${at} ${reason}`).toMatchObject(reason === 'abort' ? { code: 'cancelled', message: HOSTING_CANCELLED } : { code: 'failed' });
+        expect(refused, `${at} ${reason}`).toMatchObject(
+          reason === 'abort' ? { code: 'cancelled', message: HOSTING_CANCELLED } : { code: 'failed' }
+        );
         expect(refused.message, `${at} ${reason}`).not.toContain(OWN);
         expect(cf.requests, `${at} ${reason}`).toHaveLength(0);
       }
