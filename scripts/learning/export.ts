@@ -26,8 +26,10 @@ export function parseExportArgs(argv: readonly string[]): ExportArgs | { error: 
   const inputs: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--out') out = argv[++i];
-    else if (a.startsWith('--out=')) out = a.slice('--out='.length);
+    if (a === '--out') {
+      out = argv[++i];
+      if (out?.startsWith('--')) return { error: `--out needs a folder, not ${out}. ${USAGE}` };
+    } else if (a.startsWith('--out=')) out = a.slice('--out='.length);
     else if (a.startsWith('--')) return { error: `Unknown option ${a}. ${USAGE}` };
     else inputs.push(a);
   }
@@ -36,10 +38,13 @@ export function parseExportArgs(argv: readonly string[]): ExportArgs | { error: 
   return { out, inputs };
 }
 
-/** A path with its symbolic links resolved, as far as it exists: a folder not made yet resolves through its parent. */
+/**
+ * A path with its symbolic links resolved, as far as it exists: a folder not made yet resolves through its parent.
+ * `native` also gives the case the file system holds, so `/Data/Rec` and `/data/rec` on macOS are one folder.
+ */
 function real(path: string): string {
   const abs = resolve(path);
-  if (existsSync(abs)) return realpathSync(abs);
+  if (existsSync(abs)) return realpathSync.native(abs);
   const parent = dirname(abs);
   return parent === abs ? abs : join(real(parent), basename(abs));
 }
@@ -56,14 +61,21 @@ const within = (folder: string, path: string) => {
 export async function runLearningExport(args: ExportArgs): Promise<{ report: ExportReport; files: string[]; out: string }> {
   const files: string[] = [];
   const folders: string[] = [];
+  /** A recording, and the folders that hold it: the one it was named in, and the one its link leads to. */
+  const add = (named: string) => {
+    files.push(real(named));
+    folders.push(real(dirname(named)));
+  };
   for (const input of args.inputs) {
     const abs = resolve(input);
     if (!existsSync(abs)) throw new Error(`${input} does not exist.`);
     if (statSync(abs).isDirectory()) {
       folders.push(real(abs));
+      // Only the folder's own files, never its folders: a link to a missing file is passed over.
       for (const name of readdirSync(abs).sort())
-        if (name.endsWith('.jsonl') && statSync(join(abs, name)).isFile()) files.push(real(join(abs, name)));
-    } else files.push(real(abs));
+        if (name.endsWith('.jsonl') && existsSync(join(abs, name)) && statSync(join(abs, name)).isFile()) add(join(abs, name));
+    } else if (statSync(abs).isFile()) add(abs);
+    else throw new Error(`${input} is not a file or a folder.`);
   }
   const unique = [...new Set(files)];
   if (!unique.length) throw new Error('No .jsonl recordings were found in what was named.');
@@ -77,10 +89,17 @@ export async function runLearningExport(args: ExportArgs): Promise<{ report: Exp
     throw new Error(`${out} already exists and is not an empty folder. Name a new one, so no earlier export is overwritten.`);
 
   const { examples, report } = exportHostedTeacher(unique.map((file) => ({ file, jsonl: readFileSync(file, 'utf8') })));
-  await mkdir(out, { recursive: true });
+  // Made here, not found: a folder (or a link) that appeared since the check above is refused. Private, as the
+  // recordings are (src/main/learning.ts): the examples hold whole chats.
+  if (!existsSync(out)) {
+    await mkdir(dirname(out), { recursive: true });
+    await mkdir(out, { mode: 0o700 });
+  }
+  if (real(out) !== out) throw new Error(`${out} changed while the export was being made.`);
   // `wx`: never overwrite, should something else have written there meanwhile.
-  await writeFile(join(out, EXPORT_FILES.examples), examples.map((e) => JSON.stringify(e) + '\n').join(''), { flag: 'wx' });
-  await writeFile(join(out, EXPORT_FILES.report), JSON.stringify(report, null, 2) + '\n', { flag: 'wx' });
-  await writeFile(join(out, EXPORT_FILES.summary), formatExportReport(report), { flag: 'wx' });
+  const write = (name: string, text: string) => writeFile(join(out, name), text, { flag: 'wx', mode: 0o600 });
+  await write(EXPORT_FILES.examples, examples.map((e) => JSON.stringify(e) + '\n').join(''));
+  await write(EXPORT_FILES.report, JSON.stringify(report, null, 2) + '\n');
+  await write(EXPORT_FILES.summary, formatExportReport(report));
   return { report, files: unique, out };
 }

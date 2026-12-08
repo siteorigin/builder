@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { exportHostedTeacher, formatExportReport, type ExportResult, type HostedExample } from '@agent/learning-export';
@@ -17,7 +17,7 @@ const tool = (name: string, properties: Record<string, unknown> = {}, required: 
   description: `${name} does its job.`,
   parameters: { type: 'object', properties, required, additionalProperties: false }
 });
-const READ = tool('read_project', { pageId: { type: 'string' } });
+const READ = tool('read_page', { pageId: { type: 'string' }, nodeId: { type: 'string' } }, ['pageId']);
 const REQUEST_TOOLS = tool('request_tools', { groups: { type: 'array', items: { type: 'string' } } }, ['groups']);
 const LIST_COLLECTIONS = tool('list_collections');
 const PATCH = tool('apply_source_patch', { definitionId: { type: 'string' }, source: { type: 'string' } }, ['definitionId']);
@@ -31,7 +31,12 @@ class Recording {
   lines: string[] = [];
   private requestIndex = 0;
   constructor(readonly conversationId: string) {
-    this.add({ type: 'header', labels: { experiment: 'teacher-v1' }, app: 'SiteOrigin Builder', teacher: 'siteorigin' });
+    this.add({
+      type: 'header',
+      labels: { experiment: 'teacher-v1' },
+      app: { name: 'SiteOrigin Builder', version: '0.1.0', commit: 'abc1234' },
+      teacher: 'siteorigin'
+    });
   }
   add(record: Record<string, unknown>, runId?: string) {
     this.lines.push(
@@ -190,14 +195,14 @@ function repairRun(rec: Recording) {
     attempt: 1,
     resend: true,
     items: [user],
-    reply: { calls: [{ id: 'r1', name: 'read_project', args: { pageId: 'home' } }] },
+    reply: { calls: [{ id: 'r1', name: 'read_page', args: { pageId: 'home' } }] },
     results: [{ id: 'r1', ok: true, content: { ok: true, pages: ['home'] } }]
   });
-  const items2 = [user, assistant('', retried.calls), result('r1', 'read_project', { ok: true, pages: ['home'] })];
+  const items2 = [user, assistant('', retried.calls), result('r1', 'read_page', { ok: true, pages: ['home'] })];
   const bad = run.turn({
     step: 2,
     items: items2,
-    reply: { calls: [{ id: 'r2', name: 'read_project', args: { pageId: 5 } }] },
+    reply: { calls: [{ id: 'r2', name: 'read_page', args: { pageId: 5 } }] },
     results: [
       {
         id: 'r2',
@@ -207,7 +212,7 @@ function repairRun(rec: Recording) {
       }
     ]
   });
-  const items3 = [...items2, assistant('', bad.calls), result('r2', 'read_project', { error: { code: 'INVALID_ARGUMENT' } }, true)];
+  const items3 = [...items2, assistant('', bad.calls), result('r2', 'read_page', { error: { code: 'INVALID_ARGUMENT' } }, true)];
   run.turn({ step: 3, items: items3, reply: { text: 'The home page has a hero.' } });
   run.end();
 }
@@ -248,8 +253,8 @@ function undoneRun(rec: Recording, redone: boolean) {
     .turn({ step: 1, items: [{ kind: 'user', text: 'Make the title bigger.' }], reply: { text: 'Done.' } });
   new Run(rec, runId).end();
   rec.add({ type: 'header', continued: true, labels: {} });
-  rec.add({ type: 'undo', via: 'toolbar' }, runId);
-  if (redone) rec.add({ type: 'redo', via: 'toolbar' }, runId);
+  rec.add({ type: 'undo', via: 'undo' }, runId);
+  if (redone) rec.add({ type: 'redo', via: 'redo' }, runId);
 }
 
 function imageRun(rec: Recording) {
@@ -381,10 +386,15 @@ describe('hosted teacher export (#4922)', () => {
   it('rejects incomplete turns and runs, and reports lines it cannot read', () => {
     const rec = new Recording('c_incomplete');
     const run = rec.run('run_open', 'Do it.');
-    run.turn({ step: 1, items: [{ kind: 'user', text: 'Do it.' }], reply: { calls: [{ id: 'x1', name: 'read_project', args: {} }] } });
+    run.turn({
+      step: 1,
+      items: [{ kind: 'user', text: 'Do it.' }],
+      reply: { calls: [{ id: 'x1', name: 'read_page', args: { pageId: 'home' } }] }
+    });
     // Cut off part way, then a code fix and a run recorded without teacher mode: neither is a teacher turn.
     rec.lines.push('{"type":"response","conversationId":"c_inc');
-    rec.add({ type: 'request', call: 'fixer', provider: 'openai', request: {} }, 'run_fix');
+    // A code fix's lines carry no run.
+    rec.add({ type: 'request', call: 'fixer', provider: 'openai', request: {} });
     const plain = rec.run('run_plain', 'Hi.');
     plain.turn({ step: 1, items: [{ kind: 'user', text: 'Hi.' }], reply: { text: 'Hello.' }, teacher: false });
     plain.end();
@@ -455,7 +465,9 @@ describe('hosted teacher export (#4922)', () => {
     });
     run.end();
     const r = exportHostedTeacher([{ file: 'nudge.jsonl', jsonl: rec.jsonl }]);
-    expect(r.examples.map((e) => e.meta.repairReasons)).toEqual([[], ['app_nudge']]);
+    expect(r.examples.map((e) => [e.meta.step, e.meta.repairReasons])).toEqual([[3, ['app_nudge']]]);
+    // The reply the app sent back is no training target.
+    expect(findings(r, 'run_nudge').map((f) => [f.code, f.requestIndex])).toEqual([['nudged_reply', 1]]);
   });
 
   it('says in plain words what it kept and what it left out, and why', () => {
@@ -465,6 +477,206 @@ describe('hosted teacher export (#4922)', () => {
     expect(text).toContain('Exported: 2 (first-pass clean: 0, repaired: 2). Rejected: 2.');
     expect(text).toContain('[tool_error] repair.jsonl:');
     expect(text).toContain('after_tool_error: 1');
+  });
+});
+
+describe('hosted teacher export: what the recording shows of a run', () => {
+  const user = (text: string): CanonicalItem => ({ kind: 'user', text });
+  const exported = (rec: Recording) => exportHostedTeacher([{ file: 'run.jsonl', jsonl: rec.jsonl }]);
+
+  it('rejects edits the run took back itself, though it ended no-changes', () => {
+    // The author kept a file whose uses the request had removed (#2838): everything it changed goes back.
+    const rec = new Recording('c_kept');
+    const run = rec.run('run_kept', 'Remove the old logo.');
+    const edit = run.turn({
+      step: 1,
+      items: [user('Remove the old logo.')],
+      reply: { calls: [{ id: 'e1', name: 'read_page', args: { pageId: 'home' } }] },
+      results: [{ id: 'e1', ok: true, content: { ok: true } }]
+    });
+    // The result landed an edit.
+    rec.lines[rec.lines.length - 1] = JSON.stringify({ ...JSON.parse(rec.lines.at(-1)!), mutated: true, ops: [{ type: 'node.remove' }] });
+    run.turn({
+      step: 2,
+      items: [user('Remove the old logo.'), assistant('', edit.calls), result('e1', 'read_page', { ok: true })],
+      reply: { text: 'Kept it.' }
+    });
+    run.end('no-changes');
+    const r = exported(rec);
+    expect(r.examples).toEqual([]);
+    expect(findings(r, 'run_kept').map((f) => [f.code, f.scope])).toEqual([['rolled_back', 'run']]);
+
+    // A reverted source draft says the same.
+    const drafts = new Recording('c_drafts');
+    drafts.run('run_drafts', 'Hi.').turn({ step: 1, items: [user('Hi.')], reply: { text: 'Hello.' } });
+    new Run(drafts, 'run_drafts').end('completed', { sourceDrafts: [{ definitionId: 'card', reason: 'reverted' }] });
+    expect(exported(drafts).report.rejectedBy).toEqual({ rolled_back: 1 });
+
+    // An ordinary no-changes answer that never edited is kept.
+    const plain = new Recording('c_answer');
+    plain.run('run_answer', 'What fonts?').turn({ step: 1, items: [user('What fonts?')], reply: { text: 'Inter.' } });
+    new Run(plain, 'run_answer').end('no-changes');
+    expect(exported(plain).examples).toHaveLength(1);
+  });
+
+  it('rejects a reply that claimed an edit it never made, and the run that ended on it', () => {
+    const rec = new Recording('c_claim');
+    const run = rec.run('run_claim', 'Split the opening paragraph.');
+    run.turn({ step: 1, items: [user('Split the opening paragraph.')], reply: { text: 'I split the opening paragraph.' } });
+    run.turn({
+      step: 2,
+      items: [
+        user('Split the opening paragraph.'),
+        assistant('I split the opening paragraph.', []),
+        user('You said you changed the site, but no change was made. Make it now.')
+      ],
+      reply: { text: 'Done.' }
+    });
+    run.end('no-changes', { checks: [{ status: 'issue', text: 'The AI said it changed the site, but no change was made.' }] });
+    const r = exported(rec);
+    expect(r.examples).toEqual([]);
+    expect(findings(r, 'run_claim').map((f) => [f.code, f.requestIndex ?? null])).toEqual([
+      ['unapplied_edit', null],
+      ['nudged_reply', 1]
+    ]);
+  });
+
+  it('reads earlier conversation as history, not as messages the app added', () => {
+    const rec = new Recording('c_third');
+    const run = rec.run('run_third', 'Now the footer.');
+    const items: CanonicalItem[] = [
+      user('Make the header blue.'),
+      assistant('Done.', []),
+      user('And the links.'),
+      assistant('Done.', []),
+      user('Now the footer.\n\n<editor_context>\n{}\n</editor_context>')
+    ];
+    run.turn({ step: 1, items, reply: { text: 'The footer is blue.' } });
+    run.end();
+    expect(exported(rec).examples.map((e) => e.meta.repairReasons)).toEqual([[]]);
+  });
+
+  it('counts a steer only from when it was sent', () => {
+    const rec = new Recording('c_late');
+    const run = rec.run('run_late', 'Add a page.');
+    const items = [user('Add a page.'), assistant('', []), user('Make it blue.')];
+    run.turn({ step: 1, items: [user('Add a page.')], reply: { text: 'Working.' } });
+    run.turn({ step: 2, items, reply: { text: 'Blue.' } });
+    run.add({ type: 'steer', steerId: 's1', text: 'Make it blue.' });
+    run.end();
+    expect(exported(rec).examples.map((e) => [e.meta.step, e.meta.repairReasons])).toEqual([
+      [1, []],
+      [2, ['app_nudge']]
+    ]);
+  });
+
+  it("takes build errors the run's end says were there before it as not the patch's", () => {
+    const rec = new Recording('c_baseline');
+    const run = rec.run('run_baseline', 'Patch the card.');
+    const before = { ok: true, revision: 3, hash: 'h', compileErrors: ['Broken.svelte: y is not defined'] };
+    const patch = run.turn({
+      step: 1,
+      items: [user('Patch the card.')],
+      reply: { calls: [{ id: 'p1', name: 'apply_source_patch', args: { definitionId: 'card', source: '<p>ok</p>' } }] },
+      results: [{ id: 'p1', ok: true, content: before }]
+    });
+    run.turn({
+      step: 2,
+      items: [user('Patch the card.'), assistant('', patch.calls), result('p1', 'apply_source_patch', before)],
+      reply: { text: 'Done.' }
+    });
+    run.end('completed', { checks: [{ status: 'pass', text: 'No new build errors.' }] });
+    const r = exported(rec);
+    expect(r.report.rejectedBy).toEqual({});
+    expect(r.examples.map((e) => e.meta.repairReasons)).toEqual([[], []]);
+
+    // Without that check, the same patch is the run's error.
+    const left = new Recording('c_unchecked');
+    const unchecked = left.run('run_unchecked', 'Patch the card.');
+    unchecked.turn({
+      step: 1,
+      items: [user('Patch the card.')],
+      reply: { calls: [{ id: 'p1', name: 'apply_source_patch', args: { definitionId: 'card' } }] },
+      results: [{ id: 'p1', ok: true, content: before }]
+    });
+    unchecked.end();
+    expect(findings(exported(left), 'run_unchecked').map((f) => f.code)).toEqual(['unresolved_compile_error', 'compile_error']);
+  });
+
+  it('checks arguments as the app reads them, and binds each call to its own result', () => {
+    const rec = new Recording('c_args');
+    const run = rec.run('run_args', 'Open collections.');
+    // A list sent as JSON text, which the app decodes (decodeToolArgs).
+    run.turn({
+      step: 1,
+      items: [user('Open collections.')],
+      reply: { calls: [{ id: 'g1', name: 'request_tools', args: { groups: '["collections"]' } }] },
+      results: [{ id: 'g1', ok: true, content: { ok: true } }]
+    });
+    // A result for the same ID but other arguments is not this call's.
+    const other = run.turn({
+      step: 2,
+      items: [user('Open collections.')],
+      reply: { calls: [{ id: 'g2', name: 'read_page', args: { pageId: 'about' } }] }
+    });
+    run.add({
+      type: 'tool_result',
+      call: { ...other.calls[0], arguments: '{"pageId":"home"}' },
+      ok: true,
+      item: { kind: 'tool_result', callId: 'g2', name: 'read_page', content: '{"ok":true}' }
+    });
+    run.end();
+    const r = exported(rec);
+    expect(r.examples.map((e) => e.meta.step)).toEqual([1]);
+    expect(findings(r, 'run_args').map((f) => [f.code, f.callId])).toEqual([['missing_tool_result', 'g2']]);
+  });
+
+  it('rejects a run the author stopped, one undone again after a redo, and a picture in a run that succeeded', () => {
+    const stopped = new Recording('c_stop');
+    const s1 = stopped.run('run_stop', 'Go.');
+    s1.turn({ step: 1, items: [user('Go.')], reply: { text: 'Going.' } });
+    s1.add({ type: 'stop' });
+    s1.end('completed');
+    expect(exported(stopped).report.rejectedBy).toEqual({ stopped: 1 });
+
+    const again = new Recording('c_again');
+    undoneRun(again, true);
+    again.add({ type: 'undo', via: 'undo' }, 'run_redone');
+    expect(exported(again).report.rejectedBy).toEqual({ undone: 1 });
+
+    const pictured = new Recording('c_pic');
+    const p = pictured.run('run_pic', 'Like this.');
+    p.turn({
+      step: 1,
+      items: [
+        {
+          kind: 'tool_result',
+          callId: 'i1',
+          name: 'read_image',
+          content: '{}',
+          image: { mediaType: 'image/png', data: '(9 bytes left out)' }
+        } as never,
+        user('Like this.')
+      ],
+      reply: { text: 'Done.' }
+    });
+    p.end();
+    expect(exported(pictured).report.rejectedBy).toEqual({ image_dependent: 1 });
+  });
+
+  it('rejects a request recorded with an empty student system message', () => {
+    const rec = new Recording('c_odd');
+    const run = rec.run('run_odd', 'Hi.');
+    run.turn({ step: 1, items: [user('Hi.')], reply: { text: 'Hello.' } });
+    // A student system message left empty: nothing the student could be trained to answer to.
+    rec.lines = rec.lines.map((l) => {
+      const r = JSON.parse(l);
+      return r.type === 'request' ? JSON.stringify({ ...r, student: { system: '' } }) : l;
+    });
+    run.end();
+    const r = exported(rec);
+    expect(r.examples).toEqual([]);
+    expect(r.report.rejectedBy).toEqual({ unsupported_teacher_record: 1 });
   });
 });
 
@@ -522,6 +734,8 @@ describe('learning:export files', () => {
     expect(parseExportArgs(['a'])).toHaveProperty('error');
     expect(parseExportArgs(['--out', 'x'])).toHaveProperty('error');
     expect(parseExportArgs(['--force', '--out', 'x', 'a'])).toHaveProperty('error');
+    // A missing folder never takes the next option as its name.
+    expect(parseExportArgs(['--out', '--force', 'a'])).toHaveProperty('error');
   });
 
   it('exports a folder of recordings to a new folder and never changes the recordings', async () => {
@@ -531,6 +745,9 @@ describe('learning:export files', () => {
     unchanged();
     expect(readdirSync(dir).sort()).toHaveLength(6);
     expect(readdirSync(out).sort()).toEqual(['examples.jsonl', 'summary.json', 'summary.txt']);
+    // As private as the recordings: the examples hold whole chats.
+    expect(statSync(out).mode & 0o777).toBe(0o700);
+    for (const name of readdirSync(out)) expect(statSync(join(out, name)).mode & 0o777).toBe(0o600);
     const examples = readFileSync(join(out, 'examples.jsonl'), 'utf8')
       .trim()
       .split('\n')
@@ -557,6 +774,13 @@ describe('learning:export files', () => {
     await expect(runLearningExport({ out: earlier, inputs: [dir] })).rejects.toThrow(/not an empty folder/);
     expect(readFileSync(join(earlier, 'examples.jsonl'), 'utf8')).toBe('old');
     await expect(runLearningExport({ out: join(root, 'x'), inputs: [join(root, 'missing')] })).rejects.toThrow(/does not exist/);
+    // A recording named by a link keeps the folder it was named in, as well as the one the link leads to.
+    const linked = join(root, 'linked');
+    mkdirSync(linked);
+    symlinkSync(file, join(linked, 'rec.jsonl'));
+    await expect(runLearningExport({ out: join(linked, 'out'), inputs: [join(linked, 'rec.jsonl')] })).rejects.toThrow(
+      /recordings' folder/
+    );
     unchanged();
   });
 });

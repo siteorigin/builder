@@ -17,6 +17,8 @@ import { canonicalJson } from '@catalogue/starter-mark';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { wireMessages, wireTools, type WireMessage, type WireTool } from './siteorigin';
 import { TEACHER_RECORD_VERSION, toolsDigest } from './teacher';
+import { UNAPPLIED_EDIT_CHECK } from './orchestrator-prompts';
+import { decodeToolArgs } from './tools';
 import type { CanonicalItem, ToolCall, ToolDefinition } from './types';
 
 /** The version of an exported example's `meta` and of the report: raised whenever their fields, or what they mean, change. */
@@ -42,15 +44,21 @@ export interface LearningInput {
  *   that its schema refuses, or with an ID used twice in the reply.
  * - `missing_tool_result`: a call with no recorded result.
  * - `tool_error`: a call the app refused or that failed.
- * - `compile_error`: a source patch applied, but the components did not all build afterwards.
+ * - `nudged_reply`: the app sent the reply back with a message of its own (it claimed a change it never made, stopped
+ *   with work left, missed alt text and so on), so the run did not take it as it was.
+ * - `compile_error`: a source patch applied, but it left components that did not build (errors the run's end says were
+ *   there before it are not counted).
  * - `compile_unverified`: a source patch's result was cut short, so whether it built cannot be read.
  * - `missing_outcome`, `conflicting_outcome`: the run has no recorded end, or more than one disagreeing.
  * - `unsuccessful_outcome`: the run ended `partial`, `failed`, `cancelled`, `conflicted` and so on.
  * - `incomplete_run`: the run ended with requested work still missing.
  * - `stopped`: the author stopped the run.
+ * - `unapplied_edit`: the run ended saying it changed the site when no change was made.
  * - `undone`: the run's changes were undone, and not redone after.
- * - `rolled_back`: the run was handed to another model (`escalate`), which takes back what this one did.
- * - `unresolved_compile_error`: the run's last source patch left components that do not build.
+ * - `rolled_back`: what the run did was taken back: it was handed to another model (`escalate`), its edits landed but
+ *   its end lists no changes (the author kept a file it had removed the uses of), or a source draft it made was reverted.
+ * - `unresolved_compile_error`: the run's last source patch left components that do not build, and its end does not
+ *   say the build passed.
  * - `ambiguous_run`: the run's records are in more than one file.
  */
 export type RejectReason =
@@ -68,6 +76,7 @@ export type RejectReason =
   | 'invalid_tool_call'
   | 'missing_tool_result'
   | 'tool_error'
+  | 'nudged_reply'
   | 'compile_error'
   | 'compile_unverified'
   | 'missing_outcome'
@@ -75,6 +84,7 @@ export type RejectReason =
   | 'unsuccessful_outcome'
   | 'incomplete_run'
   | 'stopped'
+  | 'unapplied_edit'
   | 'undone'
   | 'rolled_back'
   | 'unresolved_compile_error'
@@ -87,8 +97,8 @@ export type RejectReason =
  * - `step_repeated`: the run asked for the same step again (its request was too long the first time).
  * - `after_tool_error`: the conversation it answers holds a tool call that failed.
  * - `after_compile_error`: the conversation it answers holds a source patch that did not build.
- * - `app_nudge`: the conversation it answers holds a message the app added to steer the model back (a check that
- *   found something, a reminder of work left), not one the author wrote.
+ * - `app_nudge`: since the run's own message, the conversation it answers holds a message the app added to send the
+ *   model back (a check that found something, a reminder of work left), not one the author wrote or sent into the run.
  */
 export type RepairReason = 'retry' | 'resend' | 'step_repeated' | 'after_tool_error' | 'after_compile_error' | 'app_nudge';
 
@@ -179,6 +189,9 @@ type Line = { no: number; record: Rec };
 type Rec = Record<string, unknown> & { type: string; conversationId: string };
 
 const OK_OUTCOMES = new Set(['completed', 'no-changes']);
+/** The final checks' build line when the run passed it (orchestrator.ts buildChecks). */
+const BUILT_CLEAN = 'All components build without errors.';
+const BUILT_NO_NEW = 'No new build errors.';
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
@@ -200,12 +213,20 @@ function resultContent(item: unknown): Record<string, unknown> | null {
  * What a source patch's result says of the build: `errors` when some component did not build, `clean` when all did,
  * `unknown` when the result was cut short and no longer says, or null when it is no source patch's applied result.
  */
-function compileState(name: string, content: Record<string, unknown> | null): 'errors' | 'clean' | 'unknown' | null {
+function compileState(
+  name: string,
+  content: Record<string, unknown> | null,
+  baseline: ReadonlySet<string> = new Set()
+): 'errors' | 'clean' | 'unknown' | null {
   if (name !== 'apply_source_patch' || !content || content.ok !== true) return null;
   const errors = content.compileErrors;
-  if (Array.isArray(errors)) return errors.length ? 'errors' : 'clean';
-  return 'unknown';
+  if (!Array.isArray(errors)) return 'unknown';
+  return errors.some((e) => !baseline.has(String(e))) ? 'errors' : 'clean';
 }
+
+/** A source patch result's compile errors, as they were reported. */
+const compileErrors = (content: Record<string, unknown> | null): string[] =>
+  Array.isArray(content?.compileErrors) ? content.compileErrors.map(String) : [];
 
 const pictured = (it: CanonicalItem): boolean =>
   (it.kind === 'user' && !!it.images?.length) || (it.kind === 'tool_result' && !!(it as { image?: unknown }).image);
@@ -321,7 +342,11 @@ export function exportHostedTeacher(inputs: readonly LearningInput[]): ExportRes
         return;
       }
       const runId = str(record.runId);
-      if (!runId) return; // A header, or a code fix's lines, which belong to no chat run.
+      if (!runId) {
+        // A header, or a code fix's lines, which belong to no chat run: a code fix's requests are only counted.
+        if (record.type === 'request' && record.call === 'fixer') totals.skippedFixer++;
+        return;
+      }
       const key = `${record.conversationId}\u0000${runId}`;
       let run = p.runs.get(key);
       if (!run) p.runs.set(key, (run = []));
@@ -415,18 +440,22 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
   };
   if (ambiguous) runFinding('ambiguous_run', lines[0].no, 'This run has records in more than one file, so they cannot be put in order.');
   const outcomes = lines.filter((l) => l.record.type === 'outcome' && l.record.call !== 'fixer');
-  const statuses = [...new Set(outcomes.map((l) => str(l.record.status) ?? '?'))];
-  let outcome = statuses[0] ?? '';
+  const resultOf = (l: Line) => (isObj(l.record.message) && isObj(l.record.message.result) ? l.record.message.result : {});
+  // Two outcomes agree only when they say the same about everything the export weighs.
+  const ends = [...new Set(outcomes.map((l) => `${str(l.record.status) ?? '?'}${resultOf(l).incomplete === true ? ' (incomplete)' : ''}`))];
+  let outcome = '';
+  const result = outcomes.length ? resultOf(outcomes[0]) : {};
+  const checks = Array.isArray(result.checks) ? result.checks.filter(isObj) : [];
   if (!outcomes.length)
     runFinding('missing_outcome', lines.at(-1)!.no, 'The run has no outcome record: it never ended, or its end was not recorded.');
-  else if (statuses.length > 1) {
-    runFinding('conflicting_outcome', outcomes[1].no, `The run has outcomes that disagree: ${statuses.join(', ')}.`);
-    outcome = '';
-  } else {
+  else if (ends.length > 1) runFinding('conflicting_outcome', outcomes[1].no, `The run has outcomes that disagree: ${ends.join(', ')}.`);
+  else {
     const o = outcomes[0];
+    outcome = str(o.record.status) ?? '?';
     if (!OK_OUTCOMES.has(outcome)) runFinding('unsuccessful_outcome', o.no, `The run ended ${outcome}.`);
-    const result = isObj(o.record.message) && isObj(o.record.message.result) ? o.record.message.result : null;
-    if (result?.incomplete === true) runFinding('incomplete_run', o.no, 'The run ended with requested work still missing.');
+    if (result.incomplete === true) runFinding('incomplete_run', o.no, 'The run ended with requested work still missing.');
+    if (checks.some((c) => c.text === UNAPPLIED_EDIT_CHECK))
+      runFinding('unapplied_edit', o.no, 'The run ended saying it changed the site, but no change was made.');
   }
   const stop = lines.find((l) => l.record.type === 'stop');
   if (stop) runFinding('stopped', stop.no, 'The author stopped the run.');
@@ -439,15 +468,27 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     );
   // A handoff takes back what the model before it did: everything recorded before the last `escalate` was rolled back.
   const lastEscalate = lines.findLast((l) => l.record.type === 'escalate');
-  const patches = lines.filter(
-    (l) => l.record.type === 'tool_result' && isCall(l.record.call) && l.record.call.name === 'apply_source_patch'
+  const after = (l: Line) => !lastEscalate || l.no > lastEscalate.no;
+  const results = lines.filter((l) => l.record.type === 'tool_result' && isCall(l.record.call));
+  // Edits that landed, with an end that lists no change: the run took them back itself (#2838, a kept file).
+  const landed = results.find((l) => after(l) && l.record.mutated === true);
+  if (outcomes.length && landed && Array.isArray(result.changes) && !result.changes.length)
+    runFinding('rolled_back', outcomes[0].no, 'Edits the run made landed, but its end lists no change: they were taken back.');
+  if (Array.isArray(result.sourceDrafts) && result.sourceDrafts.some((d) => isObj(d) && d.reason === 'reverted'))
+    runFinding('rolled_back', outcomes[0].no, 'A source draft the run made was reverted.');
+
+  // The build at the end: the final checks pass it only when the run added no build error. With errors from before the
+  // run ("No new build errors."), those the run's last patch still reported are taken to be them.
+  const builtAtEnd = checks.some((c) => c.status === 'pass' && (c.text === BUILT_CLEAN || c.text === BUILT_NO_NEW));
+  const patches = results.filter((l) => after(l) && compileState((l.record.call as ToolCall).name, resultContent(l.record.item)) !== null);
+  const lastPatch = patches.at(-1);
+  const baseline = new Set(
+    lastPatch && checks.some((c) => c.status === 'pass' && c.text === BUILT_NO_NEW)
+      ? compileErrors(resultContent(lastPatch.record.item))
+      : []
   );
-  const lastPatch = patches.findLast((l) => compileState('apply_source_patch', resultContent(l.record.item)) !== null);
-  if (lastPatch && (!lastEscalate || lastPatch.no > lastEscalate.no)) {
-    const state = compileState('apply_source_patch', resultContent(lastPatch.record.item));
-    if (state === 'errors')
-      runFinding('unresolved_compile_error', lastPatch.no, "The run's last source patch left components that do not build.");
-  }
+  if (lastPatch && !builtAtEnd && compileState('apply_source_patch', resultContent(lastPatch.record.item)) === 'errors')
+    runFinding('unresolved_compile_error', lastPatch.no, "The run's last source patch left components that do not build.");
 
   const out: RunExport = {
     examples: [],
@@ -458,12 +499,47 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     skippedNotTeacher: 0
   };
   const steps = new Set<number>();
-  const authored = new Set<string>();
-  for (const l of lines) {
-    if (l.record.type === 'user' && isObj(l.record.message) && typeof l.record.message.text === 'string')
-      authored.add(l.record.message.text);
-    if (l.record.type === 'steer' && typeof l.record.text === 'string') authored.add(l.record.text);
-  }
+  const asked = lines.find((l) => l.record.type === 'user' && isObj(l.record.message) && typeof l.record.message.text === 'string');
+  const askedText = asked ? String((asked.record.message as Record<string, unknown>).text) : '';
+  /**
+   * The messages the app added to the conversation a request sends, by index: the user messages after the run's own
+   * (the last one holding the author's text, as its editor context wraps it) that are not something the author sent
+   * into the run before the request. Before the run's own message is earlier conversation. Unknown (no run message
+   * found, or none recorded): none.
+   */
+  const nudgesIn = (items: CanonicalItem[], before: number): number[] => {
+    if (!askedText.trim()) return [];
+    const own = items.findLastIndex((it) => it.kind === 'user' && it.text.includes(askedText));
+    if (own < 0) return [];
+    const steered = lines
+      .filter((l) => l.no < before && l.record.type === 'steer' && typeof l.record.text === 'string' && l.record.text.trim())
+      .map((l) => String(l.record.text));
+    const out: number[] = [];
+    items.forEach((it, i) => {
+      if (i > own && it.kind === 'user' && !steered.some((t) => it.text.includes(t))) out.push(i);
+    });
+    return out;
+  };
+  /** Whether the next request sends `reply` back with a message from the app after it. */
+  const nudgedAfter = (n: number, replyText: string, calls: ToolCall[]): boolean => {
+    const next = requests[n + 1];
+    const items = next && isObj(next.record.request) ? readItems(next.record.request.items) : null;
+    if (!next || !items) return false;
+    for (const i of nudgesIn(items, next.no)) {
+      // The model's turn the nudge answers: the assistant message before it, past its tool results.
+      let j = i - 1;
+      while (j >= 0 && items[j].kind === 'tool_result') j--;
+      const prev = items[j];
+      if (
+        prev?.kind === 'assistant' &&
+        prev.text === replyText &&
+        prev.toolCalls.length === calls.length &&
+        prev.toolCalls.every((c, k) => c.id === calls[k].id)
+      )
+        return true;
+    }
+    return false;
+  };
 
   for (const [n, req] of requests.entries()) {
     const r = req.record;
@@ -473,13 +549,35 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       continue;
     }
     const requestIndex = num(r.requestIndex) ?? -1;
-    const attempt = num(r.attempt) ?? 0;
-    const step = num(r.step) ?? null;
     const reasons: RejectReason[] = [];
     const reject = (code: RejectReason, line: number, message: string, callId?: string) => {
       if (!reasons.includes(code)) reasons.push(code);
       findings.push({ code, scope: 'request', ...at(line), requestIndex, ...(callId ? { callId } : {}), message });
     };
+    let example: HostedExample | null = null;
+    try {
+      example = exportRequest(n, req, reject);
+    } catch (e) {
+      reject('unreadable_record', req.no, `The request could not be read: ${e instanceof Error ? e.message : String(e)}.`);
+    }
+    const all = [...new Set([...runReasons, ...reasons])];
+    if (all.length || !example) out.rejected.push(all.length ? all : ['unsupported_teacher_record']);
+    else out.examples.push(example);
+  }
+  return out;
+
+  function exportRequest(
+    n: number,
+    req: Line,
+    reject: (code: RejectReason, line: number, message: string, callId?: string) => void
+  ): HostedExample | null {
+    const r = req.record;
+    const requestIndex = num(r.requestIndex) ?? -1;
+    const attempt = num(r.attempt) ?? 0;
+    const step = num(r.step) ?? null;
+    // A step asked before, kept or not, makes this request a repeat of it.
+    const repeated = step !== null && steps.has(step);
+    if (step !== null) steps.add(step);
     // This request's lines: up to the next request of the run.
     const end = requests[n + 1]?.no ?? Infinity;
     const own = lines.filter((l) => l.no > req.no && l.no < end);
@@ -493,7 +591,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     const items = readItems(request.items);
     const tools = readTools(request.tools);
     const studentSystem = str(student.system);
-    if (teacher.v !== TEACHER_RECORD_VERSION || teacher.target !== 'siteorigin' || studentSystem === undefined || !items || !tools)
+    if (teacher.v !== TEACHER_RECORD_VERSION || teacher.target !== 'siteorigin' || !studentSystem?.trim() || !items || !tools)
       reject(
         'unsupported_teacher_record',
         req.no,
@@ -515,8 +613,8 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     const calls = Array.isArray(reply?.toolCalls) && reply.toolCalls.every(isCall) ? (reply.toolCalls as ToolCall[]) : [];
     const stopReason = str(reply?.stopReason) ?? '';
     if (reply && response) {
-      if (Array.isArray(reply.toolCalls) && calls.length !== reply.toolCalls.length)
-        reject('invalid_tool_call', response.no, 'A tool call in the reply has no ID, name or arguments.');
+      if (!Array.isArray(reply.toolCalls) || calls.length !== reply.toolCalls.length)
+        reject('invalid_tool_call', response.no, "The reply's tool calls are not a list of calls with an ID, name and arguments.");
       if (stopReason === 'max_tokens') reject('truncated_reply', response.no, 'The reply was cut off at its output cap.');
       else if (stopReason === 'refusal') reject('refused_reply', response.no, 'The model refused.');
       else if (stopReason !== 'end' && stopReason !== 'tool_use')
@@ -547,16 +645,33 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
           reject('invalid_tool_call', response.no, `The arguments to ${c.name} are not a JSON object.`, c.id);
           continue;
         }
-        const wrong = schemas.check(tool.parameters, args);
+        // As the app reads them: a list or object sent as JSON text is decoded first, as runTool does.
+        const wrong = schemas.check(tool.parameters, decodeToolArgs(c.name, args));
         if (wrong) reject('invalid_tool_call', response.no, `The call to ${c.name} does not fit the tool's schema: ${wrong}.`, c.id);
       }
 
-      // What each call did, from its result: recorded after the reply, before the next request.
-      const results = own.filter((l) => l.no > response.no && l.record.type === 'tool_result' && isCall(l.record.call));
+      // What each call did, from its one result: the same call (ID, name and arguments) recorded after the reply,
+      // before the next request.
       for (const c of calls) {
-        const res = results.find((l) => (l.record.call as ToolCall).id === c.id && (l.record.call as ToolCall).name === c.name);
-        if (!res) {
-          reject('missing_tool_result', response.no, `The call to ${c.name} has no recorded result.`, c.id);
+        const found = own.filter((l) => {
+          const call = l.record.call;
+          return (
+            l.no > response.no &&
+            l.record.type === 'tool_result' &&
+            isCall(call) &&
+            call.id === c.id &&
+            call.name === c.name &&
+            call.arguments === c.arguments
+          );
+        });
+        const res = found[0];
+        if (found.length !== 1 || !isObj(res.record.item)) {
+          reject(
+            'missing_tool_result',
+            response.no,
+            found.length > 1 ? `The call to ${c.name} has more than one recorded result.` : `The call to ${c.name} has no recorded result.`,
+            c.id
+          );
           continue;
         }
         if (res.record.ok !== true) {
@@ -569,39 +684,36 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
           );
           continue;
         }
-        const compiled = compileState(c.name, resultContent(res.record.item));
+        const compiled = compileState(c.name, resultContent(res.record.item), baseline);
         if (compiled === 'errors')
           reject('compile_error', res.no, 'The source patch applied, but components did not build afterwards.', c.id);
         else if (compiled === 'unknown')
           reject('compile_unverified', res.no, "The source patch's result was cut short, so whether it built cannot be read.", c.id);
       }
+      if (nudgedAfter(n, replyText, calls))
+        reject(
+          'nudged_reply',
+          response.no,
+          'The app sent this reply back with a message of its own, so the run did not take it as it was.'
+        );
     }
 
     // A rolled-back attempt: everything before the run's last handoff.
     if (lastEscalate && req.no < lastEscalate.no)
       reject('rolled_back', req.no, 'The run was handed to another model, which took back what this request did.');
 
-    // A step asked before, kept or not, makes this request a repeat of it.
-    const repeated = step !== null && steps.has(step);
-    if (step !== null) steps.add(step);
-    const all = [...new Set([...runReasons, ...reasons])];
-    if (all.length || !response || !reply || !items || !tools || studentSystem === undefined) {
-      out.rejected.push(all.length ? all : ['unsupported_teacher_record']);
-      continue;
-    }
+    if (!response || !reply || !items || !tools || !studentSystem?.trim()) return null;
 
     const repairReasons: RepairReason[] = [];
     if (attempt > 0) repairReasons.push('retry');
     if (resends.length) repairReasons.push('resend');
     if (repeated) repairReasons.push('step_repeated');
     if (items.some((it) => it.kind === 'tool_result' && it.isError)) repairReasons.push('after_tool_error');
-    if (items.some((it) => it.kind === 'tool_result' && compileState(it.name, resultContent(it)) === 'errors'))
+    if (items.some((it) => it.kind === 'tool_result' && compileState(it.name, resultContent(it), baseline) === 'errors'))
       repairReasons.push('after_compile_error');
-    const firstUser = items.findIndex((it) => it.kind === 'user');
-    if (items.some((it, i) => it.kind === 'user' && i > firstUser && ![...authored].some((t) => t && it.text.includes(t))))
-      repairReasons.push('app_nudge');
+    if (nudgesIn(items, req.no).length) repairReasons.push('app_nudge');
 
-    out.examples.push({
+    return {
       messages: wireMessages(studentSystem, [...items, { kind: 'assistant', text: replyText, toolCalls: calls }]),
       tools: wireTools(tools),
       meta: {
@@ -626,9 +738,8 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         repaired: repairReasons.length > 0,
         repairReasons
       }
-    });
+    };
   }
-  return out;
 }
 
 /** The report in plain words, for a terminal or a summary file. */
