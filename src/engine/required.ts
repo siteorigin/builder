@@ -9,7 +9,7 @@ import { isBinding, isBindingRef, isEntryBinding } from '@shared/types';
 import { entryFieldSchema } from '@shared/entry-fields';
 import { entryListField, listBindingMap, mappedListProp } from '@shared/entry-list-binding';
 import { fieldsOf, hasRequired, isEmptyPropValue, requiredGap, requiredHint, requiredMessage } from '@shared/required';
-import { conditionWords, placementDefault, propRuleState, UNKNOWN, type PropRuleState } from '@shared/prop-rules';
+import { conditionWords, propRuleState, UNKNOWN, type PropRuleState } from '@shared/prop-rules';
 import { allTrees } from './tree';
 import { boundSchema } from './schema';
 
@@ -245,15 +245,20 @@ export function madeRequiredBy(
         ? s.fields[at.field].type
         : undefined;
   if (!schema || !prev || typeAt(prev) !== typeAt(schema)) return false;
-  // What it showed before: its own value, or the default its choices gave it.
-  const v =
+  // What it showed before: its own value, or the default its choices gave it (each it could have, where the page
+  // decides that as it runs).
+  const rules = propRuleState(prevDef!, { props: was.props, variants: was.variants });
+  const fallback = rules.defaultOf(at.prop);
+  const shown =
     was.props && Object.hasOwn(was.props, at.prop)
-      ? was.props[at.prop]
-      : placementDefault(prevDef!, at.prop, { props: was.props, variants: was.variants });
-  if (isBinding(v)) return false;
-  // Empty already before the change, judged by the rule it now has.
+      ? [was.props[at.prop]]
+      : fallback === UNKNOWN
+        ? possibleDefaults(prev, rules)
+        : [fallback];
+  if (shown.some(isBinding)) return false;
+  // Empty already before the change (or maybe so), judged by the rule it now has.
   const head = `${d.owner.kind}|${d.owner.id}|${d.nodeId}|${at.prop}|`;
-  return requiredValueProblems(schema, v, '').some((p) => head + p.key === d.site);
+  return shown.some((v) => requiredValueProblems(schema, v, '').some((p) => head + p.key === d.site));
 }
 
 /**
@@ -291,7 +296,9 @@ function revealedByRule(
   const rules = propRuleState(before.components[was.definitionId], { props: was.props, variants: was.variants });
   if (rules.requiredByRule(at.prop) !== true) return true;
   const value = Object.hasOwn(was.props ?? {}, at.prop) ? was.props[at.prop] : rules.defaultOf(at.prop);
-  return value === UNKNOWN || isBinding(value) || isEmptyPropValue(prev, value);
+  if (isBinding(value)) return true;
+  // One decided as the page runs was empty before only if a default it could have shown was.
+  return value === UNKNOWN ? possibleDefaults(prev, rules).some((v) => isEmptyPropValue(prev, v)) : isEmptyPropValue(prev, value);
 }
 
 /** What one placement of a component with required properties leaves empty, in its own values or (with `bindings`) through a binding. */

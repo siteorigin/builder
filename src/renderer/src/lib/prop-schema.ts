@@ -863,6 +863,11 @@ function withRowName(rows: SchemaRow[], i: number, next: SchemaRow): SchemaRow[]
   return settledRuleNames(placed);
 }
 
+/** The rows without row `i`: a name it held that another row's rules wait to move onto is free for them now (#4531). */
+export function withRowRemoved(rows: SchemaRow[], i: number): SchemaRow[] {
+  return settledRuleNames(rows.filter((_, j) => j !== i));
+}
+
 /**
  * The rows with the rules moved onto each row's own name from the one they still call it by (`ruleName`), all at once,
  * for every row whose name is now its own: not empty, no other row's, and not a name the rules still call another row

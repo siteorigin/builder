@@ -28,7 +28,9 @@ import {
   ruleReaders,
   ruleSources
 } from '@shared/prop-rules';
-import { rowsFromProperties, schemaProblems, withOptions, withRowRenamed } from '../../src/renderer/src/lib/prop-schema';
+import { formRoutingChanges } from '@engine/form-routing';
+import { guestDestinationChange } from '@engine/guest-edits';
+import { rowsFromProperties, schemaProblems, withOptions, withRowRemoved, withRowRenamed } from '../../src/renderer/src/lib/prop-schema';
 
 type Def = Pick<ComponentDefinition, 'properties' | 'variantAxes'>;
 
@@ -324,6 +326,20 @@ describe('validating rules with the whole definition', () => {
     ]);
     // A choice the form doesn't read for where it sends may still follow one.
     expect(invalid('look', { ...follows, label: 'Look' })).toEqual([]);
+    // Where a form sends is read as each placement shows it, so a default that follows a choice is a change of where
+    // it sends: asked about, and never a guest's to make.
+    const placed = step([{ type: 'node.insert', owner, parentId: null, definitionId: band }])[0].nodeId as string;
+    const following = (equals: string): EditOperation => ({
+      type: 'component.setPropSchema',
+      definitionId: band,
+      prop: 'service',
+      schema: { ...service, conditionalDefaults: [{ when: { axis: 'tone', equals }, value: 'endpoint' }] }
+    });
+    expect(formRoutingChanges(state, applyOperations(state, [following('plain')]).state)).not.toEqual([]);
+    const held = applyOperations(state, [following('bold')]).state;
+    const switched = applyOperations(held, [{ type: 'instance.setVariant', owner, nodeId: placed, axis: 'tone', variant: 'bold' }]).state;
+    expect(formRoutingChanges(held, switched)).not.toEqual([]);
+    expect(guestDestinationChange(held, switched)).toMatch(/Only the host can change where “Contact band” sends/);
   });
 
   it('starts a new rule on the first source that closes no circle', () => {
@@ -388,6 +404,25 @@ describe('validating rules with the whole definition', () => {
     expect(when()).toEqual({ prop: 'b', equals: true });
     rows = withRowRenamed(rows, 0, { ...rows[0], name: 'z' });
     expect(when()).toEqual({ prop: 'z', equals: true });
+    // A row cleared, its name taken by the next and that one's by the third: removing the cleared row lets both move.
+    rows = rowsFromProperties({
+      a: { type: 'boolean', label: 'A', default: false },
+      b: { type: 'boolean', label: 'B', default: false },
+      c: { type: 'boolean', label: 'C', default: false },
+      d: { type: 'string', label: 'D', default: '', rules: [{ effect: 'hide', when: { prop: 'b', equals: true } }] },
+      e: { type: 'boolean', label: 'E', default: false, conditionalDefaults: [{ when: { prop: 'b', equals: true }, value: true }] }
+    });
+    const follows = () => (rows.find((r) => r.name === 'e')!.schema.conditionalDefaults as Array<{ when: unknown }>)[0].when;
+    const reads = () => (rows.find((r) => r.name === 'd')!.schema.rules as Array<{ when: unknown }>)[0].when;
+    rows = withRowRenamed(rows, 0, { ...rows[0], name: '' });
+    rows = withRowRenamed(rows, 1, { ...rows[1], name: 'a' });
+    rows = withRowRenamed(rows, 2, { ...rows[2], name: 'b' });
+    expect(reads()).toEqual({ prop: 'b', equals: true });
+    rows = withRowRemoved(rows, 0);
+    expect(rows.map((r) => r.name)).toEqual(['a', 'b', 'd', 'e']);
+    expect(reads()).toEqual({ prop: 'a', equals: true });
+    expect(follows()).toEqual({ prop: 'a', equals: true });
+    expect(rows.map((r) => r.ruleName)).toEqual([undefined, undefined, undefined, undefined]);
   });
 
   it('keeps a code schema’s conditions on a choice’s option given another value', () => {
@@ -700,6 +735,54 @@ describe('the engine', () => {
     const emptied = introducedDiagnostics(saving(before), saving(after)).filter((d) => /→ Tone /.test(d.message));
     expect(emptied).not.toEqual([]);
     expect(emptied.some((d) => madeRequiredBy(before, after, ops, d))).toBe(false);
+  });
+
+  it('refuses a schema edit emptying a required field whose every possible default before was filled', () => {
+    for (const statically of [false, true]) {
+      const { s, defId } = project();
+      const outer = applyOperations(s, [{ type: 'component.create', name: 'Panel' }]);
+      nestBound(outer.state.components[outer.results[0].definitionId as string], defId);
+      const set = (prop: string, schema: Record<string, unknown>): EditOperation => ({
+        type: 'component.setPropSchema',
+        definitionId: defId,
+        prop,
+        schema
+      });
+      const before = applyOperations(outer.state, [
+        set('enforce', { type: 'boolean', label: 'Enforce', default: true }),
+        set('plain', { type: 'boolean', label: 'Plain', default: false }),
+        set('tone', {
+          type: 'enum',
+          label: 'Tone',
+          default: '',
+          options: [
+            { value: '', label: 'None' },
+            { value: 'red', label: 'Red' }
+          ],
+          rules: [{ effect: 'required', when: { prop: 'enforce', equals: true } }],
+          // None while plain; red while the bound layout is split, and red anyway while enforced: red either way.
+          conditionalDefaults: [
+            { when: { prop: 'plain', equals: true }, value: '' },
+            { when: { axis: 'layout', equals: 'split' }, value: 'red' },
+            { when: { prop: 'enforce', equals: true }, value: 'red' }
+          ]
+        })
+      ]).state;
+      if (statically)
+        before.components[defId].properties.tone = {
+          ...before.components[defId].properties.tone,
+          required: true,
+          rules: undefined
+        } as PropSchema;
+      const nestedTone = (st: ProjectState) =>
+        saving(st).filter((d) => d.nodeId === 'nested' && d.code === 'PROP_REQUIRED_EMPTY' && /→ Tone/.test(d.message));
+      expect(nestedTone(before)).toEqual([]);
+      const ops = [set('plain', { type: 'boolean', label: 'Plain', default: true })];
+      const after = applyOperations(before, ops).state;
+      const emptied = introducedDiagnostics(saving(before), saving(after)).filter((d) => nestedTone(after).some((n) => n.site === d.site));
+      expect(emptied).toHaveLength(1);
+      expect(madeRequiredBy(before, after, ops, emptied[0])).toBe(false);
+    }
   });
 
   it('says a field a rule requires may be left empty by what the design around it passes in', () => {

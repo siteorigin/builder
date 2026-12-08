@@ -4,7 +4,8 @@
  * them (./guest-edits), and no entry or row of a collection may fill them (./collection-sources), so neither a guest nor
  * an entry's text (written in the editor, or synced from an outside CMS) sends visitors' messages anywhere else.
  */
-import type { ComponentDefinition, ProjectState } from '@shared/types';
+import type { ComponentDefinition, InstanceNode, ProjectState } from '@shared/types';
+import { placementDefault } from '@shared/prop-rules';
 import { FORM_DESTINATIONS, FORM_SERVICES, sendsFormMessages } from '@shared/form-contract';
 import { codeImports } from './code-imports';
 import { enclosingRepeatProp } from './tree';
@@ -13,9 +14,13 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 
 /** A setting's value as text to compare, `undefined` included. */
 export const routingText = (value: unknown) => (value === undefined ? 'undefined' : JSON.stringify(value));
-/** A design's default for one of its properties, or undefined when it has no such property. */
-export const propDefault = (def: ComponentDefinition | undefined, prop: string): unknown =>
-  def && Object.hasOwn(def.properties, prop) ? (def.properties[prop] as { default?: unknown }).default : undefined;
+/**
+ * The default a placement without its own value shows for a property: the first of its conditional defaults that
+ * holds for the placement's choices (#4531), else the design's own. A choice that moves a default to another service
+ * or address changes where the form sends, as setting it would.
+ */
+export const shownDefault = (def: ComponentDefinition | undefined, prop: string, n?: Pick<InstanceNode, 'props' | 'variants'>): unknown =>
+  def && Object.hasOwn(def.properties, prop) ? placementDefault(def, prop, { props: n?.props ?? {}, variants: n?.variants }) : undefined;
 /** The values (as routingText) that send a form nowhere: a setting left empty. */
 export const EMPTY_ROUTING = new Set(['undefined', 'null', '""']);
 

@@ -6,7 +6,7 @@
  */
 import type { EditOperation } from '@shared/ops';
 import type { GraphNode, OwnerKind, ProjectState } from '@shared/types';
-import { EMPTY_ROUTING as EMPTY, formDestinationProps, propDefault as defaultOf, routingText as text } from './form-destinations';
+import { EMPTY_ROUTING as EMPTY, formDestinationProps, shownDefault as defaultOf, routingText as text } from './form-destinations';
 import { allTrees } from './tree';
 import { codeImports } from './code-imports';
 import { sameValue } from '@shared/same';
@@ -21,7 +21,7 @@ type Instance = Extract<GraphNode, { kind: 'instance' }>;
 function valueOf(state: ProjectState, n: Instance, prop: string): string {
   const own = n.props && Object.hasOwn(n.props, prop) ? n.props[prop] : undefined;
   const value = text(
-    own ?? defaultOf(Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined, prop)
+    own ?? defaultOf(Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined, prop, n)
   );
   const source = n.listSources && Object.hasOwn(n.listSources, prop) ? n.listSources[prop] : undefined;
   return source === undefined ? value : `${value}\u0000${JSON.stringify(source)}`;

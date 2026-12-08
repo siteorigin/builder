@@ -69,6 +69,7 @@ import {
   typeChoice,
   typeOptions,
   withOptions,
+  withRowRemoved,
   withRowRenamed,
   type OptionRow,
   type PropType,
@@ -1614,7 +1615,7 @@ export function PropSchemaEditor({
   // Removed by keyboard, focus goes to Undo, one key away; by pointer, to the neighbouring property.
   const remove = (i: number, byKeyboard: boolean) => {
     const row = rows[i];
-    const after = rows.filter((_, j) => j !== i);
+    const after = withRowRemoved(rows, i);
     const neighbour = after[i] ?? after[i - 1];
     pendingFocus.current = byKeyboard
       ? '.schema-undo .btn'

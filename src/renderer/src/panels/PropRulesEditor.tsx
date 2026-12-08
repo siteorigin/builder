@@ -5,7 +5,7 @@
  * (ContractControls) and a code component's property schema (PropSchemaEditor) both use it: each turns what it reports
  * into its own edit.
  */
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { ComponentDefinition, ConditionalDefault, PropCondition, PropRule, PropRuleEffect, PropSchema } from '@shared/types';
 import {
@@ -254,10 +254,19 @@ export function PropRulesEditor({
       conditionalDefaults: defaults.map((x, j) => (j === i ? d : x)),
       ...(keeping && taken && refused?.[i] ? { refused: refusedWithout(i, false) } : {})
     });
-  // Removing a default draws the list anew, so no field keeps what was typed in another's place.
-  const [drawn, setDrawn] = useState(0);
+  // Each default keeps its field (and what is typed there) by a key of its own: one removed here takes its key with it
+  // once the list is one shorter, a removal that is refused leaves them all, and one added gets a new key at the end.
+  const keyed = useRef<{ keys: number[]; next: number; removing: { at: number; from: number } | null }>({
+    keys: [],
+    next: 0,
+    removing: null
+  }).current;
+  if (keyed.removing && defaults.length === keyed.removing.from - 1) keyed.keys = keyed.keys.filter((_, j) => j !== keyed.removing!.at);
+  if (keyed.removing && defaults.length !== keyed.removing.from) keyed.removing = null;
+  while (keyed.keys.length < defaults.length) keyed.keys.push(keyed.next++);
+  keyed.keys.length = defaults.length;
   const removeDefault = (i: number) => {
-    setDrawn((n) => n + 1);
+    keyed.removing = { at: i, from: defaults.length };
     onChange({ conditionalDefaults: defaults.filter((_, j) => j !== i), ...(keeping ? { refused: refusedWithout(i, true) } : {}) });
   };
   // A new rule or default tests the first source that leaves no circle (one reading this property itself would make
@@ -338,7 +347,7 @@ export function PropRulesEditor({
           {defaults.length > 0 && (
             <ul className="prop-rule-list" aria-labelledby={`${id}-defaults`}>
               {defaults.map((d, i) => (
-                <li key={`${drawn}-${i}`} className="prop-rule">
+                <li key={keyed.keys[i]} className="prop-rule">
                   <span className="prop-rule-word">When</span>
                   <ConditionPicker
                     sources={sources}
