@@ -226,9 +226,9 @@ export async function staticHtmlRecord(
 }
 
 /**
- * The checked components whose code or check a refresh changes, as `pack/component`: rows the committed release (its
- * `pack.json` as it was, by pack ID: its plain-HTML record, none when it records none, or null when it does not read)
- * records differently from the staged ones. A theme with no committed release yet (not in `previous`), or a component
+ * The checked components whose code or check a refresh changes, as `pack/component`: rows the committed release (by
+ * pack ID, its plain-HTML record as committedStaticHtml reads it, or null when nothing proves it) records differently
+ * from the staged ones. A theme with no committed release yet (not in `previous`), or a component
  * its release records no row for, is checked for the first time by its declaration. A release whose record does not
  * read gives no proof of what was checked, so each of its rows counts as changed.
  */
@@ -239,7 +239,7 @@ export function changedStaticHtml(
   const out: string[] = [];
   for (const [packId, rows] of Object.entries(staged)) {
     if (!Object.hasOwn(previous, packId)) continue;
-    const before = previous[packId] === undefined ? {} : previous[packId];
+    const before = previous[packId];
     const known = isStaticHtmlRecord(before);
     for (const [id, row] of Object.entries(rows)) {
       if (!known) {
@@ -482,27 +482,49 @@ export async function refreshReleases(
 
 /**
  * What each committed release under `root` records as checked for plain HTML (its `pack.json`'s staticHtml), by pack
- * ID: the release in the working tree, or in git though taken out of it. A release with no `pack.json` in either is
- * left out (none is committed yet); one whose `pack.json` does not parse is null, which proves nothing was checked.
+ * ID, as proven by a pin: the release in the working tree when its `pack.json` is the one the working tree's lock pins
+ * (a refresh already accepted, not yet committed), else the one committed in git with the lock committed beside it. A
+ * release with no `pack.json` in either is left out (none is committed yet). One that is there but proven by neither
+ * pin, or does not parse, is null: nothing proves what was checked.
  */
 export function committedStaticHtml(root: string, releases: readonly LockedRelease[] = LOCKED_RELEASES): Record<string, unknown> {
+  const atHead = (path: string): string | null => {
+    try {
+      return execFileSync('git', ['show', `HEAD:${path}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch {
+      return null;
+    }
+  };
+  const pins = (text: string | null): Record<string, unknown> => {
+    try {
+      const packs: unknown = text === null ? null : (JSON.parse(text) as { packs?: unknown })?.packs;
+      return packs && typeof packs === 'object' ? (packs as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
+  };
+  const lockFile = join(root, LOCK_FILE);
+  const pinned = { tree: pins(existsSync(lockFile) ? readFileSync(lockFile, 'utf8') : null), head: pins(atHead(LOCK_FILE)) };
+  const proven = (text: string, lock: Record<string, unknown>, id: string) => {
+    const pin: unknown = Object.hasOwn(lock, id) ? lock[id] : undefined;
+    return !!pin && typeof pin === 'object' && (pin as { digest?: unknown }).digest === sha256Hex(text);
+  };
   const out: Record<string, unknown> = {};
   for (const r of releases) {
     const path = `${r.dir}/${r.id}/${PACK_MANIFEST}`;
-    let text: string | null = null;
-    if (existsSync(join(root, path))) text = readFileSync(join(root, path), 'utf8');
-    else
-      try {
-        text = execFileSync('git', ['show', `HEAD:${path}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-      } catch {
-        continue;
-      }
+    const tree = existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : null;
+    const head = atHead(path);
+    if (tree === null && head === null) continue;
+    const text = tree !== null && proven(tree, pinned.tree, r.id) ? tree : head !== null && proven(head, pinned.head, r.id) ? head : null;
+    let record: unknown = null;
     try {
-      const manifest: unknown = JSON.parse(text);
-      out[r.id] = manifest && typeof manifest === 'object' ? (manifest as { staticHtml?: unknown }).staticHtml : null;
+      const manifest: unknown = text === null ? null : JSON.parse(text);
+      // A release that records no checks has none: its rows are {}.
+      if (manifest && typeof manifest === 'object') record = (manifest as { staticHtml?: unknown }).staticHtml ?? {};
     } catch {
-      out[r.id] = null;
+      record = null;
     }
+    out[r.id] = record;
   }
   return out;
 }

@@ -211,7 +211,7 @@ export const PACK_FORMAT = 2;
 export const PACK_MANIFEST = 'pack.json';
 
 /** A release's manifest: the pack's data and the size and hash of every file it ships. */
-export interface PackManifest extends Omit<ThemePack, 'digest' | 'source'> {
+export interface PackManifest extends Omit<ThemePack, 'digest' | 'source' | 'signed'> {
   format: number;
   /** The document schema the component definitions are written in. */
   schemaVersion: number;

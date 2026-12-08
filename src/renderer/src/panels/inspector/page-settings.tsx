@@ -6,6 +6,7 @@ import { pageRows, pageParents, routeLeaf, pagesWithin, planRouteMove } from '@s
 import { validateRoute } from '@shared/routes';
 import { isDraftPage } from '@engine/published-state';
 import { staticHtmlVerdict, staticPageModule, staticHtmlReason } from '@generator/static-pages';
+import { packsGeneration } from '@catalogue/index';
 import { useStore, applyOps, renamePage, setState } from '../../store';
 import { useMenu, type MenuItem, Field, SwitchRow, DraftInput } from '../../components/ui';
 import { structuredSummary, StructuredDataFields } from '../../components/StructuredDataFields';
@@ -132,7 +133,9 @@ function PageLocation({ page, state }: { page: PageDoc; state: ProjectState }) {
  */
 function PageStaticHtml({ page, state, upd }: { page: PageDoc; state: ProjectState; upd: PageUpd }) {
   const on = page.preferStaticHtml === true;
-  const verdict = useMemo(() => (on ? staticHtmlVerdict(state, page.id) : null), [on, state, page.id]);
+  // The loaded themes say which code is checked to need no scripts (#4980): a theme installed or removed may change it.
+  const packs = packsGeneration();
+  const verdict = useMemo(() => (on ? staticHtmlVerdict(state, page.id) : null), [on, state, page.id, packs]);
   // What the project's files on disk decide, which the documents cannot say: its own route files win.
   const kept = useStore((s) => !!s.snapshot?.keptPageModules?.includes(staticPageModule(page)));
   const hint = !verdict ? undefined : verdict.static ? (

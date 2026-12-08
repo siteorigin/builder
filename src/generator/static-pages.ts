@@ -87,6 +87,14 @@ function recordedDigests(check: StaticHtmlCheck): ReadonlySet<string> {
 }
 
 /**
+ * What the loaded releases record as checked for plain HTML, from those whose word the app takes, as one string: when
+ * it changes after the themes are loaded again, the open project's pages may be served differently.
+ */
+export function staticHtmlRecordKey(): string {
+  return (['static', 'header', 'ticker'] as const).map((check) => `${check}:${[...recordedDigests(check)].sort().join(',')}`).join(';');
+}
+
+/**
  * What the checked header's script does for its phone menu, for a page served as plain HTML that shows the header
  * (staticHeaderPageIds), where that script never runs: choosing a link in the header closes the menu before the browser
  * follows it, so a section on the same page is not left under it (a link in its menu or notice, as the script's own
