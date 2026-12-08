@@ -75,7 +75,7 @@ export function DesignContentSection({ state, def, node }: { state: ProjectState
   const sources = new Set([...fields.map((f) => f.source), ...(tag ? [tag.source] : [])]);
   // A divider's shape is the design's own: the same in every placement.
   const scope =
-    sources.size > 1
+    sources.size > 1 || (!sources.size && node.kind !== 'divider')
       ? undefined
       : sources.has('design') || (!sources.size && node.kind === 'divider')
         ? 'Same in every placement'
@@ -264,7 +264,8 @@ export function DesignTagField({ state, def, node }: { state: ProjectState; def:
       onChange={(v) =>
         void applyOps(
           [{ type: 'node.setContent', owner: { kind: 'component', id: def.id }, nodeId: node.id, field: 'tag', value: v }],
-          fieldLabel(state, 'tag', here, true)
+          fieldLabel(state, 'tag', here, true),
+          `${def.id}:${node.id}:tag`
         )
       }
     />

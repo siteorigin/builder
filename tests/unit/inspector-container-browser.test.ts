@@ -228,11 +228,16 @@ describe.skipIf(!browserInstalled)('a basic container’s Inspector (#4942)', { 
       await inDesign('col1');
       const content = section('def-content');
       await content.getByRole('button', { name: 'Add element', exact: true }).waitFor();
+      // Nothing here is filled in per placement or per item, so the header says neither.
+      expect(await content.locator('.section-head').innerText()).not.toMatch(/Each|placement/);
       expect(await content.locator('.tag-field select').count()).toBe(0);
       expect(await tag().count()).toBe(0);
       await section('def-advanced').locator('.section-head').click();
       expect(await section('def-advanced').locator('.tag-field select').inputValue()).toBe('div');
       expect(await section('def-advanced').getByRole('switch', { name: 'Interaction group', exact: true }).count()).toBe(1);
+      await content.getByRole('button', { name: 'Add element', exact: true }).click();
+      await expect.poll(() => page.evaluate(() => (globalThis as unknown as Win).leftTab())).toBe('insert');
+      expect(await page.evaluate(() => (globalThis as unknown as Win).selected())).toBe('col1');
       await section('def-advanced').locator('.tag-field select').selectOption('section');
       await expect
         .poll(() => page.evaluate(() => (globalThis as unknown as { sent: string[] }).sent.map((a) => JSON.parse(a)[0].operations)))
@@ -242,7 +247,7 @@ describe.skipIf(!browserInstalled)('a basic container’s Inspector (#4942)', { 
     it('names a column’s tag other than a plain container’s in the Advanced summary', async () => {
       await inDesign('col2');
       expect(await section('def-content').getByRole('button', { name: 'Add element', exact: true }).count()).toBe(0);
-      expect(await section('def-advanced').locator('.section-head').innerText()).toContain('(section)');
+      expect(await section('def-advanced').locator('.section-head').innerText()).toContain('Section (section)');
     });
   });
 

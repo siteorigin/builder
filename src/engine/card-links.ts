@@ -341,11 +341,13 @@ export function slotsInsideCards(state: ProjectState, def: ComponentDefinition):
 
 /**
  * The name in the frame the page draws for a selected node (see emptyFrameLabel): a component's placement draws its
- * design's one top-level element, which carries the frame when it is empty.
+ * design's one top-level element (through any placement that is), which carries the frame when it is empty.
  */
 export function selectedFrameLabel(state: ProjectState, n: GraphNode | undefined): string | null {
-  if (n?.kind !== 'instance') return emptyFrameLabel(n);
-  const tree = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId].tree : undefined;
-  const root = tree?.rootIds.length === 1 && Object.hasOwn(tree.nodes, tree.rootIds[0]) ? tree.nodes[tree.rootIds[0]] : undefined;
-  return emptyFrameLabel(root);
+  // A design whose top level is itself a placement draws that one's, and so on; a cycle stops at the designs there are.
+  for (let hops = Object.keys(state.components).length; n?.kind === 'instance' && hops >= 0; hops--) {
+    const tree = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId].tree : undefined;
+    n = tree?.rootIds.length === 1 && Object.hasOwn(tree.nodes, tree.rootIds[0]) ? tree.nodes[tree.rootIds[0]] : undefined;
+  }
+  return emptyFrameLabel(n);
 }

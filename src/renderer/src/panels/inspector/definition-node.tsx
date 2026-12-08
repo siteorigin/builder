@@ -423,7 +423,7 @@ export function DefinitionNodeInspector({
           defaultOpen={false}
           level={LEVEL}
           scope={
-            [folded(node) && node.tag !== 'div' && tagName(node.tag), node.interactionGroup === true && 'Interaction group']
+            [folded(node) && node.tag !== 'div' && tagName(String(node.tag)), node.interactionGroup === true && 'Interaction group']
               .filter(Boolean)
               .join(', ') || undefined
           }
