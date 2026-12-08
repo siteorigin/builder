@@ -66,12 +66,13 @@ export function GridAreasControl({
   // What was sent and has not come back as the saved value yet, oldest first ('' for the rule removed): the list shows
   // the newest, and the next change is made to it, so two made before the first save lands both hold.
   const saved = value === undefined ? '' : String(value);
-  const sent = useRef<string[]>([]);
+  // Each save is its own entry, so a value sent twice is told apart by which save it was.
+  const sent = useRef<Array<{ text: string }>>([]);
   const [pending, setPending] = useState<string | null>(null);
   useEffect(() => {
-    const at = sent.current.indexOf(saved);
+    const at = sent.current.findIndex((e) => e.text === saved);
     sent.current = at < 0 ? [] : sent.current.slice(at + 1);
-    setPending(sent.current.at(-1) ?? null);
+    setPending(sent.current.at(-1)?.text ?? null);
   }, [saved]);
   const shownValue = pending === null ? (value ?? under) : pending === '' ? under : pending;
   const rects = gridAreaRects(shownValue);
@@ -111,18 +112,25 @@ export function GridAreasControl({
     const text = next.length ? serializeGridAreas(next) : null;
     if (next.length && !text) return false;
     const written = text ?? (clears ? null : 'none');
-    const mark = written ?? '';
+    const mark = { text: written ?? '' };
     sent.current.push(mark);
-    setPending(mark);
+    setPending(mark.text);
     // A refused save is dropped alone: a newer one still showing stays.
     const refused = () => {
       const at = sent.current.indexOf(mark);
       if (at < 0) return;
       sent.current.splice(at, 1);
-      setPending(sent.current.at(-1) ?? null);
+      setPending(sent.current.at(-1)?.text ?? null);
     };
     const result = onSet(written);
-    void Promise.resolve(result).then((r) => (r === null || r === false ? refused() : undefined), refused);
+    // A save that lands makes every older one moot: only it stays, until the saved value moves on. Otherwise a value
+    // sent twice (out to B and back to A, saved as one) would leave B waiting, and a later B from someone else would
+    // be taken for it.
+    const landed = () => {
+      const at = sent.current.indexOf(mark);
+      if (at > 0) sent.current = sent.current.slice(at);
+    };
+    void Promise.resolve(result).then((r) => (r === null || r === false ? refused() : landed()), refused);
     return true;
   };
 
