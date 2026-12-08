@@ -185,6 +185,8 @@ export function ImageGroups({ image, disabled }: { image: AssetRecord; disabled?
  * image in it carries, and removing takes every image out of it, each as one step of History.
  */
 export function GroupTools({ group, onRenamed }: { group: AssetGroup; onRenamed: (key: string) => void }) {
+  // `onRenamed` is told the new name's group as the rename is sent, so the filter follows it once its images arrive,
+  // and told the old one back if the rename doesn't land.
   const id = useId();
   const [renaming, setRenaming] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -199,15 +201,14 @@ export function GroupTools({ group, onRenamed }: { group: AssetGroup; onRenamed:
           if (why) return setProblem(why);
           const to = cleanGroupName(renaming);
           if (to === group.label) return setRenaming(null);
+          onRenamed(groupKey(to));
           const done = await applyGroupChange(
             (images) => renameGroupOps(images, group.key, to),
             `Rename group ${group.label} to ${to}`,
             `Renamed ${group.label} to ${to}.`
           );
-          if (done) {
-            setRenaming(null);
-            onRenamed(groupKey(to));
-          }
+          if (done) setRenaming(null);
+          else onRenamed(group.key);
         }}
       >
         <label className="asset-order-label" htmlFor={`${id}-rename`}>

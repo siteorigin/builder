@@ -2287,7 +2287,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       />
       {/* The group shown can be renamed or removed: its images stay either way. */}
       {!replacing && !picking && group.key && !snap.readOnly && (
-        <GroupTools key={group.key} group={group.list.find((g) => g.key === group.key)!} onRenamed={group.choose} />
+        <GroupTools key={group.key} group={group.list.find((g) => g.key === group.key)!} onRenamed={group.follow} />
       )}
       {!replacing && (unused.length > 0 || damaged.length > 0 || unchecked.length > 0) && (
         <Segmented

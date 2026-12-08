@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { ASSET_SORTS, isAssetSort, numberedSeries, type AssetSeries } from '@shared/asset-order';
 import { assetGroups, type AssetGroup } from '@shared/asset-groups';
 import type { AssetRecord } from '@shared/types';
@@ -39,16 +39,30 @@ export function shortName(name: string, room = 30): string {
 
 /**
  * One of `list` chosen to show, by key. A choice the list no longer has (renamed, removed, undone) is dropped rather
- * than left hiding everything; a new `opening` starts with none.
+ * than left hiding everything; a new `opening` starts with none. `follow` chooses one the list is about to have (a
+ * group being renamed, whose images reach the window after the change is answered): it is kept until the list has it.
  */
 function useChosen<T extends { key: string; label: string }>(list: T[], opening: unknown) {
   const [chosen, setChosen] = useState('');
-  useEffect(() => setChosen(''), [opening]);
+  const [awaited, setAwaited] = useState('');
+  useEffect(() => {
+    setChosen('');
+    setAwaited('');
+  }, [opening]);
   const key = chosen && list.some((s) => s.key === chosen) ? chosen : '';
   useEffect(() => {
-    if (chosen && !key) setChosen('');
-  }, [chosen, key]);
-  return { list, key, choose: setChosen, label: list.find((s) => s.key === key)?.label ?? '' };
+    if (awaited && key === awaited) setAwaited('');
+    else if (chosen && !key && chosen !== awaited) setChosen('');
+  }, [chosen, key, awaited]);
+  const choose = useCallback((k: string) => {
+    setAwaited('');
+    setChosen(k);
+  }, []);
+  const follow = useCallback((k: string) => {
+    setAwaited(k);
+    setChosen(k);
+  }, []);
+  return { list, key, choose, follow, label: list.find((s) => s.key === key)?.label ?? '' };
 }
 
 /**
