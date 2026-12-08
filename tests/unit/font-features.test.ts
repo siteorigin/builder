@@ -128,7 +128,7 @@ describe('OpenType feature and variation settings (#4527)', () => {
     expect(familyTypography(faces('300', '600'), 'normal', 450)?.features).toEqual(['w300']);
     expect(familyTypography(faces('200', '500'), 'normal', 300)?.features).toEqual(['w200']);
     expect(familyTypography(faces('500', '900'), 'normal', 300)?.features).toEqual(['w500']);
-    expect(familyTypography(faces('320', '500', '700'), 'normal', 450)?.features).toEqual(['w320']);
+    expect(familyTypography(faces('320', '520'), 'normal', 450)?.features).toEqual(['w320']);
     expect(familyTypography(faces('300', '480', '500'), 'normal', 450)?.features).toEqual(['w480']);
     // A range written high to low covers the same weights.
     expect(familyTypography({ faces: [at('400 100', ['var']), at('150', ['static'])] }, 'normal', 300)?.features).toEqual(['var']);

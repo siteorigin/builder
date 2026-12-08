@@ -567,7 +567,8 @@ export function StyleControls({
    * A resting style being picked, before `onSet` is given it: a colour dragged in its picker, whose saves wait for the
    * one before (see pick-gate), so the canvas may show each step at once.
    */
-  onPreview?: (prop: string, value: StyleValue) => void;
+  /** Null takes the control's pick off the canvas. */
+  onPreview?: (prop: string, value: StyleValue | null) => void;
   /**
    * Clears this element's changes: at one size when a size is given, otherwise at every size. With `states`, only the
    * changes for those interactive states (at that size, or at every size), in one step.
@@ -1236,12 +1237,8 @@ export function StyleControls({
                   // Clearing what is in effect from elsewhere saves "normal", so it stays cleared here.
                   clearTo={inEffect !== undefined ? 'normal' : null}
                   onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
-                  // A drag let go where it began shows what is in effect again.
-                  onLive={
-                    onPreview && !state
-                      ? (v) => onPreview(p.id, v ?? (typeof value === 'string' ? value : (inEffect ?? 'normal')))
-                      : undefined
-                  }
+                  // A drag let go where it began, or cut short, takes its preview off: the page shows what is saved.
+                  onLive={onPreview && !state ? (v) => onPreview(p.id, v) : undefined}
                 />
               );
             })()

@@ -962,6 +962,18 @@ describe("a font's OpenType features and variable axes (#4527)", () => {
     ).toEqual({ features: ['smcp'], axes: [] });
   });
 
+  it('reads a layout table once at most, though the file list it again after a copy that fails', async () => {
+    const gsub = layout(Array.from({ length: 40 }, () => 'smcp'));
+    const file = woff([
+      ['name', nameTable('X')],
+      ['GSUB', gsub],
+      ['GSUB', gsub]
+    ]);
+    // The first copy claims a byte more than it holds, so it fails; the second is never inflated.
+    file.writeUInt32BE(file.readUInt32BE(44 + 20 + 12) + 1, 44 + 20 + 12);
+    expect(await fontTypography(file)).toEqual({ features: [], axes: [] });
+  });
+
   it('is null, never a throw, for a file it cannot read, and skips a cut layout table', async () => {
     expect(await fontTypography(Buffer.from('not a font'))).toBeNull();
     const cut = layout(['smcp', 'tnum']).subarray(0, 20);
