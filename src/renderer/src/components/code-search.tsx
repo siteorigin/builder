@@ -164,7 +164,9 @@ function replaceOne(view: EditorView) {
     view.state,
     query,
     end,
-    (m) => (m.from < end && m.to > current.from) || (empty && m.from === m.to && (m.from === current.from || m.from === end))
+    (m) =>
+      (end > current.from && m.from < end && m.to > current.from) ||
+      (empty && m.from === m.to && (m.from === current.from || m.from === end))
   );
   if (next) return select(view, next);
   // No other: another press only finds one. What was put in for a match of no width is left selected, which is no match.
@@ -243,12 +245,13 @@ export function FindBar({
     field?.select();
   }, [focus]);
 
+  // A whole word is judged by the word characters of the language at the caret (`$` in script, not in markup).
+  const wordChars = query.wholeWord ? state.languageDataAt<string>('wordChars', state.selection.main.head).join('') : '';
   const matches = useMemo(() => {
     const out: Match[] = [];
     for (const m of eachMatch(state, query)) if (out.push(m) > MATCH_CAP) break;
     return out;
-    // A whole word is judged by the language at the caret, so the caret's place counts too then.
-  }, [state.doc, query, query.wholeWord && state.selection.main.head]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [state.doc, query, wordChars]); // eslint-disable-line react-hooks/exhaustive-deps
   const { from, to } = state.selection.main;
   const current = matches.findIndex((m) => m.from === from && m.to === to);
   const total = matches.length > MATCH_CAP ? `${MATCH_CAP.toLocaleString('en')}+` : matches.length.toLocaleString('en');

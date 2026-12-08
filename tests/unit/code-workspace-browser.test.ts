@@ -1384,6 +1384,26 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     expect(new Set([first, second, await caretLine()]).size).toBe(3);
   });
 
+  it('counts whole words by the language where the caret is, and takes a match made by removing one (#4630)', async () => {
+    await open({ start: { kind: 'component', definitionId: def.id }, source: '<script>\n\tlet $foo;\n</script>\naabb\n' });
+    await page.locator('.cm-content').click();
+    await page.keyboard.press(`${mod}+Home`);
+    await page.keyboard.press(`${mod}+h`);
+    await bar().getByRole('button', { name: 'Match whole word' }).click();
+    await bar().getByRole('textbox', { name: 'Find' }).fill('foo');
+    await page.locator('.cm-line', { hasText: 'aabb' }).click();
+    await expect.poll(count).toBe('1 match');
+    await page.locator('.cm-line', { hasText: 'let' }).click();
+    await expect.poll(count).toBe('No results');
+    await bar().getByRole('button', { name: 'Match whole word' }).click();
+    await bar().getByRole('textbox', { name: 'Find' }).fill('ab');
+    const replacement = bar().getByRole('textbox', { name: 'Replace with' });
+    await replacement.press('Enter');
+    await replacement.press('Enter');
+    await expect.poll(code).not.toContain('aabb');
+    expect(await code()).not.toContain('ab');
+  });
+
   it('closes Find with Escape, from the bar or the code, without arming the way out or closing the dialog (#4630)', async () => {
     await openText('alpha beta\n');
     await page.keyboard.press(`${mod}+f`);
