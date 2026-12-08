@@ -11,12 +11,20 @@ import {
   captureRect,
   fittedSize,
   isScreenshotId,
+  MAX_CHAT_SCREENSHOTS,
+  MAX_RECORDING_FRAMES,
+  MAX_RECORDING_MS,
   MIN_SCREENSHOT_SIDE,
+  readFrameFacts,
+  RECORDING_FRAME_MAX_BYTES,
+  RECORDING_MAX_EDGE,
+  RECORDING_THUMB_EDGE,
   SCREENSHOT_MAX_BYTES,
   SCREENSHOTS_DIR,
   screenshotFileName,
   screenshotIdOfFile,
   type ChatScreenshot,
+  type FrameKeepRequest,
   type ScreenshotCaptureRequest,
   type ScreenshotRect
 } from '@shared/chat-screenshots';
@@ -163,6 +171,191 @@ export async function captureChatScreenshot(
     written = true;
   });
   return ran && written ? { ok: true, screenshot } : nothing;
+}
+
+/**
+ * A frame of a recording of a region (#4539): the region of `win` (in its CSS pixels) as the window shows it now, no
+ * larger than RECORDING_MAX_EDGE, as a JPEG under RECORDING_FRAME_MAX_BYTES, with a small one for the picker's
+ * timeline. Nothing is written or kept here: the editor holds the recording until frames of it are picked.
+ */
+export async function captureRecordingFrame(
+  win: CaptureWindow,
+  rect: ScreenshotRect,
+  still: () => boolean = () => true
+): Promise<{ ok: true; data: Buffer; thumb: Buffer; width: number; height: number } | { ok: false; message: string }> {
+  const nothing = { ok: false as const, message: 'The frame couldn’t be taken.' };
+  const want = captureRect(rect, win.zoomFactor);
+  const x = Math.max(0, want.x);
+  const y = Math.max(0, want.y);
+  const right = Math.min(win.size.width, want.x + want.width);
+  const bottom = Math.min(win.size.height, want.y + want.height);
+  if (right - x < 1 || bottom - y < 1) return nothing;
+  const image = await win.capture({ x, y, width: right - x, height: bottom - y });
+  // Taken for an opening that has ended meanwhile: its pixels go nowhere.
+  if (!still()) return { ok: false, message: 'The project changed, so the recording stopped.' };
+  if (image.isEmpty()) return nothing;
+  const own = image.getSize();
+  let size = fittedSize(own.width, own.height, RECORDING_MAX_EDGE);
+  let data: Buffer | null = null;
+  for (let i = 0; i < 4 && !data; i++) {
+    const img = size.width === own.width && size.height === own.height ? image : image.resize({ ...size, quality: 'good' });
+    for (const quality of [80, 65]) {
+      const jpeg = img.toJPEG(quality);
+      if (jpeg.length > 0 && jpeg.length <= RECORDING_FRAME_MAX_BYTES) {
+        data = jpeg;
+        break;
+      }
+    }
+    if (!data) size = { width: Math.max(1, Math.round(size.width * 0.75)), height: Math.max(1, Math.round(size.height * 0.75)) };
+  }
+  if (!data) return nothing;
+  const thumb = image.resize({ ...fittedSize(own.width, own.height, RECORDING_THUMB_EDGE), quality: 'good' }).toJPEG(70);
+  if (!thumb.length) return nothing;
+  return { ok: true, data, thumb, ...size };
+}
+
+/**
+ * The width and height a JPEG says it is, read from its frame header without decoding it, or null when the bytes are
+ * not a JPEG that says.
+ */
+export function jpegSize(bytes: Uint8Array): { width: number; height: number } | null {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  let i = 2;
+  while (i + 3 < bytes.length) {
+    if (bytes[i] !== 0xff) return null;
+    const marker = bytes[i + 1];
+    // Fill bytes before a marker.
+    if (marker === 0xff) {
+      i++;
+      continue;
+    }
+    // The image data, or its end, before any frame header: not a picture that says its size.
+    if (marker === 0xda || marker === 0xd9) return null;
+    // Markers that stand alone, without a length.
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) {
+      i += 2;
+      continue;
+    }
+    const length = (bytes[i + 2] << 8) | bytes[i + 3];
+    if (length < 2 || i + 2 + length > bytes.length) return null;
+    // A start of frame (any but the DHT, JPG and DAC markers among C0 to CF) holds the size, and a header of its
+    // length: eight bytes and three for each of its components.
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      if (length < 8) return null;
+      const components = bytes[i + 9];
+      if (!components || length !== 8 + 3 * components) return null;
+      const height = (bytes[i + 5] << 8) | bytes[i + 6];
+      const width = (bytes[i + 7] << 8) | bytes[i + 8];
+      return width > 0 && height > 0 ? { width, height } : null;
+    }
+    i += 2 + length;
+  }
+  return null;
+}
+
+/** The request to keep picked frames as the editor sent it, or null when it is not one (see FrameKeepRequest). */
+export function readFrameKeepRequest(raw: unknown): FrameKeepRequest | null {
+  const r = raw as Partial<FrameKeepRequest> | null;
+  if (!r || typeof r !== 'object' || !Array.isArray(r.frames)) return null;
+  const v = r.viewport as Partial<FrameKeepRequest['viewport']> | undefined;
+  if (!v || !finite(v.width) || !finite(v.height) || v.width <= 0 || v.height <= 0) return null;
+  const p = r.page as Partial<NonNullable<FrameKeepRequest['page']>> | undefined;
+  if (
+    p !== undefined &&
+    (!p || typeof p.id !== 'string' || typeof p.title !== 'string' || (p.route !== undefined && typeof p.route !== 'string'))
+  )
+    return null;
+  if (!r.frames.length || r.frames.length > MAX_CHAT_SCREENSHOTS) return null;
+  const frames: FrameKeepRequest['frames'] = [];
+  for (const f of r.frames as Array<Partial<FrameKeepRequest['frames'][number]> | null>) {
+    if (!f || typeof f !== 'object') return null;
+    const facts = readFrameFacts({ recording: r.recording, index: f.index, count: r.count, at: f.at, duration: r.duration });
+    const region = readRect(f.region);
+    const data = f.data;
+    if (!facts || !region || !(data instanceof Uint8Array) || data.length > RECORDING_FRAME_MAX_BYTES) return null;
+    // In the recording's order, each frame once, each taken after the one before.
+    const prev = frames[frames.length - 1];
+    if (prev && (prev.index >= facts.index || prev.at > facts.at)) return null;
+    // Never decoded unless its header says it is no larger than a frame is taken at.
+    const size = jpegSize(data);
+    if (!size || size.width > RECORDING_MAX_EDGE || size.height > RECORDING_MAX_EDGE) return null;
+    frames.push({ index: facts.index, at: facts.at, region, data });
+  }
+  const facts = readFrameFacts({ recording: r.recording, index: 1, count: r.count, at: 0, duration: r.duration })!;
+  return {
+    recording: facts.recording,
+    count: facts.count,
+    duration: facts.duration,
+    viewport: { width: v.width, height: v.height },
+    ...(p
+      ? { page: { id: p.id!.slice(0, 200), title: p.title!.slice(0, 300), ...(p.route ? { route: p.route.slice(0, 500) } : {}) } }
+      : {}),
+    frames
+  };
+}
+
+/**
+ * Keep the frames picked from a recording (#4539) in the project's private chat folder, each as a screenshot that says
+ * which frame of the recording it is and when it was taken. Each frame is decoded (`decode`, Electron's nativeImage
+ * in the app) and kept only if it is the picture its header says; all are kept or none, under `own` and while `still`
+ * holds, as captureChatScreenshot keeps one.
+ */
+export async function keepRecordingFrames(
+  decode: (bytes: Uint8Array) => Pick<CapturedImage, 'isEmpty' | 'getSize'>,
+  request: FrameKeepRequest,
+  local: (...parts: string[]) => string,
+  { still = () => true, own = anyway, now = new Date() }: { still?: () => boolean; own?: WhileOwner; now?: Date } = {}
+): Promise<{ ok: true; screenshots: ChatScreenshot[] } | { ok: false; message: string }> {
+  const nothing = { ok: false as const, message: 'The frames couldn’t be added. Try again.' };
+  const kept: Array<{ screenshot: ChatScreenshot; data: Uint8Array }> = [];
+  for (const f of request.frames) {
+    const image = decode(f.data);
+    const size = image.isEmpty() ? null : image.getSize();
+    const said = jpegSize(f.data);
+    if (!size || !said || size.width !== said.width || size.height !== said.height) return nothing;
+    kept.push({
+      data: f.data,
+      screenshot: {
+        id: newId('s'),
+        mediaType: 'image/jpeg',
+        width: size.width,
+        height: size.height,
+        ...(request.page ? { page: request.page } : {}),
+        viewport: { ...request.viewport, breakpoint: scopeForWidth(request.viewport.width) },
+        region: f.region,
+        capturedAt: now.toISOString(),
+        frame: { recording: request.recording, index: f.index, count: request.count, at: f.at, duration: request.duration }
+      }
+    });
+  }
+  if (!still()) return nothing;
+  let written = false;
+  const ran = await own(async () => {
+    if (!still() || !(await ensurePrivateDir(local))) return;
+    const dir = local(...SCREENSHOTS_DIR);
+    const done: string[] = [];
+    const current = async () => still();
+    try {
+      for (const k of kept) {
+        if (!still()) throw new Error('ended');
+        const path = join(dir, screenshotFileName(k.screenshot));
+        const ok = await atomicWrite(path, Buffer.from(k.data.buffer, k.data.byteOffset, k.data.byteLength), {
+          durable: false,
+          beforeReplace: current,
+          retryCheck: current
+        });
+        if (!ok) throw new Error('refused');
+        done.push(path);
+      }
+      // The opening ended as the last was written: the editor that asked has let the recording go.
+      if (!still()) throw new Error('ended');
+      written = true;
+    } catch {
+      // All or none: a batch cut short leaves none of its files behind.
+      for (const path of done) await fs.rm(path, { force: true }).catch(() => undefined);
+    }
+  });
+  return ran && written ? { ok: true, screenshots: kept.map((k) => k.screenshot) } : nothing;
 }
 
 /** A screenshot's picture as a data URL, read from the project's private chat folder; null when it can't be. */

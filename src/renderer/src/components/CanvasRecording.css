@@ -1,0 +1,165 @@
+/* A recording of a canvas region (#4539): the compact bar that stands beside the region while it records, and the Pick
+   frames sheet. */
+@layer components {
+  .recording-bar {
+    position: fixed;
+    z-index: var(--z-capture);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    padding: 0 4px 0 10px;
+    border-radius: 999px;
+    background: rgb(15 23 42 / 0.92);
+    color: #fff;
+    font-size: 12px;
+    box-shadow: 0 2px 6px rgb(15 23 42 / 0.25);
+    white-space: nowrap;
+  }
+  .recording-bar .btn {
+    height: 24px;
+  }
+  .recording-bar .btn-ghost {
+    color: rgb(255 255 255 / 0.85);
+  }
+  .recording-bar .btn svg {
+    width: 12px;
+    height: 12px;
+  }
+  .recording-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #ef4444;
+    animation: recording-pulse 1.2s ease-in-out infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .recording-dot {
+      animation: none;
+    }
+  }
+  @keyframes recording-pulse {
+    50% {
+      opacity: 0.35;
+    }
+  }
+  .recording-time {
+    font-variant-numeric: tabular-nums;
+  }
+  .recording-max {
+    color: rgb(255 255 255 / 0.6);
+  }
+
+  .frame-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+  .frame-stage {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 160px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    overflow: hidden;
+  }
+  .frame-stage img {
+    display: block;
+    max-width: 100%;
+    max-height: min(56vh, 520px);
+    width: auto;
+    height: auto;
+    object-fit: contain;
+  }
+  .frame-stage-picked {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--on-accent, #fff);
+    font-size: 12px;
+  }
+  .frame-stage-picked svg {
+    width: 12px;
+    height: 12px;
+  }
+  .frame-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .frame-controls .btn svg {
+    width: 14px;
+    height: 14px;
+  }
+  .frame-controls .btn[aria-pressed='true'] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
+  }
+  .frame-position {
+    font-variant-numeric: tabular-nums;
+  }
+  .frame-time {
+    color: var(--text-2);
+  }
+  /* The whole recording across the sheet's width, a slice of each frame: pressed and dragged along, it scrubs. */
+  .frame-timeline {
+    display: flex;
+    gap: 1px;
+    height: 56px;
+    padding: 3px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+  }
+  .frame-timeline:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .frame-thumb {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    border-radius: 2px;
+    opacity: 0.72;
+  }
+  .frame-thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+  }
+  .frame-thumb.picked {
+    opacity: 1;
+    box-shadow: inset 0 -4px 0 var(--accent);
+  }
+  .frame-thumb.current {
+    opacity: 1;
+    outline: 2px solid var(--text);
+    outline-offset: -2px;
+    z-index: 1;
+  }
+  .frame-picker-count {
+    margin-right: auto;
+    display: inline-flex;
+    gap: 8px;
+    align-items: baseline;
+    font-variant-numeric: tabular-nums;
+  }
+  .frame-picker-room {
+    color: var(--text-2);
+  }
+}

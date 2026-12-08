@@ -211,7 +211,15 @@ import { chromePlatformArgs } from '@shared/chrome-platform';
 import { PastedImages } from './pasted-images';
 import { downloadUrlImages } from './url-images';
 import { readChosenTextFiles, TEXT_FILE_FILTERS } from './chat-text-files';
-import { captureChatScreenshot, readCaptureRequest, screenshotDataUrl } from './chat-screenshots';
+import {
+  captureChatScreenshot,
+  captureRecordingFrame,
+  keepRecordingFrames,
+  readCaptureRequest,
+  readFrameKeepRequest,
+  screenshotDataUrl
+} from './chat-screenshots';
+import type { ScreenshotRect } from '@shared/chat-screenshots';
 import { saveGeneratedFile } from './chat-downloads';
 import { atomicWrite } from './project/fsutil';
 import { endpointDiagnostics } from './project/agent-endpoints';
@@ -2911,6 +2919,49 @@ function registerIpc() {
         size: { width, height },
         capture: (rect) => contents.capturePage(rect, { stayHidden: true })
       },
+      request,
+      (...parts) => session.local(...parts),
+      {
+        still: () => controller.openingKey === key && controller.session === session && !session.readOnly && !contents.isDestroyed(),
+        own: (fn) => session.whileOwner(fn)
+      }
+    );
+  });
+  // A frame of a recording of a region (#4539), taken as a screenshot is but kept nowhere: the editor holds the
+  // recording until frames of it are picked, so dropping it there is all it takes to let it go.
+  handle('ai:captureFrame', async (raw: unknown, key?: unknown) => {
+    const session = controller.session;
+    if (typeof key !== 'string' || key !== controller.openingKey || !session || !win)
+      return { ok: false, message: 'The project changed, so the recording stopped.' };
+    if (session.readOnly) return { ok: false, message: session.readOnly.reason };
+    const r = raw as Partial<ScreenshotRect> | null;
+    const ok = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+    if (!r || typeof r !== 'object' || !ok(r.x) || !ok(r.y) || !ok(r.width) || !ok(r.height) || r.width < 1 || r.height < 1)
+      return { ok: false, message: 'The frame couldn’t be taken.' };
+    const contents = win.webContents;
+    const [width, height] = win.getContentSize();
+    return captureRecordingFrame(
+      {
+        zoomFactor: contents.getZoomFactor(),
+        size: { width, height },
+        capture: (rect) => contents.capturePage(rect, { stayHidden: true })
+      },
+      { x: r.x, y: r.y, width: r.width, height: r.height },
+      () => controller.openingKey === key && controller.session === session && !session.readOnly && !contents.isDestroyed()
+    );
+  });
+  // The frames picked from a recording (#4539), kept as screenshots in the project's private chat folder, as a
+  // captured region is: only in the opening they were asked from, never in a project open read-only.
+  handle('ai:keepFrames', async (raw: unknown, key?: unknown) => {
+    const session = controller.session;
+    if (typeof key !== 'string' || key !== controller.openingKey || !session || !win)
+      return { ok: false, message: 'The project changed, so the frames were not added.' };
+    if (session.readOnly) return { ok: false, message: session.readOnly.reason };
+    const request = readFrameKeepRequest(raw);
+    if (!request) return { ok: false, message: 'The frames couldn’t be added. Try again.' };
+    const contents = win.webContents;
+    return keepRecordingFrames(
+      (bytes) => nativeImage.createFromBuffer(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)),
       request,
       (...parts) => session.local(...parts),
       {

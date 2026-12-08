@@ -254,6 +254,7 @@ export function App() {
           chatTextFiles: {},
           chatScreenshots: {},
           regionCapture: null,
+          canvasRecording: null,
           commentPins: NO_COMMENT_PINS,
           commentMode: null,
           openPin: null,
@@ -584,6 +585,7 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     chatTextFiles: cleanTextFiles(local.chatTextFiles),
     chatScreenshots: cleanScreenshots(local.chatScreenshots),
     regionCapture: null,
+    canvasRecording: null,
     // The comment pins not yet sent are this project's own too (#4547); the mode starts off.
     commentPins: cleanCommentPins(local.commentPins),
     commentMode: null,

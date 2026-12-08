@@ -2,7 +2,9 @@
 // window and Escape closes it with nothing taken; a region dragged over the page is captured without the selector,
 // kept in the project's private chat folder (never Assets) and attached to the message as a chip that opens larger;
 // the composer's camera button takes a second one, which is removed again; and the message sent shows the model the
-// picture beside its words, with the page, width, breakpoint and region in its context. The model is a local
+// picture beside its words, with the page, width, breakpoint and region in its context. The selector's Record choice
+// (#4539) records a region while the page scrolls under it; the Pick frames sheet picks frames of it evenly, which are
+// attached and sent as pictures that say when each was taken. The model is a local
 // OpenAI-compatible server in this process that says it takes pictures, so nothing is sent to a real provider.
 import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, readdirSync } from 'node:fs';
@@ -230,6 +232,73 @@ try {
   assert.equal(await chips().count(), 0, 'the sent screenshot left the composer');
   assert.deepEqual(readdirSync(folder).filter((f) => f.endsWith('.png')).length, 2, 'both pictures stay until the next opening tidies up');
   await win.locator('.chat').screenshot({ path: join(SHOTS, 'ai-screenshots-sent.png') });
+
+  step('Record mode records the region while the page scrolls, and the frames picked are attached and sent');
+  await win.getByRole('button', { name: 'Capture a screenshot of the canvas' }).click();
+  await selector().waitFor();
+  await win.getByRole('radio', { name: 'Record' }).click();
+  await win.locator('.region-capture-hint').getByText('Drag over the part of the page to record').waitFor();
+  // The page shows in Preview, where it can be worked, once the canvas has taken the room it gives.
+  await win.waitForTimeout(800);
+  const recorded = await dragOverPage();
+  await selector().waitFor({ state: 'detached', timeout: 15000 });
+  const bar = win.getByTestId('recording-bar');
+  await bar.waitFor();
+  const barBox = await bar.boundingBox();
+  const clear = overlap(barBox, recorded);
+  assert.ok(clear.width <= 0 || clear.height <= 0, 'the recording bar stands clear of the region it records');
+  await win.mouse.move(recorded.x + recorded.width / 2, recorded.y + recorded.height / 2);
+  for (let i = 0; i < 6; i++) {
+    await win.mouse.wheel(0, 160);
+    await win.waitForTimeout(150);
+  }
+  await bar.getByRole('button', { name: 'Stop' }).click();
+  const sheet = win.getByRole('dialog', { name: 'Pick frames' });
+  await sheet.waitFor();
+  const taken = await sheet.getByRole('option').count();
+  assert.ok(taken >= 5, `frames were taken while it recorded (${taken})`);
+  await eventually(async () =>
+    assert.equal(await sheet.locator('.frame-stage img').evaluate((img) => img.complete && img.naturalWidth > 0), true)
+  );
+  await sheet.screenshot({ path: join(SHOTS, 'ai-screenshots-pick-frames.png') });
+  await sheet.getByRole('button', { name: 'Pick evenly' }).click();
+  await win.getByRole('menuitem', { name: 'Every 2nd frame' }).click();
+  // Every 2nd frame is half of them, the first among them; the message has room for four.
+  const picked = Math.min(4, Math.ceil(taken / 2));
+  assert.match(await sheet.getByRole('status').innerText(), new RegExp(`^${picked} of 4 selected`));
+  const jpegsBefore = existsSync(folder) ? readdirSync(folder).filter((f) => f.endsWith('.jpg')).length : 0;
+  await sheet.getByRole('button', { name: `Attach ${picked} frames` }).click();
+  await sheet.waitFor({ state: 'detached', timeout: 15000 });
+  await eventually(async () => assert.equal(await chips().count(), picked));
+  assert.match(await chips().first().innerText(), /frame 1 of \d+ at 0\.0 s/);
+  const frameFiles = readdirSync(folder).filter((f) => f.endsWith('.jpg'));
+  assert.equal(frameFiles.length - jpegsBefore, picked, 'only the frames picked are kept');
+  const firstFrame = join(folder, `${await chips().first().getAttribute('data-screenshot-id')}.jpg`);
+  const lastFrame = join(
+    folder,
+    `${await chips()
+      .nth(picked - 1)
+      .getAttribute('data-screenshot-id')}.jpg`
+  );
+  const moved = await apart(firstFrame, lastFrame);
+  console.log(`  first to last frame: ${moved.toFixed(2)}`);
+  assert.ok(moved > 2, 'the frames show the page as it scrolled');
+  assert.equal((await editorBlue(firstFrame)) < 0.0005, true, 'none of the canvas marks are in a frame');
+  const beforeFrames = posts().length;
+  server.script(envelopeReply('finish', { message: 'The header jumps as it sticks.' }));
+  await message().fill('What moves as the page scrolls?');
+  await message().press('Enter');
+  await win.locator('.chat-log').getByText('The header jumps as it sticks.').waitFor({ timeout: 30000 });
+  const sentFrames = posts()[beforeFrames];
+  assert.equal(
+    strings(sentFrames.body.messages).filter((t) => t.startsWith('data:image/jpeg;base64,')).length,
+    picked,
+    'a picture of each frame beside the request'
+  );
+  const saidFrames = strings(sentFrames.body.messages).find((t) => t.includes('<editor_context>'));
+  const framesContext = JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec(saidFrames)[1]);
+  assert.equal(framesContext.screenshots.length, picked);
+  assert.match(framesContext.screenshots[0], /frame 1 of \d+ of the [\d.]+ s recording "r_[a-z0-9]{8}" of that region, taken 0\.0 s in/);
 
   assert.deepEqual(errors, [], 'no page errors');
   passed = true;

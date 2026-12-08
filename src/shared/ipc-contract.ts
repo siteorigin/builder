@@ -813,6 +813,9 @@ export const IPC = {
   // The request's own checks are the handler's: readCaptureRequest reads the rectangles in full.
   'ai:captureScreenshot': ch('ai.captureScreenshot', anything, str),
   'ai:screenshot': ch('ai.screenshot', anything, str),
+  // A frame of a recording of a region (#4539), and the frames picked from one: their handlers read them in full.
+  'ai:captureFrame': ch('ai.captureFrame', anything, str),
+  'ai:keepFrames': ch('ai.keepFrames', anything, str),
   'ai:saveGeneratedFile': ch('ai.saveGeneratedFile', str, str, str),
   'ai:stop': ch('ai.stop', str),
   'ai:answer': ch('ai.answer', str, str, either(str, shape({ assetId: str }))),

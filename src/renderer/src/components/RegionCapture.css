@@ -44,12 +44,54 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
-  .region-capture-hint {
+  .region-capture-bar {
     position: fixed;
     top: 12px;
     left: 50%;
     transform: translateX(-50%);
     max-width: calc(100vw - 32px);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+  }
+  /* Screenshot or Record (#4539): the one choice in the selector the pointer can press. */
+  .region-capture-modes {
+    display: flex;
+    flex: none;
+    padding: 2px;
+    border-radius: 999px;
+    background: rgb(15 23 42 / 0.9);
+    pointer-events: auto;
+    cursor: default;
+  }
+  .region-capture-modes button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: rgb(255 255 255 / 0.78);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .region-capture-modes button svg {
+    width: 14px;
+    height: 14px;
+  }
+  .region-capture-modes button.on {
+    background: #fff;
+    color: rgb(15 23 42);
+  }
+  .region-capture-modes button:focus-visible {
+    outline: 2px solid var(--accent, #2563eb);
+    outline-offset: 1px;
+  }
+  .region-capture-hint {
+    min-width: 0;
     padding: 6px 12px;
     border-radius: 999px;
     background: rgb(15 23 42 / 0.9);

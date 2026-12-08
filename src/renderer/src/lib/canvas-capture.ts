@@ -73,6 +73,14 @@ let returnFocus: Element | null = null;
 /** Captures under way: a message sent meanwhile would leave the screenshot behind, so it waits. */
 let capturing = 0;
 export const isCapturingScreenshot = (): boolean => capturing > 0;
+/** Hold a message's Send while what it should carry is still being kept (a recording's picked frames, #4539). */
+export function holdCapturing(): () => void {
+  capturing++;
+  let held = true;
+  return () => {
+    if (held) ((held = false), capturing--);
+  };
+}
 export const CAPTURING = 'The screenshot is still being added. Send once it shows under your message.';
 
 /**
@@ -85,6 +93,7 @@ export function captureRefusal(): string | null {
   if (isRemoteOpening(s.snapshot.workspaceKey)) return 'Screenshots can be attached in your own projects only.';
   if (s.snapshot.readOnly) return 'This project is open read-only, so screenshots can’t be kept with it.';
   if (!s.conversation) return 'The AI conversation is still loading. Try again in a moment.';
+  if (s.canvasRecording) return 'Finish the recording first.';
   if (screenshotsFor(s.chatScreenshots, s.conversation.id).length >= MAX_CHAT_SCREENSHOTS)
     return `A message can carry up to ${MAX_CHAT_SCREENSHOTS} screenshots. Remove one from the message first.`;
   if (s.modal || openDialogs.length || openMenus.count) return 'Close the open dialog first.';
@@ -96,7 +105,7 @@ export function captureRefusal(): string | null {
  * Whether the page's frame shows the page the canvas names: not one leaving while the next loads, which takes no
  * pointer then (Canvas's `staleFrame`), nor one mid-drag.
  */
-const frameLive = (frame: HTMLIFrameElement | null | undefined): frame is HTMLIFrameElement =>
+export const frameLive = (frame: HTMLIFrameElement | null | undefined): frame is HTMLIFrameElement =>
   !!frame?.isConnected && frame.style.pointerEvents !== 'none';
 
 /**
@@ -110,13 +119,13 @@ function canvasUncovered(): boolean {
 }
 
 /** Whether the window shows `frame` at the point, or the editor's marks over it: the selector itself looked through. */
-function showsPage(frame: HTMLIFrameElement, x: number, y: number): boolean {
+export function showsPage(frame: HTMLIFrameElement, x: number, y: number): boolean {
   const hit = document.elementsFromPoint(x, y).find((el) => !el.closest('.region-capture'));
   const wrap = frame.closest('.frame-wrap');
   return !!hit && (hit === frame || (!!wrap && wrap.contains(hit) && !hit.closest('.kept-page')));
 }
 
-const sameRect = (a: ScreenshotRect | null, b: ScreenshotRect | null) =>
+export const sameRect = (a: ScreenshotRect | null, b: ScreenshotRect | null) =>
   !!a && !!b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 /** Open the region selector for the open conversation's message, or say why it can't open. */
@@ -140,22 +149,22 @@ export function cancelRegionCapture() {
   if (back instanceof HTMLElement && back.isConnected) back.focus({ preventScroll: true });
 }
 
-const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+export const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
 /**
  * The editor's marks over the page hidden while a region is taken (`html.region-capturing`), counted, so a capture
  * that ends never brings them back over another still being taken.
  */
 let hidingChrome = 0;
-function hideChrome() {
+export function hideChrome() {
   if (hidingChrome++ === 0) document.documentElement.classList.add('region-capturing');
 }
-function showChrome() {
+export function showChrome() {
   if (--hidingChrome === 0) document.documentElement.classList.remove('region-capturing');
 }
 
 /** The page on the canvas, as the screenshot names it: the page the canvas shows (not a post or a layout), by ID, title and address. */
-function shownPage(): ChatScreenshot['page'] {
+export function shownPage(): ChatScreenshot['page'] {
   const s = getState();
   const pageId = presenceOf(s).pageId;
   const page = s.snapshot && pageId && Object.hasOwn(s.snapshot.state.pages, pageId) ? s.snapshot.state.pages[pageId] : undefined;
@@ -300,6 +309,9 @@ export async function captureRegion(drag: ScreenshotRect, hide: () => void, show
   toast(SLOW, 'info');
   return attach(asked, await taking, false);
 }
+
+/** How far the page on the canvas is scrolled, as it says; null when it can't say in time, or no canvas shows. */
+export const pageScroll = (): Promise<{ x: number; y: number } | null> => surface?.scroll() ?? Promise.resolve(null);
 
 /** The page's frame on the canvas while one shows and takes the pointer: what a pin's crop is measured against. */
 export const canvasFrame = (): HTMLIFrameElement | null => {

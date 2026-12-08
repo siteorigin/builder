@@ -31,6 +31,22 @@ export interface ChatScreenshot {
   region: ScreenshotRect;
   /** When it was taken (ISO 8601). */
   capturedAt: string;
+  /** A frame picked from a recording of the region (#4539): which of its frames, and how far into it, in ms. */
+  frame?: RecordingFrameFacts;
+}
+
+/** Where a picked frame sits in its recording (#4539). */
+export interface RecordingFrameFacts {
+  /** The recording's ID, `r_` and eight letters or digits: frames of one recording share it. */
+  recording: string;
+  /** Its number in the recording, from 1. */
+  index: number;
+  /** How many frames the recording took. */
+  count: number;
+  /** When it was taken, in ms from the recording's start. */
+  at: number;
+  /** How long the recording ran, in ms. */
+  duration: number;
 }
 
 /** What the editor asks main to capture: a region of the window, and what it shows. */
@@ -40,6 +56,18 @@ export interface ScreenshotCaptureRequest {
   page?: ChatScreenshot['page'];
   viewport: { width: number; height: number };
   region: ScreenshotRect;
+}
+
+/** What the editor asks main to keep of a recording (#4539): the frames picked from it, in its order, and what it shows. */
+export interface FrameKeepRequest {
+  recording: string;
+  /** How many frames the recording took, and how long it ran in ms. */
+  count: number;
+  duration: number;
+  page?: ChatScreenshot['page'];
+  viewport: { width: number; height: number };
+  /** Each frame's number in the recording (from 1), when it was taken (ms), the page's region then, and its JPEG. */
+  frames: Array<{ index: number; at: number; region: ScreenshotRect; data: Uint8Array }>;
 }
 
 /** The most screenshots one message written in the composer carries, beside its images and documents from Assets. */
@@ -55,10 +83,23 @@ export const SCREENSHOT_MAX_EDGE = 1600;
 export const SCREENSHOT_MAX_BYTES = 1024 * 1024;
 /** A drag shorter than this on either side, in CSS pixels, is a click: it takes nothing. */
 export const MIN_SCREENSHOT_SIDE = 8;
+/** The longest a recording of a region runs (#4539): it stops by itself then. */
+export const MAX_RECORDING_MS = 10_000;
+/** The most frames a recording takes: it stops by itself once it has them. */
+export const MAX_RECORDING_FRAMES = 80;
+/** How often a recording takes a frame, at most, in ms: a slow capture takes the next once it is done. */
+export const RECORDING_FRAME_MS = 125;
+/** The longest side a recording's frame is taken at, in pixels: a picked frame is sent as taken. */
+export const RECORDING_MAX_EDGE = 1280;
+/** The largest a recording's frame is taken as, a JPEG: past it, it is taken smaller. */
+export const RECORDING_FRAME_MAX_BYTES = 256 * 1024;
+/** The longest side of a frame's picture on the picker's timeline, in pixels. */
+export const RECORDING_THUMB_EDGE = 240;
 /** The folder under the project's `.siteorigin`, beside the conversations, that holds them. */
 export const SCREENSHOTS_DIR = ['sessions', 'chat', 'screenshots'] as const;
 
 const ID = /^s_[a-z0-9]{8}$/;
+const RECORDING_ID = /^r_[a-z0-9]{8}$/;
 export const isScreenshotId = (v: unknown): v is string => typeof v === 'string' && ID.test(v);
 
 /** The file a screenshot is kept in, in SCREENSHOTS_DIR. */
@@ -80,6 +121,17 @@ const rect = (v: unknown): ScreenshotRect | null => {
 };
 const text = (v: unknown, max: number): string | null => (typeof v === 'string' ? v.slice(0, max) : null);
 
+/** A frame's place in its recording read back, or null when it is not one a recording made. */
+export function readFrameFacts(raw: unknown): RecordingFrameFacts | null {
+  const f = raw as Partial<RecordingFrameFacts> | null;
+  if (!f || typeof f !== 'object') return null;
+  const { recording, index, count, at, duration } = f;
+  if (typeof recording !== 'string' || !RECORDING_ID.test(recording)) return null;
+  if (!Number.isInteger(index) || !Number.isInteger(count) || !finite(at) || !finite(duration)) return null;
+  if (index! < 1 || index! > count! || count! > MAX_RECORDING_FRAMES || at < 0 || duration < at || duration > MAX_RECORDING_MS) return null;
+  return { recording, index: index!, count: count!, at: Math.round(at), duration: Math.round(duration) };
+}
+
 /** A screenshot read back from a draft or a stored message, or null when it is not one the editor made. */
 export function readScreenshot(raw: unknown): ChatScreenshot | null {
   const s = raw as Partial<ChatScreenshot> | null;
@@ -94,6 +146,7 @@ export function readScreenshot(raw: unknown): ChatScreenshot | null {
   const id = p && text(p.id, 200);
   const title = p && text(p.title, 300);
   const route = p && text(p.route, 500);
+  const frame = s.frame === undefined ? null : readFrameFacts(s.frame);
   return {
     id: s.id,
     mediaType: s.mediaType,
@@ -102,7 +155,8 @@ export function readScreenshot(raw: unknown): ChatScreenshot | null {
     ...(id && title !== null ? { page: { id, title: title ?? '', ...(route ? { route } : {}) } } : {}),
     viewport: { width: v.width, height: v.height, breakpoint: scopeForWidth(v.width) },
     region,
-    capturedAt: typeof s.capturedAt === 'string' ? s.capturedAt : ''
+    capturedAt: typeof s.capturedAt === 'string' ? s.capturedAt : '',
+    ...(frame ? { frame } : {})
   };
 }
 
@@ -178,8 +232,12 @@ const BREAKPOINT: Record<ChatScreenshot['viewport']['breakpoint'], string> = { d
 /** What a screenshot shows, on one line, as the chip's tooltip and the transcript name it: "Home, Desktop (1280 px)". */
 export function screenshotCaption(s: ChatScreenshot): string {
   const where = s.page ? s.page.title || s.page.route || 'Untitled page' : 'The canvas';
-  return `${where}, ${BREAKPOINT[s.viewport.breakpoint]} (${Math.round(s.viewport.width)} px)`;
+  const shown = `${where}, ${BREAKPOINT[s.viewport.breakpoint]} (${Math.round(s.viewport.width)} px)`;
+  return s.frame ? `${shown}, frame ${s.frame.index} of ${s.frame.count} at ${seconds(s.frame.at)}` : shown;
 }
+
+/** A time into a recording, in seconds: "1.2 s". */
+const seconds = (ms: number) => `${(Math.max(0, ms) / 1000).toFixed(1)} s`;
 
 /**
  * What the model is told of a screenshot, `n` its number in the message: what page it was taken of, at what width and
@@ -195,6 +253,9 @@ export function screenshotFacts(s: ChatScreenshot, n: number, picture: number | 
   return (
     `Screenshot ${n}: ${page} at ${Math.round(s.viewport.width)} px wide (the ${s.viewport.breakpoint} breakpoint), ` +
     `the region ${r.width} × ${r.height} px at x ${r.x}, y ${r.y} of the page` +
+    (s.frame
+      ? `, frame ${s.frame.index} of ${s.frame.count} of the ${seconds(s.frame.duration)} recording ${q(s.frame.recording)} of that region, taken ${seconds(s.frame.at)} in`
+      : '') +
     (typeof picture === 'number'
       ? `, shown as image ${picture} (${s.width} × ${s.height} px).`
       : picture === 'earlier'
