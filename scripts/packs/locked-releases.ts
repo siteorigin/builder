@@ -23,6 +23,7 @@ import {
 } from '@catalogue/pack';
 import { sha256Hex } from '@shared/sha256';
 import { kitSheetCases, own } from '@catalogue/kit-sheets';
+import { COVER_VIEWPORTS, type CoverViewport } from '@catalogue/content';
 import { codeAxisProps } from '@shared/variants';
 import { loadPackDir, loadPacks } from '../../src/main/packs/loader';
 import { packManifestProblems, withoutCodeMarkers } from '../../src/main/codecheck';
@@ -298,8 +299,9 @@ export function staticHtmlDifferences(
 
 /**
  * The thumbnails a release lacks: every component the Insert panel offers (all but the shell) needs one of its
- * defaults and one per option of each variant axis other than the default, and every look a site kit's pages show in
- * New project needs one in each of the theme's style variations, as the pack build draws them.
+ * defaults and one per option of each variant axis other than the default, every look a site kit's pages show in
+ * New project needs one in each of the theme's style variations, and every page of every site kit needs a cover on
+ * each of COVER_VIEWPORTS, as the pack build draws them.
  */
 export function missingPreviews(pack: ThemePack): string[] {
   const out: string[] = [];
@@ -317,6 +319,10 @@ export function missingPreviews(pack: ThemePack): string[] {
       if (!(c.axis ? own(own(styled?.variants, c.axis), c.option!) : styled?.default))
         out.push(`${c.componentId}${c.axis ? ` ${c.axis}=${c.option}` : ''} in ${v.id}`);
     }
+  for (const kit of pack.siteKits ?? [])
+    for (const page of kit.pages)
+      for (const viewport of Object.keys(COVER_VIEWPORTS) as CoverViewport[])
+        if (!kit.covers?.some((c) => c.page === page.key && c.viewport === viewport)) out.push(`the ${kit.id} kit's ${page.key} page on a ${viewport}`);
   return out;
 }
 

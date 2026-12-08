@@ -192,8 +192,34 @@ export interface SiteKit extends ContentCard {
   footer: PackTree;
   pages: KitPage[];
   collections?: KitCollection[];
-  /** Thumbnails of its pages, by page key, drawn when the theme is built. */
-  pagePreviews?: Record<string, string>;
+  /**
+   * Pictures of its pages as a visitor first sees them, drawn when the theme is built: each page at every one of
+   * COVER_VIEWPORTS, in the kit's page order. Absent when the build drew none.
+   */
+  covers?: KitCover[];
+}
+
+/**
+ * The screens a site kit's covers show each page on, the first screen of it: their size in pixels, and the most a
+ * cover may weigh, which the pack build holds each one to.
+ */
+export const COVER_VIEWPORTS = {
+  desktop: { width: 1280, height: 800, maxBytes: 256 * 1024 },
+  phone: { width: 390, height: 844, maxBytes: 128 * 1024 }
+} as const;
+
+export type CoverViewport = keyof typeof COVER_VIEWPORTS;
+
+/** One of a site kit's covers: a page of the kit on one of COVER_VIEWPORTS, as a WebP file in the release. */
+export interface KitCover {
+  /** The page's key in the kit. */
+  page: string;
+  viewport: CoverViewport;
+  /** Its release file (coverFile). */
+  file: string;
+  width: number;
+  height: number;
+  alt: string;
 }
 
 /** The content a theme ships, all optional: a theme of components alone is still a theme. */
@@ -230,8 +256,29 @@ export const CONTENT_REF_RE = /^@(page|media|collection):([a-z0-9][a-z0-9-]{0,79
 export type ContentKind = 'layout' | 'pattern' | 'kit' | 'variation' | 'collectionLayout';
 
 /** The file a content thumbnail is written to inside the release. */
-export function contentPreviewFile(kind: ContentKind, id: string, page?: string): string {
-  return `previews/${kind}.${id}${page ? `--${page}` : ''}.webp`;
+export function contentPreviewFile(kind: ContentKind, id: string): string {
+  return `previews/${kind}.${id}.webp`;
+}
+
+/**
+ * The release file of a kit page's cover: `covers/<kit>.<page>.<viewport>.webp`, which no two covers share, since a
+ * kit's ID and a page's key hold no dots. IDs too long for a release file name are shortened, and told apart by a hash
+ * of the whole of both.
+ */
+export function coverFile(kitId: string, pageKey: string, viewport: CoverViewport): string {
+  const stem = `${kitId}.${pageKey}`;
+  return `covers/${stem.length <= 96 ? stem : `${kitId.slice(0, 40)}.${pageKey.slice(0, 40)}.${textHash(stem)}`}.${viewport}.webp`;
+}
+
+/** Sixteen hex digits from `text`: two 32-bit FNV-1a hashes, with different starting values. */
+function textHash(text: string): string {
+  return [0x811c9dc5, 0x050c5d1f]
+    .map((seed) => {
+      let h = seed;
+      for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
+      return h.toString(16).padStart(8, '0');
+    })
+    .join('');
 }
 
 /** The release file of a sample picture. */

@@ -46,7 +46,9 @@ export function metaOf(pack: ThemePack, over: Partial<PackMeta> = {}): PackMeta 
   void _d;
   void _s;
   void _f;
-  return { ...meta, fonts: [], ...over };
+  // Its kits' covers are drawn when a release is built, never authored.
+  const siteKits = meta.siteKits?.map(({ covers: _v, ...kit }) => kit);
+  return { ...meta, ...(siteKits ? { siteKits } : {}), fonts: [], ...over };
 }
 
 /** Writes managed designs as Foundation's own, on the loaded release's tokens. */

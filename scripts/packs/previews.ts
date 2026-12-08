@@ -5,14 +5,14 @@
  * own fonts and styles. A thumbnail is only drawn again when the HTML and fonts it is drawn from change.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { compile, compileModule } from 'svelte/compiler';
 import { build, type Rolldown } from 'vite';
 import sharp from 'sharp';
-import type { Page } from 'playwright';
+import type { Browser, Page } from 'playwright';
 import type { GraphNode, ProjectState } from '@shared/types';
 import { SHOP_SLOTS } from '@catalogue/showcase';
 import { registerPacks } from '@catalogue/index';
@@ -22,8 +22,9 @@ import { kitSheetCases, type SheetSection } from '@catalogue/kit-sheets';
 import { installComponent, makeInstance } from '@engine/install';
 import { collectionCreate, entryCreate } from '@engine/collections';
 import { applyVariation, sampleAssetId } from '@engine/theme-content';
+import { COVER_VIEWPORTS, coverFile, type CoverViewport, type KitCover, type KitPage, type SiteKit } from '@catalogue/content';
 import { POSTS_COLLECTION_ID } from '@shared/collections';
-import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
+import { STYLES_DIR, generateProject, pageFile, routeId } from '@generator/index';
 import { thumbCrop, type Box } from '../../src/main/runtime/component-thumbs';
 import { inkBounds } from '../../src/runtime/ink-bounds.js';
 
@@ -244,6 +245,21 @@ interface Rendered {
   pages: unknown[];
 }
 
+const NO_STYLES = '\0no-styles';
+/** The page `$app/state` gives while one is rendered (renderSitePages), else Home. */
+const PAGE_GLOBAL = '__soPreviewPage';
+/**
+ * SvelteKit's modules, as the server render of a prerendered page sees them: `page` is the page being rendered (its
+ * route ID and address), which is how the site's layout knows whether that page shows the header and footer.
+ */
+const APP: Record<string, string> = {
+  '$app/paths': "export const resolve = (p) => p; export const asset = (p) => '/' + p; export const base = '';",
+  '$app/state': `const at = () => globalThis.${PAGE_GLOBAL} ?? { route: '/', url: 'https://site.test/' }; export const page = { get route() { return { id: at().route }; }, get url() { return new URL(at().url); }, params: {}, data: {}, state: {}, status: 200, error: null, form: null }; export const navigating = { from: null, to: null, type: null };`,
+  '$app/navigation':
+    'const none = () => {}; export const afterNavigate = none; export const beforeNavigate = none; export const onNavigate = none; export const replaceState = none; export const pushState = none; export const snapshot = none; export const goto = async () => {}; export const invalidate = async () => {}; export const invalidateAll = async () => {};',
+  '$app/environment': "export const browser = false; export const dev = false; export const building = true; export const version = 'preview';"
+};
+
 /** Bundle every preview page for the server, the way the exported site's prerender does. */
 export async function bundlePages(files: Map<string, string>, pages: string[]): Promise<{ module: Rendered; dir: string }> {
   const entry = [
@@ -260,10 +276,12 @@ export async function bundlePages(files: Map<string, string>, pages: string[]): 
         name: 'generated-site',
         enforce: 'pre',
         resolveId(id, importer) {
-          if (id === '\0entry' || id.startsWith(GEN)) return id;
-          if (id === '$app/paths' || id === '$app/state' || id === '$app/navigation') return `\0${id}`;
+          if (id === '\0entry' || id === NO_STYLES || id.startsWith(GEN)) return id;
+          if (Object.hasOwn(APP, id)) return `\0${id}`;
           if (importer?.startsWith(GEN) && id.startsWith('.')) {
             const path = posix.join(posix.dirname(importer.slice(GEN.length)), id);
+            // The site's stylesheets are in the head of every rendered page whole, so the layout's imports of them add nothing.
+            if (path.endsWith('.css') && files.has(path)) return NO_STYLES;
             // A module of the site's own may leave its extension out, as the Shopify library's do.
             const found = [path, `${path}.ts`, `${path}/index.ts`].find((f) => files.has(f));
             if (found) return GEN + found;
@@ -272,11 +290,8 @@ export async function bundlePages(files: Map<string, string>, pages: string[]): 
         },
         load(id) {
           if (id === '\0entry') return entry;
-          if (id === '\0$app/paths') return "export const resolve = (p) => p; export const asset = (p) => '/' + p; export const base = '';";
-          if (id === '\0$app/state')
-            return "export const page = { route: { id: '/' }, params: {}, state: {}, url: new URL('https://site.test/') }; export const navigating = { type: null };";
-          if (id === '\0$app/navigation')
-            return 'export const afterNavigate = () => {}; export const beforeNavigate = () => {}; export const replaceState = () => {};';
+          if (id === NO_STYLES) return 'export {};';
+          if (id.startsWith('\0$app/') && Object.hasOwn(APP, id.slice(1))) return APP[id.slice(1)];
           if (!id.startsWith(GEN)) return null;
           const path = id.slice(GEN.length);
           const source = files.get(path)!;
@@ -379,17 +394,217 @@ export async function frameOf(page: Page, ink: string, block: boolean): Promise<
   return thumbCrop(bounds, painted, view) ?? { x: 0, y: 0, ...VIEW };
 }
 
+/** The name a cover's site is made with, as New project fills a kit's sample text with the name an author gives. */
+const COVER_SITE_NAME = 'Studio';
+/** Part of every cover's cache key, so a change to how covers are drawn draws them all again. */
+const COVER_RENDERER = 'cover-v1';
+/** How a cover is encoded: one setting for every cover, so the same page always makes the same bytes. */
+const COVER_WEBP = { quality: 80, effort: 6 } as const;
+/** Where the site's own head files are asked for; a cover has none of the site's icons to show, and needs none. */
+const SITE_HEAD_FILES = /^\/(favicon\.(ico|png|svg)|apple-touch-icon(-[\w-]+)?\.png|manifest\.webmanifest)$/;
+
+/** A page of a site kit, rendered as the exported site serves it. */
+export interface KitPageHtml {
+  kit: SiteKit;
+  page: KitPage;
+  html: string;
+}
+
 /**
- * Draw the thumbnails of every component and variant option of a pack. `files` maps each pack file (its fonts)
- * to its source on disk, and `opts.media` holds its sample pictures by release path (`media/<id>.webp`), as the build
- * makes them. Returns the previews map for the manifest and the image bytes by release path.
+ * Render pages of a generated site whole, as the exported site prerenders them: each inside the site's layout (its
+ * header and footer, as that page chooses them, and its head), server-rendered with Svelte, in the document app.html
+ * makes, with every site stylesheet in its head. `routes` are the pages' addresses, in the order of the result.
+ */
+export async function renderSitePages(generated: Map<string, string>, state: ProjectState, pageIds: string[]): Promise<string[]> {
+  if (!pageIds.length) return [];
+  const files = new Map(generated);
+  const css = [packCss(generated), generated.get(`${STYLES_DIR}/global.css`) ?? ''].join('\n');
+  const app = generated.get('src/app.html');
+  if (!app) throw new Error('The site has no app.html to render its pages in.');
+  const wrappers = pageIds.map((id, i) => {
+    const file = `src/routes/__cover/${i}.svelte`;
+    const rel = (to: string) => JSON.stringify(posix.relative(posix.dirname(file), to));
+    files.set(
+      file,
+      `<script>\n\timport Layout from ${rel('src/routes/+layout.svelte')};\n\timport Page from ${rel(pageFile(state.pages[id]))};\n</script>\n\n<Layout><Page /></Layout>\n`
+    );
+    return file;
+  });
+  const { module, dir } = await bundlePages(files, wrappers);
+  const g = globalThis as Record<string, unknown>;
+  try {
+    return pageIds.map((id, i) => {
+      const route = state.pages[id].route;
+      g[PAGE_GLOBAL] = { route: routeId(route), url: `https://site.test${route}` };
+      try {
+        const { body, head } = module.render(module.pages[i], { props: {} });
+        // Drawn without motion, as the first screen settles (see previewHtml).
+        const still = '<style>html{scroll-behavior:auto}*{animation:none!important;transition:none!important}</style>';
+        return app
+          .replace('%sveltekit.head%', () => `<style>${css}</style>${head}${still}`)
+          .replace('%sveltekit.body%', () => body)
+          .replace(/%sveltekit\.assets%/g, '');
+      } finally {
+        delete g[PAGE_GLOBAL];
+      }
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Every page of each of the pack's site kits as a visitor first sees it: each kit made as New project makes it (its
+ * pages, header and footer, collections, style variation and sample pictures), generated, and every page rendered
+ * whole (renderSitePages). The pack is the registered theme of its ID (registerPacks), as when the build draws.
+ */
+export async function kitPagesHtml(pack: ThemePack): Promise<KitPageHtml[]> {
+  const out: KitPageHtml[] = [];
+  for (const kit of pack.siteKits ?? []) {
+    // The same kit makes the same IDs, so the same pages render the same html and their covers are found in the cache.
+    const { state, generated } = withFixedIds(() => {
+      const state = createStarterState(kit.id, COVER_SITE_NAME, true, pack.id);
+      // Shop sections show sample products: a cover reads no store.
+      return { state, generated: generateProject(state, { shopSamples: true }) };
+    });
+    const pageIds = kit.pages.map((p) => {
+      const id = state.site.pageOrder.find((pageId) => state.pages[pageId].route === p.route);
+      if (!id) throw new Error(`${pack.id}: the ${kit.name} site kit made no page at ${p.route} for "${p.key}".`);
+      return id;
+    });
+    const html = await renderSitePages(generated, state, pageIds);
+    kit.pages.forEach((page, i) => out.push({ kit, page, html: html[i] }));
+  }
+  return out;
+}
+
+/** What a cover says it shows, for a reader who cannot see it. */
+export function coverAlt(pack: Pick<ThemePack, 'name'>, kit: Pick<SiteKit, 'name'>, page: Pick<KitPage, 'title'>, viewport: CoverViewport): string {
+  return `${pack.name}: the ${page.title} page of its ${kit.name} site kit, ${viewport === 'phone' ? 'on a phone' : 'at desktop width'}.`;
+}
+
+/** A cover to draw, or found already drawn: one kit page on one screen. */
+interface CoverDoc {
+  kit: SiteKit;
+  page: KitPage;
+  viewport: CoverViewport;
+  file: string;
+  html: string;
+  cached: string;
+}
+
+/** `name` for a cover in messages: its kit, page and screen. */
+const coverName = (d: Pick<CoverDoc, 'kit' | 'page' | 'viewport'>) => `the ${d.kit.name} site kit's ${d.page.title} page on a ${d.viewport} screen`;
+
+/** Writes `bytes` to `file` whole or not at all, so a build stopped while it writes leaves no part of a picture to be found. */
+function writeWhole(file: string, bytes: Buffer): void {
+  const part = `${file}.${process.pid}.part`;
+  writeFileSync(part, bytes);
+  renameSync(part, file);
+}
+
+/**
+ * Photograph `docs` in `browser`: each page's first screen, at its screen's size (a phone's as a phone shows it), with
+ * the pack's fonts and sample pictures served from memory and nothing else loaded. Returns why each cover that could
+ * not be drawn whole was not, by its file; the rest are written to their cache files.
+ */
+async function drawCovers(
+  browser: Browser,
+  docs: CoverDoc[],
+  fonts: ReadonlyMap<string, Buffer>,
+  pictures: ReadonlyMap<string, Buffer>
+): Promise<Map<string, string>> {
+  const failed = new Map<string, string>();
+  for (const viewport of Object.keys(COVER_VIEWPORTS) as CoverViewport[]) {
+    const own = docs.filter((d) => d.viewport === viewport);
+    if (!own.length) continue;
+    const { width, height } = COVER_VIEWPORTS[viewport];
+    const phone = viewport === 'phone';
+    const context = await browser.newContext({
+      viewport: { width, height },
+      deviceScaleFactor: 1,
+      isMobile: phone,
+      hasTouch: phone,
+      locale: 'en-US',
+      timezoneId: 'UTC',
+      colorScheme: 'light',
+      reducedMotion: 'reduce'
+    });
+    try {
+      const page = await context.newPage();
+      let current = '';
+      const unserved = new Set<string>();
+      // The page, its fonts and its sample pictures come from memory; nothing else may load.
+      await page.route('**/*', async (route) => {
+        const url = new URL(route.request().url());
+        if (url.origin !== ORIGIN) return route.abort();
+        if (url.pathname === '/styles/cover.html') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: current });
+        const font = url.pathname.startsWith('/fonts/') ? fonts.get(url.pathname.slice('/fonts/'.length)) : undefined;
+        if (font) return route.fulfill({ contentType: 'font/woff2', body: font });
+        const picture = url.pathname.startsWith('/assets/') ? pictures.get(url.pathname.slice('/assets/'.length)) : undefined;
+        if (picture) return route.fulfill({ contentType: 'image/webp', body: picture });
+        if (!SITE_HEAD_FILES.test(url.pathname)) unserved.add(url.pathname);
+        return route.abort();
+      });
+      for (const d of own) {
+        current = d.html;
+        unserved.clear();
+        await page.goto(`${ORIGIN}/styles/cover.html`, { waitUntil: 'load' });
+        await page.evaluate('document.fonts.ready.then(() => undefined)');
+        // Every picture loads now (a lazy one below the first screen would never start), and is decoded before the photograph.
+        await page.evaluate(`Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.decode().catch(() => null); }))`);
+        const broken: string[] = await page.evaluate(
+          `[...document.images].filter((i) => (i.currentSrc || i.src) && !i.naturalWidth).map((i) => new URL(i.currentSrc || i.src, location.href).pathname)`
+        );
+        const fontsFailed: string[] = await page.evaluate(`[...document.fonts].filter((f) => f.status === 'error').map((f) => f.family)`);
+        const problems = [
+          ...(unserved.size ? [`the release does not have ${[...unserved].join(', ')}`] : []),
+          ...(broken.length ? [`${broken.join(', ')} did not load`] : []),
+          ...(fontsFailed.length ? [`the font${fontsFailed.length === 1 ? '' : 's'} ${fontsFailed.join(', ')} did not load`] : [])
+        ];
+        // A page missing a picture or a font is never kept, so a later build draws it again rather than reusing it.
+        if (problems.length) {
+          failed.set(d.file, `${coverName(d)}: ${problems.join('; ')}.`);
+          continue;
+        }
+        await page.evaluate('window.scrollTo(0, 0)');
+        const png = await page.screenshot({ type: 'png' });
+        writeWhole(d.cached, await sharp(png).webp(COVER_WEBP).toBuffer());
+      }
+    } finally {
+      await context.close();
+    }
+  }
+  return failed;
+}
+
+/** What a pack build draws: the manifest's thumbnails and its site kits with their covers, and the files they name. */
+export interface RenderedPreviews {
+  previews: Record<string, ComponentPreviews>;
+  /** The pack's site kits, each with its covers (none where they could not be drawn). */
+  siteKits: SiteKit[] | undefined;
+  /** Every thumbnail and cover file, by release path. */
+  bytes: Map<string, Buffer>;
+  /** How many thumbnails were drawn rather than found in the cache. */
+  drawn: number;
+  /** The covers: how many, what they weigh together, and how many were drawn rather than found in the cache. */
+  covers: { count: number; bytes: number; drawn: number };
+}
+
+/**
+ * Draw the thumbnails of every component and variant option of a pack, and the covers of every page of its site kits
+ * (unless `opts.covers` is false). `files` maps each pack file (its fonts) to its source on disk, and `opts.media`
+ * holds its sample pictures by release path (`media/<id>.webp`), as the build makes them. Returns the previews map and
+ * the site kits for the manifest and the image bytes by release path. With `opts.require`, anything that cannot be
+ * drawn, or a cover heavier than its screen allows (COVER_VIEWPORTS), fails the build; without it, the build goes on
+ * without it (a kit without all its covers gets none).
  */
 export async function renderPreviews(
   pack: ThemePack,
   files: Map<string, string>,
   cacheDir: string,
-  opts: { require?: boolean; media?: ReadonlyMap<string, Buffer> } = {}
-): Promise<{ previews: Record<string, ComponentPreviews>; bytes: Map<string, Buffer>; drawn: number }> {
+  opts: { require?: boolean; media?: ReadonlyMap<string, Buffer>; covers?: boolean } = {}
+): Promise<RenderedPreviews> {
   registerPacks([pack]);
   // The theme's own look of everything, then the looks its kits show in New project once per style variation.
   const sheets = kitSheetCases(pack).filter((c) => pack.components.some((d) => d.componentId === c.componentId));
@@ -448,18 +663,37 @@ export async function renderPreviews(
     return { c, html, cached: join(cacheDir, `${key}.webp`) };
   });
 
+  // Every page of every site kit, on each screen a cover shows.
+  const coverSettings = createHash('sha256').update(JSON.stringify([COVER_RENDERER, COVER_VIEWPORTS, COVER_WEBP])).digest('hex');
+  const coverDocs: CoverDoc[] = (opts.covers === false ? [] : await kitPagesHtml(pack)).flatMap(({ kit, page, html }) =>
+    (Object.keys(COVER_VIEWPORTS) as CoverViewport[]).map((viewport) => {
+      const key = createHash('sha256').update(`${coverSettings}\n${viewport}\n${fontKey}\n${html}`).digest('hex');
+      return { kit, page, viewport, file: coverFile(kit.id, page.key, viewport), html, cached: join(cacheDir, `${key}.cover.webp`) };
+    })
+  );
+  const coverFiles = new Map<string, CoverDoc>();
+  for (const d of coverDocs) {
+    const other = coverFiles.get(d.file);
+    if (other) throw new Error(`${pack.id}: ${coverName(other)} and ${coverName(d)} would both be drawn to ${d.file}.`);
+    coverFiles.set(d.file, d);
+  }
+
   const missing = docs.filter((d) => !existsSync(d.cached));
+  const missingCovers = coverDocs.filter((d) => !existsSync(d.cached));
+  const toDraw = missing.length + missingCovers.length;
   // The browser is only started when something needs drawing, and whether it can start is what counts.
   const { chromium } = await import('playwright');
-  const browser = missing.length
+  const browser = toDraw
     ? await chromium.launch().catch((e: Error) => {
-        const message = `Drawing ${missing.length} theme preview${missing.length === 1 ? '' : 's'} needs Playwright’s Chromium (${e.message.split('\n')[0]}). Run "npx playwright install chromium", then build again.`;
+        const message = `Drawing ${toDraw} theme preview${toDraw === 1 ? '' : 's'} and cover${toDraw === 1 ? '' : 's'} needs Playwright’s Chromium (${e.message.split('\n')[0]}). Run "npx playwright install chromium", then build again.`;
         if (opts.require) throw new Error(message);
-        // Development carries on without them: Insert shows a sketch where a thumbnail is missing.
+        // Development carries on without them: Insert shows a sketch where a thumbnail is missing, New project its
+        // drawn starter where a kit has no covers.
         console.warn(`${pack.id}: ${message} Building without them.`);
         return null;
       })
     : null;
+  let coverFailures = new Map<string, string>();
   if (browser) {
     try {
       const page = await browser.newPage({
@@ -500,8 +734,16 @@ export async function renderPreviews(
           continue;
         }
         const png = await page.screenshot({ clip: await frameOf(page, ink, d.c.block), type: 'png' });
-        writeFileSync(d.cached, await sharp(png).resize(THUMB_SIZE).webp({ quality: 80, effort: 6 }).toBuffer());
+        writeWhole(d.cached, await sharp(png).resize(THUMB_SIZE).webp({ quality: 80, effort: 6 }).toBuffer());
       }
+      await page.close();
+      const pictures = new Map(
+        (pack.media ?? []).flatMap((m) => {
+          const picture = opts.media?.get(m.file);
+          return picture ? [[`${sampleAssetId(pack.id, m.id)}.webp`, picture] as const] : [];
+        })
+      );
+      coverFailures = await drawCovers(browser, missingCovers, fontBytes, pictures);
     } finally {
       await browser.close();
     }
@@ -525,9 +767,49 @@ export async function renderPreviews(
   // A variant's thumbnail, or a variation's, is only listed beside its section's own.
   for (const [id, p] of Object.entries(previews)) if (!p.default) delete previews[id];
   const listed = new Set(Object.values(previews).flatMap(previewFiles));
+  const out = new Map([...bytes].filter(([f]) => listed.has(f)));
+
+  // Each kit's covers, whole or not at all, each within what its screen allows a cover to weigh.
+  let coverWeight = 0;
+  let coverCount = 0;
+  const siteKits = pack.siteKits?.map((kit) => {
+    const own = coverDocs.filter((d) => d.kit === kit);
+    if (!own.length) return kit;
+    const problems: string[] = [];
+    const covers: KitCover[] = [];
+    const made = new Map<string, Buffer>();
+    for (const d of own) {
+      if (!existsSync(d.cached)) {
+        problems.push(coverFailures.get(d.file) ?? `${coverName(d)} was not drawn.`);
+        continue;
+      }
+      const webp = readFileSync(d.cached);
+      const { width, height, maxBytes } = COVER_VIEWPORTS[d.viewport];
+      if (webp.length > maxBytes) {
+        problems.push(`${coverName(d)} weighs ${Math.ceil(webp.length / 1024)} KB, more than the ${maxBytes / 1024} KB a ${d.viewport} cover may.`);
+        continue;
+      }
+      covers.push({ page: d.page.key, viewport: d.viewport, file: d.file, width, height, alt: coverAlt(pack, kit, d.page, d.viewport) });
+      made.set(d.file, webp);
+    }
+    if (problems.length) {
+      const message = `${pack.id}: ${problems.join(' ')}`;
+      if (opts.require) throw new Error(message);
+      if (browser) console.warn(`${message} Building the ${kit.name} site kit without covers.`);
+      return kit;
+    }
+    for (const [file, webp] of made) {
+      out.set(file, webp);
+      coverWeight += webp.length;
+    }
+    coverCount += covers.length;
+    return { ...kit, covers };
+  });
   return {
     previews,
-    bytes: new Map([...bytes].filter(([f]) => listed.has(f))),
-    drawn: browser ? missing.length : 0
+    siteKits,
+    bytes: out,
+    drawn: browser ? missing.length : 0,
+    covers: { count: coverCount, bytes: coverWeight, drawn: browser ? missingCovers.length - coverFailures.size : 0 }
   };
 }

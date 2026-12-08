@@ -34,7 +34,8 @@ m.fonts = m.fonts.filter((f) => ['Inter', 'Space Grotesk'].includes(f.name));
 const kept = new Set([
   ...m.fonts.flatMap((f) => f.faces.map((x) => x.file)),
   ...m.media.map((x) => x.file),
-  ...Object.values(m.previews).flatMap((p) => [p.default, ...Object.values(p.variants ?? {}).flatMap(Object.values)])
+  ...Object.values(m.previews).flatMap((p) => [p.default, ...Object.values(p.variants ?? {}).flatMap(Object.values)]),
+  ...(m.siteKits ?? []).flatMap((k) => (k.covers ?? []).map((c) => c.file))
 ]);
 for (const f of Object.keys(m.files))
   if (!kept.has(f)) {

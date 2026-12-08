@@ -110,7 +110,7 @@ export function kitPage(page: Omit<KitPage, 'tree'>, build?: (b: ContentBuilder)
 }
 
 export function siteKit(
-  kit: Omit<SiteKit, 'header' | 'footer' | 'preview' | 'pagePreviews' | 'collections'> & { collections?: KitCollection[] },
+  kit: Omit<SiteKit, 'header' | 'footer' | 'preview' | 'covers' | 'collections'> & { collections?: KitCollection[] },
   shell: { header: (b: ContentBuilder) => string[]; footer: (b: ContentBuilder) => string[] }
 ): SiteKit {
   return { ...kit, header: contentTree(shell.header), footer: contentTree(shell.footer) };
