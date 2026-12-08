@@ -2424,7 +2424,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         let staged: string[] = [];
         if (pathless.length) {
           // Each is at most MAX_PASTE_BYTES: readAssetsPaste refused a larger one before its bytes were read.
-          const pictures = await Promise.all(pathless.map(async ({ file }) => ({ type: file.type, bytes: new Uint8Array(await file.arrayBuffer()) })));
+          const pictures = await Promise.all(
+            pathless.map(async ({ file }) => ({ type: file.type, bytes: new Uint8Array(await file.arrayBuffer()) }))
+          );
           if (!here()) return;
           const r = await api.project
             .stagePastedImages(pictures, 'assets')

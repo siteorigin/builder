@@ -44,9 +44,7 @@ export function deleteKeyIsEditors(target: Target, body: unknown, selection: unk
 /** Cut (#4170) removes the selection as Delete does, so it is claimed only where Delete is. */
 export function clipKeyIsEditors(chord: 'copy' | 'cut' | 'paste', target: Target, body: unknown, selection?: unknown): boolean {
   if (chord === 'paste') return !target?.closest?.(PASTE_KEPT);
-  return (
-    target === body || !!target?.closest?.(chord === 'cut' ? DELETE_FROM : COPY_FROM) || fromInsert(target, selection)
-  );
+  return target === body || !!target?.closest?.(chord === 'cut' ? DELETE_FROM : COPY_FROM) || fromInsert(target, selection);
 }
 
 /**

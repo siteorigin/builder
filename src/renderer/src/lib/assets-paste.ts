@@ -26,13 +26,14 @@ export interface AssetsPasteData<F> {
  * addresses, or why there is nothing to import. `pathOf` gives a copied file's path, or '' for a picture with no file.
  */
 export type AssetsPaste<F> =
-  | { kind: 'files'; files: Array<{ file: F; path: string }> }
-  | { kind: 'urls'; urls: string[] }
-  | { kind: 'problem'; message: string };
+  { kind: 'files'; files: Array<{ file: F; path: string }> } | { kind: 'urls'; urls: string[] } | { kind: 'problem'; message: string };
 
 const NOTHING = 'There’s no image to paste. Copy an image, or the web address of one, and paste it here.';
 
-export function readAssetsPaste<F extends { type: string; size?: number }>(data: AssetsPasteData<F>, pathOf: (f: F) => string): AssetsPaste<F> {
+export function readAssetsPaste<F extends { type: string; size?: number }>(
+  data: AssetsPasteData<F>,
+  pathOf: (f: F) => string
+): AssetsPaste<F> {
   let files = Array.from(data.files);
   // Some pictures come only as clipboard items, never in the file list.
   if (!files.length)
@@ -58,12 +59,22 @@ export function readAssetsPaste<F extends { type: string; size?: number }>(data:
       };
     // Refused before a byte of it is read: the main process would refuse it anyway.
     if (found.some((f) => !f.path && (f.file.size ?? 0) > MAX_PASTE_BYTES))
-      return { kind: 'problem', message: `The pasted image is larger than ${MAX_PASTE_BYTES / 1024 / 1024} MB. Save it as a file, then add it.` };
+      return {
+        kind: 'problem',
+        message: `The pasted image is larger than ${MAX_PASTE_BYTES / 1024 / 1024} MB. Save it as a file, then add it.`
+      };
     return { kind: 'files', files: found };
   }
   const text = data.getData('text/plain').trim();
   if (!text) return { kind: 'problem', message: NOTHING };
-  const lines = [...new Set(text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean))];
+  const lines = [
+    ...new Set(
+      text
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean)
+    )
+  ];
   if (!lines.every(isWebAddress))
     return {
       kind: 'problem',

@@ -66,7 +66,10 @@ describe('a paste into Assets (#4641)', () => {
     const files = (n: number) => Array.from({ length: n }, () => ({ type: 'image/png' }));
     expect(MAX_ASSETS_PASTE).toBe(20);
     expect(read({ files: files(20) })).toMatchObject({ kind: 'files' });
-    expect(read({ files: files(21) })).toEqual({ kind: 'problem', message: expect.stringMatching(/Paste up to 20 images at a time\. 21 were/) });
+    expect(read({ files: files(21) })).toEqual({
+      kind: 'problem',
+      message: expect.stringMatching(/Paste up to 20 images at a time\. 21 were/)
+    });
     const urls = (n: number) => Array.from({ length: n }, (_, i) => `https://example.com/${i}.png`).join('\n');
     expect(read({ text: urls(20) })).toMatchObject({ kind: 'urls' });
     expect(read({ text: urls(21) })).toEqual({ kind: 'problem', message: expect.stringMatching(/Paste up to 20 addresses/) });
