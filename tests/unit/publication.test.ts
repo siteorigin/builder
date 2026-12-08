@@ -160,6 +160,8 @@ describe('the publication history', () => {
     await expect(repo.readBlob(blobOid(text('six')))).rejects.toMatchObject({ code: 'not-found' });
     await expect(repo.writeBlob({ bytes: text('six'), oid: 'not a name' })).rejects.toMatchObject({ code: 'invalid' });
     expect(await repo.writeBlob({ bytes: text('six'), oid: blobOid(text('six')) })).toBe(blobOid(text('six')));
+    // Bytes whose blob is already there are refused all the same when named as another.
+    await expect(repo.writeBlob({ bytes: text('six'), oid: blobOid(text('two')) })).rejects.toMatchObject({ code: 'changed' });
   });
 
   it('names the person publishing as the author and keeps the app as the committer, and makes no commit for an author changed alone (#2662)', async () => {
@@ -280,6 +282,10 @@ describe('what keeps a credential out', () => {
     const named = await credentialProblem(at(`static/${encodeURIComponent(KEY)}.txt`, 'nothing'), [KEY]);
     expect(named).toMatch(/^A file of the website is named with one of your secrets\./);
     expect(named).not.toContain(encodeURIComponent(KEY));
+    // Every file is searched, not only the first.
+    expect(await credentialProblem([...at('README.md', 'clean'), ...at('src/a.js', `k = "${KEY}"`)], [KEY])).toMatch(
+      /^src\/a\.js holds one/
+    );
     // A secret too short to tell from ordinary text is not looked for; the site's own words are its own.
     expect(await credentialProblem(at('README.md', 'abc and more'), ['abc'])).toBeNull();
   });

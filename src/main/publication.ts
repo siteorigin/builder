@@ -34,7 +34,7 @@ import { creditedAuthorsOnly, publishedState } from '@engine/published-state';
 import { defFile } from '@shared/component-paths';
 import { runsOnNode } from '@shared/deploy-target';
 import { holdsSecret } from './sources/sync';
-import { eachInOrder, onMainLane } from './file-work';
+import { createMainLane, eachInOrder } from './file-work';
 import { openRegularFile, readAtMost } from './regular-file';
 import { THREAD_BYTE_BUDGET, ThreadTaskError, type ThreadRun } from './thread-pool';
 import { dedicatedBytes } from './thread-protocol';
@@ -809,9 +809,12 @@ class PublicationStop extends Error {}
  */
 export type PublicationFileRunner = (run: ThreadRun<PublicationFileInput>) => Promise<PublicationFileOutput>;
 
-/** A file's work done on the main process, one at a time with every other file's there (file-work.ts onMainLane). */
+/** The lane a publication's files are worked on in, on the main process, one at a time (file-work.ts createMainLane). */
+const mainLane = createMainLane();
+
+/** A file's work done on the main process, one at a time. */
 export const publicationOnMainProcess: PublicationFileRunner = (run) =>
-  onMainLane(run.signal, async (signal) => {
+  mainLane(run.signal, async (signal) => {
     const { value } = await run.prepare(signal);
     if (signal.aborted) throw signal.reason;
     return publicationFileWork(value);
@@ -875,6 +878,20 @@ async function readStaged(f: StagedFile): Promise<{ bytes: Uint8Array; length: n
 }
 
 /**
+ * The staged file `f` read again to be written, held to the same checks as its first read: one grown or made to run
+ * since, or replaced, is a file that changed (its bytes the repository checks itself, against the name they were given).
+ */
+async function readForCommit(f: StagedFile): Promise<Uint8Array> {
+  try {
+    const { bytes, length } = await readStaged(f);
+    return bytes.subarray(0, length);
+  } catch (e) {
+    if (e instanceof PublicationStop) throw new GitError('changed', `${f.path} changed while the publication was being prepared.`);
+    throw e;
+  }
+}
+
+/**
  * The staged files `files` (publicationFiles), each read once, a few at once, on the main process's task threads: its
  * blob named as Git names it and, with `secrets`, its text searched for them and for an address or setting with a
  * password or token in it, whose file stops the publication (an empty list still searches for those). The bytes named
@@ -901,15 +918,22 @@ export async function publicationContents(
           signal,
           prepare: async () => {
             const read = await readStaged(f);
-            return { value: { ...read, path: f.path, scan, secrets, maxText }, transfer: [read.bytes] };
+            // The secrets go only where the text is searched: a file only named carries none (nor counts them).
+            const searched = scan && maxText > 0;
+            return { value: { ...read, path: f.path, scan, secrets: searched ? secrets : [], maxText }, transfer: [read.bytes] };
           }
         });
         // Text too large to search within the task threads' memory is named there, then searched here (as a file the
         // threads refuse is): a picture or video of any size is named on a thread alone.
         let out = await runFileWork(run(fits ? Number.MAX_SAFE_INTEGER : 0));
-        if (out.unscanned) out = await publicationOnMainProcess(run(Number.MAX_SAFE_INTEGER));
+        if (out.unscanned) {
+          const searched = await publicationOnMainProcess(run(Number.MAX_SAFE_INTEGER));
+          // Read again to be searched: other bytes than those named are a file that changed in between.
+          if (searched.oid !== out.oid) throw new PublicationStop(changedMessage(f.path));
+          out = searched;
+        }
         if (out.problem) throw new PublicationStop(problemMessage(f.path, out.problem));
-        return { path: f.path, size: f.size, oid: out.oid, executable: f.executable, read: () => fs.readFile(f.abs) };
+        return { path: f.path, size: f.size, oid: out.oid, executable: f.executable, read: () => readForCommit(f) };
       },
       { window: PUBLICATION_WINDOW, cancelled: () => new GitError('cancelled', 'Preparing the publication was stopped.') }
     );

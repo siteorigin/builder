@@ -31,7 +31,7 @@ import { nodeServerLayoutProblem } from './node-server-layout';
 import { openRegularFile, readAtMost } from '../regular-file';
 import { ThreadTaskError, type ThreadRun } from '../thread-pool';
 import { dedicatedBytes } from '../thread-protocol';
-import { eachInOrder, onMainLane } from '../file-work';
+import { createMainLane, eachInOrder } from '../file-work';
 import {
   contentSecret,
   deployFileWork,
@@ -168,13 +168,16 @@ const appMemo = new DeployMemo();
  */
 export type DeployFileRunner = (run: ThreadRun<DeployFileInput>) => Promise<DeployFileOutput>;
 
+/** The lane a website's files are worked on in, on the main process, one at a time (file-work.ts createMainLane). */
+const mainLane = createMainLane();
+
 /**
- * A file's work done on the main process (file-work.ts onMainLane): where there are no task threads (a test), or when
- * they would not take it (too much for their memory, or a thread that failed). One file at a time, whatever asks, as the
- * listing always read them here, so a few large files never sit in memory together.
+ * A file's work done on the main process: where there are no task threads (a test), or when they would not take it (too
+ * much for their memory, or a thread that failed). One file at a time, whatever asks, as the listing always read them
+ * here, so a few large files never sit in memory together.
  */
 export const onMainProcess: DeployFileRunner = (run) =>
-  onMainLane(run.signal, async (signal) => {
+  mainLane(run.signal, async (signal) => {
     const { value } = await run.prepare(signal);
     if (signal.aborted) throw signal.reason;
     return deployFileWork(value);

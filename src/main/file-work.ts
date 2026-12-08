@@ -1,8 +1,8 @@
 /**
  * How a list of files is worked on, file by file, off or on the main process: a few at once on the task threads, the
  * answers in the order of the list (a website handed to a host, hosting/publish.ts, #4285; a Git publication,
- * publication.ts, #4288); and one at a time on the main process when the threads would not take a file, shared by
- * everything that works on files there, so a few large ones never sit in memory together.
+ * publication.ts, #4288); and one at a time on the main process when the threads would not take a file, so a few large
+ * ones never sit in memory together.
  */
 import { addAbortListener } from 'node:events';
 
@@ -55,35 +55,39 @@ export async function eachInOrder<T, R>(
   }
 }
 
-let mainLane: Promise<unknown> = Promise.resolve();
+/** Work done on the main process one piece at a time: `work` runs once those before it have ended or been called off. */
+export type MainLane = <R>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<R>) => Promise<R>;
 
 /**
- * A file's work done on the main process: where there are no task threads (a test), or when they would not take it (too
- * much for their memory, or a thread that failed). One file at a time, whatever asks, so a few large files never sit in
- * memory together. `work` runs only once those before it have ended or been called off, and not at all when `signal`
- * was aborted by then.
+ * A lane for a file's work done on the main process: where there are no task threads (a test), or when they would not
+ * take it (too much for their memory, or a thread that failed). One file at a time, whatever asks, so a few large files
+ * never sit in memory together. `work` does not run at all when `signal` was aborted by the time its turn came. Each
+ * kind of work has a lane of its own, so one never waits on another's read.
  */
-export function onMainLane<R>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<R>): Promise<R> {
-  const s = signal ?? new AbortController().signal;
-  const run = async () => {
-    if (s.aborted) throw s.reason;
-    return work(s);
+export function createMainLane(): MainLane {
+  let lane: Promise<unknown> = Promise.resolve();
+  return <R>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<R>): Promise<R> => {
+    const s = signal ?? new AbortController().signal;
+    const run = async () => {
+      if (s.aborted) throw s.reason;
+      return work(s);
+    };
+    const before = lane;
+    const done = before.then(run, run);
+    // The next file waits for those before it, then for this one to end or be called off: a read that hangs never holds
+    // up a later publish, and a file called off while it waits never lets the next past one still being read.
+    lane = before.then(
+      () =>
+        new Promise<void>((free) => {
+          if (s.aborted) return free();
+          const listening = addAbortListener(s, () => free());
+          const end = () => {
+            listening[Symbol.dispose]();
+            free();
+          };
+          done.then(end, end);
+        })
+    );
+    return done;
   };
-  const before = mainLane;
-  const done = before.then(run, run);
-  // The next file waits for those before it, then for this one to end or be called off: a read that hangs never holds
-  // up a later publish, and a file called off while it waits never lets the next past one still being read.
-  mainLane = before.then(
-    () =>
-      new Promise<void>((free) => {
-        if (s.aborted) return free();
-        const listening = addAbortListener(s, () => free());
-        const end = () => {
-          listening[Symbol.dispose]();
-          free();
-        };
-        done.then(end, end);
-      })
-  );
-  return done;
 }

@@ -1777,8 +1777,10 @@ export class ExportCoordinator {
         // Each file named on the task threads (#4288).
         const named = await publicationContents(made.files);
         if (!named.ok) {
+          // What a stop says names a file, which may be named with a secret: unsaid when the secrets cannot be read.
           const secrets = await this.publicationSecrets(s);
-          return { ok: false, message: redactSecrets(named.message, 'values' in secrets ? secrets.values : []), warnings: [] };
+          if ('failed' in secrets) return { ok: false, message: secrets.failed, warnings: [] };
+          return { ok: false, message: redactSecrets(named.message, secrets.values), warnings: [] };
         }
         const last = await publishedTree(this.repository(s.dir));
         status = { ok: true, prepared: last?.commit ?? null, changed: last?.tree !== treeOid(named.files) };

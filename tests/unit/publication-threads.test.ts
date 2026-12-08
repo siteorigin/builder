@@ -23,6 +23,9 @@ import type publicationFile from '../../src/main/thread-tasks/publication-file';
 const FIXTURE = resolve('tests/unit/fixtures/thread-node-worker.ts');
 const SECRET = 'source-secret-9876543210';
 const CREDENTIAL = 'const url = "postgres://admin:hunter22@db.internal:5432/site";';
+const LOCK = JSON.stringify({
+  packages: { 'node_modules/x': { resolved: 'https://npm.example.com/x/-/x-1.0.0.tgz?access_token=abcdef123456' } }
+});
 
 const dirs: string[] = [];
 let pool: ThreadPool | null = null;
@@ -86,14 +89,23 @@ function threads(size = 2) {
  * `hold` lets it go; how many were in flight at most, and every path read.
  */
 function gated(hold: (path: string) => Promise<void> = async () => undefined) {
-  const seen = { inFlight: 0, most: 0, reads: [] as string[], bytes: [] as number[] };
+  const seen = {
+    inFlight: 0,
+    most: 0,
+    reads: [] as string[],
+    bytes: [] as number[],
+    asked: [] as Array<{ path: string; maxText: number; secrets: number }>,
+    signals: [] as AbortSignal[]
+  };
   const runner: PublicationFileRunner = async (run) => {
     seen.inFlight++;
     seen.most = Math.max(seen.most, seen.inFlight);
     seen.bytes.push(run.bytes);
+    if (run.signal) seen.signals.push(run.signal);
     try {
       const { value } = await run.prepare(run.signal ?? new AbortController().signal);
       seen.reads.push(value.path);
+      seen.asked.push({ path: value.path, maxText: value.maxText, secrets: value.secrets.length });
       await hold(value.path);
       return publicationFileWork(value);
     } finally {
@@ -125,7 +137,9 @@ describe('a publication named and searched on the task threads', () => {
     // A secret, in a file saved as UTF-16, and an address carrying a password, refused on a thread as on main.
     for (const [path, body, said] of [
       ['static/key.txt', utf16(`key: ${SECRET}`), 'static/key.txt holds one of your secrets.'],
-      ['src/lib/db.js', CREDENTIAL, 'src/lib/db.js holds a web address or setting with a password or access token in it.']
+      ['src/lib/db.js', CREDENTIAL, 'src/lib/db.js holds a web address or setting with a password or access token in it.'],
+      // A lockfile is held to the rules for a token in an address's query, which only a lockfile is.
+      ['package-lock.json', LOCK, 'package-lock.json holds a web address or setting with a password or access token in it.']
     ] as const) {
       const bad = await listed(site({ ...WEBSITE, [path]: body }));
       const threaded = await publicationContents(bad, { secrets: [SECRET] });
@@ -135,17 +149,27 @@ describe('a publication named and searched on the task threads', () => {
       expect(threaded).toMatchObject({ ok: false, message: expect.stringContaining(said) });
       expect(JSON.stringify(threaded)).not.toContain(SECRET);
     }
+    // The same address in a file that is not a lockfile is the site's own, on a thread as on main.
+    const notLock = await listed(site({ ...WEBSITE, 'src/lib/lock.json': LOCK }));
+    expect(await publicationContents(notLock, { secrets: [SECRET] })).toMatchObject({ ok: true });
   });
 
   it('reads each file once, a few at once, searches only when asked, and says the first refusal in order', async () => {
-    const root = site({ ...WEBSITE, 'src/lib/db.js': CREDENTIAL });
+    const many = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`static/page-${i}.txt`, `page ${i}`]));
+    const root = site({ ...WEBSITE, ...many, 'src/lib/db.js': CREDENTIAL });
     const files = await listed(root);
-    // Named alone (a status): read once each, the credential not looked for.
+    expect(files.length).toBeGreaterThan(16);
+    // Named alone (a status): read once each, the credential not looked for, never more than the window at once.
     let seen = gated(() => new Promise((r) => setTimeout(r, 5)));
     const status = await publicationContents(files);
     expect(status.ok).toBe(true);
     expect(seen.reads.sort()).toEqual(files.map((f) => f.path).sort());
     expect(seen.most).toBeGreaterThan(1);
+    expect(seen.most).toBeLessThanOrEqual(8);
+    // A file only named carries none of the secrets.
+    seen = gated();
+    await publicationContents(files, { secrets: undefined });
+    expect(seen.asked.every((a) => a.secrets === 0)).toBe(true);
     // A search reserves what the text needs; a name alone, the bytes.
     const named = seen.bytes;
     seen = gated();
@@ -199,6 +223,29 @@ describe('a publication named and searched on the task threads', () => {
     }
   });
 
+  it('reads a file again to commit it only while it is still the file named: grown, replaced or made to run since, it changed', async () => {
+    const changes: Array<(root: string) => void> = [
+      (root) => writeFileSync(join(root, 'src/routes/+page.svelte'), '<h1>Harbour Lane, much longer now</h1>'),
+      (root) => {
+        writeFileSync(join(root, 'swap.html'), '<h1>Harbour Lanx</h1>');
+        renameSync(join(root, 'swap.html'), join(root, 'src/routes/+page.svelte'));
+      }
+    ];
+    if (process.platform !== 'win32') changes.push((root) => chmodSync(join(root, 'src/routes/+page.svelte'), 0o755));
+    for (const change of changes) {
+      const root = site(WEBSITE);
+      const named = await publicationContents(await listed(root), { secrets: [] });
+      if (!named.ok) throw new Error(named.message);
+      const page = named.files.find((f) => f.path === 'src/routes/+page.svelte')!;
+      expect(Buffer.from(await page.read()).toString()).toBe(WEBSITE['src/routes/+page.svelte']);
+      change(root);
+      await expect(page.read()).rejects.toMatchObject({
+        code: 'changed',
+        message: 'src/routes/+page.svelte changed while the publication was being prepared.'
+      });
+    }
+  });
+
   it('takes over on the main process a file the threads refuse or fail, and text too large to search on them', async () => {
     const root = site({ ...WEBSITE, 'src/lib/db.js': CREDENTIAL });
     const files = await listed(root);
@@ -241,6 +288,36 @@ describe('a publication named and searched on the task threads', () => {
       ok: false,
       message: expect.stringMatching(/^src\/lib\/db\.js holds a web address/)
     });
+    // Named as other bytes than those then searched here: the file changed in between.
+    setPublicationFileRunner(async (run) => {
+      const { value } = await run.prepare(new AbortController().signal);
+      return { ...publicationFileWork({ ...value, maxText: 0 }), oid: 'f'.repeat(40) };
+    });
+    expect(await publicationContents(files, { secrets: [] })).toEqual({
+      ok: false,
+      message: 'package.json changed while the publication was being prepared. Prepare the publication again.'
+    });
+  });
+
+  it('names text too large to search on the threads there, then searches it here; a large picture is only named there', async () => {
+    const big = 17 * 1024 * 1024;
+    const text = Buffer.alloc(big, 'a');
+    Buffer.from(CREDENTIAL).copy(text, big - CREDENTIAL.length);
+    const picture = Buffer.alloc(big + 1);
+    const files = await listed(site({ 'static/data.txt': text, 'static/video.bin': picture }));
+    const seen = gated();
+    expect(await publicationContents(files, { secrets: [SECRET] })).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/^static\/data\.txt holds a web address/)
+    });
+    // Each asked of the threads with no text to search, and reserving only its bytes, never refused for its size.
+    expect(seen.asked).toContainEqual({ path: 'static/data.txt', maxText: 0, secrets: 0 });
+    expect(seen.asked.every((a) => a.maxText === 0 && a.secrets === 0)).toBe(true);
+    expect(seen.bytes.every((b) => b < 2 * big)).toBe(true);
+    // The picture alone is named on a thread, nothing searched here.
+    const pictureOnly = await listed(site({ 'static/video.bin': picture }));
+    const named = await publicationContents(pictureOnly, { secrets: [SECRET] });
+    expect(named).toMatchObject({ ok: true, files: [{ path: 'static/video.bin', oid: gitBlob(picture) }] });
   });
 
   it('stops at once when called off, whatever work is still to answer', async () => {
@@ -254,6 +331,9 @@ describe('a publication named and searched on the task threads', () => {
     stop.abort();
     await expect(out).rejects.toBeInstanceOf(GitError);
     await expect(out).rejects.toMatchObject({ code: 'cancelled' });
+    // Every file's work is called off with it, so the threads end what they were running.
+    expect(seen.signals.length).toBeGreaterThan(0);
+    expect(seen.signals.every((signal) => signal.aborted)).toBe(true);
     // Already called off: nothing is read at all.
     const none = gated();
     await expect(publicationContents(files, { signal: AbortSignal.abort() })).rejects.toMatchObject({ code: 'cancelled' });
