@@ -14,17 +14,28 @@ import {
   Pencil,
   Pin,
   PinOff,
+  Search,
   Trash2
 } from 'lucide-react';
 import type { RestoreVersionItemResult, RestoreVersionResult, SavedVersionInfo, VersionRestoreItem, VersionReview } from '@shared/api';
 import { contentModeOn, CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { api, confirmDialog, getState, setState, toast, undoAction, useStore, withdrawConfirm } from '../store';
-import { Facts, Spinner } from '../components/ui';
+import { Facts, Segmented, Spinner } from '../components/ui';
 import { quietFocus, Tooltip, untruncated } from '../components/Tooltip';
 import { BlockedNote, BlockedStatus, projectBlock, type Blocked } from '../components/BlockedNote';
 import { settleEdits } from '../lib/leave';
 import { formatBytes, plural } from '../lib/storage';
-import { describeReview, fileName, othersOnly, restoredNotice, savedAt, twinsOf } from '../lib/versions';
+import {
+  describeReview,
+  fileName,
+  othersOnly,
+  restoredNotice,
+  savedAt,
+  twinsOf,
+  filterVersions,
+  VERSION_FILTERS,
+  type VersionFilter
+} from '../lib/versions';
 import { fullWhen, lowerDay } from '../lib/when';
 import { SavedVersionView } from './SavedVersionView';
 import { VersionDiffs } from './VersionDiffs';
@@ -87,6 +98,12 @@ export function SavedVersionsPanel({
   const inGit = (v: SavedVersionInfo) => v.bytes === null;
   const sayGit = gitOn !== undefined && !info?.problem && (gitOn || list.some(inGit));
   const twins = twinsOf(list);
+  // The search and filter live here, not in the list, so they are still set when a review is left for the list.
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<VersionFilter>('all');
+  const searchField = useRef<HTMLInputElement>(null);
+  const shown = filterVersions(list, query, filter);
+  const filtering = query.trim() !== '' || filter !== 'all';
   // Which versions the site is as it is now, once that is known for it, and which one its publish target has (#4216).
   const matching = snap?.matchingVersions;
   const live = snap?.publishStatus?.liveVersion;
@@ -713,6 +730,36 @@ export function SavedVersionsPanel({
           </div>
           <div className="history-scroll" ref={scrollRef} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
             {/* Scrolls with the list: pinned, it would leave a short dialog no room for the versions. */}
+            {(list.length > 1 || filtering) && (
+              <div className="version-find">
+                <div className="version-search">
+                  <Search aria-hidden="true" />
+                  <input
+                    ref={searchField}
+                    className="input"
+                    type="search"
+                    aria-label="Search saved versions by name"
+                    placeholder="Search by name"
+                    spellCheck={false}
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape' && query && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setQuery('');
+                      }
+                    }}
+                  />
+                </div>
+                <Segmented
+                  label="Show saved versions"
+                  value={filter}
+                  onChange={setFilter}
+                  options={VERSION_FILTERS.map((f) => ({ value: f.id, label: f.label }))}
+                />
+              </div>
+            )}
             {sayGit && (
               <p className="history-intro versions-git" data-testid="versions-git">
                 {gitOn
@@ -737,9 +784,17 @@ export function SavedVersionsPanel({
                   <span>No saved versions yet.</span>
                 </div>
               )
+            ) : shown.length === 0 ? (
+              <div className="empty-insp history-empty" role="status">
+                <Search />
+                <span>No saved versions match.</span>
+                <button type="button" className="btn btn-sm" onClick={() => (setQuery(''), setFilter('all'), searchField.current?.focus())}>
+                  Clear filters
+                </button>
+              </div>
             ) : (
               <ol ref={listRef} className="history-list versions-list" aria-label="Saved versions">
-                {list.map((v) => {
+                {shown.map((v) => {
                   const editing = renaming?.id === v.id;
                   const twin = twins.get(v.id);
                   // Versions sharing a name get the second and their place among them, in the row and in every action's name.

@@ -34,3 +34,28 @@ export function twinsOf(list: SavedVersionInfo[], locale?: string): Map<string, 
 }
 
 export { describeReview, fileName, othersOnly, restoredNotice } from '@shared/version-review';
+
+/** Which saved versions the list shows: all of them, those the author named (not saved by the app), pinned ones, or the app's own. */
+export type VersionFilter = 'all' | 'named' | 'pinned' | 'auto';
+
+export const VERSION_FILTERS: { id: VersionFilter; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'named', label: 'Named' },
+  { id: 'pinned', label: 'Pinned' },
+  { id: 'auto', label: 'Automatic' }
+];
+
+/**
+ * The versions matching a search and a filter, in list order. The search matches names the way versions are told
+ * apart (case, spacing and Unicode form ignored, #4607). Twin labels come from the whole list (`twinsOf`), so they do
+ * not renumber here.
+ */
+export function filterVersions(list: SavedVersionInfo[], query: string, filter: VersionFilter): SavedVersionInfo[] {
+  const q = nameKey(query);
+  return list.filter((v) => {
+    if (filter === 'named' && v.auto) return false;
+    if (filter === 'auto' && !v.auto) return false;
+    if (filter === 'pinned' && !v.pinned) return false;
+    return !q || nameKey(v.name).includes(q);
+  });
+}
