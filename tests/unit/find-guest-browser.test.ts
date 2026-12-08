@@ -13,6 +13,7 @@ import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { copyEditableProps } from '@engine/copy-editor';
+import { inlineProjectWorker } from './fixtures/inline-project-worker';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://find-guest.test';
@@ -29,7 +30,7 @@ const ENTRY = [
   // The editor as a guest admitted to the host's project shows it: the join's opening, and a copy editor's grant.
   'const { state, role, paused } = window.project;',
   "const readOnly = role === 'copy-editor' ? { reason: paused ? 'The host is reconnecting.' : COPY_ONLY_REASON, canUnlock: false, copyOnly: { props: window.grant, paused } } : undefined;",
-  "flushSync(() => useStore.setState({ remote: { ...useStore.getState().remote, phase: 'admitted', joinId: 'j1', role }, snapshot: { workspaceKey: remoteOpening('j1'), revision: 1, state, ...(readOnly ? { readOnly } : {}) }, modal: { kind: 'find' } }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', remote: { ...useStore.getState().remote, phase: 'admitted', joinId: 'j1', role }, snapshot: { workspaceKey: remoteOpening('j1'), revision: 1, state, ...(readOnly ? { readOnly } : {}) }, modal: { kind: 'find' } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(FindReplaceModal, window.project.props ?? { initial: 'Acme' })));"
 ].join('\n');
 
@@ -53,6 +54,7 @@ async function bundle(): Promise<string> {
     },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
+      inlineProjectWorker(),
       {
         name: 'find-guest',
         enforce: 'pre',
