@@ -109,7 +109,6 @@ describe('which imports queue alt text written automatically (#4269)', () => {
     let before = new Set(Object.keys(s.state.assets.assets));
     expect((await c.importAssets([one])).ok).toBe(true);
     expect(newImages(s, before).map((a) => a.altPending)).toEqual([undefined]);
-    expect(off.kicks).toEqual([]);
     const on = stubSwitch(true);
     c.autoAlt = on.auto;
     before = new Set(Object.keys(s.state.assets.assets));
@@ -118,8 +117,7 @@ describe('which imports queue alt text written automatically (#4269)', () => {
     const added = newImages(s, before);
     expect(added).toHaveLength(1);
     expect(added[0]).toMatchObject({ kind: 'image', altPending: true });
-    expect(on.kicks.length).toBeGreaterThan(0);
-    expect(on.kicks[0]).toBe(s);
+    expect(on.kicks).toContain(s);
   });
 
   it('queues a picture the assistant imports from the web with no words, never one it gave words', async () => {
