@@ -2780,11 +2780,14 @@ async function writeSyncTheme(dest: string, state: ProjectState | null): Promise
   const pack = state?.site ? findTheme(state.site.themeId) : undefined;
   if (pack) {
     const data = ({ previews: _previews, ...theme }: ThemePack) => (void _previews, theme);
-    const others = [...new Set(Object.values(state!.components ?? {}).flatMap((d) => d.provenance?.pack ?? []))]
+    const used = Object.values(state!.components ?? {});
+    // Of another theme, only the sections the project uses (what the sync reads of them), never its whole catalogue.
+    const others = [...new Set(used.flatMap((d) => d.provenance?.pack ?? []))]
       .filter((id) => id !== pack.id)
       .sort()
-      .flatMap((id) => findTheme(id) ?? []);
-    await fs.writeFile(file, toJson({ note: SYNC_THEME_NOTE, theme: data(pack), ...(others.length ? { others: others.map(data) } : {}) }));
+      .flatMap((id) => findTheme(id) ?? [])
+      .map((t) => ({ ...data(t), components: t.components.filter((c) => used.some((d) => d.id === c.id)) }));
+    await fs.writeFile(file, toJson({ note: SYNC_THEME_NOTE, theme: data(pack), ...(others.length ? { others } : {}) }));
     return true;
   }
   if (there !== null) await fs.rm(file, { force: true });

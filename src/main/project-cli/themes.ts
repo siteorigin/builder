@@ -71,7 +71,8 @@ export async function loadCliThemes(sources: CliThemeSources): Promise<void> {
   const { packs, refused } = await loadPacks(roots);
   registerPacks(packs.map((p) => p.pack));
   // Only read, never put right here: the app may be installing a theme now, and recovers one cut short as it starts.
-  const names = await fs.readdir(installed).catch(() => [] as string[]);
+  // Only in the app's own folder: one named with --themes-dir is no folder the app puts right.
+  const names = sources.themesDir === undefined ? await fs.readdir(installed).catch(() => [] as string[]) : [];
   const aside = new Set(names.flatMap((n) => ASIDE.exec(n)?.[1] ?? []));
   loaded = { installed, named: sources.themesDir !== undefined, refused, aside };
 }
