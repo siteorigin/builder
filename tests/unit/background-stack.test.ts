@@ -7,10 +7,19 @@
 import { describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
-import type { AssetRecord, BackgroundLayer, ComponentDefinition, ElementNode, ProjectState, TextNode } from '@shared/types';
+import type {
+  AssetRecord,
+  BackgroundImageValue,
+  BackgroundLayer,
+  ComponentDefinition,
+  ElementNode,
+  ProjectState,
+  TextNode
+} from '@shared/types';
 import { FOUNDATION_AUTHOR } from './fixtures/packs';
 import { canonicalStyleValue, cssNames, styleSetFor, styleToCss, validateStyleValue } from '@shared/styles';
 import { backgroundExtras, movingPicture, switchLayerType, topOverlay } from '@shared/background-image';
+import { isFilterValue } from '@shared/filters';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations, assetUsages } from '@pipeline/apply';
 import { imageUses } from '@engine/image-uses';
@@ -18,7 +27,6 @@ import { moveImageFocus } from '@pipeline/focus-remap';
 import { backgroundImageDecls, paintPropertyCss } from '@generator/background';
 import { generateSiteCss } from '@generator/index';
 import { pageNodeClass } from '@shared/component-names';
-import { describeBackgroundImage } from '../../src/renderer/src/panels/BackgroundImageControl';
 
 const picture = (id: string, file: string): AssetRecord => ({
   id,
@@ -206,7 +214,7 @@ describe('a background stack', () => {
   });
 
   it('leaves out attachment, origin and clip where nothing uses them, and unsets them where the project does', () => {
-    const plain = { layers: [{ type: 'image', assetId: 'a_grain' }] } as const;
+    const plain: BackgroundImageValue = { layers: [{ type: 'image', assetId: 'a_grain' }] };
     const decls = backgroundImageDecls(plain, ASSETS);
     expect(decls.some((d) => /attachment|origin|clip/.test(d))).toBe(false);
     // Another rule of the project fixes a picture: this one unsets the list, so it never takes that rule's.
@@ -260,12 +268,15 @@ describe('a background stack', () => {
     expect(still).toContain('--so-px-image: none');
   });
 
+  it('is never read as a filter list (the token check reads a stack for the site colors it names: background-image.test.ts)', () => {
+    expect(isFilterValue({ layers: STACK })).toBe(false);
+    expect(isFilterValue({ layers: [{ kind: 'blur', amount: '4px' }] })).toBe(true);
+  });
+
   it('reads its top layer for the text over it', () => {
     expect(topOverlay({ layers: [STACK[1], STACK[2]] })).toBe('rgba(0, 0, 0, 0.25)');
     expect(topOverlay({ layers: [STACK[2]] })).toBe('');
     expect(topOverlay({ layers: [{ type: 'color', color: 'red', clip: 'content-box' }, STACK[2]] })).toBeNull();
-    expect(describeBackgroundImage({ layers: STACK })).toBe('Gradient, color, picture');
-    expect(describeBackgroundImage({ layers: [] })).toBe('None');
   });
 });
 
@@ -315,7 +326,10 @@ describe('background clip', () => {
     s = set(s, 'n_band', 'backgroundImage', { layers: [{ type: 'image', assetId: 'a_grain' }] }, 'phone');
     const css = generateSiteCss(s);
     // Every rule naming the band: the one for all sizes fixes its picture; the phone's own stack, of defaults, unsets it.
-    const rules = css.split(`.${pageNodeClass('n_band')} {\n`).slice(1).map((r) => r.slice(0, r.indexOf('\n}')));
+    const rules = css
+      .split(`.${pageNodeClass('n_band')} {\n`)
+      .slice(1)
+      .map((r) => r.slice(0, r.indexOf('\n}')));
     const stacks = rules.filter((r) => r.includes('--so-bg-size'));
     expect(stacks).toHaveLength(2);
     expect(stacks[0]).toContain('--so-bg-attachment: fixed');

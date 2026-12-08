@@ -99,7 +99,7 @@ describe('published pages with nothing on them (#1550)', () => {
       kind: 'element',
       tag: 'section',
       children: [],
-      styles: { base: { backgroundImage: { assetId: 'a_hero' }, minHeight: '400px' } }
+      styles: { base: { backgroundImage: { layers: [{ type: 'image', assetId: 'a_hero' }] }, minHeight: '400px' } }
     };
     page.rootIds = ['n_photo'];
     expect(health(s)).toEqual([]);

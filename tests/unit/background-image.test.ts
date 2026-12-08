@@ -1,8 +1,9 @@
 /**
- * Background images (#354): a library image behind a container's or a section part's content, with how it fills the
- * box, its focus and a scrim. It is stored as a structured style value naming the asset, checked at the edit boundary
- * and on load, counted, replaced and refused removal like any image use, and written only by the generator, from the
- * library's own record of the file, so no style text can fetch an address.
+ * Background images (#354), as background layers (#4602): a library image behind a container's or a section part's
+ * content, with how it fills the box and its focus, under a colour or gradient layer that keeps text readable (once a
+ * scrim). It is stored as a structured style value naming the asset, checked at the edit boundary and on load,
+ * counted, replaced and refused removal like any image use, and written only by the generator, from the library's own
+ * record of the file, so no style text can fetch an address.
  */
 import { describe, expect, it } from 'vitest';
 import { compile } from 'svelte/compiler';
@@ -30,7 +31,7 @@ import { isSampleFinding } from '@pipeline/sample-content';
 import { generateComponentsCss, generateProject, generateSiteCss } from '@generator/index';
 import { nodeClass, pageNodeClass, variantClass } from '@shared/component-names';
 import { defFile } from '@shared/component-paths';
-import { SCRIM_PROPERTY_CSS, fileVar, typesCss } from '@generator/background';
+import { fileVar, paintPropertiesCss, paintPropertyCss, typesCss } from '@generator/background';
 import { pageNodesCss } from '@generator/style-rules';
 import { captureStyle, planStylePaste } from '../../src/renderer/src/lib/style-copy';
 import { imageUseRows } from '../../src/renderer/src/lib/asset-uses';
@@ -85,6 +86,16 @@ const DOC: AssetRecord = {
   kind: 'document',
   createdAt: '2026-01-01T00:00:00.000Z'
 };
+
+/** A picture layer. */
+const pic = (assetId: string, more: Record<string, unknown> = {}) => ({ type: 'image' as const, assetId, ...more });
+/** A colour layer, or a gradient layer for a gradient's text: what an overlay over a picture is. */
+const paint = (text: string) =>
+  /^[a-z-]*gradient\(/i.test(text) ? { type: 'gradient' as const, gradient: text } : { type: 'color' as const, color: text };
+/** A stack of one picture, with an overlay layer above it when one is given. */
+const photo = (assetId: string, more: Record<string, unknown> = {}, overlay?: string) => ({
+  layers: [...(overlay === undefined ? [] : [paint(overlay)]), pic(assetId, more)]
+});
 
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
 const owner = (s: ProjectState) => ({ kind: 'page' as const, id: s.site.homePageId });
@@ -153,7 +164,7 @@ function toned(s: ProjectState): ComponentDefinition {
           default: 'light',
           options: {
             light: { label: 'Light' },
-            dark: { label: 'Dark', styles: { root: { base: { backgroundImage: { assetId: 'a_hero', scrim: 'rgba(0, 0, 0, 0.6)' } } } } }
+            dark: { label: 'Dark', styles: { root: { base: { backgroundImage: photo('a_hero', {}, 'rgba(0, 0, 0, 0.6)') } } } }
           }
         }
       },
@@ -166,25 +177,26 @@ function toned(s: ProjectState): ComponentDefinition {
 }
 
 describe('the backgroundImage value', () => {
-  it('takes a library image with an optional fill, focus and scrim, and nothing else', () => {
-    expect(validateStyleValue('backgroundImage', { assetId: 'a_hero' })).toBeNull();
+  it('takes a library image with an optional fill and focus, under an optional overlay layer, and nothing else', () => {
+    expect(validateStyleValue('backgroundImage', photo('a_hero'))).toBeNull();
     expect(
-      validateStyleValue('backgroundImage', { assetId: 'a_hero', size: 'contain', position: '30% 70%', scrim: 'rgba(0, 0, 0, 0.5)' })
+      validateStyleValue('backgroundImage', photo('a_hero', { size: 'contain', position: '30% 70%' }, 'rgba(0, 0, 0, 0.5)'))
     ).toBeNull();
     expect(
-      validateStyleValue('backgroundImage', { assetId: 'a_hero', scrim: 'linear-gradient(to bottom, rgba(0, 0, 0, 0), #000000cc)' })
+      validateStyleValue('backgroundImage', photo('a_hero', {}, 'linear-gradient(to bottom, rgba(0, 0, 0, 0), #000000cc)'))
     ).toBeNull();
-    expect(validateStyleValue('backgroundImage', { assetId: 'a_hero', position: 'top' })).toBeNull();
+    expect(validateStyleValue('backgroundImage', photo('a_hero', { position: 'top' }))).toBeNull();
     // An address, a token, an extra key or a value outside each field's grammar is refused.
-    expect(validateStyleValue('backgroundImage', 'url(/assets/harbour.jpg)')).toMatch(/assetId/);
-    expect(validateStyleValue('backgroundImage', { token: 'color.brand' } as never)).toMatch(/not "token"/);
-    expect(validateStyleValue('backgroundImage', { assetId: 'a_hero', url: '/x.jpg' } as never)).toMatch(/not "url"/);
-    expect(validateStyleValue('backgroundImage', { assetId: '' })).toMatch(/assetId/);
-    expect(validateStyleValue('backgroundImage', { assetId: 'a_hero', size: 'stretch' } as never)).toMatch(/cover/);
-    expect(validateStyleValue('backgroundImage', { assetId: 'a_hero', position: '120% 10%' })).toMatch(/percentages/);
-    // A scrim is a colour or one gradient: it never fetches anything, stacks layers, names a variable other than a site
-    // colour's (one naming the picture itself would make the browser drop the picture) or leaves a colour to be read
-    // at run time. A site colour's variable, alone or mixed, follows the dark palette (#2330).
+    expect(validateStyleValue('backgroundImage', 'url(/assets/harbour.jpg)' as never)).toMatch(/assetId/);
+    expect(validateStyleValue('backgroundImage', { token: 'color.brand' } as never)).toMatch(/"layers"/);
+    expect(validateStyleValue('backgroundImage', { ...photo('a_hero'), token: 'color.brand' } as never)).toMatch(/not "token"/);
+    expect(validateStyleValue('backgroundImage', { layers: [pic('a_hero', { url: '/x.jpg' })] } as never)).toMatch(/not "url"/);
+    expect(validateStyleValue('backgroundImage', photo(''))).toMatch(/assetId/);
+    expect(validateStyleValue('backgroundImage', photo('a_hero', { size: 'stretch' }) as never)).toMatch(/cover/);
+    expect(validateStyleValue('backgroundImage', photo('a_hero', { position: '120% 10%' }))).toMatch(/percentages/);
+    // An overlay is a colour layer or one gradient's layer: it never fetches anything, stacks layers, names a variable
+    // other than a site colour's (one naming the picture itself would make the browser drop the picture) or leaves a
+    // colour to be read at run time. A site colour's variable, alone or mixed, follows the dark palette (#2330).
     for (const scrim of [
       'var(--so-color-brand)',
       'linear-gradient(var(--so-color-fade), #000)',
@@ -216,8 +228,14 @@ describe('the backgroundImage value', () => {
       'repeating-linear-gradient(45deg, #000 0%, #0000 10%)',
       'repeating-radial-gradient(circle closest-side at 50% 50%, #0008 0%, #0000 20%)',
       'repeating-conic-gradient(var(--so-color-text) 0% 25%, transparent 25% 50%)'
-    ])
-      expect(validateStyleValue('backgroundImage', { assetId: 'a_hero', scrim }), scrim).toBeNull();
+    ]) {
+      expect(validateStyleValue('backgroundImage', photo('a_hero', {}, scrim)), scrim).toBeNull();
+      // A colour layer takes no gradient, and a gradient layer no plain colour.
+      const other = 'gradient' in paint(scrim) ? { type: 'color', color: scrim } : { type: 'gradient', gradient: scrim };
+      expect(validateStyleValue('backgroundImage', { layers: [other, pic('a_hero')] } as never), scrim).toMatch(
+        /(color|gradient) layer holds one/
+      );
+    }
     for (const scrim of [
       'url(/x.jpg)',
       'image-set(url(/x.jpg) 1x)',
@@ -264,29 +282,60 @@ describe('the backgroundImage value', () => {
       'repeating-linear-gradient(#000, #fff), #000',
       'red; color: blue'
     ])
-      expect(validateStyleValue('backgroundImage', { assetId: 'a_hero', scrim }), scrim).toMatch(/scrim/);
+      // Refused as a colour layer and as a gradient layer alike.
+      for (const layer of [
+        { type: 'color', color: scrim },
+        { type: 'gradient', gradient: scrim }
+      ])
+        expect(validateStyleValue('backgroundImage', { layers: [layer, pic('a_hero')] } as never), `${layer.type} ${scrim}`).toMatch(
+          /(color|gradient) layer holds one/
+        );
     // A long malformed colour is refused at once, not after trying every way to split its digits.
     const started = performance.now();
-    expect(validateStyleValue('backgroundImage', { assetId: 'a_hero', scrim: `rgb(${'1'.repeat(380)})` })).toMatch(/scrim/);
+    expect(validateStyleValue('backgroundImage', photo('a_hero', {}, `rgb(${'1'.repeat(380)})`))).toMatch(/color layer holds one/);
     expect(performance.now() - started).toBeLessThan(50);
     // No other property takes one, and url() stays out of every text value.
-    expect(validateStyleValue('background', { assetId: 'a_hero' })).not.toBeNull();
+    expect(validateStyleValue('background', photo('a_hero') as never)).not.toBeNull();
     expect(validateStyleValue('background', 'url(/x.jpg)')).not.toBeNull();
     expect(validateStyleValue('customCss', 'background-image: url(/x.jpg)')).not.toBeNull();
   });
 
   it('is stored without what is assumed anyway, and written by no style text', () => {
-    expect(canonicalStyleValue({ assetId: 'a_hero', size: 'cover', position: 'center', scrim: '  ' })).toEqual({ assetId: 'a_hero' });
-    expect(canonicalStyleValue({ scrim: ' #0008 ', position: '30% 70%', size: 'contain', assetId: 'a_hero' })).toEqual({
-      assetId: 'a_hero',
-      size: 'contain',
-      position: '30% 70%',
-      scrim: '#0008'
+    expect(
+      canonicalStyleValue({
+        layers: [
+          {
+            type: 'image',
+            assetId: 'a_hero',
+            size: 'cover',
+            position: 'center',
+            repeat: 'no-repeat',
+            attachment: 'scroll',
+            origin: 'padding-box',
+            clip: 'border-box'
+          }
+        ]
+      })
+    ).toEqual({ layers: [{ type: 'image', assetId: 'a_hero' }] });
+    expect(
+      canonicalStyleValue({
+        layers: [
+          { color: ' #0008 ', type: 'color' },
+          { position: '30% 70%', size: 'contain', assetId: 'a_hero', type: 'image' }
+        ]
+      })
+    ).toEqual({
+      layers: [
+        { type: 'color', color: '#0008' },
+        { type: 'image', assetId: 'a_hero', size: 'contain', position: '30% 70%' }
+      ]
     });
     // A keyword focus is stored as the point it names.
-    expect(canonicalStyleValue({ assetId: 'a_hero', position: 'top' })).toEqual({ assetId: 'a_hero', position: '50% 0%' });
+    expect(canonicalStyleValue(photo('a_hero', { position: 'top' }))).toEqual({
+      layers: [{ type: 'image', assetId: 'a_hero', position: '50% 0%' }]
+    });
     // Only the generator writes it, from the library.
-    expect(styleToCss('backgroundImage', { assetId: 'a_hero' })).toEqual([]);
+    expect(styleToCss('backgroundImage', photo('a_hero'))).toEqual([]);
   });
 
   it('is offered on containers and on a design part that lets its background change', () => {
@@ -294,9 +343,18 @@ describe('the backgroundImage value', () => {
     for (const kind of ['text', 'link', 'image', 'icon']) expect(styleSetFor({ kind })).not.toContain('backgroundImage');
     const s = studio();
     const def = toned(s);
-    expect(partStyleControls(def, 'root')).toEqual(['paddingBlock', 'background', 'backgroundImage', 'parallax', 'color', 'clipPath']);
-    // A text part keeps its own list, and so does a box that does not let its background change.
-    expect(partStyleControls(def, 'lead')).toEqual(['color', 'background']);
+    expect(partStyleControls(def, 'root')).toEqual([
+      'paddingBlock',
+      'background',
+      'backgroundImage',
+      'parallax',
+      'backgroundClip',
+      'color',
+      'clipPath'
+    ]);
+    // A text part keeps its own list (with the clip that cuts its background to its letters, #4602), and so does a box
+    // that does not let its background change.
+    expect(partStyleControls(def, 'lead')).toEqual(['color', 'background', 'backgroundClip']);
     def.parts.root.styleControls = ['paddingBlock', 'color'];
     expect(partStyleControls(def, 'root')).toEqual(['paddingBlock', 'color', 'clipPath']);
   });
@@ -369,17 +427,17 @@ describe('a tiled background image', () => {
 
   it('takes a tile width in whole pixels, kept while the picture is not tiled', () => {
     for (const tileSize of [1, 24, 4000])
-      expect(validateStyleValue('backgroundImage', { assetId: 'a_hero', size: 'tile', tileSize })).toBeNull();
+      expect(validateStyleValue('backgroundImage', photo('a_hero', { size: 'tile', tileSize }))).toBeNull();
     for (const tileSize of [0, -4, 1.5, 4001, NaN, Infinity, '24px'])
-      expect(validateStyleValue('backgroundImage', { assetId: 'a_hero', size: 'tile', tileSize } as never), String(tileSize)).toMatch(
+      expect(validateStyleValue('backgroundImage', photo('a_hero', { size: 'tile', tileSize }) as never), String(tileSize)).toMatch(
         /tileSize/
       );
-    expect(canonicalStyleValue({ tileSize: 24, size: 'tile', assetId: 'a_hero' })).toEqual({
-      assetId: 'a_hero',
-      size: 'tile',
-      tileSize: 24
+    expect(canonicalStyleValue({ layers: [{ tileSize: 24, size: 'tile', assetId: 'a_hero', type: 'image' }] })).toEqual({
+      layers: [{ type: 'image', assetId: 'a_hero', size: 'tile', tileSize: 24 }]
     });
-    expect(canonicalStyleValue({ assetId: 'a_hero', size: 'cover', tileSize: 24 })).toEqual({ assetId: 'a_hero', tileSize: 24 });
+    expect(canonicalStyleValue(photo('a_hero', { size: 'cover', tileSize: 24 }))).toEqual({
+      layers: [{ type: 'image', assetId: 'a_hero', tileSize: 24 }]
+    });
     expect(
       validateOperation({
         type: 'node.setStyle',
@@ -387,36 +445,36 @@ describe('a tiled background image', () => {
         nodeId: 'n_band',
         scope: 'base',
         property: 'backgroundImage',
-        value: { assetId: 'a_hero', size: 'tile', tileSize: 24 }
+        value: photo('a_hero', { size: 'tile', tileSize: 24 })
       }).ok
     ).toBe(true);
-    expect(() => setBg(studio(), { assetId: 'a_hero', size: 'tile', tileSize: 0 })).toThrow(/tileSize/);
+    expect(() => setBg(studio(), photo('a_hero', { size: 'tile', tileSize: 0 }))).toThrow(/tileSize/);
     // A width waiting for the next tiling is held to the same rule.
     for (const size of [undefined, 'cover', 'contain'])
-      expect(validateStyleValue('backgroundImage', { assetId: 'a_hero', size, tileSize: 0 } as never), String(size)).toMatch(/tileSize/);
+      expect(validateStyleValue('backgroundImage', photo('a_hero', { size, tileSize: 0 }) as never), String(size)).toMatch(/tileSize/);
   });
 
-  it('repeats only the picture, from the top left, under a scrim drawn once over the whole box', () => {
+  it('repeats only the picture, from the top left, under an overlay drawn once over the whole box', () => {
     const scrim = 'linear-gradient(to bottom, rgba(0, 0, 0, 0), #000000cc)';
-    const s = setBg(tiles(), { assetId: 'a_grain', size: 'tile', tileSize: 96, position: '30% 20%', scrim });
+    const s = setBg(tiles(), photo('a_grain', { size: 'tile', tileSize: 96, position: '30% 20%' }, scrim));
     expect(generateSiteCss(s)).toContain(
-      `--so-bg-scrim: ${scrim};\n\t--so-bg-image: var(--so-bg-scrim), url("/assets/grain-11112222.png");`
+      `--so-bg-paint-0: ${scrim};\n\t--so-bg-image: var(--so-bg-paint-0), url("/assets/grain-11112222.png");`
     );
     expect(geometry(s)).toEqual(['100% 100%, 96px auto', 'center, 0% 0%', 'no-repeat, repeat']);
-    expect(geometry(setBg(s, { assetId: 'a_grain', size: 'tile', tileSize: 96 }))).toEqual(['96px auto', '0% 0%', 'repeat']);
+    expect(geometry(setBg(s, photo('a_grain', { size: 'tile', tileSize: 96 })))).toEqual(['96px auto', '0% 0%', 'repeat']);
     // Back to filling the box: the focus returns, nothing repeats, and the width waits for the next tiling.
-    const covered = setBg(s, { assetId: 'a_grain', tileSize: 96, position: '30% 20%', scrim });
+    const covered = setBg(s, photo('a_grain', { tileSize: 96, position: '30% 20%' }, scrim));
     expect(geometry(covered)).toEqual(['100% 100%, cover', 'center, 30% 20%', 'no-repeat, no-repeat']);
     expect(generateSiteCss(covered)).not.toContain('96px');
   });
 
   it('sizes a tile with no width set by the picture itself, and an SVG by the width on record', () => {
-    expect(geometry(setBg(tiles(), { assetId: 'a_grain', size: 'tile' }))[0]).toBe('auto');
+    expect(geometry(setBg(tiles(), photo('a_grain', { size: 'tile' })))[0]).toBe('auto');
     // A viewBox-only SVG has no size of its own: "auto" would stretch one tile over the box.
-    expect(geometry(setBg(tiles(), { assetId: 'a_dots', size: 'tile' }))[0]).toBe('24px auto');
+    expect(geometry(setBg(tiles(), photo('a_dots', { size: 'tile' })))[0]).toBe('24px auto');
     const s = tiles();
     delete s.assets.assets.a_dots.width;
-    expect(geometry(setBg(s, { assetId: 'a_dots', size: 'tile' }))[0]).toBe('auto');
+    expect(geometry(setBg(s, photo('a_dots', { size: 'tile' })))[0]).toBe('auto');
   });
 
   it('records an SVG at the size it declares, and at its viewBox’s only where it declares none', () => {
@@ -442,22 +500,22 @@ describe('a tiled background image', () => {
     expect(size('width="20"')).toBeNull();
   });
 
-  it('keeps its width and scrim when the picture is replaced, and takes the new one’s own size without a width', () => {
+  it('keeps its width and overlay when the picture is replaced, and takes the new one’s own size without a width', () => {
     const replace = (s: ProjectState) => apply(s, [{ type: 'asset.replace', assetId: 'a_dots', withAssetId: 'a_grain' }]).state;
-    const sized = replace(setBg(tiles(), { assetId: 'a_dots', size: 'tile', tileSize: 48, scrim: '#0008' }));
+    const sized = replace(setBg(tiles(), photo('a_dots', { size: 'tile', tileSize: 48 }, '#0008')));
     expect(home(sized).nodes.n_band.styles?.base?.backgroundImage).toEqual({
-      assetId: 'a_grain',
-      size: 'tile',
-      tileSize: 48,
-      scrim: '#0008'
+      layers: [
+        { type: 'color', color: '#0008' },
+        { type: 'image', assetId: 'a_grain', size: 'tile', tileSize: 48 }
+      ]
     });
     expect(geometry(sized)).toEqual(['100% 100%, 48px auto', 'center, 0% 0%', 'no-repeat, repeat']);
     expect(generateSiteCss(sized)).not.toContain('dots-33334444');
-    expect(geometry(replace(setBg(tiles(), { assetId: 'a_dots', size: 'tile' })))[0]).toBe('auto');
+    expect(geometry(replace(setBg(tiles(), photo('a_dots', { size: 'tile' }))))[0]).toBe('auto');
   });
 
   it('tiles the original at every screen size, never a copy that would change the tile', () => {
-    const css = generateSiteCss(setBg(tiles(), { assetId: 'a_hero', size: 'tile' }));
+    const css = generateSiteCss(setBg(tiles(), photo('a_hero', { size: 'tile' })));
     expect(css).not.toContain('image-set(');
     expect(css).not.toContain('-960w');
     // Each size still names the picture in its own rule, so it keeps winning over a weaker cropped one.
@@ -470,7 +528,7 @@ describe('a tiled background image', () => {
   it('never shares a design’s file variable between a tiled and a cropped use of one picture', () => {
     const s = studio();
     const def = toned(s);
-    def.variantAxes!.tone.options.light.styles = { root: { base: { backgroundImage: { assetId: 'a_hero', size: 'tile' } } } };
+    def.variantAxes!.tone.options.light.styles = { root: { base: { backgroundImage: photo('a_hero', { size: 'tile' }) } } };
     const shared = generateComponentsCss(s);
     const own = generateProject(s).get(defFile(def))!;
     const tiled = shared.slice(shared.indexOf('@media (max-width: 767.98px)'));
@@ -483,46 +541,52 @@ describe('a tiled background image', () => {
   });
 });
 
-describe('a scrim that follows a site colour (#2330)', () => {
+describe('an overlay layer that follows a site colour (#2330)', () => {
   const FADE = 'color-mix(in srgb, var(--so-color-background) 75%, transparent)';
   const band = `.${pageNodeClass('n_band')}`;
 
-  it('is stored and written as the variable, so the dark palette repaints it, through the registered scrim layer', () => {
-    const s = setBg(studio(), { assetId: 'a_hero', scrim: FADE });
-    expect(home(s).nodes.n_band.styles?.base?.backgroundImage).toEqual({ assetId: 'a_hero', scrim: FADE });
+  it('is stored and written as the variable, so the dark palette repaints it, through the registered paint layer', () => {
+    const s = setBg(studio(), photo('a_hero', {}, FADE));
+    expect(home(s).nodes.n_band.styles?.base?.backgroundImage).toEqual({
+      layers: [
+        { type: 'color', color: FADE },
+        { type: 'image', assetId: 'a_hero' }
+      ]
+    });
     const css = generateSiteCss(s);
     expect(css).toContain(
-      `${band} {\n\t--so-bg-scrim: linear-gradient(${FADE}, ${FADE});\n\t--so-bg-image: var(--so-bg-scrim), url("/assets/harbour-1a2b3c4d.jpg");\n\t--so-bg-size: 100% 100%, cover;`
+      `${band} {\n\t--so-bg-paint-0: linear-gradient(${FADE}, ${FADE});\n\t--so-bg-image: var(--so-bg-paint-0), url("/assets/harbour-1a2b3c4d.jpg");\n\t--so-bg-size: 100% 100%, cover;`
     );
-    // Registered as an image, ahead of every rule: a scrim a browser can't paint becomes a clear layer, never takes the picture.
-    expect(css.startsWith(SCRIM_PROPERTY_CSS)).toBe(true);
-    expect(SCRIM_PROPERTY_CSS).toBe(
-      "@property --so-bg-scrim {\n\tsyntax: '<image>';\n\tinherits: false;\n\tinitial-value: linear-gradient(transparent, transparent);\n}\n"
+    // Registered as an image, ahead of every rule: an overlay a browser can't paint becomes a clear layer, never takes the picture.
+    expect(css.startsWith(paintPropertyCss(0))).toBe(true);
+    expect(paintPropertiesCss(css)).toBe(paintPropertyCss(0));
+    expect(paintPropertyCss(0)).toBe(
+      "@property --so-bg-paint-0 {\n\tsyntax: '<image>';\n\tinherits: false;\n\tinitial-value: linear-gradient(transparent, transparent);\n}\n"
     );
-    // A site with no scrim registers nothing; a design's own scrim registers it in components.css too.
-    expect(generateSiteCss(setBg(studio(), { assetId: 'a_hero' }))).not.toContain('@property');
+    // A site with no overlay registers nothing; a design's own overlay registers it in components.css too.
+    expect(generateSiteCss(setBg(studio(), photo('a_hero')))).not.toContain('@property');
     const designed = studio();
     toned(designed);
-    expect(generateComponentsCss(designed).startsWith(SCRIM_PROPERTY_CSS)).toBe(true);
+    expect(generateComponentsCss(designed).startsWith(paintPropertyCss(0))).toBe(true);
   });
 
   it('refuses a site colour the site doesn’t have, and warns of one that has gone', () => {
-    expect(() => setBg(studio(), { assetId: 'a_hero', scrim: 'color-mix(in srgb, var(--so-color-nowhere) 50%, transparent)' })).toThrow(
+    expect(() => setBg(studio(), photo('a_hero', {}, 'color-mix(in srgb, var(--so-color-nowhere) 50%, transparent)'))).toThrow(
       /--so-color-nowhere, which is not one of the site's colors/
     );
     const s = studio();
     home(s).nodes.n_band.styles = {
-      base: { backgroundImage: { assetId: 'a_hero', size: 'contain', scrim: 'linear-gradient(var(--so-color-nowhere), #000)' } }
+      base: { backgroundImage: photo('a_hero', { size: 'contain' }, 'linear-gradient(var(--so-color-nowhere), #000)') }
     };
     const found = validateState(s).filter((d) => d.nodeId === 'n_band' && !isSampleFinding(d));
     expect(found.map((d) => [d.severity, d.code, d.site])).toEqual([['warning', 'STYLE_VALUE_INVALID', 'n_band|own|base|backgroundImage']]);
-    expect(found[0].message).toMatch(/overlay names --so-color-nowhere/);
+    expect(found[0].message).toMatch(/a background layer names --so-color-nowhere/);
   });
 
-  it('keeps a custom colour a scrim names from being removed', () => {
+  it('keeps a custom colour an overlay names from being removed', () => {
     let s = apply(studio(), [{ type: 'token.create', group: 'color', label: 'Teal', value: '#008080' }]).state;
     const teal = s.tokens.custom.find((t) => t.label === 'Teal')!;
-    s = setBg(s, { assetId: 'a_hero', scrim: `color-mix(in srgb, var(--so-${teal.id.replace(/[^a-zA-Z0-9]+/g, '-')}) 60%, transparent)` });
+    s = setBg(s, photo('a_hero', {}, `color-mix(in srgb, var(--so-${teal.id.replace(/[^a-zA-Z0-9]+/g, '-')}) 60%, transparent)`));
     expect(() => apply(s, [{ type: 'token.remove', tokenId: teal.id, detach: true }])).toThrow(
       `"Teal" is written into ${home(s).title}. Change those first.`
     );
@@ -531,9 +595,16 @@ describe('a scrim that follows a site colour (#2330)', () => {
 
 describe('setting a background image', () => {
   it('stores the value on a container, a placement part, one item and a variant option', () => {
-    let s = setBg(studio(), { assetId: 'a_hero', size: 'cover', position: '50% 30%', scrim: 'rgba(0, 0, 0, 0.55)' });
+    let s = setBg(studio(), photo('a_hero', { size: 'cover', position: '50% 30%' }, 'rgba(0, 0, 0, 0.55)'));
     expect(home(s).nodes.n_band.styles).toEqual({
-      base: { backgroundImage: { assetId: 'a_hero', position: '50% 30%', scrim: 'rgba(0, 0, 0, 0.55)' } }
+      base: {
+        backgroundImage: {
+          layers: [
+            { type: 'color', color: 'rgba(0, 0, 0, 0.55)' },
+            { type: 'image', assetId: 'a_hero', position: '50% 30%' }
+          ]
+        }
+      }
     });
     // A section placement's part.
     const r = apply(s, [{ type: 'node.insert', owner: owner(s), parentId: null, index: 0, componentId: 'layout.section' }]);
@@ -547,10 +618,12 @@ describe('setting a background image', () => {
         partId: 'root',
         scope: 'phone',
         property: 'backgroundImage',
-        value: { assetId: 'a_other' }
+        value: photo('a_other')
       }
     ]).state;
-    expect((home(s).nodes[sectionId] as InstanceNode).overrides?.root).toEqual({ phone: { backgroundImage: { assetId: 'a_other' } } });
+    expect((home(s).nodes[sectionId] as InstanceNode).overrides?.root).toEqual({
+      phone: { backgroundImage: { layers: [{ type: 'image', assetId: 'a_other' }] } }
+    });
     // One card of a grid, leaving its siblings on the shared style.
     const g = apply(s, [{ type: 'node.insert', owner: owner(s), parentId: null, index: 0, componentId: 'features.grid' }]);
     s = g.state;
@@ -565,11 +638,20 @@ describe('setting a background image', () => {
         itemId: second,
         scope: 'base',
         property: 'backgroundImage',
-        value: { assetId: 'a_hero', scrim: '#0008' }
+        value: photo('a_hero', {}, '#0008')
       }
     ]).state;
     const items = (home(s).nodes[gridId] as InstanceNode).itemOverrides!.card.items;
-    expect(items[second]).toEqual({ base: { backgroundImage: { assetId: 'a_hero', scrim: '#0008' } } });
+    expect(items[second]).toEqual({
+      base: {
+        backgroundImage: {
+          layers: [
+            { type: 'color', color: '#0008' },
+            { type: 'image', assetId: 'a_hero' }
+          ]
+        }
+      }
+    });
     expect(items[first]).toBeUndefined();
     // A design's variant option.
     const def = toned(s);
@@ -582,11 +664,11 @@ describe('setting a background image', () => {
         axis: 'tone',
         scope: 'base',
         property: 'backgroundImage',
-        value: { assetId: 'a_other', size: 'contain' }
+        value: photo('a_other', { size: 'contain' })
       }
     ]).state;
     expect(s.components[def.id].variantAxes!.tone.options.light.styles?.root).toEqual({
-      base: { backgroundImage: { assetId: 'a_other', size: 'contain' } }
+      base: { backgroundImage: { layers: [{ type: 'image', assetId: 'a_other', size: 'contain' }] } }
     });
     // null removes it here.
     expect(home(setBg(s, null)).nodes.n_band.styles).toBeUndefined();
@@ -596,10 +678,12 @@ describe('setting a background image', () => {
     const s = studio();
     // An image record whose file is not a picture is no picture either.
     s.assets.assets.a_odd = { ...structuredClone(OTHER), id: 'a_odd', name: 'Odd file', mime: 'font/woff2' };
-    rejects(() => setBg(s, { assetId: 'a_odd' }), /"Odd file" is not an image/);
-    rejects(() => setBg(s, { assetId: 'a_font' }), /"Display face" is not an image/);
-    rejects(() => setBg(s, { assetId: 'a_doc' }), /"Menu" is not an image/);
-    rejects(() => setBg(s, { assetId: 'a_gone' }), /asset "a_gone" does not exist/);
+    rejects(() => setBg(s, photo('a_odd')), /"Odd file" is not an image/);
+    rejects(() => setBg(s, photo('a_font')), /"Display face" is not an image/);
+    rejects(() => setBg(s, photo('a_doc')), /"Menu" is not an image/);
+    rejects(() => setBg(s, photo('a_gone')), /asset "a_gone" does not exist/);
+    // Every picture in the stack is checked, not only the first.
+    rejects(() => setBg(s, { layers: [pic('a_hero'), pic('a_font')] }), /"Display face" is not an image/);
     expect(
       validateOperation({
         type: 'node.setStyle',
@@ -607,10 +691,10 @@ describe('setting a background image', () => {
         nodeId: 'n_band',
         scope: 'base',
         property: 'backgroundImage',
-        value: { assetId: 'a_hero', alt: 'Boats' }
+        value: photo('a_hero', { alt: 'Boats' })
       }).ok
     ).toBe(false);
-    rejects(() => setBg(s, { assetId: 'a_hero', scrim: 'url(/x.jpg)' }), /scrim/);
+    rejects(() => setBg(s, photo('a_hero', {}, 'url(/x.jpg)')), /color layer holds one/);
   });
 
   it('takes one in a component described whole, checked as node.setStyle checks it', () => {
@@ -624,17 +708,22 @@ describe('setting a background image', () => {
           nodes: [{ kind: 'element', id: 'root', children: [], styles: { base: { backgroundImage: value } } }]
         }
       ]);
-    const r = upsert({ assetId: 'a_hero', scrim: '#0008' });
+    const r = upsert(photo('a_hero', {}, '#0008'));
     const id = r.results[0].definitionId as string;
-    expect(r.state.components[id].tree!.nodes.root.styles?.base?.backgroundImage).toEqual({ assetId: 'a_hero', scrim: '#0008' });
-    rejects(() => upsert({ assetId: 'a_font' }), /"root": Background image: "Display face" is not an image/);
+    expect(r.state.components[id].tree!.nodes.root.styles?.base?.backgroundImage).toEqual({
+      layers: [
+        { type: 'color', color: '#0008' },
+        { type: 'image', assetId: 'a_hero' }
+      ]
+    });
+    rejects(() => upsert(photo('a_font')), /"root": Background layers: "Display face" is not an image/);
   });
 });
 
 describe('the library tracks background images as image uses', () => {
   /** The hero image behind the band, a section part on phones, and the Dark option of a design no page chooses. */
   function used() {
-    let s = setBg(studio(), { assetId: 'a_hero', position: '50% 30%', scrim: 'rgba(0, 0, 0, 0.55)' });
+    let s = setBg(studio(), photo('a_hero', { position: '50% 30%' }, 'rgba(0, 0, 0, 0.55)'));
     const r = apply(s, [{ type: 'node.insert', owner: owner(s), parentId: null, index: 0, componentId: 'layout.section' }]);
     s = r.state;
     const sectionId = r.results[0].nodeId as string;
@@ -647,7 +736,7 @@ describe('the library tracks background images as image uses', () => {
         scope: 'phone',
         state: 'hover',
         property: 'backgroundImage',
-        value: { assetId: 'a_hero', size: 'contain' }
+        value: photo('a_hero', { size: 'contain' })
       }
     ]).state;
     const def = toned(s);
@@ -675,33 +764,26 @@ describe('the library tracks background images as image uses', () => {
     const { s, sectionId, def } = used();
     const all = apply(s, [{ type: 'asset.replace', assetId: 'a_hero', withAssetId: 'a_other' }]);
     expect(all.results[0].altReview).toEqual([]);
-    expect(home(all.state).nodes.n_band.styles?.base?.backgroundImage).toEqual({
-      assetId: 'a_other',
-      position: '50% 30%',
-      scrim: 'rgba(0, 0, 0, 0.55)'
-    });
-    expect((home(all.state).nodes[sectionId] as InstanceNode).overrides?.root['phone:hover']?.backgroundImage).toEqual({
-      assetId: 'a_other',
-      size: 'contain'
-    });
-    expect(all.state.components[def.id].variantAxes!.tone.options.dark.styles!.root.base!.backgroundImage).toEqual({
-      assetId: 'a_other',
-      scrim: 'rgba(0, 0, 0, 0.6)'
-    });
+    expect(home(all.state).nodes.n_band.styles?.base?.backgroundImage).toEqual(
+      photo('a_other', { position: '50% 30%' }, 'rgba(0, 0, 0, 0.55)')
+    );
+    expect((home(all.state).nodes[sectionId] as InstanceNode).overrides?.root['phone:hover']?.backgroundImage).toEqual(
+      photo('a_other', { size: 'contain' })
+    );
+    expect(all.state.components[def.id].variantAxes!.tone.options.dark.styles!.root.base!.backgroundImage).toEqual(
+      photo('a_other', {}, 'rgba(0, 0, 0, 0.6)')
+    );
     expect(assetUsages(all.state).a_hero ?? 0).toBe(0);
     // In some places: the band alone, named by its style path.
     const band = imageUses(s, 'a_hero').find((u) => u.target?.kind === 'node' && u.target.nodeId === 'n_band')!.target!;
     expect(band).toEqual({ kind: 'node', owner: owner(s), nodeId: 'n_band', path: ['styles', 'base', 'backgroundImage'] });
     const some = apply(s, [{ type: 'asset.replace', assetId: 'a_hero', withAssetId: 'a_other', uses: [band] }]);
-    expect(home(some.state).nodes.n_band.styles?.base?.backgroundImage).toEqual({
-      assetId: 'a_other',
-      position: '50% 30%',
-      scrim: 'rgba(0, 0, 0, 0.55)'
-    });
-    expect((home(some.state).nodes[sectionId] as InstanceNode).overrides?.root['phone:hover']?.backgroundImage).toEqual({
-      assetId: 'a_hero',
-      size: 'contain'
-    });
+    expect(home(some.state).nodes.n_band.styles?.base?.backgroundImage).toEqual(
+      photo('a_other', { position: '50% 30%' }, 'rgba(0, 0, 0, 0.55)')
+    );
+    expect((home(some.state).nodes[sectionId] as InstanceNode).overrides?.root['phone:hover']?.backgroundImage).toEqual(
+      photo('a_hero', { size: 'contain' })
+    );
     expect(assetUsages(some.state).a_hero).toBe(2);
     // A part's rule in a state, named by its path, alone.
     const part = imageUses(s, 'a_hero').find((u) => u.target?.kind === 'node' && u.target.nodeId === sectionId)!.target!;
@@ -712,11 +794,12 @@ describe('the library tracks background images as image uses', () => {
       path: ['overrides', 'root', 'phone:hover', 'backgroundImage']
     });
     const onlyPart = apply(s, [{ type: 'asset.replace', assetId: 'a_hero', withAssetId: 'a_other', uses: [part] }]).state;
-    expect(home(onlyPart).nodes.n_band.styles?.base?.backgroundImage).toMatchObject({ assetId: 'a_hero' });
-    expect((home(onlyPart).nodes[sectionId] as InstanceNode).overrides?.root['phone:hover']?.backgroundImage).toEqual({
-      assetId: 'a_other',
-      size: 'contain'
+    expect(home(onlyPart).nodes.n_band.styles?.base?.backgroundImage).toMatchObject({
+      layers: [{ type: 'color' }, { type: 'image', assetId: 'a_hero' }]
     });
+    expect((home(onlyPart).nodes[sectionId] as InstanceNode).overrides?.root['phone:hover']?.backgroundImage).toEqual(
+      photo('a_other', { size: 'contain' })
+    );
   });
 
   it('replaces a detached copy of a design’s picture without changing the design', () => {
@@ -728,10 +811,9 @@ describe('the library tracks background images as image uses', () => {
     s = apply(r.state, [{ type: 'component.detachInstance', owner: owner(r.state), nodeId: r.results[0].nodeId as string }]).state;
     const copy = imageUses(s, 'a_hero').find((u) => u.target?.kind === 'node' && u.target.owner.kind === 'page')!.target!;
     const t = apply(s, [{ type: 'asset.replace', assetId: 'a_hero', withAssetId: 'a_other', uses: [copy] }]).state;
-    expect(t.components[def.id].variantAxes!.tone.options.dark.styles!.root.base!.backgroundImage).toEqual({
-      assetId: 'a_hero',
-      scrim: 'rgba(0, 0, 0, 0.6)'
-    });
+    expect(t.components[def.id].variantAxes!.tone.options.dark.styles!.root.base!.backgroundImage).toEqual(
+      photo('a_hero', {}, 'rgba(0, 0, 0, 0.6)')
+    );
     expect(imageUses(t, 'a_other').filter((u) => u.background)).toHaveLength(1);
   });
 
@@ -762,17 +844,17 @@ describe('a stored background image, checked on load', () => {
     // One of the theme's sample photos, under the ID a new project gives it.
     const sample = sampleAssetId('foundation', 'hero');
     s.assets.assets[sample] = { ...structuredClone(HERO), id: sample };
-    band.styles = { base: { backgroundImage: { assetId: sample, scrim: 'rgba(0, 0, 0, 0.5)' } } };
+    band.styles = { base: { backgroundImage: photo(sample, {}, 'rgba(0, 0, 0, 0.5)') } };
     const clean = validateState(s);
     // A starter photo as a background is still sample content (#1640), named once at its element; nothing else is wrong.
     expect(clean.filter((d) => d.nodeId === 'n_band' && !isSampleFinding(d))).toEqual([]);
     expect(clean.filter((d) => d.nodeId === 'n_band' && isSampleFinding(d)).map((d) => d.code)).toEqual(['SAMPLE_STARTER_PHOTO']);
     s.assets.assets.a_odd = { ...structuredClone(OTHER), id: 'a_odd', name: 'Odd file', mime: 'font/woff2' };
     band.styles = {
-      base: { backgroundImage: { assetId: 'a_gone' } },
-      phone: { backgroundImage: { assetId: 'a_font' } },
-      tablet: { backgroundImage: { assetId: 'a_hero', url: 'x' } as never },
-      desktop: { backgroundImage: { assetId: 'a_odd' } }
+      base: { backgroundImage: photo('a_gone') },
+      phone: { backgroundImage: photo('a_font') },
+      tablet: { backgroundImage: photo('a_hero', { url: 'x' }) as never },
+      desktop: { backgroundImage: photo('a_odd') }
     };
     const found = validateState(s).filter((d) => d.nodeId === 'n_band' && !isSampleFinding(d));
     expect(found.map((d) => [d.code, d.site]).sort()).toEqual([
@@ -781,7 +863,7 @@ describe('a stored background image, checked on load', () => {
       ['ASSET_NOT_IMAGE', 'n_band|own|phone|backgroundImage'],
       ['STYLE_VALUE_INVALID', 'n_band|own|tablet|backgroundImage']
     ]);
-    expect(found.find((d) => d.code === 'ASSET_MISSING')!.message).toMatch(/background image references a missing asset/);
+    expect(found.find((d) => d.code === 'ASSET_MISSING')!.message).toMatch(/a background layer references a missing asset/);
     expect(found.some((d) => d.code === 'ALT_MISSING')).toBe(false);
   });
 });
@@ -789,25 +871,25 @@ describe('a stored background image, checked on load', () => {
 describe('the stylesheet', () => {
   const band = (s: ProjectState) => `.${pageNodeClass('n_band')}`;
 
-  it('paints the library file with its scrim, the copy each screen needs, and the focus kept in view', () => {
-    const s = setBg(studio(), { assetId: 'a_hero', position: '50% 30%', scrim: 'rgba(0, 0, 0, 0.55)' });
+  it('paints the library file under its overlay, the copy each screen needs, and the focus kept in view', () => {
+    const s = setBg(studio(), photo('a_hero', { position: '50% 30%' }, 'rgba(0, 0, 0, 0.55)'));
     const css = generateSiteCss(s);
     expect(css).toContain(
-      `${band(s)} {\n\t--so-bg-scrim: linear-gradient(rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.55));\n\t--so-bg-image: var(--so-bg-scrim), url("/assets/harbour-1a2b3c4d.jpg");\n\t--so-bg-size: 100% 100%, cover;\n\t--so-bg-position: center, 50% 30%;\n\t--so-bg-repeat: no-repeat, no-repeat;\n\tbackground-image: var(--so-bg-image, none);`
+      `${band(s)} {\n\t--so-bg-paint-0: linear-gradient(rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.55));\n\t--so-bg-image: var(--so-bg-paint-0), url("/assets/harbour-1a2b3c4d.jpg");\n\t--so-bg-size: 100% 100%, cover;\n\t--so-bg-position: center, 50% 30%;\n\t--so-bg-repeat: no-repeat, no-repeat;\n\tbackground-image: var(--so-bg-image, none);`
     );
     // Phones and tablets take the smallest copy as wide as their widest screen, and the wider ones by density.
     expect(css).toMatch(
-      /@media \(max-width: 767\.98px\) \{\n\t\.so-n-n_band \{\n\t\t--so-bg-image: var\(--so-bg-scrim\), image-set\(url\("\/assets\/harbour-1a2b3c4d-960w\.jpg"\) 1\.25x, url\("\/assets\/harbour-1a2b3c4d-1440w\.jpg"\) 1\.875x, url\("\/assets\/harbour-1a2b3c4d\.jpg"\) 3\.125x\);/
+      /@media \(max-width: 767\.98px\) \{\n\t\.so-n-n_band \{\n\t\t--so-bg-image: var\(--so-bg-paint-0\), image-set\(url\("\/assets\/harbour-1a2b3c4d-960w\.jpg"\) 1\.25x, url\("\/assets\/harbour-1a2b3c4d-1440w\.jpg"\) 1\.875x, url\("\/assets\/harbour-1a2b3c4d\.jpg"\) 3\.125x\);/
     );
     expect(css).toMatch(
-      /@media \(min-width: 768px\) and \(max-width: 1023\.98px\) \{\n\t\.so-n-n_band \{\n\t\t--so-bg-image: var\(--so-bg-scrim\), image-set\(url\("\/assets\/harbour-1a2b3c4d-1440w\.jpg"\) 1\.406x, url\("\/assets\/harbour-1a2b3c4d\.jpg"\) 2\.344x\);/
+      /@media \(min-width: 768px\) and \(max-width: 1023\.98px\) \{\n\t\.so-n-n_band \{\n\t\t--so-bg-image: var\(--so-bg-paint-0\), image-set\(url\("\/assets\/harbour-1a2b3c4d-1440w\.jpg"\) 1\.406x, url\("\/assets\/harbour-1a2b3c4d\.jpg"\) 2\.344x\);/
     );
     // A box inside never takes the band's picture.
     expect(css).toContain(`:where(${band(s)}) {\n\t--so-bg-image: initial;`);
   });
 
   it('keeps the picture under a background colour set for one size, and leaves boxes without one as they were', () => {
-    let s = setBg(studio(), { assetId: 'a_other' });
+    let s = setBg(studio(), photo('a_other'));
     s = apply(s, [
       { type: 'node.setStyle', owner: owner(s), nodeId: 'n_band', scope: 'phone', property: 'background', value: '#102030' },
       { type: 'node.setStyle', owner: owner(s), nodeId: 'n_box', scope: 'base', property: 'background', value: '#ffffff' }
@@ -828,17 +910,17 @@ describe('the stylesheet', () => {
   it('lets a size’s own picture on an earlier axis win over a later axis’s picture for every size, as the cascade says', () => {
     const s = studio();
     const def = toned(s);
-    // Tone (first) gives phones a scrimmed picture; Layout (second) gives every size another, with no scrim.
+    // Tone (first) gives phones a picture under an overlay; Layout (second) gives every size another, with no overlay.
     def.variantAxes = {
       tone: {
         label: 'Tone',
         default: 'dark',
-        options: { dark: { label: 'Dark', styles: { root: { phone: { backgroundImage: { assetId: 'a_hero', scrim: '#0008' } } } } } }
+        options: { dark: { label: 'Dark', styles: { root: { phone: { backgroundImage: photo('a_hero', {}, '#0008') } } } } }
       },
       layout: {
         label: 'Layout',
         default: 'wide',
-        options: { wide: { label: 'Wide', styles: { root: { base: { backgroundImage: { assetId: 'a_other' } } } } } }
+        options: { wide: { label: 'Wide', styles: { root: { base: { backgroundImage: photo('a_other') } } } } }
       }
     };
     const css = generateComponentsCss(s);
@@ -847,14 +929,14 @@ describe('the stylesheet', () => {
       `.${variantClass(def, 'layout', 'wide')}.${nodeClass(def, 'root')} {\n\t\t--so-bg-image: var(${fileVar('a_other', 768)});`
     );
     const own = phone.indexOf(
-      `.${variantClass(def, 'tone', 'dark')}.${nodeClass(def, 'root')} {\n\t\t--so-bg-scrim: linear-gradient(#0008, #0008);\n\t\t--so-bg-image: var(--so-bg-scrim), var(${fileVar('a_hero', 768)});`
+      `.${variantClass(def, 'tone', 'dark')}.${nodeClass(def, 'root')} {\n\t\t--so-bg-paint-0: linear-gradient(#0008, #0008);\n\t\t--so-bg-image: var(--so-bg-paint-0), var(${fileVar('a_hero', 768)});`
     );
     expect(copy).toBeGreaterThan(-1);
     expect(own).toBeGreaterThan(copy);
   });
 
   it('falls back on what the element’s own gradient paints, without its colour, and never on text the stylesheet refuses', () => {
-    let s = setBg(studio(), { assetId: 'a_other' }, { scope: 'phone' });
+    let s = setBg(studio(), photo('a_other'), { scope: 'phone' });
     s = apply(s, [
       {
         type: 'node.setStyle',
@@ -893,7 +975,7 @@ describe('the stylesheet', () => {
           kind: 'instance',
           definitionId: inner.id,
           props: {},
-          overrides: { root: { base: { backgroundImage: { assetId: 'a_hero' } } } }
+          overrides: { root: { base: { backgroundImage: photo('a_hero') } } }
         } as InstanceNode
       }
     };
@@ -916,16 +998,16 @@ describe('the stylesheet', () => {
   it('writes nothing for a picture the library cannot show, or a file path that could escape its address', () => {
     const s = studio();
     const nodes = home(s).nodes;
-    nodes.n_band.styles = { base: { backgroundImage: { assetId: 'a_font' } } };
-    nodes.n_box.styles = { base: { backgroundImage: { assetId: 'a_gone' } } };
+    nodes.n_band.styles = { base: { backgroundImage: photo('a_font') } };
+    nodes.n_box.styles = { base: { backgroundImage: photo('a_gone') } };
     expect(generateSiteCss(s)).not.toContain('url(');
     s.assets.assets.a_other.file = 'static/assets/x") , url("https://evil.example/y.jpg';
-    nodes.n_band.styles = { base: { backgroundImage: { assetId: 'a_other' } } };
+    nodes.n_band.styles = { base: { backgroundImage: photo('a_other') } };
     expect(generateSiteCss(s)).not.toContain('url(');
   });
 
   it('writes a hover picture after the resting rules, in the hover query', () => {
-    let s = setBg(studio(), { assetId: 'a_hero' });
+    let s = setBg(studio(), photo('a_hero'));
     s = apply(s, [
       {
         type: 'node.setStyle',
@@ -934,12 +1016,12 @@ describe('the stylesheet', () => {
         scope: 'base',
         state: 'hover',
         property: 'backgroundImage',
-        value: { assetId: 'a_other', scrim: '#0008' }
+        value: photo('a_other', {}, '#0008')
       }
     ]).state;
     const css = generateSiteCss(s);
     const hover = css.search(
-      /@media \(hover: hover\) \{\n\t\.so-n-n_band:where\(:hover\) \{\n\t\t--so-bg-scrim: linear-gradient\(#0008, #0008\);\n\t\t--so-bg-image: var\(--so-bg-scrim\), url\("\/assets\/market-5e6f7a8b\.jpg"\);/
+      /@media \(hover: hover\) \{\n\t\.so-n-n_band:where\(:hover\) \{\n\t\t--so-bg-paint-0: linear-gradient\(#0008, #0008\);\n\t\t--so-bg-image: var\(--so-bg-paint-0\), url\("\/assets\/market-5e6f7a8b\.jpg"\);/
     );
     expect(hover).toBeGreaterThan(-1);
     // After the resting picture at every size, its phone copy included.
@@ -964,11 +1046,11 @@ describe('the stylesheet', () => {
     const v = fileVar('a_hero');
     const dark = `.${variantClass(def, 'tone', 'dark')}.${nodeClass(def, 'root')}`;
     expect(shared).toContain(
-      `${dark} {\n\t--so-bg-scrim: linear-gradient(rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0.6));\n\t--so-bg-image: var(--so-bg-scrim), var(${v});`
+      `${dark} {\n\t--so-bg-paint-0: linear-gradient(rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0.6));\n\t--so-bg-image: var(--so-bg-paint-0), var(${v});`
     );
     expect(shared).toMatch(
       new RegExp(
-        `@media \\(max-width: 767\\.98px\\) \\{\\n\\t${dark.replace(/[.-]/g, '\\$&')} \\{\\n\\t\\t--so-bg-image: var\\(--so-bg-scrim\\), var\\(${fileVar('a_hero', 768)}\\);`
+        `@media \\(max-width: 767\\.98px\\) \\{\\n\\t${dark.replace(/[.-]/g, '\\$&')} \\{\\n\\t\\t--so-bg-image: var\\(--so-bg-paint-0\\), var\\(${fileVar('a_hero', 768)}\\);`
       )
     );
     expect(shared).toContain(`:where(${dark}) {\n\t--so-bg-image: initial;`);
@@ -989,10 +1071,10 @@ describe('the stylesheet', () => {
 describe('detaching a placement with a background image', () => {
   it('folds a design’s hover picture under a placement’s background colour, which never undoes it', () => {
     const folded = flattenStates([
-      { styles: { 'base:hover': { backgroundImage: { assetId: 'a_hero' } } }, strength: 1 },
+      { styles: { 'base:hover': { backgroundImage: photo('a_hero') } }, strength: 1 },
       { styles: { base: { background: '#ffffff' } }, strength: 2 }
     ]);
-    expect(folded).toEqual({ 'base:hover': { backgroundImage: { assetId: 'a_hero' } } });
+    expect(folded).toEqual({ 'base:hover': { backgroundImage: { layers: [{ type: 'image', assetId: 'a_hero' }] } } });
   });
 });
 
@@ -1007,14 +1089,14 @@ describe('a design with a background image', () => {
     // A picture in the design's own rules is refused too; with none, the design converts.
     const own = structuredClone(s);
     own.components[def.id].variantAxes = undefined;
-    own.components[def.id].tree!.nodes.root.styles = { base: { backgroundImage: { assetId: 'a_hero' } } };
+    own.components[def.id].tree!.nodes.root.styles = { base: { backgroundImage: photo('a_hero') } };
     rejects(() => apply(own, [{ type: 'component.convertToCode', owner: owner(own), nodeId }]), /background image from the library/);
     delete own.components[def.id].tree!.nodes.root.styles;
     expect(() => apply(own, [{ type: 'component.convertToCode', owner: owner(own), nodeId }])).not.toThrow();
   });
 
   it('pastes its style only where the library has the picture', () => {
-    const s = setBg(studio(), { assetId: 'a_hero', scrim: '#0008' });
+    const s = setBg(studio(), photo('a_hero', {}, '#0008'));
     const from: ElementRef = { owner: owner(s), instancePath: [], nodeId: 'n_band' };
     const to: ElementRef = { owner: owner(s), instancePath: [], nodeId: 'n_box' };
     const copy = captureStyle(s, from)!;
@@ -1025,7 +1107,12 @@ describe('a design with a background image', () => {
         nodeId: 'n_box',
         scope: 'base',
         property: 'backgroundImage',
-        value: { assetId: 'a_hero', scrim: '#0008' }
+        value: {
+          layers: [
+            { type: 'color', color: '#0008' },
+            { type: 'image', assetId: 'a_hero' }
+          ]
+        }
       }
     ]);
     for (const make of [
@@ -1050,7 +1137,7 @@ describe('a design with a background image', () => {
   it('skips a picture whose overlay follows a site colour this project doesn’t have, and pastes the rest (#2330)', () => {
     let s = apply(studio(), [{ type: 'token.create', group: 'color', label: 'Teal', value: '#008080' }]).state;
     const teal = s.tokens.custom.find((t) => t.label === 'Teal')!;
-    s = setBg(s, { assetId: 'a_hero', scrim: `color-mix(in srgb, var(--so-${teal.id.replace(/[^a-zA-Z0-9]+/g, '-')}) 60%, transparent)` });
+    s = setBg(s, photo('a_hero', {}, `color-mix(in srgb, var(--so-${teal.id.replace(/[^a-zA-Z0-9]+/g, '-')}) 60%, transparent)`));
     s = apply(s, [
       { type: 'node.setStyle', owner: owner(s), nodeId: 'n_band', scope: 'base', property: 'paddingBlock', value: '24px' }
     ]).state;
@@ -1062,7 +1149,7 @@ describe('a design with a background image', () => {
       expect.objectContaining({
         property: 'backgroundImage',
         status: 'skip',
-        reason: expect.stringMatching(/overlay follows the site style “color-custom-teal”/)
+        reason: expect.stringMatching(/background layer follows the site style “color-custom-teal”/)
       })
     );
     expect(() => applyOperations(elsewhere, plan.operations as EditOperation[])).not.toThrow();
@@ -1102,15 +1189,15 @@ describe('a background picture in modern formats (#4221)', () => {
       .join(', ')})`;
 
   it('offers AVIF, then WebP, then the original format at every size, at the widths it picked before', () => {
-    const css = generateSiteCss(setBg(kitchen(), { assetId: 'a_kitchen', scrim: '#0008' }));
+    const css = generateSiteCss(setBg(kitchen(), photo('a_kitchen', {}, '#0008')));
     // The switch goes ahead of the rules, set only where a browser reads type().
-    expect(css.startsWith(`${SCRIM_PROPERTY_CSS}${typesCss()}`)).toBe(true);
+    expect(css.startsWith(`${paintPropertyCss(0)}${typesCss()}`)).toBe(true);
     expect(typesCss()).toBe(
       '@supports (background-image: image-set(url("x.avif") type("image/avif") 1x)) {\n\t:root {\n\t\t--so-img-types: ;\n\t}\n}\n'
     );
     // A wide screen takes the whole picture, in the best format the browser shows, at its own size.
     expect(css).toContain(
-      `${band} {\n\t--so-bg-scrim: linear-gradient(#0008, #0008);\n\t${m()}: var(--so-img-types) ${offer([[null, '1x']])};\n\t--so-bg-image: var(--so-bg-scrim), var(${m()}, ${at(null, 'jpg')});`
+      `${band} {\n\t--so-bg-paint-0: linear-gradient(#0008, #0008);\n\t${m()}: var(--so-img-types) ${offer([[null, '1x']])};\n\t--so-bg-image: var(--so-bg-paint-0), var(${m()}, ${at(null, 'jpg')});`
     );
     // Phones and tablets: the same copies and densities as the original format's list, each in every format.
     expect(css).toContain(
@@ -1118,13 +1205,13 @@ describe('a background picture in modern formats (#4221)', () => {
         [960, '1.25x'],
         [1440, '1.875x'],
         [null, '3.125x']
-      ])};\n\t\t--so-bg-image: var(--so-bg-scrim), var(${m(768)}, image-set(${at(960, 'jpg')} 1.25x, ${at(1440, 'jpg')} 1.875x, ${at(null, 'jpg')} 3.125x));`
+      ])};\n\t\t--so-bg-image: var(--so-bg-paint-0), var(${m(768)}, image-set(${at(960, 'jpg')} 1.25x, ${at(1440, 'jpg')} 1.875x, ${at(null, 'jpg')} 3.125x));`
     );
     expect(css).toContain(
       `\t\t${m(1024)}: var(--so-img-types) ${offer([
         [1440, '1.406x'],
         [null, '2.344x']
-      ])};\n\t\t--so-bg-image: var(--so-bg-scrim), var(${m(1024)}, image-set(${at(1440, 'jpg')} 1.406x, ${at(null, 'jpg')} 2.344x));`
+      ])};\n\t\t--so-bg-image: var(--so-bg-paint-0), var(${m(1024)}, image-set(${at(1440, 'jpg')} 1.406x, ${at(null, 'jpg')} 2.344x));`
     );
   });
 
@@ -1132,7 +1219,7 @@ describe('a background picture in modern formats (#4221)', () => {
     // No WebP at 960: a phone, which takes that width, is offered AVIF alone, so it picks the same width whatever it
     // can show; a tablet, which never takes it, is offered both.
     const gap = kitchen({ variants: KITCHEN.variants!.filter((v) => v.file !== 'static/assets/kitchen-f6676ed6-960w.webp') });
-    const css = generateSiteCss(setBg(gap, { assetId: 'a_kitchen' }));
+    const css = generateSiteCss(setBg(gap, photo('a_kitchen')));
     expect(css).toContain(`${m()}: var(--so-img-types) ${offer([[null, '1x']])};`);
     expect(css).toContain(
       `${m(1024)}: var(--so-img-types) ${offer([
@@ -1151,14 +1238,10 @@ describe('a background picture in modern formats (#4221)', () => {
       )};`
     );
     // A WebP original is offered as AVIF first; an AVIF one as itself, then as WebP, as a <picture> offers it.
-    const webp = generateSiteCss(
-      setBg(kitchen({ file: 'static/assets/kitchen-f6676ed6.webp', mime: 'image/webp' }), { assetId: 'a_kitchen' })
-    );
+    const webp = generateSiteCss(setBg(kitchen({ file: 'static/assets/kitchen-f6676ed6.webp', mime: 'image/webp' }), photo('a_kitchen')));
     expect(webp).toContain(`${m()}: var(--so-img-types) image-set(${at(null, 'avif')} type("image/avif") 1x, ${at(null, 'webp')} 1x);`);
     expect(webp).not.toContain('type("image/webp")');
-    const avif = generateSiteCss(
-      setBg(kitchen({ file: 'static/assets/kitchen-f6676ed6.avif', mime: 'image/avif' }), { assetId: 'a_kitchen' })
-    );
+    const avif = generateSiteCss(setBg(kitchen({ file: 'static/assets/kitchen-f6676ed6.avif', mime: 'image/avif' }), photo('a_kitchen')));
     expect(avif).toContain(
       `${m()}: var(--so-img-types) image-set(${at(null, 'avif')} type("image/avif") 1x, ${at(null, 'webp')} type("image/webp") 1x, ${at(null, 'avif')} 1x);`
     );
@@ -1170,20 +1253,20 @@ describe('a background picture in modern formats (#4221)', () => {
           mime: 'image/avif',
           variants: KITCHEN.variants!.filter((v) => !v.file.endsWith('.webp'))
         }),
-        { assetId: 'a_kitchen' }
+        photo('a_kitchen')
       )
     );
     expect(lone).not.toContain('--so-bgm-');
     expect(lone).not.toContain('--so-img-types');
     expect(lone).toContain(`--so-bg-image: ${at(null, 'avif')};`);
     // A picture with copies in its own format alone is written as it always was, with no switch.
-    const plain = generateSiteCss(setBg(studio(), { assetId: 'a_hero' }));
+    const plain = generateSiteCss(setBg(studio(), photo('a_hero')));
     expect(plain).not.toContain('--so-img-types');
     expect(plain).toContain('--so-bg-image: url("/assets/harbour-1a2b3c4d.jpg");');
   });
 
-  it('sets the switch with no scrim, and on the editor’s stand-ins, and offers a lone copy at its own size', () => {
-    let s = setBg(kitchen(), { assetId: 'a_kitchen' });
+  it('sets the switch with no overlay, and on the editor’s stand-ins, and offers a lone copy at its own size', () => {
+    let s = setBg(kitchen(), photo('a_kitchen'));
     expect(generateSiteCss(s).startsWith(typesCss())).toBe(true);
     const standIn = pageNodesCss(s, home(s), ['n_band']);
     expect(standIn.startsWith(typesCss())).toBe(true);
@@ -1197,7 +1280,7 @@ describe('a background picture in modern formats (#4221)', () => {
           ...(ext === 'jpg' ? [] : [{ width: 1000, file: `static/assets/kitchen-f6676ed6.${ext}` }])
         ])
       }),
-      { assetId: 'a_kitchen' }
+      photo('a_kitchen')
     );
     expect(generateSiteCss(s)).toContain(
       `\t\t${m(768)}: var(--so-img-types) ${offer([[null, '1x']])};\n\t\t--so-bg-image: var(${m(768)}, ${at(null, 'jpg')});`
@@ -1205,19 +1288,21 @@ describe('a background picture in modern formats (#4221)', () => {
   });
 
   it('tiles the whole picture at its own size in every format, and moves a filling one in its parallax layer', () => {
-    const tiled = generateSiteCss(setBg(kitchen(), { assetId: 'a_kitchen', size: 'tile' }));
+    const tiled = generateSiteCss(setBg(kitchen(), photo('a_kitchen', { size: 'tile' })));
     expect(tiled).not.toContain('-960w');
     expect(tiled).not.toContain('1.25x');
     expect(tiled).toContain(`${m()}: var(--so-img-types) ${offer([[null, '1x']])};\n\t--so-bg-image: var(${m()}, ${at(null, 'jpg')});`);
-    let s = setBg(kitchen(), { assetId: 'a_kitchen', scrim: '#0008' });
+    let s = setBg(kitchen(), photo('a_kitchen', {}, '#0008'));
     s = apply(s, [
       { type: 'node.setStyle', owner: owner(s), nodeId: 'n_band', scope: 'base', property: 'parallax', value: 'subtle' }
     ]).state;
     const moving = generateSiteCss(s);
     // The box and its moving layer read the same offer, made once in the rule.
     expect(moving).toContain(
-      `\t${m()}: var(--so-img-types) ${offer([[null, '1x']])};\n\t--so-bg-image: var(--so-px-hide, var(--so-bg-scrim), var(${m()}, ${at(null, 'jpg')}));\n\t--so-px-image: var(${m()}, ${at(null, 'jpg')});`
+      `\t${m()}: var(--so-img-types) ${offer([[null, '1x']])};\n\t--so-bg-image: var(--so-px-hide, var(--so-bg-paint-0), var(${m()}, ${at(null, 'jpg')}));\n\t--so-px-image: var(${m()}, ${at(null, 'jpg')});`
     );
+    // The overlay stays over the moving picture, from its own paint variable.
+    expect(moving).toContain('\t--so-px-scrim: var(--so-bg-paint-0);');
   });
 
   it('keeps each picture’s offer to itself, so a rule painting another never changes what a moving layer reads', () => {
@@ -1229,7 +1314,7 @@ describe('a background picture in modern formats (#4221)', () => {
       hash: 'h-pantry',
       variants: KITCHEN.variants!.map((v) => ({ ...v, file: v.file.replace('kitchen-f6676ed6', 'pantry-0a0b0c0d') }))
     };
-    s = setBg(s, { assetId: 'a_kitchen' });
+    s = setBg(s, photo('a_kitchen'));
     s = apply(s, [
       { type: 'node.setStyle', owner: owner(s), nodeId: 'n_band', scope: 'base', property: 'parallax', value: 'subtle' },
       {
@@ -1239,7 +1324,7 @@ describe('a background picture in modern formats (#4221)', () => {
         scope: 'base',
         state: 'hover',
         property: 'backgroundImage',
-        value: { assetId: 'a_pantry', size: 'tile' }
+        value: photo('a_pantry', { size: 'tile' })
       }
     ]).state;
     const css = generateSiteCss(s);
@@ -1253,7 +1338,7 @@ describe('a background picture in modern formats (#4221)', () => {
   it('offers a design’s picture in its own file, with the switch beside it, which Svelte keeps as written', () => {
     const s = kitchen();
     const def = toned(s);
-    def.variantAxes!.tone.options.dark.styles = { root: { base: { backgroundImage: { assetId: 'a_kitchen' } } } };
+    def.variantAxes!.tone.options.dark.styles = { root: { base: { backgroundImage: photo('a_kitchen') } } };
     const s2 = apply(s, [{ type: 'node.insert', owner: owner(s), parentId: null, index: 0, definitionId: def.id }]).state;
     const shared = generateComponentsCss(s2);
     // The design's rules name the variable alone, as before.

@@ -291,7 +291,10 @@ describe('a basic element straight from Insert', () => {
     (nodes(odd)[id] as unknown as { startStyles: unknown }).startStyles = { base: 'h2' };
     expect(validateState(odd).filter((d) => d.code === 'START_STYLES_INVALID')).toHaveLength(1);
     // Nor a size that isn't one, or a background picture the library may take away.
-    for (const startStyles of [{ sideways: { textStyle: { token: 'text.h2' } } }, { base: { backgroundImage: { assetId: 'as_gone' } } }]) {
+    for (const startStyles of [
+      { sideways: { textStyle: { token: 'text.h2' } } },
+      { base: { backgroundImage: { layers: [{ type: 'image', assetId: 'as_gone' }] } } }
+    ]) {
       const bad = structuredClone(inserted);
       (nodes(bad)[id] as unknown as { startStyles: unknown }).startStyles = startStyles;
       expect(
@@ -308,8 +311,8 @@ describe('a basic element straight from Insert', () => {
       tag: 'div',
       children: [],
       styles: {
-        base: { backgroundImage: { assetId: 'as_photo' }, paddingBlock: { token: 'space.lg' } },
-        phone: { backgroundImage: { assetId: 'as_photo' } }
+        base: { backgroundImage: { layers: [{ type: 'image', assetId: 'as_photo' }] }, paddingBlock: { token: 'space.lg' } },
+        phone: { backgroundImage: { layers: [{ type: 'image', assetId: 'as_photo' }] } }
       }
     } as ElementNode);
     expect(n.startStyles).toEqual({ base: { paddingBlock: { token: 'space.lg' } } });

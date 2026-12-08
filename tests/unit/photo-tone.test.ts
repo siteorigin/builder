@@ -36,7 +36,9 @@ const apply = (s: ProjectState, ops: unknown[]) => applyOperations(s, ops as Edi
 /** The photo as a background stack, under an overlay layer (a gradient or a colour) when one is given. */
 const photo = (overlay?: string): BackgroundImageValue => ({
   layers: [
-    ...(overlay ? [/gradient\(/i.test(overlay) ? { type: 'gradient', gradient: overlay } : { type: 'color', color: overlay }] : []),
+    ...(overlay
+      ? [/gradient\(/i.test(overlay) ? { type: 'gradient' as const, gradient: overlay } : { type: 'color' as const, color: overlay }]
+      : []),
     { type: 'image', assetId: 'a_photo' }
   ]
 });
