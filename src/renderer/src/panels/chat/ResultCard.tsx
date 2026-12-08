@@ -423,75 +423,74 @@ export function ResultCard({
         <DeveloperModeOffer question={!!r.ask} onRetry={canCompose && !retryable ? () => void putRequestBack(m, true) : undefined} />
       )}
       {/* Retrying puts the request back in the composer, so it is offered only while there is one to write in. */}
-      {!inlineRetry &&
-        (footUndo || reviewEntry || retryable || repair || onContinue || onRetry || edition || canCompare) && (
-          <div className="result-foot">
-            {edition && <SaveReviewSheet editionId={edition} />}
-            {canCompare && rebuilt && (
-              <button
-                className="btn btn-sm"
-                data-compare-rebuilt
-                onClick={() =>
-                  void (
-                    openComparison(rebuilt.from, rebuilt.definitionId, startOf()) ||
-                    toast('The design or the theme component it was made from is no longer here to compare.', 'info')
-                  )
-                }
-              >
-                <Columns2 /> Compare with the original
-              </button>
-            )}
-            {canSwitch && rebuilt && (
-              <button className="btn btn-sm" data-switch-rebuilt onClick={switchFrom}>
-                <ArrowRightLeft /> {SWITCH_LABEL}
-              </button>
-            )}
-            {onContinue && (
-              // Continue sends a new message at once: what goes with it, when that is news to the model, is read with it.
-              <button className="btn btn-sm btn-primary" onClick={onContinue} aria-describedby={continueNote}>
-                <Play /> {continueLabel ?? 'Continue'}
-              </button>
-            )}
-            {repair === 'key' && (
-              <button className="btn btn-sm btn-primary" onClick={openAiSettings}>
-                <KeyRound /> Update API key
-              </button>
-            )}
-            {billingUrl && (
-              <button className="btn btn-sm btn-primary" onClick={() => void api.app.openExternal(billingUrl)}>
-                <ExternalLink /> Open billing
-              </button>
-            )}
-            {repair === 'settings' && (
-              <button className="btn btn-sm btn-primary" onClick={openAiSettings}>
-                <Settings2 /> Open AI settings
-              </button>
-            )}
-            {/* The same request again, once the setup is fixed: nothing to retype. It too is sent at once, so it is read
+      {!inlineRetry && (footUndo || reviewEntry || retryable || repair || onContinue || onRetry || edition || canCompare) && (
+        <div className="result-foot">
+          {edition && <SaveReviewSheet editionId={edition} />}
+          {canCompare && rebuilt && (
+            <button
+              className="btn btn-sm"
+              data-compare-rebuilt
+              onClick={() =>
+                void (
+                  openComparison(rebuilt.from, rebuilt.definitionId, startOf()) ||
+                  toast('The design or the theme component it was made from is no longer here to compare.', 'info')
+                )
+              }
+            >
+              <Columns2 /> Compare with the original
+            </button>
+          )}
+          {canSwitch && rebuilt && (
+            <button className="btn btn-sm" data-switch-rebuilt onClick={switchFrom}>
+              <ArrowRightLeft /> {SWITCH_LABEL}
+            </button>
+          )}
+          {onContinue && (
+            // Continue sends a new message at once: what goes with it, when that is news to the model, is read with it.
+            <button className="btn btn-sm btn-primary" onClick={onContinue} aria-describedby={continueNote}>
+              <Play /> {continueLabel ?? 'Continue'}
+            </button>
+          )}
+          {repair === 'key' && (
+            <button className="btn btn-sm btn-primary" onClick={openAiSettings}>
+              <KeyRound /> Update API key
+            </button>
+          )}
+          {billingUrl && (
+            <button className="btn btn-sm btn-primary" onClick={() => void api.app.openExternal(billingUrl)}>
+              <ExternalLink /> Open billing
+            </button>
+          )}
+          {repair === 'settings' && (
+            <button className="btn btn-sm btn-primary" onClick={openAiSettings}>
+              <Settings2 /> Open AI settings
+            </button>
+          )}
+          {/* The same request again, once the setup is fixed: nothing to retype. It too is sent at once, so it is read
               with the same note as Continue. */}
-            {onRetry && (
-              <button className="btn btn-sm" onClick={onRetry} aria-describedby={continueNote}>
-                <RefreshCw /> Try again
-              </button>
-            )}
-            {footUndo && (
-              <button className="btn btn-sm" onClick={() => onUndo(m.runId!)}>
-                <RotateCcw /> Undo all
-              </button>
-            )}
-            {/* An earlier turn is reviewed in History: what it changed, what came after it, and the safe way to undo it. */}
-            {reviewEntry && (
-              <button className="btn btn-sm" onClick={() => onReview(reviewEntry)} aria-describedby={note ? reviewId : undefined}>
-                <History /> Review in history
-              </button>
-            )}
-            {retryable && (
-              <button className="btn btn-sm" onClick={() => void retry()}>
-                <Pencil /> Edit and try again
-              </button>
-            )}
-          </div>
-        )}
+          {onRetry && (
+            <button className="btn btn-sm" onClick={onRetry} aria-describedby={continueNote}>
+              <RefreshCw /> Try again
+            </button>
+          )}
+          {footUndo && (
+            <button className="btn btn-sm" onClick={() => onUndo(m.runId!)}>
+              <RotateCcw /> Undo all
+            </button>
+          )}
+          {/* An earlier turn is reviewed in History: what it changed, what came after it, and the safe way to undo it. */}
+          {reviewEntry && (
+            <button className="btn btn-sm" onClick={() => onReview(reviewEntry)} aria-describedby={note ? reviewId : undefined}>
+              <History /> Review in history
+            </button>
+          )}
+          {retryable && (
+            <button className="btn btn-sm" onClick={() => void retry()}>
+              <Pencil /> Edit and try again
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

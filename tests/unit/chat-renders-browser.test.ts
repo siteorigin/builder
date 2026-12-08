@@ -138,6 +138,29 @@ const ENTRY = [
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text, result: { status: 'completed', summary: text, changes: [{ label: 'Restyled the card' }], validation: [], checks: [], canUndo: true } } });",
   "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'completed', mode: 'edit' });",
   '  }),',
+  // The live turn ends having retitled Home and changed a code component's code: History holds its step, and main lists
+  // each change as a row of its own (#4549).
+  '  changed: () => flushSync(() => {',
+  "    const text = 'Retitled Home and changed the banner.';",
+  '    const home = window.state.site.homePageId;',
+  "    window.homeKey = 'siteorigin/pages/' + home + '.json';",
+  "    window.answers['project.aiTurnChanges'] = { state: 'found', entryId: 'h_live', runId: 'run_live', rows: [",
+  "      { key: window.homeKey, kind: 'page', name: 'Home', change: 'changed', changes: [{ owner: 'Home', property: 'Title', change: 'changed', before: 'Home', after: 'Welcome home' }], target: { label: 'Home', pageId: home } },",
+  "      { key: 'siteorigin/components/cmp_banner.json', kind: 'code', name: 'Banner', change: 'changed', changes: [{ owner: 'Banner', property: 'Code', change: 'changed' }], text: { before: 'one\\ntwo\\nthree\\n', after: 'one\\nTWO\\nthree\\nfour\\n' } }",
+  '    ] };',
+  '    const snap = useStore.getState().snapshot;',
+  "    useStore.setState({ snapshot: { ...snap, revision: 2, history: { canUndo: true, canRedo: false, undoLabel: 'AI: Retitle Home', entries: [{ id: 'h_live', label: 'AI: Retitle Home', source: 'ai', time, revision: 2, applied: true, runId: 'run_live' }] } } });",
+  "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text, result: { status: 'completed', summary: text, changes: [{ label: 'Retitled Home', pageId: home }], validation: [], checks: [], canUndo: true } } });",
+  "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'completed', mode: 'edit' });",
+  '  }),',
+  // History moves on: a later edit (the turn is no longer its newest step), or one of the turn's changes undone on its
+  // own, or kept.
+  '  history: (entry, kept) => flushSync(() => {',
+  '    const snap = useStore.getState().snapshot;',
+  "    const entries = snap.history.entries.map((e) => (e.id === 'h_live' && kept ? { ...e, kept } : e));",
+  '    useStore.setState({ snapshot: { ...snap, revision: snap.revision + 1, history: { ...snap.history, entries: entry ? [...entries, { time, revision: snap.revision + 1, applied: true, ...entry }] : entries } } });',
+  '  }),',
+  '  askToKeep: (on) => flushSync(() => useStore.setState({ settings: { ...useStore.getState().settings, ai: { ...useStore.getState().settings.ai, askToKeepChanges: on } } })),',
   '  modal: () => useStore.getState().modal,',
   '  chatMode: () => useStore.getState().chatMode,',
   '  scope: () => useStore.getState().chatContextEnabled.scope,',
@@ -163,7 +186,7 @@ const BRIDGE = `
   window.perfRecords = [];
   window.calls = [];
   window.builderPerf = { send: (record) => window.perfRecords.push(record) };
-  const answers = { 'ai.localContext': { server: 'http://127.0.0.1:9/v1', reportedWindow: null }, 'ai.localModels': { ok: true, models: ['test-model'] }, 'ai.providers': ${PROVIDERS}, 'ai.newConversation': { id: 'c_new', title: 'New conversation', createdAt: '2026-11-24T00:00:00.000Z', messages: [] }, 'project.stagePastedImages': { ok: true, batch: 'b1', paths: ['/tmp/paste/Pasted image.png'] }, 'project.exportReviewSheet': { ok: true, path: '/tmp/review.html', message: 'Saved the review pages as one file.' }, 'ai.send': { ok: true, runId: 'run_next' }, 'ai.clearHistory': { id: 'c_clear', title: 'New conversation', createdAt: '2026-11-24T00:00:00.000Z', messages: [] }, 'ai.conversations': { active: { id: 'c_r', title: 'Renders', createdAt: '2026-11-24T00:00:00.000Z', messages: [] }, list: [{ id: 'c_r', title: 'Renders', createdAt: '2026-11-24T00:00:00.000Z', updatedAt: '2026-11-24T00:00:00.000Z', prompts: ['Question 0'], replies: [] }] }, 'ai.saveGeneratedFile': { ok: true, path: '/tmp/seo.csv', message: 'Saved “seo.csv”.' } };
+  const answers = { 'ai.undoTurn': { ok: true }, 'project.revertAiTurn': { ok: true, revision: 4 }, 'project.keepAiTurnChanges': { ok: true }, 'ai.localContext': { server: 'http://127.0.0.1:9/v1', reportedWindow: null }, 'ai.localModels': { ok: true, models: ['test-model'] }, 'ai.providers': ${PROVIDERS}, 'ai.newConversation': { id: 'c_new', title: 'New conversation', createdAt: '2026-11-24T00:00:00.000Z', messages: [] }, 'project.stagePastedImages': { ok: true, batch: 'b1', paths: ['/tmp/paste/Pasted image.png'] }, 'project.exportReviewSheet': { ok: true, path: '/tmp/review.html', message: 'Saved the review pages as one file.' }, 'ai.send': { ok: true, runId: 'run_next' }, 'ai.clearHistory': { id: 'c_clear', title: 'New conversation', createdAt: '2026-11-24T00:00:00.000Z', messages: [] }, 'ai.conversations': { active: { id: 'c_r', title: 'Renders', createdAt: '2026-11-24T00:00:00.000Z', messages: [] }, list: [{ id: 'c_r', title: 'Renders', createdAt: '2026-11-24T00:00:00.000Z', updatedAt: '2026-11-24T00:00:00.000Z', prompts: ['Question 0'], replies: [] }] }, 'ai.saveGeneratedFile': { ok: true, path: '/tmp/seo.csv', message: 'Saved “seo.csv”.' } };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => (window.calls.push([path, args]), path === 'on' ? () => {} : path === 'pathForFile' ? '' : Promise.resolve(path === 'ai.openConversation' ? structuredClone(window.liveConv) : answers[path]))
@@ -460,6 +483,80 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await pictures.getByRole('img', { name: 'Card after this turn' }).getAttribute('src')).toBe(pic);
     expect(await live.getByRole('button', { name: /Undo all/ }).count()).toBe(1);
     expect(await page.evaluate('so.calls("project.aiTurnCaptures")')).toEqual([['h_live', 'w']]);
+  });
+
+  it('lists each change of a turn with its diff and counts, undoes one on its own, and asks to keep them when asked to (#4549)', async () => {
+    await page.evaluate('so.changed()');
+    const live = page.locator('[data-message-id="m_live"]');
+    const list = live.getByRole('region', { name: '2 changes' });
+    await list.waitFor();
+    // The header counts the lines: one title changed, and one line of code changed and one added.
+    const counts = list.locator('.turn-changes-head .turn-counts');
+    expect(await counts.locator('[aria-hidden="true"]').textContent()).toBe('+3−2');
+    expect(await counts.locator('.sr-only').textContent()).toBe('3 lines added, 2 taken out');
+    const home = list.getByRole('button', { name: /^Home Page changed/ });
+    const banner = list.getByRole('button', { name: /^Banner Code component changed/ });
+    expect(await home.getAttribute('aria-expanded')).toBe('false');
+    expect(await list.getByText('Applied').count()).toBe(2);
+    // Opened, a change shows what changed in it: a property's before and after, or its code line by line.
+    await home.click();
+    expect(await home.getAttribute('aria-expanded')).toBe('true');
+    expect(await list.getByRole('list', { name: 'What changed in Home' }).innerText()).toBe('Title: “Home” → “Welcome home”');
+    await banner.click();
+    const code = list.getByRole('list', { name: 'Code changes in Banner' });
+    expect(await code.getByRole('listitem').allTextContents()).toEqual([
+      '−Taken out, line 2: 2two',
+      '+Added, line 2: 2TWO',
+      '+Added, line 4: 4four'
+    ]);
+    // Open goes to the page in the editor.
+    expect(await list.getByRole('button', { name: 'Open Home' }).count()).toBe(1);
+
+    // The newest step's Undo all is History's own Undo; the bulk action sits over the list, not in the card's foot.
+    expect(await live.locator('.result-foot').getByRole('button', { name: 'Undo all' }).count()).toBe(0);
+    await list.getByRole('button', { name: 'Undo all' }).click();
+    await expect.poll(() => page.evaluate('so.calls("ai.undoTurn")')).toEqual([['run_live']]);
+
+    // Undo on one change takes back that change only, checked against History as it stands.
+    await page.evaluate(`so.history({ id: 'h_later', label: 'Edit heading', source: 'manual' })`);
+    await list.getByRole('button', { name: 'Undo Home' }).click();
+    await expect
+      .poll(() => page.evaluate('so.calls("project.revertAiTurn")'))
+      .toEqual([['h_live', { revision: 3, history: '2:h_live,h_later' }, 'w', [await page.evaluate<string>('window.homeKey')]]]);
+    // History reports it undone on its own: the row says so and offers nothing more, and the turn's other change stays.
+    await page.evaluate(
+      `so.history({ id: 'h_undo', label: 'Undo AI change: Home', source: 'manual', revertsItems: { runId: 'run_live', keys: [window.homeKey] } })`
+    );
+    const homeRow = list.getByRole('listitem').filter({ has: home });
+    await homeRow.getByText('Undone').waitFor();
+    expect(await homeRow.getByRole('button', { name: 'Undo Home' }).count()).toBe(0);
+    expect(await list.getByRole('button', { name: 'Undo Banner' }).count()).toBe(1);
+
+    // A change that can't go back on its own opens its review in History, of that change only.
+    await page.evaluate(
+      `window.answers['project.revertAiTurn'] = { ok: false, revision: 4, error: { code: 'CONFLICT', message: 'Undoing it on its own would also change Home.', recoverable: false } }`
+    );
+    await list.getByRole('button', { name: 'Undo Banner' }).click();
+    await expect
+      .poll(() => page.evaluate('so.modal()'))
+      .toMatchObject({ kind: 'history', entryId: 'h_live', review: true, items: ['siteorigin/components/cmp_banner.json'] });
+
+    // Asked to keep AI changes, the change not undone waits to be kept or undone, on every card at once.
+    await page.evaluate('so.askToKeep(true)');
+    expect(await list.getByRole('button', { name: 'Keep Banner' }).count()).toBe(1);
+    expect(await list.getByRole('button', { name: 'Keep all' }).count()).toBe(1);
+    expect(await list.getByText('Applied').count()).toBe(0);
+    await list.getByRole('button', { name: 'Keep all' }).click();
+    await expect
+      .poll(() => page.evaluate('so.calls("project.keepAiTurnChanges")'))
+      .toEqual([['h_live', ['siteorigin/components/cmp_banner.json'], 'w']]);
+    await page.evaluate(`so.history(null, ['siteorigin/components/cmp_banner.json'])`);
+    await list.getByText('Kept').waitFor();
+    expect(await list.getByRole('button', { name: /^Keep/ }).count()).toBe(0);
+    // Off again, nothing waits: a change not kept reads as applied.
+    await page.evaluate('so.askToKeep(false)');
+    expect(await list.getByText('Kept').count()).toBe(1);
+    expect(errors).toEqual([]);
   });
 
   it('renders no message while the composer is typed in', async () => {

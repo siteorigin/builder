@@ -3687,7 +3687,8 @@ function TurnReview({
       onKeyDown={(e) => e.repeat && (e.key === 'Enter' || e.key === ' ') && e.preventDefault()}
     >
       <h3 id={headId} ref={head} tabIndex={-1} data-autofocus>
-        <Sparkles aria-hidden="true" /> {review ? `${some?.length ? (some.length === 1 ? 'AI change' : 'AI changes') : 'AI turn'}: ${name}` : 'AI turn'}
+        <Sparkles aria-hidden="true" />{' '}
+        {review ? `${some?.length ? (some.length === 1 ? 'AI change' : 'AI changes') : 'AI turn'}: ${name}` : 'AI turn'}
       </h3>
       {!got ? (
         <p className="muted">Looking at what this turn changed…</p>
@@ -3761,7 +3762,8 @@ function TurnReview({
                       onRevert({ revision: review.revision, history: review.history }, `Undid “${name}” on its own.`)
                     )}
                   >
-                    <Undo2 /> {some?.length ? (some.length === 1 ? 'Undo this change only' : 'Undo these changes only') : 'Undo this turn only'}
+                    <Undo2 />{' '}
+                    {some?.length ? (some.length === 1 ? 'Undo this change only' : 'Undo these changes only') : 'Undo this turn only'}
                   </button>
                   <p id={revertNote}>
                     {plan.revert.text}

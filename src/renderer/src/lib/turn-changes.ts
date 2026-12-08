@@ -55,10 +55,13 @@ export function rowCounts(row: AiTurnRow): LineCounts {
 
 /** The lines a turn's changes added and took out, in all. */
 export function turnCounts(rows: readonly AiTurnRow[]): LineCounts {
-  return rows.reduce((all, r) => {
-    const c = rowCounts(r);
-    return { added: all.added + c.added, removed: all.removed + c.removed };
-  }, { added: 0, removed: 0 } as LineCounts);
+  return rows.reduce(
+    (all, r) => {
+      const c = rowCounts(r);
+      return { added: all.added + c.added, removed: all.removed + c.removed };
+    },
+    { added: 0, removed: 0 } as LineCounts
+  );
 }
 
 /** "+3 −1" as it is read out: "3 lines added, 1 taken out". */

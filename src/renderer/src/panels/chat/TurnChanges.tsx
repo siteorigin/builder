@@ -187,7 +187,9 @@ export function TurnChanges({
           </span>
         )}
       </div>
-      {got?.state === 'gone' && <p className="result-hint">History no longer holds what this turn changed, so its changes can’t be shown here.</p>}
+      {got?.state === 'gone' && (
+        <p className="result-hint">History no longer holds what this turn changed, so its changes can’t be shown here.</p>
+      )}
       {rows && rows.length > 0 && (
         <ul className="turn-rows" aria-label={label}>
           {rows.map((row) => (
@@ -252,10 +254,16 @@ function TurnRow({
   return (
     <li className={`turn-row ${standing}`}>
       <div className="turn-row-head">
-        <button ref={toggleRef} className="turn-row-toggle" aria-expanded={opened} aria-controls={diffId} onClick={() => setOpened(!opened)}>
+        <button
+          ref={toggleRef}
+          className="turn-row-toggle"
+          aria-expanded={opened}
+          aria-controls={diffId}
+          onClick={() => setOpened(!opened)}
+        >
+          {/* Spaces between the parts keep the button's name in words; the row's layout spaces them on screen. */}
           <ChevronRight className="caret" aria-hidden="true" />
-          <span className="turn-row-name">{row.name}</span>
-          <span className="turn-row-kind">{rowKindText(row)}</span>
+          <span className="turn-row-name">{row.name}</span> <span className="turn-row-kind">{rowKindText(row)}</span>{' '}
           <Counts counts={rowCounts(row)} />
         </button>
         <span className="turn-row-actions">
@@ -313,7 +321,9 @@ function CodeDiff({ text, name }: { text: { before: string; after: string }; nam
   if (!lines.length) return <p className="result-hint">The code reads the same.</p>;
   return (
     <>
-      {approximate && <p className="result-hint">Too long to compare line by line: every line from its first change to its last is listed.</p>}
+      {approximate && (
+        <p className="result-hint">Too long to compare line by line: every line from its first change to its last is listed.</p>
+      )}
       <ol className="turn-diff" aria-label={`Code changes in ${name}`}>
         {lines.map((l, k) => (
           <li key={k} className={`${l.kind}${l.gap && k > 0 ? ' gap' : ''}`}>

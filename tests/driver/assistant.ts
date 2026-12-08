@@ -702,7 +702,9 @@ export function readChat(): ShownChat {
       const qualifiers = text(card.querySelector('.result-qualifiers'));
       const standing = text(card.querySelector('.result-standing'));
       // A turn's changes are one row each, named, while History holds them (#4549); otherwise as the turn said them.
-      const changes = all(card, 'ul.changes > li, ul[aria-label="Changes that were reverted"] > li, ul.turn-rows > li .turn-row-name').map(text);
+      const changes = all(card, 'ul.changes > li, ul[aria-label="Changes that were reverted"] > li, ul.turn-rows > li .turn-row-name').map(
+        text
+      );
       m.result = {
         status: classes(card).find((c) => c !== 'result-card' && c !== 'settled' && c !== 'reverted') ?? '',
         heading: text(card.querySelector('.result-title')),
