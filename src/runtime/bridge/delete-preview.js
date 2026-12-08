@@ -66,8 +66,9 @@ function park(d, again = false) {
   const top = units.filter((u) => !units.some((o) => o !== u && CONTAINS.call(o.unit, u.unit)));
   if (!top.length) return false;
   const rendered = (p) => top.some((u) => u.desc === p.desc && u.items === p.items && u.unit.parentNode === p.mark.parentNode);
-  for (const p of d.parked) if (rendered(p)) p.mark.remove();
-  d.parked = d.parked.filter((p) => !rendered(p));
+  const stale = d.parked.filter(rendered);
+  for (const p of stale) p.mark.remove();
+  d.parked = d.parked.filter((p) => !stale.includes(p));
   for (const u of top) {
     const mark = document.createComment(MARK);
     REPLACE.call(u.unit, mark);

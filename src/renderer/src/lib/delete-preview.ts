@@ -69,8 +69,9 @@ export function deletionShow(
     const parent = tree.nodes[pid];
     if (parent?.kind !== 'element' || info.list.some((c) => !gone.has(c))) continue;
     const left = { ...parent, children: [] };
-    // One that goes from the page when it holds nothing (an entry layout's) is no frame either.
-    if (!isEmptyLayout(left) || isCarouselTrack(left) || parent.collapseEmpty) continue;
+    // One an entry's page drops when it holds nothing (materializeTemplate) is no frame either; elsewhere the page keeps
+    // it, framed.
+    if (!isEmptyLayout(left) || isCarouselTrack(left) || (parent.collapseEmpty && owner.kind === 'template')) continue;
     const label = parent.name?.trim() || elementKind(parent);
     for (const d of at(pid)) empty.push({ ...d, label });
   }

@@ -92,8 +92,13 @@ describe('what the page takes off for a deletion', () => {
     expect(deletionShow(state(), page, ['n1'])?.empty).toEqual([{ ctx: 'page:p', node: 'named', label: 'Column 1' }]);
     // Laid out at one width only is laid out all the same.
     expect(deletionShow(state(), page, ['wd1'])?.empty).toEqual([{ ctx: 'page:p', node: 'wide', label: 'Container' }]);
-    // One the page drops once it holds nothing is not framed.
-    expect(deletionShow(state(), page, ['f1'])?.empty).toEqual([]);
+    // One that collapses when it holds nothing stays framed on a page, which keeps it; an entry's page drops it.
+    expect(deletionShow(state(), page, ['f1'])?.empty).toEqual([{ ctx: 'page:p', node: 'folds', label: 'Stack' }]);
+    const entry = { ...state(), collections: { posts: { settings: { template: state().pages.p } } } } as unknown as ProjectState;
+    expect(deletionShow(entry, { kind: 'template', id: 'posts' }, ['f1'])?.empty).toEqual([]);
+    expect(deletionShow(entry, { kind: 'template', id: 'posts' }, ['only'])?.empty).toEqual([
+      { ctx: 'template:posts', node: 'box', label: 'Stack' }
+    ]);
     // Something left in it, no layout of its own, a carousel's track: no frame.
     expect(deletionShow(state(), page, ['w1'])?.empty).toEqual([]);
     expect(deletionShow(state(), page, ['p1'])?.empty).toEqual([]);
@@ -123,6 +128,7 @@ describe('a deletion shown while it saves', () => {
     expect(sink.show).toHaveBeenCalledWith(expect.any(String), { descs: [{ ctx: 'page:p', node: 'w1' }], empty: [] });
     const id = sink.show.mock.calls[0][0];
     done({ ok: true, revision: 7 });
+    done({ ok: true, revision: 8 });
     done(null);
     expect(sink.handoff).toHaveBeenCalledExactlyOnceWith(id, 7);
     expect(sink.clear).not.toHaveBeenCalled();
@@ -135,7 +141,7 @@ describe('a deletion shown while it saves', () => {
     const [first, second] = sink.show.mock.calls.map((c) => c[0]);
     expect(first).not.toBe(second);
     refused({ ok: false, revision: 3 });
-    failed(undefined);
+    failed(null);
     // Each put back by its own id, once, whatever comes after.
     refused({ ok: true, revision: 4 });
     expect(sink.clear.mock.calls).toEqual([[first], [second]]);
@@ -145,7 +151,7 @@ describe('a deletion shown while it saves', () => {
   it('says nothing more to a page that could not show it, nor without a canvas', () => {
     const sink = sinkWith(false);
     showDeletion(state(), page, ['w1'])({ ok: true, revision: 2 });
-    showDeletion(state(), page, ['w2'])(null);
+    showDeletion(state(), page, ['w2'])({ ok: false, revision: 2 });
     expect(sink.show).toHaveBeenCalledTimes(2);
     expect(sink.handoff).not.toHaveBeenCalled();
     expect(sink.clear).not.toHaveBeenCalled();
