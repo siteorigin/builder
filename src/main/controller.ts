@@ -212,6 +212,15 @@ import {
   type ContributorTargets,
   type GrantRef
 } from '@shared/editorial/management';
+import {
+  REVIEW_DECISION_SCHEMA,
+  REVIEW_REF_SCHEMA,
+  type ReviewDecisionResult,
+  type ReviewDetail,
+  type ReviewInbox,
+  type ReviewMedia
+} from '@shared/editorial/review';
+import { ID_SCHEMA } from '@shared/editorial/wire';
 export { resourcesDir, isInside } from './controller/shared';
 export { BAD_SOURCE_EXPORT_OPTIONS, sourceExportOptions, publicEnvMissingNote, unredirectedAddress } from './controller/export';
 export type { SourceExportOptions } from './controller/export';
@@ -521,6 +530,7 @@ export class Controller {
         const b = bound.ok ? bound.binding : null;
         return b ? { bindingId: b.id, label: `${b.siteName} on ${HOSTING_PROVIDER_LABELS[b.provider]}` } : null;
       },
+      reviewChanged: () => this.send('editorial:review-changed'),
       log: (message) => console.warn(message)
     });
     this.hosting.onPublished = (s, slot, attest) => this.editorial.attest(s, slot, attest);
@@ -584,6 +594,28 @@ export class Controller {
 
   editorialRevoke(opening: unknown, ref: unknown): Promise<ContributorsResult<null>> {
     return this.contributors(opening, async (s) => (await this.editorial.revoke(s, GRANT_REF_SCHEMA.parse(ref)), null));
+  }
+
+  /** The Review Inbox's list (#4345): every thread of contributors' work the project kept. */
+  editorialReviewList(opening: unknown): Promise<ContributorsResult<ReviewInbox>> {
+    return this.contributors(opening, (s) => this.editorial.reviewList(s), { read: true });
+  }
+
+  /** One round of a thread compared with the project, with what the owner may decide of it. */
+  editorialReviewDetail(opening: unknown, ref: unknown): Promise<ContributorsResult<ReviewDetail>> {
+    return this.contributors(opening, (s) => this.editorial.reviewDetail(s, REVIEW_REF_SCHEMA.parse(ref)), { read: true });
+  }
+
+  /** An attached photo of a round, as it was sanitized and kept. */
+  editorialReviewMedia(opening: unknown, ref: unknown, attachmentId: unknown): Promise<ContributorsResult<ReviewMedia>> {
+    return this.contributors(opening, (s) => this.editorial.reviewMedia(s, REVIEW_REF_SCHEMA.parse(ref), ID_SCHEMA.parse(attachmentId)), {
+      read: true
+    });
+  }
+
+  /** The owner's decision about a round: landed in the project, and sealed to its writer when it is the last word. */
+  editorialReviewDecide(opening: unknown, input: unknown): Promise<ContributorsResult<ReviewDecisionResult>> {
+    return this.contributors(opening, (s) => this.editorial.reviewDecide(s, REVIEW_DECISION_SCHEMA.parse(input)));
   }
 
   /** Put a link on the clipboard: the editor never sees its secret. */

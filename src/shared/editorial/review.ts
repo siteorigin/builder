@@ -12,7 +12,6 @@
  * place changed again after the owner looked is asked about again rather than written over.
  */
 import { z } from 'zod';
-import { stableHash } from '../ids';
 import { canonicalJson } from './bytes';
 import type { DiffRow, DiffSection } from './diff';
 import type { BriefTarget, GrantRole, ReviewDecision } from './limits';
@@ -33,7 +32,15 @@ export type ReviewRef = z.infer<typeof REVIEW_REF_SCHEMA>;
  */
 export function placeToken(value: unknown): string {
   const text = value === undefined ? '-' : canonicalJson(value);
-  return `${text.length.toString(36)}.${stableHash(text)}`;
+  // FNV-1a twice, from two starting points: 64 bits, kept free of any runtime's crypto (the relay type-checks this too).
+  let a = 0x811c9dc5;
+  let b = 0x01000193 ^ text.length;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = Math.imul(b ^ c, 0x01000193) ^ (b >>> 15);
+  }
+  return `${text.length.toString(36)}.${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}`;
 }
 
 /** The owner's choice at a place both changed: keep the project's value (`mine`) or take the writer's. */

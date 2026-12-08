@@ -2410,6 +2410,13 @@ function registerIpc() {
   );
   handle('project:editorialRevoke', (opening: unknown, ref: unknown) => controller.editorialRevoke(opening, ref));
   handle('project:editorialCopyLink', (opening: unknown, ref: unknown) => controller.editorialCopyLink(opening, ref));
+  // The Review Inbox (#4345): each request checks its opening, and its objects in full, in the controller.
+  handle('project:editorialReviewList', (opening: unknown) => controller.editorialReviewList(opening));
+  handle('project:editorialReviewDetail', (opening: unknown, ref: unknown) => controller.editorialReviewDetail(opening, ref));
+  handle('project:editorialReviewMedia', (opening: unknown, ref: unknown, attachmentId: unknown) =>
+    controller.editorialReviewMedia(opening, ref, attachmentId)
+  );
+  handle('project:editorialReviewDecide', (opening: unknown, input: unknown) => controller.editorialReviewDecide(opening, input));
   // Site settings > Shopify (#3218): every argument is checked in the controller, which tests a store in this process.
   handle('project:shopifyStatus', (opening: unknown) => controller.shopifyStatus(opening));
   handle('project:shopifyTest', (request: unknown, opening: unknown) => controller.shopifyTest(request, opening));

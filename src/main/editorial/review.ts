@@ -1,0 +1,697 @@
+/**
+ * The owner's Review Inbox (#4345): what the mailbox sync kept of contributors' work (staging.ts), listed by thread and
+ * round, each round compared with the project as it is now, and the owner's decision about it landed and sealed back
+ * to its writer.
+ *
+ * Only what the owner's own records vouch for is shown or decided: a submission's delivery record signed by the owner's
+ * key, its proposal and pictures exactly as that record hashed them (trustedProposal), and an Editor's word only from a
+ * delivery the owner signed, by an Editor grant, about that very payload.
+ *
+ * A round's place in its thread and what was decided of it come from the records alone: an approval (the owner's, or
+ * an unattended one), the reply sealed to the writer (which says what it decided), and an acceptance into the project as
+ * a draft or of a published revision kept for approval. The writer's latest round is the one the owner decides; an
+ * earlier one waiting is passed over, and one accepted as a draft waits only for its approval.
+ *
+ * What a decision lands goes through the paths the unattended approver uses (decideEntryProposal, applyPageProposal),
+ * whose saves are guarded and safe to try again, with the owner's choices at the places both changed. A decision that
+ * is the owner's last word (an approval, a rejection, changes asked for) is sealed to the writer's link and kept before
+ * the sync sends it; an acceptance as a draft is not, since it is not the last word.
+ */
+import type { ProjectState } from '@shared/types';
+import { isDraftEntry } from '@shared/collections';
+import { canonicalJson } from '@shared/editorial/bytes';
+import type { Brief, DocumentPageBrief, EntryBrief, EntryDraft, PageCopyBrief, SubmissionBody } from '@shared/editorial/briefs';
+import { compareRevision, type DiffRow, type DiffSection, type PhotoInfo, type Revision } from '@shared/editorial/diff';
+import {
+  REVIEW_DECISION_SCHEMA,
+  type OwnerAction,
+  type PlaceChoice,
+  type ReviewDecisionInput,
+  type ReviewDecisionResult,
+  type ReviewDetail,
+  type ReviewInbox,
+  type ReviewMedia,
+  type ReviewPlace,
+  type ReviewRecommendation,
+  type ReviewRef,
+  type ReviewRound,
+  type ReviewThread,
+  type RoundState
+} from '@shared/editorial/review';
+import { pageProposalPlaces, type PagePlace, type PageProposal } from '@engine/editorial-pages';
+import {
+  currentEntryDraft,
+  entryDraftAt,
+  entryPaths,
+  entryPlaceToken,
+  planEntryProposal,
+  type EntryConflict
+} from '@pipeline/editorial-entries';
+import { compilePageProposal } from '@engine/editorial-pages';
+import { keepReply } from './approval';
+import { acceptedPageId, type NewPageOverrides, type PageApplyResult } from './apply-pages';
+import { editorialEntryId, type EntryDecisionResult } from './entries';
+import type { EditorialAuthority, StoredGrant } from './keys';
+import { verifyDelivery, type Delivery, type EditorialStaging, type EntryDecision, type ReceiptRef, type StagedProposal } from './staging';
+
+/** What the inbox reads: the project's staged records, the owner's keys and grants, and the project as it is now. */
+export interface ReviewSource {
+  staging: EditorialStaging;
+  authority: EditorialAuthority;
+  state(): ProjectState;
+}
+
+/** What a decision lands with: the open project's guarded saves, and a nudge for the sync to send a reply. */
+export interface DecisionHost {
+  /** decideEntryProposal for the submission, in turn with every other decision in the project. */
+  landEntry(
+    ref: ReceiptRef,
+    decision: EntryDecision,
+    opts: { choices: readonly PlaceChoice[]; again: boolean }
+  ): Promise<EntryDecisionResult>;
+  /** applyPageProposal for the submission. */
+  landPage(
+    ref: ReviewRef,
+    overrides: NewPageOverrides,
+    opts: { choices: readonly PlaceChoice[]; publish: boolean }
+  ): Promise<PageApplyResult>;
+  /** Make the draft page `pageId` public as it stands, as one History step. */
+  publishPage(pageId: string, title: string): Promise<{ ok: true } | { ok: false; reason: string }>;
+  /** A reply was kept to be sent: the sync sends it. */
+  replied(): void;
+  now?: () => number;
+}
+
+const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined =>
+  record && Object.hasOwn(record, key) ? record[key] : undefined;
+const key = (v: unknown) => (v === undefined ? '-' : canonicalJson(v));
+const same = (a: unknown, b: unknown) => key(a) === key(b);
+const scopeOf = (g: StoredGrant) => g.registration.header.grant;
+
+// ---------------------------------------------------------------------------
+// Reading the records
+// ---------------------------------------------------------------------------
+
+/** One round as the records have it. */
+interface Kept {
+  ref: ReviewRef;
+  delivery: Delivery;
+  proposal: StagedProposal;
+  writer: StoredGrant | null;
+  thread: string;
+  state: RoundState;
+  recommendations: ReviewRecommendation[];
+}
+
+/** Where a round stands by its own records, before its thread says whether a later one passed it over. */
+async function stateOf(staging: EditorialStaging, ref: ReviewRef): Promise<RoundState> {
+  const [approved, reply, outcome] = await Promise.all([staging.decision(ref, 'approve'), staging.reply(ref), staging.outcome(ref)]);
+  if (approved || reply?.decision === 'accept' || outcome?.result === 'accepted') return 'approved';
+  if (reply?.decision === 'reject') return 'rejected';
+  if (reply?.decision === 'request-changes') return 'changes-requested';
+  if ((await staging.decision(ref, 'accept-draft')) || (await staging.accepted(ref))) return 'accepted-draft';
+  return 'waiting';
+}
+
+/**
+ * Every round the owner's records vouch for, grouped by thread (the writer's grant and the assignment), each thread's
+ * rounds in the order the writer sealed them.
+ */
+async function gather(src: ReviewSource): Promise<Map<string, Kept[]>> {
+  const a = src.authority;
+  const ownerKey = a.owner.signing.publicKey;
+  const grantOf = (grantId: string, generation: number) =>
+    a.grants.find((g) => scopeOf(g).grantId === grantId && scopeOf(g).generation === generation) ?? null;
+  // Of the grant's ID at any generation: a reissued link's work is the same writer's thread.
+  const named = (grantId: string) =>
+    a.grants.filter((g) => scopeOf(g).grantId === grantId).sort((x, y) => scopeOf(y).generation - scopeOf(x).generation)[0] ?? null;
+  const deliveries: Delivery[] = [];
+  for (const d of await src.staging.deliveries().catch(() => []))
+    if (d.mailboxId === a.mailboxId && (await verifyDelivery(ownerKey, d))) deliveries.push(d);
+
+  const threads = new Map<string, Kept[]>();
+  for (const d of deliveries) {
+    if (d.relay.kind !== 'submission' || d.envelope.context.kind !== 'submission') continue;
+    const ref = { mailboxId: d.mailboxId, submissionId: d.submissionId };
+    const proposal = await src.staging.proposal(ref);
+    if (!proposal || proposal.payloadDigest !== d.relay.digest) continue;
+    const context = d.envelope.context;
+    const thread = `${context.grantId}/${context.assignmentId}`;
+    const recommendations: ReviewRecommendation[] = [];
+    for (const r of deliveries) {
+      const c = r.envelope.context;
+      if (r.relay.kind !== 'decision' || c.kind !== 'decision' || !r.review || r.submissionId !== d.submissionId) continue;
+      if (c.subject.envelopeDigest !== d.relay.digest || c.signer.kind !== 'grant') continue;
+      const editor = grantOf(c.signer.grantId, c.signer.generation);
+      if (!editor || scopeOf(editor).role !== 'editor') continue;
+      recommendations.push({
+        editor: editor.name ?? 'An Editor',
+        decision: r.review.decision,
+        feedback: r.review.feedback ?? null,
+        at: c.createdAt
+      });
+    }
+    recommendations.sort((x, y) => x.at - y.at);
+    const kept: Kept = {
+      ref,
+      delivery: d,
+      proposal,
+      writer: grantOf(context.grantId, context.generation) ?? named(context.grantId),
+      thread,
+      state: await stateOf(src.staging, ref),
+      recommendations
+    };
+    threads.set(thread, [...(threads.get(thread) ?? []), kept]);
+  }
+  for (const rounds of threads.values()) {
+    rounds.sort((x, y) => x.proposal.context.createdAt - y.proposal.context.createdAt || x.delivery.relay.seq - y.delivery.relay.seq);
+    // Passed over: a round still waiting once a later one came.
+    rounds.forEach((r, i) => {
+      if (r.state === 'waiting' && i < rounds.length - 1) r.state = 'superseded';
+    });
+  }
+  return threads;
+}
+
+/** Where a brief's work goes, as the inbox names it. */
+function whereOf(state: ProjectState, brief: Brief): string {
+  switch (brief.target) {
+    case 'entry':
+      return own(state.collections, brief.collection.id)?.settings.name ?? brief.collection.name;
+    case 'document-page':
+      return brief.pageId ? (own(state.pages, brief.pageId)?.title ?? brief.snapshot.title) : 'A new page';
+    case 'page-copy':
+      return own(state.pages, brief.pageId)?.title ?? brief.pageTitle;
+  }
+}
+
+async function roundOf(staging: EditorialStaging, k: Kept, n: number): Promise<ReviewRound> {
+  const [outcome, reply] = await Promise.all([staging.outcome(k.ref), staging.reply(k.ref)]);
+  const sent = reply ? await staging.sent({ mailboxId: reply.mailboxId, decisionId: reply.envelope.context.decisionId }) : null;
+  return {
+    ref: k.ref,
+    round: n,
+    sentAt: k.proposal.context.createdAt,
+    state: k.state,
+    note: k.proposal.body.note?.trim() || null,
+    photos: k.proposal.attachments.length,
+    recommendations: k.recommendations,
+    unattended: outcome ? { result: outcome.result, reasons: outcome.reasons } : null,
+    replySent: reply ? !!sent : null
+  };
+}
+
+function threadOf(state: ProjectState, rounds: readonly Kept[]): Omit<ReviewThread, 'rounds' | 'waiting'> {
+  const last = rounds[rounds.length - 1];
+  const brief = last.proposal.brief;
+  return {
+    key: last.thread,
+    title: brief.title,
+    target: brief.target,
+    mode: brief.target === 'page-copy' ? 'assigned' : brief.mode,
+    where: whereOf(state, brief),
+    collectionId: brief.target === 'entry' ? brief.collection.id : null,
+    writer: { name: last.writer?.name ?? 'A writer', role: last.writer ? scopeOf(last.writer).role : 'contributor' }
+  };
+}
+
+/** Whether the owner has something to decide in a thread: its latest round, or a round accepted as a draft. */
+const waits = (rounds: readonly Kept[]) =>
+  rounds.some((r) => r.state === 'accepted-draft') || rounds[rounds.length - 1].state === 'waiting';
+
+/** The Review Inbox's list: every thread, the newest work first. */
+export async function reviewInbox(src: ReviewSource): Promise<ReviewInbox> {
+  const state = src.state();
+  const threads: ReviewThread[] = [];
+  for (const rounds of (await gather(src)).values()) {
+    const listed: ReviewRound[] = [];
+    for (const [i, k] of rounds.entries()) listed.push(await roundOf(src.staging, k, i + 1));
+    threads.push({ ...threadOf(state, rounds), rounds: listed.reverse(), waiting: waits(rounds) });
+  }
+  threads.sort((x, y) => Number(y.waiting) - Number(x.waiting) || y.rounds[0].sentAt - x.rounds[0].sentAt);
+  const waiting = { all: 0, entries: 0, pages: 0, byCollection: {} as Record<string, number> };
+  for (const t of threads) {
+    if (!t.waiting) continue;
+    waiting.all++;
+    if (t.collectionId) {
+      waiting.entries++;
+      waiting.byCollection[t.collectionId] = (waiting.byCollection[t.collectionId] ?? 0) + 1;
+    } else waiting.pages++;
+  }
+  return { waiting, threads };
+}
+
+// ---------------------------------------------------------------------------
+// One round compared with the project
+// ---------------------------------------------------------------------------
+
+/** A round's revision as the comparison reads it: its body, and its photos by their files' digests. */
+const revisionOf = (p: StagedProposal): Revision => ({
+  body: p.body,
+  photos: p.attachments.map((a): PhotoInfo => ({ attachmentId: a.attachmentId, name: a.name, key: a.hash }))
+});
+
+/** The rows of `sections` comparing `place`. */
+const rowsAt = (sections: readonly DiffSection[], place: string): DiffRow[] =>
+  sections.flatMap((s) => s.rows.filter((r) => r.place === place));
+
+/** The label of the first row comparing `place`, or `fallback`. */
+const labelAt = (sections: readonly DiffSection[], place: string, fallback: string) => rowsAt(sections, place)[0]?.label ?? fallback;
+
+/** A draft with `value` at the entry path `path`. */
+function setEntryAt(draft: EntryDraft, path: string, value: unknown): void {
+  const put = (record: Record<string, unknown>, name: string) => {
+    if (value === undefined) delete record[name];
+    else record[name] = value;
+  };
+  if (path.startsWith('terms.')) put(draft.terms as Record<string, unknown>, path.slice(6));
+  else if (path.startsWith('values.')) put(draft.values, path.slice(7));
+  else if (path === 'seo.title') draft.seo.title = value as string;
+  else if (path === 'seo.description') draft.seo.description = value as string;
+  else (draft as unknown as Record<string, unknown>)[path] = value;
+}
+
+/** What the inbox works out about one round: the comparison, the places the owner changed, and what may be decided. */
+interface Judged {
+  compare: ReviewDetail['compare'];
+  sections: DiffSection[];
+  places: ReviewPlace[];
+  blocked: string | null;
+  publishes: boolean;
+  effect: string;
+}
+
+async function judgeEntry(state: ProjectState, k: Kept, accepted: boolean): Promise<Judged> {
+  const brief = k.proposal.brief as EntryBrief;
+  const body = k.proposal.body as Extract<SubmissionBody, { target: 'entry' }>;
+  const revision = revisionOf(k.proposal);
+  const input = {
+    brief,
+    draft: body.draft,
+    decision: 'approve' as const,
+    newEntryId: editorialEntryId(k.ref),
+    pictures: k.proposal.attachments,
+    accepted
+  };
+  const plan = await planEntryProposal(state, input);
+  const collection = own(state.collections, brief.collection.id)?.settings.name ?? brief.collection.name;
+  if (brief.mode === 'create') {
+    const made = own(own(state.collections, brief.collection.id)?.entries, editorialEntryId(k.ref));
+    return {
+      compare: 'start',
+      sections: compareRevision(brief, null, revision),
+      places: [],
+      blocked: plan.status === 'refused' ? plan.reason : null,
+      publishes: true,
+      effect: made
+        ? `Approving publishes the draft in ${collection} as it is now, with any changes you made to it.`
+        : `Approving adds it to ${collection} and publishes it. Accepting it as a draft adds it unpublished, for you to finish.`
+    };
+  }
+  const side = currentEntryDraft(state, brief);
+  if (!side)
+    return {
+      compare: 'start',
+      sections: compareRevision(brief, null, revision),
+      places: [],
+      blocked: plan.status === 'refused' ? plan.reason : 'The entry is no longer in the project.',
+      publishes: false,
+      effect: 'The entry it changes is no longer in the project.'
+    };
+  const entry = own(state.collections, brief.collection.id)!.entries[brief.entryId!];
+  const draftNow = isDraftEntry(entry);
+  // What approving leaves, the writer's change shown at every place they made one.
+  const proposedAt = (p: string) =>
+    p.startsWith('terms.') && entryDraftAt(body.draft, p) === undefined ? entryDraftAt(brief.snapshot, p) : entryDraftAt(body.draft, p);
+  const merged = structuredClone(side.draft);
+  for (const p of entryPaths(brief)) if (!same(proposedAt(p), entryDraftAt(brief.snapshot, p))) setEntryAt(merged, p, proposedAt(p));
+  const current: Revision = { body: { ...body, draft: side.draft }, photos: [] };
+  const sections = compareRevision(brief, current, { ...revision, body: { ...body, draft: merged } });
+  const yours = compareRevision(brief, null, current);
+  const theirs = compareRevision(brief, null, revision);
+  const conflicts: EntryConflict[] = plan.status === 'conflict' ? plan.conflicts : plan.status === 'apply' ? plan.drift : [];
+  const places = conflicts.map((c): ReviewPlace => ({
+    place: c.path,
+    label: labelAt(sections, c.path, c.path),
+    state: c.conflict ? 'conflict' : 'kept',
+    current: entryPlaceToken(side, c.path),
+    yours: rowsAt(yours, c.path),
+    theirs: rowsAt(theirs, c.path),
+    ...(c.unavailable ? { unavailable: c.unavailable } : {})
+  }));
+  let blocked = plan.status === 'refused' ? plan.reason : null;
+  // A conflict is the owner's to settle; anything else that would stop it landing, whichever way they settle it, is said now.
+  if (plan.status === 'conflict') {
+    const settled = await planEntryProposal(state, {
+      ...input,
+      choices: places.filter((p) => p.state === 'conflict').map((p) => ({ place: p.place, take: 'writer' as const, current: p.current }))
+    });
+    if (settled.status === 'refused') blocked = settled.reason;
+  }
+  return {
+    compare: 'current',
+    sections,
+    places,
+    blocked,
+    publishes: draftNow,
+    effect: accepted
+      ? draftNow
+        ? 'Approving publishes the draft entry as it is now, with any changes you made to it.'
+        : 'Approving keeps the published entry as it is now.'
+      : draftNow
+        ? 'Approving applies the changes and publishes the entry. Accepting it as a draft applies them to the draft.'
+        : 'Approving changes the published entry. Accepting it as a draft keeps the changes here until you approve them, and the published entry stays as it is.'
+  };
+}
+
+/** The body of a page round with each place's value as `pick` chooses it. */
+function pageBody(proposal: StagedProposal, places: readonly PagePlace[], pick: (p: PagePlace) => unknown): SubmissionBody {
+  const brief = proposal.brief as DocumentPageBrief | PageCopyBrief;
+  const at = new Map(places.map((p) => [p.place, pick(p)]));
+  if (brief.target === 'page-copy')
+    return {
+      ...(proposal.body as Extract<SubmissionBody, { target: 'page-copy' }>),
+      draft: { changes: places.filter((p) => at.get(p.place) !== undefined).map((p) => ({ fieldId: p.place, value: at.get(p.place) })) }
+    };
+  return {
+    ...(proposal.body as Extract<SubmissionBody, { target: 'document-page' }>),
+    draft: {
+      title: at.get('title') as string,
+      routeHint: at.get('route') as string,
+      seo: { title: at.get('seo.title') as string, description: at.get('seo.description') as string },
+      regions: brief.snapshot.regions.flatMap((r) => {
+        const blocks = at.get(`region:${r.regionId}`);
+        return blocks === undefined ? [] : [{ regionId: r.regionId, blocks: blocks as never }];
+      })
+    }
+  };
+}
+
+async function judgePage(state: ProjectState, k: Kept, accepted: { pageId: string } | null): Promise<Judged> {
+  const brief = k.proposal.brief as DocumentPageBrief | PageCopyBrief;
+  const proposal = { brief, draft: k.proposal.body.draft } as PageProposal;
+  const revision = revisionOf(k.proposal);
+  // Every attached picture stands in for the library picture it would be: what the proposal holds is checked whole.
+  const standIns = new Map(k.proposal.attachments.map((a) => [a.attachmentId, `as_attachment_${a.attachmentId}`]));
+  if (brief.target === 'document-page' && brief.mode === 'create') {
+    const pageId = acceptedPageId(k.ref);
+    const made = own(state.pages, pageId);
+    const tried = made ? null : await compilePageProposal(state, proposal, standIns, { pageId });
+    return {
+      compare: 'start',
+      sections: compareRevision(brief, null, revision),
+      places: [],
+      blocked: tried && !tried.ok ? tried.problem : null,
+      publishes: true,
+      effect: made
+        ? 'Approving publishes the draft page as it is now, with any changes you made to it.'
+        : 'Approving adds the page and publishes it. Accepting it as a draft adds it unpublished, for you to finish.'
+    };
+  }
+  const page = own(state.pages, brief.pageId!);
+  const places = pageProposalPlaces(state, proposal);
+  if (!page || !places)
+    return {
+      compare: 'start',
+      sections: compareRevision(brief, null, revision),
+      places: [],
+      blocked: 'The page is no longer in the project.',
+      publishes: false,
+      effect: 'The page it changes is no longer in the project.'
+    };
+  const current: Revision = { body: pageBody(k.proposal, places, (p) => (p.gone ? undefined : p.current)), photos: [] };
+  const merged = { ...revision, body: pageBody(k.proposal, places, (p) => (p.writer && !p.gone ? p.proposed : p.current)) };
+  const sections = compareRevision(brief, current, merged);
+  const yours = compareRevision(brief, null, current);
+  const theirs = compareRevision(brief, null, revision);
+  const listed = places
+    .filter((p) => p.owner)
+    .map((p): ReviewPlace => ({
+      place: p.place,
+      label: labelAt(sections, p.place, p.label),
+      state: p.gone ? (p.writer ? 'gone' : 'kept') : p.writer && !same(p.current, p.proposed) ? 'conflict' : 'kept',
+      current: p.token,
+      yours: rowsAt(yours, p.place),
+      theirs: rowsAt(theirs, p.place),
+      ...(p.gone ? { unavailable: `It is ${p.gone}.` } : {})
+    }));
+  // Settled the writer's way where both changed a place, and the owner's where the place is gone: anything else that
+  // would stop it is said now.
+  const tried = await compilePageProposal(
+    state,
+    proposal,
+    standIns,
+    undefined,
+    listed
+      .filter((p) => p.state !== 'kept')
+      .map((p) => ({ place: p.place, take: p.state === 'gone' ? ('mine' as const) : ('writer' as const), current: p.current }))
+  );
+  const draftNow = !!page.draft;
+  const prose = brief.target === 'document-page';
+  return {
+    compare: 'current',
+    sections,
+    places: listed,
+    blocked: tried.ok || tried.conflicts?.length ? null : tried.problem,
+    publishes: prose && draftNow && !accepted,
+    effect: accepted
+      ? prose && draftNow
+        ? 'Approving publishes the draft page as it is now, with any changes you made to it.'
+        : 'The changes are in the page already. Approving tells the writer.'
+      : !prose
+        ? draftNow
+          ? 'Approving changes the draft page’s words. The page stays a draft.'
+          : 'Approving changes the page’s words. Accepting it as a draft keeps the changes here until you approve them.'
+        : draftNow
+          ? 'Approving applies the changes and publishes the page. Accepting it as a draft applies them to the draft page.'
+          : 'Approving changes the published page. Accepting it as a draft keeps the changes here until you approve them.'
+  };
+}
+
+/** A round of a new entry or page whose thread already made one in the project: what stops it making a second. */
+async function madeBefore(src: ReviewSource, rounds: readonly Kept[], k: Kept): Promise<string | null> {
+  const brief = k.proposal.brief;
+  if (brief.target === 'page-copy' || brief.mode !== 'create' || k.state === 'accepted-draft') return null;
+  const state = src.state();
+  for (const r of rounds) {
+    if (r === k || !(await src.staging.decision(r.ref, 'accept-draft'))) continue;
+    const made =
+      brief.target === 'entry'
+        ? own(own(state.collections, brief.collection.id)?.entries, editorialEntryId(r.ref))
+        : own(state.pages, acceptedPageId(r.ref));
+    if (made)
+      return `An earlier version of this is in the project already, as the draft “${made.title}”. Approve that version, or reject this one.`;
+  }
+  return null;
+}
+
+/** What the owner may decide of a round as it stands. */
+function actionsOf(state: RoundState, blocked: string | null): OwnerAction[] {
+  const landing = (actions: OwnerAction[]) => (blocked ? actions.filter((a) => a !== 'accept-draft' && a !== 'approve') : actions);
+  if (state === 'waiting') return landing(['accept-draft', 'approve', 'reject', 'request-changes']);
+  if (state === 'accepted-draft') return landing(['approve', 'reject']);
+  return [];
+}
+
+/** The round `ref` and its thread, as the records vouch for them, or null. */
+async function find(src: ReviewSource, ref: ReviewRef): Promise<{ k: Kept; rounds: Kept[]; n: number } | null> {
+  for (const rounds of (await gather(src)).values()) {
+    const n = rounds.findIndex((r) => r.ref.mailboxId === ref.mailboxId && r.ref.submissionId === ref.submissionId);
+    if (n >= 0) return { k: rounds[n], rounds, n: n + 1 };
+  }
+  return null;
+}
+
+/** One round compared with the project, with what the owner may decide of it. */
+export async function reviewDetail(src: ReviewSource, ref: ReviewRef): Promise<ReviewDetail> {
+  const found = await find(src, ref);
+  if (!found) throw new Error('That submission is not in this project’s inbox.');
+  const { k, rounds, n } = found;
+  // The proposal and every picture exactly as the owner's record of its delivery hashed them.
+  const trusted = await src.staging.trustedProposal(ref, src.authority.owner.signing.publicKey);
+  if (!trusted || trusted.proposal.payloadDigest !== k.delivery.relay.digest)
+    throw new Error('That submission is not kept whole in this project.');
+  const state = src.state();
+  const kept = { ...k, proposal: trusted.proposal };
+  const accepted = await src.staging.decision(ref, 'accept-draft');
+  const judged =
+    kept.proposal.brief.target === 'entry'
+      ? await judgeEntry(state, kept, !!accepted)
+      : await judgePage(state, kept, accepted && 'pageId' in accepted ? { pageId: accepted.pageId } : null);
+  const blocked = judged.blocked ?? (await madeBefore(src, rounds, kept));
+  return {
+    ref,
+    thread: threadOf(state, rounds),
+    round: await roundOf(src.staging, kept, n),
+    compare: judged.compare,
+    sections: judged.sections,
+    places: judged.places,
+    photos: kept.proposal.attachments.map((a) => ({
+      attachmentId: a.attachmentId,
+      name: a.name,
+      mediaType: a.mediaType,
+      width: a.width,
+      height: a.height
+    })),
+    actions: actionsOf(kept.state, blocked),
+    publishes: judged.publishes,
+    blocked,
+    effect: judged.effect
+  };
+}
+
+/** An attached photo of a round, as staged (sanitized), for the inbox's preview. */
+export async function reviewMedia(src: ReviewSource, ref: ReviewRef, attachmentId: string): Promise<ReviewMedia> {
+  const trusted = await src.staging.trustedProposal(ref, src.authority.owner.signing.publicKey);
+  if (!trusted || !trusted.proposal.attachments.some((a) => a.attachmentId === attachmentId))
+    throw new Error('That photo is not kept in this project.');
+  const media = await src.staging.media({ ...ref, payloadDigest: trusted.proposal.payloadDigest }, attachmentId);
+  return { mediaType: media.mediaType, bytes: new Uint8Array(media.data) };
+}
+
+// ---------------------------------------------------------------------------
+// Deciding
+// ---------------------------------------------------------------------------
+
+const done = (message: string): ReviewDecisionResult => ({ status: 'done', message });
+const refused = (message: string): ReviewDecisionResult => ({ status: 'refused', message });
+
+function entryAnswer(r: EntryDecisionResult, decision: EntryDecision): ReviewDecisionResult | null {
+  switch (r.status) {
+    case 'created':
+    case 'updated':
+    case 'unchanged':
+    case 'staged':
+      return null;
+    case 'decided':
+      return r.record.decision === decision ? null : refused('It was decided already.');
+    case 'conflict':
+      return { status: 'conflict', message: 'The entry changed where the writer’s work does. Look at it again, and choose at each place.' };
+    case 'interrupted':
+      return {
+        status: 'interrupted',
+        message: 'An earlier try of this stopped part way and may have landed. Check the entry, then decide again to land it anyway.'
+      };
+    case 'refused':
+      return refused(r.reason);
+    case 'busy':
+      return refused('The project kept changing while it was being decided. Try again.');
+  }
+}
+
+function pageAnswer(r: PageApplyResult): ReviewDecisionResult | null {
+  if (r.status === 'applied') return null;
+  if (r.status === 'conflict')
+    return { status: 'conflict', message: 'The page changed where the writer’s work does. Look at it again, and choose at each place.' };
+  return refused(r.reason);
+}
+
+/** Land a round's acceptance or approval in the project: null once it has, or what stopped it. */
+async function land(
+  src: ReviewSource & DecisionHost,
+  k: Kept,
+  action: 'accept-draft' | 'approve',
+  choices: readonly PlaceChoice[],
+  again: boolean
+): Promise<ReviewDecisionResult | { message: string }> {
+  const { staging } = src;
+  const now = src.now ?? Date.now;
+  const brief = k.proposal.brief;
+  const receipt = { ...k.ref, payloadDigest: k.delivery.relay.digest };
+  if (brief.target === 'entry') {
+    const r = await src.landEntry(receipt, action, { choices, again });
+    const stopped = entryAnswer(r, action);
+    if (stopped) return stopped;
+    if (action === 'approve') return { message: 'Approved.' };
+    return { message: r.status === 'staged' ? 'Kept for approval. The published entry stays as it is.' : 'Accepted as a draft.' };
+  }
+  const record = (decision: EntryDecision, pageId: string, outcome: 'created' | 'updated' | 'unchanged') =>
+    staging.putDecision({ ...receipt, decision, pageId, outcome, at: now() });
+  const accepted = await staging.decision(k.ref, 'accept-draft');
+  const state = src.state();
+  const create = brief.target === 'document-page' && brief.mode === 'create';
+  // Accepted into the project as a draft before: approving publishes what is there now, with the owner's edits, and
+  // writes none of the proposal again. A new page whose draft was deleted since is made again.
+  const made = accepted && 'pageId' in accepted ? own(state.pages, accepted.pageId) : undefined;
+  if (action === 'approve' && accepted && 'pageId' in accepted && (made || !create)) {
+    if (!made) return refused('The page it was accepted into is no longer in the project.');
+    if (brief.target === 'document-page' && made.draft) {
+      const r = await src.publishPage(accepted.pageId, made.title);
+      if (!r.ok) return refused(r.reason);
+    }
+    await record('approve', accepted.pageId, brief.target === 'document-page' && made.draft ? 'updated' : 'unchanged');
+    return { message: 'Approved.' };
+  }
+  if (create) {
+    const r = await src.landPage(k.ref, action === 'approve' ? { publish: true } : {}, { choices: [], publish: false });
+    const stopped = pageAnswer(r);
+    if (stopped || r.status !== 'applied') return stopped ?? refused('It could not be accepted.');
+    // A page made already by an earlier try whose record was lost: approving it publishes it as it is.
+    const page = own(src.state().pages, r.pageId);
+    if (action === 'approve' && r.already && page?.draft) {
+      const published = await src.publishPage(r.pageId, page.title);
+      if (!published.ok) return refused(published.reason);
+    }
+    await record(action, r.pageId, r.already ? 'unchanged' : 'created');
+    return { message: action === 'approve' ? 'Approved.' : 'Added as a draft page.' };
+  }
+  const pageId = brief.pageId!;
+  const page = own(state.pages, pageId);
+  if (!page) return refused('The page is no longer in the project.');
+  // A published page stays as it is: the revision is kept here, accepted, until it is approved.
+  if (action === 'accept-draft' && !page.draft) {
+    const kept = await staging.putAccepted({ ...receipt, pageId, baseDigest: brief.baseDigest, at: now() });
+    return kept ? { message: 'Kept for approval. The published page stays as it is.' } : refused('The project was closed.');
+  }
+  const r = await src.landPage(k.ref, {}, { choices, publish: action === 'approve' && brief.target === 'document-page' });
+  const stopped = pageAnswer(r);
+  if (stopped || r.status !== 'applied') return stopped ?? refused('It could not be accepted.');
+  await record(action, pageId, r.unchanged ? 'unchanged' : 'updated');
+  return { message: action === 'approve' ? 'Approved.' : 'The draft page has the changes.' };
+}
+
+/**
+ * Land the owner's decision about a round (ReviewDecisionInput): checked against where it stands now, so a round
+ * decided already, passed over by a later one, or blocked is refused, and a conflict comes back to be looked at again.
+ */
+export async function decideReview(src: ReviewSource & DecisionHost, raw: ReviewDecisionInput): Promise<ReviewDecisionResult> {
+  const input = REVIEW_DECISION_SCHEMA.parse(raw);
+  const now = src.now ?? Date.now;
+  const found = await find(src, input.ref);
+  if (!found) return refused('That submission is not in this project’s inbox.');
+  const { k, rounds } = found;
+  const trusted = await src.staging.trustedProposal(input.ref, src.authority.owner.signing.publicKey);
+  if (!trusted || trusted.proposal.payloadDigest !== k.delivery.relay.digest)
+    return refused('That submission is not kept whole in this project.');
+  const kept = { ...k, proposal: trusted.proposal };
+  const blocked = await madeBefore(src, rounds, kept);
+  const allowed = actionsOf(kept.state, blocked);
+  if (!allowed.includes(input.action)) {
+    if (blocked && (input.action === 'approve' || input.action === 'accept-draft')) return refused(blocked);
+    if (kept.state === 'superseded') return refused('A later version of this came in. Decide that one.');
+    return refused('It was decided already.');
+  }
+  const writer = kept.writer;
+  const tell = async (decision: 'accept' | 'reject' | 'request-changes', feedback?: string) => {
+    if (!writer) return false;
+    await keepReply(src.staging, src.authority, trusted.delivery, writer, { v: 1, decision, ...(feedback ? { feedback } : {}) }, now());
+    src.replied();
+    return true;
+  };
+  const feedback = input.feedback?.trim() || undefined;
+  switch (input.action) {
+    case 'reject':
+    case 'request-changes': {
+      if (!writer) return refused('The writer’s link is no longer kept, so they cannot be told.');
+      await tell(input.action, feedback);
+      return done(input.action === 'reject' ? 'Rejected. The writer will be told.' : 'Sent back to the writer with your notes.');
+    }
+    case 'accept-draft':
+    case 'approve': {
+      const landed = await land(src, kept, input.action, input.choices, input.again === true);
+      if ('status' in landed) return landed;
+      if (input.action === 'accept-draft') return done(landed.message);
+      return done((await tell('accept')) ? `${landed.message} The writer will be told.` : landed.message);
+    }
+  }
+}
