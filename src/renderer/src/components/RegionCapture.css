@@ -105,7 +105,7 @@
 
   /* While a region is taken, only the page shows on the canvas: the editor's marks over it, the strip above it and the
      notices and tooltips that could stand over it are left out of the picture. */
-  html.region-capturing .frame-wrap > :not(.frame-box):not(.kept-page),
+  html.region-capturing .frame-wrap > :not(.frame-box):not(.frame-leaving):not(.kept-page),
   html.region-capturing .canvas-foot,
   html.region-capturing .toasts,
   html.region-capturing .tip {

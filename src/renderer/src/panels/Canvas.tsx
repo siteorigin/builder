@@ -366,6 +366,10 @@ export function Canvas() {
   const [shownState, setShownState] = useState<FrameLoad | null>(null);
   const shownNow = useRef<FrameLoad | null>(null);
   const keepFrom = useRef<string | null>(null);
+  /** The page problem shown as the handoff began: one already there is no reason to let the kept page go. */
+  const keptError = useRef<string | null>(null);
+  /** The frame whose page's process was ended for not answering (#4510): what it shows is no page to keep. */
+  const endedFrame = useRef<string | null>(null);
   /** The session of a kept page let go because its replacement never said it was ready (HANDOFF_MS). */
   const [handoffExpired, setHandoffExpired] = useState<string | null>(null);
   /**
@@ -374,6 +378,7 @@ export function Canvas() {
    */
   const reloadFrame = () => {
     keepFrom.current = shownNow.current?.session ?? null;
+    keptError.current = getState().previewIssue;
     if (frameRef.current && document.activeElement === frameRef.current) canvasRef.current?.focus({ preventScroll: true });
     setSession(newSessionId());
   };
@@ -793,6 +798,7 @@ export function Canvas() {
   if (serverChanging) {
     setSessionUrl(url);
     keepFrom.current = shownNow.current?.session ?? null;
+    keptError.current = frameError;
     setSession(newSessionId());
   }
   const origin = url ? new URL(url).origin : null;
@@ -872,26 +878,29 @@ export function Canvas() {
     () => (url && studioAt.current?.url === url ? url + studioAt.current.path : url && initialRoute ? url + initialRoute : null),
     [url, session]
   ); // eslint-disable-line react-hooks/exhaustive-deps
-  // A new frame (another server, or Try again) is not ready until it says so: nothing is sent to it before then, nor
-  // to a page kept on screen while it loads (#4508), whose port for styles is closed.
+  // A new frame (another server, or Try again) is not ready until it says so: nothing is sent to it before then.
   useEffect(() => {
     setState({ frameReady: false });
     setReady(false);
     endKeptHold(false);
+  }, [url, session]);
+  // Nor to a page kept on screen while it loads (#4508): its port for styles is closed in the commit that leaves it.
+  useLayoutEffect(() => {
     stylePort.current?.close();
     stylePort.current = null;
   }, [url, session]);
 
   // The page shown stays on screen, out of reach, while the frame that replaces it loads (#4508): for a reload the
   // canvas asked for (reloadFrame) or a server restarting, never across projects, for Component Studio's previews, once
-  // the preview has failed, nor past HANDOFF_MS for a frame that never says it is ready (a server's own start aside,
-  // which reports its own progress and failure).
+  // the preview has failed since it began, for a frame whose process was ended, nor past HANDOFF_MS for a frame that
+  // never says it is ready (a server's own start aside, which reports its own progress and failure).
   const currentLoad: FrameLoad | null = initialSrc ? { session, src: initialSrc, opening: workspaceKey ?? null } : null;
   const handoffHold =
     !!shownState &&
     keepFrom.current === shownState.session &&
     handoffExpired !== shownState.session &&
-    !(frameError && !retrying) &&
+    endedFrame.current !== shownState.session &&
+    !(frameError && !retrying && frameError !== keptError.current) &&
     runtime.state !== 'error' &&
     runtime.state !== 'unavailable' &&
     !studioView &&
@@ -1840,6 +1849,7 @@ export function Canvas() {
   };
   /** The page is gone: text being typed on it is offered back as a draft now, and it takes nothing more. */
   const leaveStuckPage = () => {
+    endedFrame.current = sessionNow.current;
     frameTextFocus.active = false;
     endInlineEdit();
     setState({ frameReady: false });

@@ -44,6 +44,15 @@ describe('the page kept on screen while its frame is replaced (#4508)', () => {
     expect(leavingLoad(gone, b)).toBeNull();
   });
 
+  it('takes a new load at the same address as another load, and tells loads apart by every part of them', () => {
+    const again = load('b', a.src);
+    expect(shownLoad(a, { current: again, ready: true, hold: true, opening: 'w' })).toBe(again);
+    const moved = { ...a, src: 'http://elsewhere.test/a' };
+    expect(shownLoad(a, { current: moved, ready: true, hold: true, opening: 'w' })).toBe(moved);
+    const reopened = { ...a, opening: 'other' };
+    expect(shownLoad(a, { current: reopened, ready: true, hold: true, opening: 'other' })).toBe(reopened);
+  });
+
   it('never keeps a page of another opening of the project, with a frame or without one', () => {
     expect(shownLoad(a, { current: load('b', undefined, 'other'), ready: false, hold: true, opening: 'other' })).toBeNull();
     expect(shownLoad(a, { current: null, ready: false, hold: true, opening: 'other' })).toBeNull();

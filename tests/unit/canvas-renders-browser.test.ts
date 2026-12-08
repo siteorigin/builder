@@ -20,6 +20,8 @@ const SITE = 'http://canvas-renders.test';
 const PREVIEW = 'http://preview.canvas-renders.test';
 /** Another preview server, as one started again answers at. */
 const PREVIEW_AGAIN = 'http://preview-again.canvas-renders.test';
+/** A third, for a server that changes again before the second's page was ready. */
+const PREVIEW_THIRD = 'http://preview-third.canvas-renders.test';
 const src = (path: string) => JSON.stringify(resolve('src', path));
 
 const ENTRY = [
@@ -57,6 +59,8 @@ const ENTRY = [
   "  serve: (url) => flushSync(() => useStore.setState({ runtime: { state: 'ready', url } })),",
   // The preview server in any other state: stopped and starting again, or failed.
   '  runtime: (runtime) => flushSync(() => useStore.setState({ runtime })),',
+  // The problem the canvas reports with the page.
+  '  issue: () => useStore.getState().previewIssue,',
   '  zoom: (zoom) => flushSync(() => useStore.setState({ zoom })),',
   '  selection: () => useStore.getState().selection,',
   '  page: (id) => flushSync(() => useStore.setState({ pageId: id })),',
@@ -147,7 +151,7 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     page = await context.newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    for (const at of [PREVIEW, PREVIEW_AGAIN])
+    for (const at of [PREVIEW, PREVIEW_AGAIN, PREVIEW_THIRD])
       await page.route(`${at}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: PAGE }));
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
@@ -598,6 +602,38 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
         .locator('.frame-box')
         .evaluate((el) => (globalThis as unknown as { getComputedStyle(e: unknown): { opacity: string } }).getComputedStyle(el).opacity)
     ).toBe('1');
+  });
+
+  it('keeps the page at its own address when the server changes straight to another, and through a second change before that one was ready (#4508)', async () => {
+    const old = frame;
+    await old.evaluate("document.body.dataset.kept = 'yes'");
+    const serve = (at: string) => page.evaluate((u) => (globalThis as unknown as { so: { serve(u: string): void } }).so.serve(u), at);
+    await serve(PREVIEW_AGAIN);
+    await page.locator(`iframe[src^="${PREVIEW_AGAIN}/"]`).waitFor({ state: 'attached' });
+    // The page kept is never given the next server's address: it is the same document, at its own.
+    expect(await page.locator('.frame-leaving iframe').getAttribute('src')).toMatch(new RegExp(`^${PREVIEW}/`));
+    expect(await old.evaluate('document.body.dataset.kept')).toBe('yes');
+    // Another change before that frame was ready: its frame goes, the page kept stays, and two frames are all there are.
+    await serve(PREVIEW_THIRD);
+    await page.locator(`iframe[src^="${PREVIEW_THIRD}/"]`).waitFor({ state: 'attached' });
+    expect(await page.locator(`iframe[src^="${PREVIEW_AGAIN}/"]`).count()).toBe(0);
+    expect(await page.locator('.frame-wrap iframe').count()).toBe(2);
+    expect(await old.evaluate('document.body.dataset.kept')).toBe('yes');
+    await open(PREVIEW_THIRD);
+    await expect.poll(() => old.isDetached()).toBe(true);
+    expect(await page.locator('.frame-wrap iframe').count()).toBe(1);
+  });
+
+  it('keeps a page with a problem already shown on it through a server restart (#4508)', async () => {
+    const old = frame;
+    await old.evaluate("document.body.dataset.kept = 'yes'");
+    await send('runtimeError', { message: 'Something broke', revision: 1 });
+    await expect
+      .poll(() => page.evaluate(() => (globalThis as unknown as { so: { issue(): unknown } }).so.issue()))
+      .toBe('Something broke');
+    await page.evaluate(() => (globalThis as unknown as { so: { runtime(r: unknown): void } }).so.runtime({ state: 'starting' }));
+    expect(await page.locator('.frame-leaving').count()).toBe(1);
+    expect(await old.evaluate('document.body.dataset.kept')).toBe('yes');
   });
 
   it('lets the page kept go once the preview fails to start again (#4508)', async () => {
