@@ -1,3 +1,4 @@
+import type { HostingDestinationChange, HostingDestinationsResult } from './hosting-destinations';
 import type { EditorLanguage, EditorLocale } from './i18n/locales';
 import type { EditorLanguageState } from './i18n/follow';
 import type { ChatScreenshot, FrameKeepRequest, ScreenshotCaptureRequest, ScreenshotRect } from './chat-screenshots';
@@ -4775,6 +4776,14 @@ export interface BuilderApi {
      * One replaced or discarded already is not asked about: the target is said as it is. The live site never changes.
      */
     hostingDiscardPreview(request: HostingDiscardPreviewRequest): Promise<HostingDiscardPreviewResult>;
+    /** The open project's named destinations (#4559), as kept: places other than Production it publishes to. */
+    hostingDestinations(): Promise<HostingDestinationsResult>;
+    /**
+     * Add, rename or remove one of the open project's named destinations (#4559). One that would publish where
+     * Production, or another destination, publishes is refused (`conflict`). Removing one removes nothing at the host.
+     * Publishing to one is hostingPublish with `intent: { kind: 'destination', destinationId }`.
+     */
+    hostingChangeDestination(change: HostingDestinationChange): Promise<HostingDestinationsResult>;
     /**
      * Restart the Node.js app the site with a server was last published to on a web server, and check it again (#3340):
      * for a receipt whose app didn't answer as the release that publish put there. Nothing is built or sent. Answered as

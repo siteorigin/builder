@@ -738,6 +738,8 @@ export const IPC = {
   'project:hostingPublish': ch('project.hostingPublish', obj),
   'project:hostingCancel': ch('project.hostingCancel', str),
   'project:hostingDiscardPreview': ch('project.hostingDiscardPreview', obj),
+  'project:hostingDestinations': ch('project.hostingDestinations'),
+  'project:hostingChangeDestination': ch('project.hostingChangeDestination', obj),
   'project:hostingRestartApp': ch('project.hostingRestartApp', obj),
   'project:hostingCheckLive': ch('project.hostingCheckLive', str),
   'project:hostingDeployments': ch('project.hostingDeployments', str),
