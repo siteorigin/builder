@@ -75,14 +75,7 @@ import { hiddenEverywhere } from './search';
 import { BROWSE_COMPONENT_FILE, listingBrowse, type BrowseControls } from './collection-browse';
 import { derived } from './cache';
 import { PARALLAX_HOST_CLASS, parallaxLayerMarkup } from './parallax';
-import {
-  SO_STAGGER_ATTR,
-  childLists,
-  entranceCapable,
-  entranceModifiers,
-  footerTakesHeaderLogo,
-  ownFooterLogo
-} from '@engine/tree';
+import { SO_STAGGER_ATTR, childLists, entranceCapable, entranceModifiers, footerTakesHeaderLogo, ownFooterLogo } from '@engine/tree';
 import { rendersAsShipped } from '@engine/shipped-copy';
 import { webMcpOn } from '@shared/webmcp';
 import { declaresFormTool, formTool } from './webmcp';

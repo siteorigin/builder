@@ -149,7 +149,9 @@ describe.skipIf(!browserInstalled)('a basic container’s Inspector (#4942)', { 
     const add = content.getByRole('button', { name: 'Add element', exact: true });
     await add.waitFor();
     // Add element comes first, before any other control in Content.
-    expect(await content.locator('.section-body').locator('button, select, input, [role="switch"]').first().textContent()).toContain('Add element');
+    expect(await content.locator('.section-body').locator('button, select, input, [role="switch"]').first().textContent()).toContain(
+      'Add element'
+    );
     expect(await content.innerText()).toContain('A container with 0 items.');
     expect(await content.innerText()).not.toContain('from Insert');
     expect(await tag().count()).toBe(0);
