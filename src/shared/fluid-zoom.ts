@@ -67,11 +67,11 @@ function resolveVars(value: string, lookup: (name: string) => string | null, dep
     if (r === null) failed = true;
     return r ?? '';
   });
-  return failed || /var\(/i.test(out) ? null : out;
+  return failed ? null : out;
 }
 
 /** A sum of rem, em, px and vw terms as pixels without the window and the rem it holds; null for anything else. */
-function terms(expr: string): { px: number; rem: number; vw: number } | null {
+function terms(expr: string): { px: number; rem: number; vw: number; hasVw: boolean } | null {
   let s = expr.replace(/\s+/g, '').toLowerCase();
   // calc(...) around a sum is still a sum.
   const calc = /^calc\((.*)\)$/.exec(s);
@@ -80,20 +80,21 @@ function terms(expr: string): { px: number; rem: number; vw: number } | null {
   let px = 0;
   let rem = 0;
   let vw = 0;
+  let hasVw = false;
   let at = 0;
   while (at < s.length) {
     re.lastIndex = at;
     const m = re.exec(s);
     if (!m || (at > 0 && !m[1])) return null;
     const n = parseFloat(m[2]) * (m[1] === '-' ? -1 : 1);
-    if (m[3].endsWith('vw')) vw += n;
+    if (m[3].endsWith('vw')) ((vw += n), (hasVw = true));
     else {
       px += n * PX_PER[m[3]];
       if (m[3] !== 'px') rem += n;
     }
     at = re.lastIndex;
   }
-  return at ? { px, rem, vw } : null;
+  return at ? { px, rem, vw, hasVw } : null;
 }
 
 /**
@@ -101,14 +102,17 @@ function terms(expr: string): { px: number; rem: number; vw: number } | null {
  * terms, and for one that passes. `lookup` gives the value of a CSS variable the size reads (see `tokenVarValue`).
  */
 export function fluidZoomIssues(value: string, lookup: (name: string) => string | null = () => null): FluidZoomIssue[] {
-  const resolved = resolveVars(value.trim(), lookup);
+  // Each pass resolves the innermost variables, so a fallback that itself holds a variable gets there too.
+  let resolved: string | null = value.trim();
+  for (let i = 0; resolved && /var\(/i.test(resolved) && i < 10; i++) resolved = resolveVars(resolved, lookup);
+  if (resolved && /var\(/i.test(resolved)) resolved = null;
   const m = resolved && /^clamp\((.*)\)$/i.exec(resolved);
   const args = m ? splitArgs(m[1]) : null;
   if (!args || args.length !== 3) return [];
   const [lo, mid, hi] = args.map(terms);
-  if (!lo || !mid || !hi || lo.vw || hi.vw) return [];
+  if (!lo || !mid || !hi || lo.hasVw || hi.hasVw) return [];
   const issues: FluidZoomIssue[] = [];
-  if (lo.px > 0 && hi.px > lo.px * FLUID_MAX_RATIO) {
+  if (lo.px > 0 && hi.px > lo.px * FLUID_MAX_RATIO + 1e-6) {
     const safe = lo.px * FLUID_MAX_RATIO;
     issues.push({
       level: 'error',

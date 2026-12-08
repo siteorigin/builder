@@ -31,6 +31,11 @@ describe('fluid zoom check (WCAG 1.4.4)', () => {
   it('resolves a fallback holding a function', () => {
     expect(levels('clamp(1rem, 1rem + 5vw, var(--so-x, calc(4rem)))')).toEqual(['error']);
   });
+  it('resolves deeper fallbacks, rounds suggestions safely and skips mixed viewport units', () => {
+    expect(levels('clamp(1rem, 1rem + 5vw, var(--x, calc(var(--y, 4rem))))')).toEqual(['error']);
+    expect(levels('clamp(1.38rem, 1rem + 1vw, 3.45rem)')).toEqual([]);
+    expect(levels('clamp(1rem, 1rem + 5vw, calc(4rem + 100lvw - 100svw))')).toEqual([]);
+  });
   it('reports both', () => {
     expect(levels('clamp(1rem, 5vw, 4rem)')).toEqual(['error', 'warning']);
   });

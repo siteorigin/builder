@@ -387,7 +387,7 @@ function SizeControl({
     setTyped(v);
     outerLive?.(v);
   };
-  const zoom = fluidZoomIssuesFor(tokens ?? [], typed ?? value);
+  const zoom = tokens ? fluidZoomIssuesFor(tokens, typed ?? value) : [];
   const parts = clampParts(value);
   // A text size in em follows the text it sits in: edited as the CSS it is, never as pixels worked out from 16px.
   const relative = relativeEm && hasEm(value);
