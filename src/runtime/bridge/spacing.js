@@ -226,7 +226,8 @@ function slackOf(copies, shape) {
     shorter: Math.min(TRY, (y - 1) / n),
     // How much shorter all of them together may be made, for a try that finds how short they can be.
     room: y - 1,
-    wider: !down && !side
+    wider: !down && !side,
+    scrolled: down || side
   };
 }
 
@@ -262,6 +263,13 @@ function shiftsOf(el, desc) {
   if (!copies.includes(el) || copies.length > TRY_COPIES) return NOTHING;
   const shape = Math.max(1, r0.height / Math.max(1, r0.width));
   const slack = slackOf(copies, shape);
+  // Copies of different sizes, each tried at one size, change by different amounts (a code component's part marked on
+  // boxes of more than one size): inside a box the page keeps scrolled, they are not tried.
+  const alike = (c) => {
+    const b = boxOf(c);
+    return Math.abs(b.width - r0.width) <= 1 && Math.abs(b.height - r0.height) <= 1;
+  };
+  if (slack.scrolled && !copies.every(alike)) return NOTHING;
   // All of them, as tall as they are: the most the try that makes them as short as they can be takes from the page.
   const all = copies.reduce((sum, c) => sum + boxOf(c).height, 0);
   const deep = slack.room >= all;
@@ -396,22 +404,16 @@ function shiftsOf(el, desc) {
       const [w, h] = [r0.width - ex, r0.height - ey];
       if (!(w > 2) || !(h > 1)) return { rise: null, least: null };
       const shaped = (d) => tryAt(`aspect-ratio:${w}/${Math.max(1, h + d)}`, d, false);
-      const less = shorter ? Math.max(shorter, 1 - h) : 0;
-      const rise = both(less ? shaped(less) : undefined, shaped(TRY));
+      const rise = both(shorter ? shaped(Math.max(shorter, 1 - h)) : undefined, shaped(TRY));
       if (rise === null || rise === undefined) return { rise: null, least: null };
       // How short a shape of its own can make it: asked as flat as it can be, it stops where what it holds (an aspect
-      // ratio's automatic minimum), its min height, padding and border, or its container keep it. Shorter only where it
-      // shows just the height a shape asks of it down to there: a little shorter, it is as tall as asked or as that
-      // (not where its container shares out what it gives up, as a row of boxes that grow does), and where a box it
-      // sits in leaves room to try it so.
-      const tall = (hh) => {
-        trySheet.replaceSync(`html{padding-bottom:${longer}px!important}${sel}{aspect-ratio:${w}/${hh}!important}`);
-        return boxOf(el).height;
-      };
-      if (!deep || !less) return { rise, least: r0.height };
-      const least = tall(1);
-      const near = tall(h + less);
-      return { rise, least: Math.abs(near - Math.max(r0.height + less, least)) <= 1 ? least : r0.height };
+      // ratio's automatic minimum), its min height, padding and border, or its container keep it. Not where a box it
+      // sits in leaves no room to try it so, nor where it grows down a column, taking back what it gives up shared with
+      // the boxes beside it (a shape then shows some other height than it asks): there, as tall as it is.
+      const grows = !!ps && /(^|\s|-)flex$/.test(ps.display) && /^column/.test(ps.flexDirection) && pxOf(cs.flexGrow) > 0;
+      if (!deep || grows) return { rise, least: r0.height };
+      trySheet.replaceSync(`html{padding-bottom:${longer}px!important}${sel}{aspect-ratio:${w}/1!important}`);
+      return { rise, least: boxOf(el).height };
     };
     const shaping = ratio();
     return keep({

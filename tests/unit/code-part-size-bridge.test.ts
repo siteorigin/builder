@@ -33,7 +33,10 @@ ul{margin:0;padding:0}
   <div id="layer" class="so-part--layer sq" style="position:relative"><div style="position:absolute;inset:0"></div></div>
   <div style="display:flex;flex-direction:column;height:300px"><div id="pulled" class="so-part--pulled sq" style="flex:1 0 auto;min-height:0"></div></div>
   <div style="display:flex;flex-direction:column;height:300px"><div id="shared" class="so-part--shared sq" style="flex:1 0 auto;min-height:0"></div><div style="flex:1 0 0px"></div></div>
+  <div style="display:flex;flex-direction:column;height:240px"><div id="deeper" class="so-part--deeper sq" style="flex:1 0 auto;min-height:0"></div><div style="flex:1 0 0px"></div></div>
+  <div style="display:flex;flex-direction:column;height:150px"><div id="deepest" class="so-part--deepest sq" style="flex:1 0 auto;min-height:0"></div><div style="flex:1 0 0px"></div></div>
   <div id="scroller" style="height:200px;overflow:auto"><div style="height:100px"></div><div id="kept" class="so-part--kept sq"></div><div style="height:400px"></div></div>
+  <div id="twins" style="height:200px;overflow:auto;overflow-anchor:none"><div style="height:100px"></div><div id="twin" class="so-part--twin sq" style="width:100px"></div><div class="so-part--twin sq" style="width:200px"></div><div style="height:40px"></div></div>
   <div data-so-ctx="page:p" data-so-node="btn"><img id="stray" class="so-part--media" alt="" src="${PIC}" style="width:40px"></div></section>
 </div>
 <div style="display: contents" data-so-ctx="page:p" data-so-node="hero2" data-so-code="true"><img id="other" class="so-part--media" alt="" src="${PIC}" style="width:40px"></div>
@@ -151,6 +154,8 @@ describe.skipIf(!browserInstalled)('the pageâ€™s side of a code component partâ€
     // Its container stretching it back as tall as it is, or sharing out what it gives up with another box: it only grows.
     expect(await least('pulled')).toEqual(['top', 300]);
     expect(await least('shared')).toEqual(['top', 300]);
+    expect(await least('deeper')).toEqual(['top', 300]);
+    expect(await least('deepest')).toEqual(['top', 300]);
     // In a box scrolled down with less room left below than it is tall, it is not tried as short as it can be (that would
     // lose the box's place): it only grows. With the room, it is.
     await page.evaluate(`frames[0].document.getElementById('scroller').scrollTop = 350`);
@@ -158,6 +163,18 @@ describe.skipIf(!browserInstalled)('the pageâ€™s side of a code component partâ€
     await page.evaluate(`frames[0].document.getElementById('scroller').scrollTop = 1`);
     expect(await least('kept')).toEqual(['top', 1]);
     expect(await page.evaluate<number>(`frames[0].document.getElementById('scroller').scrollTop`)).toBe(1);
+    await send('track', { selected: null, hovered: null });
+  });
+
+  it('never moves a box it sits in that is scrolled down, trying copies of different sizes', async () => {
+    // Not scrolled, a part marked on two boxes of different sizes is tried.
+    await send('track', { selected: hero('twin'), hovered: null, sizePart: true });
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ riseRatio: 'top', ratioLeast: 1 });
+    // Scrolled down with 40px left below, any one size tried on both would take more from the larger: not tried.
+    await page.evaluate(`frames[0].document.getElementById('twins').scrollTop = 200`);
+    await send('track', { selected: hero('twin'), hovered: null, sizePart: true });
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ rise: null, riseRatio: null, ratioLeast: 0 });
+    expect(await page.evaluate<number>(`frames[0].document.getElementById('twins').scrollTop`)).toBe(200);
     await send('track', { selected: null, hovered: null });
   });
 
