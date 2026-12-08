@@ -668,11 +668,11 @@ export function SpacingHandles({
             return { value: spanValue(place), px: start ? place.first : place.count };
           },
           decls: (v) => {
-            const place = placeOf(v);
+            const place = placeOf(v.value);
             return place ? spanDecls(plan, place) : [];
           },
           media: spanMedia(scope),
-          unchanged: (v) => spanUnchanged(plan, placeOf(v)),
+          unchanged: (v) => spanUnchanged(plan, placeOf(v.value)),
           text: (v) => {
             const place = placeOf(v.value);
             return place ? spanText(plan, place) : plan.label;
