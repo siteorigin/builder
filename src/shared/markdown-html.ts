@@ -4,7 +4,7 @@
  * the writer. Raw HTML in it is passed on for the HTML reader to clean.
  */
 import { decodeEntities } from './html-entities';
-import { codeLang } from './richtext';
+import { codeLang } from './code-lang';
 
 /**
  * A link destination as Markdown means it: its escaped marks and character references read once, as CommonMark reads
@@ -453,7 +453,15 @@ function blocksHtml(md: string, depth: number, refs: Refs, budget: Budget, inLis
     if (/^ {0,3}>/.test(line)) {
       endPara();
       const quoted: string[] = [];
-      while (i < lines.length && lines[i].trim() && (/^ {0,3}>/.test(lines[i]) || (quoted.length && !NOTE_DEF.test(lines[i]))))
+      // A line without its `>` goes on with the quote's words, unless it starts a block of its own (`> quote` then
+      // `- item` is a quote, then a list).
+      const opensBlock = (l: string) =>
+        NOTE_DEF.test(l) ||
+        FENCE_LINE.test(l) ||
+        /^ {0,3}#{1,6}(?:\s|$)/.test(l) ||
+        /^ {0,3}([-*_])( *\1){2,}\s*$/.test(l) ||
+        !!listItem(l)?.[4].trim();
+      while (i < lines.length && lines[i].trim() && (/^ {0,3}>/.test(lines[i]) || (quoted.length && !opensBlock(lines[i]))))
         quoted.push(lines[i++].replace(/^ {0,3}> ?/, ''));
       out.push(
         `<blockquote>${depth < 8 ? blocksHtml(quoted.join('\n'), depth + 1, refs, budget, inList, notes) : escapeHtml(quoted.join(' '))}</blockquote>`

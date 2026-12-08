@@ -4,6 +4,7 @@ import { canonicalRels, linkRels, linkTitle } from './link-rel';
 import { linkCount, withCount } from './link-count';
 import { COLLECTION_ID_RE, TERM_ID_RE } from './collections';
 import { RSS_HREF } from './rss-files';
+import { codeLang } from './code-lang';
 import { storefrontPath, storefrontTarget } from './storefront/routes';
 
 /**
@@ -34,10 +35,7 @@ export interface RichTextBlock {
   lang?: string;
 }
 
-/** A language name a block of code can carry: what follows a fence's backticks, one word of letters, digits and `_+#.-`. */
-const CODE_LANG_RE = /^[\w+#.-]{1,40}$/;
-/** `v` as a block of code's language, or undefined when it is none (empty, or not a language name). */
-export const codeLang = (v: unknown): string | undefined => (typeof v === 'string' && CODE_LANG_RE.test(v) ? v : undefined);
+export { codeLang };
 /** The language a fence's opening line names: the first word after its backticks, when it is a language name. */
 export const fenceLang = (line: string): string | undefined =>
   codeLang(

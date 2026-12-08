@@ -86,6 +86,16 @@ describe('plain text pasted as Markdown', () => {
     );
   });
 
+  it('ends a quote at a line without its mark that starts a block of its own, and carries its words on otherwise', () => {
+    expect(markdownToHtml('> Best in town.\n- one\n- two')).toBe(
+      '<blockquote><p>Best in town.</p></blockquote>\n<ul><li>one</li><li>two</li></ul>'
+    );
+    expect(markdownToHtml('> Said\n## Next')).toBe('<blockquote><p>Said</p></blockquote>\n<h2>Next</h2>');
+    expect(markdownToHtml('> Said\n---')).toBe('<blockquote><p>Said</p></blockquote>\n<hr>');
+    expect(markdownToHtml('> Said\n```\ncode\n```')).toMatch(/^<blockquote><p>Said<\/p><\/blockquote>\n<pre>/);
+    expect(markdownToHtml('> Said\nand went on')).toBe('<blockquote><p>Said\nand went on</p></blockquote>');
+  });
+
   it('reads a list of tasks as one', () => {
     expect(pastedMarkdownHtml('- [x] Shipped\n- [ ] Publish')).toBe(
       '<ul class="so-task-list"><li class="so-task-done">Shipped</li><li>Publish</li></ul>'

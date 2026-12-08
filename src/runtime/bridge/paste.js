@@ -2,27 +2,66 @@
 // Paste and drop into text being edited
 // ---------------------------------------------------------------------------
 
+import { pastedMarkdownHtml } from '../../shared/markdown-html';
 import { bridge } from './state.js';
 
 /**
  * Paste. Into rich text, formatting copied from elsewhere comes in as far as the text can hold it: paragraphs,
  * headings, quotes, lists, bold, italic, links and line breaks, rebuilt from scratch so nothing else gets in
- * (styles, classes, images, scripts). Paste and Match Style hands the page the plain text alone, and pastes plain
- * words. Plain text takes the words alone, on one line. Either way it is one step of the text's own undo.
+ * (styles, classes, images, scripts). A copy with no HTML whose plain text is written in Markdown (a note, a draft
+ * from an AI tool) comes in as the formatting its marks stand for, rebuilt the same way; prose with only a lone mark
+ * in it stays as written (@shared/markdown-html looksLikeMarkdown), and so does Markdown pasted into a copy editor's
+ * text, which may reword but not add headings or links. Paste and Match Style pastes plain words: the browser's own
+ * (Ctrl+Shift+V, see matchStyleKey) hands the page the plain text alone and is read as written, and the editor's menu
+ * item sends the clipboard's words (pastePlain). Plain text takes the words alone, on one line. Either way it is one
+ * step of the text's own undo.
  */
 export function onEditPaste(e) {
   e.preventDefault();
   if (!bridge.editing) return;
   const data = e.clipboardData;
-  const html = bridge.editing.rich && data ? pastedRich(data.getData('text/html')) : '';
+  const text = (data && data.getData('text/plain')) || '';
+  const { rich, copyOnly } = bridge.editing;
+  const copied = rich && data ? data.getData('text/html') : '';
+  const html = copied
+    ? pastedRich(copied)
+    : rich && !copyOnly && !matchingStyle
+      ? pastedRich(pastedMarkdownHtml(text), { loneParagraph: true })
+      : '';
   if (html) {
     document.execCommand('insertHTML', false, html);
     return;
   }
-  const text = (data && data.getData('text/plain')) || '';
   // Nothing to paste (an image alone): the selection stays as it is.
   if (!text) return;
-  document.execCommand('insertText', false, bridge.editing.rich ? text : text.replace(/\s+/g, ' '));
+  document.execCommand('insertText', false, rich ? text : text.replace(/\s+/g, ' '));
+}
+
+/** Set from a Paste and Match Style key until the task it is pressed in ends: the paste the browser runs for it is in that task. */
+let matchingStyle = false;
+
+/**
+ * A key pressed in the text being edited: when it is the browser's Paste and Match Style (Ctrl+Shift+V, or
+ * Cmd+Shift+V; macOS's Option+Shift+Cmd+V is the editor's menu item, which sends pastePlain), the paste it runs
+ * reads its plain text as written, never as Markdown.
+ */
+export function matchStyleKey(e) {
+  if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey || e.key.toLowerCase() !== 'v') return;
+  matchingStyle = true;
+  setTimeout(() => (matchingStyle = false));
+}
+
+/**
+ * The editor's Paste and Match Style (pastePlain): the clipboard's plain text, put in as written where the edit it
+ * was chosen in still has the focus. An edit that has ended or moved on since (another element, a reload) takes none.
+ */
+export function pastePlain(editId, text) {
+  const editing = bridge.editing;
+  if (!editing || editing.editId !== editId || typeof text !== 'string' || !text || !document.hasFocus()) return;
+  const active = document.activeElement;
+  const inText = !!active && (active === editing.el || editing.el.contains(active));
+  // Its link's address (the link editor) takes the words, on one line.
+  document.execCommand('insertText', false, inText && editing.rich ? text : text.replace(/\s+/g, ' '));
 }
 
 /** Pasted elements dropped with everything inside them. */
@@ -129,12 +168,14 @@ export function authoredRels(a) {
 }
 
 /**
- * Copied HTML as markup the rich text can hold, or '' when it holds no words. It is read in one pass, in reading
+ * Copied HTML as markup the rich text can hold, or '' when it holds no words. With `loneParagraph`, a copy that is one
+ * paragraph alone is its words, pasted into the paragraph at the caret as words outside any block are (Markdown's
+ * `Some **bold** words` is a paragraph of its own only as HTML). It is read in one pass, in reading
  * order, as lines: each block (a paragraph, heading, quote or list item) is a line of its own, a block inside a list item, quote or heading is another line of that kind, and the items
  * of a list inside a list join the outer one, as the rich text holds them. Every element written is a new one:
  * only these blocks, bold, italic, line breaks, and a link's address, new tab and relationships.
  */
-function pastedRich(html) {
+function pastedRich(html, { loneParagraph = false } = {}) {
   if (!html || html.length > 2000000) return '';
   // Parsed inert (nothing runs or loads), from inside a body: what comes before the copy's own body (comments, Word's
   // conditional blocks) lands there too, never in the document itself, which Chromium is slow to add many nodes to.
@@ -242,7 +283,7 @@ function pastedRich(html) {
   };
   const out = document.createElement('div');
   // Words alone, outside any block, go into the paragraph at the caret; a <br> that ended them showed nothing.
-  if (kept.length === 1 && !kept[0].kind) {
+  if (kept.length === 1 && (!kept[0].kind || (loneParagraph && kept[0].kind === 'p'))) {
     const runs = kept[0].runs;
     fill(out, runs[runs.length - 1].br ? runs.slice(0, -1) : runs);
     return out.innerHTML;
