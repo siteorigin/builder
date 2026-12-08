@@ -231,6 +231,20 @@ describe.skipIf(!browserInstalled)('Easing editor (#4524)', { timeout: 60_000 },
     expect(await sets()).toHaveLength(1);
   });
 
+  it('saves a preset matching CSS typed and still on its way, rather than taking that save as done', async () => {
+    await open({});
+    await page.evaluate('window.slow = 1500');
+    await toggle().click();
+    await page.getByLabel('Easing CSS value', { exact: true }).fill('linear');
+    await presets().getByRole('button', { name: 'Linear', exact: true }).click();
+    await expect
+      .poll(() => sets())
+      .toEqual([
+        ['transitionEasing', 'linear'],
+        ['transitionEasing', 'linear']
+      ]);
+  });
+
   it('saves CSS typed and left with Tab as it closes, back to its row', async () => {
     await open({});
     await toggle().click();
