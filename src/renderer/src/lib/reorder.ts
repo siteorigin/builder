@@ -47,6 +47,14 @@ export function dropAt(boxes: Box[], x: number, y: number): { to: number; line: 
   return { to, line: lineFor(boxes, row, to) };
 }
 
+/** The line that shows gap `to` (0..boxes.length) among boxes in the order the page lays them out, as dropAt draws
+ *  it: a vertical bar within a row of several, a horizontal one in a column. Null with no boxes. */
+export function gapLine(boxes: Box[], to: number): Box | null {
+  if (!boxes.length) return null;
+  const rows = rowsOf(boxes);
+  return lineFor(boxes, rows.find((r) => r.includes(to)) ?? rows[rows.length - 1], to);
+}
+
 function lineFor(boxes: Box[], row: number[], to: number): Box {
   if (!boxes.length) return { x: 0, y: 0, width: 0, height: 0 };
   if (row.length > 1) {

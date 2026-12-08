@@ -1,7 +1,8 @@
-import { Fragment, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Tooltip, TooltipProvider } from '../components/Tooltip';
+import { insertDragging } from '../lib/insert-drag';
 import { keepingPages } from '../lib/small-window-pages';
-import { railPress, railSelection } from '../lib/workspace';
+import { railPress, railSelection, viewChoice } from '../lib/workspace';
 import { getState, setState, useStore } from '../store';
 import { LEFT_TABS, RAIL_GROUPS } from './LeftTabs';
 
@@ -45,6 +46,9 @@ export function useRailStop(ids: readonly string[], selected: string | null) {
 /** A rail button's tooltip starts this far from the button: the 7px to the rail's edge, and 5px clear of it. */
 export const RAIL_TIP_OFFSET = 12;
 
+/** How long a tile dragged from Insert is held over the Layers button before Layers opens to drop it into (#4655). */
+export const RAIL_SPRING_MS = 350;
+
 /**
  * The left rail (#2893): the page tools, then below a rule the workspaces, each a named group. It says where the author
  * is, and acts on the sidebar and the centre only, never on the right panel. Each
@@ -57,6 +61,23 @@ export function Rail({ tabs }: { tabs: readonly (typeof LEFT_TABS)[number][] }) 
   const groups = RAIL_GROUPS.map((g) => ({ ...g, tabs: tabs.filter((t) => t.group === g.id) })).filter((g) => g.tabs.length > 0);
   const ids: string[] = groups.flatMap((g) => g.tabs.map((t) => t.id));
   const { ref, current, setStop, onKey } = useRailStop(ids, selected);
+  // A tile dragged from Insert and held over the Layers button opens Layers' tree (#4655), whose rows it can then be
+  // dropped between or into. Leaving the button first, or the drag ending, opens nothing.
+  const spring = useRef<number | undefined>(undefined);
+  const unspring = () => {
+    window.clearTimeout(spring.current);
+    spring.current = undefined;
+  };
+  useEffect(() => unspring, []);
+  const springLayers = () => {
+    const s = getState();
+    if (!insertDragging() || (s.leftTab === 'layers' && s.layersView === 'layers')) return;
+    unspring();
+    spring.current = window.setTimeout(() => {
+      spring.current = undefined;
+      if (insertDragging()) setState({ ...viewChoice(getState(), 'layers'), layersView: 'layers' });
+    }, RAIL_SPRING_MS);
+  };
 
   return (
     <TooltipProvider>
@@ -83,6 +104,8 @@ export function Rail({ tabs }: { tabs: readonly (typeof LEFT_TABS)[number][] }) 
                     aria-controls={leftTab === t.id ? 'editor-sidebar' : undefined}
                     aria-label={t.label}
                     onFocus={() => setStop(t.id)}
+                    onPointerEnter={t.id === 'layers' ? springLayers : undefined}
+                    onPointerLeave={t.id === 'layers' ? unspring : undefined}
                     // Asked for by name, Pages stays, in a small window too: ending a post's preview selects what was selected.
                     onClick={() => keepingPages(() => setState(railPress(getState(), t.id)))}
                   >

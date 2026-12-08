@@ -5,6 +5,7 @@ import {
   Lock,
   LockOpen,
   ArrowDown,
+  Ban,
   ArrowUp,
   ArrowUpDown,
   BookmarkPlus,
@@ -59,12 +60,14 @@ import {
   getOverlay,
   getState,
   markDraft,
+  sameTreeDrop,
   selectSlot,
   setOverlay,
   setState,
   showLayer,
   toast,
-  useStore
+  useStore,
+  type TreeDrop
 } from '../store';
 import { MenuTriggers, Segmented, useMenu, useRovingTabStop, type MenuItem } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
@@ -138,7 +141,9 @@ import { applyVisibility, hideable, sizeIcon, visibilityCommands } from '../lib/
 import { describeConditions } from '../lib/conditions';
 import { OutlinePanel } from './OutlinePanel';
 import { templateOwner } from '@shared/template-view';
-import { layerSlots, placeOps } from '../lib/layer-drop';
+import { layerSlots, placeIndex, placeOps, type Place } from '../lib/layer-drop';
+import { setInsertTreeTarget, type InsertTreeTarget, type TreeInsertAim, type TreeInsertDrag } from '../lib/insert-drag';
+import { whereText, type InsertAt } from '@shared/insert-at';
 import { KIND_GLYPH, kindIcon } from './layer-glyphs';
 import { designOf, listName, MENU_FITS, withinPlaces } from './move-within';
 import { sameSlotTarget, shownSlots, type SlotTarget } from '@shared/slot-target';
@@ -319,10 +324,33 @@ const drawnRow = (id: string) => document.querySelector<HTMLElement>(`.layers-tr
 const RELEASE_MS = 150;
 const keyOfRow = (el: Element | null) => el?.closest<HTMLElement>('[role="treeitem"]')?.dataset.row ?? null;
 
-/** What a row can ask of the panel: open or close its branch, and stay drawn while it is dragged. */
-const RowActions = createContext<{ setOpen: (key: string, open: boolean) => void; pinDrag: (key: string | null) => void }>({
+/** How long a drag is held over a closed branch before it opens, to drop inside it (#4655). */
+export const BRANCH_DWELL_MS = 600;
+
+/** What a row does for a tile dragged from Insert over it (#4655): where a release at `y` (in the window, on the row's
+ *  box `r`) puts it, shown on the row and the page; and letting go of that once the pointer moves on. */
+type RowInsertAim = { aim: (y: number, r: DOMRect, drag: TreeInsertDrag) => TreeInsertAim | null; clear: () => void };
+
+const sameOwner = (a: OwnerRef, b: OwnerRef) => a.kind === b.kind && a.id === b.id;
+
+/** What a row can ask of the panel: open or close its branch, and stay drawn while it is dragged; and for a drag over
+ *  it (#4655), open its closed branch once held there (`dwell`, null: over none), and show on the page the place it
+ *  points at (`mark`, as that row's: a row lets go of only its own). `aims`: each drawn row's aim for a drag from
+ *  Insert, by its key. `ended`: a drag ended, and nothing it showed stays. */
+const RowActions = createContext<{
+  setOpen: (key: string, open: boolean) => void;
+  pinDrag: (key: string | null) => void;
+  dwell: (key: string | null) => void;
+  mark: (by: string, drop: TreeDrop | null) => void;
+  ended: () => void;
+  aims: Map<string, RowInsertAim>;
+}>({
   setOpen: () => {},
-  pinDrag: () => {}
+  pinDrag: () => {},
+  dwell: () => {},
+  mark: () => {},
+  ended: () => {},
+  aims: new Map()
 });
 
 /** A row's branch guides: one for each branch it is in, each ending at the branch's last row, the selection's darker. */
@@ -669,29 +697,105 @@ export function LayersPanel() {
     []
   );
   const [dragKey, setDragKey] = useState<string | null>(null);
-  const rowActions = useMemo(
-    () => ({
-      setOpen: (key: string, open: boolean) =>
-        findNow.current.finding
-          ? setFindShut((prev) => {
-              const q = findNow.current.query;
-              const ids = new Set(prev.query === q ? prev.ids : []);
-              if (open) ids.delete(key);
-              else ids.add(key);
-              return { query: q, ids };
-            })
-          : setOpened((prev) => {
-              if (open) return prev.has(key) ? prev : new Set([...prev, key]);
-              // Closing a branch closes the ones inside it too, as it always has.
-              const rows = [...flatRef.current.values()].find((rs) => rs.some((r) => r.key === key)) ?? [];
-              const gone = new Set([key, ...insideKeys(rows, key)]);
-              const kept = [...prev].filter((k) => !gone.has(k));
-              return kept.length === prev.size ? prev : new Set(kept);
-            }),
-      pinDrag: setDragKey
-    }),
-    []
-  );
+  // A drag held over a closed branch opens it (#4655), one wait at a time, for the row it is over; and the drag from
+  // Insert now over the tree, aimed again once the branch has opened under it.
+  const dwelling = useRef<{ key: string; timer: number } | null>(null);
+  const insertNow = useRef<TreeInsertDrag | null>(null);
+  const afterOpen = useRef<(() => void) | null>(null);
+  // Which row's place the page shows (see TreeDrop).
+  const markedBy = useRef<string | null>(null);
+  const rowActions = useMemo(() => {
+    const setOpen = (key: string, open: boolean) =>
+      findNow.current.finding
+        ? setFindShut((prev) => {
+            const q = findNow.current.query;
+            const ids = new Set(prev.query === q ? prev.ids : []);
+            if (open) ids.delete(key);
+            else ids.add(key);
+            return { query: q, ids };
+          })
+        : setOpened((prev) => {
+            if (open) return prev.has(key) ? prev : new Set([...prev, key]);
+            // Closing a branch closes the ones inside it too, as it always has.
+            const rows = [...flatRef.current.values()].find((rs) => rs.some((r) => r.key === key)) ?? [];
+            const gone = new Set([key, ...insideKeys(rows, key)]);
+            const kept = [...prev].filter((k) => !gone.has(k));
+            return kept.length === prev.size ? prev : new Set(kept);
+          });
+    const dwell = (key: string | null) => {
+      const was = dwelling.current;
+      if (was?.key === key) return;
+      if (was) window.clearTimeout(was.timer);
+      dwelling.current = key
+        ? {
+            key,
+            timer: window.setTimeout(() => {
+              dwelling.current = null;
+              afterOpen.current = insertNow.current?.refresh ?? null;
+              setOpen(key, true);
+            }, BRANCH_DWELL_MS)
+          }
+        : null;
+    };
+    const mark = (by: string, drop: TreeDrop | null) => {
+      if (!drop && markedBy.current !== by) return;
+      markedBy.current = drop ? by : null;
+      if (!sameTreeDrop(getOverlay().treeDrop, drop)) setOverlay({ treeDrop: drop });
+    };
+    const ended = () => {
+      dwell(null);
+      markedBy.current = null;
+      if (getOverlay().treeDrop) setOverlay({ treeDrop: null });
+    };
+    return { setOpen, pinDrag: setDragKey, dwell, mark, ended, aims: new Map<string, RowInsertAim>() };
+  }, []);
+  // A branch opened under a drag from Insert: the rows under the pointer have moved, so it is aimed again.
+  useEffect(() => {
+    const again = afterOpen.current;
+    afterOpen.current = null;
+    again?.();
+  }, [flat]);
+  // A tile dragged from Insert over the tree (#4655): the row under the pointer names the place, which the drag checks
+  // by the canvas's own rules. Scrolled under a pointer held still, the tree is aimed at again where it is.
+  useEffect(() => {
+    const { aims, dwell, ended } = rowActions;
+    let aimed: string | null = null;
+    const letGo = () => {
+      if (aimed) aims.get(aimed)?.clear();
+      aimed = null;
+    };
+    const target: InsertTreeTarget = {
+      aim: (point, drag) => {
+        insertNow.current = drag;
+        const el = treeRef.current;
+        const hit = el ? document.elementFromPoint(point.x, point.y) : null;
+        const row = hit && el?.contains(hit) ? hit.closest<HTMLElement>('[data-row]') : null;
+        const key = row?.dataset.row ?? null;
+        if (key !== aimed) letGo();
+        const rowAim = key ? aims.get(key) : undefined;
+        if (!row || !key || !rowAim) {
+          dwell(null);
+          return null;
+        }
+        aimed = key;
+        return rowAim.aim(point.y, row.getBoundingClientRect(), drag);
+      },
+      clear: () => {
+        letGo();
+        insertNow.current = null;
+        ended();
+      }
+    };
+    setInsertTreeTarget(target);
+    const el = treeRef.current;
+    const scrolled = () => insertNow.current?.refresh();
+    el?.addEventListener('scroll', scrolled, true);
+    return () => {
+      el?.removeEventListener('scroll', scrolled, true);
+      target.clear();
+      setInsertTreeTarget(null, target);
+    };
+  }, [rowActions]);
   // The row keyboard focus is on stays drawn wherever the tree scrolls: a rename in it, or the next arrow from it.
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   useEffect(() => {
@@ -2023,6 +2127,8 @@ export function LayersPanel() {
             ref={treeRef}
             onKeyDown={onTreeKey}
             onPointerDown={(e) => e.currentTarget.removeAttribute('data-keys')}
+            // Layers dragged out of the tree: no branch opens under them, and the page shows no place of it.
+            onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && rowActions.ended()}
             hidden={outline}
           >
             <RowActions.Provider value={rowActions}>
@@ -2284,7 +2390,11 @@ interface Placed {
   posinset: number;
 }
 
-type Drop = { where: 'before' | 'after' | 'inside' | 'first'; depth: number; label?: string };
+/** Where a drop on a row goes, drawn on it: before or after it, inside it (at its end), or first inside it; `refused`:
+ *  why a tile from Insert can't go there (#4655). */
+type Drop = { where: 'before' | 'after' | 'inside' | 'first'; depth: number; label?: string; refused?: string };
+const sameDrop = (a: Drop | null, b: Drop | null) =>
+  a === b || (!!a && !!b && a.where === b.where && a.depth === b.depth && a.label === b.label && a.refused === b.refused);
 
 /**
  * One layer's row (what an open one holds follows it as rows of their own). It reads only what decides how it looks
@@ -2292,6 +2402,30 @@ type Drop = { where: 'before' | 'after' | 'inside' | 'first'; depth: number; lab
  * with their containers; everything else it is given stays the same object while it means the same.
  */
 const LayerRow = memo(LayerRowBody);
+
+/** Make a row's aim for a tile dragged from Insert (#4655) reachable by its key while the row is drawn. */
+function useRowAim(rows: { aims: Map<string, RowInsertAim> }, rowKey: string, aim: { current: RowInsertAim | null }) {
+  useLayoutEffect(() => {
+    const mine: RowInsertAim = {
+      aim: (y, r, drag) => aim.current?.aim(y, r, drag) ?? null,
+      clear: () => aim.current?.clear()
+    };
+    rows.aims.set(rowKey, mine);
+    return () => {
+      if (rows.aims.get(rowKey) === mine) rows.aims.delete(rowKey);
+    };
+  }, [rows, rowKey, aim]);
+}
+
+/** Why a tile dragged from Insert can't go where the row points (#4655), hung under the row while the drag holds it. */
+function DropReason({ why }: { why: string }) {
+  return (
+    <span className="layer-drop-reason" data-testid="layer-drop-reason">
+      <Ban aria-hidden="true" />
+      <span>{why}</span>
+    </span>
+  );
+}
 
 /**
  * The canvas outline for the row pointed at. A row scrolled out of the drawn ones while pointed at leaves the page with
@@ -2351,6 +2485,14 @@ function LayerRowBody({
   const [renaming, setRenaming] = useState(false);
   const [drop, setDrop] = useState<Drop | null>(null);
   const cancelRename = useRef(false);
+  // A tile dragged from Insert over the row is aimed at it through the panel (#4655): the row's aim as last drawn
+  // (`aimNow`, set below once the row has a layer to show), reached by its key while it is drawn.
+  let aimNow: RowInsertAim | null = null;
+  const aimRef = useRef<RowInsertAim | null>(null);
+  useLayoutEffect(() => {
+    aimRef.current = aimNow;
+  });
+  useRowAim(rows, rowKey, aimRef);
   const n = tree.nodes[id];
   const ref: ElementRef = { owner, instancePath: [], nodeId: id };
   // What a pick selects: a new reference each time, as before rows were memoized, so picking the row again still
@@ -2463,16 +2605,21 @@ function LayerRowBody({
     setRenaming(true);
   };
 
-  // Where a drop lands, as the moves it would make (one per layer dragged); null when it would leave everything where
-  // it is. The dragged layers land together, in their order, before the first layer after the drop point that is not
-  // one of them.
-  const dropMove = (where: Drop['where']): EditOperation[] | null => {
-    if (!dragging || finding) return null;
-    const moving = dragging.ids;
-    // Nothing is dropped into a locked layer, or anything inside one (#2404).
-    if (where === 'inside' || where === 'first' ? lockedHere : locks.locked.has(findParent(tree, id)?.parentId ?? '')) return null;
+  // Where in the row a drag at `rel` (0: its top, 1: its bottom) drops; null where it takes nothing.
+  const zoneAt = (rel: number): Drop['where'] | null => {
+    // An open component takes its whole lower part as "into its slot": its parts and slot rows follow, so there is
+    // no clean edge there (each slot row takes a drop into that slot).
+    const insideTo = isOpen && canHold && (parts.length > 0 || n.kind === 'instance') ? 1.01 : 0.7;
+    const where: Drop['where'] = canHold && rel > 0.3 && rel < insideTo ? 'inside' : rel < 0.5 ? 'before' : 'after';
+    // Below an open branch the next row is its first child, so "after" there means "first inside". When the next
+    // rows are the component's parts, the slot starts further down: its own first row takes that drop.
+    if (where !== 'after' || !isOpen) return where;
+    return !canHold || parts.length > 0 ? null : 'first';
+  };
+  // The place a drop at `where` names: a list and the layer it goes before (null: its end), passing over `skip` (the
+  // layers being moved). Inside a placement it goes into `slot`. Null where nothing is dropped beside the row.
+  const placeAt = (where: Drop['where'], skip: string[], slot = n.kind === 'instance' ? intoSlot : undefined): Place | null => {
     if (where === 'inside' || where === 'first') {
-      const slot = n.kind === 'instance' ? intoSlot : undefined;
       const list =
         n.kind === 'element'
           ? n.children
@@ -2481,8 +2628,8 @@ function LayerRowBody({
             : n.kind === 'slot'
               ? slotFallback(n)
               : [];
-      const before = where === 'first' ? (list.find((c) => !moving.includes(c)) ?? null) : null;
-      return placeOps(tree, owner, moving, { parentId: id, slot, before });
+      const before = where === 'first' ? (list.find((c) => !skip.includes(c)) ?? null) : null;
+      return { parentId: id, ...(slot !== undefined ? { slot } : {}), before };
     }
     const target = findParent(tree, id);
     if (!target) return null;
@@ -2490,9 +2637,53 @@ function LayerRowBody({
     if (!target.parentId && owner.kind === 'component') return null;
     // A repeated item's template is edited through its list, not by moving layers into or within it.
     if (target.parentId && tree.nodes[target.parentId]?.kind === 'repeat') return null;
-    const before = target.list.slice(target.index + (where === 'after' ? 1 : 0)).find((c) => !moving.includes(c)) ?? null;
-    return placeOps(tree, owner, moving, { parentId: target.parentId, slot: target.slot, before });
+    const before = target.list.slice(target.index + (where === 'after' ? 1 : 0)).find((c) => !skip.includes(c)) ?? null;
+    return { parentId: target.parentId, ...(target.slot !== undefined ? { slot: target.slot } : {}), before };
   };
+  /** The place as the page draws it (see TreeDrop). */
+  const markOf = (to: Place, more: Partial<TreeDrop>): TreeDrop => ({
+    owner,
+    parentId: to.parentId,
+    ...(to.slot !== undefined ? { slot: to.slot } : {}),
+    before: to.before,
+    ...more
+  });
+
+  // Where a drop lands, as the moves it would make (one per layer dragged); null when it would leave everything where
+  // it is. The dragged layers land together, in their order, before the first layer after the drop point that is not
+  // one of them.
+  const dropMove = (where: Drop['where']): EditOperation[] | null => {
+    if (!dragging || finding) return null;
+    const moving = dragging.ids;
+    // Nothing is dropped into a locked layer, or anything inside one (#2404).
+    if (where === 'inside' || where === 'first' ? lockedHere : locks.locked.has(findParent(tree, id)?.parentId ?? '')) return null;
+    const to = placeAt(where, moving);
+    return to && placeOps(tree, owner, moving, to);
+  };
+
+  // A tile dragged from Insert over the row (#4655): the place a release there names, checked by the canvas's rules
+  // (see insertDestination's `place`): a placement that shows several slots takes it only in one of their rows. Shown
+  // on the row, refused or not, and on the page. A closed branch held under it opens, to drop inside it.
+  const clearInsert = () => {
+    setDrop((d) => (d ? null : d));
+    rows.mark(rowKey, null);
+  };
+  const insertAim = (y: number, r: DOMRect, drag: TreeInsertDrag): TreeInsertAim | null => {
+    const where = finding || renaming ? null : zoneAt((y - r.top) / r.height);
+    rows.dwell(expandable && !isOpen && !finding && sameOwner(owner, drag.owner) ? rowKey : null);
+    const shownSlots = slotLists.filter((l) => l.shown).length;
+    const to = where && placeAt(where, [], n.kind === 'instance' && shownSlots === 1 ? intoSlot : undefined);
+    if (!where || !to) return (clearInsert(), null);
+    const at: InsertAt = { owner, parentId: to.parentId, ...(to.slot !== undefined ? { slot: to.slot } : {}), index: placeIndex(tree, to) };
+    const check = drag.place(at);
+    const next: Drop = { where, depth: where === 'first' ? depth + 1 : depth, ...(check.refused ? { refused: check.refused } : {}) };
+    setDrop((d) => (sameDrop(d, next) ? d : next));
+    rows.mark(rowKey, markOf(to, { own: drag.own, ...(check.refused ? { refused: true } : {}) }));
+    return check.refused
+      ? { at: null, refused: check.refused, label: `Can’t place ${drag.name} here` }
+      : { at, refused: null, label: check.where ? `${drag.name} ${whereText(check.where)}` : `Placing ${drag.name}` };
+  };
+  aimNow = { aim: insertAim, clear: clearInsert };
 
   const rowClass = [
     'list-item',
@@ -2507,6 +2698,7 @@ function LayerRowBody({
     drop?.where === 'before' && 'drop-before',
     (drop?.where === 'after' || drop?.where === 'first') && 'drop-after',
     drop?.where === 'inside' && 'drop-inside',
+    drop?.refused && 'drop-refused',
     custom && 'is-custom'
   ]
     .filter(Boolean)
@@ -2550,25 +2742,28 @@ function LayerRowBody({
         onDragEnd={(e) => {
           dragging = null;
           rows.pinDrag(null);
+          // Dropped or not (Escape), no branch opens under it now and the page shows no place.
+          rows.ended();
           for (const r of e.currentTarget.closest('[role="tree"]')?.querySelectorAll('[data-dragging]') ?? [])
             r.removeAttribute('data-dragging');
         }}
         onDragOver={(e) => {
-          if (!dragging || dragging.owner.kind !== owner.kind || dragging.owner.id !== owner.id || dragging.ids.includes(id)) return;
-          if (dragging.ids.some((m) => subtreeIds(tree, m).includes(id))) return;
+          const mine =
+            !!dragging &&
+            sameOwner(dragging.owner, owner) &&
+            !dragging.ids.includes(id) &&
+            !dragging.ids.some((m) => subtreeIds(tree, m).includes(id));
+          // A closed branch held under the dragged layers opens, to drop inside it (#4655).
+          rows.dwell(mine && expandable && !isOpen && !finding ? rowKey : null);
+          if (!mine || !dragging) return;
           const r = e.currentTarget.getBoundingClientRect();
-          const rel = (e.clientY - r.top) / r.height;
-          // An open component takes its whole lower part as "into its slot": its parts and slot rows follow, so there is
-          // no clean edge there (each slot row takes a drop into that slot).
-          const insideTo = isOpen && canHold && (parts.length > 0 || n.kind === 'instance') ? 1.01 : 0.7;
-          let where: Drop['where'] = canHold && rel > 0.3 && rel < insideTo ? 'inside' : rel < 0.5 ? 'before' : 'after';
-          // Below an open branch the next row is its first child, so "after" there means "first inside". When the
-          // next rows are the component's parts, the slot starts further down: its own first row takes that drop.
-          if (where === 'after' && isOpen) {
-            if (!canHold || parts.length > 0) return setDrop(null);
-            where = 'first';
+          const where = zoneAt((e.clientY - r.top) / r.height);
+          const to = where && dropMove(where) ? placeAt(where, dragging.ids) : null;
+          if (!where || !to) {
+            setDrop(null);
+            rows.mark(rowKey, null);
+            return;
           }
-          if (!dropMove(where)) return setDrop(null);
           e.preventDefault();
           e.dataTransfer.dropEffect = 'move';
           const next: Drop = {
@@ -2577,9 +2772,14 @@ function LayerRowBody({
             label: where === 'inside' && intoTag ? `Into ${intoTag}` : undefined
           };
           if (next.where !== drop?.where || next.depth !== drop?.depth) setDrop(next);
+          // The page shows where they land, the layers moved left out of where they were (#4655).
+          rows.mark(rowKey, markOf(to, { skip: dragging.ids }));
         }}
         onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrop(null);
+          if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+          setDrop(null);
+          rows.dwell(null);
+          rows.mark(rowKey, null);
         }}
         onDrop={(e) => {
           // Only a layer's own move is this row's to take: a folder from the desktop goes to the window (#4563).
@@ -2589,6 +2789,7 @@ function LayerRowBody({
           const where = drop?.where;
           const ops = where ? dropMove(where) : null;
           setDrop(null);
+          rows.ended();
           dragging = null;
           if (!d || !ops) return;
           const what =
@@ -2890,11 +3091,12 @@ function LayerRowBody({
             </button>
           </Tooltip>
         )}
-        {drop?.where === 'inside' && drop.label && (
+        {drop?.where === 'inside' && drop.label && !drop.refused && (
           <span className="layer-drop-tag" aria-hidden="true">
             {drop.label}
           </span>
         )}
+        {drop?.refused && <DropReason why={drop.refused} />}
         <span className="actions" style={renaming ? { display: 'none' } : undefined}>
           <Tooltip side="right" label={member && picked && structure ? `Actions for ${groupCount(picked)}` : 'Layer options'}>
             <button
@@ -3121,7 +3323,9 @@ function SlotRowBody({
   const picked = useContext(Picked);
   // Nothing is dropped while finding (#4168).
   const finding = useContext(Finding);
-  const [drop, setDrop] = useState(false);
+  const rows = useContext(RowActions);
+  // A drop aimed at the slot, refused (a tile from Insert the slot won't take, #4655) or not.
+  const [drop, setDrop] = useState<{ refused?: string } | null>(null);
   const empty = ids.length === 0;
   // The moves a drop here makes (the dragged layers, in their order, to the end of the slot); null when it takes none.
   const dropMove = (): EditOperation[] | null => {
@@ -3132,6 +3336,35 @@ function SlotRowBody({
     if (treeLocks(tree).locked.has(placementId)) return null;
     return placeOps(tree, owner, dragging.ids, { parentId: placementId, slot, before: null });
   };
+  // A tile dragged from Insert over the slot (#4655) goes to its end, as the slot's contract and the canvas's rules
+  // allow; shown on the row and on the page.
+  const clearInsert = () => {
+    setDrop((d) => (d ? null : d));
+    rows.mark(rowKey, null);
+  };
+  const insertAim = (_y: number, _r: DOMRect, drag: TreeInsertDrag): TreeInsertAim | null => {
+    rows.dwell(null);
+    if (finding) return (clearInsert(), null);
+    const at: InsertAt = { owner, parentId: placementId, slot, index: ids.length };
+    const check = drag.place(at);
+    setDrop((d) => (d && d.refused === (check.refused ?? undefined) ? d : check.refused ? { refused: check.refused } : {}));
+    rows.mark(rowKey, {
+      owner,
+      parentId: placementId,
+      slot,
+      before: null,
+      own: drag.own,
+      ...(check.refused ? { refused: true } : {})
+    });
+    return check.refused
+      ? { at: null, refused: check.refused, label: `Can’t place ${drag.name} here` }
+      : { at, refused: null, label: check.where ? `${drag.name} ${whereText(check.where)}` : `Placing ${drag.name}` };
+  };
+  const aimRef = useRef<RowInsertAim | null>(null);
+  useLayoutEffect(() => {
+    aimRef.current = { aim: insertAim, clear: clearInsert };
+  });
+  useRowAim(rows, rowKey, aimRef);
   return (
     <div
       className={[
@@ -3142,7 +3375,8 @@ function SlotRowBody({
         selected && 'selected',
         empty && 'is-empty',
         (dimmed || outlet) && 'is-hidden',
-        drop && 'drop-inside'
+        drop && 'drop-inside',
+        drop?.refused && 'drop-refused'
       ]
         .filter(Boolean)
         .join(' ')}
@@ -3181,13 +3415,22 @@ function SlotRowBody({
         }
       }}
       onDragOver={(e) => {
-        if (!dropMove()) return setDrop(false);
+        rows.dwell(null);
+        if (!dropMove() || !dragging) {
+          setDrop(null);
+          rows.mark(rowKey, null);
+          return;
+        }
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
-        if (!drop) setDrop(true);
+        if (!drop) setDrop({});
+        // The page shows where they land, at the slot's end (#4655).
+        rows.mark(rowKey, { owner, parentId: placementId, slot, before: null, skip: dragging.ids });
       }}
       onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrop(false);
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        setDrop(null);
+        rows.mark(rowKey, null);
       }}
       onDrop={(e) => {
         // Only a layer's own move is this slot's to take: a folder from the desktop goes to the window (#4563).
@@ -3195,7 +3438,8 @@ function SlotRowBody({
         e.preventDefault();
         const d = dragging;
         const ops = dropMove();
-        setDrop(false);
+        setDrop(null);
+        rows.ended();
         dragging = null;
         if (!d || !ops) return;
         const what =
@@ -3228,6 +3472,7 @@ function SlotRowBody({
         </span>
       </Tooltip>
       {empty && !drop && <span className="layer-slot-empty">Empty</span>}
+      {drop?.refused && <DropReason why={drop.refused} />}
     </div>
   );
 }
