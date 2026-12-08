@@ -6,6 +6,7 @@
  * main/sources/grant.ts), in the run's undo group like any other edit. Nothing here reads a source the author did not
  * connect, takes an address, or changes where a source is read or which of the user's secrets it signs in with.
  */
+import { FEED_ITEMS } from '@shared/feed-source';
 import { z } from 'zod';
 import {
   MAX_LIST_FIELD_CELLS,
@@ -225,7 +226,7 @@ export const WRITE_SOURCE_ARGS = z
   .strict();
 
 /** The kinds of source connect_external_source sets up, as SOURCE_ADAPTERS names them. */
-const KINDS = ['rest', 'graphql', 'wordpress', 'contentful', 'sanity', 'strapi', 'csv'] as const;
+const KINDS = ['rest', 'graphql', 'wordpress', 'contentful', 'sanity', 'strapi', 'csv', 'feed'] as const;
 const pairs = (what: string) =>
   z
     .array(
@@ -261,7 +262,7 @@ export const CONNECT_SOURCE_ARGS = z
       .enum(KINDS)
       .optional()
       .describe(
-        "The kind of source: rest (a JSON API or feed), graphql, wordpress (a WordPress site's own address), contentful, sanity, strapi, or csv (a shared Google Sheet, or a CSV or TSV file at a public https:// address; each row a record, each cell read at its column's name, with a . [ ] or % in it written %2E %5B %5D %25, and a name of only digits after a %). Needed for a new source; a different kind starts its settings afresh."
+        "The kind of source: rest (a JSON API or feed), graphql, wordpress (a WordPress site's own address), contentful, sanity, strapi, or csv (a shared Google Sheet, or a CSV or TSV file at a public https:// address; each row a record, each cell read at its column's name, with a . [ ] or % in it written %2E %5B %5D %25, and a name of only digits after a %), or feed (a blog, podcast or news feed in RSS or Atom; each item read as id, guid, title, link, published, updated, author, summary, content (HTML), categories, image, enclosure and enclosureType, its default mapping reading them into the entry). Needed for a new source; a different kind starts its settings afresh."
       ),
     name: z.string().min(1).max(120).optional().describe('What the author calls it. Default: the collection\'s name and "source".'),
     // A source asked with POST (what it sends may change something there) is set up by the author, in Connect external
@@ -274,7 +275,7 @@ export const CONNECT_SOURCE_ARGS = z
           .max(2048)
           .optional()
           .describe(
-            "rest, graphql: the address read. wordpress, strapi: the site's own address. csv: the Google Sheet's link as copied from Share (its tab kept), or the CSV file's https:// address."
+            "rest, graphql: the address read. wordpress, strapi: the site's own address. csv: the Google Sheet's link as copied from Share (its tab kept), or the CSV file's https:// address. feed: the RSS or Atom feed's address; a website's address fails with the feeds its page names, to connect one of them."
           ),
         headers: pairs('rest, graphql: headers'),
         query: pairs('rest: query parameters'),
@@ -324,7 +325,20 @@ export const CONNECT_SOURCE_ARGS = z
         groq: z.string().min(1).max(20000).optional().describe('sanity: the GROQ query whose result is the list of records.'),
         resource: short
           .optional()
-          .describe('strapi: the collection\'s API ID, plural ("articles"). wordpress: the type of post. Default posts.')
+          .describe('strapi: the collection\'s API ID, plural ("articles"). wordpress: the type of post. Default posts.'),
+        maxItems: z
+          .number()
+          .int()
+          .min(FEED_ITEMS.min)
+          .max(FEED_ITEMS.max)
+          .optional()
+          .describe(`feed: how many of its newest items each sync keeps. Default ${FEED_ITEMS.default}.`),
+        slugFrom: z
+          .enum(['link', 'guid', 'title'])
+          .optional()
+          .describe(
+            "feed: what a new entry's address is made from: the post's link (default), its GUID, or its title. Numbered when another has it; an entry keeps its address after."
+          )
       })
       .strict()
       .optional()
@@ -350,7 +364,7 @@ export type SyncSourceArgs = z.infer<typeof SYNC_SOURCE_ARGS>;
 export type RemoveSourceArgs = z.infer<typeof REMOVE_SOURCE_ARGS>;
 
 export const CONNECT_SOURCE_DESCRIPTION =
-  'Connect a collection to an external source its entries are synced from (a JSON API or feed read with GET, a GraphQL API, a WordPress site, Contentful, Sanity or Strapi), or change the source it has, when the author asks. An API asked with POST is set up by the author in Connect external source. A secret is only ever named: as token for a CMS, or as ${secret:NAME} in a header or query value (after "Bearer " for a bearer token), never written itself. Before anything is read from an address new to the author, the app asks them; then every record it has now is read and checked against the collection, and only settings that pass are saved, as one change of this request. A secret not saved on this computer yet opens Connect external source with the settings filled in, for the author to enter it: nothing is saved then. Its entries change only with sync_external_source.';
+  'Connect a collection to an external source its entries are synced from (a JSON API read with GET, a GraphQL API, a WordPress site, Contentful, Sanity, Strapi, a Google Sheet or CSV link, or a blog or news feed in RSS or Atom), or change the source it has, when the author asks. An API asked with POST is set up by the author in Connect external source. A secret is only ever named: as token for a CMS, or as ${secret:NAME} in a header or query value (after "Bearer " for a bearer token), never written itself. Before anything is read from an address new to the author, the app asks them; then every record it has now is read and checked against the collection, and only settings that pass are saved, as one change of this request. A secret not saved on this computer yet opens Connect external source with the settings filled in, for the author to enter it: nothing is saved then. Its entries change only with sync_external_source.';
 export const CONNECT_SOURCE_BRIEF =
   "Connect or change a collection's source (kind, settings, token as a secret's name). The app asks the author before a new address is read; tested before it is saved; a missing secret opens Connect external source.";
 export const SYNC_SOURCE_DESCRIPTION =
