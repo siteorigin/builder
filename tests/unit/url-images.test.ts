@@ -373,6 +373,21 @@ describe('the folder downloaded images are kept in', () => {
     expect(readdirSync(root)).toEqual([]);
   });
 
+  it('gives an SVG that arrived a time of its own to be checked, and never blames its host for the wait (#4282)', async () => {
+    const url = 'https://example.com/a.svg';
+    const { fetchImage } = await web({ [url]: { type: 'image/svg+xml', body: text(SVG) } });
+    let answer!: () => void;
+    inlineMedia.held = new Promise<void>((r) => (answer = r));
+    try {
+      expect(await get([url], fetchImage, temp(), new AbortController().signal, 300)).toEqual([
+        { url, problem: 'This SVG could not be checked in time. Try again.' }
+      ]);
+    } finally {
+      answer();
+      inlineMedia.held = null;
+    }
+  });
+
   it('keeps no SVG released while the media worker is still checking it (#4282)', async () => {
     const root = temp();
     const pasted = new PastedImages(() => root);

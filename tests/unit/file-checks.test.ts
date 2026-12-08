@@ -216,7 +216,7 @@ describe('importing an SVG (#4282)', () => {
     );
     inlineMedia.fail = true;
     await expect(importAsset(temp(), write('mark.svg', SVG), [], fence)).rejects.toThrow(
-      'mark.svg was not imported because it could not be checked. Try again.'
+      /^mark\.svg was not imported because it could not be checked\. Try again\.$/
     );
   });
 });

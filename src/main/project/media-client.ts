@@ -38,11 +38,12 @@ export const CONVERT_MORE_PICTURES = 'The picture holds more than one image, whi
  */
 export const SVG_CHECK_MS = 1000;
 /**
- * How long an SVG the author imports may take to check (#4282): far longer than a downloaded one gets, so a large drawing
- * of their own still comes in, and well within the worker's time for a request, so a slow one never takes the requests
- * in flight beside it down with the worker.
+ * How long an SVG the author imports may take to check (#4282): longer than a downloaded one gets, so a large drawing of
+ * their own still comes in. A check holds the worker's thread while it runs, so with MEDIA_PARALLEL (at most four)
+ * requests in flight one can wait three checks behind the others and take one of its own: 20 seconds, inside the 30
+ * every request has, so slow SVGs never make another request look stuck and take the worker down with it.
  */
-export const SVG_IMPORT_MS = 10_000;
+export const SVG_IMPORT_MS = 5_000;
 
 /** The longest side of a web-sized copy: sharp on a large, high-density screen, and far lighter than a camera original. */
 export const WEB_EDGE = 2560;
