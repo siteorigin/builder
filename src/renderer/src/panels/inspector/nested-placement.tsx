@@ -115,7 +115,7 @@ export function NestedInputs({
   // Why a visitor without JavaScript stays on Web3Forms' page after sending, as on a page (#3684).
   const redirectNote = formServiceSetup(placedDef, node.props, state.site)?.redirect;
   // The settings that change nothing as the others stand are left out here too, as on a page (#2176).
-  const hidden = contentHiddenProps(state, placedDef, node.props, node.variants);
+  const hidden = contentHiddenProps(state, placedDef, node.props, node.variants, node.listSources);
   // The default each field shows while it has no value of its own, and what the rules require now (#4531).
   const ruled = placementRuleFields(placedDef, node);
   const fields = groupFields(

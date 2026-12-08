@@ -1,0 +1,118 @@
+/**
+ * The shared footer's column headings (#4941): a heading for a column of links no link is in shows nowhere, so its
+ * field stays out of the footer's Content until a link is moved to that column.
+ */
+import { describe, expect, it } from 'vitest';
+import type { EditOperation } from '@shared/ops';
+import type { InstanceNode, ProjectState } from '@shared/types';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@pipeline/apply';
+import { footerColumnHiddenProps } from '@shared/footer-columns';
+import { contentHiddenProps } from '@shared/hidden-fields';
+import { footerColumnHeadings } from '@generator/checks';
+
+const LATER = ['links2Heading', 'links3Heading', 'links4Heading'];
+
+/** The shared footer's placement. */
+function footerOf(s: ProjectState): InstanceNode {
+  const tree = s.site.shell.footer;
+  const node = tree.rootIds
+    .map((id) => tree.nodes[id])
+    .find((n) => n?.kind === 'instance' && s.components[n.definitionId].componentId === 'shell.footer');
+  return node as InstanceNode;
+}
+
+const owner = { kind: 'shell', id: 'footer' } as const;
+const apply = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
+
+/** The footer's links, each with its Column set from `columns` in order (an item left out keeps its own). */
+function placeIn(s: ProjectState, columns: Array<string | undefined>): ProjectState {
+  const footer = footerOf(s);
+  const def = s.components[footer.definitionId];
+  const links = (footer.props.links ?? def.properties.links.default) as Array<Record<string, unknown>>;
+  const value = links.map((item, i) => (columns[i] === undefined ? item : { ...item, column: columns[i] }));
+  return apply(s, [{ type: 'instance.setProp', owner, nodeId: footer.id, prop: 'links', value }]);
+}
+
+/** What the footer's Content leaves out, as the Inspector and the field locator read it. */
+function hidden(s: ProjectState): string[] {
+  const footer = footerOf(s);
+  return contentHiddenProps(s, s.components[footer.definitionId], footer.props, footer.variants, footer.listSources);
+}
+
+describe('the shared footer’s column headings (#4941)', () => {
+  it('leaves out the Business starter’s headings for columns 2 to 4, which no link is in', () => {
+    const s = createStarterState('business', 'Test Studio', false);
+    const links = footerOf(s).props.links as unknown[];
+    expect(links.length).toBeGreaterThan(0);
+    expect(hidden(s)).toEqual(expect.arrayContaining(LATER));
+    expect(hidden(s)).not.toContain('linksHeading');
+    expect(hidden(s)).not.toContain('contactHeading');
+  });
+
+  it('shows a column’s heading once a link is moved to that column, and only that one', () => {
+    const s = placeIn(createStarterState('business', 'Test Studio', false), [undefined, '3']);
+    expect(hidden(s)).toContain('links2Heading');
+    expect(hidden(s)).not.toContain('links3Heading');
+    expect(hidden(s)).toContain('links4Heading');
+    expect(hidden(s)).not.toContain('linksHeading');
+  });
+
+  it('keeps the first column’s heading with every link moved elsewhere, since a new link goes there', () => {
+    const s = createStarterState('business', 'Test Studio', false);
+    const count = (footerOf(s).props.links as unknown[]).length;
+    const moved = placeIn(
+      s,
+      Array.from({ length: count }, () => '2')
+    );
+    expect(hidden(moved)).not.toContain('linksHeading');
+    expect(hidden(moved)).not.toContain('links2Heading');
+  });
+
+  it('counts a link naming no column, or one the footer does not have, as in the first', () => {
+    // The edit pipeline refuses a column the footer does not have, but a stored value can still hold one.
+    const s = createStarterState('business', 'Test Studio', false);
+    const footer = footerOf(s);
+    const def = s.components[footer.definitionId];
+    const links = [{ id: 'a' }, { id: 'b', column: '9' }, { id: 'c', column: null }];
+    expect(footerColumnHiddenProps(def, { ...footer.props, links })).toEqual(LATER);
+  });
+
+  it('keeps the headings of columns with links in the One row layout, where Find and replace still lists them', () => {
+    const s = placeIn(createStarterState('business', 'Test Studio', false), ['2', '3', '4']);
+    expect(hidden(s).filter((k) => LATER.includes(k))).toEqual([]);
+    const oneRow = apply(s, [{ type: 'instance.setVariant', owner, nodeId: footerOf(s).id, axis: 'layout', variant: 'minimal' }]);
+    expect(footerOf(oneRow).variants?.layout).toBe('minimal');
+    expect(hidden(oneRow).filter((k) => LATER.includes(k))).toEqual([]);
+    const props = footerOf(oneRow).props;
+    expect(footerColumnHeadings(props.links)).toEqual(expect.arrayContaining(LATER));
+  });
+
+  it('hides exactly the later headings the content checks find no links under', () => {
+    const base = createStarterState('business', 'Test Studio', false);
+    for (const columns of [[], ['2'], ['4'], ['3', '2'], ['1', '4', '2'], ['2', '3', '4']]) {
+      const s = placeIn(base, columns);
+      const shown = footerColumnHeadings(footerOf(s).props.links) as string[];
+      expect(hidden(s).filter((k) => LATER.includes(k))).toEqual(LATER.filter((k) => !shown.includes(k)));
+    }
+  });
+
+  it('keeps every heading while the links or a link’s Column are bound to data, or the links fill from a collection', () => {
+    const s = createStarterState('business', 'Test Studio', false);
+    const footer = footerOf(s);
+    const def = s.components[footer.definitionId];
+    const binding = { $prop: 'links' };
+    expect(footerColumnHiddenProps(def, { ...footer.props, links: binding })).toEqual([]);
+    expect(footerColumnHiddenProps(def, { ...footer.props, links: [{ id: 'a', column: { $prop: 'col' } }] })).toEqual([]);
+    expect(footerColumnHiddenProps(def, { ...footer.props, links: [{ id: 'a', column: { $state: 'col' } }] })).toEqual([]);
+    expect(footerColumnHiddenProps(def, footer.props, { links: {} as NonNullable<InstanceNode['listSources']>[string] })).toEqual([]);
+  });
+
+  it('leaves a footer copy made unique alone, whose own code decides what its headings do', () => {
+    const s = createStarterState('business', 'Test Studio', false);
+    const footer = footerOf(s);
+    const def = s.components[footer.definitionId];
+    const copy = { ...def, source: `${(def as { source?: string }).source ?? ''}\n<!-- edited -->` };
+    expect(footerColumnHiddenProps(copy, footer.props)).toEqual([]);
+  });
+});
