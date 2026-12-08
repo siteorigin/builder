@@ -2866,7 +2866,11 @@ export class Orchestrator extends ConversationStore {
       }, left);
       // Stop and the time limit end the call while Settings are read or the model's client opens, and outrank what
       // either then says.
-      const halted = new Promise<null>((res) => child.signal.addEventListener('abort', () => res(null), { once: true }));
+      let halt: () => void = () => undefined;
+      const halted = new Promise<null>((res) => {
+        halt = () => res(null);
+        child.signal.addEventListener('abort', halt, { once: true });
+      });
       const ended = () => (expired && !signal.aborted ? timedOut() : cancelled);
       // A key removed, another model chosen or Developer mode turned off in Settings meanwhile sends nothing.
       const allowed = async () => (await this.offeredNow(target)) && (await this.deps.codeEnabled?.().catch(() => false)) === true;
@@ -2913,6 +2917,7 @@ export class Orchestrator extends ConversationStore {
       } finally {
         clearTimeout(deadline);
         signal.removeEventListener('abort', stop);
+        child.signal.removeEventListener('abort', halt);
       }
     };
     const failures = new Map<string, number>();

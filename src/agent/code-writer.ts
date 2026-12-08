@@ -104,27 +104,32 @@ export type CodeWriterAnswer =
 
 /**
  * The code block of a reply, and its property schema when it has one, or why there is none to use. A fence is a whole
- * line (a ``` inside a line of code, as in a template literal, never ends a block); the code is the one svelte block,
- * or with none the one unlabelled or html block, and a reply with more than one, or more than one schema, is refused
- * rather than guessed at.
+ * line of three or more backticks, closed by one at least as long (a ``` inside a line of code, as in a template
+ * literal, never ends a block); the code is the one svelte block, or with none the one unlabelled or html block. A
+ * reply with more than one, more than one schema, or a block left open is refused rather than guessed at.
  */
 export function readCodeReply(text: string): { source: string; properties?: Record<string, unknown>; note: string } | { error: string } {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   const blocks: Array<{ lang: string; body: string }> = [];
-  let open: { lang: string; lines: string[] } | null = null;
+  let open: { lang: string; fence: number; lines: string[] } | null = null;
   let first = -1;
   for (const [i, line] of lines.entries()) {
     if (!open) {
-      const opener = /^ {0,3}```([\w-]*)[ \t]*$/.exec(line);
+      const opener = /^ {0,3}(`{3,})([\w-]*)[ \t]*$/.exec(line);
       if (opener) {
-        open = { lang: opener[1].toLowerCase(), lines: [] };
+        open = { lang: opener[2].toLowerCase(), fence: opener[1].length, lines: [] };
         if (first < 0) first = i;
       }
-    } else if (/^ {0,3}```[ \t]*$/.test(line)) {
+      continue;
+    }
+    const closer = /^ {0,3}(`{3,})[ \t]*$/.exec(line);
+    if (closer && closer[1].length >= open.fence) {
       blocks.push({ lang: open.lang, body: open.lines.join('\n') });
       open = null;
     } else open.lines.push(line);
   }
+  // A schema or code cut short is never taken as left out.
+  if (open) return { error: 'It left a code block unfinished.' };
   const svelte = blocks.filter((b) => b.lang === 'svelte');
   const code = svelte.length ? svelte : blocks.filter((b) => b.lang === '' || b.lang === 'html');
   if (code.length > 1) return { error: 'It returned more than one block of code, not one component.' };
@@ -275,7 +280,7 @@ export async function runWriteComponentCode(
     return toolError('INVALID_ARGUMENT', 'Send name for a new component, or definitionId to rewrite one: exactly one of them.');
   if (args.definitionId !== undefined && args.description !== undefined)
     return toolError('INVALID_ARGUMENT', 'description goes with name, for a new component.');
-  if (args.definitionId === undefined && args.renames?.length)
+  if (args.definitionId === undefined && args.renames !== undefined)
     return toolError('INVALID_ARGUMENT', 'renames go with definitionId, for a component rewritten.');
   const name = args.name?.trim();
   if (args.name !== undefined && !name) return toolError('INVALID_ARGUMENT', 'name: give the new component a name.');
@@ -316,10 +321,13 @@ export async function runWriteComponentCode(
   if (!answer.ok) {
     if (answer.reason === 'cancelled')
       return toolError('CANCELLED', 'The code was not written: the request was stopped.', { recoverable: false });
-    const fallback = 'Write the code yourself with the code tools you have, or call again with a clearer task.';
+    // Nothing a call in this request can change: the model is gone, or the component is too long for it.
+    const final = answer.reason === 'too_long' || answer.reason === 'unavailable';
+    const fallback = final
+      ? 'Write the code yourself with the code tools you have.'
+      : 'Write the code yourself with the code tools you have, or call again with a clearer task.';
     return toolError('VALIDATION_FAILED', `${by} could not write the code: ${answer.message} ${fallback}`, {
-      // Nothing a call in this request can change: the model is gone, or the component is too long for it.
-      ...(answer.reason === 'too_long' || answer.reason === 'unavailable' ? { recoverable: false } : {}),
+      ...(final ? { recoverable: false } : {}),
       details: { writtenBy: by }
     });
   }

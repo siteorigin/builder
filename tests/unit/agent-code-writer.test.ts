@@ -126,6 +126,8 @@ interface Options {
   codeEnabled?: boolean | (() => boolean);
   learning?: LearningRecorder;
   prepare?: (s: ProjectSession) => Promise<unknown>;
+  /** Called as the frontier model's client opens, with what routing offers: Settings changed meanwhile. */
+  onOpen?: (offer: RouteOptions) => void;
 }
 
 async function setup(
@@ -156,7 +158,10 @@ async function setup(
     adapter: async (_signal, want) => {
       opened.push(want);
       if (!want || want.provider === 'siteorigin') return { adapter: small, model: SITEORIGIN_AI_MODEL.id, provider: 'siteorigin' };
-      if (want.provider === 'openai') return { adapter: top, model: 'gpt-6.2-sol', provider: 'openai' };
+      if (want.provider === 'openai') {
+        opts.onOpen?.(offer);
+        return { adapter: top, model: 'gpt-6.2-sol', provider: 'openai' };
+      }
       return { error: 'not offered' };
     },
     routes: async () => ({ ...offer }),
@@ -548,6 +553,37 @@ describe('a hosted run handing code to the frontier model (#4923)', () => {
     expect(codeOf(env.session.state, 'Countdown')).toBeUndefined();
   });
 
+  /** Developer mode as Settings say it, for the tests that turn it off while a call is under way. */
+  let developer = true;
+  it.each([
+    ['the frontier model withdrawn', (offer: RouteOptions) => (offer.frontier = null)],
+    ['Developer mode turned off', () => (developer = false)]
+  ] as const)('sends nothing with %s in Settings while its client opens', async (_what, change) => {
+    developer = true;
+    let refused: Record<string, unknown> = {};
+    const env = await setup(
+      ({ session }) => [
+        () => widen(),
+        () => call('c1', 'write_component_code', { task: 'A countdown.', name: 'Countdown', expectedRevision: session.revision }),
+        (req) => {
+          refused = resultOf(req, 'c1');
+          return finish('Nothing was sent.');
+        }
+      ],
+      () => [() => reply(COUNTDOWN, COUNTDOWN_PROPS)],
+      { codeEnabled: () => developer, onOpen: change }
+    );
+    await env.run('Add a custom Svelte countdown to the home page');
+    // Asked once more, just before sending: the client opened, and nothing went to it.
+    expect(env.opened.filter((w) => w?.provider === 'openai')).toHaveLength(1);
+    expect(env.top.requests).toHaveLength(0);
+    expect(refused).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED', recoverable: false } });
+    expect((refused.error as { message: string }).message).toMatch(
+      /so nothing was sent\. Write the code yourself with the code tools you have\.$/
+    );
+    expect(codeOf(env.session.state, 'Countdown')).toBeUndefined();
+  });
+
   it.each([
     { name: 'no frontier model routing may use', options: { frontier: null }, scope: 'site' as const },
     { name: 'Developer mode off', codeEnabled: false, widened: true },
@@ -708,8 +744,19 @@ describe('write_component_code as it is offered and read (#4923)', () => {
     expect(readCodeReply('```svelte\n<p>A</p>\n```\n```json\n{}\n```\n```json\n{}\n```')).toEqual({
       error: 'It returned more than one property schema.'
     });
-    // A block never closed is no code.
-    expect(readCodeReply('```svelte\n<p>Hi</p>\n')).toEqual({ error: 'It returned no component code.' });
+    // A block left open, the schema's included, is refused rather than taken as left out.
+    expect(readCodeReply('```svelte\n<p>Hi</p>\n')).toEqual({ error: 'It left a code block unfinished.' });
+    expect(readCodeReply('```svelte\n<p>Hi</p>\n```\n```json\n{ "a": {} }\n')).toEqual({ error: 'It left a code block unfinished.' });
+    // A longer fence closes only with one as long, and may hold a shorter one.
+    expect(readCodeReply('```svelte\n<p>Hi</p>\n```\n````json\n{ "a": { "type": "string" } }\n````')).toEqual({
+      source: '<p>Hi</p>\n',
+      properties: { a: { type: 'string' } },
+      note: ''
+    });
+    expect(readCodeReply('````svelte\n<pre>\n```\n</pre>\n````')).toEqual({ source: '<pre>\n```\n</pre>\n', note: '' });
+    expect(readCodeReply('```\n<p>A</p>\n```\n```html\n<p>B</p>\n```')).toEqual({
+      error: 'It returned more than one block of code, not one component.'
+    });
   });
 
   it('never sends a request that cannot fit, and takes only a finished reply', async () => {
@@ -808,6 +855,7 @@ describe('write_component_code before and after the frontier model (#4923)', () 
     ['both name and definitionId', { name: 'New', definitionId: 'c_ticker' }, 'INVALID_ARGUMENT', {}],
     ['a description for a rewrite', { definitionId: 'c_ticker', description: 'x' }, 'INVALID_ARGUMENT', {}],
     ['renames for a new component', { name: 'New', renames: [{ from: 'a', to: 'b' }] }, 'INVALID_ARGUMENT', {}],
+    ['empty renames for a new component', { name: 'New', renames: [] }, 'INVALID_ARGUMENT', {}],
     ['a blank name', { name: '   ' }, 'INVALID_ARGUMENT', {}],
     ['a revision the project has moved past', { definitionId: 'c_ticker', expectedRevision: 2 }, 'STALE_REVISION', {}],
     ['a component the project lacks', { definitionId: 'c_missing' }, 'PATH_DENIED', {}],
@@ -841,6 +889,20 @@ describe('write_component_code before and after the frontier model (#4923)', () 
     ]);
     expect(out.content).toMatchObject({ ok: true, definitionId: 'c_ticker', writtenBy: WRITER });
     expect(out.content).not.toHaveProperty('propertiesChanged');
+  });
+
+  it('tells the hosted model to write the code itself when the writer cannot take the request again', async () => {
+    const f = fixture({ ok: false, reason: 'too_long', message: 'Too long.', by: WRITER } as never);
+    expect(errorOf(await go(f, { definitionId: 'c_ticker' }))).toEqual({
+      code: 'VALIDATION_FAILED',
+      message: `${WRITER} could not write the code: Too long. Write the code yourself with the code tools you have.`,
+      recoverable: false,
+      details: { writtenBy: WRITER }
+    });
+    const g = fixture({ ok: false, reason: 'unusable', message: 'It returned no component code.', by: WRITER } as never);
+    expect(errorOf(await go(g, { definitionId: 'c_ticker' }))).toMatchObject({ recoverable: true });
+    expect(errorOf(await go(g, { definitionId: 'c_ticker' })).message).toMatch(/or call again with a clearer task\.$/);
+    expect(f.landed.length + g.landed.length).toBe(0);
   });
 
   it('lands nothing for renames a reply sent no schema for', async () => {
