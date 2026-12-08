@@ -1815,8 +1815,10 @@ export function CommandMenu() {
     []
   );
   const pick = (c: Cmd | undefined) => {
-    // Whatever runs now, an Enter held for the search's answer is let go.
+    // Whatever runs now, an Enter held for the search's answer is let go, and so is the row chosen: what it runs (a
+    // Show more row's next rows) puts the highlight where it goes next.
     heldEnter.current = null;
+    chosenRow.current = null;
     // A Show more row, clicked or entered, hands the highlight to the first row it reveals, in its place.
     if (!c || unavailable(c) || selecting.current) return;
     if (c.selects) {
@@ -1884,12 +1886,16 @@ export function CommandMenu() {
     if (!chosen || id === null) return;
     const at = filtered.findIndex((c) => c.id === id);
     if (at === cur) return;
-    follow.current = true;
-    if (at >= 0) setActive(at);
-    else {
+    // Scrolled to here, from the rows just drawn: the list's own scrolling follows only the keys and the search.
+    const list = listRef.current;
+    if (at >= 0) {
+      setActive(at);
+      list?.querySelector(`[data-index="${at}"]`)?.scrollIntoView({ block: 'nearest' });
+    } else {
       chosenRow.current = null;
       setActive(0);
       setChosen(false);
+      if (list) list.scrollTop = 0;
     }
   }, [listedAnswer]);
   useEffect(() => {
@@ -1924,7 +1930,10 @@ export function CommandMenu() {
       const b = el.getBoundingClientRect();
       return b.top >= top && b.bottom <= box.bottom + 1 ? [i] : [];
     });
-    if (inView.length) setActive(row.top < top ? inView[0] : inView[inView.length - 1]);
+    if (!inView.length) return;
+    const to = row.top < top ? inView[0] : inView[inView.length - 1];
+    setActive(to);
+    if (chosenRow.current !== null) chosenRow.current = filtered[to]?.id ?? null;
   };
   // Announced once typing pauses, not on every keystroke.
   const hits = answers.filter((c) => c.id !== 'find:all' && !c.stay).length;
