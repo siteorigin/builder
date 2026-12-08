@@ -139,7 +139,14 @@ async function until(check: () => boolean, ms = 5000) {
 }
 
 /** Let real time pass while timers are faked. */
-const pass = (ms: number) => until(((end) => () => performance.now() >= end)(performance.now() + ms), ms + 1000);
+const pass = (ms: number) =>
+  until(
+    (
+      (end) => () =>
+        performance.now() >= end
+    )(performance.now() + ms),
+    ms + 1000
+  );
 
 describe('watching a folder and everything in it', { timeout: 30_000 }, () => {
   it('reports an added file when the platform watch stays silent', async () => {
