@@ -17,6 +17,8 @@ import { effectiveTokens } from '@engine/effective-tokens';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://overlay.test';
+/** The hero's thumbnail, as the panel paints it from the preview's copy of the library. */
+const HERO_THUMB = `url("${SITE}/dev/assets/hero.png")`;
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
 
 function studio(): ProjectState {
@@ -54,7 +56,8 @@ const ENTRY = [
   `import { BackgroundImageControl } from ${renderer('panels/BackgroundImageControl')};`,
   `import { useStore } from ${renderer('store')};`,
   'const state = window.__project;',
-  "flushSync(() => useStore.setState({ screen: 'editor', snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [], missingAssets: [] } }));",
+  // The preview serves the library, so a picture's thumbnail names its file there.
+  `flushSync(() => useStore.setState({ screen: 'editor', runtime: { state: 'ready', url: ${JSON.stringify(`${SITE}/dev`)} }, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [], missingAssets: [] } }));`,
   'window.__saved = [];',
   'function Host() {',
   '  const [value, setValue] = useState(window.__start);',
@@ -185,8 +188,8 @@ describe.skipIf(!browserInstalled)('colour and gradient layers over a picture in
     const { page } = await open({ layers: [HERO] });
     expect(await page.getByLabel(/: start from$/).count()).toBe(0);
     expect(await swatch(page).count()).toBe(0);
-    // The picture alone: nothing painted over it.
-    expect(await thumb(page, 0)).not.toContain('gradient');
+    // The picture alone, from where the preview serves it: nothing painted over it.
+    expect(await thumb(page, 0)).toBe(HERO_THUMB);
     expect(await clearance(page, 0)).toBeGreaterThanOrEqual(4);
     await page.context().close();
   });
@@ -208,7 +211,7 @@ describe.skipIf(!browserInstalled)('colour and gradient layers over a picture in
     // colour written out, as does the swatch.
     const fade = 'linear-gradient(color(srgb 0.2 0.4 0.6 / 0.75), color(srgb 0.2 0.4 0.6 / 0.75))';
     await expect.poll(() => thumb(page, 0)).toBe(`${fade}, linear-gradient(rgb(128, 128, 128), rgb(128, 128, 128))`);
-    expect(await thumb(page, 1)).toMatch(new RegExp(`^${fade.replace(/[()./]/g, '\\$&')}, url\\(`));
+    expect(await thumb(page, 1)).toBe(`${fade}, ${HERO_THUMB}`);
     expect(await swatch(page).getAttribute('aria-label')).toMatch(
       /^Background layers: Color, color-mix\(in srgb, #336699 75%, transparent\)/
     );
