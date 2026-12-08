@@ -4,6 +4,7 @@
  * and nothing for an element that only has the styles it started with.
  */
 import { describe, expect, it } from 'vitest';
+import { refLabel } from '@shared/model';
 import type { InstanceNode, ProjectState, TextNode } from '@shared/types';
 import { DEF, cards, project } from './fixtures/own-styles';
 import { createStarterState } from '@catalogue/starters';
@@ -13,7 +14,7 @@ import { changedFromDesign, hasOwnStyles, nodeOwnStyles, ownStyleChanges, ownSty
 describe('ownStyleChanges', () => {
   it('lists each element, part and single item that keeps its own values, telling site styles from custom values', () => {
     const { s, home } = project();
-    const list = ownStyleChanges(s).filter((e) => e.owner.kind === home.kind && e.owner.id === home.id);
+    const list = ownStyleChanges(s, refLabel).filter((e) => e.owner.kind === home.kind && e.owner.id === home.id);
     expect(list).toEqual([
       expect.objectContaining({
         nodeId: 'n_text',
@@ -49,7 +50,7 @@ describe('ownStyleChanges', () => {
 
   it('lists nothing in a new project: its starter content starts with the styles it arrives with', () => {
     for (const theme of listThemes().map((t) => t.id))
-      for (const kind of ['business', 'blank'] as const) expect(ownStyleChanges(createStarterState(kind, 'New', false, theme))).toEqual([]);
+      for (const kind of ['business', 'blank'] as const) expect(ownStyleChanges(createStarterState(kind, 'New', false, theme), refLabel)).toEqual([]);
   });
 
   it('shows nothing new for an element with only the styles it started with', () => {
@@ -68,7 +69,7 @@ describe('ownStyleChanges', () => {
     const theme = structuredClone(cards());
     Object.assign(theme, { id: 'theme.cards', componentId: 'theme.cards', owner: 'theme' });
     s.components['theme.cards'] = theme;
-    const list = ownStyleChanges(s);
+    const list = ownStyleChanges(s, refLabel);
     expect(list.find((e) => e.owner.kind === 'shell' && e.owner.id === 'header')).toMatchObject({ nodeId: 'n_tag', ownerLabel: 'Header' });
     const design = list.filter((e) => e.owner.kind === 'component');
     expect(design.map((e) => [e.owner.id, e.nodeId])).toEqual([[DEF, 'heading']]);
@@ -90,7 +91,7 @@ describe('ownStyleChanges', () => {
   it('lists a design rule that follows its component’s site style property apart from a custom one', () => {
     const { s } = project();
     s.components[DEF].tree!.nodes.heading.styles = { base: { color: { $prop: 'accent' } as never } };
-    const entry = ownStyleChanges(s).find((e) => e.owner.kind === 'component' && e.nodeId === 'heading');
+    const entry = ownStyleChanges(s, refLabel).find((e) => e.owner.kind === 'component' && e.nodeId === 'heading');
     expect(entry?.rules).toEqual([{ key: 'base', prop: 'color', source: 'prop' }]);
   });
 
@@ -103,7 +104,7 @@ describe('ownStyleChanges', () => {
     s.collections = {
       posts: { settings: { id: 'posts', name: 'Posts', template: tpl }, entries: {} }
     } as unknown as ProjectState['collections'];
-    expect(ownStyleChanges(s).find((e) => e.owner.kind === 'template')).toMatchObject({
+    expect(ownStyleChanges(s, refLabel).find((e) => e.owner.kind === 'template')).toMatchObject({
       owner: { kind: 'template', id: 'posts' },
       ownerLabel: 'Posts layout',
       nodeId: 'n_t'
@@ -122,7 +123,7 @@ describe('ownStylesWords', () => {
 });
 
 describe('what ownStyleChanges reads, and what it leaves out', () => {
-  const at = (s: ProjectState, test: (e: ReturnType<typeof ownStyleChanges>[number]) => boolean) => ownStyleChanges(s).filter(test);
+  const at = (s: ProjectState, test: (e: ReturnType<typeof ownStyleChanges>[number]) => boolean) => ownStyleChanges(s, refLabel).filter(test);
 
   it('marks a basic element with a changed or taken-away starting style, and reads the shared footer', () => {
     const { s, home } = project();

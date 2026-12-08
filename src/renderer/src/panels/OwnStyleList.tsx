@@ -1,4 +1,5 @@
 import { useId, useMemo } from 'react';
+import { refLabel } from '@shared/model';
 import type { OwnerRef, ProjectState, ResponsiveScope } from '@shared/types';
 import { parseStyleScopeKey } from '@shared/types';
 import { STYLE_PROP_MAP } from '@shared/styles';
@@ -72,7 +73,7 @@ export function OwnStyleList({ state, active }: { state: ProjectState; active: b
   const titleId = useId();
   // Packs replaced (a development theme reloaded) change what a design is compared with and which site styles there are.
   const packs = packsGeneration();
-  const entries = useMemo(() => (active ? ownStyleChanges(state) : []), [state, active, packs]);
+  const entries = useMemo(() => (active ? ownStyleChanges(state, refLabel) : []), [state, active, packs]);
   const tokenLabels = useMemo(() => new Map(declaredTokens(state).map((t) => [t.id, t.label])), [state, packs]);
   const groups = useMemo(() => {
     const out = new Map<string, { label: string; entries: OwnStyleEntry[] }>();
