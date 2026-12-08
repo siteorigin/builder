@@ -257,6 +257,7 @@ export type Modal =
   // Pages chosen together in Pages' Select mode (#4654), in the opening they were chosen in.
   | { kind: 'delete-pages'; pageIds: string[]; opening: string }
   | { kind: 'set-home'; pageId: string }
+  | { kind: 'add-translation'; pageId: string }
   | { kind: 'history'; entryId?: string; tab?: 'versions'; review?: boolean; versionId?: string; opening?: string }
   | { kind: 'new-code'; /** The dialog's opener, when Create component hands over to it. */ opener?: HTMLElement | null }
   | {
@@ -594,7 +595,8 @@ export interface State {
    * A page just gone to, for Pages to bring out of any collapsed page it is under, then clear: asked even when that page
    * is the one already open, and kept until Pages is there to answer. `opening` is the project's (its workspaceKey).
    */
-  pageReveal: { opening: string; pageId: string } | null;
+  /** `find`: a page just made, whose row a find in Pages would hide, clears it (#4164). */
+  pageReveal: { opening: string; pageId: string; find?: true } | null;
   /** The post open in the Posts workspace (shown while the Posts panel is), kept while other panels are. */
   post: PostRef | null;
   /**

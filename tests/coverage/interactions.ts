@@ -1341,7 +1341,12 @@ export const INTERACTIONS: Interaction[] = [
     area: 'pages',
     intent: 'Add a page in another language, linked to its original',
     start: 'Business site in English',
-    routes: ['item:Pages:Page settings', 'inspector:Page settings › Language', 'inspector:Page settings › Translation of'],
+    routes: [
+      'item:Pages:Page settings',
+      'item:Pages:Add translation…',
+      'inspector:Page settings › Language',
+      'inspector:Page settings › Translation of'
+    ],
     outcome:
       'The preview and the exported website declare each page’s own language and list both versions on both pages; the source export carries the server hook; a site in one language keeps lang="en" and no hook',
     scenario: 'Business starter · none',

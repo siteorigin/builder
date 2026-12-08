@@ -1199,7 +1199,20 @@ export const OPERATION_SCHEMAS = {
     type: z.literal('page.duplicate'),
     pageId: z.string(),
     title: z.string().optional(),
-    draft: z.boolean().optional()
+    draft: z.boolean().optional(),
+    translation: z
+      .object({
+        language: z.string().describe('The language code the copy is in, such as "es" or "fr-CA".'),
+        route: z
+          .string()
+          .optional()
+          .describe('The copy’s address. Defaults to the page’s place in that language’s part of the site (translationAddress).')
+      })
+      .strict()
+      .optional()
+      .describe(
+        'Internal: the copy is the page’s version in another language (#4164), linked to it as a translation, at its own address, in one step. Editor-only, not offered to the model.'
+      )
   }),
   'page.reorder': z.object({ type: z.literal('page.reorder'), pageIds: z.array(z.string()) }),
   'page.remove': z.object({

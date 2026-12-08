@@ -103,6 +103,7 @@ import { routeWithin } from '@shared/page-tree';
 import { openImport } from './ImportDialog';
 import { StorefrontTemplates } from './Storefront';
 import { aiHandoffOffered, guestReaches, isRemoteShell, shellRole } from '../lib/remote-session';
+import { contentMode } from '../lib/content-mode';
 import { BlockedNote, readOnlyBlock } from '../components/BlockedNote';
 
 /** How long a pointer rests on a page's row before the preview compiles that page (see warmPage). */
@@ -688,14 +689,18 @@ export function PagesPanel() {
     const now = { opening: snap.workspaceKey, pageId, above };
     seen.current = now;
     const asked = !!reveal && reveal.opening === now.opening && reveal.pageId === pageId;
+    const clearFind = asked && !!reveal.find;
     if (reveal) setState({ pageReveal: null });
     const wasHidden = !!was && was.above.split(' ').some((a) => folded.has(a));
     const changed =
       !!was && was.pageId !== null && was.opening === now.opening && (was.pageId !== pageId || (was.above !== above && !wasHidden));
-    if (!pageId || !(asked || changed) || !ancestorsOf(place, pageId).some((a) => folded.has(a))) return;
-    unfoldTo(pageId);
-    // A find that leaves the page out would hide it again.
-    if (query && !pageMatches(snap.state.pages[pageId], query, marks?.get(pageId))) setQuery('');
+    if (!pageId || !(asked || changed)) return;
+    const foldedAway = ancestorsOf(place, pageId).some((a) => folded.has(a));
+    // A find that leaves the page out would hide it again, or (a page just made, such as a new translation) hide it already.
+    const found = !query || pageMatches(snap.state.pages[pageId], query, marks?.get(pageId));
+    if (!foldedAway && (found || !clearFind)) return;
+    if (foldedAway) unfoldTo(pageId);
+    if (!found) setQuery('');
     setRevealed((n) => n + 1);
   }, [snap?.workspaceKey, pageId, above, reveal]);
   // A focused row that a change folds away (the AI's, a collaborator's) hands focus to the page it went under. Read
@@ -1227,6 +1232,17 @@ export function PagesPanel() {
           ? []
           : [{ label: 'Add page inside', icon: <FilePlus />, onSelect: () => ((addFrom.current = id), setQuery(''), openForm(id)) }]),
         ...(canEdit ? [{ label: 'Duplicate', icon: <Copy />, onSelect: () => void duplicate(false) }] : []),
+        // The page's version in another language, copied, linked and given its address in one step (#4164). Setting a
+        // page's language and linking translations are the host's.
+        ...(hostOnly && !contentMode(snap)
+          ? [
+              {
+                label: 'Add translation…',
+                icon: <Languages />,
+                onSelect: () => setState({ modal: { kind: 'add-translation', pageId: id } })
+              }
+            ]
+          : []),
         // A working copy of a published page stays out of the website until it is published.
         ...(!hostOnly || draft
           ? []
