@@ -286,6 +286,34 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     }
   });
 
+  // #4957: Content mode protects the design, so the list leaves out the steps it refuses and counts the rest.
+  it('shows and counts only the steps Content mode allows', async () => {
+    const page = await open({ ...business, manifest: { ...business.manifest, editingMode: 'content' } }, 280, 820);
+    const heading = firstStepsStart(business, colorIds(business)).heading!;
+    try {
+      expect(await page.locator('.gs-step-title').allTextContents()).toEqual([
+        'Rewrite the main heading',
+        'Preview your site',
+        'Put your site online'
+      ]);
+      expect(await page.locator('.get-started-toggle').textContent()).toContain('0 of /3');
+      // Unlocking the design brings the other steps back, and focus on a list it replaces goes to its heading.
+      await page.evaluate(`window.store.setState((s) => ({ firstSteps: { ...s.firstSteps, previewed: true, online: true } }))`);
+      await page.evaluate(
+        `window.store.setState((s) => { const p = structuredClone(s.snapshot.state.pages); p[${json(business.site.homePageId)}].nodes[${json(heading.nodeId)}].props.heading = 'Words of our own'; return { snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: p } } }; })`
+      );
+      await page.getByRole('button', { name: 'Hide this list' }).focus();
+      await page.evaluate(
+        `window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, manifest: { ...s.snapshot.state.manifest, editingMode: 'full' } } } }))`
+      );
+      await page.getByRole('button', { name: 'Choose your brand color' }).waitFor();
+      expect(await page.locator('.gs-step').count()).toBe(5);
+      expect(await page.evaluate<string>('document.activeElement.className')).toBe('get-started-toggle');
+    } finally {
+      await page.context().close();
+    }
+  });
+
   // The narrowest sidebar in the smallest window (1100x700), at 150%: 387px under the editor's chrome.
   it('shows all three pages whole at 150%, the card giving way to them', async () => {
     const page = await open(business, 200, 387);

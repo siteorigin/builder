@@ -8,10 +8,14 @@ import { findTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import type { ProjectState } from '@shared/types';
 import { FIRST_STEPS, firstStepsDone, firstStepsStart, headingTarget, readFirstSteps, type FirstStepsRecord } from '@shared/first-steps';
+import { shownFirstSteps } from '../../src/renderer/src/lib/first-steps-shown';
 
 const fresh = () => createStarterState('business', 'Harbour Lane Studio', false);
 const colorIds = (s: ProjectState) => (findTheme(s.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id);
 const recordOf = (s: ProjectState): FirstStepsRecord => ({ start: firstStepsStart(s, colorIds(s)) });
+
+/** The state as a client handed the project has it: in Content mode. */
+const locked = (s: ProjectState): ProjectState => ({ ...s, manifest: { ...s.manifest, editingMode: 'content' } });
 
 describe('Get started', () => {
   it('starts with nothing done on a new Business site', () => {
@@ -21,6 +25,51 @@ describe('Get started', () => {
     expect(record.start.colorIds.length).toBeGreaterThan(0);
     expect(Object.values(firstStepsDone(s, record)).some(Boolean)).toBe(false);
     expect(FIRST_STEPS).toHaveLength(5);
+  });
+
+  it('shows only the steps Content mode allows (#4957)', () => {
+    const state = fresh();
+    expect(shownFirstSteps(state, false)).toEqual(FIRST_STEPS);
+    expect(shownFirstSteps(locked(state), true)).toEqual(['heading', 'preview', 'publish']);
+    // A home page with no heading takes no new section in Content mode, so there is none to write.
+    const blank = createStarterState('blank', 'Harbour Lane Studio', false);
+    expect(shownFirstSteps(blank, false)).toEqual(FIRST_STEPS);
+    expect(shownFirstSteps(locked(blank), true)).toEqual(['preview', 'publish']);
+  });
+
+  it('leaves out a heading Content mode would not save (#4957)', () => {
+    const state = locked(fresh());
+    const target = headingTarget(state)!;
+    const changed = (change: (node: ProjectState['pages'][string]['nodes'][string]) => void): ProjectState => {
+      const s = structuredClone(state);
+      change(s.pages[target.pageId].nodes[target.nodeId]);
+      return s;
+    };
+    const withHeading = (value: unknown) =>
+      changed((node) => {
+        if (node.kind !== 'instance') throw new Error('the starter leads with a section');
+        node.props[target.prop] = value as (typeof node.props)[string];
+      });
+    // A picture a component calls its heading is no words to write, though Content mode would take one.
+    const pictured = structuredClone(state);
+    const node = pictured.pages[target.pageId].nodes[target.nodeId];
+    if (node.kind !== 'instance') throw new Error('the starter leads with a section');
+    delete node.props[target.prop];
+    pictured.components[node.definitionId].properties[target.prop] = {
+      type: 'image',
+      label: 'Heading',
+      default: { assetId: null, alt: '' }
+    };
+    expect(shownFirstSteps(pictured, true)).not.toContain('heading');
+    // An emptied heading can be written again; one filled from elsewhere, or under a lock, cannot be.
+    expect(shownFirstSteps(withHeading(''), true)).toContain('heading');
+    expect(shownFirstSteps(withHeading({ $entry: 'title' }), true)).not.toContain('heading');
+    expect(
+      shownFirstSteps(
+        changed((node) => void (node.locked = true)),
+        true
+      )
+    ).not.toContain('heading');
   });
 
   it('starts a Blank site with a heading to add, ticked once a section with one leads its home page (#3768)', () => {

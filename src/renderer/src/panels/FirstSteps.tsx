@@ -1,13 +1,14 @@
 import './FirstSteps.css';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight } from 'lucide-react';
-import { FIRST_STEPS, firstStepsDone, headingTarget, type FirstStepId, type FirstStepsRecord } from '@shared/first-steps';
+import { firstStepsDone, headingTarget, type FirstStepId, type FirstStepsRecord } from '@shared/first-steps';
 import { getState, saveLocal, setState, toast, useStore } from '../store';
 import { openSection } from '../components/ui';
 import { leaveStudio, openSiteStyles, selectPage, setMode } from '../lib/actions';
 import { openEditorDestination } from '../lib/open-destination';
 import { openInsertSearch } from '../lib/insert-focus';
 import { contentMode } from '../lib/content-mode';
+import { shownFirstSteps } from '../lib/first-steps-shown';
 import { keepingPages } from '../lib/small-window-pages';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { platformKeys } from './CopyPaste';
@@ -18,6 +19,7 @@ import { Tooltip } from '../components/Tooltip';
  * first. Each step is a button that takes the author to where it is done, and is ticked once the project has it
  * (shared/first-steps), never by hand. The list folds to its heading, and Hide puts it away for good: in this project,
  * and for the projects made after it. It is not a tour: nothing points at the editor or waits on the author.
+ * Content mode shows only the steps it allows, and counts only those (#4957).
  */
 
 const STEPS: Record<FirstStepId, { title: string; hint: string }> = {
@@ -31,10 +33,14 @@ const STEPS: Record<FirstStepId, { title: string; hint: string }> = {
 const NO_HEADING_HINT = 'Opens the home page, to add a section with a heading from Insert.';
 
 /** A step's name. A site that began with no heading on its home page (a Blank site) has one to add, not rewrite: the
- *  step is done once a section with a heading leads the home page (shared/first-steps). */
-function stepTitle(id: FirstStepId, record: FirstStepsRecord): string {
-  return id === 'heading' && !record.start.heading ? 'Add a section with a heading' : STEPS[id].title;
+ *  step is done once a section with a heading leads the home page (shared/first-steps). Content mode adds no section,
+ *  and shows the step only for a heading there to rewrite. */
+function stepTitle(id: FirstStepId, record: FirstStepsRecord, content: boolean): string {
+  return id === 'heading' && !record.start.heading && !content ? 'Add a section with a heading' : STEPS[id].title;
 }
+
+/** How many steps there are, in words: the list shows two to five. */
+const COUNT_WORDS = ['no', 'one', 'two', 'three', 'four', 'five'];
 
 /** Change this project's record, in the editor and its workspace file. */
 function update(patch: Partial<FirstStepsRecord>) {
@@ -72,11 +78,10 @@ function go(id: FirstStepId) {
         )
       );
     // No section on the home page has a heading now: the page opens, with Insert ready to add one, as the empty
-    // page's own Add a section does. A project that takes no new section (read-only, or in Content mode, which has no
-    // Insert) only opens the page.
+    // page's own Add a section does. A read-only project takes no new section, and only opens the page.
     backToEdit();
     selectPage(snap.state.site.homePageId, null);
-    if (!snap.readOnly && !contentMode(snap)) openInsertSearch();
+    if (!snap.readOnly) openInsertSearch();
     return;
   }
   if (id === 'style') return openColors();
@@ -142,23 +147,27 @@ export function GetStartedStatus() {
   const record = useStore((s) => s.firstSteps);
   const state = useStore((s) => s.snapshot?.state);
   const opening = useStore((s) => s.snapshot?.workspaceKey);
+  const content = useStore((s) => contentMode(s.snapshot));
   const done = record && !record.hidden && state ? firstStepsDone(state, record) : null;
+  const shown = useMemo(() => (state ? shownFirstSteps(state, content) : []), [state, content]);
+  const steps = done ? shown : [];
   const [said, setSaid] = useState('');
   const last = useRef<{ opening?: string; done: Record<FirstStepId, boolean> } | null>(null);
-  const key = done ? FIRST_STEPS.map((id) => (done[id] ? 1 : 0)).join('') : '';
+  const key = done ? steps.map((id) => `${id}:${done[id] ? 1 : 0}`).join() : '';
   useEffect(() => {
     const was = last.current;
     last.current = done ? { opening, done } : null;
     // A new opening, or the list hidden: what was said before is cleared, so the next change is heard even if it reads
     // the same.
     if (!done || !was || was.opening !== opening) return setSaid('');
-    const changed = FIRST_STEPS.find((id) => done[id] !== was.done[id]);
-    if (!changed) return;
-    const count = FIRST_STEPS.filter((id) => done[id]).length;
+    const changed = steps.find((id) => done[id] !== was.done[id]);
+    // Only which steps show changed (Content mode on or off): what was said names the old count, so it is cleared.
+    if (!changed) return setSaid('');
+    const count = steps.filter((id) => done[id]).length;
     setSaid(
-      count === FIRST_STEPS.length
-        ? 'Get started: all five steps done.'
-        : `${done[changed] ? 'Done' : 'Not done any more'}: ${stepTitle(changed, record!)}. ${count} of ${FIRST_STEPS.length} steps done.`
+      count === steps.length
+        ? `Get started: all ${COUNT_WORDS[steps.length]} steps done.`
+        : `${done[changed] ? 'Done' : 'Not done any more'}: ${stepTitle(changed, record!, content)}. ${count} of ${steps.length} steps done.`
     );
   }, [key, opening]);
   return (
@@ -173,10 +182,13 @@ export function FirstSteps() {
   const state = useStore((s) => s.snapshot?.state);
   // A project open read-only takes no new page (see PagesPanel).
   const held = useStore((s) => !!s.snapshot?.readOnly);
+  const content = useStore((s) => contentMode(s.snapshot));
   const listId = useId();
   const done = record && state ? firstStepsDone(state, record) : null;
-  const count = done ? FIRST_STEPS.filter((id) => done[id]).length : 0;
-  const allDone = !!done && FIRST_STEPS.every((id) => done[id]);
+  const shown = useMemo(() => (state ? shownFirstSteps(state, content) : []), [state, content]);
+  const steps = done ? shown : [];
+  const count = done ? steps.filter((id) => done[id]).length : 0;
+  const allDone = !!done && steps.every((id) => done[id]);
   const closeRef = useRef<HTMLButtonElement>(null);
   // The step that finished the list (Preview, pressed from the keyboard) goes with the list: focus lands on Hide this
   // list rather than on nothing. Focus anywhere else (the Inspector, Site styles, Export) stays where it is.
@@ -186,9 +198,18 @@ export function FirstSteps() {
     // In a short sidebar the card's body scrolls: the button is brought into it, the sidebar itself left where it is.
     closeRef.current?.scrollIntoView({ block: 'nearest' });
   }, [allDone]);
+  // Content mode turned on or off takes controls with it (a step, or Hide this list): focus that was on one of them
+  // goes to the heading. Read as the list is drawn again, while the control is still there.
+  const cardRef = useRef<HTMLElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const focusWasHere = !!cardRef.current?.contains(document.activeElement);
+  const shownKey = steps.join();
+  useLayoutEffect(() => {
+    if (focusWasHere && document.activeElement === document.body) toggleRef.current?.focus({ preventScroll: true });
+  }, [shownKey]);
   if (!record || record.hidden || !done) return null;
   const folded = !!record.folded;
-  const next = FIRST_STEPS.find((id) => !done[id]);
+  const next = steps.find((id) => !done[id]);
   const all = !next;
 
   const hide = () => {
@@ -204,9 +225,10 @@ export function FirstSteps() {
   };
 
   return (
-    <section className={`get-started${folded ? ' folded' : ''}${all ? ' all-done' : ''}`} aria-labelledby={`${listId}-title`}>
+    <section ref={cardRef} className={`get-started${folded ? ' folded' : ''}${all ? ' all-done' : ''}`} aria-labelledby={`${listId}-title`}>
       <div className="get-started-head">
         <button
+          ref={toggleRef}
           type="button"
           className="get-started-toggle"
           aria-expanded={!folded}
@@ -225,7 +247,7 @@ export function FirstSteps() {
               <span className="gs-count-slash" aria-hidden="true">
                 /
               </span>
-              {FIRST_STEPS.length}
+              {steps.length}
             </span>
           </span>
         </button>
@@ -238,19 +260,22 @@ export function FirstSteps() {
         )}
       </div>
       <div className="get-started-meter" aria-hidden="true">
-        <span style={{ width: `${(count / FIRST_STEPS.length) * 100}%` }} />
+        <span style={{ width: `${(count / steps.length) * 100}%` }} />
       </div>
       <div id={`${listId}-body`} className="get-started-body" hidden={folded}>
         {all ? (
           <div className="get-started-done">
-            <p>You’ve done all five steps, including putting your site online. Hiding this list also hides it in new projects.</p>
+            <p>
+              You’ve done all {COUNT_WORDS[steps.length]} steps, including putting your site online. Hiding this list also hides it in new
+              projects.
+            </p>
             <button ref={closeRef} type="button" className="btn btn-sm get-started-close" onClick={hide}>
               Hide this list
             </button>
           </div>
         ) : (
           <ol className="get-started-list">
-            {FIRST_STEPS.map((id) => {
+            {steps.map((id) => {
               const isDone = done[id];
               const isNext = id === next;
               return (
@@ -269,7 +294,7 @@ export function FirstSteps() {
                     <span className="gs-step-text">
                       <span id={`${listId}-${id}`} className="gs-step-title">
                         {isDone && <span className="sr-only">Done: </span>}
-                        {stepTitle(id, record)}
+                        {stepTitle(id, record, content)}
                       </span>
                       {isNext && (
                         <span id={`${listId}-${id}-hint`} className="gs-step-hint">
