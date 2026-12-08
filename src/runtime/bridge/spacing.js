@@ -169,13 +169,21 @@ function coveredTracks(tracks, lo, hi, startValue, endValue) {
   const n = tracks.length;
   const s = placeValue(startValue);
   const e = placeValue(endValue);
-  const ok = (first, count) => (first >= 1 && count >= 1 && first + count - 1 <= n ? [first, count] : null);
+  const edge = (i) => ({ lo: tracks[i - 1][0], hi: tracks[i - 1][0] + tracks[i - 1][1] });
+  // A run its lines give holds its box, or the tracks measured are not the ones its lines count (implicit ones first).
+  const ok = (first, count) => {
+    if (!(first >= 1 && count >= 1 && first + count - 1 <= n)) return null;
+    const a = edge(first);
+    const b = edge(first + count - 1);
+    return Math.min(a.lo, b.lo) <= lo + 1 && Math.max(a.hi, b.hi) >= hi - 1 ? [first, count] : null;
+  };
   if (s.line > 0 && e.span) return ok(s.line, e.span);
   if (s.line > 0 && e.line > 0) return ok(Math.min(s.line, e.line), Math.max(1, Math.abs(e.line - s.line)));
+  // Full width's last line, counted from the end of the tracks measured.
+  if (s.line > 0 && e.line < 0) return ok(s.line, n + 2 + e.line - s.line);
   if (s.line > 0 && !e.line) return ok(s.line, 1);
   if (s.span && e.line > 0) return ok(e.line - s.span, s.span);
   if (!s.line && !s.span && e.line > 0) return ok(e.line - 1, 1);
-  const edge = (i) => ({ lo: tracks[i - 1][0], hi: tracks[i - 1][0] + tracks[i - 1][1] });
   const runs = (count) => {
     const fills = [];
     const holds = [];
@@ -225,6 +233,9 @@ function gridCell(el, s, box, parent, ps) {
   const rowGap = usedGap(ps.rowGap, setHeight(parent) ? h : null);
   const rows = placeTracks(trackSizes(ps.gridTemplateRows, LAYOUT_ITEMS, true), rowGap, y, y + h, packed(ps.alignContent), false);
   if (!cols || !rows) return null;
+  // Empty rows past its box are an auto-fit grid's collapsed ones, gutters and all: rows a span would add are placed
+  // from the grid's own row size and gap instead. An empty row it covers is a real one.
+  while (rows.length > 1 && rows[rows.length - 1][1] === 0 && rows[rows.length - 1][0] > box.y + box.height + 1) rows.pop();
   const col = coveredTracks(cols, box.x, box.x + box.width, s.gridColumnStart, s.gridColumnEnd);
   const row = coveredTracks(rows, box.y, box.y + box.height, s.gridRowStart, s.gridRowEnd);
   if (!col || !row) return null;

@@ -36,10 +36,11 @@ body{margin:0;font:16px/20px sans-serif}
 #six{display:grid;grid-template-columns:repeat(6,100px);column-gap:20px;row-gap:10px;grid-auto-rows:50px;width:720px}
 #six > i,#rtl3 > i{display:block}
 #rtl3{display:grid;direction:rtl;grid-template-columns:repeat(3,100px);column-gap:20px;grid-auto-rows:40px;width:340px}
-#narrow,#scroll{display:grid;grid-template-columns:repeat(6,100px);grid-auto-rows:30px}
+#narrow,#scroll,#fullw{display:grid;grid-template-columns:repeat(6,100px);grid-auto-rows:30px}
 #narrow > i,#scroll > i,#zero > i{display:block}
 #scroll{width:300px;overflow-x:auto}
 #zero{display:grid;grid-template-columns:100px 100px}
+#fitrows{display:grid;grid-template-columns:100px 100px;grid-template-rows:repeat(auto-fit,100px);row-gap:20px;height:350px}
 /* A page rule that would size anything put straight into the document: the bridge's measuring box keeps its own size. */
 html > :not(head):not(body){max-width:300px;padding:7px}
 </style><style id="site"></style></head><body><div id="wrap">
@@ -52,6 +53,8 @@ html > :not(head):not(body){max-width:300px;padding:7px}
 <div id="rtl3"><i>a</i><i data-so-ctx="page:p" data-so-node="rtlitem" style="grid-column-end:span 2">r</i></div>
 <div id="narrow"><i data-so-ctx="page:p" data-so-node="narrow" style="grid-column-end:span 3;justify-self:end;width:40px">n</i></div>
 <div id="scroll"><i style="grid-column-end:span 2">a</i><i data-so-ctx="page:p" data-so-node="scrolled" style="grid-column-end:span 2">b</i><i style="grid-column-end:span 2">c</i></div>
+<div id="fullw"><i data-so-ctx="page:p" data-so-node="fullw" style="grid-column:1 / -1;justify-self:end;width:40px">w</i></div>
+<div id="fitrows"><i data-so-ctx="page:p" data-so-node="fitrows" style="display:block">f</i></div>
 <div id="zero"><i style="height:80px">tall</i><i data-so-ctx="page:p" data-so-node="short" style="grid-row:span 2/span 2">short</i></div>
 <div id="cards"><div id="item" data-so-ctx="page:p" data-so-node="item">x</div></div>
 <div id="flat" data-so-ctx="page:p" data-so-node="flat"><span>1</span><div style="display:contents"><span>2</span><span style="position:fixed">f</span><span>3</span></div></div>
@@ -204,6 +207,14 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
     const zero = layoutOf((await lastReply('rects')).spacing.layout)!.cell!;
     expect(zero.row).toEqual([1, 2]);
     expect(zero.rows.map(([, size]) => Math.round(size))).toEqual([80, 0]);
+    // Full width, though its box is 40px at the end: its lines say all six columns.
+    await send('track', { selected: sel('fullw'), hovered: null });
+    expect(layoutOf((await lastReply('rects')).spacing.layout)!.cell!.col).toEqual([1, 6]);
+    // An auto-fit grid's collapsed rows are no stops: one row, and the grid's own 20px gap.
+    await send('track', { selected: sel('fitrows'), hovered: null });
+    const fit = layoutOf((await lastReply('rects')).spacing.layout)!.cell!;
+    expect(fit.rows).toHaveLength(1);
+    expect(fit).toMatchObject({ row: [1, 1], rowGap: 20 });
   });
 
   it('previews a grid item’s lines and spans as a span drag writes them, and nothing else', async () => {

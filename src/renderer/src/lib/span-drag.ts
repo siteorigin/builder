@@ -3,7 +3,7 @@
  * the grid's columns, its bottom edge down its rows. Which styles each edge writes, the track line a drag snaps to, and
  * what the page shows meanwhile. Pure, for the canvas overlay to drive.
  */
-import type { ElementRef, ProjectState, ResponsiveScope, StyleValue } from '@shared/types';
+import type { ElementRef, ProjectState, ResponsiveScope, ResponsiveStyles, StyleScope, StyleValue } from '@shared/types';
 import { CONTAINER_SCOPES } from '@shared/types';
 import { MAX_ROW_SPAN, STYLE_PROP_MAP, cascadeStyles } from '@shared/styles';
 import type { FrameCell, FrameRect, FrameTrack } from './payload';
@@ -14,6 +14,9 @@ import { splitMedia, targetLayers } from './layout-drag';
 type Size = Exclude<ResponsiveScope, 'base'>;
 
 /** Which edge of the item: where its columns start or end (left and right on a left-to-right page), or its bottom. */
+/** How far apart the drag's stops are for rows a span adds that the page makes no height, in frame pixels. */
+const ADDED_ROW = 24;
+
 export type SpanEdge = 'start' | 'end' | 'bottom';
 
 /** Where the item sits in its grid: the first track it covers (counted from 1) and how many, along one axis. */
@@ -70,18 +73,24 @@ export function planSpan(
   const rows = edge === 'bottom';
   const tracks = rows ? cell.rows : cell.cols;
   if (!rows && tracks.length < 2) return null;
-  const shownStyles = cascadeStyles(targetLayers(state, target))[shown] ?? {};
-  // A grid area places it: at the size shown, at a container width (which wins wherever it holds), or on a card.
+  const layers = targetLayers(state, target);
+  const shownStyles = cascadeStyles(layers)[shown] ?? {};
+  // Rules the cascade of the size shown leaves out, though the page may apply them: every layer's container widths
+  // (which win wherever they hold), and each card's own rules when every card is edited.
+  const ruleOf = (styles: ResponsiveStyles | undefined, key: StyleScope): Record<string, StyleValue> =>
+    (styles && Object.hasOwn(styles, key) ? styles[key] : undefined) ?? {};
+  const cards = target.everyItem && target.items ? Object.values(target.items) : [];
+  const unseen = [
+    ...[...layers.map((l) => l.styles), ...cards].flatMap((styles) => CONTAINER_SCOPES.map((c) => ruleOf(styles, c))),
+    ...cards.flatMap((own) => [ruleOf(own, 'base'), ruleOf(own, shown)])
+  ];
+  // A grid area places it, there or at the size shown.
   const area = (r: Record<string, StyleValue>) => r.gridArea !== undefined || customSets(r.customCss, ['grid-area']);
-  if (shownStyles.gridArea !== undefined || CONTAINER_SCOPES.some((c) => area(rulesAt(target.styles, c)))) return null;
-  if (
-    target.everyItem &&
-    target.items &&
-    Object.values(target.items).some((own) =>
-      [rulesAt(own, 'base'), rulesAt(own, shown), ...CONTAINER_SCOPES.map((c) => rulesAt(own, c))].some(area)
-    )
-  )
-    return null;
+  if (shownStyles.gridArea !== undefined || unseen.some(area)) return null;
+  // A column start set there is one the saved span keeps but a preview cannot know.
+  const startsIt = (r: Record<string, StyleValue>) =>
+    r.columnStart !== undefined || customSets(r.customCss, ['grid-column', 'grid-column-start']);
+  if (!rows && unseen.some(startsIt)) return null;
   // Full width starts on line 1 whatever start is set: a count in its place lets that start back, so the end edge sets
   // the start it shows too.
   const pinStart = edge === 'start' || (edge === 'end' && shownStyles.columnSpan === 'full');
@@ -100,7 +109,10 @@ export function planSpan(
   const property = edge === 'start' ? 'columnStart' : rows ? 'rowSpan' : 'columnSpan';
   // Rows are always placed by the grid (a row span writes no start); columns stay where a start line is set.
   const line = Number(shownStyles.columnStart);
-  const anchored = !rows && (pinStart || (Number.isInteger(line) && line >= 1));
+  const lined = shownStyles.columnSpan !== 'full' && Number.isInteger(line) && line >= 1;
+  // Not on the line its start sets (an end line in Custom CSS reverses it): a span from there is not one the page shows.
+  if (!rows && lined && line !== first) return null;
+  const anchored = !rows && (pinStart || lined);
   return {
     edge,
     property,
@@ -127,8 +139,10 @@ function trackAt(tracks: FrameTrack[], i: number, gap: number | null = null, add
   const [from, size] = tracks[tracks.length - 1];
   const g = gap ?? (tracks.length > 1 ? Math.max(0, from - (tracks[tracks.length - 2][0] + tracks[tracks.length - 2][1])) : 0);
   const h = added ?? size;
-  const lo = from + size + g + (i - tracks.length - 1) * (h + g);
-  return { lo, hi: lo + h };
+  // Each added row a stop of its own, though the page may make it as short as nothing: the preview shows its real size.
+  const step = h > 0 ? h : ADDED_ROW;
+  const lo = from + size + g + (i - tracks.length - 1) * (step + g);
+  return { lo, hi: lo + step };
 }
 
 /**
@@ -156,12 +170,13 @@ export function placeFor(plan: SpanPlan, count: number): SpanPlace {
  */
 export function spanReach(plan: SpanPlan, travel: number, rtl: boolean): SpanPlace {
   const at = edgeAt(plan, plan.place, rtl) + (Number.isFinite(travel) ? travel : 0);
+  // Where edges meet (rows with no height and no gap between), the place it has wins: a step never shrinks it there.
   let best = plan.place;
-  let gap = Infinity;
+  let gap = Math.abs(edgeAt(plan, best, rtl) - at);
   for (let n = 1; n <= plan.most; n++) {
     const place = placeFor(plan, n);
     const d = Math.abs(edgeAt(plan, place, rtl) - at);
-    if (d < gap) {
+    if (d < gap - 0.5) {
       best = place;
       gap = d;
     }

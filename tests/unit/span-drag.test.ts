@@ -1,7 +1,7 @@
 // A grid item's column start, column span and row span dragged on the canvas (#4897): which edges a selection gets,
 // the track line a drag snaps to, the edits a release saves and what the page shows meanwhile.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { ElementRef, OwnerRef, ProjectState, ResponsiveScope } from '@shared/types';
+import type { ElementRef, OwnerRef, ProjectState, ResponsiveScope, StyleScope } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateOperation } from '@shared/ops';
@@ -45,7 +45,7 @@ function site() {
   const section = insert({ parentId: null, componentId: 'layout.section' });
   const grid = insert({ parentId: section, slot: 'content', primitive: 'grid' });
   const item = insert({ parentId: grid, primitive: 'stack' });
-  const style = (nodeId: string, property: string, value: unknown, scope: ResponsiveScope = 'base') =>
+  const style = (nodeId: string, property: string, value: unknown, scope: StyleScope = 'base') =>
     apply({ type: 'node.setStyle', owner, nodeId, scope, property, value });
   const ref: ElementRef = { owner, instancePath: [], nodeId: item };
   return {
@@ -118,6 +118,22 @@ describe('which edges a grid item gets', () => {
     expect(plan(s, grid12([1, 2]), 'end')).not.toBeNull();
     s.style(s.item, 'gridArea', 'main');
     for (const edge of ['start', 'end', 'bottom'] as const) expect(plan(s, grid12([1, 2]), edge)).toBeNull();
+  });
+
+  it('gets no column edges while a container width sets its start, which the saved span keeps and a preview cannot see', () => {
+    const s = site();
+    s.style(s.item, 'columnStart', '3', 'cq-wide');
+    expect(plan(s, grid12([1, 2]), 'end')).toBeNull();
+    expect(plan(s, grid12([1, 2]), 'start')).toBeNull();
+    expect(plan(s, grid12([1, 2]), 'bottom')).not.toBeNull();
+  });
+
+  it('gets no column edges where it is not on the line its start sets', () => {
+    const s = site();
+    s.style(s.item, 'columnStart', '4', 'desktop');
+    // An end line in Custom CSS before its start reverses them: it covers columns 2 and 3.
+    expect(plan(s, grid12([2, 2]), 'end')).toBeNull();
+    expect(plan(s, grid12([4, 2]), 'end')).toMatchObject({ anchored: true, place: { first: 4, count: 2 } });
   });
 
   it('gets none at a size other than the one shown, whichever size that is', () => {
@@ -259,6 +275,30 @@ describe('where a drag snaps', () => {
       'bottom'
     )!;
     expect(edgeAt(guessed, { first: 1, count: 3 }, false)).toBe(390);
+  });
+
+  it('gives added rows the page makes no height a stop each, and never shrinks a span over rows whose edges meet', () => {
+    const s = site();
+    const flat = plan(s, { ...grid12([1, 4]), rows: [[50, 80]], rowGap: 0, autoRow: 0 }, 'bottom')!;
+    const stops = [1, 2, 3, 4].map((count) => edgeAt(flat, { first: 1, count }, false));
+    expect(new Set(stops).size).toBe(4);
+    expect(spanReach(flat, spanTravel(flat, 3, false), false)).toEqual({ first: 1, count: 3 });
+    // Its second row has no height and no gap above it: both end at 130, and it keeps the two it covers.
+    const met = plan(
+      s,
+      {
+        ...grid12([1, 4], [1, 2]),
+        rows: [
+          [50, 80],
+          [130, 0]
+        ],
+        rowGap: 0,
+        autoRow: null
+      },
+      'bottom'
+    )!;
+    expect(edgeAt(met, { first: 1, count: 1 }, false)).toBe(edgeAt(met, { first: 1, count: 2 }, false));
+    expect(spanReach(met, 0, false)).toEqual({ first: 1, count: 2 });
   });
 
   it('steps from the keyboard to exactly the travel a count needs, at any zoom', () => {
