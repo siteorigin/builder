@@ -547,7 +547,7 @@ export class ProjectMcpServer {
     // Waiting, it is never started. Running, it runs on to its end (a write is written whole or put back), and the
     // client gets no answer to it.
     call.cancelled = true;
-    this.log(`request ${JSON.stringify(id)} was cancelled by the client; it is not answered`);
+    this.log(`request ${JSON.stringify(id)} was canceled by the client; it is not answered`);
   }
 
   private async request(id: Id, method: string, params: Record<string, unknown>): Promise<Message | null> {
