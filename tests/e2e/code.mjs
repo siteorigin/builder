@@ -356,6 +356,28 @@ await eventually(
 );
 await eventually(async () => assert.equal(await saveButton.isDisabled(), true, 'nothing is left unsaved after saving'));
 
+step('moved properties save as one undo step, and the Inspector follows (#4532)');
+const order = async () => Object.keys((await counter()).saved.properties);
+const stored = await order();
+const moved = ['prop1', ...stored.filter((n) => n !== 'prop1')];
+// The Inspector behind the editor names Tone's field before the one that was first.
+const [firstLabel, toneLabel] = await counter().then(({ saved }) => [saved.properties[stored[0]].label, saved.properties.prop1.label]);
+const toneFirst = async () => {
+  const names = (await win.locator('#dock-panel-inspect').innerText()).split('\n');
+  return names.indexOf(toneLabel) < names.indexOf(firstLabel);
+};
+assert.equal(await toneFirst(), false, 'the Inspector starts in the saved order');
+await win.getByRole('button', { name: /^Reorder Tone, / }).focus();
+for (let i = stored.indexOf('prop1'); i > 0; i--) await win.keyboard.press('ArrowUp');
+await saveButton.click();
+await eventually(async () => assert.deepEqual(await order(), moved, 'the saved schema has the new order'), 15000);
+await eventually(async () => assert.equal(await toneFirst(), true, 'the Inspector lists them in the new order'));
+assert.equal((await win.evaluate(() => window.builder.project.undo())).ok, true, 'undo succeeds');
+await eventually(async () => assert.deepEqual(await order(), stored, 'one Undo puts the whole move back'));
+await eventually(async () => assert.equal(await toneFirst(), false, 'and the Inspector with it'));
+// Undo reloads the properties with every row closed: the one the next step edits is opened again.
+await win.getByRole('button', { name: /code name prop1$/ }).click();
+
 step('a schema that changes under unsaved rows is not overwritten by them (#103)');
 const storedLabel = async () =>
   Object.values((await win.evaluate(() => window.builder.project.snapshot())).state.components).find((d) => d.name === 'Counter').properties
