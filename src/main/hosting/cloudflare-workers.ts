@@ -36,7 +36,6 @@
  * the moment the deployment is sent, one that is cut off may be live, and is said to be unknown.
  */
 import { posix } from 'node:path';
-import { acorn } from '../lazy-packages';
 import { HOSTING_CANCELLED, WORKER_NAME_RE, workerName, type HostingAccount, type HostingSite } from '@shared/hosting';
 import { redactSecrets } from '../sources/redact';
 import {
@@ -52,8 +51,12 @@ import { byLength, firstServing, hostName, type HttpsProbe } from './production-
 import { DeployListError } from './publish';
 import { cloudflareWorkerDomains, type WorkerDomain } from './cloudflare-worker-domains';
 import { isWorkerGate, WORKER_SITE_MODULE } from '../password-gate-worker';
+import { ThreadTaskError, type ThreadPool } from '../thread-pool';
+import { scanModuleLoads, type ModuleLoad } from './module-loads';
+import { scanHere, threadModuleScanner, type ModuleScanner } from './netlify-build';
+import { firstOwnImport, ownImport } from './worker-source-maps';
 import {
-  assetKey,
+  assetKeyer,
   busy,
   bytesOf,
   CLOUDFLARE_MAX_ASSET,
@@ -240,8 +243,12 @@ export interface ImportGraph {
   external: Map<string, Set<string>>;
 }
 
-/** What each of `modules` imports, statically, by re-export or by a dynamic import of a fixed name. One that cannot be read imports nothing. */
-export function importGraph(modules: readonly { path: string; text: string }[]): ImportGraph {
+/**
+ * The import graph of a Worker's modules, from what each loads (module-loads.ts scanModule: its imports and re-exports,
+ * and each dynamic import of a fixed name), each module's own resolved to its path. One that cannot be read (null)
+ * imports nothing.
+ */
+export function graphOf(modules: readonly { path: string; loads: readonly ModuleLoad[] | null }[]): ImportGraph {
   const paths = new Set(modules.map((m) => m.path));
   const internal = new Map<string, Set<string>>();
   const external = new Map<string, Set<string>>();
@@ -250,49 +257,23 @@ export function importGraph(modules: readonly { path: string; text: string }[]):
     const theirs = new Set<string>();
     internal.set(m.path, mine);
     external.set(m.path, theirs);
-    let ast: unknown;
-    try {
-      ast = acorn().parse(m.text, { ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true });
-    } catch {
-      continue;
-    }
-    const add = (spec: unknown) => {
-      if (typeof spec !== 'string' || !spec) return;
-      if (!spec.startsWith('.') && !spec.startsWith('/')) return void theirs.add(spec);
+    for (const { spec } of m.loads ?? []) {
+      if (!spec) continue;
+      if (!spec.startsWith('.') && !spec.startsWith('/')) {
+        theirs.add(spec);
+        continue;
+      }
       const at = posix.normalize(spec.startsWith('/') ? spec.slice(1) : posix.join(posix.dirname(m.path), spec));
       const found = [at, `${at}.js`, `${at}.mjs`].find((p) => paths.has(p));
       if (found) mine.add(found);
-    };
-    const stack: unknown[] = [ast];
-    while (stack.length) {
-      const node = stack.pop();
-      if (!isObject(node)) {
-        if (Array.isArray(node)) stack.push(...node);
-        continue;
-      }
-      if (
-        (node.type === 'ImportDeclaration' || node.type === 'ExportNamedDeclaration' || node.type === 'ExportAllDeclaration') &&
-        isObject(node.source)
-      )
-        add(node.source.value);
-      if (node.type === 'ImportExpression' && isObject(node.source)) {
-        const s = node.source;
-        if (s.type === 'Literal') add(s.value);
-        else if (
-          s.type === 'TemplateLiteral' &&
-          Array.isArray(s.expressions) &&
-          !s.expressions.length &&
-          Array.isArray(s.quasis) &&
-          isObject(s.quasis[0]) &&
-          isObject(s.quasis[0].value)
-        )
-          add(s.quasis[0].value.cooked);
-      }
-      for (const [k, v] of Object.entries(node)) if (k !== 'loc' && v && typeof v === 'object') stack.push(v);
     }
   }
   return { internal, external };
 }
+
+/** What each of `modules` imports, statically, by re-export or by a dynamic import of a fixed name, each read here. */
+export const importGraph = (modules: readonly { path: string; text: string }[]): ImportGraph =>
+  graphOf(modules.map((m) => ({ path: m.path, loads: scanModuleLoads(m.text) })));
 
 /** What part of the site a module of SvelteKit's server build is, as the author knows it, or null for a shared chunk. */
 export function serverPartOf(path: string): string | null {
@@ -334,46 +315,97 @@ function unavailableMessage(graph: ImportGraph, specifier: string, importer: str
   return `${who.charAt(0).toUpperCase()}${who.slice(1)} cannot run on Cloudflare Workers, which do not provide ${specifier} (imported in ${importer}). Change the code not to use ${specifier}, or publish the site to a host that runs Node.js.`;
 }
 
-/**
- * Whether the site's own code imports `specifier` in a module of the build, by the module's source map: a module of
- * the site's sources alone is the site's; one of a library's alone is not; one that mixes them is the site's when one
- * of the site's own sources (their text kept in the map) names the module. A module with no readable map is the site's.
- */
-export function ownImport(map: string | null, specifier: string): boolean {
-  if (map === null) return true;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(map);
-  } catch {
-    return true;
-  }
-  const sources = isObject(parsed) && Array.isArray(parsed.sources) ? parsed.sources : null;
-  if (!sources || !sources.length) return true;
-  const library = (src: unknown) => typeof src === 'string' && /(^|[/\\])node_modules[/\\]/.test(src);
-  if (!sources.some(library)) return true;
-  if (sources.every(library)) return false;
-  const contents = isObject(parsed) && Array.isArray(parsed.sourcesContent) ? parsed.sourcesContent : null;
-  if (!contents) return true;
-  const name = specifier.replace(/^node:/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const named = new RegExp(`['"\`](?:node:)?${name}['"\`]`);
-  // A type-only import is gone from the built code: it uses nothing.
-  const used = (text: string) => named.test(text.replace(/\b(?:import|export)\s+type\b[^;'"`]*?\bfrom\s*['"`][^'"`]+['"`]/g, ''));
-  return sources.some((src, i) => !library(src) && typeof contents[i] === 'string' && used(contents[i] as string));
-}
+export { ownImport };
 
 /**
  * The first Node.js module the site's own code (`own`) imports that Workers do not run, told as the author is told it,
  * or null.
  */
 export function unavailableModule(graph: ImportGraph, own: (path: string, specifier: string) => boolean = () => true): string | null {
+  for (const { importer, specifiers } of unavailableImports(graph))
+    for (const spec of specifiers) if (own(importer, spec)) return unavailableMessage(graph, spec, importer);
+  return null;
+}
+
+/**
+ * Each module that imports a Node.js module Workers do not run, by its path in order, with those it imports in the order
+ * it imports them: what unavailableModule asks the site's own code of, one after another.
+ */
+function unavailableImports(graph: ImportGraph): { importer: string; specifiers: string[] }[] {
+  const out: { importer: string; specifiers: string[] }[] = [];
   for (const [importer, specs] of [...graph.external].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-    for (const spec of specs) {
+    const specifiers = [...specs].filter((spec) => {
       const name = spec.replace(/^node:/, '').split('/')[0];
-      if (UNAVAILABLE_NODE_MODULES.has(name) && (spec.startsWith('node:') || !spec.includes(':')) && own(importer, spec))
-        return unavailableMessage(graph, spec, importer);
-    }
+      return UNAVAILABLE_NODE_MODULES.has(name) && (spec.startsWith('node:') || !spec.includes(':'));
+    });
+    if (specifiers.length) out.push({ importer, specifiers });
+  }
+  return out;
+}
+
+/**
+ * unavailableModule, with each module's source map (`maps`, its bytes, or null for none) read for whose code imports
+ * what on a task thread of `run`'s pool (#4286), one module at a time; here when there is no pool, the map is larger
+ * than a thread reads (THREAD_MAP_MAX), or the pool would not take it or failed it. Each map is read once.
+ */
+async function unavailableModuleOf(
+  graph: ImportGraph,
+  maps: ReadonlyMap<string, Buffer | null>,
+  run: ThreadPool['run'] | undefined,
+  signal: AbortSignal
+): Promise<string | null> {
+  for (const { importer, specifiers } of unavailableImports(graph)) {
+    if (signal.aborted) throw new Stopped();
+    const map = maps.get(importer) ?? null;
+    let own: string | null | undefined;
+    // A module with no map is the site's, with nothing to read.
+    if (run && map?.length && map.length <= THREAD_MAP_MAX)
+      try {
+        own = await run<typeof import('../thread-tasks/worker-own-import').default>('worker-own-import', {
+          bytes: mapBytes(map.length),
+          signal,
+          prepare: () => {
+            // A plain Uint8Array's slice copies (a Buffer's would share the build's memory, and moving it would empty it).
+            const copy = new Uint8Array(map.buffer, map.byteOffset, map.byteLength).slice();
+            return { value: { map: copy, specifiers }, transfer: [copy] };
+          }
+        });
+      } catch (e) {
+        if (signal.aborted) throw new Stopped();
+        if (!(e instanceof ThreadTaskError) || e.code === 'stopped') throw e;
+      }
+    if (own === undefined) own = firstOwnImport(map ? map.toString('utf8') : null, specifiers);
+    if (own !== null) return unavailableMessage(graph, own, importer);
   }
   return null;
+}
+
+/**
+ * The largest source map a task thread reads. Its heap is fixed (128 MB), and a map's JSON can hold millions of small
+ * values, each taking tens of bytes once parsed: a map of up to 4 MB stays well within it whatever it holds; a larger
+ * one is read here, as it always was, never by running a thread out of memory, which can take the whole app down.
+ */
+export const THREAD_MAP_MAX = 4 * 1024 * 1024;
+
+/** The most memory reading one source map takes in a task thread: its copy, the copy decoded, and what parsing it holds. */
+export const mapBytes = (size: number): number => 48 * 1024 * 1024 + 16 * size;
+
+/**
+ * A Worker's modules read for what they load (ModuleScanner), on a task thread of `run`'s pool (netlify-build.ts
+ * threadModuleScanner, #4286), or here when there is no pool, or the pool would not take one or failed it.
+ */
+function workerModuleScanner(run: ThreadPool['run'] | undefined): ModuleScanner {
+  if (!run) return scanHere;
+  const scan = threadModuleScanner(run);
+  return async (bytes, signal) => {
+    try {
+      return await scan(bytes, signal);
+    } catch (e) {
+      if (signal?.aborted) throw new Stopped();
+      if (!(e instanceof ThreadTaskError) || e.code === 'stopped') throw e;
+      return scanHere(bytes, signal);
+    }
+  };
 }
 
 /** Cloudflare's refusal of a module it cannot find (`No such module "x". imported from "y"`), told as the author is told it, or null. */
@@ -492,8 +524,11 @@ async function settingsOf(artifact: ServerBuildArtifact, today: number): Promise
 }
 
 /** `probe`: whether a custom domain answers over HTTPS, which is all Cloudflare's API cannot say of one. */
-export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
+export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe, threads?: ThreadPool['run']) {
   const { call, retried, accountPath, sleep, now } = api;
+  // Each asset's key, and the server code's modules and source maps, read on the task threads when there are some (#4286).
+  const keyOf = assetKeyer(threads);
+  const scanModule = workerModuleScanner(threads);
 
   const scriptPath = (accountId: string, name: string) => {
     if (!WORKER_NAME_RE.test(name)) throw new HostingError('not-found', 'That is not a Cloudflare Worker.');
@@ -677,7 +712,7 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     const rules: Record<string, string> = {};
     const modules: { path: string; type: string; bytes: Buffer }[] = [];
     let graph: ImportGraph;
-    const maps = new Map<string, string | null>();
+    const maps = new Map<string, Buffer | null>();
     /** Assets never sent (ignored, or rules sent as text): counted as done from the start. */
     let skipped = 0;
     try {
@@ -706,7 +741,7 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
             'failed',
             `${file.path} is larger than ${CLOUDFLARE_MAX_ASSET / 1024 / 1024} MB, the most Cloudflare serves in one file. Make it smaller, then publish again.`
           );
-        const key = assetKey(await bytesOf(file), file.path);
+        const key = await keyOf(await bytesOf(file), file.path, signal);
         // Two different files can come to the same key (`abc` and an empty `x.YWJj`): Cloudflare would serve one for both.
         const ext = extensionOf(file.path);
         const was = owner.get(key);
@@ -727,18 +762,28 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
       const main = artifact.server.entries[0];
       if (!modules.some((m) => m.path === main && m.type === ESM))
         throw new HostingError('failed', `The Worker’s entry, ${main}, is not a JavaScript module, so nothing was published.`);
-      graph = importGraph(modules.filter((m) => m.type === ESM).map((m) => ({ path: m.path, text: m.bytes.toString('utf8') })));
+      const loads: { path: string; loads: ModuleLoad[] | null }[] = [];
+      for (const m of modules) {
+        if (signal.aborted) throw new Stopped();
+        if (m.type === ESM) loads.push({ path: m.path, loads: await scanModule(m.bytes, signal) });
+      }
+      graph = graphOf(loads);
       // Each module's source map, to tell the site's own code from a library's (never uploaded).
       for (const m of modules) {
         if (signal.aborted) throw new Stopped();
         const map = artifact.server.files.find((f) => f.path === `${m.path}.map`);
-        maps.set(m.path, map ? (await bytesOf(map)).toString('utf8') : null);
+        maps.set(m.path, map ? await bytesOf(map) : null);
       }
       if (signal.aborted) throw new Stopped();
     } catch (e) {
       throw before(e);
     }
-    const problem = unavailableModule(graph, (path, spec) => ownImport(maps.get(path) ?? null, spec));
+    let problem: string | null;
+    try {
+      problem = await unavailableModuleOf(graph, maps, threads, signal);
+    } catch (e) {
+      throw before(e);
+    }
     if (problem) throw new HostingError('failed', problem);
     // Password protected (#2619): the Worker's entry is the password check, the site's own Worker beside it, and it runs
     // before the static assets, or nothing goes up: the assets would be sent to anyone.
@@ -819,7 +864,7 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
           if (signal.aborted) throw new Stopped();
           const file = known.get(key)!;
           const data = await bytesOf(file);
-          if (assetKey(data, file.path) !== key)
+          if ((await keyOf(data, file.path, signal)) !== key)
             throw new DeployListError(`${file.path} changed after the website was checked, so it was not uploaded.`);
           const value = data.toString('base64');
           size += value.length;

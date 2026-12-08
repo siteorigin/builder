@@ -7,10 +7,10 @@
  * a file changed after it was checked each end the way the hosting contract (provider.ts) says, and neither the token
  * nor an upload token is ever in what the author is told.
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -20,7 +20,8 @@ import {
   contentTypeOf,
   createCloudflareAdapter,
   DEPLOY_WAIT_MS,
-  PAGES_PREVIEW_BRANCH
+  PAGES_PREVIEW_BRANCH,
+  type CloudflareOptions
 } from '../../src/main/hosting/cloudflare';
 import { DeployListError, deployBuilt } from '../../src/main/hosting/publish';
 import { HostingError, HostingUnreachable, type DeployFile, type DeployRequest } from '../../src/main/hosting/provider';
@@ -28,6 +29,7 @@ import { publicHttpsUrl } from '../../src/main/hosting/binding';
 import { HOSTING_CANCELLED, pagesProjectName } from '@shared/hosting';
 import { envelope, fakeCloudflare, refusal, type FakeRequest } from './fake-cloudflare';
 import { WORKER_GATE_NOTE } from '../../src/main/password-gate-worker';
+import { createThreadPool, spawnThread, ThreadTaskError, type ThreadPool } from '../../src/main/thread-pool';
 
 const TOKEN = 'cfut_Q7m2Xv9Lk4Rb8Nw3Hc6Tz1Jp5Fd0Gs8Ya';
 const ACCOUNT = '9a7806061c88ada191ed06f989cc3dac';
@@ -52,12 +54,12 @@ function clock() {
 }
 
 /** A Cloudflare with one account and its project `bookshop`, served at an address unlike its name, and the adapter. */
-function setup() {
+function setup(opts: CloudflareOptions = {}) {
   const time = clock();
   const cf = fakeCloudflare({ token: TOKEN, now: time.now });
   cf.accounts.push({ id: ACCOUNT, name: 'Bookshop Ltd' });
   cf.projects.set(ACCOUNT, [{ name: 'bookshop', subdomain: 'bookshop-4xk.pages.dev' }]);
-  const adapter = createCloudflareAdapter({ fetch: cf.fetch, now: time.now, sleep: time.sleep });
+  const adapter = createCloudflareAdapter({ fetch: cf.fetch, now: time.now, sleep: time.sleep, ...opts });
   return { cf, adapter, time };
 }
 
@@ -1475,5 +1477,73 @@ describe('a Cloudflare Pages preview (#3882)', () => {
     const { adapter } = setup();
     expect(adapter.capabilities.targets.pages?.previews).toBe(true);
     expect(adapter.capabilities.targets.worker?.previews).toBeUndefined();
+  });
+});
+
+describe('the keys worked out on the task threads (#4286)', () => {
+  const FIXTURE = resolve('tests/unit/fixtures/thread-node-worker.ts');
+  let pool: ThreadPool | null = null;
+  afterEach(() => {
+    pool?.stop();
+    pool = null;
+  });
+  /** The app's task threads from source, with each task asked for, by name. */
+  function threads(): { run: ThreadPool['run']; asked: string[] } {
+    const asked: string[] = [];
+    const p = createThreadPool(() => spawnThread(FIXTURE, { execArgv: ['--import', 'tsx'] }), { size: 2 });
+    pool = p;
+    return { run: (task, r) => (asked.push(task), p.run(task, r)), asked };
+  }
+
+  it('is wrangler’s key, hashed a piece at a time, whatever the file’s size', () => {
+    const whole = (bytes: Buffer, ext: string) => bytesToHex(blake3(Buffer.from(bytes.toString('base64') + ext, 'utf8'))).slice(0, 32);
+    // Each side of where one piece of the file ends and the next begins.
+    for (const size of [0, 1, 2, 3, 4, 196_607, 196_608, 196_609, 393_215, 393_216, 393_217, 1_000_003]) {
+      const bytes = randomBytes(size);
+      expect(assetKey(bytes, 'media/clip.Ünï'), String(size)).toBe(whole(bytes, 'Ünï'));
+    }
+  });
+
+  it('publishes the same website under the same keys, each worked out on a thread, the files’ own bytes left as they are', async () => {
+    const plain = setup();
+    await deploy(plain.adapter, website()).run;
+    const { run, asked } = threads();
+    const { cf, adapter } = setup({ threads: run });
+    // A file whose bytes span a buffer of their own, which a thread could take from it if it were moved there.
+    const own = Buffer.from(new Uint8Array(2 * MB).fill(7).buffer);
+    const big = file('media/big.bin', own, { read: async () => own });
+    await deploy(plain.adapter, [...website(), big]).run;
+    await deploy(adapter, [...website(), big]).run;
+    expect([...cf.assets.keys()].sort()).toEqual([...plain.cf.assets.keys()].sort());
+    expect(own.byteLength).toBe(2 * MB);
+    expect(own.every((b) => b === 7)).toBe(true);
+    // Each asset's key as it is listed, and again for each one sent; none worked out here.
+    const listed = website().length - 2 + 1;
+    expect(asked.filter((t) => t === 'cloudflare-asset-key')).toHaveLength(listed + cf.assets.size);
+    expect(asked.every((t) => t === 'cloudflare-asset-key')).toBe(true);
+  });
+
+  it('works a key out here when the threads would not take it, and is cancelled while one is worked out', async () => {
+    const plain = setup();
+    await deploy(plain.adapter, website()).run;
+    const refusing = setup({ threads: () => Promise.reject(new ThreadTaskError('queue-full', 'busy')) });
+    await deploy(refusing.adapter, website()).run;
+    expect([...refusing.cf.assets.keys()].sort()).toEqual([...plain.cf.assets.keys()].sort());
+
+    // The app quitting stops the threads: the publish fails rather than hashing every file here.
+    const stopped = setup({ threads: () => Promise.reject(new ThreadTaskError('stopped', 'stopped')) });
+    expect((await failure(deploy(stopped.adapter, website()).run)).code).toBe('failed');
+    expect(stopped.cf.requests.filter((r) => r.path.includes('/assets/'))).toEqual([]);
+
+    const stop = new AbortController();
+    const cancelled = setup({
+      threads: (_task, r) => {
+        stop.abort();
+        return Promise.reject(r.signal!.reason);
+      }
+    });
+    expect(await failure(deploy(cancelled.adapter, website(), { signal: stop.signal }).run)).toMatchObject({ code: 'cancelled' });
+    expect(cancelled.cf.requests.filter((r) => r.path.includes('/assets/'))).toEqual([]);
+    expect(cancelled.cf.deployments).toEqual([]);
   });
 });

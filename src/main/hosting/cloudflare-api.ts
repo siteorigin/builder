@@ -6,9 +6,6 @@
  * The token, and any upload token Cloudflare gives, go only in the Authorization header. What Cloudflare says of a
  * failure is shown to the author only with them taken out, and no request or reply is logged.
  */
-import { posix } from 'node:path';
-import { blake3 } from '@noble/hashes/blake3.js';
-import { bytesToHex } from '@noble/hashes/utils.js';
 import {
   HOSTING_SIGNIN_FEATURE_DOING,
   namesInWords,
@@ -25,6 +22,10 @@ import { HostingError, HostingPermissionRequired, HostingUnreachable, signInGran
 import type { HttpsProbe } from './production-address';
 import type { CloudflareOAuthConfig } from './cloudflare-oauth';
 import { DeployListError } from './publish';
+import { ThreadTaskError, type ThreadPool } from '../thread-pool';
+import { assetKey, extensionOf } from './cloudflare-asset-key';
+
+export { assetKey, extensionOf };
 
 export const CLOUDFLARE_API = 'https://api.cloudflare.com/client/v4';
 
@@ -90,17 +91,44 @@ const CONTENT_TYPES: Record<string, string> = {
   gz: 'application/gzip'
 };
 
-/** A file's extension, without its dot and as written (as wrangler takes it, `.htaccess` has none): its key and type come from it. */
-export const extensionOf = (path: string): string => posix.extname(path).slice(1);
-
 export const contentTypeOf = (path: string): string => {
   const ext = extensionOf(path).toLowerCase();
   return Object.hasOwn(CONTENT_TYPES, ext) ? CONTENT_TYPES[ext] : 'application/octet-stream';
 };
 
-/** The key Cloudflare keeps a file's bytes under, as wrangler names it for a Pages project and a Worker's assets alike. */
-export const assetKey = (bytes: Buffer, path: string): string =>
-  bytesToHex(blake3(Buffer.from(bytes.toString('base64') + extensionOf(path), 'utf8'))).slice(0, 32);
+/** A file's key (assetKey), worked out once its bytes are read; rejects with Stopped once `signal` is aborted. */
+export type AssetKeyer = (bytes: Buffer, path: string, signal: AbortSignal) => Promise<string>;
+
+/** What working out a key holds: the copy of the file's bytes the thread is given, the bytes it was copied from, and a piece in base64. */
+export const assetKeyBytes = (size: number): number => 2 * size + 1024 * 1024;
+
+/**
+ * Each file's key worked out on a task thread of `run`'s pool (thread-client.ts), so a website's files, up to 25 MB
+ * each, are never hashed on the main process's event loop (#4286); here when there is no pool (tests), or it would not
+ * take the file or failed it. Only a copy of the bytes goes to the thread: the caller's stay its own, to send.
+ */
+export function assetKeyer(run?: ThreadPool['run']): AssetKeyer {
+  return async (bytes, path, signal) => {
+    if (signal.aborted) throw new Stopped();
+    if (run)
+      try {
+        return await run<typeof import('../thread-tasks/cloudflare-asset-key').default>('cloudflare-asset-key', {
+          bytes: assetKeyBytes(bytes.length),
+          signal,
+          prepare: () => {
+            // A plain Uint8Array's slice copies (a Buffer's would share the caller's memory, and moving it would empty it).
+            const copy = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength).slice();
+            return { value: { bytes: copy, ext: extensionOf(path) }, transfer: [copy] };
+          }
+        });
+      } catch (e) {
+        if (signal.aborted) throw new Stopped();
+        // Only the threads' refusal or failure is worked around, the same work done here instead; never the app stopping them.
+        if (!(e instanceof ThreadTaskError) || e.code === 'stopped') throw e;
+      }
+    return assetKey(bytes, path);
+  };
+}
 
 /** What Cloudflare answered to a request it refused. */
 export class CloudflareRefused extends Error {
@@ -277,6 +305,11 @@ export interface CloudflareOptions {
   dnsManager?(name: string): Promise<DnsManager | null>;
   /** The app's Cloudflare sign-in (cloudflare-oauth.ts): CLOUDFLARE_OAUTH unless a test gives its own. */
   oauth?: CloudflareOAuthConfig;
+  /**
+   * The app's task threads (thread-client.ts), where each asset's key is worked out, and a Worker's modules and source
+   * maps are read, off the main process's event loop (#4286). Without them (tests), they are done here.
+   */
+  threads?: ThreadPool['run'];
 }
 
 const realSleep = (ms: number, signal?: AbortSignal): Promise<void> =>

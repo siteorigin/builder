@@ -11,9 +11,9 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { assetKey, createCloudflareAdapter, DEPLOY_WAIT_MS } from '../../src/main/hosting/cloudflare';
+import { assetKey, createCloudflareAdapter, DEPLOY_WAIT_MS, type CloudflareOptions } from '../../src/main/hosting/cloudflare';
 import {
   assetsIgnore,
   DEFAULT_COMPATIBILITY_DATE,
@@ -34,6 +34,8 @@ import {
 import { HOSTING_CANCELLED } from '@shared/hosting';
 import { envelope, fakeCloudflare, refusal, type FakeRequest } from './fake-cloudflare';
 import { WORKER_GATE_NOTE, WORKER_SITE_MODULE } from '../../src/main/password-gate-worker';
+import { firstOwnImport } from '../../src/main/hosting/worker-source-maps';
+import { createThreadPool, spawnThread, ThreadTaskError, type ThreadPool } from '../../src/main/thread-pool';
 
 const TOKEN = 'cfut_Q7m2Xv9Lk4Rb8Nw3Hc6Tz1Jp5Fd0Gs8Ya';
 const ACCOUNT = '9a7806061c88ada191ed06f989cc3dac';
@@ -55,19 +57,19 @@ function clock() {
 }
 
 /** A Cloudflare with one account, its workers.dev subdomain, and its Pages project; and the adapter. */
-function setup() {
+function setup(opts: CloudflareOptions = {}) {
   const time = clock();
   const cf = fakeCloudflare({ token: TOKEN, now: time.now });
   cf.accounts.push({ id: ACCOUNT, name: 'Bookshop Ltd' });
   cf.projects.set(ACCOUNT, [{ name: 'bookshop-static', subdomain: 'bookshop-static.pages.dev' }]);
   cf.workerSubdomains.set(ACCOUNT, 'bookshop-team');
-  const adapter = createCloudflareAdapter({ fetch: cf.fetch, now: time.now, sleep: time.sleep, probe: cf.probe });
+  const adapter = createCloudflareAdapter({ fetch: cf.fetch, now: time.now, sleep: time.sleep, probe: cf.probe, ...opts });
   return { cf, adapter, time };
 }
 
 /** setup(), with the Worker `bookshop` made by the adapter and the requests that made it forgotten. */
-async function withWorker() {
-  const s = setup();
+async function withWorker(opts: CloudflareOptions = {}) {
+  const s = setup(opts);
   await s.adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'Bookshop', kind: 'worker' });
   s.cf.requests.splice(0);
   return s;
@@ -1620,5 +1622,95 @@ describe('a full site built on disk', () => {
     const refused = await deployBuilt(await builtOnDisk(adapter));
     expect(refused).toMatchObject({ ok: false, code: 'failed' });
     expect(refused).not.toHaveProperty('mayBeLive');
+  });
+});
+
+describe('a Worker’s build read on the task threads (#4286)', () => {
+  const FIXTURE = resolve('tests/unit/fixtures/thread-node-worker.ts');
+  let pool: ThreadPool | null = null;
+  afterEach(() => {
+    pool?.stop();
+    pool = null;
+  });
+  /** The app's task threads from source, with each task asked for, by name. */
+  function threads(): { run: ThreadPool['run']; asked: string[] } {
+    const asked: string[] = [];
+    const p = createThreadPool(() => spawnThread(FIXTURE, { execArgv: ['--import', 'tsx'] }), { size: 2 });
+    pool = p;
+    return { run: (task, r) => (asked.push(task), p.run(task, r)), asked };
+  }
+  /** build(), its shared chunk importing node:child_process, with a source map naming `source` as all it was made from. */
+  const mapped = (source: string) => {
+    const artifact = build({ chunk: "import { spawn } from 'node:child_process';\nexport const run = () => spawn('ls');\n" });
+    artifact.server.files = [...artifact.server.files, file('server/chunks/run.js.map', JSON.stringify({ version: 3, sources: [source] }))];
+    return artifact;
+  };
+  const OWN = 'The endpoint /api/run cannot run on Cloudflare Workers, which do not provide node:child_process';
+
+  it('publishes the same Worker: its assets under the same keys, and its modules read for what they load on a thread', async () => {
+    const plain = await withWorker();
+    await deploy(plain.adapter).run;
+    const { run, asked } = threads();
+    const { cf, adapter } = await withWorker({ threads: run });
+    await deploy(adapter).run;
+    const version = (c: typeof cf) => c.workers.get(ACCOUNT)!.get('bookshop')!.versions[1];
+    expect([...cf.workerAssets.keys()].sort()).toEqual([...plain.cf.workerAssets.keys()].sort());
+    expect(version(cf).modules).toEqual(version(plain.cf).modules);
+    // Every JavaScript module of the server code, once; every asset's key as it is listed and as it is sent.
+    expect(asked.filter((t) => t === 'module-loads')).toHaveLength(7);
+    expect(asked.filter((t) => t === 'cloudflare-asset-key').length).toBeGreaterThanOrEqual(2 * cf.workerAssets.size);
+    // Nothing imports what Workers do not run, so no source map is read.
+    expect(asked).not.toContain('worker-own-import');
+  });
+
+  it('tells the site’s own import of a module Workers do not run from a library’s by its source map, read on a thread', async () => {
+    const { run, asked } = threads();
+    const { cf, adapter } = await withWorker({ threads: run });
+    await deploy(adapter, mapped('../../../../node_modules/nodemailer/lib/sendmail-transport/index.js')).run;
+    expect(cf.workers.get(ACCOUNT)!.get('bookshop')!.versions).toHaveLength(2);
+    expect(await failure(deploy(adapter, mapped('../../../../src/lib/server/run.ts')).run)).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining(OWN)
+    });
+    expect(asked.filter((t) => t === 'worker-own-import')).toHaveLength(2);
+  });
+
+  it('reads a map once for every module it is asked of, and names the first the site’s own code imports', () => {
+    const map = JSON.stringify({
+      sources: ['../../src/a.ts', '../../node_modules/x/index.js'],
+      sourcesContent: ["import 'vm';", "import 'node:child_process';"]
+    });
+    expect(firstOwnImport(map, ['node:child_process', 'node:vm', 'vm'])).toBe('node:vm');
+    expect(firstOwnImport(map, ['node:child_process'])).toBeNull();
+    expect(firstOwnImport(null, ['a', 'b'])).toBe('a');
+    expect(firstOwnImport('{', ['a', 'b'])).toBe('a');
+    expect(firstOwnImport(map, [])).toBeNull();
+  });
+
+  it('reads here when the threads fail, and is cancelled while a module is read on one', async () => {
+    const failing = await withWorker({ threads: () => Promise.reject(new ThreadTaskError('worker-failed', 'crashed')) });
+    await deploy(failing.adapter, mapped('../../../../node_modules/nodemailer/lib/sendmail-transport/index.js')).run;
+    expect(await failure(deploy(failing.adapter, mapped('../../../../src/lib/server/run.ts')).run)).toMatchObject({
+      code: 'failed',
+      message: expect.stringContaining(OWN)
+    });
+
+    for (const at of ['module-loads', 'worker-own-import'])
+      for (const reason of ['abort', 'stopped'] as const) {
+        const ctrl = new AbortController();
+        const { cf, adapter } = await withWorker({
+          threads: (task, r) => {
+            if (task !== at) return Promise.reject(new ThreadTaskError('queue-full', 'busy'));
+            if (reason === 'stopped') return Promise.reject(new ThreadTaskError('stopped', 'stopped'));
+            ctrl.abort();
+            return Promise.reject(r.signal!.reason);
+          }
+        });
+        const refused = await failure(deploy(adapter, mapped('../../../../src/lib/server/run.ts'), { signal: ctrl.signal }).run);
+        // Cancelled as the author asked; the app quitting stops the publish rather than reading the build here.
+        expect(refused, `${at} ${reason}`).toMatchObject(reason === 'abort' ? { code: 'cancelled', message: HOSTING_CANCELLED } : { code: 'failed' });
+        expect(refused.message, `${at} ${reason}`).not.toContain(OWN);
+        expect(cf.requests, `${at} ${reason}`).toHaveLength(0);
+      }
   });
 });

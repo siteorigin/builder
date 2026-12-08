@@ -50,7 +50,7 @@ import {
 import { byLength, hostName, httpsProbe } from './production-address';
 import { DeployListError } from './publish';
 import {
-  assetKey,
+  assetKeyer,
   busy,
   bytesOf,
   CLOUDFLARE_MAX_ASSET,
@@ -234,7 +234,8 @@ function jwtExpiry(jwt: string): number | null {
 export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingProviderAdapter {
   const api = cloudflareClient(opts);
   const { call, retried, listAll, accountPath, accounts, sleep, now } = api;
-  const workers = cloudflareWorkers(api, opts.probe ?? httpsProbe());
+  const workers = cloudflareWorkers(api, opts.probe ?? httpsProbe(), opts.threads);
+  const keyOf = assetKeyer(opts.threads);
 
   const projectPath = (accountId: string, name: string) => {
     if (!PAGES_NAME_RE.test(name)) throw new HostingError('not-found', 'That is not a Cloudflare Pages project.');
@@ -551,7 +552,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
             'failed',
             `${file.path} is larger than ${CLOUDFLARE_MAX_ASSET / 1024 / 1024} MB, the most Cloudflare Pages serves in one file. Make it smaller, then publish again.`
           );
-        const key = assetKey(await bytesOf(file), file.path);
+        const key = await keyOf(await bytesOf(file), file.path, signal);
         // Two different files can come to the same key (`abc` and an empty `x.YWJj`): Cloudflare would serve one for both.
         const ext = extensionOf(file.path);
         const was = owner.get(key);
@@ -663,7 +664,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
         for (const { key, file } of b) {
           if (signal.aborted) throw new Stopped();
           const data = await bytesOf(file);
-          if (assetKey(data, file.path) !== key)
+          if ((await keyOf(data, file.path, signal)) !== key)
             throw new DeployListError(`${file.path} changed after the website was checked, so it was not uploaded.`);
           const value = data.toString('base64');
           size += value.length;
