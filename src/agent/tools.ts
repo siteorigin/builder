@@ -3032,9 +3032,10 @@ export function asksForBlocks(text: string, state?: ProjectState): boolean {
 
 /** Whether a request typed into the chat asks for a component, which a small site run then builds whole. */
 /**
- * Why a focused site run's apply_operations call is refused: it sends an operation its tool does not offer (#4920). That
- * tool takes only component.createCode, and the run's other tools keep their own safeguards (delete_page's replacement,
- * say), which a raw operation would skip. Null when every operation is offered, or the tool lists no operation types.
+ * Why a focused site run's apply_operations call is refused: its tool offers component.createCode alone, and it sends
+ * another operation (#4920). The run's other tools keep their own safeguards (delete_page's replacement, say), which a
+ * raw operation would skip. Null for any other apply_operations (Content mode's has its own refusals), and when every
+ * operation is offered. The arguments are decoded as the tool itself decodes them, so both read the same operations.
  */
 export function operationsOutside(tool: ToolDefinition | undefined, rawArgs: string): string | null {
   type Variant = { properties?: { type?: { const?: unknown } } };
@@ -3042,10 +3043,10 @@ export function operationsOutside(tool: ToolDefinition | undefined, rawArgs: str
     ?.properties?.operations?.items;
   const variants = items?.oneOf ?? items?.anyOf ?? (items ? [items] : []);
   const types = variants.map((v) => v.properties?.type?.const).filter((t): t is string => typeof t === 'string');
-  if (!types.length) return null;
+  if (types.length !== 1 || types[0] !== 'component.createCode') return null;
   let ops: unknown;
   try {
-    ops = (JSON.parse(rawArgs) as { operations?: unknown } | null)?.operations;
+    ops = (decodeToolArgs('apply_operations', JSON.parse(rawArgs)) as { operations?: unknown } | null)?.operations;
   } catch {
     return null;
   }
