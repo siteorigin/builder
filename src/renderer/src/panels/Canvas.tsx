@@ -1350,7 +1350,7 @@ export function Canvas() {
         if (samePath(route, frameAt.current) && !frameLoadFailed.current) return;
         // A build error stands on this page: its loads are build recovery's, within its cap (#4509).
         const target = recovering() ? recoveryTarget() : null;
-        if (target && samePath(route, addressPath(target))) return;
+        if (target && samePath(route, targetRoute(target))) return;
         frameLoadFailed.current = false;
         // The same page, loaded again: it comes back where the author had it (#4511).
         reloadingFrame(scrollMemory.current, openingSession);
@@ -1387,11 +1387,21 @@ export function Canvas() {
   const recoveryTarget = (): string | null => {
     const s = getState();
     if (!s.snapshot) return null;
-    if (s.mode !== 'preview') return shownView(s.snapshot.state, s.pageId, s.templateMode)?.route ?? null;
+    // A layout with no entry to show has no route of its own: the page behind it is the frame's.
+    if (s.mode !== 'preview') return shownView(s.snapshot.state, s.pageId, s.templateMode)?.route ?? frameAt.current;
     const where = buildWhere.current;
     const at = typeof where === 'object' ? where.address : where === 'frame' && s.frameReady ? frameAt.current : null;
     const asked = nav.current.request?.path;
-    return at && (!asked || samePath(addressPath(at), asked)) ? at : null;
+    return at && (!asked || samePath(targetRoute(at), asked)) ? at : null;
+  };
+  /** A target's route as the project spells it: its path, unescaped as the bridge reads one ("/お問い合わせ/"). */
+  const targetRoute = (at: string) => {
+    const path = addressPath(at);
+    try {
+      return decodeURI(path);
+    } catch {
+      return path;
+    }
   };
   /** What the last question was about: a page loads again only when it is the one the preview said it can serve. */
   const recoveryAsked = useRef<string | null>(null);
@@ -1402,7 +1412,7 @@ export function Canvas() {
       if (!recovering() || !s.snapshot || s.runtime.state !== 'ready') return false;
       const target = recoveryTarget();
       if (!target) return false;
-      const ready = (await api.project.previewRouteReady(addressPath(target), s.snapshot.revision).catch(() => false)) === true;
+      const ready = (await api.project.previewRouteReady(targetRoute(target), s.snapshot.revision).catch(() => false)) === true;
       if (ready) recoveryAsked.current = target;
       return ready;
     },
