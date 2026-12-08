@@ -2,7 +2,7 @@
  * Site details (#2894): the website's name, default search description, public address, language and direction, its
  * favicon and sharing image, and who publishes it. Shown in the Site settings workspace; every field saves on its own.
  */
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import type { EntityKind, ProjectState, SiteIdentity } from '@shared/types';
 import { languageSelectorSets } from '@generator/index';
 import './SiteStyles.css';
@@ -12,12 +12,14 @@ import { editHeaderLogo, shownHeaderLogo } from '../lib/edit-header-logo';
 import { offeredRightTabs } from '../lib/right-rail';
 import { isRemoteShell } from '../lib/remote-session';
 import { openSiteStyles } from '../lib/actions';
+import { Disclosure } from '../components/Disclosure';
+import { OptionSelect } from '../components/OptionSelect';
 import { ChoiceField, DraftInput, Field, SwitchRow, type DraftHandle, type DraftProblem } from '../components/ui';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { SiteImageField } from './PropEditors';
 import { useCropWarning, useFaviconWarning } from './SharingPreview';
-import { LanguageSuggestions } from './LanguageSuggestions';
-import { directionHint, languageCodeFor, namedLanguage } from './site-details';
+import { LanguageSuggestions, suggestionLabel } from './LanguageSuggestions';
+import { directionHint, LANGUAGE_SUGGESTIONS, languageCodeFor, namedLanguage } from './site-details';
 import { checkSiteUrl, publicUrl, siteMount } from '@shared/public-url';
 import { directionIn, isLanguageCode, siteLanguage, siteLanguageProblem } from '@shared/languages';
 import { inheritedSiteText, otherSiteLanguages, ownSiteTextFor, siteTextLanguage, SITE_TEXT_LIMITS } from '@shared/site-text';
@@ -82,8 +84,13 @@ function CheckedField({
   id,
   multiline,
   rows,
-  list
+  list,
+  action,
+  handle: ownHandle
 }: {
+  handle?: MutableRefObject<DraftHandle | null>;
+  /** A control at the end of the label's row. */
+  action?: ReactNode;
   list?: string;
   id?: string;
   label: string;
@@ -102,7 +109,8 @@ function CheckedField({
   const value = typeof saved === 'string' ? saved : saved == null ? '' : JSON.stringify(saved);
   const [problem, setProblem] = useState<DraftProblem | null>(null);
   const [dirty, setDirty] = useState(false);
-  const handle = useRef<DraftHandle | null>(null);
+  const innerHandle = useRef<DraftHandle | null>(null);
+  const handle = ownHandle ?? innerHandle;
   // What is wrong with the saved value describes the field only while it shows that value.
   const shown = problem ?? (value && !dirty ? check(value) : null);
   const fix = shown?.suggestion;
@@ -133,7 +141,7 @@ function CheckedField({
     </>
   );
   return (
-    <Field label={label} hint={hint} info={info} error={error}>
+    <Field label={label} hint={hint} info={info} error={error} action={action}>
       <DraftInput
         id={id}
         className={className}
@@ -636,6 +644,152 @@ function BrandingLinks() {
   );
 }
 
+/**
+ * The site's language (#4943), chosen by its name from the languages the editor knows. A code that is not on the list is
+ * typed instead, in a checked field that takes a name too; a saved value that is no code at all shows there, with what is
+ * wrong with it.
+ */
+function LanguageField({ state, onChange }: { state: ProjectState; onChange: (language: string) => void }) {
+  const saved: unknown = state.site.language;
+  const readable = typeof saved === 'string' && isLanguageCode(saved);
+  const [typing, setTyping] = useState(!readable);
+  // It stays in the field once there, so a correction never swaps the control under the person's hand.
+  if (!readable && !typing) setTyping(true);
+  // A choice the site couldn't take, said while the language it was made over is still saved and it still can't.
+  const [refused, setRefused] = useState<{ code: string; over: unknown } | null>(null);
+  const handle = useRef<DraftHandle | null>(null);
+  // The person switched between the list and the field: focus follows to the one now shown.
+  const follow = useRef(false);
+  useEffect(() => {
+    if (!follow.current) return;
+    follow.current = false;
+    document.getElementById('site-language')?.focus();
+  }, [typing]);
+  const swap = (next: boolean) => {
+    follow.current = true;
+    setRefused(null);
+    setTyping(next);
+  };
+
+  if (typing)
+    return (
+      <>
+        <CheckedField
+          id="site-language"
+          list="site-language-suggestions"
+          label="Language"
+          hint={namedLanguage(siteLanguage(state.site))}
+          info="Type a language, in English or in its own name, or a code, such as Español or en-SG."
+          value={saved}
+          check={siteLanguageCheck(state)}
+          unusable="The website is built in English (en) until it is corrected."
+          handle={handle}
+          action={
+            readable && (
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => {
+                  // Going back to the list gives up text the field couldn't save.
+                  handle.current?.discard();
+                  swap(false);
+                }}
+              >
+                Choose from the list
+              </button>
+            )
+          }
+          onCommit={(v) => onChange(languageTyped(v))}
+        />
+        <LanguageSuggestions id="site-language-suggestions" />
+      </>
+    );
+
+  const code = saved as string;
+  const options = LANGUAGE_SUGGESTIONS.map((l) => ({ value: l.code, label: suggestionLabel(l), status: l.code }));
+  if (!options.some((o) => o.value === code)) options.unshift({ value: code, label: namedLanguage(code) ?? code, status: code });
+  const problem = (refused && refused.over === code ? siteLanguageProblem(state, refused.code) : null) ?? siteLanguageProblem(state, code);
+  return (
+    <Field
+      controlId="site-language"
+      label="Language"
+      info="The language the site is written in. For one not on the list, such as a regional form, enter its code."
+      error={problem && <span role="alert">{problem}</span>}
+      action={
+        <button type="button" className="link-btn" onClick={() => swap(true)}>
+          Enter a code
+        </button>
+      }
+    >
+      <OptionSelect
+        id="site-language"
+        className="ss-language"
+        listClassName="ss-language-list"
+        labelledBy="site-language-label"
+        describedBy={problem ? 'site-language-note site-language-info' : 'site-language-info'}
+        value={code}
+        options={options}
+        search={{ label: 'Search languages', placeholder: 'Search languages', empty: 'No language matches. Use Enter a code instead.' }}
+        tabChooses={false}
+        onChange={(next) => {
+          // Checked against the project as it is now: it may have changed while the list was open.
+          const now = useStore.getState().snapshot?.state ?? state;
+          if (siteLanguageProblem(now, next)) return setRefused({ code: next, over: code });
+          setRefused(null);
+          onChange(next);
+        }}
+      />
+    </Field>
+  );
+}
+
+/**
+ * How visitors change language (#4943), folded away while the site has one: neither control shows anything until pages
+ * are in another language. The fold starts open for a site that has one, or that has either control on.
+ */
+function MultipleLanguages({ state, onPatch }: { state: ProjectState; onPatch: (patch: Record<string, unknown>) => void }) {
+  const site = state.site;
+  const several = otherSiteLanguages(state).length > 0;
+  const wanted = several || site.languageSwitcher === true || site.languageSelector === true;
+  const [open, setOpen] = useState(wanted);
+  // Opens as the site comes to need it, and never closes under the person's hand.
+  const [wasWanted, setWasWanted] = useState(wanted);
+  if (wanted !== wasWanted) {
+    setWasWanted(wanted);
+    if (wanted) setOpen(true);
+  }
+  return (
+    <Disclosure className="ss-languages" summary="Multiple languages" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <p className="field-hint">
+        {several
+          ? 'Visitors can change language from links in the header menu, from a bar above the header, or from both.'
+          : 'The site is in one language, so neither of these shows yet. Add another with Translations in Page settings.'}
+      </p>
+      <SwitchRow
+        id="site-language-switcher"
+        checked={site.languageSwitcher === true}
+        onChange={(v) => onPatch({ languageSwitcher: v })}
+        label="Language switcher in the header"
+        hint="Links to the other languages at the end of the header’s menu"
+        infoLabel="Language switcher in the header"
+        info="The header’s menu ends with a link to each of the site’s other languages, named in its own language: from each page to its translation, else to that language’s home page. It shows once pages are in more than one language."
+      />
+      <SwitchRow
+        id="site-language-selector"
+        checked={site.languageSelector === true}
+        onChange={(v) => onPatch({ languageSelector: v })}
+        label="Language selector"
+        hint={
+          site.languageSelector === true && !languageSelectorSets(state).length
+            ? 'No page shows it yet: it shows on pages with the header and a published translation (Translations in Page settings).'
+            : 'A bar above the header on pages that have translations'
+        }
+        info="Each language is listed by its own name."
+      />
+    </Disclosure>
+  );
+}
+
 /** The Site details group's fields, for the project open now. */
 export function SiteDetailsFields() {
   const snap = useStore((s) => s.snapshot);
@@ -696,19 +850,7 @@ export function SiteDetailsFields() {
         <h3 className="ssv-card-title" id="site-details-language">
           Language and direction
         </h3>
-        <CheckedField
-          key={`lang-${snap?.workspaceKey}`}
-          list="site-language-suggestions"
-          label="Language"
-          hint={namedLanguage(siteLanguage(site))}
-          info="Type a language, in English or in its own name, or a code, such as Español or en-AU."
-          className="input ss-lang"
-          value={site.language}
-          check={siteLanguageCheck(st)}
-          unusable="The website is built in English (en) until it is corrected."
-          onCommit={(v) => updSite({ language: languageTyped(v) })}
-        />
-        <LanguageSuggestions id="site-language-suggestions" />
+        <LanguageField key={`lang-${snap.workspaceKey}`} state={st} onChange={(language) => updSite({ language })} />
         <div id="site-direction">
           <ChoiceField
             label="Text direction"
@@ -723,27 +865,8 @@ export function SiteDetailsFields() {
             onChange={(direction) => updSite({ direction })}
           />
         </div>
-        <SwitchRow
-          id="site-language-switcher"
-          checked={site.languageSwitcher === true}
-          onChange={(v) => updSite({ languageSwitcher: v })}
-          label="Language switcher in the header"
-          hint="Links to the other languages at the end of the header’s menu"
-          infoLabel="Language switcher in the header"
-          info="The header’s menu ends with a link to each of the site’s other languages, named in its own language: from each page to its translation, else to that language’s home page. It shows once pages are in more than one language."
-        />
-        <SwitchRow
-          id="site-language-selector"
-          checked={site.languageSelector === true}
-          onChange={(v) => updSite({ languageSelector: v })}
-          label="Language selector"
-          hint={
-            site.languageSelector === true && !languageSelectorSets(st).length
-              ? 'No page shows it yet: it shows on pages with the header and a published translation (Translations in Page settings).'
-              : 'A bar above the header on pages that have translations'
-          }
-          info="Each language is listed by its own name."
-        />
+        {/* Keyed by the project's opening: a fold left open in one project doesn't stay open in the next. */}
+        <MultipleLanguages key={`languages-${snap.workspaceKey}`} state={st} onPatch={updSite} />
       </section>
       <section className="ssv-card" aria-labelledby="site-details-images">
         <h3 className="ssv-card-title" id="site-details-images">

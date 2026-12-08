@@ -51,11 +51,13 @@ export interface OptionSelectSearch {
   empty: string;
 }
 
-/** The options whose name or value holds the query, ignoring case; every option for an empty query. */
+const folded = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** The options whose name or value holds the query, ignoring case and accents; every option for an empty query. */
 export function matchingOptions<T extends string>(options: Array<OptionSelectOption<T>>, query: string): Array<OptionSelectOption<T>> {
-  const q = query.trim().toLowerCase();
+  const q = folded(query.trim());
   if (!q) return options;
-  return options.filter((o) => o.label.toLowerCase().includes(q) || o.value.toLowerCase().includes(q));
+  return options.filter((o) => folded(o.label).includes(q) || folded(o.value).includes(q));
 }
 
 export function OptionSelect<T extends string>({

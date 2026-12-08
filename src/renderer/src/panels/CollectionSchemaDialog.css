@@ -155,8 +155,7 @@
     display: none;
   }
 
-  /* The pages' language: its code in a short field, with the language it names beside it, as Site details has the
-     site's (SiteSettings.css, .ss-lang). */
+  /* The pages' language: its code in a short field, with the language it names beside it. */
   .cs .field:has(> .cs-lang) {
     display: grid;
     grid-template-columns: 140px minmax(0, 1fr);
