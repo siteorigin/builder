@@ -340,6 +340,12 @@ export function GridTracksControl({
           autoFit={list.autoFit}
           addBlocked={blockedAdd}
           removeLabel={list.tracks.length > 1 ? 'Remove' : kind === 'auto' ? 'Back to auto' : `Reset ${label}`}
+          // The only track of sizes showing from elsewhere has nothing here to reset.
+          removeBlocked={
+            list.tracks.length === 1 && kind !== 'auto' && here === undefined
+              ? `These ${many} show from elsewhere: there is nothing set here to reset.`
+              : null
+          }
           check={(track) => {
             const l = latest.current;
             if (!l) return null;
@@ -424,6 +430,7 @@ function TrackPopover({
   autoFit,
   addBlocked,
   removeLabel,
+  removeBlocked,
   check,
   onChange,
   onMove,
@@ -441,6 +448,8 @@ function TrackPopover({
   addBlocked: string | null;
   /** What Remove says: removing the only track resets the property, or for an auto track sets it back to auto. */
   removeLabel: string;
+  /** Why Remove does nothing here, or null. */
+  removeBlocked: string | null;
   check: (track: GridTrack) => string | null;
   onChange: (track: GridTrack) => string | null;
   onMove: (by: -1 | 1) => void;
@@ -622,9 +631,16 @@ function TrackPopover({
           </button>
         </Tooltip>
         <span className="style-track-pop-gap" />
-        <button type="button" className="btn sm ghost" onClick={onRemove}>
-          {removeLabel}
-        </button>
+        <Tooltip label={removeLabel} state={removeBlocked ?? undefined}>
+          <button
+            type="button"
+            className="btn sm ghost"
+            aria-disabled={!!removeBlocked || undefined}
+            onClick={() => !removeBlocked && onRemove()}
+          >
+            {removeLabel}
+          </button>
+        </Tooltip>
       </div>
     </div>,
     document.body
