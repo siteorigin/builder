@@ -582,6 +582,7 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'node.setStyle': 'node',
   'node.resetStyles': 'node',
   'node.setHoverPreset': 'node',
+  'node.setScrollMotion': 'node',
   'node.setContent': 'node',
   'node.setBinding': 'node',
   'node.setStateAction': 'node',

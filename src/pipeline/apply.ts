@@ -110,6 +110,7 @@ import {
   nodeResetStyles,
   nodeSetContent,
   nodeSetHoverPreset,
+  nodeSetScrollMotion,
   nodeSetStyle,
   nodeUnwrap,
   nodeWrap,
@@ -314,6 +315,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return nodeResetStyles(state, op);
     case 'node.setHoverPreset':
       return nodeSetHoverPreset(state, op);
+    case 'node.setScrollMotion':
+      return nodeSetScrollMotion(state, op);
     case 'node.setContent':
       return nodeSetContent(state, op);
     case 'node.setBinding':

@@ -299,7 +299,8 @@ function operationProblem(
         op.type.startsWith('theme.') ||
         op.type === 'node.setStyle' ||
         op.type === 'node.resetStyles' ||
-        op.type === 'node.setHoverPreset'
+        op.type === 'node.setHoverPreset' ||
+        op.type === 'node.setScrollMotion'
         ? DESIGN
         : STRUCTURE;
   }

@@ -4,6 +4,7 @@
  * These are the authoritative, versioned authoring documents stored under `siteorigin/`.
  * Svelte routes, components and stylesheets are derived from them by the generator.
  */
+import type { ScrollMotion } from './scroll-motion';
 import type { RichListType, RichSpan, RichText } from './richtext';
 import type { CrawlerPolicy } from './crawler-policy';
 import type { CollectionQuery } from './collection-query';
@@ -918,6 +919,11 @@ export interface ElementNode extends NodeBase {
   appearFrom?: AppearFrom;
   /** How many steps its entrance waits (see `AppearDelay`). Kept while it has no entrance, which simply ignores it. */
   appearDelay?: AppearDelay;
+  /**
+   * How it moves with the page's scroll, both ways (shared/scroll-motion.ts): only on an ordinary container of a page,
+   * and never together with an explicit entrance (`appear`), which comes first in a project edited by hand to have both.
+   */
+  scrollMotion?: ScrollMotion;
   /**
    * Makes a list (a literal `ul` with no link or action of its own) a carousel track: it scrolls sideways and snaps
    * to each item, and the runtime helper adds Previous and Next buttons and a count of the slides showing once the
