@@ -180,6 +180,7 @@ export interface WritesHost {
   appWrites: () => (path: string) => boolean;
   blobWrites: (blobs: Map<string, string>) => Array<{ path: string; data: string }>;
   carryChecks: (from: ProjectState, to: ProjectState, changed: readonly string[]) => void;
+  cleanRecord: string | null;
   conflicts: Conflict[];
   contentHashes: Map<string, { content: string | Buffer; hash: string }>;
   readonly dir: string;
@@ -1245,7 +1246,9 @@ export async function publishGeneratedNow(
   }
   // The preview serves a variant only while the project file is the one generated here; written before the
   // project files, so a file mid-publication is never mistaken for an edit made outside the app.
-  await atomicWrite(join(devRoot, CLEAN_HASHES), JSON.stringify(desired), { durable: false });
+  const record = JSON.stringify(desired);
+  await atomicWrite(join(devRoot, CLEAN_HASHES), record, { durable: false });
+  session.cleanRecord = record;
   next('session.publish.write', { files: plan.length });
   // Claimed before they are written: a publication that stops part way (a crash, an AI run being rolled back)
   // leaves files the next one recognises as its own, to replace or remove, never as someone else's.

@@ -519,6 +519,18 @@ export class ProjectSession extends EventEmitter {
   private readonly versionHashes = new HashMemo(() => this.settleMs);
   /** Generated files whose variant changed alone but which could not be touched for the preview: tried again. */
   private untouched = new Set<string>();
+  /**
+   * How many of those there are now: a preview server that may have read their old variants is not told they changed
+   * (one started while the project opened is then not taken over, ProjectLifecycle.prepareRuntime).
+   */
+  get untouchedCount(): number {
+    return this.untouched.size;
+  }
+  /**
+   * The record of which generated files are the app's own (CLEAN_HASHES) as this session's publication last wrote it,
+   * null before the first. A preview server that read another serves a page it compiled then as it was.
+   */
+  cleanRecord: string | null = null;
   /** The hash of each generated file's latest content, by absolute path, so unchanged content is not hashed again. */
   private contentHashes = new Map<string, { content: string | Buffer; hash: string }>();
   /**
@@ -1019,8 +1031,9 @@ export class ProjectSession extends EventEmitter {
     if (kept) s.recoveryNotes.push(kept);
     const forked = preview?.start(s);
     if (!shown) {
-      await forked?.();
-      await s.publishGenerated(false);
+      // Looked at again after any wait for the preview's server: a takeover meanwhile gets nothing written by this app.
+      if (forked) await forked();
+      if (!forked || (await s.stillOwner())) await s.publishGenerated(false);
     } else await s.publishShown(shown, forked);
     if (sweepLater) return;
     const sweeping = perf.span('session.open.sweep');
@@ -1071,10 +1084,10 @@ export class ProjectSession extends EventEmitter {
     this.conflictsBeforeOpen = [...this.conflicts];
     try {
       await shown(this).catch(() => undefined);
-      // Looked at again once the editor has the project: a takeover meanwhile gets nothing written by this app.
-      if (!(await this.stillOwner())) return;
       // The preview's server is forked first (OpenOptions.preview): generating the files holds the main process.
       await forked?.();
+      // Looked at again once the editor has the project: a takeover meanwhile gets nothing written by this app.
+      if (!(await this.stillOwner())) return;
       await this.publishGenerated(false);
     } catch {
       if (!this.readOnly) this.unsettled = true;
@@ -3562,6 +3575,7 @@ type SessionSees = {
   checkLock: ProjectSession['checkLock'];
   checksOf: ProjectSession['checksOf'];
   claimMutex: ProjectSession['claimMutex'];
+  cleanRecord: ProjectSession['cleanRecord'];
   clipboards: ProjectSession['clipboards'];
   codeOwnerOf: ProjectSession['codeOwnerOf'];
   collectAssets: ProjectSession['collectAssets'];
