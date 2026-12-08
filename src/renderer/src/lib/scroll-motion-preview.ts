@@ -112,6 +112,14 @@ export function previewScrollMotion(owner: OwnerRef, nodeId: string, point: Scro
   window.dispatchEvent(new CustomEvent<ScrollMotionPreviewDetail>(SCROLL_MOTION_PREVIEW_EVENT, { detail: { id, point } }));
 }
 
+/**
+ * A page reported ready in the frame (a replacement, or the same page loaded again): what an answered jump said was
+ * about the page before. A jump still on its way, asked for the page now arriving, goes on.
+ */
+export function frameReady() {
+  if (current && current.status !== 'pending') set(null);
+}
+
 /** The page's answer to jump `id`: taken only while that jump is the one on its way. */
 export function settleScrollMotionJump(payload: Record<string, unknown>) {
   const jump = current;

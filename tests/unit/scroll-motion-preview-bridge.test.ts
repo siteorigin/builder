@@ -255,6 +255,12 @@ describe.skipIf(!browserInstalled)('jumping to a point of the selected container
     expect((await answers()).filter((a) => a.id === visited)).toEqual([]);
     expect(Math.abs((await scrollY()) - 620)).toBeGreaterThan(1);
 
+    // A site rewriting its #fragment in place as the page scrolls is no move: the jump still answers.
+    await frame.evaluate(`history.replaceState(null, '', '/frame'); window.scrollTo({ top: 0, behavior: 'instant' })`);
+    const rewritten = nextId();
+    await underway(rewritten, 'mid', 'end', () => frame.evaluate(`history.replaceState(null, '', '#mid')`));
+    expect(await answerTo(rewritten)).toMatchObject({ status: 'reached' });
+
     // A newer jump: only it moves the page, and only it is answered.
     await frame.evaluate(`history.replaceState(null, '', '/frame'); window.scrollTo({ top: 0, behavior: 'instant' })`);
     const first = nextId();

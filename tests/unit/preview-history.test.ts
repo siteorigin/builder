@@ -212,6 +212,8 @@ describe('the visitor moving on to another entry (#5056)', () => {
     // A #section followed, then Back to where the page was.
     expect(movedOn(entry('a', '/'), entry('b', '/#faq'))).toBe(true);
     expect(movedOn(entry('b', '/#faq'), entry('a', '/'))).toBe(true);
+    // Back or Forward to an entry at the same address is still another entry.
+    expect(movedOn(entry('a', '/'), entry('b', '/'))).toBe(true);
   });
 
   it('is not the same entry reported again, nor one the site rewrites in place', () => {

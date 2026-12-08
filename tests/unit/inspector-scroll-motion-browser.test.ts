@@ -39,11 +39,12 @@ const ENTRY = [
   "  flushSync(() => root.render(h('div', { id: 'dock-panel-inspect' }, h(Inspector))));",
   '};',
   // What the canvas would hear from Start, Midpoint and End (#5056), and the page's answers it would pass on.
-  `import { settleScrollMotionJump, visitorMovedOn } from ${renderer('lib/scroll-motion-preview')};`,
+  `import { frameReady, settleScrollMotionJump, visitorMovedOn } from ${renderer('lib/scroll-motion-preview')};`,
   `import { setMode } from ${renderer('lib/actions')};`,
   "window.jumps = []; window.addEventListener('canvas-scroll-motion-preview', (e) => window.jumps.push(e.detail));",
   'window.settle = settleScrollMotionJump;',
   'window.movedOn = visitorMovedOn;',
+  'window.frameReady = frameReady;',
   'window.setMode = setMode;',
   'window.editor = () => { const s = useStore.getState(); return { mode: s.mode, selection: s.selection && s.selection.nodeId, dockOpen: s.dockOpen }; };',
   'window.patch = (p) => flushSync(() => useStore.setState(p));'
@@ -609,7 +610,22 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     await page.evaluate('window.setMode("edit")');
     expect(await editor()).toMatchObject({ mode: 'edit', selection: null });
 
+    // A page arriving in the frame lets go of what a jump said of the one before, but not of a jump asked for it.
+    await show(tuned, box, at(tuned, 3));
+    await jumpButton('End').click();
+    const answered = (await jumps()).at(-1)!;
+    await settle({ id: answered.id, point: 'end', status: 'reached', risen: 1 });
+    await expect.poll(jumpNote).toContain('At its end');
+    await page.evaluate('window.frameReady()');
+    await expect.poll(jumpNote).not.toContain('At its end');
+    await jumpButton('Start').click();
+    const waiting = (await jumps()).at(-1)!;
+    await page.evaluate('window.frameReady()');
+    await settle({ id: waiting.id, point: 'start', status: 'reached', risen: 0 });
+    await expect.poll(jumpNote).toContain('At its start');
+
     // A container picked while previewing (in Layers) is the author's own pick: it stays.
+    await page.evaluate('window.setMode("edit")');
     await show(tuned, box, { ...at(tuned, 3), mode: 'preview' });
     await jumpButton('Start').click();
     await page.evaluate('window.movedOn()');

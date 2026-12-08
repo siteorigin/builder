@@ -25,8 +25,15 @@ const NEAR = 1;
 /** The visitor reaching for the page (a wheel, a touch, a press, a key): it is theirs from then on. */
 const VISITOR_INPUT = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
 
-/** The jump on its way, or null: its request, what it was about, and where the page was when it was asked. */
+/** The jump on its way, or null: its request, what it was about, and the history entry the page was on when asked. */
 let jump = null;
+
+/**
+ * The page's history entry: a link, a #section or Back makes another, while a site keeping its #fragment in step with
+ * the scroll (as the jump's own scroll can make it) rewrites the one it is on, which is no move. By the address where
+ * the browser can't say.
+ */
+const entryNow = () => window.navigation?.currentEntry?.key ?? location.href;
 
 /** Lets go of the jump on its way: it moves nothing and says nothing from here on. */
 export function stopScrollMotionPreview() {
@@ -85,9 +92,9 @@ function risen(a, end) {
  */
 export async function startScrollMotionPreview(id, desc, point) {
   const share = POINTS[point];
-  const run = { id, desc, href: location.href };
+  const run = { id, desc, entry: entryNow() };
   jump = run;
-  const live = () => jump === run && bridge.mode === 'preview' && sameDesc(run.desc, bridge.selected) && location.href === run.href;
+  const live = () => jump === run && bridge.mode === 'preview' && sameDesc(run.desc, bridge.selected) && entryNow() === run.entry;
   const answer = (result) => {
     if (!live()) return;
     jump = null;
