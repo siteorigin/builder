@@ -831,8 +831,8 @@ export function tiffFile(buf: Buffer): TiffFile | null {
   }
 }
 
-/** The longest block of XMP or IPTC credits a TIFF's copy is given: what one JPEG segment holds. */
-const MAX_CREDITS = 65_000;
+/** The longest block of XMP or IPTC credits a TIFF's copy is given: far past any real one, and quick to write. */
+const MAX_CREDITS = 1024 * 1024;
 
 /**
  * A TIFF's author and copyright, from its own tags, its XMP and its IPTC, rebuilt from the same allowlists as any
@@ -848,7 +848,7 @@ export function tiffCredits(buf: Buffer): PhotoCredits {
     const exif = filterExif(buf).credits;
     if (exif) credits.tiff = exif;
     const xmp = field(0x02bc);
-    // Credits longer than a JPEG can hold are left out: no copy of any size is built from them in the editor's process.
+    // A block made to be enormous is left out, so the editor's process never builds a copy's metadata from it.
     const fits = (b: Buffer | null | undefined): b is Buffer => !!b && b.length <= MAX_CREDITS;
     const filtered = xmp ? filterXmp(xmp.value).credits : null;
     if (fits(filtered)) credits.xmp = filtered;

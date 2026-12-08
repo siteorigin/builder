@@ -1614,13 +1614,16 @@ describe('importing a TIFF image (#4639)', () => {
     IMAGE_WORK_MS
   );
 
-  it('finds short credits in a long packet, and leaves out ones longer than a JPEG can hold', () => {
-    const packed = (xmp: string) => tiffImage({ width: 8, height: 8 }, [undef(0x02bc, Buffer.from(xmpPacket(xmp), 'utf8'))]);
+  it('finds short credits in a long packet, and leaves out a block of credits made to be enormous', () => {
     const creator = '<dc:creator><rdf:Seq><rdf:li>Long Packet</rdf:li></rdf:Seq></dc:creator>';
-    const long = 'x'.repeat(200_000);
-    const found = tiffCredits(packed(`${creator}<dc:description>${long}</dc:description>`)).xmp;
+    const packet = xmpPacket(`${creator}<dc:description>${'x'.repeat(2_000_000)}</dc:description>`);
+    const found = tiffCredits(tiffImage({ width: 8, height: 8 }, [undef(0x02bc, Buffer.from(packet, 'utf8'))])).xmp;
     expect(found?.includes('Long Packet')).toBe(true);
-    expect(tiffCredits(packed(`<dc:rights><rdf:Alt><rdf:li xml:lang="x-default">${long}</rdf:li></rdf:Alt></dc:rights>`))).toEqual({});
+    // By-lines of 100 bytes each, enough of them to pass the limit, or few enough not to.
+    const byLine = Buffer.concat([Buffer.from([0x1c, 2, 80, 0, 100]), Buffer.alloc(100, 'a')]);
+    const many = (n: number) => tiffImage({ width: 8, height: 8 }, [undef(0x83bb, Buffer.concat(Array<Buffer>(n).fill(byLine)))]);
+    expect(tiffCredits(many(2_000)).iptc?.length).toBeGreaterThan(200_000);
+    expect(tiffCredits(many(11_000))).toEqual({});
   });
 
   it(
