@@ -97,6 +97,13 @@ async function reported(events: Array<string | null>, dir: string, file: string)
 
 const settle = (ms = 500) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * Time for a tree watch's first read of a small folder to finish. That read is the watch's baseline, made after the
+ * watch is returned: what changes before it within the same tick of the file system's clock as the watch began cannot
+ * be told from what was already there, so a test that needs the poll to find a change makes it after this.
+ */
+const firstRead = () => settle(300);
+
 type SilentWatch = EventEmitter & { close: Mock };
 
 /** fs.watch made silent: each watch is one the test makes speak (`emit('change', event, name)`), by the folder it watches. */
@@ -153,6 +160,7 @@ describe('watching a folder and everything in it', { timeout: 30_000 }, () => {
     const dir = temp();
     vi.spyOn(fs, 'watch').mockImplementation((() => Object.assign(new EventEmitter(), { close: vi.fn() })) as unknown as typeof fs.watch);
     const { events, errors } = start(dir, { tree: true });
+    await firstRead();
     writeFileSync(join(dir, 'silent.txt'), 'new');
     await vi.waitFor(() => expect(events).toContain('silent.txt'), { timeout: 5000 });
     expect(errors).toEqual([]);
@@ -164,6 +172,7 @@ describe('watching a folder and everything in it', { timeout: 30_000 }, () => {
     writeFileSync(file, 'before');
     vi.spyOn(fs, 'watch').mockImplementation((() => Object.assign(new EventEmitter(), { close: vi.fn() })) as unknown as typeof fs.watch);
     const { events, errors } = start(dir, { tree: true });
+    await firstRead();
     writeFileSync(file, 'after the edit');
     await vi.waitFor(() => expect(events).toContain('page.svelte'), { timeout: 5000 });
     expect(errors).toEqual([]);
@@ -540,6 +549,7 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
     silentWatches();
     const { events, errors } = start(dir, { tree: true });
     expect([ours(sync.realpath), ours(sync.lstat)]).toEqual([1, 1]);
+    await firstRead();
     writeFileSync(join(dir, 'a', 'b', 'new.txt'), '');
     await vi.waitFor(() => expect(events).toContain(join('a', 'b', 'new.txt')), { timeout: 10_000 });
     writeFileSync(join(dir, 'a', 'page.svelte'), 'after an edit in place');
@@ -680,6 +690,7 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
     symlinkSync(outside, join(dir, 'link'));
     const made = silentWatches();
     const { events, errors } = start(dir, { tree: true });
+    await firstRead();
     writeFileSync(join(dir, 'seen.txt'), '');
     await vi.waitFor(() => expect(events).toContain('seen.txt'), { timeout: 10_000 });
     writeFileSync(join(outside, 'inner', 'x.txt'), '');
