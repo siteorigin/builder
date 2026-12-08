@@ -33,6 +33,9 @@ body{margin:0;font:16px/20px sans-serif}
 #hole{display:grid;grid-template-columns:100px 0px 100px 100px;column-gap:20px}
 #span{display:grid;grid-template-columns:100px 100px;grid-auto-rows:40px;gap:10px}
 #span i{display:block}
+#six{display:grid;grid-template-columns:repeat(6,100px);column-gap:20px;row-gap:10px;grid-auto-rows:50px;width:720px}
+#six > i,#rtl3 > i{display:block}
+#rtl3{display:grid;direction:rtl;grid-template-columns:repeat(3,100px);column-gap:20px;grid-auto-rows:40px;width:340px}
 /* A page rule that would size anything put straight into the document: the bridge's measuring box keeps its own size. */
 html > :not(head):not(body){max-width:300px;padding:7px}
 </style><style id="site"></style></head><body><div id="wrap">
@@ -41,6 +44,8 @@ html > :not(head):not(body){max-width:300px;padding:7px}
 <div id="pct" data-so-ctx="page:p" data-so-node="pct"><i>a</i><i>b</i></div>
 <div id="fit" data-so-ctx="page:p" data-so-node="fit"><i>a</i><i>b</i></div>
 <div id="span" data-so-ctx="page:p" data-so-node="span"><div style="display:contents"><i style="grid-column:span 2">a</i></div><i style="position:absolute">x</i><i>b</i><i>c</i></div>
+<div id="six"><i>a</i><div style="display:contents"><i data-so-ctx="page:p" data-so-node="wide" style="grid-column-end:span 4">w</i></div><i data-so-ctx="page:p" data-so-node="pinned" style="grid-column-start:3;grid-row:span 2/span 2">p</i></div>
+<div id="rtl3"><i>a</i><i data-so-ctx="page:p" data-so-node="rtlitem" style="grid-column-end:span 2">r</i></div>
 <div id="cards"><div id="item" data-so-ctx="page:p" data-so-node="item">x</div></div>
 <div id="flat" data-so-ctx="page:p" data-so-node="flat"><span>1</span><div style="display:contents"><span>2</span><span style="position:fixed">f</span><span>3</span></div></div>
 <div id="tall" data-so-ctx="page:p" data-so-node="tall"><i>a</i><i>b</i></div>
@@ -148,6 +153,64 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
     // The first item spans both columns: their gutter shows only from the row gap down, between the other two.
     expect(at(column.rect)).toEqual({ x: 100, y: 40, width: 10, height: 50 });
     expect(column.pieces!.map(at)).toEqual([{ x: 100, y: 40, width: 10, height: 50 }]);
+  });
+
+  it('reports the grid a selected item sits in and the tracks it covers, auto placed or on its own lines (#4897)', async () => {
+    await send('track', { selected: sel('wide'), hovered: null });
+    const wide = layoutOf((await lastReply('rects')).spacing.layout)!;
+    const cell = wide.cell!;
+    // Six 100px columns 20px apart, past the wrapper laid out as its children; three 50px rows, two of them implicit.
+    expect(cell.cols.map(([from, size]) => [Math.round(from - cell.cols[0][0]), size])).toEqual(
+      [0, 120, 240, 360, 480, 600].map((x) => [x, 100])
+    );
+    expect(cell.rows.map(([from, size]) => [Math.round(from - cell.rows[0][0]), size])).toEqual([
+      [0, 50],
+      [60, 50],
+      [120, 50]
+    ]);
+    // Auto placed after the first item, four columns wide: its start is where the page put it.
+    expect(cell).toMatchObject({ col: [2, 4], row: [1, 1], rtl: false });
+    expect(Math.round(wide.box.x - cell.cols[1][0])).toBe(0);
+    // Its own start line, and two rows below the row the wide item fills.
+    await send('track', { selected: sel('pinned'), hovered: null });
+    expect(layoutOf((await lastReply('rects')).spacing.layout)!.cell).toMatchObject({ col: [3, 1], row: [2, 2] });
+    // A grid laid out right to left counts its columns from the right.
+    await send('track', { selected: sel('rtlitem'), hovered: null });
+    const rtl = layoutOf((await lastReply('rects')).spacing.layout)!.cell!;
+    expect(rtl).toMatchObject({ col: [2, 2], row: [1, 1], rtl: true });
+    expect(rtl.cols[0][0]).toBeGreaterThan(rtl.cols[1][0]);
+    // A box that is no grid's item reports none.
+    await send('track', { selected: sel('grid'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout).not.toHaveProperty('cell');
+  });
+
+  it('previews a grid item’s lines and spans as a span drag writes them, and nothing else', async () => {
+    const placed = () =>
+      inFrame<string[]>(
+        `const s = getComputedStyle(doc.querySelector('[data-so-node="wide"]')); return [s.gridColumnStart, s.gridColumnEnd, s.gridRowStart, s.gridRowEnd];`
+      );
+    await send('track', { selected: sel('wide'), hovered: null });
+    await preview('d', 'wide', [['grid-column-end', 'span 5']]);
+    expect((await placed())[1]).toBe('span 5');
+    expect(layoutOf((await lastReply('rects')).spacing.layout)!.cell).toMatchObject({ col: [2, 5] });
+    await preview('d', 'wide', [
+      ['grid-column-start', '3'],
+      ['grid-column-end', 'span 2'],
+      ['grid-row-start', 'span 2'],
+      ['grid-row-end', 'span 2']
+    ]);
+    expect(await placed()).toEqual(['3', 'span 2', 'span 2', 'span 2']);
+    // Lines a drag never writes: past twelve, counted from the end, a named line, or a span with no count.
+    for (const [k, v] of [
+      ['grid-column-end', 'span 13'],
+      ['grid-column-start', '-1'],
+      ['grid-column-start', 'auto'],
+      ['grid-row-end', '1 / 3'],
+      ['grid-column', '1 / -1']
+    ]) {
+      await preview('d', 'wide', [[k, v]]);
+      expect(await previews()).toBe(0);
+    }
   });
 
   it('reports a stack’s items in flow, and margins of a length as not centring it', async () => {

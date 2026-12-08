@@ -35,9 +35,12 @@ export interface SpanPlan {
   most: number;
 }
 
-/** The CSS Custom CSS can place an item with along each axis: a value there beats the named styles. */
-const COLUMN_NAMES = ['grid-column', 'grid-column-start', 'grid-column-end', 'grid-area'];
-const ROW_NAMES = ['grid-row', 'grid-row-start', 'grid-row-end', 'grid-area'];
+/** The CSS Custom CSS can set each style's line with: a value there beats the named style. */
+const CSS_NAMES: Record<SpanPlan['property'], string[]> = {
+  columnStart: ['grid-column', 'grid-column-start', 'grid-area'],
+  columnSpan: ['grid-column', 'grid-column-end', 'grid-area'],
+  rowSpan: ['grid-row', 'grid-row-start', 'grid-row-end', 'grid-area']
+};
 
 /**
  * What dragging one edge of a grid item writes, or null where a drag could not show what it saves: no grid measured
@@ -69,11 +72,11 @@ export function planSpan(
   // The inspector offers a grid item's placement even where its design's list leaves it out (withChildProps).
   const offered = withChildProps(target.offered, isGridChild(state, selection, scope), false) ?? [];
   if (!writes.every((p) => offered.includes(p))) return null;
-  const names = rows ? ROW_NAMES : COLUMN_NAMES;
-  const keeps = rows ? ['rowSpan'] : ['columnStart', 'columnSpan'];
-  if (keeps.some((p) => beaten(target.styles, scope, shown, p, null, p, names))) return null;
+  // Only what the edge writes can keep it where it is: a start of the size shown leaves an end edge's span for All
+  // sizes to apply beside it.
+  if (writes.some((p) => beaten(target.styles, scope, shown, p, null, p, CSS_NAMES[p]))) return null;
   const cardKeeps = (own: SpacingTarget['styles']) =>
-    [rulesAt(own, 'base'), rulesAt(own, shown)].some((r) => keeps.some((p) => setsSide(r, p, null, names)));
+    [rulesAt(own, 'base'), rulesAt(own, shown)].some((r) => writes.some((p) => setsSide(r, p, null, CSS_NAMES[p])));
   if (target.everyItem && target.items && Object.values(target.items).some(cardKeeps)) return null;
   const [first, count] = rows ? cell.row : cell.col;
   const most = edge === 'start' ? first + count - 1 : rows ? MAX_ROW_SPAN : tracks.length - first + 1;

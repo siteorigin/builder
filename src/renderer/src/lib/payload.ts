@@ -154,13 +154,7 @@ const tracksOf = (v: unknown, max: number): FrameTrack[] | null => {
   return out;
 };
 const placedIn = (v: unknown, n: number): [number, number] | null =>
-  Array.isArray(v) &&
-  v.length === 2 &&
-  Number.isInteger(v[0]) &&
-  Number.isInteger(v[1]) &&
-  v[0] >= 1 &&
-  v[1] >= 1 &&
-  v[0] + v[1] - 1 <= n
+  Array.isArray(v) && v.length === 2 && Number.isInteger(v[0]) && Number.isInteger(v[1]) && v[0] >= 1 && v[1] >= 1 && v[0] + v[1] - 1 <= n
     ? [v[0], v[1]]
     : null;
 
