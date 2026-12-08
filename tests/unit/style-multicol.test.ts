@@ -93,6 +93,7 @@ describe('multi-column styles', () => {
     expect(css).toContain('column-gap: var(--so-space-lg);');
     expect(css).toContain('column-rule-color: var(--so-color-border);');
     expect(css).toContain('column-span: all;');
+    expect(css).toContain('column-rule-style: solid;');
     // Unlike a grid of several columns, the value for all sizes is not held back from phones.
     expect(css).not.toMatch(/@media[^{]*min-width[^{]*\{[^@]*column-count: 3;/);
   });
@@ -103,6 +104,23 @@ describe('multi-column styles', () => {
     expect(styleSetFor({ kind: 'text' })).not.toContain('columnCount');
     expect(styleSetFor({ kind: 'text', rich: true })).toEqual(expect.arrayContaining([...PROPS, 'columnGap']));
     expect(styleSetFor({ kind: 'image' })).not.toContain('multicolSpan');
+  });
+
+  it('offers spanning on a design that is itself text, and columns on a design’s rich text', () => {
+    const design = (partId: string, rich: boolean) =>
+      ({
+        kind: 'managed',
+        parts: { [partId]: { nodeId: 't', label: 'Title', styleControls: ['color'] } },
+        tree: { rootId: 't', nodes: { t: { id: 't', kind: 'text', tag: 'h2', text: 'x', rich } } }
+      }) as unknown as ComponentDefinition;
+    expect(partStyleControls(design('root', false), 'root')).toEqual(['color', 'multicolSpan']);
+    expect(partStyleControls(design('title', false), 'title')).toEqual(['color']);
+    expect(partStyleControls(design('title', true), 'title')).toEqual(['color', 'columnGap', ...MULTICOL_PROPS]);
+  });
+
+  it('takes them in custom CSS, so detaching can write them after a columns shorthand', () => {
+    for (const decl of ['column-width: 20rem', 'column-span: all', 'column-rule-style: solid'])
+      expect(validateStyleValue('customCss', decl), decl).toBeNull();
   });
 
   it('offers them on the Container of a Section written in code, which its code stacks', () => {

@@ -5,7 +5,7 @@ import { applyOperations, captureClipboard } from '@pipeline/apply';
 import { EngineError, anchorCapable, codeTakesOverrides, enclosingRepeatProp, entranceCapable } from '@engine/tree';
 import { validateState } from '@pipeline/validate';
 import { isSampleFinding } from '@pipeline/sample-content';
-import { generateProject } from '@generator/index';
+import { generateProject, generateSiteCss } from '@generator/index';
 import { overrideClass } from '@shared/component-names';
 import { defFile } from '@shared/component-paths';
 import { pageSections, planSectionPick } from '@generator/checks';
@@ -985,6 +985,25 @@ describe('a Section’s columns, arranged from the placement (#514)', () => {
     expect(def.parts.container.styleControls).toEqual(expect.arrayContaining(['layout', 'columns', 'gridTemplate', 'rowGap', 'columnGap']));
     // The placement's inspector reaches them without Parts: the one part that holds the section's slot.
     expect(columnLayoutPart(def)).toEqual(COLUMNS);
+  });
+
+  it('writes text columns set on the shipped Section’s Container to the stylesheet', () => {
+    const { s, id } = withSection();
+    const r = applyOperations(
+      s,
+      (['layout', 'columnCount'] as const).map((property) => ({
+        type: 'node.setStyle' as const,
+        owner: owner(s),
+        nodeId: id,
+        partId: 'container',
+        scope: 'base' as const,
+        property,
+        value: property === 'layout' ? 'block' : '3'
+      }))
+    );
+    const css = generateSiteCss(r.state);
+    expect(css).toMatch(/display: block[^}]*;/);
+    expect(css).toMatch(/column-count: 3[^}]*;/);
   });
 
   it('offers the shipped theme’s Section its column controls without Parts', () => {

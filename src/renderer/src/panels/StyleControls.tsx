@@ -96,6 +96,7 @@ import {
   stateUnder,
   statesWithChanges,
   styleReached,
+  styleEffective,
   styleUnder
 } from '../lib/style-source';
 import { STATE_LABEL, StatePicker, stateWhen } from './StatePicker';
@@ -893,8 +894,16 @@ export function StyleControls({
   const layouts = reached('layout');
   const flexLike = layouts.some((l) => l === 'stack' || l === 'row' || l === 'grid');
   const grid = layouts.includes('grid');
-  // Text columns need a box that flows: stacked or a grid at every size the edit reaches, they draw nothing.
-  const stacked = !layouts.includes('block') && (layouts.length > 0 || !!stacksInCode);
+  // Text columns need a box that flows: stacked or a grid at every size the edit reaches, they draw nothing. Read size
+  // by size, since a size with no layout of its own flows (unless the component's code stacks the box).
+  const layoutAt = (z: Size) =>
+    range
+      ? (styles?.[range]?.layout ?? rangeUnder('layout', z).value)
+      : styleEffective({ prop: 'layout', scope: z, styles, inherited, designSizesWin, wideColumns });
+  const stacked = !(scope === 'phone' || scope === 'tablet' || scope === 'desktop' ? [scope] : SIZES).some((z) => {
+    const v = layoutAt(z);
+    return v === 'block' || (v === undefined && !stacksInCode);
+  });
   // On a box that flows, Column gap is the space between its text columns, and is listed with them.
   const textColumnGap = offered('columnCount') && !flexLike && !stacked;
   const positioned = reached('position').some((v) => v !== 'static');

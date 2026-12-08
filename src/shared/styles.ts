@@ -1323,12 +1323,18 @@ export const partStacksInCode = (def: StyleControlsDef, partId: string): boolean
   def.kind === 'code' && isSection(def) && partId === 'container';
 
 /**
- * A box whose Layout may change also takes text columns, whatever its list names: an element of a design, or a
- * Section's Container. Other code draws its own markup, and offers them only where its manifest lists them.
+ * Text columns are offered whatever a part's list names: on a box whose Layout may change (an element of a design, or
+ * a Section's Container) and on a design's rich text; and spanning on a design whose whole self is text, a heading
+ * that may be placed in a box with columns. Other code draws its own markup, and offers them only where its manifest lists them.
  */
-function columned(list: string[], box: boolean): string[] {
-  if (!box || !list.includes('layout')) return list;
-  return [...list, ...['columnGap', ...MULTICOL_PROPS].filter((p) => !list.includes(p))];
+function columned(list: string[], node: { kind: string; rich?: boolean } | undefined, partId: string, section: boolean): string[] {
+  const text = node?.kind === 'text';
+  const box = (section || node?.kind === 'element') && list.includes('layout');
+  const add = [
+    ...(box || (text && node.rich) ? ['columnGap', ...MULTICOL_PROPS] : []),
+    ...(text && partId === 'root' ? ['multicolSpan'] : [])
+  ];
+  return [...list, ...add.filter((p) => !list.includes(p))];
 }
 
 /** The release sections, written in code, whose outer box is known to show a picture behind its content. */
@@ -1347,7 +1353,7 @@ export function partStyleControls(def: StyleControlsDef, partId: string): string
   const part = Object.hasOwn(def.parts, partId) ? def.parts[partId] : undefined;
   if (!part || !part.styleControls?.length) return part?.styleControls;
   const node = def.tree && Object.hasOwn(def.tree.nodes, part.nodeId) ? def.tree.nodes[part.nodeId] : undefined;
-  const list = columned(withRadiusCorners(part.styleControls), node?.kind === 'element' || (partId === 'container' && isSection(def)));
+  const list = columned(withRadiusCorners(part.styleControls), node, partId, partId === 'container' && isSection(def));
   const after = (list: string[], prop: string, add: string) => {
     const at = list.indexOf(prop);
     return at < 0 || list.includes(add) ? list : [...list.slice(0, at + 1), add, ...list.slice(at + 1)];
@@ -2189,7 +2195,8 @@ const CUSTOM_CSS_PROPS = new Set(
     'accent-color align-content align-items align-self aspect-ratio backdrop-filter background-blend-mode background-color ' +
     'background-image background-position background-repeat background-size border-color border-end-end-radius ' +
     'border-end-start-radius border-radius border-start-end-radius border-start-start-radius border-style border-width ' +
-    'box-shadow caret-color clip-path color column-count column-gap columns display filter flex flex-basis flex-direction flex-flow ' +
+    'box-shadow caret-color clip-path color column-count column-gap column-rule-color column-rule-style column-rule-width ' +
+    'column-span column-width columns display filter flex flex-basis flex-direction flex-flow ' +
     'flex-grow flex-shrink flex-wrap font-size font-stretch font-style font-variant font-variant-numeric font-weight gap ' +
     'grid-auto-columns grid-auto-flow grid-auto-rows grid-column grid-column-end grid-column-start grid-row grid-template-columns grid-template-rows height hyphens ' +
     'isolation justify-content justify-items justify-self letter-spacing line-height list-style-type margin margin-block ' +

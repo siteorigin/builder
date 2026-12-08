@@ -124,9 +124,7 @@ describe.skipIf(!browserInstalled)('Multi-column text (#4526)', { timeout: 60_00
   };
   const multicol = () => page.locator('[data-group="multicol"]');
   const rows = () =>
-    multicol()
-      .locator('[data-prop]')
-      .evaluateAll((all) => all.map((e) => e.getAttribute('data-prop')));
+    page.evaluate<string[]>("[...document.querySelectorAll('[data-group=multicol] [data-prop]')].map((e) => e.getAttribute('data-prop'))");
 
   it('stays closed until opened, and lists Column gap with the text columns of a box that flows', async () => {
     await open();
@@ -152,6 +150,11 @@ describe.skipIf(!browserInstalled)('Multi-column text (#4526)', { timeout: 60_00
     expect(await page.locator('[data-prop="columnCount"]').textContent()).toContain('set to Flow');
     await page.locator('[data-prop="layout"] select').selectOption('block');
     await expect.poll(() => page.locator('[data-prop="columnCount"]').textContent()).not.toContain('set to Flow');
+  });
+
+  it('does not ask for Flow where only one size stacks the box', async () => {
+    await open({ styles: { base: { columnCount: '2' }, phone: { layout: 'stack' } } });
+    expect(await page.locator('[data-prop="columnCount"]').textContent()).not.toContain('set to Flow');
   });
 
   it('flows text into columns on desktop, one on a phone, with a heading across them', async () => {
@@ -185,17 +188,17 @@ describe.skipIf(!browserInstalled)('Multi-column text (#4526)', { timeout: 60_00
         `<style>${css}\nbody { margin: 0; }</style><div id="box" class="${classOf('column-count: 3')}"><p id="a">${words}</p><h2 id="h" class="${classOf('column-span: all')}">Across</h2><p>${words}</p></div>`
       );
       const measure = () =>
-        flow.evaluate(() => {
-          const box = document.getElementById('box')!;
+        flow.evaluate<{ columns: number; box: number; heading: number; gap: string }>(`(() => {
+          const box = document.getElementById('box');
           const range = document.createRange();
-          range.selectNodeContents(document.getElementById('a')!);
+          range.selectNodeContents(document.getElementById('a'));
           return {
             columns: new Set([...range.getClientRects()].map((r) => Math.round(r.left))).size,
             box: Math.round(box.getBoundingClientRect().width),
-            heading: Math.round(document.getElementById('h')!.getBoundingClientRect().width),
+            heading: Math.round(document.getElementById('h').getBoundingClientRect().width),
             gap: getComputedStyle(box).columnGap
           };
-        });
+        })()`);
       await flow.setViewportSize({ width: 1200, height: 800 });
       const desktop = await measure();
       expect(desktop).toMatchObject({ columns: 3, gap: '40px' });
