@@ -1,3 +1,5 @@
+// First, so the RSS guard can name this file before anything below allocates (#4569).
+import './helpers/rss-marker';
 import { promises as fsp } from 'node:fs';
 import { resolve } from 'node:path';
 

@@ -53,8 +53,9 @@ timeout = "20m"
 [container]
 dockerfile = ".spotexec/Dockerfile"
 
+# Through scripts/test-unit.mjs for its RSS ceiling on each worker (#4569).
 [tasks.test]
-run = "npx vitest run {args}"
+run = "node scripts/test-unit.mjs run {args}"
 
 # `npm test`: the general suite in one run, then the filesystem-sensitive files
 # one at a time (scripts/test-unit.mjs), on a VM of its own. One GitHub runner

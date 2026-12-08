@@ -57,7 +57,8 @@ jobs:
       # (a different one each run), so a failing test gets three more tries; one
       # that fails all four still stops the release.
       - run: npx playwright install --with-deps chromium
-      - run: npx vitest run --retry=3
+      # Through scripts/test-unit.mjs, which stops a worker past its RSS ceiling (#4569).
+      - run: node scripts/test-unit.mjs run --retry=3
 
   build:
     name: Build (${{ matrix.arch }})

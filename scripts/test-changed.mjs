@@ -85,7 +85,10 @@ if (selected.length >= total && !flag('--all')) {
   process.exit(3);
 }
 
-// The files by path: never an empty list, which would run the whole suite.
-const [cmd, cmdArgs] = flag('--sx') ? ['sx', ['test', ...selected]] : ['npx', ['vitest', 'run', '--passWithNoTests', ...selected]];
+// The files by path: never an empty list, which would run the whole suite. Locally through scripts/test-unit.mjs, for its
+// RSS ceiling (#4569); `sx test` runs it there too.
+const [cmd, cmdArgs] = flag('--sx')
+  ? ['sx', ['test', ...selected]]
+  : [process.execPath, ['scripts/test-unit.mjs', 'run', '--passWithNoTests', ...selected]];
 const result = spawnSync(cmd, cmdArgs, { cwd: root, stdio: 'inherit' });
 process.exit(result.status ?? 1);
