@@ -1,7 +1,7 @@
 # Sticky storytelling recipe
 
 A pinned visual beside narrative panels that scroll past it, in one code component with no script and no scroll
-library. The source is `STICKY_STORY_SOURCE` in `src/catalogue/recipes/sticky-story.ts`; paste it into a code component
+library. The source is `STICKY_STORY_SOURCE` in `src/catalogue/sticky-story-recipe.ts`; paste it into a code component
 and change the copy, the panels and the picture.
 
 ## How it works

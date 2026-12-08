@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { compile } from 'svelte/compiler';
 import { chromium, type Browser, type BrowserContextOptions, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { STICKY_STORY_SOURCE } from '../../src/catalogue/recipes/sticky-story';
+import { STICKY_STORY_SOURCE } from '../../src/catalogue/sticky-story-recipe';
 
 const VIEW = { width: 1280, height: 720 };
 let body = '';
