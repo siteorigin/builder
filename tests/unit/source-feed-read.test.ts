@@ -133,35 +133,57 @@ describe('readFeed', () => {
     expect(() => readFeed('not xml at all <', FEED)).toThrow(FeedError);
   });
 
-  it('keeps the newest items, as many as asked', () => {
-    const items = Array.from(
-      { length: 30 },
-      (_, i) => `<item><title>Post ${i}</title><guid>g${i}</guid><pubDate>${feedDay(i)}</pubDate></item>`
-    ).join('');
-    // Listed oldest first: the newest ten are kept, in the feed's order.
+  it('keeps the first items the feed lists, as many as asked', () => {
+    const items = Array.from({ length: 30 }, (_, i) => `<item><title>Post ${i}</title><guid>g${i}</guid><pubDate>${feedDay(i)}</pubDate></item>`).join('');
     const feed = readFeed(`<rss><channel>${items}</channel></rss>`, FEED, { maxItems: 10 });
-    expect(feed.records.map((r) => r.id)).toEqual(Array.from({ length: 10 }, (_, i) => `g${20 + i}`));
+    expect(feed.records.map((r) => r.id)).toEqual(Array.from({ length: 10 }, (_, i) => `g${i}`));
     // Any count asked outside 10 to 200 is held to it.
     expect(readFeed(`<rss><channel>${items}</channel></rss>`, FEED, { maxItems: 3 }).records).toHaveLength(10);
   });
 
-  it('makes addresses unique, the oldest keeping the plain one', () => {
+  it('gives each item its address’s stem, reading a repeated GUID once', () => {
     const feed = readFeed(
       `<rss><channel>
-        <item><title>Hello</title><guid>c</guid><pubDate>Wed, 03 Jun 2026 00:00:00 GMT</pubDate></item>
-        <item><title>Hello</title><guid>b</guid><pubDate>Tue, 02 Jun 2026 00:00:00 GMT</pubDate></item>
-        <item><title>Hello!</title><guid>a</guid><pubDate>Mon, 01 Jun 2026 00:00:00 GMT</pubDate></item>
-        <item><title>Hello</title><guid>a</guid></item>
+        <item><title>Hello</title><guid>c</guid></item>
+        <item><title>Hello</title><guid>b</guid></item>
+        <item><title>Hello!</title><guid>a</guid></item>
+        <item><title>Hello again</title><guid>a</guid></item>
       </channel></rss>`,
       FEED,
       { slugFrom: 'title' }
     );
-    // The repeated GUID is read once.
+    // Numbered only when an entry is made, against every address held then (source-reconcile).
     expect(feed.records.map((r) => [r.id, r.slug])).toEqual([
-      ['c', 'hello-3'],
-      ['b', 'hello-2'],
+      ['c', 'hello'],
+      ['b', 'hello'],
       ['a', 'hello']
     ]);
+  });
+
+  it('refuses an RSS document with no channel, rather than reading it as a feed with no items', () => {
+    expect(() => readFeed('<rss version="2.0"/>', FEED)).toThrow(/has no channel/);
+    expect(() => readFeed('<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/>', FEED)).toThrow(/has no channel/);
+    // An Atom feed with no entries is one.
+    expect(readFeed('<feed xmlns="http://www.w3.org/2005/Atom"><title>Quiet</title></feed>', FEED).records).toEqual([]);
+  });
+
+  it('keeps a picture sent as an enclosure as the item’s picture and its enclosure', () => {
+    const [r] = readFeed(
+      `<rss><channel><item><title>Pic</title><guid>p</guid><enclosure url="/a.png" type="image/png" length="1"/></item></channel></rss>`,
+      FEED
+    ).records;
+    expect(r).toMatchObject({ image: 'https://blog.example.com/a.png', enclosure: 'https://blog.example.com/a.png', enclosureType: 'image/png' });
+  });
+
+  it('reads an XHTML element’s addresses against its own xml:base', () => {
+    const [r] = readFeed(
+      `<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>x</id><title>T</title>
+        <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p xml:base="https://cdn.example.org/media/"><img src="pic.jpg"/></p></div></content>
+      </entry></feed>`,
+      'https://site.example.org/atom.xml'
+    ).records;
+    expect(r.content).toContain('src="https://cdn.example.org/media/pic.jpg"');
+    expect(r.image).toBe('https://cdn.example.org/media/pic.jpg');
   });
 
   it('knows an item with no GUID or link by what it holds, the same each time', () => {
@@ -216,6 +238,7 @@ describe('discoverFeeds', () => {
 describe('looksLikeFeed', () => {
   it('tells a feed by its root element', () => {
     expect(looksLikeFeed(RSS)).toBe(true);
+    expect(looksLikeFeed('<!-- <rss> --><html><body></body></html>')).toBe(false);
     expect(looksLikeFeed('<?xml version="1.0"?><!-- c --><feed xmlns="http://www.w3.org/2005/Atom"/>')).toBe(true);
     expect(looksLikeFeed('<!doctype html><html></html>')).toBe(false);
   });
