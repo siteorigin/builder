@@ -55,7 +55,8 @@ export const hostingAliasable = (provider: string, kind: HostingTargetKind, mode
   mode === 'static' && (HOSTING_ALIAS_KINDS as Record<string, readonly HostingTargetKind[] | undefined>)[provider]?.includes(kind) === true;
 
 /** The longest alias a provider takes. */
-export const hostingAliasMax = (provider: CloudHostingProviderId): number => (provider === 'cloudflare' ? PAGES_ALIAS_MAX : NETLIFY_ALIAS_MAX);
+export const hostingAliasMax = (provider: CloudHostingProviderId): number =>
+  provider === 'cloudflare' ? PAGES_ALIAS_MAX : NETLIFY_ALIAS_MAX;
 
 /** Where a destination publishes, by the target it names at the host. */
 interface DestinationTargetBase {
@@ -115,15 +116,20 @@ export type HostingDestinationChange =
        */
       target:
         | { via: 'alias'; bindingId: string; alias: string }
-        | { via: 'site'; connectionId: string; provider: CloudHostingProviderId; accountId: string; kind: HostingTargetKind; siteId: string };
+        | {
+            via: 'site';
+            connectionId: string;
+            provider: CloudHostingProviderId;
+            accountId: string;
+            kind: HostingTargetKind;
+            siteId: string;
+          };
     }
   | { kind: 'rename'; id: string; name: string }
   | { kind: 'remove'; id: string };
 
 /** What a change to the destinations came to: the list as it is kept now. */
-export type HostingDestinationsResult =
-  | { ok: true; destinations: HostingDestination[] }
-  | HostingFailure;
+export type HostingDestinationsResult = { ok: true; destinations: HostingDestination[] } | HostingFailure;
 
 /** A destination's name as it is kept: trimmed, with its spaces as one. */
 export const destinationNameOf = (name: string): string => name.normalize('NFC').replace(/\s+/g, ' ').trim();
@@ -170,7 +176,10 @@ export function destinationAliasProblem(alias: string, provider: CloudHostingPro
     if (`${alias}--${siteName}`.length > DNS_LABEL_MAX)
       return `The alias and the site’s name together are too long for an address at Netlify. Choose an alias of at most ${Math.max(1, DNS_LABEL_MAX - 2 - siteName.length)} characters.`;
   }
-  if (provider === 'cloudflare' && aliasForms(alias, PAGES_ALIAS_MAX).some((f) => aliasForms(PAGES_PREVIEW_BRANCH, PAGES_ALIAS_MAX).includes(f)))
+  if (
+    provider === 'cloudflare' &&
+    aliasForms(alias, PAGES_ALIAS_MAX).some((f) => aliasForms(PAGES_PREVIEW_BRANCH, PAGES_ALIAS_MAX).includes(f))
+  )
     return 'SiteOrigin Builder publishes its previews at that alias. Choose another alias.';
   return null;
 }
@@ -183,11 +192,7 @@ export function destinationAliasProblem(alias: string, provider: CloudHostingPro
 export function aliasForms(branch: string, max: number): string[] {
   const lower = branch.toLowerCase().replace(/[^a-z0-9]/g, '-');
   const plain = lower.slice(0, max);
-  const tidy = lower
-    .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, max)
-    .replace(/-$/, '');
+  const tidy = lower.replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, max).replace(/-$/, '');
   return [...new Set([plain, tidy, plain.replace(/-+$/, '')].filter(Boolean))];
 }
 
@@ -220,7 +225,10 @@ export interface DestinationFacts {
 function resourceKeys(t: Pick<ClaimedTarget, 'provider' | 'accountId' | 'kind' | 'siteId' | 'siteName'>): string[] {
   // A Pages project and a Worker are named within their account: by name, and by the ID the app keeps (also its name).
   if (t.provider === 'cloudflare')
-    return [`cloudflare:${t.accountId}:${t.kind}:${t.siteId.toLowerCase()}`, `cloudflare:${t.accountId}:${t.kind}:${t.siteName.toLowerCase()}`];
+    return [
+      `cloudflare:${t.accountId}:${t.kind}:${t.siteId.toLowerCase()}`,
+      `cloudflare:${t.accountId}:${t.kind}:${t.siteName.toLowerCase()}`
+    ];
   // A Netlify site's and a Vercel project's IDs are the host's own, whatever account reached them; their names too.
   return [`${t.provider}:id:${t.siteId}`, `${t.provider}:name:${t.siteName.toLowerCase()}`];
 }
@@ -286,7 +294,13 @@ export const destinationClaim = (d: HostingDestination): ClaimedTarget => ({
 });
 
 /** Production's target as the guard compares it. */
-export const productionClaim = (b: { provider: string; accountId: string; kind: HostingTargetKind; siteId: string; siteName: string }): ClaimedTarget => ({
+export const productionClaim = (b: {
+  provider: string;
+  accountId: string;
+  kind: HostingTargetKind;
+  siteId: string;
+  siteName: string;
+}): ClaimedTarget => ({
   label: PRODUCTION_NAME,
   destinationId: null,
   provider: b.provider,

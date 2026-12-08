@@ -72,7 +72,8 @@ export async function publishToDestination(destinationId: string, name: string):
   const s = getState();
   const snap = s.snapshot;
   if (!snap || isRemoteShell(s) || snap.readOnly) return;
-  if (hostingRunBusy() || destinationRunBusy()) return void toast('A publish is already under way. Publish again once it finishes.', 'info');
+  if (hostingRunBusy() || destinationRunBusy())
+    return void toast('A publish is already under way. Publish again once it finishes.', 'info');
   const mode = publishModeOf(snap);
   if (!mode) return;
   const first = firstBlocker(publishStopsNow(s));

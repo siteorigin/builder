@@ -3003,7 +3003,12 @@ export class HostingPublishing {
       const asked = (request && typeof request === 'object' ? request : {}) as Partial<Record<keyof HostingPublishRequest, unknown>>;
       if (isRecordLike(asked.intent) && asked.intent.kind === 'destination')
         return editorial
-          ? ({ ok: false, code: 'invalid', message: 'That is not a way to publish a contributor’s approval.', warnings: [] } as HostingPublishResult)
+          ? ({
+              ok: false,
+              code: 'invalid',
+              message: 'That is not a way to publish a contributor’s approval.',
+              warnings: []
+            } as HostingPublishResult)
           : this.hostingPublishDestinationNow(asked);
       const r = await this.hostingPublishNow(request, logged, editorial);
       // A preview goes to no web server (#3882), nor a destination (#4559).
@@ -3098,11 +3103,15 @@ export class HostingPublishing {
     const wrote = await this.context
       .writeFence(s)(async () => {
         // A publish that began meanwhile keeps the destinations it was started with.
-        if (this.hostingRun) return void (result = { ok: false, code: 'busy', message: 'Wait for the publish to finish, then change the destinations.' });
+        if (this.hostingRun)
+          return void (result = { ok: false, code: 'busy', message: 'Wait for the publish to finish, then change the destinations.' });
         const list = await readDeployDestinations(s.dir, owner);
         let next: HostingDestination[];
         if (c.kind === 'add') {
-          const named = destinationNameProblem(c.name, list.map((d) => d.name));
+          const named = destinationNameProblem(
+            c.name,
+            list.map((d) => d.name)
+          );
           if (named) return void (result = { ok: false, code: 'invalid', message: named });
           if (list.length >= HOSTING_DESTINATIONS_MAX)
             return void (result = {
@@ -3123,7 +3132,12 @@ export class HostingPublishing {
             ...productionClaims(await readDeployBindings(s.dir, owner)),
             ...list.map(destinationClaim)
           ]);
-          if (conflict) return void (result = { ok: false, code: 'conflict', message: `${conflict} Choose another ${made.target.via === 'alias' ? 'alias' : 'site'} for ${made.name}.` });
+          if (conflict)
+            return void (result = {
+              ok: false,
+              code: 'conflict',
+              message: `${conflict} Choose another ${made.target.via === 'alias' ? 'alias' : 'site'} for ${made.name}.`
+            });
           next = [...list, made];
         } else {
           const at = list.findIndex((d) => d.id === c.id);
@@ -3242,7 +3256,12 @@ export class HostingPublishing {
       };
     // What it serves now, which the author agrees to replace by adding it: anything else served there later stops a
     // publish to it.
-    const read = await this.hostingLive(access.adapter, access.token, { accountId: t.accountId, kind: t.kind, siteId: t.siteId }, access.secrets);
+    const read = await this.hostingLive(
+      access.adapter,
+      access.token,
+      { accountId: t.accountId, kind: t.kind, siteId: t.siteId },
+      access.secrets
+    );
     if ('code' in read) return read;
     if (this.context.session !== s) return { ok: false, code: 'closed', message: 'No project open.' };
     return {
@@ -3280,7 +3299,8 @@ export class HostingPublishing {
     if (typeof id !== 'string' || !HOSTING_DESTINATION_ID_RE.test(id)) return fail('invalid', 'Choose the destination to publish to.');
     if (!isHostingPublishMode(r.mode)) return fail('invalid', 'Choose whether to publish a static site or a site with a server.');
     const mode = r.mode;
-    if (r.id !== undefined && !(typeof r.id === 'string' && r.id.length > 0 && r.id.length <= 64)) return fail('invalid', 'That is not a publish ID.');
+    if (r.id !== undefined && !(typeof r.id === 'string' && r.id.length > 0 && r.id.length <= 64))
+      return fail('invalid', 'That is not a publish ID.');
     if (r.published !== undefined && !(Array.isArray(r.published) && r.published.every((p) => typeof p === 'string')))
       return fail('invalid', 'That is not a list of published pages.');
     if (r.checked !== undefined && !(typeof r.checked === 'number' && Number.isSafeInteger(r.checked) && r.checked >= 0))
@@ -3325,7 +3345,10 @@ export class HostingPublishing {
       if ((runsOnNode(s.state.site) ? 'full' : 'static') !== mode) return fail('unsupported-target', hostingModeMismatch(mode));
       if (mode === 'static') {
         const hook = s.ownServerHook();
-        if (hook && publishDeployTarget(s.state.site, { routes: [], hook }, (await loadSettings()).settings.developerMode === true) === 'node')
+        if (
+          hook &&
+          publishDeployTarget(s.state.site, { routes: [], hook }, (await loadSettings()).settings.developerMode === true) === 'node'
+        )
           return fail('unsupported-target', hostingHookNeedsServer(hook));
       }
       // A destination is no place for a website that asks for a password: nothing it is published with checks one.
@@ -3351,7 +3374,10 @@ export class HostingPublishing {
       if ('ok' in access) return { ...access, warnings: [] };
       if (mode === 'full' && !this.hostingServerBuilder)
         return fail('unavailable', 'Publishing a site with a server is not available yet. Export it to deploy by hand.');
-      if (!hostingCan(this.hostingCapabilities(t.provider), t.kind, mode) || (t.via === 'alias' && !hostingAliasable(t.provider, t.kind, mode)))
+      if (
+        !hostingCan(this.hostingCapabilities(t.provider), t.kind, mode) ||
+        (t.via === 'alias' && !hostingAliasable(t.provider, t.kind, mode))
+      )
         return fail('unsupported-target', `SiteOrigin Builder can’t publish ${dest.name} to ${targetPhrase(t)} from the app.`);
       secretValues.push(access.token, ...access.secrets.filter((v) => !secretValues.includes(v)));
       let uploadedWith = access.token;
@@ -3384,7 +3410,11 @@ export class HostingPublishing {
         const again = await this.destinationAt(s, owner, id);
         if ('ok' in again) return again;
         if (JSON.stringify(again.destination.target) !== JSON.stringify(t))
-          return { ok: false, code: 'not-bound', message: `${dest.name} changed while the website was built, so nothing was sent. Publish again.` };
+          return {
+            ok: false,
+            code: 'not-bound',
+            message: `${dest.name} changed while the website was built, so nothing was sent. Publish again.`
+          };
         return null;
       };
       const job: SiteExportJob = {
@@ -3397,12 +3427,27 @@ export class HostingPublishing {
       };
       const outcome: { result?: HostingPublishOutcome } = {};
       let notSent: (() => Promise<void>) | null = null;
-      const deploy: DeployHandoff = async ({ out, server: built, state, revision, notes, warn, browserCheck: checkedBuilt, checkPages, sent, netlifyForms }) => {
+      const deploy: DeployHandoff = async ({
+        out,
+        server: built,
+        state,
+        revision,
+        notes,
+        warn,
+        browserCheck: checkedBuilt,
+        checkPages,
+        sent,
+        netlifyForms
+      }) => {
         let browserCheck = checkedBuilt;
         let brokenPages: BrokenPagesStop | null = null;
         const fresh = await this.exports.publicationSecrets(s);
         if ('failed' in fresh) {
-          outcome.result = fail('failed', fresh.failed.replace('so it was not prepared', 'so it was not published'), clean(notes).map((n) => n.message));
+          outcome.result = fail(
+            'failed',
+            fresh.failed.replace('so it was not prepared', 'so it was not published'),
+            clean(notes).map((n) => n.message)
+          );
           return { ok: false, message: '', warnings: [] };
         }
         secretValues.push(...fresh.values.filter((v) => !secretValues.includes(v)));
@@ -3421,7 +3466,11 @@ export class HostingPublishing {
                 browserCheck = opened.browserCheck;
                 const again = await this.exports.publicationSecrets(s);
                 if ('failed' in again)
-                  return { ok: false as const, code: 'failed' as const, message: again.failed.replace('so it was not prepared', 'so it was not published') };
+                  return {
+                    ok: false as const,
+                    code: 'failed' as const,
+                    message: again.failed.replace('so it was not prepared', 'so it was not published')
+                  };
                 secretValues.push(...again.values.filter((v) => !secretValues.includes(v)));
                 return { ok: true as const, secrets: again.values };
               }
@@ -3439,7 +3488,8 @@ export class HostingPublishing {
                     branches: facts.branches ?? [],
                     // The project's own Git branch, when the host deploys from the repository it pushes to (or the
                     // repository can't be told apart from it).
-                    gitBranch: facts.repoUrl && gitRemote && !otherRepository(facts.repoUrl, gitRemote.binding.url) ? gitRemote.binding.branch : null
+                    gitBranch:
+                      facts.repoUrl && gitRemote && !otherRepository(facts.repoUrl, gitRemote.binding.url) ? gitRemote.binding.branch : null
                   })
               }
             : undefined;
@@ -3539,8 +3589,15 @@ export class HostingPublishing {
           publishedAt: new Date().toISOString()
         };
         const kept = await this.recordDestinationReceipt(s, owner, id, t, receipt);
-        if (!kept) warn(`${dest.name} has the website, but the project could not record it, so it may show changes as not published there.`);
-        await this.exports.recordDestinationPublished(s, id, { url: receipt.url, delivery: receipt.deployId, publishedAt: receipt.publishedAt }, sent, warn);
+        if (!kept)
+          warn(`${dest.name} has the website, but the project could not record it, so it may show changes as not published there.`);
+        await this.exports.recordDestinationPublished(
+          s,
+          id,
+          { url: receipt.url, delivery: receipt.deployId, publishedAt: receipt.publishedAt },
+          sent,
+          warn
+        );
         const shown = clean(notes);
         outcome.result = {
           ok: true,
@@ -3583,7 +3640,11 @@ export class HostingPublishing {
    * targets either way, and every other destination; an alias still on the Production target it was added for. Read
    * whole, so a target or list that can't be read stops it.
    */
-  private async destinationAt(s: ProjectSession, owner: DeployOwner, id: string): Promise<{ destination: HostingDestination } | HostingFailure> {
+  private async destinationAt(
+    s: ProjectSession,
+    owner: DeployOwner,
+    id: string
+  ): Promise<{ destination: HostingDestination } | HostingFailure> {
     let bindings: HostingBindings;
     let list: HostingDestination[];
     try {
@@ -3596,7 +3657,14 @@ export class HostingPublishing {
     const t = destination.target;
     if (t.via === 'alias') {
       const prod = bindings.static;
-      if (!prod || prod.id !== t.bindingId || prod.provider !== t.provider || prod.accountId !== t.accountId || prod.kind !== t.kind || prod.siteId !== t.siteId)
+      if (
+        !prod ||
+        prod.id !== t.bindingId ||
+        prod.provider !== t.provider ||
+        prod.accountId !== t.accountId ||
+        prod.kind !== t.kind ||
+        prod.siteId !== t.siteId
+      )
         return {
           ok: false,
           code: 'not-bound',
@@ -3625,8 +3693,16 @@ export class HostingPublishing {
         const list = await readDeployDestinations(s.dir, owner);
         const now = list.find((d) => d.id === id);
         if (!now || JSON.stringify(now.target) !== JSON.stringify(target)) return;
-        const next: HostingDestination = { ...now, receipt, target: now.target.via === 'site' ? { ...now.target, replaces: null } : now.target };
-        await writeDeployDestinations(s.dir, owner, list.map((d) => (d.id === id ? next : d)));
+        const next: HostingDestination = {
+          ...now,
+          receipt,
+          target: now.target.via === 'site' ? { ...now.target, replaces: null } : now.target
+        };
+        await writeDeployDestinations(
+          s.dir,
+          owner,
+          list.map((d) => (d.id === id ? next : d))
+        );
         kept = next;
       })
       .catch(() => undefined);

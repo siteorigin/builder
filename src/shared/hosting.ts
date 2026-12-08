@@ -962,9 +962,7 @@ export interface HostingPreview {
  * (`promote`); or a publish to a named destination (#4559) by its ID, which never touches Production.
  */
 export type HostingPublishIntent =
-  | { kind: 'preview' }
-  | { kind: 'promote'; deployId: string }
-  | { kind: 'destination'; destinationId: string };
+  { kind: 'preview' } | { kind: 'promote'; deployId: string } | { kind: 'destination'; destinationId: string };
 
 /**
  * The deployment a target serves now, as its host says (#2656): its ID (the same name a receipt keeps), when it went

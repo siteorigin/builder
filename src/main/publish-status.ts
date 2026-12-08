@@ -303,7 +303,11 @@ export function destinationStatuses(
     const at = newer ? last!.at : (record?.publishedAt ?? null);
     const differs = (then: PublishRecord) =>
       changedParts(then.print, now()).length > 0 || (then.authored !== null && authored !== null && then.authored !== authored);
-    const state: 'live' | 'changes' | 'never' = !at ? 'never' : newer || !record || record.unconfirmed || differs(record) ? 'changes' : 'live';
+    const state: 'live' | 'changes' | 'never' = !at
+      ? 'never'
+      : newer || !record || record.unconfirmed || differs(record)
+        ? 'changes'
+        : 'live';
     const url = (newer ? null : record?.url) ?? d.url;
     return {
       id: d.id,

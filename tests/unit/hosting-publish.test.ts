@@ -7569,3 +7569,186 @@ describe('the project’s own scripts before and after publishing (#4560)', () =
     expect((await c.hostingBinding()).ok && 'publishHooks' in ((await c.hostingBinding()) as { binding: object }).binding).toBe(false);
   });
 });
+
+describe('named destinations (#4559)', () => {
+  const kept = (dir: string) => JSON.parse(readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8'));
+  const toDestination = (c: InstanceType<typeof Controller>, destinationId: string, id = 'd1') =>
+    c.hostingPublish({ mode: 'static', id, intent: { kind: 'destination', destinationId } });
+
+  it('adds Staging at an alias of Production’s site, publishes it there alone, and leaves Production and its receipt as they were', async () => {
+    const { c, dir, host, binding } = await bound();
+    const live = await publish(c, 'p1');
+    if (!live.ok) throw new Error(live.message);
+    const served = new Map(host.live);
+    const before = kept(dir).bindings;
+    const added = await c.hostingChangeDestination({
+      kind: 'add',
+      name: 'Staging',
+      target: { via: 'alias', bindingId: binding.id, alias: 'staging' }
+    });
+    if (!added.ok) throw new Error(added.message);
+    expect(added.destinations).toEqual([
+      expect.objectContaining({
+        name: 'Staging',
+        mode: 'static',
+        receipt: null,
+        target: expect.objectContaining({ via: 'alias', alias: 'staging', siteId: binding.siteId })
+      })
+    ]);
+    const staging = added.destinations[0]!;
+    mkdirSync(join(dir, 'static'), { recursive: true });
+    writeFileSync(join(dir, 'static/hours.txt'), 'Monday to Saturday.\n');
+    const r = await toDestination(c, staging.id);
+    if (!r.ok || !('destination' in r)) throw new Error(JSON.stringify(r));
+    expect(r.destination.receipt).toMatchObject({ url: 'https://staging--bookshop.netlify.app/', deployId: expect.any(String) });
+    expect(host.deploys.at(-1)).toMatchObject({ alias: 'staging', preview: true });
+    // What the live site serves, and what the project says Production is, are as they were.
+    expect(host.live).toEqual(served);
+    expect(kept(dir).bindings).toEqual(before);
+    expect(kept(dir).destinations[0].receipt).toMatchObject({ url: 'https://staging--bookshop.netlify.app/' });
+    // Its own status: up to date with what it was sent, while Production has edits waiting.
+    await vi.waitFor(() =>
+      expect(c.snapshot()?.publishStatus?.destinations).toEqual([
+        expect.objectContaining({ id: staging.id, name: 'Staging', state: 'live' })
+      ])
+    );
+    expect(c.snapshot()?.publishStatus?.hostTarget?.state).toBe('changes');
+    // Published again with nothing changed: sent again, since what the alias serves can't be read back.
+    const deploys = host.deploys.length;
+    const again = await toDestination(c, staging.id, 'd2');
+    expect(again).toMatchObject({ ok: true });
+    expect(again).not.toHaveProperty('upToDate');
+    expect(host.deploys).toHaveLength(deploys + 1);
+    expect(host.live).toEqual(served);
+  });
+
+  it('publishes to a site of its own, and sends nothing while that site still serves what it was last sent', async () => {
+    const { c, host, binding } = await bound();
+    const other = await c.hostingCreateSite('netlify', 'team_books', 'bookshop-review');
+    if (!other.ok) throw new Error(other.message);
+    const added = await c.hostingChangeDestination({
+      kind: 'add',
+      name: 'Client Review',
+      target: {
+        via: 'site',
+        connectionId: binding.connectionId,
+        provider: 'netlify',
+        accountId: binding.accountId,
+        kind: 'site',
+        siteId: other.site.id
+      }
+    });
+    if (!added.ok) throw new Error(added.message);
+    const id = added.destinations[0]!.id;
+    const first = await toDestination(c, id);
+    if (!first.ok || !('destination' in first)) throw new Error(JSON.stringify(first));
+    expect(host.deploys.at(-1)).toMatchObject({ siteId: other.site.id });
+    expect(host.deploys.at(-1)).not.toHaveProperty('preview');
+    // Production was never published.
+    expect((await c.hostingBinding()).ok && (await c.hostingBinding())).toMatchObject({ binding: { receipt: null } });
+    const deploys = host.deploys.length;
+    expect(await toDestination(c, id, 'd2')).toMatchObject({ ok: true, upToDate: true });
+    expect(host.deploys).toHaveLength(deploys);
+  });
+
+  it('refuses a destination where Production publishes, or where another destination does, and names, beyond ten', async () => {
+    const { c, binding } = await bound();
+    const site = {
+      via: 'site' as const,
+      connectionId: binding.connectionId,
+      provider: 'netlify' as const,
+      accountId: binding.accountId,
+      kind: 'site' as const
+    };
+    // Production's own site, whole.
+    expect(await c.hostingChangeDestination({ kind: 'add', name: 'QA', target: { ...site, siteId: binding.siteId } })).toMatchObject({
+      ok: false,
+      code: 'conflict',
+      message: expect.stringContaining('QA and Production both publish to')
+    });
+    const other = await c.hostingCreateSite('netlify', 'team_books', 'bookshop-qa');
+    if (!other.ok) throw new Error(other.message);
+    const qa = await c.hostingChangeDestination({ kind: 'add', name: 'QA', target: { ...site, siteId: other.site.id } });
+    expect(qa).toMatchObject({ ok: true });
+    // The same site again, under another name.
+    expect(await c.hostingChangeDestination({ kind: 'add', name: 'Review', target: { ...site, siteId: other.site.id } })).toMatchObject({
+      ok: false,
+      code: 'conflict'
+    });
+    // The same name again, whatever its case, and Production's.
+    expect(
+      await c.hostingChangeDestination({ kind: 'add', name: 'qa', target: { via: 'alias', bindingId: binding.id, alias: 'qa' } })
+    ).toMatchObject({ ok: false });
+    expect(
+      await c.hostingChangeDestination({ kind: 'add', name: 'Production', target: { via: 'alias', bindingId: binding.id, alias: 'prod' } })
+    ).toMatchObject({ ok: false });
+    for (let i = 1; i < 10; i++)
+      expect(
+        await c.hostingChangeDestination({
+          kind: 'add',
+          name: `Stage ${i}`,
+          target: { via: 'alias', bindingId: binding.id, alias: `stage-${i}` }
+        })
+      ).toMatchObject({ ok: true });
+    expect(
+      await c.hostingChangeDestination({
+        kind: 'add',
+        name: 'Eleventh',
+        target: { via: 'alias', bindingId: binding.id, alias: 'eleventh' }
+      })
+    ).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('10')
+    });
+  });
+
+  it('renames and removes one, removing nothing at the host', async () => {
+    const { c, host, binding } = await bound();
+    const added = await c.hostingChangeDestination({
+      kind: 'add',
+      name: 'Staging',
+      target: { via: 'alias', bindingId: binding.id, alias: 'staging' }
+    });
+    if (!added.ok) throw new Error(added.message);
+    const id = added.destinations[0]!.id;
+    expect(await c.hostingChangeDestination({ kind: 'rename', id, name: 'Client Review' })).toMatchObject({
+      ok: true,
+      destinations: [expect.objectContaining({ id, name: 'Client Review', target: expect.objectContaining({ alias: 'staging' }) })]
+    });
+    const r = await toDestination(c, id);
+    expect(r).toMatchObject({ ok: true });
+    const discarded = host.discarded?.length ?? 0;
+    expect(await c.hostingChangeDestination({ kind: 'remove', id })).toEqual({ ok: true, destinations: [] });
+    expect(host.discarded?.length ?? 0).toBe(discarded);
+    expect(await toDestination(c, id, 'd2')).toMatchObject({ ok: false });
+  });
+
+  it('fails closed when the host deploys the live site from the alias’s branch: nothing is sent', async () => {
+    const { c, host, binding } = await bound();
+    const added = await c.hostingChangeDestination({
+      kind: 'add',
+      name: 'Staging',
+      target: { via: 'alias', bindingId: binding.id, alias: 'main' }
+    });
+    if (!added.ok) throw new Error(added.message);
+    host.productionBranch = 'main';
+    const deploys = host.deploys.length;
+    const r = await toDestination(c, added.destinations[0]!.id);
+    expect(r).toMatchObject({ ok: false, code: 'conflict', message: expect.stringContaining('replace Production') });
+    expect(host.deploys).toHaveLength(deploys);
+  });
+
+  it('is never published for a Password protected website', async () => {
+    const { c, binding } = await bound({ password: 'open sesame' });
+    const added = await c.hostingChangeDestination({
+      kind: 'add',
+      name: 'Staging',
+      target: { via: 'alias', bindingId: binding.id, alias: 'staging' }
+    });
+    if (!added.ok) throw new Error(added.message);
+    expect(await toDestination(c, added.destinations[0]!.id)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Password protected')
+    });
+  });
+});

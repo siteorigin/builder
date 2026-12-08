@@ -1472,7 +1472,8 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         const site = await call(token, `/sites/${encodeURIComponent(request.siteId)}`, base);
         const settings = isRecord(site) && isRecord(site.build_settings) ? site.build_settings : null;
         const linked = !!settings && typeof settings.repo_url === 'string' && settings.repo_url !== '';
-        const branches = settings && Array.isArray(settings.allowed_branches) ? settings.allowed_branches.filter((b) => typeof b === 'string') : [];
+        const branches =
+          settings && Array.isArray(settings.allowed_branches) ? settings.allowed_branches.filter((b) => typeof b === 'string') : [];
         const clash = request.alias.check({
           productionBranch: linked && typeof settings!.repo_branch === 'string' ? settings!.repo_branch : null,
           repoUrl: linked ? (settings!.repo_url as string) : null,

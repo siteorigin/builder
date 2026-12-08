@@ -198,7 +198,12 @@ export function PublishDestinations({
                 ) : (
                   <span className="publish-destination-actions">
                     {mine?.busy ? (
-                      <button type="button" className="btn btn-sm" disabled={mine.finalizing || mine.stopping} onClick={cancelDestinationRun}>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={mine.finalizing || mine.stopping}
+                        onClick={cancelDestinationRun}
+                      >
                         Cancel publish
                       </button>
                     ) : (
@@ -306,7 +311,12 @@ function AddDestination({
     () =>
       (connections ?? []).flatMap((c) =>
         c.available && isCloudHostingProvider(c.provider)
-          ? c.accounts.map((a) => ({ provider: c.provider as CloudHostingProviderId, connectionId: a.id, name: a.name, caps: c.capabilities }))
+          ? c.accounts.map((a) => ({
+              provider: c.provider as CloudHostingProviderId,
+              connectionId: a.id,
+              name: a.name,
+              caps: c.capabilities
+            }))
           : []
       ),
     [connections]
@@ -328,7 +338,9 @@ function AddDestination({
         if (!live) return;
         if (!r.ok) return setListProblem(r.message);
         const usable = r.sites.filter(
-          (s) => hostingCan(chosen.caps, s.kind, mode) && !(binding && s.id === binding.siteId && s.accountId === binding.accountId && s.kind === binding.kind)
+          (s) =>
+            hostingCan(chosen.caps, s.kind, mode) &&
+            !(binding && s.id === binding.siteId && s.accountId === binding.accountId && s.kind === binding.kind)
         );
         setSites(usable);
       })
@@ -351,7 +363,14 @@ function AddDestination({
       onAdd({
         kind: 'add',
         name,
-        target: { via: 'site', connectionId: chosen.connectionId, provider: chosen.provider, accountId: site.accountId, kind: site.kind, siteId: site.id }
+        target: {
+          via: 'site',
+          connectionId: chosen.connectionId,
+          provider: chosen.provider,
+          accountId: site.accountId,
+          kind: site.kind,
+          siteId: site.id
+        }
       });
     }
   };
@@ -374,8 +393,8 @@ function AddDestination({
         <legend>Where it publishes</legend>
         {aliasOn && (
           <label>
-            <input type="radio" name={`${ids}-where`} checked={where === 'alias'} onChange={() => setWhere('alias')} />{' '}
-            An alias of {aliasOn.siteName} on {HOSTING_PROVIDER_LABELS[aliasOn.provider]}, at an address of its own
+            <input type="radio" name={`${ids}-where`} checked={where === 'alias'} onChange={() => setWhere('alias')} /> An alias of{' '}
+            {aliasOn.siteName} on {HOSTING_PROVIDER_LABELS[aliasOn.provider]}, at an address of its own
           </label>
         )}
         <label>
@@ -398,7 +417,9 @@ function AddDestination({
             onChange={(e) => setAlias(e.target.value.toLowerCase())}
           />
           <span className="faint" id={`${ids}-alias-at`}>
-            {shownAlias ? `Published at ${aliasAddress({ provider: aliasOn.provider, siteName: aliasOn.siteName, alias: shownAlias })}` : ''}
+            {shownAlias
+              ? `Published at ${aliasAddress({ provider: aliasOn.provider, siteName: aliasOn.siteName, alias: shownAlias })}`
+              : ''}
           </span>
           {tried && aliasProblem && <span className="faint is-danger">{aliasProblem}</span>}
         </div>
@@ -428,7 +449,9 @@ function AddDestination({
                 aria-invalid={(tried && !site) || undefined}
                 onChange={(e) => setSiteKey(e.target.value)}
               >
-                <option value="">{sites ? (sites.length ? 'Choose a site' : 'No other site there can take this website') : 'Listing sites…'}</option>
+                <option value="">
+                  {sites ? (sites.length ? 'Choose a site' : 'No other site there can take this website') : 'Listing sites…'}
+                </option>
                 {(sites ?? []).map((s) => (
                   <option key={`${s.accountId}/${s.kind}/${s.id}`} value={`${s.accountId}/${s.kind}/${s.id}`}>
                     {s.name} ({hostingKindNoun(s.kind)})

@@ -494,6 +494,49 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     expect(await popover().count()).toBe(0);
   });
 
+  it('lists Production first, then each named destination with its own state, address and Publish (#4559)', async () => {
+    await load({
+      ...BOUND,
+      destinations: [
+        {
+          id: 'hd_aaaaaaaaaaaaaaaaaaaaaaaa',
+          name: 'Staging',
+          host: 'Netlify',
+          site: 'test-studio',
+          state: 'live',
+          url: 'https://staging--test-studio.netlify.app/',
+          publishedAt: '2026-11-30T09:00:00.000Z'
+        },
+        { id: 'hd_bbbbbbbbbbbbbbbbbbbbbbbb', name: 'Client Review', host: 'Netlify', site: 'review', state: 'never' }
+      ]
+    });
+    await page.getByTestId('publish-state').click();
+    await popover().waitFor();
+    const headings = await popover().getByRole('heading', { level: 3 }).allInnerTexts();
+    expect(headings).toEqual(['Production', 'Destinations']);
+    const rows = popover().getByTestId('publish-popover-destination');
+    expect(await rows.count()).toBe(2);
+    expect(await rows.nth(0).innerText()).toMatch(/Staging[\s\S]*Up to date, published[\s\S]*staging--test-studio\.netlify\.app/);
+    expect(await rows.nth(0).getAttribute('data-state')).toBe('live');
+    expect(await rows.nth(1).innerText()).toMatch(/Client Review[\s\S]*Not published yet, publishes to review on Netlify/);
+    // Publishing to one asks for that destination alone, never Production.
+    await rows.nth(1).getByRole('button', { name: 'Publish to Client Review' }).click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    expect(await page.evaluate('window.__publishes[0].intent')).toEqual({
+      kind: 'destination',
+      destinationId: 'hd_bbbbbbbbbbbbbbbbbbbbbbbb'
+    });
+    expect(await page.evaluate('window.__publishes[0].bindingId')).toBeUndefined();
+    await expect.poll(() => rows.nth(1).innerText()).toMatch(/Publishing…/);
+    // The popover still says Production’s own state: nothing of the destination’s publish is said of the live site.
+    expect(await popover().getAttribute('data-view')).toBe('site');
+    await page.evaluate(
+      `window.__settle({ ok: true, destination: { id: 'hd_bbbbbbbbbbbbbbbbbbbbbbbb', name: 'Client Review', mode: 'static', target: {}, receipt: { url: 'https://review.netlify.app/', deployId: 'd', digest: 'x', revision: 1, publishedAt: '2026-12-01T00:00:00.000Z' } }, receiptSaved: true, warnings: [], notes: [] })`
+    );
+    await expect.poll(() => rows.nth(1).innerText()).toMatch(/Published just now[\s\S]*review\.netlify\.app/);
+    expect(await popover().getAttribute('data-view')).toBe('site');
+  });
+
   it('has no button once nothing is left to send, the state opening the popover without publishing until the next edit (#2898)', async () => {
     await load({ ...BOUND, state: 'live', hostTarget: { ...TARGET, state: 'live' } });
     // Up to date: the state alone, a drawn control with its chevron; nothing to send, so no button beside it.

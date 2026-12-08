@@ -9,7 +9,12 @@ import {
   isHostingTargetKind,
   type HostingBindings
 } from '@shared/hosting';
-import { HOSTING_DESTINATION_ID_RE, productionClaim, type ClaimedTarget, type HostingDestinationChange } from '@shared/hosting-destinations';
+import {
+  HOSTING_DESTINATION_ID_RE,
+  productionClaim,
+  type ClaimedTarget,
+  type HostingDestinationChange
+} from '@shared/hosting-destinations';
 import { opaqueOk } from '../remote/binding';
 import { DEPLOY_BINDING_ID_RE } from './binding';
 
@@ -64,7 +69,10 @@ function repositoryOf(url: string): string | null {
   const scp = /^[^@/\s]+@([^:/\s]+):(.+)$/.exec(url);
   try {
     const u = scp ? new URL(`ssh://${scp[1]}/${scp[2]}`) : new URL(url);
-    const path = u.pathname.replace(/\/+$/, '').replace(/\.git$/i, '').replace(/^\/+/, '');
+    const path = u.pathname
+      .replace(/\/+$/, '')
+      .replace(/\.git$/i, '')
+      .replace(/^\/+/, '');
     return u.hostname && path ? `${u.hostname.toLowerCase()}/${path.toLowerCase()}` : null;
   } catch {
     return null;

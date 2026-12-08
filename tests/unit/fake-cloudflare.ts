@@ -162,6 +162,8 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     environment: 'production',
     /** What Cloudflare says a deployment on another branch is (#3882): a preview, unless a test says otherwise. */
     previewEnvironment: 'preview',
+    /** Whether a branch's deployment lists the alias it is served at (#4559), as Cloudflare's replies do. */
+    branchAliases: true,
     skipped: false,
     /** The upload tokens given, and how long each is good for (seconds). */
     jwts: [] as string[],
@@ -300,15 +302,30 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
   /** Sent on a branch other than the production branch (#3882): a preview, at its own address only. */
   const isPreview = (d: { branch?: string; project?: string }) =>
     d.branch !== undefined && d.branch !== ([...cf.projects.values()].flat().find((p) => p.name === d.project)?.productionBranch ?? 'main');
-  const deployment = (id: string, stage: number) => ({
-    id,
-    url: `https://${id.slice(0, 8)}.preview.pages.dev`,
-    project_name: cf.deployments.find((d) => d.id === id)?.project,
-    environment: isPreview(cf.deployments.find((d) => d.id === id) ?? {}) ? cf.previewEnvironment : cf.environment,
-    is_skipped: cf.skipped,
-    latest_stage: cf.stages[Math.min(stage, cf.stages.length - 1)],
-    aliases: null
-  });
+  const deployment = (id: string, stage: number) => {
+    const d = cf.deployments.find((x) => x.id === id);
+    const p = [...cf.projects.values()].flat().find((x) => x.name === d?.project);
+    const preview = isPreview(d ?? {});
+    return {
+      id,
+      url: `https://${id.slice(0, 8)}.preview.pages.dev`,
+      project_name: d?.project,
+      environment: preview ? cf.previewEnvironment : cf.environment,
+      is_skipped: cf.skipped,
+      latest_stage: cf.stages[Math.min(stage, cf.stages.length - 1)],
+      // A branch's deployment is also served at the branch's alias (#4559): lower case, anything else a hyphen, 28 long.
+      aliases:
+        preview && d?.branch && p && cf.branchAliases
+          ? [
+              `https://${d.branch
+                .toLowerCase()
+                .replace(/[^a-z0-9]/g, '-')
+                .slice(0, 28)}.${p.subdomain}`
+            ]
+          : null,
+      deployment_trigger: { type: 'ad_hoc', metadata: { branch: d?.branch ?? p?.productionBranch ?? 'main' } }
+    };
+  };
   const denied = () => refusal(403, 10000, 'Authentication error');
   const noScript = () => refusal(404, 10007, 'This Worker does not exist on your account.');
 

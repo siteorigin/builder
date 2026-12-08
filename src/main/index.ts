@@ -2690,7 +2690,9 @@ function registerIpc() {
   handle('project:hostingDiscardPreview', (request: unknown) => unlessReadOnly(READ_ONLY, () => controller.hostingDiscardPreview(request)));
   // Named destinations (#4559): read as kept, and changed only in a project this app may write.
   handle('project:hostingDestinations', () => controller.hostingDestinations());
-  handle('project:hostingChangeDestination', (change: unknown) => unlessReadOnly(READ_ONLY, () => controller.hostingChangeDestination(change)));
+  handle('project:hostingChangeDestination', (change: unknown) =>
+    unlessReadOnly(READ_ONLY, () => controller.hostingChangeDestination(change))
+  );
   // A web server's Node.js app that didn't answer as the release published (#3340): restarted, and checked again.
   handle('project:hostingRestartApp', (request: unknown) =>
     unlessReadOnly({ ...READ_ONLY, warnings: [] }, () => controller.hostingRestartApp(request))

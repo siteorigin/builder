@@ -395,7 +395,10 @@ function DestinationRows({ rows, readOnly }: { rows: readonly PublishDestination
                   )
                 )}
               </span>
-              <span className={failed ? 'scope-note danger publish-popover-note' : 'share-quiet publish-popover-line'} role={failed ? 'alert' : undefined}>
+              <span
+                className={failed ? 'scope-note danger publish-popover-note' : 'share-quiet publish-popover-line'}
+                role={failed ? 'alert' : undefined}
+              >
                 {destinationLine(row, run)}
               </span>
               {url && <SiteAddress url={url} primary={false} />}
