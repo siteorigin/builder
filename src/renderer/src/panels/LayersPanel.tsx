@@ -2602,9 +2602,6 @@ function LayerRowBody({
   const setOpen = (to: boolean) => rows.setOpen(rowKey, to);
   const [renaming, setRenaming] = useState(false);
   const [drop, setDrop] = useState<Drop | null>(null);
-  // Where the dragged layers were last accepted on this row, read by the release: it can come before `drop` has been
-  // drawn, when the row's first update is its last (#4167).
-  const aimedMove = useRef<Drop['where'] | null>(null);
   const cancelRename = useRef(false);
   // A tile dragged from Insert over the row is aimed at it through the panel (#4655): the row's aim as last drawn
   // (`aimNow`, set below once the row has a layer to show), reached by its key while it is drawn.
@@ -2826,7 +2823,6 @@ function LayerRowBody({
       !dragging.ids.some((m) => subtreeIds(tree, m).includes(id));
     // A closed branch held under the dragged layers opens, to drop inside it (#4655).
     rows.dwell(mine && expandable && !isOpen && !finding ? rowKey : null);
-    aimedMove.current = null;
     if (!mine || !dragging) return;
     const r = e.currentTarget.getBoundingClientRect();
     const where = zoneAt((e.clientY - r.top) / r.height);
@@ -2839,7 +2835,6 @@ function LayerRowBody({
     }
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
-    aimedMove.current = where;
     // A place the engine refuses is shown so before the drop, which still says why in its toast.
     const refused = moveRefusal(state, ops);
     const next: Drop = {
@@ -2848,7 +2843,8 @@ function LayerRowBody({
       label: where === 'inside' && intoTag ? `Into ${intoTag}` : undefined,
       ...(refused ? { refused } : {})
     };
-    setDrop((d) => (sameDrop(d, next) ? d : next));
+    // Drawn at once: the release reads the line drawn, and may be the next thing to come (#4167).
+    flushSync(() => setDrop((d) => (sameDrop(d, next) ? d : next)));
     // The page shows where they land, the layers moved left out of where they were (#4655).
     rows.mark(rowKey, markOf(to, { skip: dragging.ids, ...(refused ? { refused: true } : {}) }));
   };
@@ -2922,7 +2918,6 @@ function LayerRowBody({
         onDragOver={overMove}
         onDragLeave={(e) => {
           if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-          aimedMove.current = null;
           setDrop(null);
           // Only what is this row's: the row the drag has gone to heard of it first, and may be waiting to open.
           rows.forget(rowKey);
@@ -2932,9 +2927,8 @@ function LayerRowBody({
           if (!dragging) return;
           e.preventDefault();
           const d = dragging;
-          const where = aimedMove.current;
+          const where = drop?.where;
           const ops = where ? dropMove(where) : null;
-          aimedMove.current = null;
           setDrop(null);
           rows.ended();
           dragging = null;
@@ -3526,7 +3520,7 @@ function SlotRowBody({
     e.dataTransfer.dropEffect = 'move';
     // A slot the move doesn't fit (full, or not taking that kind) is shown so before the drop (see moveRefusal).
     const refused = moveRefusal(state, ops) ?? undefined;
-    setDrop((d) => (d && !d.end && d.refused === refused ? d : refused ? { refused } : {}));
+    flushSync(() => setDrop((d) => (d && !d.end && d.refused === refused ? d : refused ? { refused } : {})));
     // The page shows where they land, at the slot's end (#4655).
     rows.mark(rowKey, {
       owner,
