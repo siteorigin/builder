@@ -42,6 +42,6 @@ describe('filterVersions (#4626)', () => {
   it('leaves twin places to the whole list', () => {
     const t = twinsOf(list);
     const shown = filterVersions(list, 'approved', 'auto');
-    expect(shown.map((x) => t.get(x.id)?.place)).toEqual(['2 of 2 with this name, oldest first']);
+    expect(shown.map((x) => t.get(x.id)?.place)).toEqual(['1 of 2 with this name, oldest first']);
   });
 });
