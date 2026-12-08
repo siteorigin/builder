@@ -121,6 +121,9 @@ describe('import boundaries', () => {
           'const grab = module.createRequire(import.meta.url);',
           "export const fromMain = createRequire(new URL('../main/', import.meta.url))('./index.ts');",
           "export const unknown = createRequire(process.cwd())('./anything');",
+          // The same name bound in two scopes, to two bases: a call is read against each.
+          "export function first() { const req = createRequire(import.meta.url); return req('../main/first'); }",
+          "export function second() { const req = createRequire(process.cwd()); return req('./second'); }",
           ''
         ].join('\n')
       },
@@ -132,6 +135,7 @@ describe('import boundaries', () => {
       ['src/engine/load.ts', 4, 'src/engine -> src/main'],
       ['src/engine/hoisted.ts', 2, 'src/engine -> electron'],
       ['src/engine/hoisted.ts', 4, 'src/engine -> src/main'],
+      ['src/engine/hoisted.ts', 6, 'src/engine -> src/main'],
       ['src/engine/a.ts', 1, 'src/engine -> src/main'],
       ['src/engine/a.ts', 2, 'src/engine -> electron'],
       ['src/generator/b.ts', 1, 'src/generator -> electron'],
@@ -172,10 +176,13 @@ describe('import boundaries', () => {
         content: [
           '<script module>',
           "  import { a } from '../main/a';",
+          "  import { createRequire } from 'node:module';",
+          '  const load = createRequire(import.meta.url);',
           '</script>',
           "<!-- <script>import { b } from 'electron';</script> -->",
           '<script lang="ts" data-label=">/*">',
           "  import { c } from 'electron';",
+          "  const lazy = load('../main/lazy');",
           '</script>',
           "<p>import x from 'electron'</p>",
           ''
@@ -184,7 +191,8 @@ describe('import boundaries', () => {
     ]);
     expect(edges(violations)).toEqual([
       ['src/generator/Card.svelte', 2, 'src/generator -> src/main'],
-      ['src/generator/Card.svelte', 6, 'src/generator -> electron']
+      ['src/generator/Card.svelte', 8, 'src/generator -> electron'],
+      ['src/generator/Card.svelte', 9, 'src/generator -> src/main']
     ]);
   });
 
@@ -234,6 +242,7 @@ describe('import boundaries', () => {
           "import { dir } from '@engine/dir';",
           "import { group } from '../../pipeline/(group)/adapter';",
           "import { w } from '@engine/starter';",
+          'const jobs = (name: string) => import(`../../engine/jobs/${name}.ts?worker&url`);',
           ''
         ].join('\n')
       },
@@ -262,6 +271,7 @@ describe('import boundaries', () => {
           "export const w = new Worker(new URL('bare-job.ts', import.meta.url), { type: 'module' });\nexport const a = new Worker(new URL('@engine/alias-job.ts', import.meta.url));\n"
       },
       { path: 'src/engine/alias-job.ts', content: "import os from 'node:os';\n" },
+      { path: 'src/engine/jobs/one.ts', content: "import os from 'node:os';\n" },
       { path: 'src/engine/bare-job.ts', content: "import os from 'node:os';\n" },
       { path: 'src/engine/inline-job.ts', content: "import os from 'node:os';\n" },
       { path: 'src/engine/s-one.ts', content: "import os from 'node:os';\n" },
@@ -294,7 +304,8 @@ describe('import boundaries', () => {
         ['src/engine/pick.js', 1, 'src/renderer -> node'],
         ['src/pipeline/(group)/server.ts', 1, 'src/renderer -> node'],
         ['src/engine/bare-job.ts', 1, 'src/renderer -> node'],
-        ['src/engine/alias-job.ts', 1, 'src/renderer -> node']
+        ['src/engine/alias-job.ts', 1, 'src/renderer -> node'],
+        ['src/engine/jobs/one.ts', 1, 'src/renderer -> node']
       ].sort()
     );
     expect(violations.find((v) => v.file === 'src/engine/walk.ts')?.message).toContain(

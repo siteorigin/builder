@@ -199,6 +199,32 @@ function unwrap(node) {
   return node;
 }
 
+/** Whether a call is `createRequire(…)` (or `module.createRequire(…)`). */
+const isCreateRequire = (node) => ts.isCallExpression(node) && /(?:^|\.)createRequire$/.test(node.expression.getText());
+
+/**
+ * Where the function a `createRequire(base)` call makes resolves relative names from: '' beside the module, a folder
+ * relative to it (`new URL('../main/', import.meta.url)`), or null when it cannot be told (only package names are then
+ * read).
+ */
+function requireBase(call) {
+  const base = call.arguments[0] && unwrap(call.arguments[0]);
+  if (!base) return null;
+  if (/^(?:import\.meta\.url|__filename)$/.test(base.getText())) return '';
+  if (
+    ts.isNewExpression(base) &&
+    ts.isIdentifier(base.expression) &&
+    base.expression.text === 'URL' &&
+    base.arguments?.length === 2 &&
+    ts.isStringLiteralLike(unwrap(base.arguments[0])) &&
+    base.arguments[1].getText() === 'import.meta.url'
+  ) {
+    const at = unwrap(base.arguments[0]).text;
+    return at.endsWith('/') ? at : `${posix.dirname(at)}/`;
+  }
+  return null;
+}
+
 /** A property's key, quoted or not. */
 const keyOf = (property) =>
   property.name && (ts.isIdentifier(property.name) || ts.isStringLiteralLike(property.name)) ? property.name.text : undefined;
@@ -212,45 +238,29 @@ const keyOf = (property) =>
 export function importsOf(path, text) {
   const chunks = path.endsWith('.svelte') ? svelteScripts(path, text) : [{ code: text, offset: 0 }];
   const out = [];
-  for (const { code, offset } of chunks) {
-    const kind = /\.[cm]?jsx$/.test(path)
-      ? ts.ScriptKind.JSX
-      : /\.[cm]?js$/.test(path)
-        ? ts.ScriptKind.JS
-        : /x$/.test(path)
-          ? ts.ScriptKind.TSX
-          : ts.ScriptKind.TS;
-    const source = ts.createSourceFile(path, code, ts.ScriptTarget.Latest, true, kind);
-    /**
-     * Where a `createRequire(base)` call resolves relative names from: '' beside the module, a folder relative to it
-     * (`new URL('../main/', import.meta.url)`), or null when it cannot be told (only package names are then read).
-     */
-    const requireBase = (call) => {
-      const base = call.arguments[0] && unwrap(call.arguments[0]);
-      if (!base) return null;
-      if (/^(?:import\.meta\.url|__filename)$/.test(base.getText(source))) return '';
-      if (
-        ts.isNewExpression(base) &&
-        ts.isIdentifier(base.expression) &&
-        base.expression.text === 'URL' &&
-        base.arguments?.length === 2 &&
-        ts.isStringLiteralLike(unwrap(base.arguments[0])) &&
-        base.arguments[1].getText(source) === 'import.meta.url'
-      ) {
-        const at = unwrap(base.arguments[0]).text;
-        return at.endsWith('/') ? at : `${posix.dirname(at)}/`;
-      }
-      return null;
-    };
-    const isCreateRequire = (node) => ts.isCallExpression(node) && /(?:^|\.)createRequire$/.test(node.expression.getText(source));
-    // `require`, and the functions `createRequire(…)` made, wherever in the file they are declared: calling one loads a module.
-    const requires = new Map([['require', '']]);
-    const collect = (node) => {
-      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && isCreateRequire(unwrap(node.initializer)))
-        requires.set(node.name.text, requireBase(unwrap(node.initializer)));
-      ts.forEachChild(node, collect);
-    };
-    collect(source);
+  const kind = /\.[cm]?jsx$/.test(path)
+    ? ts.ScriptKind.JSX
+    : /\.[cm]?js$/.test(path)
+      ? ts.ScriptKind.JS
+      : /x$/.test(path)
+        ? ts.ScriptKind.TSX
+        : ts.ScriptKind.TS;
+  const parsed = chunks.map(({ code, offset }) => ({
+    offset,
+    source: ts.createSourceFile(path, code, ts.ScriptTarget.Latest, true, kind)
+  }));
+  // `require`, and the functions `createRequire(…)` made, wherever in the file (any script block, any scope) they are
+  // declared, each name with every base it is bound to: calling one loads a module.
+  const requires = new Map([['require', new Set([''])]]);
+  const collect = (node) => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && isCreateRequire(unwrap(node.initializer))) {
+      if (!requires.has(node.name.text)) requires.set(node.name.text, new Set());
+      requires.get(node.name.text).add(requireBase(unwrap(node.initializer)));
+    }
+    ts.forEachChild(node, collect);
+  };
+  for (const { source } of parsed) collect(source);
+  for (const { offset, source } of parsed) {
     const name = (node, typeOnly = false) => {
       node = node && unwrap(node);
       if (node && ts.isStringLiteralLike(node))
@@ -274,12 +284,12 @@ export function importsOf(path, text) {
           (ts.isIdentifier(node.expression) && requires.has(node.expression.text)) ||
           isCreateRequire(node.expression))
       ) {
-        const base =
+        const bases =
           node.expression.kind === ts.SyntaxKind.ImportKeyword
-            ? ''
+            ? ['']
             : ts.isIdentifier(node.expression)
-              ? requires.get(node.expression.text)
-              : requireBase(node.expression);
+              ? [...requires.get(node.expression.text)]
+              : [requireBase(node.expression)];
         const arg = node.arguments[0] && unwrap(node.arguments[0]);
         if (arg && ts.isTemplateExpression(arg) && /^\.{1,2}\//.test(arg.head.text)) {
           // A template with substitutions is a glob to Vite (`import(`./pages/${name}.ts`)`), its query apart.
@@ -294,11 +304,14 @@ export function importsOf(path, text) {
           });
         } else if (arg && ts.isStringLiteralLike(arg) && /^\.{1,2}\//.test(arg.text)) {
           // A relative name resolves from where the require function was made; one that cannot be told is not read.
-          if (base !== null && base !== undefined) {
-            const joined = base ? posix.normalize(posix.join(base, arg.text)) : arg.text;
-            const specifier = /^\.{1,2}\//.test(joined) ? joined : `./${joined}`;
+          const specifiers = new Set(
+            bases
+              .filter((base) => base !== null)
+              .map((base) => (base ? posix.normalize(posix.join(base, arg.text)) : arg.text))
+              .map((joined) => (/^\.{1,2}\//.test(joined) ? joined : `./${joined}`))
+          );
+          for (const specifier of specifiers)
             out.push({ specifier, line: lineAt(text, offset + arg.getStart(source)), typeOnly: false, noCode: loadsNoCode(specifier) });
-          }
         } else name(arg);
       } else if (ts.isCallExpression(node) && node.expression.getText(source) === 'import.meta.glob' && node.arguments.length) {
         const [first, options] = node.arguments.map(unwrap);
