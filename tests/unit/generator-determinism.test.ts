@@ -29,7 +29,9 @@ const keepsOrder = (path: readonly string[]): boolean => {
   const rest = path.slice(3);
   return (
     (rest.length === 1 && (rest[0] === 'fields' || rest[0] === 'taxonomies')) ||
-    (rest.length === 3 && rest[0] === 'taxonomies' && rest[2] === 'terms')
+    (rest.length === 3 && rest[0] === 'taxonomies' && rest[2] === 'terms') ||
+    // A list field's columns.
+    (rest.length === 3 && rest[0] === 'fields' && rest[2] === 'fields')
   );
 };
 

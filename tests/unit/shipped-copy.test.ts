@@ -827,6 +827,11 @@ describe('a section as a publication carries it', () => {
     expect(Object.keys(hero.parts).length).toBeGreaterThan(1);
     expect(bundledRendering(reversed(hero))).toBe(hero);
     expect(bundledRendering({ ...hero, parts: Object.fromEntries(Object.entries(hero.parts).reverse()) })).toBeUndefined();
+    // Nor with its painted rules in another order, where a later one's styles win.
+    expect(Object.keys(hero.paint!.rules!).length).toBeGreaterThan(1);
+    const repainted = { ...hero, paint: { ...hero.paint!, rules: Object.fromEntries(Object.entries(hero.paint!.rules!).reverse()) } };
+    expect(bundledRendering(repainted)).toBeUndefined();
+    expect(shippedHashes({ components: { [hero.id]: repainted } })).toEqual({});
     // A property called `fields` is a property like any other: the order of what it says of itself means nothing.
     const form = foundation.find((c) => c.componentId === 'contact.form')!;
     const own = form.properties.fields as unknown as Record<string, unknown>;
