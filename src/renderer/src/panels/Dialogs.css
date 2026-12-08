@@ -1093,6 +1093,36 @@
     gap: 8px;
     margin: 0;
   }
+  /* Search and filter for the saved versions, under the save form. */
+  .version-find {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .version-search {
+    position: relative;
+    flex: 1 1 160px;
+    min-width: 0;
+  }
+  .version-search > svg {
+    position: absolute;
+    inset-inline-start: 9px;
+    top: 50%;
+    width: 14px;
+    height: 14px;
+    transform: translateY(-50%);
+    color: var(--text-3);
+    pointer-events: none;
+  }
+  .version-search .input {
+    width: 100%;
+    padding-inline-start: 29px;
+  }
+  .history-empty .btn {
+    margin-top: 8px;
+  }
   .version-save[hidden] {
     display: none;
   }
