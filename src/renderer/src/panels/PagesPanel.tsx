@@ -29,7 +29,9 @@ import {
   Languages,
   Link2,
   MapPin,
-  Menu
+  Menu,
+  Check,
+  ListChecks
 } from 'lucide-react';
 import { suggestRoute } from '@shared/routes';
 import {
@@ -89,6 +91,7 @@ import { setHeaderMenuOrder } from '../lib/header-menu-order';
 import { listOf } from '../lib/list-of';
 import { languageFound, pageLanguageMarks, type PageLanguageMark } from './page-language-marks';
 import { listPageClicks, pageClicks } from '../lib/page-clicks';
+import { PAGES_DELETED_EVENT } from '../lib/page-removal';
 import { perfMark } from '../lib/perf';
 import { activeWorkspace } from '../lib/workspace';
 import { ListPeek, Marked, Runs, fold, found } from '../components/ListText';
@@ -406,6 +409,24 @@ export function PagesPanel() {
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  // Select mode (#4654): the pages picked to delete together, in the opening they were picked in, and the row a
+  // Shift+click range starts from. Null while Pages isn't selecting; only someone who can change the pages selects.
+  const [picking, setPicking] = useState<{ opening: string; ids: ReadonlySet<string>; anchor: string | null } | null>(null);
+  const selecting = !!picking && !!snap && picking.opening === snap.workspaceKey && canEdit;
+  // Another project opened, or editing paused or ended: Select mode ends with it.
+  useEffect(() => {
+    if (picking && !selecting) setPicking(null);
+  }, [picking, selecting]);
+  // The pages went (Delete pages): Select mode is over, and focus goes back to the list.
+  useEffect(() => {
+    const deleted = (e: Event) => {
+      if ((e as CustomEvent<{ opening?: string }>).detail?.opening !== getState().snapshot?.workspaceKey) return;
+      setPicking(null);
+      requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')?.focus());
+    };
+    window.addEventListener(PAGES_DELETED_EVENT, deleted);
+    return () => window.removeEventListener(PAGES_DELETED_EVENT, deleted);
+  }, []);
   // Escape puts away the card the pointer brought, wherever focus is (WCAG 1.4.13), and does nothing else.
   useEffect(() => {
     // Only while the card is drawn: a menu, a rename or a drag hides it, and Escape is theirs.
@@ -721,6 +742,56 @@ export function PagesPanel() {
   const subpages = (id: string) => blockOf(order, place, id).length - 1;
   const hasSubpages = order.some((id) => !!place.get(id)?.parent);
   const countOf = (n: number) => `${n} ${n === 1 ? 'subpage' : 'subpages'}`;
+  // Select mode's picks that are still pages to delete together: one gone (an undo, the assistant) or made Home since
+  // is let go. Home is deleted on its own, where its dialog asks what takes its place.
+  const picks: ReadonlySet<string> = selecting
+    ? new Set([...picking!.ids].filter((id) => Object.hasOwn(st.pages, id) && id !== homeId))
+    : NONE_FOLDED;
+  /** Whether a row can be picked: not Home, and not a section a find shows only for the matches inside it. */
+  const pickable = (id: string) => id !== homeId && !context?.has(id);
+  /** Start Select mode, with `first` picked when it can be. */
+  const startPicking = (first?: string) => {
+    if (!canEdit) return;
+    // A click waiting to open its page is let go: Select mode opens nothing.
+    clicks.drop();
+    window.clearTimeout(hoverTimer.current);
+    setHover(null);
+    setPeek(null);
+    const ids = first && pickable(first) ? new Set([first]) : new Set<string>();
+    setPicking({ opening: snap.workspaceKey, ids, anchor: first ?? null });
+    setAnnounce(`Selecting pages to delete${ids.size ? `, ${st.pages[first!].title} selected` : ''}`);
+  };
+  /** Leave Select mode, focus back on the list. */
+  const stopPicking = () => {
+    setPicking(null);
+    setAnnounce('');
+    requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')?.focus());
+  };
+  /**
+   * A row picked in Select mode: on its own (a click, Cmd/Ctrl+click or Space) it is picked or let go; with Shift, every
+   * row shown from the last one picked to it is picked. Folded and filtered-out pages stay as they were.
+   */
+  const pickRow = (id: string, range: boolean) => {
+    if (!selecting) return;
+    if (id === homeId) return setAnnounce('The home page is deleted on its own, from its own options.');
+    if (!pickable(id)) return;
+    const from = picking!.anchor;
+    const ids = new Set(picks);
+    if (range && from && from !== id && shown.includes(from)) {
+      const [a, b] = [shown.indexOf(from), shown.indexOf(id)].sort((x, y) => x - y);
+      for (const x of shown.slice(a, b + 1)) if (pickable(x)) ids.add(x);
+    } else if (ids.has(id)) ids.delete(id);
+    else ids.add(id);
+    setPicking({ opening: picking!.opening, ids, anchor: id });
+    setAnnounce(`${st.pages[id].title} ${ids.has(id) ? 'selected' : 'not selected'}, ${ids.size} selected`);
+  };
+  /** Open Delete pages for the pages picked. */
+  const deletePicked = () => {
+    if (!selecting || !picks.size) return;
+    setState({ modal: { kind: 'delete-pages', pageIds: order.filter((id) => picks.has(id)), opening: snap.workspaceKey } });
+  };
+  // Picks folded away or left out by a find are still picked: the bar says how many of them the list isn't showing.
+  const picksHidden = [...picks].filter((id) => !shown.includes(id)).length;
   /** Fold a page's subpages away, or show them again. The page open and what is selected stay as they are. */
   const setFold = (id: string, away: boolean) => {
     setPeek(null);
@@ -1298,6 +1369,11 @@ export function PagesPanel() {
   };
   /** Cmd/Ctrl+F with focus anywhere in the panel finds among its pages; Shift+Cmd/Ctrl+F stays Find and replace. */
   const onPanelKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    // Escape that nothing inside took (a find, a card, a menu) leaves Select mode.
+    if (e.key === 'Escape' && selecting && !e.defaultPrevented && !isImeComposing(e)) {
+      e.stopPropagation();
+      return stopPicking();
+    }
     if (e.key.toLowerCase() !== 'f' || e.shiftKey || e.altKey || !(mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return;
     if (!showFind || e.defaultPrevented || isImeComposing(e)) return;
     // The key is the panel's alone: the editor's own shortcuts (Edit with AI can be bound to it) never see it.
@@ -1358,7 +1434,20 @@ export function PagesPanel() {
         }
       ]
     : [];
-  const siteItems = [...headerMenuItems, ...importItems];
+  // Select mode, to delete several pages together (#4654): offered while there is a page other than Home to pick.
+  const selectItems: MenuItem[] =
+    canEdit && !selecting && order.some((id) => id !== homeId)
+      ? [
+          {
+            id: 'select-pages',
+            label: 'Select pages…',
+            icon: <ListChecks />,
+            description: `Pick several pages to delete together. ${mac ? 'Command' : 'Control'}+click a page to start.`,
+            onSelect: () => startPicking()
+          }
+        ]
+      : [];
+  const siteItems = [...selectItems, ...headerMenuItems, ...importItems];
   const pageOptions: MenuItem[] = [...folding, ...(folding.length && siteItems.length ? [{ separator: true }] : []), ...siteItems];
   // An open menu reads these again as the panel renders, so it follows a read that ends while it is up.
   optionsShown.current = pageOptions;
@@ -1396,6 +1485,20 @@ export function PagesPanel() {
           </Tooltip>
         )}
       </div>
+      {selecting && (
+        <div className="pages-select-bar" role="toolbar" aria-label="Selected pages">
+          <span className="pages-select-count" aria-live="polite">
+            {picks.size ? `${picks.size} selected` : 'Select pages to delete'}
+            {picksHidden > 0 && <span className="pages-select-hidden">{`, ${picksHidden} not shown`}</span>}
+          </span>
+          <button className="btn btn-sm btn-danger pages-select-delete" disabled={!picks.size} onClick={deletePicked}>
+            <Trash2 aria-hidden="true" /> Delete…
+          </button>
+          <button className="btn btn-sm btn-ghost pages-select-done" onClick={stopPicking}>
+            Cancel
+          </button>
+        </div>
+      )}
       {showFind && (
         <div className={`search pages-find${query ? ' has-query' : ''}`}>
           <Search aria-hidden="true" />
@@ -1630,6 +1733,7 @@ export function PagesPanel() {
             className={`list pages-list${finding ? ' finding' : ''}${(findRows ? findRows.some((id) => depthOf(id) > 0) : hasSubpages) ? ' lane' : ''}`}
             role="tree"
             aria-label={finding ? `Pages matching “${query.trim()}”` : 'Pages'}
+            aria-multiselectable={selecting || undefined}
             // A tree's own keys (arrows, folding, type-ahead) go without saying: only what this one adds is said.
             aria-description={`${canEdit ? 'F2 renames, ' : ''}Shift+F10 opens page options${canEdit ? `, Shift+${mac ? 'Command' : 'Control'}+Up or Down moves a page` : ''}.`}
             ref={listRef}
@@ -1661,9 +1765,12 @@ export function PagesPanel() {
               // Home with nothing else to say is one line: its house glyph says what "/" would. A find's context rows
               // are one line too, unless it is the open page or has a status to show.
               const solo = (isContext && !selected && !draft && !behind.length) || (isHome && !draft && !behind.length && !finding);
+              const picked = picks.has(id);
               const cls = [
                 'list-item',
                 'page-row',
+                selecting && 'picking',
+                picked && 'picked',
                 draft && 'draft',
                 selected && 'selected',
                 menu.isOpen && menuFor === id && 'menu-open',
@@ -1719,6 +1826,8 @@ export function PagesPanel() {
                   aria-setsize={siblings.length}
                   aria-expanded={kids > 0 ? !closed : undefined}
                   aria-selected={selected}
+                  // Select mode marks each page picked to delete; Home can't be, so it has no mark.
+                  aria-checked={selecting && id !== homeId ? picked : undefined}
                   aria-label={status ? `${p.title}, ${status}` : p.title}
                   // The rows folded away aren't there to be counted, so a collapsed page says how many it holds.
                   aria-description={[
@@ -1739,7 +1848,7 @@ export function PagesPanel() {
                   style={{ '--depth': d, '--drop-depth': dropDepth } as React.CSSProperties}
                   // The list's one tab stop is the open page (else the first); arrows move focus between rows.
                   tabIndex={id === tabStop ? 0 : -1}
-                  draggable={canEdit && !renaming && !finding}
+                  draggable={canEdit && !renaming && !finding && !selecting}
                   onPointerEnter={(e) => e.pointerType !== 'touch' && hoverRow(id)}
                   onPointerLeave={() => hoverRow(null)}
                   onPointerDown={() => hoverRow(null)}
@@ -1773,6 +1882,9 @@ export function PagesPanel() {
                   // One click opens the page, once no second click follows; a double click renames it without
                   // opening it, so Edit everywhere and the page on the canvas stay as they are.
                   onClick={(e) => {
+                    // Select mode picks rows instead of opening them; Cmd/Ctrl+click starts it, with this page picked.
+                    if (selecting) return pickRow(id, e.shiftKey);
+                    if (canEdit && (mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey) return startPicking(id);
                     // A page row clicked: where switching pages is timed from (scripts/perf: pageSwitch).
                     perfMark('pages.rowClicked', { clicks: e.detail });
                     // A first click starts a new gesture: a page an earlier one opened at once is no longer its to rename.
@@ -1781,6 +1893,14 @@ export function PagesPanel() {
                   }}
                   onKeyDown={(e) => {
                     if (e.target !== e.currentTarget) return;
+                    // Select mode: Space or Enter picks the row (with Shift, the rows up to it), and the row's own
+                    // actions (open, rename, move, options) wait until it ends.
+                    if (selecting && (e.key === 'Enter' || e.key === ' ')) return void (e.preventDefault(), pickRow(id, e.shiftKey));
+                    if (
+                      selecting &&
+                      (e.key === 'F2' || e.key === 'F10' || e.key === 'ContextMenu' || ((e.metaKey || e.ctrlKey) && e.shiftKey))
+                    )
+                      return void e.preventDefault();
                     if (e.key === 'Enter' || e.key === ' ') (e.preventDefault(), open(id, true));
                     if (e.key === 'F2') (e.preventDefault(), canEdit && setRenaming(id));
                     // Escape puts away a card that shows (the row cut short); with none showing it leaves a find.
@@ -1818,6 +1938,7 @@ export function PagesPanel() {
                   }}
                   onContextMenu={(e) => {
                     e.preventDefault();
+                    if (selecting) return;
                     pageMenu({ x: e.clientX, y: e.clientY, row: e.currentTarget }, id);
                   }}
                 >
@@ -1852,6 +1973,11 @@ export function PagesPanel() {
                       </button>
                     </Tooltip>
                   ) : null}
+                  {selecting && (
+                    <span className="page-check" data-disabled={id === homeId || undefined} aria-hidden="true">
+                      {picked && <Check />}
+                    </span>
+                  )}
                   <span className="page-glyph" aria-hidden="true">
                     {isHome ? <House /> : draft ? <FilePen /> : <FileText />}
                   </span>

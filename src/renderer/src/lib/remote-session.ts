@@ -236,6 +236,7 @@ export const REMOTE_MODALS: ReadonlySet<string> = new Set([
   'settings',
   'find',
   'delete-page',
+  'delete-pages',
   'set-home',
   'swap-component',
   'paste-style',

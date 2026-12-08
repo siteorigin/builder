@@ -120,6 +120,7 @@ import './panels/CodeWorkspace.css';
 import {
   CreateComponentModal,
   DeletePageModal,
+  DeletePagesModal,
   DuplicateComponentModal,
   EditDefinitionModal,
   HistoryModal,
@@ -1913,6 +1914,7 @@ export function Editor() {
         <SwitchPlacementsModal from={modal.from} to={modal.to} start={modal.start} openedIn={modal.workspaceKey} />
       )}
       {modal?.kind === 'delete-page' && <DeletePageModal pageId={modal.pageId} />}
+      {modal?.kind === 'delete-pages' && <DeletePagesModal pageIds={modal.pageIds} opening={modal.opening} />}
       {modal?.kind === 'set-home' && <SetHomeModal pageId={modal.pageId} />}
       {modal?.kind === 'edit-definition' && <EditDefinitionModal target={modal.ref} />}
       {modal?.kind === 'history' && <HistoryModal />}
