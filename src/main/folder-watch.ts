@@ -62,10 +62,13 @@ const fileStamp = (stat: fs.Stats | null) =>
   !stat || stat.isDirectory() ? null : `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
 
 /**
- * Changed at or after `since`. A file system's clock can lag the process's by a tick, and some keep whole seconds only,
- * so a change made just after `since` may be stamped a little before it: what is that close is taken as changed too.
+ * Changed at or after `since`, so not there yet when the watch began. Where a file system keeps whole seconds only, a
+ * change made just after `since` is stamped with the second it fell in: anything stamped in that second is taken as
+ * changed. (A change within a clock tick of `since` may be stamped just before it, and goes unreported: what was there
+ * when the watch began must not be reported as new.)
  */
-const changedSince = (stat: fs.Stats, since: number) => stat.ctimeMs >= since - (stat.ctimeMs % 1000 === 0 ? 1000 : 50);
+const changedSince = (stat: fs.Stats, since: number) =>
+  stat.ctimeMs % 1000 === 0 ? stat.ctimeMs >= Math.floor(since / 1000) * 1000 : stat.ctimeMs >= since;
 
 /** How long the tree rests between looks at every folder in it, counted from the end of the last look. */
 const POLL_MS = 2000;
