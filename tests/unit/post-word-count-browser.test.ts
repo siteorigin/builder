@@ -296,13 +296,19 @@ describe.skipIf(!browserInstalled)('the article writer’s word count (#3029)', 
     page.evaluate<string>(
       `(() => { const c = getComputedStyle(document.querySelector('#writer .post-body'), '::before').content; return c === 'none' || c === 'normal' ? '' : c; })()`
     );
-  // Chromium reports the computed content as the attribute's own words, quoted.
-  const PROMPT = '"Start writing…"';
+  // The words drawn, then the empty alternative text that keeps them out of the accessibility tree.
+  const PROMPT = '"Start writing…" / ""';
 
   it('prompts to start writing while the text is empty, never as part of it (#4951)', async () => {
     await open([]);
     const body = page.locator('#writer .post-body');
     await expect.poll(prompt).toBe(PROMPT);
+    // Drawn where it can be seen.
+    expect(
+      await page.evaluate(
+        `(() => { const s = getComputedStyle(document.querySelector('#writer .post-body'), '::before'); return [s.display, s.visibility, s.opacity]; })()`
+      )
+    ).toEqual(['block', 'visible', '1']);
     expect(await body.getAttribute('aria-placeholder')).toBe('Start writing…');
     expect(await body.textContent()).toBe('');
     // The prompt takes no room: the empty line is as tall as a written one, and a click on it lands in the text.
@@ -343,13 +349,27 @@ describe.skipIf(!browserInstalled)('the article writer’s word count (#3029)', 
     await expect.poll(prompt).toBe('');
     await page.keyboard.press('Backspace');
     await expect.poll(prompt).toBe(PROMPT);
+    // A second line within the one paragraph.
+    await page.keyboard.press('Shift+Enter');
+    await expect.poll(prompt).toBe('');
+    await page.keyboard.press('Backspace');
+    await expect.poll(prompt).toBe(PROMPT);
     // `- ` makes a list of the empty line: it has its own marker, and no prompt beside it.
     await page.keyboard.type('- ');
     await page.locator('#writer .post-body ul').waitFor();
     await expect.poll(prompt).toBe('');
+    await page.context().close();
+    // So is an empty heading; leaving it takes the line itself away, and the prompt still shows over no line at all.
+    await open([]);
+    await page.locator('#writer .post-body').click();
+    await page.keyboard.type('## ');
+    await page.locator('#writer .post-body h2').waitFor();
+    await expect.poll(prompt).toBe('');
+    await page.keyboard.press('Backspace');
+    await expect.poll(prompt).toBe(PROMPT);
   });
 
-  it('drops the prompt for words being composed, shows it again if they are given up, and none in a locked project (#4951)', async () => {
+  it('drops the prompt for words being composed, shows it again if they are given up, and only where it can be written (#4951)', async () => {
     await open([]);
     await page.locator('#writer .post-body').click();
     const ime = await page.context().newCDPSession(page);
@@ -357,9 +377,20 @@ describe.skipIf(!browserInstalled)('the article writer’s word count (#3029)', 
     await expect.poll(prompt).toBe('');
     await ime.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
     await expect.poll(prompt).toBe(PROMPT);
-    await page.evaluate(
-      `window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Locked', canUnlock: false } } }))`
-    );
+    const lock = (readOnly: object | null) =>
+      page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: ${JSON.stringify(readOnly)} } }))`);
+    await lock({ reason: 'Locked', canUnlock: false });
+    await expect.poll(prompt).toBe('');
+    // A copy editor's opening is read only too, and it writes the words.
+    await lock({ reason: 'Words only', canUnlock: false, copyOnly: {} });
+    await expect.poll(prompt).toBe(PROMPT);
+    await lock(null);
+    await expect.poll(prompt).toBe(PROMPT);
+    // Entries synced from a source are read here, never written.
+    await page.evaluate(`window.store.setState((s) => {
+      const c = s.snapshot.state.collections.posts;
+      return { snapshot: { ...s.snapshot, state: { ...s.snapshot.state, collections: { ...s.snapshot.state.collections, posts: { ...c, settings: { ...c.settings, sourceId: 'src_one' } } } } } };
+    })`);
     await expect.poll(prompt).toBe('');
   });
 
