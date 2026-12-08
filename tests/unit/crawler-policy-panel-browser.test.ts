@@ -129,9 +129,11 @@ describe.skipIf(!browserInstalled)('the Crawlers section’s Custom policy', { t
 
     await page.locator('#site-crawler-PerplexityBot').selectOption('allow');
     await expect.poll(() => outcome('PerplexityBot').textContent()).toBe('Allowed here');
-    expect(
-      await page.locator('#site-crawler-PerplexityBot').evaluate((el) => el.closest('.crawler-row')!.classList.contains('overridden'))
-    ).toBe(true);
+    const overridden = (id: string) => page.locator(`[id="${id}"]`).evaluate((el) => !!el.closest('.crawler-row.overridden'));
+    expect(await overridden('site-crawler-PerplexityBot')).toBe(true);
+    // The rest of the kind stays quiet, following its group.
+    expect(await overridden('site-crawler-OAI-SearchBot')).toBe(false);
+    expect(await reset('OAI-SearchBot').count()).toBe(0);
     await reset('PerplexityBot').click();
     expect((await saves()).at(-1)).toEqual({ crawlerPolicy: { overrides: { PerplexityBot: null } } });
     await expect.poll(() => outcome('PerplexityBot').textContent()).toBe('Blocked with its group');
@@ -145,6 +147,9 @@ describe.skipIf(!browserInstalled)('the Crawlers section’s Custom policy', { t
   it('adds a closed path from a folder of the site, says what it closes, and removes it', async () => {
     await open(customSite());
     const text = page.locator('#site-crawler-path-text');
+    // The site's folders are offered to pick from.
+    const offered = await page.evaluate(() => [...document.querySelectorAll('datalist option')].map((o) => (o as HTMLOptionElement).value));
+    expect(offered).toEqual(expect.arrayContaining(['/services/', '/thanks/']));
     await text.fill('/services');
     await expect.poll(() => page.locator('.crawler-path-draft').textContent()).toContain('Adds /services/');
     expect(await page.locator('.crawler-path-draft').textContent()).toContain('Closes 1 page');

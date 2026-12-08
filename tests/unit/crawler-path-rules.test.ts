@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import {
   crawlerPathMatchesRoutes,
-  crawlerPathPattern,
+  crawlerPathPatterns,
   crawlerPathRule,
   crawlerRouteChoices,
   describeCrawlerPath,
@@ -16,15 +16,15 @@ import { crawlerPathMatches } from '@shared/crawler-policy';
 import { crawlerRoutes } from '../../src/renderer/src/lib/crawler-routes';
 import { run, seoSite } from './fixtures/seo-site';
 
-const pattern = (mode: Parameters<typeof crawlerPathPattern>[0], text: string) => {
-  const c = crawlerPathPattern(mode, text);
-  return c.ok ? c.value : `refused: ${c.message}`;
+const pattern = (mode: Parameters<typeof crawlerPathPatterns>[0], text: string) => {
+  const c = crawlerPathPatterns(mode, text);
+  return c.ok ? c.value.join(' + ') : `refused: ${c.message}`;
 };
 
 const route = (r: string, noindex = false): CrawlerRoute => ({ route: r, title: r, noindex });
 const ROUTES = [route('/'), route('/blog/'), route('/blog/first/'), route('/blogger/'), route('/about/', true), route('/files/menu.pdf/')];
 
-describe('crawlerPathPattern', () => {
+describe('crawlerPathPatterns', () => {
   it('builds each plain-words rule as robots.txt writes it', () => {
     expect(pattern('folder', '/blog')).toBe('/blog/');
     expect(pattern('folder', 'blog/')).toBe('/blog/');
@@ -35,17 +35,29 @@ describe('crawlerPathPattern', () => {
     expect(pattern('pattern', '/*.pdf$')).toBe('/*.pdf$');
   });
 
-  it('matches Ends with and Contains after the root’s slash, so a piece starting with "/" still finds the top level', () => {
-    const contains = pattern('contains', '/blog');
-    expect(contains).toBe('/*blog');
-    expect(crawlerPathMatches(contains, '/blog/')).toBe(true);
-    expect(crawlerPathMatches(pattern('ends', '/first/'), '/blog/first/')).toBe(true);
-    expect(pattern('contains', '/')).toMatch(/^refused/);
+  it('matches Ends with and Contains starting with "/" as a whole part of an address, at the top level and below', () => {
+    expect(pattern('contains', '/blog')).toBe('/blog + /*/blog');
+    expect(pattern('ends', '/draft/')).toBe('/draft/$ + /*/draft/$');
+    const match = (mode: 'ends' | 'contains', text: string, address: string) => {
+      const c = crawlerPathPatterns(mode, text);
+      return c.ok && c.value.some((p) => crawlerPathMatches(p, address));
+    };
+    expect(match('contains', '/blog', '/blog/')).toBe(true);
+    expect(match('contains', '/blog', '/x/blog/')).toBe(true);
+    expect(match('contains', '/private/', '/notprivate/')).toBe(false);
+    expect(match('ends', '/draft/', '/drafts/old/draft/')).toBe(true);
+    expect(match('ends', '/draft/', '/overdraft/')).toBe(false);
+    // Ends with is anchored: the text must end the address.
+    expect(match('ends', '.pdf', '/menu.pdf')).toBe(true);
+    expect(match('ends', '.pdf', '/menu.pdf/more')).toBe(false);
+    for (const slashes of ['/', '//', '///']) expect(pattern('contains', slashes)).toMatch(/^refused/);
+    expect(pattern('ends', '//')).toMatch(/^refused/);
   });
 
   it('never turns a slip into the whole site: "//" is refused, not read as "/"', () => {
     expect(pattern('folder', '//')).toMatch(/^refused/);
     expect(pattern('starts', '//blog')).toMatch(/^refused/);
+    expect(pattern('folder', '///')).toMatch(/^refused/);
     expect(pattern('exact', '//')).toMatch(/^refused/);
     // The root itself, on purpose, is the whole site.
     expect(pattern('folder', '/')).toBe('/');
@@ -54,7 +66,7 @@ describe('crawlerPathPattern', () => {
   it('takes "*", "$" and spaces in plain words as those characters, and letters of other alphabets as browsers send them', () => {
     expect(pattern('contains', 'a*b')).toBe('/*a%2Ab');
     expect(pattern('ends', 'x$')).toBe('/*x%24$');
-    expect(pattern('starts', '/my file')).toBe('/my%20file');
+    expect(pattern('starts', '/my file name')).toBe('/my%20file%20name');
     expect(pattern('folder', '/café')).toBe('/caf%C3%A9/');
     expect(pattern('pattern', 'private')).toMatch(/^refused/);
     expect(pattern('folder', '  ')).toMatch(/^refused/);
@@ -71,6 +83,8 @@ describe('crawlerPathRule and describeCrawlerPath', () => {
       ['contains', 'a*b']
     ] as const)
       expect(crawlerPathRule(pattern(mode, text))).toEqual({ mode, value: text });
+    // A second wildcard past the root's makes it robots.txt's own pattern.
+    expect(crawlerPathRule('/*a*b')).toEqual({ mode: 'pattern', value: '/*a*b' });
     expect(crawlerPathRule('/a/*/b*')).toEqual({ mode: 'pattern', value: '/a/*/b*' });
   });
 
@@ -81,6 +95,8 @@ describe('crawlerPathRule and describeCrawlerPath', () => {
     expect(describeCrawlerPath('/blog/')).toBe('The folder /blog/ and everything inside it');
     expect(describeCrawlerPath('/about/$')).toBe('The page at /about/ alone');
     expect(describeCrawlerPath('/*.pdf$')).toBe('Every address ending with .pdf');
+    expect(describeCrawlerPath('/drafts')).toBe('Every address starting with /drafts');
+    expect(describeCrawlerPath('/*print')).toBe('Every address with print in it');
     expect(describeCrawlerPath('/a/*/b')).toBe('A robots.txt pattern');
   });
 });
@@ -92,19 +108,23 @@ describe('crawlerPathMatchesRoutes', () => {
     expect(folder.noindex).toEqual([]);
     expect(crawlerPathMatchesRoutes('/blog', ROUTES).matched.map((r) => r.route)).toEqual(['/blog/', '/blog/first/', '/blogger/']);
     expect(crawlerPathMatchesRoutes('/about/$', ROUTES).noindex.map((r) => r.route)).toEqual(['/about/']);
+    // A rule's patterns together, each page once, every hidden one named.
+    const both = crawlerPathMatchesRoutes(['/about/', '/a', '/files/'], [...ROUTES, route('/archive/', true)]);
+    expect(both.matched.map((r) => r.route)).toEqual(['/about/', '/files/menu.pdf/', '/archive/']);
+    expect(both.noindex.map((r) => r.route)).toEqual(['/about/', '/archive/']);
     expect(crawlerPathMatchesRoutes('/nowhere/', ROUTES).matched).toEqual([]);
     expect(crawlerPathMatchesRoutes('/$', ROUTES).matched.map((r) => r.route)).toEqual(['/']);
   });
 
   it('matches a page in another alphabet by its address as browsers send it', () => {
-    const routes = [route('/café/')];
+    const routes = [route('/café/'), route('/cafe/')];
     expect(crawlerPathMatchesRoutes(pattern('folder', '/café/'), routes).matched).toHaveLength(1);
   });
 });
 
 describe('crawlerRouteChoices', () => {
   it('offers every page, and every folder a page sits in', () => {
-    expect(crawlerRouteChoices([route('/'), route('/blog/2024/post/'), route('/about/')])).toEqual({
+    expect(crawlerRouteChoices([route('/'), route('/blog/2024/post/'), route('/about/'), route('/about/')])).toEqual({
       pages: ['/', '/about/', '/blog/2024/post/'],
       folders: ['/about/', '/blog/', '/blog/2024/', '/blog/2024/post/']
     });

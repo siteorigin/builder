@@ -28,7 +28,7 @@ import {
 } from '@shared/crawler-policy';
 import {
   crawlerPathMatchesRoutes,
-  crawlerPathPattern,
+  crawlerPathPatterns,
   crawlerRouteChoices,
   CRAWLER_PATH_MODE_LABELS,
   CRAWLER_PATH_MODE_PLACEHOLDERS,
@@ -41,7 +41,7 @@ import { publicUrl } from '@shared/public-url';
 import type { Checked } from '@shared/site-identity';
 import { DraftInput, Field, SwitchRow, type DraftProblem } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
-import { useStore } from '../store';
+import { commitDraft, useStore } from '../store';
 import { revealSiteSection } from '../lib/site-settings';
 import { crawlerRoutes } from '../lib/crawler-routes';
 
@@ -154,8 +154,8 @@ function routeList(routes: readonly CrawlerRoute[]): string {
 const pages = (n: number) => (n === 1 ? '1 page' : `${n} pages`);
 
 /** What a closed path does to the website's pages: how many it closes, named in a tooltip, and what to look out for. */
-function PathReach({ pattern, routes, id }: { pattern: string; routes: readonly CrawlerRoute[]; id: string }) {
-  const { matched, noindex } = crawlerPathMatchesRoutes(pattern, routes);
+function PathReach({ reach, id }: { reach: ReturnType<typeof crawlerPathMatchesRoutes>; id: string }) {
+  const { matched, noindex } = reach;
   return (
     <div className="crawler-path-reach" id={id}>
       {matched.length ? (
@@ -181,7 +181,9 @@ function PathReach({ pattern, routes, id }: { pattern: string; routes: readonly 
  * Custom's closed paths, one rule to a row: what it closes in words, its robots.txt pattern, and how many of the
  * website's pages it keeps crawlers off. A rule is added from a page or folder of the site, a piece of its addresses,
  * or robots.txt's own pattern, and shows what it would close before it is added. Each change saves the whole list,
- * checked against the policy it would leave.
+ * checked against the policy it would leave, as a typed edit is (commitDraft): against the project as the panel showed
+ * it, so a list changed meanwhile (a second click before the first landed, a collaborator, the AI) is held for the
+ * author to look at rather than written over.
  */
 function ClosedPaths({
   paths,
@@ -195,40 +197,50 @@ function ClosedPaths({
   onSave: (patch: CrawlerPolicyPatch) => unknown;
 }) {
   const uid = useId();
+  const shownSnapshot = useStore((s) => s.snapshot ?? null);
   const [mode, setMode] = useState<CrawlerPathMode>('folder');
   const [text, setText] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
-  // The rule just added: its text is cleared once the saved list has it, and kept when the save was refused.
-  const adding = useRef<string | null>(null);
+  // The rule just added, with the text it was added from: that text is cleared once the saved list has the rule, and
+  // kept when the save was refused or the author has typed on since.
+  const adding = useRef<{ patterns: string[]; text: string } | null>(null);
   useEffect(() => {
-    if (adding.current && paths.includes(adding.current)) {
+    const was = adding.current;
+    if (was && was.patterns.every((p) => paths.includes(p))) {
       adding.current = null;
-      setText('');
+      setText((t) => (t === was.text ? '' : t));
     }
   }, [paths]);
   const choices = useMemo(() => crawlerRouteChoices(routes), [routes]);
+  // Each saved rule's reach, worked out once per list and set of pages rather than on every keystroke.
+  const reaches = useMemo(() => new Map(paths.map((p) => [p, crawlerPathMatchesRoutes(p, routes)])), [paths, routes]);
   const suggestions = mode === 'folder' ? choices.folders : mode === 'exact' || mode === 'starts' ? choices.pages : [];
-  const built = text.trim() ? crawlerPathPattern(mode, text) : null;
+  const built = text.trim() ? crawlerPathPatterns(mode, text) : null;
+  // The rule being typed, by its patterns, so its reach is worked out again only when they change.
+  const builtKey = built?.ok ? built.value.join('\n') : '';
+  const draftReach = useMemo(() => (builtKey ? crawlerPathMatchesRoutes(builtKey.split('\n'), routes) : null), [builtKey, routes]);
   const shown = problem ?? (built && !built.ok ? built.message : null);
-  const add = () => {
-    const rule = built ?? crawlerPathPattern(mode, text);
-    if (!rule.ok) return setProblem(rule.message);
-    if (paths.includes(rule.value)) return setProblem(`${rule.value} is closed already.`);
-    const patch = toPatch([...paths, rule.value]);
-    if (!patch.ok) return setProblem(patch.message);
+  const send = (list: string[]): boolean => {
+    const patch = toPatch(list);
+    if (!patch.ok) {
+      setProblem(patch.message);
+      return false;
+    }
     setProblem(null);
-    adding.current = rule.value;
-    onSave(patch.value);
+    commitDraft(shownSnapshot, () => onSave(patch.value));
+    return true;
   };
-  const remove = (pattern: string) => {
-    const patch = toPatch(paths.filter((p) => p !== pattern));
-    if (patch.ok) onSave(patch.value);
+  const add = () => {
+    const rule = built ?? crawlerPathPatterns(mode, text);
+    if (!rule.ok) return setProblem(rule.message);
+    const fresh = rule.value.filter((p) => !paths.includes(p));
+    if (!fresh.length) return setProblem(`${rule.value.join(' and ')} ${rule.value.length > 1 ? 'are' : 'is'} closed already.`);
+    if (send([...paths, ...fresh])) adding.current = { patterns: fresh, text };
   };
   const inputId = 'site-crawler-path-text';
   return (
     <Field
       label="Closed paths"
-      controlId="site-crawler-paths"
       info="Paths of the site no crawler may fetch, from the site’s root: a folder closes everything inside it, Ends with .pdf every PDF. Pages hidden from search engines need none: they already say so, and a crawler kept off can’t read it."
     >
       <div className="crawler-paths" id="site-crawler-paths">
@@ -239,14 +251,14 @@ function ClosedPaths({
                 <div className="crawler-path-text">
                   <div className="ss-name">{describeCrawlerPath(p)}</div>
                   <code className="crawler-path-pattern">{p}</code>
-                  <PathReach pattern={p} routes={routes} id={`${uid}-reach-${i}`} />
+                  <PathReach reach={reaches.get(p)!} id={`${uid}-reach-${i}`} />
                 </div>
                 <button
                   type="button"
                   className="btn btn-sm btn-ghost"
                   aria-label={`Remove ${p}`}
                   aria-describedby={`${uid}-reach-${i}`}
-                  onClick={() => remove(p)}
+                  onClick={() => send(paths.filter((x) => x !== p))}
                 >
                   Remove
                 </button>
@@ -287,7 +299,8 @@ function ClosedPaths({
               setProblem(null);
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') {
+              // Enter confirming a composition (an input method) is not Enter adding the rule.
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 add();
               }
@@ -309,12 +322,18 @@ function ClosedPaths({
             <div className="field-error" role="alert">
               {shown}
             </div>
-          ) : built?.ok ? (
+          ) : built?.ok && draftReach ? (
             <div className="crawler-path-draft">
               <span className="field-hint">
-                Adds <code>{built.value}</code>
+                Adds{' '}
+                {built.value.map((p, i) => (
+                  <span key={p}>
+                    {i > 0 && ' and '}
+                    <code>{p}</code>
+                  </span>
+                ))}
               </span>
-              <PathReach pattern={built.value} routes={routes} id={`${uid}-draft-reach`} />
+              <PathReach reach={draftReach} id={`${uid}-draft-reach`} />
             </div>
           ) : (
             <div className="field-hint">Pick a page or folder, or type part of an address</div>

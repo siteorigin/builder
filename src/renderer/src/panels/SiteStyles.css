@@ -881,6 +881,9 @@
     column-gap: 8px;
     font-size: 12px;
   }
+  .crawler-path-draft code {
+    overflow-wrap: anywhere;
+  }
   .crawler-path-count {
     color: var(--text-2);
     text-decoration: underline dotted;

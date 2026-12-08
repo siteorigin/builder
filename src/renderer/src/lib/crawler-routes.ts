@@ -1,12 +1,13 @@
 /**
  * The website's pages as Site settings' closed paths are matched against them (#4552): every page and entry the
  * website publishes, and every archive page of its collections, each once, with whether it asks search engines not to
- * list it (its own setting, or the whole site's).
+ * list it (its own setting, or the whole site's, as the site's visibility has it).
  */
 import type { ProjectState } from '@shared/types';
 import type { CrawlerRoute } from '@shared/crawler-path-rules';
 import { archivePages } from '@shared/archives';
 import { routeUrl } from '@shared/routes';
+import { siteNoindex } from '@shared/seo';
 import { archiveMetadata, createSeoResolver } from '@generator/seo-metadata';
 import { publishedState } from '@engine/published-state';
 import { readableState } from '@engine/readable-state';
@@ -16,7 +17,7 @@ const byState = new WeakMap<ProjectState, CrawlerRoute[]>();
 export function crawlerRoutes(state: ProjectState): CrawlerRoute[] {
   const known = byState.get(state);
   if (known) return known;
-  const hidden = state.site.noindex === true;
+  const hidden = siteNoindex(state.site);
   const out = new Map<string, CrawlerRoute>();
   const add = (route: string, title: string, noindex: boolean) => {
     const key = routeUrl(route);

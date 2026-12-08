@@ -883,9 +883,11 @@ const crawlerPolicy: SeoAuditRule = {
       if (!blocked.length) return;
       const why = blocked.some((c) => c.why === 'path')
         ? 'a path closes every page to all crawlers'
-        : blocked.some((c) => c.why === 'named')
+        : !blocked.some((c) => c.why === 'group')
           ? 'Custom keeps them out by name'
-          : 'Custom keeps their whole group out';
+          : blocked.some((c) => c.why === 'named')
+            ? 'Custom keeps them out by name and with their whole group'
+            : 'Custom keeps their whole group out';
       found.push(
         finding(pillar, {
           severity: 'warning',

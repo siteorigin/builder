@@ -36,35 +36,38 @@ export const CRAWLER_PATH_MODE_PLACEHOLDERS: Record<CrawlerPathMode, string> = {
 const literal = (text: string) => text.replace(/\*/g, '%2A').replace(/\$/g, '%24').replace(/ /g, '%20');
 /** A path from the site's root: "/" before it when it has none. One that starts "//" stays so, and is refused. */
 const rooted = (text: string) => (text.startsWith('/') ? text : `/${text}`);
-/** A piece of an address after the root's "/", as Ends with and Contains match it ("/blog" is "blog"). */
-const fragment = (text: string) => text.replace(/^\//, '');
-
 /**
- * The robots.txt pattern a rule in plain words stands for, checked as every closed path is (checkCrawlerPath). Text in
+ * The robots.txt patterns a rule in plain words stands for, checked as every closed path is (checkCrawlerPath). Text in
  * the plain-words modes is taken as it is written: a "*" or "$" in it is that character, not robots.txt's wildcard. A
  * folder or a page is named from the site's root, and a page's own address ends with "/", as the site's pages do
- * ("/about/"); Ends with and Contains match text after the root's "/".
+ * ("/about/"). Ends with and Contains match the text anywhere after the root: one that starts with "/" matches a whole
+ * part of an address ("/draft/" never "/overdraft/"), so it takes two patterns, one for the top level ("/draft/") and
+ * one for any level below ("/*​/draft/").
  */
-export function crawlerPathPattern(mode: CrawlerPathMode, input: string): Checked<string> {
+export function crawlerPathPatterns(mode: CrawlerPathMode, input: string): Checked<string[]> {
   const text = input.trim();
   if (!text)
     return { ok: false, message: mode === 'ends' || mode === 'contains' ? 'Give the text to match.' : 'Give the path, starting with “/”.' };
-  if (mode === 'pattern') return checkCrawlerPath(text);
+  const one = (c: Checked<string>): Checked<string[]> => (c.ok ? { ok: true, value: [c.value] } : c);
+  if (mode === 'pattern') return one(checkCrawlerPath(text));
   const words = literal(text);
   switch (mode) {
     case 'folder': {
       const path = rooted(words);
-      return checkCrawlerPath(path.endsWith('/') ? path : `${path}/`);
+      return one(checkCrawlerPath(path.endsWith('/') ? path : `${path}/`));
     }
     case 'exact':
-      return checkCrawlerPath(`${rooted(words)}$`);
+      return one(checkCrawlerPath(`${rooted(words)}$`));
     case 'starts':
-      return checkCrawlerPath(rooted(words));
+      return one(checkCrawlerPath(rooted(words)));
     case 'ends':
     case 'contains': {
-      const piece = fragment(words);
-      if (!piece) return { ok: false, message: 'Give the text to match, besides “/”.' };
-      return checkCrawlerPath(mode === 'ends' ? `/*${piece}$` : `/*${piece}`);
+      if (/^\/+$/.test(words)) return { ok: false, message: 'Give the text to match, besides “/”.' };
+      const end = mode === 'ends' ? '$' : '';
+      const below = checkCrawlerPath(`/*${words}${end}`);
+      if (!below.ok || !words.startsWith('/')) return one(below);
+      const top = checkCrawlerPath(`${words}${end}`);
+      return top.ok ? { ok: true, value: [top.value, below.value] } : top;
     }
   }
 }
@@ -121,12 +124,19 @@ export interface CrawlerRoute {
   noindex: boolean;
 }
 
-/** The pages a closed path keeps every crawler off, and those of them hidden from search engines already. */
+/**
+ * The pages a closed path (or the patterns of one rule together) keeps every crawler off, and those of them hidden from
+ * search engines already.
+ */
 export function crawlerPathMatchesRoutes(
-  pattern: string,
+  pattern: string | readonly string[],
   routes: readonly CrawlerRoute[]
 ): { matched: CrawlerRoute[]; noindex: CrawlerRoute[] } {
-  const matched = routes.filter((r) => crawlerPathMatches(pattern, routeUrl(r.route)));
+  const patterns = typeof pattern === 'string' ? [pattern] : pattern;
+  const matched = routes.filter((r) => {
+    const address = routeUrl(r.route);
+    return patterns.some((p) => crawlerPathMatches(p, address));
+  });
   return { matched, noindex: matched.filter((r) => r.noindex) };
 }
 

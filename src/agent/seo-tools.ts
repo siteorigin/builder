@@ -97,7 +97,7 @@ const CRAWLER_POLICY_ARG = z
       .array(CRAWLER_ROW)
       .max(CRAWLER_LIMITS.overrides)
       .optional()
-      .describe(`${CUSTOM} By robots.txt token ("GPTBot"); "default" leaves it to the base.`),
+      .describe(`${CUSTOM} By robots.txt token ("GPTBot"); "default" leaves it to its group, else the base.`),
     alsoBlock: list(CRAWLER_LIMITS.token, CRAWLER_LIMITS.overrides).describe(`${CUSTOM} Unlisted crawlers to keep out.`),
     disallowPaths: list(CRAWLER_LIMITS.path, CRAWLER_LIMITS.paths).describe(`${CUSTOM} Paths no crawler may fetch ("/private/").`),
     noAiMeta: z.boolean().nullable().optional().describe('noai robots meta; null follows the preset.')
