@@ -5004,6 +5004,7 @@ describe('the footer’s newsletter sign-up (#4131)', () => {
     expect(adapter.requests[0].system).toContain(
       'A newsletter or mailing-list sign-up on every page is a Signup form in the footer\'s "newsletter" slot'
     );
+    expect(adapter.requests[0].system).toContain('then set its "headingLevel" to "h2"');
     const footer = session.state.site.shell.footer;
     const held = (footer.nodes[footer.rootIds[0]] as InstanceNode).slots?.newsletter ?? [];
     expect(held).toHaveLength(1);

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef } from 'react';
 import { Pencil } from 'lucide-react';
 import type { InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { footerNewsletter, footerNewsletterOps } from '@shared/footer-newsletter';
@@ -30,7 +30,9 @@ export function FooterNewsletterSection({
   // so turning it off never removes a sign-up set up since (another window's, the AI's).
   const revision = useStore((s) => s.snapshot?.revision);
   const hold = useProjectBlock('change the footer’s sign-up');
-  const [busy, setBusy] = useState(false);
+  // A change on its way: a second press waits for it. The switch stays enabled meanwhile, so a keyboard press never loses
+  // focus to the page while the change saves.
+  const busy = useRef(false);
   const newsletter = footerNewsletter(state, owner, node);
   if (!newsletter) return null;
   const on = newsletter.childId !== null;
@@ -40,8 +42,8 @@ export function FooterNewsletterSection({
   const refused = contentModeRefusal(state, footerNewsletterOps(state, owner, node, !on));
   const change = async (next: boolean) => {
     const ops = footerNewsletterOps(state, owner, node, next);
-    if (!ops.length) return;
-    setBusy(true);
+    if (!ops.length || busy.current) return;
+    busy.current = true;
     try {
       await applyOps(
         ops,
@@ -50,7 +52,7 @@ export function FooterNewsletterSection({
         revision
       );
     } finally {
-      setBusy(false);
+      busy.current = false;
     }
   };
   return (
@@ -66,13 +68,13 @@ export function FooterNewsletterSection({
             ? 'Above the small print on every page that shows this footer. Turning it off removes the form and its settings.'
             : 'One Signup form across the footer, set up once for every page that shows it.')
         }
-        disabled={busy || !!hold || !!refused}
+        disabled={!!hold || !!refused}
       />
       {child && (
         <>
           {unconnected && (
             <p className="insp-note muted">
-              Not connected to a form service yet, so visitors can’t send it. Choose its service in its settings.
+              Not connected to a form service yet, so visitors can’t send it. Finish connecting it in its settings.
             </p>
           )}
           <div className="action-grid">

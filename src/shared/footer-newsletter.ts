@@ -5,7 +5,7 @@
  * are. The footer's Inspector turns it on and off; these say whether a placement offers that and what it changes.
  */
 import type { EditOperation } from '@shared/ops';
-import type { ComponentDefinition, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
+import type { ComponentDefinition, GraphNode, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { slotChildren } from '@shared/types';
 import { newId } from '@shared/ids';
 
@@ -23,22 +23,43 @@ export interface FooterNewsletter {
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
 
-/** Whether a component declares the footer's newsletter slot: one that takes the Signup form. */
+/**
+ * Whether a component declares the footer's newsletter slot as Foundation's footer does: one Signup form and nothing
+ * else. A slot made to take more (a footer made unique and changed) is filled under Slots like any other, so a switch
+ * that turns the sign-up off never removes something else held there.
+ */
 export function declaresFooterNewsletter(def: Pick<ComponentDefinition, 'slots'> | undefined): boolean {
   const decl = own(def?.slots, FOOTER_NEWSLETTER_SLOT);
-  return !!decl && Array.isArray(decl.componentIds) && decl.componentIds.includes(NEWSLETTER_FORM) && decl.max !== 0;
+  return (
+    !!decl &&
+    decl.max === 1 &&
+    Array.isArray(decl.componentIds) &&
+    decl.componentIds.length === 1 &&
+    decl.componentIds[0] === NEWSLETTER_FORM &&
+    !decl.categories?.length &&
+    !decl.primitives?.length
+  );
 }
+
+/** Whether a node is a placement of the Signup form, or of a copy of it made unique. */
+const isSignup = (state: ProjectState, node: GraphNode | undefined): boolean => {
+  if (node?.kind !== 'instance') return false;
+  const def = own(state.components, node.definitionId);
+  return def?.componentId === NEWSLETTER_FORM || def?.provenance?.componentId === NEWSLETTER_FORM;
+};
 
 /**
  * The newsletter sign-up of a placement in the shared footer whose component declares the slot, or null for any other
- * placement (a page's, the header's, or a footer that declares no such slot).
+ * placement (a page's, the header's, a footer that declares no such slot), and for a slot holding anything but one
+ * Signup form (written by hand), which is left to Slots.
  */
 export function footerNewsletter(state: ProjectState, owner: OwnerRef, node: InstanceNode): FooterNewsletter | null {
   if (owner.kind !== 'shell' || owner.id !== 'footer') return null;
   const tree = state.site.shell.footer;
   if (!own(tree.nodes, node.id)) return null;
   if (!declaresFooterNewsletter(own(state.components, node.definitionId))) return null;
-  const held = slotChildren(node, FOOTER_NEWSLETTER_SLOT).filter((id) => !!own(tree.nodes, id));
+  const held = slotChildren(node, FOOTER_NEWSLETTER_SLOT);
+  if (held.length > 1 || (held.length === 1 && !isSignup(state, own(tree.nodes, held[0])))) return null;
   return { childId: held[0] ?? null };
 }
 
@@ -49,12 +70,7 @@ export function footerNewsletter(state: ProjectState, owner: OwnerRef, node: Ins
 export function footerNewsletterOps(state: ProjectState, owner: OwnerRef, node: InstanceNode, on: boolean): EditOperation[] {
   const now = footerNewsletter(state, owner, node);
   if (!now) return [];
-  if (!on) {
-    const tree = state.site.shell.footer;
-    return slotChildren(node, FOOTER_NEWSLETTER_SLOT)
-      .filter((id) => !!own(tree.nodes, id))
-      .map((nodeId) => ({ type: 'node.remove', owner, nodeId }));
-  }
+  if (!on) return now.childId ? [{ type: 'node.remove', owner, nodeId: now.childId }] : [];
   if (now.childId) return [];
   const id = newId('n');
   return [

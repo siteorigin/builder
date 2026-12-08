@@ -148,6 +148,7 @@ describe.skipIf(!browserInstalled)('the footer’s newsletter sign-up in the Ins
     expect(sent[0].opts?.label).toBe('Add a newsletter sign-up to the footer');
     // Planned against the project it was read from (revision 1), so a project that has moved on refuses it.
     expect(sent[0].expectedRevision).toBe(1);
+    expect(sent[0].operations).toHaveLength(2);
     const [insert, heading] = sent[0].operations as Array<Record<string, unknown>>;
     expect(insert).toMatchObject({
       type: 'node.insert',
@@ -188,6 +189,10 @@ describe.skipIf(!browserInstalled)('the footer’s newsletter sign-up in the Ins
     const placed = project();
     await show({ ...placed, state: { ...placed.state, manifest: { ...placed.state.manifest, editingMode: 'content' } } });
     expect(await toggle().isDisabled()).toBe(true);
+    // The reason is said with it, as its description.
+    expect(
+      await toggle().evaluate((el) => document.getElementById(el.getAttribute('aria-describedby')!.split(' ')[0])?.textContent)
+    ).toContain('Content mode protects the site’s design');
     expect(await batches()).toEqual([]);
   });
 });

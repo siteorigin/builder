@@ -3,7 +3,8 @@
  * Inspector, set up and checked as any Signup form is, and shown on every page that shows the footer.
  */
 import { describe, expect, it } from 'vitest';
-import type { InstanceNode, OwnerRef, ProjectState } from '@shared/types';
+import type { InstanceNode, OwnerRef, ProjectState, SlotDef } from '@shared/types';
+import type { Diagnostic } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import { slotChildren } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
@@ -13,13 +14,7 @@ import { generateProject } from '@generator/index';
 import { staticHtmlVerdict } from '@generator/static-pages';
 import { shippedOnceSlots } from '@engine/shipped-copy';
 import { FORM_SERVICES } from '@shared/form-contract';
-import {
-  FOOTER_NEWSLETTER_HEADING,
-  FOOTER_NEWSLETTER_SLOT,
-  declaresFooterNewsletter,
-  footerNewsletter,
-  footerNewsletterOps
-} from '@shared/footer-newsletter';
+import { FOOTER_NEWSLETTER_SLOT, declaresFooterNewsletter, footerNewsletter, footerNewsletterOps } from '@shared/footer-newsletter';
 
 const FOOTER: OwnerRef = { kind: 'shell', id: 'footer' };
 const fresh = () => createStarterState('business', 'Test Studio', false);
@@ -34,7 +29,15 @@ const signupOf = (s: ProjectState) => {
   return id ? (s.site.shell.footer.nodes[id] as InstanceNode) : null;
 };
 const layout = (s: ProjectState, instrument = false) => String(generateProject(s, { instrument }).get('src/routes/+layout.svelte'));
-const at = (d: { owner?: OwnerRef; nodeId?: string }) => `${d.owner?.kind}:${d.owner?.id}:${d.nodeId}`;
+const at = (d: Pick<Diagnostic, 'owner' | 'nodeId'>) => `${d.owner?.kind}:${d.owner?.id}:${d.nodeId}`;
+/** The state with the footer's newsletter slot declared as `decl` (undefined: not at all). */
+function withSlot(s: ProjectState, decl: SlotDef | undefined): ProjectState {
+  const def = s.components[footerNode(s).definitionId];
+  const slots = { ...def.slots };
+  if (decl) slots[FOOTER_NEWSLETTER_SLOT] = decl;
+  else delete slots[FOOTER_NEWSLETTER_SLOT];
+  return { ...s, components: { ...s.components, [def.id]: { ...def, slots } } };
+}
 
 describe('the shared footer’s newsletter sign-up (#4131)', () => {
   it('is offered on Foundation’s footer, off to start with, and nowhere else', () => {
@@ -47,6 +50,33 @@ describe('the shared footer’s newsletter sign-up (#4131)', () => {
     const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
     expect(footerNewsletter(s, { kind: 'shell', id: 'header' }, header)).toBeNull();
     expect(footerNewsletterOps(s, { kind: 'shell', id: 'header' }, header, true)).toEqual([]);
+    // A footer that declares no such slot offers none.
+    const none = withSlot(s, undefined);
+    expect(footerNewsletter(none, FOOTER, footerNode(none))).toBeNull();
+  });
+
+  it('is left to Slots where the slot takes more than one Signup form, so turning it off never removes anything else', () => {
+    const decl = (more: Partial<SlotDef>): SlotDef => ({ label: 'Newsletter sign-up', componentIds: ['block.signup'], max: 1, ...more });
+    for (const more of [
+      { max: 2 },
+      { componentIds: ['block.signup', 'contact.form'] },
+      { primitives: ['text' as const] },
+      { categories: ['conversion' as const] }
+    ]) {
+      const s = withSlot(fresh(), decl(more));
+      expect(declaresFooterNewsletter(s.components[footerNode(s).definitionId]), JSON.stringify(more)).toBe(false);
+      expect(footerNewsletter(s, FOOTER, footerNode(s))).toBeNull();
+    }
+    // Anything but a Signup form held there by hand: not the sign-up, and not the switch's to remove.
+    const s = on(fresh());
+    const signupId = signupOf(s)!.id;
+    const swapped = structuredClone(s);
+    const form = swapped.site.shell.footer.nodes[signupId] as InstanceNode;
+    const contact = Object.values(swapped.components).find((d) => d.componentId === 'contact.form');
+    if (contact) form.definitionId = contact.id;
+    else swapped.site.shell.footer.nodes[signupId] = { id: signupId, kind: 'element', tag: 'p', children: [] } as never;
+    expect(footerNewsletter(swapped, FOOTER, footerNode(swapped))).toBeNull();
+    expect(footerNewsletterOps(swapped, FOOTER, footerNode(swapped), false)).toEqual([]);
   });
 
   it('turns on as one Signup form in the slot, its heading beside the footer’s own, and off again', () => {
@@ -55,9 +85,11 @@ describe('the shared footer’s newsletter sign-up (#4131)', () => {
     expect(signup).not.toBeNull();
     expect(s.components[signup.definitionId].componentId).toBe('block.signup');
     expect(slotChildren(footerNode(s), FOOTER_NEWSLETTER_SLOT)).toEqual([signup.id]);
-    expect(signup.props.headingLevel).toBe(FOOTER_NEWSLETTER_HEADING);
+    // A second-level heading, as the footer's column headings are.
+    expect(signup.props.headingLevel).toBe('h2');
     // Already on: nothing more to do.
     expect(footerNewsletterOps(s, FOOTER, footerNode(s), true)).toEqual([]);
+    expect(footerNewsletterOps(s, FOOTER, footerNode(s), false)).toEqual([{ type: 'node.remove', owner: FOOTER, nodeId: signup.id }]);
     const off = apply(s, footerNewsletterOps(s, FOOTER, footerNode(s), false));
     expect(footerNewsletter(off, FOOTER, footerNode(off))).toEqual({ childId: null });
     expect(off.site.shell.footer.nodes[signup.id]).toBeUndefined();
@@ -108,7 +140,7 @@ describe('the shared footer’s newsletter sign-up (#4131)', () => {
     const snippet = file.indexOf('{#snippet slot_newsletter()}');
     expect(snippet).toBeGreaterThan(footer);
     expect(file.slice(snippet)).toMatch(/^\{#snippet slot_newsletter\(\)\}\s*<C_\w*block_signup\w*/);
-    expect(file).toContain(`headingLevel={${JSON.stringify(FOOTER_NEWSLETTER_HEADING)}}`);
+    expect(file).toContain('headingLevel={"h2"}');
   });
 
   it('leaves no placeholder in the editor’s footer while it is off', () => {
