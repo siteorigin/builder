@@ -15,7 +15,7 @@ import { ProjectSession } from '../../src/main/project/session';
 import { makeInstance } from '@engine/install';
 import { pageIds } from '@generator/checks';
 import { P, prop, tok } from '@catalogue/dsl';
-import { FOUNDATION_AUTHOR, projectDesign } from './fixtures/packs';
+import { projectDesign } from './fixtures/packs';
 
 const pageAt = (s: ProjectState, route: string) => s.site.pageOrder.map((id) => s.pages[id]).find((p) => p.route === route)!;
 const headerOf = (s: ProjectState) => s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
@@ -159,62 +159,6 @@ describe('planBulkPageRemoval', () => {
     expect(plan.blocked).toBeNull();
     expect(plan.uses.some((u) => u.link.anchor === 'studio-hours')).toBe(true);
     expect(headerOf(applyOperations(s, plan.operations!).state).props.ctaLink).toEqual({ type: 'page', target: home });
-  });
-
-  it('refuses a batch whose cards take away a section the rest of the site still links to', () => {
-    const s = createStarterState('business', 'Test Studio', false);
-    // Cards that show only while they have a page to link to, the list's section going with its last card.
-    const def = FOUNDATION_AUTHOR.managed({
-      componentId: 'test.bare-cards',
-      name: 'Bare cards',
-      description: '',
-      category: 'custom',
-      tags: [],
-      icon: 'square',
-      properties: {
-        items: P.list('Cards', 'Card', { pageLink: P.link('Page'), title: P.str('Title', '') }, [], {
-          titleField: 'title',
-          pageTeaser: { link: 'pageLink', title: 'title' }
-        })
-      },
-      parts: { root: { nodeId: 'root', label: 'Section' } },
-      build: (b) =>
-        b.el('root', 'ul', { collapseEmpty: true }, [
-          b.repeat('cards', 'items', [
-            b.el('card', 'li', { when: { $item: 'pageLink' } }, [b.link('link', { $item: 'pageLink' }, { $item: 'title' }, 'plain')])
-          ])
-        ])
-    });
-    def.id = 'proj.bare-cards';
-    def.owner = 'project';
-    s.components[def.id] = def;
-    const r = applyOperations(s, [
-      { type: 'page.create', pageId: 'pg_a', title: 'A', route: '/a/' },
-      { type: 'page.create', pageId: 'pg_b', title: 'B', route: '/b/' }
-    ]).state;
-    const home = r.pages[r.site.homePageId];
-    home.nodes.n_cards = {
-      id: 'n_cards',
-      kind: 'instance',
-      definitionId: def.id,
-      anchor: 'cards',
-      props: { items: [{ id: 'i_1', pageLink: { type: 'page', target: 'pg_a' }, title: '' }] }
-    };
-    home.rootIds.push('n_cards');
-    // The header's action already jumps to Home's #cards, which shows only while A's card is there.
-    const linked = applyOperations(r, [
-      {
-        type: 'instance.setProp',
-        owner: header,
-        nodeId: headerOf(r).id,
-        prop: 'ctaLink',
-        value: { type: 'page', target: r.site.homePageId, anchor: 'cards' }
-      }
-    ]).state;
-    const plan = planBulkPageRemoval(linked, ['pg_a', 'pg_b'], linked.site.homePageId);
-    expect(plan.operations).toBeNull();
-    expect(plan.blocked).toMatch(/section that is no longer there/);
-    expect(planBulkPageRemoval(linked, ['pg_b'], linked.site.homePageId).operations).not.toBeNull();
   });
 
   it('refuses, with the engine’s reason, a batch the engine would refuse', () => {

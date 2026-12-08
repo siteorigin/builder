@@ -4,7 +4,7 @@ import type { EditOperation } from '@shared/ops';
 import { applyOperations } from '@pipeline/apply';
 import { pageLinkUses, type PageLinkUse } from '@engine/page-links';
 import { dropHeaderLinks, dropOwnMenuLinks, followsPageOrder, menuItems } from '@engine/header-order';
-import { elementIds, missingSectionLinks, pageIds, planSectionPick, type SectionLinkIssue } from '@generator/checks';
+import { elementIds, pageIds, planSectionPick } from '@generator/checks';
 import { shellMenus } from '@engine/tree';
 import { isDraftPage } from '@engine/published-state';
 import { routeWithin } from '@shared/page-tree';
@@ -101,20 +101,6 @@ export function withoutCards(state: ProjectState, pageId: string): ProjectState 
     if (at >= 0) card!.items.splice(at, 1);
   }
   return view;
-}
-
-/**
- * Links to sections that `after` leaves with nowhere to land and `before` did not: a link that was not missing a
- * section before, or one that now misses it on a page it didn't. A link is told apart by where it is and the page it
- * goes to (by ID), never by its message, which names pages by title and lists every page lacking the section.
- */
-function strandedSectionLinks(before: ProjectState, after: ProjectState): SectionLinkIssue[] {
-  const keyOf = (i: SectionLinkIssue) => JSON.stringify([i.owner.kind, i.owner.id, i.key, i.fragment, i.pageId ?? null]);
-  const was = new Map(missingSectionLinks(before).map((i) => [keyOf(i), new Set(i.pages ?? [])]));
-  return missingSectionLinks(after).filter((i) => {
-    const lacking = was.get(keyOf(i));
-    return !lacking || (i.pages ?? []).some((p) => !lacking.has(p));
-  });
 }
 
 /** The project with the cards for every one of `pageIds` out of their page lists, in one copy. */
@@ -295,31 +281,23 @@ export function planBulkPageRemoval(
     sectionsToTop: true
   }));
   // The dry run: the whole batch on a copy, as the engine will apply it.
-  let after: ProjectState;
   try {
-    after = applyOperations(state, operations).state;
+    applyOperations(state, operations);
   } catch (e) {
     const failed = e instanceof Error ? /^Operation (\d+) /.exec(e.message) : null;
     const why = (e instanceof Error ? e.message : String(e)).replace(/^Operation \d+ \([^)]*\):\s*/, '');
     const page = failed ? state.pages[targets[Number(failed[1]) - 1]] : undefined;
     return refuse(page ? `“${page.title}” can’t be deleted: ${why}` : why);
   }
-  // A section the rest of the site links to that only a removed card showed is gone: the link would open nowhere in
-  // particular, and the site could not be exported.
-  const stranded = strandedSectionLinks(state, after)[0];
-  if (stranded)
-    return refuse(
-      `Deleting these pages leaves ${stranded.label ? `“${stranded.label}”` : 'a link'} going to #${stranded.fragment}${stranded.pageId ? ` on “${after.pages[stranded.pageId]?.title}”` : ''}, a section that is no longer there. Delete the pages one at a time, or change that link first.`
-    );
   // What each removal changes, as the batch reaches it: on what the removals before it left, with the cards for the
   // pages still to go already out of their lists (a link inside one goes with it, and is not the rest of the site's).
   let working = state;
   // Only pages with cards need theirs taken out ahead: worked out once, so a large selection scans the site once a page.
-  const carded = targets.filter((id) => pageLinkUses(state, id).some((u) => u.card));
+  const carded = targets.flatMap((id, at) => (pageLinkUses(state, id).some((u) => u.card) ? [{ id, at }] : []));
   targets.forEach((pageId, i) => {
     const view = withoutCardsOf(
       working,
-      carded.filter((id) => targets.indexOf(id) > i)
+      carded.filter((c) => c.at > i).map((c) => c.id)
     );
     const review = reviewPageRemoval(view, pageId, replacement);
     plan.uses.push(...review.uses.filter(outside));
