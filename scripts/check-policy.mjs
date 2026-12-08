@@ -46,7 +46,14 @@ const DISABLE_DIRECTIVE = /^(eslint|oxlint)-disable(-next-line|-line)?(?![\w-])(
 
 /** The path aliases the compiler resolves, from tsconfig.base.json, as `{ '@shared': 'src/shared' }`. */
 function readAliases(root) {
-  const text = readFileSync(join(root, 'tsconfig.base.json'), 'utf8')
+  let source;
+  try {
+    source = readFileSync(join(root, 'tsconfig.base.json'), 'utf8');
+  } catch (error) {
+    if (error?.code === 'ENOENT') return {};
+    throw error;
+  }
+  const text = source
     .replace(/^\s*\/\/.*$/gm, '')
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/,(\s*[}\]])/g, '$1');

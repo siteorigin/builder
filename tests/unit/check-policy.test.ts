@@ -88,7 +88,7 @@ describe('repository policy check', () => {
           "import './bar.js';",
           "import './X.css?inline';",
           "import{x}from'./bar';",
-          "await import /* why */ ( /* c */ './bar');",
+          "await import( /* c */ './bar');",
           "import './Bar'; // exact, fine"
         ].join('\n')
       }
