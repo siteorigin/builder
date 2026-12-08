@@ -422,10 +422,13 @@ describe('the saved copy', () => {
     expect(parseCatalogueCache(readFileSync(file, 'utf8')).record).toMatchObject({ seen: { sequence: 5 } });
   });
 
-  it('refuses a record whose history names something other than a release', () => {
+  it('refuses a record whose history names something other than a release, and never takes a prototype from one', () => {
     const record = (releases: string) => `{"seen":{"sequence":1,"digest":"${digestOf('a')}","releases":${releases},"revoked":[]}}`;
     expect(parseCatalogueCache(record(`{"aurora@1.0.0":"${digestOf('a')}"}`)).record).not.toBeNull();
-    expect(parseCatalogueCache(record(`{"__proto__":"${digestOf('a')}"}`)).record).toBeNull();
+    expect(parseCatalogueCache(record(`{"aurora":"${digestOf('a')}"}`)).record).toBeNull();
+    const proto = parseCatalogueCache(record(`{"__proto__":"${digestOf('a')}"}`)).record;
+    expect(proto && Object.getOwnPropertyNames(proto.seen.releases)).toEqual([]);
+    expect(proto && Object.getPrototypeOf(proto.seen.releases)).toBe(Object.prototype);
   });
 
   it('keeps an index it could not save, and saves it at the next check', async () => {

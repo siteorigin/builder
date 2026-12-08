@@ -10,15 +10,15 @@ from a `.sopack` file.
 
 `ThemePack` (`src/catalogue/pack.ts`) extends `ThemeContent` (`src/catalogue/content.ts`):
 
-| Content | What it is | Where people meet it |
-| --- | --- | --- |
-| Components | Svelte 5 components with manifests, copied into a project when placed | Insert |
-| Page layouts | A whole page of sections, filled with sample copy | Pages → Add page → Starts with; `page.create` `layoutId` |
-| Patterns | One or a few sections arranged and filled for a purpose | Insert → Patterns; `pattern.insert` |
-| Site kits | A complete website: pages, shared header and footer, collections with entries, a style variation | New project |
-| Style variations | A partial set of token values: another look for the same design | Site styles; `theme.applyVariation` |
-| Collection layouts | Entry and archive layouts for collections | New collections (`defaults.entryLayout`) |
-| Media | Sample pictures with their licenses | Placed by kits, layouts and patterns when sample pictures are wanted |
+| Content            | What it is                                                                                       | Where people meet it                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| Components         | Svelte 5 components with manifests, copied into a project when placed                            | Insert                                                               |
+| Page layouts       | A whole page of sections, filled with sample copy                                                | Pages → Add page → Starts with; `page.create` `layoutId`             |
+| Patterns           | One or a few sections arranged and filled for a purpose                                          | Insert → Patterns; `pattern.insert`                                  |
+| Site kits          | A complete website: pages, shared header and footer, collections with entries, a style variation | New project                                                          |
+| Style variations   | A partial set of token values: another look for the same design                                  | Site styles; `theme.applyVariation`                                  |
+| Collection layouts | Entry and archive layouts for collections                                                        | New collections (`defaults.entryLayout`)                             |
+| Media              | Sample pictures with their licenses                                                              | Placed by kits, layouts and patterns when sample pictures are wanted |
 
 Content names components by their ID in the theme (`componentId`), stores only the values it changes, and refers to
 what exists only once it is placed through placeholders: `@page:<key>`, `@media:<id>`, `@collection:<key>`,
@@ -32,17 +32,17 @@ Every site kit says which kinds of site it is for with `siteTypes`, one or more 
 theme, `SITE_TYPES` in `src/catalogue/content.ts`, so New project and the catalogue can show kits from any theme by
 the kind of site someone is making. A kit's `tags` stay its author's own words, for search; a filter never reads them.
 
-| ID | Label |
-| --- | --- |
-| `business` | Business and services |
-| `portfolio` | Portfolio and creative work |
-| `publication` | Blog and publication |
+| ID            | Label                         |
+| ------------- | ----------------------------- |
+| `business`    | Business and services         |
+| `portfolio`   | Portfolio and creative work   |
+| `publication` | Blog and publication          |
 | `hospitality` | Restaurants, cafés and venues |
-| `shop` | Shop |
-| `community` | Community and nonprofit |
-| `personal` | Personal |
-| `product` | Product and app |
-| `other` | Other |
+| `shop`        | Shop                          |
+| `community`   | Community and nonprofit       |
+| `personal`    | Personal                      |
+| `product`     | Product and app               |
+| `other`       | Other                         |
 
 A kit for an architect's studio that also keeps a journal names `siteTypes: ['portfolio', 'publication']`. Each
 label is the editor message `welcome.siteType.<id>` (`src/shared/i18n/catalogs/`), translated into every editor
@@ -366,7 +366,7 @@ edit to a project's own component.
 Every published release is listed in one signed catalogue index (#4979), which builder-themes' CI writes and signs and
 the app fetches and checks. Its types and the rules that read it are `src/catalogue/catalogue-index.ts`; reading,
 verifying and signing the file are `src/main/packs/catalogue-index.ts`, which builder-themes runs through its `builder/`
-submodule, so both sides use one format and one check. Fetching and caching it (#4985), installing from it (#4987) and
+submodule, so both sides use one format and one check. Fetching and caching it (#4985, below), installing from it (#4987) and
 repairing a project's missing theme (#4993) build on these; the rules below are what they apply.
 
 - **One signed object.** The file holds the index as canonical JSON (RFC 8785), base64, beside the ID of the key that
@@ -419,6 +419,35 @@ no revocation reaches it.
 every revocation of the newest index it verified, expired or not. It offers and installs nothing from an expired index,
 says the catalogue is out of date, and keeps loading every installed release those rules leave alone, so projects open
 as they did.
+
+### Fetching and caching it
+
+The main process fetches the index (#4985, `src/main/packs/theme-catalogue.ts`) from `index.json` in the catalogue's
+folder, through `safeFetch`, and asks again with the ETag of the copy it has, so an unchanged catalogue costs a 304.
+The first check waits 30 seconds after launch, as app updates do, then the catalogue is checked again four hours after
+each check ends. Each index fetched is verified against the history of those accepted before; one that is refused
+changes nothing. The last index accepted, exactly as fetched, is saved with that history (`seen`) and its ETag in one
+file, `theme-catalogue.json` in `userData`, written in one step. At launch the saved copy is verified again against its
+own history before anything is shown from it; a record that can't be read is set aside and the next index that
+verifies replaces it.
+
+The editor asks for the catalogue with `app.themeCatalogue()` and hears each change as `theme-catalogue:changed`
+(`ThemeCatalogueView`, `src/catalogue/theme-catalogue.ts`): the themes it could install or update now, each with the
+releases it may install (listed, built for this app's release format, document schema and version, not revoked; the
+newest first, each with what it offers), and whether it is installed, installed with an update available, or not
+installed. The catalogue's state is `fresh` (fetched, or confirmed by a 304, within the last check's interval),
+`stale` (a saved copy, because the catalogue couldn't be checked, with the reason), `expired` (nothing offered), or
+`unavailable` with the reason. `searchThemeCatalogue` searches the themes' names, tags and descriptions in the editor.
+
+Where a launch reads the catalogue from is `src/main/packs/theme-catalogue-source.ts`:
+
+- **A packaged app** fetches the production catalogue (`PRODUCTION_CATALOGUE_BASE_URL`, set by #4998), or the folder
+  `SITEORIGIN_CATALOGUE_URL` names (an `https://` address).
+- **A launch from the source** fetches nothing unless `SITEORIGIN_CATALOGUE_URL` names a folder, or `production`.
+- **An automated launch** never touches the network. A test points it at a fixture with `SITEORIGIN_CATALOGUE_FIXTURE`:
+  a folder holding the signed `index.json` and `catalogue-key.pem`, the public key it was signed with under the key ID
+  `test-catalogue`. Nothing of a fixture is saved, and the end-to-end harness never passes either variable on from the
+  developer's shell.
 
 ## Development themes
 

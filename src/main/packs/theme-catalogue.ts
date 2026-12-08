@@ -15,7 +15,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { discoveryProblem, type AppCompatibility } from '@catalogue/catalogue-index';
 import { catalogueEntries, type LoadedThemes, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
-import type { SafeFetch, SafeFetchResult } from '../safe-fetch/types';
+import type { SafeFetch, SafeFetchResult } from '../safe-fetch';
 import {
   CATALOGUE_INDEX_LIMITS,
   trustedCatalogueKeys,

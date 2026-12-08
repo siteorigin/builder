@@ -9,7 +9,6 @@
  */
 import { readFile, stat } from 'node:fs/promises';
 import { z } from 'zod';
-import { MAX_ETAG } from '../safe-fetch/types';
 import { atomicWrite } from '../project/fsutil';
 import { CATALOGUE_INDEX_LIMITS, type CatalogueIndexSeen } from './catalogue-index';
 
@@ -49,6 +48,7 @@ const instant = z
   .string()
   .max(40)
   .refine((s) => Number.isFinite(Date.parse(s)), 'is not a date');
+/** An ETag as safeFetch keeps one: an entity tag of at most 128 characters. */
 const ETAG = /^(?:W\/)?"[\x21\x23-\x7e]*"$/;
 
 const recordSchema = z.strictObject({
@@ -62,7 +62,7 @@ const recordSchema = z.strictObject({
     .strictObject({
       file: z.string().regex(/^[A-Za-z0-9+/]*={0,2}$/),
       url: z.string().max(2048),
-      etag: z.string().max(MAX_ETAG).regex(ETAG).optional(),
+      etag: z.string().max(128).regex(ETAG).optional(),
       fetchedAt: instant,
       checkedAt: instant
     })
