@@ -725,6 +725,28 @@ describe('a choice’s options as rows (#4532)', () => {
     expect(row.schema.default).toBe('');
   });
 
+  it('keeps a newly made choice’s default on its option when the options move', () => {
+    const made = retype(rowsFromProperties({ p: { type: 'string', label: 'P' } })[0], 'enum');
+    const moved = withOptions(made, movedList(optionRows(made), 1, 0));
+    expect((moved.schema.options as Array<{ value: string }>).map((o) => o.value)).toEqual(['two', 'one']);
+    expect(moved.schema.default).toBe('one');
+  });
+
+  it('judges several choices by the spacing and case the engine saves them with', () => {
+    expect(optionText('choices', '  New   York ')).toBe('New York');
+    expect(optionText('enum', ' a  b ')).toBe('a  b');
+    const two = [
+      { key: 'a', label: 'Gold', value: 'Gold' },
+      { key: 'b', label: 'Silver', value: 'gold' }
+    ];
+    expect(optionProblem('choices', two)).toMatchObject({ index: 1, field: 'value' });
+    expect(optionProblem('enum', two)).toBeNull();
+  });
+
+  it('never cuts a value through a character that takes two units', () => {
+    expect(optionValueFrom('enum', `${'a'.repeat(59)}𝒳`, [])).toBe('a'.repeat(59));
+  });
+
   it('holds a set the schema cannot take, and follows the default through it once it is fixed', () => {
     const held = edit(choice(), 0, { value: 'a|b' });
     expect(held.drafts?.options.message).toBe('“a|b” is used twice. Each option needs its own value.');
@@ -750,13 +772,11 @@ describe('a choice’s options as rows (#4532)', () => {
     const added = withOptions(several, [...optionRows(several), newOption('choices', optionRows(several))]);
     const saved = normalizeProperties(propertiesFromRows([setItemField(list, 0, added)]), state);
     const row = rowsFromProperties(saved)[0].fields![0];
+    const ids = (row.schema.default as Array<{ id: string }>).map((o) => o.id);
+    expect(new Set(ids.filter(Boolean)).size).toBe(3);
     expect(optionRows(row).map((o) => o.value)).toEqual(['one', 'two', 'Choice 3']);
     const moved = withOptions(row, movedList(optionRows(row), 2, 0));
-    expect((moved.schema.default as Array<{ id: string }>).map((o) => o.id)).toEqual([
-      optionRows(row)[2].id,
-      optionRows(row)[0].id,
-      optionRows(row)[1].id
-    ]);
+    expect((moved.schema.default as Array<{ id: string }>).map((o) => o.id)).toEqual([ids[2], ids[0], ids[1]]);
     expect(optionProblem('choices', [{ key: 'a', label: '', value: 'x' }])?.message).toBe('Each choice needs a label.');
   });
 

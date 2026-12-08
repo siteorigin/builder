@@ -224,7 +224,8 @@ export function retype(row: SchemaRow, choice: TypeChoice, tokens: ReadonlyArray
     { value: 'one', label: 'One' },
     { value: 'two', label: 'Two' }
   ];
-  if (type === 'enum') schema.options = starting();
+  // The default is named, so moving the options does not move it to whichever is first.
+  if (type === 'enum') Object.assign(schema, { options: starting(), default: 'one' });
   if (type === 'choices') schema.default = starting();
   // A new table starts from the engine's starter grid, which is sample content: shown checked, as it will be saved.
   if (type === 'table') schema.sampleDefault = true;
@@ -404,12 +405,14 @@ export function optionProblem(
     } else if (!o.label && !o.value) return at('label', 'Each option needs a label or a value.');
     if (o.label.length > max.label) return at('label', `Option labels can be up to ${max.label} characters.`);
     if (value.length > max.value) return at('value', `“${short(value)}” is too long. Option values can be up to ${max.value} characters.`);
-    if (values.has(value))
+    // The engine takes two choices' values that differ only in case for one, and numbers the second.
+    const sent = type === 'choices' ? value.toLowerCase() : value;
+    if (values.has(sent))
       return at(
         'value',
         value ? `“${short(value)}” is used twice. Each option needs its own value.` : 'Only one option can have no value.'
       );
-    values.add(value);
+    values.add(sent);
   }
   return null;
 }
@@ -434,6 +437,12 @@ export function withOptions(row: SchemaRow, options: OptionRow[]): SchemaRow {
   return next;
 }
 
+/** Typed text as a label or value is saved: several choices keep single spaces, as the engine does. */
+export const optionText = (type: 'enum' | 'choices', text: string) => (type === 'choices' ? text.replace(/\s+/g, ' ') : text).trim();
+
+/** The first `length` units of `text`, never half of a character that takes two. */
+const cut = (text: string, length: number) => text.slice(0, length).replace(/[\uD800-\uDBFF]$/, '');
+
 /**
  * The value a new option takes from its label while its value has not been typed: for a choice, the label in code form
  * (`Extra large` is `extra-large`); for several choices, the label itself. Null when the label makes none.
@@ -442,15 +451,17 @@ export function optionValueFrom(type: 'enum' | 'choices', label: string, taken: 
   const max = OPTION_LIMITS[type].value;
   const base =
     type === 'choices'
-      ? label.slice(0, max)
-      : label
-          .toLowerCase()
-          .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-')
-          .replace(/^-+|-+$/g, '')
-          .slice(0, max);
+      ? cut(label, max)
+      : cut(
+          label
+            .toLowerCase()
+            .replace(/[^\p{L}\p{M}\p{N}]+/gu, '-')
+            .replace(/^-+|-+$/g, ''),
+          max
+        );
   if (!base) return null;
   let next = base;
-  for (let n = 2; taken.includes(next); n++) next = `${base.slice(0, max - String(n).length - 1)}-${n}`;
+  for (let n = 2; taken.includes(next); n++) next = `${cut(base, max - String(n).length - 1)}-${n}`;
   return next;
 }
 

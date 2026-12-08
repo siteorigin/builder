@@ -364,6 +364,7 @@ const moved = ['prop1', ...stored.filter((n) => n !== 'prop1')];
 const [firstLabel, toneLabel] = await counter().then(({ saved }) => [saved.properties[stored[0]].label, saved.properties.prop1.label]);
 const toneFirst = async () => {
   const names = (await win.locator('#dock-panel-inspect').innerText()).split('\n');
+  assert.ok(names.includes(toneLabel) && names.includes(firstLabel), 'the Inspector shows both fields');
   return names.indexOf(toneLabel) < names.indexOf(firstLabel);
 };
 assert.equal(await toneFirst(), false, 'the Inspector starts in the saved order');

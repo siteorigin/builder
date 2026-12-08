@@ -52,6 +52,7 @@ import {
   newOption,
   optionProblem,
   optionRows,
+  optionText,
   optionValueFrom,
   removeItemField,
   renameNote,
@@ -1073,7 +1074,7 @@ function OptionsEditor({
               value={o.label}
               onLive={(text) => typing(text !== o.label)}
               onCommit={(text) => {
-                const label = text.trim();
+                const label = optionText(type, text);
                 // A new option's value follows its label until it is typed; any other keeps the value it has.
                 const value = rows.autoNamed.has(o.key)
                   ? optionValueFrom(
@@ -1092,7 +1093,7 @@ function OptionsEditor({
               value={o.value}
               onLive={(text) => typing(text !== o.value)}
               onCommit={(text) => {
-                const value = text.trim();
+                const value = optionText(type, text);
                 if (value !== o.value) rows.autoNamed.delete(o.key);
                 replace(i, { value });
               }}
@@ -1405,7 +1406,8 @@ export function PropSchemaEditor({
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   // The last change that threw something away. It can be undone until the next edit, so undoing never loses work.
   const [undo, setUndo] = useState<{ message: string; before: SchemaRow[]; after: SchemaRow[]; key: string; parent?: string } | null>(null);
-  const undoable = undo && undo.after === rows ? undo : null;
+  // Not while the rows are locked (a save under way holds the ones it is writing).
+  const undoable = !readOnly && undo && undo.after === rows ? undo : null;
   const pendingFocus = useRef<string | null>(null);
   const autoNamed = useRef(new Set<string>()).current;
   /** Where focus goes when `pendingFocus` finds nothing: the row the problem is in. */

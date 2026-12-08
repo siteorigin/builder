@@ -146,6 +146,14 @@ describe.skipIf(!browserInstalled)('reordering in the Properties tab (#4532)', {
     expect(errors).toEqual([]);
   });
 
+  it('moves a property down to the end, with the line under the last row', async () => {
+    await carry('Heading', '.schema-rows > .schema-row:last-child', 'bottom');
+    await expect.poll(() => page.locator('.schema-rows > .schema-row.drop-after .schema-row-title').allTextContents()).toEqual(['Cards']);
+    await page.mouse.up();
+    await expect.poll(names).toEqual(['size', 'cards', 'heading']);
+    expect(await changes()).toBe(1);
+  });
+
   it('shows no line and changes nothing where a drop would leave the row where it is', async () => {
     await carry('Heading', '.schema-rows > .schema-row:nth-child(2)', 'top');
     await expect.poll(() => page.locator('.is-dragging').count()).toBe(1);
@@ -177,6 +185,7 @@ describe.skipIf(!browserInstalled)('reordering in the Properties tab (#4532)', {
     expect(await names()).toEqual(['heading', 'size', 'cards']);
     // Dropped on another property, an item field goes nowhere.
     await carry('Body', '.schema-rows > .schema-row:first-child', 'top');
+    await expect.poll(() => page.locator('.is-dragging').count()).toBe(1);
     expect(await page.locator('.drop-before, .drop-after').count()).toBe(0);
     await page.mouse.up();
     expect(await changes()).toBe(1);
