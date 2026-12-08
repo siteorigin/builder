@@ -453,6 +453,10 @@ try {
   await row('layout').locator('select').selectOption('grid');
   await row('gridTemplate').waitFor();
   await row('gridTemplate').locator('select').first().selectOption('1fr 2fr');
+  // A grid's list is long, so the rarer rows, the separate gaps among them, open from the Layout heading.
+  const more = columnLayout.locator('.style-group[data-group="layout"] .style-group-toggle');
+  assert.equal(await row('gridTemplateRows').count(), 0);
+  await more.click();
   await row('rowGap').locator('select').first().selectOption('token:space.xl');
   await row('columnGap').locator('select').first().selectOption('token:space.sm');
   const inner = frame.locator(`.so-o-${made.one}-container`);
@@ -494,6 +498,28 @@ try {
     });
     assert.deepEqual(css, ['dense', 'minmax(192px, auto)']);
   }, 30000);
+
+  step('Row sizes and Extra column widths join them, each with its track editor (#4868)');
+  for (const [prop, label, size] of [
+    ['gridTemplateRows', 'Row sizes', '200px'],
+    ['gridAutoColumns', 'Extra column widths', '120px']
+  ]) {
+    const tracks = row(prop).locator('.style-tracks');
+    await tracks.getByRole('button', { name: 'CSS', exact: true }).click();
+    await tracks.getByLabel(`${label} CSS value`).fill(size);
+    await tracks.getByLabel(`${label} CSS value`).press('Enter');
+    await eventually(async () => assert.equal((await page()).nodes[made.one].overrides?.container?.base?.[prop], size), 15000);
+    await tracks.getByRole('button', { name: 'CSS', exact: true }).click();
+  }
+  await eventually(async () => {
+    const [rows, extra] = await inner.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return [s.gridTemplateRows, s.gridAutoColumns];
+    });
+    assert.equal(rows.split(' ')[0], '200px', rows);
+    assert.equal(extra, '120px');
+  }, 30000);
+  await columnLayout.screenshot({ path: join(OUT, 'section-grid-tracks.png') });
 
   step('a grid item shows Column start, Column span and Row span in Layout with every group closed; an item outside a grid does not');
   // The shipped Section is code; grid-child inspection follows the editable tree of a managed Section.
