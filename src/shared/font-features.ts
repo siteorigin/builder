@@ -206,3 +206,16 @@ export function familyTypography(
   }
   return { features: [...features].sort(), axes: [...axes.values()].filter((a): a is FontAxis => !!a) };
 }
+
+/** Settings in words, for a reset's label and a change's summary: "tabular figures on, common ligatures off"; "none". */
+export function describeSettings(value: unknown, kind: 'features' | 'variations'): string {
+  const settings = typeof value === 'string' ? parseSettings(value, kind) : null;
+  if (!settings || !Object.keys(settings).length) return 'none';
+  return Object.entries(settings)
+    .map(([tag, n]) =>
+      kind === 'features'
+        ? `${(featureDef(tag)?.label ?? `"${tag}"`).toLowerCase()} ${n === 0 ? 'off' : n === 1 ? 'on' : n}`
+        : `${axisLabel({ tag }).toLowerCase()} ${Math.round(n * 100) / 100}`
+    )
+    .join(', ');
+}

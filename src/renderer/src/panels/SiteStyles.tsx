@@ -72,6 +72,8 @@ import { CustomTokens } from './CustomTokens';
 import { FontSelect, familyName } from './FontSelect';
 import { FontFallbacks } from './FontFallbacks';
 import { FontLoading } from './FontLoading';
+import { FontSettingsField } from './FontSettingsControl';
+import { describeSettings } from '@shared/font-features';
 import { SiteMotionControls, describe as describeMotion, resetSiteMotion } from './SiteMotion';
 import { siteMotion } from '@shared/motion';
 import { themeMotion } from '@catalogue/motion';
@@ -213,7 +215,7 @@ const WEIGHTS: Array<[number, string]> = [
 /** Spacing and widths are drawn on a square-root scale within their group, so small steps stay apart. */
 const barWidth = (size: number, max: number) => Math.round(10 + 30 * Math.sqrt(Math.max(0, size) / (max || 1)));
 
-const TEXT_METRICS = ['family', 'size', 'weight', 'lineHeight', 'tracking', 'transform'] as const;
+const TEXT_METRICS = ['family', 'size', 'weight', 'lineHeight', 'tracking', 'transform', 'features', 'variations'] as const;
 type TextMetric = (typeof TEXT_METRICS)[number];
 const METRIC_NAMES: Record<TextMetric, string> = {
   family: 'font',
@@ -221,7 +223,9 @@ const METRIC_NAMES: Record<TextMetric, string> = {
   weight: 'weight',
   lineHeight: 'line height',
   tracking: 'letter spacing',
-  transform: 'case'
+  transform: 'case',
+  features: 'OpenType features',
+  variations: 'variable axes'
 };
 const CASES: Array<[string, string]> = [
   ['none', 'As typed'],
@@ -1745,6 +1749,7 @@ export function SiteStyles() {
     if ((group === 'space' || group === 'container' || group === 'radius') && k === null) return friendlySize(String(v));
     if (k === 'weight') return weightName(Number(v));
     if (k === 'transform') return (CASES.find(([c]) => c === (v ?? 'none'))?.[1] ?? String(v)).toLowerCase();
+    if (k === 'features' || k === 'variations') return describeSettings(v, k);
     return String(v ?? '');
   };
   /** What changed in a style, metric by metric for text styles: "size 48px (theme 36–58px)". */
@@ -2091,8 +2096,8 @@ export function SiteStyles() {
       TEXT_METRICS.every((m) => m === k || sameValue(metricOf(v, m), metricOf(base, m)))
         ? reset(t.id)
         : fromVariation(t.id)
-          ? setOnVariation([{ type: 'token.set', tokenId: t.id, value: { [k]: metricOf(base, k) } }], t.id)
-          : set(t.id, { [k]: metricOf(base, k) });
+          ? setOnVariation([{ type: 'token.set', tokenId: t.id, value: { [k]: metricOf(base, k) ?? null } }], t.id)
+          : set(t.id, { [k]: metricOf(base, k) ?? null });
     /** One metric: its label (with the reset beside it, outside the label) over its control. */
     // A control that places the hint itself (Size, which keeps it under its field and above its Edit as CSS) takes it.
     const metric = (k: TextMetric, control: (id: string, hint?: string) => ReactNode, ownHint = false) => {
@@ -2212,6 +2217,28 @@ export function SiteStyles() {
             />
           ))}
         </div>
+        {/* What the style's font offers (#4527): Body's, for a style that takes the font of the text around it. */}
+        {metric('features', (id) => (
+          <FontSettingsField
+            id={id}
+            kind="features"
+            label={`OpenType features of ${t.label}`}
+            value={v.features}
+            stack={stack}
+            onSet={(features) => set(t.id, { features })}
+          />
+        ))}
+        {metric('variations', (id) => (
+          <FontSettingsField
+            id={id}
+            kind="variations"
+            label={`Variable axes of ${t.label}`}
+            value={v.variations}
+            stack={stack}
+            onSet={(variations) => set(t.id, { variations })}
+            onLive={(variations) => live(t.id, variations ? { variations } : null)}
+          />
+        ))}
       </>
     );
   };

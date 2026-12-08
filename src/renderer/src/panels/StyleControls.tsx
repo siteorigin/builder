@@ -1,4 +1,5 @@
 import './StyleControls.css';
+import { FontSettingsField, textFontStack } from './FontSettingsControl';
 import { describeFilter } from '@shared/filters';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import {
@@ -1212,6 +1213,19 @@ export function StyleControls({
               paint={(id) => linkedColor(tokens, { token: id })}
               describedBy={lines.length ? sourceId : undefined}
               onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
+            />
+          ) : p.kind === 'fontFeatures' || p.kind === 'fontVariations' ? (
+            // What the element's font offers (#4527): its own font, else its text style's, else Body's.
+            <FontSettingsField
+              key={`${scope}:${state ?? ''}`}
+              kind={p.kind === 'fontFeatures' ? 'features' : 'variations'}
+              label={label}
+              value={typeof (value ?? under) === 'string' ? String(value ?? under) : undefined}
+              stack={textFontStack(tokens, own.fontFamily ?? shownUnder('fontFamily'), own.textStyle ?? shownUnder('textStyle'))}
+              style={String(own.fontStyle ?? shownUnder('fontStyle') ?? '') === 'italic' ? 'italic' : 'normal'}
+              // Clearing what shows through from elsewhere saves "normal", so it stays cleared here.
+              onSet={(v) => onSet(p.id, v ?? (under !== undefined ? 'normal' : null), undefined, state ?? undefined)}
+              onLive={onPreview && !state ? (v) => v !== null && onPreview(p.id, v) : undefined}
             />
           ) : (
             <Control

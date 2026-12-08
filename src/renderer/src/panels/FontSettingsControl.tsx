@@ -16,6 +16,10 @@ import {
   type Settings
 } from '@shared/font-features';
 import { projectFontFamilies } from '@shared/fonts';
+import { fontFamilies } from '@catalogue/fonts';
+import { followedText, inheritsFont, textMetrics } from '@shared/styles';
+import type { TokenDef } from '@shared/types';
+import { familyName } from './FontSelect';
 import { api, useStore } from '../store';
 import './FontSettingsControl.css';
 
@@ -90,12 +94,14 @@ function SavedTag({ name, warn, unknown, onRemove }: { name: string; warn: boole
  * when checked. Saved features the font lacks stay listed, marked, until removed.
  */
 export function FontFeaturesControl({
+  id,
   label,
   value,
   font,
   fontName,
   onSet
 }: {
+  id?: string;
   label: string;
   /** The saved font-feature-settings value, or undefined for none. */
   value: string | undefined;
@@ -130,7 +136,7 @@ export function FontFeaturesControl({
   const listedTags = new Set(offered.map((f) => f.tag));
   const others = Object.keys(saved).filter((tag) => !listedTags.has(tag));
   return (
-    <div className="font-settings" role="group" aria-label={label}>
+    <div id={id} className="font-settings" role="group" aria-label={label}>
       {font === undefined && <p className="field-hint">Reading the font’s features…</p>}
       {font === null && <p className="field-hint">{fontName}’s features can’t be read: it has no font files in this site.</p>}
       {font && !offered.length && <p className="field-hint">{fontName} has none of these features.</p>}
@@ -240,6 +246,7 @@ function AxisSlider({
  * range the font allows. Saved axes the font lacks stay listed, marked, until removed.
  */
 export function FontVariationsControl({
+  id,
   label,
   value,
   font,
@@ -247,6 +254,7 @@ export function FontVariationsControl({
   onSet,
   onLive
 }: {
+  id?: string;
   label: string;
   value: string | undefined;
   font: FontTypography | null | undefined;
@@ -269,7 +277,7 @@ export function FontVariationsControl({
   const missing = new Set(unsupportedTags(saved, 'variations', font));
   const others = Object.keys(saved).filter((tag) => !axes.some((a) => a.tag === tag));
   return (
-    <div className="font-settings" role="group" aria-label={label}>
+    <div id={id} className="font-settings" role="group" aria-label={label}>
       {font === undefined && <p className="field-hint">Reading the font’s axes…</p>}
       {font === null && <p className="field-hint">{fontName}’s axes can’t be read: it has no font files in this site.</p>}
       {font && !axes.length && (
@@ -300,5 +308,63 @@ export function FontVariationsControl({
         </ul>
       )}
     </div>
+  );
+}
+
+/** A text style's ID, from a `textStyle` value: a `{ token }` link or a bare ID. */
+const textStyleId = (v: unknown): string | null =>
+  v && typeof v === 'object' && typeof (v as { token?: unknown }).token === 'string'
+    ? (v as { token: string }).token
+    : typeof v === 'string' && /^text\.[a-z0-9-]+$/.test(v.trim())
+      ? v.trim()
+      : null;
+
+/**
+ * The font stack text is set in: its own font (a font style's or a stack), else its text style's, else Body's, as a
+ * theme sets the page's text. Null when none names one.
+ */
+export function textFontStack(tokens: TokenDef[], family: unknown, textStyle?: unknown, seen = new Set<string>()): string | null {
+  if (family && typeof family === 'object' && typeof (family as { token?: unknown }).token === 'string')
+    return followedText(tokens, (family as { token: string }).token) || null;
+  if (typeof family === 'string' && family.trim() && !inheritsFont(family)) return family;
+  const id = textStyleId(textStyle) ?? 'text.body';
+  if (seen.has(id)) return null;
+  seen.add(id);
+  const m = textMetrics(tokens, id);
+  if (m && !inheritsFont(m.family)) return textFontStack(tokens, m.family, undefined, seen);
+  return id === 'text.body' ? null : textFontStack(tokens, undefined, 'text.body', seen);
+}
+
+/**
+ * The features picker or the axis sliders for text set in `stack` (#4527), reading what its lead family's files offer.
+ */
+export function FontSettingsField({
+  id,
+  kind,
+  label,
+  value,
+  stack,
+  style = 'normal',
+  onSet,
+  onLive
+}: {
+  /** The group's ID, for a label outside it. */
+  id?: string;
+  kind: 'features' | 'variations';
+  label: string;
+  value: string | undefined;
+  /** The font stack the text is set in, or null when nothing names one. */
+  stack: string | null;
+  style?: 'normal' | 'italic';
+  onSet: (v: string | null) => unknown;
+  onLive?: (v: string | null) => void;
+}) {
+  const family = stack ? (fontFamilies(stack)[0] ?? null) : null;
+  const font = useFontTypography(family, style);
+  const fontName = stack ? familyName(stack) : 'The font';
+  return kind === 'features' ? (
+    <FontFeaturesControl id={id} label={label} value={value} font={font} fontName={fontName} onSet={onSet} />
+  ) : (
+    <FontVariationsControl id={id} label={label} value={value} font={font} fontName={fontName} onSet={onSet} onLive={onLive} />
   );
 }
