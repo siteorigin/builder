@@ -56,7 +56,9 @@ const BRIDGE = `
   const ai = new Proxy({}, { get: (_, key) => (key === 'providers' ? async () => keyless : key === 'then' ? undefined : any('ai.' + String(key))) });
   // Site styles asks which build this is as it opens.
   const app = new Proxy({}, { get: (_, key) => (key === 'info' ? async () => ({ dev: false }) : key === 'then' ? undefined : any('app.' + String(key))) });
-  window.builder = new Proxy({}, { get: (_, key) => (key === 'ai' ? ai : key === 'app' ? app : key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(String(key))) });
+  // Site styles' font settings ask which OpenType features and axes a family has, and wait on the answer (nothing here).
+  const project = new Proxy({}, { get: (_, key) => (key === 'fontTypography' ? async () => null : key === 'then' || typeof key === 'symbol' ? undefined : any('project.' + String(key))) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'ai' ? ai : key === 'app' ? app : key === 'project' ? project : key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(String(key))) });
 `;
 
 async function bundle(): Promise<{ script: string; styles: string }> {
