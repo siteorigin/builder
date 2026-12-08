@@ -72,7 +72,7 @@ async function ok<T extends { ok: boolean; message?: string; error?: { message: 
 const edit = (s: ProjectSession, label: string, ...operations: EditOperation[]) => ok(s.apply({ operations }, { label }));
 const pagePath = (id: string) => `siteorigin/pages/${id}.json`;
 const entryPath = (collection: string, id: string) => `siteorigin/collections/${collection}/entries/${id}.json`;
-const item = (review: VersionReview | undefined, path: string) => review!.items.find((i) => i.path === path);
+const item = (review: VersionReview | undefined, path: string) => review!.restorable.find((i) => i.path === path);
 const names = (s: ProjectSession) => s.versionsInfo().list.map((v) => v.name);
 
 const ASSETS = 'static/assets';
@@ -452,7 +452,7 @@ describe('restoring one item of a saved version (#4619)', () => {
     writeFileSync(join(dir, a.files[2]), 'edited elsewhere');
     const { review } = await ok(s.reviewVersion(saved.id!));
     expect(review!.problem).toMatch(/is not a file/);
-    expect(review!.items.map((i) => i.path)).toEqual([pagePath(home), a.files[2]]);
+    expect(review!.restorable.map((i) => i.path)).toEqual([pagePath(home), a.files[2]]);
     await ok(s.restoreVersionItem(saved.id!, review!.revision, item(review, pagePath(home))!));
     expect(s.state.pages[home].title).not.toBe('Second title');
   });

@@ -11,7 +11,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { listThemes } from '@catalogue/index';
-import type { VersionReview, VersionReviewItem } from '@shared/api';
+import type { VersionRestoreItem, VersionReview } from '@shared/api';
 // The panel is bundled from a string below, which Vitest's import graph can't see: this lets a change pick this test.
 import '../../src/renderer/src/panels/SavedVersions.tsx?raw';
 
@@ -104,7 +104,7 @@ async function bundle(): Promise<{ script: string; styles: string }> {
 
 const none = { back: [], gone: [], changed: [] };
 const HASH = 'b'.repeat(64);
-const items: VersionReviewItem[] = [
+const items: VersionRestoreItem[] = [
   {
     kind: 'page',
     path: 'siteorigin/pages/pg_about.json',
@@ -172,7 +172,8 @@ const review: VersionReview = {
   others: [],
   missing: [],
   unchanged: false,
-  items
+  items: [],
+  restorable: items
 };
 
 describe.skipIf(!browserInstalled)('restoring one item from a saved version’s review (#4619)', { timeout: 60_000 }, () => {
@@ -302,7 +303,7 @@ describe.skipIf(!browserInstalled)('restoring one item from a saved version’s 
     // The rows shown are from before the restore until the review lands: nothing can be restored from them meanwhile.
     expect(await button('Restore page “About”').isDisabled()).toBe(true);
     expect(await page.getByTestId('restore-version').isDisabled()).toBe(true);
-    await run('window.review = { ...window.review, items: window.review.items.slice(0, 4) }');
+    await run('window.review = { ...window.review, restorable: window.review.restorable.slice(0, 4) }');
     await run('window.releaseReview()');
     await expect.poll(() => button('Restore page “About”').isEnabled()).toBe(true);
     expect(await rows().count()).toBe(4);
