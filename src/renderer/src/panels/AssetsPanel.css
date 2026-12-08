@@ -2453,6 +2453,37 @@
     flex-wrap: wrap;
     gap: 6px;
   }
+  /* Select all and the count of what is selected (#4636), on one line. */
+  .asset-select-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .asset-select-all {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .asset-select-all.disabled {
+    color: var(--text-3);
+    cursor: default;
+  }
+  .asset-select-head .asset-choose-sum {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .asset-select-note {
+    margin: 0;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
+  }
   /* Why some tiles below can't be picked, said once on screen rather than only in each tile's tooltip. */
   .asset-blocked-note {
     display: grid;
