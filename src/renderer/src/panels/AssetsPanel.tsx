@@ -77,6 +77,7 @@ import { inGroup } from '@shared/asset-groups';
 import { AssetOrderControls, narrowedTo, shortName, useAssetGroup, useAssetSeries } from '../components/AssetOrder';
 import { GroupEditor, GroupTools, ImageGroups } from '../components/AssetGroups';
 import { Picture, Thumb } from '../components/AssetPicture';
+import { VideoPlayer, VideoThumb } from '../components/VideoPreview';
 import { gridMeasures, WindowedGrid, type WindowedGridApi } from '../components/WindowedGrid';
 import { openSiteSettings } from '../lib/site-settings';
 import { isSiteDetailsField } from '@shared/site-settings';
@@ -101,7 +102,7 @@ import { assetArrived, reviewImport } from '../lib/import-review';
 import { perfMark } from '../lib/perf';
 import { isReadOnlyCollection } from '@shared/content';
 import { documentFacts, documentFileName, documentLabels, documentName, libraryDocuments } from '../lib/documents';
-import { libraryVideos, videoFacts, videoLabels, videoName } from '../lib/videos';
+import { libraryVideos, videoFacts, videoLabels, videoName, type VideoSize } from '../lib/videos';
 import { audioFacts, audioName, libraryAudio } from '../lib/audio';
 import { assetUrl } from '@shared/model';
 import { altNotes } from '../lib/alt-review';
@@ -504,8 +505,13 @@ function FileList({
     docs.filter((d) => matchesSearch(d, terms)),
     view.sort
   );
-  const facts = video ? videoFacts : kind === 'audio' ? audioFacts : documentFacts;
-  const Icon = video ? FileVideo : kind === 'audio' ? AudioLines : FileDown;
+  // Each video's picture size, once its file has been read, by the file it was read from: a new version is read anew.
+  const [sizes, setSizes] = useState<Record<string, VideoSize>>({});
+  const versionOf = (a: AssetRecord) => `${a.file}\n${a.hash}`;
+  const sized = (key: string) => (size: VideoSize) =>
+    setSizes((all) => (all[key]?.width === size.width && all[key].height === size.height ? all : { ...all, [key]: size }));
+  const facts = video ? (a: AssetRecord) => videoFacts(a, sizes[versionOf(a)]) : kind === 'audio' ? audioFacts : documentFacts;
+  const Icon = kind === 'audio' ? AudioLines : FileDown;
   // Each empty kind has its own file glyph, so the empty tabs are told apart at a glance.
   const EmptyIcon = video ? FileVideo : kind === 'audio' ? AudioLines : FileText;
   const [open, setOpen] = useState<string | null>(null);
@@ -611,6 +617,8 @@ function FileList({
             const used = usage[a.id] ?? 0;
             const gone = missingOf.get(a.id)?.original;
             const expanded = open === a.id;
+            // A video's file on the preview server, while there is one to show.
+            const clip = video && !gone && typeof a.file === 'string' ? assetUrl(devUrl, a.file) : null;
             // Links never move to a document whose own file is missing: they would go nowhere too.
             const others = docs.filter((d) => d.id !== a.id && !missingOf.get(d.id)?.original);
             const { editable, synced } = linkChanges(expanded && used > 0 ? placesOf(state, a.id) : []);
@@ -626,7 +634,11 @@ function FileList({
                   onClick={() => setOpen(expanded ? null : a.id)}
                 >
                   <DisclosureMark />
-                  <Icon aria-hidden="true" />
+                  {video ? (
+                    <VideoThumb key={`${versionOf(a)}\n${clip}`} src={clip} onSize={sized(versionOf(a))} />
+                  ) : (
+                    <Icon aria-hidden="true" />
+                  )}
                   <span className="doc-title">
                     <b>{labels.get(a.id)}</b>
                     <span className="doc-meta">{facts(a)}</span>
@@ -684,6 +696,9 @@ function FileList({
                         }}
                       />
                     </Field>
+                    {clip && (
+                      <VideoPlayer key={`${versionOf(a)}\n${clip}`} src={clip} name={nameOf(a)} away={busy} onSize={sized(versionOf(a))} />
+                    )}
                     {/* A recording can be heard before it is placed, from the preview's own copy of the site's files. */}
                     {kind === 'audio' && !gone && devUrl && typeof a.file === 'string' && (
                       <audio
@@ -3977,6 +3992,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                           onAdd={() => void addVideos()}
                           adding={importing}
                           over={over}
+                          devUrl={devUrl}
                         />
                       </div>
                     </>

@@ -1473,6 +1473,43 @@
     width: 100%;
     height: 36px;
   }
+  /* A video's first frame where the other kinds have their glyph, in a frame of one size so rows line up. */
+  .doc-thumb {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 48px;
+    height: 32px;
+    overflow: hidden;
+    border-radius: var(--r-sm);
+    background: var(--panel);
+  }
+  .doc-toggle .doc-thumb svg {
+    margin: 0;
+  }
+  .doc-thumb video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+    opacity: 0;
+  }
+  .doc-thumb video.ready {
+    opacity: 1;
+  }
+  /* A video played before it is placed: one frame shape whatever the clip's, so nothing moves as it loads. */
+  .doc-video {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    flex: none;
+    border-radius: var(--r-sm);
+    background: #000;
+    object-fit: contain;
+  }
   .doc-file {
     color: var(--text);
     overflow-wrap: anywhere;
