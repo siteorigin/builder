@@ -10,6 +10,7 @@ import { WindowedGrid, type WindowedGridApi } from '../components/WindowedGrid';
 import { fitFor } from '../components/AssetPicture';
 import { AssetOrderControls, narrowedTo, shortName, useAssetGroup, useAssetSeries } from '../components/AssetOrder';
 import { assetLabels, inSeries, sortAssets } from '@shared/asset-order';
+import { matchesSearch, searchTerms } from '@shared/asset-search';
 import { inGroup } from '@shared/asset-groups';
 import { isImeComposing } from '../lib/ime';
 import {
@@ -178,13 +179,11 @@ export function ImagesPicker({
       alive.current = false;
     };
   }, []);
-  const needle = q.trim().toLowerCase();
+  const terms = searchTerms(q);
+  const needle = terms.join(' ');
   // The ID a same-named image shows is searchable too.
   const shown = images.filter(
-    (a) =>
-      (!group.key || inGroup(a, group.key)) &&
-      (!series.key || inSeries(a, series.key)) &&
-      (!needle || `${a.name} ${a.id} ${a.description ?? ''} ${a.altSuggestion ?? ''}`.toLowerCase().includes(needle))
+    (a) => (!group.key || inGroup(a, group.key)) && (!series.key || inSeries(a, series.key)) && matchesSearch(a, terms, a.id)
   );
   // As this draw has them, for an import that finishes later: the author may have changed any of them meanwhile.
   const filtered = !!(q || series.key || group.key);

@@ -50,13 +50,13 @@ export function freeingNote(plan: Pick<ReclaimPlan, 'files' | 'historyBytes'>): 
  * The note above Remove on the Unused filter of Assets: how many images nothing uses (those matching the search, or in
  * one series, when it is narrowed), and that removing them can be undone, said before anything has been removed.
  */
-export function unusedImagesNote(count: number, narrowed: { search?: boolean; series?: string } = {}): string {
-  const { search, series } = narrowed;
+export function unusedImagesNote(count: number, narrowed: { search?: boolean; series?: string; one?: string; many?: string } = {}): string {
+  const { search, series, one = 'image', many = 'images' } = narrowed;
   const which = search
-    ? `${plural(count, 'unused image matches', 'unused images match')} your search${series ? ` in ${series}` : ''}.`
+    ? `${plural(count, `unused ${one} matches`, `unused ${many} match`)} your search${series ? ` in ${series}` : ''}.`
     : series
-      ? `${plural(count, 'image', 'images')} in ${series} ${count === 1 ? 'isn’t' : 'aren’t'} used anywhere.`
-      : `${plural(count, 'image isn’t', 'images aren’t')} used anywhere.`;
+      ? `${plural(count, one, many)} in ${series} ${count === 1 ? 'isn’t' : 'aren’t'} used anywhere.`
+      : `${plural(count, `${one} isn’t`, `${many} aren’t`)} used anywhere.`;
   return `${which} You can undo removing ${count === 1 ? 'it' : 'them'}.`;
 }
 

@@ -4,12 +4,16 @@ import type { AssetRecord } from './types';
  * How library images are listed. Assets, its replace picker, the Inspector's image picker and the image menus share
  * one order, and every order is total: the same images always come out the same way, whatever order they are stored in.
  */
-export type AssetSort = 'newest' | 'oldest' | 'name';
+export type AssetSort = 'newest' | 'oldest' | 'name' | 'name-desc' | 'largest' | 'smallest' | 'type';
 
 export const ASSET_SORTS: ReadonlyArray<{ value: AssetSort; label: string }> = [
   { value: 'newest', label: 'Newest first' },
   { value: 'oldest', label: 'Oldest first' },
-  { value: 'name', label: 'Name (A–Z)' }
+  { value: 'name', label: 'Name (A–Z)' },
+  { value: 'name-desc', label: 'Name (Z–A)' },
+  { value: 'largest', label: 'Largest first' },
+  { value: 'smallest', label: 'Smallest first' },
+  { value: 'type', label: 'Type' }
 ];
 
 export const isAssetSort = (v: unknown): v is AssetSort => ASSET_SORTS.some((s) => s.value === v);
@@ -56,12 +60,42 @@ const byTime = (a: AssetRecord, b: AssetRecord) => {
 };
 const oldestFirst = (a: AssetRecord, b: AssetRecord) => byTime(a, b) || byName(a, b) || byId(a, b);
 
+/** The same names compared the other way round; an unnamed image still comes after every named one. */
+const byNameDown = (a: AssetRecord, b: AssetRecord) => {
+  const x = nameOf(a);
+  const y = nameOf(b);
+  return !x === !y ? compareAssetNames(y, x) : compareAssetNames(x, y);
+};
+/** The stored file's size in bytes; NaN when the record has none. */
+const sizeOf = (a: AssetRecord) => (Number.isFinite(a.bytes) ? a.bytes : NaN);
+/** A file with no size comes last in either size order. */
+const bySize = (direction: 1 | -1) => (a: AssetRecord, b: AssetRecord) => {
+  const x = sizeOf(a);
+  const y = sizeOf(b);
+  if (Number.isNaN(x) || Number.isNaN(y)) return Number(Number.isNaN(x)) - Number(Number.isNaN(y));
+  return (x - y) * direction;
+};
+/** What the stored file is, from its MIME type: "jpeg", "png", "svg", "mp4", "pdf". */
+export const assetFormat = (a: AssetRecord) =>
+  text(a.mime)
+    .slice(text(a.mime).indexOf('/') + 1)
+    .replace(/\+xml$/, '');
+const byFormat = (a: AssetRecord, b: AssetRecord) => raw(assetFormat(a), assetFormat(b));
+/** Whatever an order leaves level is told apart by name, then date (undated last), then ID. */
+const settle = (a: AssetRecord, b: AssetRecord) => byName(a, b) || undatedLast(a, b) || byTime(a, b) || byId(a, b);
+
 /**
  * Images added at the same moment (one import of many files) are in name order, oldest first, and "Newest first" is
- * "Oldest first" reversed. Images with the same name are told apart by date, then by ID.
+ * "Oldest first" reversed. Images with the same name, size or type are told apart by name, date, then ID.
  */
 export function compareAssets(sort: AssetSort): (a: AssetRecord, b: AssetRecord) => number {
-  if (sort === 'name') return (a, b) => byName(a, b) || undatedLast(a, b) || byTime(a, b) || byId(a, b);
+  if (sort === 'name') return settle;
+  if (sort === 'name-desc') return (a, b) => byNameDown(a, b) || undatedLast(a, b) || byTime(a, b) || byId(a, b);
+  if (sort === 'largest' || sort === 'smallest') {
+    const sized = bySize(sort === 'largest' ? -1 : 1);
+    return (a, b) => sized(a, b) || settle(a, b);
+  }
+  if (sort === 'type') return (a, b) => byFormat(a, b) || settle(a, b);
   if (sort === 'oldest') return (a, b) => undatedLast(a, b) || oldestFirst(a, b);
   return (a, b) => undatedLast(a, b) || oldestFirst(b, a);
 }

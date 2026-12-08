@@ -189,6 +189,10 @@
     flex: 1;
     min-width: 0;
   }
+  /* A file tab's search and order, pinned over its list. */
+  .file-find .search .input {
+    width: 100%;
+  }
   .asset-density {
     flex: none;
     width: 30px;
@@ -227,16 +231,20 @@
   }
   /* A series in force is drawn neutrally, never in the accent (blue stays keyboard focus): the value in full ink,
      semibold, with the raised lift. None chosen reads quieter, like an unset field. */
-  .asset-series:not(.active) {
+  .asset-series:not(.active),
+  .asset-format:not(.active) {
     color: var(--text-2);
   }
-  .asset-series.active {
+  .asset-series.active,
+  .asset-format.active {
     font-weight: 600;
     box-shadow: var(--shadow-sm);
   }
-  .asset-order-label:has(+ .asset-series.active) {
+  .asset-order-label:has(+ .asset-series.active),
+  .asset-order-label:has(+ .asset-format.active) {
     color: var(--text);
   }
+  .asset-format option,
   .asset-series option,
   .asset-series optgroup {
     color: var(--text);
