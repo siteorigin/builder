@@ -34,6 +34,10 @@ export interface ElementLockClaim {
   ref: ElementRef;
   /** The host's latest answer about this claim; null until it comes, or while it could not be asked. */
   view: LockView | null;
+  /** The host could not be asked about it at all: made again at the next change, the same element selected included. */
+  failed?: true;
+  /** The version a take-over of it was last said at, so the same word heard twice is said once. */
+  announced?: number;
 }
 
 /** How long a claim the host could not be asked about waits before it is asked again, and how many times. */
@@ -88,14 +92,30 @@ const scopeNow = (key: string): Scope | null => {
 
 const heldIn = (view: LockView | null | undefined) => !!view && !view.own && !!view.holder;
 
+/** The claim or release this editor said last: an earlier one, however late its retry, says nothing more. */
+let intent: string | null = null;
+
+/** When a field of the Inspector was left as it turned read-only, for the notice to hand its focus on to. */
+let displacedAt = -Infinity;
+
 /**
- * Leave the Inspector's field or colour picker before it turns read-only, so what was being typed or picked is saved
- * (or refused, with the way to copy it) as it is left, and no picker stays open over a panel that can't be changed.
+ * Leave the Inspector's field before it turns read-only, so what was being typed is saved (or refused, with the way to
+ * copy it) as it is left, not kept in a field that can't be changed. A colour picker open from it closes on its own as
+ * its swatch turns read-only (components/ColorPick.tsx).
  */
 function leaveInspector(): void {
   if (typeof document === 'undefined') return;
   const el = document.activeElement as HTMLElement | null;
-  if (el?.closest?.('.insp, .color-pop')) el.blur();
+  if (!el?.closest?.('.insp')) return;
+  el.blur();
+  displacedAt = performance.now();
+}
+
+/** Whether a field of the Inspector was just left as it turned read-only: true once, so its focus goes to Take over. */
+export function displacedFocus(): boolean {
+  const was = performance.now() - displacedAt < 1000;
+  displacedAt = -Infinity;
+  return was;
 }
 
 /**
@@ -113,19 +133,25 @@ function showView(scope: string, view: LockView): boolean {
 }
 
 /**
- * Ask the host about the claim, again a few times while it cannot be asked and the claim is still the one made last; a
- * release (`ref` null) likewise while nothing has been claimed since. A claim the host could not be asked about at all
- * is forgotten, so the next change of what is selected or of the session claims it again.
+ * Ask the host about the claim, again a few times while it cannot be asked and it is still what this editor said last
+ * (a release, `ref` null, too). A claim the host could not be asked about at all is marked so, and made again at the
+ * next change of what is selected or of the session; letting go of it is still said.
  */
 function ask(scope: Scope, claimId: string, ref: ElementRef | null, tries = 0): void {
+  intent = claimId;
   const current = () => {
+    if (intent !== claimId || !scopeNow(scope.key)) return false;
     const claim = getState().elementLock;
-    return !scopeNow(scope.key) ? false : ref ? claim?.claimId === claimId && claim.scope === scope.key && !claim.view : !claim;
+    return !ref || (claim?.claimId === claimId && !claim.view);
   };
   void send(scope, { kind: 'select', claimId, ref }).then((view) => {
     if (view) return void (ref && showView(scope.key, view));
     if (!current()) return;
-    if (tries + 1 >= CLAIM_RETRIES) return void (ref && setState({ elementLock: null }));
+    if (tries + 1 >= CLAIM_RETRIES) {
+      const claim = getState().elementLock;
+      if (ref && claim) setState({ elementLock: { ...claim, failed: true } });
+      return;
+    }
     setTimeout(() => {
       const still = scopeNow(scope.key);
       if (still && current()) ask(still, claimId, ref, tries + 1);
@@ -158,9 +184,10 @@ export async function takeOverElement(): Promise<void> {
 
 /** The host said this editor's claim changed without its asking: shown, and a take-over said once. */
 function onChanged(scope: string, change: LockChanged): void {
-  const shown = getState().elementLock?.view;
-  const newer = !shown || change.view.version > shown.version;
-  if (!showView(scope, change.view) || !change.takenBy || !newer) return;
+  if (!showView(scope, change.view) || !change.takenBy) return;
+  const claim = getState().elementLock!;
+  if (claim.announced === change.view.version) return;
+  setState({ elementLock: { ...claim, announced: change.view.version } });
   const state = getState().snapshot?.state;
   const ref = change.view.ref;
   let label = 'this element';
@@ -185,7 +212,7 @@ export function syncElementLock(): Array<() => void> {
     const ref = scope ? claimedRef(s) : null;
     const key = ref ? lockKey(ref) : null;
     const claim = s.elementLock;
-    if (claim && scope?.key === claim.scope && key === claim.key) return;
+    if (claim && !claim.failed && scope?.key === claim.scope && key === claim.key) return;
     if (!scope || !ref) {
       if (!claim) return;
       setState({ elementLock: null });
@@ -220,7 +247,12 @@ export function syncElementLock(): Array<() => void> {
     }),
     api.on('remote:element-lock', ({ joinId, change }) => {
       const scope = scopeOf(getState());
-      if (scope?.kind === 'guest' && scope.joinId === joinId) onChanged(scope.key, change);
+      if (scope?.kind !== 'guest' || scope.joinId !== joinId) return;
+      if (change) return onChanged(scope.key, change);
+      // The host took the room on a new connection and forgot every claim: this one is made afresh.
+      if (!getState().elementLock) return;
+      setState({ elementLock: null });
+      follow();
     })
   ];
 }

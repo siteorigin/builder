@@ -20,6 +20,8 @@ interface Claim {
 }
 
 interface Lock {
+  /** The element, as the editor that first claimed it selected it. */
+  ref: ElementTarget;
   holder: string;
   version: number;
   /** Who else has it selected, first come first: the first of them edits it when the holder lets go. */
@@ -80,7 +82,7 @@ export class ElementLocks {
     if (key !== null) {
       const lock = this.locks.get(key);
       if (lock) lock.waiting.push(editor);
-      else this.locks.set(key, { holder: editor, version: ++this.version, waiting: [] });
+      else this.locks.set(key, { ref: ref!, holder: editor, version: ++this.version, waiting: [] });
     }
     return { view: this.view(editor)!, moved };
   }
@@ -127,11 +129,10 @@ export class ElementLocks {
     return [...this.claims.keys()];
   }
 
-  /** The element `editor`'s claim is on while someone else edits it, or null. */
-  waiting(editor: string): ElementTarget | null {
-    const claim = this.claims.get(editor);
-    const lock = claim?.key ? this.locks.get(claim.key) : undefined;
-    return lock && lock.holder !== editor ? claim!.ref : null;
+  /** Who edits an element `touches` says is changed, when it is someone other than `editor`: the first found, or null. */
+  blocking(editor: string, touches: (ref: ElementTarget) => boolean): LockHolder | null {
+    for (const lock of this.locks.values()) if (lock.holder !== editor && touches(lock.ref)) return this.holderOf(lock.holder);
+    return null;
   }
 
   /** Take `editors` out of whatever they held or waited for: each lock they held passes to the first left waiting. */
@@ -157,8 +158,7 @@ export class ElementLocks {
 
 /**
  * Whether a batch of edits changes `ref`'s element: one of its operations names the element's node in its owner (the
- * placement, for a part of one), other than to copy or duplicate it, which leaves it as it was. An operation on another
- * named part of the same placement (a code component's title, when its description is the element) is not this one's.
+ * placement, for anything inside one, as lockKey keys it), other than to copy or duplicate it, which leaves it as it was.
  */
 export function editsElement(batch: unknown, ref: ElementTarget): boolean {
   const operations = (batch as { operations?: unknown } | null)?.operations;
@@ -171,11 +171,9 @@ export function editsElement(batch: unknown, ref: ElementTarget): boolean {
       owner?: { kind?: unknown; id?: unknown } | null;
       nodeId?: unknown;
       nodeIds?: unknown;
-      partId?: unknown;
     };
     if (typeof o.type === 'string' && /\.(copy|duplicate)$/.test(o.type)) return false;
     if (o.owner?.kind !== ref.owner.kind || o.owner?.id !== ref.owner.id) return false;
-    if (ref.partId !== undefined && typeof o.partId === 'string' && o.partId !== ref.partId) return false;
     return o.nodeId === nodeId || (Array.isArray(o.nodeIds) && o.nodeIds.includes(nodeId));
   });
 }

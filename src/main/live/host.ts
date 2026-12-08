@@ -1605,11 +1605,12 @@ export class LiveHostManager {
     const { guestId } = frame;
     // An Undo or Redo (#4648) names no elements: only an apply is held to another guest's claim on an element.
     const batch = method === 'project.apply' ? (call.value as Extract<LiveCall, { method: 'project.apply' }>).args[0] : null;
-    // An edit of an element the guest has selected while someone else edits it (#4647) is not made: taken over from it
-    // before the edit came, or selected just before it. Judged as the edit arrives, after every selection the guest made
-    // before it and nothing after, so what the guest selects later never changes what becomes of an edit it already made.
-    const waiting = run.locks.waiting(guestId);
-    const holder = waiting && editsElement(batch, waiting) ? run.locks.view(guestId)?.holder : null;
+    // An edit of an element someone else edits (#4647) is not made, whether the guest waits for it (taken over from it
+    // before the edit came, or selected just before it) or changes it another way. Judged as the edit arrives, after every
+    // selection the guest made before it and nothing after, so what the guest selects later never changes what becomes of
+    // an edit it already made; and by who edits what, never by what the guest was last told, so a selection the host
+    // never heard of (refused on its way, or forgotten as the host came back) never lets one through.
+    const holder = run.locks.blocking(guestId, (ref) => editsElement(batch, ref));
     if (holder)
       return refuse(
         'CANCELLED',

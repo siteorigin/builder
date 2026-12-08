@@ -94,7 +94,8 @@ export interface LiveGuestContext {
   emit(channel: 'remote:ai', payload: RemoteAi): void;
   emit(channel: 'remote:notes', payload: { joinId: string; notes: GuestNotes }): void;
   emit(channel: 'remote:undone', payload: { joinId: string; label: string }): void;
-  emit(channel: 'remote:element-lock', payload: { joinId: string; change: LockChanged }): void;
+  /** `change` null: the host forgot every claim (it took the room on a new connection), so each is made again. */
+  emit(channel: 'remote:element-lock', payload: { joinId: string; change: LockChanged | null }): void;
 }
 
 /** How many of its own AI requests a join keeps, newest last. */
@@ -715,6 +716,9 @@ export class LiveGuestManager {
         // the connection it is on now. Where it was is no longer known either: it says again once it holds the room
         // (onRoster in host.ts).
         const pointer = (!frame.connected || replaced) && join.cursors.delete(HOST_CURSOR);
+        // So did whatever this app had selected to edit (#4647): the editor claims it again.
+        if (replaced && join.role === 'collaborator' && join.phase === 'admitted')
+          this.ctx.emit('remote:element-lock', { joinId: join.joinId, change: null });
         const place = (gone || replaced) && join.hostPresence !== null;
         if (place) join.hostPresence = null;
         if (pointer || place) {

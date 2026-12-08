@@ -174,7 +174,7 @@ function InspectorBody() {
     return (
       <div className="panel-body insp" key={JSON.stringify(selection)}>
         {held ? <EditLockNotice holder={held} /> : lock && <LockNotice state={st} selection={selection} lock={lock} />}
-        <div key={held ? 'held' : 'open'} className={blocked ? 'insp-locked' : 'insp-open'} inert={blocked || undefined}>
+        <div className={blocked ? 'insp-locked' : 'insp-open'} inert={blocked || undefined}>
           <ImagePlaceContext.Provider value={blocked ? null : placeFor(selection)}>
             <CodePartInspector state={st} selection={selection} tokens={tokens} />
           </ImagePlaceContext.Provider>
@@ -214,8 +214,7 @@ function InspectorBody() {
     <div className="panel-body insp" key={JSON.stringify(selection)}>
       {held ? <EditLockNotice holder={held} /> : lock && <LockNotice state={st} selection={selection} lock={lock} />}
       <ImagePlaceContext.Provider value={blocked ? null : placeFor(selection)}>
-        {/* Made again as someone else takes it or gives it back: a picker or menu it had open closes with it. */}
-        <div key={held ? 'held' : 'open'} className={blocked ? 'insp-locked' : 'insp-open'} inert={blocked || undefined}>
+        <div className={blocked ? 'insp-locked' : 'insp-open'} inert={blocked || undefined}>
           {definitionMode && selection.instancePath.length === 1 && r.def?.id === definitionMode.definitionId ? (
             <DefinitionNodeInspector state={st} def={r.def} node={r.node} tokens={tokens} />
           ) : !selection.instancePath.length && r.node.kind === 'instance' ? (

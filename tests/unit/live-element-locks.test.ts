@@ -42,8 +42,13 @@ describe('who edits an element', () => {
     expect(locks.select('g2', 'c_two_0001', A).view.holder).toEqual({ kind: 'guest', guestId: 'g1', displayName: 'Ann' });
     // Another element is nobody's: its own lock.
     expect(locks.select('g3', 'c_three_01', B).view).toMatchObject({ own: true, version: 2 });
-    expect(locks.waiting(HOST_EDITOR)).toEqual(A);
-    expect(locks.waiting('g1')).toBeNull();
+    // An edit of A is someone else's to make for everyone but Ann; of B, for everyone but Cy.
+    const touches = (nodeId: string) => (r: ElementTarget) => r.nodeId === nodeId;
+    expect(locks.blocking(HOST_EDITOR, touches('n_a'))).toEqual({ kind: 'guest', guestId: 'g1', displayName: 'Ann' });
+    expect(locks.blocking('g1', touches('n_a'))).toBeNull();
+    expect(locks.blocking('g1', touches('n_b'))).toEqual({ kind: 'guest', guestId: 'g3', displayName: 'Cy' });
+    expect(locks.blocking('g3', touches('n_b'))).toBeNull();
+    expect(locks.blocking('g2', touches('n_x'))).toBeNull();
   });
 
   it('passes an element on to the first still waiting when its editor moves away, and tells everyone still waiting', () => {
@@ -87,13 +92,16 @@ describe('who edits an element', () => {
     expect(locks.select('g1', 'c_one_0003', null).moved[0]).toEqual({ editor: 'g2' });
   });
 
-  it('tells parts, items and slots of a placement apart, and a header element is the same one on every page', () => {
+  it('takes a placement’s parts, items and design for the placement, which is where they are written, and a header element for the same one on every page', () => {
     const locks = new ElementLocks(holderOf);
     const placement = ref('n_hero');
-    locks.select('g1', 'c_one_0001', placement);
-    expect(locks.select('g2', 'c_two_0001', { ...placement, partId: 'title' }).view.own).toBe(true);
-    expect(locks.select('g3', 'c_three_01', { ...placement, slot: 'body' }).view.own).toBe(true);
-    expect(locks.select(HOST_EDITOR, 'c_host_001', { ...placement, itemPath: ['i1'] }).view.own).toBe(true);
+    locks.select('g1', 'c_one_0001', { ...placement, partId: 'title' });
+    expect(locks.select('g2', 'c_two_0001', placement).view).toMatchObject({ own: false, holder: { guestId: 'g1' } });
+    expect(locks.select('g3', 'c_three_01', { ...placement, partId: 'description', itemPath: ['i1'] }).view.own).toBe(false);
+    expect(locks.select(HOST_EDITOR, 'c_host_001', ref('n_inner', { instancePath: ['n_hero'] })).view.own).toBe(false);
+    // Its neighbour, and a node of the same ID in another page, are their own.
+    expect(locks.select('g2', 'c_two_0002', ref('n_hero_2')).view.own).toBe(true);
+    expect(locks.select('g3', 'c_three_02', ref('n_hero', { owner: { kind: 'page', id: 'pg_about' } })).view.own).toBe(true);
     const header = { owner: { kind: 'shell' as const, id: 'header' }, instancePath: [], nodeId: 'n_logo' };
     const fresh = new ElementLocks(holderOf);
     fresh.select('g1', 'c_one_0001', header);
@@ -215,8 +223,8 @@ describe('the edits a waiting collaborator may not make', () => {
     expect(editsElement(batch({ type: 'node.setProps', owner: { kind: 'page', id: 'pg_about' }, nodeId: 'n_a' }), A)).toBe(false);
     const part = ref('n_title', { instancePath: ['n_hero'], partId: 'title' });
     expect(editsElement(batch({ type: 'node.setStyle', owner: A.owner, nodeId: 'n_hero', partId: 'title' }), part)).toBe(true);
-    // Another named part of the same placement is not this one; the placement's own props may change every part.
-    expect(editsElement(batch({ type: 'node.setStyle', owner: A.owner, nodeId: 'n_hero', partId: 'description' }), part)).toBe(false);
+    // Another named part of the same placement is written to the same placement, as is the placement's own props.
+    expect(editsElement(batch({ type: 'node.setStyle', owner: A.owner, nodeId: 'n_hero', partId: 'description' }), part)).toBe(true);
     expect(editsElement(batch({ type: 'instance.setProp', owner: A.owner, nodeId: 'n_hero', prop: 'heading', value: 'Hi' }), part)).toBe(
       true
     );

@@ -26,7 +26,7 @@ import { contentMode } from '../../lib/content-mode';
 import { isHeadingLevel } from '../../lib/component-contract';
 import { announce } from './reveal';
 import { holderName, type LockHolder } from '@shared/live/element-locks';
-import { takeOverElement } from '../../lib/element-lock';
+import { displacedFocus, takeOverElement } from '../../lib/element-lock';
 
 /**
  * The Inspector's sections that change only the site's design (its styles, a design's choices, columns, a page's
@@ -175,10 +175,11 @@ export function EditLockNotice({ holder }: { holder: LockHolder }) {
   const text = `${name} is editing this, so it can’t be changed here for now.`;
   const take = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    // Said in the Inspector's own status line, which is always there to be heard; and a field left as it turned
-    // read-only hands its focus to the way to take it back, not to the page.
+    // Said in the Inspector's own status line, which is always there to be heard; and a field of it left as it turned
+    // read-only hands its focus to the way to take it back, not to the page. Focus anywhere else stays where it is.
     announce(text);
-    if (document.activeElement === document.body || !document.activeElement) take.current?.focus({ preventScroll: true });
+    if (displacedFocus() && (!document.activeElement || document.activeElement === document.body))
+      take.current?.focus({ preventScroll: true });
   }, [text]);
   return (
     <div className="scope-note info blocked-note insp-lock insp-edit-lock">

@@ -262,21 +262,32 @@ describe('claiming what is selected', () => {
     }
   });
 
-  it('forgets a claim the host could not be asked about at all, and claims it again at the next change', async () => {
+  it('marks a claim the host could not be asked about at all, claims it afresh when selected again, and still lets go of it', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout'] });
-    try {
-      hosting();
-      store.setState({ selection: A });
-      for (let i = 0; i < 3; i++) {
+    const failAll = async (from: number) => {
+      for (let i = from; i < from + 3; i++) {
         asked[i].answer(null);
         await vi.advanceTimersByTimeAsync(1000);
       }
+    };
+    try {
+      hosting();
+      store.setState({ selection: A });
+      await failAll(0);
       expect(asked).toHaveLength(3);
-      expect(store.getState().elementLock).toBeNull();
-      store.setState({ live: { ...active } });
+      expect(store.getState().elementLock).toMatchObject({ failed: true, view: null });
+      expect(locks.heldBy(store.getState())).toBeNull();
+      // The same element selected again: a claim of its own.
+      store.setState({ selection: { ...A } });
       expect(asked).toHaveLength(4);
       expect(asked[3].command).toMatchObject({ kind: 'select', ref: { nodeId: first } });
       expect(asked[3].command.claimId).not.toBe(asked[0].command.claimId);
+      await failAll(3);
+      expect(asked).toHaveLength(6);
+      // Nothing selected: letting go of it is said, though the host never answered about it.
+      store.setState({ selection: null });
+      expect(asked[6].command).toMatchObject({ kind: 'select', ref: null });
+      expect(store.getState().elementLock).toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -340,6 +351,15 @@ describe('as a collaborator in another computer’s session', () => {
     store.setState({ remote: remote() });
     expect(asked).toHaveLength(3);
     expect(asked[2].command.claimId).not.toBe(asked[1].command.claimId);
+    // The host took the room on a new connection, forgetting every claim, while this app saw it there all along.
+    asked[2].answer(view(asked[2].command, A, { own: true }));
+    await flush();
+    emit('remote:element-lock', { joinId: 'join-0', change: null });
+    expect(asked).toHaveLength(3);
+    emit('remote:element-lock', { joinId: 'join-1', change: null });
+    expect(asked).toHaveLength(4);
+    expect(asked[3].command).toMatchObject({ kind: 'select', ref: { nodeId: first } });
+    expect(store.getState().elementLock).toMatchObject({ claimId: asked[3].command.claimId, view: null });
     // Made a viewer: nothing is claimed.
     store.setState({ remote: remote({ role: 'viewer' }) });
     expect(store.getState().elementLock).toBeNull();

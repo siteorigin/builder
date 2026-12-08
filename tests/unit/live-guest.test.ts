@@ -2057,4 +2057,16 @@ describe('soft edit locks (#4647)', () => {
     v.socket().receive({ type: 'rpc:event', event: 'lock:changed', payload: { view } });
     expect(v.locks).toEqual([]);
   });
+
+  it('tells the editor to claim again when the host takes the room on a new connection, which forgot every claim', async () => {
+    for (const role of ['collaborator', 'viewer'] as const) {
+      const g = guest();
+      const joinId = await inRoom(g, role);
+      g.socket().receive({ type: 'host:availability', connected: true });
+      g.locks.length = 0;
+      // Told again on the same socket: a new connection of the host's.
+      g.socket().receive({ type: 'host:availability', connected: true });
+      expect(g.locks, role).toEqual(role === 'collaborator' ? [{ joinId, change: null }] : []);
+    }
+  });
 });

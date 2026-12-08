@@ -162,6 +162,25 @@ describe.skipIf(!browserInstalled)('a drag in the colour picker saves one step a
     expect(await calls()).toEqual(['#0000ff', '#e76f51']);
   });
 
+  it('closes once its swatch turns read-only, as when someone else in a live session takes it over (#4647), saving nothing', async () => {
+    const open = async () => {
+      await page.locator('button.color-pick').click();
+      await page.locator('.color-pop').waitFor();
+    };
+    // Shown again under a panel turned read-only.
+    await open();
+    await page.evaluate("document.getElementById('root').setAttribute('inert', '')");
+    await page.evaluate("window.setSaved('#0000ff')");
+    await page.locator('.color-pop').waitFor({ state: 'detached' });
+    // Or, not shown again yet, at the next press in it.
+    await page.evaluate("document.getElementById('root').removeAttribute('inert')");
+    await open();
+    await page.evaluate("document.getElementById('root').setAttribute('inert', '')");
+    await page.locator('.color-pop-dropper, .color-pop input.color-pop-hex').first().click();
+    await page.locator('.color-pop').waitFor({ state: 'detached' });
+    expect(await calls()).toEqual([]);
+  });
+
   it('hands each step shown its own save, never a dropped step’s, and only a preview that is a shown colour', async () => {
     // Without \`handing\`, a preview that returns something else (a number) is not taken for a shown colour.
     await page.evaluate('window.handing = true');

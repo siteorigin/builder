@@ -402,7 +402,8 @@ function ColorPopover({
       const el = box.current;
       if (!el) return;
       const a = anchor.getBoundingClientRect();
-      if (!anchor.isConnected || (!a.width && !a.height)) return close.current(false);
+      // Gone, hidden, or turned read-only under it (someone else in a live session edits it now, #4647): closed.
+      if (!anchor.isConnected || (!a.width && !a.height) || anchor.closest('[inert]')) return close.current(false);
       const w = el.offsetWidth;
       const h = el.offsetHeight;
       const below = a.bottom + 6;
@@ -431,6 +432,7 @@ function ColorPopover({
   useEffect(() => {
     const down = (e: PointerEvent) => {
       const t = e.target as Node;
+      if (anchor.closest('[inert]')) return close.current(false);
       if (box.current?.contains(t) || anchor.contains(t)) return;
       leave.current();
     };

@@ -5074,7 +5074,8 @@ export interface BuilderApi {
   /** The host undid one of this app's changes in its live session (#2192), named as the host's History names it. */
   on(channel: 'remote:undone', cb: (undone: { joinId: string; label: string }) => void): () => void;
   /** This app's claim on the element it selected changed without its asking (#4647). */
-  on(channel: 'remote:element-lock', cb: (lock: { joinId: string; change: LockChanged }) => void): () => void;
+  /** `change` null: the host forgot every claim, so the editor makes its own again. */
+  on(channel: 'remote:element-lock', cb: (lock: { joinId: string; change: LockChanged | null }) => void): () => void;
   /** The shown project's pinned notes changed, or whether guests may leave them (#770). */
   on(channel: 'notes:changed', cb: (notes: NotesChangedEvent) => void): () => void;
   /** The personal component library changed outside the editor's own controls: an AI request saved to it (#1970). */
