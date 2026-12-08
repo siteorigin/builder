@@ -153,8 +153,8 @@ describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)
   let browser: Browser;
   let page: Page;
   const errors: string[] = [];
-  /** How long the project worker's script takes to arrive. */
-  let workerDelay = 0;
+  /** The project worker's script held back until the test lets it go, while set. */
+  let workerHeld: Promise<void> | null = null;
   const project = JSON.stringify(withContent(createStarterState('blank', 'Test Studio', false))).replace(/</g, '\\u003c');
   const packs = JSON.stringify(listThemes()).replace(/</g, '\\u003c');
 
@@ -167,7 +167,7 @@ describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
       if (Object.hasOwn(built.workers, path))
-        return new Promise((r) => setTimeout(r, workerDelay)).then(() =>
+        return Promise.resolve(workerHeld).then(() =>
           route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.workers[path] })
         );
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
@@ -218,17 +218,45 @@ describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)
   it('opens an entry whose slug is typed and entered before the site’s content was searched for it (#4298)', async () => {
     // A project worker slow to start: the Enter comes before the search's answer, and waits for it rather than running
     // whatever the menu listed without it.
-    workerDelay = 600;
+    let release = () => undefined as void;
+    workerHeld = new Promise<void>((r) => (release = r));
     try {
       await page.evaluate('window.__worker.stop()');
       await type('ord-2026-42');
       await page.keyboard.press('Enter');
+      await settle();
       expect(await page.locator('.cmdk-list').getAttribute('aria-busy')).toBe('true');
       expect((await page.evaluate('window.__store()')) as Seen).toMatchObject({ modal: { kind: 'cmdk' }, post: null });
+      release();
       await expect.poll(() => page.evaluate('window.__store()'), { timeout: 15_000 }).toMatchObject({ modal: null, post: cycling });
       expect(errors).toEqual([]);
     } finally {
-      workerDelay = 0;
+      release();
+      workerHeld = null;
+    }
+  });
+
+  it('keeps the row chosen with the arrow keys chosen when the site’s content joins the list above it (#4298)', async () => {
+    let release = () => undefined as void;
+    workerHeld = new Promise<void>((r) => (release = r));
+    try {
+      await page.evaluate('window.__worker.stop()');
+      await type('ord-2026-42');
+      await settle();
+      expect(await page.locator('.cmdk-list').getAttribute('aria-busy')).toBe('true');
+      expect(await options().count()).toBeGreaterThan(0);
+      await page.keyboard.press('ArrowDown');
+      const chosen = await first().getAttribute('id');
+      expect(chosen).toBeTruthy();
+      release();
+      await page.locator('.cmdk-list[aria-busy="false"]').waitFor({ state: 'attached' });
+      // The entry the search names leads the list now, and the highlight stayed on the row chosen.
+      await expect.poll(() => options().first().textContent()).toContain('Protected Cycling Lanes');
+      expect(await first().getAttribute('id')).toBe(chosen);
+      expect(errors).toEqual([]);
+    } finally {
+      release();
+      workerHeld = null;
     }
   });
 

@@ -104,10 +104,17 @@ export function commandIndex(state: ProjectState): CommandIndex {
   return {
     sections: () => (sections ??= placedSections(state)),
     *fields() {
-      listing ??= contentFieldsInParts(state);
+      const parts = (listing ??= contentFieldsInParts(state));
       // Stepped here rather than delegated to, so closing this search never closes the listing the next one needs.
       while (!fields) {
-        const step = listing.next();
+        let step: IteratorResult<void, ContentField[]>;
+        try {
+          step = parts.next();
+        } catch (e) {
+          // A listing that failed is done for: the next search starts another rather than reading a finished one.
+          listing = undefined;
+          throw e;
+        }
         if (step.done) fields = step.value;
         else yield;
       }

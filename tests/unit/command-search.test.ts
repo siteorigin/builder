@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { contentFields, contentFieldsInParts } from '@shared/find-content';
+import { contentFields, contentFieldsInParts, placedSections } from '@shared/find-content';
 import type { Collection, CollectionDoc, EntryDoc, ProjectState } from '@shared/types';
 import {
   commandIndex,
@@ -85,12 +85,18 @@ describe('the command menu’s search of the site’s content', () => {
     // One past the most Show more opens up: a fold that would hide one match shows it instead.
     expect(found.targets).toHaveLength(CONTENT_MAX + 1);
     expect(found.targets[0]).toMatchObject({ collectionId: 'bulk', entryId: 'en_bulk0', name: 'Item 0', address: '/bulk/item-0/' });
+    // In the collection's own order.
+    expect(found.targets.slice(0, 4).map((t) => t.entryId)).toEqual(['en_bulk0', 'en_bulk1', 'en_bulk2', 'en_bulk3']);
+    // Every one of them named, listed or not: none of their titles is offered again as words on the site.
+    expect(found.previews.filter((p) => p.field.entry?.field === 'title')).toEqual([]);
   });
 
   it('finds an entry by one character only by its own name, never by its collection’s', () => {
     const state = site();
     // Every bulk entry is in "Bulk", but only the collection is named by "b".
     expect(answer(state, { query: 'b', role: null }).targets.map((t) => t.entryId ?? t.collectionId)).toEqual(['bulk']);
+    // "i" is the start of every bulk entry's own name.
+    expect(answer(state, { query: 'i', role: null }).targetTotal).toBe(130);
   });
 
   it('never gives an entry found by name a second row for its title, even one behind Show more', () => {
@@ -124,6 +130,11 @@ describe('the command menu’s search of the site’s content', () => {
 
   it('gives a guest no collection or entry, and only the words its role is taken to', () => {
     const state = site();
+    // A collaborator is taken to the words on the host's pages.
+    const page = answer(state, { query: state.site.name, role: 'collaborator' });
+    expect(page.inContent).toBe(true);
+    expect(page.previews.length).toBeGreaterThan(0);
+    expect(page.previews.every((p) => !p.field.entry)).toBe(true);
     const collaborator = answer(state, { query: 'item', role: 'collaborator' });
     expect(collaborator.targets).toEqual([]);
     expect(collaborator.targetTotal).toBe(0);
@@ -134,6 +145,40 @@ describe('the command menu’s search of the site’s content', () => {
     const name = state.site.name;
     expect(answer(state, { query: name, role: 'copy-editor' })).toMatchObject({ previews: [], inContent: false, elsewhere: true });
     expect(answer(state, { query: name, role: null }).inContent).toBe(true);
+  });
+
+  it('ranks a section whose name many places share after one named for the search alone', () => {
+    const state = site();
+    const names = new Map<string, number>();
+    for (const x of placedSections(state)) {
+      if (x.ref.owner.kind !== 'page') continue;
+      const name = x.label.slice(0, x.label.length - state.pages[x.ref.owner.id].title.length - 3);
+      names.set(name, (names.get(name) ?? 0) + 1);
+    }
+    const shared = [...names].find(([, n]) => n > 1)?.[0];
+    expect(shared).toBeTruthy();
+    const found = answer(state, { query: shared!.trim(), role: null });
+    const same = found.sections.filter((s) => s.name === shared);
+    expect(same.length).toBeGreaterThan(1);
+    expect(same.every((s) => s.rank >= 2.5)).toBe(true);
+  });
+
+  it('starts the listing of the site’s words again after one that failed, rather than waiting on it forever', () => {
+    const state = site();
+    const collections = state.collections;
+    let failing = true;
+    Object.defineProperty(state, 'collections', {
+      configurable: true,
+      get: () => {
+        if (failing) throw new Error('A document could not be read.');
+        return collections;
+      }
+    });
+    const index = commandIndex(state);
+    // A guest's search reads no collection of its own, only the site's words.
+    expect(() => answer(state, { query: 'spring', role: 'viewer' }, index)).toThrow('A document could not be read.');
+    failing = false;
+    expect(answer(state, { query: 'spring', role: null }, index).previews).toHaveLength(1);
   });
 
   it('keeps listing the site’s words where a search given up left off, for the next search of the same copy', () => {

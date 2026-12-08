@@ -595,6 +595,9 @@ export function CommandMenu() {
   const [active, setActive] = useState(0);
   // Whether the arrow keys or the pointer have chosen a row since the search last changed.
   const [chosen, setChosen] = useState(false);
+  // The row chosen, by its id: a row the project worker's answer adds above it (#4298) never takes its place, and a
+  // choice whose row is gone is no choice.
+  const [chosenId, setChosenId] = useState<string | null>(null);
   const [sectionLimit, setSectionLimit] = useState(6);
   const [contentLimit, setContentLimit] = useState(CONTENT_ROWS);
   // With nothing typed: whether the full page list and the full insert list have been opened up.
@@ -1802,7 +1805,9 @@ export function CommandMenu() {
   const tooShort = noMatches && short;
   const note = 'Type another character to include the words on your pages.';
   const advice = /\s/.test(typed) ? 'Try fewer words or check the spelling.' : 'Check the spelling or try another word.';
-  const cur = onlyAi && !chosen ? -1 : Math.min(active, filtered.length - 1);
+  const chosenAt = chosenId === null ? -1 : filtered.findIndex((c) => c.id === chosenId);
+  const choice = chosen && (chosenId === null || chosenAt >= 0);
+  const cur = chosenAt >= 0 ? chosenAt : onlyAi && !choice ? -1 : Math.min(active, filtered.length - 1);
   // A result that selects (see Cmd.selects) is on its way: another pick waits for it.
   const selecting = useRef(false);
   const open = useRef(true);
@@ -1813,6 +1818,8 @@ export function CommandMenu() {
     []
   );
   const pick = (c: Cmd | undefined) => {
+    // Whatever runs now, an Enter held for the search's answer is let go.
+    heldEnter.current = null;
     if (!c || unavailable(c) || selecting.current) return;
     if (c.selects) {
       const selects = c.selects;
@@ -1846,7 +1853,13 @@ export function CommandMenu() {
   const onDialogKey = useDialogFocus(ref, () => setState({ modal: null }));
   // An Enter pressed before the worker answered the search typed then (see the field's keys), and the project it was
   // pressed over: any change to either lets it go, so it never runs a row that was not there, or not available, then.
-  const heldEnter = useRef<{ q: string; snap: typeof snap; role: GuestRole | null } | null>(null);
+  const heldEnter = useRef<{
+    q: string;
+    state: ProjectState | undefined;
+    key: string | undefined;
+    readOnly: unknown;
+    role: GuestRole | null;
+  } | null>(null);
   const search = (value: string) => {
     heldEnter.current = null;
     setQ(value);
@@ -1855,12 +1868,14 @@ export function CommandMenu() {
     follow.current = true;
     setActive(0);
     setChosen(false);
+    setChosenId(null);
   };
   const moveTo = (i: number) => {
     heldEnter.current = null;
     follow.current = true;
     setActive(i);
     setChosen(true);
+    setChosenId(filtered[i]?.id ?? null);
   };
   useEffect(() => {
     if (!follow.current) return;
@@ -1894,7 +1909,10 @@ export function CommandMenu() {
       const b = el.getBoundingClientRect();
       return b.top >= top && b.bottom <= box.bottom + 1 ? [i] : [];
     });
-    if (inView.length) setActive(row.top < top ? inView[0] : inView[inView.length - 1]);
+    if (!inView.length) return;
+    const to = row.top < top ? inView[0] : inView[inView.length - 1];
+    setActive(to);
+    if (chosenId !== null) setChosenId(filtered[to]?.id ?? null);
   };
   // Announced once typing pauses, not on every keystroke.
   const hits = answers.filter((c) => c.id !== 'find:all' && !c.stay).length;
@@ -1918,9 +1936,11 @@ export function CommandMenu() {
   useEffect(() => {
     // Cleared first, so a search with the same count as the last is still announced.
     setAnnounced('');
+    // Said once the site's content has been searched for it too, never the count of the search before.
+    if (pending) return;
     const t = setTimeout(() => setAnnounced(status), 450);
     return () => clearTimeout(t);
-  }, [status, q]);
+  }, [status, q, pending]);
   const activeCmd = filtered[cur];
   const actionOf = enterVerb;
   // The benchmark's marks (scripts/perf): the menu's first commit and the frame after it, and each commit of the results
@@ -1935,17 +1955,31 @@ export function CommandMenu() {
     if (pending || heldEnter.current === null) return;
     const held = heldEnter.current;
     heldEnter.current = null;
-    if (held.q === q && held.snap === snap && held.role === role) pick(activeCmd);
+    if (
+      held.q === q &&
+      held.state === snap?.state &&
+      held.key === snap?.workspaceKey &&
+      held.readOnly === snap?.readOnly &&
+      held.role === role &&
+      // Closed meanwhile (Escape): nothing runs.
+      useStore.getState().modal?.kind === 'cmdk'
+    )
+      pick(activeCmd);
   });
   // The worker started, with its copy of the project, once the menu is on screen: the first search does not wait for
   // it, and the copy is not made while a key is being typed.
   useEffect(() => {
     const warming = new AbortController();
-    const start = setTimeout(
-      () => void projectWorker.ask(commandSearch, { query: '', role: null }, { signal: warming.signal }).catch(() => undefined),
-      0
-    );
+    let start: ReturnType<typeof setTimeout> | undefined;
+    // After the menu's first frame, so making the copy never holds it up.
+    const frame = requestAnimationFrame(() => {
+      start = setTimeout(
+        () => void projectWorker.ask(commandSearch, { query: '', role: null }, { signal: warming.signal }).catch(() => undefined),
+        0
+      );
+    });
     return () => {
+      cancelAnimationFrame(frame);
       clearTimeout(start);
       warming.abort();
     };
@@ -1995,7 +2029,8 @@ export function CommandMenu() {
                 e.preventDefault();
                 // Typed and entered before the site's content was searched for it: the first row once it has been,
                 // as it would have been had the answer come at once (a slug typed and entered opens its entry).
-                if (pending && !chosen) heldEnter.current = { q, snap, role };
+                if (pending && !choice)
+                  heldEnter.current = { q, state: snap?.state, key: snap?.workspaceKey, readOnly: snap?.readOnly, role };
                 else pick(activeCmd);
               }
             }}
@@ -2102,7 +2137,10 @@ export function CommandMenu() {
                     onMouseDown={(e) => e.preventDefault()}
                     // A Show more row clicked hands the highlight to the first row it reveals, as Enter does.
                     onClick={() => {
-                      if (c.stay) setActive(i);
+                      if (c.stay) {
+                        setActive(i);
+                        setChosenId(null);
+                      }
                       pick(c);
                     }}
                   >

@@ -361,7 +361,8 @@ export function* contentFieldsInParts(
   const out = siteFields(state);
   for (const t of fieldTrees(state, true)) {
     yield;
-    out.push(...treeFields(state, t, true, alts));
+    // One at a time: a tree of many tables can list more fields than one call takes arguments.
+    for (const f of treeFields(state, t, true, alts)) out.push(f);
   }
   yield* entryFields(state, all, all && !wholeText, out);
   return out;

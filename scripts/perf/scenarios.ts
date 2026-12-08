@@ -7134,9 +7134,13 @@ export const cmdk: Scenario = {
     );
     // Not timed: the same search entered at once lists the same rows in the same order, so what was typed a key at a
     // time was not left behind on an earlier search.
-    await input.fill('');
+    // In a menu opened afresh, which holds no answer from before (#4298): listed once the project worker has searched the
+    // site's content for it.
+    await win.keyboard.press('Escape');
+    await win.locator('.cmdk').waitFor({ state: 'detached', timeout: 15_000 });
+    await win.keyboard.press('ControlOrMeta+K');
+    await input.waitFor({ timeout: 15_000 });
     await input.fill(CMDK_QUERY);
-    // Listed once the project worker has searched the site's content for it (#4298).
     await win.locator('.cmdk-list[aria-busy="false"]').waitFor({ state: 'attached', timeout: 15_000 });
     await sleep(1000);
     const pasted = await menuRows(win);
