@@ -1777,7 +1777,7 @@ export const OPERATION_SCHEMAS = {
       .unknown()
       .nullable()
       .describe(
-        'New value; { "token": "group.name" } to follow another style of the same kind (not for text styles); or null to go back to the theme default (theme styles only).'
+        'New value; { "token": "group.name" } to follow another style of the same kind (not for text styles); or null to go back to the theme default (theme styles only). A text style takes any of its metrics to change, the rest kept: family, size, lineHeight, weight, tracking, transform, and features (OpenType features as a font-feature-settings value such as \'"tnum" 1, "smcp" 1, "liga" 0\') and variations (variable font axes beside weight as a font-variation-settings value such as \'"opsz" 32, "wdth" 90\'), each null for the font\'s own.'
       ),
     scheme: z
       .literal('dark')

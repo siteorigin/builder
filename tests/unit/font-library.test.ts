@@ -800,6 +800,26 @@ describe('adding a family from the font library to a project', () => {
   });
 });
 
+describe('what a family’s files offer, for the features picker and axis sliders (#4527)', () => {
+  it('reads each of a project font’s files and each of the theme’s, and nothing for a system font or a closed project', async () => {
+    const { c, key } = await openProject();
+    expect((await c.addLibraryFont({ source: 'bundled', id: 'jetbrains-mono' }, key)).ok).toBe(true);
+    const own = await c.fontTypography('jetbrains  MONO', key);
+    expect(own?.faces).toHaveLength(jetbrains.faces.length);
+    for (const face of own!.faces) {
+      expect(face.typography?.axes.find((a) => a.tag === 'wght')).toMatchObject({ min: 100, max: 800 });
+      expect(face.typography?.features.length).toBeGreaterThan(0);
+    }
+    const { installedFonts } = await import('@catalogue/fonts');
+    const theme = installedFonts(c.session!.state)[0];
+    const themed = await c.fontTypography(theme.name, key);
+    expect(themed?.faces).toHaveLength(theme.faces.length);
+    expect(themed?.faces.every((f) => f.typography && f.typography.features.length > 0)).toBe(true);
+    expect(await c.fontTypography('Georgia', key)).toBeNull();
+    expect(await c.fontTypography('JetBrains Mono', 'another project')).toBeNull();
+  });
+});
+
 describe('a library font in the project record', () => {
   const NOTICE = 'Copyright The Authors\n\nSIL Open Font License, Version 1.1';
   const face = (

@@ -66,11 +66,11 @@ describe('the declarations a token change shows before its save', () => {
     expect(byRule(tokenPreviewRules(state, [set('text.h1', { tracking: '0.1em' })]))['all|:root']).toEqual({
       '--so-text-h1-tracking': '0.1em'
     });
-    // A whole style changes every metric; a reset declares every one but the family.
+    // A whole style changes every metric; a reset declares every one but the family, its features and axes included.
     const changed = run(state, set('text.h1', { size: '40px', weight: 700 }));
     const reset = byRule(tokenPreviewRules(changed, [set('text.h1', null)]))['all|:root'];
     expect(Object.keys(reset).sort()).toEqual(
-      ['size', 'line-height', 'weight', 'tracking', 'transform'].map((k) => `--so-text-h1-${k}`).sort()
+      ['size', 'line-height', 'weight', 'tracking', 'transform', 'features', 'variations'].map((k) => `--so-text-h1-${k}`).sort()
     );
   });
 
