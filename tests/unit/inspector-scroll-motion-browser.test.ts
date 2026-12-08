@@ -14,6 +14,7 @@ import type { EditOperation } from '@shared/ops';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import { fieldKey } from '@shared/held';
 import { withoutThemeMotion } from './fixtures/packs';
 
 // What these tests check stands apart from the motion style Foundation gives a site without its own (#3510).
@@ -50,6 +51,7 @@ const BRIDGE = `
   window.answers = [];
   let revision = 1;
   window.answer = () => window.answers.shift()({ ok: true, revision: ++revision, results: [{}] });
+  window.refuse = () => window.answers.shift()({ ok: false, revision, error: { message: 'Refused by the test.' } });
   window.builder = any('');
 `;
 
@@ -140,10 +142,11 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     expect(errors).toEqual([]);
   });
 
-  const show = (state: ProjectState, nodeId: string) =>
+  const show = (state: ProjectState, nodeId: string, patch: Record<string, unknown> = {}) =>
     page.evaluate(
-      ([st, sel]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, { leftTab: null, selection: sel }),
-      [state, { owner, instancePath: [], nodeId }] as const
+      ([st, sel, more]) =>
+        (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, { leftTab: null, selection: sel, ...more }),
+      [state, { owner, instancePath: [], nodeId }, patch] as const
     );
   const motion = () => page.getByRole('combobox', { name: 'Scroll motion', exact: true });
   const entrance = () => page.getByRole('combobox', { name: 'Entrance', exact: true });
@@ -185,7 +188,9 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
   const answer = () => page.evaluate('window.answer()');
   const step = (m: unknown) => [{ type: 'node.setScrollMotion', owner, nodeId: box, motion: m }];
 
-  it('shows the saved rise, and edits each number as one edit building on the one still on its way', async () => {
+  const editable = (name: string) => number(name).isEditable();
+
+  it('shows the saved rise, and waits for each number’s save to land before the next builds on it', async () => {
     await show(tuned, box);
     await reset();
     expect(await motion().inputValue()).toBe('rise');
@@ -198,25 +203,53 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     expect(await sent()).toEqual([]);
     await number('Distance (px)').press('Enter');
     await expect.poll(sent).toEqual([step({ ...TUNED, distance: 40 })]);
-    // Start typed before the first save comes back keeps the new distance; it waits for that save, then goes.
-    await number('Start (%)').fill('20%');
-    await number('Start (%)').press('Enter');
+    // While it is on its way, and once answered until the project shows it, nothing is built on the old rise.
+    await expect.poll(() => editable('Start (%)')).toBe(false);
+    expect(await motion().isDisabled()).toBe(true);
     await answer();
-    await expect.poll(sent).toEqual([step({ ...TUNED, distance: 40 }), step({ ...TUNED, distance: 40, start: 20 })]);
+    await page.waitForTimeout(100);
+    expect(await editable('Start (%)')).toBe(false);
+    // The project shows the new distance, and a change made elsewhere to Start: End builds on both.
+    await show(withMotion(s, { ...TUNED, distance: 40, start: 25 }), box);
+    await expect.poll(() => editable('End (%)')).toBe(true);
+    await number('End (%)').fill('60');
+    await number('End (%)').press('Enter');
+    await expect.poll(sent).toEqual([step({ ...TUNED, distance: 40 }), step({ ...TUNED, distance: 40, start: 25, end: 60 })]);
   });
 
-  it('keeps a number changed elsewhere while its own change is on its way', async () => {
+  it('lets a refused number go: the next builds on the rise as saved', async () => {
     await show(tuned, box);
     await reset();
     await number('Distance (px)').fill('40');
     await number('Distance (px)').press('Enter');
     await expect.poll(sent).toHaveLength(1);
-    // Someone else moves Start before the distance is saved; End, typed after, keeps both.
-    await show(withMotion(s, { ...TUNED, start: 25 }), box);
-    await number('End (%)').fill('60');
-    await number('End (%)').press('Enter');
-    await answer();
-    await expect.poll(sent).toEqual([step({ ...TUNED, distance: 40 }), step({ ...TUNED, distance: 40, start: 25, end: 60 })]);
+    await page.evaluate('window.refuse()');
+    await expect.poll(() => editable('Start (%)')).toBe(true);
+    await number('Start (%)').fill('20');
+    await number('Start (%)').press('Enter');
+    await expect.poll(sent).toEqual([step({ ...TUNED, distance: 40 }), step({ ...TUNED, start: 20 })]);
+  });
+
+  it('waits while a change to the rise is held for the author, saying why', async () => {
+    const key = fieldKey([{ type: 'node.setScrollMotion', owner, nodeId: box, motion: null } as EditOperation]);
+    const heldEdit = {
+      id: 1,
+      seq: 1,
+      key,
+      workspace: 'w',
+      operations: step({ ...TUNED, distance: 40 }),
+      label: 'Set scroll motion',
+      base: [TUNED],
+      place: 'Home',
+      text: '40',
+      phase: 'waiting'
+    };
+    await show(tuned, box, { heldEdits: [heldEdit] });
+    await page.getByText(/A change to this rise is waiting for you to save it or put it aside/).waitFor();
+    expect(await editable('Distance (px)')).toBe(false);
+    expect(await motion().isDisabled()).toBe(true);
+    await show(tuned, box, { heldEdits: [] });
+    await expect.poll(() => editable('Distance (px)')).toBe(true);
   });
 
   it('refuses what can’t be saved, saying why, and sends nothing for it or for an unchanged value', async () => {

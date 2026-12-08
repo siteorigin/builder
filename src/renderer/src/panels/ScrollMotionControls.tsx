@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import type { ElementNode, OwnerRef, ProjectState } from '@shared/types';
 import { isAppearPreset } from '@shared/types';
 import { treeFor } from '@shared/model';
@@ -11,7 +11,7 @@ import {
   type ScrollMotion,
   type ScrollMotionPreset
 } from '@shared/scroll-motion';
-import { applyOps, applyWith, getState, type PendingEdit } from '../store';
+import { applyOps, applyWith, getState, useStore, type PendingEdit } from '../store';
 import { DraftInput, Field } from '../components/ui';
 import { forLabel, refTo } from '../lib/edit-label';
 import { fieldKey } from '@shared/held';
@@ -51,32 +51,46 @@ function readWhole(text: string, unit: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
+/** A save of this control on its way: until it is refused, or lands and the project shows it, the control waits. */
+interface Flight {
+  nodeId: string;
+  /** The rise as saved when the edit was sent. */
+  from: unknown;
+  /** Once answered: the project this window held then. A newer one shows the save, or something after it. */
+  answeredIn?: unknown;
+}
+
 /**
  * How one of a page's containers moves with the page's scroll (#5054): Rise, or none, and a rise's distance and the
- * part of its entry it rises over. Each change is one edit. A container takes an entrance or scroll motion, never
- * both, so while it has an entrance of its own Rise is off and says why, with the entrance a click away from clearing.
- * Anywhere scroll motion can't play (a container in a list, a slot or a design) shows nothing, unless a value was
- * left there, which can only be removed.
+ * part of its entry it rises over. Each change is one edit, built on the rise as saved: while one is on its way the
+ * control waits for it, and while one is held for the author (made while the AI ran, or over a change made elsewhere)
+ * it waits for that to be saved or put aside, so no edit is ever built on a rise the project no longer has. A
+ * container takes an entrance or scroll motion, never both, so while it has an entrance of its own Rise is off and
+ * says why, with the entrance a click away from clearing. Anywhere scroll motion can't play (a container in a list, a
+ * slot or a design) shows nothing, unless a value was left there, which can only be removed.
  */
 export function ScrollMotionField({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: ElementNode }) {
-  // The changes sent and not yet settled, each only the number it changed: Distance, Start and End typed one after
-  // another, before the first save comes back, each builds on the ones before, and a change made elsewhere meanwhile to
-  // another number is kept. A save that lands or is refused lets its change go.
-  const pending = useRef<{ seq: number; patches: Map<number, Partial<ScrollMotion>> }>({ seq: 0, patches: new Map() });
+  const [flight, setFlight] = useState<Flight | null>(null);
   // The three fields write one value, so the store takes them as one control: a save from one is no change made
   // elsewhere to the others (and one made elsewhere meanwhile is never written over: shared/held.ts).
   const [oneValue] = useState(() => ({}));
-  if (owner.kind !== 'page') return null;
   const op = (motion: ScrollMotion | null) =>
     ({ type: 'node.setScrollMotion', owner: owner as { kind: 'page'; id: string }, nodeId: node.id, motion }) as const;
-  // Declared before anything returns: the Remove a rise left where it can't play sends through it too.
-  function send(motion: ScrollMotion | null, edit?: PendingEdit, patch?: Partial<ScrollMotion>) {
-    const { patches } = pending.current;
-    if (!patch) patches.clear();
-    const id = ++pending.current.seq;
-    if (patch) patches.set(id, patch);
-    void applyWith(edit, [op(motion)], named(motion ? 'Set scroll motion' : 'Remove scroll motion', owner, node.id)).finally(() =>
-      patches.delete(id)
+  const key = owner.kind === 'page' ? fieldKey([op(null)]) : '';
+  const held = useStore((s) => !!key && s.heldEdits.some((h) => h.key === key && h.workspace === s.snapshot?.workspaceKey));
+  if (owner.kind !== 'page') return null;
+  const waiting =
+    !!flight &&
+    flight.nodeId === node.id &&
+    (flight.answeredIn === undefined || (flight.answeredIn === state && node.scrollMotion === flight.from));
+
+  // Declared before anything returns: the Remove of a rise left where it can't play sends through it too.
+  function send(motion: ScrollMotion | null, edit?: PendingEdit) {
+    const mine: Flight = { nodeId: node.id, from: node.scrollMotion };
+    setFlight(mine);
+    void applyWith(edit, [op(motion)], named(motion ? 'Set scroll motion' : 'Remove scroll motion', owner, node.id)).then(
+      (r) => setFlight((f) => (f !== mine ? f : r ? { ...mine, answeredIn: getState().snapshot?.state } : null)),
+      () => setFlight((f) => (f === mine ? null : f))
     );
   }
   const place = scrollMotionPlace(state, owner, node);
@@ -88,7 +102,7 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
         label="Scroll motion"
         hint="Kept, but it doesn’t play here: only a container reached from the page’s top level through other containers moves with the scroll, never one inside a list, a slot or a section’s content."
         action={
-          <button type="button" className="link-btn" onClick={() => send(null)}>
+          <button type="button" className="link-btn" disabled={waiting} onClick={() => send(null)}>
             Remove
           </button>
         }
@@ -100,26 +114,12 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
     );
   }
   const entrance = isAppearPreset(node.appear) ? node.appear : undefined;
-
-  /**
-   * What a number builds on: this rise as an edit of it held for the author left it (one made while the AI ran), else as
-   * saved, with every change still on its way over it.
-   */
-  const latest = (): ScrollMotion | undefined => {
-    const st = getState();
-    const held = st.heldEdits.find(
-      (h) => h.workspace === st.snapshot?.workspaceKey && h.key === fieldKey([op(null)]) && h.operations.length === 1
-    )?.operations[0];
-    const heldMotion = held?.type === 'node.setScrollMotion' && isScrollMotion(held.motion) ? held.motion : undefined;
-    const base = heldMotion ?? saved;
-    return base && Object.assign({ ...base }, ...pending.current.patches.values());
-  };
+  const still = waiting || held;
   const change = (patch: Partial<ScrollMotion>, edit?: PendingEdit) => {
-    const base = latest();
-    if (!base) return;
-    const next = { ...base, ...patch };
-    if (next.distance === base.distance && next.start === base.start && next.end === base.end) return;
-    send(next, edit, patch);
+    if (!saved || still) return false;
+    const next = { ...saved, ...patch };
+    if (next.distance === saved.distance && next.start === saved.start && next.end === saved.end) return;
+    send(next, edit);
   };
   const clearEntrance = () =>
     void applyOps(
@@ -132,7 +132,9 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
       <Field
         label="Scroll motion"
         hint={
-          entrance ? (
+          held ? (
+            'A change to this rise is waiting for you to save it or put it aside. Its settings can be changed once it has.'
+          ) : entrance ? (
             <>
               This container has the {APPEAR_LABELS[entrance].toLowerCase()} entrance, set here
               {saved ? ', so the rise it keeps doesn’t play' : ''}. A container enters once or rises with the scroll, not both: clear its
@@ -153,6 +155,7 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
         <select
           className="select"
           value={saved && !entrance ? saved.preset : ''}
+          disabled={still}
           onChange={(e) => {
             const v = e.target.value;
             if (!v) send(null);
@@ -174,6 +177,7 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
             unit="px"
             hint={DISTANCE_HINT}
             value={saved.distance}
+            readOnly={still}
             shares={oneValue}
             check={(n) =>
               n >= SCROLL_MOTION_DISTANCE.min && n <= SCROLL_MOTION_DISTANCE.max
@@ -187,22 +191,22 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
             unit="%"
             hint={RANGE_HINT}
             value={saved.start}
+            readOnly={still}
             shares={oneValue}
-            check={(n) => {
-              const end = (latest() ?? saved).end;
-              return n > 100 ? 'Use a whole percentage from 0 to 100.' : n >= end ? `Start before it ends, below ${end}%.` : null;
-            }}
+            check={(n) =>
+              n > 100 ? 'Use a whole percentage from 0 to 100.' : n >= saved.end ? `Start before it ends, below ${saved.end}%.` : null
+            }
             onCommit={(start, edit) => change({ start }, edit)}
           />
           <WholeField
             label="End"
             unit="%"
             value={saved.end}
+            readOnly={still}
             shares={oneValue}
-            check={(n) => {
-              const start = (latest() ?? saved).start;
-              return n > 100 ? 'Use a whole percentage from 0 to 100.' : n <= start ? `End after it starts, above ${start}%.` : null;
-            }}
+            check={(n) =>
+              n > 100 ? 'Use a whole percentage from 0 to 100.' : n <= saved.start ? `End after it starts, above ${saved.start}%.` : null
+            }
             onCommit={(end, edit) => change({ end }, edit)}
           />
         </>
@@ -217,6 +221,7 @@ function WholeField({
   unit,
   hint,
   value,
+  readOnly,
   shares,
   check,
   onCommit
@@ -225,11 +230,14 @@ function WholeField({
   unit: 'px' | '%';
   hint?: string;
   value: number;
+  /** While an edit of the rise is on its way or held: shown, never changed. */
+  readOnly: boolean;
   /** The object every field of one scroll motion hands its DraftInput: they write one value. */
   shares: object;
   /** Why a whole number can't be saved, or null. */
   check: (n: number) => string | null;
-  onCommit: (n: number, edit?: PendingEdit) => void;
+  /** false when the number can't be sent now. */
+  onCommit: (n: number, edit?: PendingEdit) => unknown;
 }) {
   const [problem, setProblem] = useState<string | null>(null);
   const read = (t: string) => readWhole(t, unit);
@@ -252,6 +260,7 @@ function WholeField({
       <DraftInput
         className="input sm"
         value={String(value)}
+        readOnly={readOnly}
         shares={shares}
         check={(t) => {
           const message = why(t);
@@ -261,7 +270,7 @@ function WholeField({
         onCommit={(t, edit) => {
           const n = read(t);
           if (n === null || why(t)) return false;
-          onCommit(n, edit);
+          return onCommit(n, edit);
         }}
       />
     </Field>
