@@ -104,11 +104,14 @@ type RuleSet = {
    * beat it, and never a rule written for that size.
    */
   copies: Record<StyleState | 'rest', { phone: string[]; tablet: string[] }>;
+  /** Written for the editor's canvas (the instrumented build), where Edit keeps every element pickable (editorDecls). */
+  editor: boolean;
 };
 const containerLists = (): Record<ContainerScope, string[]> => ({ 'cq-narrow': [], 'cq-medium': [], 'cq-wide': [] });
 const sizeLists = (): Record<StyleScope, string[]> => ({ base: [], phone: [], tablet: [], desktop: [], ...containerLists() });
 const copyLists = () => ({ phone: [] as string[], tablet: [] as string[] });
-const newRules = (): RuleSet => ({
+const newRules = (editor = false): RuleSet => ({
+  editor,
   base: [],
   wide: [],
   phone: [],
@@ -135,6 +138,17 @@ const newRules = (): RuleSet => ({
   }
 });
 const WIDE_QUERY = '(min-width: 768px)';
+/**
+ * The variable the editor's bridge sets to `auto` in Edit (`html[data-so-editing]`, runtime/bridge.client.js), so an
+ * element styled to let the pointer pass through stays hoverable, selectable and editable there, while Preview (no
+ * variable) takes it as the website does. Only the instrumented stylesheet names it; the website's is plain CSS.
+ */
+export const EDITOR_POINTER_VAR = '--_so-editor-pointer-events';
+/** One style's declarations as the editor's canvas writes them (see EDITOR_POINTER_VAR); the website's are unchanged. */
+function editorDecls(rules: RuleSet, prop: string, decls: string[]): string[] {
+  if (!rules.editor || prop !== 'pointerEvents') return decls;
+  return decls.map((d) => (d === 'pointer-events: none' ? `pointer-events: var(${EDITOR_POINTER_VAR}, none)` : d));
+}
 /**
  * Where each interactive state applies. `:where()` adds no weight, so a state rule is exactly as strong as the rule it
  * changes, and wins by coming after every resting rule. Focus is the keyboard's (`:focus-visible`), not a click's. A
@@ -505,7 +519,7 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
         if (media) addBackgroundImage(rules, selector, props[k], scope, null, media, decls, opts.important, opts.frame === 'box');
         continue;
       }
-      const out = restingDecls(opts.frame, opts.link, k, props[k]);
+      const out = editorDecls(rules, k, restingDecls(opts.frame, opts.link, k, props[k]));
       const target = scope === 'base' && wideOnlyStyle(k, props[k], opts.wideColumns) ? wide : decls;
       const safe = out.filter(safeDecl);
       target.push(...safe);
@@ -581,7 +595,7 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
         if (media) addBackgroundImage(rules, selector, props[k], scope, null, media, decls, opts.important, opts.frame === 'box');
         continue;
       }
-      const out = restingDecls(opts.frame, opts.link, k, props[k]);
+      const out = editorDecls(rules, k, restingDecls(opts.frame, opts.link, k, props[k]));
       const safe = out.filter(safeDecl);
       decls.push(...safe);
       if (media && k === 'background' && safe.length) decls.push(...paintDecls(backgroundImageLayers(props[k])));
@@ -688,7 +702,7 @@ function addStateRules(rules: RuleSet, raw: string, input: ResponsiveStyles, opt
           if (media) addBackgroundImage(rules, selector, props[k], scope, state, media, decls, opts.important, opts.frame === 'box');
           continue;
         }
-        const out = styleToCss(k, props[k]);
+        const out = editorDecls(rules, k, styleToCss(k, props[k]));
         // A shift on one axis keeps the other where the element's own rules put it, not where an ancestor's shift
         // (the variables are inherited) would: both start at zero, at no weight, as a resting shift's do.
         fallback.push(...styleFallbackCss(k, props[k]).filter(safeDecl));
@@ -1050,8 +1064,14 @@ export function boundProps(def: ComponentDefinition, node: GraphNode): string[] 
  * components must match). Specificity matches components.css, so variant rules still beat node rules at every
  * range; site.css gives code-component overrides one more class so they win wherever this stylesheet lands.
  */
-export function definitionRules(state: ProjectState, def: ComponentDefinition, standalone = false, files?: Map<string, string>): RuleSet {
-  const rules = newRules();
+export function definitionRules(
+  state: ProjectState,
+  def: ComponentDefinition,
+  standalone = false,
+  files?: Map<string, string>,
+  editor = false
+): RuleSet {
+  const rules = newRules(editor);
   if (!def.tree) return rules;
   const wrap = (sel: string) => (standalone ? `:global(${sel})` : sel);
   // Which nodes an interaction group of the design encloses, and so can show their group states.
@@ -1295,7 +1315,7 @@ export function generateComponentsCss(state: ProjectState, instrument = false): 
   for (const def of sortedDefs(state)) {
     if (def.kind !== 'managed' || !def.tree) continue;
     // A design's pictures are named in its own .svelte file (see designFileCss), never here.
-    const css = emitRules(definitionRules(state, def, false, new Map()));
+    const css = emitRules(definitionRules(state, def, false, new Map(), instrument));
     if (css) parts.push(`/* ${inComment(def.name)} (${inComment(def.id)}) */\n${css}`);
   }
   return withScrimProperty(parts.join('\n\n') + '\n');
@@ -1500,7 +1520,8 @@ function addPageNodeRules(rules: RuleSet, state: ProjectState, n: GraphNode, gro
  * what the editor's stand-in for a new element carries until the page's own stylesheet has it (#4593).
  */
 export function pageNodesCss(state: ProjectState, tree: NodeTree, ids: Iterable<string>): string {
-  const rules = newRules();
+  // Only ever drawn on the editor's canvas.
+  const rules = newRules(true);
   const group = groupLookup(tree);
   for (const id of [...ids].sort()) {
     const n = Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined;
@@ -1509,8 +1530,8 @@ export function pageNodesCss(state: ProjectState, tree: NodeTree, ids: Iterable<
   return emitRules(rules);
 }
 
-export function generateSiteCss(state: ProjectState): string {
-  const rules = newRules();
+export function generateSiteCss(state: ProjectState, instrument = false): string {
+  const rules = newRules(instrument);
   const lookups = new Map<string, (nodeId: string) => string | null>();
   for (const { tree } of treeOwners(state)) {
     // Which nodes an interaction group of the page encloses, and so can show their group states.

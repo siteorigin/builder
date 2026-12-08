@@ -96,6 +96,44 @@ const BLEND_MODES = [
   'luminosity',
   'plus-lighter'
 ];
+/**
+ * The CSS cursor keywords the Cursor picker offers, in the groups it lists them under (the inspector draws each its
+ * own glyph, lib/cursor-glyphs). `auto` lets the browser choose (a text cursor over text, an arrow elsewhere).
+ */
+export const CURSOR_GROUPS = ['General', 'Links and status', 'Text and selection', 'Drag and zoom', 'Resize'] as const;
+export const CURSORS: ReadonlyArray<{ value: string; label: string; group: (typeof CURSOR_GROUPS)[number] }> = [
+  { value: 'auto', label: 'Auto', group: 'General' },
+  { value: 'default', label: 'Arrow', group: 'General' },
+  { value: 'none', label: 'Hidden', group: 'General' },
+  { value: 'pointer', label: 'Pointing hand', group: 'Links and status' },
+  { value: 'help', label: 'Help', group: 'Links and status' },
+  { value: 'wait', label: 'Busy', group: 'Links and status' },
+  { value: 'progress', label: 'Working in the background', group: 'Links and status' },
+  { value: 'not-allowed', label: 'Not allowed', group: 'Links and status' },
+  { value: 'text', label: 'Text', group: 'Text and selection' },
+  { value: 'crosshair', label: 'Crosshair', group: 'Text and selection' },
+  { value: 'cell', label: 'Cell', group: 'Text and selection' },
+  { value: 'copy', label: 'Copy', group: 'Drag and zoom' },
+  { value: 'move', label: 'Move', group: 'Drag and zoom' },
+  { value: 'grab', label: 'Grab', group: 'Drag and zoom' },
+  { value: 'grabbing', label: 'Grabbing', group: 'Drag and zoom' },
+  { value: 'zoom-in', label: 'Zoom in', group: 'Drag and zoom' },
+  { value: 'zoom-out', label: 'Zoom out', group: 'Drag and zoom' },
+  { value: 'n-resize', label: 'Resize up', group: 'Resize' },
+  { value: 's-resize', label: 'Resize down', group: 'Resize' },
+  { value: 'w-resize', label: 'Resize left', group: 'Resize' },
+  { value: 'e-resize', label: 'Resize right', group: 'Resize' },
+  { value: 'nw-resize', label: 'Resize up and left', group: 'Resize' },
+  { value: 'ne-resize', label: 'Resize up and right', group: 'Resize' },
+  { value: 'sw-resize', label: 'Resize down and left', group: 'Resize' },
+  { value: 'se-resize', label: 'Resize down and right', group: 'Resize' },
+  { value: 'ns-resize', label: 'Resize up and down', group: 'Resize' },
+  { value: 'ew-resize', label: 'Resize left and right', group: 'Resize' },
+  { value: 'nesw-resize', label: 'Resize diagonally, rising', group: 'Resize' },
+  { value: 'nwse-resize', label: 'Resize diagonally, falling', group: 'Resize' },
+  { value: 'col-resize', label: 'Resize column', group: 'Resize' },
+  { value: 'row-resize', label: 'Resize row', group: 'Resize' }
+];
 /** Browsers only transform boxes: an inline run of text has none of its own. */
 const INLINE_NOTE = ' Plain inline text, such as a link inside a sentence, does not move.';
 const TRANSFORM_ORIGINS = ['center', 'top', 'bottom', 'left', 'right', 'top left', 'top right', 'bottom left', 'bottom right'];
@@ -668,6 +706,29 @@ export const STYLE_PROPS: StylePropDef[] = [
     ]
   },
   {
+    id: 'cursor',
+    label: 'Cursor',
+    group: 'appearance',
+    kind: 'enum',
+    advanced: true,
+    description:
+      'The mouse pointer shown over it, such as a pointing hand for something clickable or a hand that grabs for something to drag.',
+    options: CURSORS.map(({ value, label }) => ({ value, label }))
+  },
+  {
+    id: 'pointerEvents',
+    label: 'Pointer events',
+    group: 'appearance',
+    kind: 'enum',
+    advanced: true,
+    description:
+      'None lets clicks, taps and hovers pass through it to whatever is behind, for a decorative layer over other content or something switched off. It stays selectable in Edit; Preview and the website apply it.',
+    options: [
+      { value: 'auto', label: 'Auto' },
+      { value: 'none', label: 'None' }
+    ]
+  },
+  {
     id: 'position',
     label: 'Position',
     group: 'position',
@@ -937,7 +998,7 @@ export function styleSetFor(node: { kind: string }): string[] | undefined {
   ];
   const borders = ['border', 'borderBlockStart', 'borderBlockEnd', 'borderInlineStart', 'borderInlineEnd'];
   const outline = ['outlineStyle', 'outlineWidth', 'outlineOffset', 'outlineColor'];
-  const effects = ['filter', 'mixBlendMode', ...outline];
+  const effects = ['filter', 'mixBlendMode', ...outline, 'cursor', 'pointerEvents'];
   const appearance = ['color', 'background', ...borders, ...RADII, 'shadow', 'opacity', 'backdropBlur', ...effects];
   // A box that holds content can show a picture behind it.
   const boxAppearance = ['color', 'background', 'backgroundImage', ...borders, ...RADII, 'shadow', 'opacity', 'backdropBlur', ...effects];
@@ -1105,6 +1166,8 @@ const CODE_PART_CONTROLS = [
   'outlineWidth',
   'outlineOffset',
   'outlineColor',
+  'cursor',
+  'pointerEvents',
   'hidden'
 ];
 
@@ -2366,7 +2429,9 @@ const CHECKED_AT_OUTPUT = new Set([
   'mixBlendMode',
   'outlineStyle',
   'outlineWidth',
-  'outlineOffset'
+  'outlineOffset',
+  'cursor',
+  'pointerEvents'
 ]);
 
 /**
@@ -2584,6 +2649,10 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
       return [`outline-width: ${v}`];
     case 'outlineOffset':
       return [`outline-offset: ${v}`];
+    case 'cursor':
+      return [`cursor: ${v}`];
+    case 'pointerEvents':
+      return [`pointer-events: ${v}`];
     case 'outlineColor':
       // A hand-edited literal is read again; a link was checked above.
       return typeof value === 'string' && !isStrictColor(value) ? [] : [`outline-color: ${v}`];
