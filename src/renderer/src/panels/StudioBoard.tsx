@@ -6,23 +6,38 @@
  * replaces it, as the board closes or the component changes: they live in the editor's dev cache only, never in the
  * site.
  *
- * Frames are laid out to be read, not only told apart: as many to a row as stay at least MIN_SCALE of the editor's
- * width (a desktop component stacks one under another at a laptop's canvas, phones sit three abreast), each only as tall
- * as the component, and the board scrolls down past what fits. The option the canvas shows carries a ring and the
- * words "On canvas"; the header keeps its close button at the end of its first line, whatever the room.
+ * Frames are laid out to be read, not only told apart: fitted ("Fit all"), as many to a row as stay at least MIN_SCALE
+ * of the editor's width (a desktop component stacks one under another at a laptop's canvas, phones sit three abreast),
+ * each only as tall as the component, and the board scrolls down past what fits. The board's own zoom bar (#4534),
+ * floating over its foot, draws every frame at a scale the author sets instead, without changing the canvas's zoom. The
+ * option the canvas shows carries a ring and the words "On canvas"; the header keeps its close button at the end of its
+ * first line, whatever the room.
+ *
+ * With two variants or more, the board compares one in rows or two in a grid (#4534): one variant's options down the
+ * side, another's across, a frame for each pair, bounded (STUDIO_GRID_MAX) with what it leaves out counted. The header's
+ * Backdrop shows every frame on the site's own surface, plain light or dark, or a checkerboard, in place of the page's
+ * surroundings the studio shows (boardSurround).
  *
  * The frames are measuring frames (MEASURING_SESSION_PREFIX): they never speak for the canvas, so none of them is
  * taken for the page the preview's server waits on, and the canvas's own frame stays loaded under the board.
  */
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Minus, Plus, X } from 'lucide-react';
 import type { ComponentDefinition } from '@shared/types';
 import type { PaletteScheme } from '@shared/color-scheme';
 import { axesOf } from '@shared/variants';
-import { getState, setState, setZoom, useStore } from '../store';
+import { getState, setState, useStore } from '../store';
 import { Segmented } from '../components/ui';
 import { setStudioView } from '../lib/actions';
-import { studioBoard, studioBoardChoice, type StudioBoardFrame, type StudioScheme } from '@shared/studio';
+import {
+  studioBoard,
+  studioBoardChoice,
+  studioSurround,
+  takenSurround,
+  type StudioBoardFrame,
+  type StudioBoardSurface,
+  type StudioScheme
+} from '@shared/studio';
 import { IsolatedFrame } from '../components/IsolatedFrame';
 import { Tooltip } from '../components/Tooltip';
 import './StudioBoard.css';
@@ -36,6 +51,33 @@ const MIN_SCALE = 0.3;
 const GAP = 16;
 /** An option's name over its frame, and the room under it. */
 const LABEL = 30;
+/** The room a grid's row names take, at the start of each row. */
+const ROW_HEAD = 112;
+/** The room kept free under the last frames for the zoom bar floating over the board's foot. */
+const BAR_ROOM = 52;
+/** The scales the board's zoom bar steps through. */
+export const BOARD_ZOOM_LEVELS = [0.25, 0.5, 0.75, 1, 1.25, 1.5] as const;
+/** The board's zoom: every frame fitted to it, or drawn at a scale the author set. */
+export type BoardZoom = number | 'fit';
+
+/**
+ * The scale a step in (`1`) or out (`-1`) of the board's zoom goes to: the nearest of BOARD_ZOOM_LEVELS past the scale
+ * the frames are drawn at now (`scale`, Fit's included). Null where there is none further that way.
+ */
+export function boardZoomStep(scale: number, dir: 1 | -1): number | null {
+  const levels: readonly number[] = BOARD_ZOOM_LEVELS;
+  // A hair of slack, so a fitted scale a rounding away from a level steps past it rather than to it.
+  const next = dir > 0 ? levels.find((z) => z > scale + 0.005) : levels.findLast((z) => z < scale - 0.005);
+  return next ?? null;
+}
+
+/** The backdrops the board offers (StudioView.boardSurface), by name; "studio" is what the studio shows (unset). */
+const SURFACES: ReadonlyArray<[StudioBoardSurface, string]> = [
+  ['site', 'Site default'],
+  ['light', 'Light'],
+  ['dark', 'Dark'],
+  ['checker', 'Checkerboard']
+];
 
 /** The axes a board can show: those with more than one option to compare. */
 export const boardAxes = (def: Pick<ComponentDefinition, 'variantAxes'>) =>
@@ -44,6 +86,15 @@ export const boardAxes = (def: Pick<ComponentDefinition, 'variantAxes'>) =>
 /** Open the board on `axis` of the component in the studio. */
 export function openStudioBoard(axis: string) {
   setStudioView({ board: axis, boardPage: undefined });
+}
+
+/**
+ * Compare `axis` down the board's side: in a grid, the variant across gives way to the one the side showed when it is
+ * the one chosen, so the grid keeps two variants.
+ */
+function setBoardRows(view: { board?: string; boardAcross?: string }, axis: string) {
+  const across = view.boardAcross === axis ? view.board : view.boardAcross;
+  setStudioView({ board: axis, boardPage: undefined, boardAcross: across });
 }
 
 /**
@@ -66,13 +117,14 @@ export function openPickerFromLabel(e: React.MouseEvent, id: string) {
  * Show `option` on `axis` in the studio and close the board. A look being styled on that axis gives way to it, as
  * choosing it in the Variants select does, so the canvas shows the option chosen.
  */
-export function chooseBoardFrame(definitionId: string, axis: string, option: string) {
+export function chooseBoardFrame(definitionId: string, axis: string, option: string, across?: { axis: string; option: string }) {
   const s = getState();
   const view = s.definitionMode?.definitionId === definitionId ? s.definitionMode.studio : undefined;
   if (!view) return;
   const look = s.variantStyle;
-  if (look?.definitionId === definitionId && look.axis === axis && look.variant !== option) setState({ variantStyle: null });
-  setStudioView(studioBoardChoice(view, axis, option));
+  const chosen = look && (look.axis === axis ? option : look.axis === across?.axis ? across.option : null);
+  if (look?.definitionId === definitionId && chosen !== null && look.variant !== chosen) setState({ variantStyle: null });
+  setStudioView(studioBoardChoice(view, axis, option, across));
 }
 
 export function StudioBoard({
@@ -95,7 +147,8 @@ export function StudioBoard({
   const uid = useId();
   const view = useStore((s) => (s.definitionMode?.definitionId === def.id ? s.definitionMode.studio : undefined));
   const styled = useStore((s) => s.variantStyle);
-  const zoom = useStore((s) => s.zoom);
+  // The board's own zoom, Fit as it opens: the canvas's stays as the author left it.
+  const [zoom, setZoom] = useState<BoardZoom>('fit');
   const project = useStore((s) => s.snapshot?.state);
   const revision = useStore((s) => s.snapshot?.revision);
   // A placement's content is read from the project as it is now; with none chosen, the project does not change a frame's request.
@@ -143,23 +196,28 @@ export function StudioBoard({
   const chosenAxis = useRef<string | null>(null);
   if (!view || !board) return null;
   const n = board.frames.length;
+  const grid = board.grid;
   const inner = Math.max(MIN_CARD, size.w - GAP * 2);
-  // Fitted (the toolbar's zoom at Fit): as many frames to a row as stay readable, all one width, the row's split
-  // evenly, never wider than the editor's width drawn at full size. At a zoom the author set (100% to read the small
-  // print), every frame is drawn at that zoom, as the canvas is, and the frames scroll as one, both ways, so the same
-  // part of each option stays side by side.
+  // Fitted ("Fit all"): in rows, as many frames to a row as stay readable, all one width, the row's split evenly; in a
+  // grid, every column across the board's width, after the rows' names. Never wider than the editor's width drawn at
+  // full size. At a zoom the author set (100% to read the small print), every frame is drawn at that zoom, and the
+  // frames scroll as one, both ways, so the same part of each option stays side by side.
   const least = Math.max(MIN_CARD, Math.round(viewport * MIN_SCALE));
-  const fitColumns = Math.max(1, Math.min(n, Math.floor((inner + GAP) / (least + GAP))));
-  const fitCard = Math.min(viewport, Math.max(MIN_CARD, Math.floor((inner - GAP * (fitColumns - 1)) / fitColumns)));
+  const fitColumns = grid ? grid.columns.length : Math.max(1, Math.min(n, Math.floor((inner + GAP) / (least + GAP))));
+  const across = grid ? inner - ROW_HEAD - GAP : inner;
+  const fitCard = Math.min(viewport, Math.max(MIN_CARD, Math.floor((across - GAP * (fitColumns - 1)) / fitColumns)));
   const fitScale = Math.min(1, fitCard / viewport);
   const card = zoom === 'fit' ? fitCard : Math.round(viewport * zoom);
-  const columns = zoom === 'fit' ? fitColumns : Math.max(1, Math.min(n, Math.floor((inner + GAP) / (card + GAP))));
+  const columns = grid || zoom === 'fit' ? fitColumns : Math.max(1, Math.min(n, Math.floor((inner + GAP) / (card + GAP))));
   const scale = zoom === 'fit' ? fitScale : zoom;
+  const percent = Math.round(scale * 100);
+  const zoomIn = boardZoomStep(scale, 1);
+  const zoomOut = boardZoomStep(scale, -1);
   // Each frame is drawn at the editor's width, a page as tall as the board's room holds at Fit, and shows only as much
   // as the component fills (IsolatedFrame's fit), so a short component is not lost at the top of an empty page. Zoomed
   // in, the page stays that tall: a card then runs past the board's height, and the board scrolls down through it, so
   // nothing Fit showed is cut off at a closer look.
-  const frameH = Math.max(160, size.h - GAP * 2 - LABEL) / Math.min(scale, fitScale);
+  const frameH = Math.max(160, size.h - GAP * 2 - LABEL - BAR_ROOM) / Math.min(scale, fitScale);
   const close = () => setStudioView({ board: undefined });
   // Another run of options: the list back at its first row (where it was panned sideways stays), and focus, when the
   // arrow pressed is now at its end and unavailable, on the other one.
@@ -175,6 +233,35 @@ export function StudioBoard({
     });
   };
   const headingId = `${uid}-heading`;
+  // The backdrop the select shows: the one chosen on the board, else what the studio shows (a page's surroundings,
+  // named after their page, while the canvas shows them; the site's own surface otherwise).
+  const pageSurround = takenSurround(view);
+  const studioShowsPage = !!studioSurround(view, palette);
+  const surface = view.boardSurface ?? (studioShowsPage ? 'studio' : 'site');
+  const choose = (f: StudioBoardFrame) => {
+    chosenAxis.current = board.axis;
+    chooseBoardFrame(def.id, board.axis, f.option, grid && f.across !== undefined ? { axis: grid.axis, option: f.across } : undefined);
+  };
+  const frame = (f: StudioBoardFrame) => (
+    <li
+      key={`${board.axis}:${f.option}${grid ? `:${grid.axis}:${f.across}` : ''}`}
+      className={`studio-board-card${f.current ? ' current' : ''}`}
+      data-studio-board-option={f.option}
+      data-studio-board-across={f.across}
+    >
+      <BoardFrame
+        frame={f}
+        name={def.name}
+        url={url}
+        revision={revision}
+        viewport={viewport}
+        scale={scale}
+        height={frameH}
+        scheme={scheme}
+        onChoose={() => choose(f)}
+      />
+    </li>
+  );
   return (
     <div
       className="studio-board"
@@ -207,14 +294,14 @@ export function StudioBoard({
           {axes.length > 1 && (
             <div className="studio-pick studio-board-axis">
               <label htmlFor={`${uid}-axis`} onMouseDown={(e) => openPickerFromLabel(e, `${uid}-axis`)}>
-                Variant
+                {grid ? 'Down' : 'Variant'}
               </label>
               <select
                 id={`${uid}-axis`}
                 className="select sm"
                 data-studio-board-axis
                 value={board.axis}
-                onChange={(e) => openStudioBoard(e.target.value)}
+                onChange={(e) => setBoardRows(view, e.target.value)}
               >
                 {axes.map(([axis, a]) => (
                   <option key={axis} value={axis}>
@@ -223,6 +310,34 @@ export function StudioBoard({
                 ))}
               </select>
             </div>
+          )}
+          {grid && (
+            <div className="studio-pick studio-board-axis">
+              <label htmlFor={`${uid}-across`} onMouseDown={(e) => openPickerFromLabel(e, `${uid}-across`)}>
+                Across
+              </label>
+              <select
+                id={`${uid}-across`}
+                className="select sm"
+                data-studio-board-across-axis
+                value={grid.axis}
+                onChange={(e) => setStudioView({ boardAcross: e.target.value })}
+              >
+                {axes
+                  .filter(([axis]) => axis !== board.axis)
+                  .map(([axis, a]) => (
+                    <option key={axis} value={axis}>
+                      {a.label || axis}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          )}
+          {/* A grid holds a bounded number of each variant's options, those the canvas shows always among them. */}
+          {grid && board.hidden > 0 && (
+            <span className="studio-board-count" data-testid="studio-board-grid-hidden" aria-live="polite">
+              {n} of {board.total} combinations, {board.hidden} not shown
+            </span>
           )}
           {/* More options than the board holds at once: a run at a time, the option on the canvas kept beside any run. */}
           {board.pages > 1 && (
@@ -258,20 +373,40 @@ export function StudioBoard({
             </div>
           )}
         </div>
-        {/* The editor's zoom, the canvas's too: fitted to the board, or full size to read the small print, where the
-            frames scroll together. */}
-        <Segmented
-          label="Zoom"
-          value={zoom === 'fit' ? 'fit' : String(Math.round(zoom * 100))}
-          options={[
-            { value: 'fit', label: 'Fit', tip: 'Every option fitted to the board' },
-            ...(zoom !== 'fit' && zoom !== 1
-              ? [{ value: String(Math.round(zoom * 100)), label: `${Math.round(zoom * 100)}%`, tip: 'The zoom set in the toolbar' }]
-              : []),
-            { value: '100', label: '100%', tip: 'Full size, to read the small print. The frames scroll together' }
-          ]}
-          onChange={(v) => setZoom(v === 'fit' ? 'fit' : Number(v) / 100)}
-        />
+        {/* One variant in rows, or two in a grid, with two or more to compare. */}
+        {axes.length > 1 && (
+          <Segmented
+            label="Layout"
+            value={grid ? 'grid' : 'rows'}
+            options={[
+              { value: 'rows', label: 'Rows', tip: 'One variant’s options side by side' },
+              { value: 'grid', label: 'Grid', tip: 'Two variants, a frame for each pair of their options' }
+            ]}
+            onChange={(v) => setStudioView({ boardAcross: v === 'grid' ? axes.find(([axis]) => axis !== board.axis)?.[0] : undefined })}
+          />
+        )}
+        {/* What every frame is shown on: what the studio shows, or a backdrop of the board's own. */}
+        <div className="studio-pick studio-board-surface">
+          <label htmlFor={`${uid}-surface`} onMouseDown={(e) => openPickerFromLabel(e, `${uid}-surface`)}>
+            Backdrop
+          </label>
+          <select
+            id={`${uid}-surface`}
+            className="select sm"
+            data-studio-board-surface
+            value={surface}
+            onChange={(e) =>
+              setStudioView({ boardSurface: e.target.value === 'studio' ? undefined : (e.target.value as StudioBoardSurface) })
+            }
+          >
+            {pageSurround && studioShowsPage && <option value="studio">As on {pageSurround.label}</option>}
+            {SURFACES.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
         <Tooltip label="Back to one option" state="Esc also closes the board">
           <button type="button" className="icon-btn" aria-label="Close the board" aria-keyshortcuts="Escape" onClick={close}>
             <X aria-hidden="true" />
@@ -283,31 +418,84 @@ export function StudioBoard({
         </p>
       </div>
       <ul
-        className="studio-board-row"
+        className={`studio-board-row${grid ? ' studio-board-grid' : ''}`}
         ref={rowRef}
         data-zoomed={zoom === 'fit' ? undefined : ''}
-        style={{ gap: GAP, padding: GAP, gridTemplateColumns: `repeat(${columns}, ${card}px)` }}
+        style={{
+          gap: GAP,
+          padding: `${GAP}px ${GAP}px ${GAP + BAR_ROOM}px`,
+          gridTemplateColumns: grid ? `${ROW_HEAD}px repeat(${columns}, ${card}px)` : `repeat(${columns}, ${card}px)`
+        }}
       >
-        {board.frames.map((f) => (
-          <li
-            key={`${board.axis}:${f.option}`}
-            className={`studio-board-card${f.current ? ' current' : ''}`}
-            data-studio-board-option={f.option}
-          >
-            <BoardFrame
-              frame={f}
-              name={def.name}
-              url={url}
-              revision={revision}
-              viewport={viewport}
-              scale={scale}
-              height={frameH}
-              scheme={scheme}
-              onChoose={() => ((chosenAxis.current = board.axis), chooseBoardFrame(def.id, board.axis, f.option))}
-            />
-          </li>
-        ))}
+        {grid ? (
+          <>
+            {/* The variant across names its options over the columns, the one down the side each row's: for the eye,
+                each frame's own button names both. */}
+            <li className="studio-board-corner" aria-hidden="true">
+              {board.label} by {grid.label}
+            </li>
+            {grid.columns.map((c) => (
+              <li key={`head:${c.option}`} className={`studio-board-colhead${c.current ? ' current' : ''}`} aria-hidden="true">
+                {c.label}
+              </li>
+            ))}
+            {grid.rows.map((r, i) => [
+              <li key={`row:${r.option}`} className={`studio-board-rowhead${r.current ? ' current' : ''}`} aria-hidden="true">
+                {r.label}
+              </li>,
+              ...board.frames.slice(i * grid.columns.length, (i + 1) * grid.columns.length).map(frame)
+            ])}
+          </>
+        ) : (
+          board.frames.map(frame)
+        )}
       </ul>
+      {/* The board's zoom, floating over its foot: a step out, the scale (back to 100% from anywhere), a step in, and
+          every frame fitted to the board. */}
+      <div className="studio-board-zoom" role="toolbar" aria-label="Board zoom" dir={editorDir}>
+        <Tooltip label="Zoom out">
+          <button
+            type="button"
+            className="icon-btn sm"
+            aria-label="Zoom out"
+            disabled={zoomOut === null}
+            onClick={() => zoomOut !== null && setZoom(zoomOut)}
+          >
+            <Minus aria-hidden="true" />
+          </button>
+        </Tooltip>
+        <Tooltip label="Reset to 100%">
+          <button
+            type="button"
+            className="studio-board-zoom-level"
+            aria-label={`${percent}%, reset to 100%`}
+            data-studio-board-zoom-level
+            onClick={() => setZoom(1)}
+          >
+            {percent}%
+          </button>
+        </Tooltip>
+        <Tooltip label="Zoom in">
+          <button
+            type="button"
+            className="icon-btn sm"
+            aria-label="Zoom in"
+            disabled={zoomIn === null}
+            onClick={() => zoomIn !== null && setZoom(zoomIn)}
+          >
+            <Plus aria-hidden="true" />
+          </button>
+        </Tooltip>
+        <button
+          type="button"
+          className="btn btn-sm btn-ghost studio-board-zoom-fit"
+          aria-pressed={zoom === 'fit'}
+          data-studio-board-fit
+          onClick={() => setZoom('fit')}
+        >
+          Fit all
+        </button>
+      </div>
     </div>
   );
 }
@@ -334,21 +522,23 @@ function BoardFrame({
   scheme?: PaletteScheme;
   onChoose: () => void;
 }) {
+  // In a grid, both options: the row's and the column's.
+  const named = frame.acrossLabel ? `${frame.label}, ${frame.acrossLabel}` : frame.label;
   return (
     <>
       <button
         type="button"
         className="studio-board-choose"
         onClick={onChoose}
-        aria-label={frame.current ? `${frame.label}, on the canvas now` : `Show ${frame.label} on the canvas`}
+        aria-label={frame.current ? `${named}, on the canvas now` : `Show ${named} on the canvas`}
       >
-        <span className="studio-board-label">{frame.label}</span>
+        <span className="studio-board-label">{named}</span>
         {frame.current && <span className="badge studio-board-badge">On canvas</span>}
       </button>
       {/* The frame chooses too, for the pointer; the button above is the way for the keyboard and screen readers. */}
       <IsolatedFrame
         spec={frame.spec}
-        title={`${name}, ${frame.label}`}
+        title={`${name}, ${named}`}
         what="This option"
         url={url}
         revision={revision}

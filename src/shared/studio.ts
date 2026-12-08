@@ -48,6 +48,17 @@ export interface StudioView {
    */
   boardPage?: number;
   /**
+   * The second variant axis the board compares (#4534), by ID: the board's axis down the side and this one across, a
+   * frame for each pair of options. Unset (or naming an axis gone since, or the board's own) compares one axis in rows.
+   */
+  boardAcross?: string;
+  /**
+   * The backdrop the board's frames are shown on (#4534): the site's own surface, plain light or dark, or a
+   * checkerboard that shows what a transparent component lets through. Unset shows what the studio's own preview
+   * shows (a page's surroundings while it has them). The board's alone: the canvas keeps its own.
+   */
+  boardSurface?: StudioBoardSurface;
+  /**
    * The surroundings of the placement the studio was opened from (#4533): what its page gives it (a dark band's
    * colours, a section's type), taken from the page as the studio opened, or the request for them while the page is
    * asked. Kept in the view only, like the rest of it. None when opened from anywhere else: the site's own surface.
@@ -55,6 +66,45 @@ export interface StudioView {
   surround?: StudioSurround | StudioCapture;
   /** The author chose the site's own surface over the page's surroundings ("Site default"): unset shows the page's. */
   surface?: 'site';
+}
+
+/** The backdrops the board can show its frames on (StudioView.boardSurface). */
+export type StudioBoardSurface = 'site' | 'light' | 'dark' | 'checker';
+export const STUDIO_BOARD_SURFACES: readonly StudioBoardSurface[] = ['site', 'light', 'dark', 'checker'];
+
+/**
+ * The plain backdrops, as surroundings the preview sets (PreviewSurround): a surface on the page's body and, for light
+ * and dark, the text colour and colour scheme read on it. They replace a page's surroundings whole, so none of that
+ * page's custom properties or type is left over on a backdrop chosen over it. The checkerboard keeps the site's own type.
+ */
+const BOARD_BACKDROPS: Record<Exclude<StudioBoardSurface, 'site'>, PreviewSurround> = {
+  light: {
+    text: { color: '#1f2328', 'color-scheme': 'light' },
+    surface: { 'background-color': '#ffffff', 'background-image': 'none' }
+  },
+  dark: {
+    text: { color: '#f2f3f5', 'color-scheme': 'dark' },
+    surface: { 'background-color': '#16181d', 'background-image': 'none' }
+  },
+  checker: {
+    surface: {
+      'background-color': '#ffffff',
+      'background-image': 'conic-gradient(#e3e5e8 25%, #ffffff 0 50%, #e3e5e8 0 75%, #ffffff 0)',
+      'background-position': '0 0',
+      'background-repeat': 'repeat',
+      'background-size': '16px 16px'
+    }
+  }
+};
+
+/**
+ * The surroundings the board's frames are shown in: the backdrop chosen on the board (none at all for the site's own
+ * surface), else what the studio's own preview shows (studioSurround).
+ */
+export function boardSurround(view: StudioView, scheme?: StudioScheme): PreviewSurround | undefined {
+  const chosen = view.boardSurface;
+  if (!chosen) return studioSurround(view, scheme);
+  return chosen === 'site' ? undefined : BOARD_BACKDROPS[chosen];
 }
 
 /**
@@ -411,13 +461,44 @@ export function studioSpec(
 /** The most frames the board shows at once; the options past it are counted, not shown. */
 export const STUDIO_BOARD_MAX = 6;
 
+/**
+ * The most options of each axis a grid of two axes shows (#4534): its frames are at most this many squared, each its
+ * own preview, prepared again after every edit.
+ */
+export const STUDIO_GRID_MAX = 3;
+
 /** One frame of the board: an option of its axis, and the preview request for the component shown at it. */
 export interface StudioBoardFrame {
   option: string;
   label: string;
-  /** Whether this is the option the studio shows on the axis, which choosing another frame would leave. */
+  /** In a grid of two axes, the option of the axis across this frame shows, and that option's label. */
+  across?: string;
+  acrossLabel?: string;
+  /** Whether this is what the studio shows (on both axes, in a grid), which choosing another frame would leave. */
   current: boolean;
   spec: ComponentPreviewSpec;
+}
+
+/** One option of an axis along a grid's edge. */
+export interface StudioBoardOption {
+  option: string;
+  label: string;
+  /** Whether the studio shows this option on its axis now. */
+  current: boolean;
+}
+
+/**
+ * A grid of two axes (#4534): the board's axis's options down the side (`rows`) and the second axis's across
+ * (`columns`), STUDIO_GRID_MAX of each at most, the option the studio shows on each always among them; the frames go
+ * row by row. The options of each axis left out are counted.
+ */
+export interface StudioBoardGrid {
+  axis: string;
+  label: string;
+  rows: StudioBoardOption[];
+  columns: StudioBoardOption[];
+  hiddenRows: number;
+  hiddenColumns: number;
 }
 
 /** The board as it shows: its axis, a frame for each of its first options, and how many options it leaves out. */
@@ -425,7 +506,7 @@ export interface StudioBoard {
   axis: string;
   label: string;
   frames: StudioBoardFrame[];
-  /** Options of the axis with no frame on the board now. */
+  /** Options of the axis (pairs of options, in a grid) with no frame on the board now. */
   hidden: number;
   /** The run of options shown (from 0), of how many; and its first and last option's place in the axis, from 1. */
   page: number;
@@ -435,13 +516,37 @@ export interface StudioBoard {
   total: number;
   /** The option on the canvas is from another run, shown after this one's. */
   pinned: boolean;
+  /** Set while the board compares two axes in a grid; its frames then have no runs to page through. */
+  grid?: StudioBoardGrid;
+}
+
+/**
+ * The second axis the view compares in a grid, when it can be one: another axis of the design than the board's, with
+ * more than one option. Null otherwise (the board compares in rows).
+ */
+export function studioBoardAcross(def: ComponentDefinition, view: StudioView): string | null {
+  const across = view.boardAcross;
+  if (!across || across === view.board) return null;
+  const found = axesOf(def).find(([axis]) => axis === across);
+  return found && Object.keys(found[1].options).length > 1 ? across : null;
+}
+
+/**
+ * The first `max` options of an axis in its order, with `shown` kept among them: in place of the last when it is
+ * past them, so the bound holds and what the studio shows is never left out.
+ */
+function boundedOptions(options: string[], shown: string, max: number): string[] {
+  const first = options.slice(0, max);
+  if (first.includes(shown) || !options.includes(shown)) return first;
+  return [...first.slice(0, max - 1), shown];
 }
 
 /**
  * The board for the axis the view names (null while none, or once that axis is gone): the options of the axis in the
  * axis's own order, STUDIO_BOARD_MAX at a time (the option shown always among them), each with everything else the
- * studio shows (the other axes, the sample or placement content, the property values tried, the UI states, the surroundings), so the
- * frames differ in that option alone.
+ * studio shows (the other axes, the sample or placement content, the property values tried, the UI states, the
+ * surroundings or the backdrop chosen on the board, boardSurround), so the frames differ in that option alone. With a
+ * second axis named (boardAcross), a grid of the two in place of the runs (StudioBoardGrid).
  */
 export function studioBoard(
   def: ComponentDefinition,
@@ -451,11 +556,73 @@ export function studioBoard(
   scheme?: StudioScheme
 ): StudioBoard | null {
   if (!view.board) return null;
-  const found = axesOf(def).find(([axis]) => axis === view.board);
+  const all = axesOf(def);
+  const found = all.find(([axis]) => axis === view.board);
   if (!found) return null;
   const [axis, a] = found;
-  const shown = studioVariants(def, view, styled)[axis];
+  const variants = studioVariants(def, view, styled);
+  const shown = variants[axis];
   const options = Object.keys(a.options);
+  const surround = boardSurround(view, scheme);
+  // Each frame is the studio's own request at its options: a look styled on a compared axis gives way to the frame's
+  // option, and the board's backdrop stands in for the surroundings the studio's preview shows.
+  const spec = (chosen: Record<string, string>): ComponentPreviewSpec => {
+    const { surround: _, ...own } = studioSpec(
+      def,
+      { ...view, variants: { ...view.variants, ...chosen } },
+      styled && Object.hasOwn(chosen, styled.axis) ? null : styled,
+      state,
+      scheme
+    );
+    return surround ? { ...own, surround } : own;
+  };
+  const optionOf = (axisOptions: Record<string, { label?: string }>, option: string, current: string): StudioBoardOption => ({
+    option,
+    label: axisOptions[option]?.label || option,
+    current: option === current
+  });
+
+  const acrossId = studioBoardAcross(def, view);
+  const across = acrossId ? all.find(([id]) => id === acrossId) : undefined;
+  if (across) {
+    const [bId, b] = across;
+    const acrossShown = variants[bId];
+    const bOptions = Object.keys(b.options);
+    const rows = boundedOptions(options, shown, STUDIO_GRID_MAX).map((o) => optionOf(a.options, o, shown));
+    const columns = boundedOptions(bOptions, acrossShown, STUDIO_GRID_MAX).map((o) => optionOf(b.options, o, acrossShown));
+    const frames = rows.flatMap((r) =>
+      columns.map((c): StudioBoardFrame => ({
+        option: r.option,
+        label: r.label,
+        across: c.option,
+        acrossLabel: c.label,
+        current: r.current && c.current,
+        spec: spec({ [axis]: r.option, [bId]: c.option })
+      }))
+    );
+    const total = options.length * bOptions.length;
+    return {
+      axis,
+      label: a.label || axis,
+      frames,
+      hidden: total - frames.length,
+      page: 0,
+      pages: 1,
+      from: 1,
+      to: frames.length,
+      total,
+      pinned: false,
+      grid: {
+        axis: bId,
+        label: b.label || bId,
+        rows,
+        columns,
+        hiddenRows: options.length - rows.length,
+        hiddenColumns: bOptions.length - columns.length
+      }
+    };
+  }
+
   // A run of options at a time, in the axis's order: the run the view names, or the one holding the option on the
   // canvas. That option is always on the board, after the run when it is from another, so it is never lost.
   const pages = Math.max(1, Math.ceil(options.length / STUDIO_BOARD_MAX));
@@ -464,19 +631,7 @@ export function studioBoard(
   const run = options.slice(page * STUDIO_BOARD_MAX, (page + 1) * STUDIO_BOARD_MAX);
   const pinned = at >= 0 && !run.includes(shown);
   const first = pinned ? [...run, shown] : run;
-  // Each frame is the studio's own request at that option: the look styled on this axis gives way to the frame's option.
-  const frames = first.map((option): StudioBoardFrame => ({
-    option,
-    label: a.options[option]?.label || option,
-    current: option === shown,
-    spec: studioSpec(
-      def,
-      { ...view, variants: { ...view.variants, [axis]: option } },
-      styled && styled.axis === axis ? null : styled,
-      state,
-      scheme
-    )
-  }));
+  const frames = first.map((option): StudioBoardFrame => ({ ...optionOf(a.options, option, shown), spec: spec({ [axis]: option }) }));
   return {
     axis,
     label: a.label || axis,
@@ -491,9 +646,17 @@ export function studioBoard(
   };
 }
 
-/** The view change choosing a board's frame makes: the studio shows that option on the board's axis, and the board closes. */
-export function studioBoardChoice(view: StudioView, axis: string, option: string): Pick<StudioView, 'variants' | 'board'> {
-  return { variants: { ...view.variants, [axis]: option }, board: undefined };
+/**
+ * The view change choosing a board's frame makes: the studio shows that option on the board's axis (and, in a grid,
+ * the frame's option on the axis across), and the board closes.
+ */
+export function studioBoardChoice(
+  view: StudioView,
+  axis: string,
+  option: string,
+  across?: { axis: string; option: string }
+): Pick<StudioView, 'variants' | 'board'> {
+  return { variants: { ...view.variants, [axis]: option, ...(across ? { [across.axis]: across.option } : {}) }, board: undefined };
 }
 
 /** How long a quick run of changes in Component Studio must pause before its preview is prepared (ms). */

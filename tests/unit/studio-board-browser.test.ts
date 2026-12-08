@@ -93,7 +93,9 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
   const state = createStarterState('blank', 'Board', false);
   const def = servicesGrid();
   def.variantAxes = {
-    tone: { label: 'Tone', default: 'o0', options: { o0: { label: 'Plain' }, o1: { label: 'Soft' }, o2: { label: 'Bold' } } }
+    tone: { label: 'Tone', default: 'o0', options: { o0: { label: 'Plain' }, o1: { label: 'Soft' }, o2: { label: 'Bold' } } },
+    // A second variant, for the grid (#4534): at its default, it is left out of every request the rows make.
+    size: { label: 'Size', default: 'md', options: { md: { label: 'Medium' }, lg: { label: 'Large' } } }
   };
   state.components[def.id] = def;
   const project = JSON.stringify(state).replace(/</g, '\\u003c');
@@ -196,5 +198,85 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     for (const i of [3, 4, 5]) await answer(i);
     await expect.poll(async () => (await frameFacts()).map(([src]) => src.split('/').at(-2))).toEqual(['k3', 'k4', 'k5']);
     await expect.poll(released).toEqual(['k0aaaaaaaaaaaaaaaa', 'k1aaaaaaaaaaaaaaaa', 'k2aaaaaaaaaaaaaaaa']);
+  });
+
+  /** Each board frame's transform, read in the page. */
+  const transforms = () =>
+    page.evaluate<string[]>(`[...document.querySelectorAll('[data-studio-board-option] iframe')].map((el) => el.style.transform)`);
+
+  it('zooms the frames from its own bar, back to 100% and fitted again, without preparing them again or zooming the canvas (#4534)', async () => {
+    await open();
+    await expect.poll(async () => (await asked()).length).toBe(3);
+    for (const i of [0, 1, 2]) await answer(i);
+    await expect.poll(() => frames().count()).toBe(3);
+    const zoombar = page.getByRole('toolbar', { name: 'Board zoom' });
+    const fit = zoombar.getByRole('button', { name: 'Fit all' });
+    expect(await fit.getAttribute('aria-pressed')).toBe('true');
+    const fitted = (await transforms())[0];
+    expect(fitted).toMatch(/^scale\(0\.\d+\)$/);
+    const level = zoombar.locator('[data-studio-board-zoom-level]');
+    expect(await level.textContent()).toBe(`${Math.round(Number(fitted.slice(6, -1)) * 100)}%`);
+    // Back to full size from the scale, then a step in past it. From the keyboard: this page has none of the board's
+    // styles, so the bar is not floated clear of the frames.
+    await level.press('Enter');
+    await expect.poll(transforms).toEqual(['scale(1)', 'scale(1)', 'scale(1)']);
+    expect(await level.textContent()).toBe('100%');
+    expect(await fit.getAttribute('aria-pressed')).toBe('false');
+    await zoombar.getByRole('button', { name: 'Zoom in' }).press('Enter');
+    await expect.poll(transforms).toEqual(['scale(1.25)', 'scale(1.25)', 'scale(1.25)']);
+    await zoombar.getByRole('button', { name: 'Zoom out' }).press('Enter');
+    await zoombar.getByRole('button', { name: 'Zoom out' }).press('Enter');
+    await expect.poll(transforms).toEqual(['scale(0.75)', 'scale(0.75)', 'scale(0.75)']);
+    await fit.press('Enter');
+    await expect.poll(async () => (await transforms())[0]).toBe(fitted);
+    // A scale is drawing, not a new request: the frames keep their previews, and the canvas its zoom.
+    expect(await asked()).toHaveLength(3);
+    expect(await released()).toEqual([]);
+    expect(await page.evaluate('window.store.getState().zoom')).toBe('fit');
+  });
+
+  it('shows every frame on the backdrop chosen, letting go of the previews it replaces (#4534)', async () => {
+    await open();
+    await expect.poll(async () => (await asked()).length).toBe(3);
+    for (const i of [0, 1, 2]) await answer(i);
+    await expect.poll(() => frames().count()).toBe(3);
+    const backdrop = page.getByLabel('Backdrop');
+    expect(await backdrop.inputValue()).toBe('site');
+    await backdrop.selectOption('checker');
+    await expect.poll(async () => (await asked()).length).toBe(6);
+    const checker = (
+      await page.evaluate<Array<{ surround?: { surface?: Record<string, string> } }>>('window.__asked.map((a) => a.spec)')
+    ).slice(3);
+    for (const spec of checker) expect(spec.surround?.surface?.['background-image']).toMatch(/conic-gradient/);
+    for (const i of [3, 4, 5]) await answer(i);
+    await expect.poll(released).toEqual(['k0aaaaaaaaaaaaaaaa', 'k1aaaaaaaaaaaaaaaa', 'k2aaaaaaaaaaaaaaaa']);
+    // The canvas's own preview is not the board's: its view keeps no surroundings of the board's.
+    expect(await page.evaluate('window.store.getState().definitionMode.studio.boardSurface')).toBe('checker');
+    await backdrop.selectOption('site');
+    await expect.poll(async () => (await asked()).length).toBe(9);
+    expect((await asked()).slice(6).every((spec) => !('surround' in spec))).toBe(true);
+  });
+
+  it('compares two variants in a grid, a frame for each pair, and choosing one shows both on the canvas (#4534)', async () => {
+    await open();
+    await expect.poll(async () => (await asked()).length).toBe(3);
+    await page.getByRole('radio', { name: 'Grid' }).click();
+    await expect.poll(async () => (await asked()).length).toBe(9);
+    expect((await asked()).slice(3).map((spec) => spec.variants ?? {})).toEqual([
+      {},
+      { size: 'lg' },
+      { tone: 'o1' },
+      { tone: 'o1', size: 'lg' },
+      { tone: 'o2' },
+      { tone: 'o2', size: 'lg' }
+    ]);
+    expect(await page.getByLabel('Across').inputValue()).toBe('size');
+    // Every pair fits in the grid: nothing is counted as left out.
+    expect(await page.getByTestId('studio-board-grid-hidden').count()).toBe(0);
+    await page.getByRole('button', { name: /^Show Soft, Large on the canvas/ }).click();
+    await page.getByTestId('studio-board').waitFor({ state: 'detached' });
+    expect(await page.evaluate('window.store.getState().definitionMode.studio.variants')).toEqual({ tone: 'o1', size: 'lg' });
+    // The look styled on Tone gives way to the option chosen there.
+    expect(await page.evaluate('window.store.getState().variantStyle')).toBeNull();
   });
 });
