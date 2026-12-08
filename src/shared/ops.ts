@@ -315,9 +315,17 @@ export const TRANSFORM_VALUE = z
 export const TEXT_SHADOW_VALUE = z
   .object({ shadows: z.array(z.object({ x: z.string(), y: z.string(), blur: z.string(), color: z.string(), hidden }).strict()) })
   .strict();
+/** transition's value as a list: each transition's property and timing (grammar checked by validateStyleValue). */
+export const TRANSITION_VALUE = z
+  .object({
+    transitions: z.array(
+      z.object({ property: z.string(), duration: z.string(), delay: z.string().optional(), easing: z.string().optional(), hidden }).strict()
+    )
+  })
+  .strict();
 /** A managed design's rule following one of its component's site style properties (checked by styleBindingProblem). */
 export const STYLE_PROP_REF = z.object({ $prop: z.string() }).strict();
-/** Any style property's value: a literal, a token link, (backgroundImage only) background layers, (filter only) a filter list, (textShadow only) a list of shadows, (transform only) a transform stack, or (a design's elements) a site style property. */
+/** Any style property's value: a literal, a token link, (backgroundImage only) background layers, (filter only) a filter list, (textShadow only) a list of shadows, (transform only) a transform stack, (transition only) a transition list, or (a design's elements) a site style property. */
 export const STYLE_VALUE = z.union([
   z.string(),
   z.number(),
@@ -327,6 +335,7 @@ export const STYLE_VALUE = z.union([
   FILTER_VALUE,
   TRANSFORM_VALUE,
   TEXT_SHADOW_VALUE,
+  TRANSITION_VALUE,
   STYLE_PROP_REF
 ]);
 const styleValue = STYLE_VALUE;

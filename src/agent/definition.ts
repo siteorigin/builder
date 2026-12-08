@@ -25,6 +25,7 @@ import {
   TEXT_SHADOW_VALUE,
   STYLE_PROP_REF,
   STYLE_TOKEN_REF,
+  TRANSITION_VALUE,
   type EditOperation
 } from '@shared/ops';
 import {
@@ -194,6 +195,7 @@ export const DEFINITION_ARGS = {
                 FILTER_VALUE,
                 TRANSFORM_VALUE,
                 TEXT_SHADOW_VALUE,
+                TRANSITION_VALUE,
                 STYLE_PROP_REF,
                 z.null()
               ])

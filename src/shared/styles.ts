@@ -5,6 +5,7 @@ import { backgroundImageError, backgroundLonghands, canonicalBackgroundImage, is
 import { canonicalFilter, filterCss, filterError, isFilterLength, isFilterValue } from './filters';
 import { canonicalTransform, isOperand, isOriginValue, isTransformValue, isZero, transformCss, transformError } from './transforms';
 import { canonicalTextShadow, isTextShadowValue, textShadowCss, textShadowError } from './text-shadows';
+import { PRESET_PROPERTIES, canonicalTransition, isTransitionValue, transitionCss, transitionError } from './transitions';
 import { areaNameError, canonicalGridAreas, parseGridAreas } from './grid-areas';
 import { canonicalClipPath, clipPathError } from './clip-path';
 import { easingCss, easingError } from './easing';
@@ -59,7 +60,8 @@ export type StyleValueKind =
   | 'transform'
   | 'origin'
   | 'easing'
-  | 'textShadow';
+  | 'textShadow'
+  | 'transition';
 
 export interface StylePropDef {
   id: string;
@@ -1160,10 +1162,10 @@ export const STYLE_PROPS: StylePropDef[] = [
     id: 'transition',
     label: 'Animate changes',
     group: 'motion',
-    kind: 'enum',
+    kind: 'transition',
     advanced: true,
     description:
-      'Which changes (on hover, say) ease in over the duration instead of jumping. Visitors who ask for reduced motion see them jump.',
+      'Which changes (on hover, say) ease in instead of jumping: a list of properties, each with its own duration, delay and easing, written in order. Visitors who ask for reduced motion see them jump.',
     options: [
       { value: 'none', label: 'None' },
       { value: 'colors', label: 'Colors' },
@@ -1867,6 +1869,7 @@ export function canonicalStyleValue(v: StyleValue): StyleValue {
   if (isFilterValue(v)) return filterError(v, isStrictColor) ? v : canonicalFilter(v);
   if (isTransformValue(v)) return transformError(v) ? v : canonicalTransform(v);
   if (isTextShadowValue(v)) return textShadowError(v, isStrictColor) ? v : canonicalTextShadow(v);
+  if (isTransitionValue(v)) return transitionError(v) ? v : canonicalTransition(v);
   if (typeof v !== 'object' || v === null || typeof v.token !== 'string') return v;
   // A malformed link (another key, a strength out of range) is left as it is, so it never compares equal to a good one.
   if (
@@ -2544,17 +2547,6 @@ export function isBackdropBlur(value: string): boolean {
   return n <= BLUR_LIMITS[m[2] as keyof typeof BLUR_LIMITS];
 }
 
-/** What each transition preset animates. Each lists properties these style controls can change. */
-const TRANSITION_PROPERTIES: Record<string, string> = {
-  none: 'none',
-  colors: 'color, background-color, border-color, text-decoration-color, fill, stroke, background-size',
-  shadow: 'box-shadow',
-  transform: 'translate, scale, rotate, transform',
-  opacity: 'opacity',
-  filter: 'filter',
-  common:
-    'color, background-color, border-color, text-decoration-color, fill, stroke, background-size, box-shadow, opacity, translate, scale, rotate, transform, filter'
-};
 /** How long a transition preset takes when no rule for the element sets a duration (CSS's own default is 0s). */
 const TRANSITION_DEFAULT_DURATION = '200ms';
 /**
@@ -2801,6 +2793,13 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
   if (def.kind === 'textShadow') return textShadowError(value, isStrictColor);
   if (def.kind === 'clipPath') return clipPathError(value);
   if (def.kind === 'easing') return easingError(value);
+  // A preset by name, timed by Duration and Easing, or a list timing each property itself; never a site style.
+  if (def.kind === 'transition') {
+    if (typeof value === 'object' && value !== null) return transitionError(value);
+    return typeof value === 'string' && def.options!.some((o) => o.value === value.trim())
+      ? null
+      : `${def.label} must be one of: ${def.options!.map((o) => o.value).join(', ')}, or a list such as { "transitions": [{ "property": "opacity", "duration": "200ms" }] }.`;
+  }
   if (typeof value === 'object' && value !== null) {
     if (typeof value.token !== 'string') return 'Token reference must have a token ID.';
     if (!def.tokenGroup) return `${def.label} cannot use a token.`;
@@ -3034,6 +3033,8 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
   // The same for a transform stack: its self perspective first, then each layer showing, or none.
   if (propId === 'transform') return transformError(raw) ? [] : [`transform: ${transformCss(raw as TransformValue)}`];
   if (propId === 'textShadow') return textShadowError(raw, isStrictColor) ? [] : [`text-shadow: ${textShadowCss(raw as TextShadowValue)}`];
+  if (propId === 'transition' && typeof raw === 'object' && raw !== null)
+    return isTransitionValue(raw) && !transitionError(raw) ? transitionCss(raw) : [];
   // A shape is written as it is stored, canonical; one a hand-edited document holds outside the grammar writes nothing.
   if (propId === 'clipPath') {
     const css = canonicalClipPath(raw);
@@ -3331,7 +3332,9 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
       ];
     case 'transition':
       // Its default duration is in styleFallbackCss, so a duration any rule sets for the element wins.
-      return [`transition-property: ${TRANSITION_PROPERTIES[String(value)]}`];
+      return Object.hasOwn(PRESET_PROPERTIES, String(value))
+        ? [`transition-property: ${PRESET_PROPERTIES[String(value)].join(', ') || 'none'}`]
+        : [];
     case 'transitionDuration':
       return [`transition-duration: ${Number(value)}ms`];
     case 'transitionEasing': {
@@ -3370,7 +3373,9 @@ export function styleFallbackCss(propId: string, raw: StyleValue): string[] {
   // Neither comes from a grid item around this one.
   if (propId === 'columnStart' || propId === 'columnSpan') return [`${COLUMN_LINE_VAR}: initial`, `${COLUMN_FULL_VAR}: initial`];
   if (propId === 'translateX' || propId === 'translateY') return [`${TRANSLATE_VARS.translateX}: 0px`, `${TRANSLATE_VARS.translateY}: 0px`];
-  if (propId === 'transition' && String(raw).trim() !== 'none') return [`transition-duration: ${TRANSITION_DEFAULT_DURATION}`];
+  // A list times each of its properties itself.
+  if (propId === 'transition' && typeof raw === 'string' && raw.trim() !== 'none')
+    return [`transition-duration: ${TRANSITION_DEFAULT_DURATION}`];
   return [];
 }
 
@@ -3391,8 +3396,10 @@ export const STATE_MOTION_PROPS: ReadonlySet<string> = new Set(['translateX', 't
  * itself, so a theme without that rule still honours it.
  */
 export function styleReducedMotionCss(propId: string, raw: StyleValue): string[] {
-  if ((propId !== 'transition' && propId !== 'transitionDuration') || !styleToCss(propId, raw).length) return [];
-  return propId === 'transition' && String(raw).trim() === 'none'
+  if (propId !== 'transition' && propId !== 'transitionDuration') return [];
+  const css = styleToCss(propId, raw);
+  // Nothing animates where the transition is none, or a list with nothing showing.
+  return !css.length || css[0] === 'transition-property: none'
     ? []
     : ['transition-duration: 0.01ms !important', 'transition-delay: 0s !important'];
 }
@@ -3605,6 +3612,9 @@ export function styleDeclOrder(prop: string): number {
   if (prop === 'textStyle' || prop === 'gap' || prop === 'gridArea' || prop === 'truncate') return 0;
   // A line set beside a drawn underline, which turns the usual one off, is the one asked for.
   if (prop === 'textDecorationLine') return 1.5;
+  // A transition list times every property it names: after Duration and Easing, so it wins their longhands in its own
+  // rule. A preset writes only transition-property, so its place changes nothing.
+  if (prop === 'transition') return 1.5;
   return prop === 'customCss' ? 2 : prop === 'hidden' ? 3 : 1;
 }
 

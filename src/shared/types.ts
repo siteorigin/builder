@@ -149,12 +149,29 @@ export type TransformLayer =
  */
 export type TransformValue = { transforms: TransformLayer[]; perspective?: string; token?: never };
 /**
+ * One transition in a `transition` list: a CSS property (or a group of them, see shared/transitions.ts) with its own
+ * timing. Times keep the unit they were written in (`200ms`, `1.2s`); an easing is a keyword or a cubic Bézier. A
+ * hidden layer is kept, unwritten.
+ */
+export type TransitionLayer = { property: string; duration: string; delay?: string; easing?: string; hidden?: boolean };
+/** The `transition` style value as a list (see shared/transitions.ts). Only `transition` holds one. */
+export type TransitionValue = { transitions: TransitionLayer[]; token?: never };
+/**
  * A literal style value, a reference to a site token, background layers (`backgroundImage` only), a filter list
- * (`filter` only), a list of text shadows (`textShadow` only), a transform stack (`transform` only), or (in a
- * managed design) a component's site style property.
+ * (`filter` only), a list of text shadows (`textShadow` only), a transform stack (`transform` only), a transition
+ * list (`transition` only), or (in a managed design) a component's site style property.
  */
 export type StyleValue =
-  string | number | boolean | StyleTokenRef | BackgroundImageValue | FilterValue | TextShadowValue | TransformValue | StylePropRef;
+  | string
+  | number
+  | boolean
+  | StyleTokenRef
+  | BackgroundImageValue
+  | FilterValue
+  | TextShadowValue
+  | TransformValue
+  | TransitionValue
+  | StylePropRef;
 export type StyleProps = Record<string, StyleValue>;
 /**
  * Style rules by where they apply: each size range's resting rules, and the rules for its interactive states, side by

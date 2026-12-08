@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { FILTER_KINDS, MAX_FILTER_LAYERS } from '@shared/filters';
+import { MAX_TRANSITION_LAYERS, TRANSITION_EASINGS, TRANSITION_GROUPS } from '@shared/transitions';
 import { MAX_BACKGROUND_LAYERS } from '@shared/background-image';
 import { MAX_TRANSFORM_LAYERS } from '@shared/transforms';
 import { MAX_TEXT_SHADOWS } from '@shared/text-shadows';
@@ -4125,6 +4126,8 @@ function valueHint(p: StylePropDef): string {
   if (p.id === 'perspective') return ' (on a box: a length such as "800px" for its children turned in 3D; 0 or "none" for none)';
   if (p.id === 'translateX' || p.id === 'translateY')
     return ` (0 or one length such as "-4px": at most ${TRANSLATE_LIMITS.px}px, ${TRANSLATE_LIMITS.rem}rem or em, or ${TRANSLATE_LIMITS['%']}% either way)`;
+  if (p.kind === 'transition')
+    return ` (a preset, timed by transitionDuration and transitionEasing) or {"transitions": up to ${MAX_TRANSITION_LAYERS}, in order}, each {"property": a CSS property such as opacity, box-shadow, filter, clip-path or gap, "all", or a group: ${Object.keys(TRANSITION_GROUPS).join(', ')}; "duration": a time such as "200ms" or "1.2s"; optional "delay", "easing" (${TRANSITION_EASINGS.map((e) => e.value).join(', ')} or a cubic-bezier()) and "hidden": true to keep it unwritten}: each property eases with its own timing, and {"transitions": []} turns off a transition set elsewhere`;
   if (p.kind === 'number') return ` (${p.integer ? 'whole number ' : ''}${p.min} to ${p.max}${p.unit ? ` ${p.unit}` : ''})`;
   return '';
 }

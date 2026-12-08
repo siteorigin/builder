@@ -11,6 +11,7 @@ import { isBackgroundImageValue } from '@shared/background-image';
 import { isFilterValue } from '@shared/filters';
 import { isTransformValue } from '@shared/transforms';
 import { isTextShadowValue } from '@shared/text-shadows';
+import { isTransitionValue } from '@shared/transitions';
 import type {
   AppearDelay,
   AppearFrom,
@@ -1088,6 +1089,7 @@ function applyStyles(
         !isFilterValue(value) &&
         !isTransformValue(value) &&
         !isTextShadowValue(value) &&
+        !isTransitionValue(value) &&
         !['string', 'number', 'boolean'].includes(typeof value)
       )
         fail(`${at}: "${property}" needs a value, {"token": "..."} or {"$prop": "..."}.`);

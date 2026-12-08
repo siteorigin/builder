@@ -45,6 +45,7 @@ import { backgroundAssetIds, backgroundPaints, isBackgroundImageValue, isPicture
 import { filterColors, isFilterValue } from '@shared/filters';
 import { isTransformValue, transformTexts } from '@shared/transforms';
 import { isTextShadowValue, textShadowColors } from '@shared/text-shadows';
+import { isTransitionValue } from '@shared/transitions';
 import { canonicalClipPath } from '@shared/clip-path';
 import { canonicalEasing } from '@shared/easing';
 import { effectiveTokens, scrimColorVars } from '@engine/effective-tokens';
@@ -417,7 +418,7 @@ function tokenRef(property: string, v: StyleValue): string | null {
 function isStyleValue(v: unknown): v is StyleValue {
   if (typeof v === 'string' || typeof v === 'boolean') return true;
   if (typeof v === 'number') return Number.isFinite(v);
-  if (isBackgroundImageValue(v) || isFilterValue(v) || isTransformValue(v) || isTextShadowValue(v)) return true;
+  if (isBackgroundImageValue(v) || isFilterValue(v) || isTransformValue(v) || isTextShadowValue(v) || isTransitionValue(v)) return true;
   if (!v || typeof v !== 'object' || Array.isArray(v) || typeof (v as { token?: unknown }).token !== 'string') return false;
   const keys = Object.keys(v);
   return keys.length === 1 || (keys.length === 2 && typeof (v as { alpha?: unknown }).alpha === 'number');
