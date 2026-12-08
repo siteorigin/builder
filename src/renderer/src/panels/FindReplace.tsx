@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type InputHTMLAttributes, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type InputHTMLAttributes, type KeyboardEvent } from 'react';
 import {
   ArrowRight,
   ChevronRight,
@@ -27,21 +27,16 @@ import { api, commitOps, getState, setState, toast, trackHistory, undoAction, un
 import { pageOutOfSight, selectPage } from '../lib/actions';
 import { openEditorDestination, openEntryField } from '../lib/open-destination';
 import { copyEditableTablesOf, copyEditing, copyGrant } from '../lib/copy-only';
-import { guestBatchProblem, guestMatches } from '../lib/find-guest';
 import { guestReaches, guestReachesOwner, remoteLeftTabs, shellRole } from '../lib/remote-session';
 import type { GuestRole } from '@shared/live/limits';
 import type { ProjectState } from '@shared/types';
 import {
-  contentFields,
   contentTarget,
   entryTarget,
   entryTextAt,
-  findContent,
   literalResult,
   placeKey,
   placeQualifiers,
-  planReplace,
-  sampleContactMatches,
   type ContentChange,
   type ContentField,
   type ContentMatch
@@ -50,6 +45,9 @@ import type { SampleContactKind } from '@shared/sample-contact';
 import { pagesShowing } from '@shared/page-shell';
 import { refKey, type ElementRef } from '@shared/types';
 import { Tooltip } from '../components/Tooltip';
+import { findSiteContent, type SiteFind } from '../lib/project-worker/queries/find-content';
+import { reviewReplace } from '../lib/project-worker/queries/plan-replace';
+import { sameProject, stillHeld, useProjectAnswer } from '../lib/project-worker/use-answer';
 import './FindReplace.css';
 
 /** The reveal waiting for the inspector, so a newer one replaces it. */
@@ -513,6 +511,9 @@ interface Finished {
 const SCOPE =
   'Search the words on every page, the shared header and footer, and each entry’s title, excerpt and text. Link addresses, the site’s name and description, and search titles and descriptions are searched too.';
 
+/** A search as the dialog keys it: what it finds, and how. */
+const searchKey = (f: SiteFind) => `${f.sample ? `sample:${f.sample}\u0000` : ''}${f.query}\u0000${f.matchCase}\u0000${f.wholeWord}`;
+
 const mod = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+';
 
 /**
@@ -569,25 +570,45 @@ export function FindReplaceModal({
   const replaceId = useId();
   const summaryId = useId();
   const errorId = useId();
-  const searched = useDeferredValue(query);
   const state = snap?.state;
-  const fields = useMemo(() => (state ? contentFields(state) : []), [state]);
-  const sampleShown = !!sample && searched === sample.query;
-  const found = useMemo(() => {
-    if (!state) return [];
-    if (sampleShown) return sampleContactMatches(state).find((g) => g.kind === sample!.kind)?.matches ?? [];
-    return findContent(state, searched, { matchCase, wholeWord }, fields);
-  }, [state, searched, matchCase, wholeWord, fields, sampleShown, sample]);
-  const matches = useMemo(() => (state ? guestMatches(state, found, role, grant) : found), [state, found, role, grant]);
-  const search = `${sampleShown ? `sample:${sample!.kind}\u0000` : ''}${searched}\u0000${matchCase}\u0000${wholeWord}`;
+  // The project this render shows: every answer of the project worker is taken only for it.
+  const shown = useMemo(
+    () => (state && snap?.workspaceKey ? { state, revision: snap.revision, workspaceKey: snap.workspaceKey } : null),
+    [state, snap?.revision, snap?.workspaceKey]
+  );
+  // The search as typed right now. The site is searched away from the editor's thread (#4299): the list shows the last
+  // search answered, under "Searching…", until this one's matches come.
+  const asked: SiteFind = {
+    query,
+    matchCase,
+    wholeWord,
+    sample: sample && query === sample.query ? sample.kind : null,
+    role: role ?? null,
+    grant
+  };
+  // Blank words find nothing, without asking.
+  const blank = !asked.sample && !query.trim();
+  const findKey = `${searchKey(asked)}\u0001${role ?? ''}\u0001${grant ? JSON.stringify(grant) : ''}`;
+  const [findAnswer, retryFind] = useProjectAnswer(findSiteContent, blank ? null : asked, findKey, shown);
+  // Another opening's matches are never shown, and a blank search shows none.
+  const answered = !blank && findAnswer && findAnswer.of.workspaceKey === shown?.workspaceKey ? findAnswer : null;
+  const findCurrent = blank || (!!answered && answered.key === findKey && sameProject(answered.of, shown));
+  const findFailed = findCurrent && !blank ? (answered?.failed ?? null) : null;
+  // What the list shows: the search answered last (the one typed, once settled).
+  const showing = blank || !answered ? asked : answered.input;
+  const searched = showing.query;
+  const sampleShown = !blank && !!showing.sample;
+  const matches = useMemo(() => (blank ? [] : (answered?.value?.matches ?? [])), [blank, answered]);
+  const search = searchKey(showing);
   // The match opened last is marked only in the search it was opened from, and only until a replace changes the site.
   const openedIn = useRef(search);
   const recent = opened && search === openedIn.current ? opened : null;
   // The search as typed right now (not as last settled), so Undo and stale notes compare against what the author sees.
-  const liveSearch = `${sample && query === sample.query ? `sample:${sample.kind}\u0000` : ''}${query}\u0000${matchCase}\u0000${wholeWord}`;
+  const liveSearch = searchKey(asked);
   searchRef.current = liveSearch;
-  // The list must show the search as typed: Replace never applies the matches of a search being replaced.
-  const settled = searched === query;
+  // The list must show the search as typed, of the project as it is: Replace never applies the matches of a search
+  // being replaced, or of a site that has changed since.
+  const settled = findCurrent && !findFailed;
   // A choice holds for one match as the author saw it: if its field or its reach changes, it has to be made again.
   const shownOn = useMemo(
     () =>
@@ -632,22 +653,33 @@ export function FindReplaceModal({
   );
   const needAnotherLook = picked?.search === search ? [...picked.ids].filter((k) => !replaceableKeys.includes(k)).length : 0;
   const preview = replacing && (touched || replacement !== '');
-  // The review is worked out on the project as this render shows it; Replace applies exactly that, or nothing.
-  const plan = useMemo(
-    () =>
-      state && preview && chosen.length
-        ? { ...planReplace(state, chosen, replacement), revision: snap?.revision, workspaceKey: snap?.workspaceKey }
-        : null,
-    [state, preview, chosen, replacement, snap?.revision, snap?.workspaceKey]
+  // The review is dry-run by the project worker on the project the matches were found in, as this render shows it
+  // (#4299); Replace applies exactly that, or nothing. With it come the links the project refuses to empty, each tried
+  // alone, whether the rest would go through without them, and a guest's batch the host would refuse.
+  const choice = chosen.map((m) => m.id).join('\u0001');
+  const reviewKey = settled && preview && chosen.length ? `${findKey}\u0002${choice}\u0002${replacement}` : null;
+  const [reviewAnswer, retryReview] = useProjectAnswer(
+    reviewReplace,
+    reviewKey ? { chosen, replacement, role: role ?? null, grant } : null,
+    reviewKey ?? '',
+    shown
   );
-  // The plan reports one error for the batch, so each chosen link is tried alone to say which ones are refused.
-  const refused = useMemo(
-    () =>
-      state && plan?.error && replacement === ''
-        ? new Set(chosen.filter((m) => m.kind === 'link' && planReplace(state, [m], '').error).map((m) => m.id))
-        : new Set<string>(),
-    [state, plan?.error, replacement, chosen]
-  );
+  const reviewFor = (key: string | null) =>
+    !!key && !!reviewAnswer && reviewAnswer.key === key && sameProject(reviewAnswer.of, shown) ? reviewAnswer : null;
+  // The review of this very replacement: the only one Replace makes.
+  const review = reviewFor(reviewKey);
+  const reviewed = review && !review.failed ? review : null;
+  const reviewFailed = review?.failed ?? null;
+  // While the next replacement is dry-run, the one before it of the same choice stays on show, so the preview does not
+  // blink at each letter typed. It is never the one made.
+  const sameChoice = (key: string) => key.slice(0, key.lastIndexOf('\u0002'));
+  const held =
+    !review && reviewKey && reviewAnswer && !reviewAnswer.failed && sameProject(reviewAnswer.of, shown) && sameChoice(reviewAnswer.key) === sameChoice(reviewKey)
+      ? reviewAnswer
+      : null;
+  const onShow = reviewed ?? held;
+  const plan = onShow?.value ? { ...onShow.value.plan, revision: onShow.of.revision, workspaceKey: onShow.of.workspaceKey } : null;
+  const refused = useMemo(() => new Set(onShow?.value?.refused ?? []), [onShow]);
   const groups = groupsOf(matches);
   const replaceable = matches.filter((m) => !m.blocked).length;
   // A synced entry's match is read-only: it changes at the source, not in the inspector. So is one in text the writer
@@ -698,12 +730,16 @@ export function FindReplaceModal({
 
   useEffect(() => {
     kept = null;
-    // Back from the inspector: the match that was opened is where the author left it.
-    if (recent)
-      requestAnimationFrame(() =>
-        listRef.current?.querySelector(`[data-match="${CSS.escape(recent)}"]`)?.scrollIntoView({ block: 'nearest' })
-      );
   }, []);
+  // Back from the inspector: the match that was opened is where the author left it, once its search is answered again.
+  const scrolledBack = useRef(false);
+  useEffect(() => {
+    if (scrolledBack.current || !recent || !settled) return;
+    scrolledBack.current = true;
+    requestAnimationFrame(() =>
+      listRef.current?.querySelector(`[data-match="${CSS.escape(recent)}"]`)?.scrollIntoView({ block: 'nearest' })
+    );
+  }, [recent, settled]);
   useEffect(() => {
     if (replacing && settled && picked?.search !== search)
       setPicked({ search, ids: new Set(replaceableKeys.filter((k) => !picked?.out.has(k))), out: picked?.out ?? new Set() });
@@ -734,11 +770,7 @@ export function FindReplaceModal({
     !!plan && !plan.error && (!changedFields.has(`${m.field.key}:${m.kind}`) || (m.match === replacement && !/\s/.test(m.match)));
   const removing = preview && replacement === '';
   // Leaving the refused links out is offered only when what is left would really go through.
-  const remainderOk = useMemo(() => {
-    if (!state || !refused.size) return false;
-    const rest = chosen.filter((m) => !refused.has(m.id));
-    return rest.length > 0 && !planReplace(state, rest, '').error;
-  }, [state, refused, chosen]);
+  const remainderOk = !!onShow?.value?.remainderOk;
   const canLeaveOutLinks = removing && !!plan?.error && refused.size > 0 && remainderOk;
   // The count is what will change: matches that already read this way, and links the project refuses to empty, are
   // never in it, whether or not leaving those links out would help.
@@ -765,12 +797,10 @@ export function FindReplaceModal({
   };
   const verb = removing ? 'Remove' : 'Replace';
   // A guest's batch the host would refuse by its edits alone is not sent: the host refuses all of it, not just one.
-  const guestRefusal = useMemo(
-    () => (state && plan && !plan.error ? guestBatchProblem(state, plan, role, grant) : null),
-    [state, plan, role, grant]
-  );
+  const guestRefusal = onShow?.value?.guestRefusal ?? null;
   const canReplace =
     !!plan &&
+    !!reviewed &&
     settled &&
     !plan.error &&
     !guestRefusal &&
@@ -870,7 +900,12 @@ export function FindReplaceModal({
   };
   const replace = async () => {
     setOpened(null);
-    if (!plan || !canReplace) return;
+    if (!reviewed?.value || !canReplace) return;
+    // Checked again as it is sent: the project the review was dry-run on must be the one the editor holds now, or
+    // nothing goes. A change since brings a new search and a new review, made again before anything is replaced.
+    if (!stillHeld(reviewed.of)) return;
+    const { operations } = reviewed.value.plan;
+    const { revision, workspaceKey } = reviewed.of;
     // The button disables itself while this runs, so the keyboard waits in the field.
     replaceRef.current?.focus();
     setBusy(true);
@@ -879,15 +914,15 @@ export function FindReplaceModal({
     let done: Awaited<ReturnType<typeof commitOps>> = null;
     try {
       done = await commitOps(
-        plan.operations,
+        operations,
         removing ? `Remove “${searched.trim()}”` : `Replace “${searched.trim()}” with “${replacement}”`,
         undefined,
-        plan.revision
+        revision
       );
     } finally {
       setBusy(false);
     }
-    if (getState().snapshot?.workspaceKey !== plan.workspaceKey) return;
+    if (getState().snapshot?.workspaceKey !== workspaceKey) return;
     if (!done) {
       setApplyFailed(true);
       replaceRef.current?.focus();
@@ -997,12 +1032,10 @@ export function FindReplaceModal({
   const q = searched.trim();
   const empty = !!q && settled && !matches.length;
   // Nothing found with Match case on: how many it would find without it, so the way out is only offered when it leads somewhere.
-  const caselessFound = useMemo(
-    () => (state && empty && matchCase && !sampleShown ? findContent(state, searched, { matchCase: false, wholeWord }, fields) : []),
-    [state, empty, matchCase, wholeWord, sampleShown, searched, fields]
-  );
-  const caseless = caselessFound.length;
-  const differIn = caselessFound.every((m) => m.match.toLowerCase() === searched.trim().toLowerCase()) ? 'capitals' : 'capitals or accents';
+  // The worker searched again without Match case when it found nothing with it.
+  const caselessFound = empty ? answered?.value?.caseless : null;
+  const caseless = caselessFound?.count ?? 0;
+  const differIn = caselessFound?.capitalsOnly !== false ? 'capitals' : 'capitals or accents';
   // Left out means left as it is: an unticked match that changes anyway (it follows a chosen one) is not among them.
   const leftOut = matches.filter((m) => !m.blocked && !ticked.has(keyOf(m)) && !knockOnFor(m)).length;
   const already = plan && !plan.error ? chosen.filter((m) => unchanged(m)).length : 0;
@@ -1036,6 +1069,13 @@ export function FindReplaceModal({
   const emptyHead = doneHere ? `No matches left for “${q}”.` : `Nothing on the site matches “${q}”.`;
   const summary = !q ? (
     SCOPE
+  ) : findFailed ? (
+    <>
+      The site could not be searched: {findFailed}{' '}
+      <button type="button" className="btn btn-sm" onClick={retryFind}>
+        Try again
+      </button>
+    </>
   ) : !settled ? (
     'Searching…'
   ) : !matches.length ? (
@@ -1096,7 +1136,15 @@ export function FindReplaceModal({
     ) : null
   ) : inspectorOnly ? (
     inspectorHint
-  ) : block ? null : guestRefusal ? (
+  ) : block ? null : reviewFailed ? (
+    <span className="find-foot-note find-foot-refused">
+      <CircleAlert aria-hidden />
+      The replacement could not be checked: {reviewFailed}{' '}
+      <button type="button" className="btn btn-sm" onClick={retryReview}>
+        Try again
+      </button>
+    </span>
+  ) : guestRefusal ? (
     <span className="find-foot-note find-foot-refused">
       <CircleAlert aria-hidden />
       {guestRefusal} Leave that match out, or ask the host.
@@ -1593,7 +1641,7 @@ export function FindReplaceModal({
                       const same = isOn && unchanged(m);
                       // A refused edit is not shown as if it will happen: only what the project accepts is previewed.
                       const refusedLink = isOn && refused.has(m.id);
-                      const showDiff = preview && isOn && !same && !refusedLink && (!plan?.error || canLeaveOutLinks);
+                      const showDiff = preview && !!plan && isOn && !same && !refusedLink && (!plan.error || canLeaveOutLinks);
                       const note = isOn && !same && !plan?.error ? noteFor(m) : undefined;
                       const which = nth.get(m.id);
                       const alike = twin.get(m.id);
