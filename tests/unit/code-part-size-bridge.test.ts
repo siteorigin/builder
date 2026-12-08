@@ -18,6 +18,8 @@ const FRAME = `<!doctype html><html><head><style>
 body{margin:0;font:16px/20px sans-serif}
 .so-part--media{display:block;width:300px}
 .so-part--copy{max-width:400px}
+.sq{display:block;width:300px;aspect-ratio:1/1;box-sizing:border-box}
+.so-part--before::before{content:'';display:block;height:200px}
 li{display:block;width:200px;height:40px}
 ul{margin:0;padding:0}
 </style></head><body><div style="width:600px">
@@ -25,6 +27,11 @@ ul{margin:0;padding:0}
   <section><div id="copy" class="so-part--copy">Copy</div><img id="media" class="so-part--media" alt="" src="${PIC}">
   <img id="inline" data-so-part="inline" alt="" src="${PIC}" style="width:120px">
   <div id="panel" class="so-part--panel" style="width:400px;aspect-ratio:2/1;padding-bottom:10px;box-sizing:border-box"><div style="height:150px"></div></div>
+  <div id="before" class="so-part--before sq"></div>
+  <div id="held" class="so-part--held sq" style="min-height:290px"><div style="height:300px"></div></div>
+  <div id="padded" class="so-part--padded sq" style="padding:30px 0;overflow:hidden"><div style="height:500px"></div></div>
+  <div id="layer" class="so-part--layer sq" style="position:relative"><div style="position:absolute;inset:0"></div></div>
+  <div style="display:flex;flex-direction:column;height:300px"><div id="pulled" class="so-part--pulled sq" style="flex:1 0 auto;min-height:0"></div></div>
   <div data-so-ctx="page:p" data-so-node="btn"><img id="stray" class="so-part--media" alt="" src="${PIC}" style="width:40px"></div></section>
 </div>
 <div style="display: contents" data-so-ctx="page:p" data-so-node="hero2" data-so-code="true"><img id="other" class="so-part--media" alt="" src="${PIC}" style="width:40px"></div>
@@ -95,8 +102,8 @@ describe.skipIf(!browserInstalled)('the pageâ€™s side of a code component partâ€
     expect(spacingOf(report)?.desc).toEqual(hero('media'));
     // A picture 300px wide, 225px tall: its own shape moves its bottom, its top holds.
     expect(report.layout.box).toMatchObject({ width: 300, height: 225 });
-    // A picture: no content holds it, so a shape of its own sizes it all the way down.
-    expect(report.layout.size).toMatchObject({ rise: 'top', riseRatio: 'top', ratioLeast: 0 });
+    // A picture: nothing it holds keeps it tall, so a shape of its own sizes it all the way down.
+    expect(report.layout.size).toMatchObject({ rise: 'top', riseRatio: 'top', ratioLeast: 1 });
     // Told nothing of its size again, it is not measured.
     await send('track', { selected: hero('media'), hovered: null });
     expect((await lastReply('rects')).spacing).toBeNull();
@@ -124,6 +131,23 @@ describe.skipIf(!browserInstalled)('the pageâ€™s side of a code component partâ€
     // Without the part, the editor's own sizePart says nothing.
     await send('track', { selected: { ctx: 'page:p', node: 'btn', items: '' }, hovered: null, sizePart: true });
     expect((await lastReply('rects')).spacing).not.toHaveProperty('part');
+    await send('track', { selected: null, hovered: null });
+  });
+
+  it('finds how short a shape of its own can make a part, as the page lays it out', async () => {
+    const least = async (part: string) => {
+      await send('track', { selected: hero(part), hovered: null, sizePart: true });
+      const { size } = (await lastReply('rects')).spacing.layout;
+      return [size.riseRatio, size.ratioLeast];
+    };
+    // What it makes before its content, its own min height (over content that spills past it), its padding (in a box
+    // that clips), and nothing for a layer laid over it.
+    expect(await least('before')).toEqual(['top', 200]);
+    expect(await least('held')).toEqual(['top', 290]);
+    expect(await least('padded')).toEqual(['top', 60]);
+    expect(await least('layer')).toEqual(['top', 1]);
+    // Its container stretching it back as tall as it is: it only grows.
+    expect(await least('pulled')).toEqual(['top', 300]);
     await send('track', { selected: null, hovered: null });
   });
 

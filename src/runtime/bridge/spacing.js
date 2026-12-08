@@ -166,7 +166,7 @@ let tried = null;
 /** The transitions a try waited for, by their `finished` promise: each asks for the page's rects again once it ends,
  *  however it ends (played again from script, a transition has a new one). */
 const awaited = new WeakSet();
-const NOTHING = { width: null, maxWidth: null, height: null, minHeight: null, ratio: null, shapeBy: null };
+const NOTHING = { width: null, maxWidth: null, height: null, minHeight: null, ratio: null, ratioLeast: null, shapeBy: null };
 
 /** The share of a box's growth one edge moved, as the size handles take it: 0, ½ or 1; null for anything else. */
 const shareOf = (k) => (Math.abs(k) < 0.1 ? 0 : Math.abs(k - 0.5) < 0.1 ? 0.5 : Math.abs(k - 1) < 0.1 ? 1 : null);
@@ -224,6 +224,8 @@ function slackOf(copies, shape) {
   return {
     narrower: cramped ? 0 : Math.min(TRY, (x - 1) / n, (y - 1) / (n * shape)),
     shorter: Math.min(TRY, (y - 1) / n),
+    // How much shorter each may be made at most, for a try that finds how short it can be.
+    deep: (y - 1) / n,
     wider: !down && !side
   };
 }
@@ -322,7 +324,8 @@ function shiftsOf(el, desc) {
     cs.boxSizing === 'content-box'
       ? pxOf(cs[`padding${a}`]) + pxOf(cs[`padding${b}`]) + pxOf(cs[`border${a}Width`]) + pxOf(cs[`border${b}Width`])
       : 0;
-  const longer = roomY + innerHeight;
+  // Longer still by all of them, for the try that makes them as short as they can be.
+  const longer = roomY + innerHeight + copies.reduce((sum, c) => sum + c.getBoundingClientRect().height, 0);
   // A try's share, and whether the box changed by just what was asked (where its container squeezes or stretches it,
   // a drag's size is not the size it shows).
   const tryAt = (decl, d, across) => {
@@ -388,16 +391,26 @@ function shiftsOf(el, desc) {
     const ratio = () => {
       const [ex, ey] = cs.boxSizing === 'content-box' ? [inside('Left', 'Right'), inside('Top', 'Bottom')] : [0, 0];
       const [w, h] = [r0.width - ex, r0.height - ey];
-      if (!(w > 2) || !(h > 1)) return null;
+      if (!(w > 2) || !(h > 1)) return { rise: null, least: null };
       const shaped = (d) => tryAt(`aspect-ratio:${w}/${Math.max(1, h + d)}`, d, false);
-      return both(shorter ? shaped(Math.max(shorter, 1 - h)) : undefined, shaped(TRY));
+      const rise = both(shorter ? shaped(Math.max(shorter, 1 - h)) : undefined, shaped(TRY));
+      if (rise === null || rise === undefined) return { rise: null, least: null };
+      // How short a shape of its own can make it: asked as flat as it may be tried, it stops where what it holds (an
+      // aspect ratio's automatic minimum), its min height, padding and border, or its container keep it. Where a box
+      // it sits in leaves no room to try, as tall as it is.
+      const deepest = Math.min(h - 1, slack.deep);
+      if (!(deepest >= 1)) return { rise, least: r0.height };
+      trySheet.replaceSync(`html{padding-bottom:${longer}px!important}${sel}{aspect-ratio:${w}/${h - deepest}!important}`);
+      return { rise, least: boxOf(el).height };
     };
+    const shaping = ratio();
     return keep({
       width: across('width'),
       maxWidth: across('max-width'),
       height: down('height'),
       minHeight: down('min-height'),
-      ratio: ratio(),
+      ratio: shaping.rise,
+      ratioLeast: shaping.least,
       shapeBy: shapeBy()
     });
   } finally {
@@ -565,22 +578,6 @@ function gridCell(el, s, box, parent, ps) {
  * bounded number of its own children are read, in the pass that has just measured it. Nothing inside a box whose
  * contents the page skips (content-visibility: hidden) is read, since reading it would lay it out.
  */
-/**
- * The height (of its border box) its content keeps a box at whatever shape it is given: 0 for a picture or a box that
- * scrolls, which an aspect ratio sizes all the way down; otherwise as far down as what it holds reaches, with its
- * bottom padding and border (more than that where its content is centred or stretched, which only lets a drag shorten
- * it less).
- */
-function ratioLeastOf(el, s, box) {
-  if (REPLACED.has(el.tagName) || !/^(visible|clip)$/.test(s.overflowY)) return 0;
-  const range = document.createRange();
-  range.selectNodeContents(el);
-  const r = range.getBoundingClientRect();
-  const edge = pxOf(s.paddingBottom) + pxOf(s.borderBottomWidth);
-  const reach = r.width || r.height ? r.bottom - box.y : el.clientTop + pxOf(s.paddingTop);
-  return Math.max(0, Math.round((reach + edge) * 100) / 100);
-}
-
 export function layoutReport(el, desc = null) {
   const s = getComputedStyle(el);
   const box = rectOf(el);
@@ -650,9 +647,9 @@ export function layoutReport(el, desc = null) {
     riseMin: rise(shifts.minHeight),
     // And as an aspect ratio of its own does, its width kept.
     riseRatio: rise(shifts.ratio),
-    // How short a shape of its own could make it: what it holds keeps a box that is not a picture or a scroller at
-    // least as tall as that (an aspect ratio's automatic minimum), which its min height does not say.
-    ratioLeast: shifts.ratio === null || shifts.ratio === undefined ? 0 : ratioLeastOf(el, s, box),
+    // How short (its border box) a shape of its own can make it: what it holds, its min height, padding and border, or
+    // its container keep it at least as tall as that.
+    ratioLeast: shifts.ratioLeast ?? 0,
     // What keeps its shape as its width changes: `width` alone, a `ratio` written with it, or null for neither.
     shapeBy: shifts.shapeBy,
     autoHeight: autoHeight(el),
