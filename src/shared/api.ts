@@ -1,3 +1,4 @@
+import type { EditorLanguage, EditorLocale } from './i18n/locales';
 import type { ChatScreenshot, FrameKeepRequest, ScreenshotCaptureRequest, ScreenshotRect } from './chat-screenshots';
 import type { CommentPinsState, SentCommentPin } from './comment-pins';
 import type { DeepLinkAnswer, DeepLinkOutcome, DeepLinkPrompt } from './deep-link';
@@ -222,6 +223,11 @@ export type SavedLayout = Pick<LocalWorkspaceState, 'leftTab' | 'leftWidth' | 'r
 
 export interface AppSettings {
   appearance: Appearance;
+  /**
+   * The language the editor itself is shown in, its menus and dialogs too (#4565): this computer's (`system`, resolved
+   * by resolveEditorLocale), or one of the editor's own locales.
+   */
+  language: EditorLanguage;
   /** Shows code components and source editing. Off by default: most users never need code. */
   developerMode: boolean;
   /**
@@ -3544,6 +3550,11 @@ export interface BuilderApi {
     >;
     getSettings(): Promise<AppSettings>;
     setSettings(patch: SettingsPatch): Promise<AppSettings>;
+    /**
+     * The locale the editor reads in now (#4565): the language Settings keeps, with `system` resolved from this computer's
+     * languages by the main process, which its menus and dialogs read in too. The `locale` event says each change.
+     */
+    editorLocale(): Promise<EditorLocale>;
     /** The Git saved versions use (#1153): the bundled one, ready or why not, and the computer's own if it has one. */
     gitRuntime(): Promise<GitRuntimeInfo>;
     /** Whether saved credentials are encrypted with a key the operating system keeps, off until turned on here (#3200). */
@@ -4957,6 +4968,8 @@ export interface BuilderApi {
   on(channel: 'ai:event', cb: (e: AiEvent) => void): () => void;
   /** The editor's Appearance, when Settings saves a new one. */
   on(channel: 'appearance', cb: (appearance: Appearance) => void): () => void;
+  /** The locale the editor reads in, when Settings saves a language that changes it (#4565). */
+  on(channel: 'locale', cb: (locale: EditorLocale) => void): () => void;
   /** A dictation model's status changed: a download's progress, its end, or why it stopped (#4535). */
   on(channel: 'dictation:models', cb: (change: DictationModelChange) => void): () => void;
   /** A dictation session's words, a slow-decode notice, or its end (#4535). */

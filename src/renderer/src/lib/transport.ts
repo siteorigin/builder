@@ -36,6 +36,8 @@ export const DEVICE_CHANNELS: ReadonlySet<string> = new Set([
   'input:key',
   'lifecycle:request',
   'appearance',
+  // The editor's language is this computer's own setting (#4565).
+  'locale',
   'create:progress',
   // The themes installed on this computer.
   'packs:changed',

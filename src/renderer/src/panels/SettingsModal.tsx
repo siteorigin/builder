@@ -63,6 +63,7 @@ import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY, describerPrivacy } from '../lib
 import { useDescriberChoice } from '../components/AltWriter';
 import { ENDPOINT_CODE_DRAFT, hasDraft } from '../lib/pending';
 import { ltrText, useI18n } from '../lib/i18n';
+import { EDITOR_LOCALES, isEditorLanguage } from '@shared/i18n/locales';
 
 /** A connection test's outcome, shown only while what it tested is still what is on screen. */
 type TestResult = ProviderTestResult & { signature: string; provider: ProviderId; edits: number; draft: boolean };
@@ -1954,6 +1955,31 @@ export function SettingsModal() {
                           { value: 'dark', label: t('general.appearanceDark'), icon: <Moon /> }
                         ]}
                       />
+                    </InlineRow>
+                    {/* The editor's own language (#4565), each named in itself; the website's languages are Site settings'. */}
+                    <InlineRow
+                      id="settings-language"
+                      controlId="settings-language-select"
+                      label={t('general.language')}
+                      hint={t('general.languageHint')}
+                    >
+                      <select
+                        id="settings-language-select"
+                        className="select"
+                        aria-describedby="settings-language-note"
+                        value={settings.language}
+                        onChange={(e) => {
+                          const language = e.target.value;
+                          if (isEditorLanguage(language)) void update({ language });
+                        }}
+                      >
+                        <option value="system">{t('general.languageSystem')}</option>
+                        {EDITOR_LOCALES.map((l) => (
+                          <option key={l.code} value={l.code} lang={l.code} dir={l.dir}>
+                            {l.name}
+                          </option>
+                        ))}
+                      </select>
                     </InlineRow>
                     <div className="settings-row">
                       <SwitchRow

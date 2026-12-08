@@ -253,6 +253,8 @@ import {
   type V8CachePolicy
 } from './code-cache';
 import { createWindowHealth, type WindowHealth } from './window-health';
+import { nativeLocale, nativeText, setNativeLocale } from './i18n';
+import { resolveEditorLocale, type EditorLanguage, type EditorLocale } from '@shared/i18n/locales';
 import { crashQuestion, RECOVERY_CSP, RECOVERY_HOST, recoveryPage, recoveryPageUrl, recoveryReloadUrl } from './recovery-page';
 import { endStuckFrame } from './preview-frame-process';
 import { createDraftCopies } from './draft-copies';
@@ -332,6 +334,29 @@ function motionPreviewOf(contents: WebContents): ReducedMotionPreview {
 }
 /** The editor's Appearance, as last saved. It styles the editor only: Electron's theme stays on System. */
 let appearance: Appearance = 'system';
+/** The editor's language as Settings keeps it (#4565): the main process resolves it, and the window and menus follow. */
+let language: EditorLanguage = 'system';
+/** This computer's languages, in its order of preference, with Chromium's own locale last. */
+const systemLanguages = () => [...app.getPreferredSystemLanguages(), app.getLocale()];
+/** The locale the editor reads in for the language Settings keeps now. */
+const editorLocale = (): EditorLocale => resolveEditorLocale(language, systemLanguages());
+/** The last locale the window was told about, so each change is said once. */
+let toldLocale: EditorLocale | null = null;
+
+/**
+ * Takes up the language Settings keeps: the main process's menus and dialogs read in its locale, the application menu
+ * is built again in it, and the editor's window is told. A later change overtakes one still switching, and says its own.
+ */
+async function followLanguage(next: EditorLanguage): Promise<void> {
+  language = next;
+  const locale = editorLocale();
+  await setNativeLocale(locale);
+  if (editorLocale() !== locale || nativeLocale() !== locale) return;
+  buildMenu();
+  if (toldLocale === locale) return;
+  toldLocale = locale;
+  controller.send('locale', locale);
+}
 const windowScheme = () => editorScheme(appearance, nativeTheme.shouldUseDarkColors);
 const windowBackground = () => editorBackground(windowScheme());
 /** The window's backing color and, on Windows, its caption buttons follow the editor's Appearance (#1355). */
@@ -799,11 +824,11 @@ const leaveGate = createLeaveGate({
     if (headless || !win || win.isDestroyed()) return 'leave';
     const r = await dialog.showMessageBox(win, {
       type: 'warning',
-      buttons: ['Wait', 'Leave Anyway'],
+      buttons: [nativeText('dialogs.notResponding.wait'), nativeText('dialogs.notResponding.leave')],
       defaultId: 0,
       cancelId: 0,
-      message: 'SiteOrigin Builder is not responding',
-      detail: 'A change you were typing may not be saved yet. Wait for it, or leave without it.',
+      message: nativeText('dialogs.notResponding.message'),
+      detail: nativeText('dialogs.notResponding.detail'),
       signal
     });
     return r.response === 1 ? 'leave' : 'wait';
@@ -1564,9 +1589,9 @@ function registerIpc() {
   // My themes: install a theme from its .sopack file, remove one, and keep the license keys bought themes came with.
   handle('packs:installFile', async () => {
     const r = await dialog.showOpenDialog(win!, {
-      title: 'Install a theme',
+      title: nativeText('dialogs.theme.installTitle'),
       properties: ['openFile'],
-      filters: [{ name: 'SiteOrigin theme', extensions: [PACK_FILE_EXTENSION.slice(1)] }]
+      filters: [{ name: nativeText('dialogs.theme.fileType'), extensions: [PACK_FILE_EXTENSION.slice(1)] }]
     });
     if (r.canceled || !r.filePaths[0]) return { ok: false as const, message: '', canceled: true };
     return themeChanges(async () => {
@@ -1604,6 +1629,8 @@ function registerIpc() {
   handle('packs:removeLicense', (id: unknown) => (typeof id === 'string' ? removeLicense(app.getPath('userData'), id) : undefined));
   handle('packs:store', async () => OFFLINE_STORE.catalogue([]));
   handle('app:getSettings', async () => (await loadSettings()).settings);
+  // Asked before Welcome's first paint, so it never waits for the theme packs.
+  handle('app:editorLocale', () => nativeLocale(), { anytime: true });
   // Asked by Settings only while it shows Git snapshots: the first ask starts the Git worker and looks for the computer's Git.
   handle('app:gitRuntime', () => gitRuntime());
   handle('app:credentialProtection', () => credentialProtection(app.getPath('userData')));
@@ -1698,6 +1725,9 @@ function registerIpc() {
         rebuildMenu = true;
       }
       if (rebuildMenu) buildMenu();
+      // The language as main holds it now: a write that failed went back to the one on disk (settings.ts).
+      const committedLanguage = (await loadSettings()).settings.language;
+      if (committedLanguage !== language) await followLanguage(committedLanguage);
     }
     // The editor redraws itself; Electron keeps following this computer, so the website preview never changes with it.
     if (s.appearance !== appearance) {
@@ -4061,10 +4091,10 @@ function showAbout() {
   const options = {
     type: 'info' as const,
     icon: aboutPicture(),
-    title: `About ${app.name}`,
+    title: nativeText('dialogs.about.title', { app: app.name }),
     message: app.name,
-    detail: `Version ${buildVersion(app.getVersion(), BUILD)}`,
-    buttons: ['OK', 'Copy'],
+    detail: nativeText('dialogs.about.version', { version: buildVersion(app.getVersion(), BUILD) }),
+    buttons: [nativeText('dialogs.ok'), nativeText('dialogs.about.copy')],
     defaultId: 0,
     cancelId: 0
   };
@@ -4083,7 +4113,7 @@ function aboutPicture(): Electron.NativeImage | undefined {
 /** Help > Show Log File: the main process's log, revealed in the file manager (recorded instead in an automated run). */
 function showLog() {
   if (logging && !mainLog.ensure()) {
-    void dialog.showMessageBox({ type: 'warning', message: 'The log file could not be made.', detail: mainLog.file });
+    void dialog.showMessageBox({ type: 'warning', message: nativeText('dialogs.log.failed'), detail: mainLog.file });
     return;
   }
   shell.showItemInFolder(mainLog.file);
@@ -4135,38 +4165,38 @@ function startUpdates() {
         await updateDialog({
           type: 'info',
           icon: aboutPicture(),
-          title: 'Check for Updates',
-          message: 'SiteOrigin Builder is up to date.',
-          detail: `Version ${version} is the newest version.`,
-          buttons: ['OK']
+          title: nativeText('dialogs.updates.title'),
+          message: nativeText('dialogs.updates.upToDate'),
+          detail: nativeText('dialogs.updates.newest', { version }),
+          buttons: [nativeText('dialogs.ok')]
         });
       },
       downloading: async (version) => {
         await updateDialog({
           type: 'info',
           icon: aboutPicture(),
-          title: 'Check for Updates',
-          message: `Version ${version} is available.`,
-          detail: 'It is downloading now. Once it is ready, you can restart SiteOrigin Builder to install it.',
-          buttons: ['OK']
+          title: nativeText('dialogs.updates.title'),
+          message: nativeText('dialogs.updates.available', { version }),
+          detail: nativeText('dialogs.updates.downloading'),
+          buttons: [nativeText('dialogs.ok')]
         });
       },
       failed: async (message) => {
         await updateDialog({
           type: 'warning',
-          title: 'Update',
-          message: 'SiteOrigin Builder could not be updated.',
+          title: nativeText('dialogs.updates.failedTitle'),
+          message: nativeText('dialogs.updates.failed'),
           detail: message,
-          buttons: ['OK']
+          buttons: [nativeText('dialogs.ok')]
         });
       },
       unsupported: async () => {
         await updateDialog({
           type: 'info',
-          title: 'Check for Updates',
-          message: 'This copy of SiteOrigin Builder cannot update itself.',
-          detail: 'Download the newest version from the SiteOrigin website to update it.',
-          buttons: ['OK']
+          title: nativeText('dialogs.updates.title'),
+          message: nativeText('dialogs.updates.unsupported'),
+          detail: nativeText('dialogs.updates.unsupportedDetail'),
+          buttons: [nativeText('dialogs.ok')]
         });
       },
       restart: async (version, manual) => {
@@ -4176,12 +4206,10 @@ function startUpdates() {
         const { response } = await updateDialog({
           type: 'info',
           icon: aboutPicture(),
-          title: 'Update Ready',
-          message: `Version ${version} is ready to install.`,
-          detail: macOS
-            ? 'Restart SiteOrigin Builder now to install it, or it installs the next time you quit.'
-            : 'Restart SiteOrigin Builder now to install it, or later from Restart to Install Update in the Help menu.',
-          buttons: ['Restart Now', 'Later'],
+          title: nativeText('dialogs.updates.readyTitle'),
+          message: nativeText('dialogs.updates.ready', { version }),
+          detail: macOS ? nativeText('dialogs.updates.readyDetailMac') : nativeText('dialogs.updates.readyDetail'),
+          buttons: [nativeText('dialogs.updates.restartNow'), nativeText('dialogs.updates.later')],
           defaultId: 0,
           cancelId: 1
         });
@@ -4373,7 +4401,7 @@ function openNotices() {
     const detail = app.isPackaged
       ? `${file}\n\n${problem}`
       : `${file}\n\n${problem}\n\nnpm run build writes the notices for a development build.`;
-    void dialog.showMessageBox({ type: 'warning', message: 'The third-party notices could not be opened.', detail });
+    void dialog.showMessageBox({ type: 'warning', message: nativeText('dialogs.notices.failed'), detail });
   });
 }
 
@@ -4542,6 +4570,10 @@ app.whenReady().then(async () => {
   aiFeaturesOn = initialSettings.ai.enabled;
   if (!aiFeaturesOn) controller.live.aiAvailable(null);
   askAiShortcut = initialSettings.shortcuts.askAi;
+  // The menus, the first dialogs and the editor's first paint all read in the saved language.
+  language = initialSettings.language;
+  await setNativeLocale(editorLocale());
+  toldLocale = nativeLocale();
   if (logging && app.isPackaged && developerModeOn) beginTrace();
   // The About panel names this app and its version, not the Electron bundle a development build runs in, with the
   // build beside it (macOS shows `version` in brackets after the version).

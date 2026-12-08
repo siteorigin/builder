@@ -1,4 +1,5 @@
 import type { HealthFailure } from './window-health';
+import { nativeText as t } from './i18n';
 
 /**
  * The recovery screen (#4570): what the editor window shows once its page has failed past the automatic reloads
@@ -95,9 +96,6 @@ pre { margin: 10px 0 0; padding: 10px 12px; max-height: 220px; overflow: auto; w
 `;
 }
 
-/** Buttons of the native fallback question, in order: Reload Editor is the default and what Esc chooses. */
-export const RECOVERY_BUTTONS = ['Reload Editor', 'Close Window'] as const;
-
 /**
  * The native question, asked over the window only when the recovery screen itself failed (it could not load, ended, or
  * stopped responding): a renderer that cannot start at all leaves no page to show it in.
@@ -105,12 +103,14 @@ export const RECOVERY_BUTTONS = ['Reload Editor', 'Close Window'] as const;
 export function crashQuestion(projectOpen: boolean, failure?: HealthFailure) {
   return {
     type: 'warning' as const,
-    buttons: [...RECOVERY_BUTTONS],
+    // In order: Reload Editor is the default and what Esc chooses.
+    buttons: [t('dialogs.crash.reload'), t('dialogs.crash.close')],
     defaultId: 0,
     // Closing the window is never what Esc does: on Windows and Linux it quits the app.
     cancelId: 0,
-    message: 'The editor stopped working',
-    detail: `${safeText(projectOpen)}\n\nReload the editor to try again. If this keeps happening, choose Help > Report a Problem.${
+    message: t('dialogs.crash.message'),
+    // In the editor's locale (#4565), the failure itself as the log has it.
+    detail: `${projectOpen ? t('dialogs.crash.safeProject') : t('dialogs.crash.safe')}\n\n${t('dialogs.crash.tryAgain')}${
       failure ? `\n\n${describeFailure(failure)}` : ''
     }`
   };

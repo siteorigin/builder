@@ -16,6 +16,7 @@
  */
 import type { BuilderApi, BuilderTestApi } from './api';
 import { localContextWindow } from './local';
+import { EDITOR_LANGUAGES } from './i18n/locales';
 
 /** One argument's check: what the argument must be, as a refusal says it, and whether a value is that. */
 export interface Arg<T, Optional extends boolean = boolean> {
@@ -368,6 +369,7 @@ const recipient = shape({
 const contextSize = arg('a context size of 1,024 to 10,000,000', (v): v is number => localContextWindow(v) !== null);
 const settingsPatch = shape({
   appearance: opt(oneOf('system', 'light', 'dark')),
+  language: opt(oneOf(...EDITOR_LANGUAGES)),
   developerMode: opt(bool),
   externalEditor: opt(obj),
   gitSnapshots: opt(bool),
@@ -410,6 +412,7 @@ export const IPC = {
   'packs:removeLicense': ch('app.removeThemeLicense', str),
   'packs:store': ch('app.themeStore'),
   'app:getSettings': ch('app.getSettings'),
+  'app:editorLocale': ch('app.editorLocale'),
   'app:gitRuntime': ch('app.gitRuntime'),
   'app:credentialProtection': ch('app.credentialProtection'),
   'app:setCredentialProtection': ch('app.setCredentialProtection', bool),

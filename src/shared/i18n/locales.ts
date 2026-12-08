@@ -23,3 +23,54 @@ export function isEditorLocale(code: unknown): code is EditorLocale {
 export function editorDirection(code: string): TextDirection {
   return BY_CODE.get(code)?.dir ?? 'ltr';
 }
+
+/** The editor's language as Settings keeps it: this computer's (`system`), or one of the editor's own locales. */
+export type EditorLanguage = 'system' | EditorLocale;
+
+export const EDITOR_LANGUAGES: readonly EditorLanguage[] = ['system', ...EDITOR_LOCALES.map((l) => l.code)];
+
+export function isEditorLanguage(value: unknown): value is EditorLanguage {
+  return value === 'system' || isEditorLocale(value);
+}
+
+const BY_LOWER: ReadonlyMap<string, EditorLocale> = new Map(EDITOR_LOCALES.map((l) => [l.code.toLowerCase(), l.code]));
+
+/** Chinese written in traditional characters, by region, where a tag names no script. */
+const TRADITIONAL_REGIONS = new Set(['tw', 'hk', 'mo']);
+
+/**
+ * The editor locale one of this computer's language tags reads in, or null when the editor has none for it: the tag
+ * itself (`ar`, `zh-CN`), then Chinese by its script or region (`zh-Hant` and `zh-HK` read in `zh-TW`, `zh-Hans` and
+ * `zh-SG` in `zh-CN`), then its primary language (`ar-EG` in `ar`, `en-GB` in `en`). Tags come as BCP 47 from
+ * Electron and the browser, or POSIX (`zh_TW.UTF-8`) from some Linux desktops.
+ */
+export function editorLocaleOf(tag: string): EditorLocale | null {
+  const clean = tag
+    .trim()
+    .replace(/[.@].*$/, '')
+    .replace(/_/g, '-')
+    .toLowerCase();
+  if (!clean || clean === 'c' || clean === 'posix') return null;
+  const exact = BY_LOWER.get(clean);
+  if (exact) return exact;
+  const [primary, ...rest] = clean.split('-');
+  if (primary === 'zh') {
+    if (rest.includes('hant')) return 'zh-TW';
+    if (rest.includes('hans')) return 'zh-CN';
+    return rest.some((part) => TRADITIONAL_REGIONS.has(part)) ? 'zh-TW' : 'zh-CN';
+  }
+  return BY_LOWER.get(primary) ?? null;
+}
+
+/**
+ * The locale the editor reads in for a chosen language: the one chosen, or on `system` the first of this computer's
+ * languages, in its order of preference, that the editor has (editorLocaleOf), and English when it has none of them.
+ */
+export function resolveEditorLocale(language: unknown, systemLanguages: readonly string[]): EditorLocale {
+  if (isEditorLocale(language)) return language;
+  for (const tag of systemLanguages) {
+    const locale = typeof tag === 'string' ? editorLocaleOf(tag) : null;
+    if (locale) return locale;
+  }
+  return 'en';
+}

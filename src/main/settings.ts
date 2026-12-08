@@ -24,6 +24,7 @@ import {
 import { createSiteOriginSession, type SiteOriginSession } from './siteorigin-session';
 import { PROVIDER_LABELS } from '@shared/turn-model';
 import { isFrontierProvider, type AiRouting } from '@shared/ai-routing';
+import { isEditorLanguage, type EditorLanguage } from '@shared/i18n/locales';
 import { DEFAULT_DICTATION_SETTINGS, isDictationLanguage, isDictationTier, type DictationSettings } from '@shared/dictation';
 import { BRIEF_FILE, storedBriefDescription } from '@shared/brief';
 import { APPLE_TOUCH_ICON } from '@shared/site-icons';
@@ -63,6 +64,7 @@ interface SettingsFile {
 const DEFAULTS: SettingsFile = {
   settings: {
     appearance: 'system',
+    language: 'system',
     developerMode: false,
     externalEditor: { kind: 'system' },
     gitSnapshots: false,
@@ -168,6 +170,9 @@ function storedShortcuts(value: unknown): ShortcutSettings {
 /** The shortcuts last written to disk (or read from it): what a failed save goes back to. */
 let savedShortcuts: ShortcutSettings = DEFAULT_SHORTCUTS;
 
+/** The editor's language last written to disk (or read from it): what a failed save goes back to (#4565). */
+let savedLanguage: EditorLanguage = 'system';
+
 /** The shortcuts in use now, for key presses the main process sees before the editor does. */
 export const currentShortcuts = (): ShortcutSettings => cache?.settings.shortcuts ?? DEFAULT_SHORTCUTS;
 
@@ -224,6 +229,9 @@ export async function loadSettings(): Promise<SettingsFile> {
     cache.settings.gitSnapshots = cache.settings.gitSnapshots === true;
     // An editor that is not a usable choice is the system's default.
     cache.settings.externalEditor = storedEditor(cache.settings.externalEditor);
+    // A language the editor isn't shown in (hand-edited, or one no longer shipped) is this computer's.
+    if (!isEditorLanguage(cache.settings.language)) cache.settings.language = 'system';
+    savedLanguage = cache.settings.language;
   } catch (e) {
     unread = (e as NodeJS.ErrnoException).code !== 'ENOENT';
     // Kept in the main process's log (main-log.ts): settings that could not be read start from the defaults.
@@ -245,6 +253,7 @@ export function saveSettings(): Promise<void> {
     if (!cache) return;
     const upTo = renames;
     const shortcuts = cache.settings.shortcuts;
+    const language = cache.settings.language;
     try {
       await atomicWrite(file(), JSON.stringify(cache, null, 2));
     } finally {
@@ -253,6 +262,7 @@ export function saveSettings(): Promise<void> {
       recentsChanged();
     }
     savedShortcuts = shortcuts;
+    savedLanguage = language;
     renamesSaved = Math.max(renamesSaved, upTo);
   });
   writes = run.catch(() => undefined);
@@ -305,6 +315,7 @@ export function settingsPatch(raw: unknown): SettingsPatch {
   const text = (v: unknown) => typeof v === 'string';
   const any = () => true;
   take(raw, patch, 'appearance', (v) => v === 'system' || v === 'light' || v === 'dark');
+  take(raw, patch, 'language', isEditorLanguage);
   take(raw, patch, 'developerMode', bool);
   take(raw, patch, 'gitSnapshots', bool);
   take(raw, patch, 'liveRelayUrl', any);
@@ -419,6 +430,8 @@ export async function updateSettings(raw: SettingsPatch): Promise<AppSettings> {
     // A shortcut that could not be saved is not taken up: the keys go back to the last ones on disk, as Settings still
     // shows them (unless a later change has set others since, whose own save decides).
     if (s.settings.shortcuts === shortcuts) s.settings.shortcuts = savedShortcuts;
+    // Nor is a language: the editor, its menus and Settings stay in the one on disk.
+    if (patch.language !== undefined && s.settings.language === patch.language) s.settings.language = savedLanguage;
     throw e;
   }
   return s.settings;
