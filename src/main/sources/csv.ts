@@ -29,6 +29,11 @@ const isGoogleHost = (host: string) => {
   const h = host.toLowerCase();
   return h === 'docs.google.com' || h.endsWith('.googleusercontent.com');
 };
+/** Whether a host is one Google Sheets writes its own exports at (not any file Google serves). */
+const isSheetsHost = (host: string) => {
+  const h = host.toLowerCase();
+  return h === 'docs.google.com' || /^doc-[\w-]+-sheets\.googleusercontent\.com$/.test(h);
+};
 
 /**
  * The separator a file is written with, when its address or type says so: a tab for a TSV export, a `.tsv` file or a
@@ -82,6 +87,8 @@ const pageType = (contentType: string) => /^\s*(?:text\/html|application\/xhtml\
  * Whether a reply's type says it is a CSV or TSV file, whatever its first bytes look like (`<Name>,id`). Plain text
  * is not enough: a server's error page is often sent as that.
  */
+/** Whether a reply's type is plain text: a file whose header starts like a tag (`<Name>,id`) is read, a page is not. */
+const plainType = (contentType: string) => /^\s*text\/plain\b/i.test(contentType);
 const delimitedType = (contentType: string) => /^\s*(?:text\/(?:csv|tab-separated-values)|application\/csv)\b/i.test(contentType);
 
 /** Why a sheet's file did not arrive, as a reader's error. */
@@ -175,7 +182,11 @@ export const csv: SourceAdapter = {
     if (got.status !== 200) throw new AdapterError('failed', `the server answered ${got.status}, not with the whole file`);
     // A web page in place of the file: by its type, or by its first bytes when its type doesn't say it is delimited text.
     const typed = got.contentType;
-    if (pageType(typed) || ((got.sniffed === 'html' || got.sniffed === 'xml') && !delimitedType(typed)))
+    if (
+      pageType(typed) ||
+      (got.sniffed === 'html' && !delimitedType(typed)) ||
+      (got.sniffed === 'xml' && !delimitedType(typed) && !plainType(typed))
+    )
       throw google || isGoogleHost(new URL(got.url).hostname)
         ? new AdapterError('sheet-private')
         : new AdapterError('failed', 'the address sent a web page, not a CSV or TSV file: link to the file itself');
@@ -183,7 +194,7 @@ export const csv: SourceAdapter = {
     try {
       read = readSourceTable(decode(got.bytes ?? Buffer.alloc(0), typed), {
         // Said by the link, else by where it led (a short link to a Google export or a `.tsv` file).
-        separator: fileSeparator(link.url, google, typed) ?? fileSeparator(got.url, isGoogleHost(new URL(got.url).hostname), ''),
+        separator: fileSeparator(link.url, google, typed) ?? fileSeparator(got.url, isSheetsHost(new URL(got.url).hostname), ''),
         maxRows: MAX_RECORDS
       });
     } catch (e) {

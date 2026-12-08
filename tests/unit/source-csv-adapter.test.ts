@@ -181,9 +181,12 @@ describe('a Google Sheet or CSV link as a source (#4556)', () => {
 
   it('reads a file whose address only looks like a sign-in, on a port of its own, or whose header starts like a tag', async () => {
     const odd = 'https://data.example.org:8443/ServiceLogin/report.csv';
-    const web = await cannedWeb({ [odd]: () => text('<Name>,id,title\r\nx,1,One\r\n') });
-    const r = await run(request(odd, { mapping: { externalId: 'id', title: 'title' } }), web.fetch);
-    expect(r.ok && r.records[0].title).toBe('One');
+    for (const type of ['text/csv', 'text/plain']) {
+      await closeCannedWebs();
+      const web = await cannedWeb({ [odd]: () => text('<Name>,id,title\r\nx,1,One\r\n', 200, type) });
+      const r = await run(request(odd, { mapping: { externalId: 'id', title: 'title' } }), web.fetch);
+      expect(r.ok && r.records[0].title, type).toBe('One');
+    }
   });
 
   it('says a page or a refusal from any other address in words of its own', async () => {
@@ -338,10 +341,20 @@ describe('a Google Sheet or CSV link as a source (#4556)', () => {
     expect(failure(none)).toMatchObject({ code: 'converter', detail: expect.stringContaining('take out its fetchAll') });
     // A script that can't be read is said as one, not as one reading its own way.
     const broken = await run(
-      request(EXPORT, { mapping: undefined, converter: 'export function convert(items) { return items' }),
+      request(EXPORT, { mapping: undefined, converter: '// fetchAll\nexport function convert(items) { return items' }),
       web.fetch
     );
     expect(failure(broken)?.detail).not.toContain('fetchAll');
+    // However it is spelled.
+    const escaped = await run(
+      request(EXPORT, {
+        mapping: undefined,
+        mode: 'sync',
+        converter: 'export async function f\\u0065tchAll() { return []; }\nexport function convert(items) { return items; }'
+      }),
+      web.fetch
+    );
+    expect(failure(escaped)).toMatchObject({ code: 'converter', detail: expect.stringContaining('take out its fetchAll') });
     expect(web.asked).toEqual([EXPORT]);
   });
 });

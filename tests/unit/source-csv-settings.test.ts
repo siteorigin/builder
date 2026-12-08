@@ -53,7 +53,7 @@ describe('a sheet’s table (#4556)', () => {
     // A header wrapped onto two lines is typed on one.
     expect(columnPath('Stock\nCount')).toBe('Stock%0ACount');
     // A path stays within what a mapping may hold, its characters written out.
-    expect(() => readSourceTable(`${'%'.repeat(67)}\r\n1\r\n`, { maxRows: 10 })).toThrow(/longer than 100/);
+    expect(() => readSourceTable(`${'%'.repeat(67)}\r\n1\r\n`, { maxRows: 10 })).toThrow(/column 1 is too long/);
   });
 
   it('leaves out the empty columns a spreadsheet leaves at the end, and refuses any other it can’t name', () => {
@@ -61,7 +61,7 @@ describe('a sheet’s table (#4556)', () => {
     expect(() => readSourceTable('id,,title\r\n1,x,a\r\n', { maxRows: 10 })).toThrow(/column 2 has no name/);
     expect(() => readSourceTable('id,title\r\n1,a,extra\r\n', { maxRows: 10 })).toThrow(/more cells/);
     expect(() => readSourceTable('id,title,id\r\n1,a,2\r\n', { maxRows: 10 })).toThrow('two columns are named alike, columns 1 and 3');
-    expect(() => readSourceTable(`${'x'.repeat(101)}\r\n1\r\n`, { maxRows: 10 })).toThrow(/longer than 100/);
+    expect(() => readSourceTable(`${'x'.repeat(101)}\r\n1\r\n`, { maxRows: 10 })).toThrow(/under 100 characters/);
     expect(() => readSourceTable('', { maxRows: 10 })).toThrow(/empty/);
     expect(() => readSourceTable('"open\r\n', { maxRows: 10 })).toThrow(/quoted field is never closed/);
     expect(() => readSourceTable('id\r\n1\r\n2\r\n', { maxRows: 2 })).not.toThrow();

@@ -263,7 +263,9 @@ export function readSourceTable(
     if (!label) throw new TableError(`column ${i + 1} has no name in row ${at[0]}: name every column`);
     const path = columnPath(label);
     if (label.length > MAX_COLUMN_NAME || path.length > MAX_COLUMN_PATH)
-      throw new TableError(`the name of column ${i + 1} is longer than ${MAX_COLUMN_NAME} characters`);
+      throw new TableError(
+        `the name of column ${i + 1} is too long: keep it under ${MAX_COLUMN_NAME} characters, fewer where it holds . [ ] or %`
+      );
     const other = places.get(path);
     if (other !== undefined)
       throw new TableError(`two columns are named alike, columns ${other + 1} and ${i + 1}: give each column its own name`);

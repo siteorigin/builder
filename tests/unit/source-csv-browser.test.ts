@@ -215,11 +215,11 @@ describe.skipIf(!browserInstalled)('a Google Sheet or CSV link in Connect extern
     await id.selectOption({ label: 'Store ID' });
     // Every other detail is typed, its columns offered as it is.
     const phone = page.getByLabel('Phone', { exact: true });
-    expect(await phone.evaluate((e) => e.tagName)).toBe('INPUT');
+    expect(await phone.evaluate((e: { tagName: string }) => e.tagName)).toBe('INPUT');
     expect(
       await page
         .locator(`datalist#${await phone.getAttribute('list')} option`)
-        .evaluateAll((o) => o.map((x) => (x as HTMLOptionElement).value))
+        .evaluateAll((o) => o.map((x) => (x as unknown as { value: string }).value))
     ).toEqual(['Store ID', 'Name', 'Opens', 'Phone%2EMain']);
     await phone.fill(' Phone%2EMain ');
     await testOnce();
@@ -273,7 +273,7 @@ describe.skipIf(!browserInstalled)('a Google Sheet or CSV link in Connect extern
     // Another link's columns are not this one's.
     await link().fill('https://data.example.org/other.csv');
     expect(await page.getByTestId('source-sheet').count()).toBe(0);
-    expect(await page.getByLabel('ID', { exact: true }).evaluate((e: Element) => e.tagName)).toBe('INPUT');
+    expect(await page.getByLabel('ID', { exact: true }).evaluate((e: { tagName: string }) => e.tagName)).toBe('INPUT');
     expect(errors).toEqual([]);
   });
 });
