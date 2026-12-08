@@ -109,6 +109,7 @@ import {
   projectEnv,
   resolvePackageFiles,
   retireStoreTools,
+  seedUnderWay,
   stageDependencies,
   starterTools,
   unmarkTools,
@@ -853,6 +854,12 @@ export class ProjectLifecycle {
 
   private createAbort: AbortController | null = null;
 
+  /**
+   * The New project form's hold on the website tools set up while it is open (websiteTools, #4393): its id, and what
+   * ends it.
+   */
+  private toolsHold: { id: string; end: AbortController } | null = null;
+
   /** Set from a switch's close until its replacement is attached. */
   private handingOver = false;
 
@@ -1295,11 +1302,14 @@ export class ProjectLifecycle {
       // and trusted, below. Beside durable writes alone (photos from the cache, or none) npm slows them about as much as
       // it saves, so then it runs in the project after them, as it always has.
       const stage = () => {
-        // Cancelled meanwhile: nothing more is started.
-        if (signal.aborted) return;
+        // Cancelled meanwhile, or started already: nothing more is started.
+        if (signal.aborted || tools) return;
         settingUp = perf.span('create.dependencies');
         tools = stageDependencies(dir, { 'package.json': pkgText, 'package-lock.json': lockText }, toolsAbort.signal);
       };
+      // The New project form is setting these up from the tools shipped with the app (#4393): this creation waits on
+      // that copy from now on, so the form closing as the editor opens never stops it, and nothing else is started.
+      if (seedUnderWay({ 'package.json': pkgText, 'package-lock.json': lockText })) stage();
       const withImages = starterTakesSamples(opts.starter, opts.themeId) && opts.sampleImages;
       const state = createStarterState(opts.starter, name, withImages, opts.themeId, opts.variation);
       // The theme's sample pictures the new site shows: their records were made with it, for the files to fill in.
@@ -1546,13 +1556,30 @@ export class ProjectLifecycle {
     this.createAbort?.abort();
   }
 
-  /** Whether creating a project downloads website tools, decided by the same check setup makes. */
-  websiteTools(): Promise<WebsiteTools> {
+  /**
+   * Whether creating a project downloads website tools, decided by the same check setup makes. `hold`: the id of the
+   * New project form asking, which holds the starter's tools being set up from the ones shipped with the app until it
+   * lets go (releaseWebsiteTools) or another form asks: the answer never waits for that.
+   */
+  websiteTools(hold?: string): Promise<WebsiteTools> {
+    this.toolsHold?.end.abort();
+    this.toolsHold = hold ? { id: hold, end: new AbortController() } : null;
+    const seed = this.toolsHold?.end.signal;
     return timed(
       'controller.websiteTools',
-      () => starterTools(templateFiles()),
+      () => starterTools(templateFiles(), seed),
       (t) => ({ tools: t ?? null })
     )();
+  }
+
+  /**
+   * The New project form `hold` has closed (or, with none, whichever is open has gone with its window): the tools set
+   * up for it stop, unless a Create waits on them. A form that has been replaced since is no longer the one held.
+   */
+  releaseWebsiteTools(hold?: string): void {
+    if (!this.toolsHold || (hold !== undefined && this.toolsHold.id !== hold)) return;
+    this.toolsHold.end.abort();
+    this.toolsHold = null;
   }
 
   /**

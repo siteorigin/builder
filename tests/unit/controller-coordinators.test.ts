@@ -99,6 +99,7 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'stopCreating',
       'cancelCreate',
       'websiteTools',
+      'releaseWebsiteTools',
       'open',
       'cancelUnpacking',
       'cancelDownload',

@@ -25,6 +25,7 @@ import type {
   WebsiteStart,
   WordPressStart
 } from '@shared/api';
+import { newId } from '@shared/ids';
 import { trustSummaryText } from '@shared/trust-summary';
 import { MAX_COPY_NAME, projectDisplayName, projectFolderName } from '@shared/project-name';
 import type { StyleVariation } from '@catalogue/content';
@@ -1426,7 +1427,10 @@ function NewProjectForm({
         !chosenParent.current &&
         setProblem({ about: 'location', text: 'Builder couldn’t suggest a folder. Choose where to create the project.' })
     );
-    void api.projects.websiteTools().then(
+    // This form's hold on the starter's tools, set up from the ones shipped with the app while it is open (#4393):
+    // let go as it closes, so they stop unless a Create waits on them.
+    const hold = newId('tools');
+    void api.projects.websiteTools(hold).then(
       (t) => live.current && setTools(t),
       () => live.current && setTools('unknown')
     );
@@ -1442,6 +1446,7 @@ function NewProjectForm({
     });
     return () => {
       live.current = false;
+      void api.projects.releaseWebsiteTools(hold).catch(() => undefined);
       off();
     };
   }, []);

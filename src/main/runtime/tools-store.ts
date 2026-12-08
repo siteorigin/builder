@@ -42,20 +42,27 @@ export interface ToolsStoreHooks {
   /**
    * Install the package files already written in `dir` (a folder of the store's own), whose identity has `key`, as a
    * whole install the app noted, stopping when `signal` aborts. Gives back the native modules it installed, relative
-   * to `dir`.
+   * to `dir`. A `seed` (ToolsStore.seed) is set up only from what the app has to hand, never downloaded: one it cannot
+   * set up that way throws.
    */
-  install(dir: string, onLine: (line: string) => void, signal: AbortSignal, key: string): Promise<string[]>;
+  install(dir: string, onLine: (line: string) => void, signal: AbortSignal, key: string, seed: boolean): Promise<string[]>;
   /** Whether `dir` holds a whole install, the app's, of the lock whose identity has `key`. */
   serves(dir: string, key: string): Promise<boolean>;
   /** Whether a project, or a copy of one, is served by the install in `dir` now (placeTools). */
   inUse(dir: string): boolean;
+  /**
+   * A seed's entry is in place at `dir`, with the native modules it installed (relative to `dir`): what loads them
+   * once, since no project waiting on it is left to.
+   */
+  seeded?(dir: string, natives: string[]): void;
   /** The time now, in milliseconds. */
   now?(): number;
 }
 
 /**
  * An entry made ready for a project: where it is, whether it was installed just now (or found), and the native modules
- * installed for it just now (none when found).
+ * installed for it just now that are the project's to load (none when found, nor when a seed installed it: the store
+ * had them loaded as it put the entry in place).
  */
 export interface Acquired {
   root: string;
@@ -69,6 +76,8 @@ interface Acquisition {
   abort: AbortController;
   waiters: number;
   lines: Set<(line: string) => void>;
+  /** Started by a seed (ToolsStore.seed): set up only from what the app has to hand. */
+  seed: boolean;
 }
 
 const canceled = () => new Error('Canceled');
@@ -113,11 +122,67 @@ export class ToolsStore {
   async acquire(key: string, files: EntryFiles, onLine: (line: string) => void, signal?: AbortSignal): Promise<Acquired> {
     this.entry(key);
     if (signal?.aborted) throw canceled();
-    // One being stopped (every project waiting on it gave up) is let finish first, and this one starts anew.
+    await this.stopped(key);
+    if (signal?.aborted) throw canceled();
+    const acquisition = this.acquiring.get(key) ?? this.begin(key, files, false);
+    try {
+      return await this.wait(acquisition, onLine, signal);
+    } catch (e) {
+      // A seed that could not set the entry up (the tools shipped with the app would not copy) is no answer for a
+      // project: once it has removed what it staged, the entry is set up for this one as for any other, with npm
+      // when need be. A seed stopped outright (the app quitting) stops this too.
+      if (!acquisition.seed || signal?.aborted || acquisition.abort.signal.aborted) throw e;
+      return this.acquire(key, files, onLine, signal);
+    }
+  }
+
+  /**
+   * Set the entry for `key` up from `files` ahead of any project asking for it, with only what the app has to hand
+   * (the hooks' `install` is told so), for as long as `signal` has not aborted: a project that asks for it meanwhile
+   * waits on the same work, and one left waiting alone when it fails sets it up anew (acquire). Null, doing nothing,
+   * when the entry is already being looked for or installed for a project: a seed never joins that work, which could
+   * then run on, npm and all, for the seed alone.
+   */
+  async seed(key: string, files: EntryFiles, signal: AbortSignal): Promise<Acquired | null> {
+    this.entry(key);
+    await this.stopped(key);
+    const found = this.acquiring.get(key);
+    if (signal.aborted || (found && !found.seed)) return null;
+    return this.wait(found ?? this.begin(key, files, true), () => undefined, signal);
+  }
+
+  /** Whether a seed is setting up the entry for `key` now, and has not been stopped. */
+  seeding(key: string): boolean {
+    const found = this.acquiring.get(key);
+    return !!found?.seed && !found.abort.signal.aborted;
+  }
+
+  /** Whether any seed is under way, or still removing what it staged. */
+  get seeds(): boolean {
+    return [...this.acquiring.values()].some((a) => a.seed);
+  }
+
+  /**
+   * Stop every seed under way, whoever waits on it, and settle once each has ended and removed what it staged: the app
+   * is quitting.
+   */
+  async endSeeds(): Promise<void> {
+    const ending = [...this.acquiring.values()].filter((a) => a.seed);
+    for (const a of ending) a.abort.abort();
+    await Promise.all(ending.map((a) => a.done.catch(() => undefined)));
+  }
+
+  /** Until no acquisition for `key` is being stopped: one every project waiting on gave up is let finish first. */
+  private async stopped(key: string): Promise<void> {
     for (let found = this.acquiring.get(key); found?.abort.signal.aborted; found = this.acquiring.get(key))
       await found.done.catch(() => undefined);
-    if (signal?.aborted) throw canceled();
-    const acquisition = this.acquiring.get(key) ?? this.begin(key, files);
+  }
+
+  /**
+   * Wait on `acquisition` for one project (or seed), told its lines (`onLine`) until it leaves: when `signal` aborts,
+   * or the work ends. The work stops once nothing waits on it.
+   */
+  private wait(acquisition: Acquisition, onLine: (line: string) => void, signal?: AbortSignal): Promise<Acquired> {
     acquisition.waiters++;
     acquisition.lines.add(onLine);
     return new Promise<Acquired>((resolve, reject) => {
@@ -149,52 +214,66 @@ export class ToolsStore {
     });
   }
 
-  /** Look for the entry for `key`, and install it from `files` when it is not there or not whole. */
-  private begin(key: string, files: EntryFiles): Acquisition {
+  /**
+   * Look for the entry for `key`, and install it from `files` when it is not there or not whole (as a `seed`: only
+   * from what the app has to hand). The work is forgotten as it settles, before anything waiting on it hears, so a
+   * project told it failed and asking again starts anew.
+   */
+  private begin(key: string, files: EntryFiles, seed: boolean): Acquisition {
     const acquisition: Acquisition = {
       abort: new AbortController(),
       waiters: 0,
       lines: new Set(),
+      seed,
       done: null as unknown as Promise<Acquired>
     };
     const { signal } = acquisition.abort;
     acquisition.done = (async () => {
-      await this.retiring.get(key);
-      const dir = this.entry(key);
-      if (await this.hooks.serves(dir, key)) {
-        await this.touch(key, true);
-        return { root: dir, installed: false, natives: [] };
-      }
-      if (signal.aborted) throw canceled();
-      const stage = join(this.root, 'staging', `${process.pid}-${randomBytes(6).toString('hex')}`);
-      this.staging.add(stage);
       try {
-        await fs.mkdir(stage, { recursive: true });
-        for (const [name, text] of Object.entries(files)) await fs.writeFile(join(stage, name), text);
-        const natives = await this.hooks.install(stage, (line) => acquisition.lines.forEach((to) => to(line)), signal, key);
+        await this.retiring.get(key);
+        const dir = this.entry(key);
+        if (await this.hooks.serves(dir, key)) {
+          await this.touch(key, true);
+          return { root: dir, installed: false, natives: [] };
+        }
         if (signal.aborted) throw canceled();
-        if (!(await this.hooks.serves(stage, key)))
-          throw new Error('The website tools could not be set up: npm finished without installing every package the project’s lock names.');
-        // No project waits on it any more (the last gave up during that check): nothing is published.
-        if (signal.aborted) throw canceled();
-        await fs.writeFile(join(stage, ENTRY_STAMP), JSON.stringify({ key }));
-        await fs.mkdir(join(this.root, 'entries'), { recursive: true });
-        // An entry there that is not whole (damaged, or emptied outside the app) goes to the trash first.
-        await this.discard(dir);
-        await this.move(stage, dir);
-        this.touched.set(key, this.now());
-        return { root: dir, installed: true, natives };
+        const stage = join(this.root, 'staging', `${process.pid}-${randomBytes(6).toString('hex')}`);
+        this.staging.add(stage);
+        try {
+          await fs.mkdir(stage, { recursive: true });
+          for (const [name, text] of Object.entries(files)) await fs.writeFile(join(stage, name), text);
+          const natives = await this.hooks.install(stage, (line) => acquisition.lines.forEach((to) => to(line)), signal, key, seed);
+          if (signal.aborted) throw canceled();
+          if (!(await this.hooks.serves(stage, key)))
+            throw new Error(
+              'The website tools could not be set up: npm finished without installing every package the project’s lock names.'
+            );
+          // No project waits on it any more (the last gave up during that check): nothing is published.
+          if (signal.aborted) throw canceled();
+          await fs.writeFile(join(stage, ENTRY_STAMP), JSON.stringify({ key }));
+          await fs.mkdir(join(this.root, 'entries'), { recursive: true });
+          // An entry there that is not whole (damaged, or emptied outside the app) goes to the trash first.
+          await this.discard(dir);
+          await this.move(stage, dir);
+          this.touched.set(key, this.now());
+          if (!seed) return { root: dir, installed: true, natives };
+          // Loaded once as the seed's entry is in place, whether the seed or a project that joined it is still waiting.
+          try {
+            if (natives.length) this.hooks.seeded?.(dir, natives);
+          } catch {
+            // Not loaded ahead: only time not saved.
+          }
+          return { root: dir, installed: true, natives: [] };
+        } finally {
+          this.staging.delete(stage);
+          await fs.rm(stage, { recursive: true, force: true }).catch(() => undefined);
+        }
       } finally {
-        this.staging.delete(stage);
-        await fs.rm(stage, { recursive: true, force: true }).catch(() => undefined);
+        if (this.acquiring.get(key) === acquisition) this.acquiring.delete(key);
       }
     })();
     this.acquiring.set(key, acquisition);
-    void acquisition.done
-      .catch(() => undefined)
-      .finally(() => {
-        if (this.acquiring.get(key) === acquisition) this.acquiring.delete(key);
-      });
+    acquisition.done.catch(() => undefined);
     return acquisition;
   }
 

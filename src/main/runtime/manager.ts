@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { constants as fsConstants, existsSync, promises as fs, mkdirSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
+import { Worker } from 'node:worker_threads';
 import { PUBLIC_NPM_REGISTRY } from '@shared/starter-packages';
 import { fileURLToPath } from 'node:url';
 import type { WebsiteTools } from '@shared/api';
@@ -293,13 +294,22 @@ export function setToolsStore(root: string | null, open: () => readonly string[]
   foundWhole.clear();
   openProjects = open;
   shippedFound = null;
+  // The last store's seeds stop: nothing of theirs is published once this one serves.
+  void store?.endSeeds();
+  seedsFailed.clear();
+  seedsHeld = false;
   store = root
     ? new ToolsStore(root, {
         // Installed as a project's own install is (installTools), in a folder of the store's, and noted once it ends;
-        // the shipped starter's lock from the tools shipped with the app instead, with no npm at all (#3828).
-        install: async (dir, onLine, signal, key) => {
+        // the shipped starter's lock from the tools shipped with the app instead, with no npm at all (#3828). A seed
+        // (seedShipped) is set up from those alone: one they cannot set up stops there, never to npm or the network.
+        install: async (dir, onLine, signal, key, seed) => {
           const shipped = await installShipped(dir, key, onLine, signal);
           if (shipped) return shipped;
+          if (seed) {
+            seedsFailed.add(key);
+            throw new Error('The website tools shipped with the app could not be set up ahead of Create.');
+          }
           const natives = await installTools(
             dir,
             onLine,
@@ -310,7 +320,10 @@ export function setToolsStore(root: string | null, open: () => readonly string[]
           return natives;
         },
         serves: installServes,
-        inUse: storeInUse
+        inUse: storeInUse,
+        // The shipped tools' native modules, the app's own, loaded once as a seed puts them in place: whoever waits on
+        // it then (the New project form, a Create that joined it) has none left to load.
+        seeded: (dir, natives) => warmInPlace(dir, natives, undefined)
       })
     : null;
 }
@@ -413,21 +426,15 @@ async function installShipped(dir: string, key: string, onLine: (line: string) =
   }
 }
 
-/** npm's module that links a package's commands (`bin-links`), as far as it is used here. */
-type BinLinks = ((opts: { path: string; pkg: unknown; top: boolean; global: boolean; force: boolean }) => Promise<unknown>) & {
-  resetSeen(): void;
-};
-
 /**
  * Link the commands of every package installed in `root` (`root`/node_modules/.bin, and a nested package's beside it)
- * as `npm ci` does, with npm's own module and in npm's order: shallower packages first, then by path, the first to
- * claim a name keeping it. The shipped tools carry none (a link is a file macOS code signing and the update zip have to
+ * as `npm ci` does, with npm's own module (LINK_COMMANDS) and in npm's order: shallower packages first, then by path,
+ * the first to claim a name keeping it. The shipped tools carry none (a link is a file macOS code signing and the update zip have to
  * carry), and a project's own scripts run commands from there (ToolsLocation.bin). One that cannot be linked fails
  * the copy, which npm then installs as any other: a pass tried again could meet the writes of the one that failed still
  * landing (cmd-shim writes a command's three shims at once on Windows).
  */
 async function linkCommands(root: string): Promise<void> {
-  const binLinks = npmModule<BinLinks>('bin-links');
   const installed = lockEntries(parsed(await readRecord(root))) ?? {};
   const depth = (at: string) => at.split('node_modules/').length;
   const order = new Intl.Collator('en').compare;
@@ -440,14 +447,34 @@ async function linkCommands(root: string): Promise<void> {
         return { path, pkg: JSON.parse(await fs.readFile(join(path, 'package.json'), 'utf8')) as unknown };
       })
   );
-  // bin-links remembers each command it linked, for the whole process: forgotten before and after, as npm does per run.
-  binLinks.resetSeen();
-  try {
-    for (const { path, pkg } of linked) await binLinks({ path, pkg, top: false, global: false, force: false });
-  } finally {
-    binLinks.resetSeen();
-  }
+  if (!linked.length) return;
+  // In a thread of its own, which ends once it has: npm's module never stays loaded in the app's own process, for a
+  // copy made ahead of Create (seedShipped) whose New project form was closed unused (#4393).
+  await new Promise<void>((resolve, reject) => {
+    const worker = new Worker(LINK_COMMANDS, { eval: true, workerData: { npm: join(npmDir(), 'package.json'), linked } });
+    let problem: string | null | undefined;
+    worker.on('message', (m: string | null) => (problem = m));
+    worker.on('error', (e: Error) => (problem ??= e.message || 'error'));
+    // Settled once the thread has ended, so no write of a command that failed is still landing.
+    worker.on('exit', () =>
+      problem === null ? resolve() : reject(new Error(`The commands could not be linked: ${problem ?? 'stopped'}`))
+    );
+  });
 }
+
+/**
+ * Links each package's commands (`workerData.linked`: its folder and manifest, in npm's order) with npm's own module
+ * (`bin-links`, from the npm at `workerData.npm`), and says how that went: null, or what went wrong. bin-links remembers
+ * each command it linked for the whole thread, which ends once this has.
+ */
+const LINK_COMMANDS = `const { parentPort, workerData } = require('node:worker_threads');
+const binLinks = require('node:module').createRequire(workerData.npm)('bin-links');
+(async () => {
+  for (const { path, pkg } of workerData.linked) await binLinks({ path, pkg, top: false, global: false, force: false });
+})().then(
+  () => parentPort.postMessage(null),
+  (e) => parentPort.postMessage(String((e && e.message) || e))
+);`;
 
 /** Remove the store's entries no project has used for a while, and what crashed installs left (ToolsStore.sweep). */
 export const sweepToolsStore = (): Promise<string[]> => store?.sweep() ?? Promise.resolve([]);
@@ -705,19 +732,84 @@ async function checkTools(
 
 /**
  * What creating a project from the starter in `dir` will do about its website tools, told before anything is
- * created and with the same check setup makes.
+ * created and with the same check setup makes. With `seed` (the New project form's hold, #4393), an entry the tools
+ * shipped with the app would set up is set up from them now, in the background, until it aborts (seedShipped): the
+ * answer never waits for it.
  */
-export async function starterTools(dir: string): Promise<WebsiteTools> {
+export async function starterTools(dir: string, seed?: AbortSignal): Promise<WebsiteTools> {
   // Already in the store: a project made from it is linked to that install, and nothing is downloaded.
   if (store) {
     const read = (name: string) => fs.readFile(join(dir, name), 'utf8').catch(() => null);
     const [pkg, lock] = await Promise.all([read('package.json'), read('package-lock.json')]);
     const choice = choiceFor(pkg, lock);
+    if (choice && (await store.lookup(choice.key))) return 'local';
     // Or the tools shipped with the app are its lock's: its entry is set up from them, with nothing downloaded.
-    if (choice && ((await store.lookup(choice.key)) || (await shippedTools())?.key === choice.key)) return 'local';
+    if (choice && (await shippedTools())?.key === choice.key) {
+      if (seed) seedShipped(choice, seed);
+      return 'local';
+    }
   }
   const tools = await checkTools(dir, [userCache()]);
   return !tools ? 'unknown' : tools.offline ? 'local' : 'download';
+}
+
+/** The keys whose seed the shipped tools could not set up, for as long as this store serves: none is tried again. */
+const seedsFailed = new Set<string>();
+/** Set while the app quits (endToolsSeeds): no seed starts. */
+let seedsHeld = false;
+
+/**
+ * Set the store's entry for the starter's lock (`choice`) up from the tools shipped with the app while the New project
+ * form is open (`hold`), so a Create finds it there or joins the copy under way rather than making it after the editor
+ * opens (#4393): the copy, the commands' links, the shared native modules and their first load. Only from the shipped
+ * tools: one that cannot be made from them stops quietly, and Create sets it up as it always has, npm and all. Nothing
+ * is started while a project's own setup of that entry is under way, nor once one seed failed, nor while the app quits;
+ * the form closing stops the copy unless a Create has joined it.
+ */
+function seedShipped(choice: StoreChoice, hold: AbortSignal): void {
+  if (!store || hold.aborted || seedsHeld || seedsFailed.has(choice.key)) return;
+  const seeding = perf.span('tools.seed');
+  trace('preview', `setting up the website tools for install ${choice.key.slice(0, 12)} ahead of Create`);
+  store.seed(choice.key, choice.files, hold).then(
+    (got) => seeding(got ? { installed: got.installed } : { skipped: true }),
+    (e: Error) => {
+      seeding({ failed: true });
+      if (e.message !== 'Canceled') trace('preview', `the website tools could not be set up ahead of Create (${e.message})`);
+    }
+  );
+}
+
+/**
+ * Whether a seed (seedShipped) is setting up the store's entry for `files` now: a Create waits on it from the start,
+ * so the form closing as the editor opens leaves it running.
+ */
+export function seedUnderWay(files: PackageFiles): boolean {
+  const choice = choiceFor(files['package.json'], files['package-lock.json']);
+  return !!choice && !!store?.seeding(choice.key);
+}
+
+/** Whether any seed is under way, or still removing what it staged. */
+export const toolsSeeding = (): boolean => !!store?.seeds;
+
+/**
+ * The app is quitting: no seed starts from now on, and every one under way stops, settling once each has removed what
+ * it staged, or once `ms` has passed (what is left then is cleared at the next launch's sweep).
+ */
+export async function endToolsSeeds(ms: number): Promise<void> {
+  seedsHeld = true;
+  if (!store?.seeds) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<void>((r) => (timer = setTimeout(r, ms)));
+  try {
+    await Promise.race([store.endSeeds(), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** A quit that did not go ahead after all (an update that failed to install): seeds may start again. */
+export function resumeToolsSeeds(): void {
+  seedsHeld = false;
 }
 
 /** npm failures an install from the cache alone can have that a fresh download may fix. */
