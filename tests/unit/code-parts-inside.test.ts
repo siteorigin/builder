@@ -49,6 +49,15 @@ describe('the parts a code part holds', () => {
     expect(codePartsInside(source, 'actions', PARTS)).toEqual([]);
   });
 
+  it('reads past escaped quotes, expressions between tags and a component named like a void element', () => {
+    const quoted = `<div class={so_o?.actions}><a class={so_o?.action} aria-label={'It\\'s ready'}>A</a><a class={so_o?.secondaryAction}>B</a></div>`;
+    expect(codePartsInside(quoted, 'actions', PARTS)).toEqual(['action', 'secondaryAction']);
+    const expressions = `<div class={so_o?.actions}><a class={so_o?.action}>A</a>{count<limit}{'</div>'}<a class={so_o?.secondaryAction}>B</a></div>`;
+    expect(codePartsInside(expressions, 'actions', PARTS)).toEqual(['action', 'secondaryAction']);
+    const link = `<Link class={so_o?.actions}><span class={so_o?.action}>A</span></Link>`;
+    expect(codePartsInside(link, 'actions', PARTS)).toEqual(['action']);
+  });
+
   it('leaves the tags a part is read from as they were', () => {
     const source = `<div class={so_o?.actions}><a data-so-part="action" class={so_o?.secondaryAction}>A</a></div>`;
     expect(codePartTags(source, 'actions')).toEqual(['<div class={so_o?.actions}>']);

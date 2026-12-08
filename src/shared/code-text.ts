@@ -120,6 +120,11 @@ function markupTags(source: string, markupOnly = false): MarkupTag[] {
       (_, open: string, __: string, body: string, close: string) => open + ' '.repeat(body.length) + close
     );
   for (let i = 0; i < source.length; i++) {
+    // An expression between tags (`{count < limit}`, `{'</div>'}`) holds no tag.
+    if (markupOnly && source[i] === '{') {
+      i = expressionEnd(source, i) - 1;
+      continue;
+    }
     if (source[i] !== '<') continue;
     const closing = source[i + 1] === '/';
     if (!/[A-Za-z]/.test(source[i + (closing ? 2 : 1)] ?? '')) continue;
@@ -130,7 +135,9 @@ function markupTags(source: string, markupOnly = false): MarkupTag[] {
     for (; j < source.length; j++) {
       const c = source[j];
       if (quote) {
-        if (c === quote) quote = '';
+        // In an expression a backslash escapes the quote after it (`{'It\'s'}`).
+        if (c === '\\' && depth > 0) j++;
+        else if (c === quote) quote = '';
       } else if (c === '"' || c === "'" || c === '`') quote = c;
       else if (c === '{') depth++;
       else if (c === '}') depth--;
@@ -142,6 +149,22 @@ function markupTags(source: string, markupOnly = false): MarkupTag[] {
     i = j;
   }
   return out;
+}
+
+/** Just past the `}` that closes the expression opening at `from`, past nested braces and strings; the source's end if it never closes. */
+function expressionEnd(source: string, from: number): number {
+  let depth = 0;
+  let quote = '';
+  for (let i = from; i < source.length; i++) {
+    const c = source[i];
+    if (quote) {
+      if (c === '\\') i++;
+      else if (c === quote) quote = '';
+    } else if (c === '"' || c === "'" || c === '`') quote = c;
+    else if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) return i + 1;
+  }
+  return source.length;
 }
 
 /** Whether an opening tag is the part `partId`: written `data-so-part="id"`, or taking the part's class with no written marker naming another part. */
@@ -172,7 +195,7 @@ export function codePartsInside(source: string, partId: string, partIds: readonl
   const tags = markupTags(source, true);
   const ranges: Array<[number, number]> = [];
   tags.forEach((tag, i) => {
-    if (!isPartTag(tag, partId) || tag.selfClosing || VOID_TAGS.has(tag.name.toLowerCase())) return;
+    if (!isPartTag(tag, partId) || tag.selfClosing || VOID_TAGS.has(tag.name)) return;
     // Where the element closes: the closing tag that balances it, counting the same name opened inside it.
     let depth = 1;
     for (let j = i + 1; j < tags.length; j++) {
