@@ -174,6 +174,19 @@ describe('the committed theme releases', () => {
     expect(await committedReleaseProblems(ROOT)).toEqual([]);
   });
 
+  it('offer Row sizes and Extra column widths on every part that offers Row heights (#4868)', () => {
+    for (const r of LOCKED_RELEASES) {
+      const manifest = JSON.parse(readFileSync(join(ROOT, r.dir, r.id, PACK_MANIFEST), 'utf8')) as PackManifest;
+      const parts = manifest.components.flatMap((c) =>
+        Object.entries(c.parts).map(([part, p]) => ({ at: `${c.id} ${part}`, controls: p.styleControls ?? [] }))
+      );
+      const tracked = parts.filter((p) => p.controls.includes('gridAutoRows'));
+      expect(tracked.map((p) => p.at)).toContain(`${r.id}.layout.section container`);
+      const lacking = tracked.filter((p) => !p.controls.includes('gridTemplateRows') || !p.controls.includes('gridAutoColumns'));
+      expect(lacking.map((p) => p.at)).toEqual([]);
+    }
+  });
+
   it('keep the fixture to Foundation with other token values, so a change reaches both releases or neither (#2610)', () => {
     // builder-themes builds foundation-alt from Foundation's own components, stylesheet and profile, changing only
     // some tokens' values; a change made to one committed release and not the other is one a rebuild would not make.

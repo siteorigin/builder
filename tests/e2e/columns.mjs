@@ -453,6 +453,10 @@ try {
   await row('layout').locator('select').selectOption('grid');
   await row('gridTemplate').waitFor();
   await row('gridTemplate').locator('select').first().selectOption('1fr 2fr');
+  // A grid's list is long, so the rarer rows, the separate gaps among them, open from the Layout heading.
+  const more = columnLayout.locator('.style-group[data-group="layout"] .style-group-toggle');
+  assert.equal(await row('gridTemplateRows').count(), 0);
+  await more.click();
   await row('rowGap').locator('select').first().selectOption('token:space.xl');
   await row('columnGap').locator('select').first().selectOption('token:space.sm');
   const inner = frame.locator(`.so-o-${made.one}-container`);
@@ -494,6 +498,19 @@ try {
     });
     assert.deepEqual(css, ['dense', 'minmax(192px, auto)']);
   }, 30000);
+
+  step('Row sizes and Extra column widths join them, each with its track editor (#4868)');
+  for (const [prop, add] of [
+    ['gridTemplateRows', 'Add row'],
+    ['gridAutoColumns', 'Add column width']
+  ]) {
+    await row(prop).locator('.style-tracks').getByRole('button', { name: add, exact: true }).click();
+    await eventually(async () => assert.ok((await page()).nodes[made.one].overrides?.container?.base?.[prop], `${prop} is saved`), 15000);
+  }
+  // Add opens the new track's popover, which Escape closes before the picture.
+  await win.keyboard.press('Escape');
+  await win.locator('.style-track-pop').waitFor({ state: 'detached' });
+  await columnLayout.screenshot({ path: join(OUT, 'section-grid-tracks.png') });
 
   step('a grid item shows Column start, Column span and Row span in Layout with every group closed; an item outside a grid does not');
   // The shipped Section is code; grid-child inspection follows the editable tree of a managed Section.
