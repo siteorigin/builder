@@ -77,7 +77,7 @@ const BRIDGE = `
 `;
 
 /** The writer's place in the editor, as tall as a short window: its list scrolls under the find. */
-const FRAME = `#root, #writer { width: 900px; height: 640px; display: flex; flex-direction: column; }`;
+const FRAME = `#root, #writer { width: 900px; height: 640px; display: flex; flex-direction: column; } .post-writer { min-height: 0; }`;
 
 async function bundle(): Promise<string> {
   const out = (await build({
@@ -217,6 +217,11 @@ describe.skipIf(!browserInstalled)("a large collection's list in Content's main 
     const all = await rows();
     return all.some((r) => r.shown) && all.every((r) => r.size === want.length && want[r.pos - 1] === r.entry);
   };
+  /** Whether some rows are in the view, and all of those are between places `from` and `to`. */
+  const inRange = async (from: number, to: number) => {
+    const shown = (await rows()).filter((r) => r.shown);
+    return shown.length > 0 && shown.every((r) => r.pos > from && r.pos < to);
+  };
   /** The first record in the view under the find, and where its row's top is. */
   const firstShown = async () => {
     const r = (await rows()).find((r) => r.shown);
@@ -262,7 +267,7 @@ describe.skipIf(!browserInstalled)("a large collection's list in Content's main 
     // The scroller is as tall as the whole list, so its scrollbar is the whole list's.
     expect(await body().evaluate((el) => (el as unknown as { scrollHeight: number }).scrollHeight)).toBeGreaterThan(RECORDS * 30);
     await scroll('half');
-    await expect.poll(async () => (await rows()).filter((r) => r.shown).every((r) => r.pos > 150 && r.pos < 450)).toBe(true);
+    await expect.poll(() => inRange(150, 450)).toBe(true);
     expect(await drawsOf(ORDER)).toBe(true);
     expect(await drawn()).toBeLessThan(60);
     await scroll('end');
@@ -370,7 +375,7 @@ describe.skipIf(!browserInstalled)("a large collection's list in Content's main 
   it('keeps its find and the rows it showed while another view has the writer’s place', async () => {
     await mount();
     await scroll(9000);
-    await expect.poll(async () => (await rows()).filter((r) => r.shown).every((r) => r.pos > 100)).toBe(true);
+    await expect.poll(() => inRange(100, RECORDS + 1)).toBe(true);
     await frames();
     const before = await firstShown();
     expect(before).not.toBe(null);
