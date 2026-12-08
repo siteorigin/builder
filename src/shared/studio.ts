@@ -468,6 +468,90 @@ export const STUDIO_BOARD_MAX = 6;
  */
 export const STUDIO_GRID_MAX = 3;
 
+/**
+ * How much taller than the board's page a frame's page grows to show all of a tall component (#4534): bounded, so a
+ * component sized by the page's own height (150vh) cannot grow its page without end.
+ */
+export const STUDIO_BOARD_GROW_MAX = 4;
+/** However short the board's page, a frame's page may grow at least this tall (CSS px). */
+export const STUDIO_BOARD_GROW_FLOOR = 20000;
+
+/**
+ * The height (CSS px at the editor's width) a board frame's page is drawn at: the board's own (`base`), or as tall as
+ * the component measured in it (`measured`, the whole of it, past the frame's foot too) when that is taller, so no
+ * zoom cuts its foot off; at most STUDIO_BOARD_GROW_MAX times the board's, or STUDIO_BOARD_GROW_FLOOR on a short board.
+ */
+export function studioBoardFrameHeight(base: number, measured: number | null | undefined): number {
+  return measured && measured > base
+    ? Math.min(Math.ceil(measured), Math.max(base * STUDIO_BOARD_GROW_MAX, STUDIO_BOARD_GROW_FLOOR))
+    : base;
+}
+
+/**
+ * What a board frame has measured of its component on one preview (`preview`, the frame's session and width): the
+ * tallest it has been (`height`), the last report and the page height it was measured on (`report`, `page`), the board's
+ * page height then (`base`), and how often the page has grown: on feedback-like growth since the board's page last
+ * changed (`steps`), and in all (`grown`).
+ */
+export interface StudioBoardMeasure {
+  preview: string;
+  height: number;
+  report: number;
+  page: number;
+  base: number;
+  steps: number;
+  grown: number;
+}
+
+/**
+ * How many times a frame's page may grow on a measure taken after the page changed, when the component looks sized by
+ * the page (it grew at least as much as the page did: `calc(100vh + 64px)`, 110vh), and so no page could hold it all.
+ */
+export const STUDIO_BOARD_GROW_STEPS = 12;
+/** How many times in all a frame's page may grow on one preview, so no component keeps it growing for long. */
+export const STUDIO_BOARD_GROW_TIMES = 32;
+/** A component growing by this share of its page's growth or more is taken to be sized by the page. */
+const PAGE_SIZED = 0.99;
+
+/**
+ * A frame's measure once its preview reports the component's height (`height`, measured on a page `page` tall, the
+ * board's own being `base`). It keeps the tallest the same preview has reported, so a component whose height follows
+ * the page's (a breakpoint on the window's height) settles at its taller size rather than swinging between the two.
+ *
+ * - Taller than the last report on the same page: the component grew by itself (late pictures, fonts, content in
+ *   batches), and the page grows to it.
+ * - Taller on a page that changed: part of the growth may be the page's own height fed back. From the two reports the
+ *   component's share of the page's height (`f`) is known; under one, its height settles where it fits its page
+ *   (`height = f * page + rest`), and the page goes straight there. At one or more no page holds it all, and the page
+ *   grows only STUDIO_BOARD_GROW_STEPS times (anew when the board's page changes).
+ * - A taller report that leaves the drawn page as it is (inside the board's page, or past the bound) is kept.
+ *
+ * In all the page grows at most STUDIO_BOARD_GROW_TIMES times on one preview. A new preview starts again; the same
+ * measure comes back when nothing changes.
+ */
+export function studioBoardMeasured(
+  was: StudioBoardMeasure | null,
+  preview: string,
+  height: number,
+  base: number,
+  page: number
+): StudioBoardMeasure {
+  if (!was || was.preview !== preview) return { preview, height, report: height, page, base, steps: 0, grown: 0 };
+  const seen = { report: height, page, base, steps: base === was.base ? was.steps : 0 };
+  if (height <= was.height) return page === was.page && height === was.report && base === was.base ? was : { ...was, ...seen };
+  if (studioBoardFrameHeight(base, height) <= studioBoardFrameHeight(base, was.height)) return { ...was, ...seen, height };
+  if (was.grown >= STUDIO_BOARD_GROW_TIMES) return { ...was, ...seen };
+  if (page === was.page) return height > was.report ? { ...was, ...seen, height, grown: was.grown + 1 } : { ...was, ...seen };
+  const f = (height - was.report) / (page - was.page);
+  if (page > was.page && f < PAGE_SIZED) {
+    const fits = Math.max(height, (height - Math.max(0, f) * page) / (1 - Math.max(0, f)));
+    // Rounded to a thousandth of a pixel, so the division's own error never adds a pixel to the page.
+    return { ...was, ...seen, height: Math.round(fits * 1000) / 1000, grown: was.grown + 1 };
+  }
+  if (seen.steps >= STUDIO_BOARD_GROW_STEPS) return { ...was, ...seen };
+  return { ...was, ...seen, height, steps: seen.steps + 1, grown: was.grown + 1 };
+}
+
 /** One frame of the board: an option of its axis, and the preview request for the component shown at it. */
 export interface StudioBoardFrame {
   option: string;

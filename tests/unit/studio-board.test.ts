@@ -6,6 +6,14 @@ import {
   NEW_STUDIO,
   STUDIO_BOARD_MAX,
   STUDIO_GRID_MAX,
+  STUDIO_BOARD_GROW_MAX,
+  STUDIO_BOARD_GROW_FLOOR,
+  studioBoardFrameHeight,
+  studioBoardMeasured,
+  type StudioBoardMeasure,
+  STUDIO_BOARD_GROW_STEPS,
+  STUDIO_BOARD_GROW_TIMES,
+  studioSurround,
   boardSurround,
   studioBoard,
   studioBoardAcross,
@@ -268,5 +276,173 @@ describe('Component Studio: the board’s backdrop (#4534)', () => {
     expect(boardSurround({ ...taken, boardSurface: 'checker' })!.surface!['background-image']).toMatch(/conic-gradient/);
     // The canvas's own preview keeps the page's surroundings: the backdrop is the board's alone.
     expect(studioSpec(def, { ...taken, boardSurface: 'dark' }, undefined, undefined, 'light').surround).toEqual(BAND);
+  });
+});
+
+describe('Component Studio: a board frame as tall as its component (#4534)', () => {
+  it('keeps the board’s page for a component that fits it, and grows to a taller one’s measured height', () => {
+    expect(studioBoardFrameHeight(2600, null)).toBe(2600);
+    expect(studioBoardFrameHeight(2600, 900)).toBe(2600);
+    // A 3000 px component at Fit all on a 2600 px page: its foot is shown, not cut off.
+    expect(studioBoardFrameHeight(2600, 3000.4)).toBe(3001);
+  });
+
+  it('stops growing at a bound, so a component sized by the page’s height cannot grow its page without end', () => {
+    let height = 2600;
+    // A 150vh component measures half as tall again as each page it is drawn in.
+    for (let i = 0; i < 20; i++) height = studioBoardFrameHeight(2600, height * 1.5);
+    expect(STUDIO_BOARD_GROW_MAX).toBe(4);
+    expect(height).toBe(STUDIO_BOARD_GROW_FLOOR);
+  });
+
+  it('lets a short board’s frames grow to a floor, so a tall fixed component on a short board is not cut off', () => {
+    expect(STUDIO_BOARD_GROW_FLOOR).toBe(20000);
+    // A 1600 px component on a 350 px page (a short board at 100%).
+    expect(studioBoardFrameHeight(350, 1600)).toBe(1600);
+    expect(studioBoardFrameHeight(350, 30000)).toBe(20000);
+    // A fixed 9000 px component at Fit all on a 1000 px page: all of it.
+    expect(studioBoardFrameHeight(1000, 9000)).toBe(9000);
+  });
+
+  // A frame measuring a component: on each page it draws, once soon after and once later (IsolatedFrame's reflow),
+  // with `late` adding to the component between the two; it stops when its page stays as it was.
+  const frame = (base: number, tall: (page: number, round: number) => number, rounds = 60) => {
+    let measure = null as StudioBoardMeasure | null;
+    const pages: number[] = [];
+    for (let round = 0; round < rounds; round++) {
+      const page = studioBoardFrameHeight(base, measure?.height);
+      if (pages.at(-1) === page && round > 1) break;
+      pages.push(page);
+      measure = studioBoardMeasured(measure, 'f', tall(page, round), base, page);
+    }
+    return { pages, measure: measure! };
+  };
+
+  it('settles a component whose height follows the page’s at its taller size, and starts again with a new preview', () => {
+    // 1400 px tall on a page under 1000 px high, 400 px on a taller one: grown to 1400, it measures 400, and stays.
+    const { pages, measure } = frame(800, (page) => (page < 1000 ? 1400 : 400));
+    expect(pages).toEqual([800, 1400]);
+    // An edit is a new preview: what the last one measured is not kept.
+    expect(studioBoardMeasured(measure, 'r2', 500, 800, 800)).toEqual({
+      preview: 'r2',
+      height: 500,
+      report: 500,
+      page: 800,
+      base: 800,
+      steps: 0,
+      grown: 0
+    });
+  });
+
+  it('stops soon for a component sized by the page’s height, rather than growing its page on every measure', () => {
+    expect(STUDIO_BOARD_GROW_STEPS).toBe(12);
+    // calc(100vh + 1px), calc(100vh + 64px) and 110vh: the first measure and its steps, then the page stays.
+    const steps = STUDIO_BOARD_GROW_STEPS;
+    expect(frame(1000, (page) => page + 1).pages).toEqual(Array.from({ length: steps + 2 }, (_, i) => 1000 + i));
+    expect(frame(1000, (page) => page + 64).pages.at(-1)).toBe(1000 + 64 * (steps + 1));
+    expect(frame(1000, (page) => Math.round(page * 1.1)).pages).toHaveLength(steps + 2);
+    // min(110vh, 3000px): its steps take it to its own bound, and all of it shows.
+    const plateau = frame(1000, (page) => Math.min(Math.round(page * 1.1), 3000)).pages.at(-1)!;
+    expect(plateau).toBeGreaterThanOrEqual(3000);
+    expect(plateau).toBeLessThan(3300);
+    // A fixed 3000 px component grows once and settles.
+    expect(frame(1000, () => 3000).pages).toEqual([1000, 3000]);
+  });
+
+  it('takes a component partly sized by the page straight to the height where it fits its page', () => {
+    // A 90vh hero over a 500 px section: 5000 px tall on a 5000 px page, and whole there.
+    expect(frame(1000, (page) => Math.round(page * 0.9) + 500).pages).toEqual([1000, 1400, 5000]);
+    // 96vh over 120 px: 3000.
+    // (in whole pixels, as rounded here, a little over: room to spare, never short)
+    const near = frame(1000, (page) => Math.round(page * 0.96) + 120).pages.at(-1)!;
+    expect(near).toBeGreaterThanOrEqual(3000);
+    expect(near).toBeLessThan(3150);
+    // 50vh over 2000 px: 4000.
+    expect(frame(1000, (page) => page / 2 + 2000).pages.at(-1)).toBe(4000);
+  });
+
+  it('keeps what it measured through a zoom and back, so a page-sized component does not grow again each time', () => {
+    // calc(100vh + 100px) on an 800 px board page, the board zoomed out (1600) and back (800), twice.
+    const tall = (page: number) => page + 100;
+    let measure = frame(800, tall).measure;
+    const settled = (base: number) => {
+      for (let round = 0; round < 20; round++) {
+        const page = studioBoardFrameHeight(base, measure.height);
+        measure = studioBoardMeasured(measure, 'f', tall(page), base, page);
+      }
+      return studioBoardFrameHeight(base, measure.height);
+    };
+    settled(1600);
+    const back = settled(800);
+    settled(1600);
+    expect(settled(800) - back).toBeLessThanOrEqual(STUDIO_BOARD_GROW_STEPS * 100);
+    expect(measure.grown).toBeLessThanOrEqual(STUDIO_BOARD_GROW_TIMES);
+  });
+
+  it('grows freely as the component grows by itself on the same page, so late content is never cut off', () => {
+    // Content in 50 px batches, the measure each time on the page it has: past any count of steps, to its whole height.
+    let measure = studioBoardMeasured(null, 'f', 1200, 1000, 1000);
+    let page = studioBoardFrameHeight(1000, measure.height);
+    for (let h = 1250; h <= 1600; h += 50) {
+      // Measured once on the page just grown (its first look), and once more on the same page as the batch lands.
+      measure = studioBoardMeasured(measure, 'f', h - 50, 1000, page);
+      measure = studioBoardMeasured(measure, 'f', h, 1000, page);
+      page = studioBoardFrameHeight(1000, measure.height);
+    }
+    expect(page).toBe(1600);
+    // While hovered, a page-sized component measured again and again on the same page grows no further.
+    let still = frame(1000, (p) => p + 1).measure;
+    const at = studioBoardFrameHeight(1000, still.height);
+    for (let i = 0; i < 10; i++) still = studioBoardMeasured(still, 'f', at + 1, 1000, at);
+    expect(studioBoardFrameHeight(1000, still.height)).toBe(at);
+  });
+
+  it('grows the page a bounded number of times in all, even for growth that looks like its own each time', () => {
+    // A page's height fed back late (a step-end transition): the first look on each page sees the old height, the next
+    // the pixel more, as if the component grew by itself.
+    let measure = studioBoardMeasured(null, 'f', 1001, 1000, 1000);
+    let page = studioBoardFrameHeight(1000, measure.height);
+    for (let i = 0; i < 500; i++) {
+      measure = studioBoardMeasured(measure, 'f', measure.height, 1000, page);
+      measure = studioBoardMeasured(measure, 'f', page + 1, 1000, page);
+      page = studioBoardFrameHeight(1000, measure.height);
+    }
+    expect(STUDIO_BOARD_GROW_TIMES).toBe(32);
+    expect(measure.grown).toBe(32);
+    expect(page).toBe(1001 + 32);
+  });
+
+  it('spends no step on measures that leave the page as drawn, so a taller board page still shows them', () => {
+    // Late pictures settling inside a 1000 px page, then past it.
+    let measure = studioBoardMeasured(null, 'f', 100, 1000, 1000);
+    for (const h of [150, 200, 250, 300, 400, 600]) measure = studioBoardMeasured(measure, 'f', h, 1000, 1000);
+    expect(measure.steps).toBe(0);
+    // Past the bound (a 2500 px board page's is 20000): kept, so a 6000 px board page (bound 24000) shows all of it.
+    let past = studioBoardMeasured(null, 'f', 3000, 2500, 2500);
+    for (const h of [21000, 22000, 24000]) past = studioBoardMeasured(past, 'f', h, 2500, 20000);
+    expect(studioBoardFrameHeight(2500, past.height)).toBe(20000);
+    expect(studioBoardFrameHeight(6000, past.height)).toBe(24000);
+    // 995 px settling to 1008 on a 1000 px page: grown by the 8 px.
+    const first = studioBoardMeasured(studioBoardMeasured(null, 'f', 995, 1000, 1000), 'f', 1008, 1000, 1000);
+    expect(studioBoardFrameHeight(1000, first.height)).toBe(1008);
+  });
+});
+
+describe('Component Studio: the Dark backdrop is a dark band as a page gives one (#4534)', () => {
+  it('hands down the same kind of surroundings as a dark band taken from a page: its surface, and the ink it sets', () => {
+    // A dark band taken from a page (#4533) carries its surface and the text colour its children inherit; the canvas
+    // shows them, so an option that keeps a light surface of its own and inherits its ink reads light on light there too.
+    const band = { text: { color: 'rgb(245, 245, 245)', 'color-scheme': 'dark' }, surface: { 'background-color': 'rgb(20, 20, 24)' } };
+    const fromPage: StudioView = { ...NEW_STUDIO, board: 'tone', surround: { label: 'Home', scheme: 'light', styles: band } };
+    const onPage = studioSurround(fromPage, 'light')!;
+    const dark = boardSurround({ ...fromPage, boardSurface: 'dark' }, 'light')!;
+    expect(Object.keys(dark).sort()).toEqual(Object.keys(onPage).sort());
+    expect(Object.keys(dark.text!).sort()).toEqual(Object.keys(onPage.text!).sort());
+    expect(dark.text!['color-scheme']).toBe(onPage.text!['color-scheme']);
+    // Light ink on the dark surface, as the band's.
+    const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    expect(dark.text!.color).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(Math.min(...channels(dark.text!.color))).toBeGreaterThan(0xd0);
+    expect(Math.max(...channels(dark.surface!['background-color']))).toBeLessThan(0x30);
   });
 });
