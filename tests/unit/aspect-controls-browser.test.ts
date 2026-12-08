@@ -33,6 +33,7 @@ const ENTRY = [
   '  window.change = (v) => { revision++; land(v); };',
   '  const save = (v) => {',
   '    window.sets.push(v);',
+  '    if (window.refuse) return Promise.resolve(null);',
   '    const made = { revision: ++revision };',
   '    if (!window.hold) { land(v); return Promise.resolve(made); }',
   '    return new Promise((done) => window.held.push(() => { land(v); done(made); }));',
@@ -117,22 +118,23 @@ describe.skipIf(!browserInstalled)('the aspect ratio and image fit controls', { 
   const menu = () => page.getByRole('combobox', { name: 'Aspect ratio' });
   const width = () => page.getByRole('textbox', { name: 'Aspect ratio width' });
   const height = () => page.getByRole('textbox', { name: 'Aspect ratio height' });
-  const sets = () => page.evaluate(() => (window as unknown as { sets: unknown[] }).sets);
-  const change = (v: string | null) => page.evaluate((v) => (window as unknown as { change: (v: unknown) => void }).change(v), v);
+  const sets = () => page.evaluate<unknown[]>('window.sets');
+  const change = (v: string | null) => page.evaluate(`window.change(${JSON.stringify(v)})`);
   const fields = async () => [await width().inputValue(), await height().inputValue()];
 
   it('shows a saved custom ratio without taking focus', async () => {
     await open('21/9');
     expect(await menu().inputValue()).toBe('custom');
     expect(await fields()).toEqual(['21', '9']);
-    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    expect(await page.evaluate<boolean>('document.activeElement === document.body')).toBe(true);
     expect(await sets()).toEqual([]);
   });
 
   it.each([
     ['a preset set here', '4/3', undefined, ['4', '3'], []],
     ['the ratio showing through', undefined, '16/9', ['16', '9'], ['16/9']],
-    ['square, with none', undefined, undefined, ['1', '1'], ['1/1']]
+    ['square, with none', undefined, undefined, ['1', '1'], ['1/1']],
+    ['square, from Auto over a ratio beneath', 'auto', '16/9', ['1', '1'], ['1/1']]
   ])('starts Custom from %s', async (_, initial, under, shown, saved) => {
     await open(initial, under);
     await menu().selectOption('custom');
@@ -149,7 +151,7 @@ describe.skipIf(!browserInstalled)('the aspect ratio and image fit controls', { 
     await width().press('ArrowUp');
     await width().press('Shift+ArrowUp');
     await width().press('Alt+ArrowDown');
-    await expect.poll(async () => (await sets()).at(-1)).toBe('26.9/9');
+    await expect.poll(sets).toEqual(['16/9', '17/9', '27/9', '26.9/9']);
     await change('4/3');
     await expect.poll(() => menu().inputValue()).toBe('4/3');
     expect(await width().count()).toBe(0);
@@ -164,8 +166,9 @@ describe.skipIf(!browserInstalled)('the aspect ratio and image fit controls', { 
     await menu().selectOption('custom');
     for (const text of ['0', 'wide']) {
       await height().fill(text);
-      await height().press('Tab');
+      await height().press(text === '0' ? 'Tab' : 'Enter');
       expect(await page.getByRole('alert').textContent()).toContain('Height must be a number above 0');
+      expect(await sets()).toEqual([]);
     }
     // The other side still saves, beside the height that is held.
     await width().fill('8');
@@ -177,19 +180,27 @@ describe.skipIf(!browserInstalled)('the aspect ratio and image fit controls', { 
     await expect.poll(sets).toEqual(['8/9', '8/1']);
   });
 
-  it('keeps a width and then a height typed before the first save lands', async () => {
+  it('sends a width and then a height at once, the height keeping the width on its way', async () => {
     await open('17/9');
-    await page.evaluate(() => void ((window as unknown as { hold: boolean }).hold = true));
+    await page.evaluate('window.hold = true');
     await width().fill('4');
     await width().press('Tab');
     await height().fill('5');
     await height().press('Enter');
-    const land = () => page.evaluate(() => (window as unknown as { held: Array<() => void> }).held.shift()?.());
-    await land();
+    // Both are with the project before either answers, so a reset or an Undo made now follows them.
     await expect.poll(sets).toEqual(['4/9', '4/5']);
-    await land();
+    expect(await fields()).toEqual(['4', '5']);
+    await page.evaluate('window.held.splice(0).forEach((land) => land())');
     expect(await fields()).toEqual(['4', '5']);
     expect(await menu().inputValue()).toBe('custom');
+  });
+
+  it('keeps Custom and its numbers when choosing a preset is refused', async () => {
+    await open('17/9');
+    await page.evaluate('window.refuse = true');
+    await menu().selectOption('4/3');
+    await expect.poll(() => menu().inputValue()).toBe('custom');
+    expect(await fields()).toEqual(['17', '9']);
   });
 
   it('offers the five fits as radios, with none chosen until one is set here', async () => {

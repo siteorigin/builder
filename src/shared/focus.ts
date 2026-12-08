@@ -152,8 +152,8 @@ export function cascadedStyle(
 }
 
 /** What the project holds for a focal point now, as far as the editor has heard, and the revision that is at. */
-export interface FocusState<P = FocalPoint> {
-  point: P;
+export interface FocusState {
+  point: FocalPoint;
   revision: number;
 }
 
@@ -164,22 +164,18 @@ export interface FocusState<P = FocalPoint> {
  * `guard: 'base'` applies a change only at the revision it was built on (a typed coordinate, which keeps the other
  * one); a number applies it only at that revision (a drag, at the one it started on); none applies it as it is.
  */
-export class FocusCommits<P = FocalPoint> {
+export class FocusCommits {
   private queue: Promise<void> = Promise.resolve();
   private waiting = 0;
   private accepted: { text: string; until: number } | null = null;
 
-  constructor(
-    private readonly read: () => FocusState<P> | null,
-    /** Reads back what was sent: another editor's pair of numbers (an aspect ratio) is sent the same way. */
-    private readonly parse: (text: string) => P | null = parseFocus as (text: string) => P | null
-  ) {}
+  constructor(private readonly read: () => FocusState | null) {}
 
   /** The point a new change builds on and the revision that is at; null once the editor has moved on (send nothing). */
-  base(): FocusState<P> | null {
+  base(): FocusState | null {
     const now = this.read();
     const a = this.accepted;
-    if (now && a && now.revision < a.until) return { point: this.parse(a.text) ?? now.point, revision: a.until };
+    if (now && a && now.revision < a.until) return { point: parseFocus(a.text) ?? now.point, revision: a.until };
     return now;
   }
 
@@ -190,7 +186,7 @@ export class FocusCommits<P = FocalPoint> {
    * keeps the context it was made in (a typed edit's check against an AI run).
    */
   send(
-    make: (base: P) => string,
+    make: (base: FocalPoint) => string,
     apply: (text: string, expectedRevision?: number) => unknown,
     guard?: 'base' | number
   ): Promise<{ text: string; made?: number }> {

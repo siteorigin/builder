@@ -1,6 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { StyleValue } from '@shared/types';
-import { FocusCommits } from '@shared/focus';
 import { MAX_RATIO_SIDE, formatRatioPair, parseRatioPair, ratioPreset, readRatioSide, stepRatioSide, type RatioPair } from '@shared/ratio';
 import { DraftInput, Segmented, type DraftHandle } from '../components/ui';
 import { useStore } from '../store';
@@ -65,26 +64,32 @@ export function RatioControl({
   }, [pending, revision]);
 
   const shown = pending && (pending.until === undefined || revision < pending.until) ? pending.text : saved;
-  const pair = parseRatioPair(shown) ?? parseRatioPair(under) ?? SQUARE;
+  // What Custom starts from and its fields show: the pair set here, else (with nothing set) the one showing through,
+  // else square, as Auto has no numbers of its own.
+  const pair = parseRatioPair(shown) ?? (shown === '' ? parseRatioPair(under) : null) ?? SQUARE;
+  // Read by a field's commit, which may be the one made when typing started: the other side may have been sent since.
+  const latest = useRef({ pair, shown });
+  latest.current = { pair, shown };
 
-  const pairRef = useRef(pair);
-  pairRef.current = pair;
-  const revisionRef = useRef(revision);
-  revisionRef.current = revision;
-  // Changes go out one at a time, so a width and then a height typed quickly keep both.
-  const commits = useRef<FocusCommits<RatioPair> | null>(null);
-  commits.current ??= new FocusCommits<RatioPair>(() => ({ point: pairRef.current, revision: revisionRef.current }), parseRatioPair);
-  /** Save a value built on the pair before it ('' removes the rule). */
-  const send = (make: (base: RatioPair) => string, guard?: 'base') => {
-    const mine: { text: string; until?: number } = { text: make(pair) };
+  /**
+   * Save a value ('' removes the rule). Sent at once, as every typed field's is, so the project takes edits, resets and
+   * Undo in the order they were made. A refusal puts back what was showing, Custom or not (`was`).
+   */
+  const send = (text: string, was = custom) => {
+    const mine: { text: string; until?: number } = { text };
+    latest.current = { pair: parseRatioPair(text) ?? latest.current.pair, shown: text };
     setPending(mine);
-    sent.current.push(mine.text);
-    void commits
-      .current!.send(make, (text, expected) => onSet(text || null, expected), guard)
-      .then(({ text, made }) => {
+    sent.current.push(text);
+    void Promise.resolve(onSet(text || null))
+      .catch(() => null)
+      .then((result) => {
+        const r = result as { ok?: boolean; revision?: number } | null | undefined;
+        const made = r && r.ok !== false ? r.revision : undefined;
         if (made === undefined) {
-          const at = sent.current.indexOf(mine.text);
+          const at = sent.current.indexOf(text);
           if (at >= 0) sent.current.splice(at, 1);
+          // Only the newest says what shows: an earlier refusal leaves a later change as it is.
+          if (!sent.current.length) setCustom(was);
         }
         setPending((p) => (p !== mine ? p : made === undefined ? null : { text, until: made }));
       });
@@ -94,12 +99,12 @@ export function RatioControl({
     setBad({});
     if (choice === 'custom') {
       setCustom(true);
-      // Starting from the ratio in effect, or square: set here only when no pair is.
-      if (!parseRatioPair(shown)) send(() => formatRatioPair(pair));
+      // Set here only when no pair is.
+      if (!parseRatioPair(shown)) send(formatRatioPair(pair), false);
       return;
     }
     setCustom(false);
-    if (choice !== shown) send(() => choice);
+    if (choice !== shown) send(choice);
   };
 
   const id = useId();
@@ -123,7 +128,8 @@ export function RatioControl({
       return false;
     }
     setBad((b) => ({ ...b, [side]: undefined }));
-    if (n !== pair[side] || !parseRatioPair(shown)) send((base) => formatRatioPair({ ...base, [side]: n }), 'base');
+    const now = latest.current;
+    if (n !== now.pair[side] || !parseRatioPair(now.shown)) send(formatRatioPair({ ...now.pair, [side]: n }));
     return undefined;
   };
 

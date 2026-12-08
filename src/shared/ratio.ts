@@ -8,8 +8,11 @@ export interface RatioPair {
   h: number;
 }
 
-/** The largest number one side takes. */
+/** The largest number one side takes when typed. */
 export const MAX_RATIO_SIDE = 10000;
+
+/** What a stored side may be: outside this a number is written with an exponent, which the grammar does not take. */
+const writable = (n: number) => n >= 0.0001 && n <= 1e9;
 
 const PAIR_RE = /^\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*$/;
 
@@ -19,8 +22,7 @@ export function parseRatioPair(value: unknown): RatioPair | null {
   if (!m) return null;
   const w = Number(m[1]);
   const h = Number(m[2]);
-  const q = w / h;
-  return w > 0 && h > 0 && q > 0 && Number.isFinite(q) ? { w, h } : null;
+  return writable(w) && writable(h) ? { w, h } : null;
 }
 
 const round4 = (n: number) => Math.round(n * 10000) / 10000;

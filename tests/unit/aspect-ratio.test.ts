@@ -3,12 +3,17 @@ import { describe, expect, it } from 'vitest';
 import { formatRatioPair, parseRatioPair, ratioPreset, readRatioSide, stepRatioSide } from '@shared/ratio';
 import { STYLE_PROPS, styleSetFor, styleToCss, validateStyleValue } from '@shared/styles';
 import { fitCrops } from '@shared/focus';
+import type { ProjectState, ResponsiveStyles } from '@shared/types';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@pipeline/apply';
+import { validateState } from '@pipeline/validate';
+import { generateProject } from '@generator/index';
 
 const options = (id: string) => STYLE_PROPS.find((p) => p.id === id)!.options!.map((o) => o.value);
 
 describe('aspect ratios', () => {
   it('offers the cinema and portrait presets on images and boxes', () => {
-    for (const preset of ['2.39/1', '2/1', '16/9', '3/2', '4/3', '1/1', '4/5', '2/3', '9/16'])
+    for (const preset of ['2.39/1', '2/1', '16/9', '3/2', '4/3', '1/1', '4/5', '3/4', '2/3', '9/16'])
       expect(options('aspectRatio')).toContain(preset);
     for (const kind of ['image', 'element'] as const) expect(styleSetFor({ kind } as never), kind).toContain('aspectRatio');
     // Fit belongs to pictures alone.
@@ -20,7 +25,19 @@ describe('aspect ratios', () => {
       expect(validateStyleValue('aspectRatio', value), value).toBeNull();
       expect(styleToCss('aspectRatio', value), value).toEqual([`aspect-ratio: ${value}`]);
     }
-    for (const value of ['16/0', '0/9', '16/0.0', '/9', '16/', '-1/2', '1.5', 'wide', `1/${'0'.repeat(400)}`, `${'9'.repeat(400)}/1`]) {
+    for (const value of [
+      '16/0',
+      '0/9',
+      '16/0.0',
+      '/9',
+      '16/',
+      '-1/2',
+      '1.5',
+      'wide',
+      '0.0000001/1',
+      `1/${'0'.repeat(400)}`,
+      `${'9'.repeat(400)}/1`
+    ]) {
       expect(validateStyleValue('aspectRatio', value), value).toMatch(/two numbers above zero/);
       expect(styleToCss('aspectRatio', value), value).toEqual([]);
     }
@@ -34,6 +51,7 @@ describe('aspect ratios', () => {
     // Never down to zero.
     expect(stepRatioSide('1', 1, -1)).toBe(1);
     expect(stepRatioSide('0.5', 1, -10)).toBe(0.5);
+    expect(stepRatioSide('10000', 1, 1)).toBe(10000);
     expect(formatRatioPair({ w: 2.39, h: 1 })).toBe('2.39/1');
     expect(parseRatioPair('2.39/1')).toEqual({ w: 2.39, h: 1 });
   });
@@ -55,5 +73,80 @@ describe('image fits', () => {
   it('draws a crop only for the fit that cuts to the box’s shape', () => {
     expect([undefined, 'cover'].map(fitCrops)).toEqual([true, true]);
     expect(['contain', 'fill', 'none', 'scale-down'].map(fitCrops)).toEqual([false, false, false, false]);
+  });
+});
+
+describe('a picture shown at its own size', () => {
+  /** A home page with `Photo`, a design whose image is bound to a property, and `Frame`, a design that places it. */
+  function project(styles?: ResponsiveStyles) {
+    const s = createStarterState('business', 'Ratio Studio', false);
+    const owner = { kind: 'page' as const, id: s.site.homePageId };
+    const asset = {
+      id: 'a_wide',
+      name: 'Wide',
+      file: 'static/assets/wide-1a2b3c4d.jpg',
+      mime: 'image/jpeg',
+      bytes: 10,
+      width: 2400,
+      height: 1600,
+      hash: 'h',
+      kind: 'image' as const,
+      createdAt: 'now',
+      variants: [320, 640, 2400].map((w) => ({ width: w, file: `static/assets/wide-1a2b3c4d-${w}w.jpg` }))
+    };
+    const image = { assetId: 'a_wide', alt: '' };
+    let r = applyOperations(s, [
+      { type: 'asset.add', asset },
+      {
+        type: 'component.upsert',
+        name: 'Photo',
+        properties: { image: { type: 'image', label: 'Image', default: image } },
+        parts: { root: { nodeId: 'media', label: 'Image', styleControls: ['objectFit', 'maxWidth'] } },
+        nodes: [{ kind: 'image', id: 'media', image: { $prop: 'image' }, styles: styles ?? { base: { maxWidth: '400px' } } }]
+      }
+    ]);
+    const photo = r.results[1].definitionId!;
+    r = applyOperations(r.state, [{ type: 'node.insert', owner, parentId: null, index: 0, definitionId: photo }]);
+    return { state: r.state, owner, photo, placement: r.results[0].nodeId! };
+  }
+  const markup = (state: ProjectState) =>
+    [...generateProject(state).values()].filter((f) => f.includes('<SoImage image={image}')).join('\n');
+  const natural = 'sizes={(image)?.width ? `${(image).width}px` : undefined}';
+
+  it('gives a bound picture its real width as the page renders, from its design’s or a placement’s fit', () => {
+    const { state, owner, placement } = project();
+    expect(markup(state)).toContain('sizes="400px"');
+    expect(markup(project({ base: { objectFit: 'none' } }).state)).toContain(natural);
+    const placed = applyOperations(state, [
+      { type: 'node.setStyle', owner, nodeId: placement, partId: 'root', scope: 'phone', property: 'objectFit', value: 'scale-down' }
+    ]);
+    expect(markup(placed.state)).toContain(natural);
+  });
+
+  it('keeps the real width in the code a design is converted to', () => {
+    const { state, owner, placement } = project({ base: { maxWidth: '400px', objectFit: 'none' } });
+    const converted = applyOperations(state, [{ type: 'component.convertToCode', owner, nodeId: placement, name: 'Photo code' }]);
+    const code = Object.values(converted.state.components).find((d) => d.name === 'Photo code')!;
+    expect(code.source).toContain(natural);
+  });
+
+  it('follows a fit set on a design that places the picture’s own', () => {
+    const { state, photo } = project();
+    const wrapped = applyOperations(state, [
+      {
+        type: 'component.upsert',
+        name: 'Frame',
+        parts: {},
+        nodes: [{ kind: 'instance', id: 'inner', definitionId: photo, overrides: { root: { base: { objectFit: 'none' } } } }]
+      }
+    ]);
+    expect(markup(wrapped.state)).toContain(natural);
+  });
+
+  it('reports a pasted or imported ratio that writes nothing', () => {
+    const { state, photo } = project();
+    // As a hand-edited document or a pasted node holds it: an edit would refuse it.
+    state.components[photo].tree!.nodes.media.styles = { base: { aspectRatio: '0/1' } };
+    expect(validateState(state).map((d) => d.message)).toEqual(expect.arrayContaining([expect.stringContaining('two numbers above zero')]));
   });
 });

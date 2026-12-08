@@ -1284,9 +1284,9 @@ export function StyleControls({
       const v = inRange(z, 'objectFit') ?? cascadedStyle(tiers, z, 'objectFit');
       return typeof v === 'string' ? v.trim() : v;
     };
-    // The ratio the browser applies: a declaration it can't read is skipped, as it skips it; "auto" or a ratio
-    // with a zero in it keeps the picture's own shape.
-    const readable = (v: StyleValue) => /^(auto|\d+(\.\d+)?(\s*\/\s*\d+(\.\d+)?)?)$/.test(String(v).trim());
+    // The ratio the site applies: a value that is not written there (a zero in it, say) is skipped here too, and
+    // "auto" keeps the picture's own shape.
+    const readable = (v: StyleValue) => String(v).trim() === 'auto' || parseRatioPair(v) !== null;
     const declaredAt = (z: Size) => {
       const v = inRange(z, 'aspectRatio');
       return parseRatio(v !== undefined && readable(v) ? v : cascadedStyle(tiers, z, 'aspectRatio', readable));

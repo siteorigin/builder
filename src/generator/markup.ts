@@ -3,6 +3,7 @@
  * tree, its interactive controls (tabs, disclosures, pressed buttons, items and dialogs), and the editor's
  * instrumentation, which only the instrumented variant carries.
  */
+import { parseRatioPair } from '@shared/ratio';
 import type {
   AppearDelay,
   AppearFrom,
@@ -2147,9 +2148,9 @@ export function imageSizes(ctx: EmitCtx, node: GraphNode): string | null {
         if (px(h) === null) return null;
         floor = Math.max(floor, aspect * px(h)!);
       }
-      const ratio = String(ratioValue ?? '').match(/^\s*(\d+(?:\.\d+)?)\s*(?:\/\s*(\d+(?:\.\d+)?))?\s*$/);
+      const ratio = parseRatioPair(ratioValue);
       if (ratio && height === undefined) {
-        const crop = Math.max(1, aspect / (Number(ratio[1]) / Number(ratio[2] ?? 1)));
+        const crop = Math.max(1, aspect / (ratio.w / ratio.h));
         [share, cap] = [share * crop, cap * crop];
       }
     }

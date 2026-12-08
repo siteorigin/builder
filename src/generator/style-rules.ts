@@ -885,13 +885,27 @@ const setsOwnSize = (styles: ResponsiveStyles | undefined): boolean =>
     return typeof v === 'string' && (v.trim() === 'none' || v.trim() === 'scale-down');
   });
 
-const findOwnSizeNodes = (state: ProjectState): readonly string[] => findStyledNodes(state, setsOwnSize);
+/** The nodes shown at their own size. A rule on a placement inside a design lands on the root of what it places. */
+function findOwnSizeNodes(state: ProjectState): readonly string[] {
+  const out = new Set(findStyledNodes(state, setsOwnSize));
+  // A set visits what is added to it, so placements of placements are followed to the end, each once.
+  for (const key of out) {
+    const [defId, nodeId] = key.split('/');
+    const node = state.components[defId]?.tree?.nodes[nodeId];
+    const tree = node?.kind === 'instance' ? state.components[node.definitionId]?.tree : undefined;
+    if (node?.kind === 'instance' && tree) out.add(`${node.definitionId}/${tree.rootIds[0]}`);
+  }
+  return [...out].sort();
+}
 
 /**
  * Whether some style anywhere shows this image at its own size (see `imageSizes`): its own rules, a variant option's,
  * or any placement's for its part.
  */
 export function showsAtOwnSize(state: ProjectState, def: ComponentDefinition | null | undefined, node: GraphNode): boolean {
+  // Read from what is being written too: a design converted to code is generated under an ID the project has not got.
+  if ('styles' in node && setsOwnSize(node.styles)) return true;
+  if (def && axesOf(def).some(([, axis]) => Object.values(axis.options).some((o) => setsOwnSize(o.styles?.[node.id])))) return true;
   const keys = isTracked(state) ? derived(state, 'ownSizeNodes', findOwnSizeNodes) : perRun(state, 'ownSizeNodes', findOwnSizeNodes);
   return keys.includes(`${def?.id ?? ''}/${node.id}`);
 }

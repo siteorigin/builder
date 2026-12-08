@@ -2850,6 +2850,7 @@ function startStylesShape(n: GraphNode): boolean {
 
 /** Style properties whose value outside their grammar writes nothing, so it is reported. */
 const GRAMMAR_PROPS = new Set([
+  'aspectRatio',
   'backdropBlur',
   'gridAutoFlow',
   'gridAutoRows',
