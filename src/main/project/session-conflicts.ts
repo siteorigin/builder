@@ -37,6 +37,7 @@ import {
   removeEmptyDirs,
   safeJoin,
   safeJoinLooking,
+  fileThere,
   sha,
   stageWrites,
   syncDir,
@@ -251,13 +252,7 @@ export async function putBlob(session: ConflictsHost, content: string): Promise<
   const h = sha(content);
   const p = session.local('history', 'blobs', `${h}.json`);
   // Looked for without blocking: a save made during an AI request stores its versions through here.
-  if (
-    !(await fs.access(p).then(
-      () => true,
-      () => false
-    ))
-  )
-    await atomicWrite(p, content);
+  if (!(await fileThere(p))) await atomicWrite(p, content);
   return h;
 }
 

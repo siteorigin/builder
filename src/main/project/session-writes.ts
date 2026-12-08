@@ -35,6 +35,7 @@ import {
   eachAtMost,
   ensureDir,
   ensureParents,
+  fileThere,
   FolderPass,
   inBatches,
   landingDir,
@@ -72,7 +73,7 @@ import {
   stateToDocs
 } from './documents';
 import { perf, timed } from '../perf';
-import { absent, handleStamp, lookAt, readFileAt, readTextAt, stampOf, statTrusted } from './stable-read';
+import { absent, handleStamp, isMissing, lookAt, readFileAt, readTextAt, stampOf, statTrusted } from './stable-read';
 import { foldName } from './snapshot-inventory';
 import type {
   ActiveRunInfo,
@@ -332,12 +333,7 @@ export async function persist(session: WritesHost, next: ProjectState, opts: Per
 async function unstoredBlobs(session: WritesHost, named: Map<string, string>): Promise<Map<string, string>> {
   const versions = [...named];
   perf.count('files.stats', versions.length);
-  const stored = await inBatches(versions, ([h]) =>
-    fs.access(session.local('history', 'blobs', `${h}.json`)).then(
-      () => true,
-      () => false
-    )
-  );
+  const stored = await inBatches(versions, ([h]) => fileThere(session.local('history', 'blobs', `${h}.json`)));
   return new Map(versions.filter((_, i) => !stored[i]));
 }
 
@@ -1241,12 +1237,20 @@ export async function publishGeneratedNow(
   const variantsChanged = new Set<string>();
   for (const [i, { path, content, abs }] of variants.entries()) {
     if (keptExternal.has(path)) {
-      // Removed if it is there, in one call: a variant already gone (or a folder on its path that is a file) leaves
-      // nothing to drop.
-      const dropped = await fs.rm(safeJoin(devRoot, path)).then(
+      // Removed if it is there, in one call: a variant already gone, or one that cannot be seen at all, leaves nothing
+      // to drop; one there that cannot be removed stops the publication.
+      const variant = safeJoin(devRoot, path);
+      const dropped = await fs.rm(variant).then(
         () => true,
-        (e: NodeJS.ErrnoException) => {
-          if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return false;
+        async (e: unknown) => {
+          if (
+            isMissing(e) ||
+            !(await fs.stat(variant).then(
+              () => true,
+              () => false
+            ))
+          )
+            return false;
           throw e;
         }
       );

@@ -11,6 +11,17 @@ export const sha = (data: string | Buffer) => createHash('sha256').update(data).
  * `fn` over every item, a few at a time: enough to overlap the disk's waits, never so many open files that one fails
  * to open (and an unreadable file would look like a missing one).
  */
+/**
+ * Whether a file is at `p`, a link followed to what it leads to as `existsSync` does, asked without blocking the main
+ * thread. Anything that cannot be looked at counts as not there.
+ */
+export function fileThere(p: string): Promise<boolean> {
+  return fs.stat(p).then(
+    (st) => st.isFile(),
+    () => false
+  );
+}
+
 export async function inBatches<T, R>(items: T[], fn: (item: T) => Promise<R> | R, size = 16): Promise<R[]> {
   const out: R[] = [];
   for (let i = 0; i < items.length; i += size) out.push(...(await Promise.all(items.slice(i, i + size).map(fn))));
