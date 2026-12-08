@@ -260,6 +260,39 @@ describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)
     }
   });
 
+  it('never opens a row of the previous search entered before the next one’s answer drops it (#4298)', async () => {
+    let release = () => undefined as void;
+    try {
+      await type('bylaw');
+      await page.locator('.cmdk-list[aria-busy="false"]').waitFor({ state: 'attached' });
+      await expect.poll(() => rows().count()).toBeGreaterThan(0);
+      workerHeld = new Promise<void>((r) => (release = r));
+      await page.evaluate('window.__worker.stop()');
+      await box().fill('ord-2026-42');
+      await settle();
+      expect(await page.locator('.cmdk-list').getAttribute('aria-busy')).toBe('true');
+      // The previous search's entries are still listed while this one's answer is pending: one of them is chosen.
+      const stale = rows().first();
+      const id = await stale.getAttribute('id');
+      expect(await stale.textContent()).toMatch(/bylaw/i);
+      for (let i = 0; i < 60 && (await first().getAttribute('id')) !== id; i++) await page.keyboard.press('ArrowDown');
+      expect(await first().getAttribute('id')).toBe(id);
+      await page.keyboard.press('Enter');
+      await settle();
+      expect((await page.evaluate('window.__store()')) as Seen).toMatchObject({ modal: { kind: 'cmdk' }, post: null });
+      release();
+      await page.locator('.cmdk-list[aria-busy="false"]').waitFor({ state: 'attached' });
+      await expect.poll(() => options().first().textContent()).toContain('Protected Cycling Lanes');
+      await settle();
+      // Not listed for this search: the Enter is let go, and nothing opens.
+      expect((await page.evaluate('window.__store()')) as Seen).toMatchObject({ modal: { kind: 'cmdk' }, post: null });
+      expect(errors).toEqual([]);
+    } finally {
+      release();
+      workerHeld = null;
+    }
+  });
+
   it.each(['Council Ordinances', 'ordinances council', '/ordinances/'])(
     '"%s" opens the collection\'s list, letting go of the open entry',
     async (query) => {
