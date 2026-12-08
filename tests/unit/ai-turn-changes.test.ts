@@ -302,6 +302,7 @@ describe('where an API endpoint’s # import leads (#4549)', () => {
     expect(packageImport(imports, '#cond').sort()).toEqual(['src/lib/custom/A.svelte', 'src/lib/custom/B.svelte']);
     expect(packageImport(imports, '#receipts/')).toEqual([]);
     expect(packageImport({ '#raw': './src/lib/custom/A.svelte?raw' }, '#raw')).toEqual(['src/lib/custom/A.svelte']);
+    expect(packageImport({ '#n': './src/./lib/../lib/custom/A.svelte' }, '#n')).toEqual(['src/lib/custom/A.svelte']);
     expect(packageImport(imports, '#nothing')).toEqual([]);
   });
 });
@@ -576,6 +577,23 @@ describe('what goes back with a turn’s changes, and what never does (#4549)', 
         error: { code: 'CONFLICT', message: expect.stringContaining(`the API endpoint ${api} may import “Receipt”`) }
       });
     }
+    // Nor past a line comment, or through a template with nothing put in it; an import commented out is none.
+    const refused = {
+      ok: false,
+      error: { code: 'CONFLICT', message: expect.stringContaining(`the API endpoint ${api} may import “Receipt”`) }
+    };
+    for (const code of [`import Receipt from // server\n'#receipt';`, 'const Receipt = await import(`#receipt`);']) {
+      writeFileSync(join(dir, api), `${code}\nexport const GET = () => new Response(String(Receipt));\n`);
+      expect(await s.revertAiEntry(entryId, reviewed(s), [receipt.key])).toMatchObject(refused);
+    }
+    writeFileSync(join(dir, api), `// import Receipt from '#receipt';\nexport const GET = () => new Response('ok');\n`);
+    expect((await s.reviewAiEntry(entryId, [receipt.key])).review?.revert).toMatchObject({ ok: true });
+    // The package.json nearest the endpoint is the one its # imports are read from, its paths from its own folder.
+    expect(receiptDef.sourcePath).toMatch(/^src\//);
+    writeFileSync(join(dir, 'src/package.json'), JSON.stringify({ imports: { '#near': `./lib/../${receiptDef.sourcePath!.slice(4)}` } }));
+    writeFileSync(join(dir, api), `import Receipt from '#near';\nexport const GET = () => new Response(String(Receipt));\n`);
+    expect(await s.revertAiEntry(entryId, reviewed(s), [receipt.key])).toMatchObject(refused);
+    rmSync(join(dir, 'src/package.json'));
     // An alias to another file of the folder is not one to it.
     writeFileSync(join(dir, api), `import Other from '#parts/${stem}Other';\nexport const GET = () => new Response(String(Other));\n`);
     expect((await s.reviewAiEntry(entryId, [receipt.key])).review?.revert).toMatchObject({ ok: true });

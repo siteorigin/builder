@@ -550,13 +550,13 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await list.getByRole('button', { name: 'Keep Banner' }).click();
     await expect
       .poll(() => page.evaluate('so.calls("project.keepAiTurnChanges")'))
-      .toEqual([['h_live', ['siteorigin/components/cmp_banner.json'], 'w', expect.stringMatching(/^\d+:(?:.+,)?h_live(?:,|$)/)]]);
+      .toEqual([['h_live', ['siteorigin/components/cmp_banner.json'], 'w', '3:h_live,h_later,h_undo']]);
     await list.getByRole('button', { name: 'Keep all' }).click();
     await expect
       .poll(() => page.evaluate('so.calls("project.keepAiTurnChanges")'))
       .toEqual([
-        ['h_live', ['siteorigin/components/cmp_banner.json'], 'w', expect.stringMatching(/^\d+:(?:.+,)?h_live(?:,|$)/)],
-        ['h_live', null, 'w', expect.stringMatching(/^\d+:(?:.+,)?h_live(?:,|$)/)]
+        ['h_live', ['siteorigin/components/cmp_banner.json'], 'w', '3:h_live,h_later,h_undo'],
+        ['h_live', null, 'w', '3:h_live,h_later,h_undo']
       ]);
     await page.evaluate(`so.history(null, ['siteorigin/components/cmp_banner.json'])`);
     await list.getByText('Kept', { exact: true }).waitFor();

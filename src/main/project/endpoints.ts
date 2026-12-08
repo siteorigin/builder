@@ -7,7 +7,7 @@
  */
 import { createHash } from 'node:crypto';
 import { lstatSync, promises as fs, type Dirent } from 'node:fs';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import {
   conflictingRoute,
   endpointFileFor,
@@ -102,11 +102,28 @@ export async function endpointNaming(
     (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? null : e)
   );
   if (routes) return { file: null, path: paths[0] };
-  const pkg = await fs
-    .readFile(join(dir, 'package.json'), 'utf8')
-    .then((t) => JSON.parse(t) as { imports?: unknown })
-    .catch(() => null);
-  const imports = pkg?.imports && typeof pkg.imports === 'object' ? (pkg.imports as Record<string, unknown>) : {};
+  // The imports of the package.json nearest each endpoint, as the build reads them, with the folder it sits in.
+  const nearest = new Map<string, Promise<{ at: string; imports: Record<string, unknown> }>>();
+  const packageOf = (folder: string): Promise<{ at: string; imports: Record<string, unknown> }> => {
+    if (!nearest.has(folder))
+      nearest.set(
+        folder,
+        fs.readFile(join(dir, folder, 'package.json'), 'utf8').then(
+          (t) => {
+            // One the build cannot read resolves no `#` import, as here.
+            let pkg: { imports?: unknown } | null = null;
+            try {
+              pkg = JSON.parse(t) as { imports?: unknown };
+            } catch {
+              pkg = null;
+            }
+            return { at: folder, imports: pkg?.imports && typeof pkg.imports === 'object' ? (pkg.imports as Record<string, unknown>) : {} };
+          },
+          () => (folder ? packageOf(posix.dirname(folder) === '.' ? '' : posix.dirname(folder)) : { at: '', imports: {} })
+        )
+      );
+    return nearest.get(folder)!;
+  };
   const { files, complete } = await endpointFiles(dir, { all: true, anyLength: true });
   for (const file of new Set([...files, ...moved.keys()])) {
     let text: string | null;
@@ -120,10 +137,10 @@ export async function endpointNaming(
     if (text === null) continue;
     // The specifier as written, then without its query, then without a fragment after it, as Vite tries them.
     const tried = (spec: string) => [...new Set([spec, spec.replace(/\?.*$/, ''), spec.replace(/(.)#.*$/, '$1')])];
+    const specs = [...codeOnly(text).matchAll(IMPORT_SPEC)].map((m) => m[2]).filter((s) => s.startsWith('#'));
+    const pkg = specs.length ? await packageOf(posix.dirname(file)) : null;
     const reached = new Set(
-      [...text.matchAll(IMPORT_SPEC)].flatMap((m) =>
-        m[1].startsWith('#') ? tried(m[1]).flatMap((spec) => packageImport(imports, spec)) : []
-      )
+      pkg ? specs.flatMap((s) => tried(s).flatMap((spec) => packageImport(pkg.imports, spec).map((t) => posix.join(pkg.at, t)))) : []
     );
     const path = paths.find((p) => text.includes(`/${p.split('/').pop()}`) || reached.has(p));
     if (path) return { file, path };
@@ -131,8 +148,33 @@ export async function endpointNaming(
   return complete ? null : { file: null, path: paths[0] };
 }
 
-/** A module specifier a file imports or re-exports, statically or dynamically, with any comments before it. */
-const IMPORT_SPEC = /(?:\bfrom|\bimport)\s*(?:\/\*[^]*?\*\/\s*)*\(?\s*(?:\/\*[^]*?\*\/\s*)*['"]([^'"\n]+)['"]/g;
+/** A module specifier a file imports or re-exports, statically or dynamically (a template with nothing put in it too). */
+const IMPORT_SPEC = /(?:\bfrom|\bimport)\s*(?:\(\s*)?(['"`])([^'"`\n$]+)\1/g;
+
+/** `text` with its comments taken out and its strings and templates left as they are, so IMPORT_SPEC reads only code. */
+function codeOnly(text: string): string {
+  let out = '';
+  for (let i = 0; i < text.length;) {
+    const c = text[i];
+    if (c === '/' && text[i + 1] === '/') {
+      const end = text.indexOf('\n', i);
+      i = end < 0 ? text.length : end;
+    } else if (c === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      out += ' ';
+      i = end < 0 ? text.length : end + 2;
+    } else if (c === "'" || c === '"' || c === '`') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== c && (c === '`' || text[j] !== '\n')) j += text[j] === '\\' ? 2 : 1;
+      out += text.slice(i, j + 1);
+      i = j + 1;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
 
 /**
  * The project-relative files `spec` (a `#` specifier, with no query) may resolve to through package.json `imports`:
@@ -143,8 +185,8 @@ const IMPORT_SPEC = /(?:\bfrom|\bimport)\s*(?:\/\*[^]*?\*\/\s*)*\(?\s*(?:\/\*[^]
 export function packageImport(imports: Record<string, unknown>, spec: string): string[] {
   const targets = (v: unknown): string[] =>
     typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(targets) : [];
-  // A target's query (`?raw`) reads the same file.
-  const plain = (t: string) => t.replace(/^\.\//, '').replace(/\?.*$/, '');
+  // From the package's folder, its `./` and `..` worked out; a target's query (`?raw`) reads the same file.
+  const plain = (t: string) => posix.normalize(t.replace(/\?.*$/, ''));
   if (Object.hasOwn(imports, spec) && !spec.includes('*')) return targets(imports[spec]).map(plain);
   const out = new Set<string>();
   for (const key of Object.keys(imports)) {
