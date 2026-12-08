@@ -1157,6 +1157,11 @@ describe('what a constrained local run sends first (#364)', () => {
    * on the section run and 59 on the part run. Made room for the same way.
    */
   const FONT_FEATURE_BYTES = 60;
+  /**
+   * The clip shape among the style properties (#4523): its name in the property list, 18 bytes measured on the section
+   * run and 19 on the part run. Made room for the same way.
+   */
+  const CLIP_BYTES = 20;
   const BUDGETS = {
     // The site runs offer every catalogue section to insert, so a new section (the Carousel's ~830 bytes) grows them.
     // They also start with the open page's sections (#513): about 1 KB for the starter's eight-section home page.
@@ -1269,7 +1274,8 @@ describe('what a constrained local run sends first (#364)', () => {
         EFFECT_BYTES +
         CORNER_BYTES +
         AREA_BYTES +
-        FONT_FEATURE_BYTES,
+        FONT_FEATURE_BYTES +
+        CLIP_BYTES,
       audit: 0,
       frosted: FROSTED_BYTES,
       copy: COPY_BYTES,
@@ -1292,7 +1298,7 @@ describe('what a constrained local run sends first (#364)', () => {
       tools: REQUEST_TOOLS_BYTES,
       entrance: HEADING_ENTRANCE_BYTES + THEME_MOTION_BYTES,
       parallax: PARALLAX_BYTES,
-      effects: EFFECT_BYTES + CORNER_BYTES + AREA_BYTES + POINTER_BYTES + FONT_FEATURE_BYTES
+      effects: EFFECT_BYTES + CORNER_BYTES + AREA_BYTES + POINTER_BYTES + FONT_FEATURE_BYTES + CLIP_BYTES
     },
     part: {
       code: false,
@@ -1311,7 +1317,8 @@ describe('what a constrained local run sends first (#364)', () => {
         PART_EFFECT_BYTES +
         CORNER_BYTES +
         AREA_BYTES +
-        FONT_FEATURE_BYTES,
+        FONT_FEATURE_BYTES +
+        CLIP_BYTES,
       audit: 0,
       frosted: FROSTED_BYTES,
       copy: COPY_BYTES,
@@ -1334,7 +1341,7 @@ describe('what a constrained local run sends first (#364)', () => {
       tools: REQUEST_TOOLS_BYTES,
       entrance: 0,
       parallax: 0,
-      effects: PART_EFFECT_BYTES + CORNER_BYTES + AREA_BYTES + POINTER_BYTES + FONT_FEATURE_BYTES
+      effects: PART_EFFECT_BYTES + CORNER_BYTES + AREA_BYTES + POINTER_BYTES + FONT_FEATURE_BYTES + CLIP_BYTES
     },
     ask: {
       code: false,

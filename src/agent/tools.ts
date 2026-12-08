@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { FILTER_KINDS, MAX_FILTER_LAYERS } from '@shared/filters';
+import { MAX_POLYGON_POINTS, MIN_POLYGON_POINTS } from '@shared/clip-path';
 import { MAX_AREA_TRACKS } from '@shared/grid-areas';
 import type { AssetRecord, ComponentDefinition, ElementRef, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import {
@@ -4054,6 +4055,8 @@ function valueHint(p: StylePropDef): string {
     return ` or one length in px, rem or em up to ${BLUR_LIMITS.px}px or ${BLUR_LIMITS.rem}rem, 0 for none: blurs what shows through a background at less than full strength, for frosted glass`;
   if (p.kind === 'filter')
     return `: {"layers": up to ${MAX_FILTER_LAYERS}, applied in order}, each {"kind": ${FILTER_KINDS.join(', ')}, "amount"}: blur a length, hue-rotate degrees, the rest a number where 1 is 100%; drop-shadow takes "x", "y", "blur" and "color" (a color or a site color's var(--so-color-...)) instead; "hidden": true keeps a layer unapplied, and {"layers": []} turns off a filter set elsewhere`;
+  if (p.kind === 'clipPath')
+    return ` (an image or a container, never a state: a mask shape, every size and position a percentage of its own box: "circle(closest-side at 50% 50%)", "circle(40% at 50% 50%)", "ellipse(50% 35% at 50% 50%)", "inset(5% 5% 5% 5% round 10%)" (an arch is "inset(0% round 50% 50% 0% 0%)"), or "polygon(0% 0%, 100% 0%, 100% 85%, 0% 100%)" with ${MIN_POLYGON_POINTS} to ${MAX_POLYGON_POINTS} points; "none" turns off a shape set elsewhere)`;
   if (p.id === 'outlineWidth' || p.id === 'outlineOffset')
     return ` (0 or one length in px, rem or em up to ${OUTLINE_LIMITS.px}px${p.id === 'outlineOffset' ? ' either way, negative draws inside' : ''})`;
   if (p.kind === 'color')

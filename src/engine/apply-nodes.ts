@@ -82,6 +82,7 @@ import { iconTokenPlaces } from './image-uses';
 import { isPictureAsset } from '@shared/background-image';
 import { filterColors, isFilterValue } from '@shared/filters';
 import { canonicalGridAreas } from '@shared/grid-areas';
+import { canonicalClipPath } from '@shared/clip-path';
 import { insertsInline, tagKindProblem } from './semantic-tags';
 import { loopNode, pruneChoiceSources, loopMembers } from './collection-sources';
 import { takesChoiceSources } from '@shared/form-choice-sources';
@@ -1485,6 +1486,8 @@ export function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpRe
     if (op.property === 'gridTemplateAreas' && typeof op.value === 'string')
       op = { ...op, value: canonicalGridAreas(op.value) ?? op.value };
     if (op.property === 'gridArea' && typeof op.value === 'string') op = { ...op, value: op.value.trim() };
+    // A clip shape is stored as its canonical CSS, every distance and center written out, as the shape editor reads it.
+    if (op.property === 'clipPath' && typeof op.value === 'string') op = { ...op, value: canonicalClipPath(op.value) ?? op.value };
     // A literal family on an element follows the same rule as a font token; keywords and var() name no family.
     if (
       op.property === 'fontFamily' &&

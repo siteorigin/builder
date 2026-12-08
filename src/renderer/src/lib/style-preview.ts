@@ -42,6 +42,7 @@ import { overrideClass, pageNodeClass } from '@shared/component-names';
  * (backgrounds, columns, visibility, motion) waits for its save.
  */
 export const PREVIEW_PROPS: ReadonlySet<string> = new Set([
+  'clipPath',
   'color',
   'opacity',
   'textStyle',

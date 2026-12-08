@@ -146,6 +146,7 @@ describe('copy style', () => {
       'parallax',
       'color',
       'minHeight',
+      'clipPath',
       'hidden'
     ]);
     expect(band.targets.find((t) => t.part === 'media')!.offered).toEqual([
@@ -157,7 +158,8 @@ describe('copy style', () => {
       'radiusStartEnd',
       'radiusEndStart',
       'radiusEndEnd',
-      'shadow'
+      'shadow',
+      'clipPath'
     ]);
     const heading = styleSelection(s, part(s, 'content.media', 'heading'))!;
     expect(heading).toMatchObject({ kind: 'single', label: 'Heading in Content with image' });
@@ -217,6 +219,7 @@ describe('copy style', () => {
       'parallax',
       'color',
       'minHeight',
+      'clipPath',
       'hidden'
     ]);
     expect(placementStyleControls(band, 'heading', false)).toEqual(['textStyle', 'color']);

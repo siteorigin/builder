@@ -42,6 +42,7 @@ import { codeTakesOverrides, enclosingRepeatProp } from '@engine/tree';
 import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { isBackgroundImageValue, isPictureAsset } from '@shared/background-image';
 import { filterColors, isFilterValue } from '@shared/filters';
+import { canonicalClipPath } from '@shared/clip-path';
 import { effectiveTokens, scrimColorVars } from '@engine/effective-tokens';
 import { resolveFontStack } from '@catalogue/fonts';
 import { boundaryOf, ownerLabel, pagesUsingShell, refLabel, treeFor } from '@shared/model';
@@ -485,6 +486,8 @@ function prepare(
     const font = resolveFontStack(state, v);
     return 'error' in font ? { error: font.error } : { value: v, stored: font.stack };
   }
+  // A clip shape is stored as its canonical CSS, however the copied document spelled it.
+  if (property === 'clipPath' && typeof v === 'string') return { value: v, stored: canonicalClipPath(v) ?? v };
   // The edit stores a link token first, with its strength only below full.
   return { value: v, stored: canonicalStyleValue(v) };
 }

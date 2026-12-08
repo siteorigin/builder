@@ -28,9 +28,10 @@ export const LOCAL_OVERHEAD_TOKENS = { constrained: 4608, focused: 11_264, compa
  * Measured on an edit of Home's first section with the small native tools (the larger kind) and rounded up, with the
  * motion style the site takes from its theme (#3510). It grew from 3728 to 3961 with the style tools' filter layers,
  * blend mode and outline properties (#4522, #4800, #4806), to 3997 with the four corner radii (#4521), to 4043 with a grid's named areas and an item's area (#4599),
- * and to 4068 with a font's OpenType features and variable axes in the style tools (#4845).
+ * to 4068 with a font's OpenType features and variable axes in the style tools (#4845), and to 4096 with the clip shape
+ * among the style properties (#4523).
  */
-export const SMALL_OVERHEAD_TOKENS = 4068;
+export const SMALL_OVERHEAD_TOKENS = 4096;
 /** The smallest reply worth asking for, as the assistant keeps it free (budget.ts MIN_OUTPUT_TOKENS). */
 const REPLY_TOKENS = 1024;
 
