@@ -1784,12 +1784,12 @@ export async function cleanWebsiteMedia(project: string, state: ProjectState, di
   const owners = assetsByFile(state);
   const located = new Set<string>();
   const failed = new Set<string>();
-  const listed = await mediaFiles(project, dirs);
-  const rels = listed.map((f) => f.rel);
-  // A recording's precompressed copy that reads as a recording itself is looked at once the recording has made it again.
+  const rels = (await mediaFiles(project, dirs)).map((f) => f.rel);
+  // A recording's precompressed copy that reads as a recording itself is looked at once the recording has made it again:
+  // made again as gzip or Brotli, it is no recording, and the export stops on it rather than guess why it was one.
   for (const turn of siblingTurns(rels))
     await eachSettled(turn, CLEAN_WINDOW, async (i) => {
-      const { rel, named } = listed[i];
+      const rel = rels[i];
       const path = join(project, rel);
       const name = owners.get(rel)?.name ?? rel;
       // Its bytes, then the cleaned ones, then each precompressed copy read and unpacked beside them.
@@ -1799,9 +1799,6 @@ export async function cleanWebsiteMedia(project: string, state: ProjectState, di
         async (bytes, grant, size) => {
           // A picture under a video's name is the photo pass's.
           if (bytes && sniffImageType(bytes.subarray(0, 64))) return;
-          // Found by its first bytes, which no longer read as a recording's: a precompressed copy its recording has just
-          // made again, as the copy of the cleaned recording.
-          if (bytes && !named && !sniffMediaType(bytes.subarray(0, 64))) return;
           const r = bytes && (await cleanFile({ kind: 'media', bytes }, readAgain(path)));
           if (r?.kind !== 'media' || !r.ok) {
             failed.add(name);

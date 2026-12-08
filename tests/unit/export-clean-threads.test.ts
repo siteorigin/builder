@@ -393,8 +393,9 @@ describe('a few files at once', () => {
   it('cleans a staged recording’s copy only once the recording has made it again', async () => {
     const state = createStarterState('blank', 'Test', false);
     const root = site({ 'static/media/clip.mp4': phoneClip().file, 'static/media/clip.mp4.gz': racingCopy() });
-    // The copy, made again as gzip of the cleaned recording, is no recording to clean any more.
-    expect((await cleanWebsiteMedia(root, state)).failed).toEqual([]);
+    // The copy, made again as gzip, is no recording: the export stops on it, as it did when one file was cleaned at a
+    // time and the recording came first, rather than ship it unread.
+    expect((await cleanWebsiteMedia(root, state)).failed).toEqual(['static/media/clip.mp4.gz']);
     const files = filesIn(root);
     expect(gunzipSync(files['static/media/clip.mp4.gz']).equals(files['static/media/clip.mp4'])).toBe(true);
   });
