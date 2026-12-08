@@ -242,6 +242,8 @@ describe.skipIf(!browserInstalled)('a design’s options shown on the canvas bef
     await layout().focus();
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('End');
+    await expect.poll(async () => (await shown()).at(-1)?.cls).toBe(cls('four'));
+    expect(await sent()).toBe(0);
     await page.keyboard.press('Enter');
     await expect.poll(sent).toBe(1);
     expect((await told()).find((t) => t.what === 'show' && t.hold)?.cls).toBe(cls('four'));

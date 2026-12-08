@@ -56,6 +56,7 @@ export function VariantField({
       <OptionSelect
         id={id}
         className="variant-options"
+        listClassName="variant-options-list"
         labelledBy={`${id}-label`}
         describedBy={hint ? `${id}-note` : undefined}
         testId={`variant-${axisId}`}

@@ -556,7 +556,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
               if (ev.data && ev.data.variant) variantReply(ev.data);
             };
             // A page that reloads before an option chosen shows its save is told to keep it until then.
-            replayHolds();
+            replayHolds(getState().snapshot?.state);
           }
           // A new page load knows nothing of the last one's forms or sends.
           setForms([]);

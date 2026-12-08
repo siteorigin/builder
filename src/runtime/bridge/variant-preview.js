@@ -4,7 +4,7 @@
 
 import { bridge } from './state.js';
 import { leftBehind } from './navigation.js';
-import { findAll } from './dom.js';
+import { CODE_ROOT_CLASS, findAll, partOwner } from './dom.js';
 import { scheduleRects } from './rects.js';
 
 /**
@@ -12,7 +12,7 @@ import { scheduleRects } from './rects.js';
  * kept until the page shows its save (a hold). Each gives the elements that carry one of its axis's classes (`prefix`
  * and the option's name) the option's class in its place, and nothing else: the site's stylesheet already holds every
  * option's rules. An option pointed at wins over one chosen for the same elements.
- * { seq, hold, prefix, cls, descs, until, landed, deadline }
+ * { seq, hold, prefix, cls, descs, until, deadline }
  */
 const shown = new Map();
 /**
@@ -21,16 +21,14 @@ const shown = new Map();
  * class the page writes there itself since is the page's: read again, and never taken back.
  */
 const changed = new Map();
-/** How long a chosen option is kept once the page has its save's revision, the page still showing another. */
-const HOLD_LANDED_MS = 1000;
 /** How long a chosen option is kept at most, its save not handed over or never shown. */
 const HOLD_MS = 15000;
-/** How long one pointed at is kept at most, the editor never taking it off (it went). */
-const HOVER_MS = 60000;
+/** How long one pointed at is kept at most, the editor never taking it off (it went): far past any list left open. */
+const HOVER_MS = 30 * 60000;
 /** A class an axis gives: the generator's variantClass, `so-<design>--<axis>-` and the option's name. */
 const AXIS_PREFIX = /^so-[A-Za-z0-9_-]{1,200}--[a-zA-Z][a-zA-Z0-9]{0,39}-$/;
 const OPTION = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,59}$/;
-const MAX_DESCS = 64;
+const MAX_DESCS = 512;
 
 let observer = null;
 let timer = 0;
@@ -39,9 +37,20 @@ let reply = null;
 
 const own = (el, prefix) => [...el.classList].filter((c) => c.startsWith(prefix));
 
-/** The elements an option is shown on, on the page now: those of its places that carry one of its axis's classes. */
+/**
+ * The elements an option is shown on, on the page now: those of its places that carry one of its axis's classes. A
+ * place that is a code placement (a design's node, or its root, placing code) is found by its wrapper, and the class
+ * lands on the code's root inside it.
+ */
 function carriers(p) {
-  return p.descs.flatMap((d) => findAll(d)).filter((el) => el.classList && own(el, p.prefix).length);
+  return p.descs
+    .flatMap((d) => findAll(d))
+    .flatMap((el) =>
+      el.hasAttribute && el.hasAttribute('data-so-code')
+        ? [...el.querySelectorAll(`.${CODE_ROOT_CLASS}`)].filter((r) => partOwner(r) === el)
+        : [el]
+    )
+    .filter((el) => el.classList && own(el, p.prefix).length);
 }
 
 /**
@@ -149,28 +158,22 @@ export function clearVariants() {
 }
 
 /**
- * Let go of each chosen option whose save the page shows: once the page has the save's revision and gives every
- * element the option itself, or HOLD_LANDED_MS after it has the revision (the page shows its save). A later revision
- * (the page's next change: an Undo) lets it go at once, as does an option shown past its deadline.
+ * Let go of each chosen option once the page has its save's revision: the page renders the option itself by then (its
+ * update is applied before the revision is said to be), so the elements keep it as the page's own, whether the page
+ * put new ones in their place or wrote the class into the same ones. A later revision (the page's next change: an
+ * Undo) lets it go at once with what the page renders, as does an option shown past its deadline.
  */
 export function settleVariants() {
   let any = false;
   const now = Date.now();
   for (const [id, p] of [...shown]) {
-    let done = now >= p.deadline;
-    if (!done && p.hold && p.until !== null && bridge.revision >= p.until) {
-      if (bridge.revision > p.until) done = true;
-      else {
-        if (!p.landed) {
-          p.landed = true;
-          p.deadline = Math.min(p.deadline, now + HOLD_LANDED_MS);
-        }
-        // Every element shows the option as the page gives it, with nothing of the editor's left on it.
-        const els = carriers(p);
-        done = els.length > 0 && els.every((el) => !changed.get(el)?.has(p.prefix) && own(el, p.prefix)[0] === p.cls);
+    const landed = p.hold && p.until !== null && bridge.revision === p.until;
+    if (landed)
+      for (const el of carriers(p)) {
+        const c = changed.get(el)?.get(p.prefix);
+        if (c) c.page = [p.cls];
       }
-    }
-    if (done) {
+    if (landed || now >= p.deadline || (p.hold && p.until !== null && bridge.revision > p.until)) {
       takeOff(id);
       any = true;
     }
@@ -201,7 +204,6 @@ function showVariant(id, seq, m) {
     // Every copy of each element (one per item of a list it sits in): the save reaches them all.
     descs: descs.map((d) => ({ ctx: d.ctx, node: d.node, items: '' })),
     until: null,
-    landed: false,
     deadline: Date.now() + (m.hold === true ? HOLD_MS : HOVER_MS)
   });
   reconcile();

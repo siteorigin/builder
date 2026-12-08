@@ -81,6 +81,8 @@ describe('what the page is told for an option', () => {
         { owner: owner(s), instancePath: [n.id], nodeId: 'grid' }
       ]
     });
+    // An option that styles nothing still names every place the axis's class is on: the one it replaces may style them.
+    expect(variantShow(s, { owner: owner(s), nodeId: n.id, axis: 'layout' }, 'default')?.refs).toEqual(layout?.refs);
     // Tone styles only the root, which carries every axis's class.
     expect(variantShow(s, { owner: owner(s), nodeId: n.id, axis: 'tone' }, 'inverse')?.refs).toEqual([
       { owner: owner(s), instancePath: [], nodeId: n.id }
@@ -104,7 +106,7 @@ describe('what the page is told for an option', () => {
     const s = fresh();
     const n = placeGrid(s);
     // Shown again over an option that hides the grid: written only while that option is chosen.
-    n.overrides = { grid: { base: { hidden: false, layout: 'flex' } } };
+    n.overrides = { grid: { base: { hidden: false, layout: 'stack' } } };
     expect(placementCss(s, { ...n, variants: { layout: 'none' } })).not.toBe(placementCss(s, n));
     expect(variantShow(s, { owner: owner(s), nodeId: n.id, axis: 'layout' }, 'none')).toBeNull();
     // Styles of its own that write the same either way leave the option to show early.
@@ -151,9 +153,16 @@ describe('an open list of options', () => {
     // The page's answer to the first: the latest pointed at goes next, the one passed over never does.
     variantReply({ id: shows()[0][1], answer: shows()[0][2] });
     expect(shows().map((c) => c[3].cls)).toEqual([`${GRID_KEY}--layout-two-columns`, `${GRID_KEY}--layout-default`]);
-    // An answer to an option no longer on its way sends nothing.
+    // An answer to an option no longer on its way sends nothing, even with one waiting.
+    p.point('none');
     variantReply({ id: shows()[0][1], answer: shows()[0][2] });
     expect(shows()).toHaveLength(2);
+    variantReply({ id: shows()[1][1], answer: shows()[1][2] });
+    expect(
+      shows()
+        .map((c) => c[3].cls)
+        .at(-1)
+    ).toBe(`${GRID_KEY}--layout-none`);
     p.close();
   });
 
@@ -225,14 +234,39 @@ describe('an open list of options', () => {
     p.close();
     // Closing the list leaves the choice on the page.
     expect(calls.filter((c) => c[0] === 'clear' && c[1] === hold[1])).toHaveLength(0);
-    // A page that reloads is told to keep it, handed to the same revision; once the page lets it go it is told no more.
+    // A page that reloads is told to keep it, handed to the same revision, while the project chooses it.
+    node.variants = { layout: 'two-columns' };
     calls = [];
-    replayHolds();
+    replayHolds(state);
+    expect(calls).toEqual([
+      ['show', hold[1], hold[2], hold[3], true],
+      ['handoff', hold[1], hold[2], 41]
+    ]);
+    // A canvas that cannot take it yet keeps it for the next page that can.
+    accept = false;
+    replayHolds(state);
+    accept = true;
+    calls = [];
+    replayHolds(state);
     expect(calls.map((c) => c[0])).toEqual(['show', 'handoff']);
+    // Once the page lets it go it is told no more.
     variantReply({ id: hold[1], done: hold[2] });
     calls = [];
-    replayHolds();
+    replayHolds(state);
     expect(calls).toEqual([]);
+  });
+
+  it('lets a choice go that the project no longer makes when a page reloads (an Undo since)', async () => {
+    const p = picker();
+    await p.choose('two-columns', () => Promise.resolve({ ok: true, revision: 5 }));
+    node.variants = {};
+    calls = [];
+    replayHolds(state);
+    expect(calls).toEqual([]);
+    node.variants = { layout: 'two-columns' };
+    replayHolds(state);
+    expect(calls).toEqual([]);
+    p.close();
   });
 
   it('takes a choice off the page when its save is refused, fails, or never answers', async () => {
@@ -246,9 +280,18 @@ describe('an open list of options', () => {
     void p.choose('default', () => new Promise(() => undefined));
     vi.advanceTimersByTime(HOLD_MS);
     expect(calls.at(-1)).toEqual(['clear', shows()[2][1], shows()[2][2]]);
+    node.variants = { layout: 'default' };
     calls = [];
-    replayHolds();
+    replayHolds(state);
     expect(calls).toEqual([]);
+    // A save that throws as it is sent takes its choice off too, and the error reaches the caller.
+    expect(() =>
+      p.choose('two-columns', () => {
+        throw new Error('refused');
+      })
+    ).toThrow('refused');
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(calls.at(-1)).toEqual(['clear', shows()[3][1], shows()[3][2]]);
     p.close();
   });
 
@@ -259,8 +302,9 @@ describe('an open list of options', () => {
     expect(saved).toEqual({ ok: true, revision: 3 });
     expect(calls.filter((c) => c[0] === 'handoff')).toHaveLength(0);
     accept = true;
+    node.variants = { layout: 'two-columns' };
     calls = [];
-    replayHolds();
+    replayHolds(state);
     expect(calls).toEqual([]);
     p.close();
   });

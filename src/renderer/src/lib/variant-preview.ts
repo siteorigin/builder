@@ -113,6 +113,8 @@ export function variantReply(m: { id?: unknown; answer?: unknown; done?: unknown
 /** The options chosen and kept on the page until it shows their saves, by axis: told again to a page that reloads. */
 interface Hold {
   seq: number;
+  target: VariantTarget;
+  option: string;
   show: VariantShow;
   until: number | null;
   timer: ReturnType<typeof setTimeout>;
@@ -131,13 +133,13 @@ function endHold(id: string, tell = false): void {
  * shows the save's revision (the page lets it go then), or the save is refused or fails, or HOLD_MS. A later choice on
  * the same axis takes its place. Null when nothing is shown.
  */
-function holdChoice(t: VariantTarget, show: VariantShow): ((saved: unknown) => void) | null {
+function holdChoice(t: VariantTarget, option: string, show: VariantShow): ((saved: unknown) => void) | null {
   const id = holdId(t);
   endHold(id);
   const s = sink;
   const seq = ++seqs;
   if (!s || !s.show(id, seq, show, true)) return null;
-  holds.set(id, { seq, show, until: null, timer: setTimeout(() => endHold(id, true), HOLD_MS) });
+  holds.set(id, { seq, target: t, option, show, until: null, timer: setTimeout(() => endHold(id, true), HOLD_MS) });
   return (saved) =>
     void Promise.resolve(saved).then(
       (r) => {
@@ -155,13 +157,20 @@ function holdChoice(t: VariantTarget, show: VariantShow): ((saved: unknown) => v
     );
 }
 
-/** Tell a page that has just loaded the options still kept for their saves (it knows nothing of the last page's). */
-export function replayHolds(): void {
+/**
+ * Tell a page that has just loaded the options still kept for their saves (it knows nothing of the last page's): only
+ * those the project still chooses (one an Undo took back since is let go), each handed to its save's revision when it
+ * has one. One the canvas cannot take now is kept for the next page that can, until its time is up.
+ */
+export function replayHolds(state: ProjectState | null | undefined): void {
   for (const [id, h] of [...holds]) {
-    if (!sink?.show(id, h.seq, h.show, true)) {
+    const node = state ? own(treeFor(state, h.target.owner)?.nodes, h.target.nodeId) : undefined;
+    const def = node?.kind === 'instance' ? own(state!.components, node.definitionId) : undefined;
+    if (!def || selectedVariants(def, node?.kind === 'instance' ? node.variants : undefined)[h.target.axis] !== h.option) {
       endHold(id);
       continue;
     }
+    if (!sink?.show(id, h.seq, h.show, true)) continue;
     if (h.until !== null) sink.handoff(id, h.seq, h.until);
   }
 }
@@ -264,7 +273,7 @@ export class VariantPicker {
     const show = this.context().quiet ? null : this.plan(option);
     // Shown as chosen before the one pointed at comes off and before the save goes, so the page never shows the option
     // it had between them.
-    const handOn = show ? holdChoice(this.target, show) : null;
+    const handOn = show ? holdChoice(this.target, option, show) : null;
     this.takeOff();
     let saved: R;
     try {

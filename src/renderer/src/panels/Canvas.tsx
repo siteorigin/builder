@@ -103,7 +103,7 @@ import { revealTarget, sameTarget, typedTarget, type RevealTarget } from '../lib
 import { setStylePreviewSink } from '../lib/style-preview';
 import { setTokenPreviewSink } from '../lib/token-preview';
 import { earlyDesc, setStandInSink } from '../lib/stand-ins';
-import { setVariantPreviewSink } from '../lib/variant-preview';
+import { replayHolds, setVariantPreviewSink } from '../lib/variant-preview';
 import { ARRIVAL_MS } from '../lib/arrival';
 import { hasDarkPalette } from '@shared/color-scheme';
 import {
@@ -2563,6 +2563,11 @@ export function Canvas() {
     });
     return () => setVariantPreviewSink(null);
   });
+  // A new frame is told the options chosen whose saves it has yet to show once it can take them (its page told them as
+  // its port opened, before the canvas took it as ready).
+  useEffect(() => {
+    if (ready) replayHolds(getState().snapshot?.state);
+  }, [ready]);
   useEffect(
     () => () => {
       stylePort.current?.close();

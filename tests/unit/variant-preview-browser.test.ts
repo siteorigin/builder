@@ -17,6 +17,8 @@ const PLACEMENT = (layout = 'default', extra = '') =>
   `<section id="root" class="so-n-root ${K}--tone-default ${K}--layout-${layout}${extra}" data-so-ctx="page:p|cards" data-so-node="root">` +
   `<ul id="grid" class="so-n-grid ${K}--layout-${layout}" data-so-ctx="page:p|cards" data-so-node="grid"><li>One</li></ul>` +
   `<section id="inner" class="so-n-root ${K}--tone-default ${K}--layout-default" data-so-ctx="page:p|cards|slot|inner" data-so-node="root"></section>` +
+  // A node of the design that places code: found by its wrapper, the class on the code's root inside it.
+  `<div style="display:contents" data-so-ctx="page:p|cards" data-so-node="media" data-so-code="true"><figure id="media" class="so-code-root media ${K}--layout-${layout}"></figure></div>` +
   `</section>`;
 
 const FRAME = `<!doctype html><html><head><style>
@@ -43,7 +45,8 @@ const HOST = `<!doctype html><title>host</title>
 
 const DESCS = [
   { ctx: 'page:p|cards', node: 'root', items: '' },
-  { ctx: 'page:p|cards', node: 'grid', items: '' }
+  { ctx: 'page:p|cards', node: 'grid', items: '' },
+  { ctx: 'page:p|cards', node: 'media', items: '' }
 ];
 
 describe.skipIf(!browserInstalled)('the page’s side of a design’s option shown before it is saved', () => {
@@ -104,6 +107,7 @@ describe.skipIf(!browserInstalled)('the page’s side of a design’s option sho
     expect(await cls('root')).toBe(`so-n-root ${K}--tone-default ${K}--layout-two`);
     expect(await cls('grid')).toBe(`so-n-grid ${K}--layout-two`);
     expect(await columns()).toBe('2');
+    expect(await cls('media')).toBe(`so-code-root media ${K}--layout-two`);
     // Never a placement of the same design inside it, which chooses for itself.
     expect(await cls('inner')).toContain(`${K}--layout-default`);
     expect(await answers()).toEqual([{ variant: true, id: 'hover', answer: seq, shown: true }]);
@@ -113,11 +117,23 @@ describe.skipIf(!browserInstalled)('the page’s side of a design’s option sho
     await viaPort({ variant: true, id: 'hover', seq, clear: true });
     expect(await cls('root')).toBe(`so-n-root ${K}--tone-default ${K}--layout-default`);
     expect(await cls('grid')).toBe(`so-n-grid ${K}--layout-default`);
+    expect(await cls('media')).toBe(`so-code-root media ${K}--layout-default`);
     expect(await columns()).toBe('3');
   });
 
   it('answers an option it cannot show, and shows nothing for a page it has left', async () => {
     await viaPort({ variant: true, id: 'hover', seq: ++seq, prefix: 'not a class', cls: 'x', descs: DESCS, navigationId: '' });
+    expect((await answers()).at(-1)).toEqual({ variant: true, id: 'hover', answer: seq, shown: false });
+    // A good option, for a page the frame has since left.
+    await viaPort({
+      variant: true,
+      id: 'hover',
+      seq: ++seq,
+      prefix: `${K}--layout-`,
+      cls: `${K}--layout-two`,
+      descs: DESCS,
+      navigationId: 'a-page-left-behind'
+    });
     expect((await answers()).at(-1)).toEqual({ variant: true, id: 'hover', answer: seq, shown: false });
     expect(await cls('grid')).toBe(`so-n-grid ${K}--layout-default`);
   });
@@ -174,18 +190,33 @@ describe.skipIf(!browserInstalled)('the page’s side of a design’s option sho
     expect(await cls('root')).toBe(`so-n-root ${K}--tone-default ${K}--layout-default`);
   });
 
-  it('lets a chosen option go soon after its revision when the page never shows it, or when its save is refused', async () => {
+  it('keeps a chosen option as the page’s own at its revision, whether the page replaces the elements or writes them', async () => {
     await show('hold', ++seq, 'two', true);
-    await viaPort({ variant: true, id: 'hold', seq, handoff: revision + 1 });
+    const hold = seq;
+    await viaPort({ variant: true, id: 'hold', seq: hold, handoff: revision + 1 });
+    // The save's update writes the option into the same element (as Svelte does when only a class changes), and leaves
+    // the root as it was.
+    await inFrame(`doc.getElementById('grid').className = 'so-n-grid ${K}--layout-two';`);
     await send('revision', { revision: revision + 1 });
-    expect(await columns()).toBe('2');
+    expect((await answers()).some((a) => a.id === 'hold' && a.done === hold)).toBe(true);
     await page.waitForTimeout(1100);
     await settle();
-    expect(await columns()).toBe('3');
+    // Nothing goes back to the option it had: the save chose this one.
+    expect(await columns()).toBe('2');
+    expect(await cls('root')).toContain(`${K}--layout-two`);
+    // And a later option pointed at and taken off comes back to it, not to the one before the save.
+    await show('hover', ++seq, 'four');
+    await viaPort({ variant: true, id: 'hover', seq, clear: true });
+    expect(await columns()).toBe('2');
+    expect(await cls('root')).toContain(`${K}--layout-two`);
+  });
+
+  it('takes a chosen option off when its save is refused', async () => {
     await show('hold', ++seq, 'four', true);
     expect(await columns()).toBe('4');
     await viaPort({ variant: true, id: 'hold', seq, clear: true });
     expect(await columns()).toBe('3');
+    expect(await cls('root')).toBe(`so-n-root ${K}--tone-default ${K}--layout-default`);
   });
 
   it('shows an option pointed at over one chosen, and the chosen one again as it comes off', async () => {
@@ -198,6 +229,7 @@ describe.skipIf(!browserInstalled)('the page’s side of a design’s option sho
 
   it('takes every option off in Preview', async () => {
     await show('hold', ++seq, 'two', true);
+    await show('hover', ++seq, 'four');
     await send('mode', { mode: 'preview' });
     expect(await columns()).toBe('3');
     await show('hover', ++seq, 'four');
