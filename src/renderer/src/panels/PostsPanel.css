@@ -638,6 +638,16 @@
     color: var(--text);
     overflow-wrap: break-word;
   }
+  /* The prompt over an empty text (#4951): a block with no height, so it lies on the first line without moving it or the
+     caret, and a click on it lands in the text. Silent as CSS content: aria-placeholder already says it. */
+  .post-body[data-empty][aria-placeholder]::before {
+    content: attr(aria-placeholder) / '';
+    display: block;
+    height: 0;
+    color: var(--text-3);
+    pointer-events: none;
+    user-select: none;
+  }
   .post-body :is(p, li, blockquote, h2, h3, h4) {
     text-wrap: wrap;
   }

@@ -187,6 +187,7 @@ import {
   tableTab,
   toggleCode,
   toggleList,
+  watchBlankArticle,
   watchWordCount,
   type ArticleBlockTag,
   type ArticleCaret,
@@ -780,6 +781,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // (#4323), on which it leaves a note instead, where it can.
   const role = useStore(shellRole);
   const guestHolds = useStore(guestHeld);
+  // A project open to read only takes no text (a copy editor's does): the empty text then invites none.
+  const projectLocked = useStore((s) => !!s.snapshot?.readOnly && !s.snapshot.readOnly.copyOnly);
   const notesOn = useStore((s) => noteRights(s).add);
   // The site the project publishes to in one click, if any (#3068): what the bar and its notices say a change reaches.
   const site = useStore(boundSite);
@@ -1006,7 +1009,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       renderArticle(el, entry.body, state, devUrl);
       agreed.current = entry.body;
     }
-    return () => el.removeEventListener('beforeinput', onBeforeInput);
+    const stopMarkingBlank = watchBlankArticle(el);
+    return () => {
+      stopMarkingBlank();
+      el.removeEventListener('beforeinput', onBeforeInput);
+    };
   }, [bodyOn]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const el = root.current;
@@ -3383,6 +3390,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                     suppressContentEditableWarning
                     role="textbox"
                     aria-multiline="true"
+                    // The prompt over an empty text that can be written in, drawn while it is blank (watchBlankArticle).
+                    aria-placeholder={editable && !projectLocked ? 'Start writing…' : undefined}
                     // Read only (a deleted entry's text, kept to copy): still reached with Tab and selectable.
                     aria-readonly={readOnly || gone || undefined}
                     tabIndex={gone ? 0 : undefined}
