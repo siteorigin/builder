@@ -654,12 +654,9 @@ export class ExportCoordinator {
   /** The open project's website as it was last delivered from this computer (#2137), which what changed since is compared with. */
   websiteBaseline: WebsiteBaseline | null = null;
 
-  /**
-   * What changed since websiteBaseline, last worked out: for the baseline it was worked out for and the project's print,
-   * one for each state on each day (#4227).
-   */
+  /** What changed since websiteBaseline, last worked out: for the project and baseline it was worked out for. */
   private unexportedFor: {
-    printed: WebsitePrint;
+    state: ProjectState;
     baseline: WebsiteBaseline;
     endpoints: WebsitePrint | null;
     changes: UnexportedChanges | null;
@@ -1658,7 +1655,7 @@ export class ExportCoordinator {
     if (demo) return { ok: false, message: demo, warnings: [] };
     if (publishing) {
       publishing.sent = {
-        print: websitePrint(snap.state, snap.day),
+        print: websitePrint(snap.state),
         authored: snap.authored ?? null,
         ...(snap.milestone ? { milestone: snap.milestone } : {})
       };
@@ -2879,7 +2876,7 @@ export class ExportCoordinator {
     if (opts.deploy) {
       try {
         const sent: PublishCapture = {
-          print: websitePrint(snap.state, snap.day),
+          print: websitePrint(snap.state),
           authored: snap.authored ?? null,
           ...(snap.milestone ? { milestone: snap.milestone } : {})
         };
@@ -3015,7 +3012,7 @@ export class ExportCoordinator {
     this.context.allowReveal(dest);
     // The website at dest is now the one built from `state`: what changes since is not exported yet (#2137). Kept as
     // soon as it is delivered, before anything else waits, so a later export delivered first is never taken back.
-    const exportedPrint = withEndpoints(websitePrint(state, snap.day), endpointsBuilt ?? {});
+    const exportedPrint = withEndpoints(websitePrint(state), endpointsBuilt ?? {});
     this.keepWebsiteBaseline(s, { exportedAt, path: dest, format, revision, print: exportedPrint });
     if (!holding) await this.notePublished(s, live, warn, (n) => void notes.push(n), snap.day);
     await this.listExported(s, snap.milestone, warn);
@@ -3676,11 +3673,10 @@ export class ExportCoordinator {
     if (!baseline) return null;
     const known = this.unexportedFor;
     const endpoints = this.endpointPrint?.session === s ? this.endpointPrint.parts : null;
-    const printed = websitePrint(s.state);
-    if (known && known.printed === printed && known.baseline === baseline && known.endpoints === endpoints) return known.changes;
+    if (known && known.state === s.state && known.baseline === baseline && known.endpoints === endpoints) return known.changes;
     const found = unexportedChanges(baseline.print, this.exportPrint(s, baseline.print));
     const changes = found && { exportedAt: baseline.exportedAt, path: baseline.path, format: baseline.format, ...found };
-    this.unexportedFor = { printed, baseline, endpoints, changes };
+    this.unexportedFor = { state: s.state, baseline, endpoints, changes };
     return changes;
   }
 

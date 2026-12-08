@@ -1,8 +1,6 @@
 import { entryAuthorIds, entryByline } from '@shared/authors';
 import { createHash } from 'node:crypto';
 import { publishedState } from '@engine/published-state';
-import { generationDay } from '@generator/collection-query';
-import { archiveDatesOf, datedArchiveEntries } from '@shared/archive-sort';
 import type { UnexportedChanges } from '@shared/api';
 import type { AssetRecord, CollectionDoc, ComponentDefinition, ProjectState } from '@shared/types';
 import type { EndpointDigest } from './project/endpoints';
@@ -86,12 +84,12 @@ const assetPart = ({
 /** A collection's settings as their part: without who new posts are credited to (#4327), which no page shows. */
 const settingsPart = ({ defaultAuthorId: _defaultAuthorId, ...own }: CollectionDoc) => (void _defaultAuthorId, own);
 
-const prints = new WeakMap<ProjectState, { day: string; print: WebsitePrint }>();
+const prints = new WeakMap<ProjectState, WebsitePrint>();
 
-/** The print of the website `state` would build on `day`, by default the day archives are listed on now (see WebsitePrint). */
-export function websitePrint(state: ProjectState, day = generationDay(state)): WebsitePrint {
+/** The print of the website `state` would build now (see WebsitePrint). */
+export function websitePrint(state: ProjectState): WebsitePrint {
   const known = prints.get(state);
-  if (known?.day === day) return known.print;
+  if (known) return known;
   const live = publishedState(state);
   const print: WebsitePrint = {};
   for (const id of Object.keys(live.pages)) {
@@ -102,10 +100,10 @@ export function websitePrint(state: ProjectState, day = generationDay(state)): W
     if (!collection || typeof collection !== 'object') continue;
     const { entries, settings } = collection;
     // Read as before without one, so a collection that never had a default prints as it always did.
-    const own = digest(settings?.defaultAuthorId === undefined ? settings : settingsPart(settings));
-    // An index listing entries by date (#4227) lists others on another day: which entries it lists that day are its part.
-    const listed = archiveDatesOf(settings) && datedArchiveEntries(live, collection, Object.values(entries ?? {}), day).map((e) => e.id);
-    print[`collection:${cid}`] = { h: listed ? digest(JSON.stringify([own, listed])) : own, n: settings?.name || cid };
+    print[`collection:${cid}`] = {
+      h: digest(settings?.defaultAuthorId === undefined ? settings : settingsPart(settings)),
+      n: settings?.name || cid
+    };
     for (const [eid, entry] of Object.entries(entries ?? {}))
       print[`entry:${eid}`] = {
         // An entry crediting an author of the directory reads their name now (#4327): renamed, its page reads otherwise.
@@ -132,7 +130,7 @@ export function websitePrint(state: ProjectState, day = generationDay(state)): W
     if (!asset || typeof asset !== 'object') continue;
     print[`asset:${id}`] = { h: digestOf(asset, assetPart), n: asset.name, ...(asset.kind === 'font' ? { f: true as const } : {}) };
   }
-  prints.set(state, { day, print });
+  prints.set(state, print);
   return print;
 }
 
