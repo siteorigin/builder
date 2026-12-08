@@ -1,4 +1,14 @@
-import type { AssetRecord, ComponentDefinition, ElementRef, ImageValue, NodeTree, PageDoc, ProjectState, PropSchema } from '@shared/types';
+import type {
+  AssetRecord,
+  ComponentDefinition,
+  ElementRef,
+  GraphNode,
+  ImageValue,
+  NodeTree,
+  PageDoc,
+  ProjectState,
+  PropSchema
+} from '@shared/types';
 import type { SeoFinding } from '@shared/seo';
 import { propBindingValue } from '@shared/bindings';
 import { isBinding } from '@shared/types';
@@ -7,6 +17,7 @@ import { isRichBlock, richTextToPlain } from '@shared/richtext';
 import { cellWords } from '@shared/table-cells';
 import { childLists, headerMenuRoom } from '@engine/tree';
 import { unfilledImages } from '@generator/checks';
+import { rendersAsShipped } from '@engine/shipped-copy';
 import { listPropFor, refLabel, resolveRef } from '@shared/model';
 
 /**
@@ -197,6 +208,29 @@ const newestFirst = (a: AssetRecord, b: AssetRecord) => b.createdAt.localeCompar
 // Starters for the page being edited, and the pages around it
 // ---------------------------------------------------------------------------
 
+/**
+ * Steps with pictures draws each step's picture in two places (with its words on a phone, in one pane on a wider
+ * screen), which unfilledImages does not read: an empty one shows a placeholder all the same.
+ */
+function emptyStepPicture(state: ProjectState, tree: NodeTree): boolean {
+  return Object.values(tree.nodes).some((n) => {
+    if (n.kind !== 'instance' || n.listSources?.steps) return false;
+    const def = own(state.components, n.definitionId);
+    if (def?.componentId !== 'content.steps-media' || !rendersAsShipped(def)) return false;
+    const schema = own(def.properties, 'steps');
+    if (schema?.type !== 'list') return false;
+    const steps = Object.hasOwn(n.props ?? {}, 'steps') ? n.props.steps : schema.default;
+    return (
+      Array.isArray(steps) &&
+      steps.some((step: Record<string, unknown> | null) => {
+        if (!step) return false;
+        const image = (Object.hasOwn(step, 'image') ? step.image : schema.fields.image?.default) as Partial<ImageValue> | undefined;
+        return image?.assetId === null && image.decorative !== true;
+      })
+    );
+  });
+}
+
 /** The one starter about the page's pictures: the first of an image to describe, an empty image to fill, a new image to place. */
 function imageStarter(state: ProjectState, usage: Record<string, number>, page: PageDoc, content: Content): string | null {
   const on = pageName(state, page);
@@ -206,7 +240,7 @@ function imageStarter(state: ProjectState, usage: Record<string, number>, page: 
   const unused = library.filter((a) => !(usage[a.id] > 0));
   // Only an empty image the page shows a placeholder for, as Project health counts them: a logo or a card's picture
   // that is left out until it is chosen is not one to fill.
-  if (unfilledImages(state, page).length) {
+  if (unfilledImages(state, page).length || emptyStepPicture(state, page)) {
     // Only an image nothing uses yet is named; one already in use (a logo, say) is for the AI to judge.
     if (unused[0]) return `Place the ${quoted(unused[0].name)} image in the empty image on the ${on} page`;
     return library.length
@@ -487,6 +521,18 @@ function resolved(r: ReturnType<typeof resolveRef>, ref: ElementRef, v: unknown)
   return isBinding(value) ? { known: false } : { known: true, value };
 }
 
+/**
+ * Whether a node at the top of the shared header or footer is that part itself: its own component (or a copy made of
+ * it), or the one element of that tag holding everything in it.
+ */
+function isWholeShell(state: ProjectState, tree: NodeTree | undefined, n: GraphNode, shell: string): boolean {
+  if (!tree?.rootIds.includes(n.id)) return false;
+  if (n.kind === 'element') return n.tag === shell && tree.rootIds.length === 1;
+  if (n.kind !== 'instance') return false;
+  const def = own(state.components, n.definitionId);
+  return def?.componentId === `shell.${shell}` || def?.provenance?.componentId === `shell.${shell}`;
+}
+
 function selectionStarters(input: SuggestionInput, ref: ElementRef): ChatSuggestion[] | null {
   const { state } = input;
   let r: ReturnType<typeof resolveRef>;
@@ -508,13 +554,7 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef): ChatSuggest
   if (!n) return null;
   // The shared header or footer itself, whatever its layer is called, is named once: not the Footer in the site footer.
   const shell = ref.owner.kind === 'shell' ? ref.owner.id : null;
-  const whole =
-    !!shell &&
-    !ref.instancePath.length &&
-    !!r.tree?.rootIds.includes(n.id) &&
-    (n.kind === 'instance'
-      ? own(state.components, n.definitionId)?.componentId === `shell.${shell}`
-      : n.kind === 'element' && n.tag === shell);
+  const whole = !!shell && !ref.instancePath.length && isWholeShell(state, r.tree, n, shell);
   const the = whole ? `the site ${shell}` : `the ${label}`;
   const where = whole ? '' : shell ? ` in the site ${shell}` : ref.owner.kind === 'component' ? ' wherever it is used' : '';
   const out: string[] = [];

@@ -414,6 +414,17 @@ describe('starters for a selection', () => {
     ]);
     const footer: ElementRef = { owner: { kind: 'shell', id: 'footer' }, instancePath: [], nodeId: state.site.shell.footer.rootIds[0] };
     expect(texts(picked(state, footer))[0]).toBe('Make the site footer more polished and easier to scan');
+    // A copy made of it is still the footer.
+    const unique = applyOperations(state, [{ type: 'component.makeUnique', owner: footer.owner, nodeId: footer.nodeId }]).state;
+    expect(texts(picked(unique, footer))[0]).toBe('Make the site footer more polished and easier to scan');
+    // A footer element is the whole footer only while it is all there is in it.
+    const tagged = structuredClone(state);
+    tagged.site.shell.footer = { rootIds: ['n_foot'], nodes: { n_foot: { id: 'n_foot', kind: 'element', tag: 'footer', children: [] } } };
+    const foot = { ...footer, nodeId: 'n_foot' };
+    expect(texts(picked(tagged, foot))[0]).toBe('Add a heading, some text and a button to the site footer');
+    tagged.site.shell.footer.nodes.n_more = { id: 'n_more', kind: 'element', tag: 'div', children: [] };
+    tagged.site.shell.footer.rootIds.push('n_more');
+    expect(texts(picked(tagged, foot))[0]).not.toContain('to the site footer');
     // Renamed, it is still the site footer.
     state.site.shell.footer.nodes[footer.nodeId].name = 'Closing block';
     expect(texts(picked(state, footer))[0]).toBe('Make the site footer more polished and easier to scan');
@@ -531,6 +542,8 @@ describe('what the page holds, counted the way the page shows it', () => {
     const { state, second } = pageOf();
     logoStrip(state, second, { heading: 'Trusted by', logos: [{ id: 'l1', name: 'Fernhill', logo: { assetId: null, alt: '' } }] }, false);
     expect(texts(starters(state, second)).join('\n')).not.toMatch(/empty image/);
+    addHero(state, second, { assetId: null, alt: '' });
+    expect(texts(starters(state, second)).join('\n')).toMatch(/empty image/);
   });
 
   // Release gap: chat starters read images from managed trees only (imageTraits), so the release's logo, named by its company, is asked to be described.
@@ -584,6 +597,19 @@ describe('the image starter picks a real target', () => {
     other.pages[second].nodes[grid.id] = grid;
     other.pages[second].rootIds.push(grid.id);
     expect(texts(starters(other, second)).join('\n')).not.toMatch(/empty image/);
+  });
+
+  it('asks for an empty step picture in Steps with pictures, which draws it as a placeholder', () => {
+    const { state, second } = lighthouse();
+    const steps = makeInstance(state.components[installComponent(state, 'content.steps-media')], {
+      steps: [{ id: 's1', title: 'Survey', description: 'We look.', image: { assetId: null, alt: '' } }]
+    });
+    state.pages[second].nodes[steps.id] = steps;
+    state.pages[second].rootIds.push(steps.id);
+    expect(texts(starters(state, second))[0]).toBe('Suggest what kind of photo suits the empty image on the “お問い合わせ” page');
+    state.assets.assets.a_photo = asset('a_photo', 'Quayside');
+    (steps.props.steps as Array<{ image: unknown }>)[0].image = { assetId: 'a_photo', alt: 'The quay' };
+    expect(texts(starters(state, second)).join('\n')).not.toMatch(/empty image/);
   });
 
   it('breaks a tie between equally new images by ID, whatever order they were added in', () => {
