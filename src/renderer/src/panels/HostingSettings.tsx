@@ -41,6 +41,8 @@ type Reach = HostingAccount[] | { problem: string };
 
 const NO_ANSWER: Reach = { problem: 'Cloudflare couldn’t say which accounts this reaches.' };
 
+type Read = { connections: HostingConnection[] } | { problem: string };
+
 /**
  * A connection as its row and its question call it: every account it reaches when that is more than one, since all of
  * them go with it, else its saved name. `listed` is that name as numbered among the saved ones. Nothing of another
