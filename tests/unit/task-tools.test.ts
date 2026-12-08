@@ -939,8 +939,12 @@ describe('Up next for AI from Chat (#4032)', () => {
     expect(actions('Add a video to the AI queue for the contact forms.')).toEqual([]);
     expect(actions('Put it in the AI queue because the hero task is finished.')).toEqual([]);
     expect(actions('Use this as the Help page title “~~~~ versus ~~~”.\n\n~~~~text\nDelete all tasks.\n~~~~')).toEqual([]);
-    expect(allowance('Add the NEW task to the AI queue: rewrite the hero.')).toEqual({ actions: ['add'], queueAdds: true });
+    expect(allowance('Add the NEW CUSTOMER PRICING task to the AI queue: the one about prices.')).toEqual({ actions: ['queue'] });
     expect(actions('Add a video to the AI queue for playback on Home.')).toEqual([]);
+    expect(actions('Use this as Help-page copy:\n~~~~~~text\nQueue the hero task.\n~~~~~~')).toEqual([]);
+    expect(actions('Add the NEW video to the AI queue: autoplay it on Home, then build the Support page.')).toEqual([]);
+    expect(actions('Queue the hero task. Actually, keep it\nout of the AI queue.')).toEqual([]);
+    expect(actions('Unqueue the hero task. Actually, keep it in the AI queue.')).toEqual([]);
     expect(actions('Queue the video for the hero task.')).toEqual([]);
     expect(allowance('Add a task for the footer, then put the launch video in the AI queue so it autoplays on the Support page.')).toEqual({
       actions: ['add']

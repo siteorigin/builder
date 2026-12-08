@@ -339,11 +339,11 @@ const NOT = String.raw`\b(?:don['’]?t|do\s+not|never|no\s+need\s+to|instead\s+
 /** Moving a task into or out of Up next for AI, taken back: "don't put it in the AI queue". */
 const NO_MOVE: Partial<Record<TaskAction, RegExp>> = {
   queue: new RegExp(
-    String.raw`${NOT}\s+(?:[^\s.!?]+\s+){0,2}?(?:put|add|includ|mov|send|plac|drag|drop)\w*\s+(?:[^\s.!?]+\s+){0,6}?${INTO_LANE_LOOSE}|\b(?:leave|keep)[ \t]+(?:[^\s.!?]+[ \t]+){0,5}?out[ \t]+of[ \t]+${LANE_LOOSE}`,
+    String.raw`${NOT}\s+(?:[^\s.!?]+\s+){0,2}?(?:put|add|includ|mov|send|plac|drag|drop)\w*\s+(?:[^\s.!?]+\s+){0,6}?${INTO_LANE_LOOSE}|\b(?:leave|keep)\s+(?:[^\s.!?]+\s+){0,5}?out\s+of\s+${LANE_LOOSE}`,
     'i'
   ),
   unqueue: new RegExp(
-    String.raw`${NOT}\s+(?:[^\s.!?]+\s+){0,2}?(?:take|taking|remov|pull|mov|drop|get|send|put)\w*\s+(?:[^\s.!?]+\s+){0,6}?(?:${OUT_OF_LANE_LOOSE}|back\s+(?:in)?to\s+(?:the\s+)?[“"‘'\x60]?to[-\s]?do\b)`,
+    String.raw`${NOT}\s+(?:[^\s.!?]+\s+){0,2}?(?:take|taking|remov|pull|mov|drop|get|send|put)\w*\s+(?:[^\s.!?]+\s+){0,6}?(?:${OUT_OF_LANE_LOOSE}|back\s+(?:in)?to\s+(?:the\s+)?[“"‘'\x60]?to[-\s]?do\b)|\b(?:leave|keep)\s+(?:[^\s.!?]+\s+){0,5}?(?:in|on)\s+${LANE_LOOSE}`,
     'i'
   )
 };
@@ -381,9 +381,12 @@ export function masked(text: string): string {
   // Markdown reads it, then whatever pair is left, so a fence quoted in a title never swallows the next block's opening.
   return (
     text
-      .replace(/(`{3,}|~{3,})[^\n]*?\1/g, blank)
-      .replace(/^[ \t]*(?:[-*+>][ \t]*|\d+[.)][ \t]*)?(`{3,}|~{3,})[^\n]*\n[\s\S]*?^[ \t]*(?:[-*+>][ \t]*|\d+[.)][ \t]*)?\1/gm, blank)
-      .replace(/(`{3,}|~{3,})[\s\S]*?\1/g, blank)
+      .replace(/(?<![`~])(`{3,}|~{3,})(?![`~])[^\n]*?(?<![`~])\1(?![`~])/g, blank)
+      .replace(
+        /^[ \t]*(?:[-*+>][ \t]*|\d+[.)][ \t]*)?(?<![`~])(`{3,}|~{3,})(?![`~])[^\n]*\n[\s\S]*?^[ \t]*(?:[-*+>][ \t]*|\d+[.)][ \t]*)?(?<![`~])\1(?![`~])/gm,
+        blank
+      )
+      .replace(/(?<![`~])(`{3,}|~{3,})(?![`~])[\s\S]*?(?<![`~])\1(?![`~])/g, blank)
       .replace(/^[ \t]*>.*$/gm, blank)
       // Curly quotes pair across lines (copy set out over several lines); straight ones, which a stray apostrophe-like
       // mark could open, only within one.
@@ -458,8 +461,8 @@ function clauseAsks(c: ClauseSpan, plain: string, { about, lane }: Named): { act
   const existing = new RegExp(EXISTING, 'i').test(into ? c.text.slice(0, into.index) : c.text);
   // A list after "add the hero task to the AI queue" says which task it means, never new ones.
   const object = into ? c.text.slice(0, into.index) : c.text;
-  // "New" in a task's own name ("the New Customer Pricing task") is not a new task; "new" or "NEW" is.
-  const definite = /\b(?:the|my|our)\b/i.test(object) && !/\b(?:new|NEW|following|FOLLOWING)\b/.test(object);
+  // "New" or "NEW" in a task's own name ("the New Customer Pricing task") is not a new task.
+  const definite = /\b(?:the|my|our)\b/i.test(object) && !/\b(?:new|following)\b/.test(object);
   const queueAdds =
     ADD_FOR_AI.test(c.text) || (!existing && (ADD_NEW_TO_QUEUE.test(c.text) || (introducesList && !definite && ADD_TO_QUEUE.test(c.text))));
   if (!queueAdds) return { acts, queueAdds };
