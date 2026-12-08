@@ -1944,6 +1944,9 @@ function trackShare(grid: SizingBox, item: SizingBox | undefined, range: SizeRan
       );
     return widest / total;
   };
+  // Sized extra columns can be wider than the ones the grid sets, and an item can be placed in one: the whole grid
+  // is the safe reading.
+  if (boxStyle(grid, 'gridAutoColumns', range) !== undefined) return 1;
   const shares: number[] = [];
   const columns = boxStyle(grid, 'columns', range);
   // A column count that is not a whole number makes no columns in CSS: one implicit column holds everything.
@@ -1969,6 +1972,7 @@ const SIZING_PROPS = [
   'columns',
   'gridTemplate',
   'gridTemplateAreas',
+  'gridAutoColumns',
   'columnStart',
   'columnSpan',
   'gridArea',

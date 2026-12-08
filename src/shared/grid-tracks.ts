@@ -83,12 +83,16 @@ export function readTrackList(value: string, kind: TrackListKind): TrackList | n
   }
   // Every value read must be one the stylesheet writes, so nothing the editor shows differs from the page.
   if (trackListError(text, kind)) return null;
+  // No sizes of its own, over sizes set elsewhere.
+  if (kind !== 'auto' && text.toLowerCase() === 'none') return { tracks: [], autoFit: false };
   const whole = callArgs(text, 'repeat');
   if (whole && /^auto-(fit|fill)$/i.test(whole[0])) {
     // Auto-fill keeps empty columns, which Auto-fit would not: it stays text.
     if (whole[0].toLowerCase() !== 'auto-fit' || whole.length !== 2) return null;
     const track = readTrack(whole[1]);
-    return track ? { tracks: [track], autoFit: true } : null;
+    const list = track ? { tracks: [track], autoFit: true } : null;
+    // Written back with the editor's spacing, it must still be a value the stylesheet takes.
+    return list && !trackListError(writeTrackList(list), kind) ? list : null;
   }
   const tracks: GridTrack[] = [];
   for (const part of splitTop(text, isSpace)) {
@@ -144,7 +148,7 @@ export function switchTrackMode(track: GridTrack, to: GridTrack['kind'], autoFit
   return { kind: 'size', size: autoFit ? track.min.trim() : track.max.trim() };
 }
 
-const STEP_RE = /^((?:\d+(?:\.\d+)?|\.\d+))([a-z%]*)$/i;
+const STEP_RE = /^\+?((?:\d+(?:\.\d+)?|\.\d+))([a-z%]*)$/i;
 /** Units stepped a tenth at a time: a whole rem, em or fr share is a big jump. */
 const FINE_UNITS = new Set(['fr', 'rem', 'em']);
 
@@ -161,6 +165,8 @@ export function stepTrackSize(raw: string, direction: 1 | -1, big = false): stri
   if (!unit || !trackBreadth(`1${unit}`)) return null;
   const step = (FINE_UNITS.has(unit.toLowerCase()) ? 0.1 : 1) * (big ? 10 : 1);
   const floor = unit.toLowerCase() === 'fr' ? 0.1 : 0;
-  const next = Math.max(floor, Math.round((n + direction * step) * 1000) / 1000);
+  const stepped = Math.round((n + direction * step) * 1000) / 1000;
+  // A step down never raises a size already under the floor (.05fr stays .05fr).
+  const next = stepped >= floor ? stepped : Math.min(n, floor);
   return `${next}${unit}`;
 }

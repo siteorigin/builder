@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { ArrowLeft, ArrowRight, Copy, Plus, X } from 'lucide-react';
 import type { StyleValue } from '@shared/types';
 import {
@@ -15,6 +15,7 @@ import {
   type GridTrack,
   type TrackList
 } from '@shared/grid-tracks';
+import { trackBreadth } from '@shared/styles';
 import { DraftInput, Segmented, openMenus, type DraftHandle } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 
@@ -27,6 +28,8 @@ const NOUN: Record<string, [string, string]> = {
 };
 const nounOf = (propId: string) => NOUN[propId] ?? ['track', 'tracks'];
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+/** Track text as the project stores it: on one line, with single spaces. */
+const tidy = (text: string) => text.trim().replace(/\s+/g, ' ');
 
 /**
  * A grid's track sizes (#4598): Column sizes, Row sizes, Row heights and Extra column widths, as a row of tracks with
@@ -66,7 +69,7 @@ export function GridTracksControl({
   const [one, many] = nounOf(propId);
   // What was sent and has not come back as the saved value yet, oldest first ('' for the rule removed): the tracks
   // show the newest, and the next change is made to it, so two made before the first save lands both hold.
-  const saved = value === undefined ? '' : String(value);
+  const saved = value === undefined ? '' : tidy(String(value));
   const sent = useRef<Array<{ text: string }>>([]);
   const [pending, setPending] = useState<string | null>(null);
   useEffect(() => {
@@ -98,8 +101,17 @@ export function GridTracksControl({
     if (open !== null && (!list || open >= list.tracks.length)) setOpen(null);
   }, [open, list]);
 
-  /** Send a value (null removes the rule), shown at once and kept until it lands or is refused. */
-  const send = (written: string | null) => {
+  // The fields here all write this one property: they count as one control, so a save from one is no change another's
+  // author did not see.
+  const owner = useRef({}).current;
+  /**
+   * Send a value (null removes the rule), shown at once and kept until it lands or is refused. Row heights or Extra
+   * column widths set to auto, however they are set, take the rule away where nothing else shows through.
+   */
+  const send = (raw: string | null) => {
+    const text = raw === null ? null : tidy(raw);
+    const written = kind === 'auto' && text?.toLowerCase() === 'auto' && clears ? null : text;
+    if (written === (here === undefined ? null : tidy(String(here)))) return;
     const mark = { text: written ?? '' };
     sent.current.push(mark);
     setPending(mark.text);
@@ -108,6 +120,8 @@ export function GridTracksControl({
       if (at < 0) return;
       sent.current.splice(at, 1);
       setPending(sent.current.at(-1)?.text ?? null);
+      // The tracks go back to what was saved: a popover opened on where a track moved to would edit another.
+      setOpen(null);
     };
     // A save that lands makes every older one moot: only it stays, until the saved value moves on.
     const landed = () => {
@@ -123,14 +137,17 @@ export function GridTracksControl({
     let written: string | null;
     // Row heights or Extra column widths back at auto take the rule away, where nothing else would show through;
     // otherwise auto is written over what would. Column or Row sizes with no tracks left go back to what is under them.
-    if (kind === 'auto' && (!next.tracks.length || auto)) written = clears ? null : 'auto';
-    else if (!next.tracks.length) written = null;
+    if (kind === 'auto' && (!next.tracks.length || auto)) written = 'auto';
+    // Sizes from elsewhere would show again: none keeps them off, as Named areas does.
+    else if (!next.tracks.length) written = clears ? null : 'none';
     else {
       written = writeTrackList(next);
       const error = trackListError(written, kind);
       if (error) return error;
+      // The same tracks in the same order (two equal ones swapped, a repeat read out) are no change.
+      const now = latest.current;
+      if (now && now.autoFit === next.autoFit && writeTrackList(now) === written) return null;
     }
-    if (written === (here === undefined ? null : String(here).trim())) return null;
     send(written);
     return null;
   };
@@ -151,16 +168,17 @@ export function GridTracksControl({
     if (!l || addBlocked(l)) return;
     // A new track copies the last one, so equal columns stay equal.
     const next = { ...l, tracks: [...l.tracks, l.tracks.at(-1) ?? blank()] };
-    if (!save(next)) {
-      setProblem(null);
-      setOpen(next.tracks.length - 1);
-    }
+    const error = save(next);
+    setProblem(error);
+    if (!error) setOpen(next.tracks.length - 1);
   };
   const duplicate = (i: number) => {
     const l = latest.current;
     if (!l || addBlocked(l)) return;
     const tracks = [...l.tracks.slice(0, i + 1), l.tracks[i], ...l.tracks.slice(i + 1)];
-    if (!save({ ...l, tracks })) setOpen(i + 1);
+    const error = save({ ...l, tracks });
+    setProblem(error);
+    if (!error) setOpen(i + 1);
   };
   const move = (i: number, by: -1 | 1) => {
     const l = latest.current;
@@ -168,7 +186,9 @@ export function GridTracksControl({
     if (!l || to < 0 || to >= l.tracks.length) return;
     const tracks = [...l.tracks];
     [tracks[i], tracks[to]] = [tracks[to], tracks[i]];
-    if (!save({ ...l, tracks })) setOpen(to);
+    const error = save({ ...l, tracks });
+    setProblem(error);
+    if (!error) setOpen(to);
   };
   const remove = (i: number) => {
     const l = latest.current;
@@ -268,6 +288,7 @@ export function GridTracksControl({
           value={here === undefined ? '' : shownText}
           placeholder={shownText || (kind === 'auto' ? 'auto' : undefined)}
           custom={custom}
+          owner={owner}
           onSet={(t) => {
             setProblem(null);
             send(t);
@@ -302,7 +323,7 @@ export function GridTracksControl({
           </ol>
         )
       )}
-      {kind === 'columns' && !textMode && (
+      {kind === 'columns' && (!textMode || custom) && (
         <div className="style-tracks-fit">
           <Tooltip label="Auto-fit" state={fitBlocked ?? 'Repeats the column as many times as fit, wrapping the rest'}>
             <button
@@ -339,13 +360,14 @@ export function GridTracksControl({
           total={list.tracks.length}
           autoFit={list.autoFit}
           addBlocked={blockedAdd}
-          removeLabel={list.tracks.length > 1 ? 'Remove' : kind === 'auto' ? 'Back to auto' : `Reset ${label}`}
-          // The only track of sizes showing from elsewhere has nothing here to reset.
+          removeLabel={list.tracks.length > 1 || !clears ? 'Remove' : kind === 'auto' ? 'Back to auto' : `Reset ${label}`}
+          // The only track of the equal columns Columns makes has nothing here to reset.
           removeBlocked={
-            list.tracks.length === 1 && kind !== 'auto' && here === undefined
-              ? `These ${many} show from elsewhere: there is nothing set here to reset.`
+            list.tracks.length === 1 && kind !== 'auto' && here === undefined && clears
+              ? `These ${many} come from Columns: change Columns instead.`
               : null
           }
+          owner={owner}
           check={(track) => {
             const l = latest.current;
             if (!l) return null;
@@ -374,9 +396,11 @@ function TracksText({
   value,
   placeholder,
   custom,
+  owner,
   onSet
 }: {
   kind: ReturnType<typeof trackListKind>;
+  owner: object;
   label: string;
   value: string;
   placeholder?: string;
@@ -393,6 +417,7 @@ function TracksText({
   return (
     <>
       <DraftInput
+        shares={owner}
         className="input sm grow style-input mono"
         value={value}
         placeholder={placeholder}
@@ -431,6 +456,7 @@ function TrackPopover({
   addBlocked,
   removeLabel,
   removeBlocked,
+  owner,
   check,
   onChange,
   onMove,
@@ -450,6 +476,8 @@ function TrackPopover({
   removeLabel: string;
   /** Why Remove does nothing here, or null. */
   removeBlocked: string | null;
+  /** What every field writing this property shares (DraftInput's `shares`). */
+  owner: object;
   check: (track: GridTrack) => string | null;
   onChange: (track: GridTrack) => string | null;
   onMove: (by: -1 | 1) => void;
@@ -496,15 +524,40 @@ function TrackPopover({
     };
   });
 
-  // A press outside it and its track closes it.
+  /**
+   * Leaving it (a press outside, the page preview taking the window's focus): a field being typed in commits first, as
+   * leaving any field does, and text it refuses keeps the popover open, with focus back on that field and its reason
+   * beside it. Otherwise it closes.
+   */
+  const leave = useRef(() => {});
+  leave.current = () => {
+    const el = document.activeElement;
+    if (el instanceof HTMLInputElement && box.current?.contains(el)) flushSync(() => el.blur());
+    const refused = box.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    if (refused) return void requestAnimationFrame(() => refused.focus({ preventScroll: true }));
+    close.current(false);
+  };
   useEffect(() => {
     const down = (e: PointerEvent) => {
       const t = e.target as Node;
       if (box.current?.contains(t) || anchor()?.contains(t)) return;
-      close.current(false);
+      leave.current();
+    };
+    const blur = () => leave.current();
+    // Focus let go to the page (a field that committed on Enter, or put its saved size back): Escape still closes it.
+    const escape = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape' || (document.activeElement && document.activeElement !== document.body)) return;
+      e.preventDefault();
+      close.current(true);
     };
     window.addEventListener('pointerdown', down, true);
-    return () => window.removeEventListener('pointerdown', down, true);
+    window.addEventListener('blur', blur);
+    window.addEventListener('keydown', escape);
+    return () => {
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('blur', blur);
+      window.removeEventListener('keydown', escape);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -522,14 +575,15 @@ function TrackPopover({
     const shown = track.kind === 'size' ? track.size : which === 'min' ? track.min : track.max;
     const make = (text: string): GridTrack =>
       track.kind === 'size' ? { kind: 'size', size: text } : which === 'min' ? { ...track, min: text } : { ...track, max: text };
+    // One size per field: a list or a repeat belongs in Edit as CSS.
+    const one = (t: string) => {
+      const size = trackBreadth(t);
+      if (!size) return `"${t.slice(0, 40)}" is not one size. Use one of: 1fr, a length such as 16rem, auto, min-content or max-content.`;
+      if (which === 'min' && size.kind === 'fr') return 'Min cannot be an fr share: use a length, auto, min-content or max-content.';
+      return check(make(t));
+    };
     return (
-      <TrackSizeField
-        key={`${track.kind}:${which}`}
-        name={name}
-        value={shown}
-        check={(t) => check(make(t))}
-        onSet={(t) => onChange(make(t))}
-      />
+      <TrackSizeField key={`${track.kind}:${which}`} name={name} value={shown} owner={owner} check={one} onSet={(t) => onChange(make(t))} />
     );
   };
 
@@ -651,11 +705,13 @@ function TrackPopover({
 function TrackSizeField({
   name,
   value,
+  owner,
   check,
   onSet
 }: {
   name: string;
   value: string;
+  owner: object;
   check: (text: string) => string | null;
   onSet: (text: string) => string | null;
 }) {
@@ -682,6 +738,7 @@ function TrackSizeField({
       <label htmlFor={inputId}>{name}</label>
       <DraftInput
         id={inputId}
+        shares={owner}
         className="input sm style-input mono"
         value={value}
         handle={handle}

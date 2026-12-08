@@ -1845,10 +1845,12 @@ export type TrackAxis = 'columns' | 'rows';
  * repeat(auto-fit | auto-fill, minimum) with minimum a plain length above zero or minmax(that length, size). That
  * length is capped at the grid's own width, so a card never overflows a narrow screen. A message for anything else.
  * A row-size value is the same list, with no presets and no as many as fit: a grid's height is what its rows make, so
- * it would only ever fit one. The grid adds rows as needed for its items.
+ * it would only ever fit one. The grid adds rows as needed for its items. None turns off sizes set elsewhere.
  */
 export function parseGridTemplate(raw: string, axis: TrackAxis = 'columns'): GridTemplate | string {
   const value = raw.trim();
+  // None: no sizes of its own, over any set elsewhere, so the grid makes its tracks as its items need.
+  if (value.toLowerCase() === 'none') return { css: 'none', fr: [] };
   const preset = axis === 'columns' && Object.hasOwn(AUTO_FIT_PRESETS, value) ? AUTO_FIT_PRESETS[value] : undefined;
   if (preset) return { css: preset, fr: [] };
   const bad =

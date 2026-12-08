@@ -1436,6 +1436,12 @@
     padding: 0;
     list-style: none;
   }
+  /* A long size ellipsizes inside the panel rather than widening its chip past it. */
+  .style-tracks-list > li {
+    display: flex;
+    min-width: 0;
+    max-width: 100%;
+  }
   .style-tracks-list.is-inherited .style-track {
     color: var(--text-3);
   }

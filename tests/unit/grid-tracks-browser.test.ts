@@ -161,6 +161,51 @@ describe.skipIf(!browserInstalled)('The grid track editor (#4598)', { timeout: 6
     await expect.poll(() => sets()).toContainEqual(['gridTemplate', '2fr 1.1fr 2fr']);
   });
 
+  it('takes one size per field, closes on Escape after Enter, and moves a column earlier', async () => {
+    await open({ base: { layout: 'grid', gridTemplate: '1fr 4fr' } });
+    await chip(/^Column 2:/).click();
+    const size = popover('Column 2').getByLabel('Size', { exact: true });
+    // A list belongs in Edit as CSS: typed into one size, it would add a column.
+    await size.fill('2fr 3fr');
+    await size.press('Enter');
+    await expect.poll(() => size.getAttribute('aria-invalid')).toBe('true');
+    expect(await popover('Column 2').textContent()).toContain('is not one size');
+    await size.press('Escape');
+    await size.fill('3fr');
+    await size.press('Enter');
+    await expect.poll(() => sets()).toEqual([['gridTemplate', '1fr 3fr']]);
+    // Enter lets go of the field: Escape still closes the popover, and focus goes back to the column.
+    await page.keyboard.press('Escape');
+    await popover('Column 2').waitFor({ state: 'detached' });
+    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-track'))).toBe('1');
+    await chip(/^Column 2:/).click();
+    await popover('Column 2').getByRole('button', { name: 'Move earlier' }).click();
+    await expect.poll(() => sets()).toContainEqual(['gridTemplate', '3fr 1fr']);
+  });
+
+  it('commits a typed size when a press outside closes the popover', async () => {
+    await open({ base: { layout: 'grid', gridTemplate: '1fr 1fr' } });
+    await chip(/^Column 1:/).click();
+    await popover('Column 1').getByLabel('Size', { exact: true }).fill('12rem');
+    await page.mouse.click(5, 5);
+    await expect.poll(() => sets()).toEqual([['gridTemplate', '12rem 1fr']]);
+    await popover('Column 1').waitFor({ state: 'detached' });
+  });
+
+  it('writes nothing when two equal columns swap', async () => {
+    await open({ base: { layout: 'grid', gridTemplate: 'repeat(2, 1fr)' } });
+    await chip(/^Column 1:/).click();
+    await popover('Column 1').getByRole('button', { name: 'Move later' }).click();
+    expect(await sets()).toEqual([]);
+  });
+
+  it('clears Row heights chosen back to auto from Presets or as CSS too', async () => {
+    await open({ base: { layout: 'grid', gridAutoRows: '240px' } });
+    const rows = group('Row heights');
+    await rows.getByLabel('Row heights preset').selectOption('auto');
+    await expect.poll(() => sets()).toEqual([['gridAutoRows', null]]);
+  });
+
   it('stops at 12 tracks, saying why', async () => {
     await open({ base: { layout: 'grid', gridTemplate: 'repeat(12, 1fr)' } });
     expect(await columns().textContent()).toContain('12 columns');

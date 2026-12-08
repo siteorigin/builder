@@ -46,6 +46,18 @@ describe('reading a stored value as tracks', () => {
     expect(styleToCss('gridTemplate', writeTrackList(preset))).toEqual(styleToCss('gridTemplate', 'auto-fit-sm'));
   });
 
+  it('reads none as no tracks of its own, which the stylesheet writes over sizes set elsewhere', () => {
+    expect(readTrackList('none', 'columns')).toEqual({ tracks: [], autoFit: false });
+    expect(readTrackList('none', 'rows')).toEqual({ tracks: [], autoFit: false });
+    expect(styleToCss('gridTemplate', 'none')).toEqual(['grid-template-columns: none']);
+    expect(styleToCss('gridTemplateRows', 'none')).toEqual(['grid-template-rows: none']);
+    expect(readTrackList('none', 'auto')).toBeNull();
+  });
+
+  it('reads the medium preset as its own track', () => {
+    expect(readTrackList('auto-fit-md', 'columns')).toEqual({ tracks: [mm('20rem', '1fr')], autoFit: true });
+  });
+
   it('leaves what it cannot show as tracks as text', () => {
     for (const v of [
       'repeat(auto-fill, minmax(18rem, 1fr))',
@@ -59,12 +71,18 @@ describe('reading a stored value as tracks', () => {
     const compact = 'repeat(12, minmax(0px, clamp(8rem, 20vw, 20rem)))';
     expect(validateStyleValue('gridTemplate', compact)).toBeNull();
     expect(readTrackList(compact, 'columns')).toBeNull();
+    // So does an Auto-fit value the editor's spacing would push past the length the stylesheet takes.
+    const tight = `repeat(auto-fit,minmax(1px,calc(${['10000px', ...Array(43).fill('1px')].join(' + ')})))`;
+    expect(tight.length).toBe(300);
+    expect(validateStyleValue('gridTemplate', tight)).toBeNull();
+    expect(readTrackList(tight, 'columns')).toBeNull();
   });
 
   it('reads rows without as many as fit, and auto tracks as a plain list', () => {
     expect(readTrackList('auto 1fr repeat(2, 8rem)', 'rows')!.tracks).toEqual([size('auto'), size('1fr'), size('8rem'), size('8rem')]);
     expect(readTrackList('repeat(auto-fit, 16rem)', 'rows')).toBeNull();
     expect(readTrackList('auto-fit-sm', 'rows')).toBeNull();
+    expect(readTrackList('repeat(auto-fill, 16rem)', 'rows')).toBeNull();
     expect(readTrackList('minmax(12rem, auto) 8rem', 'auto')!.tracks).toEqual([mm('12rem', 'auto'), size('8rem')]);
     expect(readTrackList('repeat(2, 8rem)', 'auto')).toBeNull();
   });
@@ -130,6 +148,15 @@ describe('stepping a size', () => {
     expect(stepTrackSize('0.5px', -1)).toBe('0px');
     expect(stepTrackSize('0.1fr', -1)).toBe('0.1fr');
     expect(stepTrackSize('0.5fr', -1, true)).toBe('0.1fr');
+    // A share already under the floor is never raised by a step down.
+    expect(stepTrackSize('.05fr', -1)).toBe('0.05fr');
+    expect(stepTrackSize('2em', -1)).toBe('1.9em');
+    expect(stepTrackSize('0.05rem', -1)).toBe('0rem');
+  });
+
+  it('steps a signed length and keeps the unit as typed', () => {
+    expect(stepTrackSize('+12px', 1)).toBe('13px');
+    expect(stepTrackSize('16REM', 1)).toBe('16.1REM');
   });
 
   it('does not step a keyword, math or a unit a track does not take', () => {
