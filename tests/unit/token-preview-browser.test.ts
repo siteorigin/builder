@@ -328,6 +328,25 @@ describe.skipIf(!browserInstalled)('the page’s side of a site style shown befo
     }
   });
 
+  it('shows a font stack for a font style alone, as a style variation’s font writes one (#4594)', async () => {
+    const stack = "'Lora Variable', 'Lora', Georgia, -apple-system, serif";
+    await send('tokenPreview', { id: 'v', seq: 1, rules: [ROOT([['--so-font-display', stack]])], pointed: true });
+    expect(await shown()).toBe(1);
+    expect(await inFrame<string>(`return getComputedStyle(doc.documentElement).getPropertyValue('--so-font-display');`)).toBe(stack);
+    await send('tokenPreview', { id: 'v', seq: 1, clear: true });
+    expect(await shown()).toBe(0);
+    const rejected: unknown[][] = [
+      [ROOT([['--so-color-brand', "'Lora'"]])],
+      [ROOT([['--so-font-display', "'Lo'ra'"]])],
+      [ROOT([['--so-font-display', "'Lora'; color: red"]])],
+      [ROOT([['--so-text-h1-size', "'Lora'"]])]
+    ];
+    for (const [i, rules] of rejected.entries()) {
+      await show(`f${i}`, 1, rules);
+      expect(await shown(), `change ${i}`).toBe(0);
+    }
+  });
+
   it('takes changes on the port the editor gave the page, told apart from a part’s style', async () => {
     await page.evaluate(`(() => {
       const ch = new MessageChannel();
