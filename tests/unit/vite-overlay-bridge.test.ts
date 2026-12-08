@@ -270,7 +270,8 @@ describe('where the overlay’s head script goes (#4509)', () => {
     const state = createStarterState('business', 'Overlay Studio', false);
     const layout = generateProject(state, { instrument: true }).get('src/routes/+layout.svelte') ?? '';
     const head = layout.slice(layout.indexOf('<svelte:head>'), layout.indexOf('</svelte:head>'));
-    expect(head).toContain(`{@html ${JSON.stringify(`<script>${VITE_OVERLAY_WATCH_JS}</script>`)}}`);
+    // Written as the generator writes a string, its `<` escaped so no `</script>` ends the layout's own script.
+    expect(head).toContain(`{@html ${JSON.stringify(`<script>${VITE_OVERLAY_WATCH_JS}</script>`).replace(/</g, '\\u003c')}}`);
     expect([...generateProject(state)].filter(([, text]) => text.includes('vite-error-overlay'))).toEqual([]);
   });
 });
