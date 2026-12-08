@@ -25,6 +25,7 @@ import { createSiteOriginSession, type SiteOriginSession } from './siteorigin-se
 import { PROVIDER_LABELS } from '@shared/turn-model';
 import { isFrontierProvider, type AiRouting } from '@shared/ai-routing';
 import { isAutoCompactThreshold, type AutoCompactThreshold } from '@shared/context-usage';
+import { autoAltRoute } from '@shared/auto-alt';
 import { isEditorLanguage, type EditorLanguage } from '@shared/i18n/locales';
 import {
   DEFAULT_DICTATION_SETTINGS,
@@ -98,7 +99,9 @@ const DEFAULTS: SettingsFile = {
       setupAcknowledged: false,
       askToKeepChanges: false,
       // A conversation is compacted only when the author asks, until they choose a share of the window for it (#4543).
-      autoCompact: null
+      autoCompact: null,
+      // Nothing is described on its own until the author turns it on for a model (#4269).
+      autoAltText: null
     }
   },
   recents: [],
@@ -194,6 +197,9 @@ export const committedLanguage = (): EditorLanguage => savedLanguage;
 /** Settings as a reply gives them: with the language on disk, never one another change is still writing (#4565). */
 const replied = (settings: AppSettings): AppSettings => ({ ...settings, language: savedLanguage });
 
+/** The model writing alt text for new images automatically is on for (#4269), or null while it is off. */
+export const savedAutoAlt = () => cache?.settings.ai.autoAltText ?? null;
+
 /** The shortcuts in use now, for key presses the main process sees before the editor does. */
 export const currentShortcuts = (): ShortcutSettings => cache?.settings.shortcuts ?? DEFAULT_SHORTCUTS;
 
@@ -250,6 +256,8 @@ export async function loadSettings(): Promise<SettingsFile> {
     if (!isFrontierProvider(cache.settings.ai.frontier)) cache.settings.ai.frontier = null;
     // A share of the window that is not one Settings offers compacts nothing automatically (#4543).
     if (!isAutoCompactThreshold(cache.settings.ai.autoCompact)) cache.settings.ai.autoCompact = null;
+    // An opt-in that names no model Builder knows is off (#4269).
+    cache.settings.ai.autoAltText = autoAltRoute(cache.settings.ai.autoAltText);
     // A relay address that is not text is none. Text that is not a usable address is kept, so starting a live session
     // reports it rather than quietly using the production relay.
     if (typeof cache.settings.liveRelayUrl !== 'string' || !cache.settings.liveRelayUrl.trim()) cache.settings.liveRelayUrl = null;
@@ -376,6 +384,9 @@ export function settingsPatch(raw: unknown): SettingsPatch {
     take(raw.ai, ai, 'setupAcknowledged', bool);
     take(raw.ai, ai, 'askToKeepChanges', bool);
     take(raw.ai, ai, 'autoCompact', (v) => v === null || isAutoCompactThreshold(v));
+    // Off (null), or on for the model it names (#4269): one that names none Builder knows is left out.
+    if (Object.hasOwn(raw.ai, 'autoAltText') && (raw.ai.autoAltText === null || autoAltRoute(raw.ai.autoAltText)))
+      ai.autoAltText = raw.ai.autoAltText === null ? null : autoAltRoute(raw.ai.autoAltText);
     if (isRecord(raw.ai.models)) {
       const models: Record<string, unknown> = {};
       for (const provider of PROVIDERS) take(raw.ai.models, models, provider, text);

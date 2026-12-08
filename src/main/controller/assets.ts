@@ -61,6 +61,7 @@ import { readPackFile } from '../packs/files';
 import { LibraryImageReader } from '../project/library-image';
 import { perf, timed } from '../perf';
 import type { ControllerContext, Coordinators } from './context';
+import type { AutoAlt } from '../auto-alt';
 import type { LibraryImport } from './support';
 
 /** The image a recovery was made for changed (relinked, removed) before its files could be written. */
@@ -218,6 +219,19 @@ export class AssetCoordinator {
 
   /** The platform's HEIC decoder (sips on macOS), or null where there is none. */
   photoDecoder: PhotoDecoder | null = heicDecoder();
+
+  /** Writing alt text for new images automatically (#4269), when the app has it (index.ts): none in a test without it. */
+  autoAlt: AutoAlt | null = null;
+
+  /** Have the pictures of `s` waiting for automatic alt text described (#4269), while it is the project open. */
+  altPending(s: ProjectSession) {
+    if (this.autoAlt && !s.readOnly) this.autoAlt.kick(s, () => this.context.session === s && !this.peers.lifecycle.closing);
+  }
+
+  /** An image added now, waiting for automatic alt text (#4269) when the switch takes it: a picture with no words of its own. */
+  awaitingAlt(record: AssetRecord): AssetRecord {
+    return record.kind === 'image' && !record.altSuggestion?.trim() && this.autoAlt?.accepting() ? { ...record, altPending: true } : record;
+  }
 
   /**
    * Imports into the project one at a time: each batch finds the pictures the one before it added, so the same
@@ -587,7 +601,7 @@ export class AssetCoordinator {
                   ...(font ? { font } : {}),
                   ...(fontSource && existing ? { fontSource } : {})
                 });
-              if (!existing) ops.push({ type: 'asset.add' as const, asset: record });
+              if (!existing) ops.push({ type: 'asset.add' as const, asset: this.awaitingAlt(record) });
             }
             for (const { record, names } of matched.values()) {
               if (names.length > 1)
@@ -682,6 +696,8 @@ export class AssetCoordinator {
               message: errors.join(' ') || undefined,
               ...(notes.length ? { note: notes.join(' ') } : {})
             };
+            // Their alt text is written after, never in this import's turn (#4269).
+            if (ops.some((o) => o.asset.altPending)) this.altPending(s);
             // Started inside this import's hold on the asset sweep, so there is no moment between them for a sweep.
             return { answer, rest: waiting.length ? this.makeCopies(s, waiting) : undefined };
           }

@@ -277,7 +277,8 @@ export class LibraryCoordinator {
               return Object.hasOwn(s.state.assets.assets, made.record.id)
                 ? { ok: true, asset: s.state.assets.assets[made.record.id], existing: true, ops: [] }
                 : { ok: false, message: 'the library changed while it was being added' };
-            const asset: AssetRecord = { ...made.record, ...(image.alt ? { altSuggestion: image.alt } : {}) };
+            // One the assistant gave no words waits for them (#4269), written once its request ends.
+            const asset: AssetRecord = this.peers.assets.awaitingAlt({ ...made.record, ...(image.alt ? { altSuggestion: image.alt } : {}) });
             const ops: EditOperation[] = [{ type: 'asset.add', asset }];
             const r = await s.apply(
               { operations: ops },

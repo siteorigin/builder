@@ -130,6 +130,7 @@ import {
   committedLanguage,
   currentShortcuts,
   loadSettings,
+  savedAutoAlt,
   localCheckEpoch,
   localCheckRecorder,
   localEndpoint,
@@ -175,6 +176,7 @@ import { designCalled } from '@generator/index';
 import { normalizeProperties } from '@engine/schema';
 import { modelCopyOfLibraryImage, renderSiteIconsInWorker, stopMediaWorker } from './project/assets';
 import { createImageDescriber, describeRoute, describeTarget, SETTINGS_CHANGED } from './image-describer';
+import { createAutoAlt } from './auto-alt';
 import { AI_OFF_MESSAGE, DESCRIBER_MODELS, describerDestination, type Describer } from '@agent/describe-image';
 import { setSiteIconRenderer } from './project/site-icons';
 import {
@@ -1141,6 +1143,21 @@ const imageDescriber = createImageDescriber({
 });
 
 /**
+ * Writing alt text for new images automatically (#4269): only with the model the author turned it on for, only while AI
+ * features are on, and only for the project open now.
+ */
+const autoAlt = createAutoAlt({
+  route: () => (aiFeaturesOn ? savedAutoAlt() : null),
+  choose: () => imageDescriber.choose(),
+  describe: (target, route, signal, current) =>
+    imageDescriber.describe(target, { route, signal, current: () => !controller.quitting && current() })
+});
+controller.autoAlt = autoAlt;
+
+/** Ask again which model would describe a picture, after Settings or a key changed (#4269). */
+const refreshAutoAlt = () => void autoAlt.refresh().catch(() => undefined);
+
+/**
  * The adapter a request uses, with `ai.adapterReady` once it is prepared and `ai.modelRequest` as each model turn is
  * asked for, while marks are on (scripts/perf/README.md, the `aiEdit` scenario); the adapter itself when they are off.
  */
@@ -1336,7 +1353,7 @@ const orchestrator = new Orchestrator({
     // from Settings as they are now.
     const named = disclosedTries.get(disclosed);
     if (!named) return { ok: false as const, reason: 'failed' as const, message: SETTINGS_CHANGED };
-    return imageDescriber.describe(target, {
+    const described = await imageDescriber.describe(target, {
       signal,
       pinned: {
         tries: named.tries,
@@ -1349,6 +1366,11 @@ const orchestrator = new Orchestrator({
       },
       current: () => !controller.quitting && controller.session === open && controller.openingKey === opening
     });
+    // A picture the assistant has described is never described again automatically (#4269), even once its request is
+    // undone or rolled back.
+    if (described.ok)
+      autoAlt.described(open, () => controller.session === open && controller.openingKey === opening, target.asset);
+    return described;
   },
   sources: (signal, runId) => controller.agentSources(signal, runId),
   endpoints: (session, runId, signal) => controller.agentEndpoints(session, runId, signal),
@@ -1773,6 +1795,8 @@ function registerIpc() {
     if (movesLocal) imageDescriber.stopProvider('local');
     let s: Awaited<ReturnType<typeof updateSettings>>;
     let rebuildMenu = false;
+    // Turned off, or on for another model (#4269): the description under way stops before Settings change.
+    if (aiOff || (patch.ai && 'autoAltText' in patch.ai)) autoAlt.stop();
     try {
       s = await updateSettings(patch);
       // A picture being described for a local chat goes to the server the chat named (#4267): one moved to another
@@ -1803,6 +1827,8 @@ function registerIpc() {
         rebuildMenu = true;
       }
       if (rebuildMenu) buildMenu();
+      // Whether new images are described automatically follows any change to AI Settings (#4269).
+      if (patch.ai) refreshAutoAlt();
       // The language on disk: a change still being written, or one whose write failed, is never shown.
       if (committedLanguage() !== told?.language) await followLanguage(committedLanguage());
     }
@@ -2905,6 +2931,7 @@ function registerIpc() {
       await setKey(p, key);
     } finally {
       changing?.();
+      refreshAutoAlt();
     }
     return providerStatuses();
   });
@@ -4738,6 +4765,7 @@ app.whenReady().then(async () => {
   developerModeOn = initialSettings.developerMode;
   aiFeaturesOn = initialSettings.ai.enabled;
   if (!aiFeaturesOn) controller.live.aiAvailable(null);
+  refreshAutoAlt();
   askAiShortcut = initialSettings.shortcuts.askAi;
   // The menus, the first dialogs and the editor's first paint all read in the saved language.
   language = initialSettings.language;

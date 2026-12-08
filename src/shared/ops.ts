@@ -3123,6 +3123,7 @@ export const OPERATION_SCHEMAS = {
       description: z.string().optional(),
       altSuggestion: z.string().optional(),
       altSuggestionUnchecked: z.literal(true).optional(),
+      altPending: z.literal(true).optional(),
       font: FONT_FACE.optional(),
       fontSource: FONT_SOURCE.optional(),
       originalName: z.string().max(255).optional(),
@@ -3234,11 +3235,15 @@ export const OPERATION_SCHEMAS = {
   // Editor only (#4266): alt text written with AI for a library image and accepted in a bulk run's review. It becomes
   // the image's suggested alt text, checked, and fills each of its uses that has none of its own and isn't decorative.
   // An image removed, given a suggestion meanwhile, or whose file is no longer `hash`, is left as it is.
+  // `pending` (#4269), the main process's own: alt text written automatically for a picture still waiting for it
+  // (AssetRecord.altPending). It stays unchecked, and an image no longer waiting is left as it is; no text (a decorative
+  // verdict, or a picture the assistant described) only ends the wait.
   'asset.fillAlt': z.object({
     type: z.literal('asset.fillAlt'),
     assetId: z.string(),
     alt: limited(TEXT_LIMITS.altSuggestion),
-    hash: z.string().optional()
+    hash: z.string().optional(),
+    pending: z.literal(true).optional()
   })
 } as const;
 

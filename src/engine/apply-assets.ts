@@ -68,6 +68,9 @@ export function assetAdd(state: ProjectState, op: Op<'asset.add'>): OpResult {
   // Only words a picture has can be AI's and unchecked (#4263).
   if (op.asset.altSuggestionUnchecked && !uncheckable(op.asset.kind, op.asset.altSuggestion))
     fail(`"${op.asset.name}" has no suggested alt text to check.`);
+  // Only a picture with no words of its own waits for them (#4269).
+  if (op.asset.altPending && (op.asset.kind !== 'image' || !!op.asset.altSuggestion?.trim()))
+    fail(`"${op.asset.name}" has no alt text to wait for.`);
   state.assets.assets[op.asset.id] = clone(op.asset);
   return { assetId: op.asset.id };
 }
@@ -86,6 +89,8 @@ export function assetUpdate(state: ProjectState, op: Op<'asset.update'>): OpResu
     // Different words are the author's unless the update says AI wrote them; the same words resent check nothing.
     if (op.altSuggestion.trim() !== libraryAlt(a)) delete a.altSuggestionUnchecked;
     a.altSuggestion = op.altSuggestion;
+    // Words written, changed or removed while a description was waiting are kept as they are (#4269).
+    delete a.altPending;
   }
   // true marks AI's words; false is the author's check of the words as they are; a mark on no words means nothing.
   if (op.altSuggestionUnchecked === true) a.altSuggestionUnchecked = true;

@@ -2685,6 +2685,8 @@ export class ProjectLifecycle {
       if (ev.changedDocs.includes('siteorigin/assets.json')) void this.peers.external.checkAssetFiles(session);
       // Images still waiting for their copies are made once the project can take them (after a conflict is settled, say).
       this.peers.assets.copyPending(session);
+      // So is alt text written automatically (#4269), for pictures an undo, a redo or a restore brought back waiting.
+      this.peers.assets.altPending(session);
     });
     // The pinned notes AI turns changed follow their History steps (#2000); a move a crash cut short is finished now.
     session.on('notes', () => void this.peers.notes.notesFollow(session));
@@ -2700,6 +2702,8 @@ export class ProjectLifecycle {
       this.peers.snapshots.broadcast();
       // An AI request that ended lets the copies it held off be given (ProjectSession.fillCopies waits for it).
       this.peers.assets.copyPending(session);
+      // And the alt text written automatically for the pictures it added, or added beside it (#4269).
+      this.peers.assets.altPending(session);
     });
     // A save that failed shows in the editor's save indicator at once, though the project's revision did not move.
     session.on('save-failed', () => {
@@ -2722,8 +2726,9 @@ export class ProjectLifecycle {
     this.peers.external.watchExternalChanges(session);
     // Icons a save stopped waiting for before this app held the project's lock (a new project's) are published now.
     void session.refreshSiteIcons().catch(() => null);
-    // Copies a quit or a crash left unmade (#979).
+    // Copies a quit or a crash left unmade (#979), and alt text (#4269).
     this.peers.assets.copyPending(session);
+    this.peers.assets.altPending(session);
     // A project that has never had a version saved gets its starting version (#1156): queued now, ahead of any edit the
     // editor can send once it has this snapshot, and after the opening's own publication, which holds the queue.
     if (!session.readOnly) this.startingVersion = session.recordStartingVersion().catch(() => false);

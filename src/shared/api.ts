@@ -296,6 +296,11 @@ export interface AppSettings {
      * as Compact conversation does. Null: only when the author asks.
      */
     autoCompact: AutoCompactThreshold | null;
+    /**
+     * Write suggested alt text for every image added to the library from now on (#4269): the model the author turned it
+     * on for, which alone is sent their small copies. Absent or null: off, the default.
+     */
+    autoAltText?: DescriberRoute | null;
   };
 }
 

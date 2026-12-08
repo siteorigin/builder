@@ -8,7 +8,8 @@
  * description (`assetSummary`, agent/tools.ts), so the list is not a closed one (#1144). A library picture the assistant
  * has described goes, as a small copy, only where the chat itself goes (#4267).
  */
-import type { DescriberChoice } from '@shared/api';
+import type { DescriberChoice, DescriberRoute } from '@shared/api';
+import { choiceIsRoute } from '@shared/auto-alt';
 
 export interface AiPrivacyFact {
   /** What the fact is about, which leads its line. */
@@ -56,4 +57,17 @@ export function describerPrivacy(c: DescriberChoice): string | null {
   if (!c.ok) return null;
   const to = c.leaves ? `${c.label} at ${c.providerName}, which is not this computer` : `${c.label}, on this computer`;
   return `Write with AI gives a small copy of the picture to ${to}, with the language to write in and, for a placed image, its page title and nearby words.${c.leaves ? '' : ' Nothing leaves this computer.'}`;
+}
+
+/**
+ * What the switch that writes alt text for new images automatically (#4269) says beside it: where small copies go, with
+ * the model the Settings now describe with, or why nothing is written. `on` is the model it was turned on for: Settings
+ * that would describe with another pause it until it is turned on for that one.
+ */
+export function autoAltNote(c: DescriberChoice, on: DescriberRoute | null): string {
+  if (!c.ok) return on ? `Paused: ${c.message}` : c.message;
+  if (on && !choiceIsRoute(c, on))
+    return `Paused, because alt text is now written with ${c.label} at ${c.providerName}. Turn this off and on again to send new images there.`;
+  const to = c.leaves ? `${c.label} at ${c.providerName}, which is not this computer` : `${c.label}, on this computer`;
+  return `Images you add, and pictures the assistant adds from the web, get suggested alt text marked for you to check. A small copy of each goes to ${to}.${c.leaves ? '' : ' Nothing leaves this computer.'}`;
 }
