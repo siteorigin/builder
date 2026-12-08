@@ -9936,7 +9936,8 @@ async function latencySample(ctx: ScenarioContext, spec: LatencySpec): Promise<v
       `the page did not show ${what}'s element as it was before the edit (its first frame read ${frames[0]?.state ?? 'nothing'})`
     );
     // The page changed by itself before the input (an earlier edit landing late): this edit's frames are not its own.
-    const early = frames.find((f) => f.t < input && f.state !== 'old');
+    // A frame within the clock's error of the input may be just after it.
+    const early = frames.find((f) => f.t < input - clockErr && f.state !== 'old');
     expect(!early, `the page showed ${early?.state} before ${what}'s input`);
     const got = frameLatency(frames, input, commit.t, spec.anyChange);
     expect(got.firstVisual !== null && got.clean !== null, `the page never showed ${what}`);
