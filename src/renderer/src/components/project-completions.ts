@@ -82,7 +82,8 @@ function variables(
 ): CompletionResult {
   const typed = ctx.state.sliceDoc(spot.from, spot.to);
   const { own, capped } = fileVariables(ctx.state, importer, typed, index.variables);
-  const options = [...own, ...index.variables].map((v): VariableCompletion => {
+  const mine = new Set(own.map((v) => v.name));
+  const options = [...own, ...index.variables.filter((v) => !mine.has(v.name))].map((v): VariableCompletion => {
     const swatch = colorOf(v.resolved);
     return {
       label: v.name,

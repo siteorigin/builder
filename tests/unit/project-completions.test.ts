@@ -360,9 +360,8 @@ describe('paths', () => {
     expect(got).toContain('#lib/both.ts');
     expect(got).toContain('#lib/both.js');
     expect(got).not.toContain('#lib/util/dates.d.ts');
-    // A declaration file alone is offered by the module it declares.
-    expect(got).toContain('#lib/util/model.js');
-    expect(got.some((l) => l.endsWith('.d.ts'))).toBe(false);
+    // Nor a declaration file alone: a component's save check finds only code by its name.
+    expect(got.some((l) => /model|\.d\.ts$/.test(l))).toBe(false);
     expect(got).toEqual(expect.arrayContaining(['zod', '@scope/pkg']));
     // Beside it only, until a `.` asks for more.
     expect(got).not.toContain('../../format.js');
@@ -444,10 +443,13 @@ describe("a file's own variables", () => {
     expect(quar.capped).toBe(true);
     expect(own(':root { --brand-primary: blue; }', '--bp').own.map((v) => v.name)).toEqual(['--brand-primary']);
     expect(own(':root { --brand-primary: blue; }', '--b').capped).toBe(false);
-    // Not the one being typed, nor one the site has.
-    expect(
-      own(':root { --a: 1; --b: 2 }', '--a', 'src/lib/app.css', [{ name: '--b', value: '2', resolved: '2', source: 'Custom CSS' }]).own
-    ).toEqual([]);
+    // Not the one being typed; one the site has too is listed as the file sets it.
+    expect(own(':root { --a: 1 }', '--a').own).toEqual([]);
+    const site: VariableHint[] = [{ name: '--b', value: '9', resolved: '9', source: 'Custom CSS' }];
+    expect(own(':root { --a: 1; --b: 2 }', '--', 'src/lib/app.css', site).own.map((v) => [v.name, v.resolved])).toEqual([
+      ['--a', '1'],
+      ['--b', '2']
+    ]);
   });
 
   it('follows each to what it comes to, through the file and the site, and reads a component’s styles only', () => {
@@ -458,6 +460,9 @@ describe("a file's own variables", () => {
       '--brand': 'red',
       '--edge': '#00aaff'
     });
+    // A name the site sets too is read as the file sets it, by its row and by the file's others alike.
+    const over = own('.card { --site: red; --brand: var(--site) }', '--', 'src/lib/app.css', site);
+    expect(Object.fromEntries(over.own.map((v) => [v.name, v.resolved]))).toEqual({ '--site': 'red', '--brand': 'red' });
     // A script's text that looks like a declaration, or a <style> in a string, is not the component's.
     const component = `<script>const rx = /[/*]/; const s = '<style>'; const fake = "--ghost: red;";</script>\n<p>--markup: 1;</p>\n<style>.a { --mine: red; }</style>`;
     expect(own(component, '--', 'src/lib/siteorigin/custom/Card.svelte').own.map((v) => v.name)).toEqual(['--mine']);

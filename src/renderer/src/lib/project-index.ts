@@ -113,7 +113,11 @@ function useRead(opening: string | undefined, on: boolean): Read {
     const focus = () => load(true);
     window.addEventListener('focus', focus);
     // A changed listing needs listing again; a stylesheet kept by its size still reads the same.
-    const changed = () => load(false);
+    // Until the new listing is in, the index says it is not ready, so a path asked for meanwhile is asked again.
+    const changed = () => {
+      setGot((g) => (g.key === key ? { key, read: { ...g.read, done: false } } : g));
+      load(false);
+    };
     window.addEventListener(STALE, changed);
     return () => {
       live = false;
