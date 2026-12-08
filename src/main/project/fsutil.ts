@@ -93,7 +93,8 @@ const READ_FOLDER_AT = 8;
  * Made for one pass and dropped with it: a path about to be written or removed is checked again first, on its own
  * (safeJoin). A pass that waits between its paths (reading each file as it goes) ends by asking whether every folder
  * it took for one of its own still is (stillOwn), and is made again without one when any is not: a folder swapped for
- * a link part way through is then refused as the paths' own checks would have refused it.
+ * a link part way through is then refused as the paths' own checks would have refused it. Like those checks, which
+ * look before a file is opened, it cannot see a folder swapped for a link and back again between two looks.
  */
 export class FolderPass {
   /** Folders found to be folders of their own. */

@@ -5,21 +5,22 @@
  * folder is refused as ever, including one swapped in part way through a pass.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
-import { readFileSync, statSync } from 'node:fs';
-import { stampOf } from '../../src/main/project/stable-read';
 import { SCHEMA_VERSION } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import type { EditOperation } from '@shared/ops';
+import { stampOf } from '../../src/main/project/stable-read';
 import { ProjectSession } from '../../src/main/project/session';
 
-/** Every path looked at by lstatSync while recording, as given. */
-const { looked, watch, hooks } = vi.hoisted(() => ({
+/** Every path looked at by lstatSync, and by an async stat, while recording, as given. */
+const { looked, statted, watch, hooks } = vi.hoisted(() => ({
   looked: [] as string[],
+  statted: [] as string[],
   watch: { on: false },
-  /** Called once after the next look at a path ending in `at`, then dropped. */
+  /** Called once just after the next look at the path `at`, then dropped. */
   hooks: { after: null as { at: string; run: () => void } | null }
 }));
 vi.mock('node:fs', async (importOriginal) => {
@@ -28,13 +29,18 @@ vi.mock('node:fs', async (importOriginal) => {
     if (watch.on) looked.push(String(path));
     const out = (fs.lstatSync as (...a: unknown[]) => unknown)(path, ...rest);
     const hook = hooks.after;
-    if (hook && String(path).endsWith(hook.at)) {
+    if (hook && String(path) === hook.at) {
       hooks.after = null;
       hook.run();
     }
     return out;
   }) as typeof fs.lstatSync;
-  return { ...fs, default: { ...fs, lstatSync }, lstatSync };
+  const stat = ((path: unknown, ...rest: unknown[]) => {
+    if (watch.on) statted.push(String(path));
+    return (fs.promises.stat as (...a: unknown[]) => unknown)(path, ...rest);
+  }) as typeof fs.promises.stat;
+  const promises = { ...fs.promises, stat };
+  return { ...fs, default: { ...fs, lstatSync, promises }, lstatSync, promises };
 });
 
 // The test setup loads the project's file helpers before this file's mock is in place: loaded again, they look through it.
@@ -52,96 +58,124 @@ afterEach(() => {
   watch.on = false;
   hooks.after = null;
   looked.length = 0;
-  dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+  statted.length = 0;
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
 const ENTRIES = 24;
+const entryId = (i: number) => `en_post${String(i).padStart(2, '0')}`;
+const ENTRY_DIR = 'siteorigin/collections/posts/entries';
+const entryPath = (i: number) => `${ENTRY_DIR}/${entryId(i)}.json`;
+/** Each folder is looked at once to check the paths below it, and once more as the pass ends (FolderPass.stillOwn). */
+const LOOKS_PER_FOLDER = 2;
+const FOLDERS = ['siteorigin', 'siteorigin/collections', 'siteorigin/collections/posts', ENTRY_DIR];
 
-/** A project with one collection of `ENTRIES` entries, closed again. */
-async function makeProject(): Promise<string> {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'so-folder-checks-')));
-  dirs.push(dir);
-  const { state } = applyOperations(createStarterState('business', 'Folder Checks', false), [
+const tempDir = (prefix: string) => {
+  const made = mkdtempSync(join(tmpdir(), prefix));
+  dirs.push(made);
+  return realpathSync(made);
+};
+
+/** A project with one collection of `ENTRIES` entries (and `more` collections of one entry each), closed again. */
+async function makeProject(more = 0): Promise<string> {
+  const dir = tempDir('so-folder-checks-');
+  const ops: EditOperation[] = [
     { type: 'collection.create', collectionId: 'posts' },
     ...Array.from({ length: ENTRIES }, (_, i) => ({
       type: 'entry.create' as const,
       collectionId: 'posts',
-      entryId: `en_post${String(i).padStart(2, '0')}`,
+      entryId: entryId(i),
       title: `Post ${i}`,
       publishedAt: '2026-03-02',
       draft: false
     }))
-  ]);
+  ];
+  for (let c = 0; c < more; c++)
+    ops.push(
+      { type: 'collection.create', collectionId: `col${c}` },
+      {
+        type: 'entry.create',
+        collectionId: `col${c}`,
+        entryId: `en_col${c}item`,
+        title: `Item ${c}`,
+        publishedAt: '2026-03-02',
+        draft: false
+      }
+    );
+  const { state } = applyOperations(createStarterState('business', 'Folder Checks', false), ops);
   await (await ProjectSession.create(dir, state)).close();
   return dir;
 }
 
-/** How many times each project-relative path was looked at while `fn` ran. */
-async function looks(dir: string, fn: () => Promise<unknown>): Promise<Map<string, number>> {
+/** How many times each project-relative path was looked at while `fn` ran, by lstatSync and by an async stat. */
+async function looks(dir: string, fn: () => Promise<unknown>): Promise<{ sync: Map<string, number>; stats: number }> {
   looked.length = 0;
+  statted.length = 0;
   watch.on = true;
   try {
     await fn();
   } finally {
     watch.on = false;
   }
-  const out = new Map<string, number>();
+  const sync = new Map<string, number>();
   for (const p of looked) {
     const rel = relative(dir, p).split(sep).join('/');
-    if (rel && !rel.startsWith('..')) out.set(rel, (out.get(rel) ?? 0) + 1);
+    if (rel && !rel.startsWith('..')) sync.set(rel, (sync.get(rel) ?? 0) + 1);
   }
-  return out;
+  return { sync, stats: statted.filter((p) => !relative(dir, p).startsWith('..')).length };
 }
 
-const ENTRY_DIR = 'siteorigin/collections/posts/entries';
-const FIRST_ENTRY = `${ENTRY_DIR}/en_post00.json`;
-
-/** Moves the project's entries folder out of it and puts a link to it in its place. */
-function swapForLink(dir: string): void {
-  const outside = realpathSync(mkdtempSync(join(tmpdir(), 'so-folder-checks-out-')));
-  dirs.push(outside);
-  renameSync(join(dir, ENTRY_DIR), join(outside, 'entries'));
-  symlinkSync(join(outside, 'entries'), join(dir, ENTRY_DIR), 'dir');
+/** Whether every folder was looked at exactly LOOKS_PER_FOLDER times and every entry file exactly once. */
+function expectOnePass(seen: Map<string, number>): void {
+  expect(Object.fromEntries(FOLDERS.map((f) => [f, seen.get(f)]))).toEqual(Object.fromEntries(FOLDERS.map((f) => [f, LOOKS_PER_FOLDER])));
+  const entries = [...seen].filter(([rel]) => rel.startsWith(`${ENTRY_DIR}/`));
+  expect(Object.fromEntries(entries)).toEqual(Object.fromEntries(Array.from({ length: ENTRIES }, (_, i) => [entryPath(i), 1])));
 }
 
-/** Swaps the entries folder for a link just after the first entry file is looked at, part way through a pass. */
-const swapAfterFirstEntry = (dir: string) => (hooks.after = { at: FIRST_ENTRY.split('/').join(sep), run: () => swapForLink(dir) });
-
-/** Every entry's text with the stamp of its file, as the format scan keeps them. */
-function scannedEntries(dir: string): Map<string, { text: string; stamp: string }> {
-  const out = new Map<string, { text: string; stamp: string }>();
-  for (let i = 0; i < ENTRIES; i++) {
-    const rel = `${ENTRY_DIR}/en_post${String(i).padStart(2, '0')}.json`;
-    out.set(rel, { text: readFileSync(join(dir, rel), 'utf8'), stamp: stampOf(statSync(join(dir, rel), { bigint: true })) });
-  }
-  return out;
+/** Moves the project's folder `rel` out of it and puts a link to it in its place. */
+function swapForLink(dir: string, rel = ENTRY_DIR): void {
+  const outside = join(tempDir('so-folder-checks-out-'), 'moved');
+  renameSync(join(dir, rel), outside);
+  symlinkSync(outside, join(dir, rel), 'dir');
 }
-const host = (dir: string, scanned: Map<string, { text: string; stamp: string }>) =>
-  ({ dir, scanned }) as unknown as Parameters<typeof stillScanned>[0];
-/** Each folder is looked at once to check the paths below it, and once more as the pass ends (FolderPass.stillOwn). */
-const LOOKS_PER_FOLDER = 2;
-const FOLDERS = ['siteorigin', 'siteorigin/collections', 'siteorigin/collections/posts', ENTRY_DIR];
-const entryFiles = (seen: Map<string, number>) => [...seen].filter(([rel]) => rel.startsWith(`${ENTRY_DIR}/`));
+
+/** Swaps the folder `rel` for a link just after the file `after` is looked at, part way through a pass. */
+function swapAfter(dir: string, after: string, rel = ENTRY_DIR): () => void {
+  hooks.after = { at: join(dir, after), run: () => swapForLink(dir, rel) };
+  // Called once the pass is over: the swap was made, and what is there now is a link.
+  return () => {
+    expect(hooks.after).toBeNull();
+    expect(lstatSync(join(dir, rel)).isSymbolicLink()).toBe(true);
+  };
+}
+
+/** Each file's text with the stamp of its file, as the format scan keeps them. */
+function scanned(dir: string, rels: string[]): Map<string, { text: string; stamp: string }> {
+  return new Map(
+    rels.map((rel) => [rel, { text: readFileSync(join(dir, rel), 'utf8'), stamp: stampOf(statSync(join(dir, rel), { bigint: true })) }])
+  );
+}
+const ALL_ENTRIES = Array.from({ length: ENTRIES }, (_, i) => entryPath(i));
+const SITE = 'siteorigin/site.json';
+const host = (dir: string, texts: Map<string, { text: string; stamp: string }>) =>
+  ({ dir, scanned: texts }) as unknown as Parameters<typeof stillScanned>[0];
+const otherFormat = (id: string) => JSON.stringify({ schemaVersion: SCHEMA_VERSION + 1, id });
 
 describe('the folders on the way to the documents (#4399)', () => {
   it('are each looked at once by the format scan, and every entry file on its own', async () => {
     const dir = await makeProject();
-    const seen = await looks(dir, () => foreignDocument(dir));
-    for (const f of FOLDERS) expect(seen.get(f) ?? 0, f).toBeLessThanOrEqual(LOOKS_PER_FOLDER);
-    expect(entryFiles(seen)).toHaveLength(ENTRIES);
-    expect(entryFiles(seen).filter(([, n]) => n !== 1)).toEqual([]);
+    const { sync } = await looks(dir, () => foreignDocument(dir));
+    expectOnePass(sync);
   });
 
   it('are each looked at once by the read, and every entry file on its own', async () => {
     const dir = await makeProject();
-    let entries = 0;
-    const seen = await looks(dir, async () => {
-      entries = Object.keys((await readProject(dir)).state.collections.posts.entries).length;
+    let entries: string[] = [];
+    const { sync } = await looks(dir, async () => {
+      entries = Object.keys((await readProject(dir)).state.collections.posts.entries).sort();
     });
-    expect(entries).toBe(ENTRIES);
-    for (const f of FOLDERS) expect(seen.get(f) ?? 0, f).toBeLessThanOrEqual(LOOKS_PER_FOLDER);
-    expect(entryFiles(seen)).toHaveLength(ENTRIES);
-    expect(entryFiles(seen).filter(([, n]) => n !== 1)).toEqual([]);
+    expect(entries).toEqual(Array.from({ length: ENTRIES }, (_, i) => entryId(i)));
+    expectOnePass(sync);
   });
 
   it('are looked at again by each pass: a folder swapped for a link after one read is refused by the next', async () => {
@@ -154,73 +188,126 @@ describe('the folders on the way to the documents (#4399)', () => {
   it('refuse a folder swapped for a link part way through the read, its files read or known', async () => {
     for (const known of [false, true]) {
       const dir = await makeProject();
-      const texts = known ? new Map([...scannedEntries(dir)].map(([rel, { text }]) => [rel, text])) : undefined;
-      swapAfterFirstEntry(dir);
+      const texts = known ? new Map([...scanned(dir, ALL_ENTRIES)].map(([rel, { text }]) => [rel, text])) : undefined;
+      const swapped = swapAfter(dir, entryPath(0));
       await expect(readProject(dir, { known: texts }), `known: ${known}`).rejects.toThrow(/through a link/);
-      expect(hooks.after, `known: ${known}`).toBeNull();
+      swapped();
     }
   });
 
-  it('let the scan find nothing through a folder swapped for a link part way through it', async () => {
-    const dir = await makeProject();
-    // A document of another format among the entries: once their folder is a link, it is outside the project.
-    writeFileSync(join(dir, ENTRY_DIR, 'en_zzzz.json'), JSON.stringify({ schemaVersion: SCHEMA_VERSION + 1, id: 'en_zzzz' }));
-    swapAfterFirstEntry(dir);
-    expect(await foreignDocument(dir)).toBeNull();
-    expect(hooks.after).toBeNull();
+  it('refuse a folder learned from its parent’s listing and swapped for a link part way through the read', async () => {
+    const dir = await makeProject(10);
+    const late = 'siteorigin/collections/col9';
+    // Past the eighth collection the folder of collections is read whole: the last is never looked at on its own.
+    const { sync } = await looks(dir, () => readProject(dir));
+    expect(sync.get(late)).toBe(1);
+    const swapped = swapAfter(dir, `${late}/collection.json`, late);
+    await expect(readProject(dir)).rejects.toThrow(/through a link/);
+    swapped();
   });
 
-  it('still refuses an entry file that is a link, and the scan reads nothing through it', async () => {
+  it('let the scan be made again, finding nothing through a folder swapped for a link part way through it', async () => {
     const dir = await makeProject();
-    const outside = realpathSync(mkdtempSync(join(tmpdir(), 'so-folder-checks-out-')));
-    dirs.push(outside);
+    const reads: string[] = [];
+    const swapped = swapAfter(dir, entryPath(0));
+    const found = await foreignDocument(dir, async (abs, rel) => (reads.push(rel), readFileSync(abs, 'utf8')));
+    swapped();
+    expect(found).toBeNull();
+    // Made again with every path checked on its own: the site read twice, no entry read past the link the second time.
+    expect(reads.filter((r) => r === SITE)).toHaveLength(2);
+    expect(reads.filter((r) => r === entryPath(ENTRIES - 1))).toHaveLength(1);
+  });
+
+  it('let the scan tell of a document of another format read before its folder changed', async () => {
+    const dir = await makeProject();
+    const rel = `${ENTRY_DIR}/en_zzzz.json`;
+    writeFileSync(join(dir, rel), otherFormat('en_zzzz'));
+    const swapped = swapAfter(dir, rel);
+    expect(await foreignDocument(dir)).toEqual({ path: rel, version: SCHEMA_VERSION + 1 });
+    swapped();
+  });
+
+  it('still refuse an entry file that is a link, and the scan reads nothing through it', async () => {
+    const dir = await makeProject();
     // A document of another format, outside the project, linked in as the last entry: past every folder already found.
-    const target = join(outside, 'en_zzzz.json');
-    writeFileSync(target, JSON.stringify({ schemaVersion: SCHEMA_VERSION + 1, id: 'en_zzzz' }));
-    symlinkSync(target, join(dir, ENTRY_DIR, 'en_zzzz.json'));
-    expect(await foreignDocument(dir)).toBeNull();
+    const target = join(tempDir('so-folder-checks-out-'), 'en_zzzz.json');
+    writeFileSync(target, otherFormat('en_zzzz'));
+    const rel = `${ENTRY_DIR}/en_zzzz.json`;
+    symlinkSync(target, join(dir, rel));
+    const reads: string[] = [];
+    let found: unknown;
+    const { sync } = await looks(dir, async () => {
+      found = await foreignDocument(dir, async (abs, r) => (reads.push(r), readFileSync(abs, 'utf8')));
+    });
+    expect(found).toBeNull();
+    expect(sync.get(rel)).toBe(1);
+    expect(reads).not.toContain(rel);
     await expect(readProject(dir)).rejects.toThrow(/through a link/);
   });
 
-  it('still lets the scan find a document of another format inside the project, past the folders it has checked', async () => {
+  it('still let the scan find a document of another format inside the project, past a damaged one', async () => {
     const dir = await makeProject();
     const rel = `${ENTRY_DIR}/en_zzzz.json`;
-    mkdirSync(join(dir, ENTRY_DIR), { recursive: true });
-    writeFileSync(join(dir, rel), JSON.stringify({ schemaVersion: SCHEMA_VERSION + 1, id: 'en_zzzz' }));
+    writeFileSync(join(dir, entryPath(0)), '{ not json');
+    writeFileSync(join(dir, rel), otherFormat('en_zzzz'));
     expect(await foreignDocument(dir)).toEqual({ path: rel, version: SCHEMA_VERSION + 1 });
+  });
+
+  it('leave a held document over a known text, and a known text over the file', async () => {
+    const dir = await makeProject();
+    const titled = (i: number, title: string) => JSON.stringify({ ...JSON.parse(readFileSync(join(dir, entryPath(i)), 'utf8')), title });
+    const read = await readProject(dir, {
+      overlay: new Map([[entryPath(0), titled(0, 'Held')]]),
+      known: new Map([
+        [entryPath(0), titled(0, 'Known 0')],
+        [entryPath(1), titled(1, 'Known 1')]
+      ])
+    });
+    const entries = read.state.collections.posts.entries;
+    expect([entries[entryId(0)].title, entries[entryId(1)].title, entries[entryId(2)].title]).toEqual(['Held', 'Known 1', 'Post 2']);
+    expect(JSON.parse(read.raw.get(entryPath(1))!).title).toBe('Known 1');
   });
 });
 
 describe("the format scan's texts checked again before the read uses them (#4399)", () => {
-  it('are kept while their files are as scanned, each folder on the way looked at once', async () => {
+  it('are kept while their files are as scanned, each folder on the way looked at once and each file stat taken by that look', async () => {
     const dir = await makeProject();
-    const scanned = scannedEntries(dir);
+    const texts = scanned(dir, ALL_ENTRIES);
     let kept = new Map<string, string>();
-    const seen = await looks(dir, async () => (kept = await stillScanned(host(dir, scanned))));
-    expect([...kept.keys()].sort()).toEqual([...scanned.keys()].sort());
-    for (const f of FOLDERS) expect(seen.get(f) ?? 0, f).toBeLessThanOrEqual(LOOKS_PER_FOLDER);
-    expect(entryFiles(seen).filter(([, n]) => n !== 1)).toEqual([]);
+    const { sync, stats } = await looks(dir, async () => (kept = await stillScanned(host(dir, texts))));
+    expect(kept).toEqual(new Map([...texts].map(([rel, { text }]) => [rel, text])));
+    expectOnePass(sync);
+    expect(stats).toBe(0);
   });
 
   it('drop a file changed since, and keep the rest', async () => {
     const dir = await makeProject();
-    const scanned = scannedEntries(dir);
-    const rel = `${ENTRY_DIR}/en_post03.json`;
-    writeFileSync(join(dir, rel), readFileSync(join(dir, rel), 'utf8') + ' ');
-    const kept = await stillScanned(host(dir, scanned));
-    expect(kept.has(rel)).toBe(false);
-    expect(kept.size).toBe(ENTRIES - 1);
+    const texts = scanned(dir, ALL_ENTRIES);
+    const rel = entryPath(3);
+    const before = readFileSync(join(dir, rel), 'utf8');
+    // The same length, so only the file's stat tells that it changed.
+    const after = before.replace('"Post 3"', '"Post Z"');
+    expect(after).not.toBe(before);
+    expect(after.length).toBe(before.length);
+    renameSync(join(dir, rel), join(dir, `${rel}.old`));
+    writeFileSync(join(dir, rel), after);
+    expect(stampOf(statSync(join(dir, rel), { bigint: true }))).not.toBe(texts.get(rel)!.stamp);
+    const kept = await stillScanned(host(dir, texts));
+    expect(kept).toEqual(new Map([...texts].filter(([r]) => r !== rel).map(([r, { text }]) => [r, text])));
   });
 
-  it('drop every file below a folder swapped for a link, before the check or part way through it', async () => {
+  it('drop the files below a folder swapped for a link before the check, and keep the rest', async () => {
     const dir = await makeProject();
-    const before = scannedEntries(dir);
+    const texts = scanned(dir, [SITE, ...ALL_ENTRIES]);
     swapForLink(dir);
-    expect((await stillScanned(host(dir, before))).size).toBe(0);
-    const other = await makeProject();
-    const during = scannedEntries(other);
-    swapAfterFirstEntry(other);
-    expect((await stillScanned(host(other, during))).size).toBe(0);
-    expect(hooks.after).toBeNull();
+    expect(await stillScanned(host(dir, texts))).toEqual(new Map([[SITE, texts.get(SITE)!.text]]));
+  });
+
+  it('keep nothing when a folder is swapped for a link part way through the check', async () => {
+    const dir = await makeProject();
+    const texts = scanned(dir, [SITE, ...ALL_ENTRIES]);
+    const swapped = swapAfter(dir, entryPath(0));
+    expect((await stillScanned(host(dir, texts))).size).toBe(0);
+    swapped();
   });
 });
