@@ -160,7 +160,9 @@ describe.skipIf(!browserInstalled)("a large collection's list in Content's main 
     page.evaluate(() => {
       const el = (
         globalThis as unknown as {
-          document: { activeElement: { dataset?: Record<string, string>; getAttribute?(n: string): string | null; tagName?: string } | null };
+          document: {
+            activeElement: { dataset?: Record<string, string>; getAttribute?(n: string): string | null; tagName?: string } | null;
+          };
         }
       ).document.activeElement;
       return { entry: el?.dataset?.entry ?? el?.tagName ?? null, pos: el?.getAttribute?.('aria-posinset') ?? null };

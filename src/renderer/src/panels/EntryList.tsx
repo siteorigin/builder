@@ -190,9 +190,13 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   /** The rows as the windowed list lays them out: a row with a second line is taller than one without, until drawn. */
   const shapes = useMemo(
     () =>
-      view.rows.map(
-        (r, i): EntryShape => ({ key: r.id, kind: 'entry', size: r.matched || r.route || r.matchedText ? 'two' : 'one', r, i })
-      ),
+      view.rows.map((r, i): EntryShape => ({
+        key: r.id,
+        kind: 'entry',
+        size: r.matched || r.route || r.matchedText ? 'two' : 'one',
+        r,
+        i
+      })),
     [view.rows]
   );
   // A record's facts under its title (#2869), read for the rows the list draws, each once while the project is the
@@ -468,13 +472,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
       return findInput.current?.focus();
     }
     const n =
-      e.key === 'Home'
-        ? 0
-        : e.key === 'End'
-          ? view.rows.length - 1
-          : e.key === 'ArrowDown'
-            ? Math.min(view.rows.length - 1, i + 1)
-            : i - 1;
+      e.key === 'Home' ? 0 : e.key === 'End' ? view.rows.length - 1 : e.key === 'ArrowDown' ? Math.min(view.rows.length - 1, i + 1) : i - 1;
     if (n === i) return;
     e.preventDefault();
     rowAt(view.rows[n].id)?.focus();
@@ -522,9 +520,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     ) : (
       (why?.node ?? own)
     );
-    const spoken = [r.draft ? 'draft' : 'published', when && `${when.label.toLowerCase()}${when.text}`]
-      .filter(Boolean)
-      .join(', ');
+    const spoken = [r.draft ? 'draft' : 'published', when && `${when.label.toLowerCase()}${when.text}`].filter(Boolean).join(', ');
     return (
       <div
         key={r.id}
@@ -537,10 +533,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
         aria-setsize={view.rows.length}
         aria-label={`${r.title}, ${spoken}`}
         aria-description={
-          [
-            (inOwn ? undefined : why?.text) ?? (dated ? excerpt : summaryOf(r.id)?.spoken),
-            r.matched === 'route' ? undefined : r.route
-          ]
+          [(inOwn ? undefined : why?.text) ?? (dated ? excerpt : summaryOf(r.id)?.spoken), r.matched === 'route' ? undefined : r.route]
             .filter(Boolean)
             .join('. ') || undefined
         }
@@ -583,12 +576,12 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
         {(hasStatus || datedRows) && (
           <span className="entry-list-meta">
             {hasStatus && (
-                <span className="entry-list-status">
-                  <span className={`badge amber${r.draft ? '' : ' held'}`} aria-hidden={r.draft ? undefined : true}>
-                    Draft
-                  </span>
+              <span className="entry-list-status">
+                <span className={`badge amber${r.draft ? '' : ' held'}`} aria-hidden={r.draft ? undefined : true}>
+                  Draft
                 </span>
-              )}
+              </span>
+            )}
             {datedRows && (
               <span className="entry-list-when">
                 {when && (
