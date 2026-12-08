@@ -538,17 +538,33 @@ export function selectionTakesScrollMotion(state: ProjectState, target: Selectio
 }
 
 /**
- * Why a batch's scroll motion is refused, or null: it is the selected container's alone, so one sent with nothing
- * selected, or for another node, is outside the run's reach. Whether that container can take it is the engine's to say.
+ * Why a batch's scroll motion is refused, or null (#5055). It is the run's one selected container's alone: a run with
+ * nothing selected, layers selected together, or a scope widened past the selection never takes it, nor does a batch
+ * that sends anything else beside it (a copy into the container would carry the motion to a node nobody selected). A
+ * rise is set only on a container that can take it; clearing is allowed on the selected one whatever its state. What
+ * else is wrong with it (an entrance it already has) is the engine's to say.
  */
-export function scrollMotionRefusal(ops: ReadonlyArray<{ type: string }>, target: SelectionTarget | null | undefined): string | null {
-  const sent = ops.filter((o) => o.type === 'node.setScrollMotion') as unknown as Array<{ owner: OwnerRef; nodeId: string }>;
+export function scrollMotionRefusal(
+  ops: ReadonlyArray<{ type: string }>,
+  state: ProjectState,
+  target: SelectionTarget | null | undefined,
+  /** The run is limited to its one selection: not widened, not several layers. */
+  alone: boolean
+): string | null {
+  const sent = ops.filter((o) => o.type === 'node.setScrollMotion') as unknown as Array<{
+    owner: OwnerRef;
+    nodeId: string;
+    motion: unknown;
+  }>;
   if (!sent.length) return null;
-  if (!target || target.nested || target.owner.kind !== 'page')
-    return 'Scroll motion is set on a selected container of a page: select the container first.';
-  return sent.every((o) => o.owner.kind === target.owner.kind && o.owner.id === target.owner.id && o.nodeId === target.nodeId)
-    ? null
-    : 'Scroll motion is set on the selected container only.';
+  if (!alone || !target || target.nested || target.owner.kind !== 'page')
+    return 'Scroll motion is set on a single selected container of a page: select the container first.';
+  if (sent.length !== ops.length) return 'Send scroll motion on its own, without other operations in the batch.';
+  if (!sent.every((o) => o.owner.kind === target.owner.kind && o.owner.id === target.owner.id && o.nodeId === target.nodeId))
+    return 'Scroll motion is set on the selected container only.';
+  return sent.some((o) => o.motion !== null) && !selectionTakesScrollMotion(state, target)
+    ? 'The selection cannot rise with the scroll: only an unlocked container reached from the page’s top level through containers can.'
+    : null;
 }
 
 export function selectionTools(

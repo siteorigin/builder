@@ -3564,6 +3564,8 @@ export interface ToolHost extends DescribeToolHost, CodeWriterHost {
   definitionTarget?(): DefinitionTarget | null;
   /** Whether the run is still limited to its selection: the user has not let it change more. */
   selectionLimited?(): boolean;
+  /** Several layers are selected together (#2064): no one of them is the run's selection. */
+  selectionGroup?(): boolean;
   /** Whether that selection is a part of a placement, or inside a component's design: neither may add a component. */
   selectionNarrow?(): boolean;
   /** Whether the run is still limited to one component's design. */
@@ -4877,7 +4879,12 @@ async function runTool(
       }
       // Scroll motion (#5051, #5055) is the selected container's alone: after Content mode's own refusal, before anything of
       // the batch (a font it names) is fetched. The engine still refuses a locked, ineligible or entrance-holding target.
-      const motion = scrollMotionRefusal(ops, host.selection?.() ?? null);
+      const motion = scrollMotionRefusal(
+        ops,
+        host.state(),
+        host.selection?.() ?? null,
+        host.selectionLimited?.() === true && !host.selectionGroup?.()
+      );
       if (motion) return toolError('SCOPE_MISMATCH', motion, { recoverable: true });
       // Page IDs are allocated by the app; only its own page tool may pass one through.
       if (ops.some((o) => o.type === 'page.create' && o.pageId !== undefined))

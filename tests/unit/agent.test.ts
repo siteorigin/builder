@@ -18704,7 +18704,7 @@ describe('scroll motion on a selected container (#5055)', () => {
     );
     await env.run('Make this box rise', refFor(env, BOX));
     expect(motionOf(env)).toBeUndefined();
-    expect(lastResult(env)).toMatch(/start must be less than end|"ok":false|error/);
+    expect(lastResult(env)).toMatch(/start must be less than end/);
   });
 
   it('refuses a locked container, and leaves it as it is', async () => {
@@ -18715,14 +18715,16 @@ describe('scroll motion on a selected container (#5055)', () => {
     // Not offered for it, and a send is refused all the same.
     expect(offersIt(env.adapter.requests[0])).toBe(false);
     expect(motionOf(env)).toBeUndefined();
-    expect(lastResult(env)).toMatch(/lock/i);
+    expect(lastResult(env)).toMatch(/SCOPE_MISMATCH.*cannot rise/);
   });
 
   it('refuses a selection that is not a page container, and one that is not the container sent', async () => {
     const env = await setup(
       [
         () => [call('m1', 'apply_operations', batch(env, op(env, BOX, MOTION)))],
-        () => [call('m2', 'apply_operations', batch(env, op(env, 'tx_in', MOTION)))],
+        () => [
+          call('m2', 'apply_operations', batch(env, op(env, env.session.state.pages[env.session.state.site.homePageId].rootIds[0], MOTION)))
+        ],
         () => finish('Done.')
       ],
       { prepare: (s) => withBox(s) }
@@ -18734,7 +18736,31 @@ describe('scroll motion on a selected container (#5055)', () => {
     expect(offersIt(asked)).toBe(false);
     expect(motionOf(env)).toBeUndefined();
     expect(JSON.stringify(second.items.at(-1))).toContain('SCOPE_MISMATCH');
-    expect(JSON.stringify(env.adapter.requests[2].items.at(-1))).toContain('SCOPE_MISMATCH');
+    // The selected section itself is no container: refused, not sent to the engine.
+    expect(JSON.stringify(env.adapter.requests[2].items.at(-1))).toMatch(/SCOPE_MISMATCH.*cannot rise/);
+  });
+
+  it('takes scroll motion on its own: a batch that also copies into the container is refused whole', async () => {
+    const env = await setup(
+      [
+        () => [
+          call('m1', 'apply_operations', {
+            expectedRevision: env.session.revision,
+            operations: [
+              op(env, BOX, MOTION),
+              { type: 'node.copy', owner: { kind: 'page', id: env.session.state.site.homePageId }, nodeId: BOX, parentId: BOX },
+              op(env, BOX, null)
+            ]
+          })
+        ],
+        () => finish('Done.')
+      ],
+      { prepare: (s) => withBox(s) }
+    );
+    await env.run('Make this box rise', refFor(env, BOX));
+    expect(motionOf(env)).toBeUndefined();
+    expect(env.session.state.pages[env.session.state.site.homePageId].nodes[BOX]).toMatchObject({ children: ['tx_in'] });
+    expect(lastResult(env)).toMatch(/SCOPE_MISMATCH.*on its own/);
   });
 
   it('is not offered or sent with nothing selected', async () => {
