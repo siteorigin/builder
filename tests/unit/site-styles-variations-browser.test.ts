@@ -267,9 +267,10 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       await page.evaluate(
         `(() => { const f = document.createElement('input'); f.id = 'elsewhere'; document.body.append(f); window.heard = 0; f.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.heard++; }); })()`
       );
+      // Focus first, so Escape comes well inside the tooltip's delay: an open tooltip would take the key (as it does).
+      await page.focus('#elsewhere');
       await tile('Night').hover();
       await expect.poll(showing).toEqual([['variation:pointed', brandOf('night')]]);
-      await page.focus('#elsewhere');
       await page.keyboard.press('Escape');
       await expect.poll(showing).toEqual([]);
       expect(await page.evaluate<number>('window.heard')).toBe(1);

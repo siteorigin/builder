@@ -267,17 +267,20 @@ function settleTokens(p) {
       hold.textContent = `${HOLD} { transition: none !important; }`;
       document.head.appendChild(hold);
       let same = false;
+      // The control's earlier changes go with it (below), so they are set aside with it: one under it must not stand in
+      // for what the save shows (an earlier variation chosen, whose own stylesheet the page never got).
+      const aside = [p, ...[...tokensShown.values()].filter((q) => q !== p && controlOf(q.id) === controlOf(p.id) && q.seq < p.seq)];
       try {
         const shown = read();
-        // Only this change is set aside: another still shown stays, as it will over this save.
-        p.el.disabled = true;
+        // Only this control's changes are set aside: another's still shown stays, as it will over this save.
+        for (const q of aside) q.el.disabled = true;
         const own = read();
-        p.el.disabled = false;
+        for (const q of aside) q.el.disabled = false;
         same = own.every((v, i) => v === shown[i]);
         // Back as they were before the hold lets go, so no transition starts from the value read without the change.
         if (!same) read();
       } finally {
-        p.el.disabled = false;
+        for (const q of aside) q.el.disabled = false;
         hold.remove();
       }
       // The stylesheets say the same and the page shows the same: the change goes. Otherwise something beyond the

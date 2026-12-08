@@ -398,16 +398,19 @@ export function stylePreviewMessage(p) {
   else if (!leftBehind(p)) showStyle(id, seq, p);
 }
 /**
- * Take a pick off as the editor asks (an option no longer pointed at, a save refused), in one step: every transition
- * held while the page takes its own value back, the pick's elements' and those inheriting from them alike, so nothing
- * eases back from what the pick showed.
+ * Take a pick off as the editor asks (an option no longer pointed at, a save refused), in one step: the transitions of
+ * its elements and of everything inside them (which inherits what the pick showed) held while the page takes its own
+ * value back, so nothing eases back from it. Nothing else on the page is touched: a slide elsewhere goes on.
  */
-const HOLD_ALL = ['', '::before', '::after'].map((pseudo) => `*:not(#so-sp-hold):not(#so-sp-hold):not(#so-sp-hold)${pseudo}`).join(', ');
+const holdWithin = (p) =>
+  [`${markOf(p)}`, `${markOf(p)} *`]
+    .flatMap((at) => ['', '::before', '::after'].map((pseudo) => `${at}:not(#so-sp-hold):not(#so-sp-hold):not(#so-sp-hold)${pseudo}`))
+    .join(', ');
 function letGo(id) {
   const p = stylesShown.get(id);
   if (!p) return;
   const hold = document.createElement('style');
-  hold.textContent = `${HOLD_ALL} { transition: none !important; }`;
+  hold.textContent = `${holdWithin(p)} { transition: none !important; }`;
   document.head.appendChild(hold);
   p.el.remove();
   // The page's styles worked out without the pick while the hold is on.

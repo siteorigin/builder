@@ -362,6 +362,22 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
     expect(await shown()).toBe(0);
   });
 
+  it('takes a pick off in one step inside the element too, and leaves a transition elsewhere on the page running (#4594)', async () => {
+    await showOwn('a', 1, 'wrap', [['color', 'rgb(255, 0, 0)']]);
+    expect(await css('kid', 'color')).toBe('rgb(255, 0, 0)');
+    // The element inside, inheriting the pick, eases its colour; another element is mid-slide.
+    await inFrame(`doc.getElementById('global').textContent = '#kid,#go{transition:color 2s linear}';`);
+    await settle();
+    await inFrame(`doc.getElementById('go').style.color = 'rgb(0, 128, 0)';`);
+    await settle();
+    expect(await inFrame<number>(`return doc.getElementById('go').getAnimations().length;`)).toBe(1);
+    await send('stylePreview', { id: 'a', seq: 1, clear: true });
+    expect(await css('kid', 'color')).toBe('rgb(0, 0, 0)');
+    expect(await inFrame<number>(`return doc.getElementById('kid').getAnimations().length;`)).toBe(0);
+    expect(await inFrame<number>(`return doc.getElementById('go').getAnimations().length;`)).toBe(1);
+    await inFrame(`doc.getElementById('go').style.color = '';`);
+  });
+
   it('shows nothing on an element that is two parts, whichever of their saved rules wins there', async () => {
     await show('a', 1, 'link', [['color', 'rgb(255, 0, 0)']]);
     expect(await css('one', 'color')).toBe('rgb(255, 0, 0)');

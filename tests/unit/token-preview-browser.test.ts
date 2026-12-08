@@ -175,6 +175,19 @@ describe.skipIf(!browserInstalled)('the page’s side of a site style shown befo
     expect(await css('b', 'color')).toBe(GREEN);
   });
 
+  it('hands a later style variation chosen over on the palette the page shows, past an earlier choice the page never got (#4594)', async () => {
+    await show('variation:chosen:1', 1, [ROOT([['--so-color-brand', RED]])]);
+    await send('tokenPreview', { id: 'variation:chosen:1', seq: 1, handoff: revision + 1 });
+    await show('variation:chosen:2', 2, [ROOT([['--so-color-brand', GREEN]])]);
+    await send('tokenPreview', { id: 'variation:chosen:2', seq: 2, handoff: revision + 2 });
+    // Only the later save's stylesheet arrives.
+    await saved(SAVED(GREEN));
+    await send('revision', { revision: revision + 2 });
+    await settle();
+    expect(await shown()).toBe(0);
+    expect(await css('b', 'color')).toBe(GREEN);
+  });
+
   it('checks the save against the saved token stylesheet alone, not another sheet saying the same', async () => {
     await show('d', 1, DARK([['--so-color-brand', GREEN]]));
     await inFrame(
