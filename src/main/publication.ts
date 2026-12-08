@@ -989,7 +989,11 @@ export interface CommittedPublication {
   changed: boolean;
 }
 
-type Failed = { ok: false; message: string; warnings: string[]; assetId?: string };
+/**
+ * Why a publication stopped. `code`, only when doing it again may be all it takes (#4625): another Git held the
+ * publication branch (`locked`), or the Git worker ran out of time (`timeout`).
+ */
+type Failed = { ok: false; message: string; warnings: string[]; assetId?: string; code?: 'locked' | 'timeout' };
 /** What preparing a publication did: its commit, or why it stopped (having moved nothing). */
 export type PreparedPublication = ({ ok: true } & CommittedPublication) | Failed;
 /**

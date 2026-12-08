@@ -148,9 +148,20 @@ export function HostLink({
 }
 
 /** A problem said beside what it is about, as an alert. */
-export function HostProblem({ id, testId, children }: { id?: string; testId?: string; children: ReactNode }) {
+export function HostProblem({
+  id,
+  testId,
+  focusable,
+  children
+}: {
+  id?: string;
+  testId?: string;
+  /** Focused by the panel when it says what its author's own work came to (#4625), so it is read out. */
+  focusable?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <p className="host-panel-problem" id={id} role="alert" data-testid={testId}>
+    <p className="host-panel-problem" id={id} role="alert" data-testid={testId} tabIndex={focusable ? -1 : undefined}>
       <CircleAlert aria-hidden /> <span>{children}</span>
     </p>
   );
@@ -163,18 +174,21 @@ export function HostProblem({ id, testId, children }: { id?: string; testId?: st
  */
 export function HostBlocked({
   testId,
+  id,
   tone = 'warning',
   children,
   actions
 }: {
   testId?: string;
+  /** Given, the block can be focused by the panel (#4625): what its author's own work found is read out with its way on. */
+  id?: string;
   /** Refused outright (red), held until something is allowed (amber), or news to act on first (`info`). */ tone?:
     'warning' | 'refused' | 'info';
   children: ReactNode;
   actions?: ReactNode;
 }) {
   return (
-    <div className={`host-panel-blocked is-${tone}`} data-testid={testId}>
+    <div className={`host-panel-blocked is-${tone}`} data-testid={testId} id={id} tabIndex={id ? -1 : undefined}>
       <p className="host-panel-blocked-text" role={tone === 'info' ? 'status' : 'alert'}>
         {/* Refused: the head above already carries the red mark, so the cause under it is plain words. */}
         {tone === 'warning' && <TriangleAlert aria-hidden />}

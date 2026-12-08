@@ -44,6 +44,60 @@ export type BranchAction =
   | { kind: 'pull'; bindingId: string; local: string; tip: string }
   | { kind: 'over'; bindingId: string; tip: string; host?: (typeof GIT_HOSTS)[number]['provider'] };
 
+/** What a push, a pull or a check was asked to do, so Try again asks for it once more (#4625). */
+type Retry =
+  | { kind: 'publish'; host?: (typeof GIT_HOSTS)[number]['provider']; over?: { bindingId: string; tip: string } }
+  | { kind: 'pull'; action: Extract<BranchAction, { kind: 'pull' }> }
+  | { kind: 'check' };
+
+/**
+ * What can be done about a failure (#4625), for connection `bindingId`: ask the host what the branch holds (`check`: a
+ * push whose outcome is unknown, or a branch that moved), do again what a host out of reach, out of time, or a branch
+ * another Git held stopped (`retry`), or push to another branch (`branch`: the host refused the update).
+ */
+type Recover = { bindingId: string } & ({ kind: 'check' } | { kind: 'retry'; run: Retry } | { kind: 'branch' });
+
+/** Failures that doing it again may get past: the host out of reach or out of time, or a branch another Git held. */
+const TRANSIENT: ReadonlySet<string> = new Set(['unreachable', 'timeout', 'locked']);
+
+/** Said of a branch the host refused to move (#4625): the usual reasons, and what to do. */
+const REJECTED_DETAIL = (branch: string) =>
+  `Hosts refuse a push when “${branch}” is protected (it takes changes only through pull requests, or only from some people) or when a hook on the repository turns it down. Push to another branch, or allow pushes to this one at the host.`;
+
+/**
+ * A failure as the section says it (#4625), with what can be done about it, for the connection `shown`: `retry` is what
+ * Try again asks for. Nothing a failure says names a credential: the main process takes them out first.
+ */
+function failed(r: GitRemoteFailure, shown: Pick<GitRemote, 'bindingId' | 'branch'>, retry: Retry): Outcome {
+  const { bindingId } = shown;
+  if (r.code === 'outcome-unknown')
+    return {
+      tone: 'danger',
+      message: r.message,
+      detail: 'Check the branch to see whether it arrived.',
+      recover: { bindingId, kind: 'check' }
+    };
+  if (r.code === 'conflict')
+    return {
+      tone: 'danger',
+      message: r.message,
+      detail: 'Check the branch again to see what it holds now.',
+      recover: { bindingId, kind: 'check' }
+    };
+  if (r.code === 'rejected')
+    return { tone: 'danger', message: r.message, detail: REJECTED_DETAIL(shown.branch), recover: { bindingId, kind: 'branch' } };
+  if (TRANSIENT.has(r.code)) return { tone: 'danger', message: r.message, recover: { bindingId, kind: 'retry', run: retry } };
+  return { tone: 'danger', message: r.message };
+}
+
+/** The choice about the branch that a Try again makes again (publishing over a commit, or pulling), if any. */
+function retriedChoice(recover: Extract<Recover, { kind: 'retry' }>): BranchAction | undefined {
+  const run = recover.run;
+  if (run.kind === 'pull') return run.action;
+  if (run.kind === 'publish' && run.over) return { kind: 'over', bindingId: run.over.bindingId, tip: run.over.tip };
+  return undefined;
+}
+
 /**
  * What the last action came to: news (`info`), a success, or a failure, said in the section, with what can be done next.
  * `quiet`: only announced, where the panel already shows it (connected, say).
@@ -53,6 +107,8 @@ type Outcome = {
   message: string;
   detail?: string;
   action?: BranchAction;
+  /** A failure's way on (#4625): drawn with it, in place of the section's own actions. */
+  recover?: Recover;
   quiet?: boolean;
   /** A first push: what to do next is importing the repository at a host, not pushing again. */
   next?: 'import';
@@ -160,7 +216,12 @@ function rememberSharedBranch(k: string | null) {
 }
 
 /** What the check before a push came to (#4623): go ahead (over the host's `over`, with a yes to a shared branch), stay as it was, or say this. */
-type Consent = { kind: 'go'; over?: string; shared: boolean } | { kind: 'cancel' } | { kind: 'said'; outcome: Outcome };
+type Consent =
+  | { kind: 'go'; over?: string; shared: boolean }
+  | { kind: 'cancel' }
+  | { kind: 'said'; outcome: Outcome }
+  | { kind: 'failed'; outcome: Outcome }
+  | { kind: 'refused' };
 
 /** What can be done about the branch a check found (#3896), for connection `bindingId`, or nothing. */
 export function branchAction(
@@ -281,12 +342,17 @@ export function GitPublish({
   // after it. Connecting or disconnecting also lets a read of the connection under way go. Work on the branch (BRANCH_WORK)
   // is news of it: its end counts as a check for the poll's gap, and a check held back by it isn't owed after it.
   const started = useRef(0);
+  // The control that started the work under way, or the last: the author on it when a failure is said is still with it.
+  const workOpener = useRef<HTMLElement | null>(null);
   const lastCheck = useRef(0);
   const working = useRef<GitBusy | null>(null);
   // A check in the background held back by other work or an open editor: taken as soon as it can be, gap or not.
   const owed = useRef(false);
   const setBusy = (b: GitBusy | null) => {
     if (b) {
+      // What started it (#4625): the author still on it when the work ends is still with the work.
+      const at = document.activeElement;
+      workOpener.current = at instanceof HTMLElement && section.current?.contains(at) ? at : null;
       started.current++;
       if (b === 'connect' || b === 'disconnect') asked.current++;
       if (BRANCH_WORK.has(b)) {
@@ -336,16 +402,22 @@ export function GitPublish({
   // Where focus goes once the work ends, when what had it went with the work (the form that connected, say): what to do
   // next. A result is announced where it is said, and never takes the focus from a button that is still there.
   const focusAfter = useRef<string | null>(null);
+  // Set with focusAfter for a failure the author moved away from (#4625): it takes the focus only if what they moved to
+  // went with what changed, so their focus is never lost and never taken.
+  const focusIfLost = useRef<string | null>(null);
   useEffect(() => {
     if (busy || !focusAfter.current) return;
     const id = focusAfter.current;
+    // Only for the request it was set with: one made since, for other work, moves the focus as ever.
+    const onlyIfLost = focusIfLost.current === id;
     focusAfter.current = null;
+    focusIfLost.current = null;
     // The control asked for, or else the next one there, when what the work found took it away (Push, once the branch
     // turned out to hold history of its own, say). Only for someone who stayed with the work: focus taken elsewhere stays.
-    const next = [id, ...['push', 'choose-branch', 'pull', 'replace', 'check'].map((n) => `${formId}-${n}`)];
+    const next = [id, ...['push', 'choose-branch', 'pull', 'retry', 'replace', 'check'].map((n) => `${formId}-${n}`)];
     requestAnimationFrame(() => {
       const at = document.activeElement;
-      if (at && at !== document.body && !section.current?.contains(at)) return;
+      if (at && at !== document.body && (onlyIfLost || !section.current?.contains(at))) return;
       next
         .map((n) => document.getElementById(n))
         .find(Boolean)
@@ -372,10 +444,31 @@ export function GitPublish({
   const askingAuthor = author === null || editingAuthor;
   // An editor that is open (another branch, the author, a new token) has the panel's next action alone.
   const editorOpen = branchEdit !== null || askingAuthor || replacing;
-  /** The repository refused the saved sign-in: said by the head and the block under it, not as a failure of its own. */
+  /**
+   * The repository refused the saved sign-in: said by the head and the block under it, not as a failure of its own.
+   * Found by the author's own work, the block has the focus once the work ends, so it is read out with its way on (#4625).
+   */
   const refusedFound = () => {
+    focusAfter.current = `${formId}-refused`;
+    focusIfLost.current = withTheWork() ? null : focusAfter.current;
     setRefusedSaved(true);
     say(null);
+  };
+  /** A failure of the author's own work, said with its way on, and focused once the work ends so it is read out (#4625). */
+  const fail = (o: Outcome) => {
+    // Focus taken elsewhere stays there, unless what it was on went with what changed.
+    focusAfter.current = `${formId}-outcome`;
+    focusIfLost.current = withTheWork() ? null : focusAfter.current;
+    say(o);
+  };
+  /**
+   * Whether the author is still with the work that ended: focus on nothing, on Stop, on the control that started it, or
+   * on what the last work said. Focus taken to anything else (the hosts' links, say) is left where it is.
+   */
+  const withTheWork = () => {
+    const at = document.activeElement;
+    if (!at || at === document.body || at === workOpener.current) return true;
+    return ['stop', 'outcome', 'refused'].some((n) => at.id === `${formId}-${n}`);
   };
 
   const saveAuthor = async (e: FormEvent) => {
@@ -523,10 +616,10 @@ export function GitPublish({
         if (!connected || action)
           say({ ...relationText(r.relation, shown.branch, r.tip), ...(action ? { action } : {}), check: branchSeen(opening, shown, r) });
       } else if (r.code === 'auth-rejected') refusedFound();
-      else say({ tone: 'danger', message: r.message, check: 'failed' });
+      else fail({ ...failed(r, shown, { kind: 'check' }), check: 'failed' });
       if (!r.ok && r.code === 'not-bound') void load(opening);
     } catch {
-      if (key.current === opening) say({ tone: 'danger', message: 'The repository could not be checked.', check: 'failed' });
+      if (key.current === opening) fail({ tone: 'danger', message: 'The repository could not be checked.', check: 'failed' });
     } finally {
       setBusy(null);
     }
@@ -595,8 +688,11 @@ export function GitPublish({
           // Said already: nothing changes on screen, and nothing is announced again.
           if (said?.check === found) return;
           const action = branchAction(shown.bindingId, r.relation, r.tip, r.local ?? null);
-          // The same choice offered already (by a push that found it, with the host it was for): it stays as it is.
+          // The same choice offered already (by a push that found it, with the host it was for): it stays as it is. So does
+          // a failure whose Try again is that choice made already (publishing over this commit, or pulling these): #4625.
           if (action && said?.action && sameChoice(action, said.action)) return;
+          const retried = said?.recover?.kind === 'retry' ? retriedChoice(said.recover) : undefined;
+          if (action && retried && sameChoice(action, retried)) return;
           // In place of what a check said, or a choice the branch has moved on from; a push's or a pull's own result, or a
           // failure to act on, stays unless the branch now needs a choice.
           if (!said || said.check || said.action || action) {
@@ -605,10 +701,11 @@ export function GitPublish({
             say(next);
           }
         } else if (r.code === 'auth-rejected') {
-          // Said by the head, as a check says it, with Replace token: asked again once it is replaced.
+          // Said by the head, as a check says it, with Update access token: asked again once it is updated. A failure
+          // said before goes with it: the refusal is what to act on now.
           keepFocus('refused');
           setRefusedSaved(true);
-          if (said?.check || said?.action) say(null);
+          if (said?.check || said?.action || said?.recover || said?.tone === 'danger') say(null);
         } else if (r.code === 'not-bound') {
           // The connection went: what was said of its branch goes with it, and the connection is read again.
           setPollProblem(null);
@@ -639,7 +736,7 @@ export function GitPublish({
     const kept = refocus.current;
     refocus.current = null;
     if (!kept || (kept.for === 'refused' ? !refusedSaved : kept.for !== outcome)) return;
-    const next = [kept.id, ...['push', 'choose-branch', 'pull', 'replace', 'check'].map((n) => `${formId}-${n}`)];
+    const next = [kept.id, ...['push', 'choose-branch', 'pull', 'retry', 'replace', 'check'].map((n) => `${formId}-${n}`)];
     requestAnimationFrame(() => {
       const at = document.activeElement;
       if (at && at !== document.body) return;
@@ -715,6 +812,8 @@ export function GitPublish({
     else say(null);
     holdOnStop();
     const first = !shown.acknowledged;
+    // What Try again asks for, should a host out of reach stop it: the same push, for the same host and commit (#4625).
+    let retry: Retry = { kind: 'publish', ...(host ? { host: host.provider } : {}), ...(over ? { over } : {}) };
     const STOPPED_EARLY: GitRemoteFailure = { ok: false, code: 'cancelled', message: 'Pushing was stopped, so nothing was sent.' };
     // Stopped while the edits are still being saved: the section is free again at once, and the publish never asked for.
     const mine = { stopped: false, asked: false, checking: false, end: () => undefined as void };
@@ -738,14 +837,23 @@ export function GitPublish({
       } catch {
         mine.checking = false;
         return current()
-          ? { kind: 'said', outcome: { tone: 'danger', message: 'The repository could not be checked.' } }
+          ? {
+              kind: 'failed',
+              outcome: {
+                tone: 'danger',
+                message: 'The repository could not be checked.',
+                recover: { bindingId: shown.bindingId, kind: 'retry', run: retry }
+              }
+            }
           : { kind: 'cancel' };
       }
       mine.checking = false;
       if (!current()) return { kind: 'cancel' };
       if (!r.ok) {
         if (r.code === 'not-bound') void load(opening);
-        return { kind: 'said', outcome: { tone: 'danger', message: r.message } };
+        // The saved sign-in refused: said as any refusal is, with Update access token.
+        if (r.code === 'auth-rejected') return { kind: 'refused' };
+        return { kind: 'failed', outcome: failed(r, shown, retry) };
       }
       // The branch as the check found it, said as Check branch says it: with publishing over it for the host asked for.
       const found = (): Consent => {
@@ -820,11 +928,21 @@ export function GitPublish({
           });
           return;
         }
+        if (said.kind === 'refused') {
+          refusedFound();
+          return;
+        }
+        if (said.kind === 'failed') {
+          fail(said.outcome);
+          return;
+        }
         if (said.kind === 'said') {
           say(said.outcome);
           return;
         }
         overTip = said.over;
+        // Published over the commit the author said yes to, which Try again is about from here.
+        if (over && overTip) retry = { ...retry, over: { bindingId: over.bindingId, tip: overTip } };
         sharedConfirmed = said.shared;
         setAsking(false);
         say(null);
@@ -900,20 +1018,11 @@ export function GitPublish({
           ...relationText('diverged', shown.branch, r.actual ?? null),
           ...(action ? { action: action.kind === 'over' && host ? { ...action, host: host.provider } : action } : {})
         });
-      } else
-        say({
-          tone: 'danger',
-          message: r.message,
-          ...(r.code === 'outcome-unknown'
-            ? { detail: 'Check the repository to see whether it arrived.' }
-            : r.code === 'conflict' && over
-              ? { detail: 'Check the branch again to see what it holds now.' }
-              : {})
-        });
+      } else fail(failed(r, shown, retry));
       // What the host took, kept with the connection: read again.
       void load(opening);
     } catch {
-      if (key.current === opening) say({ tone: 'danger', message: 'The website could not be pushed.' });
+      if (key.current === opening) fail({ tone: 'danger', message: 'The website could not be pushed.' });
     } finally {
       if (attempt.current === mine) attempt.current = null;
       setAsking(false);
@@ -947,15 +1056,10 @@ export function GitPublish({
       else if (r.code === 'diverged') {
         const over = branchAction(shown.bindingId, 'diverged', r.actual ?? null, null);
         say({ ...relationText('diverged', shown.branch, r.actual ?? null), ...(over ? { action: over } : {}) });
-      } else
-        say({
-          tone: 'danger',
-          message: r.message,
-          ...(r.code === 'conflict' ? { detail: 'Check the branch again to see what it holds now.' } : {})
-        });
+      } else fail(failed(r, shown, { kind: 'pull', action }));
       if (!r.ok && r.code === 'not-bound') void load(opening);
     } catch {
-      if (key.current === opening) say({ tone: 'danger', message: 'The branch could not be pulled.' });
+      if (key.current === opening) fail({ tone: 'danger', message: 'The branch could not be pulled.' });
     } finally {
       setBusy(null);
     }
@@ -1017,8 +1121,9 @@ export function GitPublish({
     if (anyBusy || readOnly || !remote || branchEdit !== null || askingAuthor || replacing || refusedSaved) return;
     branchOpener.current = document.activeElement?.id ?? null;
     setBranchEditProblem('');
-    // What was said before is about the branch being left; a choice found (history of its own) comes back on Cancel.
-    if (!outcome?.action) say(null);
+    // What was said before is about the branch being left; a choice found (history of its own), or a branch the host
+    // refused to move (#4625), comes back on Cancel.
+    if (!outcome?.action && outcome?.recover?.kind !== 'branch') say(null);
     setBranchEdit(remote.branch);
   };
   const closeBranchEdit = () => {
@@ -1126,10 +1231,10 @@ export function GitPublish({
           setBranchEditProblem('');
           setBranchEdit(retryBranch);
           setRetryBranch(null);
-          say({ tone: 'ok', message: `Token replaced. Connect “${retryBranch}” to push there with it.` });
+          say({ tone: 'ok', message: `Access token updated. Connect “${retryBranch}” to push there with it.` });
         } else {
           focusAfter.current = `${formId}-push`;
-          say({ tone: 'ok', message: 'Token replaced. Pushing signs in with the new one.' });
+          say({ tone: 'ok', message: 'Access token updated. Pushing signs in with the new one.' });
         }
       } else {
         setReplaceProblem(
@@ -1144,10 +1249,26 @@ export function GitPublish({
         if (r.code === 'not-bound') void load(opening);
       }
     } catch {
-      if (key.current === opening) setReplaceProblem({ field: null, message: 'The token could not be replaced.' });
+      if (key.current === opening) setReplaceProblem({ field: null, message: 'The access token could not be updated.' });
     } finally {
       setBusy(null);
     }
+  };
+
+  /** Do again what a host out of reach or out of time, or a branch another Git held, stopped (#4625). */
+  const tryAgain = (recover: Extract<Recover, { kind: 'retry' }>) => {
+    if (anyBusy || !remote || recover.bindingId !== remote.bindingId) return;
+    const run = recover.run;
+    // Its button goes while the work runs: focus comes to what the work leaves (Stop meanwhile, for a push or a pull).
+    const fromRetry = document.activeElement?.id === `${formId}-retry`;
+    if (run.kind === 'check') {
+      if (fromRetry) focusAfter.current = `${formId}-check`;
+      return check();
+    }
+    if (readOnly || (run.kind === 'publish' && blocked)) return;
+    if (fromRetry) focusAfter.current = `${formId}-push`;
+    if (run.kind === 'pull') return void pull(run.action);
+    void publish({ host: GIT_HOSTS.find((h) => h.provider === run.host), ...(run.over ? { over: run.over } : {}) });
   };
 
   const busyText =
@@ -1180,9 +1301,12 @@ export function GitPublish({
   const pending = remote && outcome?.action?.bindingId === remote.bindingId ? outcome.action : undefined;
   // Kept while Check runs again, so the Check that was pressed stays where it is.
   const recovery = (!busy || busy === 'check') && !editorOpen ? pending : undefined;
-  const shownOutcome = outcome && (!busy || (busy === 'publish' && asking)) && !(pending && editorOpen) ? outcome : null;
+  // A failure's way on (#4625), for the connection shown: like a choice, it waits while an editor is open.
+  const failing = remote && outcome?.recover?.bindingId === remote.bindingId ? outcome.recover : undefined;
+  const shownOutcome = outcome && (!busy || (busy === 'publish' && asking)) && !((pending || failing) && editorOpen) ? outcome : null;
+  const failure = shownOutcome && !refusedSaved ? failing : undefined;
   // After a first push, importing at a host is what comes next: Push is then one of the actions, not the one.
-  const pushPrimary = !recovery && !editorOpen && !refusedSaved && shownOutcome?.next !== 'import';
+  const pushPrimary = !recovery && !failure && !editorOpen && !refusedSaved && shownOutcome?.next !== 'import';
   const authorDescribedBy = [...(shownAuthorProblem ? [`${formId}-author-problem`] : []), `${formId}-author-hint`].join(' ');
   const authorPair = (
     <div className="git-publish-pair">
@@ -1523,6 +1647,7 @@ export function GitPublish({
               <HostBlocked
                 tone="refused"
                 testId="git-publish-refused"
+                id={`${formId}-refused`}
                 actions={
                   <>
                     <button
@@ -1532,7 +1657,7 @@ export function GitPublish({
                       aria-disabled={anyBusy || readOnly || undefined}
                       onClick={startReplace}
                     >
-                      Replace token
+                      Update access token
                     </button>
                     <button type="button" id={`${formId}-check`} className="btn" aria-disabled={anyBusy || undefined} onClick={check}>
                       <RefreshCw size={13} aria-hidden /> Check again
@@ -1540,11 +1665,11 @@ export function GitPublish({
                   </>
                 }
               >
-                The token may have been deleted or have expired. Replace it to keep pushing: the branch and the last push stay as they are.
+                The token may have been deleted or have expired. Update it to keep pushing: the branch and the last push stay as they are.
               </HostBlocked>
             )}
-            {/* Beside a choice or a refusal, their own actions take the place of these, after what they say. */}
-            {!recovery && !editorOpen && !refusedSaved && (
+            {/* Beside a choice, a failure or a refusal, their own actions take the place of these, after what they say. */}
+            {!recovery && !failure && !editorOpen && !refusedSaved && (
               <div className="host-panel-actions">
                 <button
                   type="button"
@@ -1745,8 +1870,60 @@ export function GitPublish({
             <strong>{outcome.message}</strong> {outcome.detail}
           </HostBlocked>
         )}
-        {shownOutcome && !recovery && shownOutcome.tone === 'danger' && (
-          <HostProblem testId="git-publish-outcome">
+        {failure && shownOutcome && (
+          <HostBlocked
+            testId="git-publish-outcome"
+            id={`${formId}-outcome`}
+            actions={
+              <span className="git-publish-recovery" data-testid="git-publish-recovery">
+                {failure.kind === 'check' ? (
+                  <button
+                    type="button"
+                    id={`${formId}-check`}
+                    className="btn btn-primary"
+                    aria-disabled={anyBusy || editorOpen || undefined}
+                    onClick={check}
+                  >
+                    Check branch now
+                  </button>
+                ) : failure.kind === 'branch' ? (
+                  <>
+                    <button
+                      type="button"
+                      id={`${formId}-choose-branch`}
+                      className="btn btn-primary"
+                      aria-disabled={anyBusy || readOnly || undefined}
+                      onClick={editBranch}
+                    >
+                      Choose another branch
+                    </button>
+                    {checkButton('Check branch')}
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      id={`${formId}-retry`}
+                      className="btn btn-primary"
+                      aria-disabled={
+                        anyBusy || (failure.run.kind !== 'check' && readOnly) || (failure.run.kind === 'publish' && blocked) || undefined
+                      }
+                      onClick={() => tryAgain(failure)}
+                    >
+                      Try again
+                    </button>
+                    {failure.run.kind !== 'check' && checkButton('Check branch')}
+                  </>
+                )}
+              </span>
+            }
+          >
+            <strong>{shownOutcome.message}</strong>
+            {shownOutcome.detail ? ` ${shownOutcome.detail}` : ''}
+          </HostBlocked>
+        )}
+        {shownOutcome && !recovery && !failure && shownOutcome.tone === 'danger' && (
+          <HostProblem testId="git-publish-outcome" id={`${formId}-outcome`} focusable>
             {shownOutcome.message}
             {shownOutcome.detail ? ` ${shownOutcome.detail}` : ''}
           </HostProblem>

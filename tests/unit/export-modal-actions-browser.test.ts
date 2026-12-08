@@ -342,7 +342,7 @@ const GIT_BRIDGE = `
     key === 'gitPublicationAuthor' ? async () => (window.__calls.push(['author']), { ok: true, saved: window.__author, suggested: { name: 'Jane Citizen', email: 'jane@example.com' } })
     : key === 'gitSetPublicationAuthor' ? async (a) => (window.__calls.push(['set-author', a]), (window.__author = a), { ok: true, author: a })
     : key === 'gitRemoteStatus' ? async () => (window.__calls.push(['status']), { ok: true, remote: window.__remote })
-    : key === 'gitRemoteConnect' ? async (r) => (window.__calls.push(['connect', r]), (window.__remote = { bindingId: 'rb_0123456789abcdef01234567', url: r.url, branch: r.branch, acknowledged: null }), { ok: true, remote: window.__remote })
+    : key === 'gitRemoteConnect' ? async (r) => (window.__calls.push(['connect', r]), r.keep !== undefined && r.keep !== window.__remote?.bindingId ? { ok: false, code: 'not-bound', message: 'Not that connection.' } : ((window.__remote = r.keep ? { ...window.__remote, username: r.username } : { bindingId: 'rb_0123456789abcdef01234567', url: r.url, branch: r.branch, acknowledged: null }), { ok: true, remote: window.__remote }))
     : key === 'gitRemoteCheck' ? async (id, o) => o?.background
       ? (window.__calls.push(['poll', id]), (window.__holdPoll ? await new Promise((r) => (window.__releasePoll = r)) : undefined) ?? window.__check)
       : (window.__calls.push(['check', id]), window.__holdCheck && (await new Promise((r) => (window.__releaseCheck = r))), window.__check)
@@ -3384,6 +3384,183 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.getByRole('dialog', { name: 'Push to “main”?' }).count()).toBe(0);
   });
 
+  it('offers a way on from each failure, said where the focus goes, and updates a refused token in place (#4625)', async () => {
+    const SHOWN = 'rb_0123456789abcdef01234567';
+    const TIP = 'c0ffee1234567890c0ffee1234567890c0ffee12';
+    const ELSEWHERE = 'beef0123456789abcdef0123456789abcdef0123';
+    const acknowledged = { commit: TIP, at: new Date().toISOString() };
+    const remote = `window.__remote = { bindingId: '${SHOWN}', url: 'https://git.example/team/site.git', branch: 'gh-pages', username: 'publisher', acknowledged: ${JSON.stringify(acknowledged)} }; window.__author = { name: 'Jane Citizen', email: 'jane@example.com' }; window.__check = { ok: true, relation: 'current', tip: '${TIP}', local: '${TIP}' };`;
+    await open(1100, 900, { quiet: true, bridge: GIT_BRIDGE + remote, ask: { kind: 'export' } });
+    await chooseGit();
+    const section = page.getByTestId('git-publish');
+    const outcome = section.getByTestId('git-publish-outcome');
+    const push = section.getByRole('button', { name: 'Push to branch', exact: true });
+    const calls = (kind: string) => page.evaluate<unknown[][]>(`window.__calls.filter((c) => c[0] === '${kind}')`);
+    const focused = () =>
+      page.evaluate(`document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.textContent?.trim()`);
+    const pushed = `window.__publish = { ok: true, commit: '${TIP}', uploaded: true, reconciled: false }`;
+    await expect.poll(() => outcome.innerText()).toContain('holds this project’s latest push (c0ffee1)');
+
+    // A host out of reach or out of time, or a branch another Git held: Try again pushes once more, as it was asked.
+    for (const code of ['unreachable', 'timeout', 'locked']) {
+      await page.evaluate(`window.__publish = { ok: false, code: '${code}', message: 'It stopped (${code}).' }`);
+      const before = (await calls('publish')).length;
+      await push.click();
+      await expect.poll(() => outcome.innerText()).toContain(`It stopped (${code}).`);
+      // The focus goes to what it said, so it is read out with its way on; Push gives way to Try again.
+      await expect.poll(focused).toBe('git-publish-outcome');
+      expect(await push.count()).toBe(0);
+      const retry = section.getByRole('button', { name: 'Try again' });
+      expect(await retry.getAttribute('class')).toContain('btn-primary');
+      expect(await section.getByRole('button', { name: 'Check branch' }).count()).toBe(1);
+      await page.evaluate(pushed);
+      await retry.click();
+      await expect.poll(() => outcome.innerText()).toContain('Pushed to “gh-pages” (c0ffee1).');
+      expect((await calls('publish')).slice(before)).toEqual([
+        ['publish', { bindingId: SHOWN, opening: 'w1' }],
+        ['publish', { bindingId: SHOWN, opening: 'w1' }]
+      ]);
+    }
+
+    // A push whose reply was lost: Check branch now asks the host, and sends nothing.
+    await page.evaluate(`window.__publish = { ok: false, code: 'outcome-unknown', message: 'The host’s reply was lost.' }`);
+    await push.click();
+    await expect.poll(() => outcome.innerText()).toContain('The host’s reply was lost. Check the branch to see whether it arrived.');
+    await expect.poll(focused).toBe('git-publish-outcome');
+    expect(await section.getByRole('button', { name: 'Try again' }).count()).toBe(0);
+    const published = (await calls('publish')).length;
+    const checked = (await calls('check')).length;
+    await section.getByRole('button', { name: 'Check branch now' }).click();
+    await expect.poll(() => outcome.innerText()).toContain('holds this project’s latest push (c0ffee1)');
+    expect(await calls('check')).toHaveLength(checked + 1);
+    expect(await calls('publish')).toHaveLength(published);
+    await expect.poll(() => push.count()).toBe(1);
+
+    // Refused by the host (a protected branch, a hook): said with why, and another branch is a click away. Cancel brings
+    // the failure back, with the focus where it was.
+    await page.evaluate(`window.__publish = { ok: false, code: 'rejected', message: 'The host refused the update to its branch.' }`);
+    await push.click();
+    await expect.poll(() => outcome.innerText()).toContain('The host refused the update to its branch.');
+    expect(await outcome.innerText()).toContain('“gh-pages” is protected');
+    expect(await outcome.innerText()).toContain('a hook on the repository');
+    await expect.poll(focused).toBe('git-publish-outcome');
+    await section.getByRole('button', { name: 'Choose another branch' }).click();
+    const branchField = section.getByLabel('Branch', { exact: true });
+    await branchField.waitFor();
+    expect(await outcome.count(), 'the failure waits while the branch is chosen').toBe(0);
+    await section.getByRole('button', { name: 'Cancel' }).click();
+    await expect.poll(() => outcome.innerText()).toContain('The host refused the update to its branch.');
+    await expect.poll(focused).toBe('Choose another branch');
+
+    // A check that couldn't reach the host: Try again checks again.
+    await page.evaluate(`window.__check = { ok: false, code: 'unreachable', message: 'The host could not be reached.' }`);
+    await section.getByRole('button', { name: 'Check branch' }).click();
+    await expect.poll(() => outcome.innerText()).toContain('The host could not be reached.');
+    await expect.poll(focused).toBe('git-publish-outcome');
+    expect(await section.getByRole('button', { name: 'Check branch' }).count(), 'Try again is the check').toBe(0);
+    await page.evaluate(`window.__check = { ok: true, relation: 'ahead', tip: '${ELSEWHERE}', local: '${TIP}' }`);
+    const before = (await calls('check')).length;
+    await section.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(() => outcome.innerText()).toContain('Another computer has pushed to “gh-pages”');
+    expect(await calls('check')).toHaveLength(before + 1);
+    // Try again went with the failure: the focus is on Check branch, beside what the check found.
+    await expect.poll(focused).toBe('Check branch');
+
+    // A pull out of time: Try again pulls the same commits again.
+    await page.evaluate(`window.__pull = { ok: false, code: 'timeout', message: 'The host took too long.' }`);
+    await section.getByRole('button', { name: 'Pull from branch' }).click();
+    await expect.poll(() => outcome.innerText()).toContain('The host took too long.');
+    await expect.poll(focused).toBe('git-publish-outcome');
+    await page.evaluate(`window.__pull = { ok: true, commit: '${ELSEWHERE}' }`);
+    await section.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(() => outcome.innerText()).toContain('Pulled “gh-pages” (beef012).');
+    expect(await calls('pull')).toEqual([
+      ['pull', { bindingId: SHOWN, opening: 'w1', local: TIP, tip: ELSEWHERE }],
+      ['pull', { bindingId: SHOWN, opening: 'w1', local: TIP, tip: ELSEWHERE }]
+    ]);
+
+    // Publishing over the branch's own history, stopped by a host out of reach: Try again asks again, about the commit
+    // the branch is at, and publishes over it.
+    const OTHER = 'abcdef0123456789abcdef0123456789abcdef01';
+    await page.evaluate(`window.__publish = { ok: false, code: 'diverged', message: 'Refused.', actual: '${OTHER}' }`);
+    await push.click();
+    await page.evaluate(
+      `window.__check = { ok: true, relation: 'diverged', tip: '${OTHER}', local: null }; window.__publish = { ok: false, code: 'unreachable', message: 'It stopped (over).' }`
+    );
+    const overQuestion = page.getByRole('dialog', { name: 'Publish over “gh-pages”?' });
+    await section.getByRole('button', { name: 'Publish over “gh-pages”' }).click();
+    await overQuestion.getByRole('button', { name: 'Publish over “gh-pages”' }).click();
+    await expect.poll(() => outcome.innerText()).toContain('It stopped (over).');
+    await page.evaluate(pushed);
+    await section.getByRole('button', { name: 'Try again' }).click();
+    await overQuestion.getByRole('button', { name: 'Publish over “gh-pages”' }).click();
+    await expect.poll(() => outcome.innerText()).toContain('Published over “gh-pages” (c0ffee1).');
+    expect((await calls('publish')).slice(-2)).toEqual([
+      ['publish', { bindingId: SHOWN, opening: 'w1', over: OTHER }],
+      ['publish', { bindingId: SHOWN, opening: 'w1', over: OTHER }]
+    ]);
+
+    // A failure that doing it again won't get past is said, with the focus, and no Try again.
+    await page.evaluate(`window.__check = { ok: true, relation: 'current', tip: '${TIP}', local: '${TIP}' }`);
+    await page.evaluate(`window.__publish = { ok: false, code: 'failed', message: 'The push could not be made.' }`);
+    await push.click();
+    await expect.poll(() => outcome.innerText()).toContain('The push could not be made.');
+    await expect.poll(focused).toBe('git-publish-outcome');
+    expect(await section.getByRole('button', { name: 'Try again' }).count()).toBe(0);
+    expect(await push.count()).toBe(1);
+
+    // The saved token refused: the refusal has the focus, and Update access token keeps the connection, its branch and
+    // its last push, asking only for the new token.
+    await page.evaluate(
+      `window.__publish = { ok: false, code: 'auth-rejected', message: 'The host refused the credential, so nothing was pushed.' }`
+    );
+    await push.click();
+    await section.getByTestId('git-publish-refused').waitFor();
+    await expect.poll(focused).toBe('git-publish-refused');
+    await section.getByRole('button', { name: 'Update access token' }).click();
+    expect(await section.getByLabel('User name').inputValue()).toBe('publisher');
+    await section.getByLabel('User name').fill('deploy-bot');
+    await section.getByLabel('New access token').fill('tok_fedcba9876543210');
+    await section.getByRole('button', { name: 'Test and connect' }).click();
+    await expect.poll(() => outcome.innerText()).toContain('Access token updated. Pushing signs in with the new one.');
+    expect((await calls('connect')).at(-1)).toEqual([
+      'connect',
+      { url: 'https://git.example/team/site.git', username: 'deploy-bot', token: 'tok_fedcba9876543210', branch: 'gh-pages', keep: SHOWN }
+    ]);
+    expect(await section.getByTestId('git-publish-state').innerText()).toContain('Connected as deploy-bot');
+    expect(await section.getByTestId('git-publish-binding').innerText()).toContain(
+      'Pushes to the branch gh-pages of git.example/team/site.git'
+    );
+    expect(await section.getByTestId('git-publish-binding').innerText()).toContain('(c0ffee1)');
+    expect(await calls('disconnect')).toEqual([]);
+
+    // A shared branch's check before the question, refused or out of reach, is said as any is: never a bare failure.
+    await page.context().close();
+    await open(1100, 900, {
+      quiet: true,
+      bridge: GIT_BRIDGE + remote.replace("branch: 'gh-pages'", "branch: 'main'"),
+      ask: { kind: 'export' }
+    });
+    await chooseGit();
+    const main = page.getByTestId('git-publish');
+    await expect.poll(() => main.getByTestId('git-publish-outcome').innerText()).toContain('holds this project’s latest push');
+    await page.evaluate(`window.__check = { ok: false, code: 'unreachable', message: 'The host could not be reached.' }`);
+    await main.getByRole('button', { name: 'Push to branch', exact: true }).click();
+    await expect.poll(() => main.getByTestId('git-publish-outcome').innerText()).toContain('The host could not be reached.');
+    await expect.poll(focused).toBe('git-publish-outcome');
+    // Try again is the push, asked about again once the branch is checked.
+    await page.evaluate(`window.__check = { ok: true, relation: 'current', tip: '${TIP}', local: '${TIP}' }`);
+    await main.getByRole('button', { name: 'Try again' }).click();
+    await page.getByRole('dialog', { name: 'Push to “main”?' }).getByRole('button', { name: 'Cancel' }).click();
+    // Cancelled: what was said stays, with Try again.
+    await expect.poll(() => main.getByTestId('git-publish-outcome').innerText()).toContain('The host could not be reached.');
+    await page.evaluate(`window.__check = { ok: false, code: 'auth-rejected', message: 'The host refused the saved sign-in.' }`);
+    await main.getByRole('button', { name: 'Try again' }).click();
+    await main.getByTestId('git-publish-refused').waitFor();
+    expect(await main.getByRole('button', { name: 'Update access token' }).count()).toBe(1);
+    expect(await calls('publish')).toEqual([]);
+  });
+
   describe('what the branch holds, checked again while Git is on show (#4622)', () => {
     const SHOWN = 'rb_0123456789abcdef01234567';
     const TIP = 'c0ffee1234567890c0ffee1234567890c0ffee12';
@@ -3487,11 +3664,11 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       await expect.poll(() => section().getByTestId('git-publish-poll-note').count()).toBe(0);
       expect(await said()).toContain(CURRENT);
 
-      // The saved sign-in refused: said by the head, with Replace token, and not asked again on its own.
+      // The saved sign-in refused: said by the head, with Update access token, and not asked again on its own.
       await page.evaluate(`window.__check = { ok: false, code: 'auth-rejected', message: 'The host refused the saved sign-in.' }`);
       await page.clock.runFor(60_000);
       await expect.poll(() => section().getByTestId('git-publish-refused').count()).toBe(1);
-      expect(await section().getByRole('button', { name: 'Replace token' }).count()).toBe(1);
+      expect(await section().getByRole('button', { name: 'Update access token' }).count()).toBe(1);
       const polls = (await calls('poll')).length;
       await page.clock.runFor(180_000);
       await focusWindow();

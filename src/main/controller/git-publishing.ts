@@ -83,6 +83,8 @@ function decodeURIComponentSafe(v: string): string {
 /** Said when an action asked for one connection to a host finds another (#2289): connected again, or changed on disk. */
 /** How long a check of the branch taken in the background (#4622) may take, its wait for a turn included. */
 const BACKGROUND_CHECK_MS = 30_000;
+/** How long the secrets to keep out of a build-tools failure are waited for before it is said in fixed words (#4625). */
+const TOOLS_SECRETS_MS = 5_000;
 /** Why a check in the background was given up: it ran past BACKGROUND_CHECK_MS. */
 const TIMED_OUT = 'timed-out';
 const BINDING_CHANGED = 'Where this project publishes to has changed since. Check it, then try again.';
@@ -123,7 +125,8 @@ function remoteFailed(e: unknown, secrets: readonly string[] = []): RemoteFailur
       message: redactSecrets(e.message, secrets),
       ...(e.actual !== undefined && (e.code === 'diverged' || e.code === 'conflict') ? { actual: e.actual } : {})
     };
-  if (e instanceof RemoteCredentialError || e instanceof RemoteStateError) return { ok: false, code: 'failed', message: e.message };
+  if (e instanceof RemoteCredentialError || e instanceof RemoteStateError)
+    return { ok: false, code: 'failed', message: redactSecrets(e.message, secrets) };
   return { ok: false, code: 'failed', message: 'The publication could not be pushed.' };
 }
 
@@ -822,11 +825,39 @@ export class GitPublishing {
       if (host && runsOnNode(s.state.site)) {
         const lacking = await this.context.ensureHostTools(s, host, { signal: run.signal, declareOnly: true });
         if (run.signal.aborted) return stopped();
-        if (lacking) return { ok: false, code: 'tools', message: lacking };
+        // What setting them up said may quote a package manager's own words (a dependency's name, a path): never a
+        // secret, a key or a token, and never in its own words when those can't be read.
+        if (lacking) {
+          // Read for as long as it takes to say it, and no longer: a sign-in being renewed meanwhile, or a stop, leaves
+          // the fixed words, so the publication queue is never held after the work has failed.
+          let wait: ReturnType<typeof setTimeout> | undefined;
+          let stop: (() => void) | undefined;
+          const secrets = await Promise.race([
+            this.exports.publicationSecrets(s),
+            new Promise<{ failed: string }>((resolve) => {
+              stop = () => resolve({ failed: 'unread' });
+              wait = setTimeout(stop, TOOLS_SECRETS_MS);
+              run.signal.addEventListener('abort', stop, { once: true });
+            })
+          ]).finally(() => {
+            clearTimeout(wait);
+            if (stop) run.signal.removeEventListener('abort', stop);
+          });
+          if (run.signal.aborted) return stopped();
+          return {
+            ok: false,
+            code: 'tools',
+            message:
+              'values' in secrets
+                ? redactSecrets(lacking, [...(credential ? [credential.token] : []), ...secrets.values])
+                : 'The build tools for the host couldn’t be added, so nothing was pushed. Publish again.'
+          };
+        }
       }
       const prepared = await this.exports.preparePublicationNow(s, run.signal, after, author, publishing);
       if (run.signal.aborted) return stopped();
-      if (!prepared.ok) return { ok: false, code: 'not-prepared', message: prepared.message };
+      // A branch another Git held, or a worker out of time, is said as such: trying again may be all it takes (#4625).
+      if (!prepared.ok) return { ok: false, code: prepared.code ?? 'not-prepared', message: prepared.message };
       let notSent: (() => Promise<void>) | null = null;
       const sending = async () => void (notSent = s ? await this.exports.publishSending(s, 'git', bindingId) : null);
       const pushed = await this.pushPublicationNow(s, {
