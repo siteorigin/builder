@@ -407,10 +407,15 @@ export const open: Scenario = {
       trace.first('session.publish', (r) => r.proc === 'main' && r.attrs?.initial === false, at, ready?.t)
     );
     m.span('open.publish', publish);
+    // A publication that took the record the project's last one left (#4395), proving its files current without
+    // generating them or reading them back, says so; any other is the full one.
+    const reopened = publish?.attrs?.reopen === 'hit';
+    if (publish) m.count('open.reopenHit', reopened ? 1 : 0);
     // The open's sweep of history blobs and unused assets, wherever it runs, until the scenario ends.
     const sweep = m.need('session.sweep', trace.first('session.sweep', inProc('main'), at, endMain?.t));
     m.span('open.sweep', sweep);
-    // Both of its generations, the website's and the preview's: a sum missing one would look faster than it is.
+    // Both of its generations, the website's and the preview's: a sum missing one would look faster than it is. Only a
+    // publication that says it took the record generates neither.
     const variant = (v: string) =>
       trace.all(
         'session.generate',
@@ -420,9 +425,12 @@ export const open: Scenario = {
       );
     const clean = variant('clean');
     const dev = variant('dev');
-    if (publish && !clean.length) m.need('session.generate (clean)', undefined);
-    if (publish && !dev.length) m.need('session.generate (dev)', undefined);
-    if (clean.length && dev.length)
+    // One that says so yet generated is held to both.
+    const generatedNone = reopened && !clean.length && !dev.length;
+    if (publish && !generatedNone && !clean.length) m.need('session.generate (clean)', undefined);
+    if (publish && !generatedNone && !dev.length) m.need('session.generate (dev)', undefined);
+    if (generatedNone) m.ms('open.generate', 0);
+    else if (clean.length && dev.length)
       m.ms(
         'open.generate',
         [...clean, ...dev].reduce((n, r) => n + (r.ms ?? NaN), 0)

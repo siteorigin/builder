@@ -188,6 +188,7 @@ import { createImageDescriber, describeRoute, describeTarget, SETTINGS_CHANGED }
 import { createAutoAlt } from './auto-alt';
 import { AI_OFF_MESSAGE, DESCRIBER_MODELS, describerDestination, type Describer } from '@agent/describe-image';
 import { setSiteIconRenderer } from './project/site-icons';
+import { setReopenRecords } from './project/reopen-record';
 import {
   endToolsSeeds,
   resumeToolsSeeds,
@@ -4751,6 +4752,14 @@ app.whenReady().then(async () => {
     id: `${app.getVersion()} ${BUILD.commit ?? 'unbundled'} ${BUILD.builtAt ?? ''} ${process.platform} ${release()}`,
     records: join(app.getPath('userData'), 'site-icons')
   });
+  // An opening takes the website's files as the last publication left them when the record it kept proves nothing
+  // they are made from changed (#4395). Named by this build, and kept only for one that is stamped and not served by
+  // the development server, whose rebuilds keep one stamp. Its digests are the app's own, in its profile.
+  setReopenRecords(
+    BUILD.commit && !DEV_URL
+      ? { id: `${app.getVersion()} ${BUILD.commit} ${BUILD.builtAt ?? ''}`, records: join(app.getPath('userData'), 'reopen-records') }
+      : null
+  );
   // A website handed to a host has each of its files hashed and searched for the user's secrets on the task threads,
   // never on this process (#4285).
   setDeployFileRunner((run) => runThreadTask<typeof import('./thread-tasks/deploy-file').default>('deploy-file', run));

@@ -183,7 +183,7 @@ export interface ConflictsHost {
   blobWrites: (blobs: Map<string, string>) => Array<{ path: string; data: string }>;
   codeOwnerOf: (path: string) => string | undefined;
   conflicts: Conflict[];
-  readonly contentHashes: Map<string, { content: string | Buffer; hash: string }>;
+  readonly contentHashes: Map<string, { content?: string | Buffer; hash: string }>;
   noteCloudCopies: (copies: CloudCopy[]) => boolean;
   convertEditedLocked: (conflict: Conflict, opts: ConvertOptions) => Promise<{ ok: boolean; message?: string; definitionId?: string }>;
   declaredPackages: () => Promise<Set<string>>;
@@ -221,7 +221,7 @@ export interface ConflictsHost {
   readonly pending: Map<string, string | null>;
   persist: (next: ProjectState, opts: PersistOptions) => Promise<SessionEvent>;
   projectModules: (state: ProjectState, files?: Map<string, string>, writes?: ProjectState) => (path: string) => boolean;
-  publishGenerated: (initial: boolean, pre?: { clean: Map<string, string>; dev: Map<string, string>; day: string }) => Promise<string[]>;
+  publishGenerated: (initial: boolean) => Promise<string[]>;
   publishing: <T>(fn: () => Promise<T>) => Promise<T>;
   publishInstalled: () => Promise<string[]>;
   putBlob: (content: string) => Promise<string>;
@@ -246,6 +246,7 @@ export interface ConflictsHost {
   serialize: <T>(fn: () => Promise<T>, writes?: boolean) => Promise<T>;
   setRefusedSources: (standing: Map<string, RefusedSource>, opts?: { quiet?: boolean }) => void;
   readonly siteIcons: SiteIconMaker;
+  recallSiteIcons: () => Promise<unknown>;
   siteIconSource: (dir?: string) => Promise<string>;
   sourcePathOf: (blob: string | null | undefined) => Promise<string | null>;
   state: ProjectState;
@@ -1196,7 +1197,11 @@ export function checkGeneratedFiles(session: ConflictsHost, paths?: Iterable<str
  * cannot be: an export then finds them ready rather than going out with icons a save stopped waiting for.
  */
 export async function prepareSiteIcons(session: ConflictsHost): Promise<void> {
-  if (!session.readOnly) await session.siteIcons.make(session.dir, session.state, Infinity);
+  if (session.readOnly) return;
+  // Icons the project holds that are known to be the very drawing (recallSiteIcons) are taken before any is drawn: an
+  // opening that took the last publication's record (reopen-record.ts) has not looked at them yet.
+  await session.serialize(() => session.recallSiteIcons(), false);
+  await session.siteIcons.make(session.dir, session.state, Infinity);
 }
 
 /** The key naming what the website's icons are made from now, read from the project or from a copy of it in `dir`. */

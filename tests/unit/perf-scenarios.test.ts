@@ -563,6 +563,26 @@ describe('open metrics', () => {
     );
     expect(noDev.missing).toEqual(['session.generate (dev)']);
     expect(noDev.metrics['open.generate']).toBeUndefined();
+    // An opening that took the record of the last publication (#4395) generated nothing, and says so; one that says it
+    // ran the full publication still needs both its generations.
+    const reopened = (reopen: string) =>
+      new Trace(
+        trace((x) => x.name === 'session.generate' && x.t < 2000).records.map((x) =>
+          x.name === 'session.publish' ? { ...x, attrs: { ...x.attrs, reopen } } : x
+        )
+      );
+    const hit = open.measure(reopened('hit'), facts);
+    expect(hit.missing).toEqual([]);
+    expect([hit.metrics['open.generate']?.value, hit.metrics['open.reopenHit']?.value]).toEqual([0, 1]);
+    expect(open.measure(reopened('full'), facts).missing).toEqual(['session.generate (clean)', 'session.generate (dev)']);
+    // One that says it took the record yet generated is held to both generations.
+    const halfHit = new Trace(
+      trace((x) => x.name === 'session.generate' && x.attrs?.variant === 'dev').records.map((x) =>
+        x.name === 'session.publish' ? { ...x, attrs: { ...x.attrs, reopen: 'hit' } } : x
+      )
+    );
+    expect(open.measure(halfHit, facts).missing).toEqual(['session.generate (dev)']);
+    expect(open.measure(trace(), facts).metrics['open.reopenHit']?.value).toBe(0);
     expect(
       open.measure(
         trace((x) => x.name === 'runtime.firstResponse'),

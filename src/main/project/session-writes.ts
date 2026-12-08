@@ -12,7 +12,7 @@ import { type ComponentDefinition, type ProjectState, SCHEMA_VERSION } from '@sh
 import type { ApplyResult } from '@shared/ops';
 import type { PackageUsage, SavedCopy } from '@shared/api';
 import { frozen } from '@engine/draft';
-import { themePinProblem } from '@catalogue/index';
+import { packsGeneration, themePinProblem } from '@catalogue/index';
 import type { WriteFailure } from './save-error';
 import { generateProject, GENERATOR_VERSION, packFileCopies, type PackFileCopy, SERVER_HOOK_FILE } from '@generator/index';
 import { CUSTOM_DIR } from '@shared/component-paths';
@@ -73,6 +73,7 @@ import {
   stateToDocs
 } from './documents';
 import { perf, timed } from '../perf';
+import { type Published, recordReopen, type ReopenMemo, reopenPublished } from './reopen-record';
 import { absent, handleStamp, isMissing, lookAt, readFileAt, readTextAt, stampOf, statTrusted } from './stable-read';
 import { foldName } from './snapshot-inventory';
 import type {
@@ -95,6 +96,7 @@ import {
   historyText,
   LOCAL_DIR,
   LOCK_UNCHECKED,
+  manifestText,
   sameContent,
   SAVED_COPIES,
   UNSETTLED,
@@ -173,6 +175,17 @@ const CARRIED_BYTES = 4 * 1024 * 1024;
 const MANIFEST = 'siteorigin.project.json';
 
 /**
+ * A save's two generations of the website, made before its documents are written (writeState): on one day (#4227),
+ * under the packs as they were then (packsGeneration).
+ */
+export interface Pregenerated {
+  clean: Map<string, string>;
+  dev: Map<string, string>;
+  day: string;
+  packs: number;
+}
+
+/**
  * What writing and publishing needs of the project session: ProjectSession itself, as its delegates hand it over
  * (session.ts checks that it has each of these).
  */
@@ -184,7 +197,7 @@ export interface WritesHost {
   carryChecks: (from: ProjectState, to: ProjectState, changed: readonly string[]) => void;
   cleanRecord: string | null;
   conflicts: Conflict[];
-  contentHashes: Map<string, { content: string | Buffer; hash: string }>;
+  contentHashes: Map<string, { content?: string | Buffer; hash: string }>;
   readonly dir: string;
   diskContent: (path: string) => Promise<string | null>;
   docs: Map<string, string>;
@@ -230,8 +243,8 @@ export interface WritesHost {
   ) => { history: HistoryFile; pruned: boolean; entryId: string };
   readonly previewHold: (() => Promise<(files: string[]) => void>) | null;
   projectModules: (state: ProjectState, files?: Map<string, string>, writes?: ProjectState) => (path: string) => boolean;
-  publishGenerated: (initial: boolean, pre?: { clean: Map<string, string>; dev: Map<string, string>; day: string }) => Promise<string[]>;
-  publishGeneratedNow: (initial: boolean, pre?: { clean: Map<string, string>; dev: Map<string, string>; day: string }) => Promise<string[]>;
+  publishGenerated: (initial: boolean, pre?: Pregenerated, reopen?: boolean) => Promise<string[]>;
+  publishGeneratedNow: (initial: boolean, pre?: Pregenerated) => Promise<string[]>;
   publishing: <T>(fn: () => Promise<T>) => Promise<T>;
   publishInstalled: () => Promise<string[]>;
   readHash: (abs: string, keep?: (bytes: Buffer) => void) => Promise<{ hash: string | null; stamp: string | null }>;
@@ -252,7 +265,7 @@ export interface WritesHost {
   savedCopies: SavedCopy[];
   savedRevision: number;
   seenHash: (abs: string, looked?: Looked) => Promise<string | undefined>;
-  readonly seenOnDisk: Map<string, { stamp: string; hash: string }>;
+  readonly seenOnDisk: Map<string, { stamp: string; hash: string; written?: true }>;
   serialize: <T>(fn: () => Promise<T>, writes?: boolean) => Promise<T>;
   readonly settleMs: number;
   readonly siteIcons: SiteIconMaker;
@@ -263,6 +276,7 @@ export interface WritesHost {
   unloadedEdit: (skip: Set<string>) => Promise<string | null>;
   unsettled: boolean;
   readonly untouched: Set<string>;
+  readonly reopen: ReopenMemo;
   readonly writeFailures: WeakMap<object, WriteFailure>;
   writeManifest: (files: Record<string, string>, pending?: Record<string, string>) => Promise<void>;
   writeRevision: (revision: number) => Promise<void>;
@@ -347,11 +361,12 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
   // Generate first: a generator failure must not leave canonical documents half-published.
   // One day for both (#4227), which the files on disk list dated entries on once they are written (publishGeneratedNow).
   const day = todayDate();
+  const packs = packsGeneration();
   const generatingClean = perf.span('session.generate', { variant: 'clean' });
   const clean = session.generate(next, false, day);
   generatingClean();
   const generatingDev = perf.span('session.generate', { variant: 'dev' });
-  const generated = { clean, dev: session.generate(next, true, day), day };
+  const generated: Pregenerated = { clean, dev: session.generate(next, true, day), day, packs };
   generatingDev();
   // The documents the change rewrites, adds and removes: every document serialized, each compared with its last text.
   const finding = perf.span('session.changedDocs');
@@ -968,31 +983,39 @@ export async function publishing<T>(session: WritesHost, fn: () => Promise<T>): 
   }
 }
 
-/** Regenerate derived files. Files edited externally since the last generation are preserved and reported. */
-export function publishGenerated(
-  session: WritesHost,
-  initial: boolean,
-  pre?: { clean: Map<string, string>; dev: Map<string, string>; day: string }
-): Promise<string[]> {
+/**
+ * Regenerate derived files. Files edited externally since the last generation are preserved and reported. An
+ * opening's publication (`reopen`) first tries the record the last publication left (reopen-record.ts): when it proves
+ * this would change nothing, nothing is generated or read back, and the trace says so (`reopen: 'hit'`).
+ */
+export function publishGenerated(session: WritesHost, initial: boolean, pre?: Pregenerated, reopen = false): Promise<string[]> {
+  let outcome: 'hit' | 'full' | undefined;
   return session.publishing(
     timed(
       'session.publish',
-      () => session.publishGeneratedNow(initial, pre),
-      (files) => ({ initial, changed: files?.length ?? null })
+      async () => {
+        if (reopen) {
+          outcome = (await reopenPublished(session, CLEAN_HASHES).catch(() => false)) ? 'hit' : 'full';
+          if (outcome === 'hit') return [];
+        }
+        return session.publishGeneratedNow(initial, pre);
+      },
+      (files) => ({ initial, changed: files?.length ?? null, ...(outcome ? { reopen: outcome } : {}) })
     )
   );
 }
 
-export async function publishGeneratedNow(
-  session: WritesHost,
-  initial: boolean,
-  pre?: { clean: Map<string, string>; dev: Map<string, string>; day: string }
-): Promise<string[]> {
-  // The website's icons are drawn in the media worker while this generates and checks the files (on opening, when
-  // none are kept yet, that takes as long as everything else here); they are waited for below, as before.
-  if (!pre) await session.siteIcons.prepare(session.dir, session.state, await session.recallSiteIcons());
+export async function publishGeneratedNow(session: WritesHost, initial: boolean, pre?: Pregenerated): Promise<string[]> {
+  // The icons the project holds, taken as the set for it when the record of them says they are that very drawing (an
+  // opening that took the record of its publication left this to the first one after it). The website's icons are
+  // drawn in the media worker while this generates and checks the files (on opening, when none are kept yet, that
+  // takes as long as everything else here); they are waited for below, as before.
+  const recalled = await session.recallSiteIcons();
+  if (!pre) await session.siteIcons.prepare(session.dir, session.state, recalled);
   // The day the files list dated entries on (#4227), one for both, theirs on disk once they are all in place below.
   const day = pre?.day ?? todayDate();
+  // The packs the files are generated under: a record of them is kept only while those are still the packs.
+  const packs = pre?.packs ?? packsGeneration();
   const clean = new Map(pre?.clean ?? session.generateTimed(session.state, false, day));
   const dev = new Map(pre?.dev ?? session.generateTimed(session.state, true, day));
   const devRoot = session.local('cache', 'dev');
@@ -1004,7 +1027,8 @@ export async function publishGeneratedNow(
   // server hook is still written to the library, for the project's own to run (see generateServerHook); one that
   // does not leaves the not-found page with the addresses it was built with, and pages without their languages, which
   // the export of the website says.
-  if (ownServerHookOf(session.dir, known(SERVER_HOOK_FILE))) for (const files of [clean, dev]) files.delete(SERVER_HOOK_FILE);
+  const hook = ownServerHookOf(session.dir, known(SERVER_HOOK_FILE)) ?? null;
+  if (hook) for (const files of [clean, dev]) files.delete(SERVER_HOOK_FILE);
   // A page served as plain HTML says so in a route module of its own (generator/static-pages.ts). A page with route
   // files of the project's own runs as they say instead (see ownRouteFiles), its preview's copy of the module gone too.
   const pageModules = [...clean].filter(([, content]) => content === STATIC_PAGE_JS).map(([path]) => path);
@@ -1045,8 +1069,11 @@ export async function publishGeneratedNow(
   const fonts = packFileCopies(session.state, session.generation).filter((c) => !authored.has(c.path) && !clean.has(c.path));
   /** Copies taken from the pack's bytes the last publication held rather than read from the pack now (see below). */
   const held = new Map<string, PackFileCopy>();
+  /** Something this publication could not do now and left as it was: no record of it is kept for the next opening. */
+  let heldBack = false;
   /** A pack that cannot supply a copy costs that font's update, not the save. */
   const uncopied = async (c: PackFileCopy, e: unknown) => {
+    heldBack = true;
     // A copy already in the project stays, still claimed, so it is neither replaced nor removed as obsolete.
     console.warn(`Not copying ${c.path}: ${(e as Error).message}`);
     // Only a copy that already is the pack's validated file is kept: another theme's file of the same name is not.
@@ -1064,7 +1091,7 @@ export async function publishGeneratedNow(
     // again; a copy that is anything else is decided only once the pack has been read and checked, as ever.
     // Named as the check below names it (safeJoinLooking): `resolve` is what it comes to for any path it accepts.
     const was = session.contentHashes.get(resolvePath(session.dir, c.path));
-    if (was && was.hash === packFileInfo(c.pack, c.file)?.sha256) {
+    if (was?.content !== undefined && was.hash === packFileInfo(c.pack, c.file)?.sha256) {
       copies.set(c.path, was.content);
       held.set(c.path, c);
       continue;
@@ -1131,6 +1158,8 @@ export async function publishGeneratedNow(
   const seen = await inBatches(project, (f) => session.seenHash(f.abs, f.st));
   // Decide first which project files are someone else's now, so no editor variant shadows them in the preview.
   const plan: Array<{ path: string; content: string | Buffer; hash: string; stamp: string | null }> = [];
+  /** Files generated where a file of the project's own is, which gives way to it unnamed (yieldsToOwnFile). */
+  const yielded: Published['yielded'] = [];
   const desired: Record<string, string> = {};
   // Generated the same as last time, and still the bytes it was then: nothing to decide.
   const wanted = project.map(({ abs, content }, i) => {
@@ -1185,7 +1214,10 @@ export async function publishGeneratedNow(
       // A file we never wrote already lives here: never overwrite someone's own work. One that only tunes caching
       // (the host's _headers), or one host's own configuration (.htaccess, vercel.json), gives way to it unnamed.
       delete nextFiles[path];
-      if (yieldsToOwnFile(path)) continue;
+      if (yieldsToOwnFile(path)) {
+        yielded.push({ path, abs, hash: h });
+        continue;
+      }
       session.conflicts.push({
         path,
         reason: 'Generated file would replace a file that SiteOrigin Builder did not create. Move or delete that file, then restore.',
@@ -1235,6 +1267,8 @@ export async function publishGeneratedNow(
   );
   /** Project files whose variant this publication changed (an empty Grid arranged as a Row is named a Row there only). */
   const variantsChanged = new Set<string>();
+  /** The variants as published, for the record of this publication. */
+  const variantsPublished: Published['dev'] = [];
   for (const [i, { path, content, abs }] of variants.entries()) {
     if (keptExternal.has(path)) {
       // Removed if it is there, in one call: a variant already gone, or one that cannot be seen at all, leaves nothing
@@ -1263,14 +1297,16 @@ export async function publishGeneratedNow(
     }
     // Rebuilt from the documents on every publication, so a power loss costs nothing here.
     const hash = hashOf(abs, content);
+    variantsPublished.push({ path, abs, hash });
     if (variantsOnDisk[i] !== hash) {
       variantsChanged.add(path);
       session.seenOnDisk.delete(abs);
       await atomicWrite(safeJoin(devRoot, path), content, { durable: false });
-      // Only the app writes its preview variants, so the file now on disk is this one.
+      // Only the app writes its preview variants, so the file now on disk is this one. Its stat was taken after the
+      // write rather than as it was read, so the record of this publication does not stand on it (reopen-record.ts).
       perf.count('files.stats');
       const st = await fs.stat(abs, { bigint: true }).catch(() => null);
-      if (st) session.seenOnDisk.set(abs, { stamp: stampOf(st), hash });
+      if (st) session.seenOnDisk.set(abs, { stamp: stampOf(st), hash, written: true });
     }
   }
   // The preview serves a variant only while the project file is the one generated here; written before the
@@ -1532,6 +1568,23 @@ export async function publishGeneratedNow(
     const read = await readFileAt(safeJoin(session.dir, c.path));
     if (typeof read === 'object' && textOfBytes(read.bytes) !== null) c.convert = { definitionId: design.id };
   }
+  // What this publication published, for the next opening to take as it is (reopen-record.ts). Only ever a shortcut:
+  // a record that cannot be kept costs the next opening its shortcut, never this publication.
+  next('session.publish.record');
+  const absOf = new Map(project.map((f) => [f.path, f.abs]));
+  await recordReopen(session, {
+    day,
+    packs,
+    clean: Object.entries(nextFiles).map(([path, hash]) => ({ path, abs: absOf.get(path) ?? '', hash })),
+    dev: variantsPublished,
+    cleanHashes: record,
+    pageModules,
+    kept,
+    hook,
+    yielded,
+    icons: { key: icons.key, made: !!icons.files, standIn: icons.standIn },
+    heldBack: heldBack || Object.keys(nextFiles).some((path) => !absOf.has(path))
+  }).catch(() => undefined);
   stretch();
   return changedFiles;
 }
@@ -1580,7 +1633,12 @@ export async function recallSiteIcons(session: WritesHost): Promise<IconInput | 
   session.iconsRecord = text;
   // Read and hashed just now: the publication finds them so, as it finds a file it generated before.
   for (const [abs, k] of known) session.contentHashes.set(abs, k);
+  const adopting = session.siteIcons.madeId(input.key) === null;
   session.siteIcons.adopt(input.key, files);
+  // An opening that took the last publication's record (reopen-record.ts) published the icons the project holds
+  // without naming their drawing: this is it.
+  if (adopting && session.iconsPublished?.key === input.key && session.iconsPublished.id === null)
+    session.iconsPublished = { key: input.key, id: session.siteIcons.madeId(input.key) };
   return input;
 }
 
@@ -1609,14 +1667,8 @@ export async function recordSiteIcons(
 
 export async function writeManifest(session: WritesHost, files: Record<string, string>, pending?: Record<string, string>) {
   session.generated = { generator: GENERATOR_VERSION, files, ...(pending ? { pending } : {}) };
-  const sorted = (r: Record<string, string>) => Object.fromEntries(Object.entries(r).sort());
   const path = join(session.dir, 'siteorigin', 'generated-manifest.json');
-  const text = toJson({
-    generator: GENERATOR_VERSION,
-    note: 'Hashes of files generated by SiteOrigin Builder.',
-    files: sorted(files),
-    ...(pending ? { pending: sorted(pending) } : {})
-  });
+  const text = manifestText(files, pending);
   // The file holds this very text already, as opening read it and unchanged since (reopening a project whose files
   // are current): writing it again would change nothing on disk. Only the final manifest: claims written ahead of
   // replacing files are always written, and made to last, before any file is replaced. The folder is flushed, so the
