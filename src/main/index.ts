@@ -4398,7 +4398,7 @@ function themeCatalogueService(): ThemeCatalogue {
     loaded: () => ({ packs: installedCatalogue().packs, committed: committedPackIds() }),
     onChange: (view) => {
       // Until the themes are verified the editor has asked for nothing of them, and asks once they are.
-      if (packs.verified && win && !win.isDestroyed()) win.webContents.send('theme-catalogue:changed', view);
+      if (packs.verified && win && !win.isDestroyed()) win.webContents.send('theme-catalog:changed', view);
     },
     log: (message) => (logging ? mainLog.write('warn', message) : console.warn(message))
   });
@@ -4502,6 +4502,8 @@ function updateInstallFailed() {
   quitAccepted = false;
   controller.quitting = false;
   resumeToolsSeeds();
+  // The quit drained the theme catalogue's checks: they go on.
+  themeCatalogue?.resume();
   // A quit asked for while the install held it (Quit, the last window closed, a signal) waited for the install to end
   // the app; that failed, so it goes ahead now.
   if (quitHeld) {

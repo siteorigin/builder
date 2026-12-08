@@ -427,11 +427,11 @@ folder, through `safeFetch`, and asks again with the ETag of the copy it has, so
 The first check waits 30 seconds after launch, as app updates do, then the catalogue is checked again four hours after
 each check ends. Each index fetched is verified against the history of those accepted before; one that is refused
 changes nothing. The last index accepted, exactly as fetched, is saved with that history (`seen`) and its ETag in one
-file, `theme-catalogue.json` in `userData`, written in one step. At launch the saved copy is verified again against its
+file, `theme-catalog.json` in `userData`, written in one step. At launch the saved copy is verified again against its
 own history before anything is shown from it; a record that can't be read is set aside and the next index that
 verifies replaces it.
 
-The editor asks for the catalogue with `app.themeCatalogue()` and hears each change as `theme-catalogue:changed`
+The editor asks for the catalogue with `app.themeCatalogue()` and hears each change as `theme-catalog:changed`
 (`ThemeCatalogueView`, `src/catalogue/theme-catalogue.ts`): the themes it could install or update now, each with the
 releases it may install (listed, built for this app's release format, document schema and version, not revoked; the
 newest first, each with what it offers), and whether it is installed, installed with an update available, or not
@@ -445,8 +445,8 @@ Where a launch reads the catalogue from is `src/main/packs/theme-catalogue-sourc
   `SITEORIGIN_CATALOGUE_URL` names (an `https://` address).
 - **A launch from the source** fetches nothing unless `SITEORIGIN_CATALOGUE_URL` names a folder, or `production`.
 - **An automated launch** never touches the network. A test points it at a fixture with `SITEORIGIN_CATALOGUE_FIXTURE`:
-  a folder holding the signed `index.json` and `catalogue-key.pem`, the public key it was signed with under the key ID
-  `test-catalogue`. Nothing of a fixture is saved, and the end-to-end harness never passes either variable on from the
+  a folder holding the signed `index.json` and `catalog-key.pem`, the public key it was signed with under the key ID
+  `test-catalog`. Nothing of a fixture is saved, and the end-to-end harness never passes either variable on from the
   developer's shell.
 
 ## Development themes

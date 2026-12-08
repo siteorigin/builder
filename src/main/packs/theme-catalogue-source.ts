@@ -22,10 +22,10 @@ export const PRODUCTION_CATALOGUE_BASE_URL: string | null = null;
 export const CATALOGUE_INDEX_FILE = 'index.json';
 
 /** The public key (SubjectPublicKeyInfo PEM) a fixture's index was signed with, beside it in the fixture's folder. */
-export const FIXTURE_KEY_FILE = 'catalogue-key.pem';
+export const FIXTURE_KEY_FILE = 'catalog-key.pem';
 
 /** The key ID a fixture's index is signed with. */
-export const FIXTURE_KEY_ID = 'test-catalogue';
+export const FIXTURE_KEY_ID = 'test-catalog';
 
 /** The environment variables a launch's catalogue is named by. */
 export const CATALOGUE_ENV = {
@@ -49,7 +49,7 @@ export function catalogueIndexUrl(base: string): { ok: true; url: string } | { o
   const bad = {
     ok: false as const,
     reason:
-      'The theme catalogue address is not one the app fetches: it must be an https:// address of a folder, with no user name, password, query or fragment.'
+      'The theme catalog address is not one the app fetches: it must be an https:// address of a folder, with no user name, password, query or fragment.'
   };
   let u: URL;
   try {
@@ -69,7 +69,7 @@ export function themeCatalogueSource(
 ): ThemeCatalogueSource {
   if (launch.automated) {
     const dir = env[CATALOGUE_ENV.fixture]?.trim();
-    if (!dir) return { kind: 'off', reason: 'An automated launch reads the theme catalogue only from a fixture its test names.' };
+    if (!dir) return { kind: 'off', reason: 'An automated launch reads the theme catalog only from a fixture its test names.' };
     return { kind: 'fixture', dir: isAbsolute(dir) ? dir : resolve(launch.cwd ?? process.cwd(), dir) };
   }
   const production = launch.production === undefined ? PRODUCTION_CATALOGUE_BASE_URL : launch.production;
@@ -77,10 +77,10 @@ export function themeCatalogueSource(
   if (!named && !launch.packaged)
     return {
       kind: 'off',
-      reason: `A development build fetches the theme catalogue only when ${CATALOGUE_ENV.url} names one, or production.`
+      reason: `A development build fetches the theme catalog only when ${CATALOGUE_ENV.url} names one, or production.`
     };
   if (!named || named === 'production') {
-    if (!production) return { kind: 'off', reason: 'This version of SiteOrigin Builder has no theme catalogue to fetch yet.' };
+    if (!production) return { kind: 'off', reason: 'This version of SiteOrigin Builder has no theme catalog to fetch yet.' };
     const at = catalogueIndexUrl(production);
     return at.ok ? { kind: 'remote', url: at.url } : { kind: 'off', reason: at.reason };
   }

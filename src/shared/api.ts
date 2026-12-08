@@ -5373,7 +5373,7 @@ export interface BuilderApi {
   /** A theme was installed or removed (Settings → Themes): the catalogue as it is now. */
   on(channel: 'packs:changed', cb: (catalogue: PackCatalogue) => void): () => void;
   /** The theme catalogue changed (#4985): a check ended, the installed themes changed, or the index shown expired. */
-  on(channel: 'theme-catalogue:changed', cb: (view: ThemeCatalogueView) => void): () => void;
+  on(channel: 'theme-catalog:changed', cb: (view: ThemeCatalogueView) => void): () => void;
   on(channel: 'create:progress', cb: (p: ProgressEvent) => void): () => void;
   /** Where the review edition being captured has got to (#1413): the build, then each picture, then keeping it. */
   on(channel: 'review:progress', cb: (p: ReviewCaptureProgress) => void): () => void;

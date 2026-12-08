@@ -77,6 +77,8 @@ export interface ThemeCatalogue {
   settled(): Promise<void>;
   /** The app is quitting: start no more checks, and settle once the one under way has saved what it accepted. */
   quiesce(): Promise<void>;
+  /** The quit did not happen after all (an update the installer could not take): checks go on as before. */
+  resume(): void;
   /** Stop the timers and the fetch under way, and say nothing more: the app is quitting. */
   dispose(): void;
 }
@@ -147,7 +149,7 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
   function compute(at: Date): ThemeCatalogueView {
     if (unavailable) return { state: 'unavailable', reason: unavailable, index: null, themes: [] };
     if (!shown) {
-      const reason = lastCheck && !lastCheck.ok ? lastCheck.reason : 'The theme catalogue has not been fetched yet.';
+      const reason = lastCheck && !lastCheck.ok ? lastCheck.reason : 'The theme catalog has not been fetched yet.';
       return { state: 'unavailable', reason, index: null, themes: [] };
     }
     const { index } = shown.verified;
@@ -166,7 +168,7 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     return {
       state: 'stale',
       checkedAt,
-      reason: `This is the copy of the theme catalogue saved at ${minute(checkedAt)}. It has not been checked since.`,
+      reason: `This is the copy of the theme catalog saved at ${minute(checkedAt)}. It has not been checked since.`,
       index: head,
       themes
     };
@@ -212,7 +214,7 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
         unsaved = false;
       } catch (e) {
         // Kept in memory, so this launch never goes back to the older copy on disk; the next check saves it again.
-        log(`The theme catalogue could not be saved: ${(e as Error).message}`);
+        log(`The theme catalog could not be saved: ${(e as Error).message}`);
       }
     })();
     saving = write;
@@ -222,7 +224,7 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
 
   async function loadSaved() {
     const { record, problem } = await store.read();
-    if (problem) log(`${problem} It is set aside: the next catalogue that verifies replaces it.`);
+    if (problem) log(`${problem} It is set aside: the next catalog that verifies replaces it.`);
     if (!record) return;
     seen = record.seen;
     const copy = record.copy;
@@ -231,7 +233,7 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     const v = verifyCatalogueIndex(file, { seen: record.seen, now: now(), keys: keys() });
     // Only the copy the history was saved with: another file, even a genuine one, is not that copy.
     if (!v.ok || v.seen.sequence !== record.seen.sequence || v.digest !== record.seen.digest) {
-      log(`The saved theme catalogue is set aside: ${v.ok ? 'it is not the index its history was saved with.' : v.reason}`);
+      log(`The saved theme catalog is set aside: ${v.ok ? 'it is not the index its history was saved with.' : v.reason}`);
       return;
     }
     shown = { verified: v, file, url: copy.url, etag: copy.etag, fetchedAt: copy.fetchedAt, checkedAt: copy.checkedAt };
@@ -243,7 +245,7 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     try {
       fixture = await readFixture(dir);
     } catch (e) {
-      unavailable = `The theme catalogue fixture could not be read: ${(e as Error).message}`;
+      unavailable = `The theme catalog fixture could not be read: ${(e as Error).message}`;
       return;
     }
     const at = now();
@@ -263,7 +265,7 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
         if (source.kind === 'remote') await loadSaved();
         else if (source.kind === 'fixture') await loadFixture(source.dir);
       } catch (e) {
-        log(`The theme catalogue could not be loaded: ${(e as Error).message}`);
+        log(`The theme catalog could not be loaded: ${(e as Error).message}`);
       }
       ready = true;
     })();
@@ -301,19 +303,23 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     }
     if (disposed) return;
     const at = now();
-    if (!r.ok) fail(`The theme catalogue could not be checked. ${r.message}`);
+    if (!r.ok) fail(`The theme catalog could not be checked. ${r.message}`);
     else if (r.status === 304) {
       // A 304 carries the ETag its 200 would have (RFC 9110): one that names no version, or another, confirms nothing.
-      if (asked && shown && (r.etag === undefined || !sameTag(r.etag, asked)))
-        fail('The theme catalogue could not be checked. Its server answered that nothing had changed, for another version.');
-      else if (asked && shown) {
+      if (!asked || !shown)
+        fail('The theme catalog could not be checked. Its server answered that nothing had changed, though it was not asked.');
+      else if (r.etag === undefined)
+        fail('The theme catalog could not be checked. Its server answered that nothing had changed, without naming the version.');
+      else if (!sameTag(r.etag, asked))
+        fail('The theme catalog could not be checked. Its server answered that nothing had changed, for another version.');
+      else {
         // Unchanged since the copy shown was fetched: confirmed, and its expiry is still its own.
         shown = { ...shown, checkedAt: iso(at) };
         lastCheck = { ok: true };
         unsaved = true;
         await save();
-      } else fail('The theme catalogue could not be checked. Its server answered that nothing had changed, though it was not asked.');
-    } else if (r.status !== 200 || !r.bytes) fail(`The theme catalogue could not be checked. Its server answered ${r.status}.`);
+      }
+    } else if (r.status !== 200 || !r.bytes) fail(`The theme catalog could not be checked. Its server answered ${r.status}.`);
     else {
       const v = verifyCatalogueIndex(r.bytes, { seen, now: at, keys: keys() });
       // A refused index changes nothing: the copy shown, its history and its ETag stay as they were.
@@ -346,7 +352,7 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     if (running) return running;
     if (quiet) return;
     const op = run(source.url)
-      .catch((e: unknown) => log(`The theme catalogue check failed: ${(e as Error).message}`))
+      .catch((e: unknown) => log(`The theme catalog check failed: ${(e as Error).message}`))
       .finally(() => {
         if (running === op) running = null;
         schedule(intervalMs);
@@ -379,6 +385,11 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
       if (timer !== null) cancel(timer);
       timer = null;
       return settled();
+    },
+    resume() {
+      if (!quiet || disposed) return;
+      quiet = false;
+      if (started) schedule(intervalMs);
     },
     dispose() {
       disposed = true;

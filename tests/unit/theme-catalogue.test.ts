@@ -240,7 +240,11 @@ describe('checking the catalogue', () => {
     // A tag too long to keep names no version, and confirms nothing either.
     published.notModifiedTag = `"${'a'.repeat(200)}"`;
     await service.check();
-    expect(await service.view()).toMatchObject({ state: 'stale', checkedAt: NOW.toISOString() });
+    expect(await service.view()).toMatchObject({
+      state: 'stale',
+      checkedAt: NOW.toISOString(),
+      reason: expect.stringMatching(/without naming the version/)
+    });
     // The same version, weakly compared, still confirms it.
     published.notModifiedTag = 'W/"v1"';
     await service.check();
@@ -455,7 +459,10 @@ describe('checking the catalogue', () => {
 
   it('refuses a 304 for a copy that came with no ETag', async () => {
     let calls = 0;
-    const server = await serve((_q, res) => void (calls++ ? res.writeHead(304).end() : res.writeHead(200).end(signed(index()))));
+    // The 304 names a version, but none was asked about, so it confirms nothing.
+    const server = await serve(
+      (_q, res) => void (calls++ ? res.writeHead(304, { etag: '"v1"' }).end() : res.writeHead(200).end(signed(index())))
+    );
     servers.push(server);
     const { service, clock } = catalogue({ fetch: testNetwork({ port: server.port }).fetch });
     await service.check();
@@ -619,7 +626,12 @@ describe('the schedule', () => {
     // Asked twice at once, it checks once.
     await Promise.all([service.check(), service.check()]);
     expect(server.requests).toHaveLength(2);
-    expect(timers.filter((t) => !t.cleared && t.ms === CATALOGUE_CHECK_INTERVAL_MS)).toHaveLength(1);
+    const next = timers.filter((t) => !t.cleared && t.ms === CATALOGUE_CHECK_INTERVAL_MS);
+    expect(next).toHaveLength(1);
+    // And the interval's timer checks on its own too.
+    next[0].fn();
+    await vi.waitFor(() => expect(server.requests).toHaveLength(3));
+    await service.settled();
   });
 
   it('stops the fetch under way when the app quits, and says and saves nothing after', async () => {
@@ -639,7 +651,7 @@ describe('the schedule', () => {
     expect(timers.every((t) => t.cleared)).toBe(true);
   });
 
-  it('starts no check once the app is quitting, and lets the one under way save what it accepted first', async () => {
+  it('starts no check once the app is quitting, lets the one under way save first, and checks again if the quit is called off', async () => {
     let held: (() => void) | null = null;
     const server = await serve((_q, res) => {
       held = () => res.writeHead(200, { etag: '"v1"' }).end(signed(index()));
@@ -652,6 +664,8 @@ describe('the schedule', () => {
     expect(service.busy()).toBe(true);
     let quiet = false;
     const quitting = service.quiesce().then(() => (quiet = true));
+    // The check due at launch is called off at once, not when the one under way ends.
+    expect(timers.find((t) => t.ms === CATALOGUE_FIRST_CHECK_MS)!.cleared).toBe(true);
     await new Promise((r) => setTimeout(r, 20));
     expect(quiet).toBe(false);
     (held as unknown as () => void)();
@@ -661,6 +675,15 @@ describe('the schedule', () => {
     await service.check();
     expect(server.requests).toHaveLength(1);
     expect(timers.filter((t) => !t.cleared && t.ms === CATALOGUE_CHECK_INTERVAL_MS)).toEqual([]);
+    // An update the installer could not take leaves the app running: checks go on, on their schedule.
+    service.resume();
+    const next = timers.filter((t) => !t.cleared && t.ms === CATALOGUE_CHECK_INTERVAL_MS);
+    expect(next).toHaveLength(1);
+    next[0].fn();
+    await vi.waitFor(() => expect(server.requests).toHaveLength(2));
+    (held as unknown as () => void)();
+    await service.settled();
+    expect(await service.view()).toMatchObject({ state: 'fresh' });
   });
 
   it('never fetches in a launch with no catalogue', async () => {

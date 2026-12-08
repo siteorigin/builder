@@ -13,7 +13,7 @@ import { atomicWrite } from '../project/fsutil';
 import { CATALOGUE_INDEX_LIMITS, type CatalogueIndexSeen } from './catalogue-index';
 
 /** The saved copy's file name in `userData`. */
-export const CATALOGUE_CACHE_FILE = 'theme-catalogue.json';
+export const CATALOGUE_CACHE_FILE = 'theme-catalog.json';
 
 /** The most the saved record may be: the signed file as base64, and the history beside it. */
 export const CATALOGUE_CACHE_MAX_BYTES = 2 * CATALOGUE_INDEX_LIMITS.bytes + 8 * 1024 * 1024;
@@ -79,18 +79,18 @@ export function fileCatalogueStore(
       let text: string;
       try {
         const info = await stat(file);
-        if (info.size > maxBytes) return { record: null, problem: 'The saved theme catalogue is too large to read.' };
+        if (info.size > maxBytes) return { record: null, problem: 'The saved theme catalog is too large to read.' };
         text = await readFile(file, 'utf8');
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { record: null };
-        return { record: null, problem: `The saved theme catalogue could not be read: ${(e as Error).message}` };
+        return { record: null, problem: `The saved theme catalog could not be read: ${(e as Error).message}` };
       }
       return parseCatalogueCache(text);
     },
     async write(record) {
       const text = JSON.stringify(record);
       // One the next launch would set aside is never written: the record already saved, and its history, stay instead.
-      if (Buffer.byteLength(text) > maxBytes) throw new Error('The theme catalogue is too large to save.');
+      if (Buffer.byteLength(text) > maxBytes) throw new Error('The theme catalog is too large to save.');
       await atomicWrite(file, text, { mode: 0o600, replaceEntry: true });
     }
   };
@@ -116,14 +116,14 @@ export function parseCatalogueCache(text: string): { record: ThemeCatalogueCache
   try {
     json = JSON.parse(text);
   } catch {
-    return { record: null, problem: 'The saved theme catalogue is not JSON.' };
+    return { record: null, problem: 'The saved theme catalog is not JSON.' };
   }
   const parsed = recordSchema.safeParse(json);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     return {
       record: null,
-      problem: `The saved theme catalogue is malformed at ${issue.path.join('.') || 'the top level'}: ${issue.message}`
+      problem: `The saved theme catalog is malformed at ${issue.path.join('.') || 'the top level'}: ${issue.message}`
     };
   }
   return { record: parsed.data };
