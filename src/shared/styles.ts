@@ -3057,8 +3057,8 @@ const clampedLine = (n: number) => `min(${n}, var(${GRID_CAP_VAR}, ${n}))`;
 /** A span of `n` that ends by the matched grid's last line, whatever line it starts on, and always takes one column. */
 const clampedSpan = (n: number) => `span max(1, min(${n}, var(${GRID_CAP_VAR}, 999) + 1 - var(${COLUMN_FROM_VAR}, 1)))`;
 
-/** One grid line as custom CSS can name it plainly: a line number, `span N`, `auto`, or a line's name. */
-const PLAIN_LINE = /^(-?[1-9]\d*|span [1-9]\d*|auto|-?-?[a-z_][\w-]*)$/i;
+/** One grid line as custom CSS can name it plainly: a line number, `span N`, `auto`, or a line's name (no CSS-wide keyword). */
+const PLAIN_LINE = /^([-+]?[1-9]\d*|span \+?[1-9]\d*|auto|(?!(?:inherit|initial|unset|revert|revert-layer|default)$)-?-?[a-z_][\w-]*)$/i;
 /**
  * A custom `grid-column` declaration as its two longhands, or null for one this does not read plainly (importance, a
  * function, a line 0 the browser drops the whole shorthand for). One name alone ends at the same name, as the
@@ -3070,7 +3070,7 @@ function splitLines(decl: string): string[] | null {
     .split('/')
     .map((s) => s.trim());
   if (parts.length > 2 || !parts.every((v) => PLAIN_LINE.test(v))) return null;
-  const [start, end = /^(auto|span .*|-?\d+)$/i.test(start) ? 'auto' : start] = parts;
+  const [start, end = /^(auto|span .*|[-+]?\d+)$/i.test(start) ? 'auto' : start] = parts;
   return [`grid-column-start: ${start}`, `grid-column-end: ${end}`];
 }
 
@@ -4058,11 +4058,6 @@ export function flattenStyles(layers: StyleLayer[], opts: FlattenOptions = {}): 
         // What the stronger property writes cannot go in custom CSS: it keeps its value, and the shorthand goes.
         if (again.length < replayed.length) continue;
         written.push(decl, ...again);
-        // A custom start over the start a weaker span is held from: the span written again plainly after it, as its
-        // clamp would measure from the line the custom CSS replaced (#4902).
-        const spanWon = String(wonAt.get('columnSpan') ?? '').trim();
-        if (p === 'grid-column-start' && !again.length && wonAt.has('columnStart') && /^\d+$/.test(spanWon))
-          written.push(`grid-column-end: span ${spanWon}`);
       }
     }
     // Beneath stays in force, and the result is written over it: where a weaker property of the result would now beat
