@@ -1251,6 +1251,23 @@ export function findContent(
   opts: FindOptions = {},
   fields: ContentField[] = contentFields(state)
 ): ContentMatch[] {
+  const steps = findContentSteps(state, query, opts, fields);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/**
+ * findContent a field at a time: it yields after each field, so a search worked out in parts (the editor's project
+ * worker, #4299) stops there for whatever is waiting, and returns the matches.
+ */
+export function* findContentSteps(
+  state: ProjectState,
+  query: string,
+  opts: FindOptions,
+  fields: ContentField[]
+): Generator<void, ContentMatch[], void> {
   const search = contentSearch(query, opts);
   if (!search || (opts.limit ?? 1) <= 0) return [];
   const out: ContentMatch[] = [];
@@ -1262,6 +1279,7 @@ export function findContent(
         if (out.length >= limit) return out;
       }
     }
+    yield;
   }
   return out;
 }
