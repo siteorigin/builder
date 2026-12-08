@@ -540,9 +540,12 @@ const PROBES = `(() => {
       const { STEPS, expectedAt } = B();
       need(samples.length === 3, 'Card b was not sampled three times');
       for (const [i, s] of samples.entries()) {
-        const want = expectedAt(STEPS, s.t)[1].opacity;
-        need(Math.abs(s.opacity - want) <= 0.1, 'Card b was at opacity ' + s.opacity + ' at ' + Math.round(s.t) + ' ms, not about ' + want.toFixed(2));
-        need(!i || s.opacity > samples[i - 1].opacity, 'Card b did not keep moving');
+        // Where the sequence should be, allowing up to 100 ms behind (an animation starts on the frame after Play, and
+        // an engine can draw a frame late) and 50 ms ahead (Anime reads the clock inside its tick, after the frame's time).
+        const low = expectedAt(STEPS, s.t - 100)[1].opacity - 0.02;
+        const high = expectedAt(STEPS, s.t + 50)[1].opacity + 0.02;
+        need(s.opacity >= low && s.opacity <= high, 'Card b was at opacity ' + s.opacity + ' at ' + Math.round(s.t) + ' ms, not between ' + low.toFixed(2) + ' and ' + high.toFixed(2));
+        need(!i || s.opacity > samples[i - 1].opacity || s.opacity >= 0.999, 'Card b did not keep moving');
       }
       need(resting(cards), 'The sequence did not play to its end');
       if (contention) need(busy && busy.start < 950, 'The main-thread task did not land inside the sequence');
@@ -746,7 +749,7 @@ async function tracedRun(browser: Browser, harness: string, engine: Motion, out:
       file
     };
   } finally {
-    await cdp?.detach().catch(() => {});
+    if (cdp) await within(cdp.detach(), 'Detaching from the page').catch(() => {});
     await opened.close();
   }
 }
@@ -786,9 +789,20 @@ async function main(): Promise<void> {
   const runs = Math.max(1, Number(args.runs) || 10);
   const anime = animePackage();
   // This run's own unpacked copy goes when the process does, however it ends.
-  process.on('exit', () => rmSync(anime, { recursive: true, force: true }));
+  // It never throws, so Playwright's own exit cleanup (which kills the browser) still runs after it.
+  process.on('exit', () => {
+    try {
+      rmSync(anime, { recursive: true, force: true });
+    } catch {
+      // Left for the next run's folder to sit beside: each run unpacks into its own.
+    }
+  });
   // Interrupted runs exit through the handler above too.
-  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => process.exit(130));
+  for (const [signal, code] of [
+    ['SIGINT', 130],
+    ['SIGTERM', 143]
+  ] as const)
+    process.once(signal, () => process.exit(code));
   if (!existsSync(chromium.executablePath())) throw new Error('Playwright Chromium is not installed (npx playwright install chromium)');
 
   const sizes = {} as Record<Engine, Size>;
