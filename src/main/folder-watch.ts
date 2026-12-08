@@ -316,9 +316,7 @@ class TreeWatch extends EventEmitter implements FolderWatch {
         if (event === 'rename' && dir !== this.root && watcher) this.rearmSoon(dir, watcher);
       } else if (dir === this.root && !(await this.stillSame(dir)) && !this.closed) this.gone(dir);
     } catch (e) {
-      // A failure below a folder that is no longer the one watched (moved, replaced) is its going, not the watch's end.
-      if (this.closed || !PATH_CODES.has(errorCode(e)) || (await this.stillThere(dir))) throw e;
-      if (!this.closed) this.gone(dir);
+      await this.lost(dir, e);
     }
   }
 
@@ -348,6 +346,14 @@ class TreeWatch extends EventEmitter implements FolderWatch {
   }
 
   private async pollFolder(dir: string) {
+    try {
+      await this.pollOne(dir);
+    } catch (e) {
+      await this.lost(dir, e);
+    }
+  }
+
+  private async pollOne(dir: string) {
     if (!this.folders.has(dir)) return;
     const stat = await lstat(dir);
     if (this.closed || !this.folders.has(dir)) return;
@@ -479,8 +485,7 @@ class TreeWatch extends EventEmitter implements FolderWatch {
     try {
       await this.read(dir, report);
     } catch (e) {
-      if (this.closed || !PATH_CODES.has(errorCode(e)) || (await this.stillThere(dir))) throw e;
-      if (!this.closed) this.gone(dir);
+      await this.lost(dir, e);
     }
   }
 
@@ -585,6 +590,16 @@ class TreeWatch extends EventEmitter implements FolderWatch {
       this.files.delete(dir);
       this.stamps.delete(dir);
     }
+  }
+
+  /**
+   * A step about `dir` failed. A failure about a path below a folder that is no longer the one watched (moved, replaced,
+   * or no longer reachable) is that folder's going, not the watch's end; anything else is thrown on, to end the watch.
+   */
+  private async lost(dir: string, e: unknown) {
+    if (this.closed) return;
+    if (!PATH_CODES.has(errorCode(e)) || (await this.stillThere(dir))) throw e;
+    if (!this.closed) this.gone(dir);
   }
 
   /** The folder watched at `dir` is still the one there. */

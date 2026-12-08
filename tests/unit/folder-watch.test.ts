@@ -893,4 +893,39 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
       }
     }
   );
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'lets a folder go, not the whole watch, when its files cannot be reached at a poll',
+    async () => {
+      const dir = temp();
+      const outside = temp();
+      mkdirSync(join(dir, 'a', 'b'), { recursive: true });
+      writeFileSync(join(dir, 'a', 'b', 'x.txt'), '');
+      mkdirSync(join(dir, 'other'));
+      mkdirSync(join(outside, 'locked', 'b'), { recursive: true });
+      const made = silentWatches();
+      const { events, errors, ready } = start(dir, { tree: true });
+      await ready;
+      // a/b's own poll, its stamp unchanged, finds its files unreachable before any other poll finds a/ replaced.
+      const lstat = fs.promises.lstat;
+      let swapped = false;
+      vi.spyOn(fs.promises, 'lstat').mockImplementation((async (path: fs.PathLike, ...rest: unknown[]) => {
+        if (!swapped && String(path) === join(dir, 'a', 'b', 'x.txt')) {
+          swapped = true;
+          renameSync(join(dir, 'a'), join(outside, 'aside'));
+          symlinkSync(join(outside, 'locked'), join(dir, 'a'));
+          fs.chmodSync(join(outside, 'locked'), 0);
+        }
+        return (lstat as (...args: unknown[]) => Promise<fs.Stats>)(path, ...rest);
+      }) as typeof fs.promises.lstat);
+      try {
+        await vi.waitFor(() => expect(made.get(join(dir, 'a', 'b'))![0].close).toHaveBeenCalled(), { timeout: 10_000 });
+        writeFileSync(join(dir, 'other', 'later.txt'), '');
+        await vi.waitFor(() => expect(events).toContain(join('other', 'later.txt')), { timeout: 10_000 });
+        expect(errors).toEqual([]);
+      } finally {
+        fs.chmodSync(join(outside, 'locked'), 0o700);
+      }
+    }
+  );
 });
