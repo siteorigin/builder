@@ -1351,7 +1351,9 @@ export function CommandMenu() {
             void ask();
             return;
           }
-          // Not found: the commands are what this search lists.
+          // Not found: the commands are what this search lists, and an Enter held for it is let go rather than run on
+          // rows the search never ranked.
+          heldEnter.current = null;
           setAnswer({ q, state: projectState, role, result: NO_ANSWER });
         }
       );
