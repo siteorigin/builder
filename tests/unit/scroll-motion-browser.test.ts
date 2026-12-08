@@ -64,11 +64,13 @@ function site(): ProjectState {
     styles: { base: { height: `${HEIGHT}px` } },
     scrollMotion: { preset: 'rise', distance: DISTANCE, start: 0, end: 100 }
   } as ElementNode;
+  // A wrapper between the card and the container, so the card's link is no direct parent of what rises.
+  home.nodes.n_wrap = { id: 'n_wrap', kind: 'element', tag: 'div', children: ['n_inner'] } as ElementNode;
   home.nodes.n_card = {
     id: 'n_card',
     kind: 'element',
     tag: 'div',
-    children: ['n_inner'],
+    children: ['n_wrap'],
     link: { type: 'url', target: 'https://example.com/card' }
   } as ElementNode;
   home.nodes.n_tail = spacer('n_tail');
@@ -319,7 +321,7 @@ describe.runIf(ready)('scroll motion in Chromium', { timeout: 30_000 }, () => {
     const { page, close } = await open();
     const inner = reader('n_inner');
     try {
-      expect(body).toMatch(/<a [^>]*class="[^"]*\bso-n-n_card\b[^"]*"[^>]*>\s*<div class="so-n-n_inner">/);
+      expect(body).toMatch(/<a [^>]*class="[^"]*\bso-n-n_card\b[^"]*"[^>]*>\s*<div class="so-n-n_wrap">\s*<div class="so-n-n_inner">/);
       expect((await at(page, 0.5, inner)).dy).toBeCloseTo(DISTANCE / 2, 0);
       expect(await focusInPlace(page, '.so-n-n_card')).toEqual({ focused: true, scroll: 0 });
       expect((await page.evaluate<Read>(inner)).dy).toBeCloseTo(0, 1);

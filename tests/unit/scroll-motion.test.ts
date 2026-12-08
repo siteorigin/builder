@@ -243,6 +243,7 @@ describe('the site’s stylesheet', () => {
     expect(rule(section)).toContain('animation-timeline: view();');
     expect(rule(section)).not.toMatch(/opacity|transform:/);
     expect(rule(inner)).toContain('animation-range: entry 0% entry 80%;');
+    expect(rule(inner)).toContain('--so-rise-distance: 24px;');
     // Only this block is added: the rest of the stylesheet is what it was.
     expect(css.replace(/\n\/\* Scroll motion:[\s\S]*?\n}\n/, '')).toBe(still);
     // The website's stylesheet never names the editor; its preview holds still in Edit.

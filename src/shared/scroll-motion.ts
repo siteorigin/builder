@@ -86,8 +86,10 @@ export function activeScrollMotion(
   ownerKind: string,
   tree: NodeTree,
   node: GraphNode | undefined,
-  hasEntrance: boolean
+  hasEntrance: boolean,
+  /** The tree's ordinary containers, when the caller has them already (pageContainers). */
+  reached?: ReadonlySet<string>
 ): ScrollMotion | undefined {
   if (ownerKind !== 'page' || node?.kind !== 'element' || hasEntrance || !isScrollMotion(node.scrollMotion)) return undefined;
-  return pageContainerReached(tree, node.id) ? node.scrollMotion : undefined;
+  return (reached ? reached.has(node.id) : pageContainerReached(tree, node.id)) ? node.scrollMotion : undefined;
 }

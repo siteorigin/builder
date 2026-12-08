@@ -4858,15 +4858,15 @@ async function runTool(
     case 'apply_operations': {
       const a = args as z.infer<(typeof TOOL_ARGS)['apply_operations']>;
       const ops = a.operations as unknown as EditOperation[];
-      // Scroll motion is the author's for now (#5051): refused before anything of the batch (a font it names) is fetched.
-      if (ops.some((o) => o.type === 'node.setScrollMotion'))
-        return toolError('SCOPE_MISMATCH', 'Scroll motion is set by the author, outside the assistant.', { recoverable: true });
       // Content mode (#2407) names the design change first, before any guidance toward a tool it withholds.
       const locked = contentModeRefusal(state, ops);
       if (locked) {
         const r = contentModeBatchRefusal(state, ops, locked.message);
         return toolError('SCOPE_MISMATCH', r.message, { recoverable: r.recoverable, details: CONTENT_MODE_DETAILS });
       }
+      // Scroll motion is the author's for now (#5051): refused, after Content mode's own refusal, before anything of the batch (a font it names) is fetched.
+      if (ops.some((o) => o.type === 'node.setScrollMotion'))
+        return toolError('SCOPE_MISMATCH', 'Scroll motion is set by the author, outside the assistant.', { recoverable: true });
       // Page IDs are allocated by the app; only its own page tool may pass one through.
       if (ops.some((o) => o.type === 'page.create' && o.pageId !== undefined))
         return toolError('INVALID_ARGUMENT', 'page.create does not take a pageId.');

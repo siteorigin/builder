@@ -37,9 +37,10 @@ export function siteRises(state: ProjectState): Rise[] {
   for (const pageId of Object.keys(state.pages).sort()) {
     const page = state.pages[pageId];
     if (!page) continue;
-    for (const nodeId of [...pageContainers(page)].sort()) {
+    const reached = pageContainers(page);
+    for (const nodeId of [...reached].sort()) {
       const n = page.nodes[nodeId];
-      const motion = activeScrollMotion('page', page, n, n?.kind === 'element' && isAppearPreset(n.appear));
+      const motion = activeScrollMotion('page', page, n, n?.kind === 'element' && isAppearPreset(n.appear), reached);
       if (motion) out.push({ nodeId, motion });
     }
   }
