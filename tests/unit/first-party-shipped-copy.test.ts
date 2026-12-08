@@ -157,7 +157,8 @@ describe('another theme installed from a release (#4984)', () => {
     const hero = pack.components.find((c) => c.componentId === 'hero.split')!;
     const state = { ...site, components: { ...site.components, [hero.id]: site.components[hero.id] ?? structuredClone(hero) } };
     const owner = { kind: 'page' as const, id: state.site.homePageId };
-    return applyOperations(state, [{ type: 'node.insert', owner, parentId: null, definitionId: hero.id, props: { heading: HEADING } }]).state;
+    return applyOperations(state, [{ type: 'node.insert', owner, parentId: null, definitionId: hero.id, props: { heading: HEADING } }])
+      .state;
   };
 
   it('gives a signed release’s sections copy editing and outlines, but none of Foundation’s own rules', async () => {

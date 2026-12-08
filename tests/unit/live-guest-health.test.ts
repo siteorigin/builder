@@ -100,7 +100,9 @@ describe('Project health as a live session’s guests are sent it', () => {
     try {
       // Foundation rebuilt in a development folder is no longer the release the app ships: guests are told so.
       registerPacks(
-        listThemes().map((t) => (t.id === 'foundation' ? { ...shipped, source: 'dev' as const, firstParty: undefined, digest: 'rebuilt' } : t))
+        listThemes().map((t) =>
+          t.id === 'foundation' ? { ...shipped, source: 'dev' as const, firstParty: undefined, digest: 'rebuilt' } : t
+        )
       );
       const after = c.guestSnapshot(opening)!;
       expect(after).not.toBe(before);
