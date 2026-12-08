@@ -73,6 +73,7 @@ export function createSequence(targets, steps) {
     retarget(i, x, duration = 300) {
       const plan = plans[i];
       if (plan.kind !== 'x') throw new Error(`Step ${i} does not move along x`);
+      if (!(duration > 0)) throw new Error('A retarget takes some time');
       const running = this.playing;
       this.pause();
       const now = time();

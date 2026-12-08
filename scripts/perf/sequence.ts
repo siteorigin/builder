@@ -32,11 +32,11 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { arch, cpus, platform, release } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { build, type Plugin } from 'esbuild';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { compile } from 'svelte/compiler';
 import { median, percentile, table } from './results';
 
@@ -89,7 +89,7 @@ export function frameStats(intervals: number[], cadence: number): FrameStats {
 // ---------------------------------------------------------------------------------------------------------------- //
 // The pinned release
 
-/** The pinned Anime.js release unpacked under `dir`, fetched and checked on first use; gives the package's folder. */
+/** The pinned Anime.js release unpacked under `dir`, fetched on first use and checked every time; gives the package's folder. */
 export function animePackage(dir = WORK): string {
   mkdirSync(dir, { recursive: true });
   const tarball = join(dir, `animejs-${ANIME.version}.tgz`);
@@ -102,10 +102,10 @@ export function animePackage(dir = WORK): string {
     rmSync(pkg, { recursive: true, force: true });
     throw new Error(`animejs-${ANIME.version}.tgz does not match its pinned integrity (got ${got})`);
   }
-  if (!existsSync(join(pkg, 'package.json'))) {
-    mkdirSync(pkg, { recursive: true });
-    execFileSync('tar', ['xzf', tarball, '-C', pkg, '--strip-components=1']);
-  }
+  // Unpacked afresh from the checked tarball on every run, so nothing left in the folder is bundled under the pin.
+  rmSync(pkg, { recursive: true, force: true });
+  mkdirSync(pkg, { recursive: true });
+  execFileSync('tar', ['xzf', tarball, '-C', pkg, '--strip-components=1']);
   const version = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')).version;
   if (version !== ANIME.version) throw new Error(`${pkg} holds animejs ${version}, not ${ANIME.version}`);
   return pkg;
@@ -166,11 +166,12 @@ export { STEPS, expectedAt } from './timing.js';`;
     write: false,
     metafile: true,
     logLevel: 'silent',
+    absWorkingDir: ROOT,
     define: { 'process.env.NODE_ENV': '"production"' },
     plugins: plugins(anime)
   });
   const inputs = Object.keys(out.metafile.inputs);
-  if (engine === 'anime' && !inputs.some((i) => resolve(ROOT, i).startsWith(anime)))
+  if (engine === 'anime' && !inputs.some((i) => resolve(ROOT, i).startsWith(anime + sep)))
     throw new Error('The Anime.js bundle holds nothing from the pinned package');
   return { code: out.outputFiles[0].text, inputs };
 }
@@ -247,14 +248,24 @@ const PROBES = `(() => {
   };
   const ticking = async () => { await frames(3); const r0 = window.__stats.rafCalls; await frames(10); return window.__stats.rafCalls - r0; };
   const until = async (test, max = 240) => { for (let i = 0; i < max && !test(); i++) await frame(); return test(); };
+  /** Fails the probe, so a run whose precondition never held reports an error rather than a result. */
+  const need = (ok, what) => { if (!ok) throw new Error(what); };
+  const playTo = async (seq, ms) => { seq.play(); need(await until(() => seq.currentTime >= ms), 'The sequence never reached ' + ms + ' ms'); seq.pause(); await frame(); };
+  /** A promise of the cards' state two frames after the next change of a media query, taken in the page as it happens. */
+  const afterChange = (query, take) => new Promise((resolve) => {
+    const media = matchMedia(query);
+    media.onchange = async () => { media.onchange = null; await frames(2); resolve(take()); };
+  });
+  const timeout = (promise, ms) => Promise.race([promise, new Promise((r) => setTimeout(() => r(null), ms))]);
   let app = null;
   const host = () => document.getElementById('app');
+  const cardsNow = () => [...host().querySelectorAll('.card')];
   const mountIt = () => {
     const { mount, flushSync, Sequence, createSequence } = B();
     app = mount(Sequence, { target: host(), props: { createSequence } });
     flushSync();
     flushSync();
-    return [...host().querySelectorAll('.card')];
+    return cardsNow();
   };
   const unmountIt = async () => { if (app) await B().unmount(app); app = null; B().flushSync(); };
   window.__probe = {
@@ -279,48 +290,56 @@ const PROBES = `(() => {
       seq.cancel();
       return { duration, error, worst };
     },
-    /** Plays for a while, pauses, and compares every step with the sequence's values at the one time it reports. */
+    /** Plays to 500 ms, pauses, and compares every step with the sequence's values at the one time it reports. */
     async clock() {
       const { createSequence, STEPS, expectedAt } = B();
       const els = targets();
       const seq = createSequence(els, STEPS);
-      seq.play();
-      await until(() => seq.currentTime >= 500);
-      seq.pause();
-      await frame();
+      await playTo(seq, 500);
       const t = seq.currentTime;
       const want = expectedAt(STEPS, t);
       const error = Math.max(...els.map((el, i) => diff(read(el), want[i])));
+      // The native engine's own clocks; Anime keeps one clock and gives the browser no animations to compare.
       const clocks = document.getAnimations().map((a) => Number(a.currentTime));
-      const spread = clocks.length ? Math.max(...clocks) - Math.min(...clocks) : 0;
+      const spread = clocks.length ? Math.max(...clocks) - Math.min(...clocks) : null;
       seq.cancel();
       return { t, error, spread };
     },
-    /** Holds at about 500 ms, moves step b's x to 120 px for the rest of its slot, and checks what that does. */
-    async retarget() {
+    /**
+     * Plays to \`hold\` ms and pauses, then moves step b's x from where it is to 120 px over 300 ms: before b starts
+     * (100), mid-flight (500) or after it ended (925). Checks the jump at that time, the other steps and b's opacity
+     * across the whole sequence, b halfway and at the end of the move, a seek back before it, and playing it out.
+     */
+    async retarget(hold) {
       const { createSequence, STEPS, expectedAt } = B();
       const els = targets();
       const seq = createSequence(els, STEPS);
-      seq.play();
-      await until(() => seq.currentTime >= 500);
-      seq.pause();
-      await frame();
+      await playTo(seq, hold);
       const t = seq.currentTime;
-      const before = els.map(read);
-      seq.retarget(1, 120, 900 - t);
-      const after = els.map(read);
-      const jump = Math.abs(after[1].x - before[1].x);
-      const others = Math.max(diff(after[0], before[0]), diff(after[2], before[2]));
-      seq.seek(900);
-      const atEnd = read(els[1]);
-      seq.seek(t - 100);
-      const back = diff(read(els[1]), expectedAt(STEPS, t - 100)[1]);
+      const before = read(els[1]);
+      seq.retarget(1, 120, 300);
+      const jump = Math.abs(read(els[1]).x - before.x);
+      let others = 0;
+      for (const at of [0, t, 300, 600, 800, 950, t + 300]) {
+        seq.seek(at);
+        const want = expectedAt(STEPS, at);
+        others = Math.max(others, diff(read(els[0]), want[0]), diff(read(els[2]), want[2]), Math.abs(read(els[1]).opacity - want[1].opacity) * 100);
+      }
+      seq.seek(t + 150);
+      const halfway = Math.abs(read(els[1]).x - (before.x + 120) / 2);
+      seq.seek(t + 300);
+      const end = Math.abs(read(els[1]).x - 120);
+      let back = 0;
+      if (t >= 50) {
+        seq.seek(t - 50);
+        back = diff(read(els[1]), expectedAt(STEPS, t - 50)[1]);
+      }
       seq.seek(t);
       seq.play();
-      const played = await until(() => !seq.playing, 180);
-      const end = read(els[1]);
+      need(await until(() => !seq.playing, 180), 'The retargeted sequence never finished');
+      const played = Math.abs(read(els[1]).x - 120);
       seq.cancel();
-      return { t, jump, others, endX: atEnd.x, endOpacity: atEnd.opacity, seekBackError: back, played, playedEndX: end.x, styled: styled(els) };
+      return { t, jump, others, halfway, end, seekBackError: back, playedEnd: played, duration: seq.duration, styled: styled(els) };
     },
     /** Cancels mid-play: inline styles and animations left at once and a few frames on, and frames still requested. */
     async cancel() {
@@ -328,14 +347,15 @@ const PROBES = `(() => {
       const els = targets();
       const seq = createSequence(els, STEPS);
       seq.play();
-      await until(() => seq.currentTime >= 300);
+      need(await until(() => seq.currentTime >= 300), 'The sequence never reached 300 ms');
+      need(seq.playing, 'The sequence stopped before it was cancelled');
       seq.cancel();
       const now = { styled: styled(els), animations: document.getAnimations().length, resting: resting(els) };
       await frames(3);
       const settled = { styled: styled(els), animations: document.getAnimations().length, resting: resting(els) };
       return { now, settled, ticking: await ticking() };
     },
-    /** Twenty mounts of the component, each playing when it is unmounted. */
+    /** Twenty mounts of the component, each moving when it is unmounted. */
     async lifecycle(cycles) {
       const stats = window.__stats;
       const live0 = window.__mqlLive.size;
@@ -346,11 +366,12 @@ const PROBES = `(() => {
       for (let i = 0; i < cycles; i++) {
         const cards = mountIt();
         host().querySelector('[data-play]').click();
-        await frames(3);
+        need(await until(() => read(cards[0]).opacity > 0, 30), 'The component never started moving');
         await unmountIt();
         styledCards += styled(cards);
         animations += cards.flatMap((c) => c.getAnimations()).length;
       }
+      await frames(3);
       return {
         cycles,
         listenersAdded: stats.mqlAdd - add0,
@@ -363,45 +384,47 @@ const PROBES = `(() => {
         ticking: await ticking()
       };
     },
-    /** Mounts and plays to about 400 ms; the runner then asks for reduced motion. */
+    /** Mounts and plays past 400 ms; the runner then asks for reduced motion. */
     async reducedStart() {
       const cards = mountIt();
-      const media = matchMedia('(prefers-reduced-motion: reduce)');
-      window.__mediaChanged = new Promise((r) => { media.onchange = () => { media.onchange = null; r(performance.now()); }; });
       host().querySelector('[data-play]').click();
-      await until(() => read(cards[1]).opacity >= 0.2);
+      need(await until(() => read(cards[1]).opacity >= 0.2), 'The component never reached 400 ms');
       window.__cards = cards;
+      window.__reduced = afterChange('(prefers-reduced-motion: reduce)', () => ({
+        atRest: resting(cards),
+        styled: styled(cards),
+        animations: document.getAnimations().length
+      }));
       return { moving: !resting(cards) };
     },
-    /** After the visitor asked for reduced motion: the cards at rest within two frames, and staying there. */
+    /** After the visitor asked for reduced motion: the cards at rest two frames after the change, and staying there. */
     async reducedCheck() {
       const cards = window.__cards;
-      const changed = await Promise.race([window.__mediaChanged, new Promise((r) => setTimeout(() => r(null), 2000))]);
-      await frames(2);
-      const atRest = resting(cards);
-      const styledNow = styled(cards);
-      const animations = document.getAnimations().length;
+      const twoFrames = await timeout(window.__reduced, 2000);
+      need(twoFrames, 'The page never saw the change to reduced motion');
       const tick = await ticking();
       const stillAtRest = resting(cards);
       const playDisabled = host().querySelector('[data-play]').disabled;
-      const media = matchMedia('(prefers-reduced-motion: no-preference)');
-      window.__mediaChanged = new Promise((r) => { media.onchange = () => { media.onchange = null; r(performance.now()); }; });
-      return { changed: changed !== null, atRest, styled: styledNow, animations, ticking: tick, stillAtRest, playDisabled };
+      const { STEPS, expectedAt, flushSync } = B();
+      window.__back = afterChange('(prefers-reduced-motion: no-preference)', () => {
+        flushSync();
+        const now = cardsNow();
+        const want = expectedAt(STEPS, 0);
+        return { startError: Math.max(...now.map((el, i) => diff(read(el), want[i]))), playEnabled: !host().querySelector('[data-play]').disabled };
+      });
+      return { ...twoFrames, ticking: tick, stillAtRest, playDisabled };
     },
-    /** Motion welcome again: a new sequence, held at its start. */
+    /** Motion welcome again: a new sequence, every card held at its start. */
     async reducedBack() {
-      const changed = await Promise.race([window.__mediaChanged, new Promise((r) => setTimeout(() => r(null), 2000))]);
-      await frames(2);
-      B().flushSync();
-      const cards = [...host().querySelectorAll('.card')];
-      const first = read(cards[0]);
-      const playEnabled = !host().querySelector('[data-play]').disabled;
+      const back = await timeout(window.__back, 2000);
+      need(back, 'The page never saw motion welcome again');
       await unmountIt();
-      return { changed: changed !== null, firstOpacity: first.opacity, firstX: first.x, playEnabled };
+      return back;
     },
     /** One run of the whole sequence from Play, with an optional 100 ms main-thread task from 475 ms. */
     async frames(contention) {
       mountIt();
+      B().flushSync();
       await frames(10);
       const idle = [];
       let last = await frame();
@@ -410,6 +433,8 @@ const PROBES = `(() => {
       const work0 = stats.rafWork;
       const calls0 = stats.rafCalls;
       let busy = null;
+      const cards = cardsNow();
+      need(read(cards[0]).opacity === 0, 'The sequence is not held at its start');
       const start = performance.now();
       host().querySelector('[data-play]').click();
       if (contention) setTimeout(() => {
@@ -423,6 +448,8 @@ const PROBES = `(() => {
       while (performance.now() - start < 1150) stamps.push(await frame());
       const work = stats.rafWork - work0;
       const calls = stats.rafCalls - calls0;
+      need(resting(cards), 'The sequence did not play to its end');
+      if (contention) need(busy && busy.start < 950, 'The main-thread task did not land inside the sequence');
       await unmountIt();
       const intervals = stamps.slice(1).map((t, i) => t - stamps[i]);
       return { idle, intervals, work, calls, busy };
@@ -437,8 +464,24 @@ body { margin: 0; font: 16px sans-serif; }
 <script type="module">import * as b from '/harness.js'; window.__bench = b; window.__ready = true;</script>
 </body></html>`;
 
-async function openPage(browser: Browser, harness: string): Promise<{ page: Page; close: () => Promise<void> }> {
+interface Opened {
+  page: Page;
+  /** Uncaught errors in the page so far: any fails the probe that saw it. */
+  errors: string[];
+  close: () => Promise<void>;
+}
+
+async function openPage(browser: Browser, harness: string): Promise<Opened> {
   const context = await browser.newContext({ viewport: { width: 800, height: 600 }, reducedMotion: 'no-preference' });
+  try {
+    return await prepare(context, harness);
+  } catch (e) {
+    await context.close();
+    throw e;
+  }
+}
+
+async function prepare(context: BrowserContext, harness: string): Promise<Opened> {
   await context.addInitScript(INSTRUMENT);
   await context.addInitScript(PROBES);
   await context.route('http://bench.test/**', (route) => {
@@ -453,16 +496,23 @@ async function openPage(browser: Browser, harness: string): Promise<{ page: Page
   await page.goto('http://bench.test/');
   await page.waitForFunction('window.__ready === true', undefined, { timeout: 15_000 });
   if (await page.evaluate('document.hidden')) throw new Error('The benchmark page is hidden: frames would be throttled');
-  return {
-    page,
-    close: async () => {
-      if (errors.length) console.warn(`Page errors: ${errors.join('; ')}`);
-      await context.close();
-    }
-  };
+  return { page, errors, close: () => context.close() };
 }
 
-const probe = <T>(page: Page, call: string): Promise<T> => page.evaluate(`window.__probe.${call}`) as Promise<T>;
+/** One probe, which fails on an error in the page or after a minute, so a stalled page cannot hold the run. */
+async function probe<T>(opened: Opened, call: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${call} took over a minute`)), 60_000);
+  });
+  try {
+    const out = (await Promise.race([opened.page.evaluate(`window.__probe.${call}`), limit])) as T;
+    if (opened.errors.length) throw new Error(`${call}: the page threw ${opened.errors.join('; ')}`);
+    return out;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 // ---------------------------------------------------------------------------------------------------------------- //
 // The run
@@ -471,23 +521,27 @@ type Json = Record<string, unknown>;
 type Motion = Exclude<Engine, 'none'>;
 
 async function correctness(browser: Browser, harness: string): Promise<Json> {
-  const { page, close } = await openPage(browser, harness);
+  const opened = await openPage(browser, harness);
   try {
     const out: Json = {};
-    out.seek = await probe(page, 'seek()');
-    out.clock = await probe(page, 'clock()');
-    out.retarget = await probe(page, 'retarget()');
-    out.cancel = await probe(page, 'cancel()');
-    out.lifecycle = await probe(page, 'lifecycle(20)');
-    const start = await probe<Json>(page, 'reducedStart()');
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    const check = await probe<Json>(page, 'reducedCheck()');
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    const back = await probe<Json>(page, 'reducedBack()');
+    out.seek = await probe(opened, 'seek()');
+    out.clock = await probe(opened, 'clock()');
+    out.retarget = {
+      beforeStart: await probe(opened, 'retarget(100)'),
+      midFlight: await probe(opened, 'retarget(500)'),
+      afterEnd: await probe(opened, 'retarget(925)')
+    };
+    out.cancel = await probe(opened, 'cancel()');
+    out.lifecycle = await probe(opened, 'lifecycle(20)');
+    const start = await probe<Json>(opened, 'reducedStart()');
+    await opened.page.emulateMedia({ reducedMotion: 'reduce' });
+    const check = await probe<Json>(opened, 'reducedCheck()');
+    await opened.page.emulateMedia({ reducedMotion: 'no-preference' });
+    const back = await probe<Json>(opened, 'reducedBack()');
     out.reducedMotion = { ...start, ...check, back };
     return out;
   } finally {
-    await close();
+    await opened.close();
   }
 }
 
@@ -500,11 +554,11 @@ interface FrameRun {
 }
 
 async function frameRun(browser: Browser, harness: string, contention: boolean): Promise<FrameRun> {
-  const { page, close } = await openPage(browser, harness);
+  const opened = await openPage(browser, harness);
   try {
-    return await probe<FrameRun>(page, `frames(${contention})`);
+    return await probe<FrameRun>(opened, `frames(${contention})`);
   } finally {
-    await close();
+    await opened.close();
   }
 }
 
@@ -513,52 +567,71 @@ interface TraceEvent {
   cat: string;
   ts: number;
   ph: string;
+  pid: number;
   id?: string;
   id2?: unknown;
   args?: { data?: { message?: string; compositeFailed?: number; unsupportedProperties?: string[] } };
 }
 
 /**
- * One traced contention run: the frames the compositor drew while the main thread was blocked (between the page's
- * `so-busy-start` and `so-busy-end` stamps), and the animations Chromium reported it could not composite.
+ * One traced contention run: the frames the page's compositor drew while its main thread was blocked (`DrawFrame`
+ * events of the renderer process that stamped `so-busy-start` and `so-busy-end`, between the two), and the native
+ * animations Chromium traced and those it could not composite. The raw trace is kept beside the result, so the count
+ * can be checked. A trace that lost data, or holds no `DrawFrame` from the page at all, counts nothing.
  */
-async function tracedRun(browser: Browser, harness: string): Promise<Json> {
-  const { page, close } = await openPage(browser, harness);
-  const cdp = await page.context().newCDPSession(page);
+async function tracedRun(browser: Browser, harness: string, engine: Motion, dir: string): Promise<Json> {
+  const opened = await openPage(browser, harness);
+  const cdp = await opened.page.context().newCDPSession(opened.page);
   try {
     const events: TraceEvent[] = [];
-    cdp.on('Tracing.dataCollected', (e: { value: TraceEvent[] }) => events.push(...e.value));
-    const done = new Promise<void>((r) => cdp.once('Tracing.tracingComplete', () => r()));
+    let lost = false;
+    cdp.on('Tracing.dataCollected', (e) => events.push(...(e.value as unknown as TraceEvent[])));
+    const done = new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('The trace never completed')), 60_000);
+      cdp.once('Tracing.tracingComplete', (e) => {
+        clearTimeout(timer);
+        lost = !!e.dataLossOccurred;
+        resolve();
+      });
+    });
     await cdp.send('Tracing.start', {
       transferMode: 'ReportEvents',
       traceConfig: {
         includedCategories: ['devtools.timeline', 'disabled-by-default-devtools.timeline.frame', 'blink.animations', 'cc', 'viz']
       }
     });
-    const run = await probe<FrameRun>(page, 'frames(true)');
+    const run = await probe<FrameRun>(opened, 'frames(true)');
     await cdp.send('Tracing.end');
     await done;
-    const stamp = (m: string) => events.find((e) => e.name === 'TimeStamp' && e.args?.data?.message === m)?.ts;
+    const file = join(dir, `trace-${engine}.json`);
+    writeFileSync(file, JSON.stringify({ traceEvents: events }));
+    const stamp = (m: string) => events.find((e) => e.name === 'TimeStamp' && e.args?.data?.message === m);
     const from = stamp('so-busy-start');
     const to = stamp('so-busy-end');
-    if (from === undefined || to === undefined) return { stall: null, note: 'the stall stamps are not in the trace' };
-    const inStall = (e: TraceEvent) => e.ts > from && e.ts < to;
-    const count = (name: string) => events.filter((e) => e.name === name && inStall(e)).length;
+    if (lost || !from || !to)
+      return { drawFramesInStall: null, note: lost ? 'the trace lost data' : 'the stall stamps are not in the trace', file };
+    const page = events.filter((e) => e.pid === from.pid);
+    const draws = page.filter((e) => e.name === 'DrawFrame');
+    if (!draws.length) return { drawFramesInStall: null, note: 'the trace holds no DrawFrame from the page', file };
+    const inStall = (e: TraceEvent) => e.ts > from.ts && e.ts < to.ts;
     // Chromium reports why it could not run an animation on the compositor as a bit set (compositor_animations.h).
-    const failed = events.filter((e) => e.name === 'Animation' && (e.args?.data?.compositeFailed ?? 0) !== 0);
-    const reasons = [...new Set(failed.map((e) => e.args!.data!.compositeFailed!))];
+    const animations = page.filter((e) => e.name === 'Animation');
+    const failed = animations.filter((e) => (e.args?.data?.compositeFailed ?? 0) !== 0);
+    const key = (e: TraceEvent) => JSON.stringify(e.id2 ?? e.id ?? null);
     return {
-      stallMs: (to - from) / 1000,
-      drawFramesInStall: count('DrawFrame'),
-      beginFramesInStall: count('BeginFrame'),
-      compositeFailed: new Set(failed.map((e) => JSON.stringify(e.id2 ?? e.id))).size,
-      compositeFailedReasons: reasons,
+      stallMs: (to.ts - from.ts) / 1000,
+      drawFramesInStall: draws.filter(inStall).length,
+      beginFramesInStall: page.filter((e) => e.name === 'BeginFrame' && inStall(e)).length,
+      animationsTraced: new Set(animations.filter((e) => e.ph === 'b').map(key)).size,
+      compositeFailed: new Set(failed.map(key)).size,
+      compositeFailedReasons: [...new Set(failed.map((e) => e.args!.data!.compositeFailed!))],
       unsupported: [...new Set(failed.flatMap((e) => e.args?.data?.unsupportedProperties ?? []))],
-      busy: run.busy
+      busy: run.busy,
+      file
     };
   } finally {
     await cdp.detach().catch(() => {});
-    await close();
+    await opened.close();
   }
 }
 
@@ -570,7 +643,8 @@ function summarizeFrames(runs: FrameRun[]): Json {
       ...frameStats(r.intervals, cadence),
       work: r.work,
       workPerFrame: r.work / Math.max(1, r.intervals.length),
-      calls: r.calls
+      calls: r.calls,
+      busy: r.busy
     };
   });
   const pick = (k: keyof (typeof stats)[number]) => median(stats.map((s) => s[k] as number));
@@ -632,8 +706,11 @@ async function main(): Promise<void> {
           frames[condition][e].push(await frameRun(browser, harness[e], condition === 'contention'));
       }
     }
+    const time = new Date().toISOString();
+    const out = resolve(args.out ?? join(WORK, `${time.replace(/[:.]/g, '-')}.json`));
+    mkdirSync(dirname(out), { recursive: true });
     const traces = {} as Record<Motion, Json>;
-    if (!args['no-trace']) for (const e of motion) traces[e] = await tracedRun(browser, harness[e]);
+    if (!args['no-trace']) for (const e of motion) traces[e] = await tracedRun(browser, harness[e], e, dirname(out));
 
     const result = {
       schemaVersion: 1,
@@ -641,7 +718,7 @@ async function main(): Promise<void> {
       animejs: ANIME,
       browser: { name: 'chromium', version: browser.version(), headless: true },
       machine: { platform: platform(), release: release(), arch: arch(), cpu: cpus()[0]?.model, cores: cpus().length },
-      time: new Date().toISOString(),
+      time,
       sizes,
       marginal: { waapi: marginal('waapi'), anime: marginal('anime') },
       lines,
@@ -652,8 +729,6 @@ async function main(): Promise<void> {
       },
       traces
     };
-    const out = resolve(args.out ?? join(WORK, `${result.time.replace(/[:.]/g, '-')}.json`));
-    mkdirSync(resolve(out, '..'), { recursive: true });
     writeFileSync(out, JSON.stringify(result, null, 2));
     console.log(report(result));
     console.log(`\nWritten to ${out}`);
@@ -688,16 +763,20 @@ function report(r: {
   for (const c of ['idle', 'contention'] as const) {
     for (const e of ['waapi', 'anime'] as const) {
       const f = r.frames[c][e];
-      rows.push([c, e, ms(f.cadence), ms(f.p50), ms(f.p95), ms(f.max), pct(f.late), ms(f.work), String(f.calls)]);
+      rows.push([c, e, ms(f.cadence), ms(f.p50), ms(f.p95), ms(f.maxOfRuns), pct(f.late), ms(f.work), String(f.calls)]);
     }
   }
-  const frames = table(['Condition', 'Engine', 'Idle cadence', 'p50', 'p95', 'Max', 'Late frames', 'rAF work', 'rAF requests'], rows);
+  const frames = table(
+    ['Condition', 'Engine', 'Idle cadence', 'p50', 'p95', 'Worst run max', 'Late intervals', 'rAF callback time', 'rAF requests'],
+    rows
+  );
   const traced = Object.keys(r.traces).length
     ? table(
-        ['Engine', 'Stall', 'Frames drawn in stall', 'Not composited'],
+        ['Engine', 'Stall', 'Frames drawn in stall', 'Native animations', 'Not composited'],
         (['waapi', 'anime'] as const).map((e) => {
           const t = r.traces[e] ?? {};
-          return [e, ms(t.stallMs), String(t.drawFramesInStall ?? 'n/a'), String(t.compositeFailed ?? 'n/a')];
+          const traced = Number(t.animationsTraced ?? 0);
+          return [e, ms(t.stallMs), String(t.drawFramesInStall ?? 'n/a'), String(traced), traced ? String(t.compositeFailed) : 'n/a'];
         })
       )
     : '';

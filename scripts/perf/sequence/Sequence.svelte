@@ -31,6 +31,12 @@
     };
   });
 
+  // The slider shows where a pause left the sequence, so a keyboard nudge moves on from there.
+  const pause = () => {
+    sequence?.pause();
+    position = sequence?.currentTime ?? 0;
+  };
+
   const seek = (event) => {
     position = Number(event.currentTarget.value);
     sequence?.pause();
@@ -44,7 +50,7 @@
   {/each}
   <div class="controls">
     <button type="button" data-play disabled={!sequence} onclick={() => sequence?.play()}>Play</button>
-    <button type="button" data-pause disabled={!sequence} onclick={() => sequence?.pause()}>Pause</button>
+    <button type="button" data-pause disabled={!sequence} onclick={pause}>Pause</button>
     <input type="range" data-seek min="0" max={sequence?.duration ?? 0} value={position} disabled={!sequence} oninput={seek} aria-label="Position" />
   </div>
 </div>

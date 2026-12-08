@@ -9,7 +9,8 @@ import { resolveStarts, sequenceDuration } from '../../scripts/perf/sequence/pos
 import { STEPS, expectedAt } from '../../scripts/perf/sequence/timing.js';
 
 describe('timeline positions', () => {
-  it('starts the fixture at 0, 300 and 450 ms, 950 ms in all', () => {
+  it('starts the fixture at 0, 300 and 450 ms, 950 ms in all, from relative positions', () => {
+    expect(STEPS.map((s) => s.at)).toEqual([undefined, '-=300', '<<+=150']);
     expect(resolveStarts(STEPS)).toEqual([0, 300, 450]);
     expect(sequenceDuration(STEPS)).toBe(950);
   });
@@ -24,12 +25,20 @@ describe('timeline positions', () => {
     expect(third('<-=200')).toBe(200);
     expect(third('<<')).toBe(300);
     expect(third('<<+=25')).toBe(325);
+    expect(third('<+=10')).toBe(410);
+    expect(third('<<-=100')).toBe(200);
+    expect(third('<+=.5')).toBe(400.5);
     expect(resolveStarts([...base, { duration: 100 }])[2]).toBe(800);
+    // The end so far is the latest end of any step, not the last step's.
+    expect(sequenceDuration(base)).toBe(800);
   });
 
   it('refuses a position before the timeline and one it cannot read', () => {
     expect(() => resolveStarts([{ duration: 100, at: '-=50' }])).toThrow(/before the timeline/);
+    expect(() => resolveStarts([{ duration: 100, at: -50 }])).toThrow(/before the timeline/);
     expect(() => resolveStarts([{ duration: 100 }, { duration: 100, at: 'label' }])).toThrow(/Unknown timeline position/);
+    expect(() => resolveStarts([{ duration: 100, at: '<' }])).toThrow(/before the first/);
+    expect(() => resolveStarts([{ duration: 0 }])).toThrow(/takes no time/);
   });
 });
 
@@ -40,30 +49,37 @@ describe('expected values', () => {
       { x: -80, scale: 1, opacity: 0 },
       { x: 0, scale: 0.6, opacity: 0 }
     ]);
+    expect(expectedAt(STEPS, 150)[0]).toEqual({ x: -60, scale: 1, opacity: 0.25 });
     const mid = expectedAt(STEPS, 600);
     expect(mid[0]).toEqual({ x: 0, scale: 1, opacity: 1 });
     expect(mid[1]).toEqual({ x: -40, scale: 1, opacity: 0.5 });
     expect(mid[2].scale).toBeCloseTo(0.72);
     expect(mid[2].opacity).toBeCloseTo(0.3);
-    expect(expectedAt(STEPS, 2000).every((v) => v.x === 0 && v.scale === 1 && v.opacity === 1)).toBe(true);
+    expect(expectedAt(STEPS, 2000)).toEqual(STEPS.map(() => ({ x: 0, scale: 1, opacity: 1 })));
   });
 });
 
 describe('runner helpers', () => {
   it('counts lines of code without blank lines or comments', () => {
-    const source = `/**\n * Doc.\n */\nimport a from 'a';\n\n// note\nconst b = 1; // trailing\n/* one */ const c = 2;\n<!-- markup note -->\n`;
+    const source = `/**\n * Doc.\n */\nimport a from 'a';\n\n// note\nconst b = 1; // trailing\n/* one */ const c = 2;\n/* alone */\n<!-- markup note -->\n`;
     expect(codeLines(source)).toBe(3);
+    expect(codeLines('a;\nb;\n')).toBe(2);
   });
 
   it('measures intervals against the idle cadence', () => {
-    const stats = frameStats([16.7, 16.7, 16.6, 50, 16.7], 16.7);
-    expect(stats).toMatchObject({ frames: 5, p50: 16.7, max: 50, late: 0.2 });
+    const stats = frameStats([16.7, 16.7, 16.6, 50, 16.7, 25, 25.1, 16.7, 16.7, 16.7], 16.7);
+    // 1.5 × 16.7 is 25.05: 25 is on time and 25.1 late.
+    expect(stats).toMatchObject({ frames: 10, p50: 16.7, p95: 50, max: 50, late: 0.2 });
+    expect(frameStats([20, 20], 10).late).toBe(1);
   });
 
   it('pins the release by its npm integrity', () => {
     expect(ANIME.version).toMatch(/^4\./);
-    expect(integrityOf(Buffer.from('x'))).toMatch(/^sha512-[A-Za-z0-9+/]+=*$/);
-    expect(integrityOf(Buffer.from('x'))).not.toBe(ANIME.integrity);
+    expect(ANIME.integrity).toMatch(/^sha512-[A-Za-z0-9+/]{86}==$/);
+    // The SHA-512 of the empty string, as npm writes it.
+    expect(integrityOf(Buffer.alloc(0))).toBe(
+      'sha512-z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg=='
+    );
   });
 
   it('bundles the component with the native engine and with none, the native one adding a little', async () => {
@@ -74,7 +90,10 @@ describe('runner helpers', () => {
     expect(waapi.code).toContain('.animate(');
     const a = sizeOf(none.code);
     const b = sizeOf(waapi.code);
+    expect(b.raw).toBe(Buffer.byteLength(waapi.code));
+    expect(b.raw).toBeGreaterThan(a.raw);
     expect(b.gzip).toBeGreaterThan(a.gzip);
+    expect(b.brotli).toBeGreaterThan(a.brotli);
     expect(b.brotli - a.brotli).toBeLessThan(2048);
   });
 });

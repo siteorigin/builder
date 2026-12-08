@@ -1,25 +1,57 @@
 /**
  * The benchmark's sequence on Anime.js v4 (#5053), imported a submodule at a time as a site would ship it: a paused
- * timeline whose steps take the steps' relative positions as written (timing.js reads them as Anime does). Retargeting adds a move
- * to the timeline at its current time, so Anime's composition takes the property over from where it is.
+ * timeline whose steps take the steps' relative positions as written (timing.js reads them as Anime does), each step's
+ * start marked with a label so the controller can read where Anime put it.
+ *
+ * Retargeting rebuilds the timeline. Adding a move to the running timeline and leaving the rest to Anime's composition
+ * holds only while the step is mid-flight: a step that has not started yet takes its property back when it starts, and
+ * one that has ended starts the move from a stale cached value. So each step's transform is kept as points in time, as
+ * the native controller keeps it, and the timeline is built again from them, every segment with an explicit start.
  */
 import { createTimeline } from 'animejs/timeline';
 
-const params = (values, duration) => ({
-  ...(values.x ? { x: { from: values.x[0], to: values.x[1] } } : {}),
-  ...(values.scale ? { scale: { from: values.scale[0], to: values.scale[1] } } : {}),
-  opacity: { from: values.opacity[0], to: values.opacity[1] },
-  duration,
-  ease: 'linear'
-});
+/** A paused timeline from each step's segments, positioned absolutely, and rendered at every step's start. */
+function build(targets, plans) {
+  const timeline = createTimeline({ autoplay: false });
+  plans.forEach((plan, i) => {
+    timeline.add(
+      targets[i],
+      { opacity: { from: plan.opacity[0], to: plan.opacity[1] }, duration: plan.duration, ease: 'linear' },
+      plan.start
+    );
+    for (let s = 1; s < plan.transform.length; s++) {
+      const [t0, v0] = plan.transform[s - 1];
+      const [t1, v1] = plan.transform[s];
+      if (t1 > t0) timeline.add(targets[i], { [plan.kind]: { from: v0, to: v1 }, duration: t1 - t0, ease: 'linear' }, t0);
+    }
+  });
+  return prime(timeline);
+}
+
+// A paused timeline renders a step's from values only once its playhead has crossed the step, so the steps after the
+// first would show as written until then: one pass to the end and back, callbacks muted, puts each at its start.
+const prime = (timeline) => timeline.seek(timeline.duration, true).seek(0, true);
 
 /** The same controller as waapi-sequence.js, on one Anime.js timeline. */
 export function createSequence(targets, steps) {
-  const timeline = createTimeline({ autoplay: false });
-  for (const [i, step] of steps.entries()) timeline.add(targets[i], params(step.values, step.duration), step.at);
-  // A paused timeline renders a step's from values only once its playhead has crossed the step, so the steps after the
-  // first would show as written until then: one pass to the end and back, callbacks muted, puts each at its start.
-  timeline.seek(timeline.duration, true).seek(0, true);
+  let timeline = createTimeline({ autoplay: false });
+  for (const [i, step] of steps.entries()) {
+    const { x, scale, opacity } = step.values;
+    const kind = x ? 'x' : 'scale';
+    const params = { [kind]: { from: (x ?? scale)[0], to: (x ?? scale)[1] }, opacity: { from: opacity[0], to: opacity[1] } };
+    timeline.add(targets[i], { ...params, duration: step.duration, ease: 'linear' }, step.at).label(`step${i}`, '<<');
+  }
+  prime(timeline);
+  const plans = steps.map((step, i) => {
+    const start = timeline.labels[`step${i}`];
+    const kind = step.values.x ? 'x' : 'scale';
+    const pair = step.values[kind];
+    const transform = [
+      [start, pair[0]],
+      [start + step.duration, pair[1]]
+    ];
+    return { kind, start, duration: step.duration, opacity: step.values.opacity, transform };
+  });
   return {
     get duration() {
       return timeline.duration;
@@ -40,11 +72,19 @@ export function createSequence(targets, steps) {
     seek(ms) {
       timeline.seek(Math.min(timeline.duration, Math.max(0, ms)));
     },
+    /** As waapi-sequence.js: step i's x goes from where it is now to `x` over `duration` ms; a seek back shows it as it was. */
     retarget(i, x, duration = 300) {
+      const plan = plans[i];
+      if (plan.kind !== 'x') throw new Error(`Step ${i} does not move along x`);
+      if (!(duration > 0)) throw new Error('A retarget takes some time');
+      const running = this.playing;
+      timeline.pause();
       const now = timeline.currentTime;
-      const running = !timeline.paused;
-      timeline.add(targets[i], { x, duration, ease: 'linear' }, now);
-      timeline.seek(now);
+      const from = new DOMMatrixReadOnly(getComputedStyle(targets[i]).transform).m41;
+      plan.transform = [...plan.transform.filter(([t]) => t < now), [now, from], [now + duration, x]];
+      timeline.revert();
+      timeline = build(targets, plans);
+      timeline.seek(now, true);
       if (running) timeline.play();
     },
     cancel() {
