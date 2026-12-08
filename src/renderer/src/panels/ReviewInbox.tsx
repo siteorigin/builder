@@ -144,13 +144,8 @@ export function ReviewBadge({ pages, collectionId, entries }: { pages?: true; co
   const what = pages ? 'pages' : 'entries';
   const label = `${count === 1 ? `1 contribution to ${what}` : `${count} contributions to ${what}`} waiting for your review`;
   return (
-    <Tooltip label={label}>
-      <button
-        type="button"
-        className="badge accent review-badge"
-        aria-label={label}
-        onClick={() => openReviewInbox({ pages, collectionId })}
-      >
+    <Tooltip state={label}>
+      <button type="button" className="badge accent review-badge" onClick={() => openReviewInbox({ pages, collectionId })}>
         <Inbox aria-hidden="true" /> {count} to review
       </button>
     </Tooltip>
