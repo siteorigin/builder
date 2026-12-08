@@ -222,11 +222,11 @@ describe('a control lane: a style or site style stepped with the keys (#4596)', 
     let sent = 0;
     for (let t = 0; t < 6000; t += 30) {
       void sendInLane('style:width', p.save(`${t}px`));
-      if (p.sent.length > sent) (sent = p.sent.length), land();
+      if (p.sent.length > sent) ((sent = p.sent.length), land());
       await pass(30);
     }
     await pass(quiet + 1000);
-    if (p.sent.length > sent) (sent = p.sent.length), land();
+    if (p.sent.length > sent) ((sent = p.sent.length), land());
     await pass(1000);
     expect(p.most()).toBe(1);
     // About one every `most` milliseconds, and the last: far fewer than the 200 steps, close enough together for History
