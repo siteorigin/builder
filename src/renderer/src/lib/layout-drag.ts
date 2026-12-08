@@ -528,12 +528,13 @@ export const splitMedia = (scope: ResponsiveScope): string | null => (scope === 
  *  span edge are grips. */
 export type HandleKind = 'padding' | 'margin' | 'gap' | 'width' | 'split' | 'span';
 
-/** A handle on the overlay: what it is, where it sits and which way it drags. */
+/** A handle on the overlay: what it is, where it sits and which way it drags. `add` is one of the selection's own Add
+ *  buttons, which stand over the handles, so a handle keeps clear of it. */
 export interface Spot {
   x: number;
   y: number;
   axis: 'x' | 'y';
-  kind: HandleKind;
+  kind: HandleKind | 'add';
 }
 
 /** Half a bar handle's target along its bar: .ov-space-handle runs a padding, margin or gap bar 32px along it. */
@@ -543,7 +544,9 @@ export const LONG_HALF = 16;
  * Half a handle's press target each way, in overlay pixels, as .ov-space-handle draws it: a 24px square (WCAG 2.5.8),
  * which a bar runs LONG_HALF either side along its length (across a column, down a row's edge).
  */
-export function hitHalves(h: { kind: HandleKind; axis: 'x' | 'y' }): { hx: number; hy: number } {
+export function hitHalves(h: { kind: HandleKind | 'add'; axis: 'x' | 'y' }): { hx: number; hy: number } {
+  // An Add button's 32px target (.ov-add).
+  if (h.kind === 'add') return { hx: 16, hy: 16 };
   if (h.kind === 'split' || h.kind === 'width' || h.kind === 'span') return { hx: GRIP_HALF, hy: GRIP_HALF };
   return h.axis === 'y' ? { hx: LONG_HALF, hy: GRIP_HALF } : { hx: GRIP_HALF, hy: LONG_HALF };
 }

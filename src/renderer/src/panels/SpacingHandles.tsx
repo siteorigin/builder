@@ -190,7 +190,8 @@ export function SpacingHandles({
   onDragging,
   focusCanvas,
   pageBehind,
-  applied
+  applied,
+  avoid = []
 }: {
   state: ProjectState;
   selection: ElementRef;
@@ -209,6 +210,9 @@ export function SpacingHandles({
   pageBehind: () => boolean;
   /** Counts the revisions the page has shown, so what is measured on it is measured again as each one lands. */
   applied: number;
+  /** The centres of the selection's own Add buttons on the overlay, which stand over the handles: layout handles keep
+   *  clear of them, so each can still be pressed. */
+  avoid?: Array<{ x: number; y: number }>;
 }) {
   // The canvas shows no handles while a container width is edited (see Canvas); a drag is for the screen sizes.
   const chosen = useStore((s) => s.styleScope);
@@ -661,7 +665,11 @@ export function SpacingHandles({
         rows
           ? { x: box.left + box.width / 2, y: box.top + box.height }
           : { x: keepX(side === 'left' ? box.left : box.left + box.width), y: box.top + box.height / 2 },
-        rows ? { along: 'x', from: box.left, to: box.left + box.width } : { along: 'y', from: box.top, to: box.top + box.height }
+        // Along its edge, or a grip's length past either corner: a short or narrow item's padding handles can take its
+        // whole edge.
+        rows
+          ? { along: 'x', from: box.left - 2 * GRIP_HALF, to: box.left + box.width + 2 * GRIP_HALF }
+          : { along: 'y', from: box.top - 2 * GRIP_HALF, to: box.top + box.height + 2 * GRIP_HALF }
       );
     }
     // The handle being dragged goes first, where it is shown: across its drag where it was pressed, along it where its
@@ -679,7 +687,11 @@ export function SpacingHandles({
     }
     const reserved = heldLayout(heldAt);
     placeSpacing(reserved);
-    const placed: Spot[] = [...reserved, ...out.map((g): Spot => ({ ...g.at, axis: g.axis, kind: g.kind }))];
+    const placed: Spot[] = [
+      ...reserved,
+      ...avoid.map((a): Spot => ({ ...a, axis: 'x', kind: 'add' })),
+      ...out.map((g): Spot => ({ ...g.at, axis: g.axis, kind: g.kind }))
+    ];
     if (mine && heldAt) out.push({ ...mine.grip, at: heldAt });
     for (const w of wanted) {
       if (w === mine) continue;
