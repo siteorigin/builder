@@ -1951,8 +1951,7 @@ export class ExportCoordinator {
     // The website's files follow today's date (#4227): made yesterday and not since, an index listing entries by date
     // would go out as it was yesterday. Made again first, without holding the lock, as the icons are. Files that could
     // not be made again go out as they are, which the checks below still hold to their manifest.
-    if (!opts.buildDay || opts.buildDay === todayDate())
-      await timed('export.followToday', () => s.followToday().catch(() => false))();
+    if (!opts.buildDay || opts.buildDay === todayDate()) await timed('export.followToday', () => s.followToday().catch(() => false))();
     // Everything in here holds the writer lock: no edit lands until it returns (the benchmark's export.lockHeld).
     return s.exclusive(
       timed('export.lockHeld', async () => {
