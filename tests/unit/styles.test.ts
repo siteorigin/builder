@@ -1322,11 +1322,11 @@ describe('transforms and transitions', () => {
         .slice(1)
         .map((d) => d.trim())
         .filter(Boolean);
-    expect(decls(ruleOf(phone, `.${cls}.${cls}`))).toEqual(['transition-property: box-shadow;', '--_so-translate-y: -4px;', `${SHIFT};`]);
+    expect(decls(ruleOf(phone, `.${cls}.${cls}`))).toEqual(['--_so-translate-y: -4px;', `${SHIFT};`, 'transition-property: box-shadow;']);
     expect(decls(ruleOf(phone, `:where(.${cls}.${cls})`))).toEqual([
-      'transition-duration: 200ms;',
       '--_so-translate-x: 0px;',
-      '--_so-translate-y: 0px;'
+      '--_so-translate-y: 0px;',
+      'transition-duration: 200ms;'
     ]);
     expect(section(css(s, 'site'), null)).not.toContain(cls);
   });
