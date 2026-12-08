@@ -14,13 +14,13 @@ export const ADVISORIES = 'https://registry.npmjs.org/-/npm/v1/security/advisori
 const ADVISORIES_MAX = 4 * 1024 * 1024;
 const ADVISORIES_MS = 30_000;
 /** The most packages named in one check: a lock with more is checked no further, and says so. */
-export const ADVISORY_PACKAGES_MAX = 5000;
+const ADVISORY_PACKAGES_MAX = 5000;
 
 /** Severities, most severe first. */
-export const SEVERITIES: readonly AdvisorySeverity[] = ['critical', 'high', 'moderate', 'low', 'info'];
+const SEVERITIES: readonly AdvisorySeverity[] = ['critical', 'high', 'moderate', 'low', 'info'];
 
 /** What a check sends: each public package's versions, by name; and what it leaves out, counted. */
-export interface AdvisoryQuery {
+interface AdvisoryQuery {
   packages: Record<string, string[]>;
   skipped: AdvisorySkips;
   /** Packages past ADVISORY_PACKAGES_MAX, left out. */

@@ -131,7 +131,8 @@ describe('the IPC contract', () => {
     expect(checkIpcArgs('app:setSettings', [{ ai: { local: { contextWindow: 32_768 } } }])).toHaveLength(1);
     expect(checkIpcArgs('project:reviewPackageChange', [{ add: 'marked' }, 'w1', 'p1'])).toHaveLength(3);
     expect(checkIpcArgs('project:reviewPackageChange', [{ remove: 'marked', add: undefined }, 'w1', 'p1'])).toHaveLength(3);
-    expect(checkIpcArgs('project:reviewPackageChange', [{ updateAll: true }, 'w1', 'p1'])).toHaveLength(3);
+    expect(checkIpcArgs('project:reviewPackageChange', [{ update: ['zod@4.2.0', 'marked@16.0.0'] }, 'w1', 'p1'])).toHaveLength(3);
+    expect(checkIpcArgs('project:setPackageAdvisoryConsent', ['w1', true])).toEqual(['w1', true]);
     expect(checkIpcArgs('project:cancelPackageChange', ['w1'])).toEqual(['w1']);
     const headers = [['Accept', 'application/json']];
     expect(checkIpcArgs('project:sendEndpointRequest', [{ method: 'GET', path: '/api/x', headers }, 'w1'])).toHaveLength(2);
@@ -222,9 +223,11 @@ describe('the IPC contract', () => {
       { add: 'marked', remove: 42 },
       { add: 'a', remove: 'b' },
       {},
-      { updateAll: false },
-      { updateAll: true, add: 'a' },
-      { updateAll: true, remove: 'a' }
+      { updateAll: true },
+      { update: 'zod@4.2.0' },
+      { update: [42] },
+      { update: ['zod@4.2.0'], add: 'a' },
+      { update: ['zod@4.2.0'], remove: 'a' }
     ])
       expect(refusal('project:reviewPackageChange', [change, 'w1', 'p1'])).toMatchObject({ issues: [{ index: 0 }] });
     expect(refusal('project:sendEndpointRequest', [{ method: 'GET', path: '/api/x', headers: [['X-Test']] }, 'w1'])).toMatchObject({

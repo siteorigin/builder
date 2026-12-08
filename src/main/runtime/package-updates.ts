@@ -11,9 +11,9 @@ import { releaseLine } from './package-review';
 import { isRegistrySpec, sourceAddress } from './packages';
 
 /** Packages asked about at once, at most. */
-export const UPDATE_CONCURRENCY = 4;
+const UPDATE_CONCURRENCY = 4;
 /** The whole check's time, at most. */
-export const UPDATE_BUDGET_MS = 90_000;
+const UPDATE_BUDGET_MS = 90_000;
 /** One package's latest manifest, read no further than this, within this. */
 const LATEST_MAX = 512 * 1024;
 const LATEST_MS = 15_000;
