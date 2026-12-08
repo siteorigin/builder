@@ -280,7 +280,7 @@ export function codeText(text: string): string {
 
 /** Whether a table is within what a table holds (MAX_TABLE_COLUMNS wide, MAX_TABLE_CELLS once every row is as wide as the widest). */
 export function tableFits(rows: unknown[][]): boolean {
-  const width = Math.max(0, ...rows.map((r) => (Array.isArray(r) ? r.length : 0)));
+  const width = most(rows.map((r) => (Array.isArray(r) ? r.length : 0)));
   return width <= MAX_TABLE_COLUMNS && rows.length * width <= MAX_TABLE_CELLS;
 }
 
@@ -290,6 +290,13 @@ export function tableAsParagraphs(b: RichTableBlock, keep: (run: RichSpan[]) => 
     type: 'p' as const,
     spans: r.filter((c) => Array.isArray(c) && c.length).flatMap((c, i) => [...(i ? [{ text: ' · ' }] : []), ...keep(c)])
   }));
+}
+
+/** The largest of `ns`, or 0: counted one at a time, as a long table's rows spread into Math.max would pass more arguments than a call takes. */
+function most(ns: readonly number[]): number {
+  let n = 0;
+  for (const x of ns) if (x > n) n = x;
+  return n;
 }
 
 /** Far past what a table holds: a damaged one is cut here rather than padded out without end (normalizeRichText refuses one too big). */
@@ -303,9 +310,9 @@ function cleanTable(b: RichTableBlock): RichTableBlock | null {
   // Empty rows at the end of a table show nothing; one between rows is a row.
   while (all.length && !all[all.length - 1].some((c) => c.length)) all.pop();
   // Columns past what a table holds that are empty in every row are no columns of it.
-  const used = Math.max(0, ...all.map((r) => r.reduce((n, c, i) => (c.length ? i + 1 : n), 0)));
+  const used = most(all.map((r) => r.reduce((n, c, i) => (c.length ? i + 1 : n), 0)));
   const rows = all.map((r) => r.slice(0, Math.max(used, MAX_TABLE_COLUMNS)));
-  const width = Math.max(0, ...rows.map((r) => r.length));
+  const width = most(rows.map((r) => r.length));
   if (!width || !rows.some((r) => r.some((c) => c.length))) return null;
   const kept = rows.slice(0, Math.max(1, Math.floor(TABLE_SAFETY_CELLS / width)));
   for (const r of kept) while (r.length < width) r.push([]);

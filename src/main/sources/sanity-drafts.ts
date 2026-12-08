@@ -32,7 +32,7 @@ import {
 import { AdapterError, type AdapterEnv } from './registry';
 import { MAX_RECORDS, type DraftReply, type DraftRequest } from './protocol';
 import { createTransport, type Fetch, type Transport } from './transport';
-import { readPortableText, writePortableText } from './portable-text';
+import { readPortableText, TextRefused, writePortableText } from './portable-text';
 
 /** The API version every request is made at: one whose perspectives, document reads and actions are those used here. */
 export const SANITY_DRAFT_API = 'v2025-02-19';
@@ -64,7 +64,7 @@ export type DraftPayload =
 
 /**
  * Why a draft action failed: the sync's own reasons, `conflict` (a guard moved: read the document again), `missing`
- * (no such document, or none its token may read), `incomplete` (Publish refused, by detail), and `unknown` (a change was
+ * (no such document, or none its token may read), `incomplete` (Publish refused, or a document's text Save could not write as it was written, by detail), and `unknown` (a change was
  * sent and no answer came: it may have been made).
  */
 export type DraftFailure = 'auth' | 'network' | 'invalid' | 'too-large' | 'failed' | 'conflict' | 'missing' | 'incomplete' | 'unknown';
@@ -294,7 +294,14 @@ export function detailsPatch(
       const found = at(doc, f.path);
       const orig = found === 'absent' ? undefined : (found as { value: unknown }).value;
       // Written against the text as it is now, the blocks it does not edit kept as they are.
-      const written = writePortableText(orig, given as DraftRichText);
+      let written: ReturnType<typeof writePortableText>;
+      try {
+        written = writePortableText(orig, given as DraftRichText);
+      } catch (e) {
+        // Said beside the text, as Publish says what it needs: the author's words stay in the form to change.
+        if (e instanceof TextRefused) throw new DraftError('incomplete', [{ key, message: e.message }]);
+        throw e;
+      }
       if (!written) throw new DraftError('invalid');
       if (orig === undefined ? !written.length : JSON.stringify(written) === JSON.stringify(orig)) continue;
       if (!written.length) unset.push(f.path);

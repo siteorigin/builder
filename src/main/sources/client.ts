@@ -446,8 +446,9 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
             else fail('invalid');
           } else if (r.ok === false && typeof r.code === 'string' && DRAFT_FAILURES.has(r.code)) {
             if (r.code === 'incomplete') {
-              // Only Publish is refused detail by detail.
-              const errors = request.action.kind === 'publish' ? checkedErrors(r.errors, request.fields) : null;
+              // Only Publish, and a Save of a document's text, is refused detail by detail.
+              const errors =
+                request.action.kind === 'publish' || request.action.kind === 'save' ? checkedErrors(r.errors, request.fields) : null;
               if (errors) fail('incomplete', errors);
               else fail('invalid');
             } else fail(r.code as DraftFailure);

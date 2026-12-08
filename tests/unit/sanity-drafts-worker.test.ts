@@ -651,6 +651,31 @@ describe('a document’s text (#4652)', () => {
     expect(() => detailsPatch({ ...draft, body: text }, WITH_TEXT, { body: 'words' })).toThrow('invalid');
   });
 
+  it('refuses a text it could not write as written beside the text, sending nothing', async () => {
+    const api = await sanity([published, { ...draft, body: text }]);
+    const r = await run(
+      api.origin,
+      {
+        kind: 'save',
+        id: 'post-1',
+        base: { published: 'p1', draft: 'd1' },
+        values: {
+          body: {
+            runs: [[{ type: 'p', spans: [{ text: 'x', link: { type: 'url', target: 'https://%20' } }] }], shown.runs[1]],
+            kept: shown.kept
+          }
+        }
+      },
+      WITH_TEXT
+    );
+    expect(r).toMatchObject({
+      ok: false,
+      code: 'incomplete',
+      errors: [{ key: 'body', message: expect.stringContaining('would not read back') }]
+    });
+    expect(api.posts()).toEqual([]);
+  });
+
   it('clears the text when every word is taken out and it keeps no block, and keeps the blocks it does', () => {
     expect(detailsPatch({ ...draft, body: [words('a', 'Only')] }, WITH_TEXT, { body: { runs: [[]], kept: [] } })).toEqual({
       unset: ['body']

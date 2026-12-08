@@ -61,6 +61,7 @@ const { Controller } = await import('../../src/main/controller');
 const { createSecretStore } = await import('../../src/main/sources/secrets');
 import type { EditOperation } from '@shared/ops';
 import { sourceFingerprint } from '@shared/sources';
+import type { DraftRichText } from '@shared/sanity-drafts';
 import type { SourceSettingsDraft } from '@shared/api';
 import { createBridge } from '../../src/preload/bridge';
 
@@ -459,7 +460,7 @@ describe('editing a Sanity source’s drafts', () => {
     expect(await o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!)).toMatchObject({ ok: false, code: 'invalid' });
     env.draft = () => ({ ok: false, code: 'incomplete', errors: [{ key: 'nope', message: 'x' }] });
     expect(await o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!)).toMatchObject({ ok: false, code: 'invalid' });
-    // Refused detail by detail only by Publish.
+    // Refused detail by detail only by Publish and Save: a list never is.
     env.draft = () => ({ ok: false, code: 'incomplete', errors: [{ key: 'title', message: 'It is needed.' }] });
     expect(await o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!)).toMatchObject({ ok: false, code: 'invalid' });
     // A document gone only by a discard.
@@ -511,7 +512,7 @@ describe('a document’s text (#4652)', () => {
       kind: 'richtext',
       path: 'body'
     });
-    const text = { runs: [[{ type: 'p', spans: [{ text: 'Words' }] }], []], kept: [{ key: 'img', label: 'Picture' }] };
+    const text: DraftRichText = { runs: [[{ type: 'p', spans: [{ text: 'Words' }] }], []], kept: [{ key: 'img', label: 'Picture' }] };
     env.draft = () => ({ ok: true, draft: { kind: 'read', document: { ...doc(), draft: { title: 'Draft', body: text } } } });
     expect(await o.c.sanityDraft('posts', { kind: 'read', id: 'post-1' }, o.c.openingKey!)).toMatchObject({
       ok: true,
@@ -531,6 +532,15 @@ describe('a document’s text (#4652)', () => {
       env.draft = () => ({ ok: true, draft: { kind: 'read', document: { ...doc(), draft: { title: 'Draft', body: bad } } } });
       expect(await o.c.sanityDraft('posts', { kind: 'read', id: 'post-1' }, o.c.openingKey!)).toMatchObject({ ok: false, code: 'invalid' });
     }
+    // A text the worker could not write as written is said beside it, the edit left to change.
+    env.draft = () => ({ ok: false, code: 'incomplete', errors: [{ key: 'body', message: 'Part of the text would not read back.' }] });
+    const save = { kind: 'save' as const, id: 'post-1', base: { published: 'p1', draft: 'd1' }, values: { body: text } };
+    expect(await o.c.sanityDraft('posts', save, o.c.openingKey!)).toMatchObject({
+      ok: false,
+      code: 'incomplete',
+      message: 'It was not saved: put right the details marked.',
+      errors: [{ key: 'body', message: 'Part of the text would not read back.' }]
+    });
   });
 });
 

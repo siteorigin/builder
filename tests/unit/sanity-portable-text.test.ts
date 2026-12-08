@@ -3,7 +3,7 @@
  * they are, and written back against the blocks it was read from, so nothing the editor does not show is lost.
  */
 import { describe, expect, it } from 'vitest';
-import { readPortableText, writePortableText } from '../../src/main/sources/portable-text';
+import { readPortableText, TextRefused, writePortableText } from '../../src/main/sources/portable-text';
 import { draftRichTextProblem, draftTextForm, draftTextOf, MAX_PT_BLOCKS, type DraftRichText } from '@shared/sanity-drafts';
 import type { LinkValue } from '@shared/types';
 
@@ -317,6 +317,88 @@ describe('writing an edited text back', () => {
     expect((out[0].markDefs as Pt[]).map((d) => d._key)).toEqual(['l1', 'l2', 'l3', 'l4']);
   });
 
+  it('keeps the edited block its own key and marks when another is moved past it', () => {
+    const orig = [
+      block('a', [span('a1', 'Alpha', ['n'])], { markDefs: [{ _type: 'note', _key: 'n' }] }),
+      para('b', 'Bravo'),
+      para('c', 'Charlie')
+    ];
+    const out = roundTrip(orig, () => ['Alpha!\n\nCharlie\n\nBravo'])!;
+    expect(out.map((b) => b._key)).toEqual(['a', 'c', 'b']);
+    expect(out[0].children).toEqual([
+      { _key: 'a1', _type: 'span', marks: ['n'], text: 'Alpha' },
+      expect.objectContaining({ marks: [], text: '!' })
+    ]);
+  });
+
+  it('keeps a mark on its own word, not the start of a longer one, and on part of a word changed around it', () => {
+    const cat = block('a', [span('a1', 'cat', ['n']), span('a2', ' sleeps')], { markDefs: [{ _type: 'note', _key: 'n' }] });
+    const longer = roundTrip([cat], () => ['catalog cat sleeps'])!;
+    expect((longer[0].children as Pt[]).map((c) => [c.text, c.marks])).toEqual([
+      ['catalog ', []],
+      ['cat', ['n']],
+      [' sleeps', []]
+    ]);
+    const inside = block('b', [span('b1', 'pre'), span('b2', 'cat', ['n']), span('b3', 'post')], {
+      markDefs: [{ _type: 'note', _key: 'n' }]
+    });
+    const changed = roundTrip([inside], () => ['newcatend'])!;
+    expect((changed[0].children as Pt[]).map((c) => [c.text, c.marks])).toEqual([
+      ['new', []],
+      ['cat', ['n']],
+      ['end', []]
+    ]);
+  });
+
+  it('keeps each block its own key when most of a long text is taken out', () => {
+    const orig = Array.from({ length: MAX_PT_BLOCKS }, (_, i) => para(`k${i}`, `${i} is the line.`));
+    const kept = orig.slice(0, 21).map((b) => `${(b.children as Pt[])[0].text as string}!`);
+    const out = roundTrip(orig, () => [kept.join('\n\n')])!;
+    expect(out.map((b) => b._key)).toEqual(orig.slice(0, 21).map((b) => b._key));
+  });
+
+  it('keeps the other links on words whose link changes, the new one shown, and none once the link is taken off', () => {
+    const orig = [
+      block('a', [span('a1', 'word', ['second', 'first'])], {
+        markDefs: [
+          { _type: 'link', _key: 'second', href: 'https://example.com/second' },
+          { _type: 'link', _key: 'first', href: 'https://example.com/first' }
+        ]
+      })
+    ];
+    const moved = roundTrip(orig, ([box]) => [box.replace('/first', '/third')], keysFrom())!;
+    expect((moved[0].children as Pt[]).map((c) => c.marks)).toEqual([['second', 'new1']]);
+    expect(readPortableText(moved)?.runs[0]).toEqual([
+      { type: 'p', spans: [{ text: 'word', link: { type: 'url', target: 'https://example.com/third' } }] }
+    ]);
+    const off = roundTrip(orig, () => ['word'])!;
+    expect(off[0]).toMatchObject({ markDefs: [], children: [{ marks: [], text: 'word' }] });
+  });
+
+  it('never gives a new definition the name of a mark already there', () => {
+    const orig = [block('a', [span('a1', 'old', ['key'])])];
+    const names = ['key', 'fresh', 'span1'];
+    const out = roundTrip(
+      orig,
+      () => ['[old](https://example.com)'],
+      () => names.shift()!
+    )!;
+    expect(out[0].children).toEqual([{ _key: 'span1', _type: 'span', marks: ['key', 'fresh'], text: 'old' }]);
+    expect(out[0].markDefs).toEqual([{ _type: 'link', _key: 'fresh', href: 'https://example.com' }]);
+  });
+
+  it('keeps a block whose definition is named as bold, italic or code', () => {
+    const odd = block('a', [span('a1', 'bold?', ['strong'])], {
+      markDefs: [{ _type: 'link', _key: 'strong', href: 'https://example.com' }]
+    });
+    expect(readPortableText([odd])?.kept).toEqual([{ key: 'a', label: 'Words formatted in a way only Sanity Studio edits: bold?' }]);
+  });
+
+  it('refuses an edit that would not read back as written, saying why', () => {
+    expect(() => writePortableText([], { runs: [draftTextOf('[x](https://%20)')], kept: [] })).toThrow(TextRefused);
+    expect(() => writePortableText([], { runs: [draftTextOf('[x](https://%20)')], kept: [] })).toThrow(/would not read back/);
+  });
+
   it('keeps a paragraph moved to another place as it is', () => {
     const orig = [
       para('a', 'First'),
@@ -528,11 +610,11 @@ describe('writing an edited text back', () => {
 
   it('refuses a result beyond the bounds', () => {
     const lines = Array.from({ length: MAX_PT_BLOCKS + 1 }, (_, i) => `Line ${i}`).join('\n\n');
-    expect(writePortableText([], { runs: [draftTextOf(lines)], kept: [] })).toBeNull();
+    expect(() => writePortableText([], { runs: [draftTextOf(lines)], kept: [] })).toThrow(/too long/);
     // Words the editor does not show count too: a line of spaces it keeps.
     const blank = [para('sp', ' '.repeat(10))];
     expect(readPortableText(blank)).toEqual({ runs: [[]], kept: [] });
-    expect(writePortableText(blank, { runs: [draftTextOf('x'.repeat(999_995))], kept: [] })).toBeNull();
+    expect(() => writePortableText(blank, { runs: [draftTextOf('x'.repeat(999_995))], kept: [] })).toThrow(/too long/);
     expect(writePortableText(blank, { runs: [draftTextOf('x'.repeat(999_990))], kept: [] })).not.toBeNull();
   });
 
@@ -579,5 +661,11 @@ describe('checking an edited text', () => {
     const far = { type: 'url', target: `https://example.com/${'a'.repeat(8000)}` };
     expect(spanOf({ text: 'x'.repeat(999_000), link: far })).toMatch(/too long/);
     expect(draftRichTextProblem({ runs: [[{ type: 'ul', items: [[{ text: 'x' }]], depth: 8 }]], kept: [] })).toMatch(/could not be read/);
+    // An empty item would leave the items inside it a level up.
+    expect(one('- \\|\n  - child')).toMatch(/list item has no words/);
+    // A link's address only: Portable Text's link holds no new tab.
+    expect(draftTextOf('[x](https://example.com "new tab")')).toEqual([
+      { type: 'p', spans: [{ text: 'x', link: { type: 'url', target: 'https://example.com' } }] }
+    ]);
   });
 });

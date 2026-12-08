@@ -23,6 +23,7 @@ import { sourceOfCollection } from '../lib/sources';
 import {
   asideOf,
   asideWords,
+  leftAside,
   changedKeys,
   draftStatus,
   formText,
@@ -83,7 +84,7 @@ export function SanityDraftsDialog({
   const [form, setForm] = useState<Record<string, FormValue>>({});
   const [errors, setErrors] = useState<DraftFieldError[]>([]);
   /** What the dialog says now: a failure, a conflict, or what was done. */
-  const [notice, setNotice] = useState<{ tone: 'error' | 'info'; text: string; retry?: boolean } | null>(null);
+  const [notice, setNotice] = useState<{ tone: 'error' | 'info'; text: string; retry?: boolean; aside?: boolean } | null>(null);
   /**
    * The author's own changes, set aside when the document changed in Sanity meanwhile: kept until put back or let go,
    * across later saves and conflicts, and Publish waits for them.
@@ -514,6 +515,11 @@ export function SanityDraftsDialog({
    * The set-aside changes back into the form, those it can edit now: one to a detail the document now holds in a shape
    * edited only in Sanity Studio stays aside, to let go of.
    */
+  /** What a set-aside change would go back into the form as now, or null when it cannot: shown only now, or held differently. */
+  const backOf = (k: string): FormValue | null =>
+    aside && doc && Object.hasOwn(aside, k) && !doc.locked.includes(k) && fields.some((f) => f.key === k)
+      ? putBackValue(aside[k], form[k])
+      : null;
   const putBack = () => {
     if (!aside || !doc) return;
     // A document's text goes back only into the same layout of kept blocks it was edited in, and only the runs the
@@ -521,18 +527,23 @@ export function SanityDraftsDialog({
     const back: Record<string, FormValue> = {};
     const left: Record<string, AsideValue> = {};
     for (const [k, v] of Object.entries(aside)) {
-      const value = !doc.locked.includes(k) && fields.some((f) => f.key === k) ? putBackValue(v, form[k]) : null;
+      const value = backOf(k);
       if (value === null) left[k] = v;
-      else back[k] = value;
+      else {
+        back[k] = value;
+        const rest = leftAside(v);
+        if (rest) left[k] = rest;
+      }
     }
     setForm((f) => ({ ...f, ...back }));
     setAside(Object.keys(left).length ? left : null);
     if (Object.keys(left).length)
       setNotice({
         tone: 'info',
+        aside: true,
         text: `${Object.keys(left)
           .map((k) => fields.find((f) => f.key === k)?.label ?? k)
-          .join(', ')} cannot go back in: the document now holds it differently, so copy the words below and add them in Sanity Studio.`
+          .join(', ')} cannot all go back in: the document now holds it differently, so copy the words below and add them in Sanity Studio.`
       });
   };
 
@@ -546,25 +557,33 @@ export function SanityDraftsDialog({
       <button type="button" className="link-btn" disabled={busy !== null || readOnly} onClick={putBack}>
         Put them back
       </button>{' '}
-      <button type="button" className="link-btn" disabled={busy !== null} onClick={() => setAside(null)}>
+      <button
+        type="button"
+        className="link-btn"
+        disabled={busy !== null}
+        onClick={() => {
+          setAside(null);
+          setNotice((n) => (n?.aside ? null : n));
+        }}
+      >
         Let them go
       </button>
     </p>
   );
   /** Set-aside words of a text that cannot go back into it as it is now: shown, to copy into Sanity Studio. */
-  const stranded =
-    aside && doc
-      ? fields.filter(
-          (f) => Object.hasOwn(aside, f.key) && typeof aside[f.key] === 'object' && putBackValue(aside[f.key], form[f.key]) === null
-        )
-      : [];
+  const copyOf = (k: string): string => {
+    const v = aside?.[k];
+    if (!v || typeof v !== 'object') return '';
+    return backOf(k) === null ? asideWords(v) : (v.earlier ?? '');
+  };
+  const stranded = aside && doc ? fields.filter((f) => !!copyOf(f.key)) : [];
   const strandedWords = stranded.map((f) => (
     <Field key={f.key} label={`Your words set aside from ${f.label}`} controlId={`${uid}-aside-${f.key}`}>
       <textarea
         className="input sdr-run"
         readOnly
-        rows={Math.min(12, Math.max(3, asideWords(aside![f.key]).split('\n').length + 1))}
-        value={asideWords(aside![f.key])}
+        rows={Math.min(12, Math.max(3, copyOf(f.key).split('\n').length + 1))}
+        value={copyOf(f.key)}
         data-testid="sanity-draft-aside-words"
       />
     </Field>

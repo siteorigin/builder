@@ -22,6 +22,7 @@ import {
   asideOf,
   asideWords,
   changedKeys,
+  leftAside,
   draftStatus,
   formText,
   formValue,
@@ -476,6 +477,10 @@ describe('the settings form', () => {
         }
       }
     });
+    // A table far too long to show is said to be a table, not a failure.
+    expect(saveValues([field], { body: { runs: ['| a |\n'.repeat(150_000), ''], kept } }, { body: held }, [])).toEqual({
+      errors: [{ key: 'body', message: expect.stringContaining('no tables') }]
+    });
     // What Portable Text’s words cannot hold is said before anything is sent.
     expect(saveValues([field], { body: { runs: ['| a | b |\n| --- | --- |\n| 1 | 2 |', ''], kept } }, { body: held }, [])).toEqual({
       errors: [{ key: 'body', message: expect.stringContaining('no tables') }]
@@ -510,6 +515,13 @@ describe('the settings form', () => {
     const moved = { runs: ['Before', '', 'After'], kept: [...kept, { key: 'code', label: 'Code' }] };
     expect(putBackValue(aside, moved)).toBeNull();
     expect(asideWords(aside)).toBe('Before, mine');
+    // Set aside again once the kept blocks changed: the words set aside before stay, to copy.
+    const again = asideOf({ runs: ['Before', '', 'After, again'], kept: moved.kept }, moved, aside);
+    expect(again).toEqual({ runs: [null, null, 'After, again'], kept: moved.kept, earlier: 'Before, mine' });
+    expect(putBackValue(again, moved)).toEqual({ runs: ['Before', '', 'After, again'], kept: moved.kept });
+    expect(leftAside(again)).toEqual({ runs: [null, null, null], kept: moved.kept, earlier: 'Before, mine' });
+    expect(asideWords(again)).toBe('Before, mine\n\nAfter, again');
+    expect(leftAside(aside)).toBeNull();
     expect(asideOf('A title', 'Old title')).toBe('A title');
     expect(putBackValue('A title', 'Theirs')).toBe('A title');
   });

@@ -533,7 +533,10 @@ export class SourceCoordinator {
       // A change sent stays one: only a read ended by a newer one, or anything once the project or source moved on, ends early.
       if ((signal.aborted && !writes) || !current()) return ended();
       const code = e instanceof DraftRunError ? e.code : 'failed';
-      const message = draftFailureMessage(source.name, code, secret);
+      const message =
+        code === 'incomplete' && request.kind === 'save'
+          ? 'It was not saved: put right the details marked.'
+          : draftFailureMessage(source.name, code, secret);
       if (code === 'incomplete' && e instanceof DraftRunError)
         return clean({ ok: false, code, message, ...(e.errors ? { errors: e.errors } : {}) });
       // A change refused because the document moved, or whose answer was lost: what it is now is shown, and after a

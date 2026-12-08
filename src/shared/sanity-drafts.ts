@@ -559,6 +559,9 @@ export function draftRichTextProblem(value: unknown): string | null {
       }
       for (const spans of lines) {
         if (!Array.isArray(spans)) return damaged;
+        // One with no words is no block Portable Text holds, and the items inside it would move up a level.
+        if ((b.type === 'ul' || b.type === 'ol') && !(spans as RichSpan[]).some((s) => typeof s?.text === 'string' && s.text.trim()))
+          return 'A list item has no words: write some, or take it out.';
         nodes += 1 + spans.length;
         if (nodes > MAX_PT_NODES) return tooLong;
         for (const s of spans as RichSpan[]) {
@@ -587,9 +590,10 @@ export function draftTextOf(text: string): RichText {
   return parseRichText(text, {
     markdown: true,
     articles: true,
-    link: (target, newTab, rel) => {
-      const l = linkFromTarget(target, {}, newTab, rel);
-      return isTextLink(l) ? l : null;
+    // Where it goes only: Portable Text's link holds an address, so a new tab or a rel is not written, nor shown.
+    link: (target) => {
+      const l = linkFromTarget(target, {});
+      return isTextLink(l) ? { type: l.type, target: l.target } : null;
     }
   });
 }
