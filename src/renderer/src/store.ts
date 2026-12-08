@@ -4203,6 +4203,12 @@ interface CheckedCommit {
 let checked: CheckedCommit | null = null;
 
 /**
+ * Whether an edit made now is one commitIfUnchanged checks (an import placed as it lands): checked field by field in
+ * its turn, it is sent at no revision of its caller's, which its turn may already have moved past.
+ */
+export const inCheckedCommit = () => checked !== null;
+
+/**
  * Commit an edit the author asked for earlier, once the work it waited on (an import) has finished, wherever the
  * author is by then. `commit` calls the change handler of the field the edit was asked for, kept from that moment,
  * so the edit goes to that field and never to whatever is selected now. `base` is the project as that field's

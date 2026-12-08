@@ -1,0 +1,54 @@
+@layer components {
+  /* The site's authors (#4331): the list, one author's details, and removing one. */
+  .authors-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .author-row .post-title .badge {
+    margin-inline-start: 6px;
+  }
+  .authors-empty {
+    margin: 0;
+    color: var(--text-2);
+  }
+  .author-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 16px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .author-field-wide {
+    grid-column: 1 / -1;
+  }
+  .authors-remove {
+    margin-inline-end: auto;
+  }
+  .author-remove {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .author-remove p {
+    margin: 0;
+  }
+  .author-instead {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .author-instead-choice {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .author-instead-choice .select {
+    width: auto;
+    min-width: 160px;
+  }
+}

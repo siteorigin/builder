@@ -28,6 +28,7 @@ import { isTaskOp, projectTasks } from '@shared/tasks';
 import { isPageStructuredType, STRUCTURED_FACTS } from '@shared/page-structured-data';
 import { integration, isIntegrationId, type IntegrationId } from '@shared/integrations';
 import { SITE_TEXT_KEYS, ownSiteTextFor } from '@shared/site-text';
+import { projectAuthors } from '@shared/authors';
 
 /**
  * A typed edit made while the AI is working is held, not dropped. Each operation it is made of names one
@@ -425,6 +426,14 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
         read.term = term.label;
       }
       return found(read);
+    }
+    case 'author.update': {
+      // An author's portrait, placed as an image import lands (the Authors dialog). Any other change to an author is a
+      // gesture, never held.
+      const keys = Object.keys(op).filter((k) => k !== 'type' && k !== 'authorId' && (op as Record<string, unknown>)[k] !== undefined);
+      if (keys.length !== 1 || keys[0] !== 'avatar') return null;
+      const author = has(projectAuthors(state), op.authorId);
+      return author ? found({ avatar: author.avatar ?? null }) : gone('author');
     }
     case 'brief.update':
       // Each field of the brief is its own, read as the panel shows it: "" for one the project has not written.

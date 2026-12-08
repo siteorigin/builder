@@ -28,6 +28,7 @@ const { isCanonicalPath, foreignDocument, readState, stateToDocs, ProjectFormatE
 const { snapshotPlace } = await import('../../src/main/project/snapshot-inventory');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { docChanges } = await import('../../src/main/project/turn-review');
+const { readFields } = await import('@shared/held');
 const { isPrivateProjectFile } = await import('../../src/main/export');
 const { publicationState } = await import('../../src/main/publication');
 const { liveSnapshot } = await import('../../src/shared/live/snapshot');
@@ -587,6 +588,28 @@ describe('the author directory beyond the editor', () => {
     const imported = { kind: 'wordpress', site: 'https://old.example', authorId: '7' };
     expect(contentModeRefusal(s, [create(B, 'Ben Ong', { imported })])).toMatchObject({ operationIndex: 0 });
     expect(contentModeRefusal(s, [update(A, { bio: 'Fine' }), update(A, { imported: null })])).toMatchObject({ operationIndex: 1 });
+    // Who a collection's new posts are credited to is chosen with them (#4331); the collection's other settings are not.
+    expect(contentModeRefusal(s, [{ type: 'collection.update', collectionId: 'posts', defaultAuthorId: A }])).toBeNull();
+    expect(contentModeRefusal(s, [{ type: 'collection.update', collectionId: 'posts', defaultAuthorId: null }])).toBeNull();
+    expect(
+      contentModeRefusal(s, [{ type: 'collection.update', collectionId: 'posts', defaultAuthorId: A, name: 'Journal' }])
+    ).toMatchObject({ operationIndex: 0 });
+    expect(contentModeRefusal(s, [{ type: 'collection.update', collectionId: 'posts', name: 'Journal' }])).toMatchObject({
+      operationIndex: 0
+    });
+    expect(
+      contentModeRefusal(s, [{ type: 'collection.update', collectionId: 'posts', defaultAuthorId: A, description: 'Notes.' }])
+    ).toMatchObject({ operationIndex: 0 });
+  });
+
+  it('read their portrait as a field an image import can be checked against, and nothing else of theirs', () => {
+    const s = apply(withLibrary(), [create(A, 'Ana Ruiz')]);
+    expect(readFields(s, [update(A, { avatar: 'a_ben' })])).toEqual([{ found: true, value: { avatar: null } }]);
+    const pictured = apply(s, [update(A, { avatar: 'a_ana' })]);
+    expect(readFields(pictured, [update(A, { avatar: 'a_ben' })])).toEqual([{ found: true, value: { avatar: 'a_ana' } }]);
+    expect(readFields(s, [update(B, { avatar: 'a_ben' })])).toEqual([{ found: false, what: 'author' }]);
+    expect(readFields(s, [update(A, { avatar: 'a_ben', bio: 'Hi' })])).toBeNull();
+    expect(readFields(s, [update(A, { bio: 'Hi' })])).toBeNull();
   });
 
   it('names in History the authors added, removed and changed', () => {

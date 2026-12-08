@@ -27,6 +27,7 @@ import {
   Sparkles,
   Tags,
   Trash2,
+  UsersRound,
   X
 } from 'lucide-react';
 import { api, commitOps, confirmDialog, getState, setState, toast, undoAction, useStore } from '../store';
@@ -74,6 +75,8 @@ import {
   type PostStatus
 } from '../lib/posts';
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
+import { AuthorsManager } from './AuthorsManager';
+import { offersAuthors } from '../lib/bylines';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { NO_FIELDS_NOTE, emptyNeedsFields } from '../lib/entry-list';
 import { NewEntryForm } from './NewEntryForm';
@@ -873,6 +876,8 @@ export function PostsPanel() {
   /** Where Collection settings opens: at its Fields from an empty list that has none. */
   const [schemaAt, setSchemaAt] = useState<'fields' | undefined>(undefined);
   const [addingCollection, setAddingCollection] = useState(false);
+  /** The site's authors (#4331), open in their dialog. */
+  const [authorsOpen, setAuthorsOpen] = useState(false);
   /** A Sanity source's drafts (#4651), or one document's when `documentId` is given. */
   const openDrafts = (collectionId: string, documentId?: string) => {
     const opening = getState().snapshot?.workspaceKey;
@@ -2207,6 +2212,37 @@ export function PostsPanel() {
     </Tooltip>
   );
 
+  // The site's authors (#4331), for the host, once the site has posts to credit them on (a blog, a news collection) or
+  // has authors already: an authorless brochure site never meets them.
+  const authorCount = Object.keys(state?.authors?.authors ?? {}).length;
+  const showsAuthors = !guest && !!state && offersAuthors(state);
+  const authorsEntry = showsAuthors && (
+    <ul className="list content-collections content-authors" aria-label="Site">
+      <li>
+        <button className="list-item content-collection" data-authors="" onClick={() => setAuthorsOpen(true)}>
+          <span className="post-glyph" aria-hidden="true">
+            <UsersRound />
+          </span>
+          <span className="post-text">
+            <span className="post-title">Authors</span>
+            <span className="post-meta">
+              {authorCount ? `${authorCount} ${authorCount === 1 ? 'author' : 'authors'}` : 'No authors yet'}
+            </span>
+          </span>
+          <ChevronRight className="content-collection-go" aria-hidden="true" />
+        </button>
+      </li>
+    </ul>
+  );
+  const authorsDialog = authorsOpen && (
+    <AuthorsManager
+      onClose={() => {
+        setAuthorsOpen(false);
+        requestAnimationFrame(() => document.querySelector<HTMLElement>('.posts-panel [data-authors]')?.focus());
+      }}
+    />
+  );
+
   // No collection yet: the centre offers the starters; the sidebar keeps its header, neutral status and host-only Import.
   if (!collection)
     return (
@@ -2218,7 +2254,9 @@ export function PostsPanel() {
         </div>
         <div className="panel-body">
           <p className="posts-note">No collections yet.</p>
+          {authorsEntry}
         </div>
+        {authorsDialog}
       </div>
     );
 
@@ -2310,7 +2348,9 @@ export function PostsPanel() {
               );
             })}
           </ul>
+          {authorsEntry}
         </div>
+        {authorsDialog}
       </div>
     );
 

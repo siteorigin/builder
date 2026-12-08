@@ -2197,8 +2197,10 @@ export function entryCreate(
   const route = entryRoute(c, entry);
   if (route !== undefined) claimOwnAddresses(state, new Map([[route.toLowerCase(), id]]));
   const defaultAuthorId = c.settings.defaultAuthorId;
+  // A retired author is offered for no new post (#4331), the collection's default included; one the batch adds later is.
+  const retired = typeof defaultAuthorId === 'string' && own(projectAuthors(state), defaultAuthorId)?.retired === true;
   const credited =
-    op.authors === undefined && op.imported === undefined && !sync && !opts.guest && typeof defaultAuthorId === 'string'
+    op.authors === undefined && op.imported === undefined && !sync && !opts.guest && typeof defaultAuthorId === 'string' && !retired
       ? { authors: [{ authorId: defaultAuthorId }] }
       : {};
   applyEntryFields(state, c, entry, { ...op, ...credited, slug: undefined });

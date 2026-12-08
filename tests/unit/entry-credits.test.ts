@@ -145,6 +145,17 @@ describe('an entry’s credits', () => {
     expect(entry(apply(cleared, [post('en_later')]), 'en_later').authors).toBeUndefined();
   });
 
+  it('credit no new post to a default author who has retired, while the posts already crediting them keep it (#4331)', () => {
+    const s = apply(site(), [{ type: 'collection.update', collectionId: 'posts', defaultAuthorId: C }, post('en_before')]);
+    expect(entry(s, 'en_before').authors).toEqual([{ authorId: C }]);
+    const retired = apply(s, [{ type: 'author.update', authorId: C, retired: true }]);
+    expect(entry(apply(retired, [post('en_after')]), 'en_after').authors).toBeUndefined();
+    expect(entry(retired, 'en_before').authors).toEqual([{ authorId: C }]);
+    // Back from retirement, new posts are theirs again.
+    const back = apply(retired, [{ type: 'author.update', authorId: C, retired: false }]);
+    expect(entry(apply(back, [post('en_again')]), 'en_again').authors).toEqual([{ authorId: C }]);
+  });
+
   it('name only authors the directory has once the batch is done, whatever order its operations take', () => {
     const s = site();
     const D = 'au_dddd4444';
