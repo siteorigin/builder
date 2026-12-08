@@ -4,7 +4,8 @@
  * can read it.
  */
 import type { Conversation, ProjectSnapshot } from '../../src/shared/api';
-import type { ElementRef, ThemePack } from '../../src/shared/types';
+import type { ThemePack } from '../../src/catalogue/pack';
+import type { ElementRef } from '../../src/shared/types';
 
 /** The scenarios, in the order they run. */
 export const RENDER_SCENARIOS = ['keystroke', 'save', 'hover', 'select', 'rects', 'stream'] as const;

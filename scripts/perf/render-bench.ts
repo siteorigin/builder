@@ -13,7 +13,8 @@ import { build, type Rolldown } from 'vite';
 import { createStarterState } from '../../src/catalogue/starters';
 import { applyOperations } from '../../src/pipeline/apply';
 import type { ChatMessage, Conversation, ProjectSnapshot } from '../../src/shared/api';
-import type { ElementRef, ProjectState, ThemePack } from '../../src/shared/types';
+import type { ThemePack } from '../../src/catalogue/pack';
+import type { ElementRef, ProjectState } from '../../src/shared/types';
 import { seeded } from './fixtures';
 import { layersPage } from './layers-page';
 import {
