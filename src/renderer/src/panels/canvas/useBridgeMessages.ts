@@ -111,6 +111,7 @@ import {
 import { dismissTooltip, pointerInFrame } from '../../components/Tooltip';
 import { replayHolds, variantReply } from '../../lib/variant-preview';
 import { PAGE_FILE_DRAG } from '../../lib/window-drop';
+import { onColumnNumber } from '../../lib/column-grid';
 
 /** No text or pictures reported around the hovered element. */
 const NO_NEARBY: ReturnType<typeof rectList> = [];
@@ -1230,6 +1231,17 @@ export function useBridgeMessages(ctx: BridgeContext): void {
         }
         case 'contextmenu': {
           if (!st || !s.frameReady || leavingForPage() || canvasCovered(activeWorkspace(s))) return;
+          const fr = frameRef.current!.getBoundingClientRect();
+          const z = currentZoom();
+          const at = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+          const x = fr.left + at(p.x) * z;
+          const y = fr.top + at(p.y) * z;
+          // A right-click on a column's number (#4895) opens the grid's settings, and leaves the page's selection be.
+          // The numbers take no pointer themselves, so a click and hover there still reach the page beneath.
+          if (onColumnNumber(x, y)) {
+            setState({ columnGridOpen: true });
+            break;
+          }
           pagePick();
           const chain = chainOf(p.chain);
           const ref = pick(chain, false);
@@ -1238,10 +1250,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
             break;
           }
           if (ref) selectOnPage(ref, canvasPickPanel(s) ?? {});
-          const fr = frameRef.current!.getBoundingClientRect();
-          const z = currentZoom();
-          const at = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
-          openContextMenu(fr.left + at(p.x) * z, fr.top + at(p.y) * z, ref);
+          openContextMenu(x, y, ref);
           break;
         }
         case 'download': {

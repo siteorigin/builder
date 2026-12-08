@@ -359,9 +359,11 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     await zoom.click();
     expect(await grid.getAttribute('aria-disabled')).toBe('true');
     expect(norm(await grid.innerText())).toContain('Shown in Edit only.');
-    // Its settings open from here in either mode.
+    // Its settings open from here in either mode, as the toolbar's popover rather than a dialog (#4895).
     await menu.getByRole('menuitem', { name: /^Column grid settings/ }).click();
-    expect(await page.evaluate("window.get('modal')")).toEqual({ kind: 'column-grid' });
+    await expect.poll(() => page.evaluate("window.get('columnGridOpen')")).toBe(true);
+    expect(await page.evaluate("window.get('modal')")).toBeNull();
+    await expect.poll(() => page.getByRole('dialog', { name: 'Column grid' }).isVisible()).toBe(true);
     await page.context().close();
   });
 
@@ -371,14 +373,15 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     const toggle = bar.getByRole('button', { name: 'Column grid', exact: true });
     const zoom = bar.getByRole('button', { name: /^Zoom: / });
     await page.evaluate("window.set({ zoom: 'fit', fitScale: 63, mode: 'edit', columnGridShown: false, definitionMode: null })");
-    // A plain icon toggle between Zoom and the divider before Edit and Preview.
+    // A plain icon toggle, with the chevron to its settings (#4895), between Zoom and the divider before Edit and Preview.
     expect(await toggle.getAttribute('class')).toBe('icon-btn');
     expect(await toggle.getAttribute('aria-pressed')).toBe('false');
     const order = await page.evaluate(`(() => {
       const t = [...document.querySelectorAll('.toolbar button')].find((b) => b.getAttribute('aria-label') === 'Column grid');
-      return [t.previousElementSibling?.className, t.nextElementSibling?.className];
+      const split = t.parentElement;
+      return [split.className, split.previousElementSibling?.className, split.nextElementSibling?.className, t.nextElementSibling?.getAttribute('aria-label')];
     })()`);
-    expect(order).toEqual([expect.stringContaining('zoom-btn'), 'toolbar-divider']);
+    expect(order).toEqual(['column-grid-split', expect.stringContaining('zoom-btn'), 'toolbar-divider', 'Column grid settings']);
     await toggle.click();
     expect(await page.evaluate("window.get('columnGridShown')")).toBe(true);
     expect(await toggle.getAttribute('aria-pressed')).toBe('true');
@@ -422,6 +425,104 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     await page.context().close();
   });
 
+  it('opens the column grid’s settings beside the toggle, and draws every change as it is made (#4895)', async () => {
+    const page = await open('darwin', 1600);
+    const bar = page.locator('.toolbar');
+    const toggle = bar.getByRole('button', { name: 'Column grid', exact: true });
+    const more = bar.getByRole('button', { name: 'Column grid settings', exact: true });
+    const popover = page.getByRole('dialog', { name: 'Column grid' });
+    const grid = () => page.evaluate("window.get('columnGrid')");
+    await page.evaluate(
+      "localStorage.clear(); window.set({ zoom: 'fit', fitScale: 63, mode: 'edit', columnGridShown: false, columnGridOpen: false, definitionMode: null, columnGrid: { columns: null, gutter: null, margin: null, maxWidth: null, color: '#ff4d6d', opacity: 12, numbers: false, snap: false } })"
+    );
+    // The chevron opens it, without a dialog's scrim, and says so; focus starts on its first control.
+    expect(await more.getAttribute('aria-expanded')).toBe('false');
+    await more.click();
+    await expect.poll(() => popover.isVisible()).toBe(true);
+    expect(await more.getAttribute('aria-expanded')).toBe('true');
+    expect(await page.evaluate("window.get('modal')")).toBeNull();
+    expect(await page.locator('.overlay-backdrop').count()).toBe(0);
+    expect(await page.evaluate('document.activeElement?.closest("[data-testid=column-grid-popover]") !== null')).toBe(true);
+    // It hangs under the toolbar.
+    const barBox = (await bar.boundingBox())!;
+    expect((await popover.boundingBox())!.y).toBeGreaterThanOrEqual(barBox.y + barBox.height - 2);
+    // A preset sets the count at once, shows the grid and is kept.
+    const counts = popover.getByRole('radiogroup', { name: 'Column count' });
+    expect(await counts.getByRole('radio', { name: 'Site default' }).getAttribute('aria-checked')).toBe('true');
+    await counts.getByRole('radio', { name: '8', exact: true }).click();
+    expect((await grid()).columns).toBe(8);
+    expect(await page.evaluate("window.get('columnGridShown')")).toBe(true);
+    expect(JSON.parse((await page.evaluate("localStorage.getItem('siteorigin.columnGrid')")) as string).columns).toBe(8);
+    expect(await popover.getByLabel('Columns', { exact: true }).inputValue()).toBe('8');
+    // Each field applies as it is typed, with no Apply; text that sets nothing says why and leaves the grid as it was.
+    const maxWidth = popover.getByLabel('Max width', { exact: true });
+    await maxWidth.fill('1');
+    expect((await grid()).maxWidth).toBeNull();
+    expect(await popover.innerText()).toContain('Use a number from 200 to 4000.');
+    await maxWidth.fill('1100');
+    expect((await grid()).maxWidth).toBe(1100);
+    await popover.getByLabel('Gutter', { exact: true }).fill('16');
+    await popover.getByLabel('Margin', { exact: true }).fill('40');
+    await popover.getByLabel('Opacity', { exact: true }).fill('30');
+    expect(await grid()).toMatchObject({ gutter: 16, margin: 40, opacity: 30 });
+    await popover.getByLabel('Opacity', { exact: true }).fill('');
+    expect((await grid()).opacity).toBe(30);
+    // A count typed that is none of the presets chooses none of them.
+    await popover.getByLabel('Columns', { exact: true }).fill('5');
+    expect((await grid()).columns).toBe(5);
+    expect(await counts.locator('[aria-checked="true"]').count()).toBe(0);
+    await popover.getByRole('switch', { name: 'Column numbers' }).click();
+    await popover.getByRole('switch', { name: 'Snap to grid' }).click();
+    expect(await grid()).toMatchObject({ numbers: true, snap: true });
+    expect(JSON.parse((await page.evaluate("localStorage.getItem('siteorigin.columnGrid')")) as string)).toMatchObject({
+      snap: true,
+      numbers: true
+    });
+    // The defaults come back at once, fields and all.
+    await popover.getByRole('button', { name: 'Use the defaults' }).click();
+    expect(await grid()).toEqual({
+      columns: null,
+      gutter: null,
+      margin: null,
+      maxWidth: null,
+      color: '#ff4d6d',
+      opacity: 12,
+      numbers: false,
+      snap: false
+    });
+    expect(await maxWidth.inputValue()).toBe('');
+    expect(await popover.getByLabel('Opacity', { exact: true }).inputValue()).toBe('12');
+    // Escape puts it away, with focus back on the grid's controls; the editor's keys are its own again.
+    await page.keyboard.press('Escape');
+    await expect.poll(() => popover.count()).toBe(0);
+    await expect.poll(() => page.evaluate('document.activeElement?.hasAttribute("data-column-grid-trigger")')).toBe(true);
+    // A right-click on the toggle opens it too, and leaves the grid as it was; a press elsewhere puts it away.
+    const shown = await page.evaluate("window.get('columnGridShown')");
+    await toggle.click({ button: 'right' });
+    await expect.poll(() => popover.isVisible()).toBe(true);
+    expect(await page.evaluate("window.get('columnGridShown')")).toBe(shown);
+    await page.mouse.click(5, 650);
+    await expect.poll(() => popover.count()).toBe(0);
+    // The chevron toggles it shut as well, and a click on the toggle itself still only shows or hides the grid.
+    await more.click();
+    await expect.poll(() => popover.isVisible()).toBe(true);
+    await more.click();
+    await expect.poll(() => popover.count()).toBe(0);
+    await toggle.click();
+    expect(await page.evaluate("window.get('columnGridShown')")).toBe(!shown);
+    expect(await popover.count()).toBe(0);
+    // Outside Edit the toggle can't show the grid, but its settings still open.
+    await page.evaluate("window.set({ mode: 'preview' })");
+    await more.click();
+    await expect.poll(() => popover.isVisible()).toBe(true);
+    // A workspace over the canvas takes it away, and it stays away when the canvas comes back.
+    await page.evaluate("window.set({ workspace: 'seo' })");
+    await expect.poll(() => page.evaluate("window.get('columnGridOpen')")).toBe(false);
+    await page.evaluate('window.set({ workspace: null })');
+    expect(await popover.count()).toBe(0);
+    await page.context().close();
+  });
+
   it('keeps the column grid in Zoom’s menu alone in a narrower toolbar, where Zoom notes it (#4514)', async () => {
     // Without the toggle's room (a Mac's 1100px window is the compact toolbar, its 1440px one the full toolbar with too
     // little room beside the names), Zoom's trigger says the grid is on, in its name, its tooltip and its dot.
@@ -455,6 +556,15 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     expect(await page.evaluate("window.get('columnGridShown')")).toBe(true);
     expect(await zoom.getAttribute('aria-label')).toBe('Zoom: fit to window, 63%; column grid');
     expect(await zoom.getAttribute('class')).toContain('noted');
+    // Its settings hang from Zoom's trigger while the toggle has no room (#4895).
+    await zoom.click();
+    await page.getByRole('menuitem', { name: /^Column grid settings/ }).click();
+    const popover = page.getByRole('dialog', { name: 'Column grid' });
+    await expect.poll(() => popover.isVisible()).toBe(true);
+    const zoomBox = (await zoom.boundingBox())!;
+    expect((await popover.boundingBox())!.y).toBeGreaterThanOrEqual(zoomBox.y + zoomBox.height);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => popover.count()).toBe(0);
     // Wide enough for the toggle again, the toggle says it and Zoom doesn't.
     await page.setViewportSize({ width: 1640, height: 700 });
     await expect.poll(() => bar.getAttribute('data-tier')).toBe('full');

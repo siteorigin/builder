@@ -1,0 +1,46 @@
+@layer components {
+  /* The column grid's settings (#4895): the Share popover's frame (SharePopover.css), narrower, under the toolbar and
+     beside the canvas's middle. The column counts, then the sizes two to a row, colour and opacity, and the switches. */
+  .share-popover.column-grid-popover {
+    width: 320px;
+    gap: 10px;
+  }
+  .column-grid-popover .share-head {
+    margin-bottom: 0;
+  }
+  .column-grid-popover .column-grid-about {
+    margin: 0;
+  }
+  .column-grid-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+  }
+  .column-grid-color {
+    display: block;
+    width: 56px;
+    height: 30px;
+    padding: 2px;
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    cursor: pointer;
+  }
+  .column-grid-foot {
+    display: flex;
+  }
+
+  /* The toolbar's grid toggle and the chevron that opens its settings, one control on the bar. */
+  .toolbar .column-grid-split {
+    display: inline-flex;
+    align-items: center;
+  }
+  .toolbar .column-grid-split .column-grid-more {
+    width: 16px;
+    margin-inline-start: -2px;
+  }
+  .toolbar .column-grid-split .column-grid-more svg {
+    width: 12px;
+    height: 12px;
+  }
+}

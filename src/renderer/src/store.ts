@@ -323,9 +323,7 @@ export type Modal =
   | { kind: 'removal-review'; opening: string; definitionId: string; slot?: string }
   | { kind: 'handover'; opening: string }
   /** Write missing alt text with AI for many library images, and review it (#4266). */
-  | { kind: 'alt-run'; opening: string }
-  /** How the canvas's column grid is drawn (#4514). */
-  | { kind: 'column-grid' };
+  | { kind: 'alt-run'; opening: string };
 
 /** Settings → General, on the keyboard shortcuts reference (#2267): Cmd/Ctrl+/ and the command menu's Keyboard shortcuts. */
 export const KEYBOARD_SHORTCUTS: Modal = { kind: 'settings', tab: 'general', focus: 'keyboard-shortcuts' };
@@ -739,6 +737,8 @@ export interface State {
    * starts with it off.
    */
   columnGridShown: boolean;
+  /** The column grid's settings popover is open under the toolbar (#4895). */
+  columnGridOpen: boolean;
   /** How the column grid is drawn, kept on this computer across projects (see setColumnGrid). */
   columnGrid: ColumnGridSettings;
   /** Whether the canvas shows the page with reduced motion, as its page last said: the Inspector's Replay is off then. */
@@ -1252,6 +1252,7 @@ const live = create<State>((set) => ({
   previewScheme: 'system',
   previewReducedMotion: false,
   columnGridShown: false,
+  columnGridOpen: false,
   columnGrid: savedColumnGrid(),
   canvasReducedMotion: false,
   zoom: 'fit',

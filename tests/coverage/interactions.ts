@@ -4105,11 +4105,13 @@ export const INTERACTIONS: Interaction[] = [
       'toolbar:Zoom',
       'item:Toolbar:Column grid',
       'item:Toolbar:Column grid settings…',
+      'toolbar:Column grid settings',
       'command:column-grid',
-      'command:column-grid-settings'
+      'command:column-grid-settings',
+      'command:column-grid-snap'
     ],
     outcome:
-      'Column grid (⇧⌘7, Ctrl+Shift+7 elsewhere, from the page too) draws columns over the page in Edit and never in Preview or Component Studio: by default 12, 8 or 4 across the site’s content width at the previewed width, with the site’s margin as the gutter, following a width or site style change; its settings set the count, sizes, color, opacity and numbers, are kept on this computer and show the grid; nothing of it is part of the website',
+      'Column grid (⇧⌘7, Ctrl+Shift+7 elsewhere, from the page too) draws columns over the page in Edit and never in Preview or Component Studio: by default 12, 8 or 4 across the site’s content width at the previewed width, with the site’s margin as the gutter, following a width or site style change; its settings popover under the toolbar (its chevron, a right-click on its toggle or on a column’s number, Zoom’s menu or the Command Menu) sets the count by preset or by hand, sizes, color, opacity, numbers and snap to grid, each drawn as it changes, kept on this computer, and shows the grid; nothing of it is part of the website',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/unit/column-grid.test.ts', kind: 'unit' },

@@ -97,6 +97,7 @@ import { entryNoun, isArticleCollection } from '@shared/content';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { shortcutLabel } from '../lib/shortcut-keys';
 import { ShareControl } from './SharePopover';
+import { ColumnGridPopover } from './ColumnGridPopover';
 import { NotesControl } from './NotesPopover';
 import { RemoteSessionControl } from './RemoteSession';
 import { confirmLeaveLive, guestCommand, isRemoteShell, shellRole } from '../lib/remote-session';
@@ -165,6 +166,8 @@ export function Toolbar() {
   const reducedMotion = useStore((s) => s.previewReducedMotion);
   // The column grid over the page (#4514): Edit's alone, so its toggle beside Zoom is pressed only there.
   const gridShown = useStore((s) => s.columnGridShown);
+  // Its settings popover (#4895), which hangs from the toggle, or from Zoom while the bar has no room for the toggle.
+  const gridSettingsOpen = useStore((s) => s.columnGridOpen);
   const mode = useStore((s) => s.mode);
   // Comment pin mode (#4547), and the pins of the page shown.
   const pinsOn = useStore(commentModeOn);
@@ -180,6 +183,10 @@ export function Toolbar() {
   const siteSetting = workspace === 'site';
   const ownName = seo || siteSetting;
   const covered = canvasCovered(workspace);
+  // The grid's settings go with the canvas's other controls when a workspace covers it, and don't come back with it.
+  useEffect(() => {
+    if (covered && gridSettingsOpen) setState({ columnGridOpen: false });
+  }, [covered, gridSettingsOpen]);
   const post = useStore((s) => s.post);
   const listed = useStore((s) => s.contentCollection);
   const contentIndex = useStore((s) => s.contentIndex);
@@ -766,7 +773,12 @@ export function Toolbar() {
             : 'Columns over the page, never part of the website.',
       onSelect: () => void runCanvasCommand('column-grid')
     },
-    { id: 'column-grid-settings', label: 'Column grid settings…', onSelect: () => setState({ modal: { kind: 'column-grid' } }) }
+    // Its settings are the toolbar's popover (#4895), opened once the menu has handed focus back.
+    {
+      id: 'column-grid-settings',
+      label: 'Column grid settings…',
+      onSelect: () => void requestAnimationFrame(() => setState({ columnGridOpen: true }))
+    }
   ];
   // Why the column grid can't be shown here, if it can't: the toolbar's toggle says so rather than leaving, so Edit and
   // Preview keep their place.
@@ -1226,20 +1238,46 @@ export function Toolbar() {
             )}
             {/* The column grid (#4514), a toggle beside the canvas's other view controls, while the bar has room for it.
                 Outside Edit it stays, unavailable, and its tooltip says why: kept in the Tab order, so the tooltip can. */}
+            {/* A click toggles it; its chevron or a right-click opens its settings (#4895), in any mode. */}
             {gridButton && (
-              <Tooltip label="Column grid" shortcut="columnGrid" state={gridRefusal ?? undefined}>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label="Column grid"
-                  aria-pressed={gridOn}
-                  aria-disabled={!!gridRefusal || undefined}
-                  onClick={() => !gridRefusal && runCanvasCommand('column-grid')}
-                >
-                  <Columns3 aria-hidden="true" />
-                </button>
-              </Tooltip>
+              <span className="column-grid-split">
+                <Tooltip label="Column grid" shortcut="columnGrid" state={gridRefusal ?? undefined}>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label="Column grid"
+                    aria-pressed={gridOn}
+                    aria-disabled={!!gridRefusal || undefined}
+                    data-column-grid-trigger=""
+                    onClick={() => !gridRefusal && runCanvasCommand('column-grid')}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setState({ columnGridOpen: true });
+                    }}
+                  >
+                    <Columns3 aria-hidden="true" />
+                  </button>
+                </Tooltip>
+                <Tooltip label="Column grid settings">
+                  <button
+                    type="button"
+                    className="icon-btn column-grid-more"
+                    aria-label="Column grid settings"
+                    aria-haspopup="dialog"
+                    aria-expanded={gridSettingsOpen}
+                    data-column-grid-trigger=""
+                    onClick={() => setState({ columnGridOpen: !gridSettingsOpen })}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setState({ columnGridOpen: true });
+                    }}
+                  >
+                    <ChevronDown aria-hidden="true" />
+                  </button>
+                </Tooltip>
+              </span>
             )}
+            {gridSettingsOpen && !covered && <ColumnGridPopover />}
             <div className="toolbar-divider" role="presentation" />
             {/* Words at every width (which mode the canvas is in comes first); their glyphs only while there is room. */}
             <Segmented

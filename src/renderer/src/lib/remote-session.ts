@@ -216,8 +216,6 @@ export const REMOTE_MODALS: ReadonlySet<string> = new Set([
   'paste-style',
   'cmdk',
   'health',
-  // The canvas's column grid (#4514): the guest's own view, kept on this computer.
-  'column-grid',
   'alt-text'
 ]);
 /** The guest's role while the editor shows the host's project; null over this computer's own project. */
@@ -282,6 +280,7 @@ const GUEST_COMMANDS: ReadonlySet<string> = new Set([
   'zoom-100',
   'column-grid',
   'column-grid-settings',
+  'column-grid-snap',
   'outline',
   'sidebar',
   'dock',
