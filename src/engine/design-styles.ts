@@ -15,7 +15,10 @@ export function naturalDisplay(node: GraphNode | undefined): string {
     ? 'block'
     : node?.kind === 'link'
       ? node.appearance === 'link' || node.appearance === 'plain'
-        ? 'inline'
+        ? // One cut off with an ellipsis is a box of its own: inline, it would have nothing to clip in (#4525).
+          node.styles?.base?.truncate === 'ellipsis'
+          ? 'flow-root'
+          : 'inline'
         : 'inline-flex'
       : 'revert';
 }

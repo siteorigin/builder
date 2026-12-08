@@ -20,6 +20,7 @@ import { describeTextShadow } from '@shared/text-shadows';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { literalTokenUses } from '@engine/tokens';
+import { naturalDisplay } from '@engine/design-styles';
 import { generateProject, generateSiteCss } from '@generator/index';
 import { SELECTION_ARGS } from '../../src/agent/selection';
 import { DEFINITION_ARGS } from '../../src/agent/definition';
@@ -226,6 +227,18 @@ describe('text decoration, shadow and wrapping styles', () => {
     expect(generateSiteCss(s)).toMatch(
       /so-plain-link:where\(:hover\)[^{]*\{[^}]*text-decoration-line: underline;\s*text-decoration: none;/
     );
+  });
+
+  it("write a text link's line and style again too, so a copied shorthand does not reset them on hover", () => {
+    let s = set(withNodes(), 'customCss', 'text-decoration: underline', undefined, 'n_link');
+    s = set(s, 'textDecorationStyle', 'wavy', 'hover', 'n_link');
+    expect(generateSiteCss(s)).toMatch(/\.so-link:where\(:hover\)[^{]*\{\s*text-decoration-style: wavy;/);
+  });
+
+  it('show a hidden text link that is cut off as a box, not inline', () => {
+    const link = { kind: 'link', appearance: 'link', styles: {} } as unknown as LinkNode;
+    expect(naturalDisplay(link)).toBe('inline');
+    expect(naturalDisplay({ ...link, styles: { base: { truncate: 'ellipsis' } } })).toBe('flow-root');
   });
 
   it('box the label of links once the site cuts any text off', () => {

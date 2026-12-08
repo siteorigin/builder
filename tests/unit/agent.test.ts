@@ -7062,6 +7062,8 @@ describe('library images in the chat (#12)', () => {
 
 describe('run budget, parallel calls and validation', () => {
   const create = (title: string, rev: number) => ({ expectedRevision: rev, operations: [{ type: 'page.create', title }] });
+  /** A window the turn budget runs out well inside: a whole-site request's tools alone are about 87,000 tokens. */
+  const ROOMY = { contextWindowTokens: 128_000 };
   const readTurns = (n: number): Turn[] =>
     Array.from({ length: n }, (_, i) => () => [call(`r${i}`, 'read_project', i % 2 ? { sections: ['tokens'] } : {})]);
 
@@ -7108,7 +7110,9 @@ describe('run budget, parallel calls and validation', () => {
   });
 
   it('keeps valid work as an undoable group when the turn budget runs out', async () => {
-    const { session, run } = await setup([() => [call('p1', 'apply_operations', create('Pricing', 0))], ...readTurns(LIMITS.modelTurns)]);
+    const { session, run } = await setup([() => [call('p1', 'apply_operations', create('Pricing', 0))], ...readTurns(LIMITS.modelTurns)], {
+      capabilities: ROOMY
+    });
     const before = session.historyInfo().entries.length;
     const { runId, result } = await run('Build a big site');
     expect(result?.status).toBe('partial');
@@ -7125,6 +7129,7 @@ describe('run budget, parallel calls and validation', () => {
 
   it('reverts at the budget when the work so far does not build', async () => {
     const { session, run } = await setup([() => [call('p1', 'apply_operations', create('Pricing', 0))], ...readTurns(LIMITS.modelTurns)], {
+      capabilities: ROOMY,
       compileAll: async (s) =>
         Object.values(s.state.pages).some((p) => p.title === 'Pricing')
           ? [{ severity: 'error', code: 'COMPILE', message: 'Pricing page: broken' }]
@@ -7776,7 +7781,8 @@ describe('tool definitions', () => {
     const results = (req: CanonicalModelRequest) =>
       (req.items.filter((i) => i.kind === 'tool_result') as Array<{ content: string; isError?: boolean }>).slice(-3);
     for (const [label, capabilities] of [
-      ['a full model', {}],
+      // Room for the three reads after a whole-site request's tools (about 87,000 tokens, #4525).
+      ['a full model', { contextWindowTokens: 128_000 }],
       ['a small model', { contextWindowTokens: 32_000 }],
       ['a small constrained model', { toolCalling: 'constrained-json' as const, contextWindowTokens: 32_768 }]
     ] as const) {

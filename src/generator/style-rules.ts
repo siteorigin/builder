@@ -445,12 +445,14 @@ const SECONDARY_HOVER = ':is(a, button).so-btn--secondary:where(:hover)';
 export const isBorderDecl = (d: string) => /^border(?:-[a-z-]+)?\s*:/i.test(d) && !/^border[a-z-]*radius\s*:/i.test(d);
 /**
  * The theme's hovers that beat a link's own one-class rules, and what each would undo: a secondary button's border,
- * a text link's decoration colour and thickness, and a plain link's whole underline (#4525).
+ * and a link's underline (#4525). All of a link's decoration is written again, line and style included, though a text
+ * link's hover changes only colour and thickness: a copied `text-decoration` shorthand would otherwise reset them.
  */
+const isDecorationDecl = (d: string) => /^text-decoration(-line|-style|-color|-thickness)?\s*:/i.test(d);
 const THEME_HOVERS: ReadonlyArray<[string, (decl: string) => boolean]> = [
   [SECONDARY_HOVER, isBorderDecl],
-  [':is(a, button).so-link:where(:hover)', (d) => /^text-decoration(-color|-thickness)?\s*:/i.test(d)],
-  [':is(a, button).so-plain-link:where(:hover)', (d) => /^text-decoration(-line|-style|-color|-thickness)?\s*:/i.test(d)]
+  [':is(a, button).so-link:where(:hover)', isDecorationDecl],
+  [':is(a, button).so-plain-link:where(:hover)', isDecorationDecl]
 ];
 /** A link's rule written again for each of those moments, its subject followed by what `selectorFor` is given, or null. */
 function themeHoverRules(selectorFor: (hover: string) => string, decls: string[], strong?: boolean): string | null {
