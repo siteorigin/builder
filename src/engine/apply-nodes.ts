@@ -84,6 +84,7 @@ import { backgroundAssetIds, backgroundPaints, isPictureAsset } from '@shared/ba
 import { filterColors, isFilterValue } from '@shared/filters';
 import { canonicalGridAreas } from '@shared/grid-areas';
 import { canonicalClipPath } from '@shared/clip-path';
+import { canonicalEasing } from '@shared/easing';
 import { insertsInline, tagKindProblem } from './semantic-tags';
 import { loopNode, pruneChoiceSources, loopMembers } from './collection-sources';
 import { takesChoiceSources } from '@shared/form-choice-sources';
@@ -1534,6 +1535,8 @@ export function nodeSetStyle(state: ProjectState, op: Op<'node.setStyle'>): OpRe
     fail('Parallax on a placed component is set on that placement itself, not in a look: set it on the placement, with no variant.');
   // A hex colour typed without its # is saved with one.
   if (STYLE_PROP_MAP[op.property].kind === 'color' && typeof op.value === 'string') op = { ...op, value: normalizeColorText(op.value) };
+  // An easing curve is stored rounded, its times brought inside 0 to 1 as CSS requires, before it is checked.
+  if (op.property === 'transitionEasing' && typeof op.value === 'string') op = { ...op, value: canonicalEasing(op.value) ?? op.value };
   if (isStylePropRef(op.value)) {
     // Only a design's own element follows its component's property: a page has none, and a placement's part or item is
     // another component's element, painted by its own rules.

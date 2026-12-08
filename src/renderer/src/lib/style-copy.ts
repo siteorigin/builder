@@ -44,6 +44,7 @@ import { backgroundAssetIds, backgroundPaints, isBackgroundImageValue, isPicture
 import { filterColors, isFilterValue } from '@shared/filters';
 import { isTransformValue, transformTexts } from '@shared/transforms';
 import { canonicalClipPath } from '@shared/clip-path';
+import { canonicalEasing } from '@shared/easing';
 import { effectiveTokens, scrimColorVars } from '@engine/effective-tokens';
 import { resolveFontStack } from '@catalogue/fonts';
 import { boundaryOf, ownerLabel, pagesUsingShell, refLabel, treeFor } from '@shared/model';
@@ -451,7 +452,8 @@ function prepare(
   if (inState && !isStateStyleProp(property, inState)) return { error: stateStyleError(property, inState)! };
   const containerError = inContainer ? containerStyleError(property) : null;
   if (containerError) return { error: containerError };
-  const err = validateStyleValue(property, v);
+  // An easing curve is checked as the edit will store it, its times brought inside 0 to 1.
+  const err = validateStyleValue(property, property === 'transitionEasing' && typeof v === 'string' ? (canonicalEasing(v) ?? v) : v);
   if (err) return { error: err };
   // A picture from another project, or one removed since it was copied, is not here to show.
   if (property === 'backgroundImage' && isBackgroundImageValue(v)) {
@@ -494,6 +496,8 @@ function prepare(
   }
   // A clip shape is stored as its canonical CSS, however the copied document spelled it.
   if (property === 'clipPath' && typeof v === 'string') return { value: v, stored: canonicalClipPath(v) ?? v };
+  // So is an easing curve, rounded as the edit rounds it.
+  if (property === 'transitionEasing' && typeof v === 'string') return { value: v, stored: canonicalEasing(v) ?? v };
   // The edit stores a link token first, with its strength only below full.
   return { value: v, stored: canonicalStyleValue(v) };
 }

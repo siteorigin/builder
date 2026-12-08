@@ -1165,8 +1165,8 @@ describe('transforms and transitions', () => {
     for (const bad of ['all', 'color 200ms', 'width']) expect(validateStyleValue('transition', bad), bad).toMatch(/must be one of/);
     for (const ok of ['ease', 'ease-in', 'ease-out', 'ease-in-out', 'linear', 'smooth', 'overshoot'])
       expect(validateStyleValue('transitionEasing', ok), ok).toBeNull();
-    for (const bad of ['cubic-bezier(0, 0, 1, 1)', 'steps(4)'])
-      expect(validateStyleValue('transitionEasing', bad), bad).toMatch(/must be one of/);
+    expect(validateStyleValue('transitionEasing', 'cubic-bezier(0, 0, 1, 1)')).toBeNull();
+    expect(validateStyleValue('transitionEasing', 'steps(4)')).toMatch(/not an easing/);
   });
 
   it('writes each as its own CSS property, so rules for other sizes and layers refine it', () => {

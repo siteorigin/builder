@@ -6,6 +6,7 @@ import { canonicalFilter, filterCss, filterError, isFilterLength, isFilterValue 
 import { canonicalTransform, isOperand, isOriginValue, isTransformValue, isZero, transformCss, transformError } from './transforms';
 import { areaNameError, canonicalGridAreas, parseGridAreas } from './grid-areas';
 import { canonicalClipPath, clipPathError } from './clip-path';
+import { easingCss, easingError } from './easing';
 import { parseRatioPair } from './ratio';
 import type {
   ComponentDefinition,
@@ -54,7 +55,8 @@ export type StyleValueKind =
   | 'fontVariations'
   | 'clipPath'
   | 'transform'
-  | 'origin';
+  | 'origin'
+  | 'easing';
 
 export interface StylePropDef {
   id: string;
@@ -1068,7 +1070,7 @@ export const STYLE_PROPS: StylePropDef[] = [
     id: 'transitionEasing',
     label: 'Easing',
     group: 'motion',
-    kind: 'enum',
+    kind: 'easing',
     advanced: true,
     description: 'How a change speeds up and slows down.',
     options: [
@@ -2416,8 +2418,6 @@ const TRANSLATE_VARS = { translateX: '--_so-translate-x', translateY: '--_so-tra
 export const TRANSLATE_DECL = `translate: var(${TRANSLATE_VARS.translateX}, 0px) var(${TRANSLATE_VARS.translateY}, 0px)`;
 /** How thick a drawn underline is: as thick as the theme's own link underline, and never under a pixel. */
 const UNDERLINE_THICKNESS = 'max(1px, 0.0625em)';
-/** Named easing curves beyond the CSS keywords. */
-const EASING_CURVES: Record<string, string> = { smooth: 'cubic-bezier(0.2, 0, 0, 1)', overshoot: 'cubic-bezier(0.34, 1.56, 0.64, 1)' };
 
 /**
  * Why a token link cannot be written for a property as it is shaped: a key other than `token` and `alpha`, a
@@ -2646,6 +2646,7 @@ export function validateStyleValue(propId: string, value: StyleValue): string | 
   if (def.kind === 'filter') return filterError(value, isStrictColor);
   if (def.kind === 'transform') return transformError(value);
   if (def.kind === 'clipPath') return clipPathError(value);
+  if (def.kind === 'easing') return easingError(value);
   if (typeof value === 'object' && value !== null) {
     if (typeof value.token !== 'string') return 'Token reference must have a token ID.';
     if (!def.tokenGroup) return `${def.label} cannot use a token.`;
@@ -3143,8 +3144,11 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
       return [`transition-property: ${TRANSITION_PROPERTIES[String(value)]}`];
     case 'transitionDuration':
       return [`transition-duration: ${Number(value)}ms`];
-    case 'transitionEasing':
-      return [`transition-timing-function: ${EASING_CURVES[String(value)] ?? v}`];
+    case 'transitionEasing': {
+      // A named easing beyond CSS's keywords is written as its curve; a curve of the author's own as it is stored.
+      const css = easingCss(value);
+      return css === null ? [] : [`transition-timing-function: ${css}`];
+    }
     case 'parallax': {
       const preset = Object.hasOwn(PARALLAX_PRESETS, String(value))
         ? PARALLAX_PRESETS[String(value) as keyof typeof PARALLAX_PRESETS]

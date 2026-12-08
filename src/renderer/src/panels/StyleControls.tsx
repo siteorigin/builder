@@ -3,6 +3,7 @@ import { FontSettingsField, textFontStack, textStyleMetrics } from './FontSettin
 import { describeFilter } from '@shared/filters';
 import { describeOrigin, describeTransform } from '@shared/transforms';
 import { describeClipPath } from '@shared/clip-path';
+import { describeEasing } from '@shared/easing';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
 import {
   ChevronDown,
@@ -78,6 +79,7 @@ import { DraftInput, Segmented, useMenu, type DraftHandle, type MenuItem } from 
 import { INSET_PINS, activePin, pinValues, stepOffset } from '../lib/inset-pins';
 import { CursorPicker } from './CursorPicker';
 import { ClipPathControl } from './ClipPathControl';
+import { EasingControl } from './EasingControl';
 import { Tooltip } from '../components/Tooltip';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { FontSelect } from './FontSelect';
@@ -273,6 +275,7 @@ export function describeStyleValue(
   if (def.kind === 'transform') return raw === undefined ? '' : describeTransform(raw);
   if (def.kind === 'origin') return raw === undefined ? '' : describeOrigin(raw);
   if (def.kind === 'clipPath') return raw === undefined ? '' : describeClipPath(raw);
+  if (def.kind === 'easing') return raw === undefined ? '' : describeEasing(raw);
   if (def.kind === 'areas') return raw === undefined ? '' : describeGridAreas(raw);
   const v = linkOf(def, raw);
   if (v === undefined) return '';
@@ -1321,6 +1324,18 @@ export function StyleControls({
               describedBy={lines.length ? sourceId : undefined}
               onSet={(v, rev) => onSet(p.id, v, rev, state ?? undefined)}
               onPreview={onPreview && !state ? (v) => onPreview(p.id, v) : undefined}
+            />
+          ) : p.kind === 'easing' ? (
+            // The preview runs at the duration in effect here: this size's own, else what shows through.
+            <EasingControl
+              key={scope}
+              label={label}
+              value={value}
+              under={under}
+              underText={underText}
+              duration={own.transitionDuration ?? shownUnder('transitionDuration')}
+              describedBy={lines.length ? sourceId : undefined}
+              onSet={(v, rev) => onSet(p.id, v, rev, state ?? undefined)}
             />
           ) : p.kind === 'filter' ? (
             // Each size and state has its own fields, as the other layered editors do.
