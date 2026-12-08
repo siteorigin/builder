@@ -3,7 +3,8 @@
  * the lock check and the AI's page and layout runs derive from it, each exactly what it was when it was a hand-kept list.
  */
 import { describe, expect, it } from 'vitest';
-import type { ProjectState } from '@shared/types';
+import type { ListItem, ProjectState } from '@shared/types';
+import { headerMenu } from '@engine/tree';
 import { EditOperationSchema, OPERATION_SCHEMAS, type EditOperation } from '@shared/ops';
 import { OPERATION_POLICY, operationPolicy, operationsWhere, ordersPages } from '@shared/operation-policy';
 import { createStarterState } from '@catalogue/starters';
@@ -158,11 +159,28 @@ describe('the operation policy table (#4611)', () => {
     );
   });
 
-  it('calls structural whatever any payload can add, remove, move or re-address', () => {
+  it('calls structural what changes which things there are, where they sit or their addresses, and content what they hold', () => {
     const kind = (t: keyof typeof OPERATION_POLICY) => OPERATION_POLICY[t].kind;
-    for (const t of ['page.update', 'entry.update', 'author.update', 'collection.renameTerm', 'instance.listMove', 'asset.relink'] as const)
+    for (const t of [
+      'page.update',
+      'node.move',
+      'token.create',
+      'entry.update',
+      'author.update',
+      'collection.renameTerm',
+      'redirect.update'
+    ] as const)
       expect(kind(t), t).toBe('structural');
-    for (const t of ['node.setStyle', 'instance.setProp', 'token.rename', 'theme.applyVariation', 'site.update'] as const)
+    for (const t of [
+      'node.setStyle',
+      'instance.setProp',
+      'instance.listMove',
+      'instance.editTable',
+      'asset.relink',
+      'token.rename',
+      'theme.applyVariation',
+      'site.update'
+    ] as const)
       expect(kind(t), t).toBe('content');
   });
 
@@ -188,5 +206,7 @@ describe('the operation policy table (#4611)', () => {
     expect(titles(s)).toEqual(['Home', 'About', 'Contact', 'Team']);
     const r = apply(s, [{ type: 'page.setHeaderMenu', pageId: 'pg_team0001', inMenu: true }]);
     expect(titles(r)).toEqual(['Home', 'About', 'Team', 'Contact']);
+    const links = (headerMenu(r)!.node.props.links ?? []) as ListItem[];
+    expect(links.map((l) => l.label)).toContain('Team');
   });
 });

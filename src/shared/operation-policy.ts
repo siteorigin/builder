@@ -32,10 +32,12 @@ export type OperationDomain =
   | 'commerce';
 
 /**
- * - structural: can add, remove, move or re-address something (a page, a node, a list item, a table's row or column, an
- *   entry, a term, a redirect, a file's address), or change a contract or schema. An operation whose payload decides is
- *   structural when any payload can.
- * - content: only ever changes the values of something already there, in place.
+ * - structural: changes which of the project's things there are, where they sit, or how they are addressed: adds,
+ *   removes, moves, duplicates or replaces a page, node, component, token, asset, collection, term, entry, author, task
+ *   or redirect, changes a component's contract, or changes a public address (a page's, an entry's, an archive's, a
+ *   redirect's).
+ * - content: changes the values and settings one existing thing holds, a list- or table-shaped value (a placement's
+ *   list items, a table's rows) and a file swapped under the same asset included.
  */
 export type OperationKind = 'structural' | 'content';
 
@@ -128,10 +130,10 @@ export const OPERATION_POLICY: Record<EditOperation['type'], OperationPolicy> = 
   'instance.resetProp': { domain: 'tree', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
   'instance.setListSource': { domain: 'tree', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
   'instance.setChoiceSource': { domain: 'tree', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
-  'instance.listInsert': { domain: 'tree', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
-  'instance.listRemove': { domain: 'tree', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
-  'instance.listMove': { domain: 'tree', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
-  'instance.editTable': { domain: 'tree', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
+  'instance.listInsert': { domain: 'tree', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
+  'instance.listRemove': { domain: 'tree', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
+  'instance.listMove': { domain: 'tree', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
+  'instance.editTable': { domain: 'tree', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
   'instance.setVariant': { domain: 'tree', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
   'instance.swapComponent': {
     domain: 'tree',
@@ -300,7 +302,7 @@ export const OPERATION_POLICY: Record<EditOperation['type'], OperationPolicy> = 
   },
   'component.setPropDefault': {
     domain: 'component',
-    kind: 'structural',
+    kind: 'content',
     pageOrder: 'never',
     locks: 'site-wide',
     pageRun: 'none',
@@ -449,9 +451,9 @@ export const OPERATION_POLICY: Record<EditOperation['type'], OperationPolicy> = 
   'asset.update': { domain: 'asset', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'asset.remove': { domain: 'asset', kind: 'structural', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'asset.replace': { domain: 'asset', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
-  'asset.relink': { domain: 'asset', kind: 'structural', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
-  'asset.edit': { domain: 'asset', kind: 'structural', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
-  'asset.convert': { domain: 'asset', kind: 'structural', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
+  'asset.relink': { domain: 'asset', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
+  'asset.edit': { domain: 'asset', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
+  'asset.convert': { domain: 'asset', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'asset.fillAlt': { domain: 'asset', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' }
 };
 
@@ -463,7 +465,7 @@ export const operationPolicy = (type: string): OperationPolicy | undefined =>
 export const operationsWhere = (match: (policy: OperationPolicy) => boolean): Set<OperationType> =>
   new Set((Object.keys(OPERATION_POLICY) as OperationType[]).filter((t) => match(OPERATION_POLICY[t])));
 
-/** Whether this operation can change the pages' order or addresses (#2716): a page's settings alone never do. */
+/** Whether applying this operation keeps each page's subpages together in the pages' order (#2716). */
 export function ordersPages(op: EditOperation): boolean {
   const order = operationPolicy(op.type)?.pageOrder;
   return order === 'always' || (order === 'route' && 'route' in op && op.route !== undefined);
