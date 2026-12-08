@@ -375,6 +375,7 @@ const settingsPatch = shape({
   gitSnapshots: opt(bool),
   liveRelayUrl: opt(nullable(str)),
   shortcuts: opt(shape({ askAi: opt(str) })),
+  dictation: opt(shape({ tier: opt(str), language: opt(str), vocabulary: opt(list), snippets: opt(list) })),
   ai: opt(
     shape({
       enabled: opt(bool),

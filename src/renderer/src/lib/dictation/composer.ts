@@ -8,6 +8,9 @@
  * what is sent hold only the words each stretch ends with, each written as one edit. "Scratch that" takes back the last
  * of those still in the box as it was written, and nothing typed by hand: an edit by hand forgets them all.
  *
+ * Each stretch's words are written with the author's vocabulary and snippets applied (vocabulary.ts, #4537), after its
+ * commands are found in what was said: a snippet's text is never a command.
+ *
  * No React or DOM here: the composer gives it a host (Chat.tsx), so it is tested with a stand-in.
  */
 import {
@@ -19,6 +22,7 @@ import {
   type DictationTier
 } from '@shared/dictation';
 import { parseDictation, type DictationPart } from './commands';
+import { applyVocabulary, type DictationWords } from './vocabulary';
 import type { DictationHandlers, DictationSession, DictationStarted } from './types';
 
 /** A press held at least this long is hold-to-talk; a shorter one is a tap, which latches hands-free. */
@@ -51,8 +55,13 @@ export interface ComposerDictationHost {
   onModels(cb: (change: DictationModelChange) => void): () => void;
   /** The tier dictation uses now (Settings › Dictation). */
   tier(): DictationTier;
-  /** Write a stretch's words at the caret as one edit: where they went, or null when the box could not take them. */
-  write(words: string): DictatedRange | null;
+  /** The author's vocabulary and snippets now (Settings › Dictation, #4537). */
+  words?(): DictationWords;
+  /**
+   * Write a stretch's words at the caret as one edit: where they went, or null when the box could not take them.
+   * `keepCase`: they begin with a word as the author spells it, not to be given a capital.
+   */
+  write(words: string, keepCase?: boolean): DictatedRange | null;
   /** Write a line break at the caret: where it went, or null. */
   writeBreak(text: string): DictatedRange | null;
   /** What is written before where the next words would go. */
@@ -369,7 +378,7 @@ export class ComposerDictation {
       const commandBefore = afterCommand;
       afterCommand = p.kind === 'command';
       if (p.kind === 'text') {
-        const r = this.host.write(p.text);
+        const r = this.writeOwn(p.text);
         if (r) this.wrote(r, true);
       } else if (p.command === 'newline') {
         const r = this.host.writeBreak('\n\n');
@@ -378,7 +387,7 @@ export class ComposerDictation {
       else if (!commandBefore && opensQuote(this.host.before())) {
         // "Send" said just after words that lead into it ("Use the label:", "Call it “"): the word it is. Only a stretch
         // that is "send" alone can be so (after other words in it, a send follows a full stop), so it is all written.
-        const r = this.host.write(text);
+        const r = this.writeOwn(text);
         if (r) this.wrote(r, true);
       } else {
         // "Send": listening ends, whatever is still being said, and the message goes as Enter sends it.
@@ -387,6 +396,13 @@ export class ComposerDictation {
         return;
       }
     }
+  }
+
+  /** Words said, written with the author's vocabulary and snippets. */
+  private writeOwn(text: string): DictatedRange | null {
+    const words = this.host.words?.();
+    const own = words ? applyVocabulary(text, words) : { text, exactStart: false };
+    return this.host.write(own.text, own.exactStart);
   }
 
   /** Words written at `r.start`: those after it move along, one it landed inside is no longer as written. */

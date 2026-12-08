@@ -129,6 +129,9 @@ describe('the IPC contract', () => {
     expect(checkIpcArgs('app:info', [])).toEqual([]);
     expect(checkIpcArgs('app:setSettings', [{ ai: { models: { local: undefined }, local: { contextWindow: null } } }])).toHaveLength(1);
     expect(checkIpcArgs('app:setSettings', [{ ai: { local: { contextWindow: 32_768 } } }])).toHaveLength(1);
+    expect(
+      checkIpcArgs('app:setSettings', [{ dictation: { vocabulary: [{ word: 'SiteOrigin', heardAs: [] }], snippets: [] } }])
+    ).toHaveLength(1);
     expect(checkIpcArgs('project:reviewPackageChange', [{ add: 'marked' }, 'w1', 'p1'])).toHaveLength(3);
     expect(checkIpcArgs('project:reviewPackageChange', [{ remove: 'marked', add: undefined }, 'w1', 'p1'])).toHaveLength(3);
     expect(checkIpcArgs('project:reviewPackageChange', [{ update: ['zod@4.2.0', 'marked@16.0.0'] }, 'w1', 'p1'])).toHaveLength(3);
@@ -260,6 +263,9 @@ describe('the IPC contract', () => {
       });
     expect(refusal('project:keepDraftCopies', ['w1', 't', 1, [{}]])).toMatchObject({ issues: [{ index: 3 }] });
     expect(refusal('app:setSettings', [{ ai: { enabled: false }, shortcuts: { askAi: 42 } }])).toMatchObject({ issues: [{ index: 0 }] });
+    // Dictation's lists are lists: their entries are checked as they are saved (settingsPatch).
+    expect(refusal('app:setSettings', [{ dictation: { vocabulary: 'SiteOrigin' } }])).toMatchObject({ issues: [{ index: 0 }] });
+    expect(refusal('app:setSettings', [{ dictation: { snippets: 'my email' } }])).toMatchObject({ issues: [{ index: 0 }] });
     // Every issue is named, not only the first.
     expect(refusal('project:readCodeFile', [1, 2])).toMatchObject({ issues: [{ index: 0 }, { index: 1 }] });
     // A channel that isn't one: refused as such.

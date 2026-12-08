@@ -26,7 +26,14 @@ import { PROVIDER_LABELS } from '@shared/turn-model';
 import { isFrontierProvider, type AiRouting } from '@shared/ai-routing';
 import { isAutoCompactThreshold, type AutoCompactThreshold } from '@shared/context-usage';
 import { isEditorLanguage, type EditorLanguage } from '@shared/i18n/locales';
-import { DEFAULT_DICTATION_SETTINGS, isDictationLanguage, isDictationTier, type DictationSettings } from '@shared/dictation';
+import {
+  DEFAULT_DICTATION_SETTINGS,
+  dictationSnippets,
+  dictationTerms,
+  isDictationLanguage,
+  isDictationTier,
+  type DictationSettings
+} from '@shared/dictation';
 import { BRIEF_FILE, storedBriefDescription } from '@shared/brief';
 import { APPLE_TOUCH_ICON } from '@shared/site-icons';
 import { CredentialsLockedError, readCredentialFile, unreadableCredentials, writeCredentialFile } from './credential-protection';
@@ -190,12 +197,17 @@ const replied = (settings: AppSettings): AppSettings => ({ ...settings, language
 /** The shortcuts in use now, for key presses the main process sees before the editor does. */
 export const currentShortcuts = (): ShortcutSettings => cache?.settings.shortcuts ?? DEFAULT_SHORTCUTS;
 
-/** Dictation settings as kept: a tier or language a hand-edited file names that dictation does not have is the default. */
+/**
+ * Dictation settings as kept: a tier or language a hand-edited file names that dictation does not have is the default,
+ * and a malformed word or snippet is left out.
+ */
 function storedDictation(value: unknown): DictationSettings {
   const v = (value && typeof value === 'object' ? value : {}) as Partial<Record<keyof DictationSettings, unknown>>;
   return {
     tier: isDictationTier(v.tier) ? v.tier : DEFAULT_DICTATION_SETTINGS.tier,
-    language: isDictationLanguage(v.language) ? v.language : DEFAULT_DICTATION_SETTINGS.language
+    language: isDictationLanguage(v.language) ? v.language : DEFAULT_DICTATION_SETTINGS.language,
+    vocabulary: dictationTerms(v.vocabulary) ?? [],
+    snippets: dictationSnippets(v.snippets) ?? []
   };
 }
 
@@ -348,6 +360,10 @@ export function settingsPatch(raw: unknown): SettingsPatch {
     const dictation: Record<string, unknown> = {};
     take(raw.dictation, dictation, 'tier', isDictationTier);
     take(raw.dictation, dictation, 'language', isDictationLanguage);
+    const vocabulary = dictationTerms(raw.dictation.vocabulary);
+    if (vocabulary) dictation.vocabulary = vocabulary;
+    const snippets = dictationSnippets(raw.dictation.snippets);
+    if (snippets) dictation.snippets = snippets;
     patch.dictation = dictation;
   }
   if (isRecord(raw.ai)) {

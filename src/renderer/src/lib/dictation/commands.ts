@@ -5,6 +5,7 @@
  * form to the client" is words). Whisper writes each pause-bounded stretch with its own capitals and full stop, so
  * a command spoken after a pause is found whatever punctuation it comes with.
  */
+import { spokenKey } from '@shared/dictation';
 
 /** `newline` starts a new paragraph (a blank line, as the chat shows a message's paragraphs). */
 export type DictationCommand = 'newline' | 'scratch' | 'send';
@@ -33,6 +34,10 @@ const normal = (text: string) =>
     .replace(/[^\p{L}\p{N}\s']/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+
+/** Whether `text` said on its own is a spoken command ("new line", "send"): a snippet can't be triggered by it (#4537). */
+export const isSpokenCommand = (text: string): boolean =>
+  [text, spokenKey(text), text.normalize('NFD').replace(/\p{M}/gu, '')].some((t) => COMMANDS.has(normal(t)));
 
 /**
  * A clause ends at these: what a pause becomes in Whisper's text. Only before a space or the end, so a decimal ("0.5")
@@ -87,15 +92,17 @@ export function parseDictation(text: string): DictationPart[] {
 /**
  * The words to write after `before` (the text up to the caret) and before `after`: a space between them and what is
  * already there unless a space, a line break or an opening bracket or quote is there already, and a capital where a
- * sentence or line begins. Whisper's own capitals and punctuation are kept.
+ * sentence or line begins, unless `keepCase` (they begin with a word as the author spells it, #4537). Whisper's own
+ * capitals and punctuation are kept.
  */
-export function joinDictated(before: string, words: string, after = ''): string {
-  let out = words.trim();
-  if (!out) return '';
+export function joinDictated(before: string, words: string, after = '', keepCase = false): string {
+  // Spaces at the ends go (the spacing is worked out here); line breaks a snippet's text begins or ends with stay.
+  let out = words.replace(/^[^\S\n]+|[^\S\n]+$/g, '');
+  if (!out.trim()) return '';
   const lead = before.trimEnd();
   const startsSentence = lead === '' || /[.!?…]$/u.test(lead) || /\n\s*$/u.test(before);
-  if (startsSentence) out = out.charAt(0).toLocaleUpperCase() + out.slice(1);
-  if (before !== '' && !/(?:[\s(\[{"“‘]|(?:^|[\s(\[{])')$/u.test(before)) out = ` ${out}`;
-  if (after !== '' && !/^[\s.,!?;:…)]/u.test(after)) out = `${out} `;
+  if (startsSentence && !keepCase) out = out.charAt(0).toLocaleUpperCase() + out.slice(1);
+  if (before !== '' && !out.startsWith('\n') && !/(?:[\s(\[{"“‘]|(?:^|[\s(\[{])')$/u.test(before)) out = ` ${out}`;
+  if (after !== '' && !out.endsWith('\n') && !/^[\s.,!?;:…)]/u.test(after)) out = `${out} `;
   return out;
 }

@@ -33,8 +33,8 @@ export interface DictationOptions {
   fetch: ModelFetch;
   spawn: () => DictationWorker;
   threads: number;
-  /** The dictation settings now. */
-  settings: () => Promise<DictationSettings>;
+  /** The dictation settings now: the tier and language are all a dictation here needs. */
+  settings: () => Promise<Pick<DictationSettings, 'tier' | 'language'>>;
   microphone: Microphone;
   /** Show a folder in the system's file manager. */
   reveal: (path: string) => void;

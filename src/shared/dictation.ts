@@ -151,13 +151,184 @@ export interface DictationStartOptions {
   tier?: DictationTier;
 }
 
-/** The dictation settings: the tier used and the language spoken ('' detects it). */
+/**
+ * A word or name dictation writes as it is spelled here (#4537): a brand, a component's name, a page's title. Heard
+ * with its spaces, hyphens or capitals different ("site origin" for "SiteOrigin"), or as one of `heardAs` (what Whisper
+ * has been heard to write for it), it is written as `word`.
+ */
+export interface DictationTerm {
+  word: string;
+  heardAs: string[];
+}
+
+/** Text dictation writes when its trigger is spoken (#4537), on its own or after "insert" or "paste". */
+export interface DictationSnippet {
+  trigger: string;
+  text: string;
+}
+
+/** The dictation settings: the tier used, the language spoken ('' detects it), and the author's words and snippets. */
 export interface DictationSettings {
   tier: DictationTier;
   language: string;
+  vocabulary: DictationTerm[];
+  snippets: DictationSnippet[];
 }
 
-export const DEFAULT_DICTATION_SETTINGS: DictationSettings = { tier: 'balanced', language: '' };
+export const DEFAULT_DICTATION_SETTINGS: DictationSettings = { tier: 'balanced', language: '', vocabulary: [], snippets: [] };
+
+/** The most words, and snippets, kept; and the longest a word, a trigger or a snippet's text may be. */
+export const DICTATION_TERMS_MAX = 500;
+export const DICTATION_HEARD_AS_MAX = 20;
+export const DICTATION_SNIPPETS_MAX = 200;
+export const DICTATION_PHRASE_MAX = 80;
+export const DICTATION_SNIPPET_TEXT_MAX = 4000;
+
+/** A word or phrase as dictation compares it: lower case, letters (with their marks) and digits only, single spaces. */
+export const spokenKey = (text: string): string =>
+  text
+    .normalize('NFC')
+    .toLocaleLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+    .trim();
+
+/**
+ * A vocabulary word as told apart from another: lower case, without its spaces, hyphens and dots (but a dot between
+ * digits), its other symbols and apostrophes kept ("C#" and "C++" are two words, "She'll" is not "Shell", and "v1.2"
+ * is not "v12"; "Site Origin" and "siteorigin" are one, and so are "Next.js" and "next js", "A.I." and "AI").
+ */
+export const dictationWordKey = (word: string): string =>
+  word
+    .normalize('NFC')
+    .toLocaleLowerCase()
+    .replace(/[\s\-–]+|(?<!\p{N})\.|\.(?!\p{N})/gu, '');
+
+/**
+ * A word as dictation finds one in what Whisper writes: letters (with their marks) and digits, joined by an apostrophe,
+ * hyphen, dot, @, underscore or plus, and the symbols a name can end with ("C++", "C#"), which keep it whole.
+ */
+export const DICTATION_WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:['’\-.@_+][\p{L}\p{M}\p{N}]+)*[#+]*/gu;
+/** What may come between the words of one run: spaces and hyphens, never a pause's punctuation or a line break. */
+export const DICTATION_JOIN = /^[ \t\-–]*$/u;
+/**
+ * Text of only letters, digits, spaces, hyphens, apostrophes and dots: a word written so is found with other capitals
+ * and spacing, and only words heard so are put right (never "C++", an address, or part of one).
+ */
+export const DICTATION_PLAIN = /^[\p{L}\p{M}\p{N}\s\-–'’.]+$/u;
+
+const wordsIn = (text: string) => [...text.normalize('NFC').matchAll(DICTATION_WORD)];
+
+/** `text` as dictation would find it said: from its first word to its last, without the punctuation around them. */
+export function saidForm(text: string): string {
+  const words = wordsIn(text);
+  if (!words.length) return '';
+  const last = words[words.length - 1]!;
+  return text.normalize('NFC').slice(words[0]!.index!, last.index! + last[0].length);
+}
+
+/**
+ * The most words dictation may hear `text` in: its words as written, or as said one by one ("Next.js" can be heard as
+ * "next js", and "c-sharp" as "C sharp").
+ */
+export const saidWordCount = (text: string): number => Math.max(wordsIn(text).length, spokenKey(text).split(' ').length);
+
+/** Quotes, brackets and a pause's punctuation: what may be written around words dictation finds, and is not part of them. */
+const AROUND = /^[\s"'“”‘’«»()[\]{}.,!?;:…。！？]*$/u;
+
+/**
+ * Whether dictation can find `text` as written: words said together (nothing but spaces and hyphens between them),
+ * with nothing around them but quotes, brackets or a pause's punctuation ("@jason" is never found: the "@" is not
+ * part of a word dictation hears).
+ */
+export function saidTogether(text: string): boolean {
+  const s = text.normalize('NFC');
+  const words = wordsIn(s);
+  if (!words.length) return false;
+  const last = words[words.length - 1]!;
+  if (!AROUND.test(s.slice(0, words[0]!.index!)) || !AROUND.test(s.slice(last.index! + last[0].length))) return false;
+  return words.every((w, i) => !i || DICTATION_JOIN.test(s.slice(words[i - 1]!.index! + words[i - 1]![0].length, w.index!)));
+}
+
+/**
+ * Whether dictation finds `heard` as `word` without being told: plain words, the same but for capitals, spaces, hyphens
+ * and dots, none of them a single letter ("site origin" is found as "Site Origin"; "A I" is found as "A.I." only as a
+ * mishearing of it, and "c++" as "C++" too).
+ */
+export function foundAsWord(heard: string, word: string): boolean {
+  // The word as written whole, as dictation keeps it to find ("Yahoo!" and "Dunkin'" are found only by mishearings).
+  const h = saidForm(heard);
+  if (!DICTATION_PLAIN.test(h) || !DICTATION_PLAIN.test(word) || dictationWordKey(h) !== dictationWordKey(word)) return false;
+  const said = spokenKey(h).split(' ');
+  return said.length === 1 || said.every((x) => x.length > 1);
+}
+
+/**
+ * A mishearing as dictation looks it up: by the words of it said, or, with symbols in them ("next_jes"), only as
+ * written, whatever its capitals and spacing. Two mishearings with one key are one.
+ */
+export function heardKey(text: string): string {
+  const said = saidForm(text);
+  if (DICTATION_PLAIN.test(said)) return spokenKey(said);
+  return said ? `\u0000${said.toLocaleLowerCase().replace(/\s+/g, ' ')}` : '';
+}
+
+/** One line of text, its spaces made single and trimmed, or null when it is blank, too long or says no word. */
+const phrase = (v: unknown): string | null => {
+  if (typeof v !== 'string') return null;
+  const s = v.replace(/\s+/g, ' ').trim();
+  return s && s.length <= DICTATION_PHRASE_MAX && spokenKey(s) ? s : null;
+};
+
+/**
+ * The vocabulary as kept: each word once (the first, whatever its capitals), its mishearings each once and never the
+ * word itself, which is always heard; anything malformed left out. Null when `v` is no list at all.
+ */
+export function dictationTerms(v: unknown): DictationTerm[] | null {
+  if (!Array.isArray(v)) return null;
+  const out: DictationTerm[] = [];
+  const at = new Map<string, DictationTerm>();
+  for (const item of v) {
+    if (!item || typeof item !== 'object') continue;
+    const word = phrase((item as { word?: unknown }).word);
+    if (!word) continue;
+    const key = dictationWordKey(word);
+    let term = at.get(key);
+    if (!term) {
+      if (out.length >= DICTATION_TERMS_MAX) continue;
+      term = { word, heardAs: [] };
+      at.set(key, term);
+      out.push(term);
+    }
+    const heard = (item as { heardAs?: unknown }).heardAs;
+    for (const h of Array.isArray(heard) ? heard : []) {
+      const said = phrase(h);
+      if (!said || term.heardAs.length >= DICTATION_HEARD_AS_MAX) continue;
+      const k = heardKey(said);
+      if (foundAsWord(said, word) || term.heardAs.some((x) => heardKey(x) === k)) continue;
+      term.heardAs.push(said);
+    }
+  }
+  return out;
+}
+
+/** The snippets as kept: each trigger once (the first), with text that is not blank; anything malformed left out. */
+export function dictationSnippets(v: unknown): DictationSnippet[] | null {
+  if (!Array.isArray(v)) return null;
+  const out: DictationSnippet[] = [];
+  const seen = new Set<string>();
+  for (const item of v) {
+    if (!item || typeof item !== 'object' || out.length >= DICTATION_SNIPPETS_MAX) continue;
+    const trigger = phrase((item as { trigger?: unknown }).trigger);
+    const text = (item as { text?: unknown }).text;
+    if (!trigger || typeof text !== 'string' || !text.trim() || text.length > DICTATION_SNIPPET_TEXT_MAX) continue;
+    // Only a trigger dictation can find, once, as it finds it.
+    const key = heardKey(trigger);
+    if (!saidTogether(trigger) || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ trigger, text });
+  }
+  return out;
+}
 
 /**
  * The languages Whisper's multilingual models know, by the codes they take, with their English names. '' (Auto-detect)

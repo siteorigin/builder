@@ -1,6 +1,6 @@
 /**
  * Settings › Dictation (#4535): the on-device speech model, chosen by quality tier and downloaded here, the language
- * spoken, the system's answer about the microphone, and a place to try it. Dictation itself is started from the chat
+ * spoken, the system's answer about the microphone, the author's vocabulary and snippets (#4537), and a place to try it. Dictation itself is started from the chat
  * (#4536); everything it needs is set up here, and nothing about it leaves this computer.
  */
 import { useEffect, useRef, useState } from 'react';
@@ -24,6 +24,9 @@ import { startDictation } from '../lib/dictation/session';
 import type { DictationSession } from '../lib/dictation/types';
 import { Disclosure } from '../components/Disclosure';
 import { InlineRow } from './LocalModelSettings';
+import { DictationWords } from './DictationWords';
+import { applyVocabulary } from '../lib/dictation/vocabulary';
+import { dictationNow } from '../lib/dictation/words';
 
 const percent = (received: number, total: number) => (total > 0 ? Math.min(100, Math.floor((received / total) * 100)) : 0);
 
@@ -170,6 +173,8 @@ export function DictationSettings() {
           )}
         </InlineRow>
       </div>
+
+      <DictationWords />
 
       <TryDictation
         ready={chosen?.state === 'ready'}
@@ -339,8 +344,11 @@ function TryDictation({
           if (!current()) return;
           // Never back to Listening once Stop is pressed: the engine can say it is listening after that.
           if (e.type === 'listening') setPhase((p) => (p === 'finishing' ? p : 'listening'));
-          else if (e.type === 'text') setText((t) => (t ? `${t} ${e.text}` : e.text));
-          else if (e.type === 'slow') setSlow({ tier: e.tier, realTimeFactor: e.realTimeFactor });
+          // As the chat would write it: with the vocabulary and snippets (#4537).
+          else if (e.type === 'text') {
+            const words = applyVocabulary(e.text, dictationNow()).text;
+            setText((t) => (t ? `${t} ${words}` : words));
+          } else if (e.type === 'slow') setSlow({ tier: e.tier, realTimeFactor: e.realTimeFactor });
           else if (e.type === 'ended') {
             attempt.current = null;
             setPhase('idle');

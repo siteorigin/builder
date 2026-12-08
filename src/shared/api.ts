@@ -257,7 +257,10 @@ export interface AppSettings {
   liveRelayUrl: string | null;
   /** Shortcuts the author has reassigned, as `shared/shortcuts.ts` writes them. */
   shortcuts: ShortcutSettings;
-  /** On-device dictation (#4535): the quality tier dictation uses and the language spoken ('' detects it). */
+  /**
+   * On-device dictation (#4535): the quality tier dictation uses, the language spoken ('' detects it), and the
+   * author's vocabulary and snippets (#4537).
+   */
   dictation: DictationSettings;
   ai: {
     /**
@@ -322,7 +325,10 @@ export interface GitRuntimeInfo {
  * leaves saved; `local.modelsByServer` entries are added to the ones already kept.
  */
 export type SettingsPatch = Omit<Partial<AppSettings>, 'ai' | 'shortcuts' | 'dictation'> & {
-  /** A tier or language that is not one dictation has is refused, keeping the one saved. */
+  /**
+   * A tier or language that is not one dictation has is refused, keeping the one saved. A vocabulary or snippet list
+   * replaces the one saved, its malformed entries left out.
+   */
   dictation?: Partial<DictationSettings>;
   ai?: Partial<Omit<AppSettings['ai'], 'local' | 'models'>> & {
     models?: Partial<AppSettings['ai']['models']>;
