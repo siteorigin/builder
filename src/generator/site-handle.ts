@@ -73,14 +73,22 @@ const OVERLAY_WATCH = ${js(`<script>${VITE_OVERLAY_WATCH_JS}</script>`)};
 const VITE_CLIENT = '<script type="module" src="/@vite/client"></script>';
 
 /** The editor's preview only: SvelteKit's own error page watches for Vite's overlay as the site's pages do. */
-export async function handle(input) {
-	const response = await ${SITE_HANDLE}(input);
-	if (response.status < 400 || !response.headers.get('content-type')?.startsWith('text/html')) return response;
-	const html = await response.text();
-	const page = html.includes(VITE_CLIENT) && !html.includes('__siteoriginBuildError') ? html.replace(VITE_CLIENT, OVERLAY_WATCH + VITE_CLIENT) : html;
-	const headers = new Headers(response.headers);
-	headers.delete('content-length');
-	return new Response(page, { status: response.status, statusText: response.statusText, headers });
+export function handle(input) {
+	const response = ${SITE_HANDLE}(input);
+	return typeof response?.then === 'function' ? response.then(watchErrorPage) : watchErrorPage(response);
+}
+
+/** Every other answer is passed on as it came. */
+function watchErrorPage(response) {
+	if (!(response instanceof Response) || response.status < 400 || !response.headers.get('content-type')?.startsWith('text/html'))
+		return response;
+	return response.text().then((html) => {
+		const page =
+			html.includes(VITE_CLIENT) && !html.includes('__siteoriginBuildError') ? html.replace(VITE_CLIENT, OVERLAY_WATCH + VITE_CLIENT) : html;
+		const headers = new Headers(response.headers);
+		headers.delete('content-length');
+		return new Response(page, { status: response.status, statusText: response.statusText, headers });
+	});
 }
 `
     : `export { ${SITE_HANDLE} as handle } from ${from};
