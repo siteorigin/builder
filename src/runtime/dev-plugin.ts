@@ -74,8 +74,9 @@ function handleStat(file: string): BigIntStats | 'missing' | 'failed' {
 
 /**
  * A regular file's bytes with the stat they were read under, both through one handle: kept only when that stat did
- * not change while they were read and a new handle on the path still reaches the same file, so the bytes are the
- * file's under that stat however it is replaced meanwhile. 'failed' when it cannot be read, or changed under each read.
+ * not change while they were read and a new handle on the path, opened while the first is still held (so no new file
+ * can take the old one's place on the disk), still reaches the same file. So the bytes are the file's under that
+ * stat however it is replaced meanwhile. 'failed' when it cannot be read, or changed under each read.
  */
 function readSettled(file: string): { bytes: Buffer; st: BigIntStats } | 'missing' | 'failed' {
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -85,21 +86,21 @@ function readSettled(file: string): { bytes: Buffer; st: BigIntStats } | 'missin
     } catch (e) {
       return isMissing(e) ? 'missing' : 'failed';
     }
+    let now: ReturnType<typeof handleStat>;
     let read: { bytes: Buffer; st: BigIntStats } | null = null;
     try {
       const before = fstatSync(fd, { bigint: true });
       if (!before.isFile()) return 'failed';
       const bytes = readFileSync(fd);
       if (stampOf(fstatSync(fd, { bigint: true })) === stampOf(before)) read = { bytes, st: before };
+      now = handleStat(file);
     } catch {
       return 'failed';
     } finally {
       closeSync(fd);
     }
-    if (!read) continue;
-    const now = handleStat(file);
     if (now === 'missing') return 'missing';
-    if (now !== 'failed' && stampOf(now) === stampOf(read.st)) return read;
+    if (read && now !== 'failed' && stampOf(now) === stampOf(read.st)) return read;
   }
   return 'failed';
 }
@@ -154,11 +155,15 @@ function cleanFiles(dir: string, count?: DevCount) {
     return next;
   };
   return {
-    /** Does the project file differ from what the editor generated for it? One that is gone, or unreadable, does. */
+    /**
+     * Does the project file differ from what the editor generated for it? One that is gone, or unreadable, does. One
+     * the editor names no hash for (a page it is removing, the path spelled in another case) is never shadowed: its
+     * variant stands in only for a file not written yet (one a publication is adding, its variant landing first).
+     */
     editedOutside(rel: string): boolean {
       const want = expected()[rel];
-      if (typeof want !== 'string' || !want) return false;
       const abs = join(dir, ...rel.split('/'));
+      if (typeof want !== 'string' || !want) return handleStat(abs) !== 'missing';
       const key = keyOf(rel);
       const kept = digests.get(key);
       if (kept) {

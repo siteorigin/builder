@@ -2,7 +2,8 @@
  * The preview serves the editor's instrumented variant of a generated file only while the project's own file is the one
  * the editor generated (.siteorigin/cache/dev/.clean-hashes.json). Each module load used to read and hash the project
  * file again; a digest is now kept while the file's stat stays the same and is old enough to stand for its bytes
- * (#4401), and anything that changes the file, its expected hash or where the cache leads still shows the edit.
+ * (#4401), and anything that changes the file, its expected hash or where the cache leads still shows the edit. A
+ * project file the editor names no hash for is never shadowed either: its variant stands in only for a file not written yet.
  */
 import { createHash } from 'node:crypto';
 import {
@@ -71,6 +72,24 @@ function settle() {
   vi.setSystemTime(Date.now() + 60_000);
 }
 
+/** The clock at `ms` after a file was last changed: under the settle time, its stat cannot stand for its bytes yet. */
+function after(file: string, ms: number) {
+  const st = statSync(file, { bigint: true });
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(Number((st.ctimeNs > st.mtimeNs ? st.ctimeNs : st.mtimeNs) / 1_000_000n) + ms);
+}
+
+/**
+ * Waits out the file system's timestamp tick (a few milliseconds on Linux, a second on some disks), so a write now is
+ * told apart from the last by its times, as any write is once a stat has settled.
+ */
+function nextTick(dir: string) {
+  const probe = join(dir, '.tick');
+  writeFileSync(probe, '0');
+  const first = statSync(probe, { bigint: true }).mtimeNs;
+  for (let i = 1; statSync(probe, { bigint: true }).mtimeNs === first; i++) writeFileSync(probe, String(i % 10));
+}
+
 /** A project with generated components and their variants, and a plugin counting what it hashes. */
 function project(clean = CLEAN, others: string[] = []) {
   const dir = temp();
@@ -99,11 +118,22 @@ describe('clean-file digests across preview module loads', () => {
     expect(counts).toEqual({ outsideHashes: 1, outsideHashedBytes: Buffer.byteLength(CLEAN) });
   });
 
-  it('hashes again while the file’s stat is too new to stand for its bytes', () => {
-    const { load, counts } = project();
+  it('keeps a digest only for a stat old enough to stand for its bytes, and uses it only while it is', () => {
+    const { dir, load, counts } = project();
+    // Read as soon as it was written: hashed on every load, never kept.
+    after(join(dir, REL), 0);
     expect(load()).toBe(VARIANT);
     expect(load()).toBe(VARIANT);
     expect(counts.outsideHashes).toBe(2);
+    // Once it has settled, hashed once more and kept.
+    after(join(dir, REL), 60_000);
+    expect(load()).toBe(VARIANT);
+    expect(load()).toBe(VARIANT);
+    expect(counts.outsideHashes).toBe(3);
+    // A clock set back to when it changed no longer lets the kept digest stand for it.
+    after(join(dir, REL), 0);
+    expect(load()).toBe(VARIANT);
+    expect(counts.outsideHashes).toBe(4);
   });
 
   it('shows an edit made outside the app in place of the variant, and the variant again once it is undone', () => {
@@ -111,8 +141,10 @@ describe('clean-file digests across preview module loads', () => {
     settle();
     expect(load()).toBe(VARIANT);
     // The same number of bytes, so only the file's times tell the edit apart.
+    nextTick(dir);
     writeFileSync(join(dir, REL), CLEAN.replace('Hero', 'Hera'));
     expect(load()).toBeNull();
+    nextTick(dir);
     writeFileSync(join(dir, REL), CLEAN);
     expect(load()).toBe(VARIANT);
   });
@@ -129,53 +161,77 @@ describe('clean-file digests across preview module loads', () => {
     expect(counts.outsideHashes).toBe(3);
   });
 
-  it('never keeps bytes read before a rename for the file that replaced them', () => {
+  it('never takes bytes read before the path was led to another file for that file’s', () => {
     const { dir, load, counts } = project();
     settle();
-    // Replaced, with as many bytes, just after its old bytes were read: they were never the new file's.
-    const { ino } = statSync(join(dir, REL));
+    // Just after its bytes were read, the file's folder is moved aside and another put in its place, holding an edited
+    // file of as many bytes: the file read, and its stat, are untouched, so only looking at the path again tells.
+    const { dev, ino } = statSync(join(dir, REL), { bigint: true });
+    let swaps = 0;
     hooks.afterRead = (fd) => {
-      if (fstatSync(fd).ino !== ino) return false;
-      replace(dir, REL, CLEAN.replace('Hero', 'Hera'));
+      const st = fstatSync(fd, { bigint: true });
+      if (st.dev !== dev || st.ino !== ino) return false;
+      swaps++;
+      renameSync(join(dir, dirname(REL)), join(dir, 'moved-aside'));
+      put(dir, REL, CLEAN.replace('Hero', 'Hera'));
       return true;
     };
     expect(load()).toBeNull();
+    expect(swaps).toBe(1);
+    expect(counts.outsideHashes).toBe(1);
     expect(load()).toBeNull();
     expect(counts.outsideHashes).toBe(1);
   });
 
   it('shows something that is not a regular file in a generated file’s place as edited', () => {
-    const { dir, load } = project();
+    const cold = project();
+    rmSync(join(cold.dir, REL));
+    mkdirSync(join(cold.dir, REL));
     settle();
-    expect(load()).toBe(VARIANT);
-    rmSync(join(dir, REL));
-    mkdirSync(join(dir, REL));
-    expect(load()).toBeNull();
+    expect(cold.load()).toBeNull();
+    const warm = project();
+    expect(warm.load()).toBe(VARIANT);
+    rmSync(join(warm.dir, REL));
+    mkdirSync(join(warm.dir, REL));
+    expect(warm.load()).toBeNull();
   });
 
   it('keeps a bounded number of digests, letting go of the least recently used', () => {
     const others = Array.from({ length: DIGESTS_KEPT }, (_, i) => `src/lib/siteorigin/generated/c${i}.svelte`);
     const { load, counts } = project(CLEAN, others);
     settle();
-    for (const rel of [REL, ...others]) expect(load('', rel)).toBe(VARIANT);
-    expect(counts.outsideHashes).toBe(DIGESTS_KEPT + 1);
-    // The first was let go of to keep the last; the last is still kept.
+    // As many as are kept, the first used again before one more comes.
+    for (const rel of [REL, ...others.slice(0, -1)]) expect(load('', rel)).toBe(VARIANT);
     expect(load()).toBe(VARIANT);
+    expect(counts.outsideHashes).toBe(DIGESTS_KEPT);
     expect(load('', others.at(-1))).toBe(VARIANT);
+    expect(counts.outsideHashes).toBe(DIGESTS_KEPT + 1);
+    // The one used least recently was let go of; the first, used since, is still kept.
+    expect(load()).toBe(VARIANT);
+    expect(counts.outsideHashes).toBe(DIGESTS_KEPT + 1);
+    expect(load('', others[0])).toBe(VARIANT);
     expect(counts.outsideHashes).toBe(DIGESTS_KEPT + 2);
   });
 
   it('never shadows a file deleted outside the app with the variant', () => {
-    const { dir, load } = project();
+    const cold = project();
+    rmSync(join(cold.dir, REL));
     settle();
+    expect(cold.load()).toBeNull();
+    const { dir, load } = project();
     expect(load()).toBe(VARIANT);
     rmSync(join(dir, REL));
     expect(load()).toBeNull();
-    put(dir, REL, CLEAN);
+    // Written again with other bytes, then as generated.
+    nextTick(dir);
+    put(dir, REL, CLEAN.replace('Hero', 'Hera'));
+    expect(load()).toBeNull();
+    nextTick(dir);
+    writeFileSync(join(dir, REL), CLEAN);
     expect(load()).toBe(VARIANT);
   });
 
-  it('lets go of a digest when a publication changes what the editor expects of its file, and keeps the rest', () => {
+  it('lets go of a digest when a publication changes or drops what the editor expects of its file, and keeps the rest', () => {
     const other = 'src/lib/siteorigin/generated/footer.svelte';
     const { dir, load, counts, files } = project(CLEAN, [other]);
     settle();
@@ -186,20 +242,30 @@ describe('clean-file digests across preview module loads', () => {
     const next = CLEAN.replace('Hero', 'Heroes');
     replace(dir, MANIFEST, JSON.stringify({ ...files, [REL]: sha(next) }));
     expect(load()).toBeNull();
+    expect(counts.outsideHashes).toBe(3);
     expect(load('', other)).toBe(VARIANT);
     expect(counts.outsideHashes).toBe(3);
     replace(dir, REL, next);
     expect(load()).toBe(VARIANT);
     expect(counts.outsideHashes).toBe(4);
+    // One that stops naming a file lets go of its digest: named again, the file is read again.
+    replace(dir, MANIFEST, JSON.stringify({ [REL]: sha(next) }));
+    expect(load('', other)).toBeNull();
+    replace(dir, MANIFEST, JSON.stringify({ [REL]: sha(next), [other]: files[other] }));
+    expect(load('', other)).toBe(VARIANT);
+    expect(counts.outsideHashes).toBe(5);
   });
 
   it('reads a manifest replaced with the same modification time', () => {
     const { dir, load } = project();
     const when = new Date('2025-01-01T00:00:00Z');
     utimesSync(join(dir, MANIFEST), when, when);
+    const was = statSync(join(dir, MANIFEST)).mtimeMs;
+    settle();
     expect(load()).toBe(VARIANT);
     replace(dir, MANIFEST, JSON.stringify({ [REL]: sha('something else') }));
     utimesSync(join(dir, MANIFEST), when, when);
+    expect(statSync(join(dir, MANIFEST)).mtimeMs).toBe(was);
     expect(load()).toBeNull();
   });
 
@@ -214,31 +280,54 @@ describe('clean-file digests across preview module loads', () => {
     expect(a.load()).toBe(VARIANT);
   });
 
-  it('serves the variant without a manifest, and reads one written later', () => {
-    const { dir, load } = project();
+  it('shadows no project file the editor names no hash for, and starts again from a manifest written later', () => {
+    const { dir, load, counts, files } = project();
     settle();
-    rmSync(join(dir, MANIFEST));
     expect(load()).toBe(VARIANT);
-    put(dir, MANIFEST, JSON.stringify({ [REL]: sha('something else') }));
+    expect(counts.outsideHashes).toBe(1);
+    rmSync(join(dir, MANIFEST));
+    expect(load()).toBeNull();
+    // Written again as it was: nothing kept from before it went is trusted.
+    put(dir, MANIFEST, JSON.stringify(files));
+    expect(load()).toBe(VARIANT);
+    expect(counts.outsideHashes).toBe(2);
+    // A file named with something other than a hash is not vouched for either.
+    replace(dir, MANIFEST, JSON.stringify({ [REL]: 7 }));
     expect(load()).toBeNull();
   });
 
-  it('forgets a digest when the watcher reports its file changed or removed', () => {
-    const { dir, plugin, load, counts } = project();
+  it('lets a variant stand in for a file a publication has not written yet', () => {
+    const { dir, plugin } = project();
+    settle();
+    // A publication adding a file writes its variant, then the hashes, then the file: until the hashes name it, only
+    // the variant is there.
+    const rel = 'src/lib/siteorigin/generated/new-section.svelte';
+    put(dir, `.siteorigin/cache/dev/${rel}`, VARIANT);
+    expect(plugin.load(`${dir}/${rel}`)).toBe(VARIANT);
+    // A project file there with no hash named for it is its own.
+    put(dir, rel, CLEAN);
+    expect(plugin.load(`${dir}/${rel}`)).toBeNull();
+  });
+
+  it('forgets a digest when the watcher reports its file changed or removed, and only that one', () => {
+    const other = 'src/lib/siteorigin/generated/footer.svelte';
+    const { dir, plugin, load, counts } = project(CLEAN, [other]);
     settle();
     expect(load()).toBe(VARIANT);
+    expect(load('', other)).toBe(VARIANT);
     const watchChange = plugin.watchChange as (id: string, change: { event: string }) => void;
     watchChange(join(dir, REL), { event: 'update' });
     expect(load()).toBe(VARIANT);
-    expect(counts.outsideHashes).toBe(2);
+    expect(counts.outsideHashes).toBe(3);
     watchChange(join(dir, REL), { event: 'delete' });
     expect(load()).toBe(VARIANT);
-    expect(counts.outsideHashes).toBe(3);
-    // Anything else the watcher sees leaves the digest kept.
+    expect(counts.outsideHashes).toBe(4);
+    // Anything else the watcher sees leaves the digests kept.
     watchChange(join(dir, 'src/lib/other.svelte'), { event: 'update' });
     watchChange(join(dir, '.siteorigin/cache/dev', REL), { event: 'update' });
     expect(load()).toBe(VARIANT);
-    expect(counts.outsideHashes).toBe(3);
+    expect(load('', other)).toBe(VARIANT);
+    expect(counts.outsideHashes).toBe(4);
   });
 
   it('refuses a variant whose folder now leads out of the project, though its file is unchanged', () => {
@@ -254,18 +343,19 @@ describe('clean-file digests across preview module loads', () => {
   });
 
   it('reads no manifest from outside the editor’s cache', () => {
-    const { dir, load } = project();
+    const { dir, load, files } = project();
     settle();
     expect(load()).toBe(VARIANT);
-    // A manifest that is a link elsewhere is never read: what it says of the file does not count.
-    const outside = temp();
-    put(outside, 'hashes.json', JSON.stringify({ [REL]: sha('something else') }));
+    // A link to hashes elsewhere in the project, right as they are, is never read: nothing vouches for the file.
+    put(dir, 'hashes.json', JSON.stringify(files));
     rmSync(join(dir, MANIFEST));
-    symlinkSync(join(outside, 'hashes.json'), join(dir, MANIFEST));
-    expect(load()).toBe(VARIANT);
+    symlinkSync(join(dir, 'hashes.json'), join(dir, MANIFEST));
+    expect(load()).toBeNull();
     // Nor is one whose cache folder was moved out of the project and linked back.
     rmSync(join(dir, MANIFEST));
-    put(dir, MANIFEST, JSON.stringify({ [REL]: sha('something else') }));
+    put(dir, MANIFEST, JSON.stringify(files));
+    expect(load()).toBe(VARIANT);
+    const outside = temp();
     renameSync(join(dir, '.siteorigin/cache'), join(outside, 'cache'));
     symlinkSync(join(outside, 'cache'), join(dir, '.siteorigin/cache'));
     expect(load()).toBeNull();
