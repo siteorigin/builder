@@ -4,6 +4,7 @@
  */
 import { defaultTheme, findTheme } from './index';
 import { kitMedia } from '@engine/theme-content';
+import type { SiteType } from './content';
 
 /** What a new project starts from: one of its theme's site kits by ID, an empty site (`blank`), or the dev-only showcase. */
 export type StarterId = string;
@@ -17,6 +18,9 @@ export interface StarterOption {
   devOnly?: boolean;
   /** A site kit of the theme (as opposed to the empty site or the showcase). */
   kit?: true;
+  /** The kinds of site a kit is for, from the shared list (SITE_TYPES), and its own words to search it by. */
+  siteTypes?: SiteType[];
+  tags?: string[];
   /** Its thumbnail in the theme's release, and the titles of its pages, for the picker. */
   preview?: string;
   pages?: string[];
@@ -49,6 +53,8 @@ export function startersFor(themeId?: string): StarterOption[] {
       name: k.name,
       description: k.description,
       kit: true,
+      siteTypes: [...(k.siteTypes ?? [])],
+      tags: [...(k.tags ?? [])],
       preview: k.preview,
       pages: k.pages.map((p) => p.title),
       samples: kitMedia(theme!, k).length > 0

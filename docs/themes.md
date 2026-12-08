@@ -26,6 +26,33 @@ what exists only once it is placed through placeholders: `@page:<key>`, `@media:
 site from a kit, and the loader (`src/main/packs/loader.ts`, `checkContent`) refuses content that names anything the
 pack lacks. Placed content is ordinary project content, with no link back to the theme.
 
+### Site types
+
+Every site kit says which kinds of site it is for with `siteTypes`, one or more IDs from one list shared by every
+theme, `SITE_TYPES` in `src/catalogue/content.ts`, so New project and the catalogue can show kits from any theme by
+the kind of site someone is making. A kit's `tags` stay its author's own words, for search; a filter never reads them.
+
+| ID | Label |
+| --- | --- |
+| `business` | Business and services |
+| `portfolio` | Portfolio and creative work |
+| `publication` | Blog and publication |
+| `hospitality` | Restaurants, cafés and venues |
+| `shop` | Shop |
+| `community` | Community and nonprofit |
+| `personal` | Personal |
+| `product` | Product and app |
+| `other` | Other |
+
+A kit for an architect's studio that also keeps a journal names `siteTypes: ['portfolio', 'publication']`. Each
+label is the editor message `welcome.siteType.<id>` (`src/shared/i18n/catalogs/`), translated into every editor
+language, and the English catalog fails the type check while any ID lacks one. The pack format refuses an ID outside
+the list, an empty list, and an ID named twice. A theme the Builder offers names at least one for every kit:
+`packKitProblems` in `src/main/packs/build.ts`, which `npm run build:packs` refuses a release on, and which
+builder-themes' release checks read through its `builder/` submodule. `startersFor` (`src/catalogue/starter-options.ts`) carries each kit's
+site types and tags to New project. A kind of site is added to the list here, with its label in every language,
+before any theme names it.
+
 ## Mixing themes, switching and redesigning
 
 - Any installed theme's patterns, layouts and components can be placed in any project: `installComponent` takes the

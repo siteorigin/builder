@@ -8,6 +8,7 @@ import { CATALOG_LOADERS, ENGLISH_CATALOGS, loadEditorCatalog } from '@shared/i1
 import { EDITOR_LOCALES, editorDirection, isEditorLocale } from '@shared/i18n/locales';
 import { messageStrings, stringShape, translationProblems, type Message } from '@shared/i18n/message';
 import { createTranslator } from '@shared/i18n/translator';
+import { SITE_TYPES } from '@catalogue/content';
 
 const namespaces = Object.keys(ENGLISH_CATALOGS) as Array<keyof typeof ENGLISH_CATALOGS>;
 const english: Record<string, Record<string, Message>> = ENGLISH_CATALOGS;
@@ -26,6 +27,11 @@ describe('the editor’s English messages', () => {
           expect(text, `${namespace}.${key}`).not.toBe(`${namespace}.${key}`);
         }
       }
+  });
+
+  it('label each kind of site a kit is for, and no other (#5057)', () => {
+    const labelled = Object.keys(ENGLISH_CATALOGS.welcome).filter((k) => k.startsWith('siteType.'));
+    expect(labelled).toEqual(SITE_TYPES.map((id) => `siteType.${id}`));
   });
 });
 

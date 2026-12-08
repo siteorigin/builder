@@ -32,5 +32,14 @@ export default {
   'recents.lastOpened': '上次打开的项目',
   'recents.pinned': '已固定',
   'recents.pinnedList': '已固定的项目',
-  'recents.recent': '最近'
+  'recents.recent': '最近',
+  'siteType.business': '企业与服务',
+  'siteType.portfolio': '作品集与创意作品',
+  'siteType.publication': '博客与出版物',
+  'siteType.hospitality': '餐厅、咖啡馆与场地',
+  'siteType.shop': '商店',
+  'siteType.community': '社区与非营利组织',
+  'siteType.personal': '个人',
+  'siteType.product': '产品与应用',
+  'siteType.other': '其他'
 } satisfies Translation<typeof english>;

@@ -281,6 +281,22 @@ describe('loading a theme pack release', () => {
     }
   });
 
+  it('loads the kinds of site a kit names from the shared list, and refuses one outside it, none, or one twice (#5057)', async () => {
+    const root = tmp();
+    shipped(root, 'foundation');
+    const dir = join(root, 'foundation');
+    const load = () => loadPackDir(dir, { dir: root, source: 'bundled' });
+    // A kit naming none still loads: only a theme the Builder offers must name one for each (packKitProblems).
+    edit(dir, (m) => m.siteKits!.forEach((k) => delete k.siteTypes));
+    expect((await load()).pack.siteKits!.every((k) => k.siteTypes === undefined)).toBe(true);
+    edit(dir, (m) => (m.siteKits![0] = { ...m.siteKits![0], siteTypes: ['business', 'other'], tags: ['services', 'small business'] }));
+    expect((await load()).pack.siteKits![0]).toMatchObject({ siteTypes: ['business', 'other'], tags: ['services', 'small business'] });
+    for (const bad of [['bakery'], [], ['shop', 'shop'], 'business']) {
+      edit(dir, (m) => (m.siteKits![0].siteTypes = bad as never));
+      await expect(load(), JSON.stringify(bad)).rejects.toThrow(/malformed at siteKits\.0\.siteTypes/);
+    }
+  });
+
   it('loads sample-content marks exactly as the author wrote them (issue #1639)', async () => {
     const root = tmp();
     const dir = await release(root, sampled());
