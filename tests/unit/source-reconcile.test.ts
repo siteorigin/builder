@@ -125,6 +125,28 @@ describe('planning a sync', () => {
     expect(planIsEmpty(planSourceSync(next, next.sources!.people, [rec('1', { title: 'Person One' }), rec('2')], LATER))).toBe(true);
   });
 
+  it('credits a record’s author as a name written out, never the site’s author of that name, and adds no author (#4334)', () => {
+    // The site has an author called Ana Ruiz: a record by "Ana Ruiz" still credits the name the source gives.
+    const s = applyOperations(project(), [{ type: 'author.create', authorId: 'au_ana12345', name: 'Ana Ruiz' }]).state;
+    const directory = structuredClone(s.authors);
+    const id1 = syncedEntryId('people', '1', () => false);
+    const first = sync(s, [rec('1', { author: '  Ana   Ruiz ' }), rec('2', { author: 'Smith, Jane' })]).next;
+    expect(first.collections.team.entries[id1].authors).toEqual([{ credit: 'Ana Ruiz' }]);
+    expect(first.collections.team.entries[syncedEntryId('people', '2', () => false)].authors).toEqual([{ credit: 'Smith, Jane' }]);
+    expect(first.authors).toEqual(directory);
+    // Synced again, the same records change nothing, and their hashes are those the entries keep.
+    const again = [rec('1', { author: '  Ana   Ruiz ' }), rec('2', { author: 'Smith, Jane' })];
+    expect(planIsEmpty(planSourceSync(first, first.sources!.people, again, LATER))).toBe(true);
+    expect(knownHashes(first, first.sources!.people)).toEqual({ '1': recordHash(again[0]), '2': recordHash(again[1]) });
+    // A byline crediting the site's author (a hand edit: a synced entry is the source's) goes back to the source's
+    // name at the record's next change.
+    const linked = structuredClone(first);
+    linked.collections.team.entries[id1].authors = [{ authorId: 'au_ana12345' }];
+    const changed = sync(linked, [rec('1', { author: 'Ana Ruiz', title: 'Ana' }), again[1]], LATER).next;
+    expect(changed.collections.team.entries[id1].authors).toEqual([{ credit: 'Ana Ruiz' }]);
+    expect(changed.authors).toEqual(directory);
+  });
+
   it('drafts an entry whose record has gone, keeping its ID and every link to it, and publishes it again when it is back', () => {
     const first = sync(project(), [rec('1'), rec('2')]).next;
     const gone = syncedEntryId('people', '2', () => false);
