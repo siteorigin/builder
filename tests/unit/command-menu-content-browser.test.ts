@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
+import { bundledWorkers, workerUrlBase } from './helpers/bundled-workers';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
@@ -23,6 +24,8 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { CommandMenu } from ${renderer('panels/CommandMenu')};`,
   `import { useStore } from ${renderer('store')};`,
+  `import { projectWorker } from ${renderer('lib/project-worker')};`,
+  'window.__worker = projectWorker;',
   `import { setOpenWriter } from ${renderer('lib/post-draft')};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'registerPacks(window.__packs);',
@@ -51,7 +54,7 @@ const BRIDGE = `
   window.builder = any('');
 `;
 
-async function bundle(): Promise<{ script: string; styles: string }> {
+async function bundle(): Promise<{ script: string; styles: string; workers: Record<string, string> }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
@@ -60,7 +63,7 @@ async function bundle(): Promise<{ script: string; styles: string }> {
         ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
       )
     },
-    define: { 'process.env.NODE_ENV': '"development"' },
+    define: { 'process.env.NODE_ENV': '"development"', ...workerUrlBase(SITE) },
     plugins: [
       {
         name: 'command-menu-content',
@@ -80,7 +83,7 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const chunk = files.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('the menu did not bundle');
   const styles = files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n');
-  return { script: chunk.code, styles };
+  return { script: chunk.code, styles, workers: bundledWorkers(files) };
 }
 
 const entry = (id: string, slug: string, title: string, day: number, draft = false): EntryDoc => ({
@@ -150,17 +153,23 @@ describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)
   let browser: Browser;
   let page: Page;
   const errors: string[] = [];
+  /** How long the project worker's script takes to arrive. */
+  let workerDelay = 0;
   const project = JSON.stringify(withContent(createStarterState('blank', 'Test Studio', false))).replace(/</g, '\\u003c');
   const packs = JSON.stringify(listThemes()).replace(/</g, '\\u003c');
 
   beforeAll(async () => {
-    let built: { script: string; styles: string };
+    let built: { script: string; styles: string; workers: Record<string, string> };
     [built] = await Promise.all([bundle(), chromium.launch({ headless: true }).then((b) => (browser = b))]);
     page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })).newPage();
     page.on('pageerror', (e) => errors.push(e.message));
     await page.route(`${SITE}/**`, (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
+      if (Object.hasOwn(built.workers, path))
+        return new Promise((r) => setTimeout(r, workerDelay)).then(() =>
+          route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.workers[path] })
+        );
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
@@ -205,6 +214,23 @@ describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)
       expect(errors).toEqual([]);
     }
   );
+
+  it('opens an entry whose slug is typed and entered before the site’s content was searched for it (#4298)', async () => {
+    // A project worker slow to start: the Enter comes before the search's answer, and waits for it rather than running
+    // whatever the menu listed without it.
+    workerDelay = 600;
+    try {
+      await page.evaluate('window.__worker.stop()');
+      await type('ord-2026-42');
+      await page.keyboard.press('Enter');
+      expect(await page.locator('.cmdk-list').getAttribute('aria-busy')).toBe('true');
+      expect((await page.evaluate('window.__store()')) as Seen).toMatchObject({ modal: { kind: 'cmdk' }, post: null });
+      await expect.poll(() => page.evaluate('window.__store()'), { timeout: 15_000 }).toMatchObject({ modal: null, post: cycling });
+      expect(errors).toEqual([]);
+    } finally {
+      workerDelay = 0;
+    }
+  });
 
   it.each(['Council Ordinances', 'ordinances council', '/ordinances/'])(
     '"%s" opens the collection\'s list, letting go of the open entry',

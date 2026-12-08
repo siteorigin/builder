@@ -7136,6 +7136,8 @@ export const cmdk: Scenario = {
     // time was not left behind on an earlier search.
     await input.fill('');
     await input.fill(CMDK_QUERY);
+    // Listed once the project worker has searched the site's content for it (#4298).
+    await win.locator('.cmdk-list[aria-busy="false"]').waitFor({ state: 'attached', timeout: 15_000 });
     await sleep(1000);
     const pasted = await menuRows(win);
     expect(
@@ -7173,9 +7175,13 @@ export const cmdk: Scenario = {
         const shown = trace.first('cmdk.results', resultsFor(chars), started, typeEnd.t);
         return shown ? shown.t - started : NaN;
       });
-      if (waits.some((w) => !Number.isFinite(w))) m.need('cmdk.results (a key whose search was never listed)', undefined);
+      const listed = waits.filter((w) => Number.isFinite(w));
+      if (!Number.isFinite(waits[waits.length - 1])) m.need('cmdk.results (a key whose search was never listed)', undefined);
       else {
-        m.ms('cmdk.resultsMs', median(waits));
+        // A key typed before the site's content was searched for the one before it gives that search up (#4298): counted,
+        // not timed.
+        m.count('cmdk.supersededKeys', waits.length - listed.length);
+        m.ms('cmdk.resultsMs', median(listed));
         m.ms('cmdk.lastResultsMs', waits[waits.length - 1]);
       }
     }

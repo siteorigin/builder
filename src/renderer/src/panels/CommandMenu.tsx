@@ -88,7 +88,8 @@ import {
 } from 'lucide-react';
 import { claimDialogFocus, dialogOpener, useDialogFocus, sendCommand } from '../components/ui';
 import { canvasTakesSelection, focusSelection } from '../lib/selection-focus';
-import type { ElementRef } from '@shared/types';
+import type { ElementRef, ProjectState } from '@shared/types';
+import type { GuestRole } from '@shared/live/limits';
 import { closeProject } from '../lib/leave';
 import {
   api,
@@ -139,9 +140,11 @@ import { Runs } from '../components/ListText';
 import { runCanvasCommand } from '../lib/canvas-commands';
 import { LucideIcon } from '../components/InsertIcon';
 import { openContentMatch } from './FindReplace';
-import { contentFields, entryTextAt, findContent, placedSections, sectionMatches } from '@shared/find-content';
 import { insertChoices, insertLanding } from '../lib/command-inserts';
-import { contentTargets, findContentTargets, strength } from '../lib/command-content';
+import { strength } from '../lib/command-content';
+import { CONTENT_MAX, type CommandSearchResult } from '../lib/command-search';
+import { projectWorker, ProjectQueryError } from '../lib/project-worker';
+import { commandSearch } from '../lib/project-worker/queries/command-search';
 import { controlShortcut, type ShortcutId } from '../lib/shortcut-reference';
 import { DEFAULT_SHORTCUTS } from '@shared/shortcuts';
 import { LEFT_TABS } from './LeftTabs';
@@ -150,17 +153,8 @@ import { contentMode, setContentMode } from '../lib/content-mode';
 import { openProjectSettings, openSiteSettings, SITE_TYPE_CONTROL } from '../lib/site-settings';
 import type { SiteDetailsField, SiteSettingsSection } from '@shared/api';
 import { aiFeaturesOn, aiUnconnected } from '../lib/ai-features';
-import {
-  confirmLeaveLive,
-  guestCommand,
-  guestInsertsOn,
-  guestReaches,
-  guestReachesOwner,
-  remoteAiOffered,
-  shellRole
-} from '../lib/remote-session';
+import { confirmLeaveLive, guestCommand, guestInsertsOn, remoteAiOffered, shellRole } from '../lib/remote-session';
 import { guestCanSend } from '@shared/seoHandoff';
-import type { ContentField } from '@shared/find-content';
 import { Tooltip } from '../components/Tooltip';
 import { WideMonitor } from '../components/WideMonitor';
 import { VIEWPORT_PRESETS } from '@shared/styles';
@@ -304,12 +298,27 @@ const isPresetCommand = (id: string) => Object.hasOwn(VIEWPORT_PRESETS, id);
 const restLeftOut = (id: string) => id.startsWith('panel:') || isPresetCommand(id);
 /** Collections and entries listed before a Show more row, so a large archive leaves the rest of the results in reach. */
 const CONTENT_ROWS = 8;
-/** The most Show more opens up, which leaves the rest of the row cap to everything else the search finds. */
-const CONTENT_MAX = CONTENT_ROWS + 4 * 24;
 /** A page row whose title and address cannot share one line without cutting the title: the address moves under it. */
 const LONG_ROW = 58;
 /** Far more than a brochure site lists; past it the menu says so rather than ending silently. */
 const MAX_ROWS = 200;
+/** What the project worker found of the site's content for the search `q`, in the project `state`, for a guest's `role`. */
+interface SearchAnswer {
+  q: string;
+  state: ProjectState;
+  role: GuestRole | null;
+  result: CommandSearchResult;
+}
+/** Nothing of the site's content: before anything is typed, and when the worker could not search it. */
+const NO_ANSWER: CommandSearchResult = {
+  sections: [],
+  sectionTotal: 0,
+  targets: [],
+  targetTotal: 0,
+  previews: [],
+  inContent: false,
+  elsewhere: false
+};
 /** The height of a group's heading, which stays in view above the rows while the list scrolls. */
 const HEADING_H = 30;
 /** The fade a stuck heading draws under itself; a row behind it is not in view. */
@@ -1312,28 +1321,52 @@ export function CommandMenu() {
     gridShown,
     studio
   ]);
-  // What is already on the site comes before what can be added: the sections placed on each page, and a few of the
-  // words and destinations the search finds (the full list is in Find and replace).
-  const sections = useMemo(() => (snap ? placedSections(snap.state) : []), [snap]);
-  const fields = useMemo(() => (snap ? contentFields(snap.state) : []), [snap]);
   // Pages that share a title, by id, with the address that tells them apart.
   const clashing = useMemo(() => {
     const pages = snap ? pageChoices(snap.state) : [];
     return new Map(pages.filter((p) => pages.some((o) => o.id !== p.id && o.title === p.title)).map((p) => [p.id, p.address]));
   }, [snap]);
-  // The collections and entries the search names (#2297), listed only once something is typed. None for a guest:
-  // Content is the host's.
+  // What is already on the site comes before what can be added: the sections placed on each page, the collections and
+  // entries the search names (#2297), and a few of the words and destinations it finds (the full list is in Find and
+  // replace). The project worker looks for them (#4298), away from this thread, once something is typed: the commands
+  // are listed at once, and these join them when it answers. Until it answers the search as typed now, the answer to
+  // the one before stays listed, while the project is the same: a change to it could have taken away what those open.
   const searching = !!q.trim();
-  const targets = useMemo(() => (snap && !role && searching ? contentTargets(snap.state) : []), [snap, role, searching]);
-  // One character finds an entry only by its own name, never by the collection it is in ("p" is not every post).
-  const matches = useMemo(() => {
-    const all = findContentTargets(targets, q);
-    return [...q.trim()].length === 1 ? all.filter((m) => !m.target.entryId || strength(fold(m.target.name), fold(q.trim())) < 3) : all;
-  }, [targets, q]);
+  const projectState = snap?.state;
+  const [answer, setAnswer] = useState<SearchAnswer | null>(null);
+  useEffect(() => {
+    if (!projectState || !q.trim()) return;
+    const asking = new AbortController();
+    let again = true;
+    const ask = () =>
+      projectWorker.ask(commandSearch, { query: q, role }, { signal: asking.signal }).then(
+        (result) => {
+          if (!asking.signal.aborted) setAnswer({ q, state: projectState, role, result });
+        },
+        (e: unknown) => {
+          if (asking.signal.aborted) return;
+          // The themes changed as it was asked (a change to the project asks again by itself): asked once more.
+          if (e instanceof ProjectQueryError && e.reason === 'stale' && again) {
+            again = false;
+            void ask();
+            return;
+          }
+          // Not found: the commands are what this search lists.
+          setAnswer({ q, state: projectState, role, result: NO_ANSWER });
+        }
+      );
+    void ask();
+    return () => asking.abort();
+  }, [projectState, role, q]);
+  const listedAnswer = searching && answer && answer.state === projectState && answer.role === role ? answer : null;
+  // Whether the worker is still looking for what is typed now.
+  const pending = searching && !!projectState && listedAnswer?.q !== q;
+  const result = listedAnswer?.result ?? NO_ANSWER;
   const contentRows = useMemo<Cmd[]>(() => {
     // A fold that would hide one match shows it instead.
-    const shown = matches.slice(0, matches.length <= contentLimit + 1 ? matches.length : contentLimit);
-    const rows = shown.map(({ target: t, rank }): Cmd => ({
+    const { targets, targetTotal } = result;
+    const shown = targets.slice(0, targetTotal <= contentLimit + 1 ? targetTotal : contentLimit);
+    const rows = shown.map((t): Cmd => ({
       id: t.entryId ? `entry:${t.collectionId}:${t.entryId}` : `collection:${t.collectionId}`,
       verb: 'Open ',
       label: `Open ${t.name}`,
@@ -1343,12 +1376,12 @@ export function CommandMenu() {
       draft: !!t.entryId && !!t.draft,
       kind: t.entryId ? undefined : 'Collection',
       action: t.entryId ? 'Open entry' : 'Open collection list',
-      rank,
+      rank: t.rank,
       group: 'Content',
       icon: t.entryId ? <Newspaper /> : <Library />,
       run: () => void openFromMenu(t.collectionId, t.entryId)
     }));
-    const more = Math.min(matches.length, CONTENT_MAX) - shown.length;
+    const more = Math.min(targetTotal, CONTENT_MAX) - shown.length;
     const next = more <= 25 ? more : 24;
     if (more > 0)
       rows.push({
@@ -1361,72 +1394,46 @@ export function CommandMenu() {
         run: () => setContentLimit((n) => n + 24)
       });
     return rows;
-  }, [matches, contentLimit]);
+  }, [result, contentLimit]);
   // The search the content and section results below were worked out for (the benchmark's `cmdk.results`).
-  const foundFor = q;
+  const foundFor = listedAnswer?.q ?? q;
   const found = useMemo<Cmd[]>(() => {
     const t = q.trim();
     if (!snap || !t) return [];
     const trail = (owner: { kind: string; id: string }, where: string, rest = ''): Trail => {
       return { head: where, address: owner.kind === 'page' ? clashing.get(owner.id) : undefined, tail: rest };
     };
-    const lower = fold(t);
-    // A guest is shown only what it can be taken to: never a post (Content is the host's) or a part only a collection's
-    // layout shows, and a setting only where its role has that view. A copy editor's Inspector is its own, which these
-    // open at a field of the other's: it finds words in Find and replace.
-    const reachesField = (f: ContentField) =>
-      !role ||
-      (role !== 'copy-editor' &&
-        !f.entry &&
-        (f.destination ? guestReaches(f.destination, role, snap.state) : guestReachesOwner(snap.state, f.owner)));
-    const whereOf = (x: (typeof sections)[number]) =>
-      x.ref.owner.kind === 'page' ? (snap.state.pages[x.ref.owner.id]?.title ?? '') : x.ref.owner.id === 'header' ? 'Header' : 'Footer';
-    // A section named for the search comes before one that only sits on a page of that name. A name many pages share
-    // ("Page introduction") never answers a search ahead of a page or command named for it.
-    const named = sections
-      .filter((x) => sectionMatches(x, t) && (!role || guestReachesOwner(snap.state, x.ref.owner)))
-      .map((x) => {
-        const where = whereOf(x);
-        return { x, where, name: x.label.slice(0, x.label.length - where.length - 3) };
-      });
-    const matching = named
-      .map((m) => {
-        const own = strength(fold(m.name), lower);
-        return { ...m, rank: named.filter((o) => o.name === m.name).length > 1 ? Math.max(own, 2.5) : own };
-      })
-      .sort((a, b) => a.rank - b.rank);
+    const { sections, sectionTotal } = result;
     // A fold that would hide one section shows it instead.
-    const placed = matching
-      .slice(0, matching.length <= sectionLimit + 1 ? matching.length : sectionLimit)
-      .map(({ x, where, name, rank }, i) => {
-        const owner = x.ref.owner;
-        return {
-          id: `sec:${i}:${x.label}`,
-          label: name,
-          // Always the section first and its page under it, so the two lines mean the same thing on every row.
-          place: trail(owner, where),
-          rank,
-          onSite: true,
-          group: 'On the site',
-          icon: <Component />,
-          selects: () => {
-            const st = useStore.getState();
-            // The header or footer shows on the current page when it has it; else on the first page that does.
-            const now = st.snapshot?.state ?? snap.state;
-            const pageId =
-              x.pageId ??
-              (x.ref.owner.kind === 'shell'
-                ? pageShowing(now, x.ref.owner.id, st.pageId, x.ref.instancePath[0] ?? x.ref.nodeId)
-                : undefined) ??
-              null;
-            if (!pageId) return (toast(`No page shows ${partName(x.ref.owner.id)}.`, 'info'), null);
-            // Shown on the page, also when it is selected already and has been scrolled away from (issue #902).
-            revealSection(pageId, x.ref);
-            return x.ref;
-          }
-        };
-      });
-    const more = matching.length - placed.length;
+    const placed = sections.slice(0, sectionTotal <= sectionLimit + 1 ? sectionTotal : sectionLimit).map((x, i) => {
+      const { owner } = x.ref;
+      return {
+        id: `sec:${i}:${x.label}`,
+        label: x.name,
+        // Always the section first and its page under it, so the two lines mean the same thing on every row.
+        place: trail(owner, x.where),
+        rank: x.rank,
+        onSite: true,
+        group: 'On the site',
+        icon: <Component />,
+        selects: () => {
+          const st = useStore.getState();
+          // The header or footer shows on the current page when it has it; else on the first page that does.
+          const now = st.snapshot?.state ?? snap.state;
+          const pageId =
+            x.pageId ??
+            (x.ref.owner.kind === 'shell'
+              ? pageShowing(now, x.ref.owner.id, st.pageId, x.ref.instancePath[0] ?? x.ref.nodeId)
+              : undefined) ??
+            null;
+          if (!pageId) return (toast(`No page shows ${partName(x.ref.owner.id)}.`, 'info'), null);
+          // Shown on the page, also when it is selected already and has been scrolled away from (issue #902).
+          revealSection(pageId, x.ref);
+          return x.ref;
+        }
+      };
+    });
+    const more = sectionTotal - placed.length;
     // Names what the next press reveals, not everything left (a single section left over is revealed with the rest).
     const next = more <= 25 ? more : 24;
     const showMore: Cmd[] =
@@ -1444,37 +1451,7 @@ export function CommandMenu() {
             }
           ]
         : [];
-    // One preview per field: five hits in one paragraph would otherwise take every row and all open the same place.
-    const seen = new Set<string>();
-    // Only the fields a guest reaches are searched, so those it does not never take the places of those it does.
-    const all = t.length < 2 ? [] : findContent(snap.state, t, { limit: 400 }, role ? fields.filter(reachesField) : fields);
-    // What a guest is not shown here is still found in Find and replace, which the last row opens.
-    const elsewhere =
-      !!role &&
-      t.length >= 2 &&
-      all.length === 0 &&
-      findContent(
-        snap.state,
-        t,
-        { limit: 1 },
-        fields.filter((f) => !reachesField(f))
-      ).length > 0;
-    // An entry found by name, listed or behind Show more, does not take a second row for its title. Taken from every
-    // match, not the rows shown, so opening more never changes the rows above the highlight.
-    const listed = new Set(matches.map((m) => m.target.entryId));
-    const hits = all.filter(
-      (m) =>
-        !(m.field.entry?.field === 'title' && listed.has(m.field.entry.entryId)) &&
-        (seen.has(m.field.key) ? false : (seen.add(m.field.key), true))
-    );
-    // Links to a page can be many, all alike: two of the five places stay for words when the content has them.
-    const roomForText = Math.min(2, hits.filter((m) => m.kind !== 'link').length);
-    let links = 0;
-    // Words before links, so the one kind of row that can tell itself apart leads.
-    const previews = hits
-      .filter((m) => (m.kind !== 'link' ? true : links < 5 - roomForText && ++links > 0))
-      .slice(0, 5)
-      .sort((a, b) => (a.kind === 'link' ? 1 : 0) - (b.kind === 'link' ? 1 : 0));
+    const { previews, inContent, elsewhere } = result;
     const words = previews.map((m) => {
       // Keeps the match near the start of the row, so a long run of words before it cannot push it out of view.
       const lead = m.before.length > 30 ? `…${m.before.slice(-28).replace(/^\S*\s+/, '')}` : m.before;
@@ -1509,14 +1486,14 @@ export function CommandMenu() {
         onSite: true,
         group: m.field.where,
         icon: m.kind === 'link' ? <Link2 /> : <TextSearch />,
-        run: () => openContentMatch(m.field, entryTextAt(m))
+        run: () => openContentMatch(m.field, m.writer)
       };
     });
     // A search that looked through the content and found nothing has nothing more to show in Find and replace. One
     // wording whether Find and replace has more than these previews or the same ones with room to change them; the
     // footer says where Enter goes.
     const searchAll: Cmd[] =
-      all.length || t.length < 2 || elsewhere
+      inContent || t.length < 2 || elsewhere
         ? [
             {
               id: 'find:all',
@@ -1530,7 +1507,7 @@ export function CommandMenu() {
           ]
         : [];
     return [...placed, ...showMore, ...words, ...searchAll];
-  }, [snap, q, sections, fields, clashing, sectionLimit, role, matches]);
+  }, [snap, q, result, clashing, sectionLimit]);
   const typed = q.trim().toLowerCase();
   // The search as names and addresses are compared with it: case and accents never stop a match ("zurich" finds Zürich).
   const folds = fold(q.trim());
@@ -1814,7 +1791,8 @@ export function CommandMenu() {
   // What the search found, apart from handing the words to the AI, which is offered for anything typed.
   const answers = filtered.filter((c) => !c.id.startsWith('handoff:'));
   // The content search's row, for a search long enough, says the content holds it: never "No matches" above it.
-  const noMatches = !!typed && answers.every((c) => c.id === 'find:all') && !(typed.length >= 2 && answers.length > 0);
+  // Never said while the worker is still looking through the site's content for it.
+  const noMatches = !pending && !!typed && answers.every((c) => c.id === 'find:all') && !(typed.length >= 2 && answers.length > 0);
   // Only the AI rows left: nothing is highlighted until the arrow keys or the pointer choose one, so Enter on a typo
   // does nothing rather than carry it into the AI chat.
   const onlyAi = filtered.length > 0 && !answers.length;
@@ -1866,7 +1844,11 @@ export function CommandMenu() {
   // Tied to the result, so a screen reader hears the change when a different result takes a row's place.
   const optionId = (c: Cmd) => `${listId}-${c.id.replace(/[^\w-]/g, (ch) => `_${ch.charCodeAt(0).toString(16)}`)}`;
   const onDialogKey = useDialogFocus(ref, () => setState({ modal: null }));
+  // An Enter pressed before the worker answered the search typed then (see the field's keys), and the project it was
+  // pressed over: any change to either lets it go, so it never runs a row that was not there, or not available, then.
+  const heldEnter = useRef<{ q: string; snap: typeof snap; role: GuestRole | null } | null>(null);
   const search = (value: string) => {
+    heldEnter.current = null;
     setQ(value);
     setSectionLimit(6);
     setContentLimit(CONTENT_ROWS);
@@ -1875,6 +1857,7 @@ export function CommandMenu() {
     setChosen(false);
   };
   const moveTo = (i: number) => {
+    heldEnter.current = null;
     follow.current = true;
     setActive(i);
     setChosen(true);
@@ -1918,8 +1901,8 @@ export function CommandMenu() {
   // Collections and entries past the most Show more opens up are said, as rows past the row cap are.
   const listedContent = filtered.filter((c) => c.group === 'Content' && !c.stay).length;
   const contentCapped =
-    listedContent === CONTENT_MAX && matches.length > CONTENT_MAX
-      ? `Showing ${CONTENT_MAX} of ${matches.length} collections and entries. Keep typing to narrow them.`
+    listedContent === CONTENT_MAX && result.targetTotal > CONTENT_MAX
+      ? `Showing ${CONTENT_MAX} of ${result.targetTotal} collections and entries. Keep typing to narrow them.`
       : '';
   const capped = `${ranked.length > shownCount ? ` Showing the first ${shownCount}.` : ''}${contentCapped ? ` ${contentCapped}` : ''}`;
   const status = tooShort
@@ -1947,8 +1930,28 @@ export function CommandMenu() {
     perfMarkAtCommit('cmdk.shown');
     requestAnimationFrame(() => perfMark('cmdk.painted'));
   }, []);
+  // The Enter held for the search now listed, run on the rows its answer lists.
+  useEffect(() => {
+    if (pending || heldEnter.current === null) return;
+    const held = heldEnter.current;
+    heldEnter.current = null;
+    if (held.q === q && held.snap === snap && held.role === role) pick(activeCmd);
+  });
+  // The worker started, with its copy of the project, once the menu is on screen: the first search does not wait for
+  // it, and the copy is not made while a key is being typed.
+  useEffect(() => {
+    const warming = new AbortController();
+    const start = setTimeout(
+      () => void projectWorker.ask(commandSearch, { query: '', role: null }, { signal: warming.signal }).catch(() => undefined),
+      0
+    );
+    return () => {
+      clearTimeout(start);
+      warming.abort();
+    };
+  }, []);
   useLayoutEffect(() => {
-    if (perfOn)
+    if (perfOn && !pending)
       perfMarkAtCommit('cmdk.results', {
         chars: foundFor.length,
         rows: filtered.length,
@@ -1988,7 +1991,13 @@ export function CommandMenu() {
               if (e.key === 'End' && !q) (e.preventDefault(), moveTo(filtered.length - 1));
               // Cancelled, so the Enter ends here: what the result opens can put focus on a control before the key's
               // keypress and activation arrive, and they would press it too (#1371).
-              if (e.key === 'Enter') (e.preventDefault(), pick(activeCmd));
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                // Typed and entered before the site's content was searched for it: the first row once it has been,
+                // as it would have been had the answer come at once (a slug typed and entered opens its entry).
+                if (pending && !chosen) heldEnter.current = { q, snap, role };
+                else pick(activeCmd);
+              }
             }}
           />
           {/* For the pointer, as in the Insert panel; the keyboard clears with ⌘A and Delete, since Esc closes the menu. */}
@@ -2017,7 +2026,15 @@ export function CommandMenu() {
             </div>
           </div>
         )}
-        <div className="cmdk-list" role="listbox" id={listId} aria-label="Results" ref={listRef} onScroll={keepActiveInView}>
+        <div
+          className="cmdk-list"
+          role="listbox"
+          id={listId}
+          aria-label="Results"
+          aria-busy={pending}
+          ref={listRef}
+          onScroll={keepActiveInView}
+        >
           {groups.map((g) => (
             <div key={g.id} role="group" aria-labelledby={`${listId}-${g.id}`}>
               <div id={`${listId}-${g.id}`} role="presentation" className={noMatches && g.id !== 'ai' ? 'sr-only' : 'cmdk-group-label'}>

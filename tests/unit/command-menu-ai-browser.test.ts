@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
+import { bundledWorkers, workerUrlBase } from './helpers/bundled-workers';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
@@ -50,7 +51,7 @@ const BRIDGE = `
   window.builder = any('');
 `;
 
-async function bundle(): Promise<{ script: string; styles: string }> {
+async function bundle(): Promise<{ script: string; styles: string; workers: Record<string, string> }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
@@ -59,7 +60,7 @@ async function bundle(): Promise<{ script: string; styles: string }> {
         ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
       )
     },
-    define: { 'process.env.NODE_ENV': '"development"' },
+    define: { 'process.env.NODE_ENV': '"development"', ...workerUrlBase(SITE) },
     plugins: [
       {
         name: 'command-menu-ai',
@@ -79,7 +80,7 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   const chunk = files.find((o) => o.type === 'chunk');
   if (!chunk || chunk.type !== 'chunk') throw new Error('the menu did not bundle');
   const styles = files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n');
-  return { script: chunk.code, styles };
+  return { script: chunk.code, styles, workers: bundledWorkers(files) };
 }
 
 type Seen = {
@@ -95,7 +96,7 @@ type Seen = {
 
 describe.skipIf(!browserInstalled)('Command menu AI actions (#2057)', { timeout: 60_000 }, () => {
   let browser: Browser;
-  let built: { script: string; styles: string };
+  let built: { script: string; styles: string; workers: Record<string, string> };
   let page: Page;
   const errors: string[] = [];
   const project = JSON.stringify(createStarterState('blank', 'Test Studio', false)).replace(/</g, '\\u003c');
@@ -108,6 +109,8 @@ describe.skipIf(!browserInstalled)('Command menu AI actions (#2057)', { timeout:
     await page.route(`${SITE}/**`, (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
+      if (Object.hasOwn(built.workers, path))
+        return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.workers[path] });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',

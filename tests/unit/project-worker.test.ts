@@ -31,6 +31,8 @@ import {
 } from '../../src/renderer/src/lib/project-worker/protocol';
 import { projectInfo } from '../../src/renderer/src/lib/project-worker/queries/project-info';
 import projectInfoAnswer from '../../src/renderer/src/lib/project-worker/queries/project-info.worker-query';
+import { commandSearch } from '../../src/renderer/src/lib/project-worker/queries/command-search';
+import commandSearchAnswer from '../../src/renderer/src/lib/project-worker/queries/command-search.worker-query';
 
 // The editor's project worker as the editor has it, on its store: renderer code outside this test project's types,
 // loaded by a path the type checker does not follow.
@@ -74,6 +76,7 @@ function world() {
   const steps: Record<string, number> = {};
   const handlers: QueryHandler[] = [
     projectInfoAnswer as QueryHandler,
+    commandSearchAnswer as QueryHandler,
     answers(wholeState, function* (_input, { state }) {
       return state;
     }) as QueryHandler,
@@ -436,6 +439,39 @@ describe('the project worker’s lifecycle', () => {
     expect(w.workers[2].received.length).toBe(sent);
     expect(await ask(w, w.bridge.ask(counting, { n: 1, tag: 'after' }))).toEqual({ value: 1 });
     expect(w.workers.length).toBe(3);
+  });
+});
+
+describe('the command menu’s search (#4298)', () => {
+  it('finds the site’s entries and words in the worker’s copy, and finds them anew after an edit', async () => {
+    const w = make();
+    w.open();
+    const before = await ask(w, w.bridge.ask(commandSearch, { query: 'post', role: null }));
+    if (!('value' in before)) throw before.error;
+    // The collection, then its entries.
+    expect(before.value.targets.map((t) => t.name)).toEqual(['Posts', 'First post', 'Second post', 'Third post']);
+    expect(before.value.targetTotal).toBe(4);
+
+    const [first] = Object.keys(w.state.collections.posts.entries);
+    w.edit({ type: 'entry.update', collectionId: 'posts', entryId: first, title: 'Harbour lights' } as EditOperation);
+    const after = await ask(w, w.bridge.ask(commandSearch, { query: 'harbour lights', role: null }));
+    if (!('value' in after)) throw after.error;
+    expect(after.value.targets.map((t) => [t.entryId, t.name])).toEqual([[first, 'Harbour lights']]);
+    // And never for a guest, whose Content is the host's.
+    const guest = await ask(w, w.bridge.ask(commandSearch, { query: 'harbour lights', role: 'viewer' }));
+    expect(guest).toMatchObject({ value: { targets: [], targetTotal: 0 } });
+  });
+
+  it('stops working out a search given up for the next keystroke’s, and answers that one', async () => {
+    const w = make();
+    w.open();
+    const typing = new AbortController();
+    const first = w.outcome(w.bridge.ask(commandSearch, { query: 'firs', role: null }, { signal: typing.signal }));
+    typing.abort(new DOMException('Superseded', 'AbortError'));
+    const next = await ask(w, w.bridge.ask(commandSearch, { query: 'first', role: null }));
+    expect(await first).toMatchObject({ error: { name: 'AbortError' } });
+    expect(next).toMatchObject({ value: { targets: [{ name: 'First post' }] } });
+    expect(w.workers.at(-1)!.received.some((m) => m.kind === 'cancel')).toBe(true);
   });
 });
 
