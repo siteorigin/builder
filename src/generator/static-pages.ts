@@ -60,38 +60,36 @@ export function staticPageModule(page: Pick<PageDoc, 'route'>): string {
 }
 
 /**
- * Theme code checked to render the same without JavaScript: the components each loaded release records as checked in
- * its `pack.json` (ThemePack.staticHtml), by the SHA-256 of their whole source, as the theme ships it and as both
- * exports ship it, with the editor's markers taken out (withoutCodeMarkers, src/main/codecheck.ts). Only a release whose
- * word the app takes counts (attestsStaticHtml): one SiteOrigin signed, or one the app ships. Building a release writes
- * the record (scripts/packs/locked-releases.ts), so no theme's digests are kept here. Any edit to the code, by the
- * author or a theme update, leaves it unchecked until it is looked at again. Worked out again whenever the loaded packs
- * are replaced (packsGeneration).
+ * Theme code checked to render the same without JavaScript: the components a loaded release records as checked in its
+ * `pack.json` (ThemePack.staticHtml), by the SHA-256 of their whole source, as the theme ships it and as both exports
+ * ship it, with the editor's markers taken out (withoutCodeMarkers, src/main/codecheck.ts). Only a release whose word
+ * the app takes counts (attestsStaticHtml), and of those, the ones the app ships and the project's own theme: what the
+ * standalone sync has too (its shipped themes and the project's theme, src/main/sources/standalone.ts), so a sync
+ * serves the same pages as plain HTML as the app, and what counts never changes while a project is open (a theme in use
+ * is never replaced or removed). Building a release writes the record (scripts/packs/locked-releases.ts), so no theme's
+ * digests are kept here. Any edit to the code, by the author or a theme update, leaves it unchecked until it is looked
+ * at again. Worked out again whenever the loaded packs are replaced (packsGeneration).
  */
-let recorded: { generation: number; digests: Record<StaticHtmlCheck, ReadonlySet<string>> } | null = null;
-function recordedDigests(check: StaticHtmlCheck): ReadonlySet<string> {
+type Recorded = Record<StaticHtmlCheck, ReadonlySet<string>>;
+let recorded: { generation: number; themeId: string | undefined; digests: Recorded } | null = null;
+function recordedDigests(state: ProjectState): Recorded {
   const generation = packsGeneration();
-  if (recorded?.generation !== generation) {
+  const themeId: unknown = state.site?.themeId;
+  const theme = typeof themeId === 'string' ? themeId : undefined;
+  if (recorded?.generation !== generation || recorded.themeId !== theme) {
     const digests: Record<StaticHtmlCheck, Set<string>> = { static: new Set(), header: new Set(), ticker: new Set() };
     for (const pack of listThemes()) {
-      if (!attestsStaticHtml(pack) || !pack.staticHtml || typeof pack.staticHtml !== 'object') continue;
+      if (!attestsStaticHtml(pack) || (pack.source !== 'bundled' && pack.id !== theme)) continue;
+      if (!pack.staticHtml || typeof pack.staticHtml !== 'object') continue;
       for (const row of Object.values(pack.staticHtml)) {
         // A row the loader would refuse passes nothing, rather than stopping every load.
         if (!row || typeof row !== 'object' || !Object.hasOwn(digests, row.check)) continue;
         for (const d of [row.shipped, row.unmarked]) if (typeof d === 'string') digests[row.check].add(d);
       }
     }
-    recorded = { generation, digests };
+    recorded = { generation, themeId: theme, digests };
   }
-  return recorded.digests[check];
-}
-
-/**
- * What the loaded releases record as checked for plain HTML, from those whose word the app takes, as one string: when
- * it changes after the themes are loaded again, the open project's pages may be served differently.
- */
-export function staticHtmlRecordKey(): string {
-  return (['static', 'header', 'ticker'] as const).map((check) => `${check}:${[...recordedDigests(check)].sort().join(',')}`).join(';');
+  return recorded.digests;
 }
 
 /**
@@ -121,7 +119,7 @@ function digestOf(source: string): string {
   return digest;
 }
 /** Whether code passes wherever it is placed (the recorded `static` code). */
-const checkedCode = (source: string): boolean => recordedDigests('static').has(digestOf(source));
+const checkedCode = (recorded: Recorded, source: string): boolean => recorded.static.has(digestOf(source));
 /**
  * Foundation's Logo strip (`ticker` checks): plain HTML while it wraps. Its Ticker layout moves only once its script
  * has measured the logos against the strip, and only its script gives visitors the button that pauses it, so a
@@ -129,8 +127,8 @@ const checkedCode = (source: string): boolean => recordedDigests('static').has(d
  * off plain HTML for it still reads the same where they never run. Whether a component is it (the recorded `ticker`
  * code), under whatever ID and name.
  */
-const checkedTicker = (def: ComponentDefinition): boolean =>
-  def.kind === 'code' && typeof def.source === 'string' && recordedDigests('ticker').has(digestOf(def.source));
+const checkedTicker = (recorded: Recorded, def: ComponentDefinition): boolean =>
+  def.kind === 'code' && typeof def.source === 'string' && recorded.ticker.has(digestOf(def.source));
 /**
  * Foundation's site header (`header` checks): plain HTML everywhere but a sticky notice. Its phone menu is the browser's
  * own disclosure, and wherever its script never runs, an estimate from its words decides when the row folds into that
@@ -140,8 +138,8 @@ const checkedTicker = (def: ComponentDefinition): boolean =>
  * shows no notice as it sticks (headerNotice). Whether a component is it (the recorded `header` code), under whatever
  * ID and name.
  */
-const checkedHeader = (def: ComponentDefinition): boolean =>
-  def.kind === 'code' && typeof def.source === 'string' && recordedDigests('header').has(digestOf(def.source));
+const checkedHeader = (recorded: Recorded, def: ComponentDefinition): boolean =>
+  def.kind === 'code' && typeof def.source === 'string' && recorded.header.has(digestOf(def.source));
 
 /**
  * Whether a placement of the checked header sticks with a notice above its brand row. Only its script measures the
@@ -254,7 +252,11 @@ class Checker {
   /** Whether each component looked at shows the checked header, kept beside its verdict (defs). */
   private readonly headers = new Map<string, boolean>();
 
-  constructor(private readonly state: ProjectState) {}
+  /** The code the loaded releases record as checked, for this project (recordedDigests). */
+  private readonly recorded: Recorded;
+  constructor(private readonly state: ProjectState) {
+    this.recorded = recordedDigests(state);
+  }
 
   verdict(pageId: string): StaticHtmlVerdict {
     const { state } = this;
@@ -425,14 +427,14 @@ class Checker {
             }
           }
           // The checked header goes by what this placement shows, so it is never kept as the component's verdict.
-          if (checkedHeader(def)) {
+          if (checkedHeader(this.recorded, def)) {
             const notice = headerNotice(def, n);
             if (notice !== 'none') return { blocker: notice, name: placed };
             this.header = true;
             return null;
           }
           // So does the checked Logo strip, by the layout this placement chose.
-          if (checkedTicker(def)) {
+          if (checkedTicker(this.recorded, def)) {
             return tickerLayout(def, n) === 'wrap' ? null : { blocker: 'ticker', name: placed };
           }
           // A code component's gated entrance (a hero's heading words) is this placement's own choice, so it is
@@ -479,7 +481,7 @@ class Checker {
   ): { blocker: StaticHtmlBlocker; name?: string } | null {
     if (def.kind === 'code') {
       // A design's file edited and converted is code too: it is called as the design, but what it runs is its own.
-      if (typeof def.source === 'string' && checkedCode(def.source)) return null;
+      if (typeof def.source === 'string' && checkedCode(this.recorded, def.source)) return null;
       const blocker: StaticHtmlBlocker = isFormDefinition(def) ? 'form' : searchesSite(def) ? 'search' : playsVideo(def) ? 'video' : 'code';
       return { blocker, name };
     }

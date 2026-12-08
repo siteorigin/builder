@@ -8,6 +8,7 @@
  * or checks them against the lock when there is none.
  */
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
@@ -482,18 +483,18 @@ export async function refreshReleases(
 
 /**
  * What each committed release under `root` records as checked for plain HTML (its `pack.json`'s staticHtml), by pack
- * ID, as proven by a pin: the release in the working tree when its `pack.json` is the one the working tree's lock pins
- * (a refresh already accepted, not yet committed), else the one committed in git with the lock committed beside it. A
- * release with no `pack.json` in either is left out (none is committed yet). One that is there but proven by neither
- * pin, or does not parse, is null: nothing proves what was checked.
+ * ID, as proven by a pin: the release in the working tree when its `pack.json`'s bytes are the ones the working tree's
+ * lock pins (a refresh already accepted, not yet committed), else the one committed in git with the lock committed
+ * beside it, in either release folder. A release that neither lock pins and neither has a `pack.json` of is left out
+ * (none is committed yet). Any other that no pin proves, or whose `pack.json` is not a manifest, is null: nothing proves
+ * what was checked. A proven manifest that records no checks has none ({}).
  */
 export function committedStaticHtml(root: string, releases: readonly LockedRelease[] = LOCKED_RELEASES): Record<string, unknown> {
-  const atHead = (path: string): string | null => {
+  const atHead = (path: string): Buffer | null => {
     try {
       // A release's pack.json is larger than the default buffer holds.
       return execFileSync('git', ['show', `HEAD:${path}`], {
         cwd: root,
-        encoding: 'utf8',
         maxBuffer: 256 * 1024 * 1024,
         stdio: ['ignore', 'pipe', 'ignore']
       });
@@ -501,32 +502,40 @@ export function committedStaticHtml(root: string, releases: readonly LockedRelea
       return null;
     }
   };
-  const pins = (text: string | null): Record<string, unknown> => {
+  const inTree = (path: string): Buffer | null => {
     try {
-      const packs: unknown = text === null ? null : (JSON.parse(text) as { packs?: unknown })?.packs;
-      return packs && typeof packs === 'object' ? (packs as Record<string, unknown>) : {};
+      return readFileSync(join(root, path));
+    } catch {
+      return null;
+    }
+  };
+  const pinsOf = (bytes: Buffer | null): Record<string, unknown> => {
+    try {
+      const packs: unknown = bytes === null ? null : (JSON.parse(bytes.toString('utf8')) as { packs?: unknown })?.packs;
+      return packs && typeof packs === 'object' && !Array.isArray(packs) ? (packs as Record<string, unknown>) : {};
     } catch {
       return {};
     }
   };
-  const lockFile = join(root, LOCK_FILE);
-  const pinned = { tree: pins(existsSync(lockFile) ? readFileSync(lockFile, 'utf8') : null), head: pins(atHead(LOCK_FILE)) };
-  const proven = (text: string, lock: Record<string, unknown>, id: string) => {
+  const pinned = { tree: pinsOf(inTree(LOCK_FILE)), head: pinsOf(atHead(LOCK_FILE)) };
+  const pinOf = (lock: Record<string, unknown>, id: string): unknown => {
     const pin: unknown = Object.hasOwn(lock, id) ? lock[id] : undefined;
-    return !!pin && typeof pin === 'object' && (pin as { digest?: unknown }).digest === sha256Hex(text);
+    return pin && typeof pin === 'object' ? (pin as { digest?: unknown }).digest : undefined;
   };
   const out: Record<string, unknown> = {};
   for (const r of releases) {
-    const path = `${r.dir}/${r.id}/${PACK_MANIFEST}`;
-    const tree = existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : null;
-    const head = atHead(path);
-    if (tree === null && head === null) continue;
-    const text = tree !== null && proven(tree, pinned.tree, r.id) ? tree : head !== null && proven(head, pinned.head, r.id) ? head : null;
+    // Wherever it was committed: a release that moved between the folders is the same release.
+    const paths = [r.dir, ...RELEASE_FOLDERS.filter((f) => f !== r.dir)].map((dir) => `${dir}/${r.id}/${PACK_MANIFEST}`);
+    const tree = paths.map(inTree).filter((b): b is Buffer => b !== null);
+    const head = paths.map(atHead).filter((b): b is Buffer => b !== null);
+    const want = [pinOf(pinned.tree, r.id), pinOf(pinned.head, r.id)];
+    if (!tree.length && !head.length && want.every((p) => p === undefined)) continue;
+    const text = tree.find((b) => sha256Bytes(b) === want[0]) ?? head.find((b) => sha256Bytes(b) === want[1]) ?? null;
     let record: unknown = null;
     try {
-      const manifest: unknown = text === null ? null : JSON.parse(text);
-      // A release that records no checks has none: its rows are {}.
-      if (manifest && typeof manifest === 'object') record = (manifest as { staticHtml?: unknown }).staticHtml ?? {};
+      const manifest: unknown = text === null ? null : JSON.parse(text.toString('utf8'));
+      if (manifest && typeof manifest === 'object' && !Array.isArray(manifest))
+        record = Object.hasOwn(manifest, 'staticHtml') ? (manifest as { staticHtml: unknown }).staticHtml : {};
     } catch {
       record = null;
     }
@@ -534,6 +543,8 @@ export function committedStaticHtml(root: string, releases: readonly LockedRelea
   }
   return out;
 }
+
+const sha256Bytes = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
 /**
  * Take out of both release folders every pack the app no longer ships (a removed theme): both are packaged whole, and

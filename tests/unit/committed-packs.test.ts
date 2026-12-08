@@ -449,6 +449,20 @@ describe('the committed theme releases', () => {
     // Taken out of the working tree: the committed one's.
     rmSync(join(root, 'resources', 'packs', 'foundation'), { recursive: true });
     expect(committedStaticHtml(root)).toEqual(expected);
+    // One the lock pins that is in neither release folder, or whose record is not one, proves nothing.
+    const pinnedOnly = committedCopy();
+    rmSync(join(pinnedOnly, 'resources', 'packs', 'foundation'), { recursive: true });
+    expect(committedStaticHtml(pinnedOnly).foundation).toBeNull();
+    const nulled = committedCopy();
+    repin(nulled, 'foundation', (m) => void Object.assign(m, { staticHtml: null }));
+    expect(committedStaticHtml(nulled).foundation).toBeNull();
+    // Moved to the other release folder, it is the same release.
+    const moved = committedCopy();
+    cpSync(join(moved, 'resources', 'packs-dev', 'foundation-alt'), join(moved, 'resources', 'packs', 'foundation-alt'), {
+      recursive: true
+    });
+    rmSync(join(moved, 'resources', 'packs-dev', 'foundation-alt'), { recursive: true });
+    expect(committedStaticHtml(moved)['foundation-alt']).toEqual(expected['foundation-alt']);
     // A release committed nowhere is not one: its checks are new.
     expect(
       committedStaticHtml(root, [...LOCKED_RELEASES, { id: 'signal', devOnly: false, dir: 'resources/packs', staticHtml: {} }])

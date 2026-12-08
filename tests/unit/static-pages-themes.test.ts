@@ -82,19 +82,23 @@ describe('plain-HTML pages from any theme whose word the app takes', () => {
     expect(blocked(landing((shipped) => `${shipped}\n<!-- Nobody's split hero -->\n`))).toMatchObject({ blocker: 'code' });
   });
 
-  it('passes that theme’s section by its record from a SiteOrigin-signed installed release, never from an unsigned or development one', () => {
-    const page = landing(signalSource);
+  it('passes a site’s own theme’s section by the record of its SiteOrigin-signed installed release, never an unsigned or development one’s', () => {
+    const onSignal = (state: ProjectState): ProjectState => ({ ...state, site: { ...state.site, themeId: 'signal' } });
+    const page = onSignal(landing(signalSource));
     try {
       registerPacks([...releases, signal({ source: 'user', signed: true })]);
       expect(blocked(page)).toBeNull();
+      // Only the site's own theme's: the same signed release vouches for nothing on a site made with Foundation, as
+      // the standalone sync, which has only the shipped themes and the site's own, would not either.
+      expect(blocked(landing(signalSource))).toMatchObject({ blocker: 'code', name: 'Split hero' });
       // An unsigned installed release claims the same record, and its pages keep their scripts.
       registerPacks([...releases, signal({ source: 'user' })]);
       expect(blocked(page)).toMatchObject({ blocker: 'code', name: 'Split hero' });
       // So does a theme author's development release, trusted for its own code but not for plain HTML.
       registerPacks([...releases, signal({ source: 'dev' })]);
       expect(blocked(page)).toMatchObject({ blocker: 'code', name: 'Split hero' });
-      // Foundation's own sections still pass by its record.
-      expect(blocked(landing((shipped) => shipped))).toBeNull();
+      // Foundation's own sections still pass by its record, whichever theme the site is made with.
+      expect(blocked(onSignal(landing((shipped) => shipped)))).toBeNull();
     } finally {
       registerPacks([...releases, signal({ source: 'bundled' })]);
     }

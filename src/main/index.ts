@@ -181,7 +181,6 @@ import { componentSources, packagesUsed, projectTokenVars } from './codecheck';
 import { checkSvelteSource, codeContractNames, codePropsTaken, useCompileWorkers } from './codecheck-offload';
 import { setPublicationFileRunner } from './publication';
 import { setExportCleanRunner } from './export';
-import { staticHtmlRecordKey } from '@generator/static-pages';
 import { designCalled } from '@generator/index';
 import { normalizeProperties } from '@engine/schema';
 import { modelCopyOfLibraryImage, renderSiteIconsInWorker, stopMediaWorker } from './project/assets';
@@ -439,13 +438,11 @@ function themeChanges<T>(run: () => Promise<T>): Promise<T> {
 }
 
 async function reloadPacks(): Promise<void> {
-  const attested = staticHtmlRecordKey();
   // The development folders' releases as they were last read (#3781): only reloading them reads them again.
   const catalogue = await loadInstalledPacks(themeRoots(), { rescanDev: false });
   if (win && !win.isDestroyed()) win.webContents.send('packs:changed', catalogue);
-  // An installed theme with a development release's ID takes its place, and a signed theme installed or removed may
-  // change which code is checked to need no scripts (#4980): either way the open project is made again.
-  if (devThemes().length || staticHtmlRecordKey() !== attested) await controller.themesReloaded();
+  // An installed theme with a development release's ID takes its place: the open project is made from it again.
+  if (devThemes().length) await controller.themesReloaded();
 }
 
 /**

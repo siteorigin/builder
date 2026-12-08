@@ -122,7 +122,8 @@ export class ReopenMemo {
 
 /**
  * Everything a publication's files are generated from, as one SHA-256: this build of the app and its generator, every
- * loaded theme pack (each named by the digest of its release), the day, the collation the generation sorts by, the
+ * loaded theme pack (each named by the digest of its release, and whether its signature held: a signed release's
+ * plain-HTML checks count, an unsigned copy's do not), the day, the collation the generation sorts by, the
  * documents as the project stores them, the order the project's records were read in (the generator reads some in
  * that order), and the code components' files that were missing as they were read. Null when there is no build to
  * name, or a pack has no digest to name it by.
@@ -139,7 +140,7 @@ export function reopenKey(memo: ReopenMemo, state: ProjectState, absentSources: 
   line(`build ${JSON.stringify(keeping.id)}`);
   line(`day ${day}`);
   line(`collation ${new Intl.Collator().resolvedOptions().locale} ${process.versions.icu ?? ''}`);
-  line(`packs ${JSON.stringify(packs.map((p) => [p.id, p.version, p.digest, p.source ?? null]))}`);
+  line(`packs ${JSON.stringify(packs.map((p) => [p.id, p.version, p.digest, p.source ?? null, p.signed === true]))}`);
   line(
     `order ${JSON.stringify([
       Object.keys(state.pages),

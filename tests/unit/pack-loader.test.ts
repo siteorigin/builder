@@ -2192,12 +2192,14 @@ describe('signed releases (packs/signing.ts) and installing from a file (packs/i
   it('serves a page as plain HTML by the checks a signed installed release records, never by an unsigned one’s (#4980)', async () => {
     const LANDING = 'pg_landing';
     const page = { kind: 'page' as const, id: LANDING };
-    // A landing page of Foundation's sections, without the header, asking to be served as plain HTML.
-    const s = applyOperations(createStarterState('business', 'Plain Studio', false), [
+    // A landing page of Foundation's sections, without the header, asking to be served as plain HTML, on a site made
+    // with the theme below.
+    const made = applyOperations(createStarterState('business', 'Plain Studio', false), [
       { type: 'page.create', pageId: LANDING, title: 'Landing', route: '/landing/' },
       { type: 'node.insert', owner: page, componentId: 'hero.centered', index: 0 } as EditOperation,
       { type: 'page.update', pageId: LANDING, showHeader: false, preferStaticHtml: true }
     ]).state;
+    const s = { ...made, site: { ...made.site, themeId: 'signal' } };
     const module = staticPageModule(s.pages[LANDING]);
     // Another theme shipping Foundation's code as it is, and recording Foundation's checks of it as its own.
     const foundation = findTheme('foundation')!;
@@ -2237,14 +2239,14 @@ describe('signed releases (packs/signing.ts) and installing from a file (packs/i
     const foundation = findTheme('foundation')!;
     const bundled = tmp();
     shipped(bundled, 'foundation');
-    const reason = async (change: (m: PackManifest) => void) => {
+    const reason = async (change: (m: PackManifest) => void, signed = true) => {
       const mine = tmp();
       const dir = await release(mine, studio('signal', true));
       edit(dir, (m) => {
         m.staticHtml = structuredClone(foundation.staticHtml);
         change(m);
       });
-      sign(dir);
+      if (signed) sign(dir);
       const untrust = trusted();
       try {
         return (await loadPacks([{ dir: bundled, source: 'bundled' }, user(mine)])).refused.map((r) => r.reason);
@@ -2259,6 +2261,11 @@ describe('signed releases (packs/signing.ts) and installing from a file (packs/i
     expect(await reason((m) => void (m.staticHtml!['hero.missing'] = m.staticHtml!['hero.centered']))).toEqual([
       'The pack records a plain-HTML check of hero.missing, which is not one of its code components.'
     ]);
+    expect(await reason((m) => void (m.staticHtml!['hero.split'] = m.staticHtml!['hero.centered']), false)).toEqual([
+      'The pack records a plain-HTML check of hero.split for code other than the code it ships.'
+    ]);
+    // Whether a release is signed is the loader's to say, never its manifest's.
+    expect(await reason((m) => void Object.assign(m, { signed: true }), false)).toEqual([expect.stringMatching(/signed/)]);
     expect(await reason((m) => void (m.staticHtml!['hero.split'] = { ...m.staticHtml!['hero.split'], check: 'maybe' as never }))).toEqual([
       expect.stringMatching(/staticHtml/)
     ]);
