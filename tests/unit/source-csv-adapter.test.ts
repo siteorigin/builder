@@ -177,6 +177,12 @@ describe('a Google Sheet or CSV link as a source (#4556)', () => {
     });
     expect(failure(await run(request(alias), via.fetch))).toMatchObject({ code: 'sheet-private' });
     expect(failure(await run(request(EXPORT), via.fetch))).toMatchObject({ code: 'sheet-private' });
+    await closeCannedWebs();
+    // Google's error in tags, sent as plain text, is never a table.
+    const denied = await cannedWeb({
+      [EXPORT]: () => text('<?xml version="1.0"?><Error><Code>AccessDenied</Code></Error>', 200, 'text/plain')
+    });
+    expect(failure(await run(request(EXPORT), denied.fetch))).toMatchObject({ code: 'sheet-private' });
   });
 
   it('reads a file whose address only looks like a sign-in, on a port of its own, or whose header starts like a tag', async () => {

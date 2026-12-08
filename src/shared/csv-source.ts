@@ -264,7 +264,7 @@ export function readSourceTable(
     const path = columnPath(label);
     if (label.length > MAX_COLUMN_NAME || path.length > MAX_COLUMN_PATH)
       throw new TableError(
-        `the name of column ${i + 1} is too long: keep it under ${MAX_COLUMN_NAME} characters, fewer where it holds . [ ] or %`
+        `the name of column ${i + 1} is too long: keep it to ${MAX_COLUMN_NAME} characters at most, fewer where it holds . [ ] or %`
       );
     const other = places.get(path);
     if (other !== undefined)

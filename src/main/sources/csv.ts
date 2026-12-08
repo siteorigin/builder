@@ -182,12 +182,14 @@ export const csv: SourceAdapter = {
     if (got.status !== 200) throw new AdapterError('failed', `the server answered ${got.status}, not with the whole file`);
     // A web page in place of the file: by its type, or by its first bytes when its type doesn't say it is delimited text.
     const typed = got.contentType;
+    // Google sends a sheet as CSV or TSV, never plain text: its plain text in tags is an error (`AccessDenied`).
+    const fromGoogle = google || isGoogleHost(new URL(got.url).hostname);
     if (
       pageType(typed) ||
       (got.sniffed === 'html' && !delimitedType(typed)) ||
-      (got.sniffed === 'xml' && !delimitedType(typed) && !plainType(typed))
+      (got.sniffed === 'xml' && !delimitedType(typed) && (fromGoogle || !plainType(typed)))
     )
-      throw google || isGoogleHost(new URL(got.url).hostname)
+      throw fromGoogle
         ? new AdapterError('sheet-private')
         : new AdapterError('failed', 'the address sent a web page, not a CSV or TSV file: link to the file itself');
     let read;
