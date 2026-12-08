@@ -315,7 +315,7 @@ export type LiveCall =
   | { method: 'notes.list'; args: [] }
   | { method: 'notes.add'; args: [NoteDraft] }
   | { method: 'notes.resolve'; args: [string, boolean] }
-  | { method: 'notes.delete'; args: [string] };
+  | { method: 'notes.delete'; args: [string] | [string, boolean] };
 
 /** Text a person wrote, with something in it. */
 const words = (max: number) =>
@@ -412,10 +412,13 @@ function checkNoteCall(method: string, args: readonly unknown[]): CapabilityResu
     return args.length === 2 && isNoteId(args[0]) && typeof args[1] === 'boolean'
       ? { ok: true, value: { method, args: [args[0], args[1]] } }
       : invalid('notes.resolve takes a note’s ID and whether it is resolved.');
+  // The second, when sent: delete it only while it is still resolved (Clear resolved, #4033).
   if (method === 'notes.delete')
     return args.length === 1 && isNoteId(args[0])
       ? { ok: true, value: { method, args: [args[0]] } }
-      : invalid('notes.delete takes a note’s ID.');
+      : args.length === 2 && isNoteId(args[0]) && typeof args[1] === 'boolean'
+        ? { ok: true, value: { method, args: [args[0], args[1]] } }
+        : invalid('notes.delete takes a note’s ID, and whether to delete it only while it is resolved.');
   return denied(`${method.slice(0, 80)} is not a note call.`);
 }
 

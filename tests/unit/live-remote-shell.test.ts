@@ -570,6 +570,11 @@ describe('pinned notes in the remote shell (#770)', () => {
       message: expect.stringMatching(/turned off/)
     });
 
+    // Clear resolved's delete (#4033), sent by this guest after the host reopened the note, leaves it be.
+    expect(await h.c.resolveNote(opening, id, false)).toMatchObject({ ok: true });
+    expect(await g.manager.deleteNote(joinId, id, true)).toMatchObject({ ok: true });
+    expect((await h.c.listNotes(opening))!.notes.map((n) => n.id)).toContain(id);
+
     // A collaborator deletes; made a viewer, it can no longer.
     expect(await g.manager.resolveNote(joinId, id, false)).toMatchObject({ ok: true });
     expect(h.c.live.setRole(h.run, guestId, 'viewer')).toEqual({ ok: true });

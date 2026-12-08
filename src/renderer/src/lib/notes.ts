@@ -1,16 +1,16 @@
 import { refKey, type ElementRef, type ProjectState } from '@shared/types';
-import type { LiveNote, LiveNoteResult, NoteDraft } from '@shared/live/notes';
+import { notesChecklist, type LiveNote, type LiveNoteResult, type NoteDraft } from '@shared/live/notes';
 import { VIEWPORT_PRESET_NAMES, presetForWidth } from '@shared/styles';
-import { api, getState, setState, setViewport, showLayer, toast, type State } from '../store';
+import { api, confirmDialog, getState, setState, setViewport, showLayer, toast, type State } from '../store';
 import { VIEWPORT_LIMITS } from './layout';
 import { selectPage, setMode } from './actions';
-import { hostPresenceOf } from './live-host';
+import { copyText, hostPresenceOf } from './live-host';
 import { postAt, postShown } from './posts';
 import { activeWorkspace } from './workspace';
 import { admittedRemote, isRemoteShell } from './remote-session';
 import { sharedSelection } from './live-session';
 import { previewAddress } from './preview-place';
-import { noteTargetShown as targetShown, placeAtPath } from '@shared/noteHandoff';
+import { noteTargetShown as targetShown, notePlaceLabel as placeLabel, placeAtPath } from '@shared/noteHandoff';
 export { notePlaceLabel } from '@shared/noteHandoff';
 import { dayAndTime } from './when';
 
@@ -31,6 +31,14 @@ export function noteRights(s: Pick<State, 'snapshot' | 'remote' | 'notes'>): Not
   const remote = admittedRemote(s);
   if (!remote) return { add: false, manage: false };
   return { add: !!s.notes?.guestNotes, manage: remote.role === 'collaborator' };
+}
+
+/**
+ * Whether this editor may clear the resolved notes in one go (#4033): it manages notes, and the project it shows is not
+ * open read-only. A guest's snapshot is read-only even for a role that manages notes, so a guest's rights alone decide.
+ */
+export function canClearResolved(s: Pick<State, 'snapshot' | 'remote' | 'notes'>): boolean {
+  return noteRights(s).manage && !(s.snapshot?.readOnly && !isRemoteShell(s));
 }
 
 /** The notes not yet resolved. */
@@ -164,10 +172,59 @@ export async function editNote(id: string, text: string): Promise<boolean> {
   return took(await api.notes.edit(opening, id, text).catch(failed), opening);
 }
 
-export async function deleteNote(id: string): Promise<boolean> {
+/** Delete a note; `onlyResolved`, only while it is still resolved as the delete is made, which is no refusal otherwise. */
+export async function deleteNote(id: string, onlyResolved = false): Promise<boolean> {
   const opening = getState().snapshot?.workspaceKey;
   if (!opening) return false;
-  return took(await api.notes.delete(opening, id).catch(failed), opening);
+  const deleting = onlyResolved ? api.notes.delete(opening, id, true) : api.notes.delete(opening, id);
+  return took(await deleting.catch(failed), opening);
+}
+
+/** The notes as a plain-text checklist, open first and then resolved, each with the place it is pinned to. */
+export const notesAsText = (state: ProjectState, notes: readonly LiveNote[]): string => notesChecklist(notes, (n) => placeLabel(state, n));
+
+/** Copy the shown project's notes as text, and say whether it worked. */
+export async function copyNotesAsText(): Promise<boolean> {
+  const s = getState();
+  const state = s.snapshot?.state;
+  const list = s.notes && s.notes.opening === s.snapshot?.workspaceKey ? s.notes.notes : [];
+  if (!state || !list.length) return false;
+  const ok = await copyText(notesAsText(state, list));
+  toast(ok ? 'Copied the notes.' : 'Couldn’t copy the notes.', ok ? 'info' : 'error');
+  return ok;
+}
+
+/**
+ * Delete every resolved note after one confirmation (notes are outside History, so there is no undo). Deleted one at a
+ * time, stopping at the first refusal, which is toasted. True when they are all gone.
+ */
+export async function clearResolvedNotes(): Promise<boolean> {
+  const opening = getState().snapshot?.workspaceKey;
+  const resolved = () => (getState().notes?.notes ?? []).filter((n) => n.resolved).map((n) => n.id);
+  const asked = resolved();
+  if (!opening || !asked.length || !canClearResolved(getState())) return false;
+  const count = asked.length;
+  const ok = await confirmDialog({
+    title: count === 1 ? 'Clear 1 resolved note?' : `Clear ${count} resolved notes?`,
+    body: 'Resolved notes are deleted for everyone in the session.',
+    details: [
+      { kind: 'risk', text: 'Notes are not part of History, so this can’t be undone.' },
+      { kind: 'keep', text: 'Open notes stay as they are.' }
+    ],
+    confirmLabel: 'Clear resolved',
+    cancelLabel: 'Keep them',
+    tone: 'caution'
+  });
+  if (ok !== true) return false;
+  // Only the notes the question was about, and only while each is still resolved: one reopened, or a note resolved
+  // since, is never deleted by it; and never in a project opened, or made read-only, since. Whoever keeps the notes
+  // checks again that each is resolved as its delete is made, so a reopen on its way there is never undone by this.
+  for (const id of asked) {
+    if (getState().snapshot?.workspaceKey !== opening || !canClearResolved(getState())) return false;
+    if (!resolved().includes(id)) continue;
+    if (!(await deleteNote(id, true))) return false;
+  }
+  return true;
 }
 
 /**

@@ -81,6 +81,15 @@ describe('the notes contract', () => {
       value: { method: 'notes.resolve', args: ['n1', true] }
     });
     expect(checkRpcRequest('collaborator', 'notes.delete', ['n1'])).toEqual({ ok: true, value: { method: 'notes.delete', args: ['n1'] } });
+    // Clear resolved (#4033) deletes only while a note is still resolved.
+    expect(checkRpcRequest('collaborator', 'notes.delete', ['n1', true])).toEqual({
+      ok: true,
+      value: { method: 'notes.delete', args: ['n1', true] }
+    });
+    expect(checkRpcRequest('collaborator', 'notes.delete', ['n1', false])).toEqual({
+      ok: true,
+      value: { method: 'notes.delete', args: ['n1', false] }
+    });
     for (const args of [
       [{ text: 'Hi' }],
       [{ text: 'Hi', pageId: 'p1', previewPath: '/' }],
@@ -102,6 +111,11 @@ describe('the notes contract', () => {
     expect(checkRpcRequest('viewer', 'notes.list', ['x'])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
     expect(checkRpcRequest('collaborator', 'notes.resolve', ['n1'])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
     expect(checkRpcRequest('collaborator', 'notes.delete', ['../x'])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    for (const args of [['n1', 'yes'], ['n1', true, true], ['../x', true], []])
+      expect(checkRpcRequest('collaborator', 'notes.delete', args), JSON.stringify(args)).toMatchObject({
+        ok: false,
+        error: { code: 'INVALID_ARGUMENT' }
+      });
     expect(checkRpcRequest('viewer', 'notes.delete', ['n1'])).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
   });
 
@@ -573,6 +587,29 @@ describe('keeping notes', () => {
     expect(await again.delete('b')).toMatchObject({ ok: false, message: expect.stringMatching(/already been deleted/) });
     expect(await again.resolve('b', true)).toMatchObject({ ok: false });
     expect(JSON.parse(readFileSync(file, 'utf8')).notes.map((n: LiveNote) => n.id)).toEqual(['a']);
+  });
+
+  it('deletes a note only while it is still resolved when asked to, so a reopen on its way first is never undone (#4033)', async () => {
+    const file = join(tempDir(), 'notes.json');
+    const store = new NotesStore(file, owner);
+    await store.add(note('open'));
+    await store.add(note('done', { resolved: true }));
+    await store.add(note('reopened', { resolved: true }));
+    // A reopen reaches the store first, then the delete Clear resolved sent while the note still showed resolved.
+    const reopen = store.resolve('reopened', false);
+    const cleared = store.delete('reopened', undefined, true);
+    expect(await reopen).toMatchObject({ ok: true });
+    expect(await cleared).toMatchObject({ ok: true });
+    // An open note, and one already gone, are left as they are without a refusal; a resolved one goes.
+    expect(await store.delete('open', undefined, true)).toMatchObject({ ok: true });
+    expect(await store.delete('gone', undefined, true)).toMatchObject({ ok: true });
+    expect(await store.delete('done', undefined, true)).toMatchObject({ ok: true });
+    expect(JSON.parse(readFileSync(file, 'utf8')).notes.map((n: LiveNote) => [n.id, n.resolved])).toEqual([
+      ['reopened', false],
+      ['open', false]
+    ]);
+    // Access taken away still refuses it.
+    expect(await store.delete('reopened', () => 'Not now.', true)).toEqual({ ok: false, message: 'Not now.' });
   });
 
   it('edits only the text of a host’s note, in place, held to what a new note’s text is (#4036)', async () => {

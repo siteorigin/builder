@@ -26,7 +26,8 @@ const ENTRY = [
   `import { openMenus } from ${renderer('components/ui')};`,
   `import { showProjectTasks } from ${renderer('lib/project-tasks')};`,
   `import { openChangeView } from ${renderer('lib/open-destination')};`,
-  `import { useStore } from ${renderer('store')};`,
+  `import { useStore, pendingConfirms } from ${renderer('store')};`,
+  'window.__confirms = pendingConfirms;',
   `import { applyOperations } from ${JSON.stringify(resolve('src/pipeline/apply'))};`,
   'window.__store = useStore;',
   // Main's side of an edit: the batch applied to the project, sent back as its new snapshot. A task made from a note that
@@ -210,6 +211,7 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
               if (window.__editRefusal) return { ok: false, message: window.__editRefusal };
               return { ok: true, notes: { notes: window.__notes.notes.map((n) => (n.id === args[1] ? { ...n, text: args[2].trim() } : n)), guestNotes: true } };
             }
+            if (path === 'notes.delete') { window.__notes = { ...window.__notes, notes: window.__notes.notes.filter((n) => n.id !== args[1]) }; return { ok: true, notes: window.__notes }; }
             if (path === 'notes.resolve') return { ok: true, notes: { notes: window.__notes.notes.map((n) => (n.id === args[1] ? { ...n, resolved: args[2] } : n)), guestNotes: true } };
             return { ok: true };
           };</script><script src="/app.js"></script>`
@@ -707,6 +709,153 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     }
     // afterEach closes the last page's context again, and finds it closed.
     await open();
+  });
+
+  it('copies the notes as a checklist with their places, and clears the resolved ones after a confirmation (#4033)', async () => {
+    await open();
+    // The page is not a secure context, so the clipboard is a stand-in that keeps what was written.
+    await page.evaluate(
+      "window.__copied = null; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.__copied = t; } } })"
+    );
+    await openNotes();
+    const menu = page.getByRole('menu', { name: 'Notes list options' });
+    const openMenu = async () => {
+      await page.getByRole('button', { name: 'Notes list options' }).click();
+      await menu.waitFor();
+    };
+    await openMenu();
+    await menu.getByRole('menuitem', { name: 'Copy notes as text' }).click();
+    const text = await page.evaluate('window.__copied');
+    const lines = String(text).split('\n');
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toMatch(/^- \[ \] Swap this hero photo \(.+\)$/);
+    expect(lines[1]).toMatch(/^- \[x\] Fix the menu \(.+\)$/);
+    expect(lines[2]).toMatch(/^- \[x\] Fixed the price \(.+\)$/);
+    // Declined: nothing is deleted.
+    await openMenu();
+    await menu.getByRole('menuitem', { name: 'Clear resolved' }).click();
+    await expect.poll(() => page.evaluate('window.__confirms().length')).toBe(1);
+    await page.evaluate('window.__confirms()[0].resolve(false)');
+    await page.waitForTimeout(50);
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "notes.delete").length')).toBe(0);
+    // Confirmed: both resolved notes go, the open one stays.
+    await openMenu();
+    await menu.getByRole('menuitem', { name: 'Clear resolved' }).click();
+    await expect.poll(() => page.evaluate('window.__confirms().length')).toBe(1);
+    await page.evaluate('window.__confirms()[0].resolve(true)');
+    // Each asks to delete only while the note is still resolved, as the host keeps it.
+    await expect
+      .poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "notes.delete").map((c) => [c[2], c[3]])'))
+      .toEqual([
+        ['n5', true],
+        ['n2', true]
+      ]);
+    await expect.poll(() => page.locator('.notes-row').count()).toBe(1);
+    // With none resolved left, the item is disabled.
+    await openMenu();
+    expect(await menu.getByRole('menuitem', { name: 'Clear resolved' }).getAttribute('aria-disabled')).toBe('true');
+    await page.keyboard.press('Escape');
+  });
+
+  it('lets a guest who cannot manage notes copy them but never clear them (#4033)', async () => {
+    await open();
+    await page.evaluate(`window.__store.setState({
+      notesOpen: false,
+      remote: { phase: 'admitted', joinId: 'j1', role: 'copy-editor' },
+      snapshot: { ...window.__store.getState().snapshot, workspaceKey: 'remote:j1' },
+      notes: { ...window.__notes, guestNotes: true, opening: 'remote:j1' }
+    })`);
+    await page.click('.notes-btn');
+    await page.locator('.notes-popover').waitFor();
+    await page.getByRole('button', { name: 'Notes list options' }).click();
+    const menu = page.getByRole('menu', { name: 'Notes list options' });
+    await menu.waitFor();
+    expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual(['Copy notes as text']);
+    await page.keyboard.press('Escape');
+  });
+
+  it('never offers Clear resolved in a project open read-only, though its notes can still be copied (#4033)', async () => {
+    await open();
+    const readOnly = "{ reason: 'This project is open in another window.', canUnlock: false }";
+    await page.evaluate(`window.__store.setState({ snapshot: { ...window.__store.getState().snapshot, readOnly: ${readOnly} } })`);
+    await openNotes();
+    const menu = page.getByRole('menu', { name: 'Notes list options' });
+    await page.getByRole('button', { name: 'Notes list options' }).click();
+    await menu.waitFor();
+    expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual(['Copy notes as text']);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => menu.count()).toBe(0);
+    // A collaborator's snapshot is read-only too, yet the host lets it clear them: its role decides.
+    await page.evaluate(`window.__store.setState({
+      notesOpen: false,
+      remote: { phase: 'admitted', joinId: 'j1', role: 'collaborator' },
+      snapshot: { ...window.__store.getState().snapshot, workspaceKey: 'remote:j1' },
+      notes: { ...window.__notes, guestNotes: true, opening: 'remote:j1' }
+    })`);
+    await page.click('.notes-btn');
+    await page.locator('.notes-popover').waitFor();
+    await page.getByRole('button', { name: 'Notes list options' }).click();
+    await menu.waitFor();
+    expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual(['Copy notes as text', 'Clear resolved']);
+    await page.keyboard.press('Escape');
+  });
+
+  it('deletes nothing when the project turns read-only while Clear resolved asks (#4033)', async () => {
+    await open();
+    await openNotes();
+    const menu = page.getByRole('menu', { name: 'Notes list options' });
+    await page.getByRole('button', { name: 'Notes list options' }).click();
+    await menu.getByRole('menuitem', { name: 'Clear resolved' }).click();
+    await expect.poll(() => page.evaluate('window.__confirms().length')).toBe(1);
+    await page.evaluate(
+      "window.__store.setState({ snapshot: { ...window.__store.getState().snapshot, readOnly: { reason: 'Opened elsewhere.', canUnlock: false } } })"
+    );
+    await page.evaluate('window.__confirms()[0].resolve(true)');
+    await page.waitForTimeout(50);
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "notes.delete").length')).toBe(0);
+    expect(await page.locator('.notes-row').count()).toBe(3);
+  });
+
+  it('deletes nothing when another project is opened while Clear resolved asks (#4033)', async () => {
+    await open();
+    await openNotes();
+    const menu = page.getByRole('menu', { name: 'Notes list options' });
+    await page.getByRole('button', { name: 'Notes list options' }).click();
+    await menu.getByRole('menuitem', { name: 'Clear resolved' }).click();
+    await expect.poll(() => page.evaluate('window.__confirms().length')).toBe(1);
+    await page.evaluate("window.__store.setState({ snapshot: { ...window.__store.getState().snapshot, workspaceKey: 'w2' } })");
+    await page.evaluate('window.__confirms()[0].resolve(true)');
+    await page.waitForTimeout(50);
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "notes.delete").length')).toBe(0);
+  });
+
+  it('closes its open list options when what they offer changes (#4033)', async () => {
+    await open();
+    await openNotes();
+    const menu = page.getByRole('menu', { name: 'Notes list options' });
+    await page.getByRole('button', { name: 'Notes list options' }).click();
+    await menu.waitFor();
+    // Every note reopened elsewhere: Clear resolved would be stale, so the menu goes.
+    await page.evaluate(
+      "window.__notes = { ...window.__notes, notes: window.__notes.notes.map((n) => ({ ...n, resolved: false })) }; window.__store.setState({ notes: { ...window.__notes, opening: 'w1' } })"
+    );
+    await expect.poll(() => menu.count()).toBe(0);
+  });
+
+  it('clears only the notes the question was about, never one reopened since (#4033)', async () => {
+    await open();
+    await openNotes();
+    const menu = page.getByRole('menu', { name: 'Notes list options' });
+    await page.getByRole('button', { name: 'Notes list options' }).click();
+    await menu.getByRole('menuitem', { name: 'Clear resolved' }).click();
+    await expect.poll(() => page.evaluate('window.__confirms().length')).toBe(1);
+    // n5 is reopened while the question is up.
+    await page.evaluate(
+      "window.__notes = { ...window.__notes, notes: window.__notes.notes.map((n) => (n.id === 'n5' ? { ...n, resolved: false } : n)) }; window.__store.setState({ notes: { ...window.__notes, opening: 'w1' } })"
+    );
+    await page.evaluate('window.__confirms()[0].resolve(true)');
+    await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "notes.delete").map((c) => c[2])')).toEqual(['n2']);
+    await expect.poll(() => page.locator('.notes-row').count()).toBe(2);
   });
 
   it('shows only Notes for live-session guests and never exposes tasks even if present in state (#2890)', async () => {

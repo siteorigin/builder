@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Circle,
   CircleCheck,
+  Copy,
   Ellipsis,
   File,
   ListChecks,
@@ -38,6 +39,9 @@ import { registerUnsent } from '../lib/pending';
 import { jumpToCollectionNote } from './collection-preview';
 import {
   addNote,
+  canClearResolved,
+  clearResolvedNotes,
+  copyNotesAsText,
   deleteNote,
   editNote,
   jumpToNote,
@@ -339,6 +343,7 @@ function NotesPopover({
   // Each read as a value of its own: a selector that made a new object every time would never settle.
   const canAdd = useStore((s) => noteRights(s).add);
   const canManage = useStore((s) => noteRights(s).manage);
+  const canClear = useStore(canClearResolved);
   const hosting = useStore((s) => shownLive(s).phase !== 'idle');
   const asking = useDialogOpen();
   const wasAsking = useRef(asking);
@@ -602,6 +607,7 @@ function NotesPopover({
               ? 'Guests in this session see notes'
               : 'Only you see notes until you share the project'}
         </span>
+        {list.length > 0 && <NotesFootMenu portalOwner={id} canClear={canClear} />}
       </div>
     </div>
   );
@@ -735,6 +741,65 @@ function NotesPopover({
       )}
     </div>,
     document.body
+  );
+}
+
+/**
+ * The Notes view’s list options (as the Tasks view’s): copy the notes out as text, and, for those who manage notes in a
+ * project not open read-only, clear the resolved ones. A component of its own so that closing its menu never re-renders
+ * the window, whose focus recovery would otherwise take the focus the menu is returning.
+ */
+function NotesFootMenu({ portalOwner, canClear }: { portalOwner: string; canClear: boolean }) {
+  const menu = useMenu();
+  const asking = useDialogOpen();
+  // A modal taking over the window dismisses a portalled menu opened from inside it.
+  useEffect(() => {
+    if (asking) menu.close();
+  }, [asking, menu.close]);
+  // Its items are read as it opens, so a menu open when what they depend on changes is put away, not left stale.
+  const anyResolved = useStore((s) => (s.notes?.notes ?? []).some((n) => n.resolved));
+  const lastItems = useRef({ canClear, anyResolved });
+  useEffect(() => {
+    if (lastItems.current.canClear === canClear && lastItems.current.anyResolved === anyResolved) return;
+    lastItems.current = { canClear, anyResolved };
+    menu.close();
+  }, [canClear, anyResolved, menu.close]);
+  return (
+    <>
+      <Tooltip label="List options">
+        <button
+          type="button"
+          className="icon-btn sm notes-foot-menu"
+          aria-label="Notes list options"
+          {...menu.triggerProps('list')}
+          onClick={(e) => {
+            // Read as it opens: what is resolved, and what this editor may do, decide the items.
+            const resolved = (getState().notes?.notes ?? []).some((n) => n.resolved);
+            menu.openAt(
+              e.currentTarget,
+              [
+                { label: 'Copy notes as text', icon: <Copy />, onSelect: () => void copyNotesAsText() },
+                ...(canClear
+                  ? [
+                      {
+                        label: 'Clear resolved',
+                        icon: <Trash2 />,
+                        disabled: !resolved,
+                        onSelect: () => void clearResolvedNotes()
+                      } as MenuItem
+                    ]
+                  : [])
+              ],
+              'Notes list options',
+              { portalOwner, above: true }
+            );
+          }}
+        >
+          <Ellipsis />
+        </button>
+      </Tooltip>
+      {menu.node}
+    </>
   );
 }
 

@@ -99,9 +99,10 @@ export class PinnedNotes {
     return this.hostNoteChange(key, (_s, store) => store.edit(id, text));
   }
 
-  deleteNote(key: unknown, id: unknown): Promise<LiveNoteResult> {
+  /** Delete a note; `onlyResolved`, only while it is still resolved as the delete is made (Clear resolved, #4033). */
+  deleteNote(key: unknown, id: unknown, onlyResolved?: unknown): Promise<LiveNoteResult> {
     if (typeof id !== 'string' || !NOTE_ID_RE.test(id)) return Promise.resolve({ ok: false, message: 'That note cannot be found.' });
-    return this.hostNoteChange(key, (_s, store) => store.delete(id));
+    return this.hostNoteChange(key, (_s, store) => store.delete(id, undefined, onlyResolved === true));
   }
 
   /** A note on its page, checked against the project as it is now, then kept. */

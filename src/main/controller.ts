@@ -394,7 +394,8 @@ export class Controller {
         this.notes.guestNoteChange(opening, check, (s, store, authorize) => this.notes.addNoteTo(s, store, draft, author, authorize)),
       resolve: (opening, id, resolved, check) =>
         this.notes.guestNoteChange(opening, check, (_s, store, authorize) => store.resolve(id, resolved, authorize)),
-      delete: (opening, id, check) => this.notes.guestNoteChange(opening, check, (_s, store, authorize) => store.delete(id, authorize))
+      delete: (opening, id, check, onlyResolved) =>
+        this.notes.guestNoteChange(opening, check, (_s, store, authorize) => store.delete(id, authorize, onlyResolved))
     },
     // The copy of the project its guests were given goes with the session.
     ended: () => void (this.snapshots.shared = null),
@@ -830,8 +831,8 @@ export class Controller {
     return this.notes.editNote(key, id, text);
   }
 
-  deleteNote(key: unknown, id: unknown): Promise<LiveNoteResult> {
-    return this.notes.deleteNote(key, id);
+  deleteNote(key: unknown, id: unknown, onlyResolved?: unknown): Promise<LiveNoteResult> {
+    return this.notes.deleteNote(key, id, onlyResolved);
   }
 
   notesForAi(): Promise<LiveNote[] | null> {

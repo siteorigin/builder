@@ -4832,7 +4832,8 @@ export interface BuilderApi {
     resolve(opening: string, id: string, resolved: boolean): Promise<LiveNoteResult>;
     /** Change the text of a note the host wrote (#4036); a guest's note is refused. */
     edit(opening: string, id: string, text: string): Promise<LiveNoteResult>;
-    delete(opening: string, id: string): Promise<LiveNoteResult>;
+    /** Delete a note; `onlyResolved`, only while it is still resolved as the delete is made (Clear resolved, #4033). */
+    delete(opening: string, id: string, onlyResolved?: boolean): Promise<LiveNoteResult>;
   };
   /**
    * Host a live session of the open project. It belongs to that opening: closing the project, switching to another or
@@ -4915,7 +4916,7 @@ export interface BuilderApi {
     /** Leave, resolve or delete a note in the host's project, as far as this guest's role allows. */
     addNote(joinId: string, draft: NoteDraft): Promise<LiveNoteResult>;
     resolveNote(joinId: string, id: string, resolved: boolean): Promise<LiveNoteResult>;
-    deleteNote(joinId: string, id: string): Promise<LiveNoteResult>;
+    deleteNote(joinId: string, id: string, onlyResolved?: boolean): Promise<LiveNoteResult>;
   };
   /**
    * The project as it is now. Over IPC (`window.builder`) it comes as a `ProjectChange` from the copy sent before

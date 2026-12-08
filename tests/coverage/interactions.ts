@@ -855,10 +855,12 @@ export const INTERACTIONS: Interaction[] = [
       'item:context-menu:Pin a note…',
       'item:NotesPopover:Edit note',
       'item:NotesPopover:Fix with AI',
-      'item:NotesPopover:Delete note'
+      'item:NotesPopover:Delete note',
+      'item:NotesPopover:Copy notes as text',
+      'item:NotesPopover:Clear resolved'
     ],
     outcome:
-      'Pin a note… in an element’s menu opens Notes at its composer for that element; a page’s row in Pages counts its open notes; Enter pins a note to the selection or the page shown; Resolve moves it under Resolved once the host keeps it; a note leads to its page and element, post or index at the width it was written at; Fix with AI puts a request about it in the AI message box, unsent; a guest sees Notes alone',
+      'Pin a note… in an element’s menu opens Notes at its composer for that element; a page’s row in Pages counts its open notes; Enter pins a note to the selection or the page shown; Resolve moves it under Resolved once the host keeps it; a note leads to its page and element, post or index at the width it was written at; Fix with AI puts a request about it in the AI message box, unsent; the list options copy the notes as a checklist with their places, and, after a confirmation, clear the resolved ones for those who manage notes in a project not open read-only; a guest sees Notes alone',
     scenario: 'Business starter · toolbar popover',
     proof: [
       {
@@ -885,6 +887,11 @@ export const INTERACTIONS: Interaction[] = [
         test: 'tests/unit/notes-popover-browser.test.ts',
         kind: 'unit',
         step: 'offers Fix with AI on an open note, which puts a request about it in the AI message box without sending it (#2000)'
+      },
+      {
+        test: 'tests/unit/notes-popover-browser.test.ts',
+        kind: 'unit',
+        step: 'copies the notes as a checklist with their places, and clears the resolved ones after a confirmation (#4033)'
       },
       {
         test: 'tests/unit/notes-popover-browser.test.ts',
