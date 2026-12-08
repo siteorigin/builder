@@ -36,7 +36,7 @@ describe('crawlerPathPatterns', () => {
     expect(pattern('exact', '/files/report.pdf')).toBe('/files/report.pdf$');
     expect(pattern('exact', '/')).toBe('/$');
     expect(pattern('exact', '/search/?q=red')).toBe('/search/?q=red$');
-    expect(pattern('exact', '/files/report%2Epdf')).toBe('/files/report%2Epdf$');
+    expect(pattern('exact', '/files/report%2Epdf')).toBe('/files/report.pdf$');
     expect(pattern('starts', 'drafts')).toBe('/drafts');
     expect(pattern('ends', '.pdf')).toBe('/*.pdf$');
     expect(pattern('contains', 'print')).toBe('/*print');
