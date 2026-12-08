@@ -4733,12 +4733,19 @@ learning = openLearning({
   app: { name: app.name, version: app.getVersion(), commit: BUILD.commit },
   log: (level, m) => (logging ? mainLog.write(level, redact(m)) : console.info(redact(m)))
 });
-/** Whether the app is still writing what it must not be cut off in: learning mode's last records, or saved credentials. */
-const writesLeft = (): boolean => !!learning?.busy || credentialWritesBusy() || keptDrafts.busy;
-/** Those writes finished before the app quits: the records in two seconds at most, a credential save however long it takes. */
+/**
+ * Whether the app is still writing what it must not be cut off in: learning mode's last records, saved credentials, or
+ * the theme catalogue it just accepted, whose history the next launch is held to (#4985).
+ */
+const writesLeft = (): boolean => !!learning?.busy || credentialWritesBusy() || keptDrafts.busy || !!themeCatalogue?.busy();
+/**
+ * Those writes finished before the app quits: the records and the theme catalogue in two seconds at most, a credential
+ * save however long it takes.
+ */
 const drainWrites = (): Promise<unknown> =>
   Promise.all([
     learning?.busy && Promise.race([learning.flush(), new Promise((resolve) => setTimeout(resolve, 2000))]),
+    themeCatalogue?.busy() && Promise.race([themeCatalogue.settled(), new Promise((resolve) => setTimeout(resolve, 2000))]),
     credentialWritesSettled(),
     keptDrafts.settled()
   ]);

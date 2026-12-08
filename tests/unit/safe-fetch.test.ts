@@ -341,6 +341,16 @@ describe('replies', () => {
     const net = testNetwork({ port: s.port });
     const r = await net.fetch('https://acme.com/', { ...ok, statuses: 'any', expect: ['text'], headers: { 'If-None-Match': '"v1"' } });
     expect(r).toMatchObject({ ok: true, status: 304, size: 0, sniffed: 'empty', etag: '"v1"' });
+    expect(r.ok && r.bytes?.length).toBe(0);
+    // A 304 nobody asked for is read as any other reply: its length is held to the cap, its type to the caller's check.
+    expect(failed(await net.fetch('https://acme.com/', { ...ok, statuses: 'any' }))).toBe('too-large');
+    const typed = await net.fetch('https://acme.com/', {
+      ...ok,
+      statuses: 'any',
+      headers: { 'If-None-Match': '"v1"' },
+      checkType: (t) => (t === 'application/json' ? 'Not JSON here.' : null)
+    });
+    expect(typed).toMatchObject({ ok: false, code: 'unsupported-content', message: 'Not JSON here.' });
   });
 
   it('hold headers to their size, count and time', async () => {

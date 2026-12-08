@@ -124,6 +124,10 @@ interface Publisher {
   file: string;
   etag: string;
   status?: number;
+  /** Send the index from another address instead. */
+  redirect?: string;
+  /** The ETag a 304 is sent with, when not the one asked about. */
+  notModifiedTag?: string;
 }
 
 const servers: TestServer[] = [];
@@ -137,7 +141,10 @@ async function publish(first: CatalogueIndex, etag = '"v1"') {
   const published: Publisher = { file: signed(first), etag };
   const server = await serve((req: IncomingMessage, res: ServerResponse) => {
     if (published.status) return void res.writeHead(published.status).end();
-    if (req.headers['if-none-match'] === published.etag) return void res.writeHead(304, { etag: published.etag }).end();
+    if (published.redirect && req.url !== new URL(published.redirect).pathname)
+      return void res.writeHead(302, { location: published.redirect }).end();
+    if (req.headers['if-none-match'] === published.etag)
+      return void res.writeHead(304, { etag: published.notModifiedTag ?? published.etag }).end();
     res.writeHead(200, { 'content-type': 'application/json', etag: published.etag }).end(published.file);
   });
   servers.push(server);
@@ -199,6 +206,7 @@ describe('checking the catalogue', () => {
     expect(server.requests[0].headers['if-none-match']).toBeUndefined();
     expect(store.record).toMatchObject({ seen: { sequence: 5 }, copy: { url: URL_, etag: '"v1"', fetchedAt: NOW.toISOString() } });
     expect(Buffer.from(store.record!.copy!.file, 'base64').toString()).toBe(signed(index()));
+    expect(store.record!.seen.releases).toEqual({ 'aurora@1.0.0': digestOf('a'), 'aurora@1.1.0': digestOf('b') });
     expect(views.at(-1)).toEqual(view);
   });
 
@@ -206,22 +214,58 @@ describe('checking the catalogue', () => {
     const { net, server } = await publish(index());
     const { service, store, clock } = catalogue({ fetch: net.fetch });
     await service.check();
-    const fetchedAt = store.record!.copy!.fetchedAt;
+    const { fetchedAt, file } = store.record!.copy!;
     clock.now = new Date(NOW.getTime() + CATALOGUE_CHECK_INTERVAL_MS);
     await service.check();
     expect(server.requests).toHaveLength(2);
     expect(server.requests[1].headers['if-none-match']).toBe('"v1"');
     expect(await service.view()).toMatchObject({ state: 'fresh', checkedAt: clock.now.toISOString(), index: { sequence: 5 } });
-    expect(store.record!.copy).toMatchObject({ etag: '"v1"', fetchedAt, checkedAt: clock.now.toISOString() });
+    expect(store.record!.copy).toEqual({ file, url: URL_, etag: '"v1"', fetchedAt, checkedAt: clock.now.toISOString() });
+  });
+
+  it('never takes a 304 that names another version than the one asked about as a confirmation', async () => {
+    const { net, published } = await publish(index());
+    const { service, store, clock } = catalogue({ fetch: net.fetch });
+    await service.check();
+    const record = structuredClone(store.record);
+    published.notModifiedTag = '"v2"';
+    clock.now = new Date(NOW.getTime() + CATALOGUE_CHECK_INTERVAL_MS);
+    await service.check();
+    expect(await service.view()).toMatchObject({
+      state: 'stale',
+      checkedAt: NOW.toISOString(),
+      reason: expect.stringMatching(/another version/)
+    });
+    expect(store.record).toEqual(record);
+    // The same version, weakly compared, still confirms it.
+    published.notModifiedTag = 'W/"v1"';
+    await service.check();
+    expect(await service.view()).toMatchObject({ state: 'fresh', checkedAt: clock.now.toISOString() });
+  });
+
+  it('fetches the index only at its own address, never through a redirect', async () => {
+    const { net, published, server } = await publish(index());
+    published.redirect = 'https://themes.example.com/elsewhere/index.json';
+    const { service, store } = catalogue({ fetch: net.fetch });
+    await service.check();
+    expect(server.requests.map((r) => r.url)).toEqual(['/catalogue/index.json']);
+    expect(await service.view()).toMatchObject({ state: 'unavailable', reason: expect.stringMatching(/could not be checked/) });
+    expect(store.record).toBeNull();
   });
 
   it('takes a newer index in the place of the one it has', async () => {
     const { net, published } = await publish(index());
     const { service, store } = catalogue({ fetch: net.fetch });
     await service.check();
-    Object.assign(published, { file: signed(index({ sequence: 6 })), etag: '"v2"' });
+    const newer = index({
+      sequence: 6,
+      themes: [{ ...index().themes[0], releases: [...index().themes[0].releases, release('1.2.0', digestOf('c'))] }]
+    });
+    Object.assign(published, { file: signed(newer), etag: '"v2"' });
     await service.check();
-    expect(await service.view()).toMatchObject({ state: 'fresh', index: { sequence: 6 } });
+    const view = await service.view();
+    expect(view).toMatchObject({ state: 'fresh', index: { sequence: 6 } });
+    expect(view.themes[0].releases.map((r) => r.version)).toEqual(['1.2.0', '1.1.0', '1.0.0']);
     expect(store.record).toMatchObject({ seen: { sequence: 6 }, copy: { etag: '"v2"' } });
   });
 
@@ -293,18 +337,30 @@ describe('checking the catalogue', () => {
     expect(store.record).toBeNull();
     published.status = 503;
     await service.check();
-    expect(await service.view()).toMatchObject({ state: 'unavailable', reason: expect.stringMatching(/could not be checked/) });
+    expect(await service.view()).toMatchObject({ state: 'unavailable', reason: expect.stringMatching(/Its server answered 503/) });
+    const offline = catalogue({ fetch: testNetwork().fetch });
+    await offline.service.check();
+    expect(await offline.service.view()).toMatchObject({
+      state: 'unavailable',
+      index: null,
+      reason: expect.stringMatching(/could not be checked.*could not be reached/)
+    });
   });
 
   it('keeps an expired index for its revocations, and offers nothing from it', async () => {
-    const expired = index({ sequence: 6, issuedAt: '2026-11-01T00:00:00Z', expiresAt: '2026-11-15T00:00:00Z' });
+    const expired = index({
+      sequence: 6,
+      issuedAt: '2026-11-01T00:00:00Z',
+      expiresAt: '2026-11-15T00:00:00Z',
+      revoked: [{ theme: 'aurora', version: '0.9.0', digest: digestOf('9'), reason: 'It broke forms.' }]
+    });
     const { net } = await publish(expired);
     const { service, store } = catalogue({ fetch: net.fetch });
     await service.check();
     const view = await service.view();
     expect(view).toMatchObject({ state: 'expired', index: { sequence: 6 }, themes: [] });
     expect(view.state === 'expired' && view.reason).toMatch(/out of date: it expired at 2026-11-15 00:00 UTC/);
-    expect(store.record).toMatchObject({ seen: { sequence: 6 } });
+    expect(store.record).toMatchObject({ seen: { sequence: 6, revoked: [digestOf('9')] } });
     // Saved, it is expired at the next launch too, and its history still holds the next index to it.
     const next = catalogue({ fetch: testNetwork().fetch, store: memoryCatalogueStore(store.record) });
     expect(await next.service.view()).toMatchObject({ state: 'expired', index: { sequence: 6 } });
@@ -321,6 +377,19 @@ describe('checking the catalogue', () => {
     expect(views.at(-1)).toMatchObject({ state: 'expired', themes: [] });
   });
 
+  it('waits for an expiry further off than a timer can in steps a timer can take', async () => {
+    const { net } = await publish(index({ expiresAt: '2027-12-01T00:00:00Z' }));
+    const { service, clock, timers, views } = catalogue({ fetch: net.fetch });
+    await service.check();
+    const step = timers.find((t) => !t.cleared && t.ms === 2 ** 31 - 1);
+    expect(step).toBeDefined();
+    clock.now = new Date(NOW.getTime() + step!.ms);
+    step!.fn();
+    expect(views.at(-1)).toMatchObject({ state: 'fresh' });
+    const left = Date.parse('2027-12-01T00:00:00Z') - clock.now.getTime();
+    expect(timers.filter((t) => !t.cleared && t.ms === Math.min(2 ** 31 - 1, left))).toHaveLength(1);
+  });
+
   it('offers only the releases built for this app’s release format, document schema and version', async () => {
     const compat = (over: Partial<CatalogueRelease['compatibility']>) => ({
       compatibility: { format: PACK_FORMAT, schemaVersion: SCHEMA_VERSION, app: { min: '1.0.0' }, ...over }
@@ -331,6 +400,7 @@ describe('checking the catalogue', () => {
           ...index().themes[0],
           releases: [
             release('1.0.0', digestOf('a')),
+            release('1.5.0', digestOf('5'), compat({ app: { min: '1.2.0', below: '1.3.0' } })),
             release('2.0.0', digestOf('b'), compat({ format: PACK_FORMAT + 1 })),
             release('2.1.0', digestOf('c'), compat({ schemaVersion: SCHEMA_VERSION + 1 })),
             release('2.2.0', digestOf('d'), compat({ app: { min: '1.3.0' } })),
@@ -353,7 +423,7 @@ describe('checking the catalogue', () => {
     await service.check();
     const view = await service.view();
     expect(view.themes.map((t) => t.id)).toEqual(['aurora']);
-    expect(view.themes[0].releases.map((r) => r.version)).toEqual(['1.0.0']);
+    expect(view.themes[0].releases.map((r) => r.version)).toEqual(['1.5.0', '1.0.0']);
   });
 
   it('never offers a revoked or archived release', async () => {
@@ -377,6 +447,17 @@ describe('checking the catalogue', () => {
     await service.check();
     expect(server.requests[0].headers['if-none-match']).toBeUndefined();
     expect(await service.view()).toMatchObject({ state: 'unavailable', reason: expect.stringMatching(/not asked/) });
+  });
+
+  it('refuses a 304 for a copy that came with no ETag', async () => {
+    let calls = 0;
+    const server = await serve((_q, res) => void (calls++ ? res.writeHead(304).end() : res.writeHead(200).end(signed(index()))));
+    servers.push(server);
+    const { service } = catalogue({ fetch: testNetwork({ port: server.port }).fetch });
+    await service.check();
+    await service.check();
+    expect(server.requests[1].headers['if-none-match']).toBeUndefined();
+    expect(await service.view()).toMatchObject({ state: 'stale', reason: expect.stringMatching(/not asked/) });
   });
 });
 
@@ -406,6 +487,26 @@ describe('the saved copy', () => {
     published.file = signed(index({ sequence: 8 }));
     await service.check();
     expect(await service.view()).toMatchObject({ state: 'fresh', index: { sequence: 8 } });
+  });
+
+  it('sets aside a newer genuine copy put in the place of the one its history was saved with', async () => {
+    const saved = await savedAfter(index({ sequence: 7 }));
+    const swapped = { ...saved, copy: { ...saved.copy!, file: Buffer.from(signed(index({ sequence: 8 }))).toString('base64') } };
+    const { service, logs } = catalogue({ fetch: testNetwork().fetch, store: memoryCatalogueStore(swapped) });
+    expect(await service.view()).toMatchObject({ state: 'unavailable', index: null });
+    expect(logs.join('\n')).toMatch(/not the index its history was saved with/);
+  });
+
+  it('never writes a record too large for the next launch to read, so the one saved before stays', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'theme-catalogue-'));
+    dirs.push(dir);
+    const file = join(dir, CATALOGUE_CACHE_FILE);
+    const saved = await savedAfter(index());
+    const store = fileCatalogueStore(file, { maxBytes: JSON.stringify(saved).length + 100 });
+    await store.write(saved);
+    const bigger = await savedAfter(index({ themes: [{ ...index().themes[0], description: 'x'.repeat(500) }] }));
+    await expect(store.write(bigger)).rejects.toThrow(/too large to save/);
+    expect((await store.read()).record).toEqual(saved);
   });
 
   it('treats a record it can’t read as none, and replaces it with the next index that verifies', async () => {
@@ -452,8 +553,44 @@ describe('the saved copy', () => {
     expect(await service.view()).toMatchObject({ state: 'fresh', index: { sequence: 6 } });
     expect(inner.record).toMatchObject({ seen: { sequence: 5 } });
     failing = false;
+    // Saved before the next fetch, whatever that fetch brings.
+    published.status = 503;
     await service.check();
     expect(inner.record).toMatchObject({ seen: { sequence: 6 }, copy: { etag: '"v2"' } });
+  });
+
+  it('holds a quit while it saves an index it accepted, and fetches nothing once disposed mid-save', async () => {
+    const { net, published, server } = await publish(index());
+    const inner = memoryCatalogueStore();
+    const gate: { release?: () => void } = {};
+    let fail = true;
+    const store: ThemeCatalogueStore = {
+      read: inner.read,
+      write: async (r) => {
+        if (fail) throw new Error('The disk is full.');
+        await new Promise<void>((resolve) => (gate.release = resolve));
+        await inner.write(r);
+      }
+    };
+    const { service } = catalogue({ fetch: net.fetch, store });
+    await service.check();
+    expect(service.busy()).toBe(false);
+    fail = false;
+    published.etag = '"v2"';
+    const checking = service.check();
+    while (!gate.release) await new Promise((r) => setTimeout(r, 5));
+    // The retried save is under way: a quit waits for it, and nothing is fetched once the app is going.
+    expect(service.busy()).toBe(true);
+    let settled = false;
+    const quit = service.settled().then(() => (settled = true));
+    service.dispose();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(settled).toBe(false);
+    gate.release();
+    await Promise.all([checking, quit]);
+    expect(service.busy()).toBe(false);
+    expect(inner.record).toMatchObject({ seen: { sequence: 5 } });
+    expect(server.requests).toHaveLength(1);
   });
 });
 
@@ -466,10 +603,10 @@ describe('the schedule', () => {
     expect(server.requests).toHaveLength(0);
     const first = timers.find((t) => t.ms === CATALOGUE_FIRST_CHECK_MS)!;
     expect(first).toBeDefined();
-    // Asked twice at once, it checks once.
+    // The timer checks, and asked again meanwhile, it checks once.
+    first.fn();
     await Promise.all([service.check(), service.check()]);
     expect(server.requests).toHaveLength(1);
-    expect(first.cleared).toBe(true);
     expect(timers.filter((t) => !t.cleared && t.ms === CATALOGUE_CHECK_INTERVAL_MS)).toHaveLength(1);
   });
 
@@ -567,6 +704,7 @@ describe('where a launch reads the catalogue', () => {
     for (const bad of ['http://themes.example.com/', 'https://user:pw@themes.example.com/', 'https://themes.example.com/?t=1', 'not a url'])
       expect(catalogueIndexUrl(bad)).toMatchObject({ ok: false });
     expect(catalogueIndexUrl('https://themes.example.com')).toEqual({ ok: true, url: 'https://themes.example.com/index.json' });
+    expect(JSON.stringify(catalogueIndexUrl('https://me:s3cret@themes.example.com/?token=t0k'))).not.toMatch(/s3cret|t0k/);
   });
 });
 

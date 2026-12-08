@@ -68,6 +68,10 @@ export interface ThemeCatalogue {
   check(): Promise<void>;
   /** The installed themes changed: tell the editor each entry's installed state as it now is. */
   installedChanged(): void;
+  /** Whether an index accepted is being saved now: a quit waits for it (`settled`), or its history would be lost. */
+  busy(): boolean;
+  /** Settles once the save under way, if any, has ended. */
+  settled(): Promise<void>;
   /** Stop the timers and the fetch under way, and say nothing more: the app is quitting. */
   dispose(): void;
 }
@@ -82,6 +86,9 @@ interface Shown {
   fetchedAt: string;
   checkedAt: string;
 }
+
+/** Whether two entity tags name the same version, weakly compared (RFC 9110): a `W/` prefix aside. */
+const sameTag = (a: string, b: string) => a.replace(/^W\//, '') === b.replace(/^W\//, '');
 
 /** A moment as ISO 8601, or the epoch when the clock can't be read (discovery is refused then anyway). */
 const iso = (at: Date) => (Number.isFinite(at.getTime()) ? at.toISOString() : new Date(0).toISOString());
@@ -127,6 +134,8 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
   let timer: unknown = null;
   let expiry: unknown = null;
   let disposed = false;
+  /** The save under way, until it ends. */
+  let saving: Promise<void> | null = null;
 
   function compute(at: Date): ThemeCatalogueView {
     if (unavailable) return { state: 'unavailable', reason: unavailable, index: null, themes: [] };
@@ -190,13 +199,18 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
           }
         : {})
     };
-    try {
-      await store.write(record);
-      unsaved = false;
-    } catch (e) {
-      // Kept in memory, so this launch never goes back to the older copy on disk; the next check saves it again.
-      log(`The theme catalogue could not be saved: ${(e as Error).message}`);
-    }
+    const write = (async () => {
+      try {
+        await store.write(record);
+        unsaved = false;
+      } catch (e) {
+        // Kept in memory, so this launch never goes back to the older copy on disk; the next check saves it again.
+        log(`The theme catalogue could not be saved: ${(e as Error).message}`);
+      }
+    })();
+    saving = write;
+    await write;
+    if (saving === write) saving = null;
   }
 
   async function loadSaved() {
@@ -257,6 +271,7 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
   /** One check: fetch the index (with the ETag of the copy shown), verify it, keep it, and say what changed. */
   async function run(url: string): Promise<void> {
     if (unsaved) await save();
+    if (disposed) return;
     const asked = shown && shown.url === url ? shown.etag : undefined;
     const controller = new AbortController();
     fetching = controller;
@@ -267,6 +282,9 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
         timeoutMs: CATALOGUE_FETCH_TIMEOUT_MS,
         signal: controller.signal,
         httpsOnly: true,
+        // At the address asked only: an ETag means one version of one resource, and a redirect that moved to another
+        // could answer a 304 for a version this app never had.
+        redirects: 'refuse',
         statuses: 'any',
         accept: 'application/json',
         ...(asked ? { headers: { 'if-none-match': asked } } : {})
@@ -278,7 +296,9 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     const at = now();
     if (!r.ok) fail(`The theme catalogue could not be checked. ${r.message}`);
     else if (r.status === 304) {
-      if (asked && shown) {
+      if (asked && shown && r.etag !== undefined && !sameTag(r.etag, asked))
+        fail('The theme catalogue could not be checked. Its server answered that nothing had changed, for another version.');
+      else if (asked && shown) {
         // Unchanged since the copy shown was fetched: confirmed, and its expiry is still its own.
         shown = { ...shown, checkedAt: iso(at) };
         lastCheck = { ok: true };
@@ -339,6 +359,10 @@ export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatal
     },
     check,
     installedChanged: () => emit(),
+    busy: () => saving !== null,
+    settled: async () => {
+      while (saving) await saving;
+    },
     dispose() {
       disposed = true;
       if (timer !== null) cancel(timer);

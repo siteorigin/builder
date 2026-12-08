@@ -45,7 +45,12 @@ export type ThemeCatalogueSource =
 
 /** The index's address in the catalogue folder `base`, or why `base` is not one: an https address with nothing secret in it. */
 export function catalogueIndexUrl(base: string): { ok: true; url: string } | { ok: false; reason: string } {
-  const bad = { ok: false as const, reason: `"${base}" is not a theme catalogue address: it must be an https:// address of a folder.` };
+  // The address itself is never repeated: it could hold a password or a token.
+  const bad = {
+    ok: false as const,
+    reason:
+      'The theme catalogue address is not one the app fetches: it must be an https:// address of a folder, with no user name, password, query or fragment.'
+  };
   let u: URL;
   try {
     u = new URL(base);

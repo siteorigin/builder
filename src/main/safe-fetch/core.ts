@@ -62,6 +62,9 @@ const PROBE_MS = 3000;
 const RESERVED =
   /^(?:host|connection|keep-alive|content-length|transfer-encoding|te|trailer|upgrade|expect|accept-encoding|cookie|proxy-.*)$/;
 
+/** The caller's headers that make a request conditional, which a 304 answers. */
+const CONDITIONS = new Set(['if-none-match', 'if-modified-since']);
+
 /** A strong or weak entity tag (RFC 9110), as an `ETag` header holds one. */
 const ETAG = /^(?:W\/)?"[\x21\x23-\x7e]*"$/;
 
@@ -340,9 +343,12 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
             );
           const contentType = String(res.headers['content-type'] ?? '').slice(0, 200);
           const etag = entityTag(res.headers.etag);
-          // Not Modified, to a caller that asked for any status: it has no body, though its headers (an encoding, a
-          // length) may describe the one the caller already holds, so none is read.
-          if (status === 304)
+          const wrongType = opts.checkType?.(contentType);
+          if (wrongType) throw new Refused({ code: 'unsupported-content', message: wrongType });
+          // Not Modified, answering a condition the caller sent this hop, and to a caller that takes any status: it has
+          // no body, though its headers (an encoding, a length) may describe the one the caller already holds, so none
+          // is read. A 304 nobody asked for is read as any other reply.
+          if (status === 304 && mine && callerHeaders.some(([k]) => CONDITIONS.has(k)))
             return {
               ok: true,
               url: u.href,
@@ -354,8 +360,6 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
               redirected: hops > 0,
               ...(etag ? { etag } : {})
             };
-          const wrongType = opts.checkType?.(contentType);
-          if (wrongType) throw new Refused({ code: 'unsupported-content', message: wrongType });
           const body = await readBody(res, {
             max: opts.maxBytes,
             signal,

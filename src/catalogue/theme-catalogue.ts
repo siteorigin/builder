@@ -37,7 +37,11 @@ export interface ThemeCatalogueEntry {
   /** SPDX identifier of its components' licence. */
   license: string;
   tags: string[];
-  /** The releases the app could install now: listed, built for this app, and not withdrawn; the newest first. */
+  /**
+   * The releases the catalogue offers this app: listed, built for this app, and not withdrawn; the newest first. A theme
+   * whose installed state is `installed` from the app's own releases or a development folder is listed for what it
+   * offers only: an installed release never replaces those.
+   */
   releases: ThemeCatalogueRelease[];
   installed: ThemeCatalogueInstalled;
 }

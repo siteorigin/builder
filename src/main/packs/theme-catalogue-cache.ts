@@ -69,14 +69,17 @@ const recordSchema = z.strictObject({
     .optional()
 });
 
-/** The saved record in `file`, written with atomicWrite. */
-export function fileCatalogueStore(file: string): ThemeCatalogueStore {
+/** The saved record in `file`, written with atomicWrite, and never one larger than `maxBytes`. */
+export function fileCatalogueStore(
+  file: string,
+  { maxBytes = CATALOGUE_CACHE_MAX_BYTES }: { maxBytes?: number } = {}
+): ThemeCatalogueStore {
   return {
     async read() {
       let text: string;
       try {
         const info = await stat(file);
-        if (info.size > CATALOGUE_CACHE_MAX_BYTES) return { record: null, problem: 'The saved theme catalogue is too large to read.' };
+        if (info.size > maxBytes) return { record: null, problem: 'The saved theme catalogue is too large to read.' };
         text = await readFile(file, 'utf8');
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { record: null };
@@ -85,7 +88,10 @@ export function fileCatalogueStore(file: string): ThemeCatalogueStore {
       return parseCatalogueCache(text);
     },
     async write(record) {
-      await atomicWrite(file, JSON.stringify(record), { mode: 0o600, replaceEntry: true });
+      const text = JSON.stringify(record);
+      // One the next launch would set aside is never written: the record already saved, and its history, stay instead.
+      if (Buffer.byteLength(text) > maxBytes) throw new Error('The theme catalogue is too large to save.');
+      await atomicWrite(file, text, { mode: 0o600, replaceEntry: true });
     }
   };
 }
