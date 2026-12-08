@@ -255,6 +255,8 @@ describe('copy style', () => {
       'outlineWidth',
       'outlineOffset',
       'outlineColor',
+      'cursor',
+      'pointerEvents',
       'hidden'
     ]);
     // A managed root with no list offers everything, as the inspector does.

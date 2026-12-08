@@ -121,13 +121,15 @@ describe('cursor and pointer events styles', () => {
   });
 
   it("write a design's own pointer-events through the editor's variable only on the canvas", () => {
-    const s = withBoxes();
-    const def = Object.values(s.components).find((d) => d.kind === 'managed' && d.tree && d.tree.rootIds.length)!;
-    const root = def.tree!.nodes[def.tree!.rootIds[0]];
-    root.styles = { base: { pointerEvents: 'none' } };
-    expect(generateComponentsCss(s)).toContain('pointer-events: none');
-    expect(generateComponentsCss(s)).not.toContain(EDITOR_POINTER_VAR);
-    expect(generateComponentsCss(s, true)).toContain(EDITOR_NONE);
+    const s = set(withBoxes(), 'pointerEvents', 'none');
+    const op = validateOperation({ type: 'component.createFromNode', owner: owner(s), nodeId: 'n_box', name: 'Overlay' });
+    if (!op.ok) throw new Error(op.message);
+    const made = applyOperations(s, [op.op as EditOperation]).state;
+    const def = Object.values(made.components).find((d) => d.name === 'Overlay');
+    expect(def?.kind).toBe('managed');
+    expect(generateComponentsCss(made)).toContain('pointer-events: none');
+    expect(generateComponentsCss(made)).not.toContain(EDITOR_POINTER_VAR);
+    expect(generateComponentsCss(made, true)).toContain(EDITOR_NONE);
   });
 
   it.each<[string, unknown]>([

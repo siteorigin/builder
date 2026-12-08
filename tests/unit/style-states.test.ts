@@ -151,7 +151,9 @@ describe('state rules in the style map', () => {
       'outlineWidth',
       'outlineOffset',
       'outlineColor',
-      'underlineReveal'
+      'underlineReveal',
+      'cursor',
+      'pointerEvents'
     ]);
     const s = withBoxes();
     for (const state of ['hover', 'selected', 'focus', 'active'])

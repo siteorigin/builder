@@ -581,6 +581,8 @@ describe('style registry', () => {
       opacity: 0.5,
       filter: { layers: [{ kind: 'grayscale', amount: 1 }] },
       mixBlendMode: 'multiply',
+      cursor: 'grab',
+      pointerEvents: 'none',
       outlineStyle: 'solid',
       outlineColor: '#000',
       marginInline: 'auto',
