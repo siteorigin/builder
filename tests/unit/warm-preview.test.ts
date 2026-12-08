@@ -55,7 +55,11 @@ const env = vi.hoisted(() => ({
   userData: '',
   onFork: null as null | ((cwd: string) => void),
   exitGate: null as Promise<void> | null,
-  stuck: [] as string[]
+  stuck: [] as string[],
+  /** Every folder whose website tools were looked at (dependenciesReady), as each look finished. */
+  toolsLooked: [] as string[],
+  /** Run as each look at a folder's website tools finishes, before it answers. */
+  onToolsLooked: null as null | ((dir: string) => void)
 }));
 const workers: FakeWorker[] = [];
 vi.mock('electron', () => ({
@@ -82,7 +86,13 @@ vi.mock('../../src/main/runtime/manager', async (importOriginal) => {
       throw new Error('An install was started');
     },
     // The projects macOS's security check was stuck on a native binary of (#3439).
-    nativeCheckStuck: (dir: string) => env.stuck.includes(dir)
+    nativeCheckStuck: (dir: string) => env.stuck.includes(dir),
+    dependenciesReady: async (...args: Parameters<typeof real.dependenciesReady>) => {
+      const ready = await real.dependenciesReady(...args);
+      env.toolsLooked.push(args[0]);
+      env.onToolsLooked?.(args[0]);
+      return ready;
+    }
   };
 });
 
@@ -91,8 +101,12 @@ const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { sha } = await import('../../src/main/project/fsutil');
 const { earlyTakeable, warmForOpen } = await import('../../src/main/runtime/warm-preview');
-const { removeRecent } = await import('../../src/main/settings');
-const { setCloudFiles } = await import('../../src/main/runtime/cloud-files');
+const { STOP_LIMITS } = await import('../../src/main/runtime/manager');
+const { removeRecent, trust, untrust } = await import('../../src/main/settings');
+const { configHash, TRUST_CHANGED } = await import('../../src/main/controller/shared');
+const { markMadeFolder, setCloudFiles } = await import('../../src/main/runtime/cloud-files');
+const { EARLY_FORK_LIMITS } = await import('../../src/main/controller/lifecycle');
+const { ISOLATED_DIR } = await import('../../src/shared/component-preview');
 const { startTrace, stopTrace } = await import('../../src/main/trace');
 
 const dirs: string[] = [];
@@ -108,6 +122,8 @@ beforeEach(() => {
   env.onFork = null;
   env.exitGate = null;
   env.stuck = [];
+  env.toolsLooked = [];
+  env.onToolsLooked = null;
 });
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -769,6 +785,587 @@ describe('a project whose open would not start its preview without asking', () =
     await until(() => !c.isWarm, 'the warm start to give up');
     expect(forkedIn(other)).toHaveLength(1);
     expect(existsSync(lockPath(other))).toBe(false);
+  });
+});
+
+type Opening = InstanceType<typeof ProjectSession>;
+const opening = ProjectSession.prototype as unknown as {
+  publishGenerated(this: Opening, initial: boolean, ...rest: unknown[]): Promise<string[]>;
+  recoverRestore(this: Opening): Promise<void>;
+  reconcileHolds(this: Opening, ...rest: unknown[]): Promise<boolean>;
+};
+
+/** Run `begun` as the first publication of the project in `dir` being opened (never its creation's) begins, then hold it until `gate` settles. */
+function atOpeningPublication(dir: string, begun: () => void, gate: Promise<void> = Promise.resolve()) {
+  const real = opening.publishGenerated;
+  let first = true;
+  vi.spyOn(opening, 'publishGenerated').mockImplementation(async function (this: Opening, initial: boolean, ...rest: unknown[]) {
+    if (!initial && first && this.dir === dir) {
+      first = false;
+      begun();
+      await gate;
+    }
+    return real.call(this, initial, ...rest);
+  });
+}
+
+type Lifecycle = {
+  earlyChecks(dir: string, off: () => boolean): Promise<unknown>;
+  checkRuntime(...args: unknown[]): void;
+  prepareRuntime(...args: unknown[]): unknown;
+};
+const lifecycleOf = (c: InstanceType<typeof Controller>) => partOf<Lifecycle>(c, 'lifecycle');
+
+/**
+ * Run `then` once the open of the project in `dir` has found its documents sound, and the checks made for the preview
+ * started while it opens have finished with something found (`found`, false when they never did): after those checks,
+ * before that start's last look.
+ */
+function onceChecked(c: InstanceType<typeof Controller>, dir: string, then: () => unknown) {
+  const lifecycle = lifecycleOf(c);
+  const checks = lifecycle.earlyChecks.bind(lifecycle);
+  const seen = { found: false };
+  let found = false;
+  vi.spyOn(lifecycle, 'earlyChecks').mockImplementation(async (at, off) => {
+    const result = await checks(at, off);
+    if (at === dir && result) found = true;
+    return result;
+  });
+  const real = opening.reconcileHolds;
+  let first = true;
+  vi.spyOn(opening, 'reconcileHolds').mockImplementation(async function (this: Opening, ...rest: unknown[]) {
+    if (first && this.dir === dir) {
+      first = false;
+      for (let i = 0; i < 200 && !found; i++) await new Promise((r) => setTimeout(r, 10));
+      seen.found = found;
+      await then();
+    }
+    return real.apply(this, rest);
+  });
+  return seen;
+}
+
+/** What the app has traced since this was called: read again with each call of the function it returns. */
+function traced(): () => string {
+  const file = startTrace(temp('trace'));
+  return () => readFileSync(file, 'utf8');
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const cleanRecord = (dir: string) => join(dir, '.siteorigin/cache/dev/.clean-hashes.json');
+const theirLock = () =>
+  JSON.stringify({ pid: 1, host: 'other.local', instance: 'other', token: 'theirs', started: new Date().toISOString() });
+
+describe('the preview started while a project opens (#4396)', () => {
+  afterEach(() => stopTrace());
+
+  it('is forked before the opening’s publication begins, and the start takes that same server over', async () => {
+    const c = controller();
+    const dir = await makeProject('early');
+    // Previewed before: its output folder is there, so the start has nothing to write first.
+    mkdirSync(join(dir, '.svelte-kit'));
+    const events: string[] = [];
+    env.onFork = (cwd) => void (cwd === dir && events.push('fork'));
+    const checks = onceChecked(c, dir, () => events.push('sound'));
+    atOpeningPublication(dir, () => events.push('publish'));
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
+    expect(checks.found).toBe(true);
+    expect(events).toEqual(['sound', 'fork', 'publish']);
+    expect(forkedIn(dir)).toHaveLength(1);
+    expect(forkedIn(dir)[0].exited).toBe(false);
+    expect(serving(c)).toBe(`http://127.0.0.1:${workers.indexOf(forkedIn(dir)[0]) + 1}`);
+  });
+
+  it('is forked before the publication of a project opened in place of another, which waits for it, and is taken over', async () => {
+    const c = controller();
+    const before = await makeProject('before');
+    expect((await c.trustAndOpen(before)).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'ready', 'the first project’s preview');
+    const dir = await makeProject('switched');
+    mkdirSync(join(dir, '.svelte-kit'));
+    const said = traced();
+    const events: string[] = [];
+    env.onFork = (cwd) => void (cwd === dir && events.push('fork'));
+    const checks = onceChecked(c, dir, () => events.push('sound'));
+    atOpeningPublication(dir, () => events.push('publish'));
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await until(
+      () => forkedIn(dir).length > 0 && serving(c) === `http://127.0.0.1:${workers.indexOf(forkedIn(dir)[0]) + 1}`,
+      'its preview'
+    );
+    expect(checks.found).toBe(true);
+    expect(events, said()).toEqual(['sound', 'fork', 'publish']);
+    expect(forkedIn(dir)).toHaveLength(1);
+  });
+
+  it('looks at the configuration and website tools while the documents are read, before the open has found them sound', async () => {
+    const c = controller();
+    const dir = await makeProject('overlap');
+    const seen: boolean[] = [];
+    const real = opening.recoverRestore;
+    vi.spyOn(opening, 'recoverRestore').mockImplementation(async function (this: Opening) {
+      // Given every chance to: checks that begin only once the open's own are done never come.
+      for (let i = 0; i < 50 && !env.toolsLooked.includes(dir); i++) await sleep(10);
+      seen.push(env.toolsLooked.includes(dir));
+      return real.call(this);
+    });
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
+    expect(seen[0]).toBe(true);
+    expect(forkedIn(dir)).toHaveLength(1);
+  });
+
+  it('is not taken over when an environment file changed after it was forked, and one of the open’s own serves', async () => {
+    const c = controller();
+    const dir = await makeProject('early-env');
+    mkdirSync(join(dir, '.svelte-kit'));
+    let release!: () => void;
+    let early = -1;
+    atOpeningPublication(dir, () => (early = forkedIn(dir).length), new Promise<void>((r) => (release = r)));
+    try {
+      const opened = c.trustAndOpen(dir);
+      await until(() => early === 1, 'the early start to fork before the publication');
+      writeFileSync(join(dir, '.env.local'), 'PUBLIC_GREETING=hello\n');
+      release();
+      expect((await opened).ok).toBe(true);
+      await until(() => c.snapshot()?.runtime.state === 'ready' && forkedIn(dir)[0].exited && forkedIn(dir).length === 2, 'the preview');
+      expect(serving(c)).toBe(`http://127.0.0.1:${workers.length}`);
+    } finally {
+      release();
+    }
+  });
+
+  it('is not taken over when an environment file changes while its takeover is checked', async () => {
+    const c = controller();
+    const dir = await makeProject('early-env-late');
+    mkdirSync(join(dir, '.svelte-kit'));
+    // The look at the tools the takeover makes once the publication is done: after the server was forked.
+    env.onToolsLooked = (at) => {
+      if (at !== dir || forkedIn(dir).length !== 1) return;
+      env.onToolsLooked = null;
+      writeFileSync(join(dir, '.env.local'), 'PUBLIC_GREETING=hello\n');
+    };
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'ready' && forkedIn(dir).length === 2, 'the preview');
+    expect(forkedIn(dir)[0].exited).toBe(true);
+    expect(serving(c)).toBe(`http://127.0.0.1:${workers.length}`);
+  });
+
+  it('is replaced by nothing when its configuration changes while its takeover is checked, and the start says it changed', async () => {
+    const c = controller();
+    const dir = await makeProject('early-config-late');
+    mkdirSync(join(dir, '.svelte-kit'));
+    // The look at the tools the takeover makes once the publication is done: after the server was forked, and after
+    // the takeover looked at the configuration's trust.
+    env.onToolsLooked = (at) => {
+      if (at !== dir || forkedIn(dir).length !== 1) return;
+      env.onToolsLooked = null;
+      writeFileSync(join(dir, 'vite.config.js'), 'export default { plugins: [] };');
+    };
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'error' && forkedIn(dir)[0]?.exited, 'the preview to stop');
+    expect(c.snapshot()?.runtime).toMatchObject({ state: 'error', message: TRUST_CHANGED });
+    await sleep(100);
+    expect(forkedIn(dir)).toHaveLength(1);
+  });
+
+  it('forks nothing when the configuration changes after its checks, and the start says it changed', async () => {
+    const c = controller();
+    const dir = await makeProject('early-config');
+    const said = traced();
+    const checks = onceChecked(c, dir, () => writeFileSync(join(dir, 'vite.config.js'), 'export default { plugins: [] };'));
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'error', 'the preview to stop');
+    expect(c.snapshot()?.runtime).toMatchObject({ state: 'error', message: TRUST_CHANGED });
+    expect(checks.found).toBe(true);
+    expect(forkedIn(dir)).toHaveLength(0);
+    expect(said()).toContain('early start skipped: its configuration changed since it was checked');
+  });
+
+  it('forks nothing when the configuration changes after its checks to one trusted too, and the start forks for it', async () => {
+    const c = controller();
+    const dir = await makeProject('early-config-trusted');
+    mkdirSync(join(dir, '.svelte-kit'));
+    const said = traced();
+    const checks = onceChecked(c, dir, async () => {
+      writeFileSync(join(dir, 'vite.config.js'), 'export default { plugins: [] };');
+      await trust(dir, await configHash(dir));
+    });
+    let early = -1;
+    atOpeningPublication(dir, () => (early = forkedIn(dir).length));
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
+    expect(checks.found).toBe(true);
+    expect(early).toBe(0);
+    expect(forkedIn(dir)).toHaveLength(1);
+    expect(said()).toContain('early start skipped: its configuration changed since it was checked');
+  });
+
+  it('forks nothing when its configuration stops being trusted after its checks', async () => {
+    const c = controller();
+    const dir = await makeProject('early-untrusted');
+    mkdirSync(join(dir, '.svelte-kit'));
+    const said = traced();
+    const checks = onceChecked(c, dir, () => untrust(dir));
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'error', 'the preview to stop');
+    expect(checks.found).toBe(true);
+    expect(forkedIn(dir)).toHaveLength(0);
+    expect(said()).toContain('early start skipped: its configuration changed since it was checked');
+  });
+
+  it('forks nothing when the website tools go after its checks, and the start says they need setting up', async () => {
+    const c = controller();
+    const dir = await makeProject('early-tools');
+    const said = traced();
+    const checks = onceChecked(c, dir, () => rmSync(join(dir, 'node_modules/@sveltejs/kit/package.json')));
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    // The start's own setup is what runs instead (an install, which these tests refuse).
+    await until(() => c.snapshot()?.runtime.state === 'error', 'the preview to stop');
+    expect(checks.found).toBe(true);
+    expect(forkedIn(dir)).toHaveLength(0);
+    expect(said()).toContain('early start skipped: its website tools changed since they were checked');
+  });
+
+  it('forks nothing when its record of the generated files goes after its checks, and the start forks once it is written', async () => {
+    const c = controller();
+    const dir = await makeProject('early-record');
+    mkdirSync(join(dir, '.svelte-kit'));
+    const said = traced();
+    const checks = onceChecked(c, dir, () => rmSync(cleanRecord(dir)));
+    let early = -1;
+    atOpeningPublication(dir, () => (early = forkedIn(dir).length));
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
+    expect(checks.found).toBe(true);
+    expect(early).toBe(0);
+    expect(forkedIn(dir)).toHaveLength(1);
+    expect(existsSync(cleanRecord(dir))).toBe(true);
+    expect(said()).toContain('early start skipped: its output folder or its record of generated files is missing');
+  });
+
+  it('is not taken over when the opening’s publication writes another record of the generated files than it read', async () => {
+    const c = controller();
+    const dir = await makeProject('early-stale-record');
+    mkdirSync(join(dir, '.svelte-kit'));
+    // A record naming none of the project's files: a page the server compiled from it lacks the editor's marks.
+    writeFileSync(cleanRecord(dir), '{}');
+    let early = -1;
+    atOpeningPublication(dir, () => (early = forkedIn(dir).length));
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'ready' && forkedIn(dir).length === 2, 'the preview');
+    expect(early).toBe(1);
+    expect(forkedIn(dir)[0].exited).toBe(true);
+    expect(serving(c)).toBe(`http://127.0.0.1:${workers.length}`);
+    expect(readFileSync(cleanRecord(dir), 'utf8')).not.toBe('{}');
+  });
+
+  it('forks nothing when its record of the generated files is reached through a link, which its server would not read', async () => {
+    const c = controller();
+    const dir = await makeProject('early-record-link');
+    mkdirSync(join(dir, '.svelte-kit'));
+    // The same bytes the publication writes, kept outside the project.
+    const outside = join(temp('outside'), 'record.json');
+    writeFileSync(outside, readFileSync(cleanRecord(dir)));
+    rmSync(cleanRecord(dir));
+    symlinkSync(outside, cleanRecord(dir));
+    const said = traced();
+    let early = -1;
+    atOpeningPublication(dir, () => (early = forkedIn(dir).length));
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
+    expect(early).toBe(0);
+    expect(forkedIn(dir)).toHaveLength(1);
+    expect(said()).toContain('early start skipped: its output folder or its record of generated files is missing');
+  });
+
+  it('is not taken over when the opening’s publication fails part way, with nothing landed', async () => {
+    const c = controller();
+    const dir = await makeProject('early-failed');
+    mkdirSync(join(dir, '.svelte-kit'));
+    // A generated file gone: the publication writes it, after its record of the app's own files and the manifest.
+    const route = Object.keys(
+      (JSON.parse(readFileSync(join(dir, 'siteorigin/generated-manifest.json'), 'utf8')) as { files: Record<string, string> }).files
+    ).find((f) => f.startsWith('src/routes/') && f.endsWith('.svelte'))!;
+    rmSync(join(dir, route));
+    // It fails claiming that file in the manifest (a full disk, say): the record is written as it was, nothing has landed.
+    const target = ProjectSession.prototype as unknown as { writeManifest(this: Opening, ...args: unknown[]): Promise<void> };
+    const real = target.writeManifest;
+    let failed = -1;
+    vi.spyOn(target, 'writeManifest').mockImplementation(async function (this: Opening, ...args: unknown[]) {
+      if (failed < 0 && this.dir === dir) {
+        failed = forkedIn(dir).length;
+        throw new Error('There is no space left on the disk.');
+      }
+      return real.apply(this, args);
+    });
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'ready' && forkedIn(dir).length === 2, 'the preview');
+    expect(failed).toBe(1);
+    expect(c.session?.saveUnfinished).toBe(true);
+    expect(forkedIn(dir)[0].exited).toBe(true);
+    expect(serving(c)).toBe(`http://127.0.0.1:${workers.length}`);
+  });
+
+  it('forks nothing when the window closes while it is checked, and starts once a window shows the project', async () => {
+    const c = controller();
+    const dir = await makeProject('early-window');
+    mkdirSync(join(dir, '.svelte-kit'));
+    const said = traced();
+    const checks = onceChecked(c, dir, () => c.windowClosed());
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    await sleep(100);
+    expect(checks.found).toBe(true);
+    expect(forkedIn(dir)).toHaveLength(0);
+    expect(said()).toContain('early start skipped: no window, or the project is closing');
+    c.windowOpened();
+    await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
+    expect(forkedIn(dir)).toHaveLength(1);
+  });
+
+  it('is never started for a project opened read-only, whose preview runs from a copy', async () => {
+    const c = controller();
+    const dir = await makeProject('early-locked');
+    const lifecycle = lifecycleOf(c);
+    const checkRuntime = vi.spyOn(lifecycle, 'checkRuntime');
+    const prepareRuntime = vi.spyOn(lifecycle, 'prepareRuntime');
+    writeFileSync(
+      lockPath(dir),
+      JSON.stringify({ pid: process.pid, host: 'elsewhere', instance: 'another', token: 'abc', started: new Date().toISOString() })
+    );
+    const before = files(dir);
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    expect(c.session?.readOnly).toBeTruthy();
+    await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview of its copy');
+    expect(workers).toHaveLength(1);
+    expect(forkedIn(dir)).toHaveLength(0);
+    expect(checkRuntime).not.toHaveBeenCalled();
+    expect(prepareRuntime).not.toHaveBeenCalled();
+    expect(files(dir)).toEqual(before);
+    expect(JSON.parse(readFileSync(lockPath(dir), 'utf8')).token).toBe('abc');
+  });
+
+  it('writes and forks nothing when another app takes the project after its checks', async () => {
+    const c = controller();
+    const dir = await makeProject('early-taken');
+    // A preview an earlier run left, and no output folder yet: both are written to only while the lock is this app's.
+    const left = join(dir, '.siteorigin/cache/dev', ISOLATED_DIR, 'left');
+    mkdirSync(left, { recursive: true });
+    const said = traced();
+    const checks = onceChecked(c, dir, () => writeFileSync(lockPath(dir), theirLock()));
+    await c.trustAndOpen(dir);
+    await until(() => said().includes("early start skipped: the lock is not this app's"), 'the early start to give up');
+    await sleep(100);
+    expect(checks.found).toBe(true);
+    expect(forkedIn(dir)).toHaveLength(0);
+    expect(existsSync(left)).toBe(true);
+    expect(existsSync(join(dir, '.svelte-kit'))).toBe(false);
+    expect(JSON.parse(readFileSync(lockPath(dir), 'utf8')).token).toBe('theirs');
+  });
+
+  it('forks nothing when another app takes the project after its checks, with nothing to write first', async () => {
+    const c = controller();
+    const dir = await makeProject('early-taken-last');
+    mkdirSync(join(dir, '.svelte-kit'));
+    const said = traced();
+    const checks = onceChecked(c, dir, () => writeFileSync(lockPath(dir), theirLock()));
+    await c.trustAndOpen(dir);
+    await until(() => said().includes("early start skipped: the lock is not this app's"), 'the early start to give up');
+    await sleep(100);
+    expect(checks.found).toBe(true);
+    expect(forkedIn(dir)).toHaveLength(0);
+    expect(JSON.parse(readFileSync(lockPath(dir), 'utf8')).token).toBe('theirs');
+  });
+
+  it('does not hold the publication up while its checks are still running, and is forked and taken over once they finish', async () => {
+    const c = controller();
+    const dir = await makeProject('early-slow');
+    mkdirSync(join(dir, '.svelte-kit'));
+    const lifecycle = lifecycleOf(c);
+    const checks = lifecycle.earlyChecks.bind(lifecycle);
+    let letChecks!: () => void;
+    const checksHeld = new Promise<void>((r) => (letChecks = r));
+    vi.spyOn(lifecycle, 'earlyChecks').mockImplementation(async (at, off) => {
+      const found = await checks(at, off);
+      await checksHeld;
+      return found;
+    });
+    let release!: () => void;
+    let early = -1;
+    // Let go only once the publication has begun: one that waited for them would never begin.
+    atOpeningPublication(
+      dir,
+      () => {
+        early = forkedIn(dir).length;
+        letChecks();
+      },
+      new Promise<void>((r) => (release = r))
+    );
+    try {
+      const opened = c.trustAndOpen(dir);
+      await until(() => forkedIn(dir).length === 1, 'the early start to fork while the publication is held');
+      expect(early).toBe(0);
+      release();
+      expect((await opened).ok).toBe(true);
+      await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
+      expect(forkedIn(dir)).toHaveLength(1);
+      expect(serving(c)).toBe(`http://127.0.0.1:${workers.indexOf(forkedIn(dir)[0]) + 1}`);
+    } finally {
+      letChecks();
+      release();
+    }
+  });
+
+  describe('with its output folder’s mark still being made (#3437)', () => {
+    let letMark!: () => void;
+    beforeEach(() => {
+      const held = new Promise<void>((r) => (letMark = r));
+      setCloudFiles({
+        cloudOnly: async () => false,
+        // Only the output folder's: the open's own folders are marked as they always are.
+        keepLocal: async (...found) => {
+          if (found.some((d) => d.endsWith('.svelte-kit'))) await held;
+          return true;
+        },
+        marked: async () => null,
+        cloudOnlyFiles: async () => [],
+        download: async () => true
+      });
+    });
+    afterEach(() => {
+      letMark();
+      setCloudFiles(null);
+    });
+
+    it('waits for the mark before it forks, and the publication waits for the fork', async () => {
+      const c = controller();
+      const dir = await makeProject('early-marking');
+      mkdirSync(join(dir, '.svelte-kit'));
+      void markMadeFolder(dir, '.svelte-kit');
+      const events: string[] = [];
+      env.onFork = (cwd) => void (cwd === dir && events.push('fork'));
+      const checks = onceChecked(c, dir, () =>
+        setTimeout(() => {
+          events.push('marked');
+          letMark();
+        }, 50)
+      );
+      atOpeningPublication(dir, () => events.push('publish'));
+      expect((await c.trustAndOpen(dir)).ok).toBe(true);
+      await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
+      expect(checks.found).toBe(true);
+      expect(events).toEqual(['marked', 'fork', 'publish']);
+      expect(forkedIn(dir)).toHaveLength(1);
+    });
+
+    it('forks nothing for a project closed while its last look is made', async () => {
+      const waitMs = EARLY_FORK_LIMITS.waitMs;
+      EARLY_FORK_LIMITS.waitMs = 5000;
+      try {
+        const c = controller();
+        const dir = await makeProject('early-closed');
+        mkdirSync(join(dir, '.svelte-kit'));
+        void markMadeFolder(dir, '.svelte-kit');
+        const checks = onceChecked(c, dir, () => undefined);
+        const opened = c.trustAndOpen(dir);
+        // Shown before its publication, which waits on the fork, which waits on the mark.
+        await until(() => c.session?.dir === dir, 'the project to be shown');
+        const closed = c.closeProject();
+        await until(() => c.isClosing, 'the close to begin');
+        letMark();
+        expect((await closed).ok).toBe(true);
+        await opened;
+        await sleep(100);
+        expect(checks.found).toBe(true);
+        expect(forkedIn(dir)).toHaveLength(0);
+        expect(existsSync(lockPath(dir))).toBe(false);
+      } finally {
+        EARLY_FORK_LIMITS.waitMs = waitMs;
+      }
+    });
+
+    it('holds the publication up no longer than its wait when its last look is slow, and is forked and taken over after', async () => {
+      const waitMs = EARLY_FORK_LIMITS.waitMs;
+      EARLY_FORK_LIMITS.waitMs = 30;
+      try {
+        const c = controller();
+        const dir = await makeProject('early-mark-slow');
+        mkdirSync(join(dir, '.svelte-kit'));
+        void markMadeFolder(dir, '.svelte-kit');
+        const checks = onceChecked(c, dir, () => undefined);
+        let early = -1;
+        // The mark is let go only once the publication has begun: one that waited for it would never begin.
+        atOpeningPublication(dir, () => {
+          early = forkedIn(dir).length;
+          letMark();
+        });
+        expect((await c.trustAndOpen(dir)).ok).toBe(true);
+        await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
+        expect(checks.found).toBe(true);
+        expect(early).toBe(0);
+        expect(forkedIn(dir)).toHaveLength(1);
+        expect(serving(c)).toBe(`http://127.0.0.1:${workers.indexOf(forkedIn(dir)[0]) + 1}`);
+      } finally {
+        EARLY_FORK_LIMITS.waitMs = waitMs;
+      }
+    });
+  });
+
+  it('is waited for until its process has exited, however long after its stop gives up, before the server replacing it forks', async () => {
+    const c = controller();
+    const dir = await makeProject('early-exit');
+    // The opening's publication writes a file the server started while it opened could have read: it is not taken.
+    const route = Object.keys(
+      (JSON.parse(readFileSync(join(dir, 'siteorigin/generated-manifest.json'), 'utf8')) as { files: Record<string, string> }).files
+    ).find((f) => f.startsWith('src/routes/') && f.endsWith('.svelte'))!;
+    rmSync(join(dir, route));
+    let release!: () => void;
+    let publishing = false;
+    atOpeningPublication(dir, () => (publishing = true), new Promise<void>((r) => (release = r)));
+    let exit!: () => void;
+    env.exitGate = new Promise<void>((r) => (exit = r));
+    const giveUp = STOP_LIMITS.giveUpMs;
+    STOP_LIMITS.giveUpMs = 20;
+    try {
+      const opened = c.trustAndOpen(dir);
+      await until(() => publishing && forkedIn(dir).length === 1, 'the early start to fork');
+      const early = forkedIn(dir)[0];
+      release();
+      expect((await opened).ok).toBe(true);
+      await until(() => early.exiting, 'the early server to be stopped');
+      // Long past its stop giving up, and long enough for a start of its own to make its checks.
+      for (let i = 0; i < 100 && forkedIn(dir).length === 1; i++) await sleep(20);
+      // Still exiting: nothing else is forked in its folder.
+      expect(early.exited).toBe(false);
+      expect(forkedIn(dir)).toHaveLength(1);
+      exit();
+      await until(() => c.snapshot()?.runtime.state === 'ready' && forkedIn(dir).length === 2, 'the preview');
+      expect(early.exited).toBe(true);
+      expect(existsSync(join(dir, route))).toBe(true);
+    } finally {
+      STOP_LIMITS.giveUpMs = giveUp;
+      release();
+      exit();
+    }
+  });
+
+  it('forks nothing for a project whose open fails after its checks began, and lets its lock go', async () => {
+    const c = controller();
+    const dir = await makeProject('early-theme');
+    const lifecycle = lifecycleOf(c);
+    const checkRuntime = vi.spyOn(lifecycle, 'checkRuntime');
+    const prepareRuntime = vi.spyOn(lifecycle, 'prepareRuntime');
+    const site = JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8')) as Record<string, unknown>;
+    writeFileSync(join(dir, 'siteorigin/site.json'), JSON.stringify({ ...site, themeId: 'no-such-theme' }));
+    // Opened for inspection instead, with no preview.
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    expect(c.session?.readOnly).toBeTruthy();
+    await sleep(100);
+    expect(checkRuntime).toHaveBeenCalled();
+    expect(prepareRuntime).not.toHaveBeenCalled();
+    expect(workers).toHaveLength(0);
+    expect(existsSync(lockPath(dir))).toBe(false);
   });
 });
 
