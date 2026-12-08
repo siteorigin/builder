@@ -5,16 +5,20 @@
 import { send } from './dom.js';
 
 /**
- * The custom properties the grid follows, each with the size it is reported as: the widest the content gets, its space
- * to the window's edge, and the site's grid (#4899), its column count (a bare number, measured as that many pixels)
- * and the space between its columns.
+ * The custom properties the grid follows, each with the size it is reported as and how it is measured: the widest the
+ * content gets and its space to the window's edge, across the window; and the site's grid (#4899), its column count (a
+ * bare number, measured as that many pixels) and the space between its columns, inside the content's box, where a
+ * percentage of it resolves as it does in a section's grid.
  */
 const SIZES = [
-  ['content', '--so-container-content', false],
-  ['margin', '--so-container-gutter', false],
-  ['columns', '--so-grid-columns', true],
-  ['gutter', '--so-grid-gutter', false]
+  ['content', '--so-container-content', 'window'],
+  ['margin', '--so-container-gutter', 'window'],
+  ['columns', '--so-grid-columns', 'count'],
+  ['gutter', '--so-grid-gutter', 'content']
 ];
+/** The content's box as the page lays it out: as wide as it gets within its margins (the editor's fallbacks where the
+ *  site has none, column-grid.ts SITE_GRID_FALLBACK). */
+const CONTENT_BOX = 'max(0px, min(var(--so-container-content, 1200px), 100% - 2 * var(--so-container-gutter, 24px)))';
 const HIDDEN = 'display:block;margin:0;border:0;box-sizing:content-box;visibility:hidden;pointer-events:none;';
 /**
  * What a probe takes for a property the site leaves out: far past any real size, so a property set or taken away
@@ -58,12 +62,17 @@ function startWatch() {
   // No content of its own: each box is its padding, as wide as its size. One box per size, so a property the site
   // leaves out or gets wrong zeroes only its own, and two sizes changing at once can never cancel out in one box.
   const observer = new ResizeObserver(() => sample());
+  const box = (width) =>
+    `position:absolute;left:0;top:0;width:${width};height:0;min-width:0;min-height:0;max-width:none;max-height:none;padding:0;`;
+  const content = document.createElement('so-measure');
+  content.style.cssText = `${box(CONTENT_BOX)}${HIDDEN}`;
+  host.appendChild(content);
   const probes = {};
-  for (const [key, name, count] of SIZES) {
+  for (const [key, name, within] of SIZES) {
     const probe = document.createElement('so-measure');
-    const size = count ? `calc(var(${name},${NONE}) * 1px)` : `var(${name},${NONE}px)`;
-    probe.style.cssText = `position:absolute;left:0;top:0;width:0;height:0;min-width:0;min-height:0;max-width:none;max-height:none;padding:0;padding-left:${size};${HIDDEN}`;
-    host.appendChild(probe);
+    const size = within === 'count' ? `calc(var(${name},${NONE}) * 1px)` : `var(${name},${NONE}px)`;
+    probe.style.cssText = `${box('0')}padding-left:${size};${HIDDEN}`;
+    (within === 'content' ? content : host).appendChild(probe);
     probes[key] = probe;
   }
   document.documentElement.appendChild(host);

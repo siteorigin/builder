@@ -79,7 +79,7 @@ describe.skipIf(!browserInstalled)('the page’s sizes for the column grid (#451
     await post('columnGrid', { on: true, watch: 1 });
     // 5vw of 700px is 35px, inside the clamp.
     await expect.poll(last).toEqual({ watch: 1, width: 700, content: 1200, margin: 35, ...GRID });
-    expect(await probes()).toEqual({ all: 5, inBody: 0 });
+    expect(await probes()).toEqual({ all: 6, inBody: 0 });
   });
 
   it('says them again when the frame changes width, and only when they change', async () => {
@@ -99,7 +99,7 @@ describe.skipIf(!browserInstalled)('the page’s sizes for the column grid (#451
     await expect.poll(last).toEqual({ watch: 3, width: 1100, content: 1200, margin: 40, ...GRID });
     expect((await reports()).length).toBe(before + 1);
     // Still one set of measuring boxes.
-    expect(await probes()).toEqual({ all: 5, inBody: 0 });
+    expect(await probes()).toEqual({ all: 6, inBody: 0 });
   });
 
   it('follows a site style changed on the page, and says none for a size the site leaves out', async () => {
@@ -133,6 +133,9 @@ describe.skipIf(!browserInstalled)('the page’s sizes for the column grid (#451
     // The count and the gutter changed at once are both said.
     await restyle(':root{--so-grid-columns:6;--so-grid-gutter:40px}');
     await expect.poll(last).toEqual({ watch: 8, width: 700, content: 1200, margin: 35, columns: 6, gutter: 40 });
+    // A gutter in percent is a share of the content's box, as a section's gap takes it: 10% of 700px less two 35px margins.
+    await restyle(':root{--so-grid-gutter:10%}');
+    await expect.poll(last).toEqual({ watch: 8, width: 700, content: 1200, margin: 35, columns: 12, gutter: 63 });
     // A theme without a grid: none for each, the page margin as it was.
     await restyle(':root{--so-grid-columns:initial;--so-grid-gutter:initial}');
     await expect.poll(last).toEqual({ watch: 8, width: 700, content: 1200, margin: 35, columns: null, gutter: null });
@@ -163,7 +166,7 @@ describe.skipIf(!browserInstalled)('the page’s sizes for the column grid (#451
     expect((await reports()).length).toBe(said);
     // Anything but a numbered start stops it too.
     await post('columnGrid', { on: true, watch: 6 });
-    await expect.poll(probes).toEqual({ all: 5, inBody: 0 });
+    await expect.poll(probes).toEqual({ all: 6, inBody: 0 });
     await post('columnGrid', { on: true, watch: 'seven' });
     await expect.poll(probes).toEqual({ all: 0, inBody: 0 });
   });
