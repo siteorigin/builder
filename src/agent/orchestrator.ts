@@ -3285,7 +3285,8 @@ export class Orchestrator extends ConversationStore {
         return { ok: true, opened: groups, tools };
       },
       // The page on screen when the request was sent, for a section it asks to go to; never the model's to read (#1406).
-      onlyShownPage: () => asksForThisPage(maskCode(userMsg.text)),
+      // Chips after the words leave "here" where it ends the request.
+      onlyShownPage: () => asksForThisPage(maskCode(userMsg.text, true)),
       attachedComponent: () => attachedCopy,
       shownPageId: () =>
         typeof ctx?.shownPageId === 'string' && Object.hasOwn(readState().pages, ctx.shownPageId)

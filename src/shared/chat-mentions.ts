@@ -263,13 +263,27 @@ export function maskMentions(text: string): string {
 /**
  * The author's own words, for reading what they ask (#4545): each file and code chip is a bare `@`, so neither the code,
  * nor a file's name, nor a word standing in for them (a page may be called Code) can ask for, consent to or name anything.
+ * With `end`, chips after the last words are left out, so words that end the request still end it ("… here").
  */
-export function maskCode(text: string): string {
+export function maskCode(text: string, end = false): string {
   let out = '';
   let at = 0;
   for (const s of mentionSpans(text)) {
     if (s.mention.kind !== 'code' && s.mention.kind !== 'file') continue;
     out += `${text.slice(at, s.start)}@`;
+    at = s.end;
+  }
+  out += text.slice(at);
+  return end ? out.replace(/(?:\s*@)+\s*$/, '') : out;
+}
+
+/** The words with each file and code chip as its name (`@Hero.svelte:12–20`): short and whole wherever they are cut. */
+export function codeAsNames(text: string): string {
+  let out = '';
+  let at = 0;
+  for (const s of mentionSpans(text)) {
+    if (s.mention.kind !== 'code' && s.mention.kind !== 'file') continue;
+    out += `${text.slice(at, s.start)}@${s.mention.label}`;
     at = s.end;
   }
   return out + text.slice(at);

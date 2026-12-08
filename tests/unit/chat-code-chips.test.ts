@@ -22,6 +22,7 @@ import {
   withoutCode
 } from '@shared/chat-mentions';
 import { summarizeEarlier, summaryText } from '@shared/earlier-summary';
+import { asksForThisPage } from '@agent/editor-nav';
 import { draftBetween, editedDraft, shownDraft, wholeMentionAt } from '../../src/renderer/src/lib/chatMentions';
 import {
   codeChipWords,
@@ -142,6 +143,8 @@ describe('file and code tokens', () => {
     expect(said).toContain('Keep the existing keyboard behaviour');
     expect(said).toContain('Hero (new).svelte:1–9');
     expect(said).not.toContain('xxxxxxxxxx');
+    // Each chip by its name, so a cut never leaves part of one.
+    expect(said).not.toContain('](code:');
   });
 });
 
@@ -149,6 +152,12 @@ describe('the author’s own words', () => {
   it('reads each file and code chip as a bare kind, its name and code saying nothing', () => {
     const text = `Explain ${codeChipWords({ path: 'src/save a version.js', startLine: 1, endLine: 2, code: 'decorative' })} and @[Pricing](page:pg_p)`;
     expect(maskCode(text)).toBe('Explain @ @ and @[Pricing](page:pg_p)');
+    // Chips after the last words leave them ending the request, as "here" must to mean the page on screen.
+    const here = `Select the hero section here ${codeChipWords({ path: 'src/a.js', startLine: 1, endLine: 1, code: 'x' })}`;
+    expect(asksForThisPage(maskCode(here))).toBe(false);
+    expect(maskCode(here, true)).toBe('Select the hero section here');
+    expect(asksForThisPage(maskCode(here, true))).toBe(true);
+    expect(maskCode('Fix @ things', true)).toBe('Fix @ things');
   });
 });
 
