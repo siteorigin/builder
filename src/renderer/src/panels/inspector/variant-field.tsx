@@ -15,7 +15,12 @@ import { getState } from '../../store';
 /** The project and page the canvas shows, as an open list reads them for each option it works out. */
 function context(): VariantContext {
   const s = getState();
-  return { state: s.snapshot?.state ?? null, view: viewKey(s) ?? '', quiet: !!s.snapshot?.aiBusy };
+  return {
+    state: s.snapshot?.state ?? null,
+    view: viewKey(s) ?? '',
+    quiet: !!s.snapshot?.aiBusy,
+    workspace: s.snapshot?.workspaceKey ?? ''
+  };
 }
 
 export function VariantField({

@@ -130,7 +130,7 @@ describe('an open list of options', () => {
     vi.useFakeTimers();
     state = fresh();
     node = placeGrid(state);
-    ctx = { state, view: 'home', quiet: false };
+    ctx = { state, view: 'home', quiet: false, workspace: 'w1' };
     calls = [];
     accept = true;
     setVariantPreviewSink({
@@ -237,22 +237,22 @@ describe('an open list of options', () => {
     // A page that reloads is told to keep it, handed to the same revision, while the project chooses it.
     node.variants = { layout: 'two-columns' };
     calls = [];
-    replayHolds({ state, revision: 41 });
+    replayHolds({ state, revision: 41, workspaceKey: 'w1' });
     expect(calls).toEqual([
       ['show', hold[1], hold[2], hold[3], true],
       ['handoff', hold[1], hold[2], 41]
     ]);
     // A canvas that cannot take it yet keeps it for the next page that can.
     accept = false;
-    replayHolds({ state, revision: 41 });
+    replayHolds({ state, revision: 41, workspaceKey: 'w1' });
     accept = true;
     calls = [];
-    replayHolds({ state, revision: 41 });
+    replayHolds({ state, revision: 41, workspaceKey: 'w1' });
     expect(calls.map((c) => c[0])).toEqual(['show', 'handoff']);
     // Once the page lets it go it is told no more.
     variantReply({ id: hold[1], done: hold[2] });
     calls = [];
-    replayHolds({ state, revision: 41 });
+    replayHolds({ state, revision: 41, workspaceKey: 'w1' });
     expect(calls).toEqual([]);
   });
 
@@ -262,15 +262,28 @@ describe('an open list of options', () => {
     // A project the editor has not yet had the save from is no word on it: kept and told.
     node.variants = {};
     calls = [];
-    replayHolds({ state, revision: 4 });
+    replayHolds({ state, revision: 4, workspaceKey: 'w1' });
     expect(calls.map((c) => c[0])).toEqual(['show', 'handoff']);
     // One that has the save and chooses another option since: let go.
     calls = [];
-    replayHolds({ state, revision: 6 });
+    replayHolds({ state, revision: 6, workspaceKey: 'w1' });
     expect(calls).toEqual([]);
     node.variants = { layout: 'two-columns' };
-    replayHolds({ state, revision: 6 });
+    replayHolds({ state, revision: 6, workspaceKey: 'w1' });
     expect(calls).toEqual([]);
+  });
+
+  it('lets a choice go when a page of another project loads', async () => {
+    const p = picker();
+    await p.choose('two-columns', () => Promise.resolve({ ok: true, revision: 5 }));
+    node.variants = { layout: 'two-columns' };
+    calls = [];
+    // Another opening, its revision short of the save: still no word on this project's choice.
+    replayHolds({ state, revision: 2, workspaceKey: 'w2' });
+    expect(calls).toEqual([]);
+    replayHolds({ state, revision: 2, workspaceKey: 'w1' });
+    expect(calls).toEqual([]);
+    p.close();
     p.close();
   });
 
@@ -287,7 +300,7 @@ describe('an open list of options', () => {
     expect(calls.at(-1)).toEqual(['clear', shows()[2][1], shows()[2][2]]);
     node.variants = { layout: 'default' };
     calls = [];
-    replayHolds({ state, revision: 41 });
+    replayHolds({ state, revision: 41, workspaceKey: 'w1' });
     expect(calls).toEqual([]);
     // A save that throws as it is sent takes its choice off too, and the error reaches the caller.
     expect(() =>
@@ -310,7 +323,7 @@ describe('an open list of options', () => {
     accept = true;
     node.variants = { layout: 'two-columns' };
     calls = [];
-    replayHolds({ state, revision: 41 });
+    replayHolds({ state, revision: 41, workspaceKey: 'w1' });
     expect(calls).toEqual([]);
     p.close();
   });

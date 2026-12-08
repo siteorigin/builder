@@ -113,6 +113,8 @@ export function variantReply(m: { id?: unknown; answer?: unknown; done?: unknown
 /** The options chosen and kept on the page until it shows their saves, by axis: told again to a page that reloads. */
 interface Hold {
   seq: number;
+  /** The opening of the project it was chosen in: never told to another's page. */
+  workspace: string;
   target: VariantTarget;
   option: string;
   show: VariantShow;
@@ -133,13 +135,13 @@ function endHold(id: string, tell = false): void {
  * shows the save's revision (the page lets it go then), or the save is refused or fails, or HOLD_MS. A later choice on
  * the same axis takes its place. Null when nothing is shown.
  */
-function holdChoice(t: VariantTarget, option: string, show: VariantShow): ((saved: unknown) => void) | null {
+function holdChoice(workspace: string, t: VariantTarget, option: string, show: VariantShow): ((saved: unknown) => void) | null {
   const id = holdId(t);
   endHold(id);
   const s = sink;
   const seq = ++seqs;
   if (!s || !s.show(id, seq, show, true)) return null;
-  holds.set(id, { seq, target: t, option, show, until: null, timer: setTimeout(() => endHold(id, true), HOLD_MS) });
+  holds.set(id, { seq, workspace, target: t, option, show, until: null, timer: setTimeout(() => endHold(id, true), HOLD_MS) });
   return (saved) =>
     void Promise.resolve(saved).then(
       (r) => {
@@ -159,12 +161,16 @@ function holdChoice(t: VariantTarget, option: string, show: VariantShow): ((save
 
 /**
  * Tell a page that has just loaded the options still kept for their saves (it knows nothing of the last page's), each
- * handed to its save's revision when it has one. One the project no longer chooses once it has that save (an Undo took
+ * handed to its save's revision when it has one. One chosen in another project's opening is let go, as is one the project no longer chooses once it has that save (an Undo took
  * it back since) is let go; one whose save the project has yet to show is kept, as is one the canvas cannot take now,
  * for the next page that can, until its time is up.
  */
-export function replayHolds(snapshot: { state: ProjectState; revision: number } | null | undefined): void {
+export function replayHolds(snapshot: { state: ProjectState; revision: number; workspaceKey: string } | null | undefined): void {
   for (const [id, h] of [...holds]) {
+    if (snapshot && snapshot.workspaceKey !== h.workspace) {
+      endHold(id);
+      continue;
+    }
     if (snapshot && h.until !== null && snapshot.revision >= h.until) {
       const node = own(treeFor(snapshot.state, h.target.owner)?.nodes, h.target.nodeId);
       const def = node?.kind === 'instance' ? own(snapshot.state.components, node.definitionId) : undefined;
@@ -185,6 +191,8 @@ export interface VariantContext {
   view: string;
   /** Show nothing before its save (the AI is changing the project). */
   quiet: boolean;
+  /** The opening of the project (its snapshot's workspaceKey). */
+  workspace: string;
 }
 
 /**
@@ -276,7 +284,7 @@ export class VariantPicker {
     const show = this.context().quiet ? null : this.plan(option);
     // Shown as chosen before the one pointed at comes off and before the save goes, so the page never shows the option
     // it had between them.
-    const handOn = show ? holdChoice(this.target, option, show) : null;
+    const handOn = show ? holdChoice(this.context().workspace, this.target, option, show) : null;
     this.takeOff();
     let saved: R;
     try {
