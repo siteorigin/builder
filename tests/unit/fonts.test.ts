@@ -875,6 +875,13 @@ describe('a font stack as an ordered list of families (#4528)', () => {
     expect(carryFallbacks(`'Inter Variable', ${long('N')}, ${long('M')}, ${long('O')}`, lora, inter, 160)).toBe(
       `'Lora Variable', ${long('N')}, ${long('M')}, serif`
     );
+    // The new font's last generic family is kept, though the author had it among theirs.
+    const serifTail = `'Inter Variable', 'Inter', system-ui, ${long('N')}, ${long('M')}, ${long('O')}, serif`;
+    expect(carryFallbacks(serifTail, lora, inter, 200)).toBe(`'Lora Variable', ${long('N')}, ${long('M')}, serif`);
+    // Its last generic family, not its first.
+    expect(carryFallbacks(`'Lora Variable', ${long('N')}, ${long('M')}, ${long('O')}`, inter, lora, 160)).toBe(
+      `'Inter Variable', ${long('N')}, ${long('M')}, sans-serif`
+    );
     // The new font's named fallbacks give way before its generic one.
     expect(carryFallbacks(`'Inter Variable', ${long('N')}, ${long('M')}`, lora, inter, 152)).toBe(
       `'Lora Variable', ${long('N')}, ${long('M')}, serif`

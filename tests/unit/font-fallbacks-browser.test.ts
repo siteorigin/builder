@@ -183,7 +183,7 @@ describe.skipIf(!browserInstalled)("a font style's fallbacks and the site's font
   it("keeps a project font named like a theme font's plain name when the theme font is taken out", async () => {
     const lora = findTheme(state.site.themeId)!.fonts.find((f) => f.name === 'Lora')!;
     const own = structuredClone(state);
-    own.assets.assets.lora = face('lora', 'Lora');
+    own.assets.assets.lora = face('lora', 'LORA');
     await open(`'Brand Sans', '${lora.family}', 'Lora', serif`, own);
     await page.getByRole('button', { name: `Remove ${lora.family}` }).click();
     expect(await chosen()).toEqual(["'Brand Sans', 'Lora', serif"]);

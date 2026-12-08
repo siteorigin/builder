@@ -458,8 +458,9 @@ export function carryFallbacks(current: string, chosen: string, preset: string |
   if (fits(tail)) return joinFontStack([next[0], ...added, ...tail]);
   // The author's own alone are too long beside the new font: as many of them as fit, in their order, before its generic
   // family, rather than none.
-  const generic = itsOwn.filter(isGenericEntry).slice(-1);
-  let kept = added;
+  const generic = next.slice(1).filter(isGenericEntry).slice(-1);
+  const genericKey = new Set(generic.map(stackEntryKey));
+  let kept = added.filter((e) => !genericKey.has(stackEntryKey(e)));
   while (kept.length && joinFontStack([next[0], ...kept, ...generic]).length > max) kept = kept.slice(0, -1);
   const fitted = joinFontStack([next[0], ...kept, ...generic]);
   return fitted.length <= max ? fitted : chosen;

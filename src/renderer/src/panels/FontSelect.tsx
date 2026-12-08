@@ -64,14 +64,18 @@ export function fontPreset(state: ProjectState, stack: string, themeValue?: stri
   const lead = fontStackEntries(stack)[0];
   if (!lead) return undefined;
   const key = stackEntryKey(lead);
-  const tail = new Set(fontStackEntries(stack).slice(1).map(stackEntryKey));
-  // An imported font of unknown kind is offered with each kind's fallback: the one it was chosen with shares the most.
-  let best: { stack: string; shared: number } | undefined;
+  const tail = fontStackEntries(stack).slice(1).map(stackEntryKey);
+  const inTail = new Set(tail);
+  // An imported font of unknown kind is offered with each kind's fallback. The one it was chosen with is the one its
+  // stack still starts with (the author's own are added after it), else the one sharing the most fallbacks.
+  let best: { stack: string; lead: number; shared: number } | undefined;
   for (const p of [...(themeValue ? [themeValue] : []), ...fontChoiceStacks(state)]) {
-    const [first, ...rest] = fontStackEntries(p);
-    if (!first || stackEntryKey(first) !== key) continue;
-    const shared = rest.filter((e) => tail.has(stackEntryKey(e))).length;
-    if (!best || shared > best.shared) best = { stack: p, shared };
+    const [first, ...rest] = fontStackEntries(p).map(stackEntryKey);
+    if (!first || first !== key) continue;
+    let lead = 0;
+    while (lead < rest.length && rest[lead] === tail[lead]) lead++;
+    const shared = rest.filter((e) => inTail.has(e)).length;
+    if (!best || lead > best.lead || (lead === best.lead && shared > best.shared)) best = { stack: p, lead, shared };
   }
   return best?.stack;
 }
