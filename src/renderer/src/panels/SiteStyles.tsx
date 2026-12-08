@@ -84,7 +84,7 @@ import { BrandContrast, ContrastDetail, ContrastFlags, buildContrastModel, shade
 import { evaluatePairs, type ContrastPair, type ForegroundSuggestion } from '@shared/contrast';
 import './SiteStyles.css';
 import { perfTimed } from '../lib/perf';
-import { endTypedPreviews, previewTokens, sendTokens, showTyped, tokenPreviewId } from '../lib/token-preview';
+import { endTypedPreviews, previewTokens, sendTokens, showTyped, tokenLane, tokenPreviewId } from '../lib/token-preview';
 import { VariationPointer, type VariationContext } from '../lib/variation-preview';
 import type { Op } from '@shared/ops';
 
@@ -1555,7 +1555,9 @@ export function SiteStyles() {
       getState().snapshot?.state,
       [op],
       // One site style's saves go one at a time, the newest waiting (saveInLane): a font axis tapped never queues them.
-      () => saveInLane(`token:${tokenPreviewId(op)}`, () => commitOps([op], label, key)) as ReturnType<typeof commitOps>,
+      // A text style's fields are saved as patches of it (its size, its weight), each a lane of its own, so a newer
+      // patch of one field never takes the place of another's.
+      () => saveInLane(tokenLane(op), () => commitOps([op], label, key)) as ReturnType<typeof commitOps>,
       by !== 'picker'
     );
   /** A picker's changes merge with each other, never with a typed value: undo returns to what was typed. */

@@ -41,6 +41,7 @@ import {
   previewStyle,
   resetWords,
   savedWithPreview,
+  savedInLane,
   styleAt,
   styleKey,
   styleResets,
@@ -420,14 +421,14 @@ export function CodePartInspector({
                 hoverPresets={presetsAt(state, owner, inst, ownItemStyles, partId, itemId, thisItem)}
                 resetLabel="Reset to shared style"
                 target={thisItem}
-                onSet={(property, value, expectedRevision, inState) =>
+                onSet={savedInLane(JSON.stringify(['item', inst.id, partId, itemId]), scope, (property, value, expectedRevision, inState) =>
                   commitOps(
                     [{ type: 'node.setStyle', owner, nodeId: inst.id, partId, itemId, ...styleAt(scope, inState), property, value }],
                     styleLabel(state, property, here, thisItem, value, inState),
                     styleKey(property, JSON.stringify([inst.id, partId, itemId, styleScopeKey(scope, inState), property]), value),
                     expectedRevision
                   )
-                }
+                )}
                 onSetMany={(changes, doing) =>
                   commitOps(
                     changes.map((change) => ({

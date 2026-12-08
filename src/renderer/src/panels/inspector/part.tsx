@@ -51,6 +51,7 @@ import {
   shownDesign,
   shownImage,
   shownLayers,
+  savedInLane,
   styleAt,
   styleKey,
   styleResets,
@@ -733,7 +734,7 @@ export function PartInspector({
                   { name: 'Shared style for every item' }
                 ]}
                 hoverPresets={nested ? undefined : presetsAt(state, instOwner, inst, ownItemStyles, partId, itemId, thisItem)}
-                onSet={(property, value, expectedRevision, inState) =>
+                onSet={savedInLane(JSON.stringify(['item', keyAt, partId, itemId]), scope, (property, value, expectedRevision, inState) =>
                   commitOps(
                     [
                       {
@@ -751,7 +752,7 @@ export function PartInspector({
                     styleKey(property, JSON.stringify([keyAt, partId, itemId, styleScopeKey(scope, inState), property]), value),
                     expectedRevision
                   )
-                }
+                )}
                 onSetMany={(changes, doing) =>
                   commitOps(
                     changes.map((change) => ({

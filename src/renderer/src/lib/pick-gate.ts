@@ -126,12 +126,9 @@ export function pickGate({ quiet = 0, most = Infinity }: PickPace = {}): PickGat
       const now = Date.now();
       const burst = now - pickedAt < quiet;
       pickedAt = now;
-      // Taken while held picks are being sent ahead of a newer edit (a held colour step whose save goes through here):
-      // it goes now, after the one this gate held before it, so the project still takes them in the order they came.
-      if (sending) {
-        flush();
-        return run(send);
-      }
+      // Taken while held picks are being sent, oldest first (a held colour step whose save goes through here): it goes
+      // now, in its turn. A pick this gate holds was taken after it, so it is sent after it, in its own turn.
+      if (sending) return run(send);
       if (!running && !burst) return run(send);
       waiting?.dropped?.();
       waiting = { send, dropped };

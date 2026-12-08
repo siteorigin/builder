@@ -264,11 +264,24 @@ describe('a control lane: a style or site style stepped with the keys (#4596)', 
     expect(p.sent).toHaveLength(4);
   });
 
-  it('sends a step taken while held steps go ahead of an edit after the one its lane held, never before it', () => {
+  it('sends a colour step held on its swatch, saved through a lane, in the order it was taken (#4596)', () => {
+    const p = project();
+    // Picked on a swatch before the lane's own held save: it goes first.
+    const swatch = pickGate();
+    swatch.pick(() => sendInLane('token:dark', p.save('#000000')));
+    swatch.pick(() => sendInLane('token:dark', p.save('#111111')));
+    // The same style reset after that, while the swatch's first save is on its way: held in the lane.
+    void sendInLane('token:dark', p.save('reset'));
+    expect(p.sent).toEqual(['#000000']);
+    sendHeldPicks();
+    // The colour picked first, then the reset made after it: the reset is what stays.
+    expect(p.sent).toEqual(['#000000', '#111111', 'reset']);
+  });
+
+  it('sends a lane’s held step before a colour step held after it, saved through the same lane', () => {
     const p = project();
     void sendInLane('style:background', p.save('red'));
     void sendInLane('style:background', p.save('green'));
-    // A colour swatch's held step, sent ahead of an edit, saves through the same lane.
     const swatch = pickGate();
     swatch.pick(p.save('#000000'));
     swatch.pick(() => sendInLane('style:background', p.save('blue')));

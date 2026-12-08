@@ -19,6 +19,7 @@ import {
   sendTokens,
   setTokenPreviewSink,
   showTyped,
+  tokenLane,
   tokenPreviewId,
   tokenPreviewRules,
   variationPreviewRules,
@@ -402,5 +403,19 @@ describe('a look pointed at or chosen, on its way to the canvas (#4594)', () => 
     chooseTokens(null, () => (ran = true));
     expect(ran).toBe(true);
     expect(sent.at(-1)?.slice(0, 2)).toEqual(['clear', 'variation:pointed']);
+  });
+});
+
+describe('the lane a token change is saved in (#4596)', () => {
+  it('keeps each field of a text style to its own lane, so a newer patch never takes the place of another field’s', () => {
+    const size: Op<'token.set'> = { type: 'token.set', tokenId: 'text.lead', value: { size: '1.2rem' } };
+    const weight: Op<'token.set'> = { type: 'token.set', tokenId: 'text.lead', value: { weight: 600 } };
+    expect(tokenLane(size)).not.toBe(tokenLane(weight));
+    // The same field again is the same lane: the newer size stands for the older.
+    expect(tokenLane({ ...size, value: { size: '1.3rem' } })).toBe(tokenLane(size));
+    // A whole value, and each palette, are lanes of their own.
+    const colour: Op<'token.set'> = { type: 'token.set', tokenId: 'color.primary', value: '#123456' };
+    expect(tokenLane({ ...colour, value: '#654321' })).toBe(tokenLane(colour));
+    expect(tokenLane({ ...colour, scheme: 'dark' })).not.toBe(tokenLane(colour));
   });
 });
