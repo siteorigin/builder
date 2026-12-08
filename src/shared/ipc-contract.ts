@@ -696,7 +696,12 @@ export const IPC = {
     opt(str)
   ),
   'project:hostingBinding': ch('project.hostingBinding', opt(oneOf('static', 'full'))),
-  'project:hostingSetBinding': ch('project.hostingSetBinding', nullable(hostingTarget), opt(shape({ replaceLive: opt(str) }))),
+  'project:hostingSetBinding': ch(
+    'project.hostingSetBinding',
+    nullable(hostingTarget),
+    opt(shape({ replaceLive: opt(str), onlyUnbound: opt(bool) }))
+  ),
+  'project:hostingDetectLinks': ch('project.hostingDetectLinks', oneOf('static', 'full')),
   'project:hostingProductionUrl': ch('project.hostingProductionUrl', opt(str)),
   'project:hostingVisitorAccess': ch('project.hostingVisitorAccess', oneOf('static', 'full'), str),
   'project:hostingSetWebServer': ch('project.hostingSetWebServer', webServerBinding),

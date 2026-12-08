@@ -49,6 +49,7 @@ import {
   type HostingCredentialStore
 } from '../hosting/credentials';
 import { dnsManagerOf } from '../hosting/dns-manager';
+import { matchHostingLink, readHostingLinks, type HostingLinkListing } from '../hosting/links';
 import {
   DEPLOY_BINDING_ID_RE,
   DEPLOY_STATE_FILE,
@@ -173,6 +174,9 @@ import {
   type HostingConnectResult,
   type DnsManager,
   type HostingFailure,
+  type CloudHostingProviderId,
+  type HostingDetectedLink,
+  type HostingDetectLinksResult,
   type HostingProviderId,
   type HostingPublishOutcome,
   type HostingPublishRequest,
@@ -1617,6 +1621,62 @@ export class HostingPublishing {
   }
 
   /**
+   * The provider link files in the open project's folder (#4561), for the way `mode` says while it has no target here:
+   * each checked against the sites every account connected to its provider lists, so Publish offers the site it names to
+   * choose (it is chosen as a listed site is, asked about if it serves what this project did not put there). None while
+   * that way has a target, or one that can't be read: a saved target always comes first.
+   */
+  async hostingDetectLinks(mode: unknown): Promise<HostingDetectLinksResult> {
+    const s = this.context.session;
+    if (!s) return { ok: false, code: 'closed', message: 'No project open.' };
+    if (!isHostingPublishMode(mode))
+      return { ok: false, code: 'invalid', message: 'Choose whether to publish a static site or a site with a server.' };
+    try {
+      if (await readDeployBinding(s.dir, this.deployOwner(s), mode)) return { ok: true, links: [] };
+    } catch {
+      return { ok: true, links: [] };
+    }
+    const hints = await readHostingLinks(s.dir);
+    if (!hints.length) return { ok: true, links: [] };
+    let tokens: string[];
+    let connections: Awaited<ReturnType<HostingCredentialStore['list']>>;
+    try {
+      tokens = await this.hostingSecretValues();
+      connections = await this.hostingCredentials.list();
+    } catch (e) {
+      return { ok: false, code: 'failed', message: (e as Error).message };
+    }
+    // Each provider's connections listed once, whichever of its files asks: a failure is no listing, so nothing is taken as gone.
+    const listings = new Map<string, Promise<(HostingLinkListing | null)[]>>();
+    const listed = (provider: HostingProviderId) => {
+      let at = listings.get(provider);
+      if (!at) {
+        at = Promise.all(
+          connections
+            .filter((c) => c.provider === provider && this.hostingProviders[provider as CloudHostingProviderId])
+            .map(async (c): Promise<HostingLinkListing | null> => {
+              const r = await this.hostingListSites(provider, c.id).catch(() => null);
+              return r?.ok
+                ? { connectionId: r.connectionId, accounts: r.accounts, sites: r.sites, ...(r.partial ? { partial: true } : {}) }
+                : null;
+            })
+        );
+        listings.set(provider, at);
+      }
+      return at;
+    };
+    const links: HostingDetectedLink[] = [];
+    for (const hint of hints) {
+      // A file edited to hold a token is never shown.
+      if (holdsSecretValue(`${hint.siteId ?? ''}\n${hint.siteName ?? ''}\n${hint.accountId ?? ''}`, tokens)) continue;
+      links.push(matchHostingLink(hint, mode, await listed(hint.provider)));
+    }
+    // The project closed, or another opened, while the hosts were asked: nothing is said of it.
+    if (this.context.session !== s) return { ok: false, code: 'closed', message: 'No project open.' };
+    return { ok: true, links };
+  }
+
+  /**
    * The address visitors reach the open project's bound target at (#2640), read from the host without building or
    * publishing: its custom domain when one is verified and serving HTTPS, else its subdomain at the host; null when the
    * host has no address for it yet. A host that does not say is a failure, never an absent address.
@@ -1730,9 +1790,11 @@ export class HostingPublishing {
    */
   async hostingSetBinding(target: unknown, options?: unknown): Promise<HostingBindingResult> {
     const s = this.context.session;
-    const o = (options && typeof options === 'object' ? options : {}) as { replaceLive?: unknown };
+    const o = (options && typeof options === 'object' ? options : {}) as { replaceLive?: unknown; onlyUnbound?: unknown };
     if (o.replaceLive !== undefined && !opaqueOk(o.replaceLive))
       return { ok: false, code: 'invalid', message: 'That is not a deployment at the host.' };
+    if (o.onlyUnbound !== undefined && (o.onlyUnbound !== true || !target))
+      return { ok: false, code: 'invalid', message: 'That is not a site the project can publish to.' };
     const blocked = await this.git.remoteBlocked(s);
     if (blocked || !s) return blocked as HostingFailure;
     if (this.hostingRun || this.settingEnv(s))
@@ -1820,6 +1882,8 @@ export class HostingPublishing {
       // Both ways of publishing's targets (#2530): the same site may be the other way's, published to from here.
       const both = await readDeployBindingsToReplace(s.dir, owner).catch((): HostingBindings => ({ static: null, full: null }));
       const before = both[t.mode!];
+      // A link file's site (#4561) is chosen only while this way has no target: one chosen meanwhile is kept.
+      if (o.onlyUnbound && before) return HostingPublishing.alreadyBound();
       if (!sameAs(before)) {
         looked = true;
         // What it serves now, asked of its host before it is chosen (#2656): a site that holds something this project
@@ -1860,6 +1924,8 @@ export class HostingPublishing {
     let next: HostingBinding | null = null;
     let failed = false;
     let busy = false;
+    /** A link file's site, which a target chosen meanwhile for this way keeps from being saved (#4561). */
+    let taken = false;
     /** The web server targets this change lets go of, whose credentials go with them (#2659). */
     let dropped: HostingBinding[] = [];
     const wrote = await this.context
@@ -1871,6 +1937,7 @@ export class HostingPublishing {
         const before =
           all ?? (await readDeployBindingsToReplace(s.dir, owner).catch((): HostingBindings => ({ static: null, full: null })));
         const old = t && all ? all[t.mode!] : null;
+        if (o.onlyUnbound && old) return void (taken = true);
         if (t) {
           const same = old && sameAs(old) ? old : null;
           // Changed meanwhile from the target it was chosen again as, so never looked at: chosen again, it is asked about.
@@ -1925,6 +1992,7 @@ export class HostingPublishing {
       return failed
         ? { ok: false, code: 'failed', message: 'Where the project publishes to could not be saved.' }
         : { ok: false, code: 'read-only', message: READ_ONLY };
+    if (taken) return HostingPublishing.alreadyBound();
     if (busy)
       return {
         ok: false,
@@ -1934,6 +2002,15 @@ export class HostingPublishing {
     for (const b of dropped) await this.webServerCredentials.forget(b.id, owner).catch(() => undefined);
     await this.exports.refreshPublishing(s);
     return { ok: true, binding: next };
+  }
+
+  /** What choosing a link file's site says once this way of publishing has a target already (#4561): it is kept. */
+  private static alreadyBound(): HostingFailure {
+    return {
+      ok: false,
+      code: 'busy',
+      message: 'This project was given a site to publish to meanwhile, so the one its link file names was not chosen.'
+    };
   }
 
   /**

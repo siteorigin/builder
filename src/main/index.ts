@@ -2546,6 +2546,7 @@ function registerIpc() {
     controller.hostingCreateSite(provider, accountId, name, kind, connectionId)
   );
   handle('project:hostingBinding', (mode: unknown) => controller.hostingBinding(mode));
+  handle('project:hostingDetectLinks', (mode: unknown) => controller.hostingDetectLinks(mode));
   handle('project:hostingSetBinding', (target: unknown, options?: unknown) =>
     unlessReadOnly(READ_ONLY, () => controller.hostingSetBinding(target, options))
   );

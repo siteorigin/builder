@@ -1452,7 +1452,58 @@ export type HostingDiscardPreviewResult = { ok: true; binding: HostingBinding | 
 /** Choosing a target (BuilderApi.project.hostingSetBinding): `replaceLive` as a publish's, for what it serves now. */
 export interface HostingSetBindingOptions {
   replaceLive?: string;
+  /**
+   * Chosen from a provider's link file found in the project (#4561): saved only while the way it is chosen for still has
+   * no target, so a target chosen meanwhile is never replaced by the detected one.
+   */
+  onlyUnbound?: true;
 }
+
+/** The provider link files a project folder can hold (#4561), as the Vercel, Netlify and Wrangler command lines write them. */
+export const HOSTING_LINK_FILES = [
+  '.vercel/project.json',
+  '.netlify/state.json',
+  'wrangler.toml',
+  'wrangler.json',
+  'wrangler.jsonc'
+] as const;
+export type HostingLinkFile = (typeof HOSTING_LINK_FILES)[number];
+
+/**
+ * What a provider's link file in the project names (#4561): the provider, the file, and whatever it says of the target:
+ * its ID (Vercel's project, Netlify's site), its name, its kind (a Wrangler file names a Pages project or a Worker), and
+ * the account or team it is in. A file says only some of these: Netlify's names the site alone.
+ */
+export interface HostingLinkHint {
+  provider: CloudHostingProviderId;
+  file: HostingLinkFile;
+  kind: HostingTargetKind;
+  siteId?: string;
+  siteName?: string;
+  accountId?: string;
+}
+
+/**
+ * What a link file came to, checked against the accounts connected here (#4561):
+ * - `ready`: one site matches, and the file named its account (or needs none): imported with one click.
+ * - `confirm`: sites match but the file doesn't settle which (several accounts reach one by that name, or the file names
+ *   no account): the author chooses, or confirms the one, before anything is saved.
+ * - `not-connected`: no account is connected to the provider here.
+ * - `not-found`: no connected account has the site.
+ * - `unchecked`: a listing failed or was cut short, so the site may be there unseen.
+ * - `other-mode`: the target takes the other way of publishing (a Pages project a static site, a Worker a full one).
+ */
+export type HostingLinkState = 'ready' | 'confirm' | 'not-connected' | 'not-found' | 'unchecked' | 'other-mode';
+
+/** A link file found in the project, as Publish offers it: the targets it matches, each chosen as a listed site is. */
+export interface HostingDetectedLink {
+  hint: HostingLinkHint;
+  state: HostingLinkState;
+  targets: HostingTarget[];
+}
+
+/** The link files found for a way of publishing that has no target yet (BuilderApi.project.hostingDetectLinks). */
+export type HostingDetectLinksResult = { ok: true; links: HostingDetectedLink[] } | HostingFailure;
 
 /** What a publish says when the project changed between its checks and the build copying it (HostingPublishRequest.checked). */
 export const HOSTING_CHANGED_SINCE_CHECKS =
