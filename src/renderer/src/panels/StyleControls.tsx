@@ -592,7 +592,8 @@ export function StyleControls({
   start,
   spacingHints,
   stacksInCode,
-  laidOutInCode
+  laidOutInCode,
+  layoutActions
 }: {
   styles: ResponsiveStyles | undefined;
   inherited: ResponsiveStyles | undefined;
@@ -707,6 +708,11 @@ export function StyleControls({
    * offers them on a box already laid out as a row, stack or grid (#4934).
    */
   laidOutInCode?: boolean;
+  /**
+   * Quick restructuring of the container these styles belong to (#4898): switching it to a Stack, Row or Grid, and a
+   * grid's column actions, offered from a menu in the Layout group's header.
+   */
+  layoutActions?: MenuItem[];
 }) {
   const scope = useStore((s) => s.styleScope);
   const chosenState = useStore((s) => s.styleState);
@@ -731,6 +737,7 @@ export function StyleControls({
   const boxRatio = useOverlay((s) => (!image ? null : framed ? framedRatio(s, framed) : selectedRatio(s)));
   // The groups opened to show every option they hold.
   const [open, setOpen] = useState<Set<string>>(() => new Set());
+  const groupMenu = useMenu();
   const moreId = useId();
   const resetHintId = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -1636,20 +1643,41 @@ export function StyleControls({
     const count = expanded ? '' : partial ? `${hidden} more` : `${hidden} option${hidden === 1 ? '' : 's'}`;
     const rows = withSidesUnderPairs(expanded ? rel : visible);
     const listed = new Set(rows.map((p) => p.id));
+    const head =
+      hidden > 0 ? (
+        <button type="button" className="style-group-toggle" aria-expanded={expanded} aria-controls={bodyId} onClick={() => toggle(g)}>
+          <span className="style-group-name">{title}</span>
+          <span className="style-group-count">
+            {count}
+            <ChevronRight aria-hidden="true" />
+          </span>
+        </button>
+      ) : (
+        <div className="style-group-title" aria-hidden="true">
+          {title}
+        </div>
+      );
+    // The Layout group's header offers the container's quick restructuring (#4898) beside its name.
+    const actions = g === 'layout' && layoutActions?.length ? layoutActions : null;
     return (
       <div key={g} className="style-group" role="group" aria-label={title} data-group={g}>
-        {hidden > 0 ? (
-          <button type="button" className="style-group-toggle" aria-expanded={expanded} aria-controls={bodyId} onClick={() => toggle(g)}>
-            <span className="style-group-name">{title}</span>
-            <span className="style-group-count">
-              {count}
-              <ChevronRight aria-hidden="true" />
-            </span>
-          </button>
-        ) : (
-          <div className="style-group-title" aria-hidden="true">
-            {title}
+        {actions ? (
+          <div className="style-group-head">
+            {head}
+            <Tooltip label="Layout actions">
+              <button
+                type="button"
+                className="icon-btn style-group-action"
+                {...groupMenu.triggerProps()}
+                aria-label="Layout actions"
+                onClick={(e) => groupMenu.openAt(e.currentTarget, actions, 'Layout actions')}
+              >
+                <Ellipsis />
+              </button>
+            </Tooltip>
           </div>
+        ) : (
+          head
         )}
         <div id={bodyId} className="style-group-body">
           {rows.map((p) => {
@@ -1720,6 +1748,7 @@ export function StyleControls({
   }
   return (
     <div className="style-controls" ref={root}>
+      {groupMenu.node}
       <ScopePicker
         styles={marks}
         state={state}

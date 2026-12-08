@@ -4,8 +4,9 @@
 // Undo takes the layout away with the Section made for it. A Section placement arranges its own columns from the
 // Inspector without Parts: Column layout turns its Container into a narrow-and-wide grid with separate row and column
 // gaps, on that Section alone. The uneven starters (#665) work the same way: a Bento grid of a two-wide featured tile
-// and a two-tall tile, a main column beside a sidebar pinned below the site header, and a wide-and-narrow split, each
-// laid out on desktop and stacked on phones. A grid's row heights and packing are set there too, and an item in a grid
+// and a two-tall tile, and on twelve even tracks (#4898) a 5 / 7 split and a 4 / 8 sidebar pinned below the site
+// header, each laid out on desktop and stacked on phones. The split restructures from the Inspector's Layout header:
+// columns swapped, added, removed and switched to a Row, each one change with its own Undo. A grid's row heights and packing are set there too, and an item in a grid
 // shows its Column span and Row span without opening a group (#666).
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -92,7 +93,18 @@ try {
     `the column layouts come after the sections: ${groups}`
   );
   const columnTiles = await panel.locator('.insert-group[data-group="columns"] .insert-tile strong').allInnerTexts();
-  assert.deepEqual(columnTiles, ['2 columns', '3 columns', 'Bento grid', 'Sidebar + main', 'Asymmetric split', 'Row', 'Grid']);
+  assert.deepEqual(columnTiles, [
+    '2 columns',
+    '3 columns',
+    'Twelve-column grid',
+    '5 / 7 split',
+    '7 / 5 split',
+    '4 / 8 sidebar',
+    '4 columns',
+    'Bento grid',
+    'Row',
+    'Grid'
+  ]);
   await panel.locator('.insert-group[data-group="columns"]').screenshot({ path: join(OUT, 'column-layouts.png') });
 
   step('2 columns: one change adds a Grid with two empty, framed columns side by side, the first selected to fill');
@@ -222,6 +234,20 @@ try {
     return Object.fromEntries(await Promise.all(cells.map(async (id) => [p.nodes[id].name, await boxOf(id)])));
   };
   const near = (a, b, what, slack = 3) => assert.ok(Math.abs(a - b) <= slack, `${what}: ${a} against ${b}`);
+  /** Twelve even tracks, the cells side by side in a row, each as wide as the tracks it spans and the gutters between. */
+  const onTracks = (b, tracks, names, spans) => {
+    assert.equal(tracks.length, 12, `twelve columns: ${tracks}`);
+    for (const t of tracks) near(t, tracks[0], 'even tracks', 1);
+    const gap = b[names[1]].x - (b[names[0]].x + b[names[0]].width);
+    near(gap, 24, 'a 24px gutter', 1);
+    let x = b[names[0]].x;
+    names.forEach((name, i) => {
+      near(b[name].y, b[names[0]].y, `${name} in the same row`);
+      near(b[name].x, x, `${name} starts on a track line`, 1);
+      near(b[name].width, spans[i] * tracks[0] + (spans[i] - 1) * gap, `${name} spans ${spans[i]} tracks`, 2);
+      x += b[name].width + gap;
+    });
+  };
   const STARTERS = [
     {
       tile: 'Bento grid',
@@ -240,23 +266,14 @@ try {
       }
     },
     {
-      tile: 'Sidebar + main',
-      cells: ['Main', 'Sidebar'],
-      desktop: (b, tracks) => {
-        assert.equal(tracks.length, 2, `two columns: ${tracks}`);
-        assert.ok(Math.abs(tracks[0] / tracks[1] - 2) < 0.05, `the main column is twice the sidebar: ${tracks}`);
-        near(b.Main.y, b.Sidebar.y, 'side by side');
-        assert.ok(b.Main.x + b.Main.width <= b.Sidebar.x, 'the sidebar on the right');
-      }
+      tile: '5 / 7 split',
+      cells: ['Column 1', 'Column 2'],
+      desktop: (b, tracks) => onTracks(b, tracks, ['Column 1', 'Column 2'], [5, 7])
     },
     {
-      tile: 'Asymmetric split',
-      cells: ['Wide column', 'Narrow column'],
-      desktop: (b, tracks) => {
-        assert.equal(tracks.length, 2, `two columns: ${tracks}`);
-        assert.ok(Math.abs(tracks[0] / tracks[1] - 2) < 0.05, `the wide column is twice the narrow one: ${tracks}`);
-        near(b['Wide column'].y, b['Narrow column'].y, 'side by side');
-      }
+      tile: '4 / 8 sidebar',
+      cells: ['Sidebar', 'Main'],
+      desktop: (b, tracks) => onTracks(b, tracks, ['Sidebar', 'Main'], [4, 8])
     }
   ];
   for (const starter of STARTERS) {
@@ -323,9 +340,9 @@ try {
         near(list[i].x, list[0].x, 'stacked at the same edge', 2);
         assert.ok(list[i].y >= list[i - 1].y + list[i - 1].height, `each below the last: ${JSON.stringify(list)}`);
       }
-      if (starter.tile === 'Sidebar + main')
+      if (starter.tile === '4 / 8 sidebar')
         assert.equal(
-          await at(cells[1]).evaluate((el) => getComputedStyle(el).position),
+          await at(cells[0]).evaluate((el) => getComputedStyle(el).position),
           'static',
           'the sidebar scrolls with the page on phones'
         );
@@ -334,8 +351,8 @@ try {
     await showAt('Desktop');
 
     let changes = 2;
-    if (starter.tile === 'Sidebar + main') {
-      step('Sidebar + main: the sidebar stays pinned below the site header while a long main column scrolls past');
+    if (starter.tile === '4 / 8 sidebar') {
+      step('4 / 8 sidebar: the sidebar stays pinned below the site header while a long main column scrolls past');
       const tall = await win.evaluate(
         async ({ host, main }) =>
           (
@@ -344,15 +361,15 @@ try {
               { label: 'Long main column' }
             )
           ).ok,
-        { host: await owner(), main: cells[0] }
+        { host: await owner(), main: cells[1] }
       );
       assert.ok(tall);
       changes++;
       /** The sidebar and main column with the page scrolled `travel` pixels past the grid's top, instantly. */
       const scrolled = (travel) =>
-        at(cells[1]).evaluate((el, travel) => {
+        at(cells[0]).evaluate((el, travel) => {
           const grid = el.parentElement;
-          const main = el.previousElementSibling;
+          const main = el.nextElementSibling;
           scrollTo({ top: grid.getBoundingClientRect().top + scrollY + travel, behavior: 'instant' });
           const css = getComputedStyle(el);
           const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
@@ -406,6 +423,122 @@ try {
     }, 15000);
     await eventually(async () => assert.equal(await applied(), n, 'History is back where it started'), 15000);
   }
+
+  step('5 / 7 split: the Inspector’s Layout header swaps, adds and removes its columns and switches it to a Row, one change each (#4898)');
+  await win.keyboard.press('Escape');
+  await openInsert();
+  const start = await applied();
+  await tile('5 / 7 split').click();
+  const split = await eventually(async () => {
+    const p = await page();
+    const g = Object.values(p.nodes).find((x) => x.kind === 'element' && x.name === '5 / 7 split');
+    assert.ok(g, 'the split is on the page');
+    return g.id;
+  }, 30000);
+  await eventually(async () => assert.equal(await applied(), start + 1, 'one change'), 15000);
+  const layersRail = win.locator('.rail [aria-label="Layers"]');
+  if ((await layersRail.getAttribute('aria-pressed')) !== 'true') await layersRail.click();
+  const splitRow = win.locator(`.layers-tree [role="treeitem"][data-node="${split}"]`);
+  await splitRow.click();
+  await eventually(async () => assert.equal(await splitRow.getAttribute('aria-selected'), 'true', 'the split is selected'), 10000);
+  await openInspector(win);
+  const layoutHead = win.locator('#dock-panel-inspect .style-group[data-group="layout"] .style-group-action');
+  /** Picks a Layout action and waits for its one change to land. */
+  const choose = async (label) => {
+    const n = await applied();
+    await layoutHead.click();
+    await win.getByRole('menuitem', { name: label, exact: true }).click();
+    await eventually(async () => assert.equal(await applied(), n + 1, `${label}: one change`), 15000);
+    await shown();
+  };
+  /** Each column's desktop span, in order, and the split's layout. */
+  const shape = async () => {
+    const p = await page();
+    return [p.nodes[split].styles?.base?.layout, p.nodes[split].children.map((id) => p.nodes[id].styles?.desktop?.columnSpan)];
+  };
+  /** The columns laid on the split's twelve tracks on the canvas, by their spans. */
+  const laid = async (spans) => {
+    const p = await page();
+    const ids = p.nodes[split].children;
+    const b = Object.fromEntries(await Promise.all(ids.map(async (id, i) => [`#${i}`, await boxOf(id)])));
+    onTracks(
+      b,
+      await at(split).evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').map(parseFloat)),
+      ids.map((_, i) => `#${i}`),
+      spans
+    );
+  };
+  /** The split's columns, in document order. */
+  const columnOrder = async () => (await page()).nodes[split].children;
+  await eventually(async () => assert.deepEqual(await shape(), ['grid', ['5', '7']]), 15000);
+  const [first, second] = await columnOrder();
+  await choose('Swap columns');
+  // The columns themselves change places, each keeping its span.
+  await eventually(
+    async () =>
+      assert.deepEqual(
+        [await shape(), await columnOrder()],
+        [
+          ['grid', ['7', '5']],
+          [second, first]
+        ]
+      ),
+    15000
+  );
+  await eventually(() => laid([7, 5]), 30000);
+  await choose('Add column');
+  await eventually(async () => assert.deepEqual(await shape(), ['grid', ['4', '3', '5']]), 15000);
+  const added = (await columnOrder())[1];
+  assert.deepEqual(await columnOrder(), [second, added, first], 'the new column shares the wide one’s tracks, beside it');
+  await eventually(() => laid([4, 3, 5]), 30000);
+  await win.screenshot({ path: join(OUT, 'split-restructured.png') });
+  await choose('Remove empty column');
+  // The last empty column goes, its tracks given to the one before it.
+  await eventually(
+    async () =>
+      assert.deepEqual(
+        [await shape(), await columnOrder()],
+        [
+          ['grid', ['4', '8']],
+          [second, added]
+        ]
+      ),
+    15000
+  );
+  await choose('Switch to Row');
+  await eventually(async () => {
+    assert.deepEqual((await shape())[0], 'row');
+    assert.equal(await at(split).evaluate((el) => getComputedStyle(el).display), 'flex', 'a Row on the canvas');
+  }, 30000);
+  // Each restructuring is one Undo, back to the 5 / 7 split as inserted.
+  for (const back of [
+    [
+      ['grid', ['4', '8']],
+      [second, added]
+    ],
+    [
+      ['grid', ['4', '3', '5']],
+      [second, added, first]
+    ],
+    [
+      ['grid', ['7', '5']],
+      [second, first]
+    ],
+    [
+      ['grid', ['5', '7']],
+      [first, second]
+    ]
+  ]) {
+    const n = await applied();
+    await undo();
+    await eventually(async () => assert.equal(await applied(), n - 1, 'one step back'), 15000);
+    await eventually(async () => assert.deepEqual([await shape(), await columnOrder()], back), 15000);
+    await shown();
+  }
+  await eventually(() => laid([5, 7]), 30000);
+  await undo();
+  await eventually(async () => assert.equal((await page()).nodes[split], undefined, 'one more Undo takes the split away'), 15000);
+  await eventually(async () => assert.equal(await applied(), start, 'History is back where it started'), 15000);
 
   step('a Section placement arranges its columns from the Inspector, without Parts');
   const host = await owner();

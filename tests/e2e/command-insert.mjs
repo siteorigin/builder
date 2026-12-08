@@ -177,7 +177,7 @@ await closeCmdk();
 await openCmdk('two columns');
 assert.deepEqual(
   await rows('Insert'),
-  ['Insert 2 columns Layout', 'Insert Sidebar + main Layout', 'Insert Asymmetric split Layout'],
+  ['Insert 2 columns Layout', 'Insert 5 / 7 split Layout', 'Insert 7 / 5 split Layout', 'Insert 4 / 8 sidebar Layout'],
   'the direct match leads the column layouts found by their other words'
 );
 await closeCmdk();

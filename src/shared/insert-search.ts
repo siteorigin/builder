@@ -37,6 +37,8 @@ export type InsertSpec = {
   text?: string;
   columns?: number;
   starter?: LayoutStarter;
+  /** A Stack that starts as a ready-made group: a card holding a heading, a line of text and a button. */
+  preset?: ContainerPreset;
   shape?: DividerShape;
   variants?: Record<string, string>;
   /** A collection list: a Stack holding a loop over this collection's entries, each showing its title. */ loop?: string;
@@ -50,10 +52,14 @@ export type InsertSpec = {
 };
 
 /**
- * A Grid that starts with uneven cells: a bento of a wide featured tile and a tall one, a main column beside a sidebar
- * pinned below the site header, or a wide column beside a narrow one. See insert-at's LAYOUT_STARTERS.
+ * A Grid that starts with uneven cells: a bento of a wide featured tile and a tall one, or a grid of twelve tracks with
+ * its cells spanning them: one full width, a 5 / 7 or 7 / 5 split, a 4 / 8 sidebar pinned below the site header beside
+ * the main column, or four even columns. See insert-at's LAYOUT_STARTERS.
  */
-export type LayoutStarter = 'bento' | 'sidebar' | 'split';
+export type LayoutStarter = 'bento' | 'grid-12' | 'split-5-7' | 'split-7-5' | 'sidebar-4-8' | 'columns-4';
+
+/** A Stack that starts as a ready-made group. See insert-at's CONTAINER_PRESETS. */
+export type ContainerPreset = 'card';
 
 export interface Basic {
   id: string;
@@ -64,6 +70,8 @@ export interface Basic {
   columns?: number;
   /** A Grid's uneven empty cells, made with it. */
   starter?: LayoutStarter;
+  /** A Stack's ready-made content, made with it. */
+  preset?: ContainerPreset;
   /** A divider's shape, when it is one of the decorative ones. */
   shape?: DividerShape;
   /** Offered with the column layouts, near the top of Insert, rather than with the other basic elements. */
@@ -75,8 +83,9 @@ export interface Basic {
 
 /**
  * Basic elements. A list is rich text that starts as a list, so its items are edited like any prose. The column
- * layouts lead: a Grid that starts with two or three empty columns, the uneven starters (a bento grid, a main column
- * beside a pinned sidebar, a wide-and-narrow split), then the Row and Grid to arrange content by hand.
+ * layouts lead: a Grid that starts with two or three empty columns, the twelve-track starters (a full-width cell, the
+ * 5 / 7 and 7 / 5 splits, a sidebar beside the main column, four columns), a bento grid, then the Row and Grid to
+ * arrange content by hand. A Card groups a heading, its text and a button in one padded box.
  */
 export const BASICS: Basic[] = [
   {
@@ -98,30 +107,57 @@ export const BASICS: Basic[] = [
     layout: true
   },
   {
+    id: 'grid-12',
+    primitive: 'grid',
+    starter: 'grid-12',
+    name: 'Twelve-column grid',
+    icon: 'grid-3x3',
+    tags: '12 twelve column 12-column twelve-column grid tracks layout spans',
+    layout: true
+  },
+  {
+    id: 'split-5-7',
+    primitive: 'grid',
+    starter: 'split-5-7',
+    name: '5 / 7 split',
+    icon: 'panel-left',
+    tags: '5/7 5 7 five seven split asymmetric uneven narrow wide two columns 2-column twelve layout side by side',
+    layout: true
+  },
+  {
+    id: 'split-7-5',
+    primitive: 'grid',
+    starter: 'split-7-5',
+    name: '7 / 5 split',
+    icon: 'panel-right',
+    tags: '7/5 7 5 seven five split asymmetric uneven wide narrow two columns 2-column twelve layout side by side',
+    layout: true
+  },
+  {
+    id: 'sidebar-4-8',
+    primitive: 'grid',
+    starter: 'sidebar-4-8',
+    name: '4 / 8 sidebar',
+    icon: 'layout-panel-left',
+    tags: '4/8 4 8 four eight sidebar main content aside sticky pinned two columns 2-column twelve layout asymmetric',
+    layout: true
+  },
+  {
+    id: 'columns-4',
+    primitive: 'grid',
+    starter: 'columns-4',
+    name: '4 columns',
+    icon: 'columns-4',
+    tags: 'four columns 4-column four-column 4 col quarters twelve layout grid side by side',
+    layout: true
+  },
+  {
     id: 'bento',
     primitive: 'grid',
     starter: 'bento',
     name: 'Bento grid',
     icon: 'layout-dashboard',
     tags: 'bento tiles featured tall feature grid asymmetric layout mosaic',
-    layout: true
-  },
-  {
-    id: 'sidebar',
-    primitive: 'grid',
-    starter: 'sidebar',
-    name: 'Sidebar + main',
-    icon: 'panel-right',
-    tags: 'sidebar main content aside sticky pinned two columns 2-column layout asymmetric',
-    layout: true
-  },
-  {
-    id: 'split',
-    primitive: 'grid',
-    starter: 'split',
-    name: 'Asymmetric split',
-    icon: 'layout-panel-left',
-    tags: 'asymmetric split uneven wide narrow 2:1 two columns 2-column layout side by side',
     layout: true
   },
   {
@@ -155,6 +191,14 @@ export const BASICS: Basic[] = [
   { id: 'image', primitive: 'image', name: 'Image', icon: 'image', tags: 'photo picture' },
   { id: 'stack', primitive: 'stack', name: 'Stack', icon: 'rows-3', tags: 'vertical container group' },
   { id: 'container', primitive: 'container', name: 'Container', icon: 'square-dashed', tags: 'box group' },
+  {
+    id: 'card',
+    primitive: 'stack',
+    preset: 'card',
+    name: 'Card',
+    icon: 'id-card',
+    tags: 'card box panel tile group container bordered padded'
+  },
   { id: 'icon', primitive: 'icon', name: 'Icon', icon: 'star', tags: 'symbol' },
   { id: 'divider', primitive: 'divider', name: 'Divider', icon: 'separator-horizontal', tags: 'line rule separator' },
   { id: 'badge', primitive: 'badge', name: 'Badge', icon: 'tag', tags: 'pill label eyebrow tag chip kicker' },
@@ -205,6 +249,7 @@ export const basicSpec = (b: Basic): InsertSpec => ({
   ...(b.text ? { text: b.text } : {}),
   ...(b.columns ? { columns: b.columns } : {}),
   ...(b.starter ? { starter: b.starter } : {}),
+  ...(b.preset ? { preset: b.preset } : {}),
   ...(b.shape ? { shape: b.shape } : {})
 });
 

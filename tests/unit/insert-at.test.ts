@@ -732,11 +732,25 @@ describe('the uneven layout starters come with their empty cells, in one change 
 
   it('Insert offers each one among the column layouts, after the even ones, and the command menu with them', () => {
     const layouts = BASICS.filter((b) => b.layout).map((b) => b.name);
-    expect(layouts).toEqual(['2 columns', '3 columns', 'Bento grid', 'Sidebar + main', 'Asymmetric split', 'Row', 'Grid']);
+    expect(layouts).toEqual([
+      '2 columns',
+      '3 columns',
+      'Twelve-column grid',
+      '5 / 7 split',
+      '7 / 5 split',
+      '4 / 8 sidebar',
+      '4 columns',
+      'Bento grid',
+      'Row',
+      'Grid'
+    ]);
     expect(BASICS.filter((b) => b.starter).map(basicSpec)).toEqual([
-      { primitive: 'grid', starter: 'bento' },
-      { primitive: 'grid', starter: 'sidebar' },
-      { primitive: 'grid', starter: 'split' }
+      { primitive: 'grid', starter: 'grid-12' },
+      { primitive: 'grid', starter: 'split-5-7' },
+      { primitive: 'grid', starter: 'split-7-5' },
+      { primitive: 'grid', starter: 'sidebar-4-8' },
+      { primitive: 'grid', starter: 'columns-4' },
+      { primitive: 'grid', starter: 'bento' }
     ]);
   });
 
@@ -753,8 +767,11 @@ describe('the uneven layout starters come with their empty cells, in one change 
       expect(cells.map((c) => c.name)).toEqual(
         {
           bento: ['Featured tile', 'Tall tile', 'Tile 3', 'Tile 4'],
-          sidebar: ['Main', 'Sidebar'],
-          split: ['Wide column', 'Narrow column']
+          'grid-12': ['Column 1'],
+          'split-5-7': ['Column 1', 'Column 2'],
+          'split-7-5': ['Column 1', 'Column 2'],
+          'sidebar-4-8': ['Sidebar', 'Main'],
+          'columns-4': ['Column 1', 'Column 2', 'Column 3', 'Column 4']
         }[starter]
       );
       // Each cell is a Stack inserted into the Grid.
@@ -788,23 +805,56 @@ describe('the uneven layout starters come with their empty cells, in one change 
     expect(rule(grid.id, TABLET)).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
   });
 
-  for (const starter of ['sidebar', 'split'] as const)
-    it(`${starter}: a wide column beside a narrow one from tablet up, one above the other on phones`, () => {
-      const { grid, rule, css } = inserted(starter);
-      expect(grid.styles).toMatchObject({ base: { layout: 'grid', columns: 1, gridTemplate: '2fr 1fr' }, desktop: { columns: 2 } });
+  // Twelve tracks from tablet up, each cell spanning its share, so its edges fall on the site's twelve-column grid (#4898).
+  const SPANS: Record<Exclude<LayoutStarter, 'bento'>, number[]> = {
+    'grid-12': [12],
+    'split-5-7': [5, 7],
+    'split-7-5': [7, 5],
+    'sidebar-4-8': [4, 8],
+    'columns-4': [3, 3, 3, 3]
+  };
+  for (const [starter, spans] of Object.entries(SPANS) as Array<[LayoutStarter, number[]]>)
+    it(`${starter}: twelve even tracks from tablet up with a 24px gutter, its cells spanning ${spans.join(' and ')}, one above another on phones`, () => {
+      const { grid, cells, rule, css } = inserted(starter);
+      expect(grid.styles).toEqual({
+        base: { layout: 'grid', columns: 1, gap: { token: 'space.lg' } },
+        tablet: { columns: 12 },
+        desktop: { columns: 12 }
+      });
+      // How it starts, not changes of the author's: a reset goes back to it.
+      expect(grid.startStyles).toEqual(grid.styles);
+      expect(cells.map((c) => [c.styles?.tablet?.columnSpan, c.styles?.desktop?.columnSpan])).toEqual(
+        spans.map((n) => [String(n), String(n)])
+      );
+      expect(spans.reduce((a, b) => a + b, 0)).toBe(12);
       expect(rule(grid.id, null)).toContain('grid-template-columns: repeat(1, minmax(0, 1fr))');
-      expect(rule(grid.id, TABLET_UP)).toContain('grid-template-columns: minmax(0, 2fr) minmax(0, 1fr)');
-      // Nothing for one size wins it back from the column sizes.
-      for (const media of [TABLET, DESKTOP]) expect(rule(grid.id, media)).not.toContain('grid-template-columns');
-      // The desktop count is the fallback for Column sizes taken away: the sizes win while they are set.
-      expect(css).not.toContain('repeat(2, minmax(0, 1fr))');
+      for (const media of [TABLET, DESKTOP]) expect(rule(grid.id, media)).toContain('grid-template-columns: repeat(12, minmax(0, 1fr))');
+      expect(css).not.toContain('2fr');
+      cells.forEach((c, i) => {
+        for (const media of [TABLET, DESKTOP]) {
+          expect(rule(c.id, media)).toContain(`grid-column-end: span ${spans[i]};`);
+          // Placed by its span alone, never pinned to a line.
+          expect(c.styles?.[media === TABLET ? 'tablet' : 'desktop']).not.toHaveProperty('columnStart');
+        }
+        // Phones keep the one column: no span there, nor for all sizes.
+        for (const media of [null, PHONE]) expect(rule(c.id, media)).not.toMatch(/grid-(column(-start|-end)?|row):/);
+      });
     });
 
-  it('sidebar: the sidebar is pinned below the site header from tablet up, and scrolls with the page on phones', () => {
-    const { cells, rule } = inserted('sidebar');
-    const [main, sidebar] = cells;
-    expect([main.styles?.tablet, main.styles?.desktop]).toEqual([undefined, undefined]);
-    for (const media of [TABLET, DESKTOP]) expect(rule(main.id, media)).toBe('');
+  it('5 / 7 split: two Stacks spanning 5 and 7 of a twelve-column grid', () => {
+    const { grid, cells } = inserted('split-5-7');
+    expect(grid.name).toBe('5 / 7 split');
+    expect(cells).toHaveLength(2);
+    expect(cells[0].styles).toMatchObject({ base: { layout: 'stack' }, tablet: { columnSpan: '5' }, desktop: { columnSpan: '5' } });
+    expect(cells[1].styles).toMatchObject({ base: { layout: 'stack' }, tablet: { columnSpan: '7' }, desktop: { columnSpan: '7' } });
+  });
+
+  it('4 / 8 sidebar: the sidebar is pinned below the site header from tablet up, and scrolls with the page on phones', () => {
+    const { cells, rule } = inserted('sidebar-4-8');
+    const [sidebar, main] = cells;
+    expect([main.styles?.tablet, main.styles?.desktop]).toEqual([{ columnSpan: '8' }, { columnSpan: '8' }]);
+    expect([sidebar.styles?.tablet?.columnSpan, sidebar.styles?.desktop?.columnSpan]).toEqual(['4', '4']);
+    for (const media of [TABLET, DESKTOP]) expect(rule(main.id, media)).not.toContain('sticky');
     expect(sidebar.styles).toMatchObject({ tablet: STICKY_BELOW_HEADER, desktop: STICKY_BELOW_HEADER });
     for (const media of [TABLET, DESKTOP]) {
       expect(rule(sidebar.id, media)).toContain('position: sticky');
@@ -1284,5 +1334,45 @@ describe('a block inserted with a span or paragraph container selected goes besi
     expect(dropRefusal(p.state, insertOps({ owner: p.owner, parentId: p.badge }, spec, 'element'), () => saving(p.state))).toBe(
       'Home: “Columns” can’t go inside a span container, which holds only inline text, buttons, links and icons.'
     );
+  });
+});
+
+describe('the Card starts as a padded box holding a heading, its text and a button, in one change (#4898)', () => {
+  const inserted = () => {
+    const blank = createStarterState('blank', 'Plain', false);
+    const owner: OwnerRef = { kind: 'page', id: blank.site.homePageId };
+    const spec = basicSpec(BASICS.find((b) => b.id === 'card')!);
+    const ops = insertOps(insertAt(blank, owner, 'element', null)!, spec, 'element', 'n_card');
+    const { state } = apply(blank, ops);
+    return { state, ops, page: home(state), spec };
+  };
+
+  it('is a named Stack on the site surface, with the border, corners and padding of the theme, selected whole', () => {
+    const { state, ops, page, spec } = inserted();
+    expect(spec).toEqual({ primitive: 'stack', preset: 'card' });
+    expect(ops[1]).toMatchObject({ type: 'node.insert', newNodeId: 'n_card', primitive: 'stack' });
+    expect(ops[1]).not.toHaveProperty('preset');
+    const card = page.nodes.n_card as ElementNode;
+    expect(card.name).toBe('Card');
+    expect(card.styles?.base).toEqual({
+      layout: 'stack',
+      gap: { token: 'space.md' },
+      paddingBlock: { token: 'space.lg' },
+      paddingInline: { token: 'space.lg' },
+      radius: { token: 'radius.md' },
+      background: { token: 'color.surface' },
+      border: { token: 'border.default' }
+    });
+    expect(card.startStyles).toEqual(card.styles);
+    const kids = card.children.map((id) => page.nodes[id]);
+    expect(kids.map((k) => [k.kind, 'tag' in k ? k.tag : undefined])).toEqual([
+      ['text', 'h3'],
+      ['text', 'p'],
+      ['link', undefined]
+    ]);
+    expect(kids[0].styles?.base).toEqual({ textStyle: { token: 'text.h3' } });
+    expect(kids[2]).toMatchObject({ kind: 'link', appearance: 'primary' });
+    expect(validateState(state).filter((d) => d.severity === 'error')).toEqual([]);
+    expect(insertSelection(ops, 'n_card')).toBe('n_card');
   });
 });

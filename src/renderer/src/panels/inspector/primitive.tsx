@@ -9,7 +9,8 @@ import type { EditOperation } from '@shared/ops';
 import { countStyleChanges } from '@shared/start-styles';
 import { wordsCapable } from '@engine/schema';
 import { contentLabel, refTo, forLabel, styleLabel } from '../../lib/edit-label';
-import { useStore, type PendingEdit, applyWith, setState, applyOps, commitOps } from '../../store';
+import { useStore, type PendingEdit, applyWith, setState, applyOps, commitOps, getState } from '../../store';
+import { layoutItems } from '../LayoutItems';
 import { Field, DraftInput, FieldHome } from '../../components/ui';
 import { gridAreasAround, isGridChild, isOrderedChild } from '../../lib/grid-child';
 import { TagField } from '../TagField';
@@ -128,6 +129,9 @@ export function PrimitiveInspector({
   );
   const clipboard = useCopyPasteItems(clipboardActions(owner, plan));
   const structural = !!t && owner.kind !== 'shell';
+  // Switch the container to a Stack, Row or Grid, or change its columns (#4898), from the Layout group's header; not
+  // while other layers are selected with it, which the rest of the menu acts on.
+  const restructure = node.kind === 'element' && !plan?.several ? layoutItems(getState().snapshot, selection) : [];
   // Not while other layers are selected with this one: the menu's other commands act on them all.
   const create = plan?.several ? null : createComponentTarget({ state, readOnly, workspaceKey }, selection);
   const items = groupedItems(
@@ -353,6 +357,7 @@ export function PrimitiveInspector({
         >
           <StyleControls
             spacingHints
+            layoutActions={restructure}
             styles={node.styles}
             start={node.startStyles}
             inherited={undefined}

@@ -1980,6 +1980,37 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'layers.restructure',
+    area: 'layers',
+    intent: 'Switch a container between a Stack, Row and Grid, and add, remove or swap a grid’s columns (#4898)',
+    start: 'Blank site, a 5 / 7 split inserted from Insert',
+    routes: [
+      'item:LayoutItems:Switch to *',
+      'item:LayoutItems:Add column',
+      'item:LayoutItems:Remove empty column',
+      'item:LayoutItems:Swap columns',
+      'item:LayoutItems:Swap columns * and *'
+    ],
+    outcome:
+      'The split’s Layout actions in the Inspector swap its two columns, add a third that shares the wide one’s tracks, take the empty one away and switch it to a Row, each as one change that one Undo takes back, the columns staying on the twelve tracks',
+    scenario: 'Blank starter · none',
+    proof: [
+      {
+        test: 'tests/e2e/columns.mjs',
+        kind: 'e2e',
+        step: '5 / 7 split: the Inspector’s Layout header swaps, adds and removes its columns and switches it to a Row, one change each (#4898)'
+      },
+      { test: 'tests/unit/container-layout.test.ts', kind: 'unit' }
+    ],
+    gaps: [
+      {
+        missing:
+          'Swapping neighbours of three or more columns, and the canvas menu’s copy of these actions, are never chosen by an e2e script',
+        owner: 'layers'
+      }
+    ]
+  },
+  {
     id: 'layers.hide',
     area: 'layers',
     intent: 'Hide an element on phones only, and find what is hiding something',

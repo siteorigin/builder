@@ -49,6 +49,7 @@ import { lockCommand, selectionLock, structuralLockWhy } from '../../lib/locks';
 import { selectionVisibilityMenu } from '../../lib/visibility-menu';
 import { exportComponentFile, placedDefinition, saveToLibrary } from '../../lib/saved-components';
 import { wrapItems } from '../WrapItems';
+import { layoutItems } from '../LayoutItems';
 import { styleCopyItems } from '../StylePaste';
 import type { MenuItem, useMenu } from '../../components/ui';
 import { editWithAiOffered, structureOffered } from '../../lib/remote-session';
@@ -190,6 +191,9 @@ export function openCanvasContextMenu(
         });
   // Wrap the element in a Stack, Row or Grid, or ungroup it, where it is: the same as Layers and the inspector.
   const wraps = locked ? [] : wrapItems(planOne(t), { wrap: (k) => on(() => wrapLayers(k))(), ungroup: on(() => ungroupLayers()) });
+  // Switch a container to a Stack, Row or Grid, or add, remove or swap a grid's columns (#4898): the same as the
+  // Inspector's Layout header.
+  const restructure = locked || fixed ? [] : layoutItems(getState().snapshot, t, (run) => on(run)());
   // Copy style and Paste style for what the menu names, a section, part or element: the same as Layers and the inspector.
   // A menu left open while the element went (the AI, the files on disk) copies nothing and opens no review for it.
   const styleItems = styleCopyItems(ref).map((it) => (it.onSelect ? { ...it, onSelect: live(ref, it.onSelect) } : it));
@@ -270,7 +274,9 @@ export function openCanvasContextMenu(
                     ...(moveWithin ? [{ label: 'Move within…', icon: <ArrowUpDown />, onSelect: () => setTimeout(moveWithin, 0) }] : [])
                   ]
                 : []),
-              ...(wraps.length ? [...(reorderable ? [{ separator: true }] : []), ...wraps, { separator: true }] : []),
+              ...(restructure.length ? [...(reorderable ? [{ separator: true }] : []), ...restructure] : []),
+              ...(wraps.length ? [...(reorderable || restructure.length ? [{ separator: true }] : []), ...wraps, { separator: true }] : []),
+              ...(restructure.length && !wraps.length ? [{ separator: true }] : []),
               ...(locked
                 ? []
                 : [

@@ -21,7 +21,7 @@ import { SLIDE_WIDTHS } from '@shared/element-stubs';
 import { childLists, findParent } from '@engine/tree';
 import { restrictsKinds, shownOnceIn, shownOnceSlots, slotAccepts, slotDecl, slotFill, takesComponent } from '@engine/slots';
 import { ownerLabel, refLabel, treeFor } from '@shared/model';
-import type { InsertSpec, LayoutStarter, Primitive } from '@shared/insert-search';
+import type { ContainerPreset, InsertSpec, LayoutStarter, Primitive } from '@shared/insert-search';
 import { catalogueRole, definitionRole, themeCatalogueComponent, themeCatalogueDependencies, type InsertRole } from '@engine/insert-role';
 import { inlineHolder, insertsInline, placementInline } from '@engine/semantic-tags';
 import { slotLabel, slotTargetHolds, type SlotTarget } from '@shared/slot-target';
@@ -401,7 +401,7 @@ export function slotWhere(st: ProjectState, target: SlotTarget): Where {
  * that fill it.
  */
 export function insertOps(at: InsertAt, spec: InsertSpec, role: InsertRole, nodeId?: string): EditOperation[] {
-  const { columns, starter, loop: loopOf, rows: entryList, slide, ...rest } = spec;
+  const { columns, starter, preset, loop: loopOf, rows: entryList, slide, ...rest } = spec;
   if (slide !== undefined) {
     // A slide goes straight into its carousel's list: a Stack, made a list item in the same change, so the list never
     // holds anything but list items.
@@ -459,7 +459,12 @@ export function insertOps(at: InsertAt, spec: InsertSpec, role: InsertRole, node
       { type: 'node.setBinding', owner: at.owner, nodeId: title, field: 'text', binding: { $item: 'title' } }
     ];
   }
-  const layout = rest.primitive === 'grid' ? starterLayout(columns, starter) : null;
+  const layout =
+    rest.primitive === 'grid'
+      ? starterLayout(columns, starter)
+      : rest.primitive === 'stack' && preset !== undefined && Object.hasOwn(CONTAINER_PRESETS, preset)
+        ? CONTAINER_PRESETS[preset]
+        : null;
   // A Grid that starts with its cells is named here, so the same change can fill it.
   const id = nodeId ?? (layout ? newId('n') : undefined);
   const named = id ? { newNodeId: id } : {};
@@ -482,27 +487,73 @@ export function insertOps(at: InsertAt, spec: InsertSpec, role: InsertRole, node
 
 /**
  * What an insert selects once it has landed: the node it inserted (named `nodeId` in `ops`), or a column layout's
- * first column, so the next element inserted fills that column rather than adding a cell beside the columns.
+ * first column (or a list's loop), so the next element inserted fills that column rather than adding a cell beside
+ * the columns. A card is selected whole: what it starts holding is content, not a place to fill.
  */
 export function insertSelection(ops: EditOperation[], nodeId: string): string {
   const first = ops.find((op) => op.type === 'node.insert' && op.parentId === nodeId);
-  return (first?.type === 'node.insert' && first.newNodeId) || nodeId;
+  return (first?.type === 'node.insert' && (first.primitive === 'stack' || first.primitive === 'repeat') && first.newNodeId) || nodeId;
 }
 
 /** Styles a starter sets, by size. */
 type StarterStyles = Partial<Record<'base' | 'tablet' | 'desktop', Record<string, StyleValue>>>;
 
-/** The Grid a layout starter makes, and the empty cells (Stacks) it starts with, each with its own styles. */
-type Layout = { name: string; styles: StarterStyles; cells: Array<{ name: string; styles?: StarterStyles }> };
+/** What a layout starter makes: a Grid (or a preset's Stack) with its name and styles, and the cells it starts with,
+ *  each an empty Stack named for its place unless it says what it is (a card's heading, text and button). */
+type Layout = {
+  name: string;
+  styles: StarterStyles;
+  cells: Array<{ name?: string; primitive?: Primitive; tag?: string; styles?: StarterStyles }>;
+};
+
+/** A cell spanning `n` of a twelve-track grid's columns from tablet up; on phones it takes the one column. */
+const span = (n: number, also: Record<string, StyleValue> = {}): StarterStyles => ({
+  tablet: { ...also, columnSpan: String(n) },
+  desktop: { ...also, columnSpan: String(n) }
+});
+
+/** A grid of twelve even tracks from tablet up, one column on phones (the Grid's own start), with its usual 24px gutter. */
+const TWELVE: StarterStyles = { tablet: { columns: 12 }, desktop: { columns: 12 } };
 
 /**
- * The uneven layout starters. Each stacks its cells in one column on phones as any Grid
- * starts (the bento goes two to a row on tablets). Column sizes for all sizes apply from tablet up, in place of the Grid's own desktop column count (see
- * withColumnSizes); that count is two, so taking the sizes away later leaves two even columns rather than two cells in
- * three. Spans are set for desktop alone, where the bento has its three columns, so a narrower grid never grows tracks
- * to fit them.
+ * The uneven layout starters. Each stacks its cells in one column on phones as any Grid starts. The twelve-track ones
+ * (#4898) lay their cells on twelve even columns from tablet up, each cell spanning its share, so a column edge always
+ * falls on a track of the site's twelve-column grid; their tracks and spans are set for tablet and desktop alike, so
+ * neither size grows tracks to fit a span. The bento goes two to a row on tablets, with its spans set for desktop alone,
+ * where it has its three columns.
  */
 export const LAYOUT_STARTERS: Record<LayoutStarter, Layout> = {
+  'grid-12': { name: 'Twelve-column grid', styles: TWELVE, cells: [{ name: 'Column 1', styles: span(12) }] },
+  'split-5-7': {
+    name: '5 / 7 split',
+    styles: TWELVE,
+    cells: [
+      { name: 'Column 1', styles: span(5) },
+      { name: 'Column 2', styles: span(7) }
+    ]
+  },
+  'split-7-5': {
+    name: '7 / 5 split',
+    styles: TWELVE,
+    cells: [
+      { name: 'Column 1', styles: span(7) },
+      { name: 'Column 2', styles: span(5) }
+    ]
+  },
+  // The sidebar stays pinned below the site header while the main column scrolls past, released at the grid's end.
+  'sidebar-4-8': {
+    name: '4 / 8 sidebar',
+    styles: TWELVE,
+    cells: [
+      { name: 'Sidebar', styles: span(4, STICKY_BELOW_HEADER) },
+      { name: 'Main', styles: span(8) }
+    ]
+  },
+  'columns-4': {
+    name: '4 columns',
+    styles: TWELVE,
+    cells: [1, 2, 3, 4].map((i) => ({ name: `Column ${i}`, styles: span(3) }))
+  },
   // Three columns: a featured tile two wide and a tile two tall beside it, with two tiles under the featured one.
   bento: {
     name: 'Bento grid',
@@ -513,17 +564,30 @@ export const LAYOUT_STARTERS: Record<LayoutStarter, Layout> = {
       { name: 'Tile 3' },
       { name: 'Tile 4' }
     ]
-  },
-  // The sidebar stays pinned below the site header while the main column scrolls past, released at the grid's end.
-  sidebar: {
-    name: 'Sidebar + main',
-    styles: { base: { gridTemplate: '2fr 1fr' }, desktop: { columns: 2 } },
-    cells: [{ name: 'Main' }, { name: 'Sidebar', styles: { tablet: { ...STICKY_BELOW_HEADER }, desktop: { ...STICKY_BELOW_HEADER } } }]
-  },
-  split: {
-    name: 'Asymmetric split',
-    styles: { base: { gridTemplate: '2fr 1fr' }, desktop: { columns: 2 } },
-    cells: [{ name: 'Wide column' }, { name: 'Narrow column' }]
+  }
+};
+
+/**
+ * The Stacks Insert makes ready-made. A card (#4898): a padded box on the site's surface color with its border and
+ * rounded corners, holding a heading, a line of text and a button, to size and place as one unit in a grid.
+ */
+export const CONTAINER_PRESETS: Record<ContainerPreset, Layout> = {
+  card: {
+    name: 'Card',
+    styles: {
+      base: {
+        paddingBlock: { token: 'space.lg' },
+        paddingInline: { token: 'space.lg' },
+        radius: { token: 'radius.md' },
+        background: { token: 'color.surface' },
+        border: { token: 'border.default' }
+      }
+    },
+    cells: [
+      { primitive: 'heading', tag: 'h3', styles: { base: { textStyle: { token: 'text.h3' } } } },
+      { primitive: 'paragraph' },
+      { primitive: 'button' }
+    ]
   }
 };
 
@@ -551,17 +615,16 @@ function layoutOps(owner: OwnerRef, gridId: string, layout: Layout): EditOperati
   const ops: EditOperation[] = [{ type: 'node.rename', owner, nodeId: gridId, name: layout.name }];
   for (const cell of layout.cells) {
     const id = newId('n');
-    ops.push(
-      {
-        type: 'node.insert',
-        newNodeId: id,
-        owner,
-        parentId: gridId,
-        primitive: 'stack',
-        ...(cell.styles && Object.keys(cell.styles).length ? { startStyles: cell.styles } : {})
-      },
-      { type: 'node.rename', owner, nodeId: id, name: cell.name }
-    );
+    ops.push({
+      type: 'node.insert',
+      newNodeId: id,
+      owner,
+      parentId: gridId,
+      primitive: cell.primitive ?? 'stack',
+      ...(cell.styles && Object.keys(cell.styles).length ? { startStyles: cell.styles } : {})
+    });
+    if (cell.tag) ops.push({ type: 'node.setContent', owner, nodeId: id, field: 'tag', value: cell.tag });
+    if (cell.name) ops.push({ type: 'node.rename', owner, nodeId: id, name: cell.name });
   }
   return ops;
 }

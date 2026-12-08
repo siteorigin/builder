@@ -305,6 +305,20 @@
     font-weight: 600;
     color: var(--text);
   }
+  /* A group whose header offers actions (Layout's quick restructuring) keeps its name and count on the left. */
+  .style-group-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .style-group-head > .style-group-toggle,
+  .style-group-head > .style-group-title {
+    flex: 1;
+    min-width: 0;
+  }
+  .style-group-head > .style-group-toggle {
+    margin-inline-end: 0;
+  }
   .style-group-toggle {
     display: flex;
     align-items: center;
