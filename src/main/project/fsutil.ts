@@ -73,7 +73,7 @@ export type Looked = BigIntStats | null | undefined;
  * way down, the file included, so a caller that only needs to know whether a file is still as it was need not look at
  * it again. Compared only with a stat taken by path (`fs.stat`), which for a regular file says the same.
  *
- * `pass` is for checking many paths together in one synchronous pass (FolderPass).
+ * `pass` is for checking many paths together in one pass (FolderPass).
  */
 export function safeJoinLooking(root: string, rel: string, pass?: FolderPass): { abs: string; st: Looked } {
   const leaf: { st: Looked } = { st: undefined };
@@ -85,12 +85,16 @@ export function safeJoinLooking(root: string, rel: string, pass?: FolderPass): {
 const READ_FOLDER_AT = 8;
 
 /**
- * The folders on the way to many paths below one root, checked together in one synchronous pass (safeJoinLooking): a
- * folder found to be a folder of its own (no link) on the way to one of them is not looked at again on the way to the
- * next, and once the pass has looked at several folders in one folder, that folder is read whole, its entries saying
- * which of the rest are folders of their own instead of each being looked at. Anything its entries do not show as a
- * folder (a link, a file, a name written another way) is looked at as ever. Made for one pass and dropped with it: a
- * path about to be written or removed is checked again first, on its own (safeJoin).
+ * The folders on the way to many paths below one root, checked together in one pass (safeJoinLooking): a folder found
+ * to be a folder of its own (no link) on the way to one of them is not looked at again on the way to the next, and
+ * once the pass has looked at several folders in one folder, that folder is read whole, its entries saying which of the
+ * rest are folders of their own instead of each being looked at. Anything its entries do not show as a folder (a link,
+ * a file, a name written another way) is looked at as ever, and so is the file or folder at the end of every path.
+ * Made for one pass and dropped with it: a path about to be written or removed is checked again first, on its own
+ * (safeJoin). A pass that waits between its paths (reading each file as it goes) ends by asking whether every folder
+ * it took for one of its own still is (stillOwn), and is made again without one when any is not: a folder swapped for
+ * a link part way through is then refused as the paths' own checks would have refused it. Like those checks, which
+ * look before a file is opened, it cannot see a folder swapped for a link and back again between two looks.
  */
 export class FolderPass {
   /** Folders found to be folders of their own. */
@@ -98,12 +102,19 @@ export class FolderPass {
   /** Per folder: how many folders in it were looked at one by one, or the names of its entries that are folders of their own once it has been read whole. */
   private inside = new Map<string, number | Set<string>>();
 
+  /**
+   * `readWhole` false: no folder is read whole, each folder on the way looked at one by one. For passes made again and
+   * again over the paths of one project (passPerTurn), where reading a wide folder whole for each would cost more than
+   * looking at the few of its folders each pass meets.
+   */
+  constructor(private readonly readWhole = true) {}
+
   /** Whether `at`, the entry `name` of the folder `dir` (one found to be its own already), is known to be a folder of its own. */
   isOwn(dir: string, name: string, at: string): boolean {
     if (this.own.has(at)) return true;
     let names = this.inside.get(dir);
     if (names === undefined || typeof names === 'number') {
-      if ((names ?? 0) < READ_FOLDER_AT) return false;
+      if (!this.readWhole || (names ?? 0) < READ_FOLDER_AT) return false;
       names = new Set();
       perf.count('fs.syncCalls');
       try {
@@ -124,6 +135,36 @@ export class FolderPass {
     const n = this.inside.get(dir);
     if (n === undefined || typeof n === 'number') this.inside.set(dir, (n ?? 0) + 1);
   }
+
+  /** Whether every folder the pass took for a folder of its own still is one, each looked at again now. */
+  stillOwn(): boolean {
+    for (const at of this.own) {
+      perf.count('fs.syncCalls');
+      try {
+        if (!lstatSync(at).isDirectory()) return false;
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  }
+}
+
+/**
+ * A FolderPass for the paths checked in the code running now, up to its next wait, and a new one after that: paths
+ * checked one after another with nothing read between them share what was found on the way, as in one synchronous
+ * pass, and nothing found is trusted across a wait. Only for code that keeps the getter to itself: a wait already
+ * queued elsewhere could otherwise take the pass up before it is dropped. No folder is read whole (FolderPass).
+ */
+export function passPerTurn(): () => FolderPass {
+  let pass: FolderPass | null = null;
+  return () => {
+    if (!pass) {
+      pass = new FolderPass(false);
+      queueMicrotask(() => (pass = null));
+    }
+    return pass;
+  };
 }
 
 /** Roots already found to be normalized absolute folders other than a disk's top: a part is joined to one by a separator. */

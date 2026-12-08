@@ -29,7 +29,7 @@ import { CONVERTER_FILE, isSourceId, MAX_CONVERTER, sourceDocProblem } from '@sh
 import { shopifyConnectionProblem } from '@shared/shopify/connection';
 import { SCHEMA_VERSION } from '@shared/types';
 import { formatRefusal, isOtherFormat } from '@shared/format';
-import { inBatches, readIfExists, safeJoin, toJson } from './fsutil';
+import { FolderPass, inBatches, passPerTurn, readIfExists, safeJoinLooking, toJson } from './fsutil';
 import { perf } from '../perf';
 import { isFrozenThrough } from '@engine/draft';
 import { sameValue } from '@shared/same';
@@ -367,10 +367,14 @@ export async function foreignDocument(dir: string, read: DocReader = readDoc): P
       if (f.endsWith('.json') && isEntryId(f.slice(0, -5))) paths.push(entryDocPath(c, f.slice(0, -5)));
   }
   for (const d of await names(`${DOC_DIR}/sources`)) if (isSourceId(d)) paths.push(sourceDocPath(d));
-  // Each document is judged on its own, so they are read a few at a time.
+  // Each document is judged on its own, so they are read a few at a time. The paths of each few are checked together,
+  // one after another before any is read, as ever: the folders on the way are looked at once for those few (FolderPass),
+  // each document's own file every time.
+  const passes = passPerTurn();
   const found = await inBatches(paths, async (rel) => {
     try {
-      const v = (JSON.parse((await read(safeJoin(dir, rel), rel)) ?? 'null') as { schemaVersion?: unknown } | null)?.schemaVersion;
+      const v = (JSON.parse((await read(safeJoinLooking(dir, rel, passes()).abs, rel)) ?? 'null') as { schemaVersion?: unknown } | null)
+        ?.schemaVersion;
       return isOtherFormat(v) ? { path: rel, version: v } : null;
     } catch {
       // Unreadable or not a document: the normal read reports it.
@@ -478,25 +482,46 @@ export function isCloudCopyName(name: string, id: unknown): boolean {
 
 /** The project's documents. A document of any other format stops the read: none is converted. */
 export async function readProject(dir: string, opts: ReadOptions = {}): Promise<ReadProject> {
-  const raw = new Map<string, string>();
-  const cloudCopies: CloudCopy[] = [];
-  return { state: await readStoredState(dir, opts, raw, cloudCopies), raw, cloudCopies };
+  const readWith = async (pass?: FolderPass): Promise<ReadProject> => {
+    const raw = new Map<string, string>();
+    const cloudCopies: CloudCopy[] = [];
+    return { state: await readStoredState(dir, opts, raw, cloudCopies, pass), raw, cloudCopies };
+  };
+  // The folders on the way to the documents are checked once for the whole read, each document's own file every time.
+  // Should a folder it trusted have changed by the end, whatever the read came to is dropped and it is made again with
+  // every path checked on its own (FolderPass).
+  const pass = new FolderPass();
+  let read: ReadProject | undefined;
+  let failure: { error: unknown } | undefined;
+  try {
+    read = await readWith(pass);
+  } catch (error) {
+    failure = { error };
+  }
+  if (!pass.stillOwn()) return readWith();
+  if (failure) throw failure.error;
+  return read!;
 }
 
-async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, string>, cloudCopies: CloudCopy[]): Promise<ProjectState> {
+async function readStoredState(
+  dir: string,
+  opts: ReadOptions,
+  raw: Map<string, string>,
+  cloudCopies: CloudCopy[],
+  pass?: FolderPass
+): Promise<ProjectState> {
   const only = opts.only;
   // Reading only given documents, every other document counts as absent, whatever the folder holds.
   const overlay: Map<string, string | null> = only ?? opts.overlay ?? new Map<string, string | null>();
   const text = async (rel: string): Promise<string | null> => {
-    // A known text is used only where its file could be read: inside the project, no link leading out of it.
-    const known = opts.known?.get(rel);
-    const t = overlay.has(rel)
-      ? overlay.get(rel)!
-      : only
-        ? null
-        : known !== undefined && safeJoin(dir, rel)
-          ? known
-          : await readDoc(safeJoin(dir, rel));
+    let t: string | null = null;
+    if (overlay.has(rel)) t = overlay.get(rel)!;
+    else if (!only) {
+      // Checked first even for a known text: one is used only where its file could be read, inside the project with no
+      // link leading out of it.
+      const { abs } = safeJoinLooking(dir, rel, pass);
+      t = opts.known?.get(rel) ?? (await readDoc(abs));
+    }
     if (t !== null) raw.set(rel, t);
     return t;
   };
