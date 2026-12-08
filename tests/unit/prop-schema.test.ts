@@ -29,6 +29,7 @@ import {
   newOption,
   optionProblem,
   optionRows,
+  optionText,
   optionValueFrom,
   withOptions,
   type OptionRow
@@ -787,5 +788,10 @@ describe('a choice’s options as rows (#4532)', () => {
     expect(optionValueFrom('enum', 'Extra large!', [])).toBe('extra-large');
     expect(optionValueFrom('enum', 'Small', ['small'])).toBe('small-2');
     expect(optionValueFrom('enum', '—', [])).toBeNull();
+    expect(optionValueFrom('enum', 'Small', ['small', 'small-2'])).toBe('small-3');
+    // Several choices' values are one whatever their case, so neither a new one nor a renamed one repeats it so.
+    const shouted = [{ key: 'a', label: 'Loud', value: 'CHOICE 2' }];
+    expect(newOption('choices', shouted)).toMatchObject({ label: 'Choice 3', value: 'Choice 3' });
+    expect(optionValueFrom('choices', 'Gold', ['GOLD'])).toBe('Gold-2');
   });
 });

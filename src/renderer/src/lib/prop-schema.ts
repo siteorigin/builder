@@ -385,13 +385,16 @@ export function optionRows(row: SchemaRow): OptionRow[] {
 }
 
 /** The first thing wrong with a set of options, and the field it is wrong in. */
+/** Whether two values are one: the engine takes several choices' values that differ only in case for the same. */
+const sameValue = (type: 'enum' | 'choices', a: string, b: string) => (type === 'choices' ? a.toLowerCase() === b.toLowerCase() : a === b);
+
 export function optionProblem(
   type: 'enum' | 'choices',
   options: OptionRow[]
 ): { message: string; index: number; field: 'label' | 'value' } | null {
   const max = OPTION_LIMITS[type];
   const labels = new Set<string>();
-  const values = new Set<string>();
+  const values: string[] = [];
   const short = (text: string) => (text.length > 24 ? `${text.slice(0, 24)}…` : text);
   for (const [index, o] of options.entries()) {
     const at = (field: 'label' | 'value', message: string) => ({ message, index, field });
@@ -405,14 +408,12 @@ export function optionProblem(
     } else if (!o.label && !o.value) return at('label', 'Each option needs a label or a value.');
     if (o.label.length > max.label) return at('label', `Option labels can be up to ${max.label} characters.`);
     if (value.length > max.value) return at('value', `“${short(value)}” is too long. Option values can be up to ${max.value} characters.`);
-    // The engine takes two choices' values that differ only in case for one, and numbers the second.
-    const sent = type === 'choices' ? value.toLowerCase() : value;
-    if (values.has(sent))
+    if (values.some((v) => sameValue(type, v, value)))
       return at(
         'value',
         value ? `“${short(value)}” is used twice. Each option needs its own value.` : 'Only one option can have no value.'
       );
-    values.add(sent);
+    values.push(value);
   }
   return null;
 }
@@ -461,7 +462,7 @@ export function optionValueFrom(type: 'enum' | 'choices', label: string, taken: 
         );
   if (!base) return null;
   let next = base;
-  for (let n = 2; taken.includes(next); n++) next = `${cut(base, max - String(n).length - 1)}-${n}`;
+  for (let n = 2; taken.some((t) => sameValue(type, t, next)); n++) next = `${cut(base, max - String(n).length - 1)}-${n}`;
   return next;
 }
 
@@ -470,7 +471,9 @@ export function newOption(type: 'enum' | 'choices', options: OptionRow[]): Optio
   const word = type === 'choices' ? 'Choice' : 'Option';
   let n = options.length + 1;
   const used = (n: number) =>
-    options.some((o) => o.label.toLowerCase() === `${word} ${n}`.toLowerCase() || o.value === optionValueFrom(type, `${word} ${n}`, []));
+    options.some(
+      (o) => o.label.toLowerCase() === `${word} ${n}`.toLowerCase() || sameValue(type, o.value, optionValueFrom(type, `${word} ${n}`, [])!)
+    );
   while (used(n)) n++;
   const label = `${word} ${n}`;
   return { key: rowKey(), label, value: optionValueFrom(type, label, [])! };
