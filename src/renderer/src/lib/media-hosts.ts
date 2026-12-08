@@ -33,15 +33,19 @@ export function loadMediaHosts(opening: string): void {
   if (isRemoteShell(getState())) return;
   const mine = ++asked;
   set({ opening, connections: listed?.opening === opening ? listed.connections : null, error: null, loading: true });
-  // Asked inside a promise, so a bridge that throws, or answers with no promise, is a failure said like any other.
+  // Asked inside a promise, so a bridge that throws is a failure said like any other.
   void Promise.resolve()
     .then(() => api.project.mediaHosts(opening))
     .catch((e: Error) => ({ ok: false as const, message: e.message }))
-    .then((r) => {
+    .then((r: unknown) => {
       if (mine !== asked || listed?.opening !== opening) return;
-      // The bridge of a test or a guest answers nothing: no connections, not a failure.
-      if (!r) return set({ opening, connections: [], error: null, loading: false });
-      set(r.ok ? { opening, connections: r.connections, error: null, loading: false } : { ...listed, error: r.message, loading: false });
+      const reply = r as { ok?: unknown; connections?: unknown; message?: unknown } | null;
+      if (reply && typeof reply === 'object' && reply.ok === true && Array.isArray(reply.connections))
+        return set({ opening, connections: reply.connections as MediaHostConnection[], error: null, loading: false });
+      if (reply && typeof reply === 'object' && reply.ok === false && typeof reply.message === 'string')
+        return set({ ...listed, error: reply.message, loading: false });
+      // Anything else is the bridge of a test or a guest, which answers nothing: no connections, not a failure.
+      set({ opening, connections: [], error: null, loading: false });
     });
 }
 
