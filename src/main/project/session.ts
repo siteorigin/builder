@@ -2445,7 +2445,7 @@ export class ProjectSession extends EventEmitter {
               revision: this.revision,
               error: {
                 code: 'SCOPE_MISMATCH',
-                message: 'Only a theme’s own sample pictures carry its sample licence. Add the picture without one.',
+                message: 'Only a theme’s own sample pictures carry its sample license. Add the picture without one.',
                 recoverable: true
               }
             };
