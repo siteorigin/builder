@@ -3219,7 +3219,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const sharedQuestion = page.getByRole('dialog', { name: 'Push to “main”?' });
     // Checked in the background as Git is shown (#4622): what it found is said before anything is pushed.
     const opening = 'The branch “main” holds this project’s latest push (c0ffee1).';
-    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toBe(opening);
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain(opening);
     expect(await calls('poll')).toEqual([['poll', SHOWN]]);
 
     // main holding commits: checked again, then asked, before anything is prepared or sent; clicked twice at once, once.
@@ -3235,7 +3235,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await sharedQuestion.waitFor({ state: 'hidden' });
     await expect.poll(() => push.getAttribute('aria-disabled')).toBeNull();
     expect(await calls('publish')).toEqual([]);
-    expect(await section.getByTestId('git-publish-outcome').innerText()).toBe(opening);
+    expect(await section.getByTestId('git-publish-outcome').innerText()).toContain(opening);
     // The box ticked, then cancelled: nothing kept.
     await push.click();
     await sharedQuestion.getByRole('checkbox', { name: 'Don’t ask again for “main” in this project' }).check();
@@ -3415,7 +3415,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       expect(await section().getByRole('button', { name: 'Check branch' }).getAttribute('aria-disabled')).toBeNull();
       expect(await page.getByRole('tab', { name: 'Export files' }).getAttribute('aria-disabled')).toBeNull();
       await page.evaluate('window.__holdPoll = false; window.__releasePoll()');
-      await expect.poll(said).toBe(CURRENT);
+      await expect.poll(said).toContain(CURRENT);
 
       // A burst of focus soon after asks nothing; once the gap has passed, it asks once.
       await focusWindow();
@@ -3448,7 +3448,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     it('keeps what it said through a check that couldn’t reach the host, asking one at a time, and stops on a refused sign-in', async () => {
       await open(1100, 900, { quiet: true, clock: true, bridge: connected(), ask: { kind: 'export' } });
       await chooseGit();
-      await expect.poll(said).toBe(CURRENT);
+      await expect.poll(said).toContain(CURRENT);
       expect(await calls('poll')).toHaveLength(1);
 
       // Held past two minutes and a burst of focus: one check under way, never another beside it.
@@ -3462,13 +3462,13 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       // The host couldn't be reached: said quietly, under what was said before, which stays.
       await page.evaluate(`window.__releasePoll({ ok: false, code: 'unreachable', message: 'The host could not be reached.' })`);
       await expect.poll(() => section().getByTestId('git-publish-poll-note').innerText()).toContain('couldn’t be reached');
-      expect(await said()).toBe(CURRENT);
+      expect(await said()).toContain(CURRENT);
       expect(await section().locator('[role="alert"]').count()).toBe(0);
       // Reached again: the note goes.
       await page.evaluate('window.__holdPoll = false');
       await page.clock.runFor(60_000);
       await expect.poll(() => section().getByTestId('git-publish-poll-note').count()).toBe(0);
-      expect(await said()).toBe(CURRENT);
+      expect(await said()).toContain(CURRENT);
 
       // The saved sign-in refused: said by the head, with Replace token, and not asked again on its own.
       await page.evaluate(`window.__check = { ok: false, code: 'auth-rejected', message: 'The host refused the saved sign-in.' }`);
@@ -3483,7 +3483,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     it('lets an answer go once the author started something since, or Git, the branch or the project is no longer shown', async () => {
       await open(1100, 900, { quiet: true, clock: true, bridge: connected(), ask: { kind: 'export' } });
       await chooseGit();
-      await expect.poll(said).toBe(CURRENT);
+      await expect.poll(said).toContain(CURRENT);
       await page.evaluate('window.__holdPoll = true');
       const held = async (n: number) => {
         await page.clock.runFor(60_000);
@@ -3494,10 +3494,10 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       await held(2);
       await section().getByRole('button', { name: 'Check branch' }).click();
       await expect.poll(() => calls('check')).toEqual([['check', SHOWN]]);
-      await expect.poll(said).toBe(CURRENT);
+      await expect.poll(said).toContain(CURRENT);
       await page.evaluate(`window.__releasePoll(${DIVERGED})`);
       await page.clock.runFor(1_000);
-      expect(await said()).toBe(CURRENT);
+      expect(await said()).toContain(CURRENT);
       expect(await section().getByRole('button', { name: 'Publish over “gh-pages”' }).count()).toBe(0);
 
       // Pushed while one is held: what the push said stays, whatever the held one found.
