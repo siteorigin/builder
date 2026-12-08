@@ -3058,6 +3058,19 @@ const clampedLine = (n: number) => `min(${n}, var(${GRID_CAP_VAR}, ${n}))`;
 const clampedSpan = (n: number) => `span max(1, min(${n}, var(${GRID_CAP_VAR}, 999) + 1 - var(${COLUMN_FROM_VAR}, 1)))`;
 
 /**
+ * A custom `grid-column` declaration as its two longhands, or null for one this cannot read (more than one slash, or
+ * importance). One value alone ends at `auto`, or at the same name for a named line, as the shorthand reads it.
+ */
+function splitLines(decl: string): string[] | null {
+  const value = decl.slice(decl.indexOf(':') + 1).trim();
+  if (/!\s*important/i.test(value)) return null;
+  const parts = value.split('/').map((s) => s.trim());
+  if (parts.length > 2 || parts.some((s) => !s)) return null;
+  const [start, end = /^-?[a-z_][\w-]*$/i.test(start) && !/^(auto|span)$/i.test(start) ? start : 'auto'] = parts;
+  return [`grid-column-start: ${start}`, `grid-column-end: ${end}`];
+}
+
+/**
  * One property's declarations in the form custom CSS can hold, for a rule written again after a weaker custom
  * shorthand. A grid item's start line is written as the start and span that won at that size compose it.
  */
@@ -4022,6 +4035,15 @@ export function flattenStyles(layers: StyleLayer[], opts: FlattenOptions = {}): 
           .sort((a, b) => styleDeclOrder(a.prop) - styleDeclOrder(b.prop) || a.prop.localeCompare(b.prop));
         // A background image cannot be written in custom CSS: it keeps its picture, and the shorthand over it goes.
         if (under.some((n) => n.prop === 'backgroundImage')) continue;
+        // A grid-column under a stronger start or span keeps only the line they leave it, as a longhand of its own,
+        // so theirs stay as written: held to a matched grid's columns (#4902), which a number in custom CSS is not.
+        const lines =
+          p === 'grid-column' && under.every((n) => n.prop === 'columnStart' || n.prop === 'columnSpan') ? splitLines(decl) : null;
+        if (lines) {
+          const taken = new Set(under.flatMap(names));
+          written.push(...lines.filter((d) => !taken.has(d.slice(0, d.indexOf(':')))));
+          continue;
+        }
         const won = { columnStart: wonAt.get('columnStart'), columnSpan: wonAt.get('columnSpan') };
         const replayed = under
           .flatMap((n) => literalCss(n.prop, n.value, won))

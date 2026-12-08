@@ -19,6 +19,7 @@ import {
   gridCapCss,
   gridItemsSelector,
   GRID_CAP_THROUGH_CODE_CSS,
+  flattenStyles,
   parseGridTemplate,
   styleToCss,
   validateStyleValue,
@@ -332,6 +333,21 @@ describe.skipIf(!installed)('a matched grid in the browser', () => {
     const site = (await laidOut(pageOf(withColumns('4'), grid('b')), ['grid', 'b']))[2];
     expect([canvas.grid.columns, canvas.a.at]).toEqual([4, '4-5']);
     expect(site.b.at).toBe(canvas.a.at);
+  });
+
+  it('holds a start folded over a weaker custom grid-column to the site’s columns (detach)', async () => {
+    const item = flattenStyles([
+      { styles: { base: { customCss: 'grid-column: 2 / 5' } }, strength: 1 },
+      { styles: { base: { columnStart: '6' } }, strength: 2 }
+    ]);
+    const html = pageOf(withColumns('4'), {
+      id: 'outer',
+      styles: {},
+      children: [{ id: 'grid', styles: { base: { layout: 'grid', gridTemplate: 'site' } }, children: [{ id: 'a', styles: item }] }]
+    });
+    const desktop = (await laidOut(html, ['grid', 'a']))[2];
+    // The start holds at the last column; the custom CSS keeps its end line.
+    expect([desktop.grid.columns, desktop.a.at]).toEqual([4, '4-5']);
   });
 
   it('lets an item span as it asks in a grid with columns of its own', async () => {
