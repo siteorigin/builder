@@ -1307,7 +1307,7 @@ off, 100 ms on) is let finish between samples, and is not counted. Each row is t
 - **messages** and **bytes**: what the bridge posted to the editor, and its size as UTF-8 JSON.
 
 A sample whose check fails, whose trigger never reached its handlers, that ran no frame where the bridge measures in one,
-or in which the page threw fails the run (exit 1) rather than reporting less work; a run that cannot start or go on
+in which the page threw, or that does not finish fails the run (exit 1) rather than reporting less work; a run that cannot start
 exits 2. `--json` prints the whole run, every sample and the message types, in place of the table: run it as
 `npm run --silent perf:bridge -- --json` so npm adds nothing before it. `--scenario` picks scenarios and `--nodes` the
 page sizes, each a comma-separated list. `tests/unit/perf-bridge.test.ts` runs every scenario on a small page, so a

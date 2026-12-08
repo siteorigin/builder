@@ -59,11 +59,23 @@
     return native.computed.apply(window, args);
   };
   // The work the trigger leaves for a frame (scheduleRects and the like): each callback timed on its own, and counted for
-  // the sample it was asked for in, so one asked for before the sample opened is not the trigger's.
+  // the sample it was asked for in. One asked for before the sample opened is not the trigger's: it runs with nothing
+  // counted, and so does any frame it asks for in turn (a pick's settling loop, started before the sample).
+  let foreign = false;
   window.requestAnimationFrame = (callback) => {
-    const asked = current;
+    const asked = foreign ? 0 : current;
     return native.frame((time) => {
-      if (!on || !asked || asked !== current) return callback(time);
+      if (!on) return callback(time);
+      if (!asked || asked !== current) {
+        on = false;
+        foreign = true;
+        try {
+          return callback(time);
+        } finally {
+          foreign = false;
+          on = !!current;
+        }
+      }
       const start = native.now();
       try {
         return callback(time);
@@ -238,6 +250,9 @@
         stylePort.postMessage({ id: STYLE_ID, seq: styleSeq, clear: true, navigationId: navigationId() });
         await frames(2);
         await sleep(150);
+        // Taken off as the editor asks, the page shows its own padding again.
+        if (native.computed.call(window, byNode('perf-a')).paddingInlineStart !== '16px')
+          throw new Error('the style pick stayed on the page after the editor took it off');
       },
       expect: () => ({})
     }

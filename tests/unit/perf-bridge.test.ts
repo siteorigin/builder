@@ -90,6 +90,7 @@ describe('the bridge benchmark’s checks and table', () => {
     expect(sampleProblem('scroll', s, [rects({ ...selectedA, viewport: { scrollY: 300 } })])).toBeNull();
     expect(sampleProblem('scroll', s, [rects({ ...selectedA, viewport: { scrollY: 0 } })])).toMatch(/at scroll 300/);
     expect(sampleProblem('scroll', s, [rects({ ...selectedA, selected: [], viewport: { scrollY: 300 } })])).toMatch(/at scroll 300/);
+    expect(sampleProblem('scroll', s, [rects({ ...selectedA, spacing: null, viewport: { scrollY: 300 } })])).toMatch(/at scroll 300/);
   });
 
   it('fails a hover the bridge never reported, or reported for another placement', () => {
@@ -100,6 +101,7 @@ describe('the bridge benchmark’s checks and table', () => {
     const hover = { type: 'hover', payload: { chain: [{ node: 'perf-a' }] } };
     expect(sampleProblem('hover', s, [hover])).toMatch(/no outline reported for the hover/);
     expect(sampleProblem('hover', s, [hover, rects({ hoveredDesc: { node: 'perf-b' }, hovered: [{}] })])).toMatch(/no outline reported/);
+    expect(sampleProblem('hover', s, [hover, rects({ hoveredDesc: { node: 'perf-a' }, hovered: [] })])).toMatch(/no outline reported/);
     expect(sampleProblem('hover', s, [hover, outline])).toBeNull();
   });
 
@@ -110,9 +112,10 @@ describe('the bridge benchmark’s checks and table', () => {
       expect(sampleProblem(scenario, sample({}, { counts: { ...zero, frames: 1, handlers: 0, handlerMs: 0 } }), [])).toMatch(
         /0 time\(s\), not 1/
       );
-    expect(sampleProblem('select', sample({}, { counts: { ...zero, frames: 0, handlers: 1, handlerMs: 0 } }), [])).toMatch(
-      /nothing in the frames/
-    );
+    for (const scenario of ['hover', 'select', 'scroll', 'style'] as const)
+      expect(sampleProblem(scenario, sample({}, { counts: { ...zero, frames: 0, handlers: 2, handlerMs: 0 } }), [])).toMatch(
+        /nothing in the frames/
+      );
     // A mutation no listener hears and no frame follows is the scenario working.
     expect(sampleProblem('mutation', sample({}, { counts: { ...zero, handlers: 0, handlerMs: 0 } }), [])).toBeNull();
     expect(sampleProblem('scroll', sample({}, { unclosed: 1 }), [])).toMatch(/never left/);

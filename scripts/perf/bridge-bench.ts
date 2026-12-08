@@ -199,7 +199,7 @@ export interface BridgeBenchOptions {
   progress?: (c: BridgeCase) => void;
 }
 
-/** A scenario that ran and found the bridge did not do its job: the run's result, not a failure to run. */
+/** A scenario that found the bridge not doing its job, or did not finish: the run's result, not a failure to start it. */
 export class BridgeScenarioError extends Error {}
 
 /** Whether the Chromium the benchmark launches is installed. */
@@ -321,23 +321,31 @@ export async function runBridgeBench(options: BridgeBenchOptions): Promise<Bridg
   try {
     for (const nodes of options.sizes) {
       const { page, frame, errors } = await openPage(browser, options.bridge, nodes);
-      const call = <T>(fn: string, ...args: unknown[]) =>
-        deadline(
-          frame.evaluate(([f, a]) => (globalThis as unknown as InPage).__perfBridge[f as string](...(a as unknown[])), [
-            fn,
-            args
-          ] as const) as Promise<T>,
-          15000,
-          `${fn} on ${nodes} placements`
-        );
+      // A scenario that stops (a wait in the page that runs out, a page that draws no more frames) is a scenario that
+      // failed: the page's own errors, when it threw, say why.
+      const call = async <T>(fn: string, where: string, ...args: unknown[]): Promise<T> => {
+        try {
+          return await deadline(
+            frame.evaluate(([f, a]) => (globalThis as unknown as InPage).__perfBridge[f as string](...(a as unknown[])), [
+              fn,
+              args
+            ] as const) as Promise<T>,
+            15000,
+            fn
+          );
+        } catch (e) {
+          failOnErrors(errors, `in ${where}`);
+          throw new BridgeScenarioError(`${where}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      };
       for (const scenario of scenarios) {
         const where = `${SCENARIO_LABELS[scenario]} on ${nodes} placements`;
-        await call('setup', scenario);
+        await call('setup', where, scenario);
         failOnErrors(errors, `setting up ${where}`);
         const samples: BridgeCounts[] = [];
         const messageTypes: Record<string, number> = {};
         for (let i = 0; i < warmup + options.iterations; i++) {
-          const sample = await call<ProbeSample>('sample', scenario, i);
+          const sample = await call<ProbeSample>('sample', `${where}, sample ${i + 1}`, scenario, i);
           const messages = await sampleMessages(page, sample.id);
           failOnErrors(errors, `in ${where}, sample ${i + 1}`);
           const problem = sampleProblem(scenario, sample, messages);
@@ -357,7 +365,7 @@ export async function runBridgeBench(options: BridgeBenchOptions): Promise<Bridg
             messageBytes: messages.reduce((n, m) => n + (m.bytes ?? 0), 0)
           });
         }
-        await call('teardown', scenario);
+        await call('teardown', where, scenario);
         failOnErrors(errors, `ending ${where}`);
         const c: BridgeCase = { nodes, scenario, samples, median: medianCounts(samples), messageTypes };
         cases.push(c);
