@@ -71,10 +71,10 @@ function useTurnChanges(entryId: string, workspaceKey: string): AiTurnChanges | 
 }
 
 /** History as it stands in `snap`, the way a review or revert is checked against it. */
-const reviewedAt = (snap: ProjectSnapshot) => ({
-  revision: snap.revision,
-  history: `${appliedCount(snap.history.entries)}:${snap.history.entries.map((e) => e.id).join(',')}`
-});
+const reviewedAt = (snap: ProjectSnapshot) => ({ revision: snap.revision, history: historyKey(snap.history) });
+
+/** History's steps and where it is among them, as main's historyKey says it. */
+const historyKey = (h: ProjectSnapshot['history']) => `${appliedCount(h.entries)}:${h.entries.map((e) => e.id).join(',')}`;
 
 /**
  * An AI turn's changes on its card (#4549): how many, and how many lines they added and took out; a row for each, which
@@ -174,13 +174,9 @@ export function TurnChanges({
     if (busy || !items.length) return;
     setBusy(true);
     try {
-      const snap = getState().snapshot;
-      const r = await api.project.keepAiTurnChanges(
-        entryId,
-        all ? null : items.map((i) => i.key),
-        workspaceKey,
-        snap ? reviewedAt(snap).history : undefined
-      );
+      // History as this card shows it, not as the store may have it already: a change shown as undone may be back.
+      const shown = history ? historyKey(history) : undefined;
+      const r = await api.project.keepAiTurnChanges(entryId, all ? null : items.map((i) => i.key), workspaceKey, shown);
       if (!r.ok) return toast(r.message ?? 'Those changes could not be kept.', 'error');
       setSaid(items.length === 1 ? `Kept: ${items[0].name}.` : 'The turn’s changes were kept.');
       if (items.length === 1) toggles.current.get(items[0].key)?.focus();

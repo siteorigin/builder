@@ -4,7 +4,7 @@
  * since is refused rather than overwritten, and so is one another change of the same turn needs.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
@@ -532,13 +532,26 @@ describe('what goes back with a turn’s changes, and what never does (#4549)', 
     await ok(s.revertAiEntry(entryId, reviewed(s), [pagePath(aboutId(s))]));
     // Nor through an import alias of the project's that leads to it.
     const pkgPath = join(dir, 'package.json');
-    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as { imports?: Record<string, unknown> };
-    writeFileSync(pkgPath, JSON.stringify({ ...pkg, imports: { ...pkg.imports, '#receipt': `./${receiptDef.sourcePath}` } }));
-    writeFileSync(join(dir, api), `import Receipt from '#receipt';\nexport const GET = () => new Response(String(Receipt));\n`);
-    expect(await s.revertAiEntry(entryId, reviewed(s), [receipt.key])).toMatchObject({
-      ok: false,
-      error: { code: 'CONFLICT', message: expect.stringContaining(`the API endpoint ${api} may import “Receipt”`) }
-    });
+    const pkg = (existsSync(pkgPath) ? JSON.parse(readFileSync(pkgPath, 'utf8')) : {}) as { imports?: Record<string, unknown> };
+    const folder = receiptDef.sourcePath!.split('/').slice(0, -1).join('/');
+    const stem = file.replace(/\.svelte$/, '');
+    writeFileSync(
+      pkgPath,
+      JSON.stringify({
+        ...pkg,
+        imports: { ...pkg.imports, '#receipt': `./${receiptDef.sourcePath}`, '#parts/*': { default: `./${folder}/*.svelte` } }
+      })
+    );
+    for (const spec of ['#receipt', `#parts/${stem}`]) {
+      writeFileSync(join(dir, api), `import Receipt from '${spec}';\nexport const GET = () => new Response(String(Receipt));\n`);
+      expect(await s.revertAiEntry(entryId, reviewed(s), [receipt.key])).toMatchObject({
+        ok: false,
+        error: { code: 'CONFLICT', message: expect.stringContaining(`the API endpoint ${api} may import “Receipt”`) }
+      });
+    }
+    // An alias to another file of the folder is not one to it.
+    writeFileSync(join(dir, api), `import Other from '#parts/${stem}Other';\nexport const GET = () => new Response(String(Other));\n`);
+    expect((await s.reviewAiEntry(entryId, [receipt.key])).review?.revert).toMatchObject({ ok: true });
     // Once nothing names it, it goes too.
     rmSync(join(dir, 'src/routes/api/receipt'), { recursive: true });
     await ok(s.revertAiEntry(entryId, reviewed(s), [receipt.key]));
@@ -570,5 +583,27 @@ describe('what goes back with a turn’s changes, and what never does (#4549)', 
     rmSync(join(dir, 'src/routes/api/receipt'), { recursive: true });
     await ok(s.undo());
     expect(s.state.components[receiptDef.id]).toBeUndefined();
+  });
+
+  it('undoes from History a turn whose own endpoint imports the component it made, the two going together', async () => {
+    const { dir, s } = await make();
+    expect(await s.beginRun(RUN)).toBeNull();
+    await ok(
+      s.apply(
+        { operations: [{ type: 'component.createCode', name: 'Receipt', source: '<p>receipt</p>\n' }] },
+        { label: 'AI', source: 'ai', runId: RUN, history: false }
+      )
+    );
+    const receiptDef = Object.values(s.state.components).find((d) => d.name === 'Receipt')!;
+    const api = 'src/routes/api/receipt/+server.ts';
+    const text = `import Receipt from '#lib/siteorigin/custom/${receiptDef.sourcePath!.split('/').at(-1)}';\nexport const GET = () => new Response(String(Receipt));\n`;
+    expect(await s.writeRunFiles(RUN, [{ path: api, expected: null, next: text }])).toEqual({ ok: true });
+    expect(await s.completeRun('AI: Receipt and its endpoint')).toBe(true);
+    // The endpoint goes with the step, so what it imports may go too.
+    await ok(s.undo());
+    expect(s.state.components[receiptDef.id]).toBeUndefined();
+    expect(existsSync(join(dir, api))).toBe(false);
+    await ok(s.redo());
+    expect(s.state.components[receiptDef.id]).toBeDefined();
   });
 });

@@ -2722,17 +2722,20 @@ export async function travel(session: SavedVersionsHost, to: number, checkpointR
   // since, by hand or in a later turn.
   const taken = Object.keys(session.state.components).filter((id) => !next.components[id]);
   if (taken.length) {
-    const fileName = (id: string) => `/${defFile(session.state.components[id]).split('/').pop()}`;
     const moved = new Map(fileMoves.filter((f) => isApiEndpointFile(f.path)).map((f) => [f.path, f.text]));
-    const named = await endpointNaming(session.dir, taken.map(fileName), moved);
+    const named = await endpointNaming(
+      session.dir,
+      taken.map((id) => defFile(session.state.components[id])),
+      moved
+    );
     if (named) {
-      const id = taken.find((g) => fileName(g) === named.name)!;
+      const id = taken.find((g) => defFile(session.state.components[g]) === named.path)!;
       return {
         ok: false,
         revision: session.revision,
         error: {
           code: 'CONFLICT',
-          message: `Cannot ${direction} ${what}: the API endpoint ${named.file} may import “${session.state.components[id].name}”, which it takes away.`,
+          message: `Cannot ${direction} ${what}: ${endpointUse(named.file, session.state.components[id].name)}, which it takes away.`,
           recoverable: false
         }
       };
@@ -3750,11 +3753,13 @@ export async function aiTurnReview(
   // may import it for its server (#4549). A turn that wrote endpoints of its own is not taken back here (above).
   const taken = Object.keys(session.state.components).filter((id) => !next.components[id]);
   if (taken.length) {
-    const fileName = (id: string) => `/${defFile(session.state.components[id]).split('/').pop()}`;
-    const named = await endpointNaming(session.dir, taken.map(fileName));
+    const named = await endpointNaming(
+      session.dir,
+      taken.map((id) => defFile(session.state.components[id]))
+    );
     if (named) {
-      const id = taken.find((g) => fileName(g) === named.name)!;
-      return problem(`the API endpoint ${named.file} may import “${session.state.components[id].name}”, which this turn added.`);
+      const id = taken.find((g) => defFile(session.state.components[g]) === named.path)!;
+      return problem(`${endpointUse(named.file, session.state.components[id].name)}, which this turn added.`);
     }
   }
   // Code the turn changed comes back as it was, and must still build with the components there are now: one it
@@ -3821,6 +3826,13 @@ export type AiTurnReviewed = {
   entry: HistoryEntry & { runId: string };
   selection?: TurnSelection;
 };
+
+/** Why an API endpoint keeps component `name` (see endpointNaming): `file` may import it, or not all could be read. */
+function endpointUse(file: string | null, name: string): string {
+  return file
+    ? `the API endpoint ${file} may import “${name}”`
+    : `not every API endpoint could be read to check that none imports “${name}”`;
+}
 
 /**
  * Whether change `row` of AI step `entry` goes back only with the whole turn (#4549): the step wrote the site's API

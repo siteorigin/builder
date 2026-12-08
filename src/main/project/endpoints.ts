@@ -82,21 +82,22 @@ export async function endpointInventory(dir: string): Promise<{ endpoints: Endpo
 }
 
 /**
- * The first of the project's own endpoint files that may import one of `names` (a component file's own name, as
- * `/Receipt.svelte`), so a component one of them may import for its server is not taken away from under it (#4549):
- * one whose text names the file, the way codeNeeds reads a code component's source, or an import alias of the
- * project's package.json that leads to it, and one that cannot be read, which might. `moved` holds the text endpoint
- * files will have once a History step moves them (null for one it takes away), read in place of what is there now.
- * Null when none may.
+ * The first of the project's own endpoint files that may import one of the component files `paths` (project-relative,
+ * as defFile gives them), so a component one of them may import for its server is not taken away from under it
+ * (#4549): one whose text names the file (`/Receipt.svelte`), the way codeNeeds reads a code component's source, or
+ * names the specifier an import alias of the project's package.json gives it (`#receipt`, or `#custom/Receipt` from
+ * `#custom/*`), and one that cannot be read, which might. `file` is null when not every endpoint could be looked at.
+ * `moved` holds the text endpoint files will have once a History step moves them (null for one it takes away), read
+ * in place of what is there now. Null when none may.
  */
 export async function endpointNaming(
   dir: string,
-  names: readonly string[],
+  paths: readonly string[],
   moved: ReadonlyMap<string, string | null> = new Map()
-): Promise<{ file: string; name: string } | null> {
-  if (!names.length) return null;
-  // An alias written whole (`"#receipt": "./src/lib/…/Receipt.svelte"`); one ending in `*` keeps the file's own name.
-  const aliases: Array<[string, string]> = [];
+): Promise<{ file: string | null; path: string } | null> {
+  if (!paths.length) return null;
+  // Each file's needles: its own name, and the specifiers the project's import aliases give it.
+  const needles = new Map(paths.map((p) => [p, [`/${p.split('/').pop()}`]]));
   const pkg = await fs
     .readFile(join(dir, 'package.json'), 'utf8')
     .then((t) => JSON.parse(t) as { imports?: unknown })
@@ -104,10 +105,21 @@ export async function endpointNaming(
   if (pkg?.imports && typeof pkg.imports === 'object') {
     const targets = (v: unknown): string[] =>
       typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(targets) : [];
+    const plain = (t: string) => t.replace(/^\.\//, '');
     for (const [key, v] of Object.entries(pkg.imports))
-      for (const name of names) if (targets(v).some((t) => t.endsWith(name))) aliases.push([key, name]);
+      for (const target of targets(v).map(plain))
+        for (const p of paths) {
+          if (!key.includes('*') || !target.includes('*')) {
+            if (target === p) needles.get(p)!.push(...[`'`, `"`, '?'].map((q) => `${key}${q}`));
+            continue;
+          }
+          const [head, tail] = [target.slice(0, target.indexOf('*')), target.slice(target.indexOf('*') + 1)];
+          if (p.length < head.length + tail.length || !p.startsWith(head) || !p.endsWith(tail)) continue;
+          const spec = key.replace('*', p.slice(head.length, p.length - tail.length));
+          needles.get(p)!.push(...[`'`, `"`, '?'].map((q) => `${spec}${q}`));
+        }
   }
-  const { files } = await endpointFiles(dir, { all: true });
+  const { files, complete } = await endpointFiles(dir, { all: true, anyLength: true });
   for (const file of new Set([...files, ...moved.keys()])) {
     let text: string | null;
     if (moved.has(file)) text = moved.get(file)!;
@@ -115,13 +127,13 @@ export async function endpointNaming(
       try {
         text = await readEndpointText(dir, file);
       } catch {
-        return { file, name: names[0] };
+        return { file, path: paths[0] };
       }
     if (text === null) continue;
-    const name = names.find((n) => text.includes(n)) ?? aliases.find(([key]) => text.includes(`${key}'`) || text.includes(`${key}"`))?.[1];
-    if (name) return { file, name };
+    const path = paths.find((p) => needles.get(p)!.some((n) => text.includes(n)));
+    if (path) return { file, path };
   }
-  return null;
+  return complete ? null : { file: null, path: paths[0] };
 }
 
 /**
@@ -130,7 +142,7 @@ export async function endpointNaming(
  */
 async function endpointFiles(
   dir: string,
-  opts: { all?: boolean; kept?: (abs: string) => boolean } = {}
+  opts: { all?: boolean; kept?: (abs: string) => boolean; anyLength?: boolean } = {}
 ): Promise<{ files: string[]; complete: boolean }> {
   const generated = await generatedFiles(dir);
   const files: string[] = [];
@@ -154,7 +166,13 @@ async function endpointFiles(
       const path = `${rel}/${e.name}`;
       if (opts.kept && !opts.kept(join(dir, path))) continue;
       if (e.isDirectory() && !e.name.startsWith('.')) await walk(path, depth + 1);
-      else if (e.isFile() && isEndpointFile(path) && !generated.has(folded(path))) files.push(path);
+      // `anyLength`: also one with a path longer than the editor opens, which the site still builds.
+      else if (
+        e.isFile() &&
+        (isEndpointFile(path) || (opts.anyLength && /^\+server\.(js|ts)$/.test(e.name))) &&
+        !generated.has(folded(path))
+      )
+        files.push(path);
       if (files.length >= maxListed) return;
     }
   };
