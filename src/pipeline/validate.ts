@@ -3039,9 +3039,9 @@ function styleChecker({ state, tokenIds, groupOf }: StyleContext, out: Diagnosti
           }
           continue;
         }
-        // A clip shape is text in its own grammar, and a transform stack a value of its own, never a site style: a link
-        // or anything else writes nothing.
-        if ((prop === 'clipPath' || prop === 'transform') && !isStylePropRef(v)) {
+        // A clip shape or an easing is text in its own grammar, and a transform stack a value of its own, never a site
+        // style: a link or anything else writes nothing.
+        if ((prop === 'clipPath' || prop === 'transform' || prop === 'transitionEasing') && !isStylePropRef(v)) {
           const invalid = validateStyleValue(prop, v as StyleValue);
           if (invalid)
             out.push({

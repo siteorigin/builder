@@ -1169,6 +1169,250 @@
     flex: 1;
     min-width: 0;
   }
+  /* An easing (#4524): the row names it beside its curve, and opens a popover of presets beside a graph to drag. */
+  .style-easing {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+  }
+  .style-easing-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-height: 26px;
+    padding: 2px 6px;
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text-3);
+    font: inherit;
+    font-size: 12px;
+    text-align: start;
+  }
+  .style-easing.is-set > .style-easing-toggle {
+    color: var(--text);
+    font-weight: 500;
+    background-color: color-mix(in srgb, var(--accent) 10%, var(--raised));
+  }
+  .style-easing-toggle:hover {
+    border-color: var(--border-strong);
+  }
+  .style-easing-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .style-easing-chevron {
+    width: 14px;
+    height: 14px;
+    flex: none;
+  }
+  .easing-glyph {
+    flex: none;
+    overflow: visible;
+  }
+  .easing-glyph path {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+  .style-easing-pop {
+    position: fixed;
+    z-index: var(--z-popover);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: min(400px, calc(100vw - 16px));
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+    padding: 10px;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-md);
+    outline: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .style-easing-pop {
+      animation: fade-in 80ms ease-out;
+    }
+  }
+  .style-easing-pop-head {
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .style-easing-body {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 12px;
+  }
+  .easing-presets {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .easing-family {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .easing-family-name {
+    font-size: 11px;
+    color: var(--text-3);
+  }
+  .easing-family-presets {
+    display: flex;
+    gap: 2px;
+  }
+  .easing-preset {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text-2);
+  }
+  .easing-preset:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .easing-preset[aria-pressed='true'] {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 10%, var(--raised));
+  }
+  .easing-preset:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  .easing-preset .easing-glyph {
+    width: 22px;
+    height: 22px;
+  }
+  .easing-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .easing-graph {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1;
+    margin-top: 4px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    touch-action: none;
+  }
+  .easing-graph > svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+  .easing-rule {
+    stroke: var(--border-strong);
+    stroke-dasharray: 2 2;
+    vector-effect: non-scaling-stroke;
+  }
+  .easing-diagonal {
+    stroke: var(--border);
+    vector-effect: non-scaling-stroke;
+  }
+  .easing-arm {
+    stroke: var(--text-3);
+    vector-effect: non-scaling-stroke;
+  }
+  .easing-curve {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 2;
+    vector-effect: non-scaling-stroke;
+  }
+  .easing-handle {
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    margin: -7px 0 0 -7px;
+    padding: 0;
+    border: 2px solid var(--accent);
+    border-radius: 50%;
+    background: var(--panel);
+    cursor: grab;
+    touch-action: none;
+  }
+  /* Where the two meet, the first stays on top, so it can still be taken hold of. */
+  .easing-handle[data-handle='p1'] {
+    z-index: 1;
+  }
+  .easing-handle:active {
+    cursor: grabbing;
+  }
+  .easing-handle.is-active {
+    background: var(--accent);
+  }
+  .easing-handle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .easing-axis {
+    position: absolute;
+    font-size: 10px;
+    color: var(--text-3);
+    pointer-events: none;
+  }
+  .easing-axis.is-time {
+    right: 4px;
+    bottom: 2px;
+  }
+  .easing-axis.is-progress {
+    left: 4px;
+    top: 2px;
+  }
+  .easing-hint {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.35;
+  }
+  /* The preview: a dot run along a track with the curve, room kept either side for a curve that overshoots. */
+  .easing-preview {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .easing-track {
+    position: relative;
+    flex: 1;
+    height: 14px;
+    margin: 0 14px;
+    border-bottom: 1px solid var(--border-strong);
+  }
+  .easing-runner {
+    position: absolute;
+    inset: 0;
+    display: block;
+  }
+  .easing-dot {
+    position: absolute;
+    left: -5px;
+    top: 2px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .easing-duration {
+    flex: none;
+    font-size: 11px;
+  }
   /* A clip shape (#4523): the row names it beside a drawing of it, and opens to presets and a sample to drag. */
   .style-clip {
     display: flex;
