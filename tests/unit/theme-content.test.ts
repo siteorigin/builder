@@ -226,8 +226,8 @@ describe('site kits', () => {
     expect(packKitProblems({})).toEqual([]);
     expect(packKitProblems({ siteKits: [kit('a', ['business']), kit('b', ['other', 'personal'])] })).toEqual([]);
     expect(packKitProblems({ siteKits: [kit('a', ['shop']), kit('b'), kit('c', [])] })).toEqual([
-      'The B site kit (b) names no site type: give it one or more of SITE_TYPES (src/catalogue/content.ts).',
-      'The C site kit (c) names no site type: give it one or more of SITE_TYPES (src/catalogue/content.ts).'
+      'The B site kit (b) names no site type: give it one or more of SITE_TYPES.',
+      'The C site kit (c) names no site type: give it one or more of SITE_TYPES.'
     ]);
   });
 

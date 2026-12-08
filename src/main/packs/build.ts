@@ -183,7 +183,7 @@ export function packTokenProblems(pack: Pick<ThemePack, 'tokens' | 'baseCss' | '
 export function packKitProblems(pack: { siteKits?: readonly Pick<SiteKit, 'id' | 'name' | 'siteTypes'>[] }): string[] {
   return (pack.siteKits ?? [])
     .filter((kit) => !kit.siteTypes?.length)
-    .map((kit) => `The ${kit.name} site kit (${kit.id}) names no site type: give it one or more of SITE_TYPES (src/catalogue/content.ts).`);
+    .map((kit) => `The ${kit.name} site kit (${kit.id}) names no site type: give it one or more of SITE_TYPES.`);
 }
 
 /** The inventory entry of a file on disk. */
