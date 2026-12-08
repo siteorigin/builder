@@ -35,6 +35,7 @@
     "perf:static": "tsx --tsconfig tsconfig.node.json scripts/perf/static.ts",
     "perf:prompt": "tsx --tsconfig tsconfig.node.json scripts/perf/prompt.ts",
     "perf:git": "tsx --tsconfig tsconfig.node.json scripts/perf/git-snapshots.ts",
+    "perf:bridge": "tsx --tsconfig tsconfig.node.json scripts/perf/bridge.ts",
     "relay:smoke": "tsx --tsconfig tsconfig.node.json scripts/relay-smoke.ts",
     "relay:deploy": "wrangler deploy --config relay/wrangler.toml --env production",
     "signin:dev": "node scripts/signin-dev.mjs",
