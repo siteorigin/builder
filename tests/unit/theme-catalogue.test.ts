@@ -387,7 +387,7 @@ describe('checking the catalogue', () => {
     step!.fn();
     expect(views.at(-1)).toMatchObject({ state: 'fresh' });
     const left = Date.parse('2027-12-01T00:00:00Z') - clock.now.getTime();
-    expect(timers.filter((t) => !t.cleared && t.ms === Math.min(2 ** 31 - 1, left))).toHaveLength(1);
+    expect(timers.filter((t) => t !== step && !t.cleared && t.ms === Math.min(2 ** 31 - 1, left))).toHaveLength(1);
   });
 
   it('offers only the releases built for this app’s release format, document schema and version', async () => {
