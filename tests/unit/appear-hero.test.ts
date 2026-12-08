@@ -5,6 +5,7 @@
  * placement, so a site whose heroes all leave it off is generated without entrances and keeps its plain-HTML pages.
  */
 import { describe, expect, it } from 'vitest';
+import { calibratedMs } from './helpers/calibrated-ms';
 import type { ComponentDefinition, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
@@ -212,7 +213,7 @@ describe('gated entrances read per placement', () => {
     s.components[outer.id] = { ...outer, source: `<script>let { look = 'none' } = $props();</script>\n${long}`, dependencies: undefined };
     const t0 = performance.now();
     expect(usesAppear(s)).toBe(false);
-    expect(performance.now() - t0).toBeLessThan(200);
+    expect(performance.now() - t0).toBeLessThan(calibratedMs(200));
     // Comparing with it, or saying the word in text, passes nothing.
     for (const quiet of [
       "<p>{look === 'words' ? 'yes' : 'no'}</p>",

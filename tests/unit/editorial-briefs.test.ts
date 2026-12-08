@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { calibratedMs } from './helpers/calibrated-ms';
 import {
   BRIEF_SCHEMA,
   briefProjection,
@@ -523,7 +524,7 @@ describe('editorial rich text', () => {
     const started = performance.now();
     expect(ok('email', `a@${'a.'.repeat(32_000)}a `)).toBe(false);
     expect(ok('email', `a@${'a.'.repeat(1000)}a `)).toBe(false);
-    expect(performance.now() - started).toBeLessThan(100);
+    expect(performance.now() - started).toBeLessThan(calibratedMs(100));
   });
 });
 
@@ -594,6 +595,6 @@ describe('briefs', () => {
     // A long run that fails only at its last character: a backtracking pattern takes seconds over it.
     const started = performance.now();
     await expect(page(`/${'a1'.repeat(90)}!`)).rejects.toThrow();
-    expect(performance.now() - started).toBeLessThan(200);
+    expect(performance.now() - started).toBeLessThan(calibratedMs(200));
   });
 });

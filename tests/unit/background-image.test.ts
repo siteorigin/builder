@@ -6,6 +6,7 @@
  * record of the file, so no style text can fetch an address.
  */
 import { describe, expect, it } from 'vitest';
+import { calibratedMs } from './helpers/calibrated-ms';
 import { compile } from 'svelte/compiler';
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
@@ -293,7 +294,7 @@ describe('the backgroundImage value', () => {
     // A long malformed colour is refused at once, not after trying every way to split its digits.
     const started = performance.now();
     expect(validateStyleValue('backgroundImage', photo('a_hero', {}, `rgb(${'1'.repeat(380)})`))).toMatch(/color layer holds one/);
-    expect(performance.now() - started).toBeLessThan(50);
+    expect(performance.now() - started).toBeLessThan(calibratedMs(50));
     // No other property takes one, and url() stays out of every text value.
     expect(validateStyleValue('background', photo('a_hero') as never)).not.toBeNull();
     expect(validateStyleValue('background', 'url(/x.jpg)')).not.toBeNull();

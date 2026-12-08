@@ -4,6 +4,7 @@
  * with the same name keep a fixed place.
  */
 import { describe, expect, it } from 'vitest';
+import { calibratedMs } from './helpers/calibrated-ms';
 import type { AssetRecord } from '@shared/types';
 import { assetLabels, compareAssetNames, inSeries, numberedSeries, seriesOf, sortAssets } from '@shared/asset-order';
 
@@ -198,7 +199,7 @@ describe('numbered series', () => {
     expect(numberedSeries(list)).toEqual([]);
     expect(sortAssets(list, 'name').map((a) => a.id)).toEqual(['a_2', 'a_3', 'a_1', 'a_4']);
     assetLabels(list);
-    expect(performance.now() - started).toBeLessThan(500);
+    expect(performance.now() - started).toBeLessThan(calibratedMs(500));
   });
 
   it('a series needs two different numbers: one image, or one number twice, is not a series', () => {
