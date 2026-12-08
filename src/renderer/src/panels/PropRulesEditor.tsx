@@ -254,29 +254,33 @@ export function PropRulesEditor({
       conditionalDefaults: defaults.map((x, j) => (j === i ? d : x)),
       ...(keeping && taken && refused?.[i] ? { refused: refusedWithout(i, false) } : {})
     });
-  // Each default keeps its field (and what is typed there) by a key of its own. One removed here takes its key with it
-  // once the list is one shorter, and one added here gets a new key at the end; a list that changes any other way (an
-  // Undo, another window) is drawn anew, so no field keeps what was typed in another's place.
-  const keyed = useRef<{ keys: number[]; next: number; change: { add: boolean; at: number; from: number } | null }>({
+  // Each default keeps its field (and what is typed there) by a key of its own. An Add or Remove made here moves the
+  // keys once the list is exactly the one it asked for; a list that changes length any other way (an Undo, a refused
+  // removal followed by something else) is drawn anew, so no field keeps what was typed in another's place.
+  const keyed = useRef<{ keys: number[]; next: number; shown: string | null; change: { expect: string; keys: number[] } | null }>({
     keys: [],
     next: 0,
+    shown: null,
     change: null
   }).current;
-  if (keyed.keys.length !== defaults.length) {
-    const c = keyed.change;
-    if (c && !c.add && defaults.length === c.from - 1) keyed.keys = keyed.keys.filter((_, j) => j !== c.at);
-    else if (c?.add && defaults.length === c.from + 1) keyed.keys = [...keyed.keys, keyed.next++];
-    else keyed.keys = defaults.map(() => keyed.next++);
+  const shownNow = JSON.stringify(defaults);
+  if (shownNow !== keyed.shown) {
+    if (keyed.change?.expect === shownNow) keyed.keys = keyed.change.keys;
+    else if (keyed.keys.length !== defaults.length) keyed.keys = defaults.map(() => keyed.next++);
     keyed.change = null;
+    keyed.shown = shownNow;
   }
-  const removeDefault = (i: number) => {
-    keyed.change = { add: false, at: i, from: defaults.length };
-    onChange({ conditionalDefaults: defaults.filter((_, j) => j !== i), ...(keeping ? { refused: refusedWithout(i, true) } : {}) });
+  const changeDefaults = (next: ConditionalDefault[], keys: number[], refusedNext?: RefusedDefaults) => {
+    keyed.change = { expect: JSON.stringify(next), keys };
+    onChange({ conditionalDefaults: next, ...(keeping && refusedNext ? { refused: refusedNext } : {}) });
   };
-  const addDefault = (src: RuleSource) => {
-    keyed.change = { add: true, at: defaults.length, from: defaults.length };
-    onChange(newDefault(src));
-  };
+  const removeDefault = (i: number) =>
+    changeDefaults(
+      defaults.filter((_, j) => j !== i),
+      keyed.keys.filter((_, j) => j !== i),
+      refusedWithout(i, true)
+    );
+  const addDefault = (src: RuleSource) => changeDefaults(newDefault(src).conditionalDefaults, [...keyed.keys, keyed.next++]);
   // A new rule or default tests the first source that leaves no circle (one reading this property itself would make
   // one), so it can be added and then pointed elsewhere.
   const newRule = (src: RuleSource) => ({ rules: [...rules, { effect: ruleEffects[0][0], when: firstCondition(src) }] });

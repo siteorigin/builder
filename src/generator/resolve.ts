@@ -3,6 +3,7 @@
  * table, an object, a token or a Shopify binding) as the value the generated code holds.
  */
 import { placementDefault } from '@shared/prop-rules';
+import { placesForm } from '@engine/form-destinations';
 import type {
   AssetRecord,
   ComponentDefinition,
@@ -492,7 +493,12 @@ export function resolveInstanceProps(def: ComponentDefinition, node: InstanceNod
         def,
         node,
         name,
-        Object.hasOwn(node.props, name) ? node.props[name] : placementDefault(def, name, { props: node.props, variants: node.variants })
+        Object.hasOwn(node.props, name)
+          ? node.props[name]
+          : // A contact form, or a design that places one, shows its own default (see placesForm).
+            placesForm(ctx.state, def.id)
+            ? schema.default
+            : placementDefault(def, name, { props: node.props, variants: node.variants })
       );
     out[name] = resolveValue(connected ? ownItems(schema) : schema, raw, rctx, query);
   }

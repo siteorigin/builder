@@ -88,6 +88,7 @@ import {
   ownFooterLogo
 } from '@engine/tree';
 import { rendersAsShipped } from '@engine/shipped-copy';
+import { placesForm } from '@engine/form-destinations';
 import { webMcpOn } from '@shared/webmcp';
 import { declaresFormTool, formTool } from './webmcp';
 import {
@@ -2701,7 +2702,9 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
   for (const [propName, schema] of Object.entries(def.properties).sort(([a], [b]) => a.localeCompare(b))) {
     // Without a value of its own a placement shows its default: the first conditional one that holds (#4531), worked
     // out as the site runs where a condition reads a binding (ruledDefaultExpr).
-    const unsetRuled = !Object.hasOwn(node.props, propName) && hasConditionalDefaults(schema);
+    // A contact form, or a design that places one, is given its own default: where the form sends never follows a
+    // choice (validation refuses it, and the routing checks read that one default).
+    const unsetRuled = !Object.hasOwn(node.props, propName) && hasConditionalDefaults(schema) && !placesForm(ctx.state, def.id);
     const fallback = unsetRuled ? ruled().defaultOf(propName) : schema.default;
     const ruledExpr = unsetRuled && fallback === UNKNOWN ? ruledDefaultExpr(ctx, def, node, propName, ruled()) : null;
     // A form's questions connected to a collection offer the entries it has as the site is written, as plain choices.

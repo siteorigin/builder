@@ -330,8 +330,10 @@ describe('validating rules with the whole definition', () => {
     expect(invalid('service', follows)).toEqual([
       'Contact band: “Service” decides where a contact form sends visitors’ messages, so its default can’t follow a choice.'
     ]);
-    // A choice the form doesn't read for where it sends may still follow one.
-    expect(invalid('look', { ...follows, label: 'Look' })).toEqual([]);
+    // Any other setting of a design that places a form may be passed on to it as well, so it keeps one default too.
+    expect(invalid('look', { ...follows, label: 'Look' })).toEqual([
+      'Contact band: “Look” is a setting of a design that places a contact form, which may decide where it sends visitors’ messages, so its default can’t follow a choice.'
+    ]);
     // Code that places a form through a design of its own (one passing nothing on) may send by any of its settings.
     const code = (id: string, name: string, dependencies: string[]) =>
       ({
@@ -348,10 +350,33 @@ describe('validating rules with the whole definition', () => {
     wrapped.components.cmp_inner = { ...code('cmp_inner', 'Inner code', ['foundation.contact.form']), properties: {} };
     wrapped.components.cmp_office = code('cmp_office', 'Office code', ['cmp_inner']);
     wrapped.components.cmp_clock = code('cmp_clock', 'Clock code', []);
-    const refused = validateState(wrapped, { sectionLinks: false }).filter((d) => d.code === 'PROP_RULE_INVALID');
-    expect(refused.map((d) => d.message)).toEqual([
-      'Office code: “Desk” is a setting of code that places a contact form, which may decide where it sends visitors’ messages, so its default can’t follow a choice.'
+    // And a design placing that code, which may hand a variant or setting on to it.
+    const panel = applyOperations(wrapped, [{ type: 'component.create', name: 'Panel' }]);
+    const outer = panel.state.components[panel.results[0].definitionId as string];
+    outer.tree!.nodes.office = { id: 'office', kind: 'instance', definitionId: 'cmp_office', props: {} } as unknown as GraphNode;
+    (outer.tree!.nodes[outer.tree!.rootIds[0]] as { children?: string[] }).children = ['office'];
+    outer.variantAxes = structuredClone(code('x', 'x', []).variantAxes);
+    outer.properties.mood = { ...follows, label: 'Mood' } as unknown as PropSchema;
+    const refused = validateState(panel.state, { sectionLinks: false }).filter((d) => d.code === 'PROP_RULE_INVALID');
+    const why = 'is a setting of a design that places a contact form, which may decide where it sends visitors’ messages';
+    expect(refused.map((d) => d.message).sort()).toEqual([
+      `Office code: “Desk” ${why}, so its default can’t follow a choice.`,
+      `Panel: “Mood” ${why}, so its default can’t follow a choice.`
     ]);
+    // Whatever a project holds, the site gives such a design its own default: here the band's own service.
+    const kept = structuredClone(state);
+    kept.components[band].properties.service = {
+      ...follows,
+      conditionalDefaults: [{ when: { axis: 'tone', equals: 'plain' }, value: 'endpoint' }]
+    } as unknown as PropSchema;
+    const host = applyOperations(kept, [{ type: 'component.create', name: 'Host' }]);
+    const hostDef = host.state.components[host.results[0].definitionId as string];
+    hostDef.tree!.nodes.band = { id: 'band', kind: 'instance', definitionId: band, props: {} } as unknown as GraphNode;
+    (hostDef.tree!.nodes[hostDef.tree!.rootIds[0]] as { children?: string[] }).children = ['band'];
+    const svelte = generateManagedComponent(host.state, hostDef, { instrument: false });
+    expect(svelte).toMatch(/service=\{?"netlify"/);
+    expect(svelte).not.toContain('"endpoint"');
+    expect(placementDefault(host.state.components[band], 'service', { props: {}, variants: {} })).toBe('endpoint');
   });
 
   it('starts a new rule on the first source that closes no circle', () => {

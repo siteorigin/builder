@@ -1598,7 +1598,8 @@ export function PropSchemaEditor({
     onChange(after);
   };
   const add = () => {
-    const used = new Set(rows.map((r) => r.name));
+    // Nor a name another property's rules still call it by while its rename waits (ruleKey).
+    const used = new Set(rows.flatMap((r) => [r.name, ruleKey(r)]));
     let n = 1;
     while (used.has(`prop${n}`)) n++;
     const row: SchemaRow = { key: rowKey(), name: `prop${n}`, schema: { type: 'string', label: `Property ${n}`, default: '' } };
