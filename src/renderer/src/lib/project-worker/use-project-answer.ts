@@ -74,7 +74,6 @@ export function useProjectAnswer<Output>(
     }
   }
 
-
   useEffect(() => {
     if (!key) return;
     const now = held.current;
