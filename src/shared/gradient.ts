@@ -422,8 +422,8 @@ export function between(stops: readonly GradientStop[], at: number): { before: G
   return { before, after, t: span > 0 ? Math.min(1, Math.max(0, (at - before.at) / span)) : 0 };
 }
 
-/** Whether a style value is one the gradient editor saves: a background, or a background image's overlay, that is a gradient. */
+/** Whether a style value is one the gradient editor saves: a background, or a background stack holding a gradient layer. */
 export function paintsGradient(property: string, value: StyleValue | null | undefined): boolean {
   if (property === 'background') return typeof value === 'string' && isGradient(value);
-  return property === 'backgroundImage' && isBackgroundImageValue(value) && !!value.scrim && isGradient(value.scrim);
+  return property === 'backgroundImage' && isBackgroundImageValue(value) && value.layers.some((l) => l.type === 'gradient');
 }

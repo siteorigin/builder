@@ -228,9 +228,10 @@ describe('paintsGradient', () => {
     expect(paintsGradient('background', 'repeating-conic-gradient(red 0% 25%, blue 25% 50%)')).toBe(true);
     expect(paintsGradient('background', '#ff0000')).toBe(false);
     expect(paintsGradient('background', { token: 'color.brand' })).toBe(false);
-    expect(paintsGradient('backgroundImage', { assetId: 'a', scrim: 'radial-gradient(#0000, #000)' })).toBe(true);
-    expect(paintsGradient('backgroundImage', { assetId: 'a', scrim: '#0008' })).toBe(false);
-    expect(paintsGradient('backgroundImage', { assetId: 'a' })).toBe(false);
+    const picture = { type: 'image', assetId: 'a' } as const;
+    expect(paintsGradient('backgroundImage', { layers: [{ type: 'gradient', gradient: 'radial-gradient(#0000, #000)' }, picture] })).toBe(true);
+    expect(paintsGradient('backgroundImage', { layers: [{ type: 'color', color: '#0008' }, picture] })).toBe(false);
+    expect(paintsGradient('backgroundImage', { layers: [picture] })).toBe(false);
     expect(paintsGradient('color', 'linear-gradient(red, blue)')).toBe(false);
   });
 });

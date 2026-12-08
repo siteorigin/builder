@@ -1,5 +1,5 @@
 /**
- * The colour picker's Gradient mode (#4520), on a background image's overlay in the panel, in a real browser with the
+ * The colour picker's Gradient mode (#4520), on a background stack's gradient layer in the panel, in a real browser with the
  * app's own stylesheet: a gradient opens populated, a stop dragged along the bar shows on the thumbnail at every step
  * and saves once as it is let go (with the site colour it follows and the picture's settings kept), a press on the bar
  * adds a stop, Delete removes one down to two, Escape calls a drag off, and the kind, centre, size and angle each save.
@@ -9,7 +9,7 @@ import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { AssetRecord, BackgroundImageValue, ElementNode, ProjectState } from '@shared/types';
+import type { AssetRecord, BackgroundImageLayer, BackgroundImageValue, ElementNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { effectiveTokens } from '@engine/effective-tokens';
 
@@ -102,6 +102,20 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   return { script: chunk.code, styles };
 }
 
+/** What a test says about the stack: the picture's settings and its gradient over it (the first layer). */
+interface Overlay extends Omit<BackgroundImageLayer, 'type'> {
+  scrim: string;
+}
+const toStack = ({ scrim, ...picture }: Overlay): BackgroundImageValue => ({
+  layers: [{ type: 'gradient', gradient: scrim }, { type: 'image', ...picture }]
+});
+const fromStack = (v: BackgroundImageValue | undefined): Overlay | undefined => {
+  const [top, pic] = v?.layers ?? [];
+  if (top?.type !== 'gradient' || pic?.type !== 'image') return undefined;
+  const { type: _type, ...rest } = pic;
+  return { ...rest, scrim: top.gradient };
+};
+
 const FOLLOWING = 'linear-gradient(var(--so-color-background) 0%, rgba(0, 0, 0, 0.8) 100%)';
 
 describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4520)', { timeout: 120_000 }, () => {
@@ -118,7 +132,7 @@ describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4
   }, 60_000);
 
   /** The panel with an overlay already custom, its picker open. */
-  async function open(start: BackgroundImageValue): Promise<{ page: Page; errors: string[] }> {
+  async function open(start: Overlay): Promise<{ page: Page; errors: string[] }> {
     const page = await (await browser.newContext({ viewport: { width: 420, height: 1100 } })).newPage();
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -129,21 +143,21 @@ describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4
       if (path.endsWith('.png')) return route.fulfill({ status: 404, body: '' });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><style>${LAYERS}</style><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__tokens = ${tokens}; window.__start = ${JSON.stringify(start)};</script><script src="/app.js"></script>`
+        body: `<!doctype html><meta charset="utf-8"><style>${LAYERS}</style><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__tokens = ${tokens}; window.__start = ${JSON.stringify(toStack(start))};</script><script src="/app.js"></script>`
       });
     });
     await page.goto(`${SITE}/`);
-    await page.getByRole('button', { name: /^Background image overlay, / }).click();
+    await page.getByRole('button', { name: /^Background image: Gradient, / }).click();
     await page.getByRole('dialog').waitFor();
     return { page, errors };
   }
 
   const saved = (page: Page) => page.evaluate<BackgroundImageValue[]>('window.__saved');
-  const last = async (page: Page) => (await saved(page)).at(-1);
+  const last = async (page: Page) => fromStack((await saved(page)).at(-1));
   const stops = (page: Page) => page.getByRole('dialog').getByRole('slider', { name: /^Stop \d+ of \d+/ });
   /** The overlay the thumbnail paints. */
   const thumb = (page: Page) =>
-    page.evaluate<string>("getComputedStyle(document.querySelector('.style-media .insp-image-thumb'), '::after').backgroundImage");
+    page.evaluate<string>("getComputedStyle(document.querySelector('.style-layer .style-layer-thumb')).backgroundImage");
   const centre = async (page: Page, selector: string) => {
     const box = (await page.locator(selector).boundingBox())!;
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -274,12 +288,9 @@ describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4
     await page.context().close();
   });
 
-  it('turns a colour into a gradient in one save, and a stop follows a site colour once one is chosen for it', async () => {
-    const { page, errors } = await open({ assetId: 'a_hero', scrim: 'rgba(0, 0, 0, 0.5)' });
+  it('lets a stop follow a site colour once one is chosen for it, and turns the angle with the keyboard', async () => {
+    const { page, errors } = await open({ assetId: 'a_hero', scrim: 'linear-gradient(rgba(0, 0, 0, 0.5) 0%, transparent 100%)' });
     const picker = page.getByRole('dialog');
-    await picker.getByRole('radio', { name: 'Gradient', exact: true }).click();
-    await expect.poll(async () => (await last(page))?.scrim).toBe('linear-gradient(rgba(0, 0, 0, 0.5) 0%, transparent 100%)');
-    expect(await saved(page)).toHaveLength(1);
     await stops(page).nth(1).focus();
     await picker
       .getByRole('toolbar', { name: 'Use a site color for this stop' })
@@ -299,7 +310,7 @@ describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4
     await expect
       .poll(async () => (await last(page))?.scrim)
       .toBe('linear-gradient(195deg, rgba(0, 0, 0, 0.5) 0%, var(--so-color-background) 100%)');
-    expect(await saved(page)).toHaveLength(3);
+    expect(await saved(page)).toHaveLength(2);
     expect(errors).toEqual([]);
     await page.context().close();
   });
@@ -405,7 +416,7 @@ describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4
     await expect.poll(async () => (await last(page))?.scrim).toBe('linear-gradient(#000000, #ffffff 90%)');
     await expect.poll(() => thumb(page)).not.toBe(before);
     // Undo: the saved overlay goes back to A.
-    await page.evaluate(`window.__set(${JSON.stringify({ assetId: 'a_hero', scrim: A })})`);
+    await page.evaluate(`window.__set(${JSON.stringify(toStack({ assetId: 'a_hero', scrim: A }))})`);
     await expect.poll(() => thumb(page)).toBe(before);
     expect(errors).toEqual([]);
     await page.context().close();
