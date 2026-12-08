@@ -10,7 +10,7 @@ import { choicesLost } from '@shared/variants';
 import { frozen } from '@engine/draft';
 import { themePinProblem } from '@catalogue/index';
 import type { Diagnostic } from '@pipeline/validate';
-import { checkSvelteSource } from '../codecheck';
+import { checkSvelteSource } from '../codecheck-offload';
 import { safeJoin, toJson } from './fsutil';
 import {
   MANIFEST_FILE,
@@ -308,24 +308,27 @@ export async function readBack(session: ExternalChangesHost): Promise<{ ok: bool
  * has one. Inline code (a theme's component) is in the component's document.
  */
 export async function editedSources(session: ExternalChangesHost, next: ProjectState): Promise<EditedSource[]> {
-  const edited: EditedSource[] = [];
-  let packages: Set<string> | undefined;
-  for (const def of Object.values(next.components)) {
-    if (def.kind !== 'code' || def.source === session.state.components[def.id]?.source) continue;
-    const problem = (await checkSvelteSource(def.source ?? '', { packages: (packages ??= await session.declaredPackages()) })).find(
-      (p) => p.severity === 'error'
-    );
+  const changed = Object.values(next.components).filter(
+    (def) => def.kind === 'code' && def.source !== session.state.components[def.id]?.source
+  );
+  if (!changed.length) return [];
+  const packages = await session.declaredPackages();
+  // Checked together in the compile workers (#4280).
+  const problems = await Promise.all(
+    changed.map(async (def) => (await checkSvelteSource(def.source ?? '', { packages })).find((p) => p.severity === 'error'))
+  );
+  return changed.map((def, i) => {
+    const problem = problems[i];
     const path = def.sourcePath ?? componentDocPath(def.id);
     const where = problem?.line ? `${path}, line ${problem.line}${def.sourcePath ? '' : ' of its source'}` : path;
-    edited.push({
+    return {
       id: def.id,
       name: def.name,
       path,
       problem: !!problem,
       message: problem ? `The edited code for "${def.name}" has problems, so it was not loaded (${where}): ${problem.message}` : ''
-    });
-  }
-  return edited;
+    };
+  });
 }
 
 /**

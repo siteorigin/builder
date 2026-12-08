@@ -1,10 +1,12 @@
 /**
  * Compile worker (Electron utility process): compiles the generated Svelte files a build check hands it
- * (compile-client.ts), so a check of a large site never holds up the editor's main process. It loads the compiler
- * once, on its first batch, and keeps it.
+ * (compile-client.ts), so a check of a large site never holds up the editor's main process, and runs the checks of
+ * authored code the main process hands it (codecheck-task.ts, #4280). It loads the compiler once, on its first batch,
+ * and keeps it; the checks, with their first batch of checks. Both use the one compiler.
  */
 import type { Session } from 'node:inspector';
 import { compileFile, type CompileReply, type CompileRequest } from './compile-file';
+import { svelteCompiler } from './lazy-packages';
 
 const port = (
   process as unknown as {
@@ -12,7 +14,7 @@ const port = (
   }
 ).parentPort;
 
-let compiler: Promise<typeof import('svelte/compiler')> | null = null;
+let checks: Promise<typeof import('./codecheck-task')> | null = null;
 
 /**
  * Once a batch is answered, what compiling it allocated is collected, so the worker waits for the next check holding
@@ -36,10 +38,21 @@ function collect() {
 
 port.on('message', async ({ data: m }) => {
   try {
-    const { compile } = await (compiler ??= import('svelte/compiler'));
-    let runs = 0;
-    const outcomes = m.files.map(([path, source]) => compileFile(compile, path, source, () => runs++));
-    port.postMessage({ id: m.id, ok: true, outcomes, runs });
+    if ('checks' in m) {
+      // A load that failed is tried again with the next batch, rather than failing every batch after it.
+      const { runCodecheckTask } = await (checks ??= import('./codecheck-task').catch((e: unknown) => {
+        checks = null;
+        throw e;
+      }));
+      const answers = [];
+      for (const task of m.checks) answers.push(await runCodecheckTask(task));
+      port.postMessage({ id: m.id, ok: true, answers });
+    } else {
+      const { compile } = svelteCompiler();
+      let runs = 0;
+      const outcomes = m.files.map(([path, source]) => compileFile(compile, path, source, () => runs++));
+      port.postMessage({ id: m.id, ok: true, outcomes, runs });
+    }
   } catch (e) {
     port.postMessage({ id: m.id, ok: false, error: e instanceof Error ? e.message : String(e) });
   }

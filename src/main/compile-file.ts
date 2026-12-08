@@ -3,6 +3,7 @@
  * (compile.ts) and the compile worker they hand large checks to (compile-worker.ts). Nothing here may import more than
  * the compiler: the worker loads only this.
  */
+import type { CodecheckAnswer, CodecheckTask } from './codecheck-task';
 
 /** Why a Svelte file did not compile, as the compiler said it: what a build check reports. */
 export interface CompileFailure {
@@ -44,10 +45,12 @@ export function compileFile(compile: Compile, path: string, source: string, ran:
   return null;
 }
 
-/** A batch of files for a compile worker, each as `[path, source]`, and what it says back. */
-export interface CompileRequest {
-  id: number;
-  files: Array<[string, string]>;
-}
+/**
+ * What a compile worker is asked: a batch of files, each as `[path, source]`, or of checks of authored code
+ * (codecheck-task.ts, #4280); and what it says back.
+ */
+export type CompileRequest = { id: number; files: Array<[string, string]> } | { id: number; checks: CodecheckTask[] };
 export type CompileReply =
-  { id: number; ok: true; outcomes: Array<CompileFailure | null>; runs: number } | { id: number; ok: false; error: string };
+  | { id: number; ok: true; outcomes: Array<CompileFailure | null>; runs: number }
+  | { id: number; ok: true; answers: CodecheckAnswer[] }
+  | { id: number; ok: false; error: string };

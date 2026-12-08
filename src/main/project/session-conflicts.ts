@@ -23,7 +23,8 @@ import { packFileCopies, webMcpFormFile } from '@generator/index';
 import { defFile } from '@shared/component-paths';
 import { readPackFile } from '../packs/files';
 import { SITE_ICON_PATHS, type SiteIconMaker } from './site-icons';
-import { checkSvelteSource, codeContractNames, componentSources } from '../codecheck';
+import { componentSources } from '../codecheck';
+import { checkSvelteSource, codeContractNames, inOrder } from '../codecheck-offload';
 import { isWebMcpForm } from '@shared/webmcp';
 import {
   atomicWrite,
@@ -518,9 +519,13 @@ export function resolveConflict(
               .join(' ')} Restore SiteOrigin Builder's version instead, or fix the file.`
           };
         const packages = await session.declaredPackages();
-        for (const def of Object.values(next.components)) {
-          if (def.kind !== 'code' || def.source === session.state.components[def.id]?.source) continue;
-          const bad = (await checkSvelteSource(def.source ?? '', { packages })).filter((p) => p.severity === 'error');
+        // Checked together in the compile workers (#4280), and read in turn: the first with a problem is the one said.
+        const changed = Object.values(next.components).filter(
+          (def) => def.kind === 'code' && def.source !== session.state.components[def.id]?.source
+        );
+        const checks = inOrder(changed, (def) => checkSvelteSource(def.source ?? '', { packages }));
+        for (const [i, def] of changed.entries()) {
+          const bad = (await checks[i]()).filter((p) => p.severity === 'error');
           if (bad.length)
             return { ok: false, message: `The external code for "${def.name}" has problems, so it was not kept: ${bad[0].message}` };
         }

@@ -57,15 +57,15 @@ import { GenerationCache } from '@generator/cache';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import { ValidationCache } from '@engine/validation-cache';
 import { type IconInput, SiteIconMaker } from './site-icons';
+import { codePartTexts, componentSources, projectTokenVars } from '../codecheck';
 import {
   checkSvelteSource,
   codeAxisPropProblems,
   codeContractNames,
   codeManifestProblems,
-  codePartTexts,
-  componentSources,
-  projectTokenVars
-} from '../codecheck';
+  compileFiles,
+  inOrder
+} from '../codecheck-offload';
 import type { DocVersions } from './turn-review';
 import { ensureDir, type Looked, readIfExists, readJson, safeJoin, sha, type StagedWrite, toJson } from './fsutil';
 import {
@@ -82,7 +82,6 @@ import {
 } from './documents';
 import { CLI_CHANGE_CUT_SHORT, CLI_CHANGE_DURING_READ, cliChangeCutShort, cliJournalMark } from '../project-cli/transaction';
 import { perf, perfNow, timed } from '../perf';
-import { svelteCompiler } from '../lazy-packages';
 import { checkHeld, readFields, sameValue } from '@shared/held';
 import { archiveCloudCopy, cloudCopyFiles, comparedDigest, comparedText } from './cloud-copies';
 import { hashFileAt, lookAt, readFileAt, readTextAt, stampOf, statTrusted } from './stable-read';
@@ -455,17 +454,16 @@ function readsWholeProject(o: EditOperation, state: ProjectState): boolean {
  */
 async function compileDesigns(defs: ComponentDefinition[], files: Map<string, string>, what = "can't be imported"): Promise<string | null> {
   if (!defs.length) return null;
-  const { compile } = svelteCompiler();
-  for (const def of defs) {
+  // Compiled together in the compile workers (#4280), and read in order: the first that fails is the one said.
+  const generated = defs.flatMap((def) => {
     const source = files.get(defFile(def));
-    if (source === undefined) return `“${def.name}” ${what}: its design could not be generated.`;
-    for (const generate of ['client', 'server'] as const) {
-      try {
-        compile(source, { filename: defFile(def), generate, runes: true });
-      } catch (e) {
-        return `“${def.name}” ${what}: its design doesn't compile (${(e as Error).message.split('\n')[0]}).`;
-      }
-    }
+    return source === undefined ? [] : [[defFile(def), source] as [string, string]];
+  });
+  const outcomes = new Map((await compileFiles(generated)).map((outcome, i) => [generated[i][0], outcome]));
+  for (const def of defs) {
+    if (files.get(defFile(def)) === undefined) return `“${def.name}” ${what}: its design could not be generated.`;
+    const failure = outcomes.get(defFile(def));
+    if (failure) return `“${def.name}” ${what}: its design doesn't compile (${failure.message.split('\n')[0]}).`;
   }
   return null;
 }
@@ -2033,13 +2031,10 @@ export class ProjectSession extends EventEmitter {
           // The parts and slots each code source in the batch shows, read from its syntax tree before the batch is applied,
           // so its own later operations can fill a slot or style a part the code just gained.
           const names = new Map<string, { parts: string[]; slots: string[]; shown: string[] } | null>();
+          const reading = new Set<string>();
           for (const op of ops)
-            if (
-              (op.type === 'component.createCode' || op.type === 'component.updateSource') &&
-              typeof op.source === 'string' &&
-              !names.has(op.source)
-            )
-              names.set(op.source, await codeContractNames(op.source));
+            if ((op.type === 'component.createCode' || op.type === 'component.updateSource') && typeof op.source === 'string')
+              reading.add(op.source);
           // A theme switch asks which slots each code component of both themes shows, so content a placement holds in a
           // slot the new code never renders is reported before it is lost. The current theme's own versions are read too:
           // an earlier operation of the batch may install or refresh one.
@@ -2052,9 +2047,11 @@ export class ProjectSession extends EventEmitter {
                 .flatMap((t) => t.components)
             ];
             for (const d of switching)
-              if (d.kind === 'code' && Object.keys(d.slots ?? {}).length && typeof d.source === 'string' && !names.has(d.source))
-                names.set(d.source, await codeContractNames(d.source));
+              if (d.kind === 'code' && Object.keys(d.slots ?? {}).length && typeof d.source === 'string') reading.add(d.source);
           }
+          // Read together, so the compile workers share them (#4280).
+          const read = [...reading];
+          (await Promise.all(read.map((source) => codeContractNames(source)))).forEach((n, i) => names.set(read[i], n));
           // A sync of an external source writes its collection's entries, and nothing else: only the main process's sync
           // gives the grant, never an AI run's own batch. The main process syncs for a run (#1964) as the system, under its ID.
           if (opts.sourceSync && opts.source === 'ai')
@@ -2416,20 +2413,26 @@ export class ProjectSession extends EventEmitter {
           // The npm packages the project declares, read once for the batch and only when some code is checked.
           let packages: Promise<Set<string>> | undefined;
           const declared = () => (packages ??= this.declaredPackages());
-          for (const def of Object.values(next.components)) {
-            if (def.kind !== 'code' || def.source === undefined) continue;
+          // The CSS variables the site's theme and tokens define, worked out once for the batch's checks.
+          let tokens: Set<string> | undefined;
+          type CodeVerdict = { refused: ApplyResult | null; warnings: NonNullable<ApplyResult['codeWarnings']> };
+          const passed: CodeVerdict = { refused: null, warnings: [] };
+          const refuse = (refused: ApplyResult): CodeVerdict => ({ refused, warnings: [] });
+          /** Whether a code component's code may land as it is in `next`: refused, or what the assistant is warned of in it. */
+          const codeVerdict = async (def: ComponentDefinition): Promise<CodeVerdict> => {
             const was = this.state.components[def.id];
             // What its code is held to of its manifest (a design's edited file takes what the design's file took: see
             // the generator's designCalled), checked alone against code that passed its other checks: unchanged code (a
             // theme refresh among them), or code the app ships.
             const manifest = designCalled(next, def) ? { ...def, designFile: true } : def;
-            const axesOnly = async () => {
-              const errors = [
-                ...((await codeAxisPropProblems(def.source!, def.variantAxes)) ?? []),
-                ...((await codeManifestProblems(def.source!, manifest, strictCode)) ?? [])
-              ].filter((p) => p.severity === 'error');
+            const axesOnly = async (): Promise<CodeVerdict> => {
+              const [axes, held] = await Promise.all([
+                codeAxisPropProblems(def.source!, def.variantAxes),
+                codeManifestProblems(def.source!, manifest, strictCode)
+              ]);
+              const errors = [...(axes ?? []), ...(held ?? [])].filter((p) => p.severity === 'error');
               return errors.length
-                ? ({
+                ? refuse({
                     ok: false,
                     revision: this.revision,
                     error: {
@@ -2438,8 +2441,8 @@ export class ProjectSession extends EventEmitter {
                       recoverable: true,
                       details: errors
                     }
-                  } as const)
-                : null;
+                  })
+                : passed;
             };
             if (was?.source === def.source) {
               // The assistant's change to the properties of a project's own code is held to the contract of the unchanged
@@ -2464,10 +2467,11 @@ export class ProjectSession extends EventEmitter {
                       }
                     })
                   ).filter((p) => p.severity === 'error');
-                const had = new Set((await contracted(was.properties)).map((p) => p.message));
-                const fresh = (await contracted(def.properties)).filter((p) => !had.has(p.message));
+                const [before, after] = await Promise.all([contracted(was.properties), contracted(def.properties)]);
+                const had = new Set(before.map((p) => p.message));
+                const fresh = after.filter((p) => !had.has(p.message));
                 if (fresh.length)
-                  return {
+                  return refuse({
                     ok: false,
                     revision: this.revision,
                     error: {
@@ -2476,13 +2480,11 @@ export class ProjectSession extends EventEmitter {
                       recoverable: true,
                       details: fresh
                     }
-                  };
+                  });
               }
               // Unchanged code passed its checks when it was saved: only a change of what it is held to of its manifest is.
-              if (manifestKey(was) === manifestKey(def)) continue;
-              const refused = await axesOnly();
-              if (refused) return refused;
-              continue;
+              if (manifestKey(was) === manifestKey(def)) return passed;
+              return axesOnly();
             }
             // Placing a theme's own component (the contact form, say) authors no code when it is code the app ships,
             // whichever pack reuses it; nor does a package bringing that code to a site whose theme lacks it, unchanged
@@ -2499,22 +2501,17 @@ export class ProjectSession extends EventEmitter {
               listThemes().flatMap((t) =>
                 t.source !== 'user' && (t.source !== 'dev' || def.owner === 'theme') ? t.components.filter(shipped) : []
               );
-            if (shippedAs && shippedAs.length) {
-              if (shippedAs.some((c) => manifestKey(c) === manifestKey(def))) continue;
-              const refused = await axesOnly();
-              if (refused) return refused;
-              continue;
-            }
+            if (shippedAs && shippedAs.length) return shippedAs.some((c) => manifestKey(c) === manifestKey(def)) ? passed : axesOnly();
             // Code the AI writes is held to a stricter policy than code a developer writes, and so is an installed pack's
             // own code, which nobody here wrote or reviewed, and a package's brought in any other way than the editor's (above).
             const installed =
               def.owner === 'theme' && listThemes().some((t) => t.source === 'user' && t.components.some((c) => c.id === def.id));
-            const problems = await checkSvelteSource(def.source, {
+            const problems = await checkSvelteSource(def.source!, {
               strict: strictCode || installed,
               // The assistant's own code may call the site's endpoints under /api/ (#2830); a pack's or a package's never.
               siteApi: opts.source === 'ai' && !installed && !(files && built),
               filename: def.sourcePath,
-              tokens: projectTokenVars(next),
+              tokens: (tokens ??= projectTokenVars(next)),
               // A theme's component may sit on a site of any theme, so it reads what lies outside the core with a fallback.
               portable: def.owner === 'theme',
               packages: await declared(),
@@ -2543,15 +2540,15 @@ export class ProjectSession extends EventEmitter {
                 : { modules: (modules ??= this.projectModules(next)) })
             });
             const errors = problems.filter((p) => p.severity === 'error');
+            const warnings: CodeVerdict['warnings'] = [];
             if (opts.source === 'ai' && !installed)
               for (const p of problems)
-                if (p.code)
-                  codeWarnings.push({ definitionId: def.id, code: p.code, message: p.message, ...(p.line ? { line: p.line } : {}) });
+                if (p.code) warnings.push({ definitionId: def.id, code: p.code, message: p.message, ...(p.line ? { line: p.line } : {}) });
             // A theme's or a package's code is held to its axes' props alone (its slots and parts are the theme's to check).
             if (!errors.length && def.owner !== 'project')
-              errors.push(...((await codeAxisPropProblems(def.source, def.variantAxes)) ?? []).filter((p) => p.severity === 'error'));
+              errors.push(...((await codeAxisPropProblems(def.source!, def.variantAxes)) ?? []).filter((p) => p.severity === 'error'));
             if (errors.length)
-              return {
+              return refuse({
                 ok: false,
                 revision: this.revision,
                 error: {
@@ -2560,7 +2557,16 @@ export class ProjectSession extends EventEmitter {
                   recoverable: true,
                   details: errors
                 }
-              };
+              });
+            return { refused: null, warnings };
+          };
+          // Every component's code checked at once in the compile workers (#4280), and read in turn: the first refused, as
+          // it would be checked one at a time, refuses the batch.
+          const code = Object.values(next.components).filter((def) => def.kind === 'code' && def.source !== undefined);
+          for (const verdict of inOrder(code, codeVerdict)) {
+            const { refused, warnings } = await verdict();
+            if (refused) return refused;
+            codeWarnings.push(...warnings);
           }
           // A package's designs are generated here for the first time: each must compile, for the server and the browser.
           if (brought && built) {

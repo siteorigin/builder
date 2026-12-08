@@ -5,9 +5,11 @@
  * first, which takes every check, stops once it has been idle for a while; one beyond it, started for a check too
  * large for one worker, stops as soon as it has answered its share. A worker that fails, crashes or takes too long
  * gives no outcomes for its share: the check then compiles those files itself, so none is skipped and none answered
- * from anything but its own source.
+ * from anything but its own source. Checks of authored code (codecheck-offload.ts, #4280) are shared out the same way,
+ * in turn with the build checks.
  */
 import type { CompileFailure, CompileReply, CompileRequest } from './compile-file';
+import type { CodecheckAnswer, CodecheckTask } from './codecheck-task';
 
 /** A worker process as the pool uses it: Electron's UtilityProcess, or a stand-in in tests. */
 export interface CompileWorkerHandle {
@@ -30,6 +32,11 @@ export interface CompiledBatch {
 export interface CompilePool {
   /** Compile `files` (`[path, source]`) in the workers. Never rejects. */
   compile(files: Array<[string, string]>): Promise<CompiledBatch>;
+  /**
+   * Run checks of authored code (codecheck-task.ts, #4280) in the workers, in turn with the batches of files: each
+   * task's answer, in the order given, or undefined for one no worker answered for. Never rejects.
+   */
+  check(tasks: CodecheckTask[]): Promise<Array<CodecheckAnswer | undefined>>;
   /** Stop the workers for good (the app is quitting): a batch in flight or still to come is answered for no file. */
   stop(): void;
 }
@@ -40,6 +47,13 @@ export interface CompilePool {
  * check is the workers' cold start).
  */
 export const FILES_PER_WORKER = 8;
+/**
+ * Checks of authored code are shared out the same way, a worker for each this many checks of one component's code
+ * (taskCost): each compiles it both ways, as two or three files of a build check do, and parses it besides.
+ */
+export const CHECKS_PER_WORKER = 4;
+/** What a task takes of a worker, against a check of one component's code: the others parse it and walk it once. */
+const taskCost = (task: CodecheckTask): number => (task.kind === 'check' || task.kind === 'packManifest' ? 1 : 0.25);
 
 interface Slot {
   worker: CompileWorkerHandle | null;
@@ -102,14 +116,14 @@ export function createCompilePool(
     });
     return w;
   };
-  const ask = (slot: Slot, files: Array<[string, string]>) =>
+  const ask = (slot: Slot, request: (id: number) => CompileRequest) =>
     new Promise<CompileReply | null>((resolve) => {
       if (slot.idle) clearTimeout(slot.idle);
       slot.idle = null;
       const id = ++nextId;
       slot.current = { id, resolve, timer: setTimeout(() => (kill(slot), settle(slot, id, null)), timeoutMs) };
       try {
-        ensure(slot).postMessage({ id, files });
+        ensure(slot).postMessage(request(id));
       } catch {
         kill(slot);
         settle(slot, id, null);
@@ -130,31 +144,73 @@ export function createCompilePool(
       }, idleMs);
       slot.idle.unref?.();
     });
-  const run = async (files: Array<[string, string]>): Promise<CompiledBatch> => {
-    const outcomes: Array<CompileFailure | null | undefined> = new Array(files.length).fill(undefined);
-    if (stopped || !files.length) return { outcomes, runs: 0 };
-    // As few workers as keep each busy (the first ones, already running, before any other is started), the files
-    // dealt out in turn so they get alike shares of a site's pages, entries and components.
-    const n = Math.min(slots.length, Math.ceil(files.length / FILES_PER_WORKER));
-    const parts = Array.from({ length: n }, () => [] as Array<[string, string]>);
-    files.forEach((f, i) => parts[i % n].push(f));
-    const replies = await Promise.all(parts.map((part, i) => ask(slots[i], part)));
-    let runs = 0;
+  /**
+   * `items` shared between `n` workers, each asked with `request` for its share and its reply read by `read` (null when
+   * it says nothing about its share): what each item came to, in the order given, undefined where no worker said.
+   */
+  const deal = async <T, R>(
+    items: T[],
+    n: number,
+    request: (id: number, part: T[]) => CompileRequest,
+    read: (reply: CompileReply, part: T[]) => R[] | null
+  ): Promise<Array<R | undefined>> => {
+    const out: Array<R | undefined> = new Array(items.length).fill(undefined);
+    if (stopped || !items.length) return out;
+    // The first workers, already running, before any other is started; the items dealt out in turn so they get alike
+    // shares of a site's pages, entries and components.
+    const parts = Array.from({ length: n }, () => [] as T[]);
+    items.forEach((f, i) => parts[i % n].push(f));
+    const replies = await Promise.all(parts.map((part, i) => ask(slots[i], (id) => request(id, part))));
     for (let i = 0; i < n; i++) {
       const r = replies[i];
-      // A worker that failed, or answered for other files than it was given, has said nothing about its share.
-      if (!r || !r.ok || r.outcomes.length !== parts[i].length) continue;
-      r.outcomes.forEach((o, j) => (outcomes[j * n + i] = o));
-      runs += r.runs;
+      // A worker that failed, or answered for other items than it was given, has said nothing about its share.
+      const got = r && r.ok ? read(r, parts[i]) : null;
+      if (got?.length === parts[i].length) got.forEach((o, j) => (out[j * n + i] = o));
     }
+    return out;
+  };
+  /** As few workers as keep each busy, for work that takes `cost` of what `per` takes of one worker. */
+  const workers = (cost: number, per: number) => Math.max(1, Math.min(slots.length, Math.ceil(cost / per)));
+  const run = async (files: Array<[string, string]>): Promise<CompiledBatch> => {
+    let runs = 0;
+    const outcomes = await deal(
+      files,
+      workers(files.length, FILES_PER_WORKER),
+      (id, part) => ({ id, files: part }),
+      (r, part) =>
+        'outcomes' in r && Array.isArray(r.outcomes) && r.outcomes.length === part.length ? ((runs += r.runs), r.outcomes) : null
+    );
     return { outcomes, runs };
+  };
+  const check = (tasks: CodecheckTask[]) =>
+    deal(
+      tasks,
+      workers(
+        tasks.reduce((sum, t) => sum + taskCost(t), 0),
+        CHECKS_PER_WORKER
+      ),
+      (id, part) => ({ id, checks: part }),
+      (r) => ('answers' in r && Array.isArray(r.answers) ? r.answers : null)
+    );
+  /** `work`, once every batch asked for before it is done; what `none` says when it fails. */
+  const inTurn = <T>(work: () => Promise<T>, none: () => T): Promise<T> => {
+    const p = queue.then(work).catch(none);
+    queue = p;
+    return p;
   };
 
   return {
     compile(files) {
-      const p = queue.then(() => run(files)).catch(() => ({ outcomes: new Array<undefined>(files.length).fill(undefined), runs: 0 }));
-      queue = p;
-      return p;
+      return inTurn(
+        () => run(files),
+        () => ({ outcomes: new Array<undefined>(files.length).fill(undefined), runs: 0 })
+      );
+    },
+    check(tasks) {
+      return inTurn(
+        () => check(tasks),
+        () => new Array<undefined>(tasks.length).fill(undefined)
+      );
     },
     stop() {
       stopped = true;

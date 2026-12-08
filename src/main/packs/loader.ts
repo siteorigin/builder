@@ -36,7 +36,7 @@ import {
   stateRefProblem,
   uiStateProblem
 } from '@engine/schema';
-import { packManifestProblems } from '../codecheck';
+import { packManifestProblems } from '../codecheck-offload';
 import type { PackFileSource } from './files';
 import { plainPath, type ListedFile, type PackProblem } from './verify';
 import { THREAD_BYTE_BUDGET, ThreadTaskError, type ThreadPool } from '../thread-pool';
