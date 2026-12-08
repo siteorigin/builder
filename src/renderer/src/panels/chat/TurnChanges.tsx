@@ -29,7 +29,10 @@ import { openChange } from './Locations';
  * History's to say, from the snapshot.
  */
 const loaded = new Map<string, { changes: AiTurnChanges; revision: number }>();
-const loading = new Map<string, Promise<void>>();
+/** Reads under way, each with the revision it was asked at: a card at a later one asks again rather than wait on it. */
+const loading = new Map<string, { run: Promise<void>; revision: number }>();
+/** Kept at most this many at a time: a turn that synced a large source has a change for each entry. */
+const KEEP_BATCH = 5000;
 /** Steps remembered at most, the oldest let go first. */
 const KEPT_STEPS = 200;
 
@@ -42,20 +45,23 @@ function useTurnChanges(entryId: string, workspaceKey: string): AiTurnChanges | 
     const revision = getState().snapshot?.revision ?? 0;
     if (loaded.get(key)?.revision === revision) return;
     let live = true;
-    let run = loading.get(key);
+    let run = loading.get(key)?.revision === revision ? loading.get(key)!.run : undefined;
     if (!run) {
-      run = api.project
+      const read: Promise<void> = api.project
         .aiTurnChanges(entryId, workspaceKey)
         .then((r) => {
           // Not open as asked is no answer about the step: asked again next time.
           if (r?.state !== 'found' && r?.state !== 'gone') return;
+          // Nor does an earlier read that answered last replace a later one.
+          if ((loaded.get(key)?.revision ?? -1) > revision) return;
           loaded.delete(key);
           loaded.set(key, { changes: r, revision });
           for (const old of loaded.keys()) if (loaded.size > KEPT_STEPS) loaded.delete(old);
         })
         .catch(() => undefined)
-        .finally(() => loading.delete(key));
-      loading.set(key, run);
+        .finally(() => loading.get(key)?.run === read && loading.delete(key));
+      loading.set(key, { run: read, revision });
+      run = read;
     }
     void run.then(() => live && loadedNow());
     return () => {
@@ -146,7 +152,10 @@ export function TurnChanges({
       if (!r.ok) return refused(r, keys);
       setSaid(items?.length === 1 ? `Undone: ${items[0].name}. The turn’s other changes stay.` : 'The turn’s changes were undone.');
       // Its buttons have gone: focus stays on the row, or the list, or the card once the list goes with them.
-      if (last) requestAnimationFrame(() => card?.isConnected && card.querySelector<HTMLElement>('button:not(:disabled)')?.focus());
+      // Only while focus has not gone elsewhere meanwhile.
+      const lost = () => !document.activeElement || document.activeElement === document.body || !!card?.contains(document.activeElement);
+      if (last)
+        requestAnimationFrame(() => card?.isConnected && lost() && card.querySelector<HTMLElement>('button:not(:disabled)')?.focus());
       else if (items?.length === 1) toggles.current.get(items[0].key)?.focus();
       else head.current?.focus();
     } finally {
@@ -164,12 +173,11 @@ export function TurnChanges({
     if (busy || !items.length) return;
     setBusy(true);
     try {
-      const r = await api.project.keepAiTurnChanges(
-        entryId,
-        items.map((i) => i.key),
-        workspaceKey
-      );
-      if (!r.ok) return toast(r.message ?? 'Those changes could not be kept.', 'error');
+      const keys = items.map((i) => i.key);
+      for (let i = 0; i < keys.length; i += KEEP_BATCH) {
+        const r = await api.project.keepAiTurnChanges(entryId, keys.slice(i, i + KEEP_BATCH), workspaceKey);
+        if (!r.ok) return toast(r.message ?? 'Those changes could not be kept.', 'error');
+      }
       setSaid(items.length === 1 ? `Kept: ${items[0].name}.` : 'The turn’s changes were kept.');
       if (items.length === 1) toggles.current.get(items[0].key)?.focus();
       else head.current?.focus();

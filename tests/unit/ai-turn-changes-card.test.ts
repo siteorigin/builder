@@ -34,8 +34,9 @@ describe('a turn’s changes on its card (#4549)', () => {
     expect(rowStanding('b', at)).toBe('kept');
     expect(rowStanding('c', at)).toBe('pending');
     expect(rowStanding('c', { ...at, ask: false })).toBe('applied');
-    // Kept stays kept once the author is no longer asked.
+    // Kept stays kept, and undone undone, once the author is no longer asked.
     expect(rowStanding('b', { ...at, ask: false })).toBe('kept');
+    expect(rowStanding('a', { ...at, ask: false })).toBe('undone');
   });
 
   it('counts the lines of code, else of each text changed from one value to another, and none of a change without either', () => {
@@ -77,6 +78,7 @@ describe('a turn’s changes on its card (#4549)', () => {
     expect(rowKindText({ kind: 'code', change: 'changed' })).toBe('Code component changed');
     expect(rowKindText({ kind: 'site', change: 'changed' })).toBe('Changed');
     expect(rowKindText({ kind: 'endpoint', change: 'added' })).toBe('Code added');
+    expect(rowKindText({ kind: 'endpoint', change: 'changed' })).toBe('Code changed');
     expect(rowChangeText({ owner: 'Home', property: 'Title', change: 'changed', before: 'Home', after: 'Welcome' }, 'Home')).toBe(
       'Title: “Home” → “Welcome”'
     );
@@ -136,6 +138,18 @@ describe('a turn’s changes on its card (#4549)', () => {
         { label: 'Changed the text colour', view: { ...dark, tokenId: 'text' } }
       ])
     ).toEqual(styles.target);
+    // Nor a view the turn reached by a step it took in History for the author.
+    expect(rowTarget(styles, [{ label: 'Undid a step', view: dark, historyStep: 'undo' }])).toEqual(styles.target);
+    // An API endpoint goes to the site's endpoints, whatever else of the settings the turn changed.
+    const endpoint = row({
+      key: 'file:src/routes/api/lead/+server.ts',
+      kind: 'endpoint',
+      name: '/api/lead',
+      target: { label: '/api/lead', view: { kind: 'siteSettings', group: 'deployment', section: 'site-endpoints' } }
+    });
+    expect(rowTarget(endpoint, [{ label: 'Renamed the site', view: { kind: 'siteSettings', group: 'details', field: 'name' } }])).toEqual(
+      endpoint.target
+    );
   });
 
   it('reads a turn some of whose changes were undone on their own as applied but not whole, and not to be carried on', () => {

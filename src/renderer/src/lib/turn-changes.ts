@@ -120,7 +120,8 @@ export function rowTarget(row: AiTurnRow, changes: readonly ChatChange[]): ChatC
   }
   // A view (Site styles, Site settings, the library) at the very place the turn changed, when it changed one there:
   // a style by its token and scheme, a setting by its field.
-  if (t.view) {
+  // Not an API endpoint's: its row goes to the site's endpoints, whatever else of the settings the turn changed.
+  if (t.view && row.kind !== 'endpoint') {
     const kind = t.view.kind;
     const views = changes.filter((c) => !c.historyStep && c.view?.kind === kind);
     if (new Set(views.map((c) => JSON.stringify(c.view))).size === 1) return { ...t, view: views[0].view };

@@ -30,7 +30,7 @@ import type {
 } from '@shared/api';
 import { formatRefusal, isOtherFormat } from '@shared/format';
 import { listThemes, themePinProblem } from '@catalogue/index';
-import { anchorsInUse, displayName } from '@engine/tree';
+import { anchorsInUse, displayName, instancesOf } from '@engine/tree';
 import { lockedChange } from '@engine/locks';
 import { findRemoval, restoreRemoval } from '@engine/restore';
 import { revertedReview, reviewOnlyChange, settleTranslationReview, withReview } from '@engine/translation-review';
@@ -3210,8 +3210,11 @@ export function aiTurnChanges(session: SavedVersionsHost, entryId: string): Prom
       state: 'found' as const,
       entryId,
       runId: entry.runId,
-      // An API endpoint's files go back only with the whole turn (#1974), as aiTurnReview says: with Undo, or from History.
-      rows: plan.rows.map(({ paths: _paths, files, notes: _notes, ...row }) => (files.length ? { ...row, wholeTurn: true as const } : row)),
+      // An API endpoint's files, and a component one may import, go back only with the whole turn (#1974), as
+      // aiTurnReview says: with Undo, or from History.
+      rows: plan.rows.map(({ paths, files, notes, ...row }) =>
+        goesWithEndpoints(entry, { ...row, paths, files, notes }) ? { ...row, wholeTurn: true as const } : row
+      ),
       ...(entry.files && Object.keys(entry.files).length
         ? {
             wholeOnly:
@@ -3573,8 +3576,9 @@ export async function aiTurnReview(
     );
   if (!whole && !chosen.length) return refuse('Nothing of it is left to undo.');
   // A turn that also changed the site's API endpoint files (#1974) is taken back whole, with Undo or from History:
-  // those files with it, though its other changes can go back on their own (#4549).
-  if (entry.files && Object.keys(entry.files).length && (!keys || chosen.some((r) => r.files.length)))
+  // those files with it, and the components an endpoint may import, though its other changes can go back on their
+  // own (#4549).
+  if (entry.files && Object.keys(entry.files).length && (!keys || chosen.some((r) => goesWithEndpoints(entry, r))))
     return refuse(
       'It also changed the site’s API endpoints or the environment variables they read, so it can only be undone whole: use Undo, or undo it in History.'
     );
@@ -3614,6 +3618,22 @@ export async function aiTurnReview(
     }
     if (d.before === null) docs.delete(path);
     else docs.set(path, session.inHistoryNow(path, await session.getBlob(d.before)));
+  }
+  // A theme component the turn brought in stays, with the pins, while anything that stays still places it (#4549).
+  if (bookkeeping.size) {
+    const trial = docsToState(docs, session.state);
+    const placed = [...stepOf.keys()].some((path) => {
+      const id = path.match(COMPONENT_DOC)?.[1];
+      return !!id && !!session.state.components[id] && !trial.components[id] && instancesOf(trial, id).length > 0;
+    });
+    if (placed)
+      for (const path of [...stepOf.keys()]) {
+        if (!bookkeeping.has(path) || (!path.match(COMPONENT_DOC) && path !== `${DOC_DIR}/theme-lock.json`)) continue;
+        const cur = session.docs.get(path);
+        if (cur === undefined) docs.delete(path);
+        else docs.set(path, cur);
+        stepOf.delete(path);
+      }
   }
   // The same gates as an Undo (see travel): a project that could not be saved or opened again is never made.
   const restored = collectionsFromDocs([...docs].filter(([p]) => collectionPathOf(p)).map(([p, c]) => [p, JSON.parse(c)]));
@@ -3761,6 +3781,15 @@ export type AiTurnReviewed = {
 };
 
 /**
+ * Whether change `row` of AI step `entry` goes back only with the whole turn (#4549): the step wrote the site's API
+ * endpoint files (#1974), and the row is one of them, or a component one may import for its server.
+ */
+function goesWithEndpoints(entry: HistoryEntry, row: TurnRowPlan): boolean {
+  if (!entry.files || !Object.keys(entry.files).length) return false;
+  return row.files.length > 0 || row.kind === 'code' || row.kind === 'component';
+}
+
+/**
  * The changes of AI run `runId` that steps History holds applied took back on their own (#4549), by their keys.
  */
 export function itemsUndone(h: HistoryFile, runId: string): Set<string> {
@@ -3788,6 +3817,9 @@ export function pageOrderWith(order: string[], pages: Record<string, unknown>, v
   // In the order they have now, so each finds the one before it already placed.
   const rank = (id: string) => (now.includes(id) ? now.indexOf(id) : now.length + Math.max(0, before.indexOf(id)));
   const missing = [...turnPages].filter((id) => Object.hasOwn(pages, id) && !out.includes(id)).sort((a, b) => rank(a) - rank(b));
+  // The turn's pages placed by where they are now keep their order among themselves, wherever the pages around them
+  // went back to.
+  let last = -1;
   for (const id of missing) {
     // After the nearest page before it that is still in the order, else first; at the end when it had no place.
     const place = (list: string[]) => {
@@ -3799,8 +3831,10 @@ export function pageOrderWith(order: string[], pages: Record<string, unknown>, v
         .find((p) => out.includes(p));
       return prev === undefined ? 0 : out.indexOf(prev) + 1;
     };
-    const i = place(now) ?? place(before) ?? out.length;
+    const here = place(now);
+    const i = here !== undefined ? Math.max(here, last + 1) : (place(before) ?? out.length);
     out = [...out.slice(0, i), id, ...out.slice(i)];
+    if (here !== undefined) last = i;
   }
   return out.length === order.length && out.every((id, i) => id === order[i]) ? order : out;
 }

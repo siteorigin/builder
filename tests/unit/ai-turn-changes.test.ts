@@ -335,6 +335,26 @@ describe('what a turn’s rows are made of (#4549)', () => {
       'e',
       'alfa'
     ]);
+    // Read in the order they have now, whatever order the turn's step lists them in.
+    expect(pageOrderWith(['a', 'e'], { a: 1, e: 1, zulu: 1, alfa: 1 }, [...added].reverse(), ['a', 'zulu', 'e', 'alfa'])).toEqual([
+      'a',
+      'zulu',
+      'e',
+      'alfa'
+    ]);
+    // Pages the turn moved go back to their old places; those it added keep their order among themselves.
+    const moved = [
+      { path: pagePath('y'), before: null, after: page('Y') },
+      { path: pagePath('x'), before: null, after: page('X') },
+      { path: 'siteorigin/site.json', before: { pageOrder: ['h', 'a', 'b'] }, after: { pageOrder: ['h', 'b', 'y', 'a', 'x'] } }
+    ];
+    expect(pageOrderWith(['h', 'a', 'b'], { h: 1, a: 1, b: 1, x: 1, y: 1 }, moved, ['h', 'b', 'y', 'a', 'x'])).toEqual([
+      'h',
+      'a',
+      'b',
+      'y',
+      'x'
+    ]);
   });
 });
 
@@ -366,6 +386,37 @@ describe('what goes back with a turn’s changes, and what never does (#4549)', 
     expect(runStanding('run_workshops', s.historyInfo())).toBe('undone');
   });
 
+  it('keeps a theme section the turn brought in, with its pin, while something that stays still places it', async () => {
+    const { s } = await make();
+    expect(await s.beginRun('run_workshops')).toBeNull();
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'page.create', pageId: 'pg_workshops', title: 'Workshops', route: '/workshops/' },
+            { type: 'node.insert', owner: { kind: 'page', id: 'pg_workshops' }, parentId: null, index: 0, componentId: 'hero.centered' }
+          ]
+        },
+        { label: 'AI', source: 'ai', runId: 'run_workshops', history: false }
+      )
+    );
+    expect(await s.completeRun('AI: Add a Workshops page')).toBe(true);
+    const entryId = s.historyInfo().entries.find((e) => e.runId === 'run_workshops')!.id;
+    const hero = Object.values(s.state.components).find((d) => d.componentId === 'hero.centered')!;
+    const lock = JSON.stringify(s.state.themeLock);
+    // The author places the same section on Home afterwards.
+    await ok(
+      s.apply(
+        { operations: [{ type: 'node.insert', owner: { kind: 'page', id: homeId(s) }, parentId: null, index: 0, definitionId: hero.id }] },
+        { label: 'Add a hero' }
+      )
+    );
+    await ok(s.revertAiEntry(entryId, reviewed(s), [pagePath('pg_workshops')]));
+    expect(s.state.pages.pg_workshops).toBeUndefined();
+    expect(s.state.components[hero.id]).toBeDefined();
+    expect(JSON.stringify(s.state.themeLock)).toBe(lock);
+  });
+
   it('never puts back what its rows don’t say over a change made since, though one of its changes undone carried it along', async () => {
     const { s } = await make();
     // FAQ is added without a menu link: the site settings change only by the page order, which no row says.
@@ -389,7 +440,12 @@ describe('what goes back with a turn’s changes, and what never does (#4549)', 
     expect(await s.beginRun(RUN)).toBeNull();
     await ok(
       s.apply(
-        { operations: [{ type: 'page.update', pageId: aboutId(s), seoTitle: 'About, by AI' }] },
+        {
+          operations: [
+            { type: 'page.update', pageId: aboutId(s), seoTitle: 'About, by AI' },
+            { type: 'component.createCode', name: 'Receipt', source: '<p>receipt</p>\n' }
+          ]
+        },
         { label: 'AI', source: 'ai', runId: RUN, history: false }
       )
     );
@@ -402,9 +458,12 @@ describe('what goes back with a turn’s changes, and what never does (#4549)', 
     const got = (await s.aiTurnChanges(entryId)) as Extract<AiTurnChanges, { state: 'found' }>;
     expect(got.wholeOnly).toMatch(/API endpoints/);
     const file = got.rows.find((r) => r.kind === 'endpoint')!;
-    expect(got.rows.filter((r) => r.wholeTurn)).toEqual([file]);
-    // The endpoint, and all of the turn together, go back only whole: with Undo, or from History.
-    for (const keys of [[file.key], undefined])
+    // A component the endpoint may import for its server goes with it.
+    const receipt = got.rows.find((r) => r.kind === 'code')!;
+    expect(got.rows.filter((r) => r.wholeTurn)).toEqual([receipt, file].sort((a, b) => got.rows.indexOf(a) - got.rows.indexOf(b)));
+    // The endpoint, with or without another change, the component, and all of the turn together, go back only whole:
+    // with Undo, or from History.
+    for (const keys of [[file.key], [file.key, pagePath(aboutId(s))], [receipt.key], undefined])
       expect(await s.revertAiEntry(entryId, reviewed(s), keys)).toMatchObject({
         ok: false,
         error: { code: 'CONFLICT', message: expect.stringContaining('API endpoints') }
