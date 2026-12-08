@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { ENGLISH_CATALOGS, loadEditorCatalog, type EditorCatalogs, type EditorNamespace } from '@shared/i18n/catalogs';
-import { editorDirection, isEditorLocale, type EditorLocale } from '@shared/i18n/locales';
+import { editorDirection, type EditorLocale } from '@shared/i18n/locales';
 import type { MessageValue } from '@shared/i18n/message';
 import { createTranslator } from '@shared/i18n/translator';
 import type { ParamsArg, TagsOf } from '@shared/i18n/types';
@@ -87,55 +87,4 @@ export function followEditorLocale(root: HTMLElement = document.documentElement)
   };
   apply();
   return editorI18n.subscribe(apply);
-}
-
-/** The namespaces the editor's first paint shows: the app's own, and Welcome's. */
-const FIRST_PAINT: readonly EditorNamespace[] = ['app', 'welcome'];
-
-/** Where the editor learns its locale: the main process, which resolves the language Settings keeps (#4565). */
-export interface LocaleSource {
-  /** The locale the editor reads in now. */
-  current(): Promise<unknown>;
-  /** Told of each change; returns the way to stop. */
-  changed(listener: (locale: unknown) => void): () => void;
-}
-
-/**
- * Keeps the editor in the locale the main process says (#4565): the one it reads in now, then each change it tells of.
- * A locale is shown once the first paint's namespaces have loaded in it (or `wait` has passed), so a switch, the first
- * one included, never shows English first; a later locale wins over one still loading. `ready` resolves once the first
- * paint can be drawn: in the locale, or in English when the locale could not be asked or has not loaded in time.
- */
-export function followMainLocale(source: LocaleSource, wait = 1500): { ready: Promise<void>; stop: () => void } {
-  let latest: EditorLocale | null = null;
-  let markReady!: () => void;
-  const ready = new Promise<void>((resolve) => (markReady = resolve));
-  const take = (locale: unknown) => {
-    if (!isEditorLocale(locale)) return;
-    latest = locale;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const bound = new Promise<void>((resolve) => (timer = setTimeout(resolve, wait)));
-    void Promise.race([Promise.all(FIRST_PAINT.map((namespace) => editorI18n.load(locale, namespace))), bound])
-      .then(() => {
-        clearTimeout(timer);
-        if (latest !== locale) return;
-        const shown = setEditorLocale(locale);
-        markReady();
-        return shown;
-      })
-      .catch(() => undefined);
-  };
-  const stop = source.changed(take);
-  // Asked on a later turn, so a source that cannot answer at all leaves the first paint in English rather than none.
-  void Promise.resolve()
-    .then(() => source.current())
-    .then(
-      (locale) => {
-        // A change told while this was being asked is newer.
-        if (latest === null && isEditorLocale(locale)) take(locale);
-        else if (latest === null) markReady();
-      },
-      () => latest === null && markReady()
-    );
-  return { ready, stop };
 }

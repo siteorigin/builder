@@ -45,5 +45,8 @@ export default {
   'project.findTitle': 'Find {name}',
   'project.findAnyTitle': 'Find a project folder',
   'project.findMessage': 'Choose the folder {name} is in now.',
-  'project.findAnyMessage': 'Choose the folder the project is in now.'
+  'project.findAnyMessage': 'Choose the folder the project is in now.',
+  'project.unpackTitle': 'Choose where to save {name}',
+  'project.unpackMessage': 'A new folder for {name} is made in the folder you choose. The ZIP file is not changed.',
+  'project.unpackButton': 'Save here'
 } as const satisfies Catalog;

@@ -42,5 +42,8 @@ export default {
   'project.findTitle': '查找 {name}',
   'project.findAnyTitle': '查找项目文件夹',
   'project.findMessage': '选择 {name} 现在所在的文件夹。',
-  'project.findAnyMessage': '选择项目现在所在的文件夹。'
+  'project.findAnyMessage': '选择项目现在所在的文件夹。',
+  'project.unpackTitle': '选择 {name} 的保存位置',
+  'project.unpackMessage': '将在你选择的文件夹中为 {name} 新建一个文件夹。ZIP 文件不会更改。',
+  'project.unpackButton': '存储到此处'
 } as const satisfies Translation<typeof english>;

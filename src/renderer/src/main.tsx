@@ -4,9 +4,10 @@ import { createRoot } from 'react-dom/client';
 import './styles/index.css';
 import { App, abandonLeaves } from './App';
 import { registerPacks } from '@catalogue/index';
-import { api, setState } from './store';
+import { api, getState, setState } from './store';
 import { followAppearance } from './lib/appearance';
-import { followEditorLocale, followMainLocale } from './lib/i18n';
+import { editorI18n, followEditorLocale } from './lib/i18n';
+import { followMainLocale } from '@shared/i18n/follow';
 import { followDictationFailures } from './lib/dictation/failures';
 import { RenderFailure } from './components/RenderFailure';
 import { CatalogueFailed, NoThemes } from './components/StartupFailure';
@@ -22,7 +23,20 @@ followAppearance();
 // And its language: the window's root says it and which way it reads, for both roots and every dialog (#4564). The
 // locale is the main process's, which its menus and dialogs read in too (#4565): the screens are first drawn in it.
 followEditorLocale();
-const { ready: localeReady } = followMainLocale({ current: () => api.app.editorLocale(), changed: (cb) => api.on('locale', cb) });
+const { ready: localeReady } = followMainLocale(
+  editorI18n,
+  {
+    current: () => api.app.editorLocale(),
+    changed: (cb) =>
+      api.on('locale', (state) => {
+        cb(state.locale);
+        // Settings shows the language as saved, whoever saved it.
+        const { settings } = getState();
+        if (settings && settings.language !== state.language) setState({ settings: { ...settings, language: state.language } });
+      })
+  },
+  ['app', 'welcome']
+);
 // A dictation model's download carries on wherever the author goes, so its failure is said wherever they are (#4535).
 followDictationFailures();
 // Every screen keeps the window's own chrome free from its first paint (#1355).

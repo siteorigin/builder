@@ -1970,7 +1970,7 @@ export function SettingsModal() {
                         value={settings.language}
                         onChange={(e) => {
                           const language = e.target.value;
-                          if (isEditorLanguage(language)) void update({ language });
+                          if (isEditorLanguage(language)) update({ language }).catch(() => toast(t('general.languageFailed'), 'error'));
                         }}
                       >
                         <option value="system">{t('general.languageSystem')}</option>

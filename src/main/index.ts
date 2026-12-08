@@ -126,6 +126,7 @@ import {
   useCredentialKeys
 } from './credential-protection';
 import {
+  committedLanguage,
   currentShortcuts,
   loadSettings,
   localCheckEpoch,
@@ -255,6 +256,7 @@ import {
 import { createWindowHealth, type WindowHealth } from './window-health';
 import { nativeLocale, nativeText, setNativeLocale } from './i18n';
 import { resolveEditorLocale, type EditorLanguage, type EditorLocale } from '@shared/i18n/locales';
+import type { EditorLanguageState } from '@shared/i18n/follow';
 import { crashQuestion, RECOVERY_CSP, RECOVERY_HOST, recoveryPage, recoveryPageUrl, recoveryReloadUrl } from './recovery-page';
 import { endStuckFrame } from './preview-frame-process';
 import { createDraftCopies } from './draft-copies';
@@ -336,26 +338,38 @@ function motionPreviewOf(contents: WebContents): ReducedMotionPreview {
 let appearance: Appearance = 'system';
 /** The editor's language as Settings keeps it (#4565): the main process resolves it, and the window and menus follow. */
 let language: EditorLanguage = 'system';
-/** This computer's languages, in its order of preference, with Chromium's own locale last. */
-const systemLanguages = () => [...app.getPreferredSystemLanguages(), app.getLocale()];
+/**
+ * This computer's languages, in its order of preference, with Chromium's own locale last. An automated launch reads
+ * them from SITEORIGIN_SYSTEM_LANGUAGES when it is set (a comma-separated list), so a test never depends on the
+ * language of the computer it runs on.
+ */
+const systemLanguages = (): string[] => {
+  const given = automated ? process.env.SITEORIGIN_SYSTEM_LANGUAGES : undefined;
+  if (given) return given.split(',').map((tag) => tag.trim());
+  return [...app.getPreferredSystemLanguages(), app.getLocale()];
+};
 /** The locale the editor reads in for the language Settings keeps now. */
 const editorLocale = (): EditorLocale => resolveEditorLocale(language, systemLanguages());
-/** The last locale the window was told about, so each change is said once. */
-let toldLocale: EditorLocale | null = null;
+/** What the window was last told, so each change is said once. */
+let told: EditorLanguageState | null = null;
+/** Counts switches, so a later one overtakes one still switching. */
+let languageSwitches = 0;
 
 /**
- * Takes up the language Settings keeps: the main process's menus and dialogs read in its locale, the application menu
- * is built again in it, and the editor's window is told. A later change overtakes one still switching, and says its own.
+ * Takes up the language on disk (settings.ts committedLanguage): the main process's menus and dialogs read in its
+ * locale, resolved once here, the application menu is built again in it, and the editor's window is told the language
+ * and the locale. A later switch overtakes one still switching, and says its own.
  */
 async function followLanguage(next: EditorLanguage): Promise<void> {
+  const ticket = ++languageSwitches;
   language = next;
   const locale = editorLocale();
   await setNativeLocale(locale);
-  if (editorLocale() !== locale || nativeLocale() !== locale) return;
+  if (ticket !== languageSwitches) return;
   buildMenu();
-  if (toldLocale === locale) return;
-  toldLocale = locale;
-  controller.send('locale', locale);
+  if (told?.language === next && told.locale === locale) return;
+  told = { language: next, locale };
+  controller.send('locale', told);
 }
 const windowScheme = () => editorScheme(appearance, nativeTheme.shouldUseDarkColors);
 const windowBackground = () => editorBackground(windowScheme());
@@ -1628,9 +1642,14 @@ function registerIpc() {
   );
   handle('packs:removeLicense', (id: unknown) => (typeof id === 'string' ? removeLicense(app.getPath('userData'), id) : undefined));
   handle('packs:store', async () => OFFLINE_STORE.catalogue([]));
-  handle('app:getSettings', async () => (await loadSettings()).settings);
+  // The language as it is on disk, never one still being written (#4565).
+  handle('app:getSettings', async () => ({ ...(await loadSettings()).settings, language: committedLanguage() }));
   // Asked before Welcome's first paint, so it never waits for the theme packs.
   handle('app:editorLocale', () => nativeLocale(), { anytime: true });
+  // On System, a language this computer moved to while the app ran is taken up when the app is next brought forward.
+  app.on('browser-window-focus', () => {
+    if (language === 'system' && told && editorLocale() !== told.locale) void followLanguage(language);
+  });
   // Asked by Settings only while it shows Git snapshots: the first ask starts the Git worker and looks for the computer's Git.
   handle('app:gitRuntime', () => gitRuntime());
   handle('app:credentialProtection', () => credentialProtection(app.getPath('userData')));
@@ -1725,9 +1744,8 @@ function registerIpc() {
         rebuildMenu = true;
       }
       if (rebuildMenu) buildMenu();
-      // The language as main holds it now: a write that failed went back to the one on disk (settings.ts).
-      const committedLanguage = (await loadSettings()).settings.language;
-      if (committedLanguage !== language) await followLanguage(committedLanguage);
+      // The language on disk: a change still being written, or one whose write failed, is never shown.
+      if (committedLanguage() !== told?.language) await followLanguage(committedLanguage());
     }
     // The editor redraws itself; Electron keeps following this computer, so the website preview never changes with it.
     if (s.appearance !== appearance) {
@@ -1735,7 +1753,7 @@ function registerIpc() {
       applyWindowAppearance();
       controller.send('appearance', appearance);
     }
-    return s;
+    return { ...s, language: committedLanguage() };
   });
   // While Settings records a shortcut, the app's menus leave every key to it (Cmd/Ctrl+W, say, is refused there by
   // name rather than closing the window). The editor's page still sees every key press.
@@ -4573,7 +4591,7 @@ app.whenReady().then(async () => {
   // The menus, the first dialogs and the editor's first paint all read in the saved language.
   language = initialSettings.language;
   await setNativeLocale(editorLocale());
-  toldLocale = nativeLocale();
+  told = { language, locale: nativeLocale() };
   if (logging && app.isPackaged && developerModeOn) beginTrace();
   // The About panel names this app and its version, not the Electron bundle a development build runs in, with the
   // build beside it (macOS shows `version` in brackets after the version).

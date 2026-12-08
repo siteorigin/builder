@@ -53,7 +53,10 @@ export function editorLocaleOf(tag: string): EditorLocale | null {
   if (!clean || clean === 'c' || clean === 'posix') return null;
   const exact = BY_LOWER.get(clean);
   if (exact) return exact;
-  const [primary, ...rest] = clean.split('-');
+  // Only the language, script and region subtags say which: an extension or private use (`-u-…`, `-x-…`) says nothing.
+  const parts = clean.split('-');
+  const singleton = parts.findIndex((part, i) => i > 0 && part.length === 1);
+  const [primary, ...rest] = singleton > 0 ? parts.slice(0, singleton) : parts;
   if (primary === 'zh') {
     if (rest.includes('hant')) return 'zh-TW';
     if (rest.includes('hans')) return 'zh-CN';

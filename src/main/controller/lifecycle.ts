@@ -1768,10 +1768,10 @@ export class ProjectLifecycle {
     }
     const name = project.name || basename(file).replace(/\.zip$/i, '');
     const r = await dialog.showOpenDialog(this.context.getWindow()!, {
-      title: `Choose where to save ${name}`,
-      message: `A new folder for ${name} is made in the folder you choose. The ZIP file is not changed.`,
+      title: t('dialogs.project.unpackTitle', { name }),
+      message: t('dialogs.project.unpackMessage', { name }),
       defaultPath: existsSync(defaultProjectsFolder()) ? defaultProjectsFolder() : app.getPath('home'),
-      buttonLabel: 'Save here',
+      buttonLabel: t('dialogs.project.unpackButton'),
       properties: ['openDirectory', 'createDirectory']
     });
     if (r.canceled || !r.filePaths[0] || this.context.quitting || abort.signal.aborted) return { ok: false };

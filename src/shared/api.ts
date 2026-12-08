@@ -1,4 +1,5 @@
 import type { EditorLanguage, EditorLocale } from './i18n/locales';
+import type { EditorLanguageState } from './i18n/follow';
 import type { ChatScreenshot, FrameKeepRequest, ScreenshotCaptureRequest, ScreenshotRect } from './chat-screenshots';
 import type { CommentPinsState, SentCommentPin } from './comment-pins';
 import type { DeepLinkAnswer, DeepLinkOutcome, DeepLinkPrompt } from './deep-link';
@@ -4968,8 +4969,8 @@ export interface BuilderApi {
   on(channel: 'ai:event', cb: (e: AiEvent) => void): () => void;
   /** The editor's Appearance, when Settings saves a new one. */
   on(channel: 'appearance', cb: (appearance: Appearance) => void): () => void;
-  /** The locale the editor reads in, when Settings saves a language that changes it (#4565). */
-  on(channel: 'locale', cb: (locale: EditorLocale) => void): () => void;
+  /** The editor's language as saved, and the locale it reads in, when either changes (#4565). */
+  on(channel: 'locale', cb: (state: EditorLanguageState) => void): () => void;
   /** A dictation model's status changed: a download's progress, its end, or why it stopped (#4535). */
   on(channel: 'dictation:models', cb: (change: DictationModelChange) => void): () => void;
   /** A dictation session's words, a slow-decode notice, or its end (#4535). */

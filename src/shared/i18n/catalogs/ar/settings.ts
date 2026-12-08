@@ -19,6 +19,7 @@ export default {
   'general.language': 'اللغة',
   'general.languageHint': 'اللغة التي تُعرض بها قوائم SiteOrigin Builder وشاشاته. تُضبط لغات موقعك في إعدادات الموقع.',
   'general.languageSystem': 'افتراضي النظام',
+  'general.languageFailed': 'تعذّر حفظ اللغة، لذا يبقى SiteOrigin Builder على اللغة السابقة. حاول مجددًا.',
   'general.developerMode': 'وضع المطوّر',
   'general.developerModeHint': 'يعرض مكوّنات الكود وطرق عرض المصدر، لمن يرتاح لتحرير Svelte. يُفحص الكود قبل حفظه.',
   'general.codeEditor': 'محرّر الكود',

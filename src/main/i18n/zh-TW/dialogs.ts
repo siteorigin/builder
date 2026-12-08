@@ -42,5 +42,8 @@ export default {
   'project.findTitle': '尋找 {name}',
   'project.findAnyTitle': '尋找專案資料夾',
   'project.findMessage': '選擇 {name} 現在所在的資料夾。',
-  'project.findAnyMessage': '選擇專案現在所在的資料夾。'
+  'project.findAnyMessage': '選擇專案現在所在的資料夾。',
+  'project.unpackTitle': '選擇 {name} 的儲存位置',
+  'project.unpackMessage': '將在你選擇的資料夾中為 {name} 新增一個資料夾。ZIP 檔案不會變更。',
+  'project.unpackButton': '儲存在這裡'
 } as const satisfies Translation<typeof english>;

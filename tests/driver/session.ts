@@ -357,7 +357,9 @@ export function sessionEnv(
     // The app's own home for default locations is the workspace, so ~/SiteOrigin is inside the folder choosers may name.
     SITEORIGIN_HOME: paths.workspace,
     OPENAI_API_KEY: '',
-    ANTHROPIC_API_KEY: ''
+    ANTHROPIC_API_KEY: '',
+    // The editor's System default language reads this, never the computer's own (#4565): sessions are in English.
+    SITEORIGIN_SYSTEM_LANGUAGES: 'en-US'
   });
   if (headed) env.SITEORIGIN_HEADED = '1';
   else env.SITEORIGIN_HEADLESS = '1';

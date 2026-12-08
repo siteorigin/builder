@@ -42,5 +42,8 @@ export default {
   'project.findTitle': 'العثور على {name}',
   'project.findAnyTitle': 'العثور على مجلد مشروع',
   'project.findMessage': 'اختر المجلد الذي يوجد فيه {name} الآن.',
-  'project.findAnyMessage': 'اختر المجلد الذي يوجد فيه المشروع الآن.'
+  'project.findAnyMessage': 'اختر المجلد الذي يوجد فيه المشروع الآن.',
+  'project.unpackTitle': 'اختر مكان حفظ {name}',
+  'project.unpackMessage': 'يُنشأ مجلد جديد لـ {name} في المجلد الذي تختاره. لا يتغيّر ملف ZIP.',
+  'project.unpackButton': 'الحفظ هنا'
 } as const satisfies Translation<typeof english>;

@@ -172,6 +172,11 @@ let savedShortcuts: ShortcutSettings = DEFAULT_SHORTCUTS;
 
 /** The editor's language last written to disk (or read from it): what a failed save goes back to (#4565). */
 let savedLanguage: EditorLanguage = 'system';
+/** Counts the changes that set a language, so a failed save goes back only when no later one has set it since. */
+let languageChanges = 0;
+
+/** The editor's language as it is on disk: what the main process shows the editor, its menus and dialogs in. */
+export const committedLanguage = (): EditorLanguage => savedLanguage;
 
 /** The shortcuts in use now, for key presses the main process sees before the editor does. */
 export const currentShortcuts = (): ShortcutSettings => cache?.settings.shortcuts ?? DEFAULT_SHORTCUTS;
@@ -424,6 +429,7 @@ export async function updateSettings(raw: SettingsPatch): Promise<AppSettings> {
   s.settings = { ...s.settings, ...patch, shortcuts, dictation, ai: withLocalModel({ ...prev, ...(patch.ai ?? {}), models, local }) };
   s.settings.ai.local.contextWindow = localContextWindow(s.settings.ai.local.contextWindow);
   if (developerModeLocked()) s.settings.developerMode = false;
+  const languageChange = patch.language !== undefined ? ++languageChanges : null;
   try {
     await saveSettings();
   } catch (e) {
@@ -431,7 +437,7 @@ export async function updateSettings(raw: SettingsPatch): Promise<AppSettings> {
     // shows them (unless a later change has set others since, whose own save decides).
     if (s.settings.shortcuts === shortcuts) s.settings.shortcuts = savedShortcuts;
     // Nor is a language: the editor, its menus and Settings stay in the one on disk.
-    if (patch.language !== undefined && s.settings.language === patch.language) s.settings.language = savedLanguage;
+    if (languageChange !== null && languageChange === languageChanges) s.settings.language = savedLanguage;
     throw e;
   }
   return s.settings;
