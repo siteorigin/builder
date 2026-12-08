@@ -180,8 +180,20 @@ import {
   type BuildReport,
   type ExplainedBuild
 } from './build-failure';
-import { addCredits, cleanPhoto, hasCredits, photoMetadata, sniffImageType, type PhotoCredits } from './project/photo-metadata';
-import { cleanMedia, mediaMetadata, MEDIA_NAME, sniffMediaType } from './project/media-metadata';
+import { photoMetadata, sniffImageType, type PhotoCredits } from './project/photo-metadata';
+import { mediaMetadata, MEDIA_NAME, sniffMediaType } from './project/media-metadata';
+import {
+  asBuffer,
+  creditsAsBuffers,
+  exportCleanWork,
+  INLINE_HOST,
+  mayHoldInline,
+  type ExportCleanInput,
+  type ExportCleanOutput
+} from './export-clean';
+import { createAllowance, createMainLane, eachSettled } from './file-work';
+import { THREAD_BYTE_BUDGET, ThreadTaskError, type ThreadRun } from './thread-pool';
+import { dedicatedBytes } from './thread-protocol';
 import { fileTrouble, findMissingAssetFiles, IMPORTED_MEDIA_FILE, IMPORTED_WHOLE_FILE, libraryName } from './project/asset-files';
 import { DRAFT_ASSETS_DIR } from './project/draft-assets';
 import { ownServerHook } from './project/server-hook';
@@ -1504,11 +1516,21 @@ export async function readLibraryMedia(root: string, a: AssetRecord): Promise<Bu
 }
 
 async function readLibraryFile(root: string, a: AssetRecord): Promise<Buffer | null> {
+  const at = await libraryFileAt(root, a);
+  return at && readLibraryBytes(at.path);
+}
+
+/** Where a library file is, and its size, when it may be read (readLibraryImage); null when it may not. */
+async function libraryFileAt(root: string, a: AssetRecord): Promise<{ path: string; size: number } | null> {
   if (!LIBRARY_FILE.test(a.file) || a.file.includes('..')) return null;
   const path = join(root, a.file);
+  const st = await fs.lstat(path).catch(() => null);
+  return st?.isFile() && st.size <= MAX_LIBRARY_FILE ? { path, size: st.size } : null;
+}
+
+/** A library file's bytes, counted as a read of the library's media; null when it cannot be read. */
+async function readLibraryBytes(path: string): Promise<Buffer | null> {
   try {
-    const st = await fs.lstat(path);
-    if (!st.isFile() || st.size > MAX_LIBRARY_FILE) return null;
     const buf = await readExportFile(path);
     countMediaRead(buf.length);
     return buf;
@@ -1518,17 +1540,131 @@ async function readLibraryFile(root: string, a: AssetRecord): Promise<Buffer | n
 }
 
 /**
+ * Runs one file's cleaning (export-clean.ts exportCleanWork): in the app, on the main process's task threads
+ * (thread-client.ts, set by index.ts); otherwise here.
+ */
+export type ExportCleanRunner = (run: ThreadRun<ExportCleanInput>) => Promise<ExportCleanOutput>;
+
+/** The lane a website's files are cleaned in on the main process, one at a time (file-work.ts createMainLane). */
+const cleanLane = createMainLane();
+
+/**
+ * A file's cleaning done on the main process: where there are no task threads (a test), or when they would not take it
+ * (too much for their memory, or a thread that failed). One file at a time, as every file was cleaned before (#4284).
+ */
+export const cleanOnMainProcess: ExportCleanRunner = (run) =>
+  cleanLane(run.signal, async (signal) => {
+    const { value } = await run.prepare(signal);
+    if (signal.aborted) throw signal.reason;
+    return exportCleanWork(value).value;
+  });
+
+let cleanRunner: ExportCleanRunner = cleanOnMainProcess;
+
+/** Where each file's cleaning runs from now on: the task threads (index.ts), or null for the main process. */
+export function setExportCleanRunner(runner: ExportCleanRunner | null): void {
+  cleanRunner = runner ?? cleanOnMainProcess;
+}
+
+/** How many files are cleaned at once: enough to keep every task thread busy, far fewer than may wait for one. */
+const CLEAN_WINDOW = 8;
+/** What cleaning a file holds beside its bytes: its request, its answer, the parser's own records. */
+const CLEAN_OVERHEAD = 64 * 1024;
+/**
+ * What a picture's cleaning may unpack beside its bytes: a PNG's colour profile or XMP, inflated to at most 16 MB
+ * (photo-metadata.ts MAX_INFLATE), and the profile packed again.
+ */
+const UNPACK_ROOM = 2 * 16 * 1024 * 1024;
+
+/**
+ * The most memory a file's cleaning holds on its thread (ThreadRun.bytes), by what it is: its bytes and their cleaned
+ * copy, a picture's credits added to another copy and what it unpacks, and for a file holding pictures inline, its text,
+ * the cleaned text, each payload decoded and cleaned, and the bytes written back.
+ */
+function cleanTaskBytes(input: ExportCleanInput): number {
+  const n = input.bytes.byteLength;
+  if (input.kind === 'media') return 2 * n + CLEAN_OVERHEAD;
+  if (input.kind === 'built' && input.host) return 8 * n + UNPACK_ROOM + CLEAN_OVERHEAD;
+  return 3 * n + UNPACK_ROOM + CLEAN_OVERHEAD;
+}
+
+/**
+ * The memory files being cleaned may hold on the main process at once, across every export and publication: each its
+ * bytes as read, until they move to a thread, and what comes back until it is written (#1044). What they hold on the
+ * threads is counted again by the threads' own budget.
+ */
+const cleaning = createAllowance(THREAD_BYTE_BUDGET);
+
+/**
+ * `work` given the bytes of the file at `path` (null when it cannot be read), read once `factor` times its size fits in
+ * the cleaning allowance, which it holds until `work` has ended.
+ */
+async function withRead<R>(path: string, factor: number, work: (bytes: Buffer | null) => Promise<R>): Promise<R> {
+  const size = await fs.stat(path).then(
+    (st) => st.size,
+    () => 0
+  );
+  const release = await cleaning.take(factor * size + CLEAN_OVERHEAD);
+  try {
+    return await work(await readExportFile(path).catch(() => null));
+  } finally {
+    release();
+  }
+}
+
+/**
+ * One file's cleaning, of `input`'s bytes as read: on a task thread, or here when the threads would not take it or
+ * failed it. Bytes already moved to a thread that then failed are read again with `again`; anything else that fails
+ * (the caller's abort, a file gone) stands.
+ */
+async function cleanFile(input: ExportCleanInput, again: () => Promise<Buffer | null>, signal?: AbortSignal): Promise<ExportCleanOutput> {
+  const length = input.bytes.byteLength;
+  let bytes = dedicatedBytes(input.bytes);
+  const run: ThreadRun<ExportCleanInput> = {
+    bytes: cleanTaskBytes(input),
+    signal,
+    prepare: async () => {
+      // Moved to a thread that then failed, which leaves nothing here.
+      if (bytes.byteLength !== length) {
+        const read = await again();
+        if (!read || read.length !== length) throw new Error('A file of the website changed while it was being cleaned.');
+        bytes = dedicatedBytes(read);
+      }
+      return { value: { ...input, bytes }, transfer: [bytes] };
+    }
+  };
+  try {
+    return await cleanRunner(run);
+  } catch (e) {
+    // Only the threads' refusal or failure is worked around, the same work done here instead.
+    if (signal?.aborted || !(e instanceof ThreadTaskError)) throw e;
+    return cleanOnMainProcess(run);
+  }
+}
+
+/**
  * The credits of each library photo, keyed by the project path of each of its responsive copies. Read from the
  * staged originals before pruneWebsiteAssets runs, because a page can use a copy without its original.
  */
 export async function variantCredits(project: string, state: ProjectState): Promise<Map<string, PhotoCredits>> {
+  const photos = Object.values(state.assets.assets).filter((a) => a.kind === 'image' && a.variants?.length);
+  const credits = await eachSettled(photos, CLEAN_WINDOW, async (a) => {
+    const at = await libraryFileAt(project, a);
+    if (!at) return null;
+    const release = await cleaning.take(2 * at.size + CLEAN_OVERHEAD);
+    try {
+      const bytes = await readLibraryBytes(at.path);
+      const r = bytes && (await cleanFile({ kind: 'credits', bytes }, () => readLibraryBytes(at.path)));
+      return r?.kind === 'credits' && r.credits ? creditsAsBuffers(r.credits) : null;
+    } finally {
+      release();
+    }
+  });
   const out = new Map<string, PhotoCredits>();
-  for (const a of Object.values(state.assets.assets)) {
-    if (a.kind !== 'image' || !a.variants?.length) continue;
-    const buf = await readLibraryImage(project, a);
-    const r = buf && cleanPhoto(buf);
-    if (r && hasCredits(r.credits)) for (const v of a.variants) out.set(v.file, r.credits);
-  }
+  photos.forEach((a, i) => {
+    const c = credits[i];
+    if (c) for (const v of a.variants!) out.set(v.file, c);
+  });
   return out;
 }
 
@@ -1539,11 +1675,14 @@ export interface PhotoCleanup {
   failed: string[];
 }
 
+/** A file of an export read again, for the main process to clean when the thread it was moved to failed. */
+const readAgain = (path: string) => () => readExportFile(path).catch(() => null);
+
 /**
  * Rewrite every raster image a visitor could download from a staged website copy without its location, device
  * and other private metadata: static/ files are published as they are, and images under src/ are emitted or
  * inlined by the build. Responsive copies get their original's credits. The project's own files are never
- * touched; this runs on the staging copy only.
+ * touched; this runs on the staging copy only. A few are cleaned at once, on the task threads.
  */
 export async function cleanWebsitePhotos(
   project: string,
@@ -1554,21 +1693,20 @@ export async function cleanWebsitePhotos(
   const owners = assetsByFile(state);
   const located = new Set<string>();
   const failed = new Set<string>();
-  for (const { rel } of await rasterFiles(project, dirs)) {
+  await eachSettled(await rasterFiles(project, dirs), CLEAN_WINDOW, ({ rel }) => {
     const path = join(project, rel);
-    const buf = await readExportFile(path).catch(() => null);
-    const owner = owners.get(rel);
-    const r = buf && cleanPhoto(buf);
-    if (!r) {
-      failed.add(owner?.name ?? rel);
-      continue;
-    }
-    if (r.location) located.add(owner?.name ?? rel);
-    const inherited = credits.get(rel);
-    const data = inherited ? addCredits(r.data, inherited) : r.data;
-    // A new file renamed into place: a hard link back into the project is replaced, never written through.
-    if (data !== buf) await atomicWrite(path, data, { replaceEntry: true });
-  }
+    const name = owners.get(rel)?.name ?? rel;
+    return withRead(path, 2, async (bytes) => {
+      const r = bytes && (await cleanFile({ kind: 'photo', bytes, credits: credits.get(rel) ?? null }, readAgain(path)));
+      if (r?.kind !== 'photo' || !r.ok) {
+        failed.add(name);
+        return;
+      }
+      if (r.location) located.add(name);
+      // A new file renamed into place: a hard link back into the project is replaced, never written through.
+      if (r.data) await atomicWrite(path, asBuffer(r.data), { replaceEntry: true });
+    });
+  });
   return { located: [...located].sort(), failed: [...failed].sort() };
 }
 
@@ -1582,22 +1720,25 @@ export async function cleanWebsiteMedia(project: string, state: ProjectState, di
   const owners = assetsByFile(state);
   const located = new Set<string>();
   const failed = new Set<string>();
-  for (const { rel } of await mediaFiles(project, dirs)) {
+  await eachSettled(await mediaFiles(project, dirs), CLEAN_WINDOW, ({ rel }) => {
     const path = join(project, rel);
-    const buf = await readExportFile(path).catch(() => null);
     const name = owners.get(rel)?.name ?? rel;
-    // A picture under a video's name is the photo pass's.
-    if (buf && sniffImageType(buf.subarray(0, 64))) continue;
-    const r = buf && cleanMedia(buf);
-    if (!r) {
-      failed.add(name);
-      continue;
-    }
-    if (r.location) located.add(name);
-    // A new file renamed into place, with any precompressed copy beside it: a hard link back into the project is
-    // replaced, never written through. A precompressed copy that holds anything else is made again too.
-    if (r.changed || (await staleCompressed(path, r.data))) await rewriteBuilt(path, r.data);
-  }
+    // Its bytes, then the cleaned ones, then a precompressed copy unpacked beside them.
+    return withRead(path, 3, async (bytes) => {
+      // A picture under a video's name is the photo pass's.
+      if (bytes && sniffImageType(bytes.subarray(0, 64))) return;
+      const r = bytes && (await cleanFile({ kind: 'media', bytes }, readAgain(path)));
+      if (r?.kind !== 'media' || !r.ok) {
+        failed.add(name);
+        return;
+      }
+      if (r.location) located.add(name);
+      // A new file renamed into place, with any precompressed copy beside it: a hard link back into the project is
+      // replaced, never written through. A precompressed copy that holds anything else is made again too.
+      const data = asBuffer(r.data);
+      if (r.changed || (await staleCompressed(path, data))) await rewriteBuilt(path, data);
+    });
+  });
   return { located: [...located].sort(), failed: [...failed].sort() };
 }
 
@@ -1658,20 +1799,6 @@ async function staleCompressed(path: string, bytes: Buffer): Promise<boolean> {
   return false;
 }
 
-/** Built files that can carry an image inline, as a data: URL. */
-const INLINE_HOST = /\.(html?|css|[cm]?js|json|svg|xml|webmanifest)$/i;
-/**
- * A raster data: URL, with its colon and slash also accepted as HTML character references. It ends at the first
- * character a URL cannot hold; what follows it is captured too when it is more of the payload after a line break,
- * which a browser joins up, so base64 broken over lines stops the export rather than being half rewritten.
- */
-const INLINE_IMAGE =
-  /data(?::|&#0*58;|&#x0*3a;|&colon;)image(?:\/|&#0*47;|&#x0*2f;|&sol;)(jpeg|jpg|png|webp|gif|avif|heic|heif|tiff?)([^,"'()\s]*),[\t\n\r ]*([A-Za-z0-9+/=%._~!$&*:;@-]+)([\t\n\r ]+[A-Za-z0-9+/=%])?/gi;
-
-/** A video or recording data: URL of a kind cleanMedia reads, matched as INLINE_IMAGE is. */
-const INLINE_MEDIA =
-  /data(?::|&#0*58;|&#x0*3a;|&colon;)(video|audio)(?:\/|&#0*47;|&#x0*2f;|&sol;)(mp4|x-m4v|m4a|x-m4a|quicktime|webm|mpeg|mp3|ogg|opus|wav|wave|x-wav|vnd\.wave)([^,"'()\s]*),[\t\n\r ]*([A-Za-z0-9+/=%._~!$&*:;@-]+)([\t\n\r ]+[A-Za-z0-9+/=%])?/gi;
-
 /**
  * Rewrite a built file, and any precompressed copy beside it, so no copy keeps the old bytes: each a new file renamed
  * into the staged copy's place, so a link or a file linked from elsewhere is replaced, never written through.
@@ -1688,14 +1815,14 @@ async function rewriteBuilt(path: string, bytes: Buffer) {
   }
 }
 
-/** The bytes of a data: URL's payload: percent-decoded, then base64-decoded when it says so. */
-function inlineBytes(params: string, payload: string): Buffer {
-  const raw = Buffer.from(
-    payload.replace(/%([0-9a-f]{2})/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16))),
-    'latin1'
-  );
-  return /;base64$/i.test(params) ? Buffer.from(raw.toString('latin1'), 'base64') : raw;
+/** What the last pass found of one built file: what it could not clean, and how many times it was rewritten. */
+interface BuiltCleanup {
+  failed: boolean;
+  inlineFailed: boolean;
+  rewrites: number;
 }
+
+const UNTOUCHED: BuiltCleanup = { failed: false, inlineFailed: false, rewrites: 0 };
 
 /**
  * The last pass over a finished build, before anything is published. Every raster file, video and recording is
@@ -1705,96 +1832,92 @@ function inlineBytes(params: string, payload: string): Buffer {
  * one that could not be read or cleaned (those that could not be read at all first); the export must stop if there
  * are any.
  *
- * Each file is read once. `inspect` is given every file read whole (every HTML file and script among them), as the
- * build wrote it, before it is cleaned. With `unrewritten`, nothing is written: the files that would have been cleaned
- * are listed there instead. Once `signal` calls it off, no more files are looked at: what it returns then is not to be used.
+ * Each file is read once, a few at once, and cleaned on the task threads (#4284). `inspect` is given every file read
+ * whole (every HTML file and script among them), as the build wrote it, before it is cleaned: the bytes are its only
+ * for the call, as they may move to a thread after it. A page or script holding nothing inline is never sent to a
+ * thread. With `unrewritten`, nothing is written: the files that would have been cleaned are listed there instead, in
+ * the order they were found. Once `signal` calls it off, no more files are looked at, and nothing more is written once
+ * those being cleaned have ended: what it returns then is not to be used.
  */
 export async function cleanBuiltSite(
   dir: string,
   inspect?: (rel: string, bytes: Buffer) => void,
   opts: { unrewritten?: string[]; signal?: AbortSignal } = {}
 ): Promise<string[]> {
-  const failed: string[] = [];
-  // A Node.js server's build records each file's size and hash as it is built (adapter-node), so nothing is rewritten
-  // in it: a file that would be is listed instead, and the export stops on it.
-  const rewrite = async (rel: string, path: string, bytes: Buffer) => {
-    if (opts.unrewritten) opts.unrewritten.push(rel);
-    else await rewriteBuilt(path, bytes);
-  };
-  const inlineFailed: string[] = [];
-  for (const rel of (await listFiles(dir)).map((f) => f.split(sep).join('/'))) {
+  const rels = (await listFiles(dir)).map((f) => f.split(sep).join('/'));
+  const found: Array<BuiltCleanup | undefined> = Array.from({ length: rels.length }, () => undefined);
+  // A precompressed copy of a file listed beside it is looked at once that file is done with, since cleaning the file
+  // makes the copy again: it is seen as the copy the build would ship, as it was when each file had its turn.
+  const listed = new Set(rels);
+  const later = (rel: string) => PRECOMPRESSED.some((ext) => rel.endsWith(ext) && listed.has(rel.slice(0, -ext.length)));
+  const indexes = rels.map((_, i) => i);
+  for (const turn of [indexes.filter((i) => !later(rels[i])), indexes.filter((i) => later(rels[i]))]) {
     // Called off (#1891): the rest is left as it is, and nothing of it is used.
     if (opts.signal?.aborted) break;
-    const path = join(dir, rel);
-    const host = INLINE_HOST.test(rel);
-    // A file read whole anyway shows its first bytes; any other is looked at by them alone (rasterFiles).
-    let bytes: Buffer | null = null;
-    let raster = RASTER_NAME.test(rel);
-    let media = !raster && !host && MEDIA_NAME.test(rel);
-    if (host) {
-      bytes = await readExportFile(path).catch(() => null);
-      // One that cannot be read fails by name, as an image and as a file that can hold one.
-      if (bytes === null) {
-        failed.push(rel);
-        inlineFailed.push(rel);
-        continue;
-      }
-      inspect?.(rel, bytes);
-      raster = !!sniffImageType(bytes.subarray(0, 64));
-    } else if (!raster && !media) {
-      const kind = await sniffedKind(path);
-      raster = kind === 'raster';
-      media = kind === 'media';
-    }
-    if (media) {
-      bytes = await readExportFile(path).catch(() => null);
-      if (bytes) inspect?.(rel, bytes);
-      // A picture under a video's name is cleaned as a picture.
-      if (bytes && sniffImageType(bytes.subarray(0, 64))) raster = true;
-      else {
-        const r = bytes && cleanMedia(bytes);
-        if (!r) failed.push(rel);
-        else if (r.changed) await rewrite(rel, path, r.data);
-        continue;
-      }
-    }
-    if (raster) {
-      const read = !bytes;
-      bytes ??= await readExportFile(path).catch(() => null);
-      if (bytes && !host && read) inspect?.(rel, bytes);
-      const r = bytes && cleanPhoto(bytes);
-      if (!r) failed.push(rel);
-      // Renamed into place, so a file the build linked from elsewhere is replaced rather than written through.
-      else if (r.changed) {
-        await rewrite(rel, path, r.data);
-        bytes = r.data;
-      }
-    }
-    if (!host || !bytes) continue;
-    const text = bytes.toString('latin1');
-    if (!/data(?::|&#0*58;|&#x0*3a;|&colon;)(?:image|video|audio)/i.test(text)) continue;
-    let bad = false;
-    const cleaned = text
-      .replace(INLINE_IMAGE, (match, type: string, params: string, payload: string, more?: string) => {
-        const r = more ? null : cleanPhoto(inlineBytes(params, payload));
-        if (!r) {
-          bad = true;
-          return match;
-        }
-        return r.changed ? `data:image/${type.toLowerCase()};base64,${r.data.toString('base64')}` : match;
-      })
-      .replace(INLINE_MEDIA, (match, kind: string, type: string, params: string, payload: string, more?: string) => {
-        const r = more ? null : cleanMedia(inlineBytes(params, payload));
-        if (!r) {
-          bad = true;
-          return match;
-        }
-        return r.changed ? `data:${kind.toLowerCase()}/${type.toLowerCase()};base64,${r.data.toString('base64')}` : match;
-      });
-    if (bad) inlineFailed.push(rel);
-    else if (cleaned !== text) await rewrite(rel, path, Buffer.from(cleaned, 'latin1'));
+    await eachSettled(
+      turn,
+      CLEAN_WINDOW,
+      async (i) => {
+        found[i] = await cleanBuiltFile(dir, rels[i], inspect, opts);
+      },
+      opts.signal
+    );
   }
+  const failed: string[] = [];
+  const inlineFailed: string[] = [];
+  rels.forEach((rel, i) => {
+    const f = found[i];
+    if (!f) return;
+    if (f.failed) failed.push(rel);
+    if (f.inlineFailed) inlineFailed.push(rel);
+    // A Node.js server's build records each file's size and hash as it is built (adapter-node), so nothing is
+    // rewritten in it: a file that would be is listed instead, and the export stops on it.
+    for (let n = 0; n < f.rewrites && opts.unrewritten; n++) opts.unrewritten.push(rel);
+  });
   return [...failed, ...inlineFailed];
+}
+
+/** cleanBuiltSite's look at one built file; undefined when it was called off before it was done. */
+async function cleanBuiltFile(
+  dir: string,
+  rel: string,
+  inspect: ((rel: string, bytes: Buffer) => void) | undefined,
+  opts: { unrewritten?: string[]; signal?: AbortSignal }
+): Promise<BuiltCleanup | undefined> {
+  const { signal } = opts;
+  const path = join(dir, rel);
+  const host = INLINE_HOST.test(rel);
+  // A file read whole anyway shows its first bytes; any other is looked at by them alone (rasterFiles).
+  let raster = RASTER_NAME.test(rel);
+  let media = !raster && !host && MEDIA_NAME.test(rel);
+  if (!host && !raster && !media) {
+    const kind = await sniffedKind(path);
+    raster = kind === 'raster';
+    media = kind === 'media';
+    if (!raster && !media) return UNTOUCHED;
+  }
+  if (signal?.aborted) return undefined;
+  // Its bytes, then the cleaned ones and their precompressed copies; a page's text too, and what `inspect` makes of it.
+  return withRead(path, host ? 4 : 3, async (bytes) => {
+    if (signal?.aborted) return undefined;
+    // One that cannot be read fails by name, as an image and, if it can hold one, as a file that can hold one.
+    if (!bytes) return { failed: true, inlineFailed: host, rewrites: 0 };
+    inspect?.(rel, bytes);
+    if (signal?.aborted) return undefined;
+    // A page or script that is no picture and holds none inline is done with.
+    if (host && !sniffImageType(bytes.subarray(0, 64)) && !mayHoldInline(bytes)) return UNTOUCHED;
+    let r: ExportCleanOutput;
+    try {
+      r = await cleanFile({ kind: 'built', bytes, raster, media, host, report: !!opts.unrewritten }, readAgain(path), signal);
+    } catch (e) {
+      if (signal?.aborted) return undefined;
+      throw e;
+    }
+    if (r.kind !== 'built' || signal?.aborted) return undefined;
+    // Renamed into place, so a file the build linked from elsewhere is replaced rather than written through.
+    if (r.data && !opts.unrewritten) await rewriteBuilt(path, asBuffer(r.data));
+    return { failed: r.failed, inlineFailed: r.inlineFailed, rewrites: r.rewrites };
+  });
 }
 
 /**

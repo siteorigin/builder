@@ -168,6 +168,7 @@ import { setDeployFileRunner } from './hosting/publish';
 import { componentSources, packagesUsed, projectTokenVars } from './codecheck';
 import { checkSvelteSource, codeContractNames, codePropsTaken, useCompileWorkers } from './codecheck-offload';
 import { setPublicationFileRunner } from './publication';
+import { setExportCleanRunner } from './export';
 import { designCalled } from '@generator/index';
 import { normalizeProperties } from '@engine/schema';
 import { modelCopyOfLibraryImage, renderSiteIconsInWorker, stopMediaWorker } from './project/assets';
@@ -4519,6 +4520,9 @@ app.whenReady().then(async () => {
   // A Git publication has each of its files named as Git names it, and searched for the user's secrets and for
   // credentials, on the task threads too (#4288).
   setPublicationFileRunner((run) => runThreadTask<typeof import('./thread-tasks/publication-file').default>('publication-file', run));
+  // A website's photos, videos and recordings, and its finished build, are cleaned of their private metadata on the
+  // task threads too, as they are exported or published (#4284).
+  setExportCleanRunner((run) => runThreadTask<typeof import('./thread-tasks/export-clean').default>('export-clean', run));
   // What a new project's website tools need is worked out in a process of its own, never on this one (#961).
   setToolsCheck((req, signal) => toolsChecker.check(req, signal));
   // Every project's website tools are kept in one store in the app's data folder, each install shared by the projects

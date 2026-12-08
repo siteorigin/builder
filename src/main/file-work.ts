@@ -91,3 +91,74 @@ export function createMainLane(): MainLane {
     return done;
   };
 }
+
+/**
+ * `work` for each of `items`, at most `window` at once, started in the order of `items`, its answers in that order.
+ * Unlike eachInOrder, neither a failure nor a cancel settles it while work it started is still going: each may be
+ * writing a file (a website's cleaned photos, export.ts, #4284), and nothing may still be writing once it has. A failure
+ * starts nothing more, and the first in the order of `items` fails the whole once the rest have ended. `signal` starts
+ * nothing more either, and the answers given so far are returned, undefined for those never started or answered.
+ */
+export async function eachSettled<T, R>(
+  items: readonly T[],
+  window: number,
+  work: (item: T, index: number) => Promise<R>,
+  signal?: AbortSignal
+): Promise<Array<R | undefined>> {
+  const out: Array<R | undefined> = Array.from({ length: items.length }, () => undefined);
+  let next = 0;
+  let failure: { index: number; error: unknown } | null = null;
+  const lane = async () => {
+    while (next < items.length && !failure && !signal?.aborted) {
+      const i = next++;
+      try {
+        out[i] = await work(items[i], i);
+      } catch (error) {
+        if (!failure || i < failure.index) failure = { index: i, error };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(window, items.length)) }, lane));
+  if (failure) throw (failure as { error: unknown }).error;
+  return out;
+}
+
+/** The bytes taken from an allowance (createAllowance), given back once. */
+export type Release = () => void;
+
+/**
+ * Memory the main process gives work in turn: `take(bytes)` waits until `bytes` fit beside what is held, or until
+ * nothing is held, so a piece larger than the whole runs alone rather than never. First come, first served: a large
+ * piece is never passed over by smaller ones after it.
+ */
+export function createAllowance(budget: number): { take(bytes: number): Promise<Release>; held(): number } {
+  let held = 0;
+  const waiting: Array<{ bytes: number; grant: () => void }> = [];
+  const pump = () => {
+    while (waiting.length && (held === 0 || held + waiting[0].bytes <= budget)) {
+      const next = waiting.shift()!;
+      held += next.bytes;
+      next.grant();
+    }
+  };
+  return {
+    take(bytes: number): Promise<Release> {
+      return new Promise((resolve) => {
+        waiting.push({
+          bytes,
+          grant: () => {
+            let given = false;
+            resolve(() => {
+              if (given) return;
+              given = true;
+              held -= bytes;
+              pump();
+            });
+          }
+        });
+        pump();
+      });
+    },
+    held: () => held
+  };
+}
