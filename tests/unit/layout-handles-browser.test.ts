@@ -58,6 +58,8 @@ html > :not(head):not(body){max-width:300px;padding:7px}
 <div id="fullw"><i data-so-ctx="page:p" data-so-node="fullw" style="grid-column:1 / -1;justify-self:end;width:40px">w</i></div>
 <div id="over"><i data-so-ctx="page:p" data-so-node="over" style="grid-column-start:2;min-width:150px">o</i><i data-so-ctx="page:p" data-so-node="implicitfull" style="grid-column:1 / -1">f</i><i style="grid-column-start:4">x</i></div>
 <div id="tallzero" style="display:grid;grid-template-columns:100px;grid-template-rows:100px 100px 0px;row-gap:20px"><i data-so-ctx="page:p" data-so-node="tallzero" style="display:block;grid-row:span 3/span 3;align-self:start;height:30px">t</i></div>
+<div id="fitend" style="display:grid;grid-template-columns:100px;grid-template-rows:repeat(auto-fit,100px);row-gap:20px;height:350px"><i data-so-ctx="page:p" data-so-node="fitend" style="display:block;grid-row:span 2/span 2;align-self:end;height:30px">e</i></div>
+<div id="fullstart" style="display:grid;grid-template-columns:repeat(3,100px)"><i data-so-ctx="page:p" data-so-node="fullstart" style="display:block;grid-column:1 / -1;justify-self:start;width:100px">s</i></div>
 <div id="fitrows"><i data-so-ctx="page:p" data-so-node="fitrows" style="display:block">f</i></div>
 <div id="zero"><i style="height:80px">tall</i><i data-so-ctx="page:p" data-so-node="short" style="grid-row:span 2/span 2">short</i></div>
 <div id="cards"><div id="item" data-so-ctx="page:p" data-so-node="item">x</div></div>
@@ -222,12 +224,21 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
     // Wider than the column its line puts it in, it is still there.
     await send('track', { selected: sel('over'), hovered: null });
     expect(layoutOf((await lastReply('rects')).spacing.layout)!.cell!.col).toEqual([2, 1]);
-    // Full width spans the explicit columns, not the implicit fourth a sibling makes.
+    // Full width with an implicit fourth column after the grid's three: its box fills three, but a narrow box at the
+    // start could fill fewer, so it gets no tracks rather than a count that may be wrong.
     await send('track', { selected: sel('implicitfull'), hovered: null });
-    expect(layoutOf((await lastReply('rects')).spacing.layout)!.cell!.col).toEqual([1, 3]);
+    expect((await lastReply('rects')).spacing.layout).not.toHaveProperty('cell');
     // A real empty row it spans, though its box stops short of it, stays one of its rows.
     await send('track', { selected: sel('tallzero'), hovered: null });
     expect(layoutOf((await lastReply('rects')).spacing.layout)!.cell!.row).toEqual([1, 3]);
+    // Two rows of an auto-fit grid, end-aligned: read without the collapsed third row.
+    await send('track', { selected: sel('fitend'), hovered: null });
+    const end = layoutOf((await lastReply('rects')).spacing.layout)!.cell!;
+    expect(end.row).toEqual([1, 2]);
+    expect(end.rows).toHaveLength(2);
+    // Full width but one column wide at the start: it could be three columns or one, so it gets no tracks.
+    await send('track', { selected: sel('fullstart'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout).not.toHaveProperty('cell');
   });
 
   it('previews a grid item’s lines and spans as a span drag writes them, and nothing else', async () => {

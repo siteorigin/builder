@@ -180,7 +180,7 @@ function coveredTracks(tracks, lo, hi, startValue, endValue) {
   const ok = (first, count) => {
     if (!(first >= 1 && count >= 1 && first + count - 1 <= n)) return null;
     const { from, to } = run(first, count);
-    return Math.min(to, hi) >= Math.max(from, lo) - 1 ? [first, count] : null;
+    return Math.min(to, hi) - Math.max(from, lo) > (hi - lo > 1 ? 0.5 : -1) ? [first, count] : null;
   };
   const fills = (first, count) => {
     const { from, to } = run(first, count);
@@ -188,11 +188,13 @@ function coveredTracks(tracks, lo, hi, startValue, endValue) {
   };
   if (s.line > 0 && e.span) return ok(s.line, e.span);
   if (s.line > 0 && e.line > 0) return ok(Math.min(s.line, e.line), Math.max(1, Math.abs(e.line - s.line)));
-  // Full width's last line, counted from the end of the explicit grid: where implicit columns follow it, the run its
-  // box fills says where; a box narrower than its run, the tracks measured.
+  // Full width's last line, counted from the end of the explicit grid, which implicit columns may follow: the tracks
+  // measured where its box fills them or no fewer, none where a shorter run fits its box as well.
   if (s.line > 0 && e.line < 0) {
-    for (let count = 1; s.line + count - 1 <= n; count++) if (fills(s.line, count)) return [s.line, count];
-    return ok(s.line, n + 2 + e.line - s.line);
+    const all = n + 2 + e.line - s.line;
+    if (all >= 1 && s.line + all - 1 <= n && fills(s.line, all)) return [s.line, all];
+    for (let count = 1; count < all; count++) if (fills(s.line, count)) return null;
+    return ok(s.line, all);
   }
   if (s.line > 0 && !e.line) return ok(s.line, 1);
   if (s.span && e.line > 0) return ok(e.line - s.span, s.span);
@@ -244,14 +246,17 @@ function gridCell(el, s, box, parent, ps) {
   const rows = placeTracks(trackSizes(ps.gridTemplateRows, LAYOUT_ITEMS, true), rowGap, y, y + h, packed(ps.alignContent), false);
   if (!cols || !rows) return null;
   const col = coveredTracks(cols, box.x, box.x + box.width, s.gridColumnStart, s.gridColumnEnd);
-  const row = coveredTracks(rows, box.y, box.y + box.height, s.gridRowStart, s.gridRowEnd);
-  if (!col || !row) return null;
-  // Empty rows past the ones it covers may be an auto-fit grid's collapsed ones, gutters and all: rows a span would
-  // add are placed from the grid's own row size and gap instead. An empty row it covers is a real one.
-  while (rows.length > row[0] + row[1] - 1 && rows[rows.length - 1][1] === 0) rows.pop();
+  // Empty rows at the end may be an auto-fit grid's collapsed ones, gutters and all: its rows are read without them
+  // first, then with them where it covers one. Rows a span would add are placed from the grid's own size and gap.
+  let last = rows.length;
+  while (last > 1 && rows[last - 1][1] === 0) last--;
+  const row = (rowsOf) => coveredTracks(rowsOf, box.y, box.y + box.height, s.gridRowStart, s.gridRowEnd);
+  const placed = row(rows.slice(0, last)) ?? (last < rows.length ? row(rows) : null);
+  if (!col || !placed) return null;
+  rows.length = Math.max(last, placed[0] + placed[1] - 1);
   // The size of a row a span adds past the last, where the grid gives its added rows one size in pixels.
   const autoRow = PX.test(String(ps.gridAutoRows).trim()) ? pxOf(ps.gridAutoRows) : null;
-  return { cols, rows, col, row, rtl, rowGap, autoRow };
+  return { cols, rows, col, row: placed, rtl, rowGap, autoRow };
 }
 
 /**

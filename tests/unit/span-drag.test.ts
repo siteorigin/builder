@@ -302,6 +302,22 @@ describe('where a drag snaps', () => {
     expect(spanReach(met, 0, false)).toEqual({ first: 1, count: 2 });
     expect(spanReach(met, spanTravel(met, 1, false), false)).toEqual({ first: 1, count: 1 });
     expect(spanReach(met, spanTravel(met, 3, false), false)).toEqual({ first: 1, count: 3 });
+    // Short rows that have a height keep their own edges.
+    const short = plan(
+      s,
+      {
+        ...grid12([1, 4]),
+        rows: [
+          [0, 40],
+          [44, 4],
+          [52, 4]
+        ],
+        rowGap: 4,
+        autoRow: null
+      },
+      'bottom'
+    )!;
+    expect([1, 2, 3].map((count) => edgeAt(short, { first: 1, count }, false))).toEqual([40, 48, 56]);
   });
 
   it('steps from the keyboard to exactly the travel a count needs, at any zoom', () => {

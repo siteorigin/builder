@@ -151,11 +151,13 @@ export function edgeAt(plan: SpanPlan, place: SpanPlace, rtl: boolean): number {
   const last = trackAt(plan.tracks, place.first + place.count - 1, plan.rowGap, plan.autoRow);
   const first = trackAt(plan.tracks, place.first, plan.rowGap, plan.autoRow);
   if (plan.edge === 'bottom') {
-    // Each row a stop at least ROW_STOP below the last, though the page may make it no height and no gap: the
-    // preview shows its real size.
+    // Each row a stop of its own: at its bottom, or ROW_STOP below the last where it meets it (a row of no height with
+    // no gap above). The preview shows its real size.
     let bottom = first.hi;
-    for (let i = place.first + 1; i < place.first + place.count; i++)
-      bottom = Math.max(trackAt(plan.tracks, i, plan.rowGap, plan.autoRow).hi, bottom + ROW_STOP);
+    for (let i = place.first + 1; i < place.first + place.count; i++) {
+      const hi = trackAt(plan.tracks, i, plan.rowGap, plan.autoRow).hi;
+      bottom = hi > bottom + 0.5 ? hi : bottom + ROW_STOP;
+    }
     return bottom;
   }
   if (plan.edge === 'end') return rtl ? last.lo : last.hi;
