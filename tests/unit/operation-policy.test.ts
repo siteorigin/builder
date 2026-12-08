@@ -158,6 +158,14 @@ describe('the operation policy table (#4611)', () => {
     );
   });
 
+  it('calls structural whatever any payload can add, remove, move or re-address', () => {
+    const kind = (t: keyof typeof OPERATION_POLICY) => OPERATION_POLICY[t].kind;
+    for (const t of ['page.update', 'entry.update', 'author.update', 'collection.renameTerm', 'instance.listMove', 'asset.relink'] as const)
+      expect(kind(t), t).toBe('structural');
+    for (const t of ['node.setStyle', 'instance.setProp', 'token.rename', 'theme.applyVariation', 'site.update'] as const)
+      expect(kind(t), t).toBe('content');
+  });
+
   it('reorders the pages for every page operation, and for a page’s settings only when they set its address', () => {
     expect(sorted(operationsWhere((p) => p.pageOrder === 'always'))).toEqual(
       sorted(['page.create', 'page.duplicate', 'page.reorder', 'page.remove', 'page.setHeaderMenu', 'page.setHome'])
@@ -173,12 +181,12 @@ describe('the operation policy table (#4611)', () => {
     const s = apply(createStarterState('business', 'Test Studio', false), [
       { type: 'page.create', pageId: 'pg_team0001', title: 'Team', route: '/about/team/' }
     ]);
+    const titles = (x: ProjectState) => x.site.pageOrder.map((id) => x.pages[id].title);
+    expect(titles(s)).toEqual(['Home', 'About', 'Team', 'Contact']);
     // Team listed apart from About, after Contact (a hand edit).
     s.site.pageOrder = [...s.site.pageOrder.filter((id) => id !== 'pg_team0001'), 'pg_team0001'];
-    const about = Object.values(s.pages).find((p) => p.title === 'About')!.id;
+    expect(titles(s)).toEqual(['Home', 'About', 'Contact', 'Team']);
     const r = apply(s, [{ type: 'page.setHeaderMenu', pageId: 'pg_team0001', inMenu: true }]);
-    const titles = r.site.pageOrder.map((id) => r.pages[id].title);
-    expect(titles.indexOf('Team')).toBe(titles.indexOf('About') + 1);
-    expect(r.site.pageOrder).toContain(about);
+    expect(titles(r)).toEqual(['Home', 'About', 'Team', 'Contact']);
   });
 });

@@ -1319,7 +1319,6 @@ export const FOCUSED_PAGE_OPERATIONS = operationsWhere((p) => p.pageRun === 'foc
 export const LAYOUT_OPERATIONS = operationsWhere((p) => p.layoutRun !== 'none');
 /** A small model's layout run: the few that build and bind it one element at a time. */
 export const FOCUSED_LAYOUT_OPERATIONS = operationsWhere((p) => p.layoutRun === 'focused');
-/** What a layout run reads and asks with, beside its own operations and tools. */
 /** A small model's run about layers selected together (#2064): their content, styles, placements and lists, each named by its ID. */
 const FOCUSED_GROUP_OPERATIONS = new Set<OperationType>([
   'node.setContent',
@@ -1344,6 +1343,7 @@ const FOCUSED_GROUP_TOOLS = new Set<ToolName>([
   'apply_operations',
   'request_clarification'
 ]);
+/** What a layout run reads and asks with, beside its own operations and tools. */
 const LAYOUT_READS = new Set<ToolName>([
   'read_project',
   'inspect_element',

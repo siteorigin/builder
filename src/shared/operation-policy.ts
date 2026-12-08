@@ -32,29 +32,34 @@ export type OperationDomain =
   | 'commerce';
 
 /**
- * - structural: adds, removes, moves or re-addresses something, or changes a contract or schema.
- * - content: changes the values of something that is already there, in place.
+ * - structural: can add, remove, move or re-address something (a page, a node, a list item, a table's row or column, an
+ *   entry, a term, a redirect, a file's address), or change a contract or schema. An operation whose payload decides is
+ *   structural when any payload can.
+ * - content: only ever changes the values of something already there, in place.
  */
 export type OperationKind = 'structural' | 'content';
 
 /**
- * Whether an operation can change the pages' order or addresses, so each page's subpages are kept together after it
- * (#2716): always, never, or only when it sets a page's `route`.
+ * Whether applying an operation keeps each page's subpages together in the pages' order (#2716), before and after it:
+ * always (every page operation, which can move a page or rebuild a header menu that follows the pages), never, or only
+ * when it sets a page's `route`. A page's other settings never move it.
  */
 export type PageOrderPolicy = 'always' | 'never' | 'route';
 
 /**
  * How locked nodes (#2404) hold against an operation, beyond the direct check every operation gets (engine/locks.ts
  * refuseLocked):
- * - guarded: it may not change a locked node in any way, not even as a consequence of what it does elsewhere.
+ * - guarded: it may not change a locked node in any way, not even as a consequence of what it does elsewhere, unless it
+ *   edits a component's own design (engine/locks.ts lockedViews), which reaches every placement.
  * - site-wide: a change the whole site takes (site styles, the theme, the library, components' designs and the site's
- *   own details), which reaches locked nodes too.
+ *   own details), which reaches locked nodes too; so does locking or unlocking one.
  */
 export type LockPolicy = 'guarded' | 'site-wide';
 
 /**
- * Whether an AI run limited to one page, or to a collection's layout, is offered an operation: not at all, only by a
- * run on a model with room for every operation, or by a small model's focused run as well.
+ * Whether an AI run limited to one page, or to a collection's layout, may be offered an operation: not at all, only on a
+ * model with room for every operation, or on a small model's focused run as well. The run's own filters (agent/tools.ts
+ * offeredOperations: operations the assistant never sends, Developer mode, contract edits) can still leave it out.
  */
 export type RunAccess = 'none' | 'full' | 'focused';
 
@@ -88,7 +93,7 @@ export const OPERATION_POLICY: Record<EditOperation['type'], OperationPolicy> = 
   'pattern.insert': { domain: 'tree', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
   'theme.applyVariation': {
     domain: 'design',
-    kind: 'structural',
+    kind: 'content',
     pageOrder: 'never',
     locks: 'site-wide',
     pageRun: 'none',
@@ -123,10 +128,10 @@ export const OPERATION_POLICY: Record<EditOperation['type'], OperationPolicy> = 
   'instance.resetProp': { domain: 'tree', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
   'instance.setListSource': { domain: 'tree', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
   'instance.setChoiceSource': { domain: 'tree', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
-  'instance.listInsert': { domain: 'tree', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
-  'instance.listRemove': { domain: 'tree', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
-  'instance.listMove': { domain: 'tree', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
-  'instance.editTable': { domain: 'tree', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
+  'instance.listInsert': { domain: 'tree', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
+  'instance.listRemove': { domain: 'tree', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
+  'instance.listMove': { domain: 'tree', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
+  'instance.editTable': { domain: 'tree', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
   'instance.setVariant': { domain: 'tree', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'full', layoutRun: 'full' },
   'instance.swapComponent': {
     domain: 'tree',
@@ -142,12 +147,12 @@ export const OPERATION_POLICY: Record<EditOperation['type'], OperationPolicy> = 
   'token.setFontDisplay': { domain: 'design', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'token.resetAll': { domain: 'design', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'token.create': { domain: 'design', kind: 'structural', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
-  'token.rename': { domain: 'design', kind: 'structural', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
+  'token.rename': { domain: 'design', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'token.remove': { domain: 'design', kind: 'structural', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'token.replace': { domain: 'design', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'site.update': { domain: 'site', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'redirect.add': { domain: 'navigation', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
-  'redirect.update': { domain: 'navigation', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
+  'redirect.update': { domain: 'navigation', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
   'shell.localize': { domain: 'tree', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
   'shell.unlocalize': { domain: 'tree', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
   'redirect.remove': { domain: 'navigation', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
@@ -168,7 +173,7 @@ export const OPERATION_POLICY: Record<EditOperation['type'], OperationPolicy> = 
     layoutRun: 'none'
   },
   'author.create': { domain: 'site', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
-  'author.update': { domain: 'site', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
+  'author.update': { domain: 'site', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
   'author.remove': { domain: 'site', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
   'storefront.customize': {
     domain: 'commerce',
@@ -295,7 +300,7 @@ export const OPERATION_POLICY: Record<EditOperation['type'], OperationPolicy> = 
   },
   'component.setPropDefault': {
     domain: 'component',
-    kind: 'content',
+    kind: 'structural',
     pageOrder: 'never',
     locks: 'site-wide',
     pageRun: 'none',
@@ -410,7 +415,7 @@ export const OPERATION_POLICY: Record<EditOperation['type'], OperationPolicy> = 
   },
   'collection.renameTerm': {
     domain: 'collection',
-    kind: 'content',
+    kind: 'structural',
     pageOrder: 'never',
     locks: 'site-wide',
     pageRun: 'none',
@@ -425,7 +430,7 @@ export const OPERATION_POLICY: Record<EditOperation['type'], OperationPolicy> = 
     layoutRun: 'none'
   },
   'entry.create': { domain: 'entry', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
-  'entry.update': { domain: 'entry', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
+  'entry.update': { domain: 'entry', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
   'entry.reorder': { domain: 'entry', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
   'entry.remove': { domain: 'entry', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
   'source.upsert': { domain: 'source', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
@@ -439,14 +444,14 @@ export const OPERATION_POLICY: Record<EditOperation['type'], OperationPolicy> = 
     pageRun: 'none',
     layoutRun: 'none'
   },
-  'shopify.remapBinding': { domain: 'commerce', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
+  'shopify.remapBinding': { domain: 'tree', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
   'asset.add': { domain: 'asset', kind: 'structural', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'asset.update': { domain: 'asset', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'asset.remove': { domain: 'asset', kind: 'structural', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'asset.replace': { domain: 'asset', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
-  'asset.relink': { domain: 'asset', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
-  'asset.edit': { domain: 'asset', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
-  'asset.convert': { domain: 'asset', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
+  'asset.relink': { domain: 'asset', kind: 'structural', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
+  'asset.edit': { domain: 'asset', kind: 'structural', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
+  'asset.convert': { domain: 'asset', kind: 'structural', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'asset.fillAlt': { domain: 'asset', kind: 'content', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' }
 };
 
