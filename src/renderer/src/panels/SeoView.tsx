@@ -1261,7 +1261,7 @@ function SeoViewDocument({
     </span>
   );
   return (
-    <div className="seo-doc" data-seo-doc={doc.key}>
+    <div className="seo-doc" data-seo-doc={doc.key} aria-busy={report?.state !== seen || undefined}>
       <Hideable hidden={!shown}>
         <div className="seo-doc-head">
           {/* Where the document stands, in one card: why search engines don't list it, what locks it, then what to fix,
@@ -1481,7 +1481,7 @@ function SeoViewArchive({
     ? ` whose “${entryFieldLabel(collection, dates.field)}” is ${dates.show === 'upcoming' ? 'today or later' : 'before today'} on the day the site is published`
     : '';
   return (
-    <div className="seo-doc" data-seo-doc={doc.key}>
+    <div className="seo-doc" data-seo-doc={doc.key} aria-busy={report?.state !== seen || undefined}>
       <Hideable hidden={!shown}>
         <div className="seo-doc-head">
           {/* What the website makes of it, then what to fix, in one card as a page's or a post's are. */}
