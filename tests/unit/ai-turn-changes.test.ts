@@ -307,6 +307,9 @@ describe('where an API endpoint’s # import leads (#4549)', () => {
       'src/lib/custom/A.svelte#part',
       'src/lib/custom/A.svelte'
     ]);
+    // A folder target takes the part on its end; a folder key the rest of the specifier.
+    expect(packageImport({ '#c-*': './src/lib/custom/' }, '#c-A.svelte')).toEqual(['src/lib/custom/', 'src/lib/custom/A.svelte']);
+    expect(packageImport({ '#lib/': './src/lib/' }, '#lib/custom/A.svelte')).toEqual(['src/lib/custom/A.svelte']);
     expect(packageImport(imports, '#nothing')).toEqual([]);
   });
 });
@@ -576,6 +579,9 @@ describe('what goes back with a turn’s changes, and what never does (#4549)', 
           '#receipt': `./${receiptDef.sourcePath}`,
           '#receipt$server': `./${receiptDef.sourcePath}`,
           '#frag': `./${receiptDef.sourcePath}#source`,
+          '#receipt?variant': `./${receiptDef.sourcePath}`,
+          '#lower': `./${folder}/${file.toLowerCase()}`,
+          '#dir-*': `./${folder}/`,
           '#parts/*': { default: `./${folder}/*.svelte` }
         }
       })
@@ -603,6 +609,9 @@ describe('what goes back with a turn’s changes, and what never does (#4549)', 
       "import Receipt = require('#receipt');",
       "const Receipt = await import(<string>'#receipt');",
       "const Receipt = await import('#frag?raw');",
+      "const Receipt = await import('#receipt?variant?raw');",
+      "const Receipt = await import('#lower');",
+      `const Receipt = await import('#dir-${file}');`,
       // Syntax this parser does not read, which the build may: every # string counts.
       `import cfg from './config.json' assert { type: 'json' };\nimport Receipt from '#receipt';`
     ]) {
@@ -631,6 +640,15 @@ describe('what goes back with a turn’s changes, and what never does (#4549)', 
       error: { code: 'CONFLICT', message: expect.stringContaining(`the API endpoint ${js} may import “Receipt”`) }
     });
     rmSync(join(dir, 'src/routes/api/receipt-js'), { recursive: true });
+    // An endpoint in a hidden folder the site builds routes from counts too.
+    const known = 'src/routes/.well-known/receipt/+server.ts';
+    mkdirSync(join(dir, 'src/routes/.well-known/receipt'), { recursive: true });
+    writeFileSync(join(dir, known), `import Receipt from '#receipt';\nexport const GET = () => new Response(String(Receipt));\n`);
+    expect(await s.revertAiEntry(entryId, reviewed(s), [receipt.key])).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', message: expect.stringContaining(`the API endpoint ${known} may import “Receipt”`) }
+    });
+    rmSync(join(dir, 'src/routes/.well-known'), { recursive: true });
     // Endpoints behind a link the build follows are not read, so nothing may go.
     const outside = mkdtempSync(join(tmpdir(), 'linked-routes-'));
     writeFileSync(join(outside, '+server.ts'), `export const GET = () => new Response('ok');\n`);

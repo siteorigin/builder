@@ -140,17 +140,25 @@ export async function endpointNaming(
         return { file, path: paths[0] };
       }
     if (text === null) continue;
-    // The specifier as written, then without its query, then without a fragment after it, as Vite tries them.
-    const tried = (spec: string) => [...new Set([spec, upTo(spec, spec.indexOf('?')), upTo(spec, spec.indexOf('#', 1))])];
+    // The specifier as written, without a fragment after it, and without each query on it, as Vite tries them.
+    const tried = (spec: string) => {
+      const forms = new Set([spec, upTo(spec, spec.indexOf('#', 1))]);
+      for (let at = spec.indexOf('?'), n = 0; at >= 0 && n < 16; at = spec.indexOf('?', at + 1), n++) forms.add(spec.slice(0, at));
+      return [...forms];
+    };
     // As the module parses; one this parser cannot read may still build (syntax only the build knows), so then
     // whatever follows any quote with a `#` counts, whether or not that quote opens a string.
     const parsed = await endpointCheck({ kind: 'imports', language: endpointLanguage(file), text });
     const specs = (parsed ?? [...text.matchAll(/['"`](#[^'"`\n]*)/g)].map((m) => m[1])).filter((s) => s.startsWith('#'));
     const pkg = specs.length ? await packageOf(posix.dirname(file)) : null;
+    // Paths compared in any case, as a volume that ignores it resolves them.
     const reached = new Set(
-      pkg ? specs.flatMap((s) => tried(s).flatMap((spec) => packageImport(pkg.imports, spec).map((t) => posix.join(pkg.at, t)))) : []
+      pkg
+        ? specs.flatMap((s) => tried(s).flatMap((spec) => packageImport(pkg.imports, spec).map((t) => posix.join(pkg.at, t).toLowerCase())))
+        : []
     );
-    const path = paths.find((p) => text.includes(`/${p.split('/').pop()}`) || reached.has(p));
+    const lower = text.toLowerCase();
+    const path = paths.find((p) => lower.includes(`/${p.split('/').pop()!.toLowerCase()}`) || reached.has(p.toLowerCase()));
     if (path) return { file, path };
   }
   return complete ? null : { file: null, path: paths[0] };
@@ -159,8 +167,9 @@ export async function endpointNaming(
 /**
  * The project-relative files `spec` (a `#` specifier, with no query) may resolve to through package.json `imports`:
  * the key that is `spec` itself, which Node and Vite both take first, else every key with one `*` that matches it
- * (they rank those differently), every `*` of its targets taking the part `spec` has there. Every condition's target
- * counts, as the build may take any of them.
+ * (they rank those differently), every `*` of its targets taking the part `spec` has there, and a target with none
+ * taking it on its end, as Vite does with a folder; and a folder key (`#lib/`) the rest of `spec` after it. Every
+ * condition's target counts, as the build may take any of them.
  */
 export function packageImport(imports: Record<string, unknown>, spec: string): string[] {
   // Conditions nest only a few deep: past that, nothing is read.
@@ -176,11 +185,14 @@ export function packageImport(imports: Record<string, unknown>, spec: string): s
   const out = new Set<string>();
   for (const key of Object.keys(imports)) {
     const star = key.indexOf('*');
+    if (star < 0 && key.endsWith('/') && spec.startsWith(key) && spec !== key)
+      for (const t of targets(imports[key])) for (const f of plain(t + spec.slice(key.length))) out.add(f);
     if (star < 0 || key.indexOf('*', star + 1) >= 0) continue;
     const [base, trailer] = [key.slice(0, star), key.slice(star + 1)];
     if (!spec.startsWith(base) || spec === base || spec.length < key.length || !spec.endsWith(trailer)) continue;
     const match = spec.slice(base.length, spec.length - trailer.length);
-    for (const t of targets(imports[key])) for (const f of plain(t.replaceAll('*', match))) out.add(f);
+    for (const t of targets(imports[key]))
+      for (const f of t.includes('*') ? plain(t.replaceAll('*', match)) : [...plain(t), ...plain(t + match)]) out.add(f);
   }
   return [...out];
 }
@@ -200,18 +212,16 @@ async function endpointFiles(
   const files: string[] = [];
   let complete = true;
   const [maxDepth, maxListed] = opts.all ? [MAX_EXPORT_DEPTH, Infinity] : [MAX_DEPTH, MAX_LISTED];
+  // Whether `abs`, followed through any link, may hold endpoints the walk does not read: a folder, or one that cannot be
+  // looked at. One that is not there holds none.
+  const unread = (abs: string) =>
+    fs.stat(abs).then(
+      (st) => st.isDirectory(),
+      (e: NodeJS.ErrnoException) => e.code !== 'ENOENT' && e.code !== 'ENOTDIR'
+    );
   // Routes reached through a link (src, or src/routes, a link to somewhere else) are not the project's own. The site
   // still builds them, so for `asBuilt` they are endpoints not read.
-  if (!(await isPlainFolder(dir, 'src/routes')))
-    return {
-      files,
-      complete:
-        !opts.asBuilt ||
-        !(await fs.stat(join(dir, 'src/routes')).then(
-          (st) => st.isDirectory(),
-          () => false
-        ))
-    };
+  if (!(await isPlainFolder(dir, 'src/routes'))) return { files, complete: !opts.asBuilt || !(await unread(join(dir, 'src/routes'))) };
   const walk = async (rel: string, depth: number): Promise<void> => {
     if (depth > maxDepth || files.length >= maxListed) {
       complete = false;
@@ -227,21 +237,13 @@ async function endpointFiles(
     for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
       const path = `${rel}/${e.name}`;
       if (opts.kept && !opts.kept(join(dir, path))) continue;
-      if (e.isDirectory() && !e.name.startsWith('.')) await walk(path, depth + 1);
+      // `asBuilt`: a hidden folder too (`.well-known`), whose routes the site builds.
+      if (e.isDirectory() && (opts.asBuilt || !e.name.startsWith('.'))) await walk(path, depth + 1);
       // `asBuilt`: every endpoint the site builds, one with a path longer than the editor opens too.
       else if (e.isFile() && (isEndpointFile(path) || (opts.asBuilt && /^\+server\.(js|ts)$/.test(e.name))) && !generated.has(folded(path)))
         files.push(path);
       // And a link to an endpoint or to a folder of them, which the build follows and this walk does not.
-      else if (
-        opts.asBuilt &&
-        e.isSymbolicLink() &&
-        !e.name.startsWith('.') &&
-        (/^\+server\.(js|ts)$/.test(e.name) ||
-          (await fs.stat(join(dir, path)).then(
-            (st) => st.isDirectory(),
-            () => false
-          )))
-      )
+      else if (opts.asBuilt && e.isSymbolicLink() && (/^\+server\.(js|ts)$/.test(e.name) || (await unread(join(dir, path)))))
         complete = false;
       if (files.length >= maxListed) return;
     }

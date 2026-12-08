@@ -197,7 +197,6 @@ function unwrapped(n: Node | null | undefined): Node | null {
     (n.type === 'TSSatisfiesExpression' ||
       n.type === 'TSAsExpression' ||
       n.type === 'TSNonNullExpression' ||
-      n.type === 'TSTypeAssertion' ||
       n.type === 'ParenthesizedExpression')
   )
     n = n.expression as Node;
@@ -309,7 +308,8 @@ export function endpointImports(language: EndpointLanguage, text: string): strin
   }
   const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
   const plain = (source: unknown): string | null => {
-    const node = isRecord(source) ? unwrapped(source as Node) : null;
+    let node = isRecord(source) ? unwrapped(source as Node) : null;
+    while (node?.type === 'TSTypeAssertion') node = unwrapped(node.expression as Node);
     if (!isRecord(node)) return null;
     if (node.type === 'Literal' && typeof node.value === 'string') return node.value;
     if (node.type !== 'TemplateLiteral' || !Array.isArray(node.expressions) || node.expressions.length || !Array.isArray(node.quasis))
