@@ -936,3 +936,44 @@ export function componentCycle(state: ProjectState): string[] | null {
   }
   return null;
 }
+
+/**
+ * The page order with each page the turn added or deleted (`versions`, its step's documents) in it while the project
+ * (`pages`) has it, and out of it once it does not (#4549): one that stays keeps the place it has now (`now`, the
+ * order before this undo), and one coming back takes the place it had before the turn. Every other page stays where it
+ * is. The very order when nothing moves.
+ */
+export function pageOrderWith(order: string[], pages: Record<string, unknown>, versions: DocVersions[], now: string[] = []): string[] {
+  const turnPages = new Set<string>();
+  let before: string[] = [];
+  for (const v of versions) {
+    const id = v.path.match(PAGE_DOC)?.[1];
+    if (id && (v.before === null || v.after === null)) turnPages.add(id);
+    const site = v.path === `${DOC_DIR}/site.json` && v.before && typeof v.before === 'object' ? (v.before as Partial<SiteDoc>) : null;
+    if (site && Array.isArray(site.pageOrder)) before = site.pageOrder;
+  }
+  let out = order.filter((id) => !turnPages.has(id) || Object.hasOwn(pages, id));
+  // In the order they have now, so each finds the one before it already placed.
+  const rank = (id: string) => (now.includes(id) ? now.indexOf(id) : now.length + Math.max(0, before.indexOf(id)));
+  const missing = [...turnPages].filter((id) => Object.hasOwn(pages, id) && !out.includes(id)).sort((a, b) => rank(a) - rank(b));
+  // The turn's pages placed by where they are now keep their order among themselves, wherever the pages around them
+  // went back to.
+  let last = -1;
+  for (const id of missing) {
+    // After the nearest page before it that is still in the order, else first; at the end when it had no place.
+    const place = (list: string[]) => {
+      const at = list.indexOf(id);
+      if (at < 0) return undefined;
+      const prev = list
+        .slice(0, at)
+        .reverse()
+        .find((p) => out.includes(p));
+      return prev === undefined ? 0 : out.indexOf(prev) + 1;
+    };
+    const here = place(now);
+    const i = here !== undefined ? Math.max(here, last + 1) : (place(before) ?? out.length);
+    out = [...out.slice(0, i), id, ...out.slice(i)];
+    if (here !== undefined) last = i;
+  }
+  return out.length === order.length && out.every((id, i) => id === order[i]) ? order : out;
+}

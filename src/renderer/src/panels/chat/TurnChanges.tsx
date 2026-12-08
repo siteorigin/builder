@@ -21,6 +21,7 @@ import {
   type RowStanding
 } from '../../lib/turn-changes';
 import { openChange } from './Locations';
+import { Tooltip } from '../../components/Tooltip';
 
 /**
  * What each AI turn changed, as History's step holds it (#4549), with the revision it was read at. What a step changed
@@ -296,9 +297,11 @@ function TurnRow({
             <span className="sr-only">{STANDING_LABEL[standing]}</span>
           )}
           {!gone && target && canOpen(target) && (
-            <button className="btn btn-sm btn-ghost" aria-label={`Open ${row.name}`} title="Open" onClick={() => openChange(target)}>
-              <SquareArrowOutUpRight aria-hidden="true" />
-            </button>
+            <Tooltip label="Open">
+              <button className="btn btn-sm btn-ghost" aria-label={`Open ${row.name}`} onClick={() => openChange(target)}>
+                <SquareArrowOutUpRight aria-hidden="true" />
+              </button>
+            </Tooltip>
           )}
           {standing === 'pending' && (
             <button className="btn btn-sm" disabled={off} aria-label={`Keep ${row.name}`} onClick={onKeep}>
@@ -306,15 +309,11 @@ function TurnRow({
             </button>
           )}
           {!gone && (
-            <button
-              className="btn btn-sm"
-              disabled={off}
-              aria-label={`Undo ${row.name}`}
-              title={whole ? 'This change goes back only with the whole turn: review it in History.' : undefined}
-              onClick={onUndo}
-            >
-              Undo
-            </button>
+            <Tooltip state={whole ? 'Goes back only with the whole turn: opens the review in History.' : undefined}>
+              <button className="btn btn-sm" disabled={off} aria-label={`Undo ${row.name}`} onClick={onUndo}>
+                Undo
+              </button>
+            </Tooltip>
           )}
         </span>
       </div>

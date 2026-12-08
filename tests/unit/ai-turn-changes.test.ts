@@ -12,7 +12,7 @@ import { headerMenu } from '@engine/tree';
 import { canCarryOn, itemsUndone, runStanding, turnState } from '@shared/turns';
 import type { AiTurnChanges, ChatMessage } from '@shared/api';
 import { ProjectSession } from '../../src/main/project/session';
-import { pageOrderWith } from '../../src/main/project/session-saved-versions';
+import { pageOrderWith } from '../../src/main/project/turn-review';
 import { turnRows } from '../../src/main/project/turn-review';
 import { componentDocPath } from '../../src/main/project/documents';
 import { reviewPlan } from '../../src/renderer/src/lib/turn-review';
