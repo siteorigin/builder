@@ -2,7 +2,7 @@
  * Site details (#2894): the website's name, default search description, public address, language and direction, its
  * favicon and sharing image, and who publishes it. Shown in the Site settings workspace; every field saves on its own.
  */
-import { useEffect, useId, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import type { EntityKind, ProjectState, SiteIdentity } from '@shared/types';
 import { languageSelectorSets } from '@generator/index';
 import './SiteStyles.css';
@@ -86,8 +86,11 @@ function CheckedField({
   rows,
   list,
   action,
-  handle: ownHandle
+  handle: ownHandle,
+  onText
 }: {
+  /** Hears the text the field holds. */
+  onText?: (text: string) => void;
   handle?: MutableRefObject<DraftHandle | null>;
   /** A control at the end of the label's row. */
   action?: ReactNode;
@@ -111,6 +114,13 @@ function CheckedField({
   const [dirty, setDirty] = useState(false);
   const innerHandle = useRef<DraftHandle | null>(null);
   const handle = ownHandle ?? innerHandle;
+  const dirtied = useCallback(
+    (isDirty: boolean, text: string) => {
+      setDirty(isDirty);
+      onText?.(text);
+    },
+    [onText]
+  );
   // What is wrong with the saved value describes the field only while it shows that value.
   const shown = problem ?? (value && !dirty ? check(value) : null);
   const fix = shown?.suggestion;
@@ -152,7 +162,7 @@ function CheckedField({
         list={list}
         check={check}
         onProblem={setProblem}
-        onDirty={setDirty}
+        onDirty={dirtied}
         reveal={revealSiteDetails}
         handle={handle}
         onCommit={onCommit}
@@ -658,6 +668,18 @@ function LanguageField({ state, onChange }: { state: ProjectState; onChange: (la
   // A choice the site couldn't take, said while the language it was made over is still saved and it still can't.
   const [refused, setRefused] = useState<{ code: string; over: unknown } | null>(null);
   const handle = useRef<DraftHandle | null>(null);
+  const [text, setText] = useState(typeof saved === 'string' ? saved : '');
+  // A save on its way, or a language held to be sent later (while the AI works, or a live session is away).
+  const waiting = useStore(
+    (s) =>
+      s.pendingSave > 0 ||
+      s.heldEdits.some(
+        (h) => h.workspace === s.snapshot?.workspaceKey && h.operations.some((o) => o.type === 'site.update' && o.language !== undefined)
+      )
+  );
+  // The list is offered only while no typed code can still land. Until one does, the list would show the language being
+  // replaced, where choosing that one sends nothing. Text the field refuses is never sent.
+  const listable = readable && !waiting && (languageTyped(text) === saved || !!siteLanguageCheck(state)(text));
   // The person switched between the list and the field: focus follows to the one now shown.
   const follow = useRef(false);
   useEffect(() => {
@@ -684,11 +706,14 @@ function LanguageField({ state, onChange }: { state: ProjectState; onChange: (la
           check={siteLanguageCheck(state)}
           unusable="The website is built in English (en) until it is corrected."
           handle={handle}
+          onText={setText}
           action={
-            readable && (
+            listable && (
               <button
                 type="button"
                 className="link-btn"
+                // Focus stays in the field, so a press never saves there and takes this button away before its click.
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   // Going back to the list gives up text the field couldn't save.
                   handle.current?.discard();

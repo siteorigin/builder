@@ -71,7 +71,12 @@ const BRIDGE = `
     apply: (_, __, args) => {
       if (path === 'on' || path.endsWith('.on') || /\\.on[A-Z]/.test(path)) return () => {};
       if (path === 'app.info') return Promise.resolve({ dev: false });
-      if (path === 'project.apply') { window.calls.push(args[0]); return Promise.resolve({ ok: true, results: [] }); }
+      if (path === 'project.apply') {
+        window.calls.push(args[0]);
+        // Held while a test asks, to answer a save when it chooses.
+        if (window.hold) return new Promise((r) => (window.answer = () => r({ ok: true, results: [], revision: 2 })));
+        return Promise.resolve({ ok: true, results: [] });
+      }
       // Updating the live site when publishing posts (#3069): saved, and the project sent on with it.
       if (path === 'project.setPublishPostsLive') {
         window.calls.push({ setPublishPostsLive: args });
@@ -301,6 +306,46 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     expect(await saved()).toEqual([]);
     // The site now has two languages, so the fold stands open.
     await expect.poll(() => page.locator('#site-language-switcher').isVisible()).toBe(true);
+  });
+
+  it('offers the list again only once a typed code is saved, so a choice made there is never dropped (#4943)', async () => {
+    await page.evaluate("window.open('language')");
+    await landed('site-language');
+    await page.getByRole('button', { name: 'Enter a code' }).click();
+    const back = page.getByRole('button', { name: 'Choose from the list' });
+    await expect.poll(() => back.count()).toBe(1);
+    await page.evaluate('window.hold = true');
+    await page.locator('input#site-language').fill('en-HK');
+    // The list would still show English, where choosing English would send nothing and en-HK would stand.
+    await expect.poll(() => back.count()).toBe(0);
+    await page.locator('input#site-language').press('Tab');
+    await expect.poll(saved).toEqual(['en-HK']);
+    expect(await back.count()).toBe(0);
+    // Answered, with the project not yet sent on (as an edit held for later is): still not offered.
+    await page.evaluate('window.hold = false; window.answer()');
+    await expect.poll(() => page.evaluate('window.__store.getState().pendingSave')).toBe(0);
+    expect(await back.count()).toBe(0);
+    // Held to be sent later, the field showing the saved language again: still not offered.
+    const hold = (operations: unknown[]) =>
+      page.evaluate(
+        `window.__store.setState({ heldEdits: ${JSON.stringify(operations.length ? [{ id: 1, key: 'k', workspace: 'w1', operations, label: 'Update site settings', base: [], place: 'Site', text: null, phase: 'waiting', seq: 1 }] : [])} })`
+      );
+    await hold([{ type: 'site.update', language: 'en-HK' }]);
+    await page.locator('input#site-language').fill('en');
+    await page.waitForTimeout(100);
+    expect(await back.count()).toBe(0);
+    await hold([]);
+    await patchSite({ language: 'en-HK' });
+    await page.locator('input#site-language').press('Escape');
+    // Pressed from the field holding the saved code with a space after it: one click, and nothing more is sent.
+    await page.locator('input#site-language').fill('en-HK ');
+    await back.click();
+    const list = page.locator('button#site-language');
+    await expect.poll(async () => (await list.textContent())?.trim()).toMatch(/Hong Kong/);
+    await list.click();
+    await page.getByRole('combobox', { name: 'Search languages' }).fill('en');
+    await page.keyboard.press('Enter');
+    await expect.poll(saved).toEqual(['en-HK', 'en']);
   });
 
   it('shows a saved value that is no language code in the field, with what is wrong and the list once it is corrected', async () => {
