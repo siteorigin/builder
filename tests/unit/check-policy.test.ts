@@ -198,13 +198,24 @@ describe('repository policy check', () => {
         '  no-console, no-debugger */',
         `const s = '// ${name}-disable';`,
         `// ${name}-disable-next-line-extra`,
-        `const accept = 'text/html, */*'; // ${name}-disable-next-line` // 15: blanket after a MIME wildcard
+        `const accept = 'text/html, */*'; // ${name}-disable-next-line`, // 15: blanket after a MIME wildcard
+        `/* ${name}-disable no-alert */ /* ${name}-disable */` // 16: a blanket after a named one
       ].join('\n');
       const violations = check([{ path: 'src/a.ts', content }]);
       expect(violations.map((v) => [v.file, v.line, v.rule])).toEqual(
-        [1, 3, 4, 6, 8, 10, 15].map((n) => ['src/a.ts', n, 'blanket-disable'])
+        [1, 3, 4, 6, 8, 10, 15, 16].map((n) => ['src/a.ts', n, 'blanket-disable'])
       );
     }
+  });
+
+  it('finds directives on CRLF lines, and a stylesheet import with a comment against @import', () => {
+    const lint = check([{ path: 'src/a.ts', content: '// eslint-disable-next-line\r\nexport {};\r\n/* oxlint-disable */\r\n' }]);
+    expect(lint.map((v) => [v.line, v.rule])).toEqual([
+      [1, 'blanket-disable'],
+      [3, 'blanket-disable']
+    ]);
+    const css = check([{ path: 'a/Tokens.css' }, { path: 'a/b.css', content: "@import/* theme */ './tokens.css';\n" }]);
+    expect(css.map((v) => [v.file, v.line, v.rule])).toEqual([['a/b.css', 1, 'import-case']]);
   });
 
   it('requires exactly one lockfile, at the root', () => {
