@@ -45,17 +45,10 @@ const section = (name: string, rank: number): CompletionSection => {
   return s;
 };
 
-const colors = new Map<string, string | null>();
 /** The colour a value comes to, as CSS, or null when it is not one. */
 export function colorOf(value: string): string | null {
-  let got = colors.get(value);
-  if (got === undefined) {
-    const rgba = /var\(/i.test(value) ? null : resolveCssColor(value);
-    got = rgba ? `rgba(${Math.round(rgba.r)}, ${Math.round(rgba.g)}, ${Math.round(rgba.b)}, ${rgba.a})` : null;
-    if (colors.size > 500) colors.clear();
-    colors.set(value, got);
-  }
-  return got;
+  const rgba = /var\(/i.test(value) ? null : resolveCssColor(value);
+  return rgba ? `rgba(${Math.round(rgba.r)}, ${Math.round(rgba.g)}, ${Math.round(rgba.b)}, ${rgba.a})` : null;
 }
 
 const short = (text: string) => (text.length > 40 ? `${text.slice(0, 39)}…` : text);
