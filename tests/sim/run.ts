@@ -14,9 +14,15 @@
  *   through the real loader into the same documents.
  * - Undo and redo move exactly one History entry: every document it names goes to that entry's version before (or
  *   after) by content hash, every other stays as it was, and a redo right after an undo puts back the very bytes.
+ * - A refusal changes nothing: a step refused, or a save that failed before it landed, leaves the session's documents,
+ *   revision and History as they were. An edit the session says it saved holds what its operations asked for, and
+ *   moves the revision on; the revision never goes back.
  * - Durable when it says so: after a command that succeeded with no fault, what a power loss would leave is what is
  *   visible, and no journal or temporary file is left behind; nothing is ever read or written off the disk, and no
  *   file is left open.
+ *
+ * A broken invariant throws an InvariantViolation naming the seed, the step and the trace up to it: `simulate(seed,
+ * steps)` with that seed and at least that many steps replays the same run exactly, on any machine.
  */
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -144,6 +150,28 @@ export class InvariantViolation extends Error {
     this.name = 'InvariantViolation';
   }
 }
+
+/** What a step starts from: the documents on disk and in the session, History and the revision. */
+interface Before {
+  docs: Map<string, string>;
+  memory: Map<string, string>;
+  history: HistoryFile;
+  revision: number;
+}
+
+/** Outcomes that change nothing the session holds. */
+const REFUSALS: ReadonlySet<Outcome> = new Set<Outcome>([
+  'stale-revision',
+  'node-locked',
+  'invalid',
+  'save-blocked',
+  'conflict',
+  'undo-rejected',
+  'lock-contended',
+  'reload-refused',
+  'resolve-refused',
+  'refused'
+]);
 
 const sha = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 const JOURNAL = '.siteorigin/journal.json';
@@ -565,8 +593,8 @@ class Simulation {
     }
   }
 
-  /** Every invariant, after `rec` (the step's record) from documents `before` (null at the start). */
-  async check(rec: StepRecord, before: { docs: Map<string, string>; history: HistoryFile; revision: number } | null) {
+  /** Every invariant, after `rec` (the step's record of `action`) from what was there `before` (null at the start). */
+  async check(rec: StepRecord, before: Before | null, action?: Action) {
     const s = this.session;
     const disk = this.diskDocs();
     const memory = this.memory();
@@ -635,6 +663,24 @@ class Simulation {
     if (!before) return;
     if (s.revision < before.revision) this.fail(`The revision went back from ${before.revision} to ${s.revision}.`);
 
+    // A refusal, or a write that failed before it took the session's place, leaves everything the session holds as it
+    // was: its documents, revision and History.
+    const unchanged =
+      REFUSALS.has(rec.outcome) || ((rec.outcome === 'write-failed' || rec.outcome === 'not-durable') && rec.kind !== 'landed');
+    if (unchanged) {
+      if (s.revision !== before.revision) this.fail(`A ${rec.outcome} step moved the revision from ${before.revision} to ${s.revision}.`);
+      if (h.cursor !== before.history.cursor || h.entries.length !== before.history.entries.length)
+        this.fail(`A ${rec.outcome} step changed History.`);
+      for (const p of new Set([...memory.keys(), ...before.memory.keys()]))
+        if (memory.get(p) !== before.memory.get(p)) this.fail(`${p}: a ${rec.outcome} step changed the session's version.`);
+    }
+    if (rec.kind === 'landed' && s.revision !== before.revision + 1) this.fail('A save that landed did not take its revision.');
+    // An edit the session says it saved holds what each of its operations asked for (the last word on each field).
+    if (rec.outcome === 'applied' && action?.kind === 'edit') {
+      if (s.revision <= before.revision) this.fail('An edit the session saved did not move its revision on.');
+      this.asked(action.ops);
+    }
+
     // Undo and redo move exactly one entry, document by document.
     if (rec.outcome === 'undo-applied') {
       const undo = h.cursor === before.history.cursor - 1;
@@ -660,6 +706,43 @@ class Simulation {
     } else if (rec.outcome !== 'undo-rejected') this.undone = null;
   }
 
+  /** Each field `ops` set holds the last value they gave it; a page removed is gone, one made is there. */
+  private asked(ops: EditOperation[]) {
+    const state = this.session.state;
+    const seen = new Set<string>();
+    const removed = new Set(ops.filter((o) => o.type === 'page.remove').map((o) => (o as { pageId: string }).pageId));
+    for (const op of [...ops].reverse()) {
+      const o = op as {
+        type: string;
+        pageId?: string;
+        owner?: { id: string };
+        nodeId?: string;
+        title?: string;
+        name?: string;
+        locked?: boolean;
+      };
+      const pageId = o.pageId ?? o.owner?.id ?? '';
+      const key = `${o.type === 'page.remove' || o.type === 'page.create' ? 'page' : o.type}:${pageId}:${o.nodeId ?? ''}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const page = state.pages[pageId];
+      if (o.type === 'page.remove') {
+        if (page) this.fail(`${pageId} is still there after the edit that removed it was saved.`);
+        continue;
+      }
+      if (!page) {
+        if (!removed.has(pageId)) this.fail(`${pageId} is missing after an edit of it was saved.`);
+        continue;
+      }
+      const node = o.nodeId ? (page.nodes[o.nodeId] as { name?: string; locked?: boolean } | undefined) : undefined;
+      if ((o.type === 'page.update' || o.type === 'page.create') && page.title !== o.title)
+        this.fail(`${pageId}'s title is "${page.title}" after an edit that set it to "${o.title}" was saved.`);
+      if (o.type === 'node.rename' && node?.name !== o.name) this.fail(`${o.nodeId}'s name was not saved as "${o.name}".`);
+      if (o.type === 'node.setLocked' && !!node?.locked !== o.locked)
+        this.fail(`${o.nodeId} was not saved ${o.locked ? 'locked' : 'unlocked'}.`);
+    }
+  }
+
   // --- The loop -----------------------------------------------------------------------------------------------------
 
   /** Let the simulated clock run on between steps (sweeps and the lock's heartbeat fire), then wait for the session. */
@@ -672,12 +755,17 @@ class Simulation {
   async step(i: number, action: Action = this.choose()) {
     this.stepIndex = i;
     await this.advance();
-    const before = { docs: this.diskDocs(), history: structuredClone(this.history()), revision: this.session.revision };
+    const before: Before = {
+      docs: this.diskDocs(),
+      memory: this.memory(),
+      history: structuredClone(this.history()),
+      revision: this.session.revision
+    };
     const rec = await this.perform(action);
     await drain();
     await settle(this.session.exclusive(async () => undefined));
     this.delivered();
-    await this.check(rec, before);
+    await this.check(rec, before, action);
     this.counts[rec.outcome] = (this.counts[rec.outcome] ?? 0) + 1;
     this.trace.push(this.line(i, action, rec));
     return rec;
