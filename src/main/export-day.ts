@@ -6,7 +6,7 @@
  * asynchronous work alone: an edit made meanwhile, and the project's own files, follow today.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { readDaysFrom } from '@generator/collection-query';
+import { readDaysFrom } from '@shared/generation-day';
 import { todayDate } from '@shared/dates';
 
 const exporting = new AsyncLocalStorage<string>();

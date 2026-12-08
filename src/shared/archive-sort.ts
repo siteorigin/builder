@@ -21,7 +21,7 @@ import { entryFieldValue } from './entry-fields';
 import { publishedEntries } from './entry-feed';
 import { collectionLanguage } from './languages';
 import { calendarDayOf, isCalendarDate } from './dates';
-import { generationDay } from '@generator/collection-query';
+import { generationDay } from '@shared/generation-day';
 
 export const ARCHIVE_SORT_DIRECTIONS = ['asc', 'desc'] as const;
 /** Which entries archive dates keep: those dated today or later, or those dated before today. */

@@ -61,7 +61,7 @@ import { listFieldRows } from '@shared/list-field';
 import { brandLabel, brandPlacements, followsSiteName, siteNameText, BRAND_PROP } from '@shared/site-name';
 import { patchIdentity, sitePublisher, type IdentityPatch } from '@shared/site-identity';
 import { walkCount } from '@shared/perf-walks';
-import { eachStateDay, generationDay } from '@generator/collection-query';
+import { eachStateDay, generationDay } from '@shared/generation-day';
 
 /** A collection entry, as the owner of its title, excerpt and text: `id` is the entry's. */
 export interface EntryOwner {

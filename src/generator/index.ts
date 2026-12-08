@@ -107,7 +107,7 @@ import { WEB_MANIFEST } from '@shared/site-icons';
 import { webMcpOn } from '@shared/webmcp';
 import { adaptedForm, declaresFormTool, WEBMCP_SEARCH_FILE, webMcpSearchJs } from './webmcp';
 import { inGenerationRun } from './structured-data';
-import { inGenerationDay } from './collection-query';
+import { inGenerationDay } from '@shared/generation-day';
 import { todayDate } from '@shared/dates';
 import { RSS_PATH, collectionFeedPath, feedCollectionIds, generateCollectionRssFeed, generateRssFeed } from './rss';
 import {

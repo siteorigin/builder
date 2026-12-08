@@ -1,6 +1,6 @@
 import { listThemes } from '@catalogue/index';
-import { generationDay } from '@generator/collection-query';
 import { cardKey, cardLinkChecker, cardLinkProblems, type CardProblem } from '@engine/card-links';
+import { thisDay } from '@shared/generation-day';
 import { sameValue } from '@shared/same';
 import type { NodeTree, OwnerRef, PageDoc, ProjectState } from '@shared/types';
 import { allTrees } from './tree';
@@ -122,7 +122,7 @@ export class ValidationCache {
 
   /** The keeper for `state`, the same for each of its validations while the same theme packs are loaded, on the same day. */
   keeper(state: ProjectState): Keeper {
-    const [packs, day] = [listThemes(), generationDay(state)];
+    const [packs, day] = [listThemes(), thisDay()];
     if (this.loaded?.packs !== packs || this.loaded.day !== day) this.loaded = { packs, day };
     const themes = this.loaded;
     const known = this.keepers.get(state);
