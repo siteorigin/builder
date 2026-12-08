@@ -272,6 +272,14 @@
     background: var(--raised);
     box-shadow: var(--shadow-md);
   }
+  /* A step with none further that way stays focusable (focus never falls from it onto the page under the board). */
+  .studio-board-zoom .icon-btn[aria-disabled='true'] {
+    color: var(--disabled-ink);
+    cursor: not-allowed;
+  }
+  .studio-board-zoom .icon-btn[aria-disabled='true']:hover {
+    background: none;
+  }
   .studio-board-zoom-level {
     min-width: 52px;
     height: 26px;

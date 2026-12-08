@@ -161,6 +161,7 @@ export function StudioBoard({
   useEffect(
     () =>
       holdBoardZoom((command) => {
+        if (typeof command === 'number') return setZoom(command);
         if (command === 'zoom-fit') return setZoom('fit');
         if (command === 'zoom-100') return setZoom(1);
         const next = boardZoomStep(drawn.current, command === 'zoom-in' ? 1 : -1);
@@ -168,8 +169,6 @@ export function StudioBoard({
       }),
     []
   );
-  /** The frames' columns last drawn: a step of the zoom that changes how many there are moves the frames at once. */
-  const drawnColumns = useRef(0);
   const project = useStore((s) => s.snapshot?.state);
   const revision = useStore((s) => s.snapshot?.revision);
   // A placement's content is read from the project as it is now; with none chosen, the project does not change a frame's request.
@@ -249,11 +248,7 @@ export function StudioBoard({
   const columns = grid || zoom === 'fit' ? fitColumns : Math.max(1, Math.min(n, Math.floor((inner + GAP) / (card + GAP))));
   const scale = zoom === 'fit' ? fitScale : zoom;
   const percent = Math.round(scale * 100);
-  drawn.current = scale;
-  // A change in the number of columns lays the frames out again at once: their cards cannot grow with them then, so
-  // the scale is not animated either, and no frame is cut off on the way.
-  const reflow = drawnColumns.current !== 0 && drawnColumns.current !== columns;
-  drawnColumns.current = columns;
+
   const zoomIn = boardZoomStep(scale, 1);
   const zoomOut = boardZoomStep(scale, -1);
   // Each frame is drawn at the editor's width, a page as tall as the board's room holds at Fit, and shows only as much
@@ -460,11 +455,11 @@ export function StudioBoard({
           {viewport} px wide at {Math.round(scale * 100)}%, with the same content. Choose one to show it on the canvas.
         </p>
       </div>
+      <BoardDrawn columns={columns} scale={scale} row={rowRef} drawn={drawn} />
       <ul
         className={`studio-board-row${grid ? ' studio-board-grid' : ''}`}
         ref={rowRef}
         data-zoomed={zoom === 'fit' ? undefined : ''}
-        data-reflow={reflow ? '' : undefined}
         style={{
           gap: GAP,
           scrollPaddingBottom: BAR_ROOM,
@@ -484,7 +479,8 @@ export function StudioBoard({
                 {c.label}
               </li>
             ))}
-            {grid.rows.map((r, i) => [
+            {/* One flat list, so a frame keeps its preview when swapping the variants moves it to another row. */}
+            {grid.rows.flatMap((r, i) => [
               <li key={`row:${r.option}`} className={`studio-board-rowhead${r.current ? ' current' : ''}`} aria-hidden="true">
                 {r.label}
               </li>,
@@ -503,7 +499,7 @@ export function StudioBoard({
             type="button"
             className="icon-btn sm"
             aria-label="Zoom out"
-            disabled={zoomOut === null}
+            aria-disabled={zoomOut === null || undefined}
             onClick={() => zoomOut !== null && setZoom(zoomOut)}
           >
             <Minus aria-hidden="true" />
@@ -525,7 +521,7 @@ export function StudioBoard({
             type="button"
             className="icon-btn sm"
             aria-label="Zoom in"
-            disabled={zoomIn === null}
+            aria-disabled={zoomIn === null || undefined}
             onClick={() => zoomIn !== null && setZoom(zoomIn)}
           >
             <Plus aria-hidden="true" />
@@ -543,6 +539,43 @@ export function StudioBoard({
       </div>
     </div>
   );
+}
+
+/**
+ * What the board drew, once it is on screen: the scale the zoom keys step from, and, when a step of the zoom changes
+ * how many columns the frames take, those frames laid out again at once. Their cards cannot grow with them then, so the
+ * scale is not animated either, and no frame is cut off on the way (`data-reflow`, held until the frame after).
+ */
+function BoardDrawn({
+  columns,
+  scale,
+  row,
+  drawn
+}: {
+  columns: number;
+  scale: number;
+  row: React.RefObject<HTMLUListElement | null>;
+  drawn: React.RefObject<number>;
+}) {
+  const was = useRef(0);
+  useLayoutEffect(() => {
+    drawn.current = scale;
+  }, [drawn, scale]);
+  useLayoutEffect(() => {
+    const el = row.current;
+    const before = was.current;
+    was.current = columns;
+    if (!el || !before || before === columns) return;
+    el.setAttribute('data-reflow', '');
+    let next = 0;
+    const first = requestAnimationFrame(() => (next = requestAnimationFrame(() => el.removeAttribute('data-reflow'))));
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(next);
+      el.removeAttribute('data-reflow');
+    };
+  }, [row, columns]);
+  return null;
 }
 
 /** One option's frame (IsolatedFrame), only as tall as the component, under the button that chooses it. */
