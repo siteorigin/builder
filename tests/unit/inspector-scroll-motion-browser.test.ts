@@ -253,6 +253,12 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     await page.waitForTimeout(600);
     await page.getByText(/The rise changed while you typed, so this no longer fits it/).waitFor();
     expect(await sent()).toEqual([]);
+    // Typed again over the rise as it is now, it is saved, and the note goes.
+    await number('Start (%)').fill('40');
+    expect(await page.getByText(/The rise changed while you typed/).count()).toBe(0);
+    await number('Start (%)').press('Enter');
+    await expect.poll(sent).toEqual([step({ ...TUNED, start: 40, end: 60 })]);
+    expect(await page.getByText(/Not saved\./).count()).toBe(0);
   });
 
   it('lets a refused number go: the next builds on the rise as saved', async () => {

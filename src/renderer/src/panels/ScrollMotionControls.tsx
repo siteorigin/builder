@@ -262,6 +262,9 @@ function WholeField({
   onCommit: (n: number, edit?: PendingEdit) => unknown;
 }) {
   const [problem, setProblem] = useState<string | null>(null);
+  // A number refused because the rise changed while it was typed: said until the author types again.
+  const [changed, setChanged] = useState(false);
+  const shown = problem ?? (changed ? CHANGED : null);
   const read = (t: string) => readWhole(t, unit);
   const why = (t: string) => {
     const n = read(t);
@@ -272,9 +275,9 @@ function WholeField({
       label={`${label} (${unit})`}
       hint={hint}
       error={
-        problem ? (
+        shown ? (
           <>
-            {problem} <span className="field-saved">Not saved.</span>
+            {shown} <span className="field-saved">Not saved.</span>
           </>
         ) : undefined
       }
@@ -289,12 +292,13 @@ function WholeField({
           return message ? { message } : null;
         }}
         onProblem={(p) => setProblem(p?.message ?? null)}
+        onLive={() => setChanged(false)}
         onCommit={(t, edit) => {
           const n = read(t);
           if (n === null || why(t)) return false;
           const r = onCommit(n, edit);
           // Refused against the rise as typing began, which changed meanwhile: said, never put back without a word.
-          if (r === false) setProblem(CHANGED);
+          setChanged(r === false);
           return r;
         }}
       />
