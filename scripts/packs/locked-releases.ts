@@ -3,8 +3,9 @@
  * builds, tests and packages without it: one for each pack BUNDLED_PACKS declares (src/catalogue/pack.ts), in
  * `resources/packs/<id>/` for a shipped theme and `resources/packs-dev/<id>/` for a development fixture.
  * `resources/packs.lock.json` pins each release by version and digest (the SHA-256 of its `pack.json`, which lists the
- * hash of every other file in it) and names the builder-themes commit they were built from. `npm run build:packs`
- * refreshes them from a builder-themes checkout, or checks them against the lock when there is none.
+ * hash of every other file in it and records its components checked to render the same without JavaScript) and names
+ * the builder-themes commit they were built from. `npm run build:packs` refreshes them from a builder-themes checkout,
+ * or checks them against the lock when there is none.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -12,6 +13,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   BUNDLED_PACKS,
   PACK_ID_RE,
+  STATIC_HTML_CHECK_KINDS,
   PACK_MANIFEST,
   type AuthoredPack,
   type StaticHtmlCheck,
@@ -31,7 +33,7 @@ export const RELEASE_FOLDERS = ['resources/packs', 'resources/packs-dev'] as con
 /**
  * Foundation's components checked to render the same without JavaScript (#1754), by component ID. Their imports are
  * the generated runtime's links, images, icons and helpers, none of which needs scripts. `npm run build:packs` records
- * the SHA-256 of each one's code in the lock (staticHtmlRecord), and the generator passes exactly that code, under
+ * the SHA-256 of each one's code in the release's `pack.json` (staticHtmlRecord), and the generator passes exactly that code, under
  * whatever ID and name (src/generator/static-pages.ts): any edit to it, by the author or a theme update, leaves it
  * unchecked until it is looked at again (a refresh that changes checked code stops until told to accept it).
  */
@@ -82,8 +84,8 @@ const FOUNDATION_STATIC_HTML: Readonly<Record<string, StaticHtmlCheck>> = {
 };
 
 /**
- * Each bundled pack's components checked to render the same without JavaScript, by pack ID and then component ID; the
- * lock records their code. A bundled pack not named here has none: its pages are served as plain HTML only when
+ * Each bundled pack's components checked to render the same without JavaScript, by pack ID and then component ID; each
+ * release's `pack.json` records their code. A bundled pack not named here has none: its pages are served as plain HTML only when
  * nothing on them is theme code, until its components are read and declared here.
  */
 export const STATIC_HTML_CHECKS: Readonly<Record<string, Readonly<Record<string, StaticHtmlCheck>>>> = {
@@ -94,7 +96,7 @@ export const STATIC_HTML_CHECKS: Readonly<Record<string, Readonly<Record<string,
 
 /**
  * A committed release: its pack ID, whether it is a development fixture, the folder it is committed in, and its
- * components checked to render the same without JavaScript (by component ID; the lock records their code).
+ * components checked to render the same without JavaScript (by component ID; its `pack.json` records their code).
  */
 export interface LockedRelease {
   id: string;
@@ -129,11 +131,10 @@ export const CHECKOUT_ENV = 'SITEORIGIN_BUILDER_THEMES';
 export interface PackLock {
   /** The builder-themes commit the releases were built from. */
   builderThemesCommit: string;
-  packs: Record<string, { version: string; digest: string; staticHtml: Record<string, StaticHtmlRow> }>;
+  packs: Record<string, { version: string; digest: string }>;
 }
 
 const SHA256 = /^[0-9a-f]{64}$/;
-const CHECKS: readonly StaticHtmlCheck[] = ['static', 'header', 'ticker'];
 const COMMIT = /^[0-9a-f]{40}$/;
 
 /** The lock as committed, checked for shape: exactly the locked releases, each with a version and a digest. */
@@ -151,18 +152,16 @@ export function readLock(root: string, releases: readonly LockedRelease[] = LOCK
     const p = lock.packs[id];
     if (typeof p?.version !== 'string' || !p.version || typeof p.digest !== 'string' || !SHA256.test(p.digest))
       throw new Error(`${LOCK_FILE}: ${id} needs a version and a SHA-256 digest.`);
-    if (!isStaticHtmlRecord(p.staticHtml))
-      throw new Error(`${LOCK_FILE}: ${id} needs a plain-HTML record (staticHtml), each row a check and two SHA-256 digests.`);
   }
   return lock;
 }
 
-/** Whether a value is a plain-HTML record as the lock writes it: rows of a check and two SHA-256 digests. */
+/** Whether a value is a plain-HTML record as a release's `pack.json` holds it: rows of a check and two SHA-256 digests. */
 function isStaticHtmlRecord(rows: unknown): rows is Record<string, StaticHtmlRow> {
   const row = (r: unknown) => {
     const { check, shipped, unmarked } = (r && typeof r === 'object' ? r : {}) as Partial<StaticHtmlRow>;
     return (
-      CHECKS.includes(check!) &&
+      STATIC_HTML_CHECK_KINDS.includes(check!) &&
       typeof shipped === 'string' &&
       SHA256.test(shipped) &&
       typeof unmarked === 'string' &&
@@ -176,11 +175,8 @@ function isStaticHtmlRecord(rows: unknown): rows is Record<string, StaticHtmlRow
 export function lockJson(lock: PackLock, releases: readonly LockedRelease[] = LOCKED_RELEASES): string {
   const packs = Object.fromEntries(
     releases.map(({ id }) => {
-      const { version, digest, staticHtml } = lock.packs[id];
-      const rows = Object.fromEntries(
-        Object.entries(staticHtml).map(([componentId, r]) => [componentId, { check: r.check, shipped: r.shipped, unmarked: r.unmarked }])
-      );
-      return [id, { version, digest, staticHtml: rows }];
+      const { version, digest } = lock.packs[id];
+      return [id, { version, digest }];
     })
   );
   return JSON.stringify({ builderThemesCommit: lock.builderThemesCommit, packs }, null, '\t') + '\n';
@@ -230,26 +226,20 @@ export async function staticHtmlRecord(
 }
 
 /**
- * The checked components whose code or check a refresh changes, as `pack/component`: rows the lock as it was (parsed,
- * or null when it does not read) records differently from the staged ones. A theme with no committed release yet
- * (not in `shipped`) that the lock does not pin, or a component it records no row for, is checked for the first time by
- * its declaration. A theme with a release whose record the lock does not hold, or a lock that does not read, gives no
- * proof of what was checked, so each of its rows counts as changed.
+ * The checked components whose code or check a refresh changes, as `pack/component`: rows the committed release (its
+ * `pack.json` as it was, by pack ID: its plain-HTML record, none when it records none, or null when it does not read)
+ * records differently from the staged ones. A theme with no committed release yet (not in `previous`), or a component
+ * its release records no row for, is checked for the first time by its declaration. A release whose record does not
+ * read gives no proof of what was checked, so each of its rows counts as changed.
  */
 export function changedStaticHtml(
-  previous: unknown,
-  staged: Readonly<Record<string, Record<string, StaticHtmlRow>>>,
-  shipped: ReadonlySet<string>
+  previous: Readonly<Record<string, unknown>>,
+  staged: Readonly<Record<string, Record<string, StaticHtmlRow>>>
 ): string[] {
-  const packs: unknown = previous && typeof previous === 'object' ? (previous as { packs?: unknown }).packs : undefined;
-  const readable = !!packs && typeof packs === 'object' && !Array.isArray(packs);
   const out: string[] = [];
   for (const [packId, rows] of Object.entries(staged)) {
-    // A theme new to this checkout (no release committed yet) is checked by its declaration; one with a release must
-    // have its record in the lock, whatever packs the lock pins.
-    if (readable && !shipped.has(packId) && !Object.hasOwn(packs, packId)) continue;
-    const pinned: unknown = readable ? (packs as Record<string, unknown>)[packId] : undefined;
-    const before = pinned && typeof pinned === 'object' ? (pinned as { staticHtml?: unknown }).staticHtml : undefined;
+    if (!Object.hasOwn(previous, packId)) continue;
+    const before = previous[packId] === undefined ? {} : previous[packId];
     const known = isStaticHtmlRecord(before);
     for (const [id, row] of Object.entries(rows)) {
       if (!known) {
@@ -281,22 +271,26 @@ function tickerAxis(def: ThemePack['components'][number]): boolean {
   );
 }
 
-/** How a recorded plain-HTML record differs from the one a release gives, one line per component. */
+/**
+ * How the plain-HTML record a release's `pack.json` holds (`recorded`) differs from the one its declared checks give
+ * (`actual`, staticHtmlRecord), one line per component.
+ */
 export function staticHtmlDifferences(
   where: string,
   recorded: Record<string, StaticHtmlRow>,
   actual: Record<string, StaticHtmlRow>
 ): string[] {
   const out: string[] = [];
+  const manifest = `${where}/${PACK_MANIFEST}`;
   for (const id of new Set([...Object.keys(actual), ...Object.keys(recorded)])) {
     const want = Object.hasOwn(recorded, id) ? recorded[id] : undefined;
     const got = Object.hasOwn(actual, id) ? actual[id] : undefined;
-    if (!want) out.push(`${LOCK_FILE} records no plain-HTML check of ${where}'s ${id}.`);
-    else if (!got) out.push(`${LOCK_FILE} records a plain-HTML check of ${where}'s ${id}, which LOCKED_RELEASES does not declare.`);
+    if (!want) out.push(`${manifest} records no plain-HTML check of ${id}.`);
+    else if (!got) out.push(`${manifest} records a plain-HTML check of ${id}, which STATIC_HTML_CHECKS does not declare.`);
     else if (want.check !== got.check)
-      out.push(`${LOCK_FILE} records ${where}'s ${id} as a ${want.check} check; LOCKED_RELEASES declares ${got.check}.`);
+      out.push(`${manifest} records ${id} as a ${want.check} check; STATIC_HTML_CHECKS declares ${got.check}.`);
     else if (want.shipped !== got.shipped || want.unmarked !== got.unmarked)
-      out.push(`${where}'s ${id} is not the code ${LOCK_FILE} records as checked for plain HTML.`);
+      out.push(`${where}'s ${id} is not the code ${manifest} records as checked for plain HTML.`);
   }
   return out;
 }
@@ -328,8 +322,10 @@ export function missingPreviews(pack: ThemePack): string[] {
 /**
  * What is wrong with the committed releases under `root`: each must load as the app loads it, be the release the
  * lock pins (its ID, version and digest), sit where the app looks for it, carry every thumbnail, hold nothing its
- * pack.json doesn't list (the loader reads only what it lists, but packaging copies the whole folder), and have code
- * that takes exactly what its manifests declare and reads the theme's CSS variables as the theme contract allows (the loader holds a bundled pack to that only when it is built).
+ * pack.json doesn't list (the loader reads only what it lists, but packaging copies the whole folder), record in its
+ * pack.json exactly the plain-HTML checks STATIC_HTML_CHECKS declares, of the code it ships, and have code that takes
+ * exactly what its manifests declare and reads the theme's CSS variables as the theme contract allows (the loader
+ * holds a bundled pack to that only when it is built).
  */
 export async function committedReleaseProblems(root: string, releases: readonly LockedRelease[] = LOCKED_RELEASES): Promise<string[]> {
   let lock: PackLock;
@@ -363,7 +359,7 @@ export async function committedReleaseProblems(root: string, releases: readonly 
     const reads = packTokenProblems(pack);
     if (reads.length) problems.push(`${where}: its code reads CSS variables the theme contract refuses. ${reads.join(' ')}`);
     const { record, problems: undeclared } = await staticHtmlRecord(pack, r.staticHtml);
-    problems.push(...undeclared.map((p) => `${where}: ${p}`), ...staticHtmlDifferences(where, want.staticHtml, record));
+    problems.push(...undeclared.map((p) => `${where}: ${p}`), ...staticHtmlDifferences(where, pack.staticHtml ?? {}, record));
     const missing = missingPreviews(pack);
     if (missing.length)
       problems.push(
@@ -387,18 +383,19 @@ export interface StagedRelease {
 /**
  * Build every locked release from builder-themes' bundled themes, then replace the committed releases and the lock.
  * `themes` must be exactly the packs BUNDLED_PACKS declares, each a development fixture or not as declared. `stage`
- * builds one into `<dir>/STAGING/<id>`, where `dir` is the absolute folder it goes in. Nothing is replaced until every
- * release has built and loaded with all its thumbnails, and the lock is written last, whole or not at all.
+ * builds one into `<dir>/STAGING/<id>`, where `dir` is the absolute folder it goes in, recording in its `pack.json` the
+ * plain-HTML checks it is given (staticHtmlRecord). Nothing is replaced until every release has built and loaded with
+ * all its thumbnails and exactly its declared checks, and the lock is written last, whole or not at all.
  *
- * The lock also records each release's plain-HTML checks (staticHtmlRecord), rewritten from the new releases. A refresh
- * that changes the code or check of an already checked component (changedStaticHtml) stops before replacing anything,
- * unless each is named in `acceptedStaticHtml` as `pack/component`: its code was looked at again.
+ * A refresh that changes the code or check of a component the committed release records as checked
+ * (changedStaticHtml) stops before replacing anything, unless each is named in `acceptedStaticHtml` as
+ * `pack/component`: its code was looked at again.
  */
 export async function refreshReleases(
   root: string,
   commit: string,
   themes: readonly AuthoredPack[],
-  stage: (authored: AuthoredPack, dir: string) => Promise<StagedRelease>,
+  stage: (authored: AuthoredPack, dir: string, staticHtml: LockedRelease['staticHtml']) => Promise<StagedRelease>,
   releases: readonly LockedRelease[] = LOCKED_RELEASES,
   acceptedStaticHtml: ReadonlySet<string> = new Set()
 ): Promise<StagedRelease[]> {
@@ -416,22 +413,9 @@ export async function refreshReleases(
     throw new Error(
       `builder-themes bundles ${ids.join(', ') || 'nothing'}; this repository locks ${expected.join(', ')}. Declare each bundled theme in BUNDLED_PACKS (src/catalogue/pack.ts), and build from a builder-themes commit whose BUNDLED_THEMES lists exactly those.`
     );
-  // The releases committed before this refresh (in the working tree, or in git though taken out of it): their records
-  // must be in the lock, or nothing proves what was checked.
-  const committedRelease = (path: string) => {
-    try {
-      execFileSync('git', ['cat-file', '-e', `HEAD:${path}`], { cwd: root, stdio: 'ignore' });
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  const shipped = new Set(
-    releases
-      .filter((r) => existsSync(join(root, r.dir, r.id, PACK_MANIFEST)) || committedRelease(`${r.dir}/${r.id}/${PACK_MANIFEST}`))
-      .map((r) => r.id)
-  );
-  const staged: Array<StagedRelease & { dir: string; staticHtml: Record<string, StaticHtmlRow> }> = [];
+  // What the releases committed before this refresh record as checked, read before anything is staged or replaced.
+  const previous = committedStaticHtml(root, releases);
+  const staged: Array<StagedRelease & { dir: string }> = [];
   let changed: string[] = [];
   // Staging left by an earlier run that stopped (whose process ID this one now has) is not this run's.
   for (const folder of RELEASE_FOLDERS) rmSync(join(root, folder, STAGING), { recursive: true, force: true });
@@ -443,15 +427,15 @@ export async function refreshReleases(
           `builder-themes' ${r.id} ${r.devOnly ? 'must' : 'must not'} be a development fixture, as BUNDLED_PACKS declares it.`
         );
       const dir = join(root, r.dir);
-      const s = await stage(authored, dir);
-      const entry = { ...s, dir, staticHtml: {} as Record<string, StaticHtmlRow> };
-      staged.push(entry);
+      const s = await stage(authored, dir, r.staticHtml);
+      staged.push({ ...s, dir });
       if (s.pack.id !== r.id) throw new Error(`builder-themes' ${r.id} built a release of ${s.pack.id}.`);
       const missing = missingPreviews(s.pack);
       if (missing.length) throw new Error(`The ${r.id} release has no thumbnail for ${missing.join(', ')}.`);
+      // The release records exactly the checks declared for it, of the code it ships.
       const { record, problems } = await staticHtmlRecord(s.pack, r.staticHtml);
+      problems.push(...staticHtmlDifferences(`the staged ${r.id} release`, s.pack.staticHtml ?? {}, record));
       if (problems.length) throw new Error(problems.join(' '));
-      entry.staticHtml = record;
     }
     // Each loads alone; they must also load together, as the app loads them, before any is put in place.
     const together = await loadPacks(
@@ -466,7 +450,7 @@ export async function refreshReleases(
     if (loadedIds.join() !== expected.join())
       throw new Error(`The bundled releases load together as ${loadedIds.join(', ') || 'nothing'}, not as ${expected.join(', ')}.`);
     // Checked code that changed is looked at again before it counts: each changed component must be accepted by name.
-    changed = changedStaticHtml(previousLock(root), Object.fromEntries(staged.map((s) => [s.pack.id, s.staticHtml])), shipped);
+    changed = changedStaticHtml(previous, Object.fromEntries(staged.map((s) => [s.pack.id, s.pack.staticHtml ?? {}])));
     const unaccepted = changed.filter((id) => !acceptedStaticHtml.has(id));
     if (unaccepted.length) {
       throw new Error(
@@ -487,22 +471,40 @@ export async function refreshReleases(
   for (const folder of RELEASE_FOLDERS) rmSync(join(root, folder, STAGING), { recursive: true, force: true });
   const lock: PackLock = {
     builderThemesCommit: commit,
-    packs: Object.fromEntries(staged.map((s) => [s.pack.id, { version: s.pack.version, digest: s.digest, staticHtml: s.staticHtml }]))
+    packs: Object.fromEntries(staged.map((s) => [s.pack.id, { version: s.pack.version, digest: s.digest }]))
   };
   const lockFile = join(root, LOCK_FILE);
   writeFileSync(`${lockFile}.${process.pid}.tmp`, lockJson(lock, releases));
   renameSync(`${lockFile}.${process.pid}.tmp`, lockFile);
   if (changed.length) console.log(`Accepted changed code checked for plain HTML: ${changed.join(', ')}.`);
-  return staged.map(({ dir: _dir, staticHtml: _staticHtml, ...s }) => s);
+  return staged.map(({ dir: _dir, ...s }) => s);
 }
 
-/** The lock under `root` as it is, parsed, for what it records as checked; null when it is missing or does not parse. */
-function previousLock(root: string): unknown {
-  try {
-    return JSON.parse(readFileSync(join(root, LOCK_FILE), 'utf8'));
-  } catch {
-    return null;
+/**
+ * What each committed release under `root` records as checked for plain HTML (its `pack.json`'s staticHtml), by pack
+ * ID: the release in the working tree, or in git though taken out of it. A release with no `pack.json` in either is
+ * left out (none is committed yet); one whose `pack.json` does not parse is null, which proves nothing was checked.
+ */
+export function committedStaticHtml(root: string, releases: readonly LockedRelease[] = LOCKED_RELEASES): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const r of releases) {
+    const path = `${r.dir}/${r.id}/${PACK_MANIFEST}`;
+    let text: string | null = null;
+    if (existsSync(join(root, path))) text = readFileSync(join(root, path), 'utf8');
+    else
+      try {
+        text = execFileSync('git', ['show', `HEAD:${path}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      } catch {
+        continue;
+      }
+    try {
+      const manifest: unknown = JSON.parse(text);
+      out[r.id] = manifest && typeof manifest === 'object' ? (manifest as { staticHtml?: unknown }).staticHtml : null;
+    } catch {
+      out[r.id] = null;
+    }
   }
+  return out;
 }
 
 /**

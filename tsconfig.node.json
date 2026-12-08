@@ -13,7 +13,6 @@
     "src/generator",
     "src/pipeline",
     "src/catalogue",
-    "resources/packs.lock.json",
     "src/agent",
     "src/runtime",
     "electron.vite.config.ts",

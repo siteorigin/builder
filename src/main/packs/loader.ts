@@ -12,6 +12,7 @@ import { LIST_FEEDS, SCHEMA_VERSION, conditionRef, isBinding, isStateRef, slotCh
 import { slotDecl, slotDeclProblem, slotFill } from '@engine/slots';
 import { BUNDLED_PACK_IDS, PACK_MANIFEST, previewFiles, type PackManifest, type ThemePack } from '@catalogue/pack';
 import { trustedPackKeys } from './signing';
+import { sha256Hex } from '@shared/sha256';
 import { BUNDLED_SAMPLE_LICENSE, CONTENT_REF_RE, type PackNode, type PackTree } from '@catalogue/content';
 import { codeAxisProblems, variantIdsValid } from '@shared/variants';
 import { propBindingSchema } from '@shared/bindings';
@@ -499,6 +500,21 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
  * definition), its layouts, variations and sample pictures, and (in a kit) the kit's own pages. Every tree reaches each
  * of its nodes once. What a placement's values hold is checked when it is placed, as any edit is.
  */
+/**
+ * Each plain-HTML check a release records (ThemePack.staticHtml) names code it ships, as it ships it: a record that
+ * does not is a broken build, refused whatever the release's source. Whether the generator takes the record's word is
+ * decided where it reads it (attestsStaticHtml).
+ */
+function checkStaticHtml(m: PackManifest) {
+  for (const [componentId, row] of Object.entries(m.staticHtml ?? {})) {
+    const def = m.components.find((c) => c.componentId === componentId);
+    if (def?.kind !== 'code' || typeof def.source !== 'string')
+      return refuse(`The pack records a plain-HTML check of ${componentId}, which is not one of its code components.`);
+    if (sha256Hex(def.source) !== row.shipped)
+      refuse(`The pack records a plain-HTML check of ${componentId} for code other than the code it ships.`);
+  }
+}
+
 function checkContent(m: PackManifest, source: PackRoot['source']) {
   const componentIds = new Set(m.components.map((c) => c.componentId));
   const mediaIds = new Set((m.media ?? []).map((x) => x.id));
@@ -799,6 +815,7 @@ export async function loadPackDir(dir: string, root: PackRoot, reviewed: Readonl
     refuse(`The pack's license "${m.license}" does not allow its components to be published in websites.`);
   checkCss(m.baseCss, 'Its base CSS');
   await checkComponents(m, root.source, reviewed, signed);
+  checkStaticHtml(m);
   checkContent(m, root.source);
   if (m.devOnly && root.source === 'user') refuse('Development fixtures cannot be installed.');
 
