@@ -196,6 +196,9 @@ describe('read-only opens leave saved versions in Git as they are (#1153)', () =
       const calls = git.calls.length;
       const before = snapshotTree(dir);
       const session = await inspect(dir);
+      // What the versions take is measured once the editor has the project (#4398): nothing, and nothing is made.
+      expect(session.versionsInfo()).toEqual({ list: [], bytes: 0, sizesPending: true });
+      expect(await session.measureVersionSizes()).toBe(true);
       expect(session.versionsInfo()).toEqual({ list: [], bytes: 0 });
       expect((await session.saveVersion('Nope')).ok).toBe(false);
       await exercise(session, false);

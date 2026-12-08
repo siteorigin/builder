@@ -150,8 +150,11 @@ export async function advanceVersions(repo: GitRepository, commit: Oid): Promise
   }
 }
 
-/** The bytes the repository takes on disk, every file under it counted (links are not followed); 0 when there is none. */
-export async function repositoryBytes(project: string): Promise<number> {
+/**
+ * The bytes the repository takes on disk, every file under it counted (links are not followed); 0 when there is none.
+ * Once `stop` says so, nothing more is looked at, and what it gives back is not the whole.
+ */
+export async function repositoryBytes(project: string, stop: () => boolean = () => false): Promise<number> {
   // Each folder on the way looked at itself: a `.siteorigin` that is a link may lead to another project's history.
   const parts = VERSIONS_GITDIR.split('/');
   for (let i = 1; i <= parts.length; i++)
@@ -161,8 +164,10 @@ export async function repositoryBytes(project: string): Promise<number> {
   // A folder at a time, a few looks at a time in it: a repository of many versions holds thousands of loose objects,
   // and one look after another keeps the disk waiting on each.
   const walk = async (dir: string, depth: number): Promise<void> => {
+    if (stop()) return;
     const folders: string[] = [];
     await eachAtMost(LOOKS_AT_ONCE, await readdir(dir).catch(() => [] as string[]), async (name) => {
+      if (stop()) return;
       perf.count('versions.gitStats');
       const s = await lstat(join(dir, name)).catch(() => null);
       if (s?.isDirectory()) {

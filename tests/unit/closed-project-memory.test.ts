@@ -120,6 +120,8 @@ describe('a closed project', () => {
     ]).toEqual([true, true, 1]);
     expect(await c.closeProject()).toEqual({ ok: true });
     await attach(c, dir);
+    // What the versions take is measured once the editor has the project (#4398), by the opening itself.
+    for (let i = 0; i < 400 && c.snapshot()!.versions?.sizesPending; i++) await new Promise((r) => setTimeout(r, 10));
     const after = c.snapshot()!;
     expect(after.history).toEqual(before.history);
     expect(after.versions).toEqual(before.versions);

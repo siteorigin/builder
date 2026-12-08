@@ -3066,6 +3066,18 @@ export class ProjectSession extends EventEmitter {
   storageInfo(): Promise<StorageInfo> {
     return undoHistory.storageInfo(this.host);
   }
+  /**
+   * Measure what the saved versions take, once per opening and off its path (#4398): whether the sizes are whole. A
+   * close stops it at once, whoever asked for it.
+   */
+  /** Whether what the saved versions take is known: a new project's from the start, an opened one's once measured. */
+  get versionSizesKnown(): boolean {
+    return this.versions.sizesKnown;
+  }
+  measureVersionSizes(): Promise<boolean> {
+    const leaving = this.leavingAbort.signal;
+    return this.versions.measureSizes(() => leaving.aborted).catch(() => false);
+  }
   reclaimStorage(key: string): Promise<{ ok: boolean; message?: string; freed?: number }> {
     return undoHistory.reclaimStorage(this.host, key);
   }
@@ -3650,6 +3662,7 @@ type SessionSees = {
   lockState: ProjectSession['lockState'];
   lockToken: ProjectSession['lockToken'];
   manifestRead: ProjectSession['manifestRead'];
+  measureVersionSizes: ProjectSession['measureVersionSizes'];
   markerFit: ProjectSession['markerFit'];
   memo: ProjectSession['memo'];
   mentionCount: ProjectSession['mentionCount'];

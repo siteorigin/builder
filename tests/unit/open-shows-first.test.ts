@@ -571,3 +571,85 @@ describe('the folders an open makes and flushes (#959)', () => {
     await s.close();
   });
 });
+
+describe('what saved versions take, measured once the editor has the project (#4398)', () => {
+  type VersionsSnap = Snap & { versions: { list: Array<{ name: string; bytes: number | null }>; bytes: number; sizesPending?: true } };
+  const isObject = (p: unknown) => typeof p === 'string' && p.includes(`${sep}.siteorigin${sep}versions${sep}objects${sep}`);
+
+  /** A project with a saved version, and what that version takes as the session that saved it measured it. */
+  async function withVersion(name: string): Promise<{ dir: string; bytes: number }> {
+    const dir = await makeProject(name);
+    const s = await ProjectSession.open(dir, 'me');
+    expect((await s.saveVersion('First')).ok).toBe(true);
+    expect(await s.measureVersionSizes()).toBe(true);
+    const bytes = s.versionsInfo().bytes;
+    await s.close();
+    expect(bytes).toBeGreaterThan(0);
+    return { dir, bytes };
+  }
+
+  /** Hold every look at a stored object until `release`. */
+  function holdObjectStats() {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const seen = { stats: 0 };
+    const real = fsp.stat.bind(fsp);
+    vi.spyOn(fsp, 'stat').mockImplementation((async (path: Parameters<typeof fsp.stat>[0], opts?: Parameters<typeof fsp.stat>[1]) => {
+      if (isObject(path)) {
+        seen.stats++;
+        await gate;
+      }
+      return real(path, opts as never);
+    }) as typeof fsp.stat);
+    return { seen, release };
+  }
+
+  it('lists the versions in the first snapshot and sends their sizes once measured', async () => {
+    const { dir, bytes } = await withVersion('sized');
+    const { seen, release } = holdObjectStats();
+    const { c, snapshots } = controller();
+    partOf(c, 'lifecycle').startRuntime = async () => undefined;
+    try {
+      expect((await c.trustAndOpen(dir)).ok).toBe(true);
+      const ours = () => snapshots().filter((s) => s.dir === dir) as VersionsSnap[];
+      // The editor has the list before any stored object is looked at.
+      const first = ours()[0];
+      expect(first.versions.list.map((v) => v.name)).toEqual(['First']);
+      expect(first.versions).toMatchObject({ bytes: 0, sizesPending: true });
+      await until(() => seen.stats > 0, 'the sizes to be measured');
+      expect(ours().every((s) => s.versions.sizesPending)).toBe(true);
+    } finally {
+      release();
+    }
+    await until(
+      () => (snapshots().filter((s) => s.dir === dir) as VersionsSnap[]).some((s) => !s.versions.sizesPending),
+      'the sizes to be sent'
+    );
+    const last = (snapshots().filter((s) => s.dir === dir) as VersionsSnap[]).at(-1)!;
+    expect(last.versions.bytes).toBe(bytes);
+    expect(last.versions.list[0].bytes).toBe(bytes);
+  });
+
+  it('closes without waiting for the measurement, and sends nothing of it afterwards', async () => {
+    const { dir } = await withVersion('closing');
+    const { seen, release } = holdObjectStats();
+    const { c, sent } = controller();
+    partOf(c, 'lifecycle').startRuntime = async () => undefined;
+    try {
+      expect((await c.trustAndOpen(dir)).ok).toBe(true);
+      await until(() => seen.stats > 0, 'the sizes to be measured');
+      const session = c.session!;
+      expect(session.versionSizesKnown).toBe(false);
+      // Held on its stats, the measurement is no reason for the close to wait.
+      expect(await c.closeProject()).toEqual({ ok: true });
+      expect(c.session).toBeNull();
+      const after = sent.length;
+      release();
+      await new Promise((r) => setTimeout(r, 100));
+      expect(sent.slice(after).filter(([ch]) => ch === 'project:changed')).toEqual([]);
+      expect(session.versionSizesKnown).toBe(false);
+    } finally {
+      release();
+    }
+  });
+});

@@ -69,6 +69,8 @@ const UNRECORDED_RE = /^unrecorded-v[a-z0-9]{6,40}\.json$/;
 const UNREADABLE_RECORDING_RE = /^unreadable-recording-\d+\.json$/;
 /** A copy left by a save that stopped part way is removed once it is this old. */
 const LEFTOVER_MS = 10 * 60_000;
+/** How many stored objects are looked at at once while their sizes are measured (measureSizes). */
+const SIZE_STATS = 16;
 
 export const VERSIONS_UNREADABLE =
   'The list of saved versions could not be read, so versions can’t be saved or deleted. It was left as it is.';
@@ -257,8 +259,23 @@ export class VersionStore {
   /** Objects whose bytes were checked against their hash (or written) since the store was loaded: reused as they are. */
   private verified = new Set<string>();
 
-  /** What the project's versions repository takes on disk, as last measured (load, and each version saved to it). */
+  /** What the project's versions repository takes on disk, as last measured (measureSizes, and each version saved to it). */
   private gitBytes = 0;
+  /** Counts the measurements of the repository begun, so one that ends after a later one is dropped. */
+  private gitMeasures = 0;
+  /** The latest measurement of the repository: the measurement of the sizes ends with whichever is latest. */
+  private gitLatest: Promise<void> = Promise.resolve();
+  /** Counts the loads of the list: a measurement of the sizes begun before the last one is dropped. */
+  private loads = 0;
+  /**
+   * Whether `sizes` holds every stored object and `gitBytes` the repository (measureSizes): until then only the objects
+   * written or checked since loading. A store never loaded is a new project's, whose folder holds nothing yet.
+   */
+  private sizedAll = true;
+  /** The measurement of the sizes under way, if one is. */
+  private sizing: Promise<boolean> | null = null;
+  /** While the sizes are measured: the objects collected meanwhile, whose sizes it may already have read. */
+  private removedWhileSizing: Set<string> | null = null;
 
   /** `root` is `.siteorigin/versions` of the project in `project`. */
   constructor(
@@ -285,9 +302,28 @@ export class VersionStore {
     return join(this.objectDir, h);
   }
 
-  /** Read the index. Only a missing one means no versions; anything unreadable is left alone and reported. */
+  /**
+   * Read the index, as the project opens. Only a missing one means no versions; anything unreadable is left alone and
+   * reported. What the objects and the repository take is measured later (measureSizes), once the editor has the
+   * project: only the sizes shown wait for it (#4398).
+   */
   async load(): Promise<void> {
     const end = perf.span('versions.load');
+    await this.readIndex();
+    this.loads++;
+    this.sizes.clear();
+    this.sizedAll = false;
+    this.sizing = null;
+    // A measurement of the repository under way is of the store before: dropped when it ends.
+    this.gitMeasures++;
+    this.gitBytes = 0;
+    this.sized++;
+    this.verified.clear();
+    end({ versions: this.versions.length });
+  }
+
+  /** Read versions.json into the list, or say why it can't be. */
+  private async readIndex(): Promise<void> {
     this.versions = [];
     this.problem = null;
     this.listed = false;
@@ -317,31 +353,92 @@ export class VersionStore {
         this.problem = VERSIONS_UNREADABLE;
       }
     }
-    this.sizes.clear();
-    this.sized++;
-    this.verified.clear();
-    for (const name of await fs.readdir(this.objectDir).catch(() => [] as string[])) {
-      if (!OBJECT_RE.test(name)) continue;
-      perf.count('versions.objectStats');
-      const st = await fs.stat(join(this.objectDir, name)).catch(() => null);
-      if (st?.isFile()) {
-        this.sizes.set(name, st.size);
-        this.sized++;
-      }
-    }
-    await this.measureGit();
-    end({ versions: this.versions.length, objects: this.sizes.size });
   }
 
-  /** Measure the versions repository again (once a capture has written to it): only looked at, never made. */
-  async measureGit(): Promise<void> {
-    const end = perf.span('versions.measureGit');
-    const bytes = await repositoryBytes(this.project).catch(() => this.gitBytes);
-    end();
-    if (bytes !== this.gitBytes) {
-      this.gitBytes = bytes;
-      this.sized++;
+  /**
+   * Measure what every stored object and the versions repository take, once per load: the sizes the list shows. Off
+   * the opening's path (#4398), a few objects at a time. True once the sizes are whole; false when `stop` said so, or
+   * the list was loaded again meanwhile, and then nothing it read is kept. Objects written meanwhile keep the size
+   * their write gave, and those collected meanwhile stay gone.
+   */
+  measureSizes(stop: () => boolean = () => false): Promise<boolean> {
+    if (this.sizedAll) return Promise.resolve(true);
+    if (!this.sizing) {
+      const sizing = this.scanSizes(stop).finally(() => {
+        if (this.sizing === sizing) this.sizing = null;
+      });
+      this.sizing = sizing;
     }
+    return this.sizing;
+  }
+
+  /** Whether every stored object's size is known (measureSizes). */
+  get sizesKnown(): boolean {
+    return this.sizedAll;
+  }
+
+  private async scanSizes(stop: () => boolean): Promise<boolean> {
+    const load = this.loads;
+    const stale = () => stop() || this.loads !== load;
+    const end = perf.span('versions.measureSizes');
+    const removed = new Set<string>();
+    this.removedWhileSizing = removed;
+    const found = new Map<string, number>();
+    try {
+      const names = (await fs.readdir(this.objectDir).catch(() => [] as string[])).filter((n) => OBJECT_RE.test(n));
+      let next = 0;
+      const worker = async () => {
+        while (next < names.length && !stale()) {
+          const name = names[next++];
+          perf.count('versions.objectStats');
+          const st = await fs.stat(join(this.objectDir, name)).catch(() => null);
+          if (st?.isFile()) found.set(name, st.size);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(SIZE_STATS, names.length) }, worker));
+      if (stale()) return false;
+      await this.measureGitNow(stale);
+      // A capture's measurement begun meanwhile read the repository later: the sizes are whole once it has ended too.
+      for (let latest = this.gitLatest; ; latest = this.gitLatest) {
+        await latest;
+        if (latest === this.gitLatest || stale()) break;
+      }
+      if (stale()) return false;
+      for (const [name, size] of found) if (!removed.has(name) && !this.sizes.has(name)) this.sizes.set(name, size);
+      this.sizedAll = true;
+      this.sized++;
+      return true;
+    } finally {
+      if (this.removedWhileSizing === removed) this.removedWhileSizing = null;
+      end({ objects: found.size });
+    }
+  }
+
+  /**
+   * Measure the versions repository again (once a capture has written to it): only looked at, never made. Not while
+   * the sizes are still to be measured (measureSizes): that measures it, later, off the opening's path.
+   */
+  async measureGit(): Promise<void> {
+    if (!this.sizedAll && !this.sizing) return;
+    await this.measureGitNow();
+  }
+
+  /** `stop`: the measurement is no longer wanted (the project closing): it looks no further, and keeps nothing. */
+  private measureGitNow(stop: () => boolean = () => false): Promise<void> {
+    const measuring = (async () => {
+      const end = perf.span('versions.measureGit');
+      // Only the latest measurement counts: an earlier one that ends after it read the repository before it changed.
+      const measure = ++this.gitMeasures;
+      const bytes = await repositoryBytes(this.project, stop).catch(() => this.gitBytes);
+      end();
+      if (measure !== this.gitMeasures || stop()) return;
+      if (bytes !== this.gitBytes) {
+        this.gitBytes = bytes;
+        this.sized++;
+      }
+    })();
+    this.gitLatest = measuring;
+    return measuring;
   }
 
   /** The versions repository, for a version in Git. */
@@ -444,7 +541,8 @@ export class VersionStore {
    * so a new version never leans on bytes that would fail its restore. Each object is read once per opening.
    */
   private async has(h: string, bytes: number): Promise<boolean> {
-    if (!this.sizes.has(h)) return false;
+    // Until the sizes are measured, an object not among them may be stored all the same: its file is looked at.
+    if (this.sizedAll && !this.sizes.has(h)) return false;
     const st = await fs.stat(this.objectPath(h)).catch(() => null);
     if (!st?.isFile() || st.size !== bytes) return false;
     if (this.verified.has(h)) return true;
@@ -452,7 +550,13 @@ export class VersionStore {
       (b) => (countMediaRead(b.length), sha(b) === h),
       () => false
     );
-    if (ok) this.verified.add(h);
+    if (ok) {
+      this.verified.add(h);
+      if (!this.sizes.has(h)) {
+        this.sizes.set(h, bytes);
+        this.sized++;
+      }
+    }
     return ok;
   }
 
@@ -568,8 +672,10 @@ export class VersionStore {
       await atomicWrite(this.indexPath, toJson({ format: VERSIONS_FORMAT, versions: next } satisfies VersionsFile), STORE_FILE);
     } catch (e) {
       // The new list may be on disk even so (only flushing its folder failed): whatever is there is what counts, so a
-      // collection never takes what it names.
-      await this.load().catch(() => {
+      // collection never takes what it names. The objects are as they were: their sizes stand, but each is checked
+      // against its hash again before it is reused, as after a reload.
+      this.verified.clear();
+      await this.readIndex().catch(() => {
         this.problem = VERSIONS_UNREADABLE;
       });
       throw e;
@@ -823,6 +929,7 @@ export class VersionStore {
           continue;
         }
         this.sizes.delete(name);
+        this.removedWhileSizing?.add(name);
         this.sized++;
         this.verified.delete(name);
       } else if (name.endsWith('.tmp')) {
