@@ -19,23 +19,37 @@ import {
   RATIO_STOPS,
   WIDE_MEDIA,
   columnBoxes,
+  cornerDragValue,
+  sameShape,
+  cornerLabel,
+  cornerReach,
   edgeSpot,
   freeSpot,
   gapDecls,
   gutters,
+  heightSizeValue,
   hitHalves,
+  planCorner,
   planGap,
+  planSizeHeight,
+  planSizeWidth,
   planSplit,
   planWidth,
   sameSplit,
   shownShares,
+  sizeDecls,
+  sizeDragValue,
+  sizeKind,
   splitDecls,
   splitDragValue,
   splitMedia,
   widthDecls,
   widthDragValue,
   widthReach,
-  type BoxEdges
+  widthSizeValue,
+  type BoxEdges,
+  type CornerPlan,
+  type SizeKind
 } from '../../src/renderer/src/lib/layout-drag';
 import { layoutOf, spacingOf, type FrameLayout } from '../../src/renderer/src/lib/payload';
 
@@ -71,6 +85,7 @@ const layout = (over: Partial<FrameLayout> = {}): FrameLayout => ({
   packedCols: true,
   packedRows: true,
   width: null,
+  size: null,
   ...over
 });
 const element = (offered: string[], styles: SpacingTarget['styles'] = {}, more: Partial<SpacingTarget> = {}): SpacingTarget => ({
@@ -413,7 +428,10 @@ describe('planGap: what a gap handle writes', () => {
 
 describe('max width handles', () => {
   const centred = (over: Partial<NonNullable<FrameLayout['width']>> = {}) =>
-    layout({ box: { x: 100, y: 0, width: 800, height: 400 }, width: { centered: true, max: 800, content: false, basis: 1000, ...over } });
+    layout({
+      box: { x: 100, y: 0, width: 800, height: 400 },
+      width: { centered: true, max: 800, unknownMax: false, min: 0, content: false, basis: 1000, ...over }
+    });
 
   it('show on a box centred by its margins that offers Max width, at the size shown', () => {
     expect(planWidth(element(['maxWidth']), 'base', 'desktop', centred())).toEqual({ property: 'maxWidth', label: 'Max width' });
@@ -433,7 +451,10 @@ describe('max width handles', () => {
     // Filling its container, under a wider cap.
     expect(
       widthReach(
-        layout({ box: { x: 0, y: 0, width: 1000, height: 1 }, width: { centered: true, max: 1200, content: false, basis: 1000 } }),
+        layout({
+          box: { x: 0, y: 0, width: 1000, height: 1 },
+          width: { centered: true, max: 1200, unknownMax: false, min: 0, content: false, basis: 1000 }
+        }),
         EDGES
       )
     ).toMatchObject({ start: 1000, most: 1000 });
@@ -535,6 +556,641 @@ const grid = (cols: number[], gap = 24) =>
     columnGap: gap,
     box: { x: 0, y: 0, width: cols.reduce((a, b) => a + b, 0) + gap * (cols.length - 1), height: 80 }
   });
+
+// ---------------------------------------------------------------------------
+// Sizes (#4896)
+// ---------------------------------------------------------------------------
+
+describe('size handles: a box’s width and height by its edges, an image’s by its corner (#4896)', () => {
+  const BOX = ['width', 'minWidth', 'maxWidth', 'height', 'minHeight', 'maxHeight', 'aspectRatio'];
+  const IMG = ['width', 'maxWidth', 'minWidth', 'height', 'maxHeight', 'aspectRatio', 'objectFit'];
+  /** A box in a 1000px container, held on its left and as tall as its content, unless said otherwise. */
+  const sized = (
+    over: Partial<FrameLayout> = {},
+    size: Partial<NonNullable<FrameLayout['size']>> = {},
+    width: Partial<NonNullable<FrameLayout['width']>> = {}
+  ) =>
+    layout({
+      box: { x: 0, y: 0, width: 1000, height: 200 },
+      width: { centered: false, max: null, unknownMax: false, min: 0, content: false, basis: 1000, ...width },
+      // Each size it writes moves it the same way, unless said otherwise.
+      size: {
+        anchor: 'left',
+        rise: 'top',
+        autoHeight: true,
+        minHeight: 0,
+        maxHeight: null,
+        unknownMaxHeight: false,
+        shapeBy: 'width',
+        content: false,
+        ...size,
+        anchorMax: size.anchorMax !== undefined ? size.anchorMax : size.anchor !== undefined ? size.anchor : 'left',
+        riseMin: size.riseMin !== undefined ? size.riseMin : size.rise !== undefined ? size.rise : 'top'
+      },
+      ...over
+    });
+  const narrow = sized({ box: { x: 0, y: 0, width: 400, height: 200 } });
+
+  it('drags the max width of a box that fills its container, and the width of one sized on its own', () => {
+    const s = fresh();
+    expect(planSizeWidth(s, element(BOX), 'base', 'desktop', sized(), EDGES, 'other')).toEqual({
+      property: 'maxWidth',
+      label: 'Max width',
+      side: 'right',
+      factor: 1,
+      start: 1000,
+      most: 1000,
+      least: 0,
+      max: null
+    });
+    // A heading or paragraph offers only Max width: the measure it reads at.
+    expect(planSizeWidth(s, element(['maxWidth']), 'base', 'desktop', sized(), EDGES, 'other')).toMatchObject({ property: 'maxWidth' });
+    // Sized to its content: its width, as far as its container's; a heading sized so has no handle (Max width would not
+    // show).
+    expect(planSizeWidth(s, element(BOX), 'base', 'desktop', narrow, EDGES, 'other')).toMatchObject({
+      property: 'width',
+      start: 400,
+      most: 1000
+    });
+    expect(planSizeWidth(s, element(['maxWidth']), 'base', 'desktop', narrow, EDGES, 'other')).toBeNull();
+    // A width of its own is what sizes it, even filling its container; Fill is none.
+    expect(planSizeWidth(s, element(BOX, { base: { width: '1000px' } }), 'base', 'desktop', sized(), EDGES, 'other')).toMatchObject({
+      property: 'width'
+    });
+    expect(planSizeWidth(s, element(BOX, { base: { width: 'fill' } }), 'base', 'desktop', sized(), EDGES, 'other')).toMatchObject({
+      property: 'maxWidth'
+    });
+    // Held by its max width: the max width, from the width it shows.
+    const held = sized({ box: { x: 0, y: 0, width: 640, height: 200 } }, {}, { max: 640 });
+    expect(planSizeWidth(s, element(BOX), 'base', 'desktop', held, EDGES, 'other')).toMatchObject({ property: 'maxWidth', start: 640 });
+    // Its content box, where that is what its sizes size.
+    const pad = { top: 0, right: 20, bottom: 0, left: 20 };
+    expect(planSizeWidth(s, element(BOX), 'base', 'desktop', narrow, { padding: pad, border: NONE }, 'other')).toMatchObject({
+      start: 400
+    });
+    expect(
+      planSizeWidth(
+        s,
+        element(BOX),
+        'base',
+        'desktop',
+        sized({ box: { x: 0, y: 0, width: 400, height: 200 } }, {}, { content: true }),
+        { padding: pad, border: NONE },
+        'other'
+      )
+    ).toMatchObject({ start: 360, most: 960 });
+  });
+
+  it('drags an image’s width, which the theme keeps inside a phone’s column, unless its own max width holds it', () => {
+    const s = fresh();
+    // Filling its column under the theme's max-width: 100%.
+    expect(planSizeWidth(s, element(IMG), 'base', 'desktop', sized({}, {}, { max: 1000 }), EDGES, 'image')).toMatchObject({
+      property: 'width',
+      most: 1000
+    });
+    // Its own max width of 480 holds it: a width would take the place of Fill, and a phone's column would not hold it.
+    const capped = sized({ box: { x: 0, y: 0, width: 480, height: 300 } }, {}, { max: 480 });
+    expect(
+      planSizeWidth(s, element(IMG, { base: { width: 'fill', maxWidth: '480px' } }), 'base', 'desktop', capped, EDGES, 'image')
+    ).toMatchObject({ property: 'maxWidth', start: 480, most: 1000 });
+    // A width under a wider cap reaches only as far as the cap.
+    expect(
+      planSizeWidth(
+        s,
+        element(IMG),
+        'base',
+        'desktop',
+        sized({ box: { x: 0, y: 0, width: 300, height: 200 } }, {}, { max: 640 }),
+        EDGES,
+        'image'
+      )
+    ).toMatchObject({ property: 'width', most: 640 });
+    // A percentage cap of its own keeps it inside a phone's column as the theme's does: a width, under the cap.
+    expect(
+      planSizeWidth(s, element(IMG, { base: { width: '800px', maxWidth: '100%' } }), 'base', 'desktop', capped, EDGES, 'image')
+    ).toMatchObject({ property: 'width', most: 480 });
+    // A cap over a width of its own in pixels: the cap goes only as wide as that width shows.
+    expect(
+      planSizeWidth(s, element(IMG, { base: { width: '500.5px', maxWidth: '480px' } }), 'base', 'desktop', capped, EDGES, 'image')
+    ).toMatchObject({ property: 'maxWidth', most: 500.5 });
+    // Or over a width that is a share of its container: as wide as that share of it.
+    expect(
+      planSizeWidth(s, element(IMG, { base: { width: '50%', maxWidth: '480px' } }), 'base', 'desktop', capped, EDGES, 'image')
+    ).toMatchObject({ property: 'maxWidth', most: 500 });
+    // A width of its own in pixels, under no cap at all: as wide as its container.
+    expect(
+      planSizeWidth(
+        s,
+        element(IMG, { base: { width: '400px' } }),
+        'base',
+        'desktop',
+        sized({ box: { x: 0, y: 0, width: 400, height: 300 } }),
+        EDGES,
+        'image'
+      )
+    ).toMatchObject({ property: 'width', start: 400, most: 1000 });
+    // A cap wider than its container: as wide as the container.
+    expect(
+      planSizeWidth(
+        s,
+        element(IMG, { base: { width: '400px' } }),
+        'base',
+        'desktop',
+        sized({ box: { x: 0, y: 0, width: 400, height: 300 } }, {}, { max: 1400 }),
+        EDGES,
+        'image'
+      )
+    ).toMatchObject({ property: 'width', most: 1000 });
+    // A cap the page works out from something it does not report: no wider than it is now, which the cap may be.
+    expect(
+      planSizeWidth(
+        s,
+        element(IMG, { base: { width: '400px' } }),
+        'base',
+        'desktop',
+        sized({ box: { x: 0, y: 0, width: 400, height: 300 } }, {}, { unknownMax: true }),
+        EDGES,
+        'image'
+      )
+    ).toMatchObject({ property: 'width', start: 400, most: 400 });
+    // A cap for a wider screen, which a change for All sizes cannot lift: the width, below it.
+    expect(planSizeWidth(s, element(IMG, { desktop: { maxWidth: '480px' } }), 'base', 'desktop', capped, EDGES, 'image')).toMatchObject({
+      property: 'width',
+      most: 480
+    });
+  });
+
+  it('places the edge by what the page does with the size the drag writes, a max width or a width, a min height or a height', () => {
+    const s = fresh();
+    // Filling its container, it is dragged by its max width: where that holds its right edge, the left one moves.
+    expect(
+      planSizeWidth(s, element(BOX), 'base', 'desktop', sized({}, { anchor: null, anchorMax: 'right' }), EDGES, 'other')
+    ).toMatchObject({
+      property: 'maxWidth',
+      side: 'left'
+    });
+    expect(planSizeWidth(s, element(BOX), 'base', 'desktop', sized({}, { anchor: 'left', anchorMax: null }), EDGES, 'other')).toBeNull();
+    // A width of its own is dragged by its width.
+    const own = element(BOX, { base: { width: '400px' } });
+    expect(planSizeWidth(s, own, 'base', 'desktop', sized({}, { anchor: 'right', anchorMax: null }), EDGES, 'other')).toMatchObject({
+      property: 'width',
+      side: 'left'
+    });
+    expect(planSizeWidth(s, own, 'base', 'desktop', sized({}, { anchor: null, anchorMax: 'left' }), EDGES, 'other')).toBeNull();
+    // As tall as its content, by its min height; a height of its own, by its height.
+    expect(planSizeHeight(s, element(BOX), 'base', 'desktop', sized({}, { rise: null, riseMin: 'middle' }), EDGES)).toMatchObject({
+      property: 'minHeight',
+      factor: 2
+    });
+    expect(planSizeHeight(s, element(BOX), 'base', 'desktop', sized({}, { rise: 'top', riseMin: null }), EDGES)).toBeNull();
+    const tall = element(BOX, { base: { height: '300px' } });
+    expect(
+      planSizeHeight(s, tall, 'base', 'desktop', sized({}, { rise: 'middle', riseMin: null, autoHeight: false }), EDGES)
+    ).toMatchObject({
+      property: 'height',
+      factor: 2
+    });
+  });
+
+  it('moves the edge its container does not hold, both where it centres it, and none where it could move either', () => {
+    const s = fresh();
+    expect(planSizeWidth(s, element(BOX), 'base', 'desktop', sized({}, { anchor: 'right' }), EDGES, 'other')).toMatchObject({
+      side: 'left',
+      factor: 1
+    });
+    expect(planSizeWidth(s, element(BOX), 'base', 'desktop', sized({}, { anchor: 'center' }), EDGES, 'other')).toMatchObject({
+      side: 'right',
+      factor: 2
+    });
+    expect(planSizeWidth(s, element(BOX), 'base', 'desktop', sized({}, { anchor: null }), EDGES, 'other')).toBeNull();
+    // A grid's item reports neither how wide it may be nor a side to drag.
+    expect(planSizeWidth(s, element(BOX), 'base', 'desktop', layout(), EDGES, 'other')).toBeNull();
+    expect(planSizeWidth(s, element(BOX), 'base', 'desktop', sized({ width: null }, { anchor: null }), EDGES, 'other')).toBeNull();
+  });
+
+  it('leaves a box centred by its margins to the max width handles, and a width something set would keep', () => {
+    const s = fresh();
+    const centred = sized({ box: { x: 100, y: 0, width: 800, height: 200 } }, { anchor: 'center' }, { centered: true, max: 800 });
+    expect(planWidth(element(BOX), 'base', 'desktop', centred)).not.toBeNull();
+    expect(planSizeWidth(s, element(BOX), 'base', 'desktop', centred, EDGES, 'other')).toBeNull();
+    // A corner takes it all the same: the centred handles have none.
+    expect(planSizeWidth(s, element(BOX), 'base', 'desktop', centred, EDGES, 'other', { corner: true })).toMatchObject({
+      property: 'maxWidth',
+      factor: 2
+    });
+    // Its max width for the size shown, which a change for All sizes cannot lift: its width, below it.
+    expect(planSizeWidth(s, element(BOX, { desktop: { maxWidth: '800px' } }), 'base', 'desktop', centred, EDGES, 'other')).toMatchObject({
+      property: 'width',
+      factor: 2,
+      most: 800
+    });
+    expect(
+      planSizeWidth(s, element(BOX, { base: { customCss: 'inline-size: 50%' } }), 'base', 'desktop', narrow, EDGES, 'other')
+    ).toBeNull();
+    expect(planSizeWidth(s, element(BOX, { tablet: { width: '300px' } }), 'base', 'tablet', narrow, EDGES, 'other')).toBeNull();
+    expect(planSizeWidth(s, element(BOX), 'tablet', 'desktop', narrow, EDGES, 'other')).toBeNull();
+    expect(planSizeWidth(s, element(BOX), 'desktop', 'desktop', narrow, EDGES, 'other')).toMatchObject({ property: 'width' });
+    // A change to every card, where one card keeps a width of its own.
+    expect(
+      planSizeWidth(
+        s,
+        element(BOX, {}, { everyItem: true, items: { a: { base: { width: '200px' } } } }),
+        'base',
+        'desktop',
+        narrow,
+        EDGES,
+        'other'
+      )
+    ).toBeNull();
+  });
+
+  it('takes a width to 8px steps, or whole pixels with Alt, within its container; a max width as the centred handles do', () => {
+    const s = fresh();
+    const w = planSizeWidth(s, element(BOX), 'base', 'desktop', narrow, EDGES, 'other')!;
+    expect(widthSizeValue(w, 451, [], false)).toEqual({ value: '448px', px: 448 });
+    expect(widthSizeValue(w, 451.4, [], true)).toEqual({ value: '451px', px: 451 });
+    expect(widthSizeValue(w, 1400, [], false)).toEqual({ value: '1000px', px: 1000 });
+    expect(widthSizeValue(w, -20, [], false)).toEqual({ value: '1px', px: 1 });
+    expect(sizeDecls('width', widthSizeValue(w, 451, [], false))).toEqual([['width', '448px']]);
+    const m = planSizeWidth(s, element(BOX), 'base', 'desktop', sized(), EDGES, 'other')!;
+    expect(widthSizeValue(m, 726, WIDTHS, false)).toMatchObject({ value: { token: 'container.reading' }, px: 720 });
+    expect(widthSizeValue(m, 1100, WIDTHS, false)).toMatchObject({ keep: true });
+    expect(sizeDecls('maxWidth', widthSizeValue(m, 726, WIDTHS, false))).toEqual([['max-width', 'var(--so-container-reading)']]);
+    expect(sizeDragValue(3, false, { least: 0, most: 100 })).toEqual({ value: '0', px: 0 });
+    // A min width holds it no narrower: a width or a max width dragged below it stops on it, and no narrower style is
+    // taken. One the page cannot give in pixels holds it where it is.
+    const floored = planSizeWidth(s, element(BOX), 'base', 'desktop', narrow, EDGES, 'other', {})!;
+    expect(floored.least).toBe(1);
+    const held = planSizeWidth(
+      s,
+      element(BOX),
+      'base',
+      'desktop',
+      sized({ box: { x: 0, y: 0, width: 400, height: 200 } }, {}, { min: 191.5 }),
+      EDGES,
+      'other'
+    )!;
+    expect(held).toMatchObject({ property: 'width', least: 192 });
+    expect(widthSizeValue(held, 120, [], false)).toEqual({ value: '192px', px: 192 });
+    expect(widthSizeValue(held, 120, [], true)).toEqual({ value: '192px', px: 192 });
+    const unknown = planSizeWidth(
+      s,
+      element(BOX),
+      'base',
+      'desktop',
+      sized({ box: { x: 0, y: 0, width: 400, height: 200 } }, {}, { min: null }),
+      EDGES,
+      'other'
+    )!;
+    expect(unknown.least).toBe(400);
+    const capAt = planSizeWidth(s, element(BOX), 'base', 'desktop', sized({}, {}, { min: 700 }), EDGES, 'other')!;
+    expect(capAt).toMatchObject({ property: 'maxWidth', least: 700 });
+    expect(widthSizeValue(capAt, 600, WIDTHS, false)).toEqual({ value: '700px', px: 700 });
+    expect(widthSizeValue(capAt, 726, WIDTHS, false)).toMatchObject({ value: { token: 'container.reading' }, px: 720 });
+    expect(widthSizeValue(capAt, 500, WIDTHS, true)).toEqual({ value: '700px', px: 700 });
+    expect(widthSizeValue({ ...capAt, least: 730 }, 726, WIDTHS, false)).toEqual({ value: '730px', px: 730 });
+    // Already at its min width, a drag inward leaves it as it is, rather than snap to a wider style; outward it goes.
+    const atMin = { ...capAt, start: 710, least: 710 };
+    expect(widthSizeValue(atMin, 600, WIDTHS, false)).toEqual({ value: '', px: 710, keep: true });
+    expect(widthSizeValue(atMin, 710.4, WIDTHS, false)).toEqual({ value: '', px: 710, keep: true });
+    expect(widthSizeValue(atMin, 712, WIDTHS, false)).toMatchObject({ value: { token: 'container.reading' }, px: 720 });
+    expect(widthSizeValue(atMin, 800, WIDTHS, true)).toEqual({ value: '800px', px: 800 });
+    expect(widthSizeValue(unknown, 300, [], false)).toEqual({ value: '', px: 400, keep: true });
+    // A style even a little narrower than its min width is never snapped to.
+    const under: SpaceStop[] = [{ token: 'container.reading', label: 'Reading width', px: 719.75 }];
+    expect(widthSizeValue({ ...capAt, least: 720 }, 722, under, false)).toEqual({ value: '720px', px: 720 });
+    // A step past the container is its whole width.
+    expect(sizeDragValue(103, false, { least: 0, most: 100.5 })).toEqual({ value: '100px', px: 100 });
+  });
+
+  it('drags a box’s min height, never past the height its content gives it, or a height where one sizes it', () => {
+    const s = fresh();
+    expect(planSizeHeight(s, element(BOX), 'base', 'desktop', sized(), EDGES)).toEqual({
+      property: 'minHeight',
+      label: 'Min height',
+      factor: 1,
+      start: 200,
+      floor: 200
+    });
+    // Held taller than its content by its min height: how tall its content is, is not known; nor where the page works
+    // its min height out from something else (a percentage of its container's).
+    expect(planSizeHeight(s, element(BOX), 'base', 'desktop', sized({}, { minHeight: 200 }), EDGES)).toMatchObject({ floor: null });
+    expect(planSizeHeight(s, element(BOX), 'base', 'desktop', sized({}, { minHeight: null }), EDGES)).toMatchObject({ floor: null });
+    // Centred top to bottom, both edges move; held at its bottom, none.
+    expect(planSizeHeight(s, element(BOX), 'base', 'desktop', sized({}, { rise: 'middle' }), EDGES)).toMatchObject({ factor: 2 });
+    expect(planSizeHeight(s, element(BOX), 'base', 'desktop', sized({}, { rise: null }), EDGES)).toBeNull();
+    // A grid's item, whose width its area sizes, still has a height.
+    expect(planSizeHeight(s, element(BOX), 'base', 'desktop', sized({ width: null }, { anchor: null }), EDGES)).toMatchObject({
+      property: 'minHeight'
+    });
+    // A height of its own (set here, or by the page), or no min height offered (an image): its height.
+    expect(planSizeHeight(s, element(BOX, { base: { height: '200px' } }), 'base', 'desktop', sized(), EDGES)).toMatchObject({
+      property: 'height',
+      floor: null
+    });
+    expect(planSizeHeight(s, element(BOX), 'base', 'desktop', sized({}, { autoHeight: false }), EDGES)).toMatchObject({
+      property: 'height'
+    });
+    expect(planSizeHeight(s, element(IMG), 'base', 'desktop', sized(), EDGES)).toMatchObject({ property: 'height' });
+    // In the box its sizes size.
+    const pad = { top: 10, right: 0, bottom: 20, left: 0 };
+    expect(planSizeHeight(s, element(BOX), 'base', 'desktop', sized({}, { content: true }), { padding: pad, border: NONE })).toMatchObject({
+      start: 170
+    });
+    // Kept by Custom CSS, at another size, or with no report: none.
+    expect(planSizeHeight(s, element(BOX, { base: { customCss: 'min-block-size: 50vh' } }), 'base', 'desktop', sized(), EDGES)).toBeNull();
+    expect(planSizeHeight(s, element(BOX), 'phone', 'desktop', sized(), EDGES)).toBeNull();
+    expect(planSizeHeight(s, element(BOX), 'base', 'desktop', layout(), EDGES)).toBeNull();
+  });
+
+  it('takes a height to 8px steps, and leaves the box as it is dragged up past its content', () => {
+    const s = fresh();
+    const h = planSizeHeight(s, element(BOX), 'base', 'desktop', sized(), EDGES)!;
+    expect(heightSizeValue(h, 150, false)).toEqual({ value: '', px: 200, keep: true });
+    expect(heightSizeValue(h, 237, false)).toEqual({ value: '240px', px: 240 });
+    expect(heightSizeValue(h, 237, true)).toEqual({ value: '237px', px: 237 });
+    expect(sizeDecls('minHeight', heightSizeValue(h, 237, false))).toEqual([['min-height', '240px']]);
+    const held = planSizeHeight(s, element(BOX), 'base', 'desktop', sized({}, { minHeight: 200 }), EDGES)!;
+    expect(heightSizeValue(held, 2, false)).toEqual({ value: '0', px: 0 });
+    const own = planSizeHeight(s, element(IMG), 'base', 'desktop', sized(), EDGES)!;
+    expect(heightSizeValue(own, -40, false)).toEqual({ value: '1px', px: 1 });
+  });
+
+  it('gives an image a corner that keeps its shape, writing its height too where one of its own would keep it', () => {
+    const s = fresh();
+    const pic = sized({ box: { x: 0, y: 0, width: 400, height: 300 } }, {}, { max: 1000 });
+    const corner = (styles: SpacingTarget['styles'], kind: SizeKind = 'image', offered = IMG, at = pic) =>
+      planCorner(
+        s,
+        element(offered, styles),
+        'base',
+        'desktop',
+        at,
+        EDGES,
+        kind,
+        planSizeWidth(s, element(offered, styles), 'base', 'desktop', at, EDGES, kind, { corner: true })
+      );
+    expect(corner({})).toMatchObject({
+      height: 'follows',
+      free: 'aspectRatio',
+      rise: 1,
+      start: { w: 400, h: 300 },
+      width: { property: 'width' }
+    });
+    // Centred by its margins, as the centred max width handles drag it: its corner too, moving both edges.
+    const centred = sized({ box: { x: 300, y: 0, width: 400, height: 300 } }, { anchor: 'center' }, { centered: true, max: 400 });
+    expect(corner({ base: { maxWidth: '400px' } }, 'image', IMG, centred)).toMatchObject({ width: { property: 'maxWidth', factor: 2 } });
+    // Centred top to bottom, its bottom moves half as far; held by its bottom, it has none.
+    const box = { box: { x: 0, y: 0, width: 400, height: 300 } };
+    expect(corner({}, 'image', IMG, sized(box, { rise: 'middle' }, { max: 1000 }))).toMatchObject({ rise: 2 });
+    expect(corner({}, 'image', IMG, sized(box, { rise: null }, { max: 1000 }))).toBeNull();
+    // With a height of its own its width alone does not keep its shape: its height is written too, for the size shown
+    // alone, so under All sizes it has no corner.
+    expect(corner({ base: { height: '300px' } })).toBeNull();
+    const own = element(IMG, { desktop: { height: '300px' } });
+    expect(
+      planCorner(
+        s,
+        own,
+        'desktop',
+        'desktop',
+        pic,
+        EDGES,
+        'image',
+        planSizeWidth(s, own, 'desktop', 'desktop', pic, EDGES, 'image', { corner: true })
+      )
+    ).toMatchObject({ height: 'height', free: 'height' });
+    // A shape set for the size shown under a change for All sizes: free, it writes a height.
+    expect(corner({ desktop: { aspectRatio: '1/1' } })).toMatchObject({ height: 'follows', free: 'height' });
+    // Anything else has none; nor has a box whose width cannot be dragged.
+    expect(corner({}, 'other', BOX)).toBeNull();
+    expect(planCorner(s, element(IMG), 'base', 'desktop', pic, EDGES, 'image', null)).toBeNull();
+    // A height of its own it cannot write: none.
+    expect(corner({ desktop: { height: '300px' } })).toBeNull();
+  });
+
+  it('stops an image’s corner where its min or max height would stop its height, so its shape holds', () => {
+    const s = fresh();
+    const plan = (size: Partial<NonNullable<FrameLayout['size']>>) => {
+      const at = sized({ box: { x: 0, y: 0, width: 400, height: 300 } }, size, { max: 1000 });
+      const w = planSizeWidth(s, element(IMG), 'base', 'desktop', at, EDGES, 'image', { corner: true });
+      return planCorner(s, element(IMG), 'base', 'desktop', at, EDGES, 'image', w)!;
+    };
+    // A Max height of 320px: 4:3 no wider than 426px, however far it is dragged.
+    const capped = plan({ maxHeight: 320 });
+    expect(capped).toMatchObject({ least: 1, most: 426, tall: { least: 0, most: 320 } });
+    // Dragged past it, it stops on it, not a step short.
+    expect(cornerDragValue(capped, 480, 360, false, false)).toMatchObject({ value: '426px', height: 320 });
+    expect(cornerDragValue(capped, 412, 309, false, false)).toMatchObject({ value: '416px', height: 312 });
+    expect(cornerDragValue(capped, 480, 360, true, false)).toMatchObject({ value: '426px', height: 320 });
+    // Free, its height stops there too, and a shape it would take past it is not snapped to.
+    const free = cornerDragValue(capped, 480, 400, false, true);
+    expect(free).toMatchObject({ value: '480px', height: 320 });
+    expect(free.shape).toBeUndefined();
+    expect(cornerDragValue(capped, 400, 290, false, true)).toMatchObject({ height: 300, shape: '4:3' });
+    // A min width of 300px: no narrower than that, locked or free.
+    const at300 = sized({ box: { x: 0, y: 0, width: 400, height: 300 } }, {}, { max: 1000, min: 300 });
+    const narrowest = planCorner(
+      s,
+      element(IMG),
+      'base',
+      'desktop',
+      at300,
+      EDGES,
+      'image',
+      planSizeWidth(s, element(IMG), 'base', 'desktop', at300, EDGES, 'image', { corner: true })
+    )!;
+    expect(narrowest).toMatchObject({ least: 300 });
+    expect(cornerDragValue(narrowest, 120, 90, false, false)).toMatchObject({ value: '300px', height: 225 });
+    expect(cornerDragValue(narrowest, 120, 90, false, true)).toMatchObject({ value: '300px' });
+    // Where nothing between its limits keeps its shape but the size it has, a locked drag leaves it as it is; where
+    // one other size alone does, it goes there.
+    expect(cornerDragValue({ ...narrowest, least: 400, most: 400 }, 480, 360, false, false)).toEqual({
+      value: '',
+      px: 400,
+      height: 300,
+      keep: true
+    });
+    const single = cornerDragValue({ ...narrowest, least: 300, most: 300 }, 360, 270, false, false);
+    expect(single).toMatchObject({ value: '300px', height: 225 });
+    expect(single.keep).toBeUndefined();
+    // A Min height of 240px: no narrower than 320px.
+    const held = plan({ minHeight: 240 });
+    expect(held).toMatchObject({ least: 320, most: 1000 });
+    expect(cornerDragValue(held, 100, 75, true, false)).toMatchObject({ value: '320px', height: 240 });
+    expect(cornerDragValue(held, 400, 100, true, true)).toMatchObject({ height: 240 });
+    // One the page works out from something else (a percentage) holds it at the size it is.
+    expect(plan({ unknownMaxHeight: true })).toMatchObject({ most: 400, height: 'follows' });
+    expect(plan({ minHeight: null })).toMatchObject({ least: 400, height: 'follows' });
+  });
+
+  it('writes the shape an image shows with its width where its width alone would not keep it, for the size shown alone', () => {
+    const s = fresh();
+    const at = (size: Partial<NonNullable<FrameLayout['size']>>) =>
+      sized({ box: { x: 0, y: 0, width: 400, height: 300 } }, size, { max: 1000 });
+    const plan = (size: Partial<NonNullable<FrameLayout['size']>>, offered = IMG, scope: 'base' | 'desktop' = 'desktop') => {
+      const w = planSizeWidth(s, element(offered), scope, 'desktop', at(size), EDGES, 'image', { corner: true });
+      return planCorner(s, element(offered), scope, 'desktop', at(size), EDGES, 'image', w);
+    };
+    // A square picture its Max height of 300px shows 400 × 300: narrowed by its width alone it would show 320 × 300,
+    // and the page found a ratio written with it keeps it. The shape it shows is written with its width, so its height
+    // still follows its width as the page narrows it.
+    const held = plan({ maxHeight: 300, shapeBy: 'ratio' })!;
+    expect(held).toMatchObject({ height: 'ratio', shape: '4/3', free: 'aspectRatio', most: 400 });
+    expect(cornerDragValue(held, 320, 240, true, false)).toEqual({
+      value: '320px',
+      px: 320,
+      height: 240,
+      also: [{ property: 'aspectRatio', value: '4/3' }]
+    });
+    // That shape is this size's alone: under All sizes, where it would change the shape every other size shows, none.
+    expect(plan({ maxHeight: 300, shapeBy: 'ratio' }, IMG, 'base')).toBeNull();
+    // Stretched by its row, which no ratio overrides: its height is written; with no height it can write, no corner.
+    expect(plan({ shapeBy: null })).toMatchObject({ height: 'height', free: 'height' });
+    expect(
+      plan(
+        { shapeBy: null },
+        IMG.filter((x) => x !== 'height')
+      )
+    ).toBeNull();
+    // With no ratio it can write, its height.
+    expect(
+      plan(
+        { maxHeight: 300, shapeBy: 'ratio' },
+        IMG.filter((x) => x !== 'aspectRatio')
+      )
+    ).toMatchObject({
+      height: 'height',
+      free: 'height'
+    });
+    // Where its width alone keeps it, its height follows, for every size.
+    expect(plan({ maxHeight: 301 }, IMG, 'base')).toMatchObject({ height: 'follows', free: 'aspectRatio' });
+    // Where no width keeps its shape between its min and max heights, it stays at the width it has.
+    expect(plan({ minHeight: 300, maxHeight: 200, shapeBy: null })).toMatchObject({ least: 400, most: 400 });
+  });
+
+  it('takes a shape a corner writes as the one it has where it is stored so, or shows so', () => {
+    // Stored 1/1, shown 4:3 by a max height: either is the shape it has, whichever way it is written.
+    expect(sameShape('4/3', '1/1', 4 / 3)).toBe(true);
+    expect(sameShape('400/300', '1/1', 4 / 3)).toBe(true);
+    expect(sameShape('1/1', '1/1', 4 / 3)).toBe(true);
+    // Its rounded size only comes near the shape it shows; another shape is another.
+    expect(sameShape('401/300', '1/1', 4 / 3)).toBe(true);
+    expect(sameShape('16/9', '1/1', 4 / 3)).toBe(false);
+    // Stored exactly: near it is not it, unless it shows so.
+    expect(sameShape('16/9', '16/9', 4 / 3)).toBe(true);
+    expect(sameShape('161/90', '16/9', 4 / 3)).toBe(false);
+    expect(sameShape('4/3', undefined, 4 / 3)).toBe(true);
+    expect(sameShape('none', undefined, 4 / 3)).toBe(false);
+  });
+
+  it('snaps a free shape written as a ratio wherever the ratio’s own height fits, rounded or not', () => {
+    const s = fresh();
+    const at = sized({ box: { x: 0, y: 0, width: 300, height: 150 } }, { maxHeight: 184.75 }, { max: 1000 });
+    const w = planSizeWidth(s, element(IMG), 'base', 'desktop', at, EDGES, 'image', { corner: true });
+    const plan = planCorner(s, element(IMG), 'base', 'desktop', at, EDGES, 'image', w)!;
+    expect(plan).toMatchObject({ free: 'aspectRatio' });
+    // 16:9 at 328px is 184.5px tall, under the cap, though it rounds to 185px.
+    expect(cornerDragValue(plan, 328, 183, false, true)).toMatchObject({
+      shape: '16:9',
+      also: [{ property: 'aspectRatio', value: '16/9' }]
+    });
+  });
+
+  const plan: CornerPlan = {
+    width: { property: 'width', label: 'Width', side: 'right', factor: 1, start: 400, most: 1000, least: 1, max: null },
+    rise: 1,
+    height: 'follows',
+    free: 'aspectRatio',
+    shape: '4/3',
+    start: { w: 400, h: 300 },
+    least: 1,
+    most: 1000,
+    tall: { least: 0, most: Infinity }
+  };
+
+  it('follows the pointer onto the line its corner moves on, or anywhere with Shift', () => {
+    // Straight down 50 screen pixels: the nearest point on the line through 400 × 300 is 6% larger.
+    const down = cornerReach(plan, 0, 50, 1, false);
+    expect(down.w).toBeCloseTo(424, 6);
+    expect(down.h).toBeCloseTo(318, 6);
+    // At half zoom the pointer goes twice as far on the page.
+    expect(cornerReach(plan, 0, 25, 0.5, false).w).toBeCloseTo(424, 6);
+    expect(cornerReach(plan, 40, -20, 1, true)).toEqual({ w: 440, h: 280 });
+    // The left corner of a box held on its right grows out to the left; a centred box grows both ways.
+    expect(cornerReach({ ...plan, width: { ...plan.width, side: 'left' } }, -40, 0, 1, true)).toEqual({ w: 440, h: 300 });
+    expect(cornerReach({ ...plan, width: { ...plan.width, factor: 2 } }, 40, 0, 1, true)).toEqual({ w: 480, h: 300 });
+    // Centred top to bottom, its bottom goes half as far as it grows: free, twice the pointer's travel; locked, the
+    // nearest point on the line its corner moves on, which is steeper.
+    expect(cornerReach({ ...plan, rise: 2 }, 0, 50, 1, true)).toEqual({ w: 400, h: 400 });
+    const middle = cornerReach({ ...plan, rise: 2 }, 0, 50, 1, false);
+    expect(middle.w).toBeCloseTo(400 * (1 + 7500 / 182500), 6);
+    expect(middle.h / middle.w).toBeCloseTo(0.75, 9);
+    // Free with nothing a shape can be written with: still locked.
+    expect(cornerReach({ ...plan, free: null }, 40, -20, 1, true).w).not.toBe(440);
+    // Back where it began.
+    expect(cornerReach(plan, 0, 0, 1, false)).toEqual({ w: 400, h: 300 });
+  });
+
+  it('writes a locked corner’s width, its height following or written too, and a free one’s shape or height', () => {
+    expect(cornerDragValue(plan, 424, 318, false, false)).toEqual({ value: '424px', px: 424, height: 318 });
+    expect(cornerDragValue({ ...plan, height: 'height' }, 424, 318, false, false)).toEqual({
+      value: '424px',
+      px: 424,
+      height: 318,
+      also: [{ property: 'height', value: '318px' }]
+    });
+    // Near 16:9 a free corner takes it; with Alt, any shape.
+    const wide = cornerDragValue(plan, 480, 275, false, true);
+    expect(wide).toEqual({ value: '480px', px: 480, height: 270, shape: '16:9', also: [{ property: 'aspectRatio', value: '16/9' }] });
+    expect(cornerDragValue(plan, 480, 275, true, true)).toEqual({
+      value: '480px',
+      px: 480,
+      height: 275,
+      also: [{ property: 'aspectRatio', value: '480/275' }]
+    });
+    expect(cornerDragValue(plan, 480, 200, false, true)).toMatchObject({
+      height: 200,
+      also: [{ property: 'aspectRatio', value: '480/200' }]
+    });
+    expect(cornerDragValue(plan, 296, 400, false, true)).toMatchObject({ px: 296, height: 395, shape: 'Portrait 3:4' });
+    expect(cornerDragValue({ ...plan, free: 'height' }, 480, 362, false, true)).toMatchObject({
+      height: 360,
+      also: [{ property: 'height', value: '360px' }]
+    });
+    expect(cornerDragValue({ ...plan, free: null }, 480, 200, false, true)).toEqual({ value: '480px', px: 480, height: 360 });
+    expect(cornerLabel(wide)).toBe('480 × 270, 16:9');
+    expect(cornerLabel(cornerDragValue(plan, 424, 318, false, false))).toBe('424 × 318');
+    expect(sizeDecls('width', wide)).toEqual([
+      ['width', '480px'],
+      ['aspect-ratio', '16/9']
+    ]);
+  });
+
+  it('gives a corner a square target, and a size edge a bar’s; an Add button’s is wider', () => {
+    expect(hitHalves({ kind: 'corner', axis: 'x' })).toEqual({ hx: 12, hy: 12 });
+    expect(hitHalves({ kind: 'add', axis: 'x' })).toEqual({ hx: 16, hy: 16 });
+    expect(hitHalves({ kind: 'size', axis: 'x' })).toEqual({ hx: 12, hy: 16 });
+    expect(hitHalves({ kind: 'size', axis: 'y' })).toEqual({ hx: 16, hy: 12 });
+  });
+
+  it('tells an image from anything else, a figure (its picture with a caption) included', () => {
+    let s = fresh();
+    const kinds = ['image', 'figure', 'stack', 'heading'].map((primitive) => {
+      const r = applyOperations(s, [{ type: 'node.insert', owner: homeOwner(s), parentId: null, index: 0, primitive } as EditOperation]);
+      s = r.state;
+      return r.results[0].nodeId as string;
+    });
+    expect(kinds.map((nodeId) => sizeKind(s, element([], {}, { owner: homeOwner(s), nodeId })))).toEqual([
+      'image',
+      'other',
+      'other',
+      'other'
+    ]);
+    const { s: withIt, t } = withSection();
+    expect(sizeKind(withIt, t)).toBe('other');
+  });
+});
 
 describe('planSplit: column dividers', () => {
   it('reads the columns a grid shows from its column count or its column sizes', () => {
@@ -739,12 +1395,14 @@ describe('splitDragValue: where a divider gets to', () => {
 // Each handle's press target as Canvas.css draws it: a 24px square, run 32px along its bar by a padding, margin or
 // gap handle. Written out here rather than taken from the code under test, so a placement that undersizes a target
 // is caught.
-// A span edge is a grip, square like a divider; a selection's Add button stands over the handles with a 32px target.
-type Kind = 'padding' | 'margin' | 'gap' | 'split' | 'width' | 'span' | 'add';
+// A span edge is a grip, square like a divider, as a size's corner is; a selection's Add button stands over the handles
+// with a 32px target (.ov-add's 22px, its press reaching 5px past it all round).
+type Kind = 'padding' | 'margin' | 'gap' | 'split' | 'width' | 'span' | 'size' | 'corner' | 'add';
 const target = (s: { x: number; y: number; axis: 'x' | 'y'; kind: Kind }) => {
-  const bar = s.kind === 'padding' || s.kind === 'margin' || s.kind === 'gap';
-  const w = s.kind === 'add' || (bar && s.axis === 'y') ? 32 : 24;
-  const h = s.kind === 'add' || (bar && s.axis === 'x') ? 32 : 24;
+  const add = s.kind === 'add';
+  const bar = !add && s.kind !== 'split' && s.kind !== 'width' && s.kind !== 'span' && s.kind !== 'corner';
+  const w = add ? 32 : bar && s.axis === 'y' ? 32 : 24;
+  const h = add ? 32 : bar && s.axis === 'x' ? 32 : 24;
   return { left: s.x - w / 2, right: s.x + w / 2, top: s.y - h / 2, bottom: s.y + h / 2 };
 };
 const apart = (a: Parameters<typeof target>[0], b: Parameters<typeof target>[0]) => {
@@ -759,6 +1417,36 @@ describe('freeSpot: handles never cover each other', () => {
     expect(grip).toEqual({ x: 500, y: 328, axis: 'x', kind: 'span' });
     expect(apart(add, grip!)).toBe(true);
     expect(apart(add, { x: 500, y: 325, axis: 'x', kind: 'span' })).toBe(false);
+  });
+
+  it('moves a heading’s width handle off its right padding’s, past its corner where the heading is too short (#4896)', () => {
+    // A 300 × 40 heading with no padding: its right padding handle stands on its content's edge, level with its middle.
+    const padding = { x: 288, y: 20, axis: 'x' as const, kind: 'padding' as const };
+    const width = { x: 300, y: 10, axis: 'x' as const, kind: 'size' as const };
+    // Along the edge alone there is no room; out past its corners there is, above it, nearest where it would be.
+    expect(freeSpot([padding], width, { along: 'y', from: 0, to: 40 })).toBeNull();
+    const got = freeSpot([padding], width, { along: 'y', from: -32, to: 72 })!;
+    expect(got).toEqual({ ...width, y: -12 });
+    expect(apart(got, padding)).toBe(true);
+    // An image's corner keeps clear of the bottom margin's handle beside it.
+    const margin = { x: 400, y: 312, axis: 'y' as const, kind: 'margin' as const };
+    const corner = freeSpot([margin], { x: 400, y: 300, axis: 'x', kind: 'corner' }, { along: 'y', from: 276, to: 324 });
+    expect(corner && apart(corner, margin)).toBe(true);
+  });
+
+  it('keeps a size handle clear of an Add button, which the canvas draws over it (#4896)', () => {
+    // A 16px image at the page's root: its after Add button three quarters along its bottom edge, its bottom margin's
+    // handle in the middle.
+    const add = { x: 112, y: 116, axis: 'x' as const, kind: 'add' as const };
+    const margin = { x: 108, y: 128, axis: 'y' as const, kind: 'margin' as const };
+    const height = { x: 104, y: 116, axis: 'y' as const, kind: 'size' as const };
+    const got = freeSpot([margin, add], height, { along: 'x', from: 68, to: 148 })!;
+    expect(got).not.toBeNull();
+    expect(apart(got, add) && apart(got, margin)).toBe(true);
+    // With the Add button alone there, it still moves off it.
+    const alone = freeSpot([add], height, { along: 'x', from: 68, to: 148 })!;
+    expect(alone).not.toEqual(height);
+    expect(apart(alone, add)).toBe(true);
   });
 
   it('takes the place it prefers when nothing is there', () => {
@@ -982,11 +1670,20 @@ describe('layoutOf: the selected box’s layout from the page', () => {
     rows: [100],
     packedCols: true,
     packedRows: true,
-    width: { centered: true, max: 800, content: true, basis: 960 }
+    width: { centered: true, max: 800, unknownMax: false, min: 0, content: true, basis: 960 }
   };
 
   it('reads a grid’s report', () => {
-    expect(layoutOf(report)).toEqual({ ...report, inner: null, kind: 'grid', column: false, wrap: false, spread: false, items: [] });
+    expect(layoutOf(report)).toEqual({
+      ...report,
+      inner: null,
+      kind: 'grid',
+      column: false,
+      wrap: false,
+      spread: false,
+      items: [],
+      size: null
+    });
     expect(layoutOf({ ...report, inner: { x: 16, y: 2, width: 285, height: 100 } })?.inner).toEqual({
       x: 16,
       y: 2,
@@ -996,6 +1693,13 @@ describe('layoutOf: the selected box’s layout from the page', () => {
     expect(layoutOf({ ...report, inner: { x: 16, y: 2, width: -1, height: 100 } })?.inner).toBeNull();
     expect(layoutOf({ ...report, inner: { width: 285, height: 100 } })?.inner).toBeNull();
     expect(layoutOf({ ...report, width: { ...report.width, content: false } })?.width?.content).toBe(false);
+    // A max width the page could not give in pixels is unknown, which a known one never is.
+    expect(layoutOf({ ...report, width: { ...report.width, max: null, unknownMax: true } })?.width?.unknownMax).toBe(true);
+    expect(layoutOf({ ...report, width: { ...report.width, unknownMax: true } })?.width).toMatchObject({ max: 800, unknownMax: false });
+    // A min width in pixels, and one the page could not give (or a malformed one) unknown.
+    expect(layoutOf({ ...report, width: { ...report.width, min: 192 } })?.width?.min).toBe(192);
+    expect(layoutOf({ ...report, width: { ...report.width, min: null } })?.width?.min).toBeNull();
+    expect(layoutOf({ ...report, width: { ...report.width, min: -4 } })?.width?.min).toBeNull();
   });
 
   it('keeps a gap the page could not size as unknown', () => {
@@ -1007,6 +1711,51 @@ describe('layoutOf: the selected box’s layout from the page', () => {
     expect(layoutOf({ ...report, cols: Array.from({ length: 13 }, () => 10) })?.cols).toEqual([]);
     expect(layoutOf({ ...report, width: { centered: true, max: -1, basis: 960 } })?.width).toBeNull();
     expect(layoutOf({ ...report, kind: 'table' })).toBeNull();
+  });
+
+  it('reads what the size handles need, and drops it malformed (#4896)', () => {
+    const size = {
+      anchor: 'right',
+      anchorMax: 'center',
+      rise: 'top',
+      riseMin: 'middle',
+      autoHeight: true,
+      minHeight: 120,
+      maxHeight: 400,
+      unknownMaxHeight: false,
+      shapeBy: 'ratio',
+      content: true
+    };
+    expect(layoutOf({ ...report, size })?.size).toEqual(size);
+    expect(layoutOf({ ...report, size: { ...size, anchor: null } })?.size).toMatchObject({ anchor: null });
+    expect(layoutOf({ ...report, size: { ...size, anchor: 'center', rise: 'middle' } })?.size).toMatchObject({
+      anchor: 'center',
+      rise: 'middle'
+    });
+    expect(layoutOf({ ...report, size: { ...size, rise: null, minHeight: null } })?.size).toMatchObject({ rise: null, minHeight: null });
+    expect(layoutOf({ ...report, size: { ...size, autoHeight: 'yes', content: 1 } })?.size).toMatchObject({
+      autoHeight: false,
+      content: false
+    });
+    expect(layoutOf({ ...report, size: { ...size, anchor: 'middle' } })?.size).toBeNull();
+    expect(layoutOf({ ...report, size: { ...size, rise: 'bottom' } })?.size).toBeNull();
+    expect(layoutOf({ ...report, size: { ...size, anchorMax: 'top' } })?.size).toBeNull();
+    expect(layoutOf({ ...report, size: { ...size, riseMin: 'left' } })?.size).toBeNull();
+    expect(layoutOf({ ...report, size: { ...size, maxHeight: -1 } })?.size).toBeNull();
+    expect(layoutOf({ ...report, size: { ...size, shapeBy: 'height' } })?.size).toBeNull();
+    expect(layoutOf({ ...report, size: { ...size, shapeBy: null } })?.size).toMatchObject({ shapeBy: null });
+    // A max height the page works out from something else is unknown; one it reports is not.
+    expect(layoutOf({ ...report, size: { ...size, maxHeight: null, unknownMaxHeight: true } })?.size).toMatchObject({
+      maxHeight: null,
+      unknownMaxHeight: true
+    });
+    expect(layoutOf({ ...report, size: { ...size, unknownMaxHeight: true } })?.size).toMatchObject({
+      maxHeight: 400,
+      unknownMaxHeight: false
+    });
+    expect(layoutOf({ ...report, size: { ...size, minHeight: -1 } })?.size).toBeNull();
+    // A grid's item, which reports no width, has its height but no side to drag.
+    expect(layoutOf({ ...report, width: undefined, size })?.size).toEqual({ ...size, anchor: null, anchorMax: null });
     expect(layoutOf({ ...report, rowGap: Number.NaN })).toBeNull();
     expect(layoutOf({ ...report, rowGap: undefined })).toBeNull();
     expect(layoutOf(null)).toBeNull();

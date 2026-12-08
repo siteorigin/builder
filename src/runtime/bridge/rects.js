@@ -167,7 +167,7 @@ export function sendRects() {
   const collapse = box ? collapseOf(selEls[first]) : null;
   const spacing = box && {
     ...box,
-    layout: layoutReport(selEls[first]),
+    layout: layoutReport(selEls[first], bridge.selected),
     ...(collapse ? { collapse } : {}),
     ctx: bridge.selected.ctx,
     node: bridge.selected.node,

@@ -170,7 +170,7 @@ function showTokens(id, seq, rules, pointed) {
  * Every transition held while the page is read without a change, however strong the element's own (a part's motion
  * styles mark theirs important): each :not() of an id no element has adds an id's strength and matches every element.
  */
-const HOLD = ['', '::before', '::after'].map((pseudo) => `*:not(#so-tp-hold):not(#so-tp-hold):not(#so-tp-hold)${pseudo}`).join(', ');
+export const HOLD = ['', '::before', '::after'].map((pseudo) => `*:not(#so-tp-hold):not(#so-tp-hold):not(#so-tp-hold)${pseudo}`).join(', ');
 
 const squash = (v) => v.replace(/\s+/g, ' ').trim();
 /**

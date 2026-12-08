@@ -2343,6 +2343,23 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'inspector.size-handles',
+    area: 'inspector',
+    intent: 'Drag a box’s width or height, or an image’s size by its corner, on the page',
+    start: 'Business site Home, a heading, an image or a stack selected',
+    routes: ['canvas:width handle', 'canvas:height handle', 'canvas:image corner handle'],
+    outcome:
+      'A heading’s width edge saves its Max width, and Escape mid-drag saves nothing; an image’s corner keeps its shape and saves its width, and with Shift snaps to 16:9 and saves its width and shape together; a stack’s bottom edge saves its min height from the pointer or the keyboard; each is one edit that one Undo takes back',
+    scenario: 'Business starter · none',
+    proof: [
+      { test: 'tests/e2e/size-handles.mjs', kind: 'e2e', step: 'release: one Max width edit' },
+      { test: 'tests/e2e/size-handles.mjs', kind: 'e2e', step: 'with Shift the corner goes free' },
+      { test: 'tests/e2e/size-handles.mjs', kind: 'e2e', step: 'its bottom edge drags its min height' },
+      { test: 'tests/unit/layout-drag.test.ts', kind: 'unit' },
+      { test: 'tests/unit/layout-handles-browser.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'inspector.image-focus',
     area: 'inspector',
     intent: 'Choose what stays in view when a photo is cropped',

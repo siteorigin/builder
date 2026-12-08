@@ -43,8 +43,15 @@ body{margin:0;font:16px/20px sans-serif}
 #fitrows{display:grid;grid-template-columns:100px 100px;grid-template-rows:repeat(auto-fit,100px);row-gap:20px;height:350px}
 #over{display:grid;grid-template-columns:100px 100px 100px;grid-auto-rows:30px}
 #over > i,#fitrows > i{display:block}
+#pic{width:300px;background:#ccc}
+#sized{width:1000px}
 /* A page rule that would size anything put straight into the document: the bridge's measuring box keeps its own size. */
 html > :not(head):not(body){max-width:300px;padding:7px}
+@container (max-width: 290px){.cqchild,.cqchild::before{opacity:.5}}
+.cqchild::before{content:'';display:block;height:4px;transition:opacity 2s}
+@keyframes spin{to{transform:rotate(360deg)}}
+@container (max-width: 245px){.sibkid{opacity:.5}}
+.sibkid.sibkid.sibkid{transition:opacity 2s!important}
 </style><style id="site"></style></head><body><div id="wrap">
 <div id="grid" data-so-ctx="page:p" data-so-node="grid"><p>a</p><p>b</p><p>c</p></div>
 <div id="row" data-so-ctx="page:p" data-so-node="row"><span>1</span><span>2</span><span style="position:absolute">x</span><span>3</span></div>
@@ -70,6 +77,75 @@ html > :not(head):not(body){max-width:300px;padding:7px}
 <div id="hole" data-so-ctx="page:p" data-so-node="hole"><i>a</i><i>b</i><i>c</i></div>
 <h2 data-so-ctx="page:p" data-so-node="head" style="margin:0 0 8px">Title</h2>
 <!-- an anchor --><p data-so-ctx="page:p" data-so-node="lead" style="margin:24px 0 0">Text</p>
+<div id="sized">
+<div data-so-ctx="page:p" data-so-node="endbox" style="width:200px;margin-left:auto;min-height:120px">e</div>
+<div style="display:flex;flex-direction:column;align-items:center"><div data-so-ctx="page:p" data-so-node="mid" style="width:200px">m</div></div>
+<div style="display:flex;justify-content:flex-end"><span data-so-ctx="page:p" data-so-node="tail" style="display:block;width:50px">t</span></div>
+<div style="display:flex;flex-direction:row-reverse;justify-content:start"><span data-so-ctx="page:p" data-so-node="back" style="display:block;width:50px">b</span><span style="display:block;width:50px">c</span></div>
+<div style="display:flex;flex-direction:row-reverse"><span data-so-ctx="page:p" data-so-node="back2" style="display:block;width:50px">b</span></div>
+<div style="display:flex"><span style="display:block;width:50px;margin-inline-end:auto">s</span><span data-so-ctx="page:p" data-so-node="sib" style="display:block;width:50px">s</span></div>
+<div style="display:flex"><span style="display:block;flex-grow:1">s</span><span data-so-ctx="page:p" data-so-node="pushed" style="display:block;width:50px">p</span></div>
+<div style="text-align:right"><span data-so-ctx="page:p" data-so-node="inl" style="display:inline-block;width:100px">i</span></div>
+<div style="text-align:center"><span data-so-ctx="page:p" data-so-node="inlc" style="display:inline-block;width:100px">i</span></div>
+<div data-so-ctx="page:p" data-so-node="jself" style="width:200px;justify-self:end">j</div>
+<div style="display:flex;height:300px;align-items:center"><div data-so-ctx="page:p" data-so-node="vmid" style="width:50px;height:100px"></div></div>
+<div style="display:flex;height:300px;align-items:flex-end"><div data-so-ctx="page:p" data-so-node="vend" style="width:50px;height:100px"></div></div>
+<div style="display:flex;align-items:center"><div data-so-ctx="page:p" data-so-node="vtall" style="width:50px;height:100px"></div><div style="width:50px;height:40px"></div></div>
+<div style="display:flex;flex-direction:column;height:300px;justify-content:center"><div data-so-ctx="page:p" data-so-node="cmid" style="height:50px">c</div></div>
+<div style="display:flex;flex-direction:column;justify-content:center"><div data-so-ctx="page:p" data-so-node="cfull" style="height:50px">c</div></div>
+<div style="height:400px"><div data-so-ctx="page:p" data-so-node="pctmin" style="min-height:50%;box-sizing:border-box">p</div></div>
+<div style="width:400px"><div data-so-ctx="page:p" data-so-node="ratioed" style="width:200px;aspect-ratio:2/1"></div><div data-so-ctx="page:p" data-so-node="heldbox" style="width:200px;aspect-ratio:1/1;max-height:150px"></div></div>
+<div style="display:flex;width:400px;height:200px"><div data-so-ctx="page:p" data-so-node="stretched" style="width:200px;aspect-ratio:2/1"></div><div style="flex:1">t</div></div>
+<div style="display:flex;width:400px;align-items:flex-start"><img data-so-ctx="page:p" data-so-node="flexpic" style="display:block;width:300px" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='30'/%3E"><div style="width:300px">t</div></div>
+<div style="width:400px"><img data-so-ctx="page:p" data-so-node="minpic" style="display:block;width:220px;min-height:165px" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='30'/%3E"></div>
+<div style="width:400px"><img data-so-ctx="page:p" data-so-node="photo" style="display:block;width:200px" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='30'/%3E"></div>
+<div style="height:400px"><div data-so-ctx="page:p" data-so-node="pctmax" style="max-height:50%">p</div><div data-so-ctx="page:p" data-so-node="vhmax" style="max-height:min(25vh, 480px)">v</div></div>
+<div style="display:flex;flex-wrap:wrap;justify-content:center"><span style="display:block;width:600px;flex-grow:1">g</span><span data-so-ctx="page:p" data-so-node="line2" style="display:block;width:600px">l</span></div>
+<div style="display:flex;justify-content:space-between"><span data-so-ctx="page:p" data-so-node="sb0" style="display:block;width:50px">a</span><span style="display:block;width:50px">b</span><span data-so-ctx="page:p" data-so-node="sb2" style="display:block;width:50px">c</span></div>
+<div style="display:flex"><span style="display:block;flex-grow:1;max-width:100px">g</span><span data-so-ctx="page:p" data-so-node="capgrow" style="display:block;width:50px;margin-left:auto">c</span></div>
+<div style="display:flex;flex-direction:column;height:300px"><div style="flex-grow:1">s</div><div data-so-ctx="page:p" data-so-node="cheld" style="height:50px">c</div></div>
+<div style="display:flex;flex-direction:column;height:300px;justify-content:space-between"><div data-so-ctx="page:p" data-so-node="csb" style="height:50px">c</div></div>
+<div style="display:flex;height:100px;align-items:center"><div data-so-ctx="page:p" data-so-node="vfill" style="width:50px;height:100px"></div></div>
+<div style="display:flex"><form style="display:block;width:100px"><input name="getBoundingClientRect"></form><span data-so-ctx="page:p" data-so-node="formsib" style="display:block;width:50px">f</span></div>
+<div style="display:flex;flex-wrap:wrap;width:400px"><span data-so-ctx="page:p" data-so-node="ordered" style="display:block;width:100px">o</span><span style="display:block;flex-grow:1;order:-1">g</span></div>
+<div style="display:flex;flex-wrap:wrap;width:400px"><span style="display:block;flex-grow:1;margin-right:-20px">g</span><span data-so-ctx="page:p" data-so-node="overlap" style="display:block;width:100px">n</span></div>
+<div style="display:flex;flex-wrap:wrap;width:300px;column-gap:150px;justify-content:center"><span data-so-ctx="page:p" data-so-node="gapwrap" style="display:block;width:100px">a</span><span style="display:block;width:60px;margin-left:auto">b</span></div>
+<div style="display:flex;flex-wrap:wrap;width:400px"><span style="display:block;flex-grow:1;height:20px;align-self:flex-end">g</span><span data-so-ctx="page:p" data-so-node="high" style="display:block;width:100px;height:20px;align-self:flex-start">t</span><span style="display:block;width:50px;height:100px">x</span></div>
+<div style="display:flex;width:500px"><span data-so-ctx="page:p" data-so-node="loosecap" style="display:block;width:100px">n</span><span style="display:block;flex-grow:1;max-width:100%">g</span></div>
+<div style="display:flex;width:300px;justify-content:space-between"><span style="display:block;width:180px;flex-shrink:0">a</span><span data-so-ctx="page:p" data-so-node="oversb" style="display:block;width:180px;flex-shrink:0">b</span></div>
+<div style="display:flex;flex-direction:column;align-items:center;width:600px"><div style="display:flex;column-gap:8px"><span data-so-ctx="page:p" data-so-node="herobtn" style="display:block;width:100px">a</span><span style="display:block;width:100px">b</span></div></div>
+<div style="width:1000px"><div data-so-ctx="page:p" data-so-node="calcmax" style="max-width:calc(60% - 20px)">c</div></div>
+<div style="display:flex;flex-direction:column-reverse;justify-content:space-between;height:300px"><div data-so-ctx="page:p" data-so-node="csbr" style="height:50px">c</div></div>
+<div style="display:flex;height:max-content;align-items:center"><div data-so-ctx="page:p" data-so-node="mcrow" style="height:100px;width:50px"></div></div>
+<div style="display:flex;flex-direction:column;justify-content:center;height:400px"><div><div data-so-ctx="page:p" data-so-node="herostack" style="height:50px">h</div></div></div>
+<div style="display:flex;flex-direction:column;min-height:100px"><div style="flex-grow:1"><div data-so-ctx="page:p" data-so-node="sticky" style="height:300px">s</div></div><div data-so-ctx="page:p" data-so-node="footer">f</div></div>
+<div style="display:flex;flex-direction:column;height:300px"><div style="flex-grow:1">spacer text</div><div data-so-ctx="page:p" data-so-node="belowtext" style="height:50px">c</div></div>
+<div style="display:flex;flex-direction:column;justify-content:center;height:400px"><div style="flex-grow:1"><div data-so-ctx="page:p" data-so-node="slackgrow" style="height:50px">s</div></div></div>
+<div style="display:flex;flex-wrap:wrap"><span data-so-ctx="page:p" data-so-node="wrapped" style="display:block;width:50px">w</span></div>
+<div style="display:flex"><span data-so-ctx="page:p" data-so-node="grows" style="display:block;flex-grow:1">g</span></div>
+<div dir="rtl"><div data-so-ctx="page:p" data-so-node="rtlbox" style="width:200px;height:80px">r</div></div>
+<div id="pic" data-so-ctx="page:p" data-so-node="pic"></div>
+<div data-so-ctx="page:p" data-so-node="quiet" style="width:200px;height:50px;transition:width 2s,height 2s"><span style="transition:all 2s">q</span></div>
+<div data-so-ctx="page:p" data-so-node="moving" style="width:200px;height:40px;transition:opacity 3s linear">m</div>
+<div data-so-ctx="page:p" data-so-node="framed" style="width:300px"><iframe srcdoc="<script>window.resized=0;addEventListener('resize',()=>resized++)</script>" style="display:block;width:100%;height:60px;border:0"></iframe></div>
+<div id="panel" data-so-ctx="page:p" data-so-node="panelbox" style="height:100px;overflow:auto"><div data-so-ctx="page:p" data-so-node="inpanel" style="height:300px">p</div></div>
+<div id="dialog" style="height:100px;overflow:auto"><div><div data-so-ctx="page:p" data-so-node="dlgpic" style="width:200px;aspect-ratio:1/2;max-height:200px"></div></div></div>
+<div id="wrappanel" style="height:100px;overflow:auto"><div style="display:flex;flex-wrap:wrap;width:200px"><div data-so-ctx="page:p" data-so-node="wrapitem" style="width:110px;height:80px;flex:none"></div><div style="width:100px;height:80px;flex:none"></div></div></div>
+<div id="nestpanel" style="height:100px;overflow:auto"><div style="display:flex;flex-wrap:wrap;width:200px"><div style="width:fit-content;height:80px;flex:none"><div><div data-so-ctx="page:p" data-so-node="nestitem" style="width:110px;height:80px"></div></div></div><div style="width:100px;height:80px;flex:none"></div></div></div>
+<div style="width:320px"><div data-so-ctx="page:p" data-so-node="minctr" style="width:200px;min-width:192px;margin:0 auto">c</div></div>
+<div style="width:220px"><div data-so-ctx="page:p" data-so-node="minpad" style="width:200px;min-width:192px;padding:0 10px">m</div></div>
+<div style="width:400px"><div data-so-ctx="page:p" data-so-node="minpct" style="min-width:98%">m</div></div>
+<div id="sidepanel" style="width:800px;overflow-x:auto"><div data-so-ctx="page:p" data-so-node="sidectr" style="width:600px;margin:0 auto"><div style="width:1200px;height:20px"></div></div></div>
+<div id="tallpanel" style="height:200px;overflow:auto"><div style="height:240px"></div><div data-so-ctx="page:p" data-so-node="tallpic" style="width:100px;aspect-ratio:1/3"></div></div>
+<div id="rtlpanel" dir="rtl" style="width:200px;overflow-x:auto"><div data-so-ctx="page:p" data-so-node="rtlwide" style="width:600px;height:20px">w</div></div>
+<div data-so-ctx="page:p" data-so-node="spinbox" style="width:200px"><span style="display:block;width:20px;animation:spin 1s linear infinite">s</span></div>
+<div data-so-ctx="page:p" data-so-node="carwrap" style="width:300px"><div data-so-ctx="page:p" data-so-node="carousel" id="carousel" style="display:flex;overflow-x:auto"><div style="flex:0 0 100%">1</div><div style="flex:0 0 100%">2</div><div style="flex:0 0 100%">3</div></div></div>
+<div style="display:flex;width:400px"><div data-so-ctx="page:p" data-so-node="sib1" style="flex:none;width:150px">a</div><div style="container-type:inline-size;flex:1 1 auto"><span class="sibkid" style="display:block">b</span></div></div>
+<div style="display:flex;width:400px"><div data-so-ctx="page:p" data-so-node="stripside" style="flex:none;width:150px">t</div><div id="strip" style="flex:1 1 0;min-width:0;display:flex;overflow-x:auto"><div style="flex:0 0 100%">1</div><div style="flex:0 0 100%">2</div></div></div>
+<div style="display:flex"><form data-so-ctx="page:p" data-so-node="form1" style="width:200px"><input name="querySelector"><input name="contains"></form></div>
+<div data-so-ctx="page:p" data-so-node="cq" style="container-type:inline-size;width:300px"><span class="cqchild" style="display:block;transition:opacity 2s">c</span></div>
+<div style="display:flex;justify-content:center;width:600px"><div data-so-ctx="page:p" data-so-node="card" data-so-items="0" style="width:100px">a</div><div data-so-ctx="page:p" data-so-node="card" data-so-items="1" style="width:100px">b</div></div>
+</div>
 </div><script type="module" src="/bridge.js"></script></body></html>`;
 
 const HOST = `<!doctype html><title>host</title>
@@ -140,6 +216,502 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
     expect((await lastReply('rects')).spacing).not.toHaveProperty('collapse');
   });
 
+  it('reports the side a box’s container holds as its width changes, its height as authored, and its min height (#4896)', async () => {
+    const sizeOf = async (node: string) => {
+      await send('track', { selected: sel(node), hovered: null });
+      return (await lastReply('rects')).spacing.layout.size;
+    };
+    // An auto margin on its left alone: its right edge holds. Made wider into that margin with its shape written, its
+    // height follows past its min height.
+    expect(await sizeOf('endbox')).toEqual({
+      anchor: 'right',
+      anchorMax: 'right',
+      rise: 'top',
+      riseMin: 'top',
+      autoHeight: true,
+      minHeight: 120,
+      maxHeight: null,
+      unknownMaxHeight: false,
+      shapeBy: 'ratio',
+      content: true
+    });
+    // Centred across a column stack; packed at the end of a row; in a right-to-left flow.
+    expect(await sizeOf('mid')).toMatchObject({ anchor: 'center' });
+    // Centred by its auto margins, a min width just under its width: made wider into them, it shows the side it holds.
+    expect(await sizeOf('minctr')).toMatchObject({ anchor: 'center', anchorMax: 'center' });
+    // Its min width, for a drag to stop on.
+    expect((await lastReply('rects')).spacing.layout.width).toMatchObject({ min: 192 });
+    // Filling its container, padded, 8px over its min width: narrowed only those 8px, it shows the side it holds.
+    expect(await sizeOf('minpad')).toMatchObject({ anchor: 'left' });
+    // So with a min width of a share of its container's: 98% of 400px leaves it 8px to narrow by.
+    expect(await sizeOf('minpct')).toMatchObject({ anchorMax: 'left' });
+    expect(await sizeOf('tail')).toMatchObject({ anchor: 'right' });
+    // A reversed row packed at the line's start: what follows it is on its left, and holds it there; packed at its own
+    // start, the right.
+    expect(await sizeOf('back')).toMatchObject({ anchor: 'left' });
+    expect(await sizeOf('back2')).toMatchObject({ anchor: 'right' });
+    expect(await sizeOf('rtlbox')).toEqual({
+      anchor: 'right',
+      anchorMax: 'right',
+      rise: 'top',
+      riseMin: 'top',
+      autoHeight: false,
+      minHeight: 0,
+      maxHeight: null,
+      unknownMaxHeight: false,
+      shapeBy: null,
+      content: true
+    });
+    expect(await sizeOf('lead')).toEqual({
+      anchor: 'left',
+      anchorMax: 'left',
+      rise: 'top',
+      riseMin: 'top',
+      autoHeight: true,
+      minHeight: 0,
+      maxHeight: null,
+      unknownMaxHeight: false,
+      shapeBy: null,
+      content: true
+    });
+    // Pushed to the end of its row by the spare room an item before it takes (an auto margin, or growing).
+    expect(await sizeOf('sib')).toMatchObject({ anchor: 'right' });
+    expect(await sizeOf('pushed')).toMatchObject({ anchor: 'right' });
+    // On a line of text, where the line's alignment puts it; a block, where its own alignment does.
+    expect(await sizeOf('inl')).toMatchObject({ anchor: 'right' });
+    expect(await sizeOf('inlc')).toMatchObject({ anchor: 'center' });
+    expect(await sizeOf('jself')).toMatchObject({ anchor: 'right' });
+    // On its own line of a wrapping row, the line's packing says, whatever grows on the line before.
+    expect(await sizeOf('line2')).toMatchObject({ anchor: 'center' });
+    // A spread line's first and last items keep to its ends.
+    expect(await sizeOf('sb0')).toMatchObject({ anchor: 'left' });
+    expect(await sizeOf('sb2')).toMatchObject({ anchor: 'right' });
+    // Beside a growing item its max width holds, its own auto margin takes the room: its right edge holds.
+    expect(await sizeOf('capgrow')).toMatchObject({ anchor: 'right' });
+    // Beside a form with a control named for the method that measures it, it is still read.
+    expect(await sizeOf('formsib')).toMatchObject({ anchor: 'left' });
+    // A grower on its line holds the edge toward it: one moved before it by `order`, one whose negative margin it overlaps,
+    // and one that sits lower down the line. Centred alone on its line until it narrows enough for the next item to
+    // join it, which moves it elsewhere: nothing is said.
+    expect(await sizeOf('ordered')).toMatchObject({ anchor: 'right' });
+    expect(await sizeOf('overlap')).toMatchObject({ anchor: 'right' });
+    expect(await sizeOf('gapwrap')).toMatchObject({ anchor: null });
+    expect(await sizeOf('high')).toMatchObject({ anchor: 'right' });
+    // A max width a grower can never reach holds nothing.
+    expect(await sizeOf('loosecap')).toMatchObject({ anchor: 'left' });
+    // A spread line that overflows packs at its start.
+    expect(await sizeOf('oversb')).toMatchObject({ anchor: 'left' });
+    // In a row as wide as its items, centred in a column: the row widens with it, both ways.
+    expect(await sizeOf('herobtn')).toMatchObject({ anchor: 'center' });
+    // A row that wraps keeps its line's packing. One that grows to fill its row takes no width, and narrows toward its
+    // start by its max width.
+    expect(await sizeOf('wrapped')).toMatchObject({ anchor: 'left' });
+    expect(await sizeOf('grows')).toMatchObject({ anchor: null, anchorMax: 'left' });
+    // A grid's item, whose area sizes its width, has its height alone.
+    expect(await sizeOf('item')).toMatchObject({ anchor: null, rise: 'top' });
+    expect(layoutOf((await lastReply('rects')).spacing.layout)?.size).toMatchObject({ anchor: null, rise: 'top' });
+    // A max width the page works out from a percentage it does not give in pixels: unknown, rather than none.
+    await sizeOf('calcmax');
+    expect((await lastReply('rects')).spacing.layout.width).toMatchObject({ max: null, unknownMax: true });
+    await sizeOf('lead');
+    expect((await lastReply('rects')).spacing.layout.width).toMatchObject({ unknownMax: false });
+  });
+
+  it('reports which way a box’s bottom goes as its height changes, and a min height the page works out (#4896)', async () => {
+    const sizeOf = async (node: string) => {
+      await send('track', { selected: sel(node), hovered: null });
+      return (await lastReply('rects')).spacing.layout.size;
+    };
+    // Centred across a taller row: both edges move. Held at its end: its bottom stays. As tall as the row it sizes: down.
+    expect(await sizeOf('vmid')).toMatchObject({ rise: 'middle' });
+    expect(await sizeOf('vend')).toMatchObject({ rise: null });
+    expect(await sizeOf('vtall')).toMatchObject({ rise: 'top' });
+    // Centred along a column with room to spare: both move; a column that grows with it: down.
+    expect(await sizeOf('cmid')).toMatchObject({ rise: 'middle' });
+    expect(await sizeOf('cfull')).toMatchObject({ rise: 'top' });
+    // Below an item that grows to fill a fixed column, its bottom holds; alone in a spread column, it keeps to the top.
+    expect(await sizeOf('cheld')).toMatchObject({ rise: null });
+    expect(await sizeOf('csb')).toMatchObject({ rise: 'top' });
+    // Centred in a row of a fixed height it fills: both edges move as it changes.
+    expect(await sizeOf('vfill')).toMatchObject({ rise: 'middle' });
+    // Alone in a reversed spread column, it keeps to the bottom.
+    expect(await sizeOf('csbr')).toMatchObject({ rise: null });
+    // Centred in a row as tall as what it holds, which it fills: the row grows down with it.
+    expect(await sizeOf('mcrow')).toMatchObject({ rise: 'top' });
+    // In a box as tall as its content, centred down a taller column: the box grows both ways, and it with it.
+    expect(await sizeOf('herostack')).toMatchObject({ rise: 'middle' });
+    // In an item that grows to fill a column: past the column's min height, the item grows down with it; with room
+    // to spare in it, the item keeps its height and it its top.
+    expect(await sizeOf('sticky')).toMatchObject({ rise: 'top' });
+    expect(await sizeOf('slackgrow')).toMatchObject({ rise: 'top' });
+    // Below such an item filled by what it holds, it moves nothing out of the way: the column grows down with it. An
+    // item holding only a line of text, with room below it, still gives way.
+    expect(await sizeOf('footer')).toMatchObject({ rise: 'top' });
+    expect(await sizeOf('belowtext')).toMatchObject({ rise: null });
+    // A percentage min height is the page's to work out: not given in pixels. Its sizes are its border box's.
+    expect(await sizeOf('pctmin')).toMatchObject({ rise: 'top', minHeight: null, content: false });
+    // A max height in pixels (viewport units and math too, which the page works out to pixels), and a percentage's not.
+    expect(await sizeOf('vhmax')).toMatchObject({ maxHeight: expect.any(Number), unknownMaxHeight: false });
+    expect(await sizeOf('pctmax')).toMatchObject({ maxHeight: null, unknownMaxHeight: true });
+    // What keeps its shape as its width changes: its own ratio or its picture's, alone; a ratio written with it where a
+    // max height holds it; neither where its row stretches it (or its content sizes it).
+    expect(await sizeOf('ratioed')).toMatchObject({ shapeBy: 'width' });
+    expect(await sizeOf('photo')).toMatchObject({ shapeBy: 'width' });
+    // Squeezed by its row narrower than it is asked to be, its height still follows the width it is given; stopped by
+    // its min height one way, it keeps its shape the other. But no width a drag writes would show as that width, so it
+    // has no side to drag by its width (a max width narrower than its row gives it shows as written: that it has).
+    expect(await sizeOf('flexpic')).toMatchObject({ shapeBy: 'width', anchor: null, anchorMax: 'left' });
+    expect(await sizeOf('minpic')).toMatchObject({ shapeBy: 'width' });
+    expect(await sizeOf('heldbox')).toMatchObject({ shapeBy: 'ratio' });
+    expect(await sizeOf('stretched')).toMatchObject({ shapeBy: null });
+    expect(await sizeOf('lead')).toMatchObject({ shapeBy: null });
+  });
+
+  it('tries a box’s sizes without the page seeing it: nothing left changed, animating or scrolled, no observer told (#4896)', async () => {
+    // At the very end of the page, scrolled to the bottom: a box that eases its size changes, watched for any change to
+    // it or to the page's head, and for any change of its size.
+    await inFrame(`
+      const el = doc.querySelector('[data-so-node="quiet"]');
+      win.seen = { mutations: 0, resizes: -1 };
+      const count = (r) => { win.seen.mutations += r.length; };
+      new win.MutationObserver(count).observe(doc.head, { childList: true, subtree: true, attributes: true, characterData: true });
+      new win.MutationObserver(count).observe(el, { childList: true, subtree: true, attributes: true, characterData: true });
+      new win.ResizeObserver(() => { win.seen.resizes += 1; }).observe(el);
+      win.scrollTo(0, doc.documentElement.scrollHeight);
+    `);
+    await settle();
+    const y = await inFrame<number>(`return win.scrollY;`);
+    expect(y).toBeGreaterThan(0);
+    await send('track', { selected: sel('quiet'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: 'left', rise: 'top' });
+    await settle();
+    expect(
+      await inFrame(`
+        const el = doc.querySelector('[data-so-node="quiet"]');
+        const cs = win.getComputedStyle(el);
+        return {
+          seen: win.seen,
+          y: win.scrollY,
+          animating: el.getAnimations({ subtree: true }).length,
+          size: [cs.width, cs.height],
+          left: [...doc.adoptedStyleSheets].some((s) => s.cssRules.length > 0 && /overflow-anchor|transition/.test([...s.cssRules].map((r) => r.cssText).join(''))),
+          sheets: doc.adoptedStyleSheets.length
+        };
+      `)
+    ).toEqual({ seen: { mutations: 0, resizes: 0 }, y, animating: 0, size: ['200px', '50px'], left: false, sheets: 0 });
+  });
+
+  it('tries a box only once what it shows stops moving, and never cuts a transition short (#4896)', async () => {
+    await inFrame(`doc.querySelector('[data-so-node="moving"]').style.opacity = '0.2';`);
+    await settle();
+    await send('track', { selected: sel('moving'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: null, rise: null });
+    const running = () =>
+      inFrame<[string, number] | null>(
+        `const a = doc.querySelector('[data-so-node="moving"]').getAnimations()[0]; return a ? [a.playState, a.currentTime] : null;`
+      );
+    const [state, at] = (await running())!;
+    expect(state).toBe('running');
+    await settle();
+    expect((await running())![1]).toBeGreaterThan(at);
+    // Once it ends, the box is tried without being asked again.
+    await inFrame(`doc.querySelector('[data-so-node="moving"]').getAnimations().forEach((a) => a.finish());`);
+    await page.waitForTimeout(500);
+    await settle();
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: 'left', rise: 'top' });
+    // An animation that never ends is no transition a try could cut short: the box is tried.
+    await send('track', { selected: sel('spinbox'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: 'left', rise: 'top' });
+    // Nor does a form whose controls are named as the page's own functions stop it.
+    await send('track', { selected: sel('form1'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: 'left', rise: 'top' });
+    // A transition anywhere on the page holds a box's try back, and one cut short by the page wakes it as well.
+    try {
+      await inFrame(`doc.querySelector('[data-so-node="moving"]').style.opacity = '0.9';`);
+      await settle();
+      await send('track', { selected: sel('quiet'), hovered: null });
+      expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: null });
+      await inFrame(`doc.querySelector('[data-so-node="moving"]').getAnimations().forEach((a) => a.cancel());`);
+      await page.waitForTimeout(500);
+      await settle();
+      expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: 'left', rise: 'top' });
+    } finally {
+      await inFrame(`doc.getAnimations().forEach((a) => { if (a instanceof win.CSSTransition) a.finish(); });`);
+    }
+  });
+
+  it('never tries a box with a page of its own in it, a box in a panel scrolled to its end shorter, or starts what a container query eases (#4896)', async () => {
+    await send('track', { selected: sel('framed'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: null, anchorMax: null, rise: null, riseMin: null });
+    await settle();
+    expect(await inFrame<number>(`return doc.querySelector('[data-so-node="framed"] iframe').contentWindow.resized;`)).toBe(0);
+    // Scrolled to the end of its panel: made only taller, the panel keeps its place and says nothing.
+    await inFrame(`doc.getElementById('panel').scrollTop = doc.getElementById('panel').scrollHeight;`);
+    await settle();
+    await inFrame(`
+      win.panelScrolls = 0;
+      doc.getElementById('panel').addEventListener('scroll', () => win.panelScrolls++);
+    `);
+    const top = await inFrame<number>(`return doc.getElementById('panel').scrollTop;`);
+    expect(top).toBeGreaterThan(0);
+    await send('track', { selected: sel('inpanel'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ rise: 'top', riseMin: 'top' });
+    expect(await inFrame(`return [doc.getElementById('panel').scrollTop, win.panelScrolls];`)).toEqual([top, 0]);
+    // The panel itself, scrolled: not tried while it is, it keeps its place too.
+    await send('track', { selected: sel('panelbox'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: null, rise: null, riseMin: null });
+    await settle();
+    expect(await inFrame(`return [doc.getElementById('panel').scrollTop, win.panelScrolls];`)).toEqual([top, 0]);
+    // A carousel scrolled to its last slide, whose slides are as wide as it is: neither it nor a box around it is
+    // tried, since narrowing either would narrow its slides and take its place away.
+    await inFrame(`const c = doc.getElementById('carousel'); c.scrollLeft = c.scrollWidth;`);
+    await settle();
+    const slid = await inFrame<number>(`return doc.getElementById('carousel').scrollLeft;`);
+    expect(slid).toBe(600);
+    await inFrame(`
+      win.slides = 0;
+      doc.getElementById('carousel').addEventListener('scroll', () => win.slides++);
+    `);
+    for (const node of ['carousel', 'carwrap']) {
+      await send('track', { selected: sel(node), hovered: null });
+      expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: null, anchorMax: null });
+      await settle();
+      expect(await inFrame(`return [doc.getElementById('carousel').scrollLeft, win.slides];`)).toEqual([slid, 0]);
+    }
+    // Nor a box beside a strip scrolled to its end in a row they share, which making the box wider would narrow.
+    await inFrame(`const t = doc.getElementById('strip'); t.scrollLeft = t.scrollWidth;`);
+    await settle();
+    const stripped = await inFrame<number>(`return doc.getElementById('strip').scrollLeft;`);
+    expect(stripped).toBe(250);
+    await inFrame(`
+      win.strips = 0;
+      doc.getElementById('strip').addEventListener('scroll', () => win.strips++);
+    `);
+    await send('track', { selected: sel('stripside'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: null, anchorMax: null });
+    await settle();
+    expect(await inFrame(`return [doc.getElementById('strip').scrollLeft, win.strips];`)).toEqual([stripped, 0]);
+    // A picture held at its max height in a dialog scrolled to its end: neither narrowed nor written a shape that would
+    // shorten it there.
+    await inFrame(`doc.getElementById('dialog').scrollTop = doc.getElementById('dialog').scrollHeight;`);
+    await settle();
+    const down = await inFrame<number>(`return doc.getElementById('dialog').scrollTop;`);
+    expect(down).toBe(100);
+    await inFrame(`
+      win.dialogScrolls = 0;
+      doc.getElementById('dialog').addEventListener('scroll', () => win.dialogScrolls++);
+    `);
+    await send('track', { selected: sel('dlgpic'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: null });
+    await settle();
+    expect(await inFrame(`return [doc.getElementById('dialog').scrollTop, win.dialogScrolls];`)).toEqual([down, 0]);
+    // Scrolled back up, it is tried again, and has its handles.
+    await inFrame(`doc.getElementById('dialog').scrollTop = 0;`);
+    await settle();
+    await send('track', { selected: sel('dlgpic'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: 'left', shapeBy: 'ratio' });
+    // A tall picture 40px from the end of the box it scrolls in: narrowed only as far as that leaves its place (13px, a
+    // third of the room, being three times as tall as it is wide), so it keeps its handles and the box its place.
+    await inFrame(`doc.getElementById('tallpanel').scrollTop = doc.getElementById('tallpanel').scrollHeight;`);
+    await settle();
+    await inFrame(`doc.getElementById('tallpanel').scrollTop -= 40;`);
+    await settle();
+    const tall = await inFrame<number>(`return doc.getElementById('tallpanel').scrollTop;`);
+    expect(tall).toBe(300);
+    await inFrame(`
+      win.tallScrolls = 0;
+      doc.getElementById('tallpanel').addEventListener('scroll', () => win.tallScrolls++);
+    `);
+    await send('track', { selected: sel('tallpic'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: 'left', shapeBy: 'width' });
+    await settle();
+    expect(await inFrame(`return [doc.getElementById('tallpanel').scrollTop, win.tallScrolls];`)).toEqual([tall, 0]);
+    // An item of a wrapping row 12px from the end of the box it scrolls in: narrowed, it would bring the next item up
+    // onto its line and take the whole second line away, so it is not narrowed there.
+    await inFrame(`doc.getElementById('wrappanel').scrollTop = doc.getElementById('wrappanel').scrollHeight;`);
+    await settle();
+    await inFrame(`doc.getElementById('wrappanel').scrollTop -= 12;`);
+    await settle();
+    const wrapped = await inFrame<number>(`return doc.getElementById('wrappanel').scrollTop;`);
+    expect(wrapped).toBe(48);
+    await inFrame(`
+      win.wrapScrolls = 0;
+      doc.getElementById('wrappanel').addEventListener('scroll', () => win.wrapScrolls++);
+    `);
+    await send('track', { selected: sel('wrapitem'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: null, rise: 'top' });
+    await settle();
+    expect(await inFrame(`return [doc.getElementById('wrappanel').scrollTop, win.wrapScrolls];`)).toEqual([wrapped, 0]);
+    // So with a box inside such an item, as wide as what it holds: narrowing the box narrows the item.
+    await inFrame(`doc.getElementById('nestpanel').scrollTop = doc.getElementById('nestpanel').scrollHeight;`);
+    await settle();
+    await inFrame(`doc.getElementById('nestpanel').scrollTop -= 12;`);
+    await settle();
+    const nested = await inFrame<number>(`return doc.getElementById('nestpanel').scrollTop;`);
+    expect(nested).toBe(48);
+    await inFrame(`
+      win.nestScrolls = 0;
+      doc.getElementById('nestpanel').addEventListener('scroll', () => win.nestScrolls++);
+    `);
+    await send('track', { selected: sel('nestitem'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: null, rise: 'top' });
+    await settle();
+    expect(await inFrame(`return [doc.getElementById('nestpanel').scrollTop, win.nestScrolls];`)).toEqual([nested, 0]);
+    // A centred box in a box scrolled sideways to its end: made wider, it would move what overflows it back, so it is not.
+    await inFrame(`const p = doc.getElementById('sidepanel'); p.scrollLeft = p.scrollWidth;`);
+    await settle();
+    const aside = await inFrame<number>(`return doc.getElementById('sidepanel').scrollLeft;`);
+    expect(aside).toBe(500);
+    await inFrame(`
+      win.sideScrolls = 0;
+      doc.getElementById('sidepanel').addEventListener('scroll', () => win.sideScrolls++);
+    `);
+    await send('track', { selected: sel('sidectr'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: null });
+    await settle();
+    expect(await inFrame(`return [doc.getElementById('sidepanel').scrollLeft, win.sideScrolls];`)).toEqual([aside, 0]);
+    // The page scrolled sideways to the end of a box that makes it wide: not narrowed, it keeps the page's place.
+    await inFrame(`
+      const w = doc.createElement('div');
+      w.id = 'widebox';
+      w.dataset.soCtx = 'page:p';
+      w.dataset.soNode = 'widebox';
+      w.style.cssText = 'width:4000px;height:20px';
+      doc.body.append(w);
+      win.scrollTo(doc.documentElement.scrollWidth, win.scrollY);
+    `);
+    await settle();
+    const across = await inFrame<number>(`return win.scrollX;`);
+    expect(across).toBeGreaterThan(0);
+    await inFrame(`
+      win.pageScrolls = 0;
+      win.addEventListener('scroll', () => win.pageScrolls++);
+    `);
+    await send('track', { selected: sel('widebox'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: null });
+    await settle();
+    expect(await inFrame(`return [win.scrollX, win.pageScrolls];`)).toEqual([across, 0]);
+    // Nor is any box made wider while the page is scrolled sideways: a centred one with room to grow is not tried.
+    await send('track', { selected: sel('minctr'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: null });
+    await settle();
+    expect(await inFrame(`return [win.scrollX, win.pageScrolls];`)).toEqual([across, 0]);
+    await inFrame(`doc.getElementById('widebox').remove(); win.scrollTo(0, win.scrollY);`);
+    await settle();
+    // Right to left, scrolled to its far end (a negative scroll), a box in a panel is not made narrower.
+    await inFrame(`const p = doc.getElementById('rtlpanel'); p.scrollLeft = -(p.scrollWidth - p.clientWidth);`);
+    await settle();
+    const left = await inFrame<number>(`return doc.getElementById('rtlpanel').scrollLeft;`);
+    expect(left).toBeLessThan(-100);
+    await inFrame(`
+      win.rtlScrolls = 0;
+      doc.getElementById('rtlpanel').addEventListener('scroll', () => win.rtlScrolls++);
+    `);
+    await send('track', { selected: sel('rtlwide'), hovered: null });
+    await settle();
+    expect(await inFrame(`return [doc.getElementById('rtlpanel').scrollLeft, win.rtlScrolls];`)).toEqual([left, 0]);
+    // Narrowed past a container query that changes what it holds, nothing that eases starts.
+    await inFrame(`
+      win.eased = 0;
+      doc.querySelector('.cqchild').addEventListener('transitionrun', () => win.eased++);
+    `);
+    await send('track', { selected: sel('cq'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: 'left' });
+    await settle();
+    // Its ::before eases as the query changes it too: nothing of it starts either.
+    expect(await inFrame(`return [win.eased, doc.querySelector('.cqchild').getAnimations({ subtree: true }).length];`)).toEqual([0, 0]);
+    // Nor in a box beside it, whose container query its width crosses as it is made wider, though that box's own
+    // transition is marked important on a stronger selector, as Builder writes a part's.
+    await inFrame(`
+      win.sibEased = 0;
+      doc.querySelector('.sibkid').addEventListener('transitionrun', () => win.sibEased++);
+    `);
+    await send('track', { selected: sel('sib1'), hovered: null });
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: 'left' });
+    await settle();
+    expect(await inFrame(`return [win.sibEased, doc.querySelector('.sibkid').getAnimations().length];`)).toEqual([0, 0]);
+  });
+
+  it('tries every item of a list where a drag changes them all, and one alone where it changes that one (#4896)', async () => {
+    const card = { ctx: 'page:p', node: 'card', items: '0' };
+    // One of two centred cards made wider: both its edges move.
+    await send('track', { selected: card, hovered: null });
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: 'center' });
+    // Both made wider: the row grows both ways by as much as each card, so the first card's right edge holds.
+    await send('track', { selected: card, hovered: null, sizeEvery: true });
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: 'right' });
+    // Switched back to this card alone while a drag on every card still shows: what every card was tried as is not
+    // taken for it, and once the drag is gone, it is tried alone again.
+    await preview('d', 'card', [['width', '120px']]);
+    await send('track', { selected: card, hovered: null });
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: null });
+    await send('spacingPreview', { drag: 'd', clear: true });
+    await send('track', { selected: card, hovered: null });
+    expect((await lastReply('rects')).spacing.layout.size).toMatchObject({ anchor: 'center' });
+  });
+
+  it('previews the sizes a size handle writes, and nothing a drag never sends (#4896)', async () => {
+    const box = () =>
+      inFrame<number[]>(`const r = doc.getElementById('pic').getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)];`);
+    await preview('d', 'pic', [
+      ['width', '320px'],
+      ['aspect-ratio', '16/9']
+    ]);
+    expect(await box()).toEqual([320, 180]);
+    await preview('d', 'pic', [['min-height', '240px']]);
+    expect(await box()).toEqual([300, 240]);
+    await preview('d', 'pic', [['height', '100px']]);
+    expect(await box()).toEqual([300, 100]);
+    for (const decl of [
+      ['width', '-10px'],
+      ['height', 'calc(10px + 1em)'],
+      ['min-height', '10vh'],
+      ['aspect-ratio', '0/1'],
+      ['aspect-ratio', '16 / 0'],
+      ['aspect-ratio', '16/9; color: red']
+    ] as Array<[string, string]>) {
+      await preview('d', 'pic', [decl]);
+      expect(await previews()).toBe(0);
+    }
+    expect(await box()).toEqual([300, 0]);
+  });
+
+  it('keeps a corner’s preview until the page’s stylesheet shows both its width and its shape (#4896)', async () => {
+    await send('revision', { revision: 20 });
+    await preview('d', 'pic', [
+      ['width', '320px'],
+      ['aspect-ratio', '16 / 9']
+    ]);
+    await send('spacingPreview', { drag: 'd', handoff: 20 });
+    await settle();
+    await inFrame(`doc.getElementById('site').textContent = '#pic{width:320px}';`);
+    await settle();
+    expect(await previews()).toBe(1);
+    await inFrame(`doc.getElementById('site').textContent = '#pic{width:320px;aspect-ratio:16/9}';`);
+    await settle();
+    expect(await previews()).toBe(0);
+    // Its shape shown first, and a width with a height: held for whichever is still to come.
+    await send('revision', { revision: 30 });
+    await preview('e', 'pic', [
+      ['width', '280px'],
+      ['height', '120px']
+    ]);
+    await send('spacingPreview', { drag: 'e', handoff: 30 });
+    await settle();
+    await inFrame(`doc.getElementById('site').textContent = '#pic{height:120px}';`);
+    await settle();
+    expect(await previews()).toBe(1);
+    await inFrame(`doc.getElementById('site').textContent = '#pic{width:280px;height:120px}';`);
+    await settle();
+    expect(await previews()).toBe(0);
+    // Undo, or any later revision, puts the page back as it is.
+    await preview('d', 'pic', [['width', '200px']]);
+    await send('spacingPreview', { drag: 'd', handoff: 21 });
+    await send('revision', { revision: 22 });
+    await settle();
+    expect(await previews()).toBe(0);
+  });
+
   it('reports a selected grid’s columns, gaps and how wide it may be', async () => {
     await send('track', { selected: sel('grid'), hovered: null });
     const { layout } = (await lastReply('rects')).spacing;
@@ -148,7 +720,7 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
     expect(layout.cols.map(Math.round)).toEqual([188, 188, 376]);
     expect(layout.box).toMatchObject({ width: 800 });
     // Centred by auto margins inside the 1000px its container gives it, its max width sizing its content box.
-    expect(layout.width).toEqual({ centered: true, max: 800, content: true, basis: 1000 });
+    expect(layout.width).toEqual({ centered: true, max: 800, unknownMax: false, min: 0, content: true, basis: 1000 });
   });
 
   it('reports a grid\u2019s items in flow, so a gutter an item spans across is drawn only where it shows (#1478)', async () => {
@@ -349,7 +921,7 @@ describe.skipIf(!browserInstalled)('the page’s side of the layout handles', ()
     expect(layout.cols.map(Math.round)).toEqual([225, 225]);
     expect(layout.packedCols).toBe(true);
     // An auto margin on one side alone does not centre it.
-    expect(layout.width).toEqual({ centered: false, max: 500, content: true, basis: 1000 });
+    expect(layout.width).toEqual({ centered: false, max: 500, unknownMax: false, min: 0, content: true, basis: 1000 });
     expect(layout.inner).toEqual({ x: layout.box.x, y: layout.box.y, width: 500, height: 216 });
     // Row gap styles are measured against the box's height, as its percentage row gap is.
     await send('measureSpace', { requestId: 'tall', vars: ['--so-container-half'], desc: sel('pct'), basis: 'boxHeight' });
