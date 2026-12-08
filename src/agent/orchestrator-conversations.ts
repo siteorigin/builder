@@ -180,16 +180,7 @@ export abstract class ConversationStore {
     if (session.readOnly) throw new Error(session.readOnly.reason);
     if (this.clearingAll) throw new Error('The conversation history is being cleared. Try again in a moment.');
     const organization = normalizeOrganization(raw);
-    // A conversation deleted in this opening is never organized again.
-    const { deleted } = this;
-    const gone = (id: string) => deleted.has(id);
-    const kept: ConversationOrganization = {
-      sections: organization.sections.map((s) => ({ ...s, ids: s.ids.filter((id) => !gone(id)) })),
-      inbox: organization.inbox.filter((id) => !gone(id)),
-      pinned: organization.pinned.filter((id) => !gone(id)),
-      archived: organization.archived.filter((id) => !gone(id))
-    };
-    const { opening } = this;
+    const { opening, deleted } = this;
     return this.queueFileChange(async () => {
       // Checked when its turn comes: the project may have been taken over or closed meanwhile.
       if (session.readOnly) throw new Error(session.readOnly.reason);
@@ -197,7 +188,17 @@ export abstract class ConversationStore {
         throw new Error('The project changed, so the conversations were not organized.');
       if (this.clearingAll) throw new Error('The conversation history is being cleared. Try again in a moment.');
       if (revision !== this.organizationRevision) throw new Error(ORGANIZATION_STALE);
-      await this.writeFileAtomically(dir, ORGANIZATION_FILE, JSON.stringify(kept), opening);
+      // A conversation deleted in this opening is never organized again: one whose delete was queued ahead of this
+      // write is gone by now, whatever list the organization was made from.
+      const gone = (id: string) => deleted.has(id);
+      const kept: ConversationOrganization = {
+        sections: organization.sections.map((s) => ({ ...s, ids: s.ids.filter((id) => !gone(id)) })),
+        inbox: organization.inbox.filter((id) => !gone(id)),
+        pinned: organization.pinned.filter((id) => !gone(id)),
+        archived: organization.archived.filter((id) => !gone(id))
+      };
+      // Never moved into place once another app has taken the project over while it was written.
+      await this.writeFileAtomically(dir, ORGANIZATION_FILE, JSON.stringify(kept), opening, () => !session.readOnly);
       return { organization: kept, revision: ++this.organizationRevision };
     });
   }
@@ -520,7 +521,8 @@ export abstract class ConversationStore {
       // organizeConversations), even when there was nothing to clear.
       if (dir)
         await this.queueFileChange(async () => {
-          this.organizationRevision++;
+          // Only this opening's: a clear an earlier opening queued never turns this one's lists away.
+          if (this.opening === opening) this.organizationRevision++;
           await fs.rm(dir, { recursive: true, force: true });
         });
       else await this.saving;
@@ -574,13 +576,14 @@ export abstract class ConversationStore {
   }
 
   /** Replace file `name` in the chat folder whole, as writeConversation does. */
-  private async writeFileAtomically(dir: string, name: string, bytes: string, opening?: object) {
+  private async writeFileAtomically(dir: string, name: string, bytes: string, opening?: object, still: () => boolean = () => true) {
     const target = join(dir, name);
     const tmp = `${target}.${newId('t')}.tmp`;
     await fs.mkdir(dir, { recursive: true });
     try {
       await fs.writeFile(tmp, bytes);
       if (opening && opening !== this.opening) throw new Error('The project closed, so the conversation was not saved.');
+      if (!still()) throw new Error('Another app is editing this project, so the change was not saved.');
       await fs.rename(tmp, target);
     } catch (e) {
       await fs.rm(tmp, { force: true }).catch(() => undefined);

@@ -130,16 +130,10 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
 
   /** Each group listed: its heading (none without sections) and its conversations, in order. */
   const listed = () =>
-    page.evaluate(() =>
-      [...document.querySelectorAll('.conversation-section')].map((s) => ({
-        head:
-          s
-            .querySelector('.conversation-section-head')
-            ?.textContent?.replace(/\d+ conversations?$/, '')
-            .trim() ?? null,
-        rows: [...s.querySelectorAll('li[data-conversation-id]')].map((li) => li.getAttribute('data-conversation-id'))
-      }))
-    );
+    page.evaluate<Array<{ head: string | null; rows: string[] }>>(`[...document.querySelectorAll('.conversation-section')].map((s) => ({
+      head: s.querySelector('.conversation-section-head')?.textContent?.replace(/\\d+ conversations?$/, '').trim() ?? null,
+      rows: [...s.querySelectorAll('li[data-conversation-id]')].map((li) => li.getAttribute('data-conversation-id'))
+    }))`);
   const row = (id: string) => page.locator(`li[data-conversation-id="${id}"]`);
   const saves = () =>
     page.evaluate(() =>
@@ -156,7 +150,9 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     // Saved whole, at the revision the list was read at, in the opening it was read from.
     await expect.poll(saves).toEqual([[{ ...EMPTY, pinned: ['c_c'] }, 3, 'w']]);
     // Focus stays on the button, which now unpins.
-    await expect(page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).resolves.toBe('Unpin “Thread c”');
+    await expect(page.evaluate<string | null>("document.activeElement?.getAttribute('aria-label') ?? null")).resolves.toBe(
+      'Unpin “Thread c”'
+    );
 
     await page.getByRole('button', { name: 'Archive “Thread b”' }).click();
     await expect.poll(listed).toEqual([{ head: null, rows: ['c_c', 'c_a', 'c_d'] }]);
@@ -191,7 +187,7 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     await expect(page.locator('.conversation-empty').textContent()).resolves.toContain('No conversation has “zebra”');
   });
 
-  it('adds a section, moves a conversation into it with Alt+Up and out with a drag, and folds it', async () => {
+  it('adds a section, moves a conversation into it with Alt+Up, reorders it there with a drag, and folds it', async () => {
     await open();
     await page.getByRole('button', { name: 'New section' }).click();
     await page.getByRole('textbox', { name: 'Name for the new section' }).fill('  Homepage  ');
@@ -207,7 +203,9 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
       { head: 'Homepage', rows: ['c_a'] },
       { head: 'Other conversations', rows: ['c_b', 'c_c', 'c_d'] }
     ]);
-    await expect(page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).resolves.toBe('Open “Thread a”');
+    await expect(page.evaluate<string | null>("document.activeElement?.getAttribute('aria-label') ?? null")).resolves.toBe(
+      'Open “Thread a”'
+    );
     await expect(page.getByRole('status').filter({ hasText: 'Moved “Thread a” to Homepage, 1 of 1.' }).count()).resolves.toBe(1);
     // Thread d dragged onto the top half of Thread a lands before it.
     await page.dragAndDrop('li[data-conversation-id="c_d"]', 'li[data-conversation-id="c_a"]', { targetPosition: { x: 20, y: 4 } });
@@ -234,7 +232,9 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
     await page.getByRole('searchbox', { name: 'Find a conversation' }).focus();
     await page.keyboard.press('Control+Tab');
     await expect.poll(() => row('c_b').getAttribute('aria-current')).toBe('true');
-    await expect(page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).resolves.toBe('Open “Thread b”');
+    await expect(page.evaluate<string | null>("document.activeElement?.getAttribute('aria-label') ?? null")).resolves.toBe(
+      'Open “Thread b”'
+    );
     await page.keyboard.press('Control+Tab');
     await expect.poll(() => row('c_d').getAttribute('aria-current')).toBe('true');
     // Past the end it wraps to the first.
@@ -249,5 +249,9 @@ describe.skipIf(!browserInstalled)('organizing conversations in the manager (#45
       'c_d'
     ]);
     await expect(page.getByRole('dialog').count()).resolves.toBe(1);
+    // From the dialog's own Close button too, which the dialog's Tab trap would otherwise take.
+    await page.locator('.modal [aria-label="Close"]').focus();
+    await page.keyboard.press('Control+Shift+Tab');
+    await expect.poll(() => row('c_b').getAttribute('aria-current')).toBe('true');
   });
 });

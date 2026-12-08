@@ -233,10 +233,10 @@
     text-align: start;
     cursor: pointer;
   }
-  .conversation-section-fold:hover:not(:disabled) {
+  .conversation-section-fold:hover:not([aria-disabled='true']) {
     background: var(--hover);
   }
-  .conversation-section-fold:disabled {
+  .conversation-section-fold[aria-disabled='true'] {
     cursor: default;
   }
   .conversation-section-fold svg {

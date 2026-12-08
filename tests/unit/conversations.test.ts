@@ -863,6 +863,21 @@ describe('organizing conversations (#4546)', () => {
     expect((await env.make().loadConversations()).organization).toEqual(organized);
   });
 
+  it('never writes a conversation deleted ahead of it in the queue back into the organization', async () => {
+    const env = await setup();
+    env.write(thread('c_brief1', [['Design a calm homepage', '2026-11-20T09:00:00.000Z']]));
+    env.write(thread('c_brief2', [['Plan the gallery page', '2026-11-21T09:00:00.000Z']]));
+    const { revision } = await env.orch.loadConversations();
+    const release = hold(env.orch);
+    const deleting = env.orch.deleteConversation('c_brief2');
+    // Made from a list that still has the archived thread, and queued behind its delete.
+    const saving = env.orch.organizeConversations(organized, revision);
+    release();
+    await deleting;
+    expect((await saving).organization.archived).toEqual([]);
+    expect(JSON.parse(readFileSync(join(env.chatDir, 'organization.json'), 'utf8')).archived).toEqual([]);
+  });
+
   it('reads a broken organization file as an empty one', async () => {
     const env = await setup();
     env.write(thread('c_brief1', [['Design a calm homepage', '2026-11-20T09:00:00.000Z']]));

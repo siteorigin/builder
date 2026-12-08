@@ -36,7 +36,7 @@ export const SECTION_NAME_MAX = 60;
 /** The most sections a project keeps: more than anyone sorts by hand, few enough to keep the file small. */
 export const SECTIONS_MAX = 100;
 /** The most conversation IDs any one list keeps: far more than a project has, so a broken file can't grow without end. */
-const IDS_MAX = 5000;
+const IDS_MAX = 20_000;
 
 const CONVERSATION_ID = /^c_[a-z0-9]+$/;
 const SECTION_ID = /^s_[a-z0-9]+$/;

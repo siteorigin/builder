@@ -190,18 +190,25 @@ export function ConversationsModal({
    */
   const writes = useRef<Promise<void>>(Promise.resolve());
   const generation = useRef(0);
+  // Changes made here, counted: a read that one overtook keeps that change on screen, which is saved after it.
+  const edits = useRef(0);
+  // A save failed and the list is being read again: nothing is changed until it has been.
+  const recovering = useRef(false);
   const reload = async () => {
+    const asked = edits.current;
     const r = await api.ai.conversations().catch(() => null);
     if (!r || !stillOpen()) return;
     setItems(r.list);
-    setOrg(r.organization);
     revision.current = r.revision;
+    if (edits.current === asked) setOrg(r.organization);
   };
   const organize = (next: ConversationOrganization) => {
+    if (recovering.current) return;
     const saved = pruneOrganization(
       next,
       items.map((c) => c.id)
     );
+    edits.current++;
     setOrg(saved);
     // Read-only here, a section is still folded or unfolded for a look; nothing is saved.
     if (readOnly) return;
@@ -213,8 +220,12 @@ export function ConversationsModal({
       } catch (err) {
         if (!stillOpen()) return;
         generation.current++;
+        recovering.current = true;
         setError(`That change wasn’t saved. ${errorText(err) || 'Try again.'}`);
+        // What is on screen gives way to what was saved.
+        edits.current++;
         await reload();
+        recovering.current = false;
       }
     });
   };
@@ -254,7 +265,9 @@ export function ConversationsModal({
       ? stop
       : rows.some((r) => r.c.id === openId)
         ? { id: openId!, col: 'open' as Col }
-        : (firstStop ?? { id: rows[0]?.c.id, col: 'open' as Col });
+        : rows.length
+          ? { id: rows[0].c.id, col: 'open' as Col }
+          : (firstStop ?? { id: '', col: 'open' as Col });
 
   // How many there are, said once typing pauses rather than on every key.
   const count = narrowed
@@ -341,6 +354,7 @@ export function ConversationsModal({
    * into sight with focus. Pressed again before it shows, it goes on from the one asked for; only the latest shows.
    */
   const cursor = useRef<string | null>(null);
+  const cycles = useRef(0);
   useEffect(() => {
     if (cursor.current === openId) cursor.current = null;
   }, [openId]);
@@ -350,14 +364,15 @@ export function ConversationsModal({
     const to = cycleFrom(visibleIds(shownGroups), from, delta);
     if (!to || to === from) return;
     const c = items.find((x) => x.id === to)!;
+    const mine = ++cycles.current;
     cursor.current = to;
     setStop({ id: to, col: 'open' });
     focusAction(to, 'open', true);
     void api.ai.openConversation(to).then(
-      (conv) => cursor.current === to && stillOpen() && onSwitched(conv),
+      (conv) => mine === cycles.current && stillOpen() && onSwitched(conv),
       (err: unknown) => {
         // Overtaken by a later press: that one shows.
-        if (cursor.current !== to || !stillOpen()) return;
+        if (mine !== cycles.current || !stillOpen()) return;
         cursor.current = null;
         const message = errorText(err);
         if (missingFile(message)) return gone(c, 'opened');
@@ -581,6 +596,11 @@ export function ConversationsModal({
     // A search or filter that began during the drag stops it here.
     if (!id || !canMove) return;
     const at = dropAt(e, g, c);
+    // Dropped where it already shows (onto itself, or just above the row after it): hidden archived ones between
+    // them stay where they are.
+    const shown = g.rows.map((r) => r.c.id);
+    const here = shown.indexOf(id);
+    if (at.before === id || (here >= 0 && (shown[here + 1] ?? null) === at.before)) return;
     const what = items.find((x) => x.id === id);
     const next = what && placeConversation(org, items, id, at.group, at.before);
     if (what && next) placed(next, what, at.group, 'open');
@@ -591,12 +611,22 @@ export function ConversationsModal({
    * cancels naming it. Anywhere else it empties a search first, then closes the dialog as usual. Ctrl+Tab and
    * Ctrl+Shift+Tab, anywhere in the manager, open the next or previous conversation listed.
    */
+  const cycleKey = useRef<(e: globalThis.KeyboardEvent) => void>(() => {});
+  cycleKey.current = (e) => {
+    if (e.key !== 'Tab' || !e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+    // Anywhere in this dialog, its own Close button included.
+    const dialog = searchRef.current?.closest('.modal');
+    if (!dialog || !(e.target instanceof Node) || !dialog.contains(e.target)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    cycle(e.shiftKey ? -1 : 1);
+  };
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => cycleKey.current(e);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
   const bodyKeys = (e: KeyboardEvent<HTMLElement>) => {
-    if (e.key === 'Tab' && e.ctrlKey && !e.metaKey && !e.altKey) {
-      e.preventDefault();
-      e.stopPropagation();
-      return cycle(e.shiftKey ? -1 : 1);
-    }
     if (e.key !== 'Escape' || isImeComposing(e)) return;
     if (renaming && (e.target as HTMLElement).closest('li.renaming')) return (e.preventDefault(), e.stopPropagation(), cancelRename());
     if (naming && (e.target as HTMLElement).closest('.section-naming')) return (e.preventDefault(), e.stopPropagation(), cancelNaming());
@@ -971,8 +1001,8 @@ export function ConversationsModal({
               tabIndex={tab(id, 'fold')}
               onFocus={focused(id, 'fold')}
               aria-expanded={!g.collapsed}
-              disabled={narrowed}
-              onClick={() => fold(g)}
+              aria-disabled={narrowed || undefined}
+              onClick={() => !narrowed && fold(g)}
             >
               <ChevronRight aria-hidden="true" />
               <span className="ellipsis">{g.name}</span>
@@ -1055,6 +1085,7 @@ export function ConversationsModal({
           {naming?.id === null
             ? sectionForm(null)
             : !orgBlocked &&
+              items.length > 0 &&
               org.sections.length < SECTIONS_MAX && (
                 <button type="button" className="btn btn-sm btn-ghost" onClick={() => (setError(null), setNaming({ id: null, text: '' }))}>
                   <FolderPlus aria-hidden="true" /> New section

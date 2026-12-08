@@ -67,6 +67,7 @@ import {
   selectChatImages,
   setChatDraft,
   openThread,
+  claimNavigation,
   openRunThread,
   replaceThread
 } from '../store';
@@ -529,6 +530,9 @@ export function Chat() {
    * Pressed again before it shows, it goes on from the one asked for.
    */
   const cycling = useRef<string | null>(null);
+  // The presses waiting on the list, added up, and the move they claimed: any other move made meanwhile (New
+  // conversation, a pick from the menu) overtakes them, and a later press takes them along.
+  const presses = useRef<{ steps: number; still: (() => boolean) | null }>({ steps: 0, still: null });
   const cycleKey = useRef<(e: KeyboardEvent) => void>(() => {});
   cycleKey.current = (e) => {
     if (e.key !== 'Tab' || !e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || e.isComposing) return;
@@ -536,28 +540,35 @@ export function Chat() {
     e.stopPropagation();
     const key = getState().snapshot?.workspaceKey;
     if (clearingHistory || !conversation || !key) return;
-    const delta = e.shiftKey ? -1 : 1;
+    const p = presses.current;
+    if (!p.still?.()) p.steps = 0;
+    p.steps += e.shiftKey ? -1 : 1;
+    const still = claimNavigation(key);
+    p.still = still;
     void api.ai.conversations().then(
       ({ list, organization }) => {
-        const s = getState();
-        if (s.snapshot?.workspaceKey !== key) return;
+        if (!still()) return;
+        const steps = p.steps;
+        p.steps = 0;
+        p.still = null;
         const order = arrange(list, organization, {}).flatMap((g) => g.rows.map((r) => r.c.id));
-        // The one asked for last, while it is still on its way; else the one on screen.
-        const from = cycling.current ?? s.conversation?.id;
-        const to = cycleFrom(order, from, delta);
-        if (!to || to === s.conversation?.id) return;
+        const shown = getState().conversation?.id;
+        // From the one asked for last, while it is still on its way; else from the one on screen.
+        let to = cycling.current ?? shown;
+        for (let i = 0; i < Math.abs(steps); i++) to = cycleFrom(order, to, steps < 0 ? -1 : 1) ?? undefined;
+        // Back to the one on screen while another is on its way is a move of its own: that one must not show.
+        if (!to || (to === shown && !cycling.current)) return;
         cycling.current = to;
         void openThread(api.ai.openConversation(to), key)
           .then(
-            (shown) => shown && focusComposer(),
+            (opened) => opened && focusComposer(),
             (err: Error) => getState().snapshot?.workspaceKey === key && toast(err.message || 'Could not open that conversation.', 'error')
           )
           .finally(() => {
             if (cycling.current === to) cycling.current = null;
           });
       },
-      (err: Error) =>
-        getState().snapshot?.workspaceKey === key && toast(err.message || 'Could not list the earlier conversations.', 'error')
+      (err: Error) => still() && toast(err.message || 'Could not list the earlier conversations.', 'error')
     );
   };
   useEffect(() => {
@@ -3238,7 +3249,8 @@ export function Chat() {
             chatScreenshots: {},
             chatCopiedComponent: {},
             chatQueue: {},
-            chatUnread: {},
+            // A read-only project clears nothing: what is unread stays so.
+            ...(getState().snapshot?.readOnly ? {} : { chatUnread: {} }),
             // The comment pins stay, but their crops went with the chat folder (#4547), and a Send of them waiting here
             // with it.
             commentPins: withoutCrops(getState().commentPins),

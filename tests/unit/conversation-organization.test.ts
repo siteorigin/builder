@@ -195,10 +195,14 @@ describe('moving a conversation', () => {
     expect(groupOrder(o, list, null)).toEqual(['c_c', 'c_d', 'c_a', 'c_b']);
     // An unpinned conversation dropped above a pinned one lands just below the pinned ones.
     const up = placeConversation(o, list, 'c_b', null, 'c_c')!;
+    // Stored as it lands, not left for the listing to sort out.
+    expect(up.inbox).toEqual(['c_c', 'c_d', 'c_b', 'c_a']);
     expect(groupOrder(up, list, null)).toEqual(['c_c', 'c_d', 'c_b', 'c_a']);
     // A pinned one dropped at the end stays the last of the pinned.
     const down = placeConversation(o, list, 'c_c', null, null)!;
-    expect(groupOrder(down, list, null)).toEqual(['c_d', 'c_c', 'c_a', 'c_b']);
+    expect(down.inbox).toEqual(['c_d', 'c_c', 'c_a', 'c_b']);
+    // A pinned one dropped among the unpinned at the top is clamped back to where it was: nothing changes.
+    expect(placeConversation(o, list, 'c_d', null, 'c_b')).toBeNull();
   });
 
   it('changes nothing for a drop where it already is, or onto an unknown place', () => {
