@@ -117,6 +117,7 @@ import {
   asksForCollection,
   asksToFindText,
   asksForComponent,
+  operationsOutside,
   asksForEndpoint,
   asksForShopify,
   asksForHistory,
@@ -5760,7 +5761,14 @@ export class Orchestrator extends ConversationStore {
                       tools.find((t) => t.name === call.name),
                       args
                     )
-                  : null;
+                  : // A small site run's apply_operations writes code components alone (#4920): its other changes go
+                    // through the tools that check them.
+                    offered && call.name === 'apply_operations' && current.focused && current.mode === 'site'
+                    ? operationsOutside(
+                        tools.find((t) => t.name === call.name),
+                        args
+                      )
+                    : null;
           // Content mode (#2407) refuses a design tool by name, offered earlier or not, so the model can tell the user why.
           const protectedDesign = contentModeToolRefusal(session.state, call.name);
           // A question asking again for a read it already has is answered from it (#2858), and ends once it has been

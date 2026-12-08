@@ -5119,6 +5119,7 @@ describe('page scope (#513)', () => {
       const patched = source.replace('<p class="countdown">', '<p class="countdown" aria-live="polite">');
       let id = '';
       let read = { hash: '', revision: -1 };
+      let refused: { ok?: boolean; error?: { code?: string; message?: string } } = {};
       const results: Array<{ ok?: boolean; error?: unknown }> = [];
       const env = await setup(
         [
@@ -5137,6 +5138,16 @@ describe('page scope (#513)', () => {
                     /upsert_managed_component[\s\S]*project code component instead with apply_operations component\.createCode, and place it with upsert_page_with_sections/
                   );
                   expect(req.system).toContain('Svelte 5 runes mode');
+                  // Its apply_operations writes code alone: a page deleted through it would skip delete_page's replacement.
+                  return [
+                    call('d1', 'apply_operations', {
+                      expectedRevision: env.session.revision,
+                      operations: [{ type: 'page.remove', pageId: env.session.state.site.homePageId }]
+                    })
+                  ];
+                },
+                (req: CanonicalModelRequest) => {
+                  refused = resultOf(req);
                   return [
                     call('c1', 'apply_operations', {
                       expectedRevision: env.session.revision,
@@ -5184,6 +5195,7 @@ describe('page scope (#513)', () => {
                   expect(names(req)).toContain('upsert_managed_component');
                   expect(names(req)).not.toContain('read_source');
                   expect(names(req)).not.toContain('apply_source_patch');
+                  expect(names(req)).not.toContain('apply_operations');
                   return finish('Code needs Developer mode.');
                 }
               ])
@@ -5192,13 +5204,16 @@ describe('page scope (#513)', () => {
       );
       // A whole-site run from the start, in words that name neither a component nor Svelte.
       const { result } = await env.run('Ajoute un compte à rebours sur mesure à l’accueil.', { scope: 'site' });
-      expect(env.adapter.requests).toHaveLength(codeEnabled ? 6 : 2);
+      expect(env.adapter.requests).toHaveLength(codeEnabled ? 7 : 2);
       if (!codeEnabled) {
         expect(result, JSON.stringify(result)).toMatchObject({ status: 'no-changes', needs: 'developer-mode' });
         expect(Object.values(env.session.state.components).some((d) => d.kind === 'code' && d.owner === 'project')).toBe(false);
         return;
       }
       expect(result?.status, JSON.stringify(result)).toBe('completed');
+      expect(refused).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+      expect(refused.error?.message).toMatch(/takes only component\.createCode, not page\.remove/);
+      expect(env.session.state.pages[env.session.state.site.homePageId]).toBeDefined();
       for (const r of results) expect(r.error, JSON.stringify(r)).toBeUndefined();
       const def = env.session.state.components[id];
       expect(def).toMatchObject({ kind: 'code', owner: 'project', name: 'Countdown' });

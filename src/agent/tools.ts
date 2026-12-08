@@ -3031,6 +3031,33 @@ export function asksForBlocks(text: string, state?: ProjectState): boolean {
 }
 
 /** Whether a request typed into the chat asks for a component, which a small site run then builds whole. */
+/**
+ * Why a focused site run's apply_operations call is refused: it sends an operation its tool does not offer (#4920). That
+ * tool takes only component.createCode, and the run's other tools keep their own safeguards (delete_page's replacement,
+ * say), which a raw operation would skip. Null when every operation is offered, or the tool lists no operation types.
+ */
+export function operationsOutside(tool: ToolDefinition | undefined, rawArgs: string): string | null {
+  type Variant = { properties?: { type?: { const?: unknown } } };
+  const items = (tool?.parameters as { properties?: { operations?: { items?: Variant & { oneOf?: Variant[]; anyOf?: Variant[] } } } })
+    ?.properties?.operations?.items;
+  const variants = items?.oneOf ?? items?.anyOf ?? (items ? [items] : []);
+  const types = variants.map((v) => v.properties?.type?.const).filter((t): t is string => typeof t === 'string');
+  if (!types.length) return null;
+  let ops: unknown;
+  try {
+    ops = (JSON.parse(rawArgs) as { operations?: unknown } | null)?.operations;
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(ops)) return null;
+  const other = ops
+    .map((op) => (op as { type?: unknown } | null)?.type)
+    .find((t): t is string => typeof t === 'string' && !types.includes(t));
+  return other
+    ? `apply_operations here takes only ${types.join(', ')}, not ${other}. Nothing was changed: make that change with the other tools this request has.`
+    : null;
+}
+
 export const asksForComponent = (text: string): boolean => /\b(?:components?|reusable|re-usable)\b/i.test(text);
 
 /** A focused run's places only components the site has, styled as a whole: theme blocks and their parts take more room. */
