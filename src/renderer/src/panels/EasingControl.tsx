@@ -16,7 +16,7 @@ import {
   type Bezier
 } from '@shared/easing';
 import { Tooltip } from '../components/Tooltip';
-import { DraftInput, openMenus } from '../components/ui';
+import { DraftInput, openMenus, type DraftHandle } from '../components/ui';
 import { useStore } from '../store';
 
 /** How long a run takes where no duration is set: the transition's own default. */
@@ -227,7 +227,7 @@ function EasingPopover({
   anchor,
   savedKey,
   sending,
-  commit,
+  commit: save,
   onClose
 }: {
   id: string;
@@ -245,6 +245,13 @@ function EasingPopover({
 }) {
   const box = useRef<HTMLDivElement>(null);
   const pad = useRef<HTMLDivElement>(null);
+  const field = useRef<DraftHandle | null>(null);
+  // A curve chosen here (a preset, a nudge, a drag) is newer than any CSS typed and not yet saved: that text is settled
+  // first, so a save of it waiting behind another is never sent after this choice and kept as a conflict with it.
+  const commit = (next: string | null, expectedRevision?: number) => {
+    field.current?.discard();
+    save(next, expectedRevision);
+  };
   const close = useRef(onClose);
   close.current = onClose;
   const [at, setAt] = useState<{ left: number; top: number } | null>(null);
@@ -530,13 +537,7 @@ function EasingPopover({
               <div className="easing-family-presets">
                 {group.id === 'default' && (
                   <Tooltip label={under === undefined ? 'Default (ease)' : 'Default (what shows through)'}>
-                    <button
-                      type="button"
-                      className="easing-preset"
-                      aria-pressed={!set}
-                      aria-label="Default"
-                      onClick={() => commit(null)}
-                    >
+                    <button type="button" className="easing-preset" aria-pressed={!set} aria-label="Default" onClick={() => commit(null)}>
                       <EasingGlyph points={easingCurve(under) ?? easingCurve('ease')} />
                     </button>
                   </Tooltip>
@@ -618,11 +619,12 @@ function EasingPopover({
           return error ? { message: error } : null;
         }}
         onProblem={(p) => setProblem(p?.message ?? null)}
+        handle={field}
         onCommit={(t) => {
-          if (!t.trim()) return void commit(null);
+          if (!t.trim()) return void save(null);
           const next = canonicalEasing(t);
           if (next === null) return false;
-          commit(next);
+          save(next);
         }}
         aria-invalid={problem ? true : undefined}
         aria-describedby={problem ? problemId : undefined}
