@@ -76,6 +76,54 @@ describe('repository policy check', () => {
     expect(check(files)).toEqual([]);
   });
 
+  it('reports a mis-cased index, .js specifier, query suffix, tight and commented import forms', () => {
+    const violations = check([
+      { path: 'src/Foo/index.ts' },
+      { path: 'src/Bar.ts' },
+      { path: 'src/x.css' },
+      {
+        path: 'src/a.ts',
+        content: [
+          "import './foo';",
+          "import './bar.js';",
+          "import './X.css?inline';",
+          "import{x}from'./bar';",
+          "await import /* why */ ( /* c */ './bar');",
+          "import './Bar'; // exact, fine"
+        ].join('\n')
+      }
+    ]);
+    expect(violations.map((v) => [v.line, v.rule])).toEqual([1, 2, 3, 4, 5].map((n) => [n, 'import-case']));
+  });
+
+  it('reports a stylesheet @import whose casing differs', () => {
+    const violations = check([
+      { path: 'src/styles/Tokens.css' },
+      { path: 'src/styles/index.css', content: "@import './tokens.css';\n@import url('./Tokens.css');\n" }
+    ]);
+    expect(violations.map((v) => [v.file, v.line, v.rule])).toEqual([['src/styles/index.css', 1, 'import-case']]);
+  });
+
+  it('resolves in the order a case-insensitive disk does: a mis-cased file wins over an exact index', () => {
+    const violations = check([{ path: 'src/Foo.ts' }, { path: 'src/foo/index.ts' }, { path: 'src/a.ts', content: "import './foo';\n" }]);
+    expect(violations.map((v) => v.rule)).toEqual(['import-case']);
+  });
+
+  it('reads the aliases from tsconfig.base.json, tolerating comments and trailing commas', () => {
+    const root = mkdtempSync(join(tmpdir(), 'policy-alias-'));
+    roots.push(root);
+    mkdirSync(join(root, 'src/shared'), { recursive: true });
+    writeFileSync(join(root, 'package-lock.json'), '{}');
+    writeFileSync(
+      join(root, 'tsconfig.base.json'),
+      '{\n  // aliases\n  "compilerOptions": { "paths": { "@shared/*": ["./src/shared/*"], }, },\n}\n'
+    );
+    writeFileSync(join(root, 'src/shared/Util.ts'), 'export {};\n');
+    writeFileSync(join(root, 'src/a.ts'), "import '@shared/util';\n");
+    const files = ['package-lock.json', 'src/shared/Util.ts', 'src/a.ts', 'tsconfig.base.json'].map((path) => ({ path, mode: '100644' }));
+    expect(checkPolicy({ root, files }).map((v: Violation) => [v.file, v.line, v.rule])).toEqual([['src/a.ts', 1, 'import-case']]);
+  });
+
   it('reports two tracked paths that differ only in case', () => {
     const violations = check(
       [{ path: 'src/a/Readme.md' }, { path: 'src/a/README.md' }],
@@ -89,37 +137,55 @@ describe('repository policy check', () => {
   it('reports folders that differ only in case', () => {
     const files = [{ path: 'src/Docs/a.md' }, { path: 'src/docs/b.md' }];
     expect(rules(check(files))).toEqual(['path-case']);
+    // A folder against a file of the same name.
+    expect(rules(check([{ path: 'Docs' }, { path: 'docs/readme.md' }]))).toEqual(['path-case']);
   });
 
-  it('reports blanket and file-wide type suppressions with their line', () => {
+  it('reports blanket and file-wide type suppressions with their line, in line and block comments', () => {
     const violations = check([
       {
         path: 'src/a.ts',
-        content:
-          [`// ${TS}nocheck`, 'export {};', `// ${TS}ignore`, `/* ${TS}ignore: because */`, `// ${TS}expect-error a reason`].join('\n') +
-          '\n'
+        content: [
+          `// ${TS}nocheck`,
+          'export {};',
+          `// ${TS}ignore`,
+          `/* ${TS}ignore: because */`,
+          `/*`,
+          ` ${TS}ignore */`,
+          `// ${TS}expect-error a reason`,
+          `const text = '// ${TS}ignore';`,
+          `// use ${TS}expect-error rather than ${TS}ignore`
+        ].join('\n')
       }
     ]);
     expect(violations.map((v) => [v.line, v.rule])).toEqual([
       [1, 'ts-suppression'],
       [3, 'ts-suppression'],
-      [4, 'ts-suppression']
+      [4, 'ts-suppression'],
+      [6, 'ts-suppression']
     ]);
   });
 
   it('reports a lint disable with no rule, and accepts one that names its rules', () => {
-    const lint = (name: string) => [
-      '// ' + name + '-disable-next-line',
-      '// ' + name + '-disable-next-line no-console -- why',
-      '// ' + name + '-disable-next-line -- why only',
-      '/* ' + name + '-disable */',
-      '/* ' + name + '-disable no-console */',
-      '// ' + name + '-disable-line'
-    ];
     for (const name of ['eslint', 'oxlint']) {
-      const violations = check([{ path: 'src/a.ts', content: lint(name).join('\nexport {};\n') + '\n' }]);
-      expect(violations.filter((v) => v.rule === 'blanket-disable')).toHaveLength(4);
-      expect(violations.every((v) => v.rule === 'blanket-disable' && v.file === 'src/a.ts' && v.line > 0)).toBe(true);
+      const content = [
+        `// ${name}-disable-next-line`, // 1: blanket
+        `// ${name}-disable-next-line no-console -- why`, // 2
+        `// ${name}-disable-next-line -- why only`, // 3: blanket
+        `/* ${name}-disable */`, // 4: blanket
+        `/* ${name}-disable no-console */`, // 5
+        `// ${name}-disable-line`, // 6: blanket
+        '/*', // 7
+        `${name}-disable`, // 8: blanket
+        '*/',
+        `/* ${name}-disable , */`, // 10: blanket
+        `/* ${name}-disable`, // 11
+        '  no-console, no-debugger */',
+        `const s = '// ${name}-disable';`,
+        `// ${name}-disable-next-line-extra`
+      ].join('\n');
+      const violations = check([{ path: 'src/a.ts', content }]);
+      expect(violations.map((v) => [v.file, v.line, v.rule])).toEqual([1, 3, 4, 6, 8, 10].map((n) => ['src/a.ts', n, 'blanket-disable']));
     }
   });
 
@@ -129,7 +195,9 @@ describe('repository policy check', () => {
     expect(check([{ path: 'relay/package-lock.json', content: '{}' }]).map((v) => [v.file, v.rule])).toEqual([
       ['relay/package-lock.json', 'lockfile']
     ]);
-    expect(check([{ path: 'templates/site/package-lock.json', content: '{}' }])).toEqual([]);
+    expect(rules(check([{ path: 'deno.lock', content: '' }]))).toEqual(['lockfile']);
+    expect(rules(check([{ path: 'templates/dev/package-lock.json', content: '{}' }]))).toEqual(['lockfile']);
+    expect(check([{ path: 'templates/sveltekit-brochure/files/package-lock.json', content: '{}' }])).toEqual([]);
     // The root lockfile itself missing.
     const root = mkdtempSync(join(tmpdir(), 'policy-'));
     roots.push(root);
@@ -143,11 +211,17 @@ describe('repository policy check', () => {
       { path: 'scripts/bad.mjs', content: '#!/usr/local/bin/node\nexport {};\n' },
       { path: '.githooks/pre-commit', mode: '100755', content: '#!/bin/sh\nset -eu\n' },
       { path: 'scripts/none.sh', mode: '100755', content: 'echo hi\n' },
-      { path: 'scripts/plain.sh', content: 'echo hi\n' }
+      { path: 'scripts/plain.sh', content: 'echo hi\n' },
+      { path: 'scripts/crlf.sh', mode: '100755', content: '#!/usr/bin/env sh\r\nset -eu\r\n' },
+      { path: 'scripts/args.sh', mode: '100755', content: '#!/usr/bin/env sh -eu\n' },
+      { path: 'scripts/bare.sh', mode: '100755', content: '#!/usr/bin/env -S\n' }
     ]);
     expect(violations.map((v) => [v.file, v.line, v.rule]).sort()).toEqual([
       ['.githooks/pre-commit', 1, 'shebang'],
+      ['scripts/args.sh', 1, 'shebang'],
       ['scripts/bad.mjs', 1, 'shebang'],
+      ['scripts/bare.sh', 1, 'shebang'],
+      ['scripts/crlf.sh', 1, 'shebang'],
       ['scripts/none.sh', 1, 'shebang']
     ]);
   });
@@ -163,6 +237,13 @@ describe('repository policy check', () => {
     const result = spawnSync(process.execPath, [script, '--root', root], { encoding: 'utf8' });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('a.ts:2: [ts-suppression]');
+  });
+
+  it('exits non-zero, with a message, when it cannot run', () => {
+    const script = join(__dirname, '..', '..', 'scripts', 'check-policy.mjs');
+    const result = spawnSync(process.execPath, [script, '--root', join(tmpdir(), 'policy-no-such-folder')], { encoding: 'utf8' });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('could not run');
   });
 
   it('passes on this repository', () => {
