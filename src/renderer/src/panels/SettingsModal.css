@@ -707,7 +707,7 @@
 @layer components {
   /* Settings → Themes (MyThemes.tsx): the same cards and rows as the other sections. Installed themes are one card, a
      row each (its kit's picture, name, version and where it came from, then what it is and brings) ending in the row
-     that installs another; license keys are a second card. */
+     that installs another. */
   .my-themes {
     display: flex;
     flex-direction: column;
@@ -784,14 +784,12 @@
   .settings-hosting-left > p {
     margin: 0;
   }
-  .my-theme-list,
-  .my-license-list {
+  .my-theme-list {
     list-style: none;
     margin: 0;
     padding: 0;
   }
-  .my-theme-list > li + li,
-  .my-license-list > li + li {
+  .my-theme-list > li + li {
     border-top: 1px solid var(--border);
   }
   .my-theme.settings-row {
@@ -848,14 +846,6 @@
     font-size: 12px;
     color: var(--text-2);
     overflow-wrap: anywhere;
-  }
-  .my-license-add {
-    display: flex;
-    gap: 8px;
-  }
-  .my-license-add .input {
-    flex: 1;
-    min-width: 0;
   }
 }
 

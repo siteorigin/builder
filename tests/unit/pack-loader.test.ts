@@ -13,7 +13,7 @@ import { SITE_TYPES } from '@catalogue/content';
 import { P, createPack } from '@catalogue/dsl';
 import { builtinFont } from '@catalogue/builtin-fonts';
 import { buildPack, fileSource, writeRelease } from '../../src/main/packs/build';
-import { COMMERCIAL_THEME_LICENSE, loadPackDir, loadPacks, reusesBeyond, type PackRoot } from '../../src/main/packs/loader';
+import { loadPackDir, loadPacks, reusesBeyond, type PackRoot } from '../../src/main/packs/loader';
 import { PACK_SIGNATURE, newPackKeyPair, signPackManifest, trustPackKeyForTests } from '../../src/main/packs/signing';
 import { installPackFile, removeInstalledPack } from '../../src/main/packs/install-file';
 import { zipEntries } from '../../src/main/zip';
@@ -217,6 +217,8 @@ const sampled = (): AuthoredPack =>
   studio('studio', false, (c) =>
     c.componentId === 'hero.centered' ? { ...c, properties: { ...c.properties, ...sampleProperties() } } : c
   );
+
+const FORMER_COMMERCIAL_LICENSE = 'LicenseRef-SiteOrigin-Commercial-1.0';
 
 describe('loading a theme pack release', () => {
   it('loads a pack whose design and collection layout draw decorative dividers (issue #356)', async () => {
@@ -1878,24 +1880,17 @@ describe('development theme folders (#3781)', () => {
     ]);
   });
 
-  it('loads code of its own and the commercial licence from a development folder only, and keeps the code an installed pack may reuse to what ships', async () => {
+  it('loads code of its own from a development folder only, and keeps the code an installed pack may reuse to what ships', async () => {
     const folder = tmp();
-    const dir = await ownCode(folder, 'aurora', COMMERCIAL_THEME_LICENSE);
+    const dir = await ownCode(folder, 'aurora');
     const loaded = await loadPacks([dev(folder)]);
     expect(loaded.refused).toEqual([]);
     expect(loaded.packs.map((p) => [p.pack.id, p.pack.source, p.pack.signed])).toEqual([['aurora', 'dev', undefined]]);
     expect(loaded.packs[0].pack.components[0].kind).toBe('code');
     expect(loaded.shipped.size).toBe(0);
-    // The same release installed, unsigned: neither its licence nor its code is allowed.
+    // The same release installed, unsigned: its code is not allowed.
     const mine = tmp();
     cpSync(dir, join(mine, 'aurora'), { recursive: true });
-    expect((await loadPacks([user(mine)])).refused).toEqual([
-      { dir: join(mine, 'aurora'), reason: expect.stringMatching(/license "LicenseRef-SiteOrigin-Commercial-1\.0" does not allow/) }
-    ]);
-    edit(join(mine, 'aurora'), (m) => {
-      m.license = 'MIT';
-      for (const c of m.components) c.license = 'MIT';
-    });
     expect((await loadPacks([user(mine)])).refused).toEqual([
       { dir: join(mine, 'aurora'), reason: expect.stringMatching(/has code of its own, which an installed pack may not bring/) }
     ]);
@@ -2151,22 +2146,20 @@ describe('signed releases (packs/signing.ts) and installing from a file (packs/i
   const sign = (dir: string, keyId = 'test-key', privateKey = keys.privateKey) =>
     writeFileSync(join(dir, PACK_SIGNATURE), signPackManifest(readFileSync(join(dir, 'pack.json')), privateKey, keyId));
   const trusted = () => trustPackKeyForTests('test-key', keys.publicKey);
-  /** A release whose first component has code of its own, under the commercial licence. */
-  async function commercial(root: string): Promise<string> {
+  /** A release whose first component has code of its own, which only a signed release may bring. */
+  async function withCode(root: string): Promise<string> {
     const dir = await release(root);
     edit(dir, (m) => {
       // Code that takes every property its manifest declares, as reused code must.
       const props = Object.keys(m.components[0].properties);
       asCode(m, 0, `<script>\n  let { ${props.join(', ')} } = $props();\n</script>\n<p>{${props[0] ?? "'Hello'"}}</p>\n`);
-      m.license = COMMERCIAL_THEME_LICENSE;
-      for (const c of m.components) c.license = COMMERCIAL_THEME_LICENSE;
     });
     return dir;
   }
 
-  it('loads a release a trusted key signed with code of its own and a commercial licence, marked signed', async () => {
+  it('loads a release a trusted key signed with code of its own, marked signed', async () => {
     const root = tmp();
-    const dir = await commercial(root);
+    const dir = await withCode(root);
     sign(dir);
     const untrust = trusted();
     try {
@@ -2178,10 +2171,27 @@ describe('signed releases (packs/signing.ts) and installing from a file (packs/i
     }
   });
 
+  it('refuses the former commercial licence, signed or not', async () => {
+    const root = tmp();
+    const dir = await withCode(root);
+    edit(dir, (m) => {
+      m.license = 'LicenseRef-SiteOrigin-Commercial-1.0';
+      for (const c of m.components) c.license = 'LicenseRef-SiteOrigin-Commercial-1.0';
+    });
+    sign(dir);
+    const untrust = trusted();
+    try {
+      await expect(loadPackDir(dir, user(root))).rejects.toThrow(/does not allow/);
+      await expect(loadPackDir(dir, { dir: root, source: 'dev' })).rejects.toThrow(/does not allow/);
+    } finally {
+      untrust();
+    }
+  });
+
   it('refuses the same release unsigned, signed by a key it does not trust, or changed after signing', async () => {
     const root = tmp();
-    const dir = await commercial(root);
-    await expect(loadPackDir(dir, user(root))).rejects.toThrow(/license|code of its own/);
+    const dir = await withCode(root);
+    await expect(loadPackDir(dir, user(root))).rejects.toThrow(/code of its own/);
     sign(dir);
     await expect(loadPackDir(dir, user(root))).rejects.toThrow(/does not trust/);
     const untrust = trusted();
@@ -2429,8 +2439,8 @@ describe('first-party releases (#4981)', () => {
     expect([...code].sort()).toEqual(codeOf(foundation));
     // No first-party grant: not the commercial licence a signed release may carry.
     edit(reuses, (m) => {
-      m.license = COMMERCIAL_THEME_LICENSE;
-      for (const c of m.components) c.license = COMMERCIAL_THEME_LICENSE;
+      m.license = FORMER_COMMERCIAL_LICENSE;
+      for (const c of m.components) c.license = FORMER_COMMERCIAL_LICENSE;
     });
     expect((await loadPacks([user(ours), user(theirs)])).refused).toEqual([
       { dir: reuses, reason: expect.stringMatching(/license "LicenseRef-SiteOrigin-Commercial-1\.0" does not allow/) }
@@ -2439,7 +2449,7 @@ describe('first-party releases (#4981)', () => {
     edit(reuses, (m) => {
       for (const c of m.components) c.license = 'MIT';
       m.license = 'MIT';
-      m.components.find((c) => c.kind === 'code')!.license = COMMERCIAL_THEME_LICENSE;
+      m.components.find((c) => c.kind === 'code')!.license = FORMER_COMMERCIAL_LICENSE;
     });
     expect((await loadPacks([user(ours), user(theirs)])).refused).toEqual([
       { dir: reuses, reason: expect.stringMatching(/^Component .* has the license "LicenseRef-SiteOrigin-Commercial-1\.0"/) }

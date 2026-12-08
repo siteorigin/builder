@@ -3833,15 +3833,6 @@ export interface BuilderApi {
      * open project needs did not load this time.
      */
     reloadDevThemes(): Promise<{ ok: true; loaded: number; refused: number } | { ok: false; message: string }>;
-    /** The licence keys of bought themes, each shown by its last characters. */
-    themeLicenses(): Promise<Array<{ id: string; hint: string; themeId?: string; addedAt: string }>>;
-    addThemeLicense(key: string): Promise<{ ok: true } | { ok: false; message: string }>;
-    removeThemeLicense(id: string): Promise<void>;
-    /** The SiteOrigin theme store's themes, once it is open. */
-    themeStore(): Promise<
-      | { ok: true; themes: Array<{ id: string; name: string; description: string; version: string; url: string; owned: boolean }> }
-      | { ok: false; message: string }
-    >;
     getSettings(): Promise<AppSettings>;
     setSettings(patch: SettingsPatch): Promise<AppSettings>;
     /**

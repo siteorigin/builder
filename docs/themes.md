@@ -3,8 +3,8 @@
 A theme is a coherent set of starting points: its components, and the content built from them. Themes are authored
 in the private [`siteorigin/builder-themes`](https://github.com/siteorigin/builder-themes) repository; the free ones
 (those `BUNDLED_PACKS` in `src/catalogue/pack.ts` declares: Foundation, and its development fixture `foundation-alt`)
-are built into `resources/` by `npm run build:packs` (CONTRIBUTING.md, "Theme releases"), and sold ones are installed
-from a signed `.sopack` file.
+are built into `resources/` by `npm run build:packs` (CONTRIBUTING.md, "Theme releases"), and any other is installed
+from a `.sopack` file.
 
 ## What a theme ships
 
@@ -339,13 +339,13 @@ setting, the default it starts on, each by another property's value or a variant
 The loader refuses a release whose rules name what the component doesn't have (`propRuleProblems`), and so does every
 edit to a project's own component.
 
-## Installed and sold themes
+## Installed themes
 
 - A `.sopack` is a ZIP of one release folder. Settings → Themes installs it (`src/main/packs/install-file.ts`): it is
   unpacked into a staging folder, loaded as the app loads installed themes, and only then put in place.
 - A release SiteOrigin signed carries `pack.sig`, an Ed25519 signature over `pack.json` (which lists every file's
-  hash). A signed release may bring Svelte code of its own and the commercial license
-  `LicenseRef-SiteOrigin-Commercial-1.0`; an unsigned installed release brings data only. Trusted public keys are in
+  hash). A signed release may bring Svelte code of its own; an unsigned installed release brings data only. Every theme license is one of the
+  open component licenses the loader lists. Trusted public keys are in
   `src/main/packs/signing.ts`; the private key stays outside every repository. `npm run pack:sopack` signs and
   packages a built release.
 - A release is first-party (`ThemePack.firstParty`, #4981) when it is installed with a valid SiteOrigin signature, or is
@@ -358,9 +358,6 @@ edit to a project's own component.
   under one like any theme, and an unsigned release is refused. Where the app has a release of its own that loads (in a
   checkout, the committed one), that release is used, an installed one with its ID is listed among the themes that
   could not be loaded, and installing one from a file is refused.
-- License keys of bought themes are kept in `userData/theme-licenses.json` (mode 0600). They only fetch releases:
-  an installed theme works offline for good. The store (`ThemeStore` in `src/main/packs/licenses.ts`) is a stub until
-  SiteOrigin's entitlement service is live.
 
 ## Development themes
 
@@ -372,7 +369,7 @@ Theme authors see a theme they are making in the editor by naming builder-themes
   started, the installed themes folder is never one, and an automated launch reads none unless its launcher also
   passes `SITEORIGIN_ALLOW_DEV_PACKS=1`. With no folder named, nothing changes: no added folder and no added trust.
 - The loader (`src/main/packs/loader.ts`) gives those folders the `dev` source. A development release may bring Svelte
-  code of its own and the commercial license without `pack.sig`; its code is still held to its manifest
+  code of its own without `pack.sig`; its code is still held to its manifest
   (`packManifestProblems`). It takes the place of the shipped release with its ID, in that release's place in the
   catalogue, so Foundation built from a checkout is still the default theme; one with an ID of its own follows the
   app's themes. An installed theme keeps its ID, and two development folders with one ID load neither, even when one of

@@ -103,10 +103,6 @@ describe('the IPC contract', () => {
       'packs:installFile': 'app.installTheme',
       'packs:remove': 'app.removeTheme',
       'packs:reloadDev': 'app.reloadDevThemes',
-      'packs:licenses': 'app.themeLicenses',
-      'packs:addLicense': 'app.addThemeLicense',
-      'packs:removeLicense': 'app.removeThemeLicense',
-      'packs:store': 'app.themeStore',
       'ai:test': 'ai.testProvider',
       'preview:setReducedMotion': 'setPreviewReducedMotion',
       'menu:popup': 'popupMenu'

@@ -104,15 +104,7 @@ export const LIMITS = {
 };
 
 /** Licenses that allow the components and fonts to be copied into, and published with, a person's website. */
-/**
- * SiteOrigin's license for a sold theme: its code may be published in the websites a license holder makes with it
- * (that is what it is for) but not redistributed as a theme. Only a release SiteOrigin signed may carry it.
- */
-export const COMMERCIAL_THEME_LICENSE = 'LicenseRef-SiteOrigin-Commercial-1.0';
-const licenseAllowed = (license: string, signed: boolean) =>
-  COMPONENT_LICENSES.has(license) || (signed && license === COMMERCIAL_THEME_LICENSE);
-/** Whether a release is SiteOrigin's for this launch: signed, or a theme author's own build in a development folder. */
-const vouched = (source: PackRoot['source'], signed: boolean) => signed || source === 'dev';
+const licenseAllowed = (license: string) => COMPONENT_LICENSES.has(license);
 const COMPONENT_LICENSES = new Set([
   'MIT-0',
   'GPL-3.0-or-later',
@@ -444,7 +436,7 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
     }
     if (def.provenance?.pack !== m.id || def.provenance?.packVersion !== m.version || def.provenance?.componentId !== def.componentId)
       refuse(`${where} says it comes from another pack or version.`);
-    if (!licenseAllowed(def.license ?? '', vouched(source, signed)))
+    if (!licenseAllowed(def.license ?? ''))
       refuse(`${where} has the license "${def.license}", which does not allow it to be published in websites.`);
     if ('sourcePath' in def) refuse(`${where} names a source file; a pack's code is stored in the pack itself.`);
     if (def.kind === 'managed') {
@@ -815,8 +807,7 @@ export async function loadPackDir(dir: string, root: PackRoot, reviewed: Readonl
   const signed = read.signed;
   // SiteOrigin's own release: committed to this repository, or installed with a valid SiteOrigin release signature.
   const firstParty = root.source === 'bundled' || (root.source === 'user' && signed);
-  if (!licenseAllowed(m.license, vouched(root.source, signed)))
-    refuse(`The pack's license "${m.license}" does not allow its components to be published in websites.`);
+  if (!licenseAllowed(m.license)) refuse(`The pack's license "${m.license}" does not allow its components to be published in websites.`);
   checkCss(m.baseCss, 'Its base CSS');
   await checkComponents(m, root.source, reviewed, signed);
   checkStaticHtml(m);
