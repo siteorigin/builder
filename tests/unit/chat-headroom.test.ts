@@ -16,6 +16,7 @@ import {
   LOCAL_OVERHEAD_TOKENS,
   meterWindow,
   requestOverhead,
+  SITE_OVERHEAD_TOKENS,
   UNLISTED_MODEL_WINDOW,
   messageRoom,
   replayedWords,
@@ -38,7 +39,8 @@ async function overhead(caps: Partial<ModelCapabilities>, route: string, selecte
     version: 1,
     category: 'page',
     prompt: 'x',
-    ...(selected ? { selection: select } : { pageScope: route }),
+    // '*': no page and nothing selected, as a whole-site request is sent.
+    ...(selected ? { selection: select } : route === '*' ? {} : { pageScope: route }),
     grade: () => [],
     script: () => []
   };
@@ -345,11 +347,18 @@ describe("the context ring's estimate (#4543)", () => {
     // far over it.
     expect(Math.max(...used), used.join(', ')).toBeLessThanOrEqual(FULL_OVERHEAD_TOKENS);
     expect(FULL_OVERHEAD_TOKENS - Math.max(...used), used.join(', ')).toBeLessThan(2048);
+    // A whole-site request carries the general tools.
+    const site = await overhead({ toolCalling: 'native', contextWindowTokens: 200_000 }, '*');
+    expect(site).toBeLessThanOrEqual(SITE_OVERHEAD_TOKENS);
+    expect(SITE_OVERHEAD_TOKENS - site).toBeLessThan(2048);
   }, 60000);
 
   it('charges each request the tools it would get, as the length warning does', () => {
     expect(requestOverhead(200_000, 'native')).toBe(FULL_OVERHEAD_TOKENS);
     expect(requestOverhead(200_000, 'native', false)).toBe(SMALL_OVERHEAD_TOKENS);
+    expect(requestOverhead(200_000, 'native', true, false, true)).toBe(SITE_OVERHEAD_TOKENS);
+    // Under the focused cutoff a whole-site request gets the small set too.
+    expect(requestOverhead(65_536, 'native', true, false, true)).toBe(LOCAL_OVERHEAD_TOKENS.focused);
     expect(requestOverhead(32_768, 'constrained-json')).toBe(LOCAL_OVERHEAD_TOKENS.constrained);
     expect(requestOverhead(20_000, 'native')).toBe(LOCAL_OVERHEAD_TOKENS.focused);
     expect(requestOverhead(12_288, 'native', true, true)).toBe(LOCAL_OVERHEAD_TOKENS.compactPage);

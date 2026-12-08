@@ -153,12 +153,20 @@ export function headroomWarning(input: HeadroomInput): HeadroomWarning | null {
  * a native-tools model and rounded up (tests/unit/chat-headroom.test.ts keeps it honest).
  */
 export const FULL_OVERHEAD_TOKENS = 34_816;
+/** The same for a whole-site request, which carries the general tools (see FOCUSED_WINDOW_TOKENS), measured the same way. */
+export const SITE_OVERHEAD_TOKENS = 81_920;
 
 /** About what a request takes before its messages, by the tools it gets: as messageRoom charges them, the full set too. */
-export function requestOverhead(windowTokens: number, toolMode: 'native' | 'constrained-json', pageTools = true, pageOnly = false): number {
+export function requestOverhead(
+  windowTokens: number,
+  toolMode: 'native' | 'constrained-json',
+  pageTools = true,
+  pageOnly = false,
+  site = false
+): number {
   if (!pageTools) return SMALL_OVERHEAD_TOKENS;
   if (toolMode !== 'native') return LOCAL_OVERHEAD_TOKENS.constrained;
-  if (windowTokens >= FOCUSED_WINDOW_TOKENS) return FULL_OVERHEAD_TOKENS;
+  if (windowTokens >= FOCUSED_WINDOW_TOKENS) return site ? SITE_OVERHEAD_TOKENS : FULL_OVERHEAD_TOKENS;
   return pageOnly && windowTokens <= COMPACT_PAGE_TOOL_WINDOW_TOKENS ? LOCAL_OVERHEAD_TOKENS.compactPage : LOCAL_OVERHEAD_TOKENS.focused;
 }
 
@@ -202,11 +210,13 @@ export function estimatedContext(input: {
   window: MeterWindow;
   pageTools: boolean;
   pageOnly?: boolean;
+  /** It may change the whole site, and carries the general tools. */
+  site?: boolean;
   history: readonly string[];
   draft: string;
 }): number {
   return (
-    requestOverhead(input.window.tokens, input.window.toolMode, input.pageTools, input.pageOnly) +
+    requestOverhead(input.window.tokens, input.window.toolMode, input.pageTools, input.pageOnly, input.site) +
     input.history.reduce((sum, m) => sum + estimateTokens(m), 0) +
     estimateTokens(input.draft)
   );

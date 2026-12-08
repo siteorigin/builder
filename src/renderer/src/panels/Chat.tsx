@@ -1150,7 +1150,7 @@ export function Chat() {
   // How full the next request leaves the model's context window (#4543): the ring at the composer's foot.
   const meterOn = configured && settings && !!conversation ? meterWindow(next, provider, settings.ai.local, reportedWindow) : null;
   const meterUsed = meterOn
-    ? estimatedContext({ window: meterOn, pageTools, pageOnly, history: meterReplay.words, draft: asking ? '' : draft })
+    ? estimatedContext({ window: meterOn, pageTools, pageOnly, site: wide, history: meterReplay.words, draft: asking ? '' : draft })
     : 0;
   meterNow.current = meterOn && conversation ? { conversationId: conversation.id, ratio: meterUsed / meterOn.tokens } : null;
   // Starters come from what this project holds: the page, the selection, the pages and the images that exist. With a
