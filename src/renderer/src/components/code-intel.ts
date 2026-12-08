@@ -518,6 +518,8 @@ export function editorCompletions({
     autocompletion({
       override: [
         async (ctx) => {
+          // Locked while a save runs: nothing is offered that a pick would change.
+          if (ctx.state.readOnly) return null;
           const own = project?.(ctx);
           if (own !== undefined) return own;
           return typescript ? typescript(ctx) : null;

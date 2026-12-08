@@ -108,9 +108,11 @@ function classes(ctx: CompletionContext, spot: Extract<CompletionSpot, { kind: '
 
 /**
  * The completion source: an answer where the caret is somewhere the project completes (null when it has nothing to
- * offer there, such as an outside address), and undefined anywhere else, for TypeScript to answer.
+ * offer there, such as an outside address), and undefined anywhere else, for TypeScript to answer. With `typescript`,
+ * a script's import of a module by name (`svelte/store`, `$app/state`, a package) is TypeScript's: it knows every
+ * module the project can reach by name, and their paths within.
  */
-export function projectCompletions(hints: () => ProjectHints | null) {
+export function projectCompletions(hints: () => ProjectHints | null, { typescript = false }: { typescript?: boolean } = {}) {
   return (ctx: CompletionContext): CompletionResult | null | undefined => {
     const got = hints();
     if (!got) return undefined;
@@ -125,6 +127,7 @@ export function projectCompletions(hints: () => ProjectHints | null) {
       if (!ctx.explicit && spot.where === 'markup' && spot.from === ctx.pos && quote !== '"' && quote !== "'") return null;
       return classes(ctx, spot, got.index, got.importer);
     }
+    if (typescript && spot.host === 'script' && spot.typed && !/^[.#]/.test(spot.typed)) return undefined;
     const options = pathOptions(spot, got.index, got.importer).map((o): Completion => ({
       label: o.label,
       detail: o.detail,

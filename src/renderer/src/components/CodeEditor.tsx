@@ -18,6 +18,7 @@ import {
 import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory, simplifySelection } from '@codemirror/commands';
 import { bracketMatching, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language';
 import { forceLinting, linter, lintGutter, type Diagnostic } from '@codemirror/lint';
+import { closeCompletion, completionStatus, startCompletion } from '@codemirror/autocomplete';
 import { svelte } from '@replit/codemirror-lang-svelte';
 import { javascript } from '@codemirror/lang-javascript';
 import { css } from '@codemirror/lang-css';
@@ -695,7 +696,7 @@ export function CodeEditor({
         ...(smart || completing
           ? [
               editorCompletions({
-                project: completing ? projectCompletions(() => hints.current) : undefined,
+                project: completing ? projectCompletions(() => hints.current, { typescript: smart }) : undefined,
                 ask: smart ? () => asker.current : undefined
               })
             ]
@@ -753,8 +754,19 @@ export function CodeEditor({
   }, [value]);
 
   useEffect(() => {
-    view.current?.dispatch({ effects: lockSlot.current.reconfigure(EditorState.readOnly.of(!!readOnly || !!locked)) });
+    const v = view.current;
+    if (!v) return;
+    v.dispatch({ effects: lockSlot.current.reconfigure(EditorState.readOnly.of(!!readOnly || !!locked)) });
+    // A list open as the save starts would still take a click: it is put away with the lock.
+    if (locked) closeCompletion(v);
   }, [readOnly, locked]);
+
+  // The project's index changed (a file added, a stylesheet read): a list on screen is asked for again, so it never
+  // keeps filtering what was there before.
+  useEffect(() => {
+    const v = view.current;
+    if (v && completing && completionStatus(v.state) === 'active') startCompletion(v);
+  }, [index]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A property added, renamed or removed changes what the code is held to: check it again.
   const linted = useRef(manifestKey);

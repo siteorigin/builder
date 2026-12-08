@@ -7,19 +7,24 @@
  */
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { parseCode } from '../lib/code-field-language';
-import { completionSpot, declaredVariables, stylesheetClasses, type CompletionSpot } from '../lib/project-completions';
+import { completionSpot, declaredVariables, resolveValue, stylesheetClasses, type CompletionSpot } from '../lib/project-completions';
 import { useProjectIndex } from '../lib/project-index';
 import { colorOf } from './project-completions';
 
 /** A line of a field of code and the space above the first, as CodePaint draws them. */
 const LINE = 18;
 const PAD = 8;
+/** The list's widest, as primitives.css draws it (.field-completions). */
+const LIST_WIDTH = 420;
 /** The most entries listed: the rest are reached by typing more of the name. */
 const MOST = 50;
 
 interface Option {
   label: string;
+  /** What a variable comes to, or nothing for a class. */
   detail: string;
+  /** Where it is declared or styled: a token, a stylesheet, the field itself. */
+  source: string;
   swatch: string | null;
 }
 
@@ -62,6 +67,9 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
     const el = input.current;
     if (!el) return;
     let seen = el.value;
+    let composing = false;
+    /** An Escape that closed the list is still held. */
+    let escaping = false;
     const close = () => setOpen(null);
 
     const options = (text: string, spot: Extract<CompletionSpot, { kind: 'variable' | 'class' }>): Option[] => {
@@ -69,23 +77,31 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
       const { variables, classes } = indexRef.current;
       if (spot.kind === 'variable') {
         // What the field declares as it stands is the field's own: the saved Custom CSS is the site's older copy of it.
-        const own = declaredVariables(text)
-          .filter(([name]) => name !== typed)
-          .map(([name, value]) => ({ label: name, detail: value, swatch: colorOf(value) }));
+        // Its variables may read the site's, and the site's may read its: both are followed together.
+        const drafted = new Map(declaredVariables(text).filter(([name]) => name !== typed));
+        const values = new Map(variables.filter((v) => v.source !== 'Custom CSS').map((v) => [v.name, v.value]));
+        for (const [name, value] of drafted) values.set(name, value);
+        const memo = new Map<string, string | null>();
+        const option = (label: string, value: string, source: string): Option => {
+          const detail = resolveValue(value, values, new Set([label]), memo);
+          return { label, detail, source, swatch: colorOf(detail) };
+        };
+        const own = [...drafted].map(([name, value]) => option(name, value, 'Custom CSS'));
         const site = variables
-          .filter((v) => v.source !== 'Custom CSS' && !own.some((o) => o.label === v.name))
-          .map((v) => ({ label: v.name, detail: v.resolved, swatch: colorOf(v.resolved) }));
+          .filter((v) => v.source !== 'Custom CSS' && !drafted.has(v.name))
+          .map((v) => option(v.name, v.value, v.source));
         return matching([...own, ...site], typed);
       }
       const own = stylesheetClasses(text.slice(0, spot.from) + text.slice(spot.to)).map((name) => ({
         label: name,
-        detail: 'Custom CSS',
+        detail: '',
+        source: 'Custom CSS',
         swatch: null
       }));
       const mine = new Set(own.map((o) => o.label));
       const site = classes
         .filter((c) => c.source !== 'Custom CSS' && !mine.has(c.name))
-        .map((c) => ({ label: c.name, detail: c.source, swatch: null }));
+        .map((c) => ({ label: c.name, detail: '', source: c.source, swatch: null }));
       return matching([...own, ...site], typed);
     };
 
@@ -106,13 +122,15 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
       const r = el.getBoundingClientRect();
       const b = box.getBoundingClientRect();
       const padLeft = parseFloat(getComputedStyle(el).paddingLeft) || 0;
+      // Kept inside the field's column, so it never runs off a narrow panel's edge.
+      const room = Math.max(0, b.width - Math.min(LIST_WIDTH, b.width));
       setOpen({
         from: spot.from,
         to: spot.to,
         options: list,
         active: 0,
         top: r.top - b.top + PAD + before.length * LINE - el.scrollTop + 2,
-        left: Math.max(0, r.left - b.left + padLeft + column * charWidth(el) - el.scrollLeft - 22)
+        left: Math.min(room, Math.max(0, r.left - b.left + padLeft + column * charWidth(el) - el.scrollLeft - 22))
       });
     };
 
@@ -129,7 +147,8 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
 
     // Typing moves the caret, so `selectionchange` hears of it; a caret moved without typing puts the list away.
     const moved = () => {
-      if (document.activeElement !== el) return;
+      // What an input method is still composing is not typed yet.
+      if (document.activeElement !== el || composing) return;
       const typed = el.value !== seen;
       seen = el.value;
       if (typed) ask(false);
@@ -140,7 +159,13 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
     };
 
     const key = (e: KeyboardEvent) => {
-      if (e.isComposing) return;
+      if (e.isComposing || e.keyCode === 229) return;
+      // A held Escape that closed the list is one press: its repeats never reach the field, which would discard.
+      if (e.key === 'Escape' && e.repeat && escaping) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       if (e.key === ' ' && e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         ask(true);
@@ -154,10 +179,25 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
         // Only the list hears it: the field's Enter, and Escape's discard or the dialog's close, are not run.
         e.stopPropagation();
       };
+      // Only the plain keys: Shift+arrows still select text, and Shift+Tab still leaves the field.
+      const plain = !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey;
+      if (!plain) return;
       if (e.key === 'ArrowDown') (spend(), move(o.active + 1));
       else if (e.key === 'ArrowUp') (spend(), move(o.active - 1));
-      else if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) (spend(), accept(o.active));
-      else if (e.key === 'Escape') (spend(), close());
+      else if (e.key === 'Enter' || e.key === 'Tab') (spend(), accept(o.active));
+      else if (e.key === 'Escape') {
+        spend();
+        escaping = true;
+        close();
+      }
+    };
+    const released = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') escaping = false;
+    };
+    const composeStart = () => ((composing = true), close());
+    const composeEnd = () => {
+      composing = false;
+      seen = el.value;
     };
 
     const pressed = (e: MouseEvent) => {
@@ -170,6 +210,9 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
 
     document.addEventListener('selectionchange', moved);
     el.addEventListener('keydown', key);
+    el.addEventListener('keyup', released);
+    el.addEventListener('compositionstart', composeStart);
+    el.addEventListener('compositionend', composeEnd);
     el.addEventListener('blur', close);
     el.addEventListener('scroll', close);
     const list = host.current;
@@ -177,6 +220,9 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
     return () => {
       document.removeEventListener('selectionchange', moved);
       el.removeEventListener('keydown', key);
+      el.removeEventListener('keyup', released);
+      el.removeEventListener('compositionstart', composeStart);
+      el.removeEventListener('compositionend', composeEnd);
       el.removeEventListener('blur', close);
       el.removeEventListener('scroll', close);
       list?.removeEventListener('mousedown', pressed);
@@ -197,9 +243,15 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
     }
   }, [input, open, listId]);
 
+  // The entry picked stays in the list's view, scrolling the list alone and never the panel around it.
   useEffect(() => {
     if (!open) return;
-    host.current?.querySelector(`[data-index="${open.active}"]`)?.scrollIntoView({ block: 'nearest' });
+    const list = host.current?.querySelector<HTMLElement>('.field-completions');
+    const row = list?.querySelector<HTMLElement>(`[data-index="${open.active}"]`);
+    if (!list || !row) return;
+    if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop;
+    else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight)
+      list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
   }, [open]);
 
   return (
@@ -210,7 +262,8 @@ export function FieldCompletions({ input }: { input: RefObject<HTMLTextAreaEleme
             <li key={o.label} id={`${listId}-${i}`} role="option" aria-selected={i === open.active} data-index={i}>
               {o.swatch && <span className="field-completions-swatch" style={{ background: o.swatch }} aria-hidden="true" />}
               <span className="field-completions-label">{o.label}</span>
-              <span className="field-completions-detail">{o.detail}</span>
+              {o.detail && <span className="field-completions-detail">{o.detail}</span>}
+              <span className="field-completions-source">{o.source}</span>
             </li>
           ))}
         </ul>

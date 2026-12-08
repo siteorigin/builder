@@ -12,6 +12,7 @@ import { javascript } from '@codemirror/lang-javascript';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { tokenVar } from '@shared/styles';
+import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import {
   completionSpot,
@@ -57,12 +58,25 @@ describe('where the caret is', () => {
     // Not an ordinary property, nor a value.
     expect(spot('css', '.a { col| }')).toBeNull();
     expect(spot('css', '.a { color: re| }')).toBeNull();
+    // A call or a declaration split over lines.
+    expect(spot('css', '.a {\n\tcolor: var(\n\t\t--so|\n\t);\n}')).toMatchObject({ kind: 'variable', declaring: false });
+    expect(spot('css', '.a { color: red;\n\t--|')).toMatchObject({ kind: 'variable', declaring: true });
+    // A value carried on to the next line is no declaration's name, and what a string holds is text.
+    expect(spot('css', '.a { box-shadow: 0 0 1px\n\t--|')).toBeNull();
+    expect(spot('css', '.a { content: "var(--so|)" }')).toBeNull();
   });
 
   it('finds a class in a selector, never a number or anything in a value', () => {
     expect(spot('svelte', '<style>.a { color: red; } .b|</style>')).toMatchObject({ kind: 'class', where: 'selector' });
     expect(spot('css', '.a:hover .b|')).toMatchObject({ kind: 'class', where: 'selector', from: 10, to: 11 });
     expect(spot('css', '.a { & .b| }')).toMatchObject({ kind: 'class' });
+    // Compound selectors: a class after a class, a tag, or a tag with a digit.
+    expect(spot('css', '.card.act|')).toMatchObject({ kind: 'class', from: 6, to: 9 });
+    expect(spot('css', 'button.act|')).toMatchObject({ kind: 'class', from: 7 });
+    expect(spot('css', 'h1.ti|')).toMatchObject({ kind: 'class', from: 3 });
+    // Not a custom property's value, nor an at-rule's condition.
+    expect(spot('css', '.a { --example: .b| }')).toBeNull();
+    expect(spot('css', '@supports (foo: .b|) {}')).toBeNull();
     expect(spot('css', '.a { margin: 0.|5 }')).toBeNull();
     expect(spot('css', '.a { background: url(a.|png) }')).not.toMatchObject({ kind: 'class' });
   });
@@ -73,6 +87,10 @@ describe('where the caret is', () => {
     expect(spot('svelte', '<div class="|"></div>')).toMatchObject({ kind: 'class', from: 12 });
     expect(spot('svelte', '<div class:ac|></div>')).toMatchObject({ kind: 'class', where: 'markup', from: 11, to: 13 });
     expect(spot('svelte', "<div class=\"a {on ? 'b|' : ''}\"></div>")).toEqual({ kind: 'none' });
+    // Braces of its own inside the expression do not end it.
+    expect(spot('svelte', '<div class="a { ({ x: 1 }).x ? ac| : b }"></div>')).toEqual({ kind: 'none' });
+    // `class:` with no name yet, on a line of its own in a tag over several lines.
+    expect(spot('svelte', '<div\n\tid="x"\n\tclass:|\n></div>')).toMatchObject({ kind: 'class', where: 'markup' });
     expect(spot('svelte', '<div id="|"></div>')).toBeNull();
     expect(spot('svelte', '<p>class="|"</p>')).toBeNull();
   });
@@ -91,6 +109,13 @@ describe('where the caret is', () => {
     expect(spot('css', '@import "./x|";')).toMatchObject({ kind: 'path', host: 'import', typed: './x', full: './x' });
     expect(spot('css', "@import url('./|');")).toMatchObject({ kind: 'path', host: 'import' });
     expect(spot('svelte', '<style>.a { background: url(./x|) }</style>')).toMatchObject({ kind: 'path', host: 'url', full: './x' });
+    // A bare @import is no import, and a caret before a quote is not inside its string.
+    expect(spot('css', '@import |')).toBeNull();
+    expect(spot('css', '@import |"https://example.com/a.css";')).toBeNull();
+    expect(spot('css', '.a { background: url(|"https://example.com/a.png") }')).toEqual({ kind: 'none' });
+    // A template naming a file, but not one with an expression on a later line.
+    expect(spot('ts', 'import(`./|a.js`);')).toMatchObject({ kind: 'path', full: './a.js' });
+    expect(spot('ts', 'import(`./a|\n${name}`);')).toEqual({ kind: 'none' });
     // Any other string is TypeScript's.
     expect(spot('ts', 'const s = "./|";')).toBeNull();
     // import() of a computed path is no import of a file this knows: TypeScript's.
@@ -100,15 +125,21 @@ describe('where the caret is', () => {
   it('says nothing in a comment', () => {
     expect(spot('css', '/* var(--| */')).toBeNull();
     expect(spot('ts', '// import x from "./|"')).toBeNull();
+    expect(spot('ts', '/* import x from "./|" */')).toBeNull();
   });
 });
 
 describe('the site’s variables', () => {
   it('reads every custom property a stylesheet declares, comments aside', () => {
-    expect(declaredVariables(':root { --a: 1px; --b: var(--a) } /* --c: 2 */ .x{--d:red}')).toEqual([
+    expect(declaredVariables(':root { --a: 1px; --brand-accent: var(--a) } /* --c: 2 */ .x{--d:red}')).toEqual([
       ['--a', '1px'],
-      ['--b', 'var(--a)'],
+      ['--brand-accent', 'var(--a)'],
       ['--d', 'red']
+    ]);
+    // A string's own semicolons and names are its text.
+    expect(declaredVariables(':root { --a: "x; --fake: red"; --b: 1 }')).toEqual([
+      ['--a', '"x; --fake: red"'],
+      ['--b', '1']
     ]);
   });
 
@@ -125,6 +156,27 @@ describe('the site’s variables', () => {
     expect(resolveValue('var(--missing)', vars)).toBe('var(--missing)');
     expect(resolveValue('calc(var(--x, 2px) * 2)', vars)).toBe('calc(2px * 2)');
     expect(resolveValue('var(--loop)', vars, new Set(['--loop']))).toBe('var(--loop)');
+    // A loop entered from outside comes to nothing; its reader's fallback is used, as a browser does.
+    expect(resolveValue('var(--loop)', vars)).toBe('var(--loop)');
+    expect(resolveValue('var(--loop, blue)', vars)).toBe('blue');
+    const chained = new Map([
+      ['--brand', 'var(--missing)'],
+      ['--accent', 'var(--brand, red)']
+    ]);
+    expect(resolveValue('var(--accent)', chained)).toBe('red');
+    // A bracket in a fallback's string does not end it.
+    expect(resolveValue('var(--missing, "a)b")', vars)).toBe('"a)b"');
+  });
+
+  it('follows variables that each read the last twice without blowing up', () => {
+    const vars = new Map([['--v0', 'red']]);
+    for (let i = 1; i <= 30; i++) vars.set(`--v${i}`, `var(--v${i - 1}) var(--v${i - 1})`);
+    const started = performance.now();
+    const memo = new Map<string, string | null>();
+    expect(resolveValue('var(--v3)', vars, new Set(), memo)).toBe('red red red red red red red red');
+    // Too long to show: as written.
+    expect(resolveValue('var(--v30)', vars, new Set(), memo)).toBe('var(--v30)');
+    expect(performance.now() - started).toBeLessThan(200);
   });
 
   it('lists the theme’s tokens and the project’s own with their values, then the theme stylesheet’s and Custom CSS’s', () => {
@@ -133,11 +185,20 @@ describe('the site’s variables', () => {
       { type: 'token.create', group: 'color', label: 'Sky', value: '#00aaff' }
     ] as never).state;
     const sky = tokenVar(state.tokens.custom[0].id);
-    const withCss: ProjectState = { ...state, site: { ...state.site, globalCss: `:root { --brand-edge: var(${sky}); }` } };
+    const withCss: ProjectState = {
+      ...state,
+      site: { ...state.site, globalCss: `:root { --brand-edge: var(${sky}); --late: red; } :root { --late: blue; }` }
+    };
     const vars = projectVariables(withCss);
     const byName = new Map(vars.map((v) => [v.name, v]));
     expect(byName.get(sky)).toMatchObject({ value: '#00aaff', resolved: '#00aaff', source: 'Project token' });
     expect(byName.get('--brand-edge')).toMatchObject({ resolved: '#00aaff', source: 'Custom CSS' });
+    // The later declaration wins, as it does on the page.
+    expect(byName.get('--late')).toMatchObject({ value: 'blue' });
+    // The theme stylesheet's own variables are there, under its name, unless a token of the same name came first.
+    const sheet = declaredVariables(getTheme(state.site.themeId).baseCss).filter(([n]) => byName.get(n)?.source !== 'Theme token');
+    expect(sheet.length).toBeGreaterThan(0);
+    for (const [name] of sheet) expect(byName.get(name)?.source).toBe('Theme stylesheet');
     const theme = vars.find((v) => v.source === 'Theme token');
     expect(theme?.name).toMatch(/^--so-/);
     // A text style is read metric by metric.
@@ -149,20 +210,19 @@ describe('the site’s variables', () => {
 
 describe('classes', () => {
   it('reads the classes a stylesheet’s selectors name, never what a value holds', () => {
-    expect(stylesheetClasses('.a, .b:hover > .c { background: url(x.png); margin: 0.5em } @media (min-width: 1px) { .d {} }')).toEqual([
-      'a',
-      'b',
-      'c',
-      'd'
-    ]);
+    expect(
+      stylesheetClasses('.a, .b:hover > .c { background: url(x.png); margin: 0.5em } @media (min-width: 1px) { .d {} } .a {}')
+    ).toEqual(['a', 'b', 'c', 'd']);
   });
 
   it('reads the component’s own classes from its markup, directives and styles, apart from the one being typed', () => {
-    const { state } = at(
+    const { state, pos } = at(
       'svelte',
-      '<div class="card big {x}" class:open><span class="tag"></span></div>\n<style>.title {} .tag {}</style>|'
+      '<div class="ca|rd big {x}" id="decoy" class:open><span class="tag"></span></div>\n<style>.title {} .tag {}</style>'
     );
-    expect(documentClasses(state, { from: 12, to: 16 }).sort()).toEqual(['big', 'open', 'tag', 'title']);
+    const here = completionSpot(state, pos);
+    expect(here).toMatchObject({ kind: 'class', from: 12, to: 16 });
+    expect(documentClasses(state, here as { from: number; to: number }).sort()).toEqual(['big', 'open', 'tag', 'title']);
   });
 });
 
@@ -212,17 +272,29 @@ describe('paths', () => {
   it('offers every file by its relative path once `.` is typed, and none past the project’s root', () => {
     const got = labels('../', 'src/lib/siteorigin/custom/Card.svelte');
     expect(got).toContain('../../format.js');
-    expect(got).toContain('../../../routes/+page.js');
+    // A component's imports stay in src/lib, as its save check holds them; any other file's reach the whole project.
+    expect(got).not.toContain('../../../routes/+page.js');
+    expect(labels('../', 'src/lib/util/helpers.ts')).toContain('../../routes/+page.js');
     expect(labels('../../../', 'src/lib/siteorigin/custom/Card.svelte')).not.toHaveLength(0);
     // src/lib/siteorigin/custom is four folders down: a fifth climb leaves the project.
     expect(labels('../../../../../', 'src/lib/siteorigin/custom/Card.svelte')).toEqual([]);
     expect(labels('../../../../../src/', 'src/lib/siteorigin/custom/Card.svelte')).toEqual([]);
     expect(labels('../', 'src/routes/+page.svelte')).toContain('../lib/format.js');
     expect(labels('../../../', 'src/routes/+page.svelte')).toEqual([]);
+    // A climb typed last counts, and so does one hidden behind `./`.
+    expect(labels('../..', 'src/routes/+page.svelte')).not.toHaveLength(0);
+    expect(labels('../../..', 'src/routes/+page.svelte')).toEqual([]);
+    expect(labels('./../../../', 'src/routes/+page.svelte')).toEqual([]);
+    // A route's own folder holds no #lib file.
+    expect(labels('', 'src/routes/+page.svelte').filter((l) => l.startsWith('./'))).toEqual(['./+page.js']);
   });
 
   it('offers #lib files alone once # is typed, and nothing for a fragment, an outside address or an alias', () => {
-    expect(labels('#', 'src/routes/+page.svelte').every((l) => l.startsWith('#lib/'))).toBe(true);
+    const hashed = labels('#', 'src/routes/+page.svelte');
+    expect(hashed).toContain('#lib/format.js');
+    expect(hashed.every((l) => l.startsWith('#lib/'))).toBe(true);
+    // Only files in src/lib have a #lib name.
+    expect(hashed.some((l) => l.includes('routes'))).toBe(false);
     expect(labels('#lib/u', 'src/routes/+page.svelte')).toContain('#lib/util/dates.js');
     expect(labels('#top', 'src/routes/+page.svelte')).toEqual([]);
     expect(labels('https://cdn.example.com/x.js', 'src/routes/+page.svelte')).toEqual([]);
@@ -232,7 +304,8 @@ describe('paths', () => {
   });
 
   it('offers a stylesheet’s @import stylesheets and packages, and a url() no code, no #lib and no packages', () => {
-    expect(labels('', 'src/lib/app.css', 'import')).toEqual(['./theme.css', '#lib/theme.css', 'zod', '@scope/pkg']);
+    // A package's @import would load its script: only scripts are offered packages.
+    expect(labels('', 'src/lib/app.css', 'import')).toEqual(['./theme.css', '#lib/theme.css']);
     expect(labels('', 'src/lib/app.css', 'url')).toEqual(['./data.json']);
     expect(labels('#', 'src/lib/app.css', 'url')).toEqual([]);
     expect(labels('data:image/png;base64,', 'src/lib/app.css', 'url')).toEqual([]);
@@ -245,6 +318,8 @@ describe('paths', () => {
     expect(staysInProject('src', '../')).toBe(true);
     expect(staysInProject('src', '../../')).toBe(false);
     expect(staysInProject('src/lib', './../../x/../../a')).toBe(false);
+    expect(staysInProject('src', './child/../../file')).toBe(true);
+    expect(staysInProject('src', '../..')).toBe(false);
     expect(outsidePath('#lib', 'script')).toBe(false);
     expect(outsidePath('#l', 'script')).toBe(false);
     expect(outsidePath('#libx', 'script')).toBe(true);

@@ -96,35 +96,54 @@ function stringSpot(state: EditorState, node: SyntaxNode, pos: number) {
   const close = tail.indexOf(quote);
   const to = close < 0 ? pos + tail.length : pos + close;
   const text = state.sliceDoc(from, pos);
-  // A template with an expression in it names no file this can offer.
-  if (quote === '`' && /\$\{/.test(state.sliceDoc(from, to))) return null;
+  // A template with an expression in it, on any of its lines, names no file this can offer.
+  if (quote === '`' && /\$\{/.test(state.sliceDoc(node.from, node.to))) return null;
   return { from, to, typed: text, full: state.sliceDoc(from, to) };
 }
+
+/** How far back a statement is read for what the caret is in: a declaration or call split over lines. */
+const LOOK_BACK = 2000;
 
 function cssSpot(state: EditorState, node: SyntaxNode, pos: number): CompletionSpot | null {
   const line = state.doc.lineAt(pos);
   const before = state.sliceDoc(line.from, pos);
+  const back = state.sliceDoc(Math.max(0, pos - LOOK_BACK), pos);
+  // What a string holds is text, not a name: `content: "var(--x)"`. Only an `@import`'s string names something.
+  const inString = !!ancestor(node, 'StringLiteral') && !ancestor(node, 'ImportStatement');
   const name = (typed: string, declaring: boolean): CompletionSpot => ({
     kind: 'variable',
     from: pos - typed.length,
     to: pos + after(state, pos, /^[\w-]*/),
     declaring
   });
-  let m = /\bvar\(\s*(-{0,2}[\w-]*)$/i.exec(before);
-  if (m) return name(m[1], false);
-  // A declaration's name: at the start of a line, or after the `{` or `;` before it.
-  m = /(?:^|[{;])\s*(--[\w-]*)$/.exec(before);
-  if (m && !ancestor(node, ['CallExpression', 'CallLiteral'])) return name(m[1], true);
-  m = /@import\s+(?:url\(\s*)?(["']?)([^"'()\s;]*)$/i.exec(before) ?? /\burl\(\s*(["']?)([^"'()\s]*)$/i.exec(before);
+  let m = /\bvar\(\s*(-{0,2}[\w-]*)$/i.exec(back);
+  if (m) return inString ? null : name(m[1], false);
+  // A declaration's name: the first thing after the `{`, `;` or `}` before it, on its line or an earlier one.
+  m = /(?:^|[{;}])\s*(--[\w-]*)$/.exec(back);
+  if (m && !inString && !ancestor(node, ['CallExpression', 'CallLiteral'])) return name(m[1], true);
+  // A path: `@import` names it in quotes (bare, it is no import), `url()` in quotes or not.
+  m = /@import\s+(?:url\(\s*(["']?)|(["']))([^"'()\s;]*)$/i.exec(before) ?? /\burl\(\s*(["']?)()([^"'()\s]*)$/i.exec(before);
   if (m) {
     const host: PathHost = m[0].startsWith('@') ? 'import' : 'url';
-    const quote = m[1];
-    const rest = after(state, pos, quote ? new RegExp(`^[^${quote}\\n]*`) : /^[^)\s;]*/);
-    return { kind: 'path', from: pos - m[2].length, to: pos + rest, typed: m[2], full: m[2] + state.sliceDoc(pos, pos + rest), host };
+    const quote = m[1] || m[2];
+    // The caret before a quote: what follows is a string of its own, not this path's rest.
+    if (!quote && /^["']/.test(state.sliceDoc(pos, pos + 1))) return { kind: 'none' };
+    const rest = after(state, pos, quote ? new RegExp(`^[^${quote}\\n]*`) : /^[^)\s;"']*/);
+    return { kind: 'path', from: pos - m[3].length, to: pos + rest, typed: m[3], full: m[3] + state.sliceDoc(pos, pos + rest), host };
   }
-  // A class in a selector, never a number (`0.5`) or anything in a declaration's value.
-  m = /(?:^|[^\w\-.\\])\.(-?[_a-zA-Z][\w-]*|)$/.exec(before);
-  if (m && !ancestor(node, ['Declaration', 'StringLiteral', 'ParenthesizedContent', 'CallLiteral'])) {
+  // A class in a selector: after a combinator, a tag (`button.`, `h1.`) or another class (`.card.`), never in a number
+  // (`0.5`), a value, a string or an at-rule's condition.
+  m = /(?:^|[\s,>+~(&*\]})]|[a-zA-Z][\w-]*|\.-?[_a-zA-Z][\w-]*)\.(-?[_a-zA-Z][\w-]*|)$/.exec(before);
+  const excluded = [
+    'Declaration',
+    'StringLiteral',
+    'ParenthesizedContent',
+    'CallLiteral',
+    'ParenthesizedValue',
+    'SupportsStatement',
+    'MediaStatement'
+  ];
+  if (m && !ancestor(node, excluded) && !/@(?:supports|media|container)\b[^{]*$/.test(back)) {
     return { kind: 'class', from: pos - m[1].length, to: pos + after(state, pos, /^[\w-]*/), where: 'selector' };
   }
   return null;
@@ -153,14 +172,16 @@ function markupSpot(state: EditorState, node: SyntaxNode, pos: number): Completi
     const start = open === '"' || open === "'" ? value.from + 1 : value.from;
     if (pos < start) return null;
     const before = state.sliceDoc(start, pos);
-    // Inside an expression (`class="card {active ? 'on' : ''}"`): what it holds is the script's, not a class list.
-    if (before.lastIndexOf('{') > before.lastIndexOf('}')) return { kind: 'none' };
+    // Inside an expression (`class="card {active ? 'on' : ''}"`), however deeply its own braces nest: what it holds is
+    // the script's, not a class list.
+    let depth = 0;
+    for (const ch of before) depth = ch === '{' ? depth + 1 : ch === '}' ? Math.max(0, depth - 1) : depth;
+    if (depth) return { kind: 'none' };
     const word = /[^\s"'{}]*$/.exec(before)?.[0] ?? '';
     return { kind: 'class', from: pos - word.length, to: pos + after(state, pos, /^[^\s"'{}]*/), where: 'markup' };
   }
-  // `class:` typed with no name after it yet.
-  const line = state.doc.lineAt(pos);
-  const m = /<[\w:-][^<>]*\sclass:([\w-]*)$/.exec(state.sliceDoc(line.from, pos));
+  // `class:` typed with no name after it yet, in a tag that may run over several lines.
+  const m = /<[\w:-][^<>]*\sclass:([\w-]*)$/.exec(state.sliceDoc(Math.max(0, pos - LOOK_BACK), pos));
   if (m) return { kind: 'class', from: pos - m[1].length, to: pos + after(state, pos, /^[\w-]*/), where: 'markup' };
   return null;
 }
@@ -181,54 +202,111 @@ export function completionSpot(state: EditorState, pos: number): CompletionSpot 
 
 // --- Variables -----------------------------------------------------------------------------------------------------------
 
-/** Text with its comments blanked out, the same length. */
-const withoutComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
+/** Text with its comments and what its strings hold blanked out, the same length, so offsets still point into it. */
+const masked = (css: string) =>
+  css.replace(/\/\*[\s\S]*?\*\/|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, (m) =>
+    m.startsWith('/*') ? m.replace(/[^\n]/g, ' ') : m[0] + m.slice(1, -1).replace(/[^\n]/g, ' ') + m.slice(-1)
+  );
 
-/** The custom properties a stylesheet declares, in order, with their values. */
+/** The custom properties a stylesheet declares, in order, with their values (a string in a value kept whole). */
 export function declaredVariables(css: string): Array<[name: string, value: string]> {
-  return [...withoutComments(css).matchAll(/(?:^|[{;\s])(--[\w-]+)\s*:\s*([^;{}]*)/g)].map((m) => [m[1], m[2].trim()]);
+  const out: Array<[string, string]> = [];
+  for (const m of masked(css).matchAll(/(?:^|[{;\s])(--[\w-]+)\s*:\s*([^;{}]*)/g)) {
+    const start = m.index + m[0].length - m[2].length;
+    out.push([m[1], css.slice(start, start + m[2].length).trim()]);
+  }
+  return out;
 }
 
-/** The end of the call that opens at `open` (its `(`), or -1 when it never closes. */
+/** The end of the call that opens at `open` (its `(`), or -1 when it never closes. Brackets in a string don't count. */
 function closing(text: string, open: number): number {
+  const plain = masked(text);
   let depth = 0;
-  for (let i = open; i < text.length; i++) {
-    if (text[i] === '(') depth++;
-    else if (text[i] === ')' && --depth === 0) return i;
+  for (let i = open; i < plain.length; i++) {
+    if (plain[i] === '(') depth++;
+    else if (plain[i] === ')' && --depth === 0) return i;
   }
   return -1;
 }
 
-/** `value` with each `var()` it reads replaced by that variable's value, followed as far as it goes; a loop stops it. */
-export function resolveValue(value: string, vars: ReadonlyMap<string, string>, seen: ReadonlySet<string> = new Set()): string {
+/** The longest value shown: one that grows past it (variables that each read the last twice) is shown as written. */
+const LONGEST_VALUE = 400;
+
+/**
+ * `value` with each `var()` it reads replaced by that variable's value, followed as far as it goes. A variable that is
+ * unknown, or reads itself round a loop, takes the fallback given where it is read, as a browser does; with none, it is
+ * left as written. Each variable is followed once (`memo`), and a value that grows too long stops being followed.
+ */
+export function resolveValue(
+  value: string,
+  vars: ReadonlyMap<string, string>,
+  seen: ReadonlySet<string> = new Set(),
+  memo: Map<string, string | null> = new Map()
+): string {
+  const got = resolved(value, vars, seen, memo);
+  return got === null || got === TOO_LONG ? value : got;
+}
+
+/** A variable's value that grew too long to show, kept so it is never followed again. */
+const TOO_LONG = '\u0000';
+
+/** What a variable comes to, or null when it comes to nothing (unknown, a loop, or reading such a variable). */
+function variable(name: string, vars: ReadonlyMap<string, string>, seen: ReadonlySet<string>, memo: Map<string, string | null>) {
+  if (seen.has(name)) return null;
+  const kept = memo.get(name);
+  if (kept !== undefined && kept !== null) return kept;
+  const own = vars.get(name);
+  const got = own === undefined ? null : resolved(own, vars, new Set([...seen, name]), memo);
+  // A loop's answer depends on where it was entered, so only a settled one is kept.
+  if (got !== null) memo.set(name, got);
+  return got;
+}
+
+/**
+ * `value` with its var()s followed, null when one of them comes to nothing and gives no fallback, or TOO_LONG when it
+ * grows past what is shown.
+ */
+function resolved(
+  value: string,
+  vars: ReadonlyMap<string, string>,
+  seen: ReadonlySet<string>,
+  memo: Map<string, string | null>
+): string | null {
   let out = '';
   let at = 0;
+  let ok = true;
   for (;;) {
-    const found = value.slice(at).search(/\bvar\(/i);
-    if (found < 0) return out + value.slice(at);
+    const found = masked(value.slice(at)).search(/\bvar\(/i);
+    if (found < 0) break;
     const start = at + found;
     const open = start + 3;
     const end = closing(value, open);
-    if (end < 0) return out + value.slice(at);
+    if (end < 0) break;
     const inner = value.slice(open + 1, end);
+    const plain = masked(inner);
     let depth = 0;
     let comma = -1;
-    for (let i = 0; i < inner.length && comma < 0; i++) {
-      if (inner[i] === '(') depth++;
-      else if (inner[i] === ')') depth--;
-      else if (inner[i] === ',' && depth === 0) comma = i;
+    for (let i = 0; i < plain.length && comma < 0; i++) {
+      if (plain[i] === '(') depth++;
+      else if (plain[i] === ')') depth--;
+      else if (plain[i] === ',' && depth === 0) comma = i;
     }
     const name = (comma < 0 ? inner : inner.slice(0, comma)).trim();
     const fallback = comma < 0 ? null : inner.slice(comma + 1).trim();
-    const own = vars.get(name);
-    let replaced: string;
-    if (own !== undefined && !seen.has(name)) replaced = resolveValue(own, vars, new Set([...seen, name]));
-    else if (fallback !== null && !seen.has(name)) replaced = resolveValue(fallback, vars, seen);
-    // Unknown, or a loop: left as it is written.
-    else replaced = value.slice(start, end + 1);
+    let replaced = variable(name, vars, seen, memo);
+    if (replaced === null && fallback !== null) replaced = resolved(fallback, vars, seen, memo);
+    if (replaced === TOO_LONG) return TOO_LONG;
+    if (replaced === null) {
+      ok = false;
+      replaced = value.slice(start, end + 1);
+    }
     out += value.slice(at, start) + replaced;
     at = end + 1;
+    if (out.length > LONGEST_VALUE) return TOO_LONG;
   }
+  out += value.slice(at);
+  if (out.length > LONGEST_VALUE) return TOO_LONG;
+  return ok ? out : null;
 }
 
 /**
@@ -239,15 +317,20 @@ export function projectVariables(state: ProjectState): VariableHint[] {
   const own = tokenVarNames(state.tokens.custom);
   const found: Array<Omit<VariableHint, 'resolved'>> = [];
   const values = new Map<string, string>();
-  const add = (name: string, value: string, source: string) => {
-    if (values.has(name)) return;
-    values.set(name, value);
-    found.push({ name, value, source });
+  const add = (pairs: Array<[string, string]>, source: (name: string) => string) => {
+    // Within one stylesheet the later declaration wins, as it does on the page.
+    const last = new Map(pairs);
+    for (const [name, value] of last) {
+      if (values.has(name)) continue;
+      values.set(name, value);
+      found.push({ name, value, source: source(name) });
+    }
   };
-  for (const [name, value] of tokenDeclarations(state).root) add(name, value, own.has(name) ? 'Project token' : 'Theme token');
-  for (const [name, value] of declaredVariables(getTheme(state.site.themeId).baseCss)) add(name, value, 'Theme stylesheet');
-  for (const [name, value] of declaredVariables(state.site.globalCss ?? '')) add(name, value, 'Custom CSS');
-  return found.map((v) => ({ ...v, resolved: resolveValue(v.value, values, new Set([v.name])) }));
+  add(tokenDeclarations(state).root, (name) => (own.has(name) ? 'Project token' : 'Theme token'));
+  add(declaredVariables(getTheme(state.site.themeId).baseCss), () => 'Theme stylesheet');
+  add(declaredVariables(state.site.globalCss ?? ''), () => 'Custom CSS');
+  const memo = new Map<string, string | null>();
+  return found.map((v) => ({ ...v, resolved: resolveValue(v.value, values, new Set([v.name]), memo) }));
 }
 
 // --- Classes -------------------------------------------------------------------------------------------------------------
@@ -302,6 +385,9 @@ export function documentClasses(state: EditorState, skip: { from: number; to: nu
 
 // --- Paths ---------------------------------------------------------------------------------------------------------------
 
+/** Where a project's code components live (codecheck.ts COMPONENT_DIR). */
+const COMPONENT_DIR = 'src/lib/siteorigin/custom';
+
 /** What a script imports: code, components, data and stylesheets. */
 const SCRIPT_FILE = /\.(?:[cm]?[jt]sx?|svelte|json|css)$/;
 /** What a `url()` may name: anything but code and stylesheets. */
@@ -325,8 +411,9 @@ export function relativePath(from: string, to: string): string {
 export function staysInProject(base: string, typed: string): boolean {
   const stack = base ? base.split('/') : [];
   const parts = typed.split('/');
-  // The last part is the name still being typed.
-  for (const part of parts.slice(0, -1)) {
+  // The last part is the name still being typed, unless it is already a climb (`../..`).
+  for (const [i, part] of parts.entries()) {
+    if (i === parts.length - 1 && part !== '..') break;
     if (part === '..') {
       if (!stack.length) return false;
       stack.pop();
@@ -359,16 +446,19 @@ function scriptSpelling(path: string, files: ReadonlySet<string>): string {
 /**
  * The files and packages a path may name from the file at `importer`: `#lib/` files under src/lib, the files beside it
  * and, once `.` is typed, every file of the project by its relative path (none climbing out of the project), and the
- * packages package.json declares. A stylesheet's `@import` names stylesheets and packages; a `url()` names files that
- * are not code. Nothing for an outside address or a fragment.
+ * packages package.json declares. A stylesheet's `@import` names stylesheets alone; a `url()` names files that
+ * are not code. A code component's imports stay inside src/lib. Nothing for an outside address or a fragment.
  */
 export function pathOptions(spot: Extract<CompletionSpot, { kind: 'path' }>, index: ProjectIndex, importer: string): PathOption[] {
   const { typed, full, host } = spot;
   if (outsidePath(full, host)) return [];
   const base = dirOf(importer);
   if ((typed.startsWith('./') || typed.startsWith('../')) && !staysInProject(base, typed)) return [];
+  // A code component's imports stay inside src/lib, as its save check holds them (codecheck.ts, importAllowed).
+  const component = importer.startsWith(`${COMPONENT_DIR}/`) && importer.endsWith('.svelte');
   const fits = (p: string) =>
     p !== importer &&
+    (!component || host !== 'script' || p.startsWith('src/lib/')) &&
     (host === 'script' ? SCRIPT_FILE.test(p) && !/\.d\.[cm]?ts$/.test(p) : host === 'import' ? p.endsWith('.css') : !CODE_FILE.test(p));
   const files = index.files.filter(fits);
   const all = new Set(index.files);
@@ -387,8 +477,10 @@ export function pathOptions(spot: Extract<CompletionSpot, { kind: 'path' }>, ind
   const relative = (everywhere: boolean) => {
     for (const p of files) if (everywhere || dirOf(p) === base) offer(relativePath(base, spell(p)), 'Project file', 'file');
   };
+  // A stylesheet's @import of a package resolves to its script entry unless it names a stylesheet: only scripts import
+  // packages by name.
   const packages = () => {
-    if (host === 'url') return;
+    if (host !== 'script') return;
     for (const name of index.packages) offer(name, 'Package', 'package');
   };
   if (typed.startsWith('#')) lib();

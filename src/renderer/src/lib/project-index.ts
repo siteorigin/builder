@@ -24,13 +24,13 @@ interface Read {
 
 const NOTHING: Read = { files: [], packages: [], classes: [] };
 
-/** The last read of each opening, with each stylesheet's classes kept by its path and size. */
-let last: { opening: string; read: Read; at: number } | null = null;
+/** Each stylesheet's classes, by opening, path and size; read again when the app regains focus. */
 const sheets = new Map<string, string[]>();
-let running: Promise<Read> | null = null;
-let runningFor = '';
+/** The last read, and the read under way, of each opening and Developer mode (which decides what is listed). */
+let last: { key: string; read: Read; at: number } | null = null;
+const pending = new Map<string, Promise<Read>>();
 
-async function read(opening: string): Promise<Read> {
+async function read(opening: string, fresh: boolean): Promise<Read> {
   const [listed, packages] = await Promise.all([
     api.project.codeFiles(opening).catch(() => null),
     api.project.packages().catch(() => null)
@@ -39,35 +39,51 @@ async function read(opening: string): Promise<Read> {
   const entries = listed?.ok === true && Array.isArray(listed.files) ? listed.files.filter((f) => typeof f?.path === 'string') : [];
   const classes: ClassHint[] = [];
   const css = entries.filter((f) => f.path.endsWith('.css') && !f.path.endsWith('.module.css') && f.size <= LARGEST_STYLESHEET);
+  if (sheets.size > 4 * MOST_STYLESHEETS) sheets.clear();
   for (const f of css.slice(0, MOST_STYLESHEETS)) {
     const key = `${opening}\u0000${f.path}\u0000${f.size}`;
-    let names = sheets.get(key);
+    // Back from another editor, a stylesheet may have changed without changing size.
+    let names = fresh ? undefined : sheets.get(key);
     if (!names) {
       const got = await api.project.readCodeFile(opening, f.path).catch(() => null);
-      names = got?.ok === true && typeof got.text === 'string' ? stylesheetClasses(got.text) : [];
-      sheets.set(key, names);
+      names = got?.ok === true && typeof got.text === 'string' ? stylesheetClasses(got.text) : undefined;
+      // Only a read that worked is kept: a failed one is tried again next time.
+      if (names) sheets.set(key, names);
     }
-    for (const name of names) classes.push({ name, source: f.path });
+    for (const name of names ?? []) classes.push({ name, source: f.path });
   }
   const declared = Array.isArray(packages?.packages) ? packages.packages.flatMap((p) => (typeof p?.name === 'string' ? [p.name] : [])) : [];
   return { files: entries.map((f) => f.path), packages: declared, classes };
 }
 
+/** One read of `key` at a time: a second asks for the one under way, unless it must be fresh and that one is not. */
+function readOnce(opening: string, key: string, fresh: boolean): Promise<Read> {
+  const going = pending.get(key);
+  if (going && !fresh) return going;
+  const p = read(opening, fresh).finally(() => {
+    if (pending.get(key) === p) pending.delete(key);
+  });
+  pending.set(key, p);
+  return p;
+}
+
 /** The project's files, packages and stylesheet classes, read once per opening and again when the app regains focus. */
 function useRead(opening: string | undefined, on: boolean): Read {
-  const [got, setGot] = useState<Read>(() => (last && last.opening === opening ? last.read : NOTHING));
+  const developer = useStore((s) => !!s.settings?.developerMode);
+  const key = `${opening ?? ''}\u0000${developer}`;
+  const [got, setGot] = useState<{ key: string; read: Read }>(() => ({ key, read: last?.key === key ? last.read : NOTHING }));
   useEffect(() => {
     if (!on || !opening) return;
     let live = true;
+    let asked = 0;
     const load = (fresh: boolean) => {
-      if (!fresh && last?.opening === opening && Date.now() - last.at < 2000) return void setGot(last.read);
-      if (!running || runningFor !== opening) {
-        runningFor = opening;
-        running = read(opening).finally(() => (running = null));
-      }
-      void running.then((r) => {
-        last = { opening, read: r, at: Date.now() };
-        if (live && useStore.getState().snapshot?.workspaceKey === opening) setGot(r);
+      if (!fresh && last?.key === key && Date.now() - last.at < 2000) return void setGot({ key, read: last.read });
+      const id = ++asked;
+      void readOnce(opening, key, fresh).then((r) => {
+        // Only the latest answer, for the project still open: an older read finishing late changes nothing.
+        if (!live || id !== asked || useStore.getState().snapshot?.workspaceKey !== opening) return;
+        last = { key, read: r, at: Date.now() };
+        setGot({ key, read: r });
       });
     };
     load(false);
@@ -77,8 +93,9 @@ function useRead(opening: string | undefined, on: boolean): Read {
       live = false;
       window.removeEventListener('focus', focus);
     };
-  }, [opening, on]);
-  return got;
+  }, [key, on]); // eslint-disable-line react-hooks/exhaustive-deps
+  // What was read for another project or mode is not this one's.
+  return got.key === key ? got.read : NOTHING;
 }
 
 /** What the open project offers the code editor's completions; empty while `on` is false. */

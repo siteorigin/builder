@@ -162,6 +162,43 @@ describe.skipIf(!browserInstalled)('completions in the site’s Custom CSS (#462
     expect(await field().inputValue()).toBe('.promo-band { margin: 0 }\n.promo-band');
   });
 
+  it('follows the field’s own variables through the site’s, says where each is from, and a held Escape keeps the draft', async () => {
+    await mount('');
+    const sky = await page.evaluate<string>('window.sky');
+    await field().click();
+    await page.keyboard.type(`:root { --base: var(${sky}); --brand: var(--base); }\n.a { color: var(--bra`);
+    const brand = options().filter({ has: page.locator('.field-completions-label', { hasText: /^--brand$/ }) });
+    await brand.waitFor();
+    expect(await brand.locator('.field-completions-detail').textContent()).toBe('#00aaff');
+    expect(await brand.locator('.field-completions-source').textContent()).toBe('Custom CSS');
+    expect(await brand.locator('.field-completions-swatch').count()).toBe(1);
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('so-color-cu');
+    const token = options().filter({ hasText: sky });
+    await token.waitFor();
+    expect(await token.locator('.field-completions-source').textContent()).toBe('Project token');
+    // Held down, Escape closes the list once and its repeats never reach the field's discard.
+    const typed = await field().inputValue();
+    await page.keyboard.down('Escape');
+    await page.keyboard.down('Escape');
+    await page.keyboard.down('Escape');
+    await page.keyboard.up('Escape');
+    expect(await list().count()).toBe(0);
+    expect(await field().inputValue()).toBe(typed);
+    expect(await page.evaluate<string | undefined>('document.activeElement?.id')).toBe('site-global-css');
+    // Shift+arrows still select text with the list open.
+    await page.keyboard.press('Control+Space');
+    await options().first().waitFor();
+    await page.keyboard.press('Shift+ArrowLeft');
+    expect(
+      await page.evaluate<number>(
+        `(() => { const el = document.getElementById('site-global-css'); return el.selectionEnd - el.selectionStart; })()`
+      )
+    ).toBe(1);
+  });
+
   it('opens nowhere a name is not being written: an ordinary property, a value, a number', async () => {
     await mount('');
     await field().click();
