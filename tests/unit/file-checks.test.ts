@@ -182,7 +182,7 @@ describe('the client’s time and room for a font', () => {
 
   it('skips an SVG check still waiting for the worker once its signal has stopped it', async () => {
     const sent: VariantRequest[] = [];
-    const c = createVariantClient(silent(sent), { timeoutMs: 100, pixelBudget: 1000 });
+    const c = createVariantClient(silent(sent), { timeoutMs: 100, webTimeoutMs: 100, pixelBudget: 1000 });
     try {
       const busy = c.woff2(Buffer.alloc(600));
       const stop = new AbortController();
