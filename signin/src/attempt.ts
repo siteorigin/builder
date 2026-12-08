@@ -96,7 +96,7 @@ export class SignInAttempt extends DurableObject<Env> {
     return { ok: true, redirectUri: record.redirectUri, shop: record.shop };
   }
 
-  async alarm(): Promise<void> {
+  override async alarm(): Promise<void> {
     await this.ctx.storage.deleteAll();
   }
 
@@ -147,7 +147,7 @@ export class CodeClaim extends DurableObject<Env> {
     return true;
   }
 
-  async alarm(): Promise<void> {
+  override async alarm(): Promise<void> {
     await this.ctx.storage.deleteAll();
   }
 }

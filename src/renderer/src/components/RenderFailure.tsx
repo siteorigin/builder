@@ -50,7 +50,7 @@ export const renderFailed = () => failures > 0;
  * process, so the reloaded editor returns to it.
  */
 export class RenderFailure extends Component<Props, State> {
-  state: State = { error: null };
+  override state: State = { error: null };
 
   static getDerivedStateFromError(error: unknown): State {
     // The editor's fields are about to unmount with it: nothing they let go of may take its kept copy along (#3838).
@@ -68,7 +68,7 @@ export class RenderFailure extends Component<Props, State> {
   /** Whether this boundary is counted in `failures`. */
   private counted = false;
 
-  componentDidCatch(error: unknown, info: ErrorInfo) {
+  override componentDidCatch(error: unknown, info: ErrorInfo) {
     console.error('The editor failed while showing its screen.', error, info.componentStack);
     if (info.componentStack) this.setState({ where: info.componentStack });
     if (!this.counted) {
@@ -78,12 +78,12 @@ export class RenderFailure extends Component<Props, State> {
     }
   }
 
-  componentWillUnmount() {
+  override componentWillUnmount() {
     if (this.counted) failures--;
     this.counted = false;
   }
 
-  render() {
+  override render() {
     const { error, where } = this.state;
     if (!error) return this.props.children;
     const { onCloseProject, reload = () => window.location.reload() } = this.props;

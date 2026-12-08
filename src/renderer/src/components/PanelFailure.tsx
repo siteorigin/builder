@@ -33,7 +33,7 @@ export const panelStopped = (name: string) => `${name} stopped working`;
  * A failure here is not the editor's: RenderFailure's count, which holds File menu commands, is left alone.
  */
 export class PanelFailure extends Component<Props, State> {
-  state: State = { error: null, attempt: 0, key: this.props.resetKey };
+  override state: State = { error: null, attempt: 0, key: this.props.resetKey };
   private heading = createRef<HTMLHeadingElement>();
 
   static getDerivedStateFromError(error: unknown): Partial<State> {
@@ -53,7 +53,7 @@ export class PanelFailure extends Component<Props, State> {
     return state.error ? { key: props.resetKey, error: null, where: undefined, attempt: state.attempt + 1 } : { key: props.resetKey };
   }
 
-  componentDidCatch(error: unknown, info: ErrorInfo) {
+  override componentDidCatch(error: unknown, info: ErrorInfo) {
     console.error(`The editor's ${this.props.name} panel failed while showing.`, error, info.componentStack);
     if (info.componentStack) this.setState({ where: info.componentStack });
   }
@@ -62,14 +62,14 @@ export class PanelFailure extends Component<Props, State> {
    * As the failure replaces the panel, while the panel is still on the page: what has focus, which it may take away,
    * with the elements around it from the nearest out, since a removed element no longer knows where it was.
    */
-  getSnapshotBeforeUpdate(_: Props, prev: State): Element[] | null {
+  override getSnapshotBeforeUpdate(_: Props, prev: State): Element[] | null {
     if (prev.error || !this.state.error) return null;
     const around: Element[] = [];
     for (let el = document.activeElement; el; el = el.parentElement) around.push(el);
     return around;
   }
 
-  componentDidUpdate(_: Props, __: State, focused: Element[] | null) {
+  override componentDidUpdate(_: Props, __: State, focused: Element[] | null) {
     // Focus inside the panel went with it: its way back takes it. Focus anywhere else in the editor stays where it is
     // (a control another panel removed in the same commit is that panel's), and a hidden panel's way back cannot take it.
     const heading = this.heading.current;
@@ -81,7 +81,7 @@ export class PanelFailure extends Component<Props, State> {
 
   private retry = () => this.setState((s) => ({ error: null, where: undefined, attempt: s.attempt + 1 }));
 
-  render() {
+  override render() {
     const { error, where, attempt } = this.state;
     if (!error) return <Fragment key={attempt}>{this.props.children}</Fragment>;
     const title = panelStopped(this.props.name);

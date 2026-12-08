@@ -76,15 +76,15 @@ const CountingParser = (): typeof Parser =>
     };
     const Maker = Base as unknown as new (...args: never[]) => NodeMaker;
     return class extends Maker {
-      startNode() {
+      override startNode() {
         count();
         return super.startNode();
       }
-      startNodeAt(pos: number, loc: unknown) {
+      override startNodeAt(pos: number, loc: unknown) {
         count();
         return super.startNodeAt(pos, loc);
       }
-      copyNode(node: unknown) {
+      override copyNode(node: unknown) {
         count();
         return super.copyNode(node);
       }
