@@ -537,6 +537,8 @@ export function Chat() {
   // Whether a message is on its way, as of the last render: a press waiting its turn reads it when that comes.
   const sendingNow = useRef(sending);
   sendingNow.current = sending;
+  // A conversation the shortcut opens is on its way: a message sent now would go to the one being left.
+  const cycleOpening = useRef(false);
   const cycleKey = useRef<(e: KeyboardEvent) => void>(() => {});
   cycleKey.current = (e) => {
     if (e.key !== 'Tab' || !e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || e.isComposing) return;
@@ -563,12 +565,15 @@ export function Chat() {
       const from = listed.active?.id ?? getState().conversation?.id;
       const to = cycleFrom(order, from, delta);
       if (!to || to === from) return;
+      cycleOpening.current = true;
       const opening = openThread(api.ai.openConversation(to), key);
       ownMove.current = navigationMark();
-      await opening.then(
-        (opened) => opened && focusComposer(),
-        (err: Error) => getState().snapshot?.workspaceKey === key && toast(err.message || 'Could not open that conversation.', 'error')
-      );
+      await opening
+        .then(
+          (opened) => opened && focusComposer(),
+          (err: Error) => getState().snapshot?.workspaceKey === key && toast(err.message || 'Could not open that conversation.', 'error')
+        )
+        .finally(() => (cycleOpening.current = false));
     });
   };
   useEffect(() => {
@@ -2581,7 +2586,7 @@ export function Chat() {
     }
   };
   const sendOnce = async (text: string, context?: ChatContext, opts?: SendOpts): Promise<boolean> => {
-    if (!text.trim() || running || sending || !conversation) return false;
+    if (!text.trim() || running || sending || !conversation || cycleOpening.current) return false;
     if (!configured) return (openSettings(), false);
     if (getState().settingsSaving) return false;
     // Image and document files dropped on the composer are still being added: an edit started now would miss them, and would hold the
