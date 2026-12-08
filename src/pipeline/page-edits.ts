@@ -138,6 +138,9 @@ export function pageRemove(state: ProjectState, op: Op<'page.remove'>): OpResult
   // A synced entry's links are its source's: pointed elsewhere here, the next sync would bring back one going nowhere.
   refuseSyncedHolders(state, uses, `"${page.title}"`);
   if (op.sectionReplacements?.length && !op.replacementPageId) fail('Sections for links can only be chosen on a replacement page.');
+  if (op.sectionsToTop && !op.replacementPageId) fail('Links can only open the top of a replacement page.');
+  if (op.sectionsToTop && op.sectionReplacements?.length)
+    fail('Choose sections for links, or send every link to the top of the page, not both.');
   // The cards go first: a section on the replacement page that only they kept showing is gone for the links too.
   for (const { card } of cards) {
     const at = card!.items.indexOf(card!.item);
@@ -167,7 +170,7 @@ export function pageRemove(state: ProjectState, op: Op<'page.remove'>): OpResult
   if (op.replacementPageId && section)
     for (const { link } of uses) {
       link.target = op.replacementPageId;
-      const anchor = link.anchor ? section(link.anchor) : '';
+      const anchor = link.anchor && !op.sectionsToTop ? section(link.anchor) : '';
       if (anchor) link.anchor = anchor;
       else delete link.anchor;
     }

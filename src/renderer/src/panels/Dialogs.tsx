@@ -2934,12 +2934,21 @@ const BULK_LINKS_SHOWN = 8;
 export function DeletePagesModal({ pageIds, opening }: { pageIds: string[]; opening: string }) {
   const snap = useStore((s) => s.snapshot);
   const st = snap!.state;
+  // The pages still to delete: one that goes some other way meanwhile (the assistant, a collaborator) is let go for
+  // good, so an Undo of that never puts it back among them without the author choosing it again.
+  const [left, setLeft] = useState(pageIds);
+  const present = left.filter((id) => Object.hasOwn(st.pages, id));
+  useEffect(() => {
+    if (present.length !== left.length) setLeft(present);
+  });
   const [picked, setPicked] = useState<string>(() => bulkReplacementChoices(st, pageIds)[0] ?? NO_PAGE);
   const [busy, setBusy] = useState(false);
-  const choices = bulkReplacementChoices(st, pageIds);
+  const choices = bulkReplacementChoices(st, present);
   // A replacement that has gone, gone draft, or joined the pages going since it was picked is chosen again.
   const replacement = choices.includes(picked) ? picked : undefined;
-  const plan = planBulkPageRemoval(st, pageIds, replacement);
+  // Reviewed again only as the project or the choice changes: each review tries the whole batch on a copy.
+  const presentKey = present.join(' ');
+  const plan = useMemo(() => planBulkPageRemoval(st, present, replacement), [st, presentKey, replacement]);
   const hold = useProjectBlock('delete these pages');
   const count = plan.pageIds.length;
   // Every page deleted some other way (the assistant, an undo elsewhere), or another project opened: nothing is left
@@ -2954,7 +2963,8 @@ export function DeletePagesModal({ pageIds, opening }: { pageIds: string[]; open
   const remove = async () => {
     if (!plan.operations || busy || hold) return;
     const workspaceKey = snap?.workspaceKey;
-    const gone = new Set(plan.pageIds);
+    // Read before the change lands: the project's update can move the canvas off a deleted page before applyOps answers.
+    const wasOpen = plan.pageIds.includes(getState().pageId ?? '');
     setBusy(true);
     let done: Awaited<ReturnType<typeof applyOps>> = null;
     try {
@@ -2967,11 +2977,8 @@ export function DeletePagesModal({ pageIds, opening }: { pageIds: string[]; open
     if (now.modal?.kind === 'delete-pages') setState({ modal: null });
     window.dispatchEvent(new CustomEvent(PAGES_DELETED_EVENT, { detail: { opening: workspaceKey } }));
     // The page open was one of them: the canvas goes to the page their links now open.
-    const current = getState().pageId;
-    if (current && (gone.has(current) || !getState().snapshot?.state.pages[current]))
-      selectPage(
-        replacement && getState().snapshot?.state.pages[replacement] ? replacement : (getState().snapshot?.state.site.homePageId ?? null)
-      );
+    const after = getState().snapshot?.state;
+    if (wasOpen && after) selectPage(replacement && Object.hasOwn(after.pages, replacement) ? replacement : after.site.homePageId);
   };
   const links = plan.uses;
   const shown = links.slice(0, BULK_LINKS_SHOWN);
@@ -2990,7 +2997,7 @@ export function DeletePagesModal({ pageIds, opening }: { pageIds: string[]; open
           </span>
           <ScrollList className="page-dialog-list" labelledBy="delete-pages-links">
             {shown.map((u, i) => (
-              <RemovedPageLink key={i} use={u} />
+              <RemovedPageLink key={i} use={u} landing={u.link.anchor ? { text: 'top of page' } : undefined} />
             ))}
             {more > 0 && <li className="page-dialog-more">+{more} more</li>}
           </ScrollList>
@@ -3033,6 +3040,7 @@ export function DeletePagesModal({ pageIds, opening }: { pageIds: string[]; open
   const asks = links.length > 0 || plan.redirects > 0;
   const titles = plan.pageIds.map((id) => st.pages[id]);
   const what = plural(count, 'page');
+  const published = titles.filter((p) => !isDraftPage(st, p)).length;
   return (
     <Modal
       title={count === 1 ? `Delete “${titles[0].title}”?` : `Delete ${count} pages?`}
@@ -3072,7 +3080,9 @@ export function DeletePagesModal({ pageIds, opening }: { pageIds: string[]; open
           {plan.subpages
             ? `, ${plan.subpages === 1 ? 'one of them a subpage' : `${plan.subpages} of them subpages`} of another page going too`
             : ''}
-          . Once you publish again, bookmarks and links from other sites to {count === 1 ? 'its address' : 'their addresses'} stop working.
+          .{/* A draft was never published, so only the published pages' addresses had visitors to lose. */}
+          {published > 0 &&
+            ` Once you publish again, bookmarks and links from other sites to ${published === count ? (count === 1 ? 'its address' : 'their addresses') : published === 1 ? 'the published one’s address' : 'the published ones’ addresses'} stop working.`}
         </p>
         <ScrollList className="page-dialog-list delete-pages-list" label={`Pages to delete, ${what}`}>
           {titles.map((p) => (
@@ -3083,7 +3093,7 @@ export function DeletePagesModal({ pageIds, opening }: { pageIds: string[]; open
             </li>
           ))}
         </ScrollList>
-        {asks && (
+        {(asks || !replacement) && (
           <Field label={`Send ${links.length ? `their ${plural(links.length, 'link')}` : 'their old addresses'} to`}>
             <select
               className="select"

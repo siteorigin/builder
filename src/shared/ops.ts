@@ -1227,6 +1227,12 @@ export const OPERATION_SCHEMAS = {
       .optional()
       .describe(
         'Home page only, instead of replacementPageId: leaves a new, empty, published Home page at "/" in its place. Every link and kept old address of the removed page opens the top of the new Home; no other page moves.'
+      ),
+    sectionsToTop: z
+      .literal(true)
+      .optional()
+      .describe(
+        'With replacementPageId: every link to a section of the removed page opens the top of the replacement page, even where the replacement has a section with the same ID. Used when several pages are removed in one batch, where later removals can change the sections the replacement shows. Not with sectionReplacements.'
       )
   }),
   'page.setHeaderMenu': z

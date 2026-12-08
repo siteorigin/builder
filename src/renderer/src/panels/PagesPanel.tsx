@@ -417,12 +417,25 @@ export function PagesPanel() {
   useEffect(() => {
     if (picking && !selecting) setPicking(null);
   }, [picking, selecting]);
-  // The pages went (Delete pages): Select mode is over, and focus goes back to the list.
+  // A picked page that goes some other way (the assistant, a collaborator) is let go for good: an Undo of that brings
+  // the page back unpicked.
+  useEffect(() => {
+    if (!picking || !snap) return;
+    const ids = [...picking.ids].filter((id) => Object.hasOwn(snap.state.pages, id));
+    if (ids.length !== picking.ids.size) setPicking({ ...picking, ids: new Set(ids) });
+  }, [picking, snap?.state.pages]);
+  // The pages went (Delete pages): Select mode is over, and focus goes back to the list, or to Pages options when a
+  // find shows no page now.
   useEffect(() => {
     const deleted = (e: Event) => {
       if ((e as CustomEvent<{ opening?: string }>).detail?.opening !== getState().snapshot?.workspaceKey) return;
       setPicking(null);
-      requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')?.focus());
+      requestAnimationFrame(() =>
+        (
+          listRef.current?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]') ??
+          wrapRef.current?.closest('.pages-panel')?.querySelector<HTMLElement>('.pages-find input, .pages-head-options')
+        )?.focus()
+      );
     };
     window.addEventListener(PAGES_DELETED_EVENT, deleted);
     return () => window.removeEventListener(PAGES_DELETED_EVENT, deleted);
@@ -1358,7 +1371,9 @@ export function PagesPanel() {
       rowEl(firstMatch ?? (!shown.includes(tabStop) ? shown[0] : tabStop))?.focus();
     } else if (e.key === 'Enter' && firstMatch) {
       e.preventDefault();
-      open(firstMatch, true);
+      // Select mode opens nothing: Enter picks the first match instead.
+      if (selecting) pickRow(firstMatch, false);
+      else open(firstMatch, true);
     } else if (e.key === 'Escape') {
       // Clears the find, then gives focus back to the list, on the row that is its tab stop once all pages show.
       e.stopPropagation();
@@ -1736,7 +1751,11 @@ export function PagesPanel() {
             aria-label={finding ? `Pages matching “${query.trim()}”` : 'Pages'}
             aria-multiselectable={selecting || undefined}
             // A tree's own keys (arrows, folding, type-ahead) go without saying: only what this one adds is said.
-            aria-description={`${canEdit ? 'F2 renames, ' : ''}Shift+F10 opens page options${canEdit ? `, Shift+${mac ? 'Command' : 'Control'}+Up or Down moves a page` : ''}.`}
+            aria-description={
+              selecting
+                ? 'Selecting pages to delete: Space selects a page, Shift+Space selects the pages up to it, Escape stops selecting.'
+                : `${canEdit ? 'F2 renames, ' : ''}Shift+F10 opens page options${canEdit ? `, Shift+${mac ? 'Command' : 'Control'}+Up or Down moves a page` : ''}.`
+            }
             ref={listRef}
             hidden={!shown.length}
             onFocus={(e) => {
@@ -1828,7 +1847,7 @@ export function PagesPanel() {
                   aria-expanded={kids > 0 ? !closed : undefined}
                   aria-selected={selected}
                   // Select mode marks each page picked to delete; Home can't be, so it has no mark.
-                  aria-checked={selecting && id !== homeId ? picked : undefined}
+                  aria-checked={selecting && pickable(id) ? picked : undefined}
                   aria-label={status ? `${p.title}, ${status}` : p.title}
                   // The rows folded away aren't there to be counted, so a collapsed page says how many it holds.
                   aria-description={[
@@ -1840,11 +1859,13 @@ export function PagesPanel() {
                     .join(', ')}
                   // What a find shows keeps its place: nothing there moves. Browsing alone renames and moves nothing.
                   aria-keyshortcuts={
-                    !canEdit
-                      ? 'Shift+F10'
-                      : finding
-                        ? 'F2 Shift+F10'
-                        : `F2 Shift+F10 Shift+${mac ? 'Meta' : 'Control'}+ArrowUp Shift+${mac ? 'Meta' : 'Control'}+ArrowDown`
+                    selecting
+                      ? undefined
+                      : !canEdit
+                        ? 'Shift+F10'
+                        : finding
+                          ? 'F2 Shift+F10'
+                          : `F2 Shift+F10 Shift+${mac ? 'Meta' : 'Control'}+ArrowUp Shift+${mac ? 'Meta' : 'Control'}+ArrowDown`
                   }
                   style={{ '--depth': d, '--drop-depth': dropDepth } as React.CSSProperties}
                   // The list's one tab stop is the open page (else the first); arrows move focus between rows.
@@ -1975,7 +1996,7 @@ export function PagesPanel() {
                     </Tooltip>
                   ) : null}
                   {selecting && (
-                    <span className="page-check" data-disabled={id === homeId || undefined} aria-hidden="true">
+                    <span className="page-check" data-disabled={!pickable(id) || undefined} aria-hidden="true">
                       {picked && <Check />}
                     </span>
                   )}

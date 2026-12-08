@@ -227,18 +227,14 @@ export function bulkReplacementChoices(state: ProjectState, pageIds: Iterable<st
   return Object.hasOwn(state.pages, home) && !going.has(home) ? [home, ...rest] : rest;
 }
 
-/** Links to `pageId` that point at a section it has no ID for. */
-function strandedSectionLinks(state: ProjectState, pageId: string): number {
-  if (!Object.hasOwn(state.pages, pageId)) return 0;
-  const ids = pageIds(state, pageId);
-  return pageLinkUses(state, pageId).filter((u) => u.link.anchor && !ids.has(u.link.anchor)).length;
-}
-
 /**
  * Deleting `pageIds` together, their links from the rest of the site sent to `replacementId`: what it changes and the
- * batch that does it, one `page.remove` per page, tried on a copy of the project first so nothing is sent that the
- * engine would refuse. Home is never among them: deleting it asks what takes its place, so it is deleted on its own.
- * Links between the pages going are sent to the replacement too and then go with their page.
+ * batch that does it, one `page.remove` per page. Each removal is reviewed and tried in turn on a copy of the project,
+ * as the engine will apply the batch, so what is listed is what the batch does (a card holding a link to a later page
+ * has gone with an earlier one, a menu's last row is kept) and nothing is sent that the engine would refuse. Home is
+ * never among them: deleting it asks what takes its place, so it is deleted on its own. Links between the pages going
+ * are sent to the replacement too and then go with their page. Links to a section open the replacement's top: later
+ * removals can change which sections it shows, so a section kept for them could be gone by the end.
  */
 export function planBulkPageRemoval(
   state: ProjectState,
@@ -255,46 +251,34 @@ export function planBulkPageRemoval(
     (id) => !going.has(id) && state.pages[id] && routes.some((r) => routeWithin(state.pages[id].route, r))
   );
   const replacement = replacementId && Object.hasOwn(state.pages, replacementId) ? replacementId : undefined;
-  const uses: PageLinkUse[] = [];
-  const cards: PageLinkUse[] = [];
-  const menu: string[] = [];
-  // Links held on a page that goes too go with it: they are not the rest of the site's.
-  const outside = (u: PageLinkUse) => !(u.owner.kind === 'page' && going.has(u.owner.id));
-  // Pages whose links jump to sections are removed last, once every other page's cards have left their lists: a
-  // section the replacement shows only through such a card is then already gone, and the links land at the top.
-  const anchored = new Set<string>();
-  for (const id of targets) {
-    if (id === state.site.homePageId) continue;
-    const review = reviewPageRemoval(state, id, replacement);
-    const own = review.uses.filter(outside);
-    uses.push(...own);
-    cards.push(...review.cards.filter(outside));
-    menu.push(...review.menu, ...review.footer);
-    if (review.uses.some((u) => u.link.anchor)) anchored.add(id);
-  }
-  const ordered = [...targets.filter((id) => !anchored.has(id)), ...targets.filter((id) => anchored.has(id))];
   const redirects = redirectRecords(state).filter((r) => going.has(r.pageId)).length;
-  const plan = { pageIds: ordered, subpages, uses, cards, menu, redirects, kept, operations: null };
-  const refuse = (blocked: string): BulkPageRemovalPlan => ({ ...plan, blocked });
+  const plan = { pageIds: targets, subpages, uses: [] as PageLinkUse[], cards: [] as PageLinkUse[], menu: [] as string[], redirects, kept };
+  const refuse = (blocked: string): BulkPageRemovalPlan => ({ ...plan, blocked, operations: null });
   if (!targets.length) return refuse('Choose the pages to delete.');
   if (going.has(state.site.homePageId))
     return refuse('The home page can’t be deleted with other pages. Delete it on its own to choose what takes its place.');
   if (targets.length >= state.site.pageOrder.length) return refuse('A site needs at least one page.');
   if (!replacement || going.has(replacement) || isDraftPage(state, state.pages[replacement]))
     return refuse('Choose a published page for their links to open.');
-  const operations: EditOperation[] = ordered.map((pageId) => ({ type: 'page.remove', pageId, replacementPageId: replacement }));
-  // The dry run: the whole batch on a copy, as the engine will apply it.
-  let after: ProjectState;
-  try {
-    after = applyOperations(state, operations).state;
-  } catch (e) {
-    return refuse(e instanceof Error ? e.message : String(e));
+  // Links held on a page that goes too go with it: they are not the rest of the site's.
+  const outside = (u: PageLinkUse) => !(u.owner.kind === 'page' && going.has(u.owner.id));
+  const operations: EditOperation[] = [];
+  let working = state;
+  for (const pageId of targets) {
+    const review = reviewPageRemoval(working, pageId, replacement);
+    plan.uses.push(...review.uses.filter(outside));
+    plan.cards.push(...review.cards.filter(outside));
+    plan.menu.push(...review.menu, ...review.footer);
+    const op: EditOperation = { type: 'page.remove', pageId, replacementPageId: replacement, sectionsToTop: true };
+    // The dry run, one removal at a time, each on what the ones before it left.
+    try {
+      working = applyOperations(working, [op]).state;
+    } catch (e) {
+      const why = (e instanceof Error ? e.message : String(e)).replace(/^Operation \d+ \([^)]*\):\s*/, '');
+      return refuse(`“${state.pages[pageId].title}” can’t be deleted: ${why}`);
+    }
+    operations.push(op);
   }
-  // A link sent to a section the replacement no longer has once every page has gone would open nowhere in particular.
-  if (strandedSectionLinks(after, replacement) > strandedSectionLinks(state, replacement))
-    return refuse(
-      `Some links would jump to a section “${state.pages[replacement].title}” no longer has. Delete these pages one at a time to choose where those links land.`
-    );
   return { ...plan, blocked: null, operations };
 }
 

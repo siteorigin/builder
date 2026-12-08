@@ -12,6 +12,7 @@ import type { ProjectState } from '@shared/types';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import { planBulkPageRemoval } from '../../src/renderer/src/lib/page-removal';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://pages-select.test';
@@ -39,7 +40,8 @@ const ENTRY = [
 const BRIDGE = `
   window.applied = [];
   const any = (path) => new Proxy(function () {}, {
-    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    // A platform of its own, so Control is the panel's modifier whatever machine runs the test.
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : !path && key === 'platform' ? 'linux' : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
       if (path === 'project.apply') return (window.applied.push(args[0]), new Promise(() => {}));
       return any('');
@@ -112,7 +114,6 @@ const row = (p: Page, id: string) => p.locator(`.pages-list [data-page="${id}"]`
 const checked = (p: Page) =>
   p.evaluate<string[]>(`[...document.querySelectorAll('.pages-list [data-page][aria-checked="true"]')].map((r) => r.dataset.page)`);
 const bar = (p: Page) => p.locator('.pages-select-bar');
-const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 describe.skipIf(!browserInstalled)('Pages Select mode and Delete pages (#4654)', { timeout: 60_000 }, () => {
   let browser: Browser;
@@ -143,7 +144,6 @@ describe.skipIf(!browserInstalled)('Pages Select mode and Delete pages (#4654)',
     try {
       await page.goto(`${SITE}/`);
       await page.locator('.pages-list [data-page]').first().waitFor();
-      // The platform the panel reads its modifier from is the bundle's (api.platform), so the test asks it.
       await run(page);
       expect(errors).toEqual([]);
     } finally {
@@ -151,11 +151,8 @@ describe.skipIf(!browserInstalled)('Pages Select mode and Delete pages (#4654)',
     }
   }
 
-  /** Cmd/Ctrl+click as the panel reads it on this platform (either modifier, whichever it expects, starts it). */
-  async function modClick(page: Page, id: string) {
-    await row(page, id).click({ modifiers: [mod] });
-    if (!(await bar(page).count())) await row(page, id).click({ modifiers: [mod === 'Meta' ? 'Control' : 'Meta'] });
-  }
+  /** Ctrl+click, the panel's modifier off a Mac (the bridge says the platform is Linux). */
+  const modClick = (page: Page, id: string) => row(page, id).click({ modifiers: ['Control'] });
 
   it('starts with Cmd/Ctrl+click, picks by click and Shift+click range, never Home, and ends with Escape', () =>
     withPanel(async (page) => {
@@ -223,7 +220,9 @@ describe.skipIf(!browserInstalled)('Pages Select mode and Delete pages (#4654)',
       // Home and its two copies link to About and Contact: more than the list shows.
       const links = dialog.locator('#delete-pages-links + .page-dialog-list li');
       expect(await links.count()).toBe(9);
-      expect(await links.last().textContent()).toMatch(/^\+\d+ more$/);
+      const all = planBulkPageRemoval(state, [ABOUT, CONTACT, SERVICES, GARDEN], HOME).uses.length;
+      expect(all).toBeGreaterThan(8);
+      expect(await links.last().textContent()).toBe(`+${all - 8} more`);
       expect(await dialog.textContent()).toMatch(/\d+ links on the rest of your site would break, so they open “Home” instead/);
       // Ponds stays where it is.
       expect(await dialog.textContent()).toContain('“Ponds” stays on your site at its own address.');
@@ -235,6 +234,6 @@ describe.skipIf(!browserInstalled)('Pages Select mode and Delete pages (#4654)',
       expect(applied[0].operations.map((o) => o.type)).toEqual(['page.remove', 'page.remove', 'page.remove', 'page.remove']);
       expect(applied[0].operations.map((o) => o.pageId).sort()).toEqual([ABOUT, CONTACT, SERVICES, GARDEN].sort());
       expect(applied[0].operations.every((o) => o.replacementPageId === HOME)).toBe(true);
-      expect(Object.hasOwn(state.pages, PONDS)).toBe(true);
+      expect(applied[0].operations.map((o) => o.pageId)).not.toContain(PONDS);
     }));
 });
