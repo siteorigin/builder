@@ -293,9 +293,10 @@ export function paramsModuleMatchers(text: string, language: 'js' | 'ts'): Map<s
 }
 
 /**
- * The specifiers an endpoint's text imports, re-exports or loads with `import()` (#4549), each written as a plain
- * string (a literal, or a template with nothing put in it), as acorn reads the module (with TypeScript for a `.ts`
- * endpoint): never one in a comment or a string. Null when it does not parse.
+ * The specifiers an endpoint's text imports, re-exports or loads with `import()` or TypeScript's `import x =
+ * require()` (#4549), each written as a plain string (a literal, or a template with nothing put in it, under any
+ * `as`, `satisfies` or `!`), as acorn reads the module (with TypeScript for a `.ts` endpoint): never one in a comment
+ * or a string, nor a type-only one, which the build erases. Null when it does not parse.
  */
 export function endpointImports(language: EndpointLanguage, text: string): string[] | null {
   const parser = language === 'ts' ? acornTsParser() : acorn().Parser;
@@ -306,7 +307,8 @@ export function endpointImports(language: EndpointLanguage, text: string): strin
     return null;
   }
   const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-  const plain = (node: unknown): string | null => {
+  const plain = (source: unknown): string | null => {
+    const node = isRecord(source) ? unwrapped(source as Node) : null;
     if (!isRecord(node)) return null;
     if (node.type === 'Literal' && typeof node.value === 'string') return node.value;
     if (node.type !== 'TemplateLiteral' || !Array.isArray(node.expressions) || node.expressions.length || !Array.isArray(node.quasis))
@@ -324,8 +326,17 @@ export function endpointImports(language: EndpointLanguage, text: string): strin
       continue;
     }
     if (!isRecord(node)) continue;
-    if (['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration', 'ImportExpression'].includes(String(node.type))) {
+    const typeOnly = node.importKind === 'type' || node.exportKind === 'type';
+    if (
+      !typeOnly &&
+      ['ImportDeclaration', 'ExportNamedDeclaration', 'ExportAllDeclaration', 'ImportExpression'].includes(String(node.type))
+    ) {
       const spec = plain(node.source);
+      if (spec !== null) out.push(spec);
+    }
+    const ref = node.type === 'TSImportEqualsDeclaration' && !typeOnly && isRecord(node.moduleReference) ? node.moduleReference : null;
+    if (ref?.type === 'TSExternalModuleReference') {
+      const spec = plain(ref.expression);
       if (spec !== null) out.push(spec);
     }
     for (const value of Object.values(node)) if (value && typeof value === 'object') stack.push(value);

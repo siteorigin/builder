@@ -592,16 +592,21 @@ describe('what goes back with a turn’s changes, and what never does (#4549)', 
       'const Receipt = await import(`#receipt`);',
       `const slash = /[/*]/;\nimport Receipt from '#receipt';`,
       `import Receipt from '#receipt$server';`,
-      'const Receipt = await import(`#receipt$server`);'
+      'const Receipt = await import(`#receipt$server`);',
+      "const Receipt = await import('#receipt' as const);",
+      "const Receipt = await import('#receipt' satisfies string);",
+      "import Receipt = require('#receipt');",
+      // Syntax this parser does not read, which the build may: every # string counts.
+      `import cfg from './config.json' assert { type: 'json' };\nimport Receipt from '#receipt';`
     ]) {
       writeFileSync(join(dir, api), `${code}\nexport const GET = () => new Response(String(Receipt));\n`);
       expect(await s.revertAiEntry(entryId, reviewed(s), [receipt.key])).toMatchObject(refused);
     }
-    // Nor is one only shown as text, or one in a module that does not parse, which the build stops at anyway.
+    // Nor is one only shown as text, or a type-only one, which the build erases.
     for (const code of [
       `// import Receipt from '#receipt';\nexport const GET = () => new Response('ok');`,
       "export const GET = () => new Response('import(`#receipt`);');",
-      `import Receipt from '#receipt'\nexport const GET = () => {`
+      `import type Receipt from '#receipt';\nexport const GET = () => new Response('ok');`
     ]) {
       writeFileSync(join(dir, api), `${code}\n`);
       expect((await s.reviewAiEntry(entryId, [receipt.key])).review?.revert).toMatchObject({ ok: true });

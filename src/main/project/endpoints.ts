@@ -142,10 +142,10 @@ export async function endpointNaming(
     if (text === null) continue;
     // The specifier as written, then without its query, then without a fragment after it, as Vite tries them.
     const tried = (spec: string) => [...new Set([spec, spec.replace(/\?.*$/, ''), spec.replace(/(.)#.*$/, '$1')])];
-    // As the module parses: one that does not cannot be built, so what it imports decides nothing.
-    const specs = ((await endpointCheck({ kind: 'imports', language: endpointLanguage(file), text })) ?? []).filter((s) =>
-      s.startsWith('#')
-    );
+    // As the module parses; one this parser cannot read may still build (syntax only the build knows), so then every
+    // `#` string in it counts.
+    const parsed = await endpointCheck({ kind: 'imports', language: endpointLanguage(file), text });
+    const specs = (parsed ?? [...text.matchAll(/['"`](#[^'"`\n]*)['"`]/g)].map((m) => m[1])).filter((s) => s.startsWith('#'));
     const pkg = specs.length ? await packageOf(posix.dirname(file)) : null;
     const reached = new Set(
       pkg ? specs.flatMap((s) => tried(s).flatMap((spec) => packageImport(pkg.imports, spec).map((t) => posix.join(pkg.at, t)))) : []
