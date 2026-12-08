@@ -39,6 +39,7 @@ import { registerUnsent } from '../lib/pending';
 import { jumpToCollectionNote } from './collection-preview';
 import {
   addNote,
+  canClearResolved,
   clearResolvedNotes,
   copyNotesAsText,
   deleteNote,
@@ -342,6 +343,7 @@ function NotesPopover({
   // Each read as a value of its own: a selector that made a new object every time would never settle.
   const canAdd = useStore((s) => noteRights(s).add);
   const canManage = useStore((s) => noteRights(s).manage);
+  const canClear = useStore(canClearResolved);
   const hosting = useStore((s) => shownLive(s).phase !== 'idle');
   const asking = useDialogOpen();
   const wasAsking = useRef(asking);
@@ -605,7 +607,7 @@ function NotesPopover({
               ? 'Guests in this session see notes'
               : 'Only you see notes until you share the project'}
         </span>
-        {list.length > 0 && <NotesFootMenu portalOwner={id} canManage={canManage} />}
+        {list.length > 0 && <NotesFootMenu portalOwner={id} canClear={canClear} />}
       </div>
     </div>
   );
@@ -743,11 +745,11 @@ function NotesPopover({
 }
 
 /**
- * The Notes view's list options (as the Tasks view's): copy the notes out as text, and, for those who manage notes,
- * clear the resolved ones. A component of its own so that closing its menu never re-renders the window, whose focus
- * recovery would otherwise take the focus the menu is returning.
+ * The Notes view’s list options (as the Tasks view’s): copy the notes out as text, and, for those who manage notes in a
+ * project not open read-only, clear the resolved ones. A component of its own so that closing its menu never re-renders
+ * the window, whose focus recovery would otherwise take the focus the menu is returning.
  */
-function NotesFootMenu({ portalOwner, canManage }: { portalOwner: string; canManage: boolean }) {
+function NotesFootMenu({ portalOwner, canClear }: { portalOwner: string; canClear: boolean }) {
   const menu = useMenu();
   const asking = useDialogOpen();
   // A modal taking over the window dismisses a portalled menu opened from inside it.
@@ -770,7 +772,7 @@ function NotesFootMenu({ portalOwner, canManage }: { portalOwner: string; canMan
               e.currentTarget,
               [
                 { label: 'Copy notes as text', icon: <Copy />, onSelect: () => void copyNotesAsText() },
-                ...(canManage
+                ...(canClear
                   ? [
                       {
                         label: 'Clear resolved',

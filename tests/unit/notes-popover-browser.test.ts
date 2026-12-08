@@ -743,7 +743,13 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     await menu.getByRole('menuitem', { name: 'Clear resolved' }).click();
     await expect.poll(() => page.evaluate('window.__confirms().length')).toBe(1);
     await page.evaluate('window.__confirms()[0].resolve(true)');
-    await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "notes.delete").map((c) => c[2])')).toEqual(['n5', 'n2']);
+    // Each asks to delete only while the note is still resolved, as the host keeps it.
+    await expect
+      .poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "notes.delete").map((c) => [c[2], c[3]])'))
+      .toEqual([
+        ['n5', true],
+        ['n2', true]
+      ]);
     await expect.poll(() => page.locator('.notes-row').count()).toBe(1);
     // With none resolved left, the item is disabled.
     await openMenu();
@@ -766,6 +772,48 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     await menu.waitFor();
     expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual(['Copy notes as text']);
     await page.keyboard.press('Escape');
+  });
+
+  it('never offers Clear resolved in a project open read-only, though its notes can still be copied (#4033)', async () => {
+    await open();
+    const readOnly = "{ reason: 'This project is open in another window.', canUnlock: false }";
+    await page.evaluate(`window.__store.setState({ snapshot: { ...window.__store.getState().snapshot, readOnly: ${readOnly} } })`);
+    await openNotes();
+    const menu = page.getByRole('menu', { name: 'Notes list options' });
+    await page.getByRole('button', { name: 'Notes list options' }).click();
+    await menu.waitFor();
+    expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual(['Copy notes as text']);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => menu.count()).toBe(0);
+    // A collaborator's snapshot is read-only too, yet the host lets it clear them: its role decides.
+    await page.evaluate(`window.__store.setState({
+      notesOpen: false,
+      remote: { phase: 'admitted', joinId: 'j1', role: 'collaborator' },
+      snapshot: { ...window.__store.getState().snapshot, workspaceKey: 'remote:j1' },
+      notes: { ...window.__notes, guestNotes: true, opening: 'remote:j1' }
+    })`);
+    await page.click('.notes-btn');
+    await page.locator('.notes-popover').waitFor();
+    await page.getByRole('button', { name: 'Notes list options' }).click();
+    await menu.waitFor();
+    expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual(['Copy notes as text', 'Clear resolved']);
+    await page.keyboard.press('Escape');
+  });
+
+  it('deletes nothing when the project turns read-only while Clear resolved asks (#4033)', async () => {
+    await open();
+    await openNotes();
+    const menu = page.getByRole('menu', { name: 'Notes list options' });
+    await page.getByRole('button', { name: 'Notes list options' }).click();
+    await menu.getByRole('menuitem', { name: 'Clear resolved' }).click();
+    await expect.poll(() => page.evaluate('window.__confirms().length')).toBe(1);
+    await page.evaluate(
+      "window.__store.setState({ snapshot: { ...window.__store.getState().snapshot, readOnly: { reason: 'Opened elsewhere.', canUnlock: false } } })"
+    );
+    await page.evaluate('window.__confirms()[0].resolve(true)');
+    await page.waitForTimeout(50);
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "notes.delete").length')).toBe(0);
+    expect(await page.locator('.notes-row').count()).toBe(3);
   });
 
   it('clears only the notes the question was about, never one reopened since (#4033)', async () => {

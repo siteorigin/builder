@@ -1848,13 +1848,15 @@ function registerIpc() {
   handle('remote:notes', (joinId: unknown) => controller.remote.notes(joinId));
   handle('remote:addNote', (joinId: unknown, draft: unknown) => controller.remote.addNote(joinId, draft));
   handle('remote:resolveNote', (joinId: unknown, id: unknown, resolved: unknown) => controller.remote.resolveNote(joinId, id, resolved));
-  handle('remote:deleteNote', (joinId: unknown, id: unknown) => controller.remote.deleteNote(joinId, id));
+  handle('remote:deleteNote', (joinId: unknown, id: unknown, onlyResolved: unknown) =>
+    controller.remote.deleteNote(joinId, id, onlyResolved)
+  );
   // The open project's pinned notes (#770), in the opening each call names.
   handle('notes:list', (opening: unknown) => controller.listNotes(opening));
   handle('notes:add', (opening: unknown, draft: unknown) => controller.addNote(opening, draft));
   handle('notes:resolve', (opening: unknown, id: unknown, resolved: unknown) => controller.resolveNote(opening, id, resolved));
   handle('notes:edit', (opening: unknown, id: unknown, text: unknown) => controller.editNote(opening, id, text));
-  handle('notes:delete', (opening: unknown, id: unknown) => controller.deleteNote(opening, id));
+  handle('notes:delete', (opening: unknown, id: unknown, onlyResolved: unknown) => controller.deleteNote(opening, id, onlyResolved));
   handle('project:snapshot', () => controller.snapshot(), { anytime: true });
   // The editor's copy of the project (shared/project-feed.ts): a page that has just loaded is given it whole, and
   // the changes that follow are made against it; one that missed a change is sent it whole on project:changed.

@@ -102,8 +102,16 @@ export class NotesStore {
     }, authorize);
   }
 
-  delete(id: string, authorize?: NotesAuthorize): Promise<NotesChange> {
-    return this.change((notes) => (notes.some((n) => n.id === id) ? notes.filter((n) => n.id !== id) : GONE), authorize);
+  /**
+   * Delete a note. `onlyResolved` (Clear resolved, #4033): only while it is still resolved as its turn comes, so a note
+   * reopened since, or already gone, is left as it is, and that is no refusal.
+   */
+  delete(id: string, authorize?: NotesAuthorize, onlyResolved = false): Promise<NotesChange> {
+    return this.change((notes) => {
+      const note = notes.find((n) => n.id === id);
+      if (onlyResolved && !note?.resolved) return notes;
+      return note ? notes.filter((n) => n !== note) : GONE;
+    }, authorize);
   }
 
   /**

@@ -1222,4 +1222,34 @@ describe('pinned notes (#770)', () => {
     expect((await c.listNotes(opening))!.notes).toEqual([]);
     expect(await rpc(guest, 'notes.delete', [id])).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
   });
+
+  it('clears a resolved note only while it is still resolved, from a collaborator or the host (#4033)', async () => {
+    const dir = await makeProject('acme');
+    const { c, sent } = controller();
+    const { guest } = await hosting(c, sent, dir, 'collaborator');
+    const opening = c.snapshot()!.workspaceKey;
+    const home = c.session!.state.site.homePageId;
+    const ids: string[] = [];
+    for (const text of ['Reopened by the host', 'Still resolved', 'Reopened by the guest']) {
+      const left = await c.addNote(opening, { text, pageId: home });
+      if (!left.ok || !left.notes) throw new Error('The host’s note was not kept');
+      ids.push(left.notes.notes[0].id);
+      expect(await c.resolveNote(opening, ids.at(-1), true)).toMatchObject({ ok: true });
+    }
+    const [hostReopened, resolved, guestReopened] = ids;
+    // Reopened before the collaborator's clear lands: kept, and that is no refusal.
+    expect(await c.resolveNote(opening, hostReopened, false)).toMatchObject({ ok: true });
+    expect(await rpc(guest, 'notes.delete', [hostReopened, true])).toMatchObject({ ok: true });
+    expect(await rpc(guest, 'notes.delete', [resolved, true])).toMatchObject({ ok: true });
+    // The host's own clear holds to the same.
+    expect(await rpc(guest, 'notes.resolve', [guestReopened, false])).toMatchObject({ ok: true });
+    expect(await c.deleteNote(opening, guestReopened, true)).toMatchObject({ ok: true });
+    const left = (await c.listNotes(opening))!.notes;
+    expect(left.map((n) => [n.id, n.resolved]).sort()).toEqual(
+      [
+        [hostReopened, false],
+        [guestReopened, false]
+      ].sort()
+    );
+  });
 });

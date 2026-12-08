@@ -202,7 +202,8 @@ export interface LiveHostNotes {
   list(opening: string): Promise<GuestNotesAnswer>;
   add(opening: string, author: { name: string; role: GuestRole }, draft: NoteDraft, check: () => RpcError | null): Promise<LiveNotesAnswer>;
   resolve(opening: string, id: string, resolved: boolean, check: () => RpcError | null): Promise<LiveNotesAnswer>;
-  delete(opening: string, id: string, check: () => RpcError | null): Promise<LiveNotesAnswer>;
+  /** `onlyResolved`: only while the note is still resolved as the delete is made (Clear resolved, #4033). */
+  delete(opening: string, id: string, check: () => RpcError | null, onlyResolved: boolean): Promise<LiveNotesAnswer>;
 }
 
 /** Opens a WebSocket to the relay. Tests give their own; the app uses the platform's. */
@@ -1643,6 +1644,7 @@ export class LiveHostManager {
       return null;
     };
     const opening = run.workspaceKey;
+    const deleting = (call as Extract<LiveCall, { method: 'notes.delete' }>).args;
     const asked =
       call.method === 'notes.list'
         ? notes.list(opening)
@@ -1650,7 +1652,7 @@ export class LiveHostManager {
           ? notes.add(opening, { name: grant.displayName, role: grant.role }, call.args[0], check)
           : call.method === 'notes.resolve'
             ? notes.resolve(opening, call.args[0], call.args[1], check)
-            : notes.delete(opening, (call as Extract<LiveCall, { method: 'notes.delete' }>).args[0], check);
+            : notes.delete(opening, deleting[0], check, deleting[1] === true);
     void asked
       .catch((): LiveNotesAnswer => ({
         ok: false,

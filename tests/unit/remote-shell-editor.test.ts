@@ -188,8 +188,8 @@ beforeAll(async () => {
           calls.notes.push(['resolve', joinId, id, resolved]);
           return { ok: true };
         },
-        deleteNote: async (joinId: string, id: string) => {
-          calls.notes.push(['delete', joinId, id]);
+        deleteNote: async (joinId: string, id: string, onlyResolved?: boolean) => {
+          calls.notes.push(onlyResolved === undefined ? ['delete', joinId, id] : ['delete', joinId, id, onlyResolved]);
           return { ok: true };
         },
         join: async (opts: unknown) => {
@@ -402,10 +402,13 @@ describe('pinned notes in the remote shell (#770)', () => {
     expect(await store.api.notes.add('remote:join-1', { text: 'Hi', pageId: home })).toMatchObject({ ok: true });
     expect(await store.api.notes.resolve('remote:join-1', 'n1', true)).toEqual({ ok: true });
     expect(await store.api.notes.delete('remote:join-1', 'n1')).toEqual({ ok: true });
-    expect(calls.notes.slice(-3)).toEqual([
+    // Clear resolved's delete (#4033) carries on to the host only while the note is still resolved.
+    expect(await store.api.notes.delete('remote:join-1', 'n2', true)).toEqual({ ok: true });
+    expect(calls.notes.slice(-4)).toEqual([
       ['add', 'join-1', { text: 'Hi', pageId: home }],
       ['resolve', 'join-1', 'n1', true],
-      ['delete', 'join-1', 'n1']
+      ['delete', 'join-1', 'n1'],
+      ['delete', 'join-1', 'n2', true]
     ]);
     // A call made for another opening reaches nobody.
     expect(await store.api.notes.add('/sites/acme#1', { text: 'Hi', pageId: home })).toMatchObject({ ok: false });

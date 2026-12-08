@@ -33,6 +33,14 @@ export function noteRights(s: Pick<State, 'snapshot' | 'remote' | 'notes'>): Not
   return { add: !!s.notes?.guestNotes, manage: remote.role === 'collaborator' };
 }
 
+/**
+ * Whether this editor may clear the resolved notes in one go (#4033): it manages notes, and the project it shows is not
+ * open read-only. A guest's snapshot is read-only even for a role that manages notes, so a guest's rights alone decide.
+ */
+export function canClearResolved(s: Pick<State, 'snapshot' | 'remote' | 'notes'>): boolean {
+  return noteRights(s).manage && !(s.snapshot?.readOnly && !isRemoteShell(s));
+}
+
 /** The notes not yet resolved. */
 export const openNotes = (notes: readonly LiveNote[]) => notes.filter((n) => !n.resolved);
 
@@ -164,10 +172,12 @@ export async function editNote(id: string, text: string): Promise<boolean> {
   return took(await api.notes.edit(opening, id, text).catch(failed), opening);
 }
 
-export async function deleteNote(id: string): Promise<boolean> {
+/** Delete a note; `onlyResolved`, only while it is still resolved as the delete is made, which is no refusal otherwise. */
+export async function deleteNote(id: string, onlyResolved = false): Promise<boolean> {
   const opening = getState().snapshot?.workspaceKey;
   if (!opening) return false;
-  return took(await api.notes.delete(opening, id).catch(failed), opening);
+  const deleting = onlyResolved ? api.notes.delete(opening, id, true) : api.notes.delete(opening, id);
+  return took(await deleting.catch(failed), opening);
 }
 
 /** The notes as a plain-text checklist, open first and then resolved, each with the place it is pinned to. */
@@ -192,7 +202,7 @@ export async function clearResolvedNotes(): Promise<boolean> {
   const opening = getState().snapshot?.workspaceKey;
   const resolved = () => (getState().notes?.notes ?? []).filter((n) => n.resolved).map((n) => n.id);
   const asked = resolved();
-  if (!opening || !asked.length) return false;
+  if (!opening || !asked.length || !canClearResolved(getState())) return false;
   const count = asked.length;
   const ok = await confirmDialog({
     title: count === 1 ? 'Clear 1 resolved note?' : `Clear ${count} resolved notes?`,
@@ -207,11 +217,12 @@ export async function clearResolvedNotes(): Promise<boolean> {
   });
   if (ok !== true) return false;
   // Only the notes the question was about, and only while each is still resolved: one reopened, or a note resolved
-  // since, is never deleted by it; and never in a project opened since.
+  // since, is never deleted by it; and never in a project opened, or made read-only, since. Whoever keeps the notes
+  // checks again that each is resolved as its delete is made, so a reopen on its way there is never undone by this.
   for (const id of asked) {
-    if (getState().snapshot?.workspaceKey !== opening) return false;
+    if (getState().snapshot?.workspaceKey !== opening || !canClearResolved(getState())) return false;
     if (!resolved().includes(id)) continue;
-    if (!(await deleteNote(id))) return false;
+    if (!(await deleteNote(id, true))) return false;
   }
   return true;
 }

@@ -1514,8 +1514,9 @@ export class LiveGuestManager {
     return this.noteCall(joinId, 'notes.resolve', [id, resolved], true);
   }
 
-  deleteNote(joinId: unknown, id: unknown): Promise<LiveNoteResult> {
-    return this.noteCall(joinId, 'notes.delete', [id], true);
+  /** `onlyResolved`: the host deletes it only while it is still resolved (Clear resolved, #4033). */
+  deleteNote(joinId: unknown, id: unknown, onlyResolved?: unknown): Promise<LiveNoteResult> {
+    return this.noteCall(joinId, 'notes.delete', onlyResolved === true ? [id, true] : [id], true);
   }
 
   /** A change to the host's notes; the host checks it again, and keeps it. */
