@@ -282,6 +282,12 @@ await eventually(async () =>
 );
 await eventually(async () => assert.equal(await status().innerText(), 'Saved'));
 
+step('the language is shown by name in a picker, with the multi-language controls folded away, and a code can be typed (#4943)');
+assert.match(await details().locator('button#site-language').innerText(), /English/);
+assert.equal(await details().locator('#site-language-switcher').isVisible(), false);
+assert.equal(await details().locator('#site-language-selector').isVisible(), false);
+await details().getByRole('button', { name: 'Enter a code' }).click();
+
 step('text that is neither a code nor a language name stays as typed with the reason, and Escape discards it for the saved code');
 await input('Language').fill('Englisch');
 await input('Language').press('Tab');

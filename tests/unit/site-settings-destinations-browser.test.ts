@@ -213,9 +213,9 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
       `window.__store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, ...${JSON.stringify(patch)} } } } }))`
     );
   const saved = () =>
-    page.evaluate("window.calls.flatMap((c) => c.ops ?? []).filter((o) => o.type === 'site.update').map((o) => o.language)") as Promise<
-      string[]
-    >;
+    page.evaluate(
+      "window.calls.flatMap((c) => c.operations ?? []).filter((o) => o.type === 'site.update').map((o) => o.language)"
+    ) as Promise<string[]>;
 
   it('shows the site’s language by name in a searchable list, and takes a code that is not on it (#4943)', async () => {
     await page.evaluate("window.open('language')");
