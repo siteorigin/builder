@@ -2,6 +2,7 @@
 import type { ProjectState, TextStyleValue, TokenDef, TokenValue } from '@shared/types';
 import {
   isSafeCssValue,
+  MEDIA_QUERIES,
   linkOf,
   TEXT_VAR_SUFFIXES,
   followedText,
@@ -19,6 +20,7 @@ import { colorSchemeMode, darkValue } from '@shared/color-scheme';
 import { derived, type GenerationCache } from './cache';
 import { websiteState, FONTS_DIR } from './primitives';
 import { effectiveTokens } from '@engine/effective-tokens';
+import { GRID_COLUMNS, GRID_COLUMNS_AT_WIDTH, gridColumnsValue, siteGridColumnsAt } from '@shared/site-grid';
 
 function tokenCssValue(v: TokenValue | unknown): string {
   if (v && typeof v === 'object' && 'token' in (v as object)) return `var(${tokenVar((v as { token: string }).token)})`;
@@ -258,10 +260,28 @@ export function tokenDeclarations(state: ProjectState): {
       push(`${name}-variations`, (typeof ts.variations === 'string' && normalSettings(ts.variations, 'variations')) || 'normal');
     } else {
       push(name, tokenCssValue(t.value));
+      // Match site grid's counts on a tablet and a phone (#4902), worked out here so the stylesheet needs no math.
+      const count = t.id === GRID_COLUMNS ? gridColumnsValue(t.value) : null;
+      if (count !== null) for (const size of SITE_GRID_NARROW) push(`${name}-${size}`, String(siteGridColumnsAt(size, Number(count))));
     }
   }
   const mode = colorSchemeMode(state.tokens);
   return { mode, root, dark: mode === 'single' ? null : darkDeclarations(state, tokens) };
+}
+
+/** The screen sizes that lay out fewer of the site's columns than it has, widest first. */
+const SITE_GRID_NARROW = ['tablet', 'phone'] as const;
+
+/**
+ * The site grid's count at the width the page shows at (#4902), which Match site grid lays its columns out on: each
+ * narrow size's own count, under that size's media query. Nothing on a desktop, where the site's count applies.
+ */
+function siteGridWidthCss(root: TokenDecl[]): string {
+  const name = tokenVar(GRID_COLUMNS);
+  const rules = SITE_GRID_NARROW.filter((size) => root.some(([n]) => n === `${name}-${size}`)).map(
+    (size) => `@media ${MEDIA_QUERIES[size]} {\n\t:root {\n\t\t${GRID_COLUMNS_AT_WIDTH}: var(${name}-${size});\n\t}\n}`
+  );
+  return rules.length ? `/* The site grid's columns at this width, for Match site grid. */\n${rules.join('\n')}\n\n` : '';
 }
 
 export function generateTokensCss(state: ProjectState): string {
@@ -283,6 +303,8 @@ export function generateTokensCss(state: ProjectState): string {
     body?.variations && `\tfont-variation-settings: var(${tokenVar(BODY_TEXT)}-variations);`
   ].filter(Boolean);
   if (settings.length) lines.push('body {', ...(settings as string[]), '}', '');
+  const grid = siteGridWidthCss(root);
+  if (grid) lines.push(grid.trimEnd(), '');
   // Values come from validated documents, but a hand-edited document must still not break out of :root (safeDecl).
   const css = lines.join('\n');
   return dark ? css + darkPaletteCss(mode as 'system' | 'toggle', dark) : css;

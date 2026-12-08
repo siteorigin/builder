@@ -30,7 +30,7 @@ import type {
   TokenValue
 } from './types';
 import { isContainerScope, parseStyleScopeKey, STYLE_STATES, styleScopeKey } from './types';
-import { isGroupValue, namedInGroup } from './site-grid';
+import { SITE_GRID_COUNT, SITE_GRID_GAP, SITE_GRID_PRESET, SITE_GRID_TRACKS, isGroupValue, namedInGroup } from './site-grid';
 
 /**
  * The finite set of visual style properties the editor and AI can set.
@@ -172,7 +172,8 @@ export const STICKY_BELOW_HEADER = {
 const GRID_TEMPLATE_HELP =
   'Overrides Columns. A preset, or your own list of up to 12 column widths: fr shares, lengths, auto, minmax(min, max) and repeat(count, …), ' +
   'such as "16rem 1fr 14rem" or "2fr repeat(2, 1fr)". For as many columns as fit, give the narrowest a column may get: ' +
-  '"repeat(auto-fit, minmax(18rem, 1fr))", or auto-fill to keep empty columns. Applies from tablet up unless a phone value is set.';
+  '"repeat(auto-fit, minmax(18rem, 1fr))", or auto-fill to keep empty columns. Match site grid lays it out on the site\'s own columns and the gutter between them ' +
+  '(Site styles, Layout), up to 8 of them on a tablet. Applies from tablet up unless a phone value is set.';
 
 const GRID_AREAS_HELP =
   'Named regions of this grid, each a rectangle of cells, that its items take by name with Grid area whatever their order in the page. ' +
@@ -328,6 +329,7 @@ export const STYLE_PROPS: StylePropDef[] = [
     placeholder: '16rem 1fr 14rem',
     description: GRID_TEMPLATE_HELP,
     options: [
+      { value: SITE_GRID_PRESET, label: 'Match site grid' },
       { value: '1fr 1fr', label: 'Equal halves' },
       { value: '1fr 2fr', label: 'Narrow, wide' },
       { value: '2fr 1fr', label: 'Wide, narrow' },
@@ -2190,6 +2192,8 @@ export function parseGridTemplate(raw: string, axis: TrackAxis = 'columns'): Gri
   if (value.toLowerCase() === 'none') return { css: 'none', fr: [] };
   const preset = axis === 'columns' && Object.hasOwn(AUTO_FIT_PRESETS, value) ? AUTO_FIT_PRESETS[value] : undefined;
   if (preset) return { css: preset, fr: [] };
+  // Match site grid (#4902): as many equal columns as the site's grid has at the width, which only the page knows.
+  if (axis === 'columns' && value === SITE_GRID_PRESET) return { css: SITE_GRID_TRACKS, fr: [] };
   const bad =
     axis === 'columns'
       ? `"${value.slice(0, 60)}" is not a list of column sizes. Use up to ${MAX_GRID_TRACKS} of: 1fr, a length such as 16rem, auto, minmax(12rem, 1fr) or repeat(3, 1fr); or repeat(auto-fit, minmax(18rem, 1fr)) for as many as fit.`
@@ -3012,6 +3016,19 @@ const CHECKED_AT_OUTPUT = new Set([
 const COLUMN_LINE_VAR = '--_so-column-line';
 const COLUMN_FULL_VAR = '--_so-full-start';
 export const COLUMN_START_DECL = `grid-column-start: var(${COLUMN_FULL_VAR}, var(${COLUMN_LINE_VAR}, auto))`;
+/**
+ * How many columns a grid that matches the site's (#4902) has at the width shown, which its items read to keep their
+ * start and span inside it: the site may have fewer columns than an item asks for, and a grid adds columns of its own
+ * for an item that reaches past its last, pulling every track off the site's. Set by Match site grid alone, and taken
+ * back by any other column sizes or count, so a grid inside one is not held to the site's columns.
+ */
+export const GRID_CAP_VAR = '--_so-grid-cap';
+/** The number an item's start line clamps to, for its span to end by the grid's last line: unset for no number. */
+const COLUMN_FROM_VAR = '--_so-column-from';
+/** A start line `n` no further than the matched grid's last column. Unclamped in any other grid. */
+const clampedLine = (n: number) => `min(${n}, var(${GRID_CAP_VAR}, ${n}))`;
+/** A span of `n` that ends by the matched grid's last line, whatever line it starts on, and always takes one column. */
+const clampedSpan = (n: number) => `span max(1, min(${n}, var(${GRID_CAP_VAR}, 999) + 1 - var(${COLUMN_FROM_VAR}, 1)))`;
 
 /**
  * One property's declarations in the form custom CSS can hold, for a rule written again after a weaker custom
@@ -3058,7 +3075,7 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
       if (value === 'grid') return ['display: grid'];
       return ['display: block'];
     case 'columns':
-      return [`grid-template-columns: repeat(${Number(value)}, minmax(0, 1fr))`];
+      return [`grid-template-columns: repeat(${Number(value)}, minmax(0, 1fr))`, `${GRID_CAP_VAR}: initial`];
     case 'containerType':
       return [`container-type: ${v}`];
     case 'align':
@@ -3071,7 +3088,11 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
       return [`flex-wrap: ${value ? 'wrap' : 'nowrap'}`];
     case 'gridTemplate': {
       const parsed = parseGridTemplate(v);
-      return typeof parsed === 'string' ? [] : [`grid-template-columns: ${parsed.css}`];
+      if (typeof parsed === 'string') return [];
+      // The site's grid is its columns and the gutter between them: the gutter comes with them (#4902).
+      if (parsed.css === SITE_GRID_TRACKS)
+        return [`grid-template-columns: ${parsed.css}`, `column-gap: ${SITE_GRID_GAP}`, `${GRID_CAP_VAR}: ${SITE_GRID_COUNT}`];
+      return [`grid-template-columns: ${parsed.css}`, `${GRID_CAP_VAR}: initial`];
     }
     case 'gridAutoFlow':
       return [`grid-auto-flow: ${v}`];
@@ -3090,14 +3111,16 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
     }
     case 'gridArea':
       // The start line a weaker Column start or Full width composes is let go, so only stronger numbers move its edges.
-      return [`${COLUMN_LINE_VAR}: initial`, `${COLUMN_FULL_VAR}: initial`, `grid-area: ${v}`];
+      return [`${COLUMN_LINE_VAR}: initial`, `${COLUMN_FROM_VAR}: initial`, `${COLUMN_FULL_VAR}: initial`, `grid-area: ${v}`];
     case 'columnStart':
-      return [`${COLUMN_LINE_VAR}: ${value === 'auto' ? 'auto' : Number(value)}`, COLUMN_START_DECL];
+      return value === 'auto'
+        ? [`${COLUMN_LINE_VAR}: auto`, `${COLUMN_FROM_VAR}: initial`, COLUMN_START_DECL]
+        : [`${COLUMN_LINE_VAR}: ${clampedLine(Number(value))}`, `${COLUMN_FROM_VAR}: ${clampedLine(Number(value))}`, COLUMN_START_DECL];
     case 'columnSpan':
       // Full width starts on line 1 whatever start a weaker rule chose; a count after it lets that start back.
       return value === 'full'
         ? [`${COLUMN_FULL_VAR}: 1`, COLUMN_START_DECL, 'grid-column-end: -1']
-        : [`${COLUMN_FULL_VAR}: initial`, COLUMN_START_DECL, `grid-column-end: span ${Number(value)}`];
+        : [`${COLUMN_FULL_VAR}: initial`, COLUMN_START_DECL, `grid-column-end: ${clampedSpan(Number(value))}`];
     case 'rowSpan':
       return [`grid-row: span ${Number(value)} / span ${Number(value)}`];
     case 'alignSelf':
@@ -3378,7 +3401,8 @@ export function styleFallbackCss(propId: string, raw: StyleValue): string[] {
   // taking it back at no weight would undo a theme's own display, or lose to whichever stylesheet comes later.
   if (propId === 'truncate') return typeof raw === 'string' && raw.trim() === 'ellipsis' ? ['display: flow-root', 'max-width: 100%'] : [];
   // Neither comes from a grid item around this one.
-  if (propId === 'columnStart' || propId === 'columnSpan') return [`${COLUMN_LINE_VAR}: initial`, `${COLUMN_FULL_VAR}: initial`];
+  if (propId === 'columnStart' || propId === 'columnSpan')
+    return [`${COLUMN_LINE_VAR}: initial`, `${COLUMN_FROM_VAR}: initial`, `${COLUMN_FULL_VAR}: initial`];
   if (propId === 'translateX' || propId === 'translateY') return [`${TRANSLATE_VARS.translateX}: 0px`, `${TRANSLATE_VARS.translateY}: 0px`];
   // A list times each of its properties itself.
   if (propId === 'transition' && typeof raw === 'string' && raw.trim() !== 'none')
