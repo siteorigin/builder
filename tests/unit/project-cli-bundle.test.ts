@@ -83,7 +83,28 @@ describe('siteorigin.mjs', () => {
     expect(made).toMatchObject({ status: 0, json: { result: { status: 'applied' } } });
     // A Foundation project, from the app's own resources, beside it.
     expect(run(['doctor', '--project', project('beside'), '--json'])).toMatchObject({ status: 0 });
+    // Served by `mcp` from a folder named for it, with none installed: the server reads that folder as it starts.
+    const named = join(root, 'named-themes');
+    mkdirSync(named);
+    cpSync(release.dir, join(named, 'studio'), { recursive: true });
     rmSync(release.dir, { recursive: true });
+    const child = spawn(process.execPath, [script, 'mcp', '--project', dir, '--themes-dir', named], { cwd: root, env });
+    const exited = new Promise<number | null>((r) => child.on('exit', (code) => r(code)));
+    const answers = new Map<number, (line: Record<string, unknown>) => void>();
+    createInterface({ input: child.stdout }).on('line', (line) => {
+      const msg = JSON.parse(line) as Record<string, unknown> & { id?: number };
+      if (msg.id !== undefined) answers.get(msg.id)?.(msg);
+    });
+    const ask = (id: number, method: string, params: unknown) => {
+      const done = new Promise<Record<string, unknown>>((r) => answers.set(id, r));
+      child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+      return done;
+    };
+    await ask(1, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'raw', version: '1' } });
+    const served = await ask(2, 'tools/call', { name: 'pages_create', arguments: { title: 'Contact us' } });
+    expect(served).toMatchObject({ result: { structuredContent: { ok: true, result: { status: 'planned' } } } });
+    child.stdin.end();
+    expect(await exited).toBe(0);
     const absent = run(['doctor', '--project', dir]);
     expect(absent.status).toBe(3);
     expect(absent.stdout).toContain(

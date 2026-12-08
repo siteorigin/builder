@@ -37,8 +37,14 @@ export interface CliThemeSources {
   env: NodeJS.ProcessEnv;
 }
 
-/** What the last load found: where the installed themes were read from, and the releases it refused. */
-let loaded: { installed: string; named: boolean; refused: PackRefusal[] } | null = null;
+/**
+ * What the last load found: where the installed themes were read from, the releases it refused, and the themes the app
+ * had set aside part way through installing a new release of (install-file.ts), which it puts back or finishes at launch.
+ */
+let loaded: { installed: string; named: boolean; refused: PackRefusal[]; aside: Set<string> } | null = null;
+
+/** A release the app set aside while it installs another in its place (install-recovery.ts asideName): `.old-<id>-<hex>`. */
+const ASIDE = /^\.old-([a-z][a-z0-9-]{0,39})-[0-9a-f]{12}$/;
 
 /** The folders the CLI reads releases from: the app's own, then the installed ones (or the folder named in their place). */
 function cliPackRoots(sources: CliThemeSources): PackRoot[] {
@@ -64,7 +70,10 @@ export async function loadCliThemes(sources: CliThemeSources): Promise<void> {
   }
   const { packs, refused } = await loadPacks(roots);
   registerPacks(packs.map((p) => p.pack));
-  loaded = { installed, named: sources.themesDir !== undefined, refused };
+  // Only read, never put right here: the app may be installing a theme now, and recovers one cut short as it starts.
+  const names = await fs.readdir(installed).catch(() => [] as string[]);
+  const aside = new Set(names.flatMap((n) => ASIDE.exec(n)?.[1] ?? []));
+  loaded = { installed, named: sources.themesDir !== undefined, refused, aside };
 }
 
 /**
@@ -76,6 +85,11 @@ export function missingThemeText(id: string, release: string | undefined): strin
   const theme = `the theme "${id}"${release ? ` ${release}` : ''}`;
   const want = release ? `${release} or a newer release of "${id}"` : `the theme "${id}"`;
   const where = loaded?.named ? `in ${loaded.installed}, the folder named with --themes-dir` : 'installed in SiteOrigin Builder';
-  const why = refusal ? `The release in ${refusal.dir} could not be loaded: ${refusal.reason}` : `It is not ${where}.`;
+  const why = refusal
+    ? `The release in ${refusal.dir} could not be loaded: ${refusal.reason}`
+    : loaded?.aside.has(id)
+      ? `SiteOrigin Builder is part way through installing a release of it, or was stopped while it did: open SiteOrigin Builder, which finishes or undoes that install, and run the command again.`
+      : `It is not ${where}.`;
+  if (!refusal && loaded?.aside.has(id)) return `This project uses ${theme}, so the siteorigin CLI cannot check or change it. ${why}`;
   return `This project uses ${theme}, so the siteorigin CLI cannot check or change it. ${why} Install ${want} in SiteOrigin Builder, or name a folder that holds it with --themes-dir <folder>, and run the command again.`;
 }

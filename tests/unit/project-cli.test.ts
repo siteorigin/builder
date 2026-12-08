@@ -21,7 +21,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
@@ -1227,6 +1227,14 @@ describe('project CLI: installed themes (#5059)', () => {
       expect(absent.out).toContain(
         'This project uses the theme "studio" 1.0.0, so the siteorigin CLI cannot check or change it. It is not installed in SiteOrigin Builder. Install 1.0.0 or a newer release of "studio" in SiteOrigin Builder, or name a folder that holds it with --themes-dir <folder>, and run the command again.'
       );
+      // Set aside by an install of another release that has not finished: the app finishes or undoes it as it starts.
+      mkdirSync(join(userData, 'packs', '.old-studio-0123456789ab'));
+      const aside = await cli(['doctor', '--project', dir], '', reading(userData));
+      expect(aside.code).toBe(EXIT.INVALID_PROJECT);
+      expect(aside.out).toContain(
+        'This project uses the theme "studio" 1.0.0, so the siteorigin CLI cannot check or change it. SiteOrigin Builder is part way through installing a release of it, or was stopped while it did: open SiteOrigin Builder, which finishes or undoes that install, and run the command again.'
+      );
+      rmSync(join(userData, 'packs', '.old-studio-0123456789ab'), { recursive: true });
       const named = await cli(['doctor', '--project', dir, '--themes-dir', userData, '--json'], '', reading(userData));
       expect(named.env!.diagnostics).toEqual([
         {
@@ -1241,7 +1249,8 @@ describe('project CLI: installed themes (#5059)', () => {
   });
 
   it("looks for the installed themes in the app's user data, where Electron puts it on each platform", () => {
-    expect(appUserData({ SITEORIGIN_USER_DATA: '/data/so' }, 'darwin', '/home/a')).toBe(join('/data/so'));
+    expect(appUserData({ SITEORIGIN_USER_DATA: '/data/so' }, 'darwin', '/home/a')).toBe(resolve('/data/so'));
+    expect(appUserData({ SITEORIGIN_USER_DATA: 'so-data' }, 'linux', '/home/a')).toBe(resolve('so-data'));
     expect(appUserData({}, 'darwin', '/Users/a')).toBe(join('/Users/a', 'Library', 'Application Support', 'SiteOrigin Builder'));
     expect(appUserData({}, 'linux', '/home/a')).toBe(join('/home/a', '.config', 'SiteOrigin Builder'));
     expect(appUserData({ XDG_CONFIG_HOME: '/xdg' }, 'linux', '/home/a')).toBe(join('/xdg', 'SiteOrigin Builder'));
