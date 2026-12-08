@@ -369,7 +369,7 @@ Theme authors see a theme they are making in the editor by naming builder-themes
   started, the installed themes folder is never one, and an automated launch reads none unless its launcher also
   passes `SITEORIGIN_ALLOW_DEV_PACKS=1`. With no folder named, nothing changes: no added folder and no added trust.
 - The loader (`src/main/packs/loader.ts`) gives those folders the `dev` source. A development release may bring Svelte
-  code of its own and the commercial license without `pack.sig`; its code is still held to its manifest
+  code of its own without `pack.sig`; its code is still held to its manifest
   (`packManifestProblems`). It takes the place of the shipped release with its ID, in that release's place in the
   catalogue, so Foundation built from a checkout is still the default theme; one with an ID of its own follows the
   app's themes. An installed theme keeps its ID, and two development folders with one ID load neither, even when one of

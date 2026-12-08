@@ -2169,10 +2169,27 @@ describe('signed releases (packs/signing.ts) and installing from a file (packs/i
     }
   });
 
+  it('refuses the former commercial licence, signed or not', async () => {
+    const root = tmp();
+    const dir = await withCode(root);
+    edit(dir, (m) => {
+      m.license = 'LicenseRef-SiteOrigin-Commercial-1.0';
+      for (const c of m.components) c.license = 'LicenseRef-SiteOrigin-Commercial-1.0';
+    });
+    sign(dir);
+    const untrust = trusted();
+    try {
+      await expect(loadPackDir(dir, user(root))).rejects.toThrow(/does not allow/);
+      await expect(loadPackDir(dir, dev(root))).rejects.toThrow(/does not allow/);
+    } finally {
+      untrust();
+    }
+  });
+
   it('refuses the same release unsigned, signed by a key it does not trust, or changed after signing', async () => {
     const root = tmp();
     const dir = await withCode(root);
-    await expect(loadPackDir(dir, user(root))).rejects.toThrow(/license|code of its own/);
+    await expect(loadPackDir(dir, user(root))).rejects.toThrow(/code of its own/);
     sign(dir);
     await expect(loadPackDir(dir, user(root))).rejects.toThrow(/does not trust/);
     const untrust = trusted();
