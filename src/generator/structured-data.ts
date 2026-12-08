@@ -13,7 +13,7 @@
  * Only what visitors are shown or the author set for the public is written: nothing from the project's private brief
  * or notes.
  */
-import { propRuleState, UNKNOWN } from '@shared/prop-rules';
+import { hasConditionalDefaults, propRuleState, UNKNOWN } from '@shared/prop-rules';
 import { formPlacing } from '@engine/form-destinations';
 import type { ComponentDefinition, EntryDoc, InstanceNode, NodeTree, PageDoc, ProjectState } from '@shared/types';
 import { isBindingRef } from '@shared/types';
@@ -511,7 +511,7 @@ export function treeShowsBreadcrumb(state: ProjectState, tree: NodeTree | undefi
     // Without its own value, the default it shows: one that follows a choice the site makes as it runs counts as on.
     const value = Object.hasOwn(n.props ?? {}, BREADCRUMB_SWITCH)
       ? n.props[BREADCRUMB_SWITCH]
-      : formPlacing(state).has(def.id)
+      : hasConditionalDefaults(schema) && formPlacing(state).has(def.id)
         ? schema.default
         : propRuleState(def, { props: n.props, variants: n.variants }).defaultOf(BREADCRUMB_SWITCH);
     return value === true || value === UNKNOWN || isBindingRef(value);

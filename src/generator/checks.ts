@@ -1,7 +1,7 @@
 /**
  * Checks on what a page will actually show, evaluated with the same rules the generated components use.
  */
-import { placementDefault, UNKNOWN } from '@shared/prop-rules';
+import { hasConditionalDefaults, placementDefault, UNKNOWN } from '@shared/prop-rules';
 import { formPlacing } from '@engine/form-destinations';
 import { backgroundAssetIds, backgroundPaints } from '@shared/background-image';
 import type {
@@ -399,7 +399,7 @@ export function effectiveProps(
     const evaluated = own
       ? evaluate(n.props[name], scope)
       : // A contact form, or a design that places one, is given its own default, as the generator writes it.
-        (placing ??= formPlacing(state).has(def.id))
+        hasConditionalDefaults(schema) && (placing ??= formPlacing(state).has(def.id))
         ? schema.default
         : placementDefault(def, name, {
             props: n.props,

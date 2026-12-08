@@ -2,7 +2,7 @@
  * Value, link and media resolution: a property's stored value (a link, an image, a video, audio, rich text, a list, a
  * table, an object, a token or a Shopify binding) as the value the generated code holds.
  */
-import { placementDefault } from '@shared/prop-rules';
+import { hasConditionalDefaults, placementDefault } from '@shared/prop-rules';
 import { formPlacing } from '@engine/form-destinations';
 import type {
   AssetRecord,
@@ -497,7 +497,7 @@ export function resolveInstanceProps(def: ComponentDefinition, node: InstanceNod
         Object.hasOwn(node.props, name)
           ? node.props[name]
           : // A contact form, or a design that places one, shows its own default (see formPlacing).
-            (placing ??= formPlacing(ctx.state).has(def.id))
+            hasConditionalDefaults(schema) && (placing ??= formPlacing(ctx.state).has(def.id))
             ? schema.default
             : placementDefault(def, name, { props: node.props, variants: node.variants })
       );
