@@ -14,6 +14,7 @@ import {
 import { applyOps, applyWith, getState, type PendingEdit } from '../store';
 import { DraftInput, Field } from '../components/ui';
 import { forLabel, refTo } from '../lib/edit-label';
+import { fieldKey } from '@shared/held';
 import { APPEAR_LABELS } from './EntranceControls';
 
 /** Each scroll motion as the editor names it. */
@@ -58,10 +59,10 @@ function readWhole(text: string, unit: string): number | null {
  * left there, which can only be removed.
  */
 export function ScrollMotionField({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: ElementNode }) {
-  // The motion last sent and not yet settled: Distance, Start and End typed one after another, before the first save
-  // comes back, each builds on the one before rather than on what the Inspector last drew, so none undoes another. A
-  // save that is refused, or lands, lets it go, so a refused value never rides along with a later edit.
-  const sent = useRef<{ motion: ScrollMotion | null; seq: number } | null>(null);
+  // The changes sent and not yet settled, each only the number it changed: Distance, Start and End typed one after
+  // another, before the first save comes back, each builds on the ones before, and a change made elsewhere meanwhile to
+  // another number is kept. A save that lands or is refused lets its change go.
+  const pending = useRef<{ seq: number; patches: Map<number, Partial<ScrollMotion>> }>({ seq: 0, patches: new Map() });
   // The three fields write one value, so the store takes them as one control: a save from one is no change made
   // elsewhere to the others (and one made elsewhere meanwhile is never written over: shared/held.ts).
   const [oneValue] = useState(() => ({}));
@@ -88,25 +89,36 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
   }
   const entrance = isAppearPreset(node.appear) ? node.appear : undefined;
 
-  function send(motion: ScrollMotion | null, edit?: PendingEdit) {
-    const mine = { motion, seq: (sent.current?.seq ?? 0) + 1 };
-    sent.current = mine;
-    void applyWith(
-      edit,
-      [{ type: 'node.setScrollMotion', owner: owner as { kind: 'page'; id: string }, nodeId: node.id, motion }],
-      named(motion ? 'Set scroll motion' : 'Remove scroll motion', owner, node.id)
-    ).finally(() => {
-      if (sent.current === mine) sent.current = null;
-    });
+  const op = (motion: ScrollMotion | null) =>
+    ({ type: 'node.setScrollMotion', owner: owner as { kind: 'page'; id: string }, nodeId: node.id, motion }) as const;
+  function send(motion: ScrollMotion | null, edit?: PendingEdit, patch?: Partial<ScrollMotion>) {
+    const { patches } = pending.current;
+    if (!patch) patches.clear();
+    const id = ++pending.current.seq;
+    if (patch) patches.set(id, patch);
+    void applyWith(edit, [op(motion)], named(motion ? 'Set scroll motion' : 'Remove scroll motion', owner, node.id)).finally(() =>
+      patches.delete(id)
+    );
   }
-  /** What a field builds on: the motion last sent while it is unsettled, else the saved one. */
-  const latest = () => (sent.current ? (sent.current.motion ?? undefined) : saved);
+  /**
+   * What a number builds on: this rise as an edit of it held for the author left it (one made while the AI ran), else as
+   * saved, with every change still on its way over it.
+   */
+  const latest = (): ScrollMotion | undefined => {
+    const st = getState();
+    const held = st.heldEdits.find(
+      (h) => h.workspace === st.snapshot?.workspaceKey && h.key === fieldKey([op(null)]) && h.operations.length === 1
+    )?.operations[0];
+    const heldMotion = held?.type === 'node.setScrollMotion' && isScrollMotion(held.motion) ? held.motion : undefined;
+    const base = heldMotion ?? saved;
+    return base && Object.assign({ ...base }, ...pending.current.patches.values());
+  };
   const change = (patch: Partial<ScrollMotion>, edit?: PendingEdit) => {
     const base = latest();
     if (!base) return;
     const next = { ...base, ...patch };
     if (next.distance === base.distance && next.start === base.start && next.end === base.end) return;
-    send(next, edit);
+    send(next, edit, patch);
   };
   const clearEntrance = () =>
     void applyOps(

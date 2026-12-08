@@ -43,10 +43,13 @@ const ENTRY = [
 const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
-    // An edit is kept for the test to read, and never answered.
-    apply: (_, __, args) => (path === 'project.apply' ? (window.calls.push(args), new Promise(() => {})) : any(''))
+    // An edit is kept for the test to read, and answered only when the test says (window.answer).
+    apply: (_, __, args) => (path === 'project.apply' ? (window.calls.push(args), new Promise((r) => window.answers.push(r))) : any(''))
   });
   window.calls = [];
+  window.answers = [];
+  let revision = 1;
+  window.answer = () => window.answers.shift()({ ok: true, revision: ++revision, results: [{}] });
   window.builder = any('');
 `;
 
@@ -179,7 +182,10 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     apply(st, { type: 'node.setScrollMotion', owner, nodeId: box, motion: m } as EditOperation);
   const tuned = withMotion(s, TUNED);
 
-  it('shows the saved rise, and edits each number as one edit holding the others, a save landing between them too', async () => {
+  const answer = () => page.evaluate('window.answer()');
+  const step = (m: unknown) => [{ type: 'node.setScrollMotion', owner, nodeId: box, motion: m }];
+
+  it('shows the saved rise, and edits each number as one edit building on the one still on its way', async () => {
     await show(tuned, box);
     await reset();
     expect(await motion().inputValue()).toBe('rise');
@@ -191,22 +197,26 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     await number('Distance (px)').fill('40');
     expect(await sent()).toEqual([]);
     await number('Distance (px)').press('Enter');
-    await expect.poll(sent).toHaveLength(1);
-    // Start typed before the first save comes back keeps the new distance.
+    await expect.poll(sent).toEqual([step({ ...TUNED, distance: 40 })]);
+    // Start typed before the first save comes back keeps the new distance; it waits for that save, then goes.
     await number('Start (%)').fill('20%');
     await number('Start (%)').press('Enter');
-    await expect.poll(sent).toHaveLength(2);
-    // The first save lands, the second not yet: End builds on both, never on the project as the first save left it.
-    await show(withMotion(s, { ...TUNED, distance: 40 }), box);
+    await answer();
+    await expect.poll(sent).toEqual([step({ ...TUNED, distance: 40 }), step({ ...TUNED, distance: 40, start: 20 })]);
+  });
+
+  it('keeps a number changed elsewhere while its own change is on its way', async () => {
+    await show(tuned, box);
+    await reset();
+    await number('Distance (px)').fill('40');
+    await number('Distance (px)').press('Enter');
+    await expect.poll(sent).toHaveLength(1);
+    // Someone else moves Start before the distance is saved; End, typed after, keeps both.
+    await show(withMotion(s, { ...TUNED, start: 25 }), box);
     await number('End (%)').fill('60');
     await number('End (%)').press('Enter');
-    await expect.poll(sent).toHaveLength(3);
-    const step = (m: unknown) => [{ type: 'node.setScrollMotion', owner, nodeId: box, motion: m }];
-    expect(await sent()).toEqual([
-      step({ ...TUNED, distance: 40 }),
-      step({ ...TUNED, distance: 40, start: 20 }),
-      step({ ...TUNED, distance: 40, start: 20, end: 60 })
-    ]);
+    await answer();
+    await expect.poll(sent).toEqual([step({ ...TUNED, distance: 40 }), step({ ...TUNED, distance: 40, start: 25, end: 60 })]);
   });
 
   it('refuses what can’t be saved, saying why, and sends nothing for it or for an unchanged value', async () => {
