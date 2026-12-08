@@ -3559,10 +3559,10 @@ export async function aiTurnReview(
   };
   if (reverter) return refuse(`It was already undone on its own by “${reverter.label}”. Undo that change to bring the turn back.`);
   if (!applied) return refuse('It is already undone.');
-  const gone = chosen.filter((r) => undone.has(r.key));
-  if (keys && gone.length)
+  const already = chosen.filter((r) => undone.has(r.key));
+  if (keys && already.length)
     return refuse(
-      `${gone.length === 1 ? `“${gone[0].name}” was` : 'Those changes were'} already undone on ${gone.length === 1 ? 'its' : 'their'} own. Undo that change in History to bring ${gone.length === 1 ? 'it' : 'them'} back.`
+      `${already.length === 1 ? `“${already[0].name}” was` : 'Those changes were'} already undone on ${already.length === 1 ? 'its' : 'their'} own. Undo that change in History to bring ${already.length === 1 ? 'it' : 'them'} back.`
     );
   if (!whole && !chosen.length) return refuse('Nothing of it is left to undo.');
   // A turn that also changed the site's API endpoint files (#1974) is taken back whole, with Undo or from History.
