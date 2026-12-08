@@ -314,9 +314,13 @@ describe('background clip', () => {
     s = set(s, 'n_band', 'backgroundImage', { layers: [{ type: 'image', assetId: 'a_grain', attachment: 'fixed' }] });
     s = set(s, 'n_band', 'backgroundImage', { layers: [{ type: 'image', assetId: 'a_grain' }] }, 'phone');
     const css = generateSiteCss(s);
-    expect(ruleOf(css, 'n_band')).toContain('--so-bg-attachment: fixed');
-    const phone = css.slice(css.lastIndexOf(`.${pageNodeClass('n_band')} {\n\t--so-bg-image`));
-    expect(phone.slice(0, phone.indexOf('\n}'))).toContain('--so-bg-attachment: initial');
+    // Every rule naming the band: the one for all sizes fixes its picture; the phone's own stack, of defaults, unsets it.
+    const rules = css.split(`.${pageNodeClass('n_band')} {\n`).slice(1).map((r) => r.slice(0, r.indexOf('\n}')));
+    const stacks = rules.filter((r) => r.includes('--so-bg-size'));
+    expect(stacks).toHaveLength(2);
+    expect(stacks[0]).toContain('--so-bg-attachment: fixed');
+    expect(stacks[1]).toContain('--so-bg-attachment: initial');
+    expect(stacks[1]).toContain('background-attachment: var(--so-bg-attachment, scroll)');
   });
 });
 
