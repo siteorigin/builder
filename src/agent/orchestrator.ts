@@ -64,7 +64,16 @@ import {
 import { asksForDownload } from './downloads';
 import { canCarryOn, summaryNow, turnState } from '@shared/turns';
 import { diagnosticKey, stopsExportOnly, type Diagnostic } from '@pipeline/validate';
-import type { AdapterNote, CanonicalItem, CanonicalModelRequest, ContextOverflow, ModelEvent, ToolCall, ToolDefinition } from './types';
+import type {
+  AdapterNote,
+  AgentModelAdapter,
+  CanonicalItem,
+  CanonicalModelRequest,
+  ContextOverflow,
+  ModelEvent,
+  ToolCall,
+  ToolDefinition
+} from './types';
 import { describeOps, InspectionLog, pagesTouched, type Viewport } from './report';
 import { narrowedInspection } from './layout-targets';
 import { BRIEF_RUN_LABEL, briefOnly, briefWriteIntent, updateBriefTool, withoutBriefAsks } from './brief-tools';
@@ -2003,26 +2012,24 @@ export class Orchestrator extends ConversationStore {
             .catch(() => null)
         : null;
     /**
-     * The frontier model a hosted attempt may hand one component's code to (#4923, code-writer.ts): the one automatic
-     * routing would send code work to now, in a chat that routes automatically (a chat sent to one model sends every
-     * request there), with Developer mode on as Settings say it (never taken as on when the app cannot say). Never a
-     * collaborator's (whose chat never routes), a teacher's (#4919), a question's, or an attempt handed on.
+     * The frontier model a hosted attempt may hand one component's code to (#4923, code-writer.ts): the one its route
+     * would hand the request on to, as routing chose it when the request was sent, in a chat that routes automatically
+     * (a chat sent to one model sends every request there), with Developer mode on as Settings say it (never taken as on
+     * when the app cannot say). Never a collaborator's (whose chat never routes), a teacher's (#4919), a question's, or
+     * an attempt handed on. Each call asks Settings again before anything is sent (writeCode).
      */
     const codeWriterTarget: RouteTarget | null =
       run.routed &&
       ctl.target?.tier === 'hosted' &&
       !ctl.carried &&
+      ctl.next?.tier === 'frontier' &&
       ad.provider === 'siteorigin' &&
       !delegation &&
       !teacher &&
       !ask &&
       codeEnabled &&
-      !!this.deps.codeEnabled &&
-      this.deps.routes
-        ? await this.deps
-            .routes()
-            .then((o): RouteTarget | null => (o.frontier ? { tier: 'frontier', recipient: o.frontier } : null))
-            .catch(() => null)
+      !!this.deps.codeEnabled
+        ? ctl.next
         : null;
     const codeWriter = codeWriterTarget ? codeWriterName(codeWriterTarget.recipient) : null;
     /** What the describer made of each library picture this run had described, for the result card. */
@@ -2831,10 +2838,11 @@ export class Orchestrator extends ConversationStore {
     let activeMs = 0;
     let lastResume = Date.now();
     /**
-     * The frontier model writes one component's code (#4923): checked as still offered by automatic routing and opened
-     * only when a call needs it, sent one request with no tools, ended by Stop and by the run's time limit, and recorded
-     * by learning mode in the run's conversation as a call of its own (`frontier_code`) beside the hosted request whose
-     * tool call asked for it. It writes nothing to the project: the tool lands what comes back.
+     * The frontier model writes one component's code (#4923): checked as still offered by automatic routing, with
+     * Developer mode still on, when a call needs it and again once its client is open, just before anything is sent;
+     * sent one request with no tools; ended at once by Stop and by the run's time limit, whatever it is waiting on; and
+     * recorded by learning mode in the run's conversation as a call of its own (`frontier_code`) beside the hosted
+     * request whose tool call asked for it. It writes nothing to the project: the tool lands what comes back.
      */
     const writeCode = async (
       target: RouteTarget,
@@ -2843,9 +2851,11 @@ export class Orchestrator extends ConversationStore {
     ): Promise<CodeWriterAnswer & { by?: string }> => {
       const by = codeWriterName(target.recipient);
       const cancelled = { ok: false as const, reason: 'cancelled' as const, message: 'Canceled', by };
+      const timedOut = (message = 'The request ran out of time.') => ({ ok: false as const, reason: 'failed' as const, message, by });
+      const withdrawn = (message: string) => ({ ok: false as const, reason: 'unavailable' as const, message, by });
       const left = limitMs - (activeMs + Date.now() - lastResume);
       if (signal.aborted) return cancelled;
-      if (left <= 0) return { ok: false, reason: 'failed', message: 'The request ran out of time.', by };
+      if (left <= 0) return timedOut();
       const child = new AbortController();
       let expired = false;
       const stop = () => child.abort();
@@ -2854,33 +2864,51 @@ export class Orchestrator extends ConversationStore {
         expired = true;
         child.abort();
       }, left);
+      // Stop and the time limit end the call while Settings are read or the model's client opens, and outrank what
+      // either then says.
+      const halted = new Promise<null>((res) => child.signal.addEventListener('abort', () => res(null), { once: true }));
+      const ended = () => (expired && !signal.aborted ? timedOut() : cancelled);
+      // A key removed, another model chosen or Developer mode turned off in Settings meanwhile sends nothing.
+      const allowed = async () => (await this.offeredNow(target)) && (await this.deps.codeEnabled?.().catch(() => false)) === true;
+      const notAllowed = 'automatic routing no longer offers it, or Developer mode is off, so nothing was sent.';
       try {
-        // Only where routing would still send code work: a key removed or another model chosen in Settings meanwhile
-        // sends nothing.
-        if (!(await this.offeredNow(target)))
-          return { ok: false, reason: 'unavailable', message: 'automatic routing no longer offers it, so nothing was sent.', by };
-        if (child.signal.aborted) return expired ? { ok: false, reason: 'failed', message: 'The request ran out of time.', by } : cancelled;
-        const opened = await this.deps.adapter(child.signal, target.recipient);
-        if ('error' in opened) return { ok: false, reason: 'unavailable', message: opened.error, by };
+        const offered = await Promise.race([allowed(), halted]);
+        if (child.signal.aborted) return ended();
+        if (!offered) return withdrawn(notAllowed);
+        const opened = await Promise.race([
+          this.deps.adapter(child.signal, target.recipient).catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) })),
+          halted
+        ]);
+        if (child.signal.aborted || !opened) return ended();
+        if ('error' in opened) return withdrawn(opened.error);
         if (opened.provider !== target.recipient.provider || opened.model !== target.recipient.model)
-          return { ok: false, reason: 'unavailable', message: 'Settings would now send it to another model, so nothing was sent.', by };
-        if (child.signal.aborted) return expired ? { ok: false, reason: 'failed', message: 'The request ran out of time.', by } : cancelled;
-        // Its own request index, after the hosted request that asked for it, so no two requests of a turn share one.
+          return withdrawn('Settings would now send it to another model, so nothing was sent.');
+        const still = await Promise.race([allowed(), halted]);
+        if (child.signal.aborted) return ended();
+        if (!still) return withdrawn(notAllowed);
+        // Its own request index, taken only when the request is sent (one too long to send takes none), after the
+        // hosted request that asked for it, so no two requests of a turn share one.
         const parentRequestIndex = requests;
-        const adapter = run.learn
-          ? recordedAdapter(opened.adapter, run.learn, {
-              call: 'frontier_code',
-              provider: opened.provider,
-              requestIndex: ++requests,
-              step: turns,
-              parentRequestIndex,
-              toolCallId: callId
-            })
+        const learn = run.learn;
+        let recorded: AgentModelAdapter | null = null;
+        const adapter: AgentModelAdapter = learn
+          ? {
+              capabilities: () => opened.adapter.capabilities(),
+              streamTurn: (req, s, note) =>
+                (recorded ??= recordedAdapter(opened.adapter, learn, {
+                  call: 'frontier_code',
+                  provider: opened.provider,
+                  requestIndex: ++requests,
+                  step: turns,
+                  parentRequestIndex,
+                  toolCallId: callId
+                })).streamTurn(req, s, note)
+            }
           : opened.adapter;
         const answer = await askCodeWriter(adapter, opened.model, codeWriterInstructions(), request.items, child.signal, request.rewritten);
         // The time limit, not Stop, ended it: the run's own clock ends the run at its next step.
         if (!answer.ok && answer.reason === 'cancelled' && expired && !signal.aborted)
-          return { ok: false, reason: 'failed', message: 'The request ran out of time while the code was being written.', by };
+          return timedOut('The request ran out of time while the code was being written.');
         return { ...answer, by };
       } finally {
         clearTimeout(deadline);

@@ -38,12 +38,17 @@ export const WRITE_COMPONENT_CODE_ARGS = z.object({
   expectedRevision: z.number().int().describe('The revision you last read. Mismatches are rejected; read again and retry.'),
   definitionId: z.string().optional().describe('A project code component to rewrite. Omit to write a new one.'),
   name: z.string().min(1).max(60).optional().describe('A new component’s name. Omit with definitionId.'),
-  description: z.string().max(300).optional().describe('A new component’s one-line description.')
+  description: z.string().max(300).optional().describe('A new component’s one-line description.'),
+  renames: z
+    .array(z.object({ from: z.string(), to: z.string() }))
+    .max(60)
+    .optional()
+    .describe('With definitionId: properties the rewrite renames, so placements keep their values. The frontier model is told them.')
 });
 export type WriteComponentCodeArgs = z.infer<typeof WRITE_COMPONENT_CODE_ARGS>;
 
 export const WRITE_COMPONENT_CODE_DESCRIPTION =
-  'Have a stronger model write one Svelte code component for you: the frontier model your instructions name writes a new project code component (name), or rewrites one (definitionId), from task alone, and its code is saved and checked as your own would be (compileErrors and codeWarnings as apply_source_patch returns them). Use it for code that is complex for you: many parts, real logic, state or motion. Write small changes yourself. Place a new component with the page tool, and fix what the result reports with apply_source_patch or another call.';
+  'Have a stronger model write one Svelte code component for you: the frontier model your instructions name writes a new project code component (name), or rewrites one (definitionId), from task alone, and its code is saved and checked as your own would be (compileErrors and codeWarnings as apply_source_patch returns them). Use it for code that is complex for you: many parts, real logic, state or motion. Write small changes yourself. Send renames when the task renames properties, so placements keep their values. Place a new component with the page tool, and fix what the result reports with apply_source_patch or another call.';
 
 export const WRITE_COMPONENT_CODE_BRIEF =
   'A frontier model writes one code component from task: new (name) or rewritten (definitionId), saved and checked like apply_source_patch. For complex code only.';
@@ -69,14 +74,22 @@ Reply with the complete component in one \`\`\`svelte code block. When the compo
 /** The component the frontier model is asked about: a new one, or a project code component as it was read. */
 export type CodeWriterTarget =
   | { kind: 'new'; name: string; description?: string }
-  | { kind: 'rewrite'; definitionId: string; name: string; source: string; properties: Record<string, unknown> | undefined };
+  | {
+      kind: 'rewrite';
+      definitionId: string;
+      name: string;
+      source: string;
+      properties: Record<string, unknown> | undefined;
+      /** Properties the task renames: every placement's value moves to the new name when the code lands. */
+      renames?: Array<{ from: string; to: string }>;
+    };
 
 /** The one request's message: the task, then what it is for. */
 export function codeWriterItems(task: string, target: CodeWriterTarget): CanonicalItem[] {
   const about =
     target.kind === 'new'
       ? `Write a new component named "${target.name}".${target.description ? ` Its description: ${target.description}` : ''}`
-      : `Rewrite the component "${target.name}". Keep everything the task does not ask to change, and every property that placements fill in unless the task changes it. Its properties now:\n\`\`\`json\n${JSON.stringify(target.properties ?? {}, null, 2)}\n\`\`\`\nIts source now:\n\`\`\`svelte\n${target.source}\n\`\`\``;
+      : `Rewrite the component "${target.name}". Keep everything the task does not ask to change, and every property that placements fill in unless the task changes it.${target.renames?.length ? ` Rename these properties, keeping what each does, and send the whole new property schema: ${target.renames.map((r) => `"${r.from}" to "${r.to}"`).join(', ')}.` : ''} Its properties now:\n\`\`\`json\n${JSON.stringify(target.properties ?? {}, null, 2)}\n\`\`\`\nIts source now:\n\`\`\`svelte\n${target.source}\n\`\`\``;
   return [{ kind: 'user', text: `Task:\n${task.trim()}\n\n${about}` }];
 }
 
@@ -89,11 +102,36 @@ export type CodeWriterAnswer =
   | { ok: true; source: string; properties?: Record<string, unknown>; note: string }
   | { ok: false; reason: 'cancelled' | 'unavailable' | 'failed' | 'unusable' | 'too_long'; message: string };
 
-/** The code block of a reply, and its property schema when it has one: null when it has no code. */
+/**
+ * The code block of a reply, and its property schema when it has one, or why there is none to use. A fence is a whole
+ * line (a ``` inside a line of code, as in a template literal, never ends a block); the code is the one svelte block,
+ * or with none the one unlabelled or html block, and a reply with more than one, or more than one schema, is refused
+ * rather than guessed at.
+ */
 export function readCodeReply(text: string): { source: string; properties?: Record<string, unknown>; note: string } | { error: string } {
-  const code = text.match(/```(?:svelte|html)?[ \t]*\n([\s\S]*?)```/)?.[1];
-  if (!code?.trim()) return { error: 'It returned no component code.' };
-  const json = text.match(/```json[ \t]*\n([\s\S]*?)```/)?.[1];
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const blocks: Array<{ lang: string; body: string }> = [];
+  let open: { lang: string; lines: string[] } | null = null;
+  let first = -1;
+  for (const [i, line] of lines.entries()) {
+    if (!open) {
+      const opener = /^ {0,3}```([\w-]*)[ \t]*$/.exec(line);
+      if (opener) {
+        open = { lang: opener[1].toLowerCase(), lines: [] };
+        if (first < 0) first = i;
+      }
+    } else if (/^ {0,3}```[ \t]*$/.test(line)) {
+      blocks.push({ lang: open.lang, body: open.lines.join('\n') });
+      open = null;
+    } else open.lines.push(line);
+  }
+  const svelte = blocks.filter((b) => b.lang === 'svelte');
+  const code = svelte.length ? svelte : blocks.filter((b) => b.lang === '' || b.lang === 'html');
+  if (code.length > 1) return { error: 'It returned more than one block of code, not one component.' };
+  if (!code[0]?.body.trim()) return { error: 'It returned no component code.' };
+  const schemas = blocks.filter((b) => b.lang === 'json');
+  if (schemas.length > 1) return { error: 'It returned more than one property schema.' };
+  const json = schemas[0]?.body;
   let properties: Record<string, unknown> | undefined;
   if (json !== undefined) {
     let parsed: unknown;
@@ -105,8 +143,8 @@ export function readCodeReply(text: string): { source: string; properties?: Reco
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { error: 'Its property schema was not a JSON object.' };
     properties = parsed as Record<string, unknown>;
   }
-  const before = text.slice(0, text.indexOf('```')).trim().split('\n')[0] ?? '';
-  return { source: code.replace(/\s+$/, '\n'), ...(properties ? { properties } : {}), note: before.slice(0, 300) };
+  const before = (first < 0 ? lines : lines.slice(0, first)).join('\n').trim().split('\n')[0] ?? '';
+  return { source: `${code[0].body.trimEnd()}\n`, ...(properties ? { properties } : {}), note: before.slice(0, 300) };
 }
 
 /** The most a reply is given, in tokens, whatever more the model allows: one component, with room to think. */
@@ -130,18 +168,18 @@ export async function askCodeWriter(
 ): Promise<CodeWriterAnswer> {
   if (signal.aborted) return { ok: false, reason: 'cancelled', message: 'Canceled' };
   const caps = adapter.capabilities();
-  let maxOutputTokens = Math.min(caps.maxOutputTokens, REPLY_CAP);
-  if (caps.contextWindowKnown) {
-    const prompt = estimateRequestTokens(system, [], items);
-    const copy = rewritten === undefined ? 0 : estimateTokens(rewritten) + 256;
-    if (prompt + Math.max(copy, REPLY_FLOOR) > caps.contextWindowTokens || copy > maxOutputTokens)
-      return {
-        ok: false,
-        reason: 'too_long',
-        message: `This is more than the frontier model can take in one request (${caps.contextWindowTokens.toLocaleString('en-US')}-token window, ${maxOutputTokens.toLocaleString('en-US')}-token reply): split the component into smaller ones, or write it yourself.`
-      };
-    maxOutputTokens = Math.min(maxOutputTokens, caps.contextWindowTokens - prompt);
-  }
+  const cap = Math.min(caps.maxOutputTokens, REPLY_CAP);
+  const prompt = estimateRequestTokens(system, [], items);
+  const copy = rewritten === undefined ? 0 : estimateTokens(rewritten) + 256;
+  // The reply needs room for the whole component, whatever is known of the window; a known window must also hold the
+  // request.
+  const maxOutputTokens = caps.contextWindowKnown ? Math.min(cap, caps.contextWindowTokens - prompt) : cap;
+  if (maxOutputTokens < Math.max(copy, REPLY_FLOOR))
+    return {
+      ok: false,
+      reason: 'too_long',
+      message: `This is more than the frontier model can take in one request (${caps.contextWindowKnown ? `${caps.contextWindowTokens.toLocaleString('en-US')}-token window, ` : ''}${cap.toLocaleString('en-US')}-token reply): split the component into smaller ones, or write it yourself.`
+    };
   let text = '';
   let failed: string | null = null;
   let cancelled = false;
@@ -191,11 +229,11 @@ export function codeWriterOutside(tool: { parameters: unknown } | undefined, arg
     return null;
   }
   if (!sent || typeof sent !== 'object') return null;
-  const { name, definitionId } = sent as { name?: unknown; definitionId?: unknown };
+  const { name, definitionId, renames } = sent as { name?: unknown; definitionId?: unknown; renames?: unknown };
   if (name !== undefined && !Object.hasOwn(offered, 'name'))
     return 'This request can only rewrite a project code component: send its definitionId, not name.';
-  if (definitionId !== undefined && !Object.hasOwn(offered, 'definitionId'))
-    return 'This request can only write a new component: send name, not definitionId.';
+  if ((definitionId !== undefined || renames !== undefined) && !Object.hasOwn(offered, 'definitionId'))
+    return 'This request can only write a new component: send name, not definitionId or renames.';
   const pinned = offered.definitionId?.enum;
   if (pinned && definitionId !== undefined && !pinned.includes(definitionId)) return `This request rewrites only ${String(pinned[0])}.`;
   return null;
@@ -237,6 +275,10 @@ export async function runWriteComponentCode(
     return toolError('INVALID_ARGUMENT', 'Send name for a new component, or definitionId to rewrite one: exactly one of them.');
   if (args.definitionId !== undefined && args.description !== undefined)
     return toolError('INVALID_ARGUMENT', 'description goes with name, for a new component.');
+  if (args.definitionId === undefined && args.renames?.length)
+    return toolError('INVALID_ARGUMENT', 'renames go with definitionId, for a component rewritten.');
+  const name = args.name?.trim();
+  if (args.name !== undefined && !name) return toolError('INVALID_ARGUMENT', 'name: give the new component a name.');
   if (args.expectedRevision !== host.revision())
     return toolError(
       'STALE_REVISION',
@@ -250,10 +292,17 @@ export async function runWriteComponentCode(
     const def = Object.hasOwn(state.components, args.definitionId) ? state.components[args.definitionId] : undefined;
     if (!def || def.kind !== 'code' || def.owner !== 'project')
       return toolError('PATH_DENIED', 'Only a project code component can be rewritten: read_source says whether one can.');
-    target = { kind: 'rewrite', definitionId: def.id, name: def.name, source: def.source ?? '', properties: def.properties };
+    target = {
+      kind: 'rewrite',
+      definitionId: def.id,
+      name: def.name,
+      source: def.source ?? '',
+      properties: def.properties,
+      ...(args.renames?.length ? { renames: args.renames } : {})
+    };
     probe = { type: 'component.updateSource', definitionId: def.id, source: def.source ?? '' };
   } else {
-    target = { kind: 'new', name: args.name!.trim(), ...(args.description?.trim() ? { description: args.description.trim() } : {}) };
+    target = { kind: 'new', name: name!, ...(args.description?.trim() ? { description: args.description.trim() } : {}) };
     probe = { type: 'component.createCode', name: target.name, source: '' };
   }
   // Nothing is sent for a change the run could not make.
@@ -274,6 +323,13 @@ export async function runWriteComponentCode(
       details: { writtenBy: by }
     });
   }
+  // Renamed properties move to names only a new schema has: code that sends none cannot land them.
+  if (target.kind === 'rewrite' && target.renames?.length && !answer.properties)
+    return toolError(
+      'VALIDATION_FAILED',
+      `${by} sent no property schema, so the renamed properties had nowhere to go. Call again, or write it yourself.`,
+      { details: { writtenBy: by } }
+    );
   const landed =
     target.kind === 'rewrite'
       ? await land('apply_source_patch', {
@@ -282,7 +338,8 @@ export async function runWriteComponentCode(
           expectedHash: sourceHash(target.source),
           scope: { kind: 'component', targetIds: [target.definitionId] },
           source: answer.source,
-          ...(answer.properties ? { properties: answer.properties, expectedPropertiesHash: propertiesHash(target.properties) } : {})
+          ...(answer.properties ? { properties: answer.properties, expectedPropertiesHash: propertiesHash(target.properties) } : {}),
+          ...(target.renames?.length ? { renames: target.renames } : {})
         })
       : await land('apply_operations', {
           expectedRevision: args.expectedRevision,
@@ -298,16 +355,17 @@ export async function runWriteComponentCode(
         });
   if (!landed.ok) {
     const content = landed.content as { revision?: number; error: ToolError };
+    // What to do next, as the error allows: read again for a project that moved, never call again where it says not to.
+    const next =
+      content.error.recoverable === false
+        ? ''
+        : content.error.code === 'STALE_REVISION'
+          ? ' Read what you need again, then call again with the current revision.'
+          : ' Call again with the problem named in task, or write it yourself.';
     return {
       ...landed,
       ok: false,
-      content: {
-        ...content,
-        error: {
-          ...content.error,
-          message: `${content.error.message} The code ${by} wrote was not saved: call again with the problem named in task, or write it yourself.`
-        }
-      }
+      content: { ...content, error: { ...content.error, message: `${content.error.message} The code ${by} wrote was not saved.${next}` } }
     } as ToolOutcome;
   }
   const made =

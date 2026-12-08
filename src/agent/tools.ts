@@ -2297,7 +2297,7 @@ function codeWriterTool(rewrite: boolean, create: boolean, pinned?: string): Too
   const args = !create
     ? base.omit({ name: true, description: true }).extend({ definitionId: z.string().describe('The project code component to rewrite.') })
     : !rewrite
-      ? base.omit({ definitionId: true }).extend({ name: z.string().min(1).max(60).describe('The new component’s name.') })
+      ? base.omit({ definitionId: true, renames: true }).extend({ name: z.string().min(1).max(60).describe('The new component’s name.') })
       : base;
   const schema = z.toJSONSchema(args, { unrepresentable: 'any', io: 'input' }) as { properties: Record<string, unknown> } & Record<
     string,

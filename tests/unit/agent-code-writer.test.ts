@@ -11,13 +11,14 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiEvent, ChatContext, ChatMessage } from '@shared/api';
-import type { ProjectState } from '@shared/types';
+import type { InstanceNode, ProjectState } from '@shared/types';
 import { propertiesHash } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
 import type { RouteOptions } from '@agent/routing';
-import { askCodeWriter, codeWriterName, codeWriterOutside, readCodeReply } from '@agent/code-writer';
+import { askCodeWriter, codeWriterName, codeWriterOutside, readCodeReply, runWriteComponentCode } from '@agent/code-writer';
+import { sourceHash } from '@pipeline/apply';
 import { toolsForRun } from '@agent/tools';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import type { Recipient } from '@shared/turn-model';
@@ -121,7 +122,8 @@ const TICKER_PROPS = { headline: { type: 'string', label: 'Headline', default: '
 
 interface Options {
   options?: Partial<RouteOptions>;
-  codeEnabled?: boolean;
+  /** Developer mode as Settings say it, read each time the app asks. */
+  codeEnabled?: boolean | (() => boolean);
   learning?: LearningRecorder;
   prepare?: (s: ProjectSession) => Promise<unknown>;
 }
@@ -170,7 +172,7 @@ async function setup(
     inspectLayout: async () => ({ issues: [] }),
     inspectComponent: async () => [],
     onBusyChange: (b) => (busy = b),
-    codeEnabled: async () => opts.codeEnabled ?? true,
+    codeEnabled: async () => (typeof opts.codeEnabled === 'function' ? opts.codeEnabled() : (opts.codeEnabled ?? true)),
     ...(opts.learning ? { learning: () => opts.learning! } : {})
   });
   const run = async (text: string, extra: Partial<ChatContext> = {}, recipient: Recipient | null = ROUTED, delegation?: RunDelegation) => {
@@ -357,7 +359,7 @@ describe('a hosted run handing code to the frontier model (#4923)', () => {
     expect(await compileErrors(env.session)).toEqual([]);
   });
 
-  it('keeps the properties a rewrite leaves out, and lands nothing when the project moved while it was written', async () => {
+  it('lands nothing when the project moved while the code was written', async () => {
     let id = '';
     let stale: Record<string, unknown> = {};
     const env = await setup(
@@ -401,7 +403,9 @@ describe('a hosted run handing code to the frontier model (#4923)', () => {
     expect(env.top.requests).toHaveLength(1);
     // Written against the revision the call read: the code is not saved over a project that moved meanwhile.
     expect(stale).toMatchObject({ ok: false, error: { code: 'STALE_REVISION' } });
-    expect((stale.error as { message: string }).message).toContain(`The code ${WRITER} wrote was not saved`);
+    expect((stale.error as { message: string }).message).toContain(
+      `The code ${WRITER} wrote was not saved. Read what you need again, then call again with the current revision.`
+    );
     expect(env.session.state.components[id].source).toBe(TICKER);
     expect(propertiesHash(env.session.state.components[id].properties)).toBe(propertiesHash(TICKER_PROPS));
   });
@@ -455,6 +459,95 @@ describe('a hosted run handing code to the frontier model (#4923)', () => {
     expect(env.opened.some((w) => w?.provider === 'openai')).toBe(false);
   });
 
+  it('renames a property in a rewrite, and every placement keeps its value under the new name', async () => {
+    const TITLED = TICKER.replaceAll('headline', 'title');
+    const titled = { title: { type: 'string', label: 'Title', default: 'News' } };
+    let id = '';
+    let written: Record<string, unknown> = {};
+    const env = await setup(
+      ({ session }) => [
+        () => widen(),
+        () =>
+          call('c1', 'write_component_code', {
+            task: 'Call the headline a title.',
+            definitionId: id,
+            renames: [{ from: 'headline', to: 'title' }],
+            expectedRevision: session.revision
+          }),
+        (req) => {
+          written = resultOf(req, 'c1');
+          return finish('Renamed.');
+        }
+      ],
+      () => [() => reply(TITLED, titled)],
+      {
+        prepare: async (session) => {
+          const made = await session.apply(
+            { operations: [{ type: 'component.createCode', name: 'Ticker', source: TICKER, properties: TICKER_PROPS }] },
+            { label: 'Add Ticker', source: 'user' }
+          );
+          expect(made.ok, made.error?.message).toBe(true);
+          id = codeOf(session.state, 'Ticker')!.id;
+          const placed = await session.apply(
+            {
+              operations: [
+                {
+                  type: 'node.insert',
+                  owner: { kind: 'page', id: session.state.site.homePageId },
+                  definitionId: id,
+                  props: { headline: 'Breaking' }
+                }
+              ]
+            },
+            { label: 'Place Ticker', source: 'user' }
+          );
+          expect(placed.ok, placed.error?.message).toBe(true);
+        }
+      }
+    );
+    await env.run('Rename the Svelte ticker’s headline property to title');
+    const sent = (env.top.requests[0].items[0] as { text: string }).text;
+    expect(sent).toContain(
+      'Rename these properties, keeping what each does, and send the whole new property schema: "headline" to "title".'
+    );
+    expect(written, JSON.stringify(written)).toMatchObject({ ok: true, definitionId: id, propertiesChanged: true });
+    expect(Object.keys(env.session.state.components[id].properties ?? {})).toEqual(['title']);
+    const home = env.session.state.pages[env.session.state.site.homePageId];
+    const node = Object.values(home.nodes).find((n) => n.kind === 'instance' && n.definitionId === id) as InstanceNode;
+    expect(node.props).toMatchObject({ title: 'Breaking' });
+    expect(node.props).not.toHaveProperty('headline');
+  });
+
+  it('sends nothing once Developer mode is turned off during the run', async () => {
+    let developer = true;
+    let refused: Record<string, unknown> = {};
+    const env = await setup(
+      ({ session }) => [
+        () => {
+          // The author turns Developer mode off while the run asks to change the whole site.
+          developer = false;
+          return widen();
+        },
+        (req) => {
+          expect(names(req)).toContain('write_component_code');
+          return call('c1', 'write_component_code', { task: 'A countdown.', name: 'Countdown', expectedRevision: session.revision });
+        },
+        (req) => {
+          refused = resultOf(req, 'c1');
+          return finish('Developer mode is off.');
+        }
+      ],
+      () => [() => reply(COUNTDOWN, COUNTDOWN_PROPS)],
+      { codeEnabled: () => developer }
+    );
+    await env.run('Add a custom Svelte countdown to the home page');
+    expect(refused).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED', recoverable: false } });
+    expect((refused.error as { message: string }).message).toContain('Developer mode is off, so nothing was sent.');
+    expect(env.top.requests).toHaveLength(0);
+    expect(env.opened.some((w) => w?.provider === 'openai')).toBe(false);
+    expect(codeOf(env.session.state, 'Countdown')).toBeUndefined();
+  });
+
   it.each([
     { name: 'no frontier model routing may use', options: { frontier: null }, scope: 'site' as const },
     { name: 'Developer mode off', codeEnabled: false, widened: true },
@@ -463,19 +556,15 @@ describe('a hosted run handing code to the frontier model (#4923)', () => {
   ])('never offers or sends code to the frontier model with $name', async (c) => {
     let refused: Record<string, unknown> = {};
     let direct: Record<string, unknown> = {};
-    const seen: string[][] = [];
     const env = await setup(
       ({ session }) => [
         ...(c.widened ? [() => widen()] : []),
-        (req) => {
-          seen.push(names(req));
-          expect(req.system).not.toContain('write_component_code');
+        () => {
           // A call of it anyway is refused before anything is sent.
           return call('c1', 'write_component_code', { task: 'A countdown.', name: 'Countdown', expectedRevision: session.revision });
         },
         (req) => {
           refused = resultOf(req, 'c1');
-          seen.push(names(req));
           // Code the hosted model may write itself it still writes, with its own tools.
           return names(req).includes('apply_operations') && c.codeEnabled !== false && !c.guest
             ? call('c2', 'apply_operations', {
@@ -503,7 +592,11 @@ describe('a hosted run handing code to the frontier model (#4923)', () => {
       guest
     );
     expect(env.small.requests.length).toBeGreaterThan(0);
-    for (const tools of seen) expect(tools).not.toContain('write_component_code');
+    // Never offered, nor named in the instructions, at any step: the widening one included.
+    for (const req of env.small.requests) {
+      expect(names(req)).not.toContain('write_component_code');
+      expect(req.system).not.toContain('write_component_code');
+    }
     expect(refused).toMatchObject({ ok: false });
     expect(env.top.requests).toHaveLength(0);
     expect(env.opened.some((w) => w?.provider === 'openai')).toBe(false);
@@ -576,6 +669,13 @@ describe('write_component_code as it is offered and read (#4923)', () => {
     );
     expect(codeWriterOutside(tool, JSON.stringify({ task: 'x', name: 'New', expectedRevision: 0 }))).toMatch(/not name/);
     expect(codeWriterOutside(tool, JSON.stringify({ task: 'x', definitionId: 'c_ticker', expectedRevision: 0 }))).toBeNull();
+    // Offered only a new component: no definitionId, and no renames, which go with one.
+    const create = { parameters: { properties: { task: {}, expectedRevision: {}, name: {}, description: {} } } };
+    expect(codeWriterOutside(create, JSON.stringify({ task: 'x', definitionId: 'c_ticker', expectedRevision: 0 }))).toMatch(
+      /not definitionId/
+    );
+    expect(codeWriterOutside(create, JSON.stringify({ task: 'x', name: 'New', renames: [], expectedRevision: 0 }))).toMatch(/or renames/);
+    expect(codeWriterOutside(create, JSON.stringify({ task: 'x', name: 'New', expectedRevision: 0 }))).toBeNull();
   });
 
   it('reads the code and the property schema from a reply, and refuses one without code or with a broken schema', () => {
@@ -588,6 +688,28 @@ describe('write_component_code as it is offered and read (#4923)', () => {
     expect(readCodeReply('No code.')).toEqual({ error: 'It returned no component code.' });
     expect(readCodeReply('```svelte\n<p>Hi</p>\n```\n```json\n{ nope\n```')).toEqual({ error: 'Its property schema was not valid JSON.' });
     expect(readCodeReply('```svelte\n<p>Hi</p>\n```\n```json\n[1]\n```')).toEqual({ error: 'Its property schema was not a JSON object.' });
+    // The schema first, an html or unlabelled fence, Windows line endings.
+    expect(readCodeReply('Here.\n```json\n{ "a": { "type": "string" } }\n```\n\n```svelte\n<p>Hi</p>\n```')).toEqual({
+      source: '<p>Hi</p>\n',
+      properties: { a: { type: 'string' } },
+      note: 'Here.'
+    });
+    expect(readCodeReply('```html\n<p>Hi</p>\n```')).toEqual({ source: '<p>Hi</p>\n', note: '' });
+    expect(readCodeReply('```\n<p>Hi</p>\n```')).toEqual({ source: '<p>Hi</p>\n', note: '' });
+    expect(readCodeReply('Done.\r\n```svelte\r\n<p>Hi</p>\r\n```\r\n')).toEqual({ source: '<p>Hi</p>\n', note: 'Done.' });
+    // Backticks inside a line of code never end the block.
+    const literal = '<script>\n  const fence = `a ``` b`;\n</script>\n\n<p>{fence}</p>\n';
+    expect(readCodeReply(`\`\`\`svelte\n${literal}\`\`\``)).toEqual({ source: literal, note: '' });
+    // A svelte block wins over an unlabelled one; two of either, or two schemas, are refused rather than guessed at.
+    expect(readCodeReply('```\nnpm i\n```\n```svelte\n<p>Hi</p>\n```')).toEqual({ source: '<p>Hi</p>\n', note: '' });
+    expect(readCodeReply('```svelte\n<p>A</p>\n```\n```svelte\n<p>B</p>\n```')).toEqual({
+      error: 'It returned more than one block of code, not one component.'
+    });
+    expect(readCodeReply('```svelte\n<p>A</p>\n```\n```json\n{}\n```\n```json\n{}\n```')).toEqual({
+      error: 'It returned more than one property schema.'
+    });
+    // A block never closed is no code.
+    expect(readCodeReply('```svelte\n<p>Hi</p>\n')).toEqual({ error: 'It returned no component code.' });
   });
 
   it('never sends a request that cannot fit, and takes only a finished reply', async () => {
@@ -603,6 +725,148 @@ describe('write_component_code as it is offered and read (#4923)', () => {
     expect(await askCodeWriter(cut, 'm', 'system', items, new AbortController().signal)).toMatchObject({ ok: false, reason: 'failed' });
     const stopped = new AbortController();
     stopped.abort();
-    expect(await askCodeWriter(cut, 'm', 'system', items, stopped.signal)).toMatchObject({ ok: false, reason: 'cancelled' });
+    const idle = new FakeAdapter([]);
+    expect(await askCodeWriter(idle, 'm', 'system', items, stopped.signal)).toMatchObject({ ok: false, reason: 'cancelled' });
+    expect(idle.requests).toHaveLength(0);
+    // A window the provider does not report still leaves the reply its own room: a component too long to write back in
+    // one reply, or a reply cap below the floor, is never sent.
+    const unknown = new FakeAdapter([], { contextWindowTokens: 400000, maxOutputTokens: 32000 });
+    expect(await askCodeWriter(unknown, 'm', 'system', items, new AbortController().signal, 'x'.repeat(70000))).toMatchObject({
+      ok: false,
+      reason: 'too_long'
+    });
+    const capped = new FakeAdapter([], { maxOutputTokens: 512 });
+    expect(await askCodeWriter(capped, 'm', 'system', items, new AbortController().signal)).toMatchObject({
+      ok: false,
+      reason: 'too_long'
+    });
+    expect(unknown.requests.length + capped.requests.length).toBe(0);
+    // The reply's budget: the cap, or what a known window leaves after the request.
+    const wide = new FakeAdapter([() => reply('<p>Hi</p>\n')], { contextWindowTokens: 400000, contextWindowKnown: true });
+    expect(await askCodeWriter(wide, 'm', 'system', items, new AbortController().signal)).toMatchObject({ ok: true });
+    expect(wide.requests[0].maxOutputTokens).toBe(16000);
+    const tight = new FakeAdapter([() => reply('<p>Hi</p>\n')], { contextWindowTokens: 6000, contextWindowKnown: true });
+    expect(await askCodeWriter(tight, 'm', 'system', items, new AbortController().signal)).toMatchObject({ ok: true });
+    expect(tight.requests[0].maxOutputTokens).toBeGreaterThan(1024);
+    expect(tight.requests[0].maxOutputTokens).toBeLessThan(6000);
+  });
+});
+
+describe('write_component_code before and after the frontier model (#4923)', () => {
+  type Host = Parameters<typeof runWriteComponentCode>[1];
+  type Land = Parameters<typeof runWriteComponentCode>[3];
+  const project = () => {
+    const s = createStarterState('business', 'Test', false);
+    const def = (id: string, kind: 'code' | 'managed', owner: 'project' | 'theme') =>
+      ({ id, name: id, kind, owner, source: TICKER, properties: TICKER_PROPS }) as unknown as ProjectState['components'][string];
+    s.components.c_ticker = def('c_ticker', 'code', 'project');
+    s.components.c_theme = def('c_theme', 'code', 'theme');
+    s.components.c_card = def('c_card', 'managed', 'project');
+    return s;
+  };
+  const fixture = (answer: Awaited<ReturnType<NonNullable<Host['writeComponentCode']>>>, over: Partial<Host> = {}) => {
+    const state = project();
+    const asked: unknown[] = [];
+    const landed: Array<[string, Record<string, unknown>]> = [];
+    const host: Host = {
+      state: () => state,
+      revision: () => 3,
+      compileAll: async () => [
+        { severity: 'error', message: 'Unexpected token' },
+        { severity: 'warning', message: 'Unused style' }
+      ],
+      writeComponentCode: async (request) => {
+        asked.push(request);
+        return answer;
+      },
+      ...over
+    };
+    let result: Awaited<ReturnType<Land>> = {
+      ok: true,
+      mutated: true,
+      content: { ok: true, revision: 4, results: [{ definitionId: 'c_new' }] }
+    };
+    const land: Land = async (tool, args) => {
+      landed.push([tool, args]);
+      return result;
+    };
+    const fails = (error: { code: string; message: string; recoverable: boolean }) => {
+      result = { ok: false, content: { revision: 3, error } } as Awaited<ReturnType<Land>>;
+    };
+    return { host, land, asked, landed, fails };
+  };
+  const wrote = { ok: true as const, source: TICKER, note: '', by: WRITER };
+  const go = (f: ReturnType<typeof fixture>, args: Record<string, unknown>) =>
+    runWriteComponentCode({ task: 'Do it.', expectedRevision: 3, ...args } as never, f.host, 'c1', f.land);
+  const errorOf = (out: Awaited<ReturnType<typeof go>>) =>
+    (out.content as { error: { code: string; message: string; recoverable: boolean } }).error;
+
+  it.each([
+    ['a run that may not hand code on', { definitionId: 'c_ticker' }, 'SCOPE_MISMATCH', { writeComponentCode: undefined }],
+    ['a blank task', { task: '   ', name: 'New' }, 'INVALID_ARGUMENT', {}],
+    ['neither name nor definitionId', {}, 'INVALID_ARGUMENT', {}],
+    ['both name and definitionId', { name: 'New', definitionId: 'c_ticker' }, 'INVALID_ARGUMENT', {}],
+    ['a description for a rewrite', { definitionId: 'c_ticker', description: 'x' }, 'INVALID_ARGUMENT', {}],
+    ['renames for a new component', { name: 'New', renames: [{ from: 'a', to: 'b' }] }, 'INVALID_ARGUMENT', {}],
+    ['a blank name', { name: '   ' }, 'INVALID_ARGUMENT', {}],
+    ['a revision the project has moved past', { definitionId: 'c_ticker', expectedRevision: 2 }, 'STALE_REVISION', {}],
+    ['a component the project lacks', { definitionId: 'c_missing' }, 'PATH_DENIED', {}],
+    ['a theme’s code component', { definitionId: 'c_theme' }, 'PATH_DENIED', {}],
+    ['a managed component', { definitionId: 'c_card' }, 'PATH_DENIED', {}],
+    ['a change beyond what the run may make', { name: 'New' }, 'SCOPE_MISMATCH', { outsideReach: () => 'Only Home may change.' }]
+  ] as const)('sends nothing for %s', async (_what, args, code, over) => {
+    const f = fixture(wrote, over as Partial<Host>);
+    const out = await go(f, args);
+    expect(out.ok).toBe(false);
+    expect(errorOf(out).code).toBe(code);
+    expect(f.asked).toHaveLength(0);
+    expect(f.landed).toHaveLength(0);
+  });
+
+  it('lands a rewrite with no schema as source alone, at the revision and source it sent', async () => {
+    const f = fixture({ ...wrote, source: TICKER.replace('<p', '<p role="status"') });
+    const out = await go(f, { definitionId: 'c_ticker' });
+    expect(f.asked).toEqual([{ items: expect.any(Array), rewritten: TICKER }]);
+    expect(f.landed).toEqual([
+      [
+        'apply_source_patch',
+        {
+          definitionId: 'c_ticker',
+          expectedRevision: 3,
+          expectedHash: sourceHash(TICKER),
+          scope: { kind: 'component', targetIds: ['c_ticker'] },
+          source: TICKER.replace('<p', '<p role="status"')
+        }
+      ]
+    ]);
+    expect(out.content).toMatchObject({ ok: true, definitionId: 'c_ticker', writtenBy: WRITER });
+    expect(out.content).not.toHaveProperty('propertiesChanged');
+  });
+
+  it('lands nothing for renames a reply sent no schema for', async () => {
+    const f = fixture(wrote);
+    const out = await go(f, { definitionId: 'c_ticker', renames: [{ from: 'headline', to: 'title' }] });
+    expect(errorOf(out)).toMatchObject({ code: 'VALIDATION_FAILED', recoverable: true });
+    expect(f.asked).toHaveLength(1);
+    expect(f.landed).toHaveLength(0);
+  });
+
+  it('reports a new component with the project’s compile errors, and a landing refused with what to do next', async () => {
+    const made = fixture(wrote);
+    const out = await go(made, { name: 'Ticker 2' });
+    expect(made.landed[0][0]).toBe('apply_operations');
+    expect(out.content).toMatchObject({ ok: true, definitionId: 'c_new', compileErrors: ['Unexpected token'], writtenBy: WRITER });
+    const refused = fixture(wrote);
+    refused.fails({ code: 'VALIDATION_FAILED', message: 'Bad code.', recoverable: true });
+    expect(errorOf(await go(refused, { name: 'Ticker 2' })).message).toBe(
+      `Bad code. The code ${WRITER} wrote was not saved. Call again with the problem named in task, or write it yourself.`
+    );
+    const final = fixture(wrote);
+    final.fails({ code: 'PATH_DENIED', message: 'Not here.', recoverable: false });
+    expect(errorOf(await go(final, { name: 'Ticker 2' }))).toEqual({
+      code: 'PATH_DENIED',
+      message: `Not here. The code ${WRITER} wrote was not saved.`,
+      recoverable: false
+    });
   });
 });

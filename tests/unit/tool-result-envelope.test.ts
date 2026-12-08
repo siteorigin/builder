@@ -1580,6 +1580,8 @@ describe('one result envelope for every tool (#744)', () => {
       ...(c.where === 'layout' ? { template: { collectionId: 'posts', name: 'Posts' } } : {}),
       ...c.context
     });
+    // The frontier model wrote once, for the call that works: the one that fails is refused before anything is sent.
+    if (frontier) expect(frontier.requests, `${name} asks the frontier model once`).toHaveLength(1);
     // Offered at each call, so each result is the tool's own, never a refusal of a tool the step did not offer.
     for (const tools of offered)
       expect(tools, `${name} is offered ${c.where === 'site' ? 'to a site run' : `with ${c.where}`}`).toContain(name);
