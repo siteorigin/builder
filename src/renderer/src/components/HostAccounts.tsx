@@ -225,8 +225,18 @@ export async function confirmDisconnect(
   name: string | undefined,
   method: HostingConnectionMethod | null | undefined,
   several = false,
-  /** Where the recent projects are asked: App settings asks this computer whatever project is shown. */
-  usersOf: (provider: HostingProviderId, connectionId: string) => Promise<string[]> = (p, id) => api.project.hostingConnectionUsers(p, id)
+  {
+    usersOf = (p, id) => api.project.hostingConnectionUsers(p, id),
+    note,
+    still = () => true
+  }: {
+    /** Where the recent projects are asked: App settings asks this computer whatever project is shown. */
+    usersOf?: (provider: HostingProviderId, connectionId: string) => Promise<string[]>;
+    /** Something more the author should know before they answer. */
+    note?: string;
+    /** Whether what asked is still on screen: gone while the projects were looked for, nothing is asked. */
+    still?: () => boolean;
+  } = {}
 ): Promise<boolean> {
   if (asking) return false;
   asking = true;
@@ -240,8 +250,20 @@ export async function confirmDisconnect(
           new Promise<string[]>((r) => setTimeout(() => r([]), USERS_WAIT_MS))
         ])
       : [];
+    if (!still()) return false;
     const label = disconnectLabel(method);
     const what = name ?? HOSTING_PROVIDER_LABELS[provider];
+    const details = [
+      ...(note ? [{ kind: 'risk' as const, text: note }] : []),
+      ...(users.length
+        ? [
+            {
+              kind: 'risk' as const,
+              text: `${users.length === 1 ? 'A recent project publishes' : 'Recent projects publish'} with it: ${users.join(', ')}.`
+            }
+          ]
+        : [])
+    ];
     const answer = await confirmDialog({
       title: method === 'oauth' ? `Sign out of ${what}?` : `Disconnect ${what}?`,
       body: disconnectQuestion(several),
@@ -249,16 +271,7 @@ export async function confirmDisconnect(
       cancelLabel: 'Cancel',
       tone: 'caution',
       icon: 'key',
-      ...(users.length
-        ? {
-            details: [
-              {
-                kind: 'risk' as const,
-                text: `${users.length === 1 ? 'A recent project publishes' : 'Recent projects publish'} with it: ${users.join(', ')}.`
-              }
-            ]
-          }
-        : {})
+      ...(details.length ? { details } : {})
     });
     return answer === true;
   } finally {

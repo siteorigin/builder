@@ -37,6 +37,9 @@ type Setup = {
   reach?: Record<string, string[]>;
   statusProblem?: string;
   disconnect?: Record<string, unknown>;
+  holdDisconnect?: boolean;
+  holdUsers?: boolean;
+  ends?: string;
   guest?: boolean;
 };
 
@@ -49,15 +52,22 @@ const bridge = (setup: Setup) => `
     'project.hostingStatus': () => b.setup.statusProblem
       ? { ok: false, code: 'failed', message: b.setup.statusProblem }
       : { ok: true, connections: ['cloudflare', 'netlify', 'vercel', 'web-server'].map(connection) },
-    'project.hostingListSites': (_, id) => (b.setup.reach || {})[id]
+    'project.hostingListSites': (_, id) => b.setup.ends === id
+      ? (b.setup.accounts.cloudflare = b.setup.accounts.cloudflare.filter((a) => a.id !== id), { ok: false, code: 'refused', message: 'Cloudflare ended that sign-in.' })
+      : (b.setup.reach || {})[id]
       ? { ok: true, connectionId: id, sites: [], accounts: b.setup.reach[id].map((name, i) => ({ id: 'a' + i, name })) }
       : { ok: false, code: 'failed', message: 'Offline.' },
-    'project.hostingConnectionUsers': () => ['Corner Bakery'],
+    'project.hostingConnectionUsers': () => b.setup.holdUsers
+      ? new Promise((done) => (b.release = () => done(['Corner Bakery'])))
+      : ['Corner Bakery'],
     'ai.providers': () => [],
     'project.hostingDisconnect': (provider, id) => {
       if (b.setup.disconnect && !b.setup.disconnect.ok) return b.setup.disconnect;
-      b.setup.accounts[provider] = b.setup.accounts[provider].filter((a) => a.id !== id);
-      return { ok: true, connection: connection(provider), accounts: [], ...(b.setup.disconnect || {}) };
+      const forget = () => {
+        b.setup.accounts[provider] = b.setup.accounts[provider].filter((a) => a.id !== id);
+        return { ok: true, connection: connection(provider), accounts: [], ...(b.setup.disconnect || {}) };
+      };
+      return b.setup.holdDisconnect ? new Promise((done) => (b.release = () => done(forget()))) : forget();
     }
   };
   const any = (path) => new Proxy(function () {}, {
@@ -163,7 +173,7 @@ describe.skipIf(!browserInstalled)('connected hosting accounts in App settings (
 
   it('keeps the saved name, and says so, when Cloudflare cannot be asked', async () => {
     await mount({ accounts: { cloudflare: ACCOUNTS.cloudflare } });
-    await page.getByText('couldn’t say which accounts this reaches').waitFor();
+    await page.getByText('Only the account it was saved under is named.').waitFor();
     expect(await rows().allTextContents()).toEqual(['Studio']);
   });
 
@@ -207,6 +217,7 @@ describe.skipIf(!browserInstalled)('connected hosting accounts in App settings (
     await page.getByRole('button', { name: 'Sign out of Corner Client at Netlify' }).click();
     await question().getByRole('button', { name: 'Sign out' }).click();
     await page.getByRole('alert').getByText('Wait for the publish under way').waitFor();
+    expect(await page.getByText('is no longer connected').count()).toBe(0);
     expect(await rows().allTextContents()).toEqual(['Corner Client']);
   });
 
@@ -242,5 +253,59 @@ describe.skipIf(!browserInstalled)('connected hosting accounts in App settings (
     await question().getByRole('button', { name: 'Sign out' }).click();
     await question().waitFor({ state: 'detached' });
     expect(await calls('project.hostingDisconnect')).toEqual([]);
+  });
+
+  const release = () => page.evaluate(() => (globalThis as unknown as { bridge: { release(): void } }).bridge.release());
+
+  it('reads again once a disconnect left under way lands, after the tab is left and opened again', async () => {
+    await mount({ accounts: { netlify: ACCOUNTS.netlify }, holdDisconnect: true });
+    await page.getByRole('button', { name: 'Sign out of Corner Client at Netlify' }).click();
+    await question().getByRole('button', { name: 'Sign out' }).click();
+    await expect.poll(async () => (await calls('project.hostingDisconnect')).length).toBe(1);
+    await page.getByRole('tab', { name: 'General' }).click();
+    await page.getByRole('tab', { name: 'Hosting' }).click();
+    await expect.poll(() => rows().allTextContents()).toEqual(['Corner Client']);
+    await release();
+    await page.getByTestId('settings-hosting-none').waitFor();
+  });
+
+  it('asks nothing once the tab is left while the projects are still looked for', async () => {
+    await mount({ accounts: { netlify: ACCOUNTS.netlify }, holdUsers: true });
+    await page.getByRole('button', { name: 'Sign out of Corner Client at Netlify' }).click();
+    await expect.poll(async () => (await calls('project.hostingConnectionUsers')).length).toBe(1);
+    await page.getByRole('tab', { name: 'General' }).click();
+    await release();
+    await page.waitForTimeout(300);
+    expect(await question().count()).toBe(0);
+  });
+
+  it('warns that more may go with it when Cloudflare cannot say what it reaches', async () => {
+    await mount({ accounts: { cloudflare: ACCOUNTS.cloudflare }, guest: true });
+    await page.getByRole('button', { name: 'Disconnect Studio at Cloudflare' }).click();
+    expect(await question().textContent()).toContain('Any others it reaches are disconnected with it.');
+    expect(await calls('project.hostingListSites')).toHaveLength(1);
+  });
+
+  it('tells two connections reaching the same accounts apart', async () => {
+    await mount({
+      accounts: {
+        cloudflare: [
+          { id: 'hc_1', name: 'Studio', method: 'token' },
+          { id: 'hc_2', name: 'Studio', method: 'token' }
+        ]
+      },
+      reach: { hc_1: ['Studio', 'Agency'], hc_2: ['Studio', 'Agency'] }
+    });
+    await expect.poll(() => rows().allTextContents()).toEqual(['Studio and Agency (1)', 'Studio and Agency (2)']);
+    await page.getByRole('button', { name: 'Disconnect Studio and Agency (2) at Cloudflare' }).click();
+    expect(await question().textContent()).toContain('Disconnect Studio and Agency (2)?');
+    await question().getByRole('button', { name: 'Disconnect' }).click();
+    await expect.poll(() => calls('project.hostingDisconnect')).toEqual([['cloudflare', 'hc_2']]);
+  });
+
+  it('drops a sign-in Cloudflare ends as its accounts are asked for, and says why', async () => {
+    await mount({ accounts: { cloudflare: ACCOUNTS.cloudflare }, ends: 'hc_cf' });
+    await page.getByTestId('settings-hosting-none').waitFor();
+    await page.getByText('Cloudflare ended that sign-in.').waitFor();
   });
 });
