@@ -812,4 +812,40 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
     expect(events).toEqual(['new']);
     expect([...made.keys()]).toEqual([dir]);
   });
+
+  it('reports a file told of and gone again before its turn to be looked at came', async () => {
+    const dir = temp();
+    const made = silentWatches();
+    const read = holdRead((path) => path === dir);
+    const { events, errors, ready } = start(dir, { tree: true });
+    await read.held;
+    writeFileSync(join(dir, 'brief.txt'), '');
+    made.get(dir)![0].emit('change', 'rename', 'brief.txt');
+    // Read by whoever was told, then gone with no watch telling of it.
+    rmSync(join(dir, 'brief.txt'));
+    read.release();
+    await ready;
+    await vi.waitFor(() => expect(events.filter((e) => e === 'brief.txt')).toHaveLength(2));
+    expect(errors).toEqual([]);
+  });
+
+  it('follows a file again that only seemed gone when the poll looked at it', async () => {
+    const dir = temp();
+    writeFileSync(join(dir, 'page.svelte'), 'before');
+    silentWatches();
+    const { events, errors, ready } = start(dir, { tree: true });
+    await ready;
+    const lstat = fs.promises.lstat;
+    let missed = 0;
+    vi.spyOn(fs.promises, 'lstat').mockImplementation((async (path: fs.PathLike, ...rest: unknown[]) => {
+      if (String(path) === join(dir, 'page.svelte') && !missed++)
+        throw Object.assign(new Error('ENOENT: no such file or directory, lstat'), { code: 'ENOENT' });
+      return (lstat as (...args: unknown[]) => Promise<fs.Stats>)(path, ...rest);
+    }) as typeof fs.promises.lstat);
+    // Missed once, then found again by a read of its folder: an edit to it after that is still found.
+    await vi.waitFor(() => expect(events.filter((e) => e === 'page.svelte')).toHaveLength(2), { timeout: 10_000 });
+    writeFileSync(join(dir, 'page.svelte'), 'after an edit in place');
+    await vi.waitFor(() => expect(events.filter((e) => e === 'page.svelte')).toHaveLength(3), { timeout: 10_000 });
+    expect(errors).toEqual([]);
+  });
 });

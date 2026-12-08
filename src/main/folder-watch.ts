@@ -286,8 +286,11 @@ class TreeWatch extends EventEmitter implements FolderWatch {
       if (this.closed) return;
       const entries = this.entries.get(dir);
       // Gone since it was told of, perhaps after it was read: no poll would find it gone, so it is told of (again, when
-      // what was told was its going).
-      if (!stat && entries?.has(name)) this.report('rename', path);
+      // what was told was its going). Had it only seemed gone, the folder is read again at the next poll.
+      if (!stat) {
+        this.report('rename', path);
+        if (this.files.get(dir)?.has(name)) this.stamps.delete(dir);
+      }
       if (this.closed) return;
       if (entries) {
         if (stat) entries.add(name);
@@ -449,9 +452,14 @@ class TreeWatch extends EventEmitter implements FolderWatch {
     const above: string[] = [];
     for (let d = dirname(dir); d !== this.root && d !== dirname(d); d = dirname(d)) above.push(d);
     above.push(this.root);
+    // One that cannot be looked at (a link to a folder that cannot be searched, put in its place) is not the same.
     const same = await lookAtAll(
       above,
-      (d) => this.stillSame(d),
+      (d) =>
+        this.stillSame(d).catch((e: unknown) => {
+          if (PATH_CODES.has(errorCode(e))) return false;
+          throw e;
+        }),
       () => this.closed
     );
     if (this.closed) return;
