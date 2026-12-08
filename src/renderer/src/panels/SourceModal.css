@@ -257,6 +257,95 @@
     overflow: hidden;
     user-select: text;
   }
+  /* The Find bar (#4630): the field takes what room there is, and the controls wrap under it in a narrow editor. */
+  .code-find {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 8px;
+    font-family: var(--font);
+    font-size: 12px;
+  }
+  .code-find-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+  .code-find-input {
+    flex: 1 1 140px;
+    min-width: 0;
+    max-width: 320px;
+    height: 26px;
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .code-find-input.invalid {
+    border-color: var(--red);
+  }
+  .code-find-count {
+    min-width: 88px;
+    padding-inline: 4px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .code-find-toggles {
+    display: flex;
+    gap: 2px;
+    margin-inline-start: 4px;
+  }
+  .code-find-toggle[aria-pressed='true'] {
+    background: var(--accent-soft);
+    color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+  .code-find-close {
+    margin-inline-start: auto;
+  }
+  /* Under the Find field, past the button that shows and hides the row. */
+  .code-find-replace {
+    padding-inline-start: 28px;
+  }
+  /* The line a jump landed on (#4630): a band that fades, held still where motion is reduced. Two names for the one
+     fade, so a second jump to the same line starts it again. */
+  .code-frame .cm-line.cm-flash {
+    background-color: var(--amber-soft);
+    box-shadow: inset 3px 0 0 var(--amber);
+  }
+  .code-frame .cm-line.cm-flash-0 {
+    animation: code-flash-a 1.3s ease-in forwards;
+  }
+  .code-frame .cm-line.cm-flash-1 {
+    animation: code-flash-b 1.3s ease-in forwards;
+  }
+  @keyframes code-flash-a {
+    0%,
+    60% {
+      background-color: var(--amber-soft);
+      box-shadow: inset 3px 0 0 var(--amber);
+    }
+    100% {
+      background-color: transparent;
+      box-shadow: inset 3px 0 0 transparent;
+    }
+  }
+  @keyframes code-flash-b {
+    0%,
+    60% {
+      background-color: var(--amber-soft);
+      box-shadow: inset 3px 0 0 var(--amber);
+    }
+    100% {
+      background-color: transparent;
+      box-shadow: inset 3px 0 0 transparent;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .code-frame .cm-line.cm-flash {
+      animation: none;
+    }
+  }
   /* The current-line tint never stacks on selected text, which would take it below 4.5:1, and only shows while the
      editor has focus: at rest the code is calm. */
   .code-frame.selecting .cm-activeLine,

@@ -147,6 +147,21 @@
   }
 
   /* The header's toolbar: the pane toggles, then the hand-off to the developer's own editor. */
+  /* Stepping through the places a file was opened at (#4630), in the header before the workspace's own controls. */
+  .cw-spots {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+  }
+  .cw-spots-count {
+    min-width: 52px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
   .cw-actions {
     display: flex;
     align-items: center;

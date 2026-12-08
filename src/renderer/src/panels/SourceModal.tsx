@@ -46,7 +46,7 @@ import {
   unsavedDefaults,
   writeDefaultsToCode
 } from '../lib/prop-schema';
-import { CodeWorkspace } from './CodeWorkspace';
+import { CodeWorkspace, type WorkspaceReveal } from './CodeWorkspace';
 import { AiFixButton, AiFixOffer, useAiCodeFix } from './AiCodeFix';
 import { RecoveredCodeOffer, useCodeCopy } from '../components/RecoveredCode';
 import { CodeReference } from './CodeReference';
@@ -395,7 +395,8 @@ export function ComponentSourceEditor({
   onSaved,
   onDraftDefaults,
   onCodeDirty,
-  reveal
+  reveal,
+  onSpotsLost
 }: {
   definitionId: string;
   frame: (f: EditorFrame) => ReactElement;
@@ -407,7 +408,9 @@ export function ComponentSourceEditor({
   /** Told whether the source has edits not saved yet, which a preview of the saved component does not show. */
   onCodeDirty?: (dirty: boolean) => void;
   /** A line to go to (a check's problem), asked for again with each new `at`. */
-  reveal?: { line: number; column?: number; at: number } | null;
+  reveal?: WorkspaceReveal | null;
+  /** The places `reveal` steps through are no longer known: other source took this one's place. */
+  onSpotsLost?: () => void;
 }) {
   const def = useStore((s) => s.snapshot?.state.components[definitionId]);
   const developer = useStore((s) => !!s.settings?.developerMode);
@@ -555,11 +558,11 @@ export function ComponentSourceEditor({
   useEffect(() => () => toldCode.current?.(false), []);
   // A line asked for (a check's problem), gone to once the source is read. Declared before the removed-component
   // early return, so the hooks run in the same order either way.
-  const revealTo = useRef<((line: number, column?: number) => void) | null>(null);
+  const revealTo = useRef<((to: WorkspaceReveal) => void) | null>(null);
   const loaded = !!src;
   useEffect(() => {
     // The editor counts columns from 0, a spot from 1.
-    if (reveal && loaded) revealTo.current?.(reveal.line, reveal.column ? reveal.column - 1 : undefined);
+    if (reveal && loaded) revealTo.current?.(reveal);
   }, [reveal?.at, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   // Leaving the project (closing the window, quitting) asks about unsaved code, as closing this editor does.
   const unsavedCode = !!src?.editable && dirty;
@@ -675,7 +678,10 @@ export function ComponentSourceEditor({
     setTab('source');
     setTimeout(() => editor.current?.goTo(line, column));
   };
-  revealTo.current = goToLine;
+  revealTo.current = (to) => {
+    setTab('source');
+    setTimeout(() => editor.current?.goToSpot(to.spots, to.index, { focus: to.focus }));
+  };
   const changeCode = (v: string) => {
     setEdit(v);
     setBaseHash((b) => b ?? src?.hash ?? null);
@@ -968,9 +974,10 @@ export function ComponentSourceEditor({
                     manifest={manifest}
                     completeFor={src.path}
                     handle={editor}
+                    onSpotsLost={onSpotsLost}
                   />
                 ) : src ? (
-                  <CodeEditor value={src.source} readOnly label={`${def.name} Svelte source, read only`} height="100%" />
+                  <CodeEditor value={src.source} readOnly label={`${def.name} Svelte source, read only`} height="100%" handle={editor} />
                 ) : (
                   <SourceLoading failed={loadFailed && !loading} what="This component’s source" onRetry={() => setReload((n) => n + 1)} />
                 )
