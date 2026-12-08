@@ -666,7 +666,7 @@ export function InstanceInspector({
   // Settings that change nothing as the others stand are left out, keeping their values for a switch back: a contact
   // form's unused services, a header's logo size without a logo, an embed's height with an aspect ratio, a video's
   // playback unless it is a file, what the Posts section's layout does not use (#2176).
-  const hidden = contentHiddenProps(state, def, node.props, node.variants);
+  const hidden = contentHiddenProps(state, def, node.props, node.variants, node.listSources);
   // What the component's property rules decide for this placement (#4531): the default each field shows while it has
   // no value of its own, the rule that chose it, and the fields they require now.
   const ruled = placementRuleFields(def, node);

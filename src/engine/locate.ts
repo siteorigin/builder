@@ -130,7 +130,7 @@ export function locateField(state: ProjectState, target: FieldTarget, currentPag
   // Content leaves out the settings that change nothing as the others stand: a contact form's unused services, a
   // header's logo size without a logo, an embed's height with an aspect ratio, a video's playback unless it is a file,
   // what the Posts section's layout does not use.
-  const groups = fieldsOf(def.properties, contentHiddenProps(state, def, node.props, node.variants));
+  const groups = fieldsOf(def.properties, contentHiddenProps(state, def, node.props, node.variants, node.listSources));
   const group = groups.find((g) => g.items.some((i) => i.key === prop));
   const entry = group?.items.find((i) => i.key === prop);
   const keys = (gs: typeof groups) => gs.flatMap((g) => g.items.map((i) => i.key)).join(', ');
