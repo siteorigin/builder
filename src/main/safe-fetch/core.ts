@@ -18,6 +18,7 @@ import { BodyError, readBody } from './body';
 import { isAllowedAddress, isLoopback, rawProblem, urlProblem, type Refusal } from './destination';
 import { QueueFullError, type Limiter } from './limiter';
 import {
+  MAX_ETAG,
   SAFE_FETCH_MESSAGES,
   type SafeFetch,
   type SafeFetchCheck,
@@ -60,6 +61,17 @@ const PROBE_MS = 3000;
 /** Headers the transport writes itself, never a caller's. */
 const RESERVED =
   /^(?:host|connection|keep-alive|content-length|transfer-encoding|te|trailer|upgrade|expect|accept-encoding|cookie|proxy-.*)$/;
+
+/** The caller's headers that make a request conditional, which a 304 answers. */
+const CONDITIONS = new Set(['if-none-match', 'if-modified-since']);
+
+/** A strong or weak entity tag (RFC 9110), as an `ETag` header holds one. */
+const ETAG = /^(?:W\/)?"[\x21\x23-\x7e]*"$/;
+
+/** A reply's `ETag` when it reads as one and is no longer than MAX_ETAG, else undefined. */
+function entityTag(value: string | undefined): string | undefined {
+  return typeof value === 'string' && value.length <= MAX_ETAG && ETAG.test(value) ? value : undefined;
+}
 
 /** A hop refused, by code, with the caller's own words when they gave some. */
 class Refused extends Error {
@@ -330,8 +342,24 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
               status
             );
           const contentType = String(res.headers['content-type'] ?? '').slice(0, 200);
+          const etag = entityTag(res.headers.etag);
           const wrongType = opts.checkType?.(contentType);
           if (wrongType) throw new Refused({ code: 'unsupported-content', message: wrongType });
+          // Not Modified, answering a condition the caller sent this hop, and to a caller that takes any status: it has
+          // no body, though its headers (an encoding, a length) may describe the one the caller already holds, so none
+          // is read. A 304 nobody asked for is read as any other reply.
+          if (status === 304 && mine && callerHeaders.some(([k]) => CONDITIONS.has(k)))
+            return {
+              ok: true,
+              url: u.href,
+              status,
+              contentType,
+              sniffed: 'empty',
+              size: 0,
+              ...(opts.sink ? {} : { bytes: Buffer.alloc(0) }),
+              redirected: hops > 0,
+              ...(etag ? { etag } : {})
+            };
           const body = await readBody(res, {
             max: opts.maxBytes,
             signal,
@@ -348,7 +376,8 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
             sniffed: body.sniffed,
             size: body.size,
             bytes: body.bytes,
-            redirected: hops > 0
+            redirected: hops > 0,
+            ...(etag ? { etag } : {})
           };
         } finally {
           res?.destroy();

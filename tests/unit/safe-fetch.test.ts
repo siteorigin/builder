@@ -292,6 +292,78 @@ describe('replies', () => {
     expect(await net.fetch('https://acme.com/', { ...ok, statuses: 'any' })).toMatchObject({ ok: true, status: 404, sniffed: 'html' });
   });
 
+  it('keep an ETag that reads as one, and only such a one', async () => {
+    const tags: Record<string, string | undefined> = {
+      '/strong': '"abc-123"',
+      '/weak': 'W/"v2"',
+      '/bare': 'abc-123',
+      '/long': `"${'a'.repeat(200)}"`,
+      '/none': undefined
+    };
+    const s = await start((req, res) => {
+      const tag = tags[req.url ?? ''];
+      res.writeHead(200, tag === undefined ? {} : { etag: tag }).end('x');
+    });
+    const net = testNetwork({ port: s.port });
+    const etagOf = async (path: string) => {
+      const r = await net.fetch(`https://acme.com${path}`, ok);
+      return r.ok ? r.etag : 'failed';
+    };
+    expect(await etagOf('/strong')).toBe('"abc-123"');
+    expect(await etagOf('/weak')).toBe('W/"v2"');
+    expect(await etagOf('/bare')).toBeUndefined();
+    expect(await etagOf('/long')).toBeUndefined();
+    expect(await etagOf('/none')).toBeUndefined();
+  });
+
+  it('read a 304 as a reply with no body when any status is asked for, and send If-None-Match to the first origin', async () => {
+    const s = await start((req, res) => {
+      if (req.headers['if-none-match'] === '"v1"') return void res.writeHead(304, { etag: '"v1"' }).end();
+      res.writeHead(200, { etag: '"v1"' }).end('body');
+    });
+    const net = testNetwork({ port: s.port });
+    const again = await net.fetch('https://acme.com/', { ...ok, statuses: 'any', headers: { 'If-None-Match': '"v1"' } });
+    expect(again).toMatchObject({ ok: true, status: 304, size: 0, etag: '"v1"' });
+    expect(s.requests[0].headers['if-none-match']).toBe('"v1"');
+    expect(await net.fetch('https://acme.com/', { ...ok, headers: { 'If-None-Match': '"v1"' } })).toMatchObject({
+      ok: false,
+      code: 'http-status',
+      status: 304
+    });
+  });
+
+  it('read no body of a 304, whatever encoding or length its headers describe', async () => {
+    const s = await start((_q, res) =>
+      res
+        .writeHead(304, { etag: '"v1"', 'content-encoding': 'gzip', 'content-length': '5000000', 'content-type': 'application/json' })
+        .end()
+    );
+    const net = testNetwork({ port: s.port });
+    const r = await net.fetch('https://acme.com/', { ...ok, statuses: 'any', expect: ['text'], headers: { 'If-None-Match': '"v1"' } });
+    expect(r).toMatchObject({ ok: true, status: 304, size: 0, sniffed: 'empty', etag: '"v1"' });
+    expect(r.ok && r.bytes?.length).toBe(0);
+    // A 304 nobody asked for is read as any other reply: its length is held to the cap, its type to the caller's check.
+    expect(failed(await net.fetch('https://acme.com/', { ...ok, statuses: 'any' }))).toBe('too-large');
+    const typed = await net.fetch('https://acme.com/', {
+      ...ok,
+      statuses: 'any',
+      headers: { 'If-None-Match': '"v1"' },
+      checkType: (t) => (t === 'application/json' ? 'Not JSON here.' : null)
+    });
+    expect(typed).toMatchObject({ ok: false, code: 'unsupported-content', message: 'Not JSON here.' });
+  });
+
+  it('read a 304 from another origin as any other reply, since the condition was never sent there', async () => {
+    const s = await start((req, res) => {
+      if (req.headers.host === 'acme.com') return void res.writeHead(302, { location: 'https://cdn.acme.com/x' }).end();
+      res.writeHead(304, { etag: '"v1"', 'content-length': '5000000' }).end();
+    });
+    const net = testNetwork({ port: s.port });
+    const r = await net.fetch('https://acme.com/', { ...ok, statuses: 'any', headers: { 'If-None-Match': '"v1"' } });
+    expect(s.requests[1].headers['if-none-match']).toBeUndefined();
+    expect(failed(r)).toBe('too-large');
+  });
+
   it('hold headers to their size, count and time', async () => {
     const s = await start((req, res) => {
       if (req.url === '/many') {

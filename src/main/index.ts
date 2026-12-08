@@ -74,6 +74,10 @@ import { devPackDirs, withoutInstalled } from './packs/dev-packs';
 import { installPackFile, PACK_FILE_EXTENSION, removeInstalledPack } from './packs/install-file';
 import { reusesBeyond } from './packs/loader';
 import { createPacksGate } from './packs/gate';
+import { createThemeCatalogue, type ThemeCatalogue } from './packs/theme-catalogue';
+import { CATALOGUE_CACHE_FILE, fileCatalogueStore, memoryCatalogueStore } from './packs/theme-catalogue-cache';
+import { themeCatalogueSource } from './packs/theme-catalogue-source';
+import { safeFetch } from './safe-fetch';
 import { usePackThreads } from './packs/loader';
 import { createCloudProviders } from './cloud-providers';
 import { createLeaveGate, type LeaveAnswer } from './leave-gate';
@@ -293,7 +297,8 @@ import type { Diagnostic } from '@pipeline/validate';
 import { declareCodeNames } from '@engine/definitions';
 import { electronUpdater, svelteCompiler } from './lazy-packages';
 import { reducedMotionPreview, type ReducedMotionPreview } from './reduced-motion-preview';
-import type { ComponentDefinition } from '@shared/types';
+import { SCHEMA_VERSION, type ComponentDefinition } from '@shared/types';
+import { PACK_FORMAT } from '@catalogue/pack';
 import { AppClipboard } from './app-clipboard';
 import { keepLinkTargetsOnRemove } from '../runtime/windows-remove';
 
@@ -455,6 +460,7 @@ async function reloadPacks(): Promise<void> {
   // The development folders' releases as they were last read (#3781): only reloading them reads them again.
   const catalogue = await loadInstalledPacks(themeRoots(), { rescanDev: false });
   if (win && !win.isDestroyed()) win.webContents.send('packs:changed', catalogue);
+  themeCatalogueService().installedChanged();
   // An installed theme with a development release's ID takes its place: the open project is made from it again.
   if (devThemes().length) await controller.themesReloaded();
 }
@@ -506,6 +512,7 @@ async function reloadDevThemes(): Promise<{ ok: true; loaded: number; refused: n
     return { ok: true as const, catalogue };
   });
   if (!committed.ok) return committed;
+  themeCatalogueService().installedChanged();
   await controller.themesReloaded();
   const { catalogue } = committed;
   return {
@@ -1697,6 +1704,8 @@ function registerIpc() {
     return endStuckFrame(win.webContents.mainFrame, frame, at);
   });
   handle('app:catalogue', () => installedCatalogue());
+  // The themes the catalogue offers (#4985), from the index verified last: never waits for the network.
+  handle('app:themeCatalogue', () => themeCatalogueService().view());
   // For the failure screens (FailureScreen.tsx): the build to quote in a report, the themes folder, and Quit.
   handle('app:buildDetails', () => buildDetails(), { anytime: true });
   handle('app:showThemesFolder', async () => {
@@ -4372,6 +4381,30 @@ function openMenuLink(url: string) {
 /** In-app updates (app-updates.ts), or null in a launch that never updates: a development build or an automated run. */
 let updates: AppUpdates | null = null;
 
+/**
+ * The theme catalogue (#4985, packs/theme-catalogue.ts), made at its first use: the production catalogue in a packaged
+ * app, one a launch from the source names, or only a test's fixture in an automated launch (theme-catalogue-source.ts).
+ */
+let themeCatalogue: ThemeCatalogue | null = null;
+function themeCatalogueService(): ThemeCatalogue {
+  if (themeCatalogue) return themeCatalogue;
+  const source = themeCatalogueSource(process.env, { packaged: app.isPackaged, automated });
+  themeCatalogue = createThemeCatalogue({
+    source,
+    fetch: safeFetch,
+    // A fixture's index is the test's own: nothing of it is kept.
+    store: source.kind === 'remote' ? fileCatalogueStore(join(app.getPath('userData'), CATALOGUE_CACHE_FILE)) : memoryCatalogueStore(),
+    app: { version: app.getVersion(), format: PACK_FORMAT, schemaVersion: SCHEMA_VERSION },
+    loaded: () => ({ packs: installedCatalogue().packs, committed: committedPackIds() }),
+    onChange: (view) => {
+      // Until the themes are verified the editor has asked for nothing of them, and asks once they are.
+      if (packs.verified && win && !win.isDestroyed()) win.webContents.send('theme-catalog:changed', view);
+    },
+    log: (message) => (logging ? mainLog.write('warn', message) : console.warn(message))
+  });
+  return themeCatalogue;
+}
+
 /** A dialog about updating, over the editor window when there is one (macOS may have none). */
 function updateDialog(options: Electron.MessageBoxOptions) {
   return win && !win.isDestroyed() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options);
@@ -4469,6 +4502,8 @@ function updateInstallFailed() {
   quitAccepted = false;
   controller.quitting = false;
   resumeToolsSeeds();
+  // The quit drained the theme catalogue's checks: they go on.
+  themeCatalogue?.resume();
   // A quit asked for while the install held it (Quit, the last window closed, a signal) waited for the install to end
   // the app; that failed, so it goes ahead now.
   if (quitHeld) {
@@ -4700,12 +4735,20 @@ learning = openLearning({
   app: { name: app.name, version: app.getVersion(), commit: BUILD.commit },
   log: (level, m) => (logging ? mainLog.write(level, redact(m)) : console.info(redact(m)))
 });
-/** Whether the app is still writing what it must not be cut off in: learning mode's last records, or saved credentials. */
-const writesLeft = (): boolean => !!learning?.busy || credentialWritesBusy() || keptDrafts.busy;
-/** Those writes finished before the app quits: the records in two seconds at most, a credential save however long it takes. */
+/**
+ * Whether the app is still writing what it must not be cut off in: learning mode's last records, saved credentials, or
+ * the theme catalogue it just accepted, whose history the next launch is held to (#4985).
+ */
+const writesLeft = (): boolean => !!learning?.busy || credentialWritesBusy() || keptDrafts.busy || !!themeCatalogue?.busy();
+/**
+ * Those writes finished before the app quits: the records and the theme catalogue in two seconds at most, a credential
+ * save however long it takes.
+ */
 const drainWrites = (): Promise<unknown> =>
   Promise.all([
     learning?.busy && Promise.race([learning.flush(), new Promise((resolve) => setTimeout(resolve, 2000))]),
+    // No check starts from here on, and one under way is waited for while it saves what it accepted.
+    themeCatalogue && Promise.race([themeCatalogue.quiesce(), new Promise((resolve) => setTimeout(resolve, 2000))]),
     credentialWritesSettled(),
     keptDrafts.settled()
   ]);
@@ -4854,6 +4897,8 @@ app
     // build beside it (macOS shows `version` in brackets after the version).
     app.setAboutPanelOptions({ applicationName: app.name, applicationVersion: app.getVersion(), version: buildLabel(BUILD) });
     startUpdates();
+    // Read from its saved copy now, and checked once launch has settled.
+    if (onlyInstance) themeCatalogueService().start();
     buildMenu();
     // File → Open Recent follows the list wherever it changes: an opening, Pin, Remove, a rename (#4146).
     onRecentsChanged(refreshRecentMenu);
@@ -4907,6 +4952,7 @@ app.on('will-quit', () => {
   componentInspector.dispose();
   perf.stop();
   updates?.dispose();
+  themeCatalogue?.dispose();
   // A sign-in through the browser still waiting for it leaves nothing listening on loopback.
   void controller.hostingSignInCancel();
   pastedImages.removeAll();

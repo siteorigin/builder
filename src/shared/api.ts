@@ -139,6 +139,7 @@ import type { PreviewStartMark } from './preview-start';
 import type { ComponentThumb } from './component-thumbs';
 import type { ProjectChange } from './project-feed';
 import type { ThemePack } from '@catalogue/pack';
+import type { ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import type { FontsourceListing, LibraryFontRef } from '@catalogue/font-library';
 import type { FontCoverage } from './font-scripts';
 import type { FamilyTypography } from './font-features';
@@ -3811,6 +3812,13 @@ export interface BuilderApi {
     /** The theme packs loaded at startup. The editor registers them before it first renders. */
     catalogue(): Promise<PackCatalogue>;
     /**
+     * The themes the signed theme catalogue offers this app (#4985): the ones it could install or update, each with what
+     * its releases offer and its installed state, and whether the catalogue is fresh, a saved copy (stale), expired or
+     * unavailable. Never waits for the network; `theme-catalog:changed` brings each change. Search it with
+     * searchThemeCatalogue (catalogue/theme-catalogue.ts), locally.
+     */
+    themeCatalogue(): Promise<ThemeCatalogueView>;
+    /**
      * A pack's preview image as a data URL, or null when it has none. `release` is the digest of the release the asker
      * has loaded: another one loaded since answers null.
      */
@@ -5364,6 +5372,8 @@ export interface BuilderApi {
   on(channel: 'editorial:review-changed', cb: () => void): () => void;
   /** A theme was installed or removed (Settings → Themes): the catalogue as it is now. */
   on(channel: 'packs:changed', cb: (catalogue: PackCatalogue) => void): () => void;
+  /** The theme catalogue changed (#4985): a check ended, the installed themes changed, or the index shown expired. */
+  on(channel: 'theme-catalog:changed', cb: (view: ThemeCatalogueView) => void): () => void;
   on(channel: 'create:progress', cb: (p: ProgressEvent) => void): () => void;
   /** Where the review edition being captured has got to (#1413): the build, then each picture, then keeping it. */
   on(channel: 'review:progress', cb: (p: ReviewCaptureProgress) => void): () => void;

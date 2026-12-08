@@ -117,6 +117,9 @@ export interface SafeFetchOptions {
   loopbackOrigin?: string;
 }
 
+/** The longest `ETag` a reply's result keeps: one a server sends is a short digest or version. */
+export const MAX_ETAG = 128;
+
 export interface SafeFetchSuccess {
   ok: true;
   /** Where the body was read, after any redirect, without its fragment. */
@@ -131,6 +134,11 @@ export interface SafeFetchSuccess {
   /** The body: absent when it went to a `sink`. */
   bytes?: Buffer;
   redirected: boolean;
+  /**
+   * The reply's `ETag`, as the server wrote it, for a later fetch to send back as `If-None-Match`: only one that reads
+   * as an entity tag and is at most MAX_ETAG characters, else absent.
+   */
+  etag?: string;
 }
 
 export interface SafeFetchFailure {

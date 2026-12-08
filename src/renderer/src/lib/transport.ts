@@ -39,8 +39,9 @@ export const DEVICE_CHANNELS: ReadonlySet<string> = new Set([
   // The editor's language is this computer's own setting (#4565).
   'locale',
   'create:progress',
-  // The themes installed on this computer.
+  // The themes installed on this computer, and the catalogue of those it could install (#4985).
   'packs:changed',
+  'theme-catalog:changed',
   // This window's previews lost the reduced motion the author asked for (#3491).
   'preview:reduced-motion-lost',
   'projects:unpacking',
