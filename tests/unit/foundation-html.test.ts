@@ -1117,6 +1117,37 @@ describe('logos.strip', () => {
   });
 });
 
+describe('shell.footer’s logo (#4082)', () => {
+  const brand = (out: string) =>
+    out
+      .match(/<div class="footer__brand[^"]*"[^>]*>[\s\S]*?(?=<p\b[^>]*footer__tagline|<ul\b|<\/div>\s*<\/div>)/)![0]
+      .replace(/>\s+</g, '><');
+  const logo = { src: '/media/logo.svg', alt: 'Studio wordmark' };
+
+  it('shows only the name, as before, while Show logo is off or there is no picture', () => {
+    for (const props of [{ logo }, { showLogo: true, logo: { src: null, alt: '' } }, { showLogo: true, logo: null }]) {
+      const out = brand(html('shell.footer', { siteName: 'Test Studio', ...props }));
+      expect(out).not.toContain('<img');
+      expect(out).toMatch(/<p\b[^>]*class="footer__name[^"]*"[^>]*>Test Studio<\/p>/);
+    }
+  });
+
+  it('shows the logo decorative beside the visible name, so the brand is read once', () => {
+    const out = brand(html('shell.footer', { siteName: 'Test Studio', showLogo: true, logo }));
+    expect(out).toMatch(/<div class="footer__lockup[^"]*"><img\b[^>]*alt=""[^>]*\/?><p\b[^>]*>Test Studio<\/p><\/div>/);
+    expect(out).not.toContain('so-visually-hidden');
+  });
+
+  it('keeps the name for screen readers when the logo shows alone, and lets a logo with no name speak for itself', () => {
+    const alone = brand(html('shell.footer', { siteName: 'Test Studio', showLogo: true, logo, showSiteName: false }));
+    expect(alone).toMatch(/<img\b[^>]*alt=""/);
+    expect(alone).toMatch(/<p\b[^>]*class="footer__name so-visually-hidden[^"]*"[^>]*>Test Studio<\/p>/);
+    const nameless = brand(html('shell.footer', { siteName: '  ', showLogo: true, logo, showSiteName: false }));
+    expect(nameless).toMatch(/<img\b[^>]*alt="Studio wordmark"/);
+    expect(nameless).not.toContain('so-visually-hidden');
+  });
+});
+
 describe('shell.header', () => {
   const brand = (out: string) => out.match(/<a class="so-header__brand[^"]*"[^>]*>[\s\S]*?<\/a>/)![0].replace(/>\s+</g, '><');
   const logo = { src: '/media/logo.svg', alt: 'Studio wordmark' };
