@@ -1154,12 +1154,12 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
       expect(await page.locator(slotRow('sidebar')).getAttribute('class')).not.toContain('drop-refused');
       await fire('dragleave', slotRow('sidebar'));
       // The first update over a row is its dragenter alone, all a row scrolled under the pointer may get (#4167).
-      const label = await page.locator(`${slotRow('main')} .layer-slot-empty`).elementHandle();
+      await page.evaluate(`window.emptyLabel = document.querySelector(${JSON.stringify(`${slotRow('main')} .layer-slot-empty`)})`);
       await fire('dragenter', slotRow('main'));
       expect(await treeDrop()).toEqual({ owner: p.owner, parentId: p.split, slot: 'main', before: null, skip: [p.grid] });
       await expect.poll(() => page.locator(slotRow('main')).getAttribute('class')).toContain('drop-inside');
       // Its Empty label is hidden but still in the row: the drag may be over it, and the release goes there.
-      expect(await label!.evaluate((el) => [el.isConnected, (el as HTMLElement).hidden])).toEqual([true, true]);
+      expect(await page.evaluate('[window.emptyLabel.isConnected, window.emptyLabel.hidden]')).toEqual([true, true]);
       // Dropped, nothing it showed stays.
       await fire('drop', slotRow('main'));
       expect(await treeDrop()).toBeNull();
