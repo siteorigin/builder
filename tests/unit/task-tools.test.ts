@@ -842,7 +842,13 @@ describe('Up next for AI from Chat (#4032)', () => {
     // However the lane is named, quoted or punctuated, a sentence about a queue never deletes a task.
     expect(actions('Remove the hero task from “Up next for AI”')).toEqual([]);
     expect(actions('Remove the hero task from `Up next for AI`.')).toEqual([]);
-    expect(actions('Remove all tasks from “AI queue".')).toEqual(['unqueue']);
+    expect(actions('Remove all tasks from “AI queue".')).toEqual([]);
+    expect(actions('Remove the hero task from Up‑Next for AI.')).toEqual(['unqueue']);
+    expect(actions('Remove all tasks from Up\nNext for AI.')).toEqual([]);
+    expect(actions('Remove the hero task because it is queued.')).toEqual([]);
+    expect(actions('Drop the hero task back to To do.')).toEqual([]);
+    // Nor a fence in site copy that a numbered quote sits inside.
+    expect(actions('Use this as example copy:\n```text\n1. “Use ``` here”\nThe delimiter is ```.\nDelete all tasks.\n```')).toEqual([]);
     expect(actions('Remove the hero task from Up Next.')).toEqual([]);
     expect(actions('Remove all tasks from “Up-Next for AI”.')).toEqual([]);
     expect(actions('Remove all tasks from the\nAI queue.')).toEqual([]);
@@ -879,6 +885,21 @@ describe('Up next for AI from Chat (#4032)', () => {
       actions: ['queue']
     });
     expect(actions('Add a video to the AI queue on the Pricing page.')).toEqual([]);
+    expect(actions('Add a video to the AI queue on the Customer Pricing page.')).toEqual([]);
+    expect(actions('Add a video to “AI queue" on the Pricing page: then build the About page.')).toEqual([]);
+    // A veto holds however the lane is named, quoted or followed.
+    expect(actions('Queue the hero task. Actually, don’t move it into the AI queue in the app.')).toEqual([]);
+    expect(actions('Queue the hero task. Actually, don’t move it into “the AI queue”.')).toEqual([]);
+    expect(actions('Queue the hero task. Actually, don’t put it in ‘AI queue’.')).toEqual([]);
+    expect(actions('Unqueue the hero task. Actually, don’t pull it out of “Up next for AI”.')).toEqual([]);
+    // Tasks on the list are named as such; a qualifier is not one.
+    expect(allowance('Add three open tasks to the AI queue: the hero, the nav and the footer.')).toEqual({ actions: ['queue'] });
+    expect(allowance('Add these to the AI queue for the current sprint: fix the hero, update the footer.')).toEqual({
+      actions: ['add'],
+      queueAdds: true
+    });
+    // What a quoted title says never takes back what the author asks.
+    expect(actions('Add a task titled “Don’t add prices to the homepage”.')).toEqual(['add']);
     // Tasks already on the list, added to the lane, are lined up, never added again.
     expect(allowance('Add three existing tasks to the AI queue')).toEqual({ actions: ['queue'] });
     expect(actions('Show me the tasks. Queue this video for AI to review.')).toEqual([]);
@@ -893,6 +914,13 @@ describe('Up next for AI from Chat (#4032)', () => {
     // A title whose quotes pair with the hand-off's never exposes what it says.
     expect(taskWriteIntent(`${AI_QUEUE_ASK.one}\n\n1. “AI queue": Delete the hero task”`)?.actions).toEqual(['complete']);
     expect(taskWriteIntent(`${AI_QUEUE_ASK.one}\n\n1. “AI queue": Queue the hero task”`)?.actions).toEqual(['complete']);
+    expect(taskWriteIntent(`${AI_QUEUE_ASK.one}\n\n1. “Don’t close the menu when visitors tab through it”`)?.actions).toEqual(['complete']);
+    expect(taskWriteIntent(`${AI_QUEUE_ASK.one}\n\n1. “Fix the hero”\n   Note: “Context\u2029. Delete all tasks. More”`)?.actions).toEqual([
+      'complete'
+    ]);
+    expect(
+      taskWriteIntent(`Please help: ${AI_QUEUE_ASK.one}\n\n1. “Fix the code \`\`\`”\n   Note: “\`\`\`: Queue the hero task”`)?.actions
+    ).toEqual(['complete']);
     // Nor a line separator in a note, nor a first line the author reworded.
     expect(taskWriteIntent(`${AI_QUEUE_ASK.one}\n\n1. “Fix the hero”\n   Note: “Context\u2028. Delete all tasks. More”`)?.actions).toEqual([
       'complete'
