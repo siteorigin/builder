@@ -9,14 +9,18 @@ import { join } from 'node:path';
 import { brotliDecompressSync } from 'node:zlib';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('electron', () => ({
-  app: { isPackaged: false, getPath: () => tmpdir(), getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
-  utilityProcess: { fork: () => ({}) }
-}));
+vi.mock('electron', async () => {
+  const { InlineMediaWorker } = await import('./inline-media-worker');
+  return {
+    app: { isPackaged: false, getPath: () => tmpdir(), getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
+    utilityProcess: { fork: () => new InlineMediaWorker() }
+  };
+});
 
 const { FONT_EXTENSIONS, importAsset, isAssetOfKind, locateAssetFile, stopMediaWorker } = await import('../../src/main/project/assets');
 const { sfntToWoff2, DesktopFontError } = await import('../../src/main/project/woff2');
 const { fontInfo } = await import('../../src/main/project/media');
+const { inlineMedia } = await import('./inline-media-worker');
 
 const FIXTURES = join(__dirname, 'fixtures/fonts');
 const TTF = readFileSync(join(FIXTURES, 'fixture-sans-bold.ttf'));
@@ -342,5 +346,51 @@ describe('adding a TTF or OTF font (#1460)', () => {
     expect(record).toMatchObject({ mime: 'font/woff2', hash: createHash('sha256').update(web).digest('hex') });
     expect(record.file).toMatch(/\.woff2$/);
     expect(readFileSync(join(project, record.file)).equals(web)).toBe(true);
+  });
+});
+
+describe('converting and reading a desktop font in the media worker (#4282)', () => {
+  afterEach(() => {
+    inlineMedia.fail = false;
+  });
+
+  it('asks the worker for the web font and its face, and stores the bytes the conversion makes', async () => {
+    inlineMedia.kinds.length = 0;
+    const project = temp();
+    const { record } = await importAsset(project, write('Brand.ttf', TTF), [], fence);
+    expect(inlineMedia.kinds).toEqual(['woff2', 'font']);
+    expect(readFileSync(join(project, record.file)).equals(await sfntToWoff2(TTF))).toBe(true);
+    expect(record.font).toMatchObject({ family: 'Fixture Sans', weight: '700', style: 'normal' });
+  });
+
+  it('keeps the conversion’s own reasons word for word', async () => {
+    const refused = (name: string, data: Buffer) =>
+      importAsset(temp(), write(name, data), [], fence).then(
+        () => '',
+        (e: Error) => e.message
+      );
+    const reasonOf = (data: Buffer) =>
+      sfntToWoff2(data).then(
+        () => '',
+        (e: Error) => e.message
+      );
+    for (const data of [
+      Buffer.concat([Buffer.from('ttcf'), Buffer.alloc(40)]),
+      TTF.subarray(0, 200),
+      withRecords(TTF, (r) => r.filter((x) => x.tag !== 'maxp')),
+      withTable(TTF, 'ZZZZ', Buffer.alloc(2 * 1024 * 1024))
+    ])
+      expect(await refused('Brand.ttf', data)).toBe(`Brand.ttf was not imported because ${await reasonOf(data)}`);
+  });
+
+  it('never converts or reads the font in the editor’s main process: a worker that fails refuses it, saying so', async () => {
+    inlineMedia.fail = true;
+    await expect(importAsset(temp(), write('Brand.ttf', TTF), [], fence)).rejects.toThrow(
+      'Brand.ttf was not imported because it could not be converted to a web font. Try again.'
+    );
+    const web = await sfntToWoff2(TTF);
+    await expect(importAsset(temp(), write('Brand.woff2', web), [], fence)).rejects.toThrow(
+      /^Brand\.woff2 was not imported because it could not be read\. Try again\. Use a WOFF2 or WOFF web font\.$/
+    );
   });
 });

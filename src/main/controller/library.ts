@@ -22,13 +22,12 @@ import type { AssetRecord, FontSource, ProjectState } from '@shared/types';
 import type { ThemePack } from '@catalogue/pack';
 import { ProjectSession, operationsRefusal } from '../project/session';
 import type { CommitOptions } from '../project/session-types';
-import { importImageBytes } from '../project/assets';
+import { fontInfoInWorker, importImageBytes } from '../project/assets';
 import type { AgentFontLibrary, AgentImages, AgentLibrary } from '@agent/orchestrator';
 import { downloadRemoteImage, remoteImageAddressProblem } from '../remote-image';
 import type { ImageFetcher } from '../sources/run';
 import { findMissingAssetFiles } from '../project/asset-files';
 import { atomicWrite, sha } from '../project/fsutil';
-import { fontInfo } from '../project/media';
 import { projectFontStack } from '@shared/fonts';
 import { acquireFamily, fontsourceListing, FontLibraryError, previewFamily } from '../font-library';
 import { FONTSOURCE_ID_RE, libraryFamily, type FontsourceListing, type LibraryFontRef } from '@catalogue/font-library';
@@ -160,7 +159,7 @@ export class LibraryCoordinator {
       };
     // Every file is read as a font before any is written, so a family with one damaged file changes nothing.
     for (const f of got.files) {
-      const problem = await fontInfo(f.bytes).then(
+      const problem = await fontInfoInWorker(f.bytes).then(
         () => null,
         (e: Error) => e.message
       );

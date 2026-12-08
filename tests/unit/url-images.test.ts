@@ -10,13 +10,23 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import sharp from 'sharp';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { MAX_URL_IMAGES } from '@shared/api';
-import { MAX_PASTED_BATCHES, PastedImages } from '../../src/main/pasted-images';
-import { createFetchImage } from '../../src/main/sources/fetch-image';
 import type { ImageFetcher } from '../../src/main/sources/run';
-import { downloadUrlImages, urlImageProblem } from '../../src/main/url-images';
 import { cannedWeb, closeCannedWebs, PUBLIC, testNetwork } from './safe-fetch-harness';
+
+// An SVG is checked in the media worker (#4282), run here in this process.
+vi.mock('electron', async () => {
+  const { InlineMediaWorker } = await import('./inline-media-worker');
+  return { utilityProcess: { fork: () => new InlineMediaWorker() } };
+});
+
+const { MAX_PASTED_BATCHES, PastedImages } = await import('../../src/main/pasted-images');
+const { createFetchImage } = await import('../../src/main/sources/fetch-image');
+const { downloadUrlImages, urlImageProblem } = await import('../../src/main/url-images');
+const { stopMediaWorker } = await import('../../src/main/project/assets');
+const { inlineMedia } = await import('./inline-media-worker');
+afterAll(() => stopMediaWorker());
 
 const dirs: string[] = [];
 const temp = () => {
@@ -254,6 +264,23 @@ describe('the images downloaded', () => {
     expect(await problemOf('https://example.com/aux.png', { 'https://example.com/aux.png': { type: 'image/png', body: png } })).toBe(
       'kept image-aux.png'
     );
+  });
+
+  it('checks an SVG in the media worker, never in the editor’s main process (#4282)', async () => {
+    const url = 'https://example.com/a.svg';
+    inlineMedia.kinds.length = 0;
+    expect(await problemOf(url, { [url]: { type: 'image/svg+xml', body: text(SVG) } })).toBe('kept a.svg');
+    expect(inlineMedia.kinds).toEqual(['svg']);
+    expect(await problemOf(url, { [url]: { type: 'image/svg+xml', body: text(`<!DOCTYPE svg [<!ENTITY a "b">]>${SVG}`) } })).toBe(
+      'This SVG can’t be imported: it declares XML entities.'
+    );
+    // A worker that fails says nothing of the SVG, which is then not kept.
+    inlineMedia.fail = true;
+    try {
+      expect(await problemOf(url, { [url]: { type: 'image/svg+xml', body: text(SVG) } })).toBe('This SVG could not be checked. Try again.');
+    } finally {
+      inlineMedia.fail = false;
+    }
   });
 
   it('says why each that could not be had was not', async () => {

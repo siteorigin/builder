@@ -31,8 +31,7 @@ import { atomicWrite, safeJoin, sha } from './fsutil';
 import { damagedCopy, IMPORTED_MEDIA_FILE } from './asset-files';
 import { countMediaRead, perf } from '../perf';
 import { readRegularFile } from '../packs/files';
-import { sanitizeSvg } from './svg';
-import { fontInfo, heifBrands, heifHasAlpha, imageInfo, imageProblem, isAnimatedImage, isAnimatedPng, type ImageProblem } from './media';
+import { heifBrands, heifHasAlpha, imageInfo, imageProblem, isAnimatedImage, isAnimatedPng, type ImageProblem } from './media';
 import {
   CONVERT_MORE_PICTURES,
   CONVERT_NOT_STILL,
@@ -41,13 +40,15 @@ import {
   MAX_VARIANT_PIXELS,
   WEB_EDGE,
   webCopySize,
+  type FileCheck,
   type ModelCopyResult,
   type WebCopyResult
 } from './media-client';
+import type { FontInfo } from './media';
 import type { SanitizeResult } from '../editorial/picture';
 import { stampOf } from './stable-read';
 import type { SiteIconRenderer } from './site-icons';
-import { DESKTOP_FONT_EXTENSIONS, DesktopFontError, FONT_COLLECTION_EXTENSIONS, sfntKind, sfntToWoff2 } from './woff2';
+import { DESKTOP_FONT_EXTENSIONS, FONT_COLLECTION_EXTENSIONS, sfntKind } from './woff2';
 
 export { WEB_EDGE, webCopySize };
 import {
@@ -614,13 +615,10 @@ async function prepareDesktopFontBytes(sourcePath: string, bytes: Buffer, refuse
     if (bytes.length > MAX_BYTES) throw new Error(`${basename(sourcePath)} is larger than 25 MB.`);
     return prepareBytes(sourcePath, bytes, `font/${kind}`, `.${kind}`, refuse);
   }
-  let web: Buffer;
-  try {
-    web = await sfntToWoff2(bytes);
-  } catch (e) {
-    if (e instanceof DesktopFontError) throw refuse(e.message);
-    throw refuse('it is damaged: its font tables cannot be read. Download the font again.');
-  }
+  // Made in the media worker (#4282): Brotli's best quality takes a second or more, never on the editor's own threads.
+  const made = await mediaWorker.woff2(bytes);
+  if (!made.ok) throw refuse(made.error ?? 'it could not be converted to a web font. Try again.');
+  const web = made.value;
   if (web.length > MAX_BYTES) throw refuse('even its web font version is larger than 25 MB.');
   return prepareBytes(sourcePath, web, 'font/woff2', '.woff2', refuse, 'Download the font again, or choose another file of it.');
 }
@@ -674,23 +672,22 @@ async function prepareBytes(
   const problem = mime.startsWith('image/') ? imageProblem(buf, mime) : buf.length ? null : 'empty';
   if (problem) throw refuse(unusableReason(problem, mime));
   if (mime === 'image/svg+xml') {
-    // Save a rebuilt, allowlisted SVG rather than the original bytes.
-    try {
-      buf = Buffer.from(sanitizeSvg(buf), 'utf8');
-    } catch (e) {
-      const reason = (e as Error).message;
+    // Save a rebuilt, allowlisted SVG rather than the original bytes, made in the media worker (#4282).
+    const clean = await mediaWorker.sanitizeSvg(buf);
+    if (!clean.ok) {
+      const reason = clean.error ?? 'it could not be checked. Try again';
       throw refuse(reason.startsWith('it is incomplete') ? `${reason}.` : `${reason}. Export a plain SVG or use a PNG instead.`);
     }
+    buf = Buffer.from(clean.value, 'utf8');
   }
   // A font is only useful with its family, weight and style, so a file that does not declare them is refused.
   let font: AssetRecord['font'];
   let joins: string[] | undefined;
   if (mime.startsWith('font/')) {
-    try {
-      ({ joins, ...font } = await fontInfo(buf));
-    } catch (e) {
-      throw refuse(`${(e as Error).message}. ${fontAdvice}`);
-    }
+    // Its tables are unpacked and read in the media worker (#4282).
+    const read = await mediaWorker.fontInfo(buf);
+    if (!read.ok) throw refuse(`${read.error ?? 'it could not be read. Try again'}. ${fontAdvice}`);
+    ({ joins, ...font } = read.value);
   }
   return {
     source: sourcePath,
@@ -2332,6 +2329,22 @@ export const renderSiteIconsInWorker: SiteIconRenderer = (data, mime, icons, opt
  */
 export const sanitizeContributorPictureInWorker = (data: Buffer, mediaType: string): Promise<SanitizeResult> =>
   mediaWorker.editorial(data, mediaType);
+
+/**
+ * A WOFF or WOFF2 font's family, weight and style, read in the media worker (#4282). Rejects with fontInfo's reason, or
+ * saying the font could not be read when the worker failed.
+ */
+export const fontInfoInWorker = async (data: Buffer): Promise<FontInfo> => {
+  const r = await mediaWorker.fontInfo(data);
+  if (!r.ok) throw new Error(r.error ?? 'it could not be read');
+  return r.value;
+};
+
+/**
+ * Check an SVG in the media worker (#4282), allowing it `checkMs`: its rebuilt markup, or why not (`timedOut` when it took
+ * longer). Never rejects.
+ */
+export const sanitizeSvgInWorker = (data: Buffer, checkMs?: number): Promise<FileCheck<string>> => mediaWorker.sanitizeSvg(data, checkMs);
 
 /**
  * End the media workers once they have nothing left to do (a project closed), so none waits out its idle time at
