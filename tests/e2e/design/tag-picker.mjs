@@ -3,7 +3,8 @@
 //
 //   npm run build && DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] node tests/e2e/design/tag-picker.mjs
 //
-// Drives the real (built) app and writes `{state}--{theme}.png`, clipped to the Inspector's Content section, plus
+// Drives the real (built) app and writes `{state}--{theme}.png`, clipped to the Inspector section holding the field
+// (Content, or Advanced for a container), plus
 // `{state}.options.txt`: the select's options as the open native menu lists them (a page screenshot never shows the
 // menu itself). Each capture checks its state on screen after it settles and throws rather than writing a wrong image.
 import { _electron as electron } from 'playwright';
@@ -51,7 +52,7 @@ const tagSelect = () =>
     .filter({ has: win.locator('optgroup') })
     .first();
 
-/** The Content section holding the Tag field, as a clip rectangle with a margin of the dock around it. */
+/** The section holding the Tag field, as a clip rectangle with a margin of the dock around it. */
 async function contentClip() {
   const rect = await tagSelect().evaluate((el) => {
     const section = el.closest('.section');
@@ -82,7 +83,7 @@ async function optionsText() {
   });
 }
 
-/** Capture the Content section per theme; `check` must be visible in the dock at the moment of capture. */
+/** Capture the section holding the Tag field per theme; `check` must be visible in the dock at the moment of capture. */
 async function shot(state, check, { themes = BOTH, prepare } = {}) {
   writeFileSync(join(OUT, `${state}.options.txt`), (await optionsText()) + '\n');
   for (const theme of themes) {
@@ -123,16 +124,22 @@ async function addBasic(name) {
   await openRail('Insert');
   await win.locator('.insert-tile.basic', { hasText: name }).first().click();
   await pause(1200);
+  // A container's tag is under Advanced (#4942), which stays open once opened.
+  if (name === 'Container') {
+    const advanced = win.locator('.dock [data-section="prim-advanced"] .section-head');
+    if ((await advanced.getAttribute('aria-expanded')) === 'false') await advanced.click();
+    await pause(300);
+  }
   await tagSelect().waitFor();
 }
 /** Open the disclosure under the Tag field that says why some tags can't be chosen. */
 const openReasons = async () => {
-  const d = win.locator('.dock .section-body details').first();
+  const d = win.locator('.dock .tag-field details').first();
   if (!(await d.evaluate((el) => el.open))) await d.locator('summary').click();
   await pause(200);
 };
 const closeReasons = async () => {
-  const d = win.locator('.dock .section-body details').first();
+  const d = win.locator('.dock .tag-field details').first();
   if (await d.count()) if (await d.evaluate((el) => el.open)) await d.locator('summary').click();
   await pause(200);
 };

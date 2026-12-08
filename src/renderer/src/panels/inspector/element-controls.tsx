@@ -8,7 +8,10 @@ import { isCarouselTrack } from '@engine/card-links';
 import { findParent } from '@engine/tree';
 import { treeFor } from '@shared/model';
 import { forLabel, refTo } from '../../lib/edit-label';
-import { insertHere } from '../../lib/actions';
+import { insertHere, insertionPoint } from '../../lib/actions';
+import { openInsertSearch } from '../../lib/insert-focus';
+import { contentMode } from '../../lib/content-mode';
+import { tagSelectOptions } from '../../lib/tag-options';
 import { applyOps, getState, setState, useStore } from '../../store';
 import { SwitchRow, Field } from '../../components/ui';
 import { IconPicker } from '../PropEditors';
@@ -121,6 +124,42 @@ export function AddExpandableButton({ state, owner, node }: { state: ProjectStat
     </button>
   );
 }
+
+/**
+ * Leads a basic container's Content (#4942): Insert opened ready to search, for an element to go inside it, the selection
+ * kept so Insert's own placement puts it there. Offered only on a plain container (a div) where Insert would place an
+ * element inside this one: not in a read-only project or Content mode, where nothing is inserted, nor where Insert
+ * would place it beside it or somewhere else (a repeated item, a slot picked for Insert to fill).
+ */
+export function useAddInside(owner: OwnerRef, node: GraphNode): boolean {
+  const snap = useStore((s) => s.snapshot);
+  const selection = useStore((s) => s.selection);
+  const slotTarget = useStore((s) => s.slotTarget);
+  if (!snap || snap.readOnly || contentMode(snap) || node.kind !== 'element' || node.tag !== 'div' || selection?.nodeId !== node.id)
+    return false;
+  const at = insertionPoint('element', selection, snap, undefined, slotTarget);
+  return !!at && at.owner.kind === owner.kind && at.owner.id === owner.id && at.parentId === node.id && at.slot === undefined;
+}
+
+export function AddInsideButton() {
+  return (
+    <button type="button" className="btn btn-sm insp-inline-btn" onClick={openInsertSearch}>
+      <Plus /> Add element
+    </button>
+  );
+}
+
+/** Whether a container's tag needs putting right: one this version doesn't offer, or none at all. Shown in Content, not
+ *  folded away under Advanced with the tag that is fine. */
+/** A container's tag as the Tag field names it, "Section (section)", for Advanced's summary when it isn't a plain div. */
+export function tagName(tag: string): string {
+  const option = tagSelectOptions('element', tag, new Map())
+    .groups.flatMap((g) => g.options)
+    .find((o) => o.tag === tag);
+  return option ? `${option.name} (${tag})` : tag;
+}
+
+export const tagNeedsFixing = (node: ElementNode): boolean => tagSelectOptions('element', node.tag, new Map()).unknown !== null;
 
 /**
  * Marks a container as an interaction group (a card): hovering it, or focus inside it, shows the group states of the

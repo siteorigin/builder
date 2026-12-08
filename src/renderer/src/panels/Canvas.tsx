@@ -167,7 +167,8 @@ import { componentPreviewShown } from '../lib/component-open';
 import { pageInSight } from '../lib/history-notice';
 import { titleOnlyPage } from '../lib/page-start';
 import { chipLeft } from '../lib/chip-place';
-import { MOVE_GRIP, placeMoveGrip } from '../lib/move-grip-place';
+import { EMPTY_LABEL, MOVE_GRIP, emptyLabelAvoid, placeMoveGrip } from '../lib/move-grip-place';
+import { selectedFrameLabel } from '@engine/card-links';
 import {
   setShownPageReturn,
   writePageWithAi,
@@ -272,6 +273,16 @@ setShownPageReturn(showEditedPage);
 function shownStylePart(s: State): string | null {
   const sp = s.stylePart;
   return sp && s.mode === 'edit' && s.dockOpen && s.rightTab === 'inspect' && sameRef(sp.selection, s.selection) ? sp.part : null;
+}
+
+/** The width of an empty container's frame name in page pixels, measured in the font the page writes it in (see
+ *  EMPTY_LABEL); none where the editor can't measure text. */
+let labelContext: CanvasRenderingContext2D | null | undefined;
+function labelWidth(text: string): number {
+  if (labelContext === undefined) labelContext = document.createElement('canvas').getContext('2d');
+  if (!labelContext) return 0;
+  labelContext.font = EMPTY_LABEL.font;
+  return labelContext.measureText(text).width;
 }
 
 export function Canvas() {
@@ -5121,6 +5132,7 @@ export function Canvas() {
     // in the strip above the page (onGrip), at its outline's leading top corner (see placeMoveGrip), clear of the Add
     // buttons and of a header that stays in view. Only on one box measured for this selection (a repeated item's part
     // shows on every item, and a grip on one would read as moving that one), and only while nothing else is in hand.
+    const frameName = state && selection ? selectedFrameLabel(state, resolveRef(state, selection).node) : null;
     const placeGrip =
       firstSel &&
       selBoxes.length === 1 &&
@@ -5167,6 +5179,8 @@ export function Canvas() {
               [
                 ...selHeaders.map((h) => ({ ...h, left: h.left - MOVE_GRIP, width: h.width + MOVE_GRIP * 2 })),
                 ...handles,
+                // The name written in an empty container's frame (#4942): the grip keeps off it, and off the edge above it.
+                ...(frameName === null ? [] : emptyLabelAvoid(firstSel, labelWidth(frameName), z, selRtl)),
                 ...placedAdds.filter((a) => a.own).map(({ at }) => ({ left: at.left - 16, top: at.top - 16, width: 32, height: 32 }))
               ]
             )

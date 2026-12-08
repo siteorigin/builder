@@ -71,22 +71,13 @@ import { withChoiceSources } from '@shared/form-choice-sources';
 // collection-loops, search and collection-browse import ./index, which imports this module: what they export is read only at generation time, never while loading.
 import { connectedList, loopBrowses, type LoopRows, type OnDay } from './collection-loops';
 import { TODAY_FILE, TODAY_IMPORT } from './today';
-import { actionWraps, cardKey, isCardLink, isCarouselTrack } from '@engine/card-links';
+import { actionWraps, cardKey, emptyFrameLabel, isCardLink, isCarouselTrack } from '@engine/card-links';
 import { booleanStateGuard, overlayProblem, stateActionProblem } from '@engine/schema';
 import { hiddenEverywhere } from './search';
 import { BROWSE_COMPONENT_FILE, listingBrowse, type BrowseControls } from './collection-browse';
 import { derived } from './cache';
 import { PARALLAX_HOST_CLASS, parallaxLayerMarkup } from './parallax';
-import {
-  SO_STAGGER_ATTR,
-  childLists,
-  elementKind,
-  entranceCapable,
-  entranceModifiers,
-  footerTakesHeaderLogo,
-  isEmptyLayout,
-  ownFooterLogo
-} from '@engine/tree';
+import { SO_STAGGER_ATTR, childLists, entranceCapable, entranceModifiers, footerTakesHeaderLogo, ownFooterLogo } from '@engine/tree';
 import { rendersAsShipped } from '@engine/shipped-copy';
 import { formPlacing } from '@engine/form-destinations';
 import { webMcpOn } from '@shared/webmcp';
@@ -3218,8 +3209,8 @@ function matchingIfClose(source: string, from: number): number {
  * its own helper.
  */
 function emptyFrameAttr(ctx: EmitCtx, node: GraphNode & { kind: 'element' }): string {
-  if (!ctx.instrument || !isEmptyLayout(node) || isCarouselTrack(node)) return '';
-  return ` data-so-empty-layout={${js(node.name?.trim() || elementKind(node))}}`;
+  const label = ctx.instrument ? emptyFrameLabel(node) : null;
+  return label === null ? '' : ` data-so-empty-layout={${js(label)}}`;
 }
 
 /**

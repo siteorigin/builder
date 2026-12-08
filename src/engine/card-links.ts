@@ -6,7 +6,7 @@
 import type { ComponentDefinition, ElementNode, GraphNode, LinkValue, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { isBinding, slotChildren, slotFallback } from '@shared/types';
 import { spanRuns, toRichText, type RichSpan } from '@shared/richtext';
-import { allTrees } from '@engine/tree';
+import { allTrees, elementKind, isEmptyLayout } from '@engine/tree';
 import { boundSchema } from '@engine/schema';
 
 /** Elements that are controls in their own right. */
@@ -46,6 +46,16 @@ export function isCardLink(n: GraphNode): boolean {
  */
 export function isCarouselTrack(n: GraphNode): boolean {
   return n.kind === 'element' && n.carousel === true && n.tag === 'ul' && !isCardLink(n);
+}
+
+/**
+ * The name the editor writes in an empty container's frame while editing (see isEmptyLayout): its own name, such as a
+ * Columns cell's "Column 1", or else its kind, as Layers names it. Null for anything else, and for a carousel's track,
+ * which has a helper of its own.
+ */
+export function emptyFrameLabel(n: GraphNode | undefined): string | null {
+  if (!isEmptyLayout(n) || isCarouselTrack(n)) return null;
+  return n.name?.trim() || elementKind(n);
 }
 
 /** Where a card is: the tree that owns it (a page, the shell or a definition) and its node. */
@@ -327,4 +337,17 @@ export function brokenCardKeys(state: ProjectState): Set<string> {
 /** The slots of a definition that render inside one of its cards (or a nested component's card). */
 export function slotsInsideCards(state: ProjectState, def: ComponentDefinition): string[] {
   return [...cardSlots(newPass(state), def).keys()];
+}
+
+/**
+ * The name in the frame the page draws for a selected node (see emptyFrameLabel): a component's placement draws its
+ * design's one top-level element (through any placement that is), which carries the frame when it is empty.
+ */
+export function selectedFrameLabel(state: ProjectState, n: GraphNode | undefined): string | null {
+  // A design whose top level is itself a placement draws that one's, and so on; a cycle stops at the designs there are.
+  for (let hops = Object.keys(state.components).length; n?.kind === 'instance' && hops >= 0; hops--) {
+    const tree = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId].tree : undefined;
+    n = tree?.rootIds.length === 1 && Object.hasOwn(tree.nodes, tree.rootIds[0]) ? tree.nodes[tree.rootIds[0]] : undefined;
+  }
+  return emptyFrameLabel(n);
 }

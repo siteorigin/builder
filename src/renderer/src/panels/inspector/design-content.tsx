@@ -20,7 +20,16 @@ import { TagField } from '../TagField';
 import { LinkEditor, ImageEditor, IconPicker } from '../PropEditors';
 import { type ContentField, designContent, type DesignContent, designContentOp } from '../../lib/design-content';
 import { TagBindingControl, BindingControl } from '../ContractControls';
-import { AddExpandableButton, AddSlideButton, carouselOffered, CarouselSwitch, DividerShapeFields } from './element-controls';
+import {
+  AddExpandableButton,
+  AddInsideButton,
+  AddSlideButton,
+  carouselOffered,
+  CarouselSwitch,
+  DividerShapeFields,
+  tagNeedsFixing,
+  useAddInside
+} from './element-controls';
 import { elementKind, LEVEL, Section } from './chrome';
 import { DefaultField } from './definition-parts';
 import { nodeAlive } from './edits';
@@ -31,11 +40,15 @@ const FIELD_NAME: Record<ContentField, string> = { text: 'text', label: 'button 
 export function DesignContentSection({ state, def, node }: { state: ProjectState; def: ComponentDefinition; node: GraphNode }) {
   const iconId = useId();
   const fields = designContent(def, node);
-  const tag = designTag(def, node);
+  // A container's own tag waits under Advanced (#4942), unless it needs putting right; a default each placement
+  // changes, or a property choosing it, stays here with the rest of what placements fill in.
+  const tag = folded(node) ? null : designTag(def, node);
+  const addInside = useAddInside({ kind: 'component', id: def.id }, node);
   // A tag each placement chooses, through whatever property: it can be made the design's own again.
   const tagBinding =
     (node.kind === 'element' || (node.kind === 'text' && !node.rich)) && isBinding(node.tag) && '$prop' in node.tag ? node.tag : null;
   if (
+    !addInside &&
     !fields.length &&
     !tag &&
     !tagBinding &&
@@ -62,7 +75,7 @@ export function DesignContentSection({ state, def, node }: { state: ProjectState
   const sources = new Set([...fields.map((f) => f.source), ...(tag ? [tag.source] : [])]);
   // A divider's shape is the design's own: the same in every placement.
   const scope =
-    sources.size > 1
+    sources.size > 1 || (!sources.size && node.kind !== 'divider')
       ? undefined
       : sources.has('design') || (!sources.size && node.kind === 'divider')
         ? 'Same in every placement'
@@ -71,6 +84,7 @@ export function DesignContentSection({ state, def, node }: { state: ProjectState
           : `Each ${list?.itemLabel.toLowerCase() ?? 'item'}`;
   return (
     <Section title="Content" id="def-content" level={LEVEL} scope={scope}>
+      {addInside && <AddInsideButton />}
       {tag?.source === 'design' && (
         <TagField
           state={state}
@@ -235,6 +249,29 @@ export function DesignContentSection({ state, def, node }: { state: ProjectState
  * The tag of a container or plain text in a component's design, and who owns it: fixed in the design, or the default
  * of the choice it is bound to (each placement chooses its own). A tag each list item sets is changed with the list.
  */
+/** Whether a node of the design has its tag under Advanced rather than in Content: a container's own, fixed tag that
+ *  needs no putting right (#4942). */
+export const folded = (node: GraphNode): node is ElementNode => node.kind === 'element' && !isBinding(node.tag) && !tagNeedsFixing(node);
+
+/** A container's own tag in its design, under Advanced (see folded). */
+export function DesignTagField({ state, def, node }: { state: ProjectState; def: ComponentDefinition; node: ElementNode }) {
+  const here = refTo({ kind: 'component', id: def.id }, node.id);
+  return (
+    <TagField
+      state={state}
+      owner={{ kind: 'component', id: def.id }}
+      node={node}
+      onChange={(v) =>
+        void applyOps(
+          [{ type: 'node.setContent', owner: { kind: 'component', id: def.id }, nodeId: node.id, field: 'tag', value: v }],
+          fieldLabel(state, 'tag', here, true),
+          `${def.id}:${node.id}:tag`
+        )
+      }
+    />
+  );
+}
+
 function designTag(
   def: ComponentDefinition,
   node: GraphNode
