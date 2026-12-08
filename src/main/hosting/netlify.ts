@@ -1532,7 +1532,10 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
   async function destinationClash(token: string, request: DeployRequest, base: Run): Promise<void> {
     if (!request.alias && !request.destinationCheck) return;
     const site = await call(token, `/sites/${encodeURIComponent(request.siteId)}`, base);
-    const settings = isRecord(site) && isRecord(site.build_settings) ? site.build_settings : null;
+    // A reply that says nothing of the site says nothing of its Git link either: nothing is sent on it.
+    if (!isRecord(site) || site.id !== request.siteId)
+      throw new HostingError('failed', 'Netlify didn’t say what the site deploys from, so nothing was published. Try again.');
+    const settings = isRecord(site.build_settings) ? site.build_settings : null;
     const linked = !!settings && typeof settings.repo_url === 'string' && settings.repo_url !== '';
     const listed =
       settings && Array.isArray(settings.allowed_branches) ? settings.allowed_branches.filter((b) => typeof b === 'string') : [];
@@ -1709,6 +1712,8 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
           await destinationClash(token, request, base);
           await request.beforeLive?.();
         } catch (e) {
+          // Stopped while the site was read: called off as any stop is, below.
+          if (e instanceof Stopped) throw e;
           // Never sent: the deployment cannot go live, and is called off at Netlify.
           await settle(token, siteId, deployId, e, true, null).catch(() => undefined);
           // A named destination's refusal (#4559) says what it is: a conflict, or Password protected turned on.

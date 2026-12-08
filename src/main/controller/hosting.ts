@@ -3553,8 +3553,10 @@ export class HostingPublishing {
                     if (!receipt) return null;
                     // A publish since that was never heard to finish may still go live in its place: the website is sent.
                     await this.exports.publishingWrites;
-                    const kept = (await readPublishRecords(s.local(PUBLISH_HISTORY_FILE)).catch(() => null))?.records;
-                    if (!kept || kept.destinations?.[id]?.unconfirmed) return null;
+                    const read = await readPublishRecords(s.local(PUBLISH_HISTORY_FILE)).catch(() => null);
+                    // Nor when what was last recorded of it can't be read: the website is sent.
+                    const record = read && !read.unread ? read.records.destinations?.[id] : undefined;
+                    if (!record || record.unconfirmed) return null;
                     return { digest: receipt.digest, deployId: receipt.deployId };
                   }
                 }

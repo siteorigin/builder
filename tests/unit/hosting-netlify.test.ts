@@ -2862,6 +2862,16 @@ describe('Netlify: a named destination at an alias (#4559)', () => {
     expect(net.requests.some((r) => r.method === 'PATCH')).toBe(false);
   });
 
+  it('sends nothing for a destination when Netlify’s reply says nothing of the site', async () => {
+    const net = fakeNetlify();
+    net.intercept = (r) => (r.method === 'GET' && r.path === '/sites/site_1' ? { status: 200, json: {} } : undefined);
+    const e = await failing(
+      adapter(net).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files, { destinationCheck: () => null }))
+    );
+    expect(e.code).toBe('failed');
+    expect(net.requests.filter((r) => r.method === 'POST' && r.path === '/sites/site_1/deploys')).toEqual([]);
+  });
+
   it('asks again before the upload that completes a destination’s deployment, and calls it off when the site was linked to Git meanwhile', async () => {
     const net = fakeNetlify();
     const { files } = filesOf(website);

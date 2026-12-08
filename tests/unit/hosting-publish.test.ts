@@ -7658,6 +7658,9 @@ describe('named destinations (#4559)', () => {
     expect(resent).toMatchObject({ ok: true });
     expect(resent).not.toHaveProperty('upToDate');
     expect(host.deploys).toHaveLength(deploys + 1);
+    // Heard to finish, it is recorded without the doubt, and the next is up to date again.
+    expect(await toDestination(c, id, 'd4')).toMatchObject({ ok: true, upToDate: true });
+    expect(host.deploys).toHaveLength(deploys + 1);
   });
 
   it('refuses a destination where Production publishes, or where another destination does, and names, beyond ten', async () => {
