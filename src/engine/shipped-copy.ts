@@ -50,12 +50,23 @@ const bundled = (def: ComponentDefinition): ComponentDefinition | undefined => (
 
 const shippedJson = new WeakMap<ComponentDefinition, string>();
 
+/**
+ * A definition as JSON with every object's keys sorted, so two that differ only in the order their keys were written
+ * in (a project's copy read back from its documents, say) compare as the same (#4613). Arrays keep their order.
+ */
+const orderlessJson = (def: ComponentDefinition): string =>
+  JSON.stringify(def, (_key, value: unknown) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map((k) => [k, (value as Record<string, unknown>)[k]]))
+      : value
+  );
+
 /** Whether `def` is exactly `shipped`, as installing it copies it into a project: its code, properties and everything else. */
 function sameAs(def: ComponentDefinition, shipped: ComponentDefinition): boolean {
   if (shipped === def) return true;
   let json = shippedJson.get(shipped);
-  if (json === undefined) shippedJson.set(shipped, (json = JSON.stringify(shipped)));
-  return JSON.stringify(def) === json;
+  if (json === undefined) shippedJson.set(shipped, (json = orderlessJson(shipped)));
+  return orderlessJson(def) === json;
 }
 
 /** The first-party theme definition `def` is exactly, when it is one: any first-party theme's code, not only Foundation's. */
@@ -147,8 +158,8 @@ function rendersAs(def: ComponentDefinition, shipped: ComponentDefinition): bool
   if (sameAs(def, shipped)) return true;
   if (typeof shipped.source !== 'string') return false;
   let json = shippedUnmarked.get(shipped);
-  if (json === undefined) shippedUnmarked.set(shipped, (json = JSON.stringify({ ...shipped, source: unmarkedSource(shipped.source) })));
-  return JSON.stringify(def) === json;
+  if (json === undefined) shippedUnmarked.set(shipped, (json = orderlessJson({ ...shipped, source: unmarkedSource(shipped.source) })));
+  return orderlessJson(def) === json;
 }
 
 /**

@@ -788,6 +788,24 @@ describe('the slots of Foundation’s layouts that show once (#1781)', () => {
 });
 
 describe('a section as a publication carries it', () => {
+  it('is read as shipped whatever order its keys were written in, and still not once anything changes (#4613)', async () => {
+    const { withoutCodeMarkers } = await import('../../src/main/codecheck');
+    const reversed = <T>(v: T): T =>
+      Array.isArray(v)
+        ? (v.map(reversed) as T)
+        : v && typeof v === 'object'
+          ? (Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, reversed(x)])) as T)
+          : v;
+    const gallery = findTheme('foundation')!.components.find((c) => c.componentId === 'media.gallery')!;
+    const turned = reversed(gallery);
+    expect(Object.keys(turned)).toEqual(Object.keys(gallery).reverse());
+    expect(rendersAsShipped(turned)).toBe(true);
+    expect(bundledRendering(turned)).toBe(gallery);
+    const clean = reversed({ ...gallery, source: await withoutCodeMarkers(gallery.source!) });
+    expect(bundledRendering(clean)).toBe(gallery);
+    expect(bundledRendering({ ...turned, name: 'Gallery (mine)' })).toBeUndefined();
+  });
+
   it('is read as shipped with its editor markers taken out exactly as the exports take them out, and only then (#1351)', async () => {
     const { withoutCodeMarkers } = await import('../../src/main/codecheck');
     let checked = 0;
