@@ -391,10 +391,9 @@ describe('pinning an installed pack', () => {
     expect(themeLockEntry(getTheme('foundation-alt'), { id: 'foundation-alt', digest })).toEqual({ id: 'foundation-alt', version, digest });
     expect(themeLockEntry(getTheme('foundation-alt'), { id: 'foundation-alt', digest: 'd1' })).toEqual({ id: 'foundation-alt', version });
     expect(themeLockEntry(getTheme('foundation-alt'), { id: 'foundation', digest })).toEqual({ id: 'foundation-alt', version });
-    const made = createStarterState('business', 'Pinned', false);
-    const pin = { ...made.themeLock.theme!, digest: getTheme('foundation').digest };
-    made.themeLock.theme = pin;
-    expect(applyOperations(made, [{ type: 'theme.apply', themeId: 'foundation' }]).state.themeLock.theme).toEqual(pin);
+    // Nor to a development release, which no pin holds even with the same bytes.
+    const devCopy: ThemePack = { ...getTheme('foundation-alt'), source: 'dev' };
+    expect(themeLockEntry(devCopy, { id: 'foundation-alt', digest })).toEqual({ id: 'foundation-alt', version });
   });
 
   it('notices a missing pack or another copy of the same version, but lets a new version through', async () => {

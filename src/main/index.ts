@@ -1720,10 +1720,10 @@ function registerIpc() {
         committed: committedPackIds(),
         reviewedWithout,
         installedVersion: (id) => cat.packs.find((p) => p.id === id && p.source === 'user')?.version,
-        // The open project is pinned to its theme's release: replacing it under the project would stop it saving, and
-        // so would replacing the release whose code its theme reuses.
+        // The open project is pinned to its theme's release (and an AI run's checkpoint to its own): replacing it under
+        // the project would stop it saving, and so would replacing the release whose code its theme reuses.
         inUse: (id, reviewed) =>
-          controller.openThemeId() === id
+          controller.themeIdsInUse().includes(id)
             ? 'The open project uses this theme. Open another project first, then install it.'
             : reviewed && neededThemeReusesBeyond(reviewed)
               ? 'The open project’s theme reuses code from this theme. Open another project first, then install it.'
@@ -1735,11 +1735,11 @@ function registerIpc() {
   });
   handle('packs:remove', async (id: unknown) => {
     if (typeof id !== 'string') return { ok: false, message: 'That theme is not installed.' };
-    const open = controller.openThemeId();
-    if (open === id) return { ok: false, message: 'The open project uses this theme. Open another project first.' };
     return themeChanges(async () => {
-      // Against the themes the changes queued before it left: an unsigned theme that reuses this one's code would stop
-      // loading under the open project.
+      // Against the project and the themes as the changes queued before it left them: the themes the project needs (its
+      // own, and an AI run's checkpoint's) stay, and so does the code an unsigned one of them reuses.
+      if (controller.themeIdsInUse().includes(id))
+        return { ok: false, message: 'The open project uses this theme. Open another project first.' };
       if (neededThemeReusesBeyond(reviewedWithout(id)))
         return { ok: false, message: 'The open project’s theme reuses code from this theme. Open another project first.' };
       const r = await removeInstalledPack(id, installedCatalogue().userDir);
