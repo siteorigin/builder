@@ -70,7 +70,7 @@ export function GridTracksControl({
   // What was sent and has not come back as the saved value yet, oldest first ('' for the rule removed): the tracks
   // show the newest, and the next change is made to it, so two made before the first save lands both hold.
   const saved = value === undefined ? '' : tidy(String(value));
-  const sent = useRef<Array<{ text: string }>>([]);
+  const sent = useRef<Array<{ text: string; opens: number }>>([]);
   const [pending, setPending] = useState<string | null>(null);
   useEffect(() => {
     const at = sent.current.findIndex((e) => e.text === saved);
@@ -94,13 +94,23 @@ export function GridTracksControl({
   const [open, setOpen] = useState<number | null>(null);
   const openRef = useRef(open);
   openRef.current = open;
+  // Counts the popovers opened, so a refused save can tell one opened after it from one it was made in.
+  const opens = useRef(0);
+  useEffect(() => {
+    if (open !== null) opens.current++;
+  }, [open]);
+  const recheck = useRef<{ at: number; track: string | null } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const id = useId();
   const focus = (selector: string) => requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(selector)?.focus());
   // Another size, state or saved value moving under an open track that is no longer there closes it.
   useEffect(() => {
-    if (open !== null && (!list || open >= list.tracks.length)) setOpen(null);
+    const was = recheck.current;
+    recheck.current = null;
+    if (open === null) return;
+    if (!list || open >= list.tracks.length) return setOpen(null);
+    if (was && was.at === open && was.track !== trackText(list.tracks[open])) setOpen(null);
   }, [open, list]);
 
   // The fields here all write this one property: they count as one control, so a save from one is no change another's
@@ -110,13 +120,13 @@ export function GridTracksControl({
    * Send a value (null removes the rule), shown at once and kept until it lands or is refused. Row heights or Extra
    * column widths set to auto, however they are set, take the rule away where nothing else shows through.
    */
-  const send = (raw: string | null, opened?: number) => {
+  const send = (raw: string | null) => {
     const text = raw === null ? null : tidy(raw);
     const written = kind === 'auto' && text?.toLowerCase() === 'auto' && clears ? null : text;
     // The same as what shows is no change, once nothing is in flight: while a save is, this one may be what is left
     // if that one is refused.
     if (!sent.current.length && written === (here === undefined ? null : tidy(String(here)))) return;
-    const mark = { text: written ?? '' };
+    const mark = { text: written ?? '', opens: opens.current };
     sent.current.push(mark);
     setPending(mark.text);
     const refused = () => {
@@ -124,8 +134,11 @@ export function GridTracksControl({
       if (at < 0) return;
       sent.current.splice(at, 1);
       setPending(sent.current.at(-1)?.text ?? null);
-      // The tracks go back to what was saved: a popover this save opened (on where a track moved to) would edit another.
-      if (opened !== undefined && openRef.current === opened) setOpen(null);
+      // The tracks go back to what was saved. A popover opened since this save (on where a track was added or moved
+      // to, or on its new size) is checked once they have: on another track there now, it closes.
+      const at2 = openRef.current;
+      if (at2 !== null && opens.current !== mark.opens)
+        recheck.current = { at: at2, track: latest.current?.tracks[at2] ? trackText(latest.current.tracks[at2]) : null };
     };
     // A save that lands makes every older one moot: only it stays, until the saved value moves on.
     const landed = () => {
@@ -136,7 +149,7 @@ export function GridTracksControl({
   };
 
   /** Save a list of tracks. Returns why it cannot be written, or null once it is sent. */
-  const save = (next: TrackList, opened?: number): string | null => {
+  const save = (next: TrackList): string | null => {
     const auto = next.tracks.length === 1 && next.tracks[0].kind === 'size' && next.tracks[0].size.trim().toLowerCase() === 'auto';
     let written: string | null;
     // Row heights or Extra column widths back at auto take the rule away, where nothing else would show through;
@@ -150,9 +163,9 @@ export function GridTracksControl({
       if (error) return error;
       // The same tracks in the same order (two equal ones swapped, a repeat read out) are no change.
       const now = latest.current;
-      if (now && now.autoFit === next.autoFit && writeTrackList(now) === written) return null;
+      if (!sent.current.length && now && now.autoFit === next.autoFit && writeTrackList(now) === written) return null;
     }
-    send(written, opened);
+    send(written);
     return null;
   };
   const change = (next: TrackList) => setProblem(save(next));
@@ -172,7 +185,7 @@ export function GridTracksControl({
     if (!l || addBlocked(l)) return;
     // A new track copies the last one, so equal columns stay equal.
     const next = { ...l, tracks: [...l.tracks, l.tracks.at(-1) ?? blank()] };
-    const error = save(next, next.tracks.length - 1);
+    const error = save(next);
     setProblem(error);
     if (!error) setOpen(next.tracks.length - 1);
   };
@@ -180,7 +193,7 @@ export function GridTracksControl({
     const l = latest.current;
     if (!l || addBlocked(l)) return;
     const tracks = [...l.tracks.slice(0, i + 1), l.tracks[i], ...l.tracks.slice(i + 1)];
-    const error = save({ ...l, tracks }, i + 1);
+    const error = save({ ...l, tracks });
     setProblem(error);
     if (!error) setOpen(i + 1);
   };
@@ -190,7 +203,7 @@ export function GridTracksControl({
     if (!l || to < 0 || to >= l.tracks.length) return;
     const tracks = [...l.tracks];
     [tracks[i], tracks[to]] = [tracks[to], tracks[i]];
-    const error = save({ ...l, tracks }, to);
+    const error = save({ ...l, tracks });
     setProblem(error);
     if (!error) setOpen(to);
   };
@@ -529,7 +542,7 @@ function TrackPopover({
   });
 
   /**
-   * Leaving it (a press outside): a field being typed in commits first, as
+   * Leaving it (a press outside, or in the page preview): a field being typed in commits first, as
    * leaving any field does, and text it refuses keeps the popover open, with focus back on that field and its reason
    * beside it. Otherwise it closes.
    */
@@ -555,11 +568,19 @@ function TrackPopover({
       e.preventDefault();
       close.current(true);
     };
+    // A press in the page preview never reaches this window: it shows as focus moving into the preview's frame.
+    // Switching to another app leaves focus where it was, and the popover open.
+    const frame = () =>
+      setTimeout(() => {
+        if (document.activeElement instanceof HTMLIFrameElement) leave.current();
+      }, 0);
     window.addEventListener('pointerdown', down, true);
     window.addEventListener('keydown', escape);
+    window.addEventListener('blur', frame);
     return () => {
       window.removeEventListener('pointerdown', down, true);
       window.removeEventListener('keydown', escape);
+      window.removeEventListener('blur', frame);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -729,6 +750,12 @@ function TrackSizeField({
   const keys = (e: KeyboardEvent<HTMLElement>) => {
     const input = e.target;
     if (!(input instanceof HTMLInputElement)) return;
+    // Enter commits by letting go of the field; text it refuses keeps focus there, so Escape puts the size back
+    // rather than closing the popover over it.
+    if (e.key === 'Enter' && !e.nativeEvent.isComposing)
+      return void requestAnimationFrame(() => {
+        if (input.isConnected && input.getAttribute('aria-invalid') === 'true') input.focus({ preventScroll: true });
+      });
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
     if (e.metaKey || e.ctrlKey || e.altKey || e.nativeEvent.isComposing || input.readOnly) return;
     const next = stepTrackSize(input.value, e.key === 'ArrowUp' ? 1 : -1, e.shiftKey);

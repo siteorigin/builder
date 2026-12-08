@@ -30,6 +30,7 @@ const ENTRY = [
   '  const onSet = (prop, value) => {',
   '    window.sets.push([prop, value]);',
   '    if (window.refuse) return false;',
+  '    if (window.late) return new Promise((r) => { window.refuseNow = () => r(false); });',
   '    setStyles((s) => { const base = { ...(s.base ?? {}) }; if (value === null) delete base[prop]; else base[prop] = value; return { base }; });',
   '  };',
   "  return h(StyleControls, { styles, inherited: undefined, allowed: ['layout', 'columns', 'gridTemplate', 'gridTemplateRows', 'gridAutoRows', 'gridAutoColumns'], tokens: window.__theme.tokens, onSet });",
@@ -170,7 +171,11 @@ describe.skipIf(!browserInstalled)('The grid track editor (#4598)', { timeout: 6
     await size.press('Enter');
     await expect.poll(() => size.getAttribute('aria-invalid')).toBe('true');
     expect(await popover('Column 2').textContent()).toContain('is not one size');
-    await size.press('Escape');
+    // Refused, the text keeps focus: Escape puts the saved size back rather than closing the popover over it.
+    await expect.poll(() => size.evaluate((el) => el === document.activeElement)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => size.inputValue()).toBe('4fr');
+    expect(await popover('Column 2').count()).toBe(1);
     await size.fill('3fr');
     await size.press('Enter');
     await expect.poll(() => sets()).toEqual([['gridTemplate', '1fr 3fr']]);
@@ -190,6 +195,47 @@ describe.skipIf(!browserInstalled)('The grid track editor (#4598)', { timeout: 6
     await page.mouse.click(5, 5);
     await expect.poll(() => sets()).toEqual([['gridTemplate', '12rem 1fr']]);
     await popover('Column 1').waitFor({ state: 'detached' });
+  });
+
+  it('commits a typed size when a press in the page preview takes focus', async () => {
+    await open({ base: { layout: 'grid', gridTemplate: '1fr 1fr' } });
+    await page.evaluate(`(() => {
+      const f = document.createElement('iframe');
+      f.srcdoc = '<p>Preview</p>';
+      f.style.cssText = 'position:fixed;right:0;bottom:0;width:200px;height:120px';
+      document.body.append(f);
+    })()`);
+    await chip(/^Column 1:/).click();
+    await popover('Column 1').getByLabel('Size', { exact: true }).fill('12rem');
+    await page.locator('iframe').contentFrame().locator('p').click();
+    await expect.poll(() => sets()).toEqual([['gridTemplate', '12rem 1fr']]);
+    await popover('Column 1').waitFor({ state: 'detached' });
+  });
+
+  it('closes a popover opened after a save that is refused late, once its track is another', async () => {
+    await open({ base: { layout: 'grid', gridTemplate: '1fr 2fr' } });
+    await page.evaluate('window.late = true');
+    await chip(/^Column 1:/).click();
+    await popover('Column 1').getByRole('button', { name: 'Move later' }).click();
+    await page.keyboard.press('Escape');
+    // Column 1 shows the moved 2fr until the save answers; refused, it is 1fr again, and the popover goes.
+    await chip(/^Column 1: 2fr/).click();
+    await page.evaluate('window.refuseNow()');
+    await popover('Column 1').waitFor({ state: 'detached' });
+    await expect.poll(() => chip(/^Column 1:/).getAttribute('aria-label')).toBe('Column 1: 1fr');
+  });
+
+  it('keeps open the popover a refused size was typed in', async () => {
+    await open({ base: { layout: 'grid', gridTemplate: '1fr 2fr' } });
+    await page.evaluate('window.late = true');
+    await chip(/^Column 1:/).click();
+    const size = popover('Column 1').getByLabel('Size', { exact: true });
+    await size.fill('5fr');
+    await size.press('Enter');
+    await expect.poll(() => sets()).toEqual([['gridTemplate', '5fr 2fr']]);
+    await page.evaluate('window.refuseNow()');
+    await expect.poll(() => chip(/^Column 1:/).getAttribute('aria-label')).toBe('Column 1: 1fr');
+    expect(await popover('Column 1').count()).toBe(1);
   });
 
   it('writes nothing when two equal columns swap', async () => {
