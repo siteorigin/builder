@@ -5,9 +5,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { parseLearningLabels } from '../../src/main/learning';
 import type { Failure, Reply } from '../driver/protocol.ts';
-import { Session, TEACHER_TARGET, checkTeacherDir, parseTeacher, sessionLaunch } from '../driver/session.ts';
-import type { SessionPaths, StartPhase } from '../driver/session.ts';
+import { Session, TEACHER_TARGET, checkTeacherDir, isInside, parseTeacher, sessionLaunch } from '../driver/session.ts';
+import type { SessionPaths, StartPhase, TeacherCapture } from '../driver/session.ts';
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'driver-teacher-')));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -51,13 +52,13 @@ const LEARNING_VARS = ['SITEORIGIN_LEARNING', 'SITEORIGIN_LEARNING_DIR', 'SITEOR
 
 describe('launching a session', () => {
   it('records nothing unless the session asks for teacher mode, whatever the driver’s environment sets', () => {
-    for (const teacher of [undefined, null]) {
-      const { env, args } = sessionLaunch(paths, { base: ambient, teacher, labels: { 'driver-session': 's-1' } });
-      for (const name of LEARNING_VARS) expect(env[name]).toBeUndefined();
-      expect(args).toEqual(['--user-data-dir=/r/profile']);
-      expect(args.some((a) => a.startsWith('--learning-teacher'))).toBe(false);
-      expect(env.SITEORIGIN_HEADLESS).toBe('1');
-    }
+    for (const teacher of [undefined, null])
+      for (const headed of [false, true]) {
+        const { env, args } = sessionLaunch(paths, { base: ambient, teacher, headed, labels: { 'driver-session': 's-1' } });
+        for (const name of LEARNING_VARS) expect(env[name]).toBeUndefined();
+        expect(args).toEqual(['--user-data-dir=/r/profile']);
+        expect(env[headed ? 'SITEORIGIN_HEADED' : 'SITEORIGIN_HEADLESS']).toBe('1');
+      }
   });
 
   it('asks for teacher mode with the switch, learning mode on, its folder and the labels together, in its own profile', () => {
@@ -66,7 +67,8 @@ describe('launching a session', () => {
       teacher: { dir: '/data/teacher/run-1', labels: { experiment: 'teacher-v1' } },
       labels: { 'driver-session': 's-1', fixture: 'business-v1', provider: 'openai' }
     });
-    expect(args).toEqual(['--user-data-dir=/r/profile', `--learning-teacher=${TEACHER_TARGET}`]);
+    expect(TEACHER_TARGET).toBe('siteorigin');
+    expect(args).toEqual(['--user-data-dir=/r/profile', '--learning-teacher=siteorigin']);
     expect(env).toMatchObject({
       SITEORIGIN_LEARNING: '1',
       SITEORIGIN_LEARNING_DIR: '/data/teacher/run-1',
@@ -95,9 +97,22 @@ describe('a teacher capture', () => {
       { dir: '/data/t', labels: { note: 'one, two' } },
       { dir: '/data/t', labels: { ' ': 'x' } },
       { dir: '/data/t', labels: { 'driver-session': 'mine' } },
-      { dir: '/data/t', labels: { model: 'mine' } }
-    ])
+      { dir: '/data/t', labels: { model: 'mine' } },
+      { dir: '/data/t', labels: { ' model ': 'mine' } },
+      { dir: '/data/t', labels: { experiment: 'one', ' experiment ': 'two' } },
+      // The app trims the folder it is given: one with a space around it would be another folder than the one checked.
+      { dir: '/data/t ' },
+      { dir: ' /data/t' }
+    ] as TeacherCapture[])
       expect(() => parseTeacher(bad), JSON.stringify(bad)).toThrow(expect.objectContaining({ code: 'BAD_REQUEST' }));
+  });
+
+  it('writes its labels so the app reads back each one as it was given', () => {
+    const teacher = parseTeacher({ dir: '/data/t', labels: { experiment: 'v1', prompt: 'a=b', __proto__: 'kept' } as never });
+    const { env } = sessionLaunch(paths, { teacher, labels: { 'driver-session': 's-1', model: 'gpt-x' } });
+    const { labels, problems } = parseLearningLabels(env.SITEORIGIN_LEARNING_LABELS);
+    expect(problems).toEqual([]);
+    expect({ ...labels }).toEqual({ experiment: 'v1', prompt: 'a=b', __proto__: 'kept', 'driver-session': 's-1', model: 'gpt-x' });
   });
 
   it('refuses a folder closing the session would remove, by any path to it', async () => {
@@ -106,10 +121,32 @@ describe('a teacher capture', () => {
     const owned = { root, artifacts };
     const link = join(scratch, `link-${n++}`);
     symlinkSync(root, link);
-    for (const dir of [root, join(root, 'teacher'), join(artifacts, 'deep', 'teacher'), scratch, join(link, 'teacher')])
+    const dangling = join(scratch, `dangling-${n++}`);
+    symlinkSync(join(scratch, 'nowhere', 'at-all'), dangling);
+    for (const dir of [
+      root,
+      join(root, 'teacher'),
+      join(artifacts, 'deep', 'teacher'),
+      join(link, 'teacher'),
+      join(dangling, 'teacher'),
+      join(artifacts, '..records')
+    ])
       await expect(checkTeacherDir(dir, owned), dir).rejects.toMatchObject({ code: 'BAD_REQUEST' });
-    for (const dir of [join(scratch, 'teacher-run'), join(scratch, 'kept', 'not-made-yet')])
-      await expect(checkTeacherDir(dir, owned), dir).resolves.toBeUndefined();
+    // Beside them, or holding them (closing removes only what the session made), a folder of the caller's stays.
+    for (const [dir, real] of [
+      [join(scratch, 'teacher-run'), join(scratch, 'teacher-run')],
+      [join(scratch, 'kept', 'not-made-yet'), join(scratch, 'kept', 'not-made-yet')],
+      [join(scratch, '..records'), join(scratch, '..records')],
+      [scratch, scratch],
+      [join(link, '..', 'beside'), join(scratch, 'beside')]
+    ])
+      await expect(checkTeacherDir(dir, owned), dir).resolves.toBe(real);
+  });
+
+  it('tells a folder named with two dots from the folder above', () => {
+    expect(isInside('/r/artifacts', '/r/artifacts/..records')).toBe(true);
+    expect(isInside('/r/artifacts', '/r/..records')).toBe(false);
+    expect(isInside('/r/artifacts', '/r')).toBe(false);
   });
 });
 
@@ -133,13 +170,17 @@ describe('a teacher session starting', () => {
     const { session, parentDir } = teacherSession('teacher');
     const r = err(await session.call(req('session.start', { args: { keepArtifacts: 'never' } })));
     expect(r.error.code).toBe('BAD_REQUEST');
+    expect(session.paths).toBeNull();
     expect(readdirSync(parentDir)).toEqual([]);
   });
 
   it('refuses a folder inside the artifacts it would remove, and removes only what it made', async () => {
     const callerDir = mkdtempSync(join(scratch, 'caller-'));
     writeFileSync(join(callerDir, 'sentinel.txt'), 'the caller’s');
-    const { session, parentDir } = teacherSession(callerDir);
+    // The session's artifacts go in a child of the caller's folder named for it; a link there points into it.
+    const into = join(scratch, `into-${n++}`);
+    const { session, parentDir } = teacherSession(join(into, 'teacher'));
+    symlinkSync(join(callerDir, session.id), into);
     const r = err(await session.call(req('session.start', { args: { artifactsDir: callerDir, keepArtifacts: 'never' } })));
     expect(r.error).toMatchObject({ code: 'BAD_REQUEST', details: { phase: 'root', sessionState: 'closed' } });
     expect(readdirSync(parentDir)).toEqual([]);

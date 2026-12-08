@@ -18,7 +18,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { constants, existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
 import type { ElectronApplication, ElementHandle, Page } from 'playwright';
@@ -212,21 +212,26 @@ export const TEACHER_TARGET = 'siteorigin';
 export const TEACHER_LABELS = ['driver-session', 'fixture', 'provider', 'model'] as const;
 
 /**
- * A teacher capture as asked for, checked before anything is made: an absolute folder, and labels that survive the
- * app's `key=value,…` form whole (no comma anywhere, no `=` in a key, no key of the session's own).
+ * A teacher capture as asked for, checked before anything is made: an absolute folder the app reads as it is given (it
+ * trims the variable, so no space around it), and labels that survive the app's `key=value,…` form whole (no comma
+ * anywhere, no `=` in a key, no key given twice or of the session's own).
  */
 export function parseTeacher(teacher: TeacherCapture): TeacherCapture {
-  if (typeof teacher.dir !== 'string' || !teacher.dir.trim() || !isAbsolute(teacher.dir))
-    throw new DriverError('BAD_REQUEST', 'A teacher session records into an absolute folder ("teacher.dir").');
-  const labels: Record<string, string> = {};
-  for (const [key, value] of Object.entries(teacher.labels ?? {})) {
-    if (typeof value !== 'string' || !key.trim() || /[,=]/.test(key) || value.includes(','))
-      throw new DriverError('BAD_REQUEST', `The teacher label "${key}" is a key with no "," or "=" and a text value with no ",".`);
-    if ((TEACHER_LABELS as readonly string[]).includes(key.trim()))
-      throw new DriverError('BAD_REQUEST', `The teacher label "${key}" is the session's own: ${TEACHER_LABELS.join(', ')}.`);
-    labels[key.trim()] = value.trim();
+  const dir = teacher.dir;
+  if (typeof dir !== 'string' || !dir || dir !== dir.trim() || dir.includes('\0') || !isAbsolute(dir))
+    throw new DriverError('BAD_REQUEST', 'A teacher session records into an absolute folder ("teacher.dir"), with no space around it.');
+  // No prototype: a key such as `__proto__` is a label like any other, as the app reads it.
+  const labels: Record<string, string> = Object.create(null);
+  for (const [raw, value] of Object.entries(teacher.labels ?? {})) {
+    const key = raw.trim();
+    if (typeof value !== 'string' || !key || /[,=\0]/.test(key) || /[,\0]/.test(value))
+      throw new DriverError('BAD_REQUEST', `The teacher label "${raw}" is a key with no "," or "=" and a text value with no ",".`);
+    if ((TEACHER_LABELS as readonly string[]).includes(key))
+      throw new DriverError('BAD_REQUEST', `The teacher label "${raw}" is the session's own: ${TEACHER_LABELS.join(', ')}.`);
+    if (Object.hasOwn(labels, key)) throw new DriverError('BAD_REQUEST', `The teacher label "${key}" is given more than once.`);
+    labels[key] = value.trim();
   }
-  return { dir: resolve(teacher.dir), labels };
+  return { dir: resolve(dir), labels };
 }
 
 /**
@@ -239,6 +244,15 @@ async function canonical(path: string): Promise<string> {
   for (;;) {
     const real = await realpath(at).catch(() => null);
     if (real) return join(real, ...rest.reverse());
+    // Only a part that is not there yet is taken as it is: a link to nowhere, or one that cannot be read, is refused.
+    const there = await lstat(at).then(
+      () => true,
+      (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? false : true)
+    );
+    if (there)
+      throw new DriverError('BAD_REQUEST', `The teacher folder's path ${at} cannot be followed (a link to nowhere, or unreadable).`, {
+        details: { phase: 'root' }
+      });
     const up = dirname(at);
     if (up === at) return resolve(path);
     rest.push(at.slice(up.length).replace(/^[\\/]+/, ''));
@@ -247,20 +261,22 @@ async function canonical(path: string): Promise<string> {
 }
 
 /**
- * Refuse a teacher folder closing would remove (the run folder or the session's artifacts, by any link to them), so a
- * recording the app wrote whole is never deleted under the caller.
+ * The teacher folder's canonical path, the one the app is given, refusing a folder closing would remove (the run folder
+ * or the session's artifacts, or anything inside them, by any link to them), so a recording the app wrote whole is never
+ * deleted under the caller. A folder that holds them is the caller's: closing removes only what the session made.
  */
-export async function checkTeacherDir(dir: string, paths: Pick<SessionPaths, 'root' | 'artifacts'>): Promise<void> {
+export async function checkTeacherDir(dir: string, paths: Pick<SessionPaths, 'root' | 'artifacts'>): Promise<string> {
   const real = await canonical(dir);
   for (const owned of [paths.root, paths.artifacts]) {
     const folder = await canonical(owned);
-    if (isInside(folder, real) || isInside(real, folder))
+    if (isInside(folder, real))
       throw new DriverError(
         'BAD_REQUEST',
-        `The teacher folder ${dir} is, holds or is inside ${folder}, which closing the session removes: name a folder of its own.`,
+        `The teacher folder ${dir} is or is inside ${folder}, which closing the session removes: name a folder of its own.`,
         { details: { phase: 'root' } }
       );
   }
+  return real;
 }
 
 /**
@@ -387,7 +403,8 @@ export function isEditorUrl(url: string): boolean {
 /** Whether `child` is `parent` or inside it. */
 export function isInside(parent: string, child: string): boolean {
   const rel = relative(parent, child);
-  return rel === '' || (!!rel && !rel.startsWith('..') && !isAbsolute(rel));
+  // A component named `..`, never a folder whose name starts with it (`..records`).
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 /**
@@ -2575,9 +2592,10 @@ export class Session {
       );
     const parsed = parseStartArgs(args as Record<string, unknown>, this.options.contained);
     // Refused before anything is made: a live session needs the host's own say-so and key.
+    const teacher = this.options.teacher ? parseTeacher(this.options.teacher) : null;
     this.live = parsed.live ? liveSetup(parsed.live, process.env) : null;
     if (this.live?.key) this.secrets.add(this.live.key);
-    this.teacher = this.options.teacher ? parseTeacher(this.options.teacher) : null;
+    this.teacher = teacher;
     this.args = parsed;
     this.state = 'starting';
     let phase: StartPhase = 'build';
@@ -2654,7 +2672,8 @@ export class Session {
     this.build = await buildIdentity(this.appRoot);
     left();
     this.paths = await this.makeRoot();
-    if (this.teacher) await checkTeacherDir(this.teacher.dir, this.paths);
+    // The app is given the folder as checked, links resolved, so it records where the check looked.
+    if (this.teacher) this.teacher = { ...this.teacher, dir: await checkTeacherDir(this.teacher.dir, this.paths) };
     this.logTimer = setInterval(() => void this.flushLog(), LOG_FLUSH_MS);
     this.logTimer.unref();
     await reach('root');
