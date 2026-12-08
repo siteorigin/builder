@@ -366,7 +366,7 @@ await win.locator('.post-scroll').evaluate((el) => (el.scrollTop = 0));
 await pause(300);
 
 // ---- Keyboard focus: the title, the toolbar, the text ----
-await win.locator('.post-bar button').last().focus();
+await win.locator('.post-bar .post-leave').focus();
 await win.keyboard.press('Tab');
 await shot(
   'focus-title',

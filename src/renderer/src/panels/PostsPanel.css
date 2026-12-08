@@ -258,6 +258,14 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
+  /* Content's Close (#4932), at the bar's end whether or not actions come before it. */
+  .post-leave {
+    flex: none;
+    margin-inline-start: auto;
+  }
+  .post-bar-actions + .post-leave {
+    margin-inline-start: 0;
+  }
   .post-save-state {
     display: inline-flex;
     align-items: center;
@@ -855,6 +863,22 @@
     }
     .post-bar {
       flex-wrap: wrap;
+    }
+    /* Close keeps the top end however the rows wrap, as its icon alone (its name stays). A bar with no actions has
+       the room for its words. */
+    .post-bar:has(> .post-bar-actions) {
+      position: relative;
+      padding-inline-end: 46px;
+    }
+    .post-bar > .post-bar-actions + .post-leave {
+      position: absolute;
+      top: 9px;
+      inset-inline-end: 12px;
+      width: 26px;
+      padding: 0;
+    }
+    .post-bar-actions + .post-leave > .post-leave-words {
+      display: none;
     }
   }
 

@@ -43,7 +43,8 @@ import {
   Tags,
   TriangleAlert,
   Unlink,
-  Upload
+  Upload,
+  X
 } from 'lucide-react';
 import type { Collection, EntryDoc, ImageValue, LinkCount, LinkRel, LinkValue, ProjectState, RichText } from '@shared/types';
 import { copiesWrong, type ProjectSnapshot } from '@shared/api';
@@ -88,6 +89,7 @@ import {
   onConfirmChange,
   tentativeCommit,
   getState,
+  leaveContent,
   markDraft,
   projectHistory,
   historyInterruptions,
@@ -211,7 +213,7 @@ import { boundSite, carriedByRun, liveUpdateTarget, sayWebsiteChange } from '../
 import { PostTermFields, TermsManager, postTaxonomies, termsManagerTitle } from './PostTerms';
 import { cardPicture, entryTermLabels } from '@shared/entry-fields';
 import type { EditOperation } from '@shared/ops';
-import { closeOpenEntry, importIntoSite, openLayout, openSeoView, setMode, showContentIndex } from '../lib/actions';
+import { closeOpenEntry, importIntoSite, noteContentChoice, openLayout, openSeoView, setMode, showContentIndex } from '../lib/actions';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { visitAddress } from './Canvas';
 import { SeoInlineActions, subjectKey, useDocumentPreview, useTypedSeo } from './SeoPreview';
@@ -414,6 +416,39 @@ function ContentCrumbs({ collection, entryTitle, noun }: { collection?: Collecti
   );
 }
 
+/** Content's way back to the page, at the top end of every state it has, as the SEO view and Site settings have (#4932). */
+function ContentClose() {
+  return (
+    <Tooltip state="Back to the page">
+      <button
+        type="button"
+        className="btn btn-sm post-leave"
+        aria-label="Close Content"
+        onClick={() => {
+          // A crumb or another way into Content still waiting for a save gives way to this.
+          noteContentChoice();
+          leaveContent();
+          // Focus lands on the rail's button, where Content opens from, not on the page.
+          requestAnimationFrame(() => document.querySelector<HTMLElement>('.rail [data-rail="posts"]')?.focus());
+        }}
+      >
+        <X aria-hidden="true" />
+        <span className="post-leave-words">Close</span>
+      </button>
+    </Tooltip>
+  );
+}
+
+/** The bar over a state with no collection or entry of its own to name: where it is, and the way out. */
+function ContentBar() {
+  return (
+    <div className="post-bar" role="group" aria-label="Content">
+      <ContentCrumbs />
+      <ContentClose />
+    </div>
+  );
+}
+
 /** The post writer saves its text as the author pauses (AutosaveFields), and keeps no copies of it for a crash (#3838:
  *  its own issue): none of its fields, its search settings and rich text included, keeps one. */
 export function PostWriter({ hidden }: { hidden: boolean }) {
@@ -530,11 +565,14 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
         {post && keep ? (
           <PostEditor key={`${post.collectionId}/${post.entryId}`} post={post} hidden={hidden} />
         ) : listed && atIndex ? (
-          // Content itself: the sidebar's head and the toolbar already name it, so no bar repeats it here.
-          <div className="post-none">
-            <Library aria-hidden="true" />
-            <p>Choose a collection to see its entries.</p>
-          </div>
+          // Content itself.
+          <>
+            <ContentBar />
+            <div className="post-none">
+              <Library aria-hidden="true" />
+              <p>Choose a collection to see its entries.</p>
+            </div>
+          </>
         ) : listed ? (
           <>
             {/* The collection's own place: where it is in Content, and its settings and layout. */}
@@ -561,6 +599,7 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
                   )}
                 </div>
               )}
+              <ContentClose />
             </div>
             {/* Built only while it shows (the writer stays mounted under other workspaces); keyed, so another
                 collection starts unfiltered. */}
@@ -570,42 +609,45 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
             {terms !== null && terms === termsFor && <TermsManager collectionId={terms} onClose={() => setTerms(null)} />}
           </>
         ) : state ? (
-          guest ? (
-            <div className="post-none">
-              <Library aria-hidden="true" />
-              <p>The host’s project has no collections yet. Only the host can add one.</p>
-            </div>
-          ) : readOnly ? (
-            <div className="post-none">
-              <Library aria-hidden="true" />
-              <p>{readOnly.reason}</p>
-            </div>
-          ) : (
-            <div className="post-scroll content-start-scroll">
-              <div className="content-start">
-                <div className="content-start-head">
-                  <h2>Add a collection</h2>
-                  <p>
-                    A collection is a list of entries your site shows, such as posts, people or projects. Choose a starter to create and
-                    open one, with the fields it needs.
-                  </p>
-                </div>
-                <AddCollection state={state} onMade={onCollectionMade} />
-                <div className="content-start-import" role="group" aria-label="Import content">
-                  <p>
-                    Already have a site? Bring its posts and pages in from a WordPress export, database dump or backup, or a folder of
-                    Markdown posts.
-                  </p>
-                  <div className="content-start-import-actions">
-                    {/* Import (#3695) tells the export and the folder apart by what they hold. */}
-                    <button className="btn btn-sm" data-testid="content-import" onClick={() => void importIntoSite()}>
-                      Import…
-                    </button>
+          <>
+            <ContentBar />
+            {guest ? (
+              <div className="post-none">
+                <Library aria-hidden="true" />
+                <p>The host’s project has no collections yet. Only the host can add one.</p>
+              </div>
+            ) : readOnly ? (
+              <div className="post-none">
+                <Library aria-hidden="true" />
+                <p>{readOnly.reason}</p>
+              </div>
+            ) : (
+              <div className="post-scroll content-start-scroll">
+                <div className="content-start">
+                  <div className="content-start-head">
+                    <h2>Add a collection</h2>
+                    <p>
+                      A collection is a list of entries your site shows, such as posts, people or projects. Choose a starter to create and
+                      open one, with the fields it needs.
+                    </p>
+                  </div>
+                  <AddCollection state={state} onMade={onCollectionMade} />
+                  <div className="content-start-import" role="group" aria-label="Import content">
+                    <p>
+                      Already have a site? Bring its posts and pages in from a WordPress export, database dump or backup, or a folder of
+                      Markdown posts.
+                    </p>
+                    <div className="content-start-import-actions">
+                      {/* Import (#3695) tells the export and the folder apart by what they hold. */}
+                      <button className="btn btn-sm" data-testid="content-import" onClick={() => void importIntoSite()}>
+                        Import…
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          )
+            )}
+          </>
         ) : null}
       </div>
       {opening && (
@@ -3067,6 +3109,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             )}
           </div>
         )}
+        <ContentClose />
       </div>
       {/* What is not saved stays in view above the page, wherever the author has scrolled, with what to do about it. */}
       {problem && (

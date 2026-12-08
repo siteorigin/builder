@@ -67,6 +67,7 @@ import {
   panelAfter,
   panelAfterSeo,
   rememberPanelBefore,
+  viewChoice,
   workspaceFor,
   type CentreWorkspace,
   type Workspace
@@ -1889,6 +1890,12 @@ export function leaveSeoView() {
 export function leaveSiteSettings() {
   if (getState().workspace !== 'site') return;
   setState({ leftTab: panelAfter('site') as State['leftTab'] });
+}
+
+/** Leave Content (#4932) for the page, as choosing Pages does: what the writer holds stays in it, and saves. */
+export function leaveContent() {
+  if (getState().workspace !== 'posts') return;
+  setState(viewChoice(getState(), 'pages'));
 }
 
 /** What is selected on the canvas, by identity: the element, or the layers selected together, whichever of them leads. */
