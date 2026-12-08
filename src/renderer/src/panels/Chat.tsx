@@ -45,6 +45,7 @@ import {
   type ProviderId
 } from '@shared/api';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
+import { arrange, cycleFrom } from '@shared/conversation-organization';
 import { type ProjectState } from '@shared/types';
 import { refLabel } from '@shared/model';
 import { setAiFeatures } from '../lib/ai-switch';
@@ -220,7 +221,7 @@ import {
 import { QuestionChoice } from '../components/QuestionChoice';
 import { attachTextFilesToChat, readDroppedTextFiles, splitDrop } from '../lib/chat-text-attach';
 import { useRoutingReviewShown } from '../components/FormRoutingHost';
-import { ConversationsModal } from './Conversations';
+import { ConversationsModal, type ConversationListing } from './Conversations';
 import { activityHint, activityPhrase, runLabel } from '../lib/conversations';
 import {
   type TurnActions,
@@ -519,6 +520,50 @@ export function Chat() {
     const at = chatRoot.current?.closest<HTMLElement>('#editor-ai') ?? chatRoot.current;
     if (!at) return;
     const onKey = (e: KeyboardEvent) => findKey.current(e);
+    at.addEventListener('keydown', onKey);
+    return () => at.removeEventListener('keydown', onKey);
+  }, []);
+  /**
+   * Ctrl+Tab and Ctrl+Shift+Tab with focus anywhere in the AI column open the next or previous conversation in the order
+   * the history menu lists them (#4546): each section, then the rest, pinned ones first, archived ones passed over.
+   * Pressed again before it shows, it goes on from the one asked for.
+   */
+  const cycling = useRef<string | null>(null);
+  const cycleKey = useRef<(e: KeyboardEvent) => void>(() => {});
+  cycleKey.current = (e) => {
+    if (e.key !== 'Tab' || !e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || e.isComposing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (clearingHistory || !conversation) return;
+    const delta = e.shiftKey ? -1 : 1;
+    const key = snap.workspaceKey;
+    void api.ai.conversations().then(
+      ({ list, organization }) => {
+        const s = getState();
+        if (s.snapshot?.workspaceKey !== key) return;
+        const order = arrange(list, organization, {}).flatMap((g) => g.rows.map((r) => r.c.id));
+        // The one asked for last, while it is still on its way; else the one on screen.
+        const from = cycling.current ?? s.conversation?.id;
+        const to = cycleFrom(order, from, delta);
+        if (!to || to === s.conversation?.id) return;
+        cycling.current = to;
+        void openThread(api.ai.openConversation(to), key)
+          .then(
+            (shown) => shown && focusComposer(),
+            (err: Error) => getState().snapshot?.workspaceKey === key && toast(err.message || 'Could not open that conversation.', 'error')
+          )
+          .finally(() => {
+            if (cycling.current === to) cycling.current = null;
+          });
+      },
+      (err: Error) =>
+        getState().snapshot?.workspaceKey === key && toast(err.message || 'Could not list the earlier conversations.', 'error')
+    );
+  };
+  useEffect(() => {
+    const at = chatRoot.current?.closest<HTMLElement>('#editor-ai') ?? chatRoot.current;
+    if (!at) return;
+    const onKey = (e: KeyboardEvent) => cycleKey.current(e);
     at.addEventListener('keydown', onKey);
     return () => at.removeEventListener('keydown', onKey);
   }, []);
@@ -2969,7 +3014,7 @@ export function Chat() {
 
   // Earlier conversations, managed: found, named and deleted one at a time (issue 235), in the opening of the project
   // the list was read from. Another project opening closes it.
-  const [managing, setManaging] = useState<{ opening: string; list: ConversationSummary[] } | null>(null);
+  const [managing, setManaging] = useState<{ opening: string; listing: ConversationListing } | null>(null);
   useEffect(() => {
     if (managing && managing.opening !== snap.workspaceKey) setManaging(null);
   }, [managing, snap.workspaceKey]);
@@ -3031,6 +3076,10 @@ export function Chat() {
     const copyable = !!current?.messages.length;
     if (!list.length && !unsent.length && !copyable) return toast('No earlier conversations yet.', 'info');
     const now = new Date();
+    const sectioned = !!listed?.organization.sections.length;
+    const shownGroups = listed
+      ? arrange(list, listed.organization, {}, new Set(Object.keys(getState().chatUnread))).filter((g) => g.rows.length)
+      : [];
     historyRun.current = `${getState().runStatus ?? ''}:${getState().runConversationId ?? ''}`;
     menu.openAt(
       el,
@@ -3061,26 +3110,33 @@ export function Chat() {
               }))
             ]
           : []),
-        // Listed by their latest activity, so a conversation continued today is near the top.
-        ...(list.length
-          ? [
-              { heading: 'Recent conversations' },
-              ...list.map((c) => {
-                // A request at work says so first, then when the conversation was last active, in words.
-                const run = runLabel(c.id, { status: getState().runStatus, conversationId: getState().runConversationId });
-                return {
-                  label: c.title,
-                  hint: run ? `${run}, last active ${activityPhrase(c.updatedAt, now)}` : activityHint(c.updatedAt, now),
-                  checked: c.id === conversation?.id,
-                  onSelect: () => show(api.ai.openConversation(c.id))
-                };
-              })
-            ]
-          : []),
+        // As the manager lists them (#4546): each section, then the rest; pinned ones first, archived ones left out.
+        // Without sections, by their latest activity, so a conversation continued today is near the top.
+        ...shownGroups.flatMap((g) => [
+          { heading: sectioned ? g.name : 'Recent conversations' },
+          ...g.rows.map(({ c, pinned, unread }) => {
+            // A request at work says so first, then whether it has something new or is pinned, then when it was last
+            // active, in words.
+            const run = runLabel(c.id, { status: getState().runStatus, conversationId: getState().runConversationId });
+            const notes = [run, unread && c.id !== conversation?.id && 'Unread', pinned && 'Pinned'].filter(Boolean);
+            return {
+              label: c.title,
+              hint: notes.length ? `${notes.join(', ')}, last active ${activityPhrase(c.updatedAt, now)}` : activityHint(c.updatedAt, now),
+              checked: c.id === conversation?.id,
+              onSelect: () => show(api.ai.openConversation(c.id))
+            };
+          })
+        ]),
         ...(list.length || unsent.length ? [{ separator: true }] : []),
         ...(copyable ? [{ label: 'Copy chat as Markdown', icon: <Copy />, onSelect: () => void copyChat() }] : []),
         ...(list.length
-          ? [{ label: 'Find, rename or delete…', icon: <Search />, onSelect: () => stillOpen() && setManaging({ opening, list }) }]
+          ? [
+              {
+                label: 'Find, rename or delete…',
+                icon: <Search />,
+                onSelect: () => stillOpen() && listed && setManaging({ opening, listing: listed })
+              }
+            ]
           : []),
         // Unsent drafts belong to the conversations being removed, so they go with them.
         // A request saves its own thread when it ends, which would bring a cleared conversation back.
@@ -3153,10 +3209,10 @@ export function Chat() {
       return show(api.ai.newConversation());
     }
     void api.ai.conversations().then(
-      ({ list }) => {
+      (listing) => {
         if (!stillOpen()) return;
-        if (!list.length) return toast('No earlier conversations yet.', 'info');
-        setManaging({ opening, list });
+        if (!listing.list.length) return toast('No earlier conversations yet.', 'info');
+        setManaging({ opening, listing });
       },
       (e: Error) => stillOpen() && toast(e.message || 'Could not list the earlier conversations.', 'error')
     );
@@ -3182,6 +3238,7 @@ export function Chat() {
             chatScreenshots: {},
             chatCopiedComponent: {},
             chatQueue: {},
+            chatUnread: {},
             // The comment pins stay, but their crops went with the chat folder (#4547), and a Send of them waiting here
             // with it.
             commentPins: withoutCrops(getState().commentPins),
@@ -3566,13 +3623,19 @@ export function Chat() {
       )}
       {managing && managing.opening === snap.workspaceKey && (
         <ConversationsModal
-          list={managing.list}
+          listing={managing.listing}
           opening={managing.opening}
           onClose={() => setManaging(null)}
           onOpened={(c) => {
             setManaging(null);
             show(Promise.resolve(c));
           }}
+          // Shown behind the manager, which keeps focus: only the latest switch shows.
+          onSwitched={(c) =>
+            void openThread(Promise.resolve(c), opening).catch(
+              (e: Error) => stillOpen() && toast(e.message || 'Could not open that conversation.', 'error')
+            )
+          }
         />
       )}
       <div className="chat-body">
