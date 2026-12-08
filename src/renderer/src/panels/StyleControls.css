@@ -1394,6 +1394,140 @@
     color: var(--text);
   }
 
+  /* A grid's track sizes (#4598): a count with Presets, CSS and Add, the tracks as chips in order, Auto-fit under them
+     for Column sizes, and each track's popover over its chip. */
+  .style-tracks {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+  }
+  .style-tracks-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .style-tracks-count {
+    flex: 1;
+    min-width: 0;
+    color: var(--text-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .style-tracks-presets {
+    flex: none;
+    max-width: 96px;
+  }
+  .style-tracks-mode[aria-pressed='true'] {
+    background: var(--panel-2);
+  }
+  .style-tracks > .style-custom-hint,
+  .style-tracks > .style-custom-error {
+    flex: none;
+  }
+  .style-tracks-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .style-tracks-list.is-inherited .style-track {
+    color: var(--text-3);
+  }
+  .style-tracks-fit-mark {
+    align-self: center;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-3);
+  }
+  .style-track {
+    max-width: 100%;
+    padding: 2px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--panel);
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .style-track:hover,
+  .style-track[aria-expanded='true'] {
+    background: var(--panel-2);
+    border-color: var(--border-strong);
+  }
+  .style-tracks-fit {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .style-tracks-fit .switch[aria-disabled='true'] {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  .style-track-pop {
+    position: fixed;
+    z-index: var(--z-popover);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 240px;
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+    padding: 10px;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-md);
+    outline: none;
+    animation: menu-in 120ms ease-out;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .style-track-pop {
+      animation: fade-in 80ms ease-out;
+    }
+  }
+  .style-track-pop-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .style-track-pop-pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .style-track-pop-field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .style-track-pop-field > .input {
+    width: 100%;
+  }
+  .style-track-pop-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .style-track-pop-gap {
+    flex: 1;
+  }
+
   /* A grid's named areas (#4599): a count with Add, then each area's name and cells, its editor opening beneath it. */
   .style-areas {
     display: flex;

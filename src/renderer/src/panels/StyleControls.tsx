@@ -82,6 +82,7 @@ import { FontSelect } from './FontSelect';
 import { StyleParts } from './StyleParts';
 import { FilterControl } from './FilterControl';
 import { GridAreaControl, GridAreasControl, describeGridAreas } from './GridAreasControl';
+import { GridTracksControl } from './GridTracksControl';
 import { framedKey, framedRatio, getState, queryKey, selectedRatio, setState, setViewport, useOverlay, useStore } from '../store';
 import { usePanelHidden } from '../lib/hideable';
 import { carriedStyleToken } from '../lib/component-contract';
@@ -241,6 +242,12 @@ const linkOf = (def: StylePropDef, v: StyleValue | undefined): StyleValue | unde
 /** Whether a value is a Site styles link, however it was saved. */
 export const isStyleLink = (def: StylePropDef, v: StyleValue | undefined) => isToken(linkOf(def, v));
 /** A unit as the panel writes it after a number: degrees as °, scale as ×. */
+/** Column sizes where none are set: the equal columns Columns makes, as tracks. */
+function columnsFallback(columns: StyleValue | undefined): { text: string; from: string } | undefined {
+  const n = typeof columns === 'number' || typeof columns === 'string' ? Number(columns) : NaN;
+  return Number.isInteger(n) && n >= 1 && n <= 12 ? { text: Array(n).fill('1fr').join(' '), from: 'the equal columns Columns makes' } : undefined;
+}
+
 const unitText = (def: StylePropDef) => (def.unit === 'deg' ? '°' : def.id === 'scale' ? '×' : def.unit ? ` ${def.unit}` : '');
 
 /**
@@ -885,7 +892,15 @@ export function StyleControls({
     if (setAnywhere(id)) return true;
     // Order moves only an item of a grid or stack.
     if (id === 'order') return !!orderedChild;
-    if (id === 'columns' || id === 'gridTemplate' || id === 'gridAutoFlow' || id === 'gridAutoRows' || id === 'gridTemplateAreas')
+    if (
+      id === 'columns' ||
+      id === 'gridTemplate' ||
+      id === 'gridTemplateRows' ||
+      id === 'gridAutoFlow' ||
+      id === 'gridAutoRows' ||
+      id === 'gridAutoColumns' ||
+      id === 'gridTemplateAreas'
+    )
       return grid;
     // Wrap is flex-wrap, which a grid ignores: it shows for a stack or row, or once set so it can be reset.
     if (id === 'wrap') return wrapApplies(layouts);
@@ -1209,6 +1224,21 @@ export function StyleControls({
               value={value}
               under={under}
               // In a container width, a rule taken away lets every screen size's areas back into that width.
+              clears={under === undefined && !range}
+              describedBy={lines.length ? sourceId : undefined}
+              onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
+            />
+          ) : p.kind === 'tracks' ? (
+            // Each size and state has its own tracks, as the other layered editors do.
+            <GridTracksControl
+              key={`${scope}:${state ?? ''}`}
+              propId={p.id}
+              label={label}
+              value={value}
+              under={under}
+              fallback={p.id === 'gridTemplate' ? columnsFallback(own.columns ?? shownUnder('columns')) : undefined}
+              options={p.options}
+              // In a container width, a rule taken away lets every screen size's tracks back into that width.
               clears={under === undefined && !range}
               describedBy={lines.length ? sourceId : undefined}
               onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
