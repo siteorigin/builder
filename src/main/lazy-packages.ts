@@ -23,13 +23,5 @@ export const basicFtp = onFirstUse<typeof import('basic-ftp')>('basic-ftp');
 export const tldts = onFirstUse<typeof import('tldts')>('tldts');
 /** Only a packaged app a person launched ever loads it (app-updates.ts): nothing else checks for updates. */
 export const electronUpdater = onFirstUse<typeof import('electron-updater')>('electron-updater');
-/** The endpoint, param matcher, converter and server bundle checks read JavaScript with it, none of them at launch. */
-export const acorn = onFirstUse<typeof import('acorn')>('acorn');
-const acornTypescript = onFirstUse<typeof import('@sveltejs/acorn-typescript')>('@sveltejs/acorn-typescript');
-
-let tsParser: typeof import('acorn').Parser | undefined;
-/**
- * Acorn with TypeScript, as the Svelte compiler reads a `lang="ts"` script, made on first use. The plugin is an ES
- * module, loaded by `require`; it reads Acorn through the Parser it extends, so the copy it imports itself never matters.
- */
-export const acornTsParser = (): typeof import('acorn').Parser => (tsParser ??= acorn().Parser.extend(acornTypescript().tsPlugin()));
+/** Acorn, loaded on first use too: in a module of its own, which the standalone scripts bundle (lazy-acorn.ts). */
+export { acorn, acornTsParser } from './lazy-acorn';

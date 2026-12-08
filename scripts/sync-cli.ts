@@ -78,6 +78,17 @@ export function buildProjectCli(): Promise<string> {
   });
 }
 
+/**
+ * Acorn as the scripts have it: the app loads it on first use (src/main/lazy-acorn.ts), which a bundle cannot follow,
+ * and an exported project has nothing installed to load it from, so a script carries its own copy. No script parses
+ * TypeScript: one that came to would fail saying so rather than look for a package that is not there.
+ */
+const BUNDLED_ACORN = [
+  "import * as bundled from 'acorn';",
+  'export const acorn = () => bundled;',
+  "export const acornTsParser = () => { throw new Error('This script does not read TypeScript.'); };"
+].join('\n');
+
 /** `entry` and everything it imports in one ES module for Node, with each bundled package's licence at its end. */
 async function bundleNodeScript(what: string, entry: string, banner: string, define: Record<string, string>): Promise<string> {
   const out = await build({
@@ -93,6 +104,17 @@ async function bundleNodeScript(what: string, entry: string, banner: string, def
     define: { __BUILD_COMMIT__: '""', __BUILD_DATE__: '""', ...define },
     // Electron is never there to import: a module that reaches for it is left out, and named by the check below.
     external: ['electron'],
+    plugins: [
+      {
+        name: 'bundled-acorn',
+        setup: (b) =>
+          void b.onLoad({ filter: /[\\/]src[\\/]main[\\/]lazy-acorn\.ts$/ }, () => ({
+            contents: BUNDLED_ACORN,
+            loader: 'ts',
+            resolveDir: root
+          }))
+      }
+    ],
     banner: { js: banner },
     legalComments: 'none',
     metafile: true,

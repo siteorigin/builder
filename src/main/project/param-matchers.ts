@@ -37,20 +37,21 @@ async function kind(dir: string, rel: string): Promise<'file' | 'folder' | null>
 const MAX_PARAMS_BYTES = MAX_ENDPOINT_BYTES;
 
 /**
- * The text of the params module at `rel` below `dir`, found as a file by `kind`, or 'too-large' past MAX_PARAMS_BYTES.
+ * The text of the params module at `rel` below `dir`, found as a file by `kind`, or null past MAX_PARAMS_BYTES.
  * Read through a handle on the file that was checked (regular-file.ts), with the folders on its way looked at again
  * once it is open, so a file or folder swapped for a link since it was looked at is refused rather than read wherever
  * it leads. Throws when it cannot be read, as a read of the module always has.
  */
-async function readParamsModule(dir: string, rel: string): Promise<string | 'too-large'> {
+async function readParamsModule(dir: string, rel: string): Promise<string | null> {
   const abs = join(dir, rel);
   const { handle, stat } = await openRegularFile(abs);
   try {
     const now = (await kind(dir, rel)) === 'file' ? await fs.lstat(abs) : null;
     if (!now || now.ino !== stat.ino || now.dev !== stat.dev) throw new Error(`${rel} changed while it was being read.`);
-    if (stat.size > MAX_PARAMS_BYTES) return 'too-large';
-    const bytes = await readAtMost(handle, stat.size, MAX_PARAMS_BYTES);
-    return bytes ? bytes.toString('utf8') : 'too-large';
+    if (stat.size > MAX_PARAMS_BYTES) return null;
+    // Read to its end, as far as the limit allows, not to the size it had: a file that grew since is read whole or refused.
+    const bytes = await readAtMost(handle, MAX_PARAMS_BYTES, MAX_PARAMS_BYTES);
+    return bytes && bytes.toString('utf8');
   } finally {
     await handle.close().catch(() => undefined);
   }
@@ -97,7 +98,7 @@ const EXAMPLE = (name: string) =>
  * errs towards yes. One the site's Vite config puts elsewhere (`files: { params: … }`) is not looked for: a matcher it
  * defines is refused, and the author adds that endpoint by hand.
  */
-export async function endpointMatcherProblem(dir: string, route: string): Promise<string | null> {
+export async function endpointMatcherProblem(dir: string, route: string, signal?: AbortSignal): Promise<string | null> {
   const matchers = [...new Set(newEndpointParams(route).flatMap((p) => (p.matcher ? [p.matcher] : [])))];
   if (!matchers.length) return null;
   const file = await resolveEntry(dir, 'src/params');
@@ -105,9 +106,9 @@ export async function endpointMatcherProblem(dir: string, route: string): Promis
     return `${route} uses the matcher ${matchers[0]}, and the site has no params module to define it: add src/params.ts with ${EXAMPLE(matchers[0])}, or leave the matcher out.`;
   const text = await readParamsModule(dir, file);
   // Larger than any params module Builder reads: its matchers are not looked for, and the author adds the endpoint.
-  if (text === 'too-large')
+  if (text === null)
     return `${file} is larger than Builder reads to look for matchers (${MAX_PARAMS_BYTES / 1024} KB), so ${route} cannot be checked for the matcher ${matchers[0]}: add this endpoint by hand, or leave the matcher out.`;
-  const defined = await endpointCheck({ kind: 'matchers', language: file.endsWith('.ts') ? 'ts' : 'js', text });
+  const defined = await endpointCheck({ kind: 'matchers', language: file.endsWith('.ts') ? 'ts' : 'js', text }, signal);
   if (!defined) return null;
   const missing = matchers.find((m) => !defined.has(m));
   if (missing)

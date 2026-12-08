@@ -111,12 +111,18 @@ describe('endpoint checks on the task threads', () => {
     await mkdir(join(dir, 'src', 'params'), { recursive: true });
     await writeFile(
       join(dir, 'src', 'params', 'index.ts'),
-      "import { defineParams } from '@sveltejs/kit/params';\nexport const params = defineParams({ integer: (p) => Number(p) });\n"
+      // TypeScript only a TypeScript parse reads: read as JavaScript, it would say nothing of its matchers.
+      "import { defineParams } from '@sveltejs/kit/params';\nexport const params = defineParams({ integer: (p: string): number => Number(p) });\n"
     );
     expect(await endpointMatcherProblem(dir, '/api/posts/[id=integer]')).toBeNull();
     expect(await endpointMatcherProblem(dir, '/api/posts/[id=slug]')).toMatch(
       /uses the matcher slug, which src\/params\/index\.ts does not define/
     );
+    expect(ran).toEqual(['answered', 'answered']);
+    // A check called off with its run never answers.
+    const stop = new AbortController();
+    stop.abort(new Error('Stopped.'));
+    await expect(endpointMatcherProblem(dir, '/api/posts/[id=integer]', stop.signal)).rejects.toThrow('Stopped.');
     expect(ran).toEqual(['answered', 'answered']);
   });
 

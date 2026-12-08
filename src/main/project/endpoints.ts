@@ -348,9 +348,10 @@ export async function routeLeaves(dir: string): Promise<{ leaves: RouteLeaf[]; u
  * Why a new endpoint at `route` cannot be made beside the site's routes, or null when it can: one the route already
  * has, in either language or in a group of its own (`src/routes/(shop)/api/cart`), a page there (see conflictingRoute), a route SvelteKit
  * cannot tell apart from it (`/api/posts/[slug]` beside `/api/posts/[id]`), which stops the site building, or a matcher
- * it names that the site does not define. Asked as it is written, where nothing else writes meanwhile.
+ * it names that the site does not define. Asked as it is written, where nothing else writes meanwhile; with `signal`, the
+ * look at the matchers is called off with it.
  */
-export async function routeTaken(dir: string, route: string): Promise<string | null> {
+export async function routeTaken(dir: string, route: string, signal?: AbortSignal): Promise<string | null> {
   const { leaves, unseen } = await routeLeaves(dir);
   const same = conflictingRoute(route, leaves);
   if (same) return sameRouteMessage(route, same);
@@ -358,7 +359,7 @@ export async function routeTaken(dir: string, route: string): Promise<string | n
     return `${unseen} could not be looked in (it is a link, or could not be read), so a route ${route} would conflict with may be missed: nothing was made.`;
   for (const f of [endpointFileFor(route, 'ts'), endpointFileFor(route, 'js')])
     if (plainFile(dir, f).exists) return `${route} already has an endpoint: ${f}.`;
-  return endpointMatcherProblem(dir, route);
+  return endpointMatcherProblem(dir, route, signal);
 }
 
 /**

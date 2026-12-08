@@ -201,7 +201,8 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
       // Checked where nothing else writes meanwhile, so an endpoint the panel makes at the same route as this one, or one
       // SvelteKit cannot tell from it, is never made beside it.
       const taken = async () => {
-        const no = await routeTaken(dir, route);
+        // Called off with the run: a Stop never waits for the params module's check.
+        const no = await routeTaken(dir, route, signal);
         return no?.startsWith(`${route} already has an endpoint`) ? `${no} Change it with update_endpoint.` : no;
       };
       const w = await session.writeRunFiles(runId, [{ path: file, expected: null, next: text }], deps.stillAllowed, taken);
