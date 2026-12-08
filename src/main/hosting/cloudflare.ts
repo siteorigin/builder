@@ -153,6 +153,8 @@ interface PagesProject {
   subdomain: string | null;
   /** The branch whose deployments are the live site. */
   productionBranch: string | null;
+  /** The Git repository the project deploys from, when it is linked to one (#4559). */
+  repoUrl: string | null;
 }
 
 interface PagesDeployment {
@@ -168,12 +170,21 @@ interface PagesDeployment {
   branch: string | null;
 }
 
+/** The repository a Pages project linked to Git deploys from, as an address (#4559): null when it has none. */
+const repoOf = (v: unknown): string | null => {
+  if (!isObject(v) || !isObject(v.config)) return null;
+  const { owner, repo_name: repo } = v.config;
+  if (typeof owner !== 'string' || typeof repo !== 'string' || !owner || !repo) return null;
+  return `https://${v.type === 'gitlab' ? 'gitlab.com' : 'github.com'}/${owner}/${repo}`;
+};
+
 const projectOf = (v: unknown): PagesProject | null => {
   if (!isObject(v) || typeof v.name !== 'string' || !PAGES_NAME_RE.test(v.name)) return null;
   return {
     name: v.name,
     subdomain: typeof v.subdomain === 'string' ? v.subdomain : null,
-    productionBranch: typeof v.production_branch === 'string' && v.production_branch ? v.production_branch : null
+    productionBranch: typeof v.production_branch === 'string' && v.production_branch ? v.production_branch : null,
+    repoUrl: repoOf(v.source)
   };
 };
 
@@ -534,7 +545,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
         );
       // A destination's alias (#4559) never meets the branch the live site is deployed from: asked here, and again just
       // before the deployment is made.
-      const clash = request.alias?.check({ productionBranch: p.productionBranch });
+      const clash = request.alias?.check({ productionBranch: p.productionBranch, repoUrl: p.repoUrl });
       if (clash) throw new HostingError('conflict', `${clash} Nothing was published.`);
 
       // 2. Each file's key, from its bytes as they are now (read refuses bytes other than those searched).
@@ -742,7 +753,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
           'unsupported-target',
           'Cloudflare didn’t say which branch is this project’s live site, so nothing was published. Check the project’s production branch at Cloudflare.'
         );
-      const clash = request.alias.check({ productionBranch: again.productionBranch });
+      const clash = request.alias.check({ productionBranch: again.productionBranch, repoUrl: again.repoUrl });
       if (clash) throw new HostingError('conflict', `${clash} Nothing was published.`);
       project = again;
     }

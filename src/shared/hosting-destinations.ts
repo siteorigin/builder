@@ -13,6 +13,7 @@
  */
 import {
   HOSTING_PROVIDER_LABELS,
+  type HostingFailure,
   hostingKindNoun,
   type CloudHostingProviderId,
   type HostingPublishMode,
@@ -122,7 +123,7 @@ export type HostingDestinationChange =
 /** What a change to the destinations came to: the list as it is kept now. */
 export type HostingDestinationsResult =
   | { ok: true; destinations: HostingDestination[] }
-  | { ok: false; code: 'invalid' | 'conflict' | 'busy' | 'closed' | 'failed' | 'not-found' | 'unauthorized' | 'read-only'; message: string };
+  | HostingFailure;
 
 /** A destination's name as it is kept: trimmed, with its spaces as one. */
 export const destinationNameOf = (name: string): string => name.normalize('NFC').replace(/\s+/g, ' ').trim();
@@ -209,8 +210,10 @@ export interface ClaimedTarget {
 export interface DestinationFacts {
   /** The branch the host deploys the live site from, as it said just now; undefined when it was not asked. */
   productionBranch?: string | null;
-  /** The branch the project's own Git publishing pushes to, if it has one. */
+  /** The branch the project's own Git publishing pushes to, when the host deploys from that repository. */
   gitBranch?: string | null;
+  /** Branches the host deploys from Git besides production, each at an alias of its own (Netlify's branch deploys). */
+  branches?: readonly string[];
 }
 
 /** The keys that name a target's resource at its host, whichever connection reached it. */
@@ -262,7 +265,10 @@ export function destinationConflict(mine: ClaimedTarget, others: readonly Claime
       return `${HOSTING_PROVIDER_LABELS[mine.provider as CloudHostingProviderId]} publishes the live site from the branch ${live}, which ${mine.label}’s alias ${mine.alias} would be published as, so it would replace ${PRODUCTION_NAME}.`;
     const git = facts.gitBranch;
     if (git && forms(git).some((f) => own.includes(f)))
-      return `This project’s Git publishing pushes to the branch ${git}, which ${mine.label}’s alias ${mine.alias} meets at the host.`;
+      return `This project’s Git publishing pushes to the branch ${git}, which the host deploys at the same address as ${mine.label}’s alias ${mine.alias}.`;
+    const branch = facts.branches?.find((b) => forms(b).some((f) => own.includes(f)));
+    if (branch)
+      return `${HOSTING_PROVIDER_LABELS[mine.provider as CloudHostingProviderId]} deploys the branch ${branch} from Git at the same address as ${mine.label}’s alias ${mine.alias}.`;
   }
   return null;
 }

@@ -66,8 +66,10 @@ import {
   withEndpoints,
   type WebsitePrint
 } from '../later-edits';
+import { aliasAddress } from '@shared/hosting-destinations';
 import {
   PUBLISH_HISTORY_FILE,
+  destinationStatuses,
   publishSlot,
   publishStatus,
   publishVersionName,
@@ -77,7 +79,8 @@ import {
   type PublishRecord,
   type PublishRecords,
   type PublishSlot,
-  type PublishTargets
+  type PublishTargets,
+  type DestinationTarget
 } from '../publish-status';
 import { EXPORT_HISTORY_FILE, keptExports, writeExportHistory, type ExportHistory, type WebsiteBaseline } from '../export-history';
 import { archivePages, deliveredArchives } from '@shared/archives';
@@ -690,8 +693,14 @@ export class ExportCoordinator {
    * What the open project's bound targets are and were last published with (#2649), once read for this opening. Reads
    * run one at a time, so the last one asked for is the last to land.
    */
-  private publishState: { session: ProjectSession; targets: PublishTargets; records: PublishRecords; authored: string | null } | null =
-    null;
+  private publishState: {
+    session: ProjectSession;
+    targets: PublishTargets;
+    records: PublishRecords;
+    authored: string | null;
+    /** The named destinations (#4559), as last read. */
+    destinations: DestinationTarget[];
+  } | null = null;
 
   private publishingRead: Promise<void> = Promise.resolve();
 
@@ -3721,7 +3730,12 @@ export class ExportCoordinator {
   private publishStatusOf(s: ProjectSession) {
     const known = this.publishState;
     if (!known || known.session !== s) return null;
-    return publishStatus(known.targets, known.records, canonicalDir(s.dir), () => websitePrint(s.state), known.authored);
+    let printed: ReturnType<typeof websitePrint> | undefined;
+    const print = () => (printed ??= websitePrint(s.state));
+    const status = publishStatus(known.targets, known.records, canonicalDir(s.dir), print, known.authored);
+    if (!status || !known.destinations.length) return status;
+    // Each destination's own (#4559), after Production's.
+    return { ...status, destinations: destinationStatuses(known.destinations, known.records, canonicalDir(s.dir), print, known.authored) };
   }
 
   /**
@@ -3745,13 +3759,25 @@ export class ExportCoordinator {
   }
 
   private async readPublishingNow(s: ProjectSession, overtaken = 0): Promise<void> {
-    const [host, git] = await Promise.all([
+    const [host, git, listed] = await Promise.all([
       this.hosting.hostingBinding().then(
         (r) => (r.ok ? r.binding : null),
         () => null
       ),
-      readRemoteState(s.dir).catch(() => null)
+      readRemoteState(s.dir).catch(() => null),
+      this.hosting.hostingDestinations().then(
+        (r) => (r.ok ? r.destinations : []),
+        () => []
+      )
     ]);
+    const destinations: DestinationTarget[] = listed.map((d) => ({
+      id: d.id,
+      name: d.name,
+      label: HOSTING_PROVIDER_LABELS[d.target.provider],
+      siteName: d.target.via === 'alias' ? aliasAddress({ ...d.target, alias: d.target.alias }) : d.target.siteName,
+      url: d.receipt?.url ?? null,
+      last: d.receipt && { delivery: d.receipt.deployId, at: d.receipt.publishedAt }
+    }));
     const targets: PublishTargets = {
       host: host && {
         bindingId: host.id,
@@ -3785,7 +3811,7 @@ export class ExportCoordinator {
     const writes = this.publishWrites;
     const { records } = await readPublishRecords(s.local(PUBLISH_HISTORY_FILE));
     // Looked at only while there is something to compare them with.
-    const asked = !!(records.host || records.hostFull || records.git);
+    const asked = !!(records.host || records.hostFull || records.git || records.destinations);
     const authoring = perf.span('publishing.authored', { asked });
     const authored = asked ? await s.authoredDigest(this.authoredHashes) : null;
     authoring();
@@ -3797,7 +3823,7 @@ export class ExportCoordinator {
       return void this.publishingNext(s);
     }
     const before = JSON.stringify(this.publishStatusOf(s));
-    this.publishState = { session: s, targets, records, authored };
+    this.publishState = { session: s, targets, records, authored, destinations };
     if (JSON.stringify(this.publishStatusOf(s)) !== before) this.context.broadcast();
   }
 
@@ -3861,7 +3887,12 @@ export class ExportCoordinator {
     if (
       !s ||
       !this.publishState ||
-      !(this.publishState.records.host || this.publishState.records.hostFull || this.publishState.records.git)
+      !(
+        this.publishState.records.host ||
+        this.publishState.records.hostFull ||
+        this.publishState.records.git ||
+        this.publishState.records.destinations
+      )
     )
       return;
     if (this.publishingTimer) clearTimeout(this.publishingTimer);
@@ -3974,6 +4005,61 @@ export class ExportCoordinator {
         if (JSON.stringify(this.publishStatusOf(s)) !== before) this.context.broadcast();
       }
     };
+  }
+
+  /**
+   * Keep that the named destination `id` (#4559) now has the website captured as `sent`: its own record, which no
+   * version in Saved versions is listed for (those are Production's). The publish is done whatever happens here.
+   */
+  async recordDestinationPublished(
+    s: ProjectSession,
+    id: string,
+    delivered: Pick<PublishRecord, 'url' | 'delivery' | 'publishedAt'>,
+    sent: PublishCapture,
+    warn: (...messages: string[]) => void
+  ): Promise<void> {
+    const kept = await this.changePublishRecords(s, (records) => ({
+      ...records,
+      destinations: {
+        ...records.destinations,
+        [id]: { ...delivered, bindingId: id, dir: canonicalDir(s.dir), print: sent.print, authored: sent.authored }
+      }
+    }));
+    if (!kept) warn('The website was published, but the project could not record what was sent, so it may show changes as not published.');
+  }
+
+  /**
+   * A publish to the named destination `id` (#4559) is about to send: until it is heard from, it may no longer hold what
+   * was last recorded. Gives back what takes that back, for a publish it is known not to have taken.
+   */
+  async destinationSending(s: ProjectSession, id: string): Promise<() => Promise<void>> {
+    let marked = false;
+    await this.changePublishRecords(s, (records) => {
+      const record = records.destinations?.[id];
+      marked = !!record && !record.unconfirmed;
+      return marked ? { ...records, destinations: { ...records.destinations, [id]: { ...record!, unconfirmed: true as const } } } : null;
+    });
+    if (marked) void this.refreshPublishing(s);
+    return async () => {
+      if (!marked) return;
+      await this.changePublishRecords(s, (records) => {
+        const record = records.destinations?.[id];
+        if (!record) return null;
+        const { unconfirmed: _unconfirmed, ...rest } = record;
+        return { ...records, destinations: { ...records.destinations, [id]: rest } };
+      });
+      void this.refreshPublishing(s);
+    };
+  }
+
+  /** Forget what was published to the named destination `id` (#4559), once it is removed. */
+  async forgetDestination(s: ProjectSession, id: string): Promise<void> {
+    await this.changePublishRecords(s, (records) => {
+      if (!records.destinations?.[id]) return null;
+      const { [id]: _gone, ...rest } = records.destinations;
+      const { destinations: _all, ...others } = records;
+      return Object.keys(rest).length ? { ...others, destinations: rest } : others;
+    });
   }
 
   /** Stop every exported-website preview and forget the exports: they belonged to the project that made them. */

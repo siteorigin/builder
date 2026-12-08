@@ -1978,6 +1978,26 @@ export interface PublishStatus {
    * listed, a publish since that was never heard to finish, or a delivery there the record doesn't describe.
    */
   liveVersion?: { id: string; by: 'host' | 'git'; site: string };
+  /**
+   * The project's named destinations (#4559), in the order they are kept, each with its own state, address and last
+   * publish there: what Production's state says is never theirs, nor theirs Production's.
+   */
+  destinations?: PublishDestinationStatus[];
+}
+
+/** A named destination's state (#4559), as the toolbar's Publish menu lists it after Production. */
+export interface PublishDestinationStatus {
+  id: string;
+  name: string;
+  /** The host as the editor names it. */
+  host: string;
+  /** Where, in short: the address it is served at once published there, else the name of its target. */
+  site: string;
+  state: 'live' | 'changes' | 'never';
+  /** Its whole address, once published there. */
+  url?: string;
+  /** When it was last published there (ISO 8601): absent before the first. */
+  publishedAt?: string;
 }
 
 /**
