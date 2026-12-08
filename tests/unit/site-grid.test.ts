@@ -141,7 +141,8 @@ describe('where sizes are chosen', () => {
     const count = all.find((t) => t.id === GRID_COLUMNS) as TokenDef;
     expect(isGroupValue(count, 'container')).toBe(false);
     expect(groupTokens(site(), 'container').map((t) => t.token)).not.toContain(GRID_COLUMNS);
-    expect(groupTokens(site(), 'space').map((t) => t.token)).toContain(GRID_GUTTER);
+    // Nor is the gutter a step a drag snaps to: it would stand beside Large spacing, which it follows.
+    expect(groupTokens(site(), 'space').map((t) => t.token)).not.toContain(GRID_GUTTER);
     const { state, id } = section(site());
     const setMaxWidth = {
       type: 'node.setStyle',

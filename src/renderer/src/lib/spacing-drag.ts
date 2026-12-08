@@ -10,7 +10,7 @@ import { liveItemStyles, repeatedPartList } from '@shared/item-styles';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { styleSelection, type ReachChoice } from './style-copy';
 import { treeFor } from '@shared/model';
-import { isGroupValue } from '@shared/site-grid';
+import { GRID_GUTTER, isGroupValue } from '@shared/site-grid';
 
 export type SpacingSide = 'top' | 'bottom' | 'left' | 'right';
 export type SpacingBox = 'padding' | 'margin';
@@ -173,10 +173,16 @@ export function restLabel(
   return dragLabel({ value: '', px: size, ...(named ? { stop: { token: named.token, label: named.label, px: size } } : {}) });
 }
 
-/** The site styles of one group a drag snaps to, with the CSS variable the page holds each one's size in. */
+/**
+ * The site styles of one group a drag snaps to, with the CSS variable the page holds each one's size in. The site grid
+ * (#4899) is no step of a scale: its count is no size, and its gutter, though offered with the spacing sizes in menus,
+ * would only stand beside the step it follows (Large spacing) and take a drag that lands there.
+ */
+const onScale = (t: { id: string; group: string }, group: TokenGroup) => isGroupValue(t, group) && t.id !== GRID_GUTTER;
+
 export function groupTokens(state: ProjectState, group: TokenGroup): Array<{ token: string; label: string; cssVar: string }> {
   return effectiveTokens(state)
-    .filter((t) => isGroupValue(t, group))
+    .filter((t) => onScale(t, group))
     .map((t) => ({ token: t.id, label: t.label, cssVar: tokenVar(t.id) }));
 }
 
@@ -184,7 +190,7 @@ export function groupTokens(state: ProjectState, group: TokenGroup): Array<{ tok
 export const groupSignature = (state: ProjectState, group: TokenGroup) =>
   JSON.stringify(
     effectiveTokens(state)
-      .filter((t) => isGroupValue(t, group))
+      .filter((t) => onScale(t, group))
       .map((t) => [t.id, t.value])
   );
 
