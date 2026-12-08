@@ -2,7 +2,7 @@
  * Web fonts imported into a project. Each imported file is a font asset with a family, weight and style;
  * the generator turns them into @font-face rules, and a font token uses one by naming its family.
  */
-import type { AssetRecord, FontCategory, OwnerRef, ProjectState } from './types';
+import type { AssetRecord, FontCategory, FontDisplay, OwnerRef, ProjectState, TokensDoc } from './types';
 
 /** A family becomes a quoted CSS name, so only plain characters are allowed. */
 export const FONT_FAMILY_RE = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,59}$/u;
@@ -368,6 +368,62 @@ export function withoutFamily(stack: string, family: string): string {
     .trim();
 }
 
+/**
+ * The entries of a font stack as written, split on commas outside quotes and trimmed: each is kept byte for byte, so
+ * a stack rebuilt from them reads the same to CSS (a bare `-apple-system` stays a keyword, a quoted name stays quoted).
+ */
+export function fontStackEntries(stack: string): string[] {
+  const out: string[] = [];
+  let current = '';
+  let quote = '';
+  for (const ch of stack) {
+    if (quote) {
+      if (ch === quote) quote = '';
+    } else if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === ',') {
+      out.push(current);
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  out.push(current);
+  return out.map((e) => e.trim()).filter(Boolean);
+}
+
+/** The name an entry of a stack shows as: without its quotes, a run of spaces as one. */
+export const stackEntryName = (entry: string) => unquote(entry).replace(/\s+/g, ' ');
+
+/** Is this entry a generic family (`serif`, `system-ui`): a bare keyword, which names the kind of face rather than a font? */
+export const isGenericEntry = (entry: string) => !/^\s*['"]/.test(entry) && FAMILY_KEYWORDS.has(searchText(entry.trim()));
+
+/** Names a browser reads as the system's font only when written bare, so they are never quoted, by their key. */
+const BARE_SYSTEM_NAMES: ReadonlyMap<string, string> = new Map([
+  ['-apple-system', '-apple-system'],
+  ['blinkmacsystemfont', 'BlinkMacSystemFont']
+]);
+
+/**
+ * A family as an entry of a stack: a generic family and the system's own names bare, since quoting them names a font
+ * that does not exist, and every other name quoted, so a name of any words reads as one family.
+ */
+export function fontStackEntry(name: string): string {
+  const n = unquote(name).replace(/\s+/g, ' ');
+  const key = n.toLowerCase();
+  if (FAMILY_KEYWORDS.has(key)) return key;
+  return BARE_SYSTEM_NAMES.get(key) ?? `'${n.replace(/['"]/g, '')}'`;
+}
+
+/** A web font family (the project's own or a theme's) as an entry of a stack: always quoted, whatever it is called, so one named like a keyword ("Serif") is still the font. */
+export const webFamilyEntry = (family: string) => `'${unquote(family).replace(/['"]/g, '')}'`;
+
+/** The family of a stack's entry, as compared: case folded, a run of spaces as one; a generic keyword keeps its bare word. */
+export const stackEntryKey = (entry: string) =>
+  isGenericEntry(entry) ? `generic:${searchText(entry.trim())}` : searchText(unquote(entry));
+
+/** A stack made of its entries, in order. */
+export const joinFontStack = (entries: readonly string[]) => entries.join(', ');
+
 /** Does the stack lead with this family? */
 export const stackLeadsWith = (stack: string, family: string) => entryName(stack.split(',')[0] ?? '') === searchText(unquote(family));
 
@@ -397,6 +453,77 @@ export function dropFontFamily(
   }
 }
 
+/** The longest font stack a font style takes (token.set refuses a longer one). */
+export const MAX_FONT_STACK = 200;
+
+/** The ways a web font can load, in the order Site styles offers them: the default first. */
+export const FONT_DISPLAYS: readonly FontDisplay[] = ['swap', 'optional', 'fallback', 'block', 'auto'];
+/** What a family loads as when the site says nothing of it. */
+export const DEFAULT_FONT_DISPLAY: FontDisplay = 'swap';
+export const isFontDisplay = (v: unknown): v is FontDisplay => typeof v === 'string' && (FONT_DISPLAYS as readonly string[]).includes(v);
+
+/** Each way a font can load, as Site styles names it and says what visitors see. */
+export const FONT_DISPLAY_CHOICES: Readonly<Record<FontDisplay, { label: string; description: string }>> = {
+  swap: {
+    label: 'Show text at once, then switch',
+    description:
+      'Text appears straight away in the fallback font and changes to this font when it arrives, which can move the text a little.'
+  },
+  optional: {
+    label: 'Use the font only if it is ready',
+    description:
+      'Text appears in the fallback font unless this font is there almost at once; it never switches later, so the page never moves. A first visit may not see the font.'
+  },
+  fallback: {
+    label: 'Wait a moment, then use the fallback',
+    description:
+      'Text stays hidden for a split second, then shows in the fallback font, and switches only if this font arrives within a few seconds.'
+  },
+  block: {
+    label: 'Hide text until the font loads',
+    description:
+      'Text stays invisible for up to about three seconds while this font loads, so visitors rarely see another font, but a slow connection shows a blank page first.'
+  },
+  auto: {
+    label: 'Let the browser decide',
+    description: "The visitor's browser chooses; most treat it as hiding the text until the font loads."
+  }
+};
+
+/**
+ * A family as `fontDisplay` keys it: its CSS name without quotes, case folded. Its spaces are kept as they are, since
+ * a quoted family name is matched space for space ("Brand  Sans" is another family than "Brand Sans").
+ */
+export const fontDisplayKey = (family: string) => unquote(family).toLowerCase();
+
+/**
+ * How a family's text shows while its file loads, as the site says (`fontDisplay` in tokens.json), else `swap`. A
+ * value a hand edit left that is no way of loading is `swap` too, so nothing else ever reaches the stylesheet.
+ */
+export function fontDisplayFor(tokens: Pick<TokensDoc, 'fontDisplay'>, family: string): FontDisplay {
+  const map: unknown = tokens.fontDisplay;
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return DEFAULT_FONT_DISPLAY;
+  const key = fontDisplayKey(family);
+  const v = Object.hasOwn(map, key) ? (map as Record<string, unknown>)[key] : undefined;
+  return isFontDisplay(v) ? v : DEFAULT_FONT_DISPLAY;
+}
+
+/**
+ * A family renamed once no file provides its old name keeps how it loads (#4528): the choice moves to the new name,
+ * unless the new name has one of its own, or a theme font still goes by the old one (its choice stays with it).
+ */
+export function carryFontDisplay(state: ProjectState, from: string, to: string, themeFamilies: readonly string[] = []) {
+  const map: unknown = state.tokens.fontDisplay;
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return;
+  const was = fontDisplayKey(from);
+  const now = fontDisplayKey(to);
+  const display = (map as Record<string, unknown>)[was];
+  if (was === now || !Object.hasOwn(map, was) || !isFontDisplay(display) || Object.hasOwn(map, now)) return;
+  const next = { ...(map as Record<string, FontDisplay>), [now]: display };
+  if (!themeFamilies.some((f) => fontDisplayKey(f) === was)) delete next[was];
+  state.tokens.fontDisplay = next;
+}
+
 /** The public URL of a file under static/. */
 const publicUrl = (file: string) => '/' + file.replace(/^static\//, '');
 
@@ -419,11 +546,12 @@ export function fontFaceCss(state: ProjectState, fontTokens?: ReadonlySet<string
   const used = fontTokens && fontsInUse(state, fontTokens);
   for (const { family, faces } of projectFontFamilies(state)) {
     if (used && !faces.some((a) => used[a.id])) continue;
+    const display = fontDisplayFor(state.tokens, family);
     for (const a of [...faces].sort((x, y) => byText(x.file, y.file) || byText(x.id, y.id))) {
       const format = a.file.endsWith('.woff2') ? 'woff2' : 'woff';
       const range = fontUnicodeRange(a);
       rules.push(
-        `@font-face {\n\tfont-family: '${family}';\n\tsrc: url('${publicUrl(a.file)}') format('${format}');\n\tfont-weight: ${a.font!.weight};\n\tfont-style: ${a.font!.style};\n\tfont-display: swap;${range ? `\n\tunicode-range: ${range};` : ''}\n}`
+        `@font-face {\n\tfont-family: '${family}';\n\tsrc: url('${publicUrl(a.file)}') format('${format}');\n\tfont-weight: ${a.font!.weight};\n\tfont-style: ${a.font!.style};\n\tfont-display: ${display};${range ? `\n\tunicode-range: ${range};` : ''}\n}`
       );
     }
   }

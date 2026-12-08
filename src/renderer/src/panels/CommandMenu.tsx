@@ -169,7 +169,15 @@ import { VIEWPORT_PRESETS } from '@shared/styles';
  * Commands Content mode (#2403) leaves out: each adds to a page, makes a component, or opens Site styles or Site settings,
  * whose changes it refuses too.
  */
-const DESIGN_COMMANDS: ReadonlySet<string> = new Set(['newpage', 'newcomponent', 'newcode', 'styles', 'paste', 'panel:insert', 'panel:components']);
+const DESIGN_COMMANDS: ReadonlySet<string> = new Set([
+  'newpage',
+  'newcomponent',
+  'newcode',
+  'styles',
+  'paste',
+  'panel:insert',
+  'panel:components'
+]);
 /** The selection's actions (#4196), in the order their shortcuts are listed in Settings. */
 const SELECTION_COMMANDS: ReadonlyArray<{ command: SelectionCommand; label: string; keywords: string; icon: ReactElement }> = [
   { command: 'duplicate', label: 'Duplicate', keywords: 'clone', icon: <CopyPlus /> },

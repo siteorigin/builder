@@ -12,7 +12,7 @@ import {
 } from '@shared/styles';
 import { getTheme } from '@catalogue/index';
 import { fontFamilies, usedPackFonts } from '@catalogue/fonts';
-import { fontFaceCss, fontLicenseNotice, fontsInUse, fontUnicodeRange, projectFontFamilies } from '@shared/fonts';
+import { fontDisplayFor, fontFaceCss, fontLicenseNotice, fontsInUse, fontUnicodeRange, projectFontFamilies } from '@shared/fonts';
 import { colorSchemeMode, darkValue } from '@shared/color-scheme';
 import { derived, type GenerationCache } from './cache';
 import { websiteState, FONTS_DIR } from './primitives';
@@ -73,12 +73,13 @@ export function packFileCopies(state: ProjectState, cache?: GenerationCache): Pa
 function packFontFaceCss(state: ProjectState): string {
   const fonts = usedFonts(state);
   if (!fonts.length) return '';
-  const rules = fonts.flatMap((f) =>
-    f.faces.map(
+  const rules = fonts.flatMap((f) => {
+    const display = fontDisplayFor(state.tokens, f.family);
+    return f.faces.map(
       (face) =>
-        `@font-face {\n\tfont-family: '${f.family}';\n\tfont-style: ${face.style};\n\tfont-display: swap;\n\tfont-weight: ${face.weight};\n\tsrc: url('../fonts/${face.file.slice('fonts/'.length)}') format('${face.format}');${face.unicodeRange ? `\n\tunicode-range: ${face.unicodeRange};` : ''}\n}`
-    )
-  );
+        `@font-face {\n\tfont-family: '${f.family}';\n\tfont-style: ${face.style};\n\tfont-display: ${display};\n\tfont-weight: ${face.weight};\n\tsrc: url('../fonts/${face.file.slice('fonts/'.length)}') format('${face.format}');${face.unicodeRange ? `\n\tunicode-range: ${face.unicodeRange};` : ''}\n}`
+    );
+  });
   return `/* Fonts from the ${inComment(getTheme(state.site.themeId).name)} theme. Licences: ../fonts/NOTICE.txt */\n${rules.join('\n')}\n\n`;
 }
 

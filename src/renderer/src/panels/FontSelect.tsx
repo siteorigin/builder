@@ -58,6 +58,7 @@ export function FontSelect({
   importable,
   autoFocus,
   describedBy,
+  fallbackChoice = true,
   onChoose
 }: {
   id?: string;
@@ -76,6 +77,8 @@ export function FontSelect({
   autoFocus?: boolean;
   /** The id of text that describes the list. */
   describedBy?: string;
+  /** Ask which kind of fallback an imported font of unknown kind ends in; off where its fallbacks are edited in full (#4528). */
+  fallbackChoice?: boolean;
   onChoose: (stack: string) => unknown;
 }) {
   const imported = projectFontFamilies(state)
@@ -128,6 +131,7 @@ export function FontSelect({
   // An imported font whose files do not say what kind of face it is: the author says which fallback it ends in (#1490).
   // A bare keyword ("serif") is no font, even beside an imported family of that name.
   const askFallback =
+    fallbackChoice &&
     !follows &&
     !!selected &&
     'unknownKind' in selected &&

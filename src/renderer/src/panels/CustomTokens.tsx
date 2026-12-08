@@ -14,6 +14,7 @@ import { normalizeColorText } from '@shared/color-names';
 import { DisclosureMark, DraftInput, Facts, Field } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { FontSelect, familyName } from './FontSelect';
+import { FontFallbacks } from './FontFallbacks';
 import { usePreviewStack } from '../lib/editor-fonts';
 import { perfTimed } from '../lib/perf';
 
@@ -513,7 +514,14 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
     const spec = GROUPS.find((g) => g.group === t.group);
     const own =
       t.group === 'font' ? (
-        <FontSelect id={`${uid}-value`} state={state} stack={literal} importable={t.label} onChoose={(next) => set(next)} />
+        <FontSelect
+          id={`${uid}-value`}
+          state={state}
+          stack={literal}
+          importable={t.label}
+          fallbackChoice={false}
+          onChoose={(next) => set(next)}
+        />
       ) : t.group === 'color' ? (
         <span className="ss-custom-value">
           <ColorPick
@@ -596,6 +604,7 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
             {own}
           </Field>
         )}
+        {t.group === 'font' && !ref && <FontFallbacks state={state} stack={literal} label={t.label} onChange={(next) => set(next)} />}
         {t.group === 'font' && !ref && (
           <div className="ss-custom-stack">
             <button type="button" className="link-btn" aria-expanded={editingStack} onClick={() => setEditingStack(!editingStack)}>

@@ -92,7 +92,10 @@ async function importFonts(files: Array<[string, Buffer]>, library: AssetRecord[
 
 const faces = (records: AssetRecord[]) => records.map((r) => [r.name, r.font!.family, r.font!.weight, r.font!.style]);
 const stateOf = (records: AssetRecord[]) =>
-  ({ assets: { schemaVersion: 1, assets: Object.fromEntries(records.map((r) => [r.id, r])) } }) as unknown as ProjectState;
+  ({
+    assets: { schemaVersion: 1, assets: Object.fromEntries(records.map((r) => [r.id, r])) },
+    tokens: {}
+  }) as unknown as ProjectState;
 
 describe('a legacy-named weight of a static font family (#1469)', () => {
   const regular = woff('IBM Plex Mono', 400);

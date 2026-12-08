@@ -136,6 +136,7 @@ const LOOK: Record<OperationType, Look> = {
   'token.set': 'shared',
   'token.setColorScheme': 'shared',
   'token.setMotion': 'shared',
+  'token.setFontDisplay': 'shared',
   'token.resetAll': 'shared',
   'token.create': 'shared',
   'token.rename': 'none',

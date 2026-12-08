@@ -1771,6 +1771,10 @@ export class Controller {
     return this.assets.fontFile(assetId, opening);
   }
 
+  themeFontFace(family: string, opening: string): Promise<{ bytes: Uint8Array; weight: string } | null> {
+    return this.assets.themeFontFace(family, opening);
+  }
+
   webCopyPlan(assetId: string): Promise<WebCopyPlan> {
     return this.assets.webCopyPlan(assetId);
   }

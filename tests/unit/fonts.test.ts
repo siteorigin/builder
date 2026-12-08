@@ -10,6 +10,13 @@ import {
   familiesUsedBy,
   familyUses,
   fontFaceCss,
+  fontStackEntries,
+  fontStackEntry,
+  isGenericEntry,
+  joinFontStack,
+  stackEntryKey,
+  stackEntryName,
+  webFamilyEntry,
   importedFontStack,
   projectFontFamilies,
   renameFontFamily,
@@ -797,6 +804,46 @@ describe("an imported font's fallback follows its kind (#1490)", () => {
     expect(withFallback("'Lora', system-ui, sans-serif", 'serif')).toBe("'Lora', Georgia, 'Times New Roman', serif");
     expect(withFallback("'Lora', Arial, serif", 'monospace')).toBe("'Lora', ui-monospace, 'SF Mono', Menlo, Consolas, monospace");
     expect(withFallback("'Lora'", 'sans-serif')).toBe("'Lora', system-ui, sans-serif");
+  });
+});
+
+describe('a font stack as an ordered list of families (#4528)', () => {
+  it('splits a stack on commas outside quotes, keeping each entry as written', () => {
+    expect(fontStackEntries(`'Lora',  -apple-system, "Segoe UI", BlinkMacSystemFont,serif`)).toEqual([
+      "'Lora'",
+      '-apple-system',
+      '"Segoe UI"',
+      'BlinkMacSystemFont',
+      'serif'
+    ]);
+    expect(fontStackEntries("'Odd, Name', serif")).toEqual(["'Odd, Name'", 'serif']);
+    expect(fontStackEntries('"Odd, Name", "It\'s", serif')).toEqual(['"Odd, Name"', '"It\'s"', 'serif']);
+    expect(fontStackEntries(' , ')).toEqual([]);
+    expect(joinFontStack(fontStackEntries("'Lora',Georgia,  serif"))).toBe("'Lora', Georgia, serif");
+  });
+
+  it('writes a generic family and the system font bare, and quotes every other name', () => {
+    expect(fontStackEntry('serif')).toBe('serif');
+    expect(fontStackEntry('System-UI')).toBe('system-ui');
+    expect(fontStackEntry('-apple-system')).toBe('-apple-system');
+    expect(fontStackEntry('blinkmacsystemfont')).toBe('BlinkMacSystemFont');
+    expect(fontStackEntry('Segoe   UI')).toBe("'Segoe UI'");
+    expect(fontStackEntry("'Noto Sans JP'")).toBe("'Noto Sans JP'");
+    expect(fontStackEntry('Arial')).toBe("'Arial'");
+    expect(fontStackEntry('monospace')).toBe('monospace');
+    // A web font is always the font, even when it is named like a keyword.
+    expect(webFamilyEntry('Serif')).toBe("'Serif'");
+    expect(webFamilyEntry('inherit')).toBe("'inherit'");
+  });
+
+  it('tells a generic keyword from a font of the same name, and compares names as CSS does', () => {
+    expect(isGenericEntry('serif')).toBe(true);
+    expect(isGenericEntry("'serif'")).toBe(false);
+    expect(isGenericEntry('Arial')).toBe(false);
+    expect(isGenericEntry('Serif')).toBe(true);
+    expect(stackEntryName('"Segoe   UI"')).toBe('Segoe UI');
+    expect(stackEntryKey("'Segoe UI'")).toBe(stackEntryKey('segoe  ui'));
+    expect(stackEntryKey('serif')).not.toBe(stackEntryKey("'serif'"));
   });
 });
 

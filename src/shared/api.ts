@@ -3996,6 +3996,12 @@ export interface BuilderApi {
      */
     fontFile(assetId: string, opening: string): Promise<FontFileData | null>;
     /**
+     * One face of a font of the open project's theme, by its CSS family, for Site styles to draw it in itself (#4528):
+     * its upright file for basic Latin, drawing the normal weight where it can. Null when the project has moved on
+     * (`opening`), the theme has no such font, or its file can't be read.
+     */
+    themeFontFace(family: string, opening: string): Promise<{ bytes: Uint8Array; weight: string } | null>;
+    /**
      * Add a family from the font library (#1916) to the project in `opening`: one the app ships, or a variable family
      * from Fontsource, downloaded. All its files land together, as the project's own fonts, or none do. Answers with
      * the family the project now has and the font stack that uses it.

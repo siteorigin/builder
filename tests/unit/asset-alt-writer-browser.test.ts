@@ -24,7 +24,14 @@ const CSS = ['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', '
   .map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))
   .join('\n');
 const WRITTEN = 'Hannah Wells at the studio door';
-const HOSTED: DescriberChoice = { ok: true, provider: 'anthropic', model: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', providerName: 'Anthropic', leaves: true };
+const HOSTED: DescriberChoice = {
+  ok: true,
+  provider: 'anthropic',
+  model: 'claude-haiku-5-5',
+  label: 'Claude Haiku 5.5',
+  providerName: 'Anthropic',
+  leaves: true
+};
 
 const ENTRY = [
   "import { createElement as h } from 'react';",
@@ -344,7 +351,14 @@ describe.skipIf(!browserInstalled)('Write with AI on an image’s suggested alt 
   });
 
   it('says nothing leaves the computer for a local model, and is not there with AI features off', async () => {
-    await mount(studio(), { ok: true, provider: 'local', model: 'qwen3-vl:8b', label: 'qwen3-vl:8b', providerName: 'Local model', leaves: false });
+    await mount(studio(), {
+      ok: true,
+      provider: 'local',
+      model: 'qwen3-vl:8b',
+      label: 'qwen3-vl:8b',
+      providerName: 'Local model',
+      leaves: false
+    });
     await show('a_door');
     const note = page.locator('[data-alt-ai="privacy"]');
     await note.waitFor();

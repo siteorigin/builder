@@ -599,6 +599,7 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'token.set': 'wider',
   'token.setColorScheme': 'wider',
   'token.setMotion': 'wider',
+  'token.setFontDisplay': 'wider',
   'token.resetAll': 'wider',
   'token.create': 'wider',
   'token.rename': 'wider',

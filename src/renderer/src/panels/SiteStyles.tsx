@@ -11,7 +11,7 @@ import {
   type ReactNode
 } from 'react';
 import { Check, CircleAlert, Globe, Link2, RotateCcw, TriangleAlert } from 'lucide-react';
-import type { ProjectState, TextStyleValue, TokenDef } from '@shared/types';
+import type { FontDisplay, ProjectState, TextStyleValue, TokenDef } from '@shared/types';
 import type { PackRefusal } from '@shared/api';
 import { followToken, followedText, inheritsFont, textMetrics, tokenVar } from '@shared/styles';
 import { buttonOnlyIds, buttonStyleIds, hasButtonStyles, tokenFollowers } from '@shared/button-styles';
@@ -29,6 +29,7 @@ import { variationSwatches } from '../lib/site-look';
 import { recordedVariation } from '@shared/style-variation';
 import { REDESIGN_EVENT } from '../lib/redesign';
 import { installedFonts } from '@catalogue/fonts';
+import { DEFAULT_FONT_DISPLAY, FONT_DISPLAY_CHOICES, fontDisplayKey, isFontDisplay, projectFontFamilies } from '@shared/fonts';
 import {
   activePairing,
   activeTypeScale,
@@ -69,6 +70,8 @@ import { useDeviceDark } from '../lib/appearance';
 import { usePanelHidden, useShownValue } from '../lib/hideable';
 import { CustomTokens } from './CustomTokens';
 import { FontSelect, familyName } from './FontSelect';
+import { FontFallbacks } from './FontFallbacks';
+import { FontLoading } from './FontLoading';
 import { SiteMotionControls, describe as describeMotion, resetSiteMotion } from './SiteMotion';
 import { siteMotion } from '@shared/motion';
 import { themeMotion } from '@catalogue/motion';
@@ -1571,7 +1574,15 @@ export function SiteStyles() {
   const changedIds = tokens.map((t) => t.id).filter(changed);
   // The site's own motion style, which Review lists beside them and Reset all removes (token.resetAll, #3510).
   const ownMotion = siteMotion(st.tokens);
-  const changesCount = changedIds.length + (ownMotion ? 1 : 0);
+  // How web fonts load (#4528): Review lists the families that load their own way, and Reset all puts them back to swap.
+  const loadingChoices = Object.entries(
+    st.tokens.fontDisplay && typeof st.tokens.fontDisplay === 'object' && !Array.isArray(st.tokens.fontDisplay) ? st.tokens.fontDisplay : {}
+  ).filter((e): e is [string, FontDisplay] => isFontDisplay(e[1]) && e[1] !== DEFAULT_FONT_DISPLAY);
+  const loadingName = (key: string) =>
+    projectFontFamilies(st).find((f) => fontDisplayKey(f.family) === key)?.family ??
+    installedFonts(st).find((f) => fontDisplayKey(f.family) === key)?.name ??
+    key;
+  const changesCount = changedIds.length + (ownMotion ? 1 : 0) + (loadingChoices.length ? 1 : 0);
   const themeMotionWords = ((m) => (m ? describeMotion(m) : 'none'))(themeMotion(st.site.themeId));
   // A dark palette that was made (shown, or kept while the site has one palette) is made again by Reset all. Colours
   // only brought by imported components, for a palette never turned on, are not one.
@@ -2051,8 +2062,10 @@ export function SiteStyles() {
             stack={stack}
             follows={ref ? (byId(ref)?.label ?? 'a style that is no longer available') : null}
             importable={t.label}
+            fallbackChoice={!!ref}
             onChoose={(next) => set(t.id, next)}
           />
+          {!ref && <FontFallbacks state={st} stack={stack} label={t.label} onChange={(next) => set(t.id, next)} />}
         </div>
       </div>
     );
@@ -2940,6 +2953,22 @@ export function SiteStyles() {
                         <ResetDot label="Motion" theme={`motion, ${themeMotionWords}`} onReset={resetSiteMotion} />
                       </li>
                     )}
+                    {reviewing && loadingChoices.length > 0 && (
+                      <li key="font-loading">
+                        <button
+                          type="button"
+                          className="link-btn ss-review-name"
+                          onClick={() => openSection('tok-basics', { focus: '.font-loading > summary' })}
+                        >
+                          Font loading
+                          <span className="sr-only">, go to it</span>
+                        </button>
+                        <span className="ss-review-vals">
+                          {loadingChoices.map(([k, v]) => `${loadingName(k)} (${FONT_DISPLAY_CHOICES[v].label.toLowerCase()})`).join(', ')}
+                          <span className="ss-review-was"> instead of showing text at once</span>
+                        </span>
+                      </li>
+                    )}
                     {reviewing && (
                       <li className="ss-review-all">
                         {/* The bulk reset lives with the list it acts on, and names the values it goes back to. */}
@@ -3004,6 +3033,12 @@ export function SiteStyles() {
               </div>
             )}
             {fontsOrdered.map(fontRow)}
+            <FontLoading
+              state={st}
+              onChoose={(family, name, display) =>
+                void commitOps([{ type: 'token.setFontDisplay', family, display }], `Change how ${name} loads`, `font-display:${family}`)
+              }
+            />
             {pairings.length > 0 && (
               <div className="ss-pairings" role="group" aria-labelledby={`${uid}-pairings`}>
                 <div className="ss-group-label" id={`${uid}-pairings`}>

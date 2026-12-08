@@ -1543,7 +1543,22 @@ export interface TokensDoc {
    * theme's own look. Removed by token.resetAll and a switch of theme.
    */
   variation?: { id: string; name: string; tokens: Record<string, TokenValue> };
+  /**
+   * How visitors' browsers show each web font's text while its file loads (CSS `font-display`), by family, its CSS name
+   * case folded (shared/fonts.ts `fontDisplayFor`): the theme's fonts and the project's own alike. A family without one
+   * is `swap`. Kept across a switch of theme, where a family the new theme lacks simply goes unused; removed by
+   * token.resetAll. Absent: every family is `swap`.
+   */
+  fontDisplay?: Record<string, FontDisplay>;
 }
+
+/**
+ * What a browser shows while a web font's file loads (CSS `font-display`): `swap` draws the fallback at once and the
+ * font when it arrives, `optional` keeps the fallback unless the font is there almost at once, `fallback` waits a
+ * moment and then keeps the fallback unless the font comes soon, `block` hides the text for a few seconds, `auto` leaves
+ * it to the browser.
+ */
+export type FontDisplay = 'swap' | 'optional' | 'fallback' | 'block' | 'auto';
 
 // ---------------------------------------------------------------------------
 // Site, pages and assets

@@ -29,6 +29,7 @@ import { isNotFoundTextKey } from '@shared/visitor-text';
 import { normalizeRoute } from '@shared/routes';
 import { indexName, publishedEntryAt } from '@shared/inspect-target';
 import { MOTION_ENTRANCE_WORDS, siteMotion } from '@shared/motion';
+import { DEFAULT_FONT_DISPLAY, FONT_DISPLAY_CHOICES } from '@shared/fonts';
 
 // ---------------------------------------------------------------------------
 // Changes: what the run did, in words an author can act on
@@ -917,6 +918,12 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
             : `Set the site's default section entrance to ${op.motion.entrance === 'none' ? 'none' : MOTION_ENTRANCE_WORDS[op.motion.entrance]}, at a ${op.motion.speed} speed${fades ? ', with pages that cross-fade' : turned ? ', with pages that change at once' : ''}`;
         return plain(op, sentence, view({ kind: 'siteStyles', section: 'tok-motion' }));
       }
+      case 'token.setFontDisplay':
+        return plain(
+          op,
+          `Set how ${op.family} loads to ${quoted(FONT_DISPLAY_CHOICES[op.display ?? DEFAULT_FONT_DISPLAY].label.toLowerCase())}`,
+          view({ kind: 'siteStyles', section: 'tok-basics' })
+        );
       case 'token.resetAll':
         return plain(op, 'Put the site styles back to the theme', view({ kind: 'siteStyles', section: 'tok-basics' }));
       case 'token.create':
