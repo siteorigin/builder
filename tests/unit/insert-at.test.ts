@@ -797,7 +797,9 @@ describe('the uneven layout starters come with their empty cells, in one change 
     expect(rule(grid.id, null)).toContain('grid-template-columns: repeat(1, minmax(0, 1fr))');
     expect(rule(grid.id, DESKTOP)).toContain('grid-template-columns: repeat(3, minmax(0, 1fr))');
     expect(rule(featured.id, DESKTOP)).toContain('grid-column-start: var(--_so-full-start, var(--_so-column-line, auto));');
-    expect(rule(featured.id, DESKTOP)).toContain('grid-column-end: span 2;');
+    expect(rule(featured.id, DESKTOP)).toContain(
+      'grid-column-end: span max(1, min(2, var(--_so-grid-cap, 999) + 1 - var(--_so-column-from, 1)));'
+    );
     expect(rule(tall.id, DESKTOP)).toContain('grid-row: span 2 / span 2');
     for (const media of [null, PHONE, TABLET_UP, TABLET])
       for (const c of cells) expect(rule(c.id, media)).not.toMatch(/grid-(column(-start|-end)?|row):/);
@@ -832,7 +834,9 @@ describe('the uneven layout starters come with their empty cells, in one change 
       expect(css).not.toContain('2fr');
       cells.forEach((c, i) => {
         for (const media of [TABLET, DESKTOP]) {
-          expect(rule(c.id, media)).toContain(`grid-column-end: span ${spans[i]};`);
+          expect(rule(c.id, media)).toContain(
+            `grid-column-end: span max(1, min(${spans[i]}, var(--_so-grid-cap, 999) + 1 - var(--_so-column-from, 1)));`
+          );
           // Placed by its span alone, never pinned to a line.
           expect(c.styles?.[media === TABLET ? 'tablet' : 'desktop']).not.toHaveProperty('columnStart');
         }
