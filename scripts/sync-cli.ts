@@ -73,8 +73,11 @@ export const PROJECT_CLI_BANNER = [
  * built in as the sync script has them: the main process's build ships it beside the app as `siteorigin.mjs`.
  */
 export function buildProjectCli(): Promise<string> {
+  const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string };
   return bundleNodeScript('the project CLI', 'src/main/project-cli/entry.ts', PROJECT_CLI_BANNER, {
-    __CLI_PACKS__: JSON.stringify(syncPacks())
+    __CLI_PACKS__: JSON.stringify(syncPacks()),
+    // What `siteorigin mcp` tells its clients it is.
+    __CLI_VERSION__: JSON.stringify(version)
   });
 }
 

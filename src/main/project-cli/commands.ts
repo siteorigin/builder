@@ -1,6 +1,6 @@
 /**
  * The project CLI's commands (#4576), as data: each one's name, what it takes (a Zod object, so a caller other than the
- * terminal, such as a stdio MCP server, can offer the same commands from this table), whether it writes, and what it
+ * terminal, such as the stdio MCP server in mcp.ts, can offer the same commands from this table), whether it writes, and what it
  * does. Every write goes through `edit`: planned on the project as read, checked by the app's own pipeline and save
  * gate, and written only with `apply`, as one transaction under the project's lock.
  */
@@ -32,7 +32,7 @@ const apply = z.boolean().default(false).describe('Write the change. Without it,
 const yes = z.boolean().default(false).describe('Confirm a change that removes something.');
 const writeArgs = { project, apply, yes };
 
-interface CommandSpec<S extends z.ZodObject = z.ZodObject> {
+export interface CommandSpec<S extends z.ZodObject = z.ZodObject> {
   /** Dotted, as the envelope names it: `pages.create`. Typed at the terminal with a space: `pages create`. */
   name: string;
   summary: string;

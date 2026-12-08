@@ -146,6 +146,8 @@ function usage(): string {
     lines.push(`  ${[c.name.replace('.', ' '), ...pos, ...flags].join(' ')}`, `      ${c.summary}`);
   }
   lines.push(
+    '  mcp [--project <folder>]',
+    '      Serve these commands to an AI coding tool as a local MCP server, on standard input and output (`siteorigin mcp --help`).',
     '',
     'Write commands only plan the change unless --apply is given; a change that removes something needs --yes too.',
     'Exit codes: 0 done, 1 failed, 2 usage, 3 invalid project, 4 refused, 5 conflict, 6 locked, 7 interrupted change.'
