@@ -95,14 +95,22 @@ describe('tokens.css', () => {
     expect(css).toContain(
       '@media (min-width: 768px) and (max-width: 1023.98px) {\n\t:root {\n\t\t--so-grid-columns-at-width: var(--so-grid-columns-tablet);\n\t}\n}'
     );
-    expect(css).toContain('@media (max-width: 767.98px) {\n\t:root {\n\t\t--so-grid-columns-at-width: var(--so-grid-columns-phone);\n\t}\n}');
+    expect(css).toContain(
+      '@media (max-width: 767.98px) {\n\t:root {\n\t\t--so-grid-columns-at-width: var(--so-grid-columns-phone);\n\t}\n}'
+    );
     expect(css).not.toMatch(/min-width: 1024px[^}]*grid-columns-at-width/);
   });
 
   it('is the only stylesheet a change to the site’s grid rewrites', () => {
     const page = (s: ProjectState) => {
       const home = s.pages[s.site.homePageId];
-      home.nodes.n_grid = { id: 'n_grid', kind: 'element', tag: 'div', children: [], styles: { base: { layout: 'grid', gridTemplate: 'site' } } };
+      home.nodes.n_grid = {
+        id: 'n_grid',
+        kind: 'element',
+        tag: 'div',
+        children: [],
+        styles: { base: { layout: 'grid', gridTemplate: 'site' } }
+      };
       home.rootIds.push('n_grid');
       return s;
     };

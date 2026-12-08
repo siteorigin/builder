@@ -244,6 +244,7 @@ describe('grid tracks and row spans (#352)', () => {
     expect(tracks('auto-fit-sm')).toEqual(['grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr))']);
     expect(tracks('auto-fit-md')).toEqual(['grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr))']);
     expect(STYLE_PROP_MAP.gridTemplate.options!.map((o) => o.value)).toEqual([
+      'site',
       '1fr 1fr',
       '1fr 2fr',
       '2fr 1fr',
@@ -413,7 +414,9 @@ describe('grid tracks and row spans (#352)', () => {
     const item = `.so-n-${itemId}`;
     expect(ruleOf(section(text, WIDE), grid)).toContain('grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr))');
     expect(ruleOf(section(text, WIDE), item)).toContain('grid-row: span 2 / span 2');
-    expect(ruleOf(section(text, WIDE), item)).toContain(`${COLUMN_START_DECL};\n\t\tgrid-column-end: span 2;`);
+    expect(ruleOf(section(text, WIDE), item)).toContain(
+      `${COLUMN_START_DECL};\n\t\tgrid-column-end: span max(1, min(2, var(--_so-grid-cap, 999) + 1 - var(--_so-column-from, 1)));`
+    );
     expect(section(text, null)).not.toContain('18rem');
     expect(section(text, null)).not.toContain('grid-row');
     expect(section(text, null)).not.toContain('grid-column');
@@ -467,7 +470,7 @@ describe('grid tracks and row spans (#352)', () => {
     s = applyOperations(s, [set(itemId, 'base', 'columnSpan', '2')]).state;
     const wide = ruleOf(section(css(s, 'site'), WIDE), item);
     expect(wide.indexOf('grid-area: main')).toBeGreaterThan(-1);
-    expect(wide.indexOf('grid-area: main')).toBeLessThan(wide.indexOf('grid-column-end: span 2'));
+    expect(wide.indexOf('grid-area: main')).toBeLessThan(wide.indexOf('grid-column-end: span max(1, min(2,'));
     // Auto, with Full width beside it, stays at every size, so Full width still wins on wide screens.
     s = applyOperations(s, [set(itemId, 'base', 'gridArea', 'auto'), set(itemId, 'base', 'columnSpan', 'full')]).state;
     text = css(s, 'site');
@@ -499,7 +502,12 @@ describe('grid tracks and row spans (#352)', () => {
     expect(styleToCss('gridArea', 'a;b')).toEqual([]);
     expect(styleToCss('gridArea', 'auto').at(-1)).toBe('grid-area: auto');
     // A name lets go of the start line a weaker Column start or Full width composed.
-    expect(styleToCss('gridArea', 'main')).toEqual(['--_so-column-line: initial', '--_so-full-start: initial', 'grid-area: main']);
+    expect(styleToCss('gridArea', 'main')).toEqual([
+      '--_so-column-line: initial',
+      '--_so-column-from: initial',
+      '--_so-full-start: initial',
+      'grid-area: main'
+    ]);
     expect(wideOnlyStyle('gridTemplateAreas', '"a"')).toBe(true);
     expect(wideOnlyStyle('gridArea', 'a')).toBe(true);
     // Auto places it by its order, as a phone does, so it applies at every size.
@@ -650,16 +658,22 @@ describe('style registry', () => {
     expect(styleToCss('gridTemplate', 'auto-fit-md')[0]).toContain('20rem');
     // Surrounding spaces in a stored value change nothing.
     const placed = (...own: string[]) => [
-      own[0],
+      ...own.slice(0, -1),
       'grid-column-start: var(--_so-full-start, var(--_so-column-line, auto))',
-      ...own.slice(1)
+      ...own.slice(-1)
     ];
+    const end = (...own: string[]) => [...own, 'grid-column-start: var(--_so-full-start, var(--_so-column-line, auto))'];
     expect(styleToCss('columnSpan', ' full ')).toEqual(placed('--_so-full-start: 1', 'grid-column-end: -1'));
     expect(styleToCss('gridTemplate', ' auto-fit-md ')[0]).toContain('20rem');
-    expect(styleToCss('columnSpan', 3)).toEqual(placed('--_so-full-start: initial', 'grid-column-end: span 3'));
+    expect(styleToCss('columnSpan', 3)).toEqual(
+      placed('--_so-full-start: initial', 'grid-column-end: span max(1, min(3, var(--_so-grid-cap, 999) + 1 - var(--_so-column-from, 1)))')
+    );
     expect(styleToCss('columnSpan', 'full')).toEqual(placed('--_so-full-start: 1', 'grid-column-end: -1'));
-    expect(styleToCss('columnStart', ' 3 ')).toEqual(placed('--_so-column-line: 3'));
-    expect(styleToCss('columnStart', 'auto')).toEqual(placed('--_so-column-line: auto'));
+    // A line stays inside a grid that matches the site's (#4902), and in any other is the line asked for.
+    expect(styleToCss('columnStart', ' 3 ')).toEqual(
+      end('--_so-column-line: min(3, var(--_so-grid-cap, 3))', '--_so-column-from: min(3, var(--_so-grid-cap, 3))')
+    );
+    expect(styleToCss('columnStart', 'auto')).toEqual(end('--_so-column-line: auto', '--_so-column-from: initial'));
   });
 
   it('refuses what a property cannot hold', () => {
@@ -923,7 +937,7 @@ describe('style precedence', () => {
     inst.overrides = { card: { base: { columnSpan: 2 } } };
     const out = css(s, 'site');
     expect(section(out, null)).not.toContain('grid-column');
-    expect(section(out, WIDE)).toContain('grid-column-end: span 2;');
+    expect(section(out, WIDE)).toContain('grid-column-end: span max(1, min(2, var(--_so-grid-cap, 999) + 1 - var(--_so-column-from, 1)));');
   });
 
   it('applies a full-width span at every size, and a phone span where it was asked for', () => {
@@ -932,11 +946,17 @@ describe('style precedence', () => {
     inst.overrides = { card: { base: { columnSpan: 'full' }, phone: { columnSpan: 2 } } };
     const out = css(s, 'site');
     expect(section(out, null)).toContain('grid-column-end: -1;');
-    expect(section(out, PHONE)).toContain('grid-column-end: span 2;');
+    expect(section(out, PHONE)).toContain(
+      'grid-column-end: span max(1, min(2, var(--_so-grid-cap, 999) + 1 - var(--_so-column-from, 1)));'
+    );
     inst.overrides = { card: { base: { columnSpan: 3 }, phone: { columnSpan: 1 } } };
     const moved = css(s, 'site');
-    expect(section(moved, WIDE)).toContain('grid-column-end: span 3;');
-    expect(section(moved, PHONE)).toContain('grid-column-end: span 1;');
+    expect(section(moved, WIDE)).toContain(
+      'grid-column-end: span max(1, min(3, var(--_so-grid-cap, 999) + 1 - var(--_so-column-from, 1)));'
+    );
+    expect(section(moved, PHONE)).toContain(
+      'grid-column-end: span max(1, min(1, var(--_so-grid-cap, 999) + 1 - var(--_so-column-from, 1)));'
+    );
     expect(section(moved, null)).not.toContain('grid-column');
   });
 
