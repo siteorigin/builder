@@ -94,7 +94,7 @@ describe('a List row’s name', () => {
   });
 
   it('keeps its ending and extension whole, and gives the rest to the part that is cut', () => {
-    expect(middleParts('Team offsite photo 1100', '.jpg')).toEqual({ head: 'Team offsite photo', tail: ' 1100.jpg' });
+    expect(middleParts('Team offsite photo 1100', '.jpg')).toEqual({ head: 'Team offsite phot', tail: 'o 1100.jpg' });
     expect(middleParts('logo', '.svg')).toEqual({ head: '', tail: 'logo.svg' });
     const { head, tail } = middleParts('brand selects 03', '.png');
     expect(head + tail).toBe('brand selects 03.png');
@@ -144,7 +144,8 @@ describe('Assets widened over the canvas', () => {
 
     // An update about something else leaves it as it is.
     store.setState({ snapshot: { ...store.getState().snapshot, workspaceKey: 'w1' }, assetsExpanded: 'w1' });
-    store.setState({ mode: 'preview' });
+    store.setState({ viewport: 900 });
+    expect(store.getState().leftTab).toBe('assets');
     expect(store.getState().assetsExpanded).toBe('w1');
   });
 

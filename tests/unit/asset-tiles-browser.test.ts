@@ -63,6 +63,8 @@ const ENTRY = [
   // "Show image" asked for while no Assets panel is built (the editor builds a panel the first time it shows): the
   // request comes first, then the panel it shows is built.
   "  showUnbuilt: (id) => { flushSync(() => root.unmount()); showAsset('w', id); root = createRoot(document.getElementById('root')); flushSync(() => root.render(h(AssetsPanel, { narrow: false }))); },",
+  // The panel built again, as it is when the app opens next (what it keeps is in the page's storage).
+  "  remount: () => { flushSync(() => root.unmount()); root = createRoot(document.getElementById('root')); flushSync(() => root.render(h(AssetsPanel, { narrow: false }))); },",
   '};'
 ].join('\n');
 
@@ -199,6 +201,17 @@ describe.skipIf(!browserInstalled)(
     };
 
     const settle = () => page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+    /** Grid, List or Compact, from the View menu (#4637). */
+    const chooseView = async (name: 'Grid' | 'List' | 'Compact') => {
+      await page.getByRole('button', { name: 'View', exact: true }).click();
+      await page.getByRole('menuitemradio', { name }).click();
+      await settle();
+    };
+    /** The height of every row in the page, by image. */
+    const rowHeights = () =>
+      page.evaluate<Record<string, number>>(
+        "Object.fromEntries([...document.querySelectorAll('[data-asset]')].map((e) => [e.getAttribute('data-asset'), e.getBoundingClientRect().height]))"
+      );
     const search = () => page.getByRole('searchbox', { name: 'Search images' });
 
     it('goes back to where the grid was when a search is cleared, whatever it showed meanwhile (#4638)', async () => {
@@ -553,7 +566,7 @@ describe.skipIf(!browserInstalled)(
       const id = await page.evaluate<string>(
         `(() => { const b = ${BODY}; const top = b.getBoundingClientRect().top; return [...b.querySelectorAll('[data-asset]')].find((t) => t.getBoundingClientRect().bottom > top + 8).getAttribute('data-asset'); })()`
       );
-      await page.locator('.asset-density').click();
+      await chooseView('Compact');
       expect(await page.locator('.asset-grid.compact').count()).toBe(1);
       // Scrolled to it (as far as the browser's scrollIntoView takes it), wholly in view.
       await expect.poll(inView).toContain(id);
@@ -608,6 +621,63 @@ describe.skipIf(!browserInstalled)(
       const name = await fourth.getAttribute('aria-label');
       await fourth.click();
       await expect.poll(() => page.locator('.asset-detail .asset-ident h4').textContent()).toBe(name);
+    });
+    it('shows a row an image in List, each one height with its name, size, file size and format, still windowed (#4637)', async () => {
+      const ids = order();
+      await chooseView('List');
+      expect(await page.locator('.asset-grid.list').count()).toBe(1);
+      expect(await columns()).toBe(1);
+      const first = page.locator(`[data-asset="${ids[0]}"]`);
+      expect(await first.locator('.asset-row-tail').textContent()).toMatch(/\.png$/);
+      expect(await first.locator('.asset-row-name').textContent()).toBe(`${state.assets.assets[ids[0]].name}.png`);
+      expect(await first.locator('.asset-row-facts .fact').allTextContents()).toEqual(['96 × 72', '2 KB', 'PNG']);
+      // Its spoken name is the image's name, as in the grid.
+      expect(await first.getAttribute('aria-label')).toBe(state.assets.assets[ids[0]].name);
+      // Only the rows in and near the view are in the page, each the same height.
+      const heights = await rowHeights();
+      expect(Object.keys(heights).length).toBeLessThan(IMAGES);
+      expect(new Set(Object.values(heights)).size).toBe(1);
+      // A record losing its size, or gaining a long name, moves no row.
+      const tops = await page.evaluate<number[]>(
+        "[...document.querySelectorAll('[data-asset]')].map((e) => e.getBoundingClientRect().top)"
+      );
+      const edited = structuredClone(state);
+      delete edited.assets.assets[ids[1]].width;
+      delete edited.assets.assets[ids[1]].height;
+      edited.assets.assets[ids[2]].name = 'A very long name for a picture that will never fit on one row of the sidebar 0042';
+      await receive(edited);
+      await settle();
+      expect(await page.locator(`[data-asset="${ids[1]}"] .asset-row-facts .fact`).allTextContents()).toEqual(['2 KB', 'PNG']);
+      expect(await page.locator(`[data-asset="${ids[2]}"] .asset-row-tail`).textContent()).toBe('r 0042.png');
+      expect(
+        await page.evaluate<number[]>("[...document.querySelectorAll('[data-asset]')].map((e) => e.getBoundingClientRect().top)")
+      ).toEqual(tops);
+      // The keyboard moves a row at a time, and the grid keeps one Tab stop.
+      await first.focus();
+      await page.keyboard.press('ArrowDown');
+      expect(await focused()).toBe(ids[1]);
+      await page.keyboard.press('End');
+      expect(await focused()).toBe(ids.at(-1));
+      expect(await page.locator('[data-asset][tabindex="0"]').count()).toBe(1);
+      expect(await inView()).toContain(ids.at(-1));
+    });
+
+    it('keeps the view chosen for the project, and opens another project in its own (#4637)', async () => {
+      await chooseView('List');
+      await page.evaluate('so.remount()');
+      await page.locator('[data-asset]').first().waitFor();
+      expect(await page.locator('.asset-grid.list').count()).toBe(1);
+      // Another project starts in Grid, from its first frame; this one is still List.
+      const other = structuredClone(state);
+      other.manifest.projectId = 'another-project';
+      await receive(other);
+      expect(await page.locator('.asset-grid.list').count()).toBe(0);
+      expect(await page.locator('.asset-grid').count()).toBe(1);
+      await chooseView('Compact');
+      await receive(state);
+      expect(await page.locator('.asset-grid.list').count()).toBe(1);
+      await receive(other);
+      expect(await page.locator('.asset-grid.compact').count()).toBe(1);
     });
   }
 );
