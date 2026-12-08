@@ -7,19 +7,25 @@
  * The invariants, checked after every step:
  * - No lost update: each canonical document on disk is what the session holds, except where something the session
  *   was told of explains the difference: an external edit not yet delivered, or a save left unfinished whose journal
- *   names the document (then the disk holds the version from before or after that save, nothing else).
+ *   names the document (then the disk holds the version from before or after that save, nothing else, and the journal
+ *   carries or names a stored copy of every version it would write, so reopening can finish it).
  * - No stale snapshot over a newer generation: an external edit stays on disk, byte for byte, until the session loads it
- *   or a conflict choice keeps it as a copy; no save, undo or redo replaces it unseen.
- * - A valid canonical project: the session's state has no structural error, and once settled the disk reads back
- *   through the real loader into the same documents.
- * - Undo and redo move exactly one History entry: every document it names goes to that entry's version before (or
- *   after) by content hash, every other stays as it was, and a redo right after an undo puts back the very bytes.
+ *   or a conflict choice replaces it and keeps it as a listed saved copy; no save, undo or redo replaces it unseen, and
+ *   none removes it with its document.
+ * - A valid canonical project: no error the fixture did not have, the documents no step edits (the manifest, the
+ *   theme's) exactly as they began, and once settled, the disk reads back through the real loader into the same
+ *   documents.
+ * - An edit saved is the edit asked for: the state before it with each operation's own change made, and nothing else.
+ * - Undo and redo move History exactly one entry in the direction asked, leave its entries as they were, put every
+ *   document the entry names at its version before (or after) by content hash and leave every other as it was, and a
+ *   redo right after an undo puts back the very bytes.
  * - A refusal changes nothing: a step refused, or a save that failed before it landed, leaves the session's documents,
- *   revision and History as they were. An edit the session says it saved holds what its operations asked for, and
- *   moves the revision on; the revision never goes back.
- * - Durable when it says so: after a command that succeeded with no fault, what a power loss would leave is what is
- *   visible, and no journal or temporary file is left behind; nothing is ever read or written off the disk, and no
- *   file is left open.
+ *   revision and History as they were; the revision never goes back.
+ * - Every failure has its cause: a write fails only where a fault fired, a save conflicts only with an external edit,
+ *   and a refusal the run gives no reason for (a retry or conflict choice that fails) stops the run.
+ * - Durable when it says so: after a command that succeeded, every file the project keeps (documents, History and its
+ *   versions) is as a power loss would leave it, no journal or temporary file is left behind or would come back, and no
+ *   removed document would; nothing is ever read or written off the disk, and no file is left open.
  *
  * A broken invariant throws an InvariantViolation naming the seed, the step and the trace up to it: `simulate(seed,
  * steps)` with that seed and at least that many steps replays the same run exactly, on any machine.
@@ -105,7 +111,17 @@ export const FAULT_POINTS: readonly FaultPoint[] = [
 /** Fault points that need an edit of two documents. */
 const TWO_DOCS: ReadonlySet<FaultPoint> = new Set(['doc-rename', 'external-between-docs']);
 
-export type Action =
+/**
+ * When a step runs. `wait`: how long the clock runs before it (5 s unless given: History coalesces edits less than 4 s
+ * apart, the sweep runs 1 s after a change, the lock's heartbeat every 30 s). `during`: how far the clock jumps while an
+ * edit, undo or redo is still in flight, so the sweep, the heartbeat or a rename's retry fires part-way through it.
+ */
+export interface Timing {
+  wait?: number;
+  during?: number;
+}
+
+export type Action = (
   | { kind: 'edit'; ops: EditOperation[]; stale?: boolean; fault?: FaultPoint }
   | { kind: 'undo' }
   | { kind: 'redo' }
@@ -114,7 +130,9 @@ export type Action =
   | { kind: 'retry' }
   | { kind: 'resolve'; path: string; choice: 'keep' | 'restore' }
   | { kind: 'contend' }
-  | { kind: 'takeover' };
+  | { kind: 'takeover' }
+) &
+  Timing;
 
 /** What a step did, as the trace records it. */
 export interface StepRecord {
@@ -155,8 +173,10 @@ export class InvariantViolation extends Error {
 interface Before {
   docs: Map<string, string>;
   memory: Map<string, string>;
+  state: ProjectState;
   history: HistoryFile;
   revision: number;
+  externals: number;
 }
 
 /** Outcomes that change nothing the session holds. */
@@ -168,10 +188,20 @@ const REFUSALS: ReadonlySet<Outcome> = new Set<Outcome>([
   'conflict',
   'undo-rejected',
   'lock-contended',
-  'reload-refused',
-  'resolve-refused',
-  'refused'
+  'reload-refused'
 ]);
+
+/** Outcomes nothing in a run gives a reason for: each is a failure of the run, not a class to count. */
+const UNEXPLAINED: ReadonlySet<Outcome> = new Set<Outcome>(['refused', 'resolve-refused', 'retry-failed']);
+
+/** A value with its object keys in order, so two states compare by content alone. */
+function stable(v: unknown): string {
+  return JSON.stringify(v, (_k, x: unknown) =>
+    x && typeof x === 'object' && !Array.isArray(x)
+      ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : x
+  );
+}
 
 const sha = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 const JOURNAL = '.siteorigin/journal.json';
@@ -186,6 +216,12 @@ let runs = 0;
  * are left out, so a theme release or a format change does not change a run's digest; the invariants check them all.
  */
 const TRACED = /^siteorigin\/(pages\/[^/]+|site)\.json$/;
+
+/**
+ * Files the durability check leaves alone: the lock and its claims, which say who has the project open now and which a
+ * power loss may take back or leave behind (the lock judges a claim left by a process that is gone as stale).
+ */
+const VOLATILE = /^\.siteorigin\/lock\.json(\.[0-9a-f]+\.claim\.\d+)?$/;
 function docsDigest(docs: Map<string, string>): string {
   const traced = [...docs].filter(([p]) => TRACED.test(p)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return sha(traced.map(([p, t]) => `${p}\0${sha(t)}\n`).join('')).slice(0, 16);
@@ -216,6 +252,8 @@ function fixture(): ProjectState {
 
 class Simulation {
   session!: ProjectSession;
+  /** Every session this run opened and has not closed: the current one, and another only while a step holds it. */
+  private live = new Set<ProjectSession>();
   private instance = 'sim-a';
   private others = 0;
   readonly trace: string[] = [];
@@ -228,6 +266,10 @@ class Simulation {
   /** The last successful undo and the documents just before it, for a redo right after it to put back. */
   private undone: { entry: string; docs: Map<string, string> } | null = null;
   private stepIndex = -1;
+  /** The canonical documents no simulated step changes (the manifest, the theme's), as the run began. */
+  private fixed = new Map<string, string>();
+  /** The fixture's own error diagnostics, by code and path: a step may add none. */
+  private baseline = new Set<string>();
 
   constructor(
     readonly seed: number,
@@ -243,8 +285,11 @@ class Simulation {
     this.disk.armed = true;
     const state = fixture();
     this.session = await settle(ProjectSession.create(this.disk.root, state));
+    this.live.add(this.session);
     const locked = await settle(this.session.acquireLock(this.instance));
     if (locked) this.fail(`The new project's lock could not be taken: ${locked.message}`);
+    for (const [p, t] of this.memory()) if (!TRACED.test(p)) this.fixed.set(p, t);
+    this.baseline = this.diagnostics();
     await this.check({ outcome: 'applied' }, null);
   }
 
@@ -319,6 +364,19 @@ class Simulation {
   }
 
   choose(): Action {
+    const action = this.pickAction();
+    const r = this.rng;
+    const wait = r.weighted([
+      [5_000, 8],
+      [1_000, 2],
+      [0, 1]
+    ]);
+    const inFlight = action.kind === 'edit' || action.kind === 'undo' || action.kind === 'redo';
+    const during = inFlight && r.chance(20) ? r.pick([1_000, 30_000]) : 0;
+    return { ...action, ...(wait === 5_000 ? {} : { wait }), ...(during ? { during } : {}) };
+  }
+
+  private pickAction(): Action {
     const r = this.rng;
     const unsettled = inner(this.session).unsettled;
     const held = this.session.conflicts.filter((c) => c.kind === 'canonical');
@@ -363,7 +421,7 @@ class Simulation {
     const doc = JSON.parse(text) as { title?: string };
     doc.title = `External ${++this.generation}`;
     const next = toJson(doc);
-    this.disk.externalWrite(path, next);
+    this.disk.externalWrite(path, next, { inPlace: this.rng.chance(40) });
     this.externals.set(path, next);
   }
 
@@ -397,7 +455,10 @@ class Simulation {
         return { faults: [{ label: point, op: 'rename', path: first, code: 'EBUSY' }], hooks: [] };
       case 'doc-busy-external':
         return {
-          faults: [{ label: point, op: 'rename', path: first, code: 'EBUSY', also: (rel) => this.externalWrite(rel) }],
+          // Saved 1 ms into the rename's first wait (10 ms), so only a retry that waits sees it before it renames.
+          faults: [
+            { label: point, op: 'rename', path: first, code: 'EBUSY', also: (rel) => void setTimeout(() => this.externalWrite(rel), 1) }
+          ],
           hooks: []
         };
       case 'external-after-journal':
@@ -444,8 +505,7 @@ class Simulation {
       return { outcome: blocked ? 'save-blocked' : 'conflict', code, ...(details?.save ? { kind: details.save } : {}) };
     if (code === 'SCOPE_MISMATCH' || code === 'BUSY') return { outcome: this.session.readOnly ? 'lock-contended' : 'refused', code };
     if (details?.locked) return { outcome: 'node-locked', code };
-    if (code === 'INVALID_ARGUMENT' || code === 'VALIDATION_FAILED' || code === 'NOT_FOUND') return { outcome: 'invalid', code };
-    if (code === 'SAVE_BLOCKED' || code === 'UNSETTLED') return { outcome: 'save-blocked', code };
+    if (code === 'INVALID_ARGUMENT' || code === 'VALIDATION_FAILED') return { outcome: 'invalid', code };
     return { outcome: 'refused', code };
   }
 
@@ -460,11 +520,12 @@ class Simulation {
         const fault = action.fault ? { fault: action.fault } : {};
         let rec: StepRecord;
         try {
-          const r = await settle(
+          const r = await this.inFlight(
             s.apply(
               { operations: action.ops, expectedRevision: action.stale ? s.revision - 1 : s.revision },
               { label: 'Simulated edit', source: 'user' }
-            )
+            ),
+            action.during
           );
           rec = r.ok ? { outcome: 'applied', changed: r.changed } : this.refused(r, undefined, blocked);
         } catch (e) {
@@ -476,7 +537,7 @@ class Simulation {
       case 'undo':
       case 'redo': {
         try {
-          const r = await settle(action.kind === 'undo' ? s.undo() : s.redo());
+          const r = await this.inFlight(action.kind === 'undo' ? s.undo() : s.redo(), action.during);
           return r.ok ? { outcome: 'undo-applied', changed: r.changed } : this.refused(r, action.kind);
         } catch (e) {
           return this.failed(e);
@@ -513,7 +574,8 @@ class Simulation {
         const id = `sim-b${++this.others}`;
         try {
           const other = await settle(ProjectSession.open(this.disk.root, id));
-          await settle(other.close());
+          this.live.add(other);
+          await this.shut(other);
           this.fail(`A second instance (${id}) opened the project while ${this.instance} held it.`);
         } catch (e) {
           if (e instanceof ProjectLockedError) return { outcome: 'lock-contended', code: 'LOCKED' };
@@ -534,7 +596,8 @@ class Simulation {
     let token: string | undefined;
     try {
       const other = await settle(ProjectSession.open(this.disk.root, id));
-      await settle(other.close());
+      this.live.add(other);
+      await this.shut(other);
       this.fail(`A second instance (${id}) opened the project while ${this.instance} held it.`);
     } catch (e) {
       if (!(e instanceof ProjectLockedError)) throw e;
@@ -542,6 +605,7 @@ class Simulation {
     }
     const was = this.session;
     const next = await settle(ProjectSession.open(this.disk.root, id, { force: token ?? true }));
+    this.live.add(next);
     // The one taken from may save nothing: its next edit is refused, and it is read-only.
     const pageId = this.pages()[0];
     let refusedBefore: StepRecord;
@@ -559,7 +623,7 @@ class Simulation {
     }
     if (refusedBefore.outcome !== 'lock-contended')
       this.fail(`${this.instance}'s edit after the takeover was ${refusedBefore.outcome}, not refused for the lock.`);
-    await settle(was.close());
+    await this.shut(was);
     const lock = JSON.parse(this.disk.readText('.siteorigin/lock.json') ?? '{}') as { instance?: string };
     if (lock.instance !== id)
       this.fail(`Closing ${this.instance} after the takeover left the lock as ${String(lock.instance)}, not ${id}.`);
@@ -587,9 +651,19 @@ class Simulation {
     for (const [p, text] of this.externals) if (sameContent(p, memory.get(p) ?? null, text)) this.externals.delete(p);
   }
 
+  /** The project's error diagnostics, by code and path. */
+  private diagnostics(): Set<string> {
+    return new Set(
+      validateState(this.session.state, { sectionLinks: false })
+        .filter((d) => d.severity === 'error')
+        .map((d) => `${d.code} ${JSON.stringify((d as { path?: unknown }).path ?? '')}`)
+    );
+  }
+
   private journal(): {
     writes: Array<{ path: string; blob: string; before: string | null }>;
     deletes: Array<{ path: string; before: string }>;
+    versions?: Record<string, string>;
   } | null {
     const text = this.disk.readText(JOURNAL);
     if (text === null) return null;
@@ -613,9 +687,18 @@ class Simulation {
     // No lost update, and no stale snapshot over a newer generation.
     const journal = inner(s).unsettled ? this.journal() : null;
     const journaled = new Map<string, Set<string | null>>();
-    for (const w of journal?.writes ?? []) journaled.set(w.path, new Set([w.before, w.blob]));
+    for (const w of journal?.writes ?? []) {
+      journaled.set(w.path, new Set([w.before, w.blob]));
+      // Reopening finishes the save from the journal: each version it writes must be in it, or stored already.
+      const text = journal?.versions?.[w.blob] ?? this.disk.readText(`.siteorigin/history/blobs/${w.blob}.json`);
+      if (text === null || sha(text) !== w.blob)
+        this.fail(
+          `${w.path}: the unfinished save's journal names a version that is neither in it nor stored, so reopening could not finish it.`
+        );
+    }
     for (const d of journal?.deletes ?? []) journaled.set(d.path, new Set([d.before, null]));
-    for (const p of new Set([...disk.keys(), ...memory.keys()])) {
+    // Every path an external edit was made to, too: one whose document is gone from disk and session alike was lost.
+    for (const p of new Set([...disk.keys(), ...memory.keys(), ...this.externals.keys()])) {
       const onDisk = disk.get(p) ?? null;
       const external = this.externals.get(p);
       if (external !== undefined) {
@@ -639,6 +722,15 @@ class Simulation {
     // A valid canonical project, and one that reads back from disk as the same documents once nothing is in between.
     const fatal = validateState(s.state, { sectionLinks: false }).filter((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
     if (fatal.length) this.fail(`The project is no longer valid: ${fatal.map((d) => `${d.code}: ${d.message}`).join('; ')}`);
+    const added = [...this.diagnostics()].filter((d) => !this.baseline.has(d));
+    if (added.length) this.fail(`The project has errors the fixture did not: ${added.join('; ')}`);
+    // The documents no step edits (the manifest, the theme's) stay exactly as the run began, on disk and in the session:
+    // they are not in the trace, so a change to them must stop the run here.
+    for (const p of new Set([...disk.keys(), ...memory.keys()])) {
+      if (TRACED.test(p)) continue;
+      const was = this.fixed.get(p);
+      if (was === undefined || memory.get(p) !== was || disk.get(p) !== was) this.fail(`${p}: changed, though no step edits it.`);
+    }
     const settled = !inner(s).unsettled && !this.externals.size && !s.conflicts.length;
     if (settled) {
       const read = await settle(readProject(this.disk.root));
@@ -647,20 +739,26 @@ class Simulation {
         if (back.get(p) !== memory.get(p)) this.fail(`${p}: the project read back from disk differs from the session's.`);
     }
 
-    // Durable when it says so.
-    const clean = rec.outcome !== 'not-durable' && rec.outcome !== 'write-failed' && !(rec.fault && rec.fired);
+    // Durable when it says so: every file the project keeps (its documents, History and its versions, the revision), not
+    // only the documents, and no journal for a power loss to bring back. A fault that fired and still let the command
+    // succeed (a rename busy for a moment) is held to it too.
+    const thrown = rec.outcome === 'write-failed' || rec.outcome === 'not-durable';
+    const clean = !thrown && !(rec.fault && rec.fired && rec.outcome !== 'applied');
     if (clean && !inner(s).unsettled) {
       if (this.disk.read(JOURNAL)) this.fail('A journal was left behind by a save that finished.');
       const durable = this.disk.durableFiles();
-      for (const [p, text] of disk) {
+      if (durable.has(JOURNAL)) this.fail('The journal of a save that finished would come back after a power loss.');
+      for (const p of this.disk.files()) {
+        if (VOLATILE.test(p)) continue;
         const kept = durable.get(p);
-        if (kept === undefined || kept === null || kept.toString('utf8') !== text)
+        if (kept === undefined || kept === null || !kept.equals(this.disk.read(p)!))
           this.fail(
-            `${p}: visible but ${kept === undefined ? 'not in its folder as flushed' : 'not flushed'}, after a save that succeeded.`
+            `${p}: visible but ${kept === undefined ? 'not in its folder as flushed' : 'not flushed'}, after a command that succeeded.`
           );
       }
+      // A removed document must stay removed. (An unused version the sweep deletes may come back: the next sweep takes it.)
       for (const p of durable.keys())
-        if (isCanonicalPath(p) && !disk.has(p)) this.fail(`${p}: removed, but its folder still holds it as flushed.`);
+        if (isCanonicalPath(p) && this.disk.read(p) === null) this.fail(`${p}: removed, but a power loss would bring it back.`);
     }
 
     // History is a list with a position in it, and the revision only goes forward.
@@ -670,13 +768,20 @@ class Simulation {
     if (!before) return;
     if (s.revision < before.revision) this.fail(`The revision went back from ${before.revision} to ${s.revision}.`);
 
+    // Every failure has its cause in the run: a write fails only where a fault fired, a save conflicts only with an
+    // external edit there is, and nothing is refused for a reason the run never gave.
+    if (thrown && !(rec.fault && rec.fired)) this.fail(`A command failed to write (${rec.code}) with no fault that fired.`);
+    if (rec.outcome === 'conflict' && !before.externals && !this.externals.size)
+      this.fail('A save was refused as a conflict with no external edit for it to conflict with.');
+    if (UNEXPLAINED.has(rec.outcome)) this.fail(`A ${rec.outcome} step (${rec.code ?? 'no code'}) that nothing in the run explains.`);
+
     // A refusal, or a write that failed before it took the session's place, leaves everything the session holds as it
     // was: its documents, revision and History.
     const unchanged =
       REFUSALS.has(rec.outcome) || ((rec.outcome === 'write-failed' || rec.outcome === 'not-durable') && rec.kind !== 'landed');
     if (unchanged) {
       if (s.revision !== before.revision) this.fail(`A ${rec.outcome} step moved the revision from ${before.revision} to ${s.revision}.`);
-      if (h.cursor !== before.history.cursor || h.entries.length !== before.history.entries.length)
+      if (h.cursor !== before.history.cursor || stable(h.entries) !== stable(before.history.entries))
         this.fail(`A ${rec.outcome} step changed History.`);
       for (const p of new Set([...memory.keys(), ...before.memory.keys()]))
         if (memory.get(p) !== before.memory.get(p)) this.fail(`${p}: a ${rec.outcome} step changed the session's version.`);
@@ -685,14 +790,17 @@ class Simulation {
     // An edit the session says it saved holds what each of its operations asked for (the last word on each field).
     if (rec.outcome === 'applied' && action?.kind === 'edit') {
       if (s.revision <= before.revision) this.fail('An edit the session saved did not move its revision on.');
-      this.asked(action.ops);
+      this.expectEdit(before.state, action.ops);
     }
 
     // Undo and redo move exactly one entry, document by document.
     if (rec.outcome === 'undo-applied') {
-      const undo = h.cursor === before.history.cursor - 1;
-      const redo = h.cursor === before.history.cursor + 1;
-      if (!undo && !redo) this.fail(`Undo or redo moved History from ${before.history.cursor} to ${h.cursor}.`);
+      const undo = action?.kind === 'undo';
+      const redo = !undo;
+      const want = before.history.cursor + (undo ? -1 : 1);
+      if (h.cursor !== want)
+        this.fail(`${undo ? 'Undo' : 'Redo'} moved History from ${before.history.cursor} to ${h.cursor}, not ${want}.`);
+      if (stable(h.entries) !== stable(before.history.entries)) this.fail(`${undo ? 'Undo' : 'Redo'} changed History's entries.`);
       const entry = before.history.entries[undo ? before.history.cursor - 1 : before.history.cursor];
       for (const p of new Set([...disk.keys(), ...before.docs.keys()])) {
         const now = disk.get(p) ?? null;
@@ -713,12 +821,16 @@ class Simulation {
     } else if (rec.outcome !== 'undo-rejected') this.undone = null;
   }
 
-  /** Each field `ops` set holds the last value they gave it; a page removed is gone, one made is there. */
-  private asked(ops: EditOperation[]) {
-    const state = this.session.state;
-    const seen = new Set<string>();
-    const removed = new Set(ops.filter((o) => o.type === 'page.remove').map((o) => (o as { pageId: string }).pageId));
-    for (const op of [...ops].reverse()) {
+  /**
+   * An edit the session saved left the project as its operations ask, and changed nothing else: the state before it,
+   * with each operation's own change made (a title, a node's name, a node locked or not, a page made or removed), is the
+   * state after it, field for field. A page made is checked by its title, and the site's settings only when a page was
+   * made or removed (its page list changes then).
+   */
+  private expectEdit(prior: ProjectState, ops: EditOperation[]) {
+    const want = structuredClone(prior);
+    const made = new Map<string, string>();
+    for (const op of ops) {
       const o = op as {
         type: string;
         pageId?: string;
@@ -729,44 +841,68 @@ class Simulation {
         locked?: boolean;
       };
       const pageId = o.pageId ?? o.owner?.id ?? '';
-      const key = `${o.type === 'page.remove' || o.type === 'page.create' ? 'page' : o.type}:${pageId}:${o.nodeId ?? ''}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const page = state.pages[pageId];
-      if (o.type === 'page.remove') {
-        if (page) this.fail(`${pageId} is still there after the edit that removed it was saved.`);
-        continue;
+      if (o.type === 'page.create') made.set(pageId, o.title ?? '');
+      else if (o.type === 'page.remove') {
+        delete want.pages[pageId];
+        made.delete(pageId);
+      } else {
+        const page = want.pages[pageId];
+        if (!page) this.fail(`An edit of ${pageId}, a page that was not there, was saved.`);
+        if (o.type === 'page.update') page.title = o.title!;
+        const node = o.nodeId ? (page.nodes[o.nodeId] as { name?: string; locked?: boolean } | undefined) : undefined;
+        if (o.nodeId && !node) this.fail(`An edit of ${o.nodeId}, a node that was not there, was saved.`);
+        if (o.type === 'node.rename') node!.name = o.name;
+        if (o.type === 'node.setLocked') {
+          if (o.locked) node!.locked = true;
+          else delete node!.locked;
+        }
       }
-      if (!page) {
-        if (!removed.has(pageId)) this.fail(`${pageId} is missing after an edit of it was saved.`);
-        continue;
-      }
-      const node = o.nodeId ? (page.nodes[o.nodeId] as { name?: string; locked?: boolean } | undefined) : undefined;
-      if ((o.type === 'page.update' || o.type === 'page.create') && page.title !== o.title)
-        this.fail(`${pageId}'s title is "${page.title}" after an edit that set it to "${o.title}" was saved.`);
-      if (o.type === 'node.rename' && node?.name !== o.name) this.fail(`${o.nodeId}'s name was not saved as "${o.name}".`);
-      if (o.type === 'node.setLocked' && !!node?.locked !== o.locked)
-        this.fail(`${o.nodeId} was not saved ${o.locked ? 'locked' : 'unlocked'}.`);
+    }
+    const state = structuredClone(this.session.state);
+    for (const [id, title] of made) {
+      if (state.pages[id]?.title !== title) this.fail(`${id} was not saved as made, titled "${title}".`);
+      delete state.pages[id];
+    }
+    const structural = ops.some((o) => o.type === 'page.create' || o.type === 'page.remove');
+    const strip = (st: ProjectState) => (structural ? { ...st, site: null } : st);
+    if (stable(strip(state)) !== stable(strip(want))) {
+      const differs = [...new Set([...Object.keys(want.pages), ...Object.keys(state.pages)])].filter(
+        (id) => stable(want.pages[id] ?? null) !== stable(state.pages[id] ?? null)
+      );
+      this.fail(
+        `The saved project is not what the edit asked for${differs.length ? ` (pages ${differs.join(', ')})` : ' (outside the pages)'}.`
+      );
     }
   }
 
   // --- The loop -----------------------------------------------------------------------------------------------------
 
+  /** Wait for `work`, the clock jumping `during` ms first while it is still in flight. */
+  private async inFlight<T>(work: Promise<T>, during = 0): Promise<T> {
+    if (during) {
+      work.catch(() => undefined);
+      await vi.advanceTimersByTimeAsync(during);
+    }
+    return settle(work);
+  }
+
   /** Let the simulated clock run on between steps (sweeps and the lock's heartbeat fire), then wait for the session. */
-  async advance() {
-    await vi.advanceTimersByTimeAsync(5_000);
+  async advance(ms = 5_000) {
+    if (ms) await vi.advanceTimersByTimeAsync(ms);
     await drain();
     await settle(this.session.exclusive(async () => undefined));
   }
 
   async step(i: number, action: Action = this.choose()) {
     this.stepIndex = i;
-    await this.advance();
+    await this.advance(action.wait);
     const before: Before = {
       docs: this.diskDocs(),
       memory: this.memory(),
+      state: structuredClone(this.session.state),
       history: structuredClone(this.history()),
-      revision: this.session.revision
+      revision: this.session.revision,
+      externals: this.externals.size
     };
     const rec = await this.perform(action);
     await drain();
@@ -808,6 +944,7 @@ class Simulation {
       a: action.kind,
       w: what,
       stale: action.kind === 'edit' && action.stale ? 1 : 0,
+      t: [action.wait ?? 5_000, action.during ?? 0],
       o: rec.outcome,
       code: rec.code ?? '',
       kind: rec.kind ?? '',
@@ -824,8 +961,21 @@ class Simulation {
     });
   }
 
+  private async shut(session: ProjectSession) {
+    await settle(session.close());
+    this.live.delete(session);
+  }
+
+  /** Close every session the run opened, the current one last. */
   async close() {
-    await settle(this.session.close());
+    for (const s of [...this.live].filter((s) => s !== this.session)) await this.shut(s);
+    if (this.live.has(this.session)) await this.shut(this.session);
+  }
+
+  /** After a failure: close whatever is still open, as far as it will close, so nothing outlives the run. */
+  async abandon() {
+    for (const s of [...this.live]) await settle(s.close()).catch(() => undefined);
+    this.live.clear();
   }
 }
 
@@ -837,11 +987,14 @@ export async function simulate(seed: number, steps: number, script?: (sim: Simul
   const bytes = rng.fork('bytes');
   const disk = new VirtualDisk(resolve(`/siteorigin-sim/run-${++runs}`));
   disk.makeFolder('');
-  const restoreEnv = await pinEnvironment(ids, bytes);
-  const unmount = mount(disk);
-  const sim = new Simulation(seed, disk, choices);
+  // What the run changed, put back in reverse whatever happens, a failure to start included.
+  const restore: Array<() => void> = [];
+  let sim: Simulation | undefined;
   let closed = false;
   try {
+    restore.push(await pinEnvironment(ids, bytes));
+    restore.push(mount(disk));
+    sim = new Simulation(seed, disk, choices);
     await sim.start();
     if (script) await script(sim);
     else for (let i = 0; i < steps; i++) await sim.step(i);
@@ -850,14 +1003,17 @@ export async function simulate(seed: number, steps: number, script?: (sim: Simul
     if (disk.violations.length) sim.fail(`Off the simulated disk: ${disk.violations.join('; ')}`);
     if (disk.openHandles) sim.fail(`${disk.openHandles} file handles were left open after closing.`);
   } finally {
-    if (!closed) await settle(sim.session.close()).catch(() => undefined);
-    disk.armed = false;
-    disk.disarm();
-    unmount();
-    restoreEnv();
+    try {
+      if (sim && !closed) await sim.abandon();
+    } finally {
+      disk.armed = false;
+      disk.disarm();
+      for (const undo of restore.reverse()) undo();
+    }
   }
-  const digest = sha(sim.trace.map((l) => `${l}\n`).join(''));
-  return { seed, steps: sim.trace.length, digest, trace: sim.trace, counts: sim.counts };
+  const done = sim!;
+  const digest = sha(done.trace.map((l) => `${l}\n`).join(''));
+  return { seed, steps: done.trace.length, digest, trace: done.trace, counts: done.counts };
 }
 
 export type { Simulation };

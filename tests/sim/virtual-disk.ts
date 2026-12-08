@@ -566,7 +566,11 @@ export class VirtualDisk {
   }
 
   /** Another program saves `data` at `rel`, as an editor does: a new file put in place, flushed. */
-  externalWrite(rel: string, data: string | Buffer) {
+  /**
+   * Another program writes `rel`: by default as most editors save, a new file renamed over the old one (a new inode);
+   * `inPlace`, into the file that is there (the same inode, new times), as others do. Either way the bytes are flushed.
+   */
+  externalWrite(rel: string, data: string | Buffer, opts: { inPlace?: boolean } = {}) {
     const parts = rel.split('/');
     let dir = this.top;
     for (const part of parts.slice(0, -1)) {
@@ -578,10 +582,18 @@ export class VirtualDisk {
       }
       dir = next;
     }
+    const name = parts[parts.length - 1];
+    const there = dir.entries.get(name);
+    if (opts.inPlace && there && !there.dir) {
+      there.data = bytesOf(data);
+      there.flushed = Buffer.from(there.data);
+      this.touch(there);
+      this.log.push(`external-write-in-place ${rel}`);
+      return;
+    }
     const node = this.inode(false, 0o644);
     node.data = bytesOf(data);
     node.flushed = Buffer.from(node.data);
-    const name = parts[parts.length - 1];
     const old = dir.entries.get(name);
     if (old) old.nlink--;
     dir.entries.set(name, node);
@@ -871,8 +883,8 @@ let mounted: VirtualDisk | null = null;
 
 /**
  * Put `disk` under `node:fs` and `node:fs/promises` until the returned function is called. Paths under its root reach
- * the disk; others the real file system, recorded as violations while the disk is armed. A call the disk does not
- * implement, made on one of its paths, is a violation and fails.
+ * the disk; others the real file system, except while the disk is armed, when each is a violation and refused. A call
+ * the disk does not implement, made on one of its paths, is a violation and fails.
  */
 export function mount(disk: VirtualDisk): () => void {
   if (mounted) throw new Error('A simulated disk is already mounted.');
@@ -885,8 +897,16 @@ export function mount(disk: VirtualDisk): () => void {
     restore.push(() => (was ? Object.defineProperty(obj, name, was) : delete obj[name]));
   };
   const ours = (a: unknown[]) => a.some((x) => disk.place(x).kind !== 'outside');
-  const noteOutside = (name: string, a: unknown[]) => {
-    if (disk.armed && typeof a[0] === 'string' && isAbsolute(a[0])) disk.violation(`${name} outside the simulated disk: ${a[0]}`);
+  // Any path off the disk while a run is armed (absolute or relative, a string, a Buffer or a URL) is recorded, which
+  // fails the run, and refused, so it never reaches the real disk. (A number is a descriptor, which only an open off the
+  // disk, itself refused, could have given.)
+  const offDisk = (name: string, a: unknown[], promise: boolean): { refused: unknown } | null => {
+    const p = a[0];
+    if (!disk.armed || !(typeof p === 'string' || Buffer.isBuffer(p) || p instanceof URL)) return null;
+    disk.violation(`${name} outside the simulated disk: ${String(p)}`);
+    const refused = failure('EACCES', name, String(p));
+    if (promise) return { refused: Promise.reject(refused) };
+    throw refused;
   };
   const wrap = (obj: Record<string, unknown>, prefix: string, implemented: Record<string, (...a: never[]) => unknown>) => {
     for (const name of Object.keys(obj)) {
@@ -902,13 +922,18 @@ export function mount(disk: VirtualDisk): () => void {
           if (prefix) return Promise.reject(refused);
           throw refused;
         }
-        noteOutside(`${prefix}${name}`, a);
+        const off = offDisk(`${prefix}${name}`, a, !!prefix);
+        if (off) return off.refused;
         return (real as (...x: unknown[]) => unknown).apply(this, a);
       };
       if (name === 'realpathSync') {
-        const native = (real as { native: (...x: unknown[]) => unknown }).native;
+        const native = (real as unknown as { native: (...x: unknown[]) => unknown }).native;
         Object.assign(fn, {
-          native: (...a: unknown[]) => (ours(a.slice(0, 1)) ? (own as { native: (p: unknown) => string }).native(a[0]) : native(...a))
+          native: (...a: unknown[]) => {
+            if (ours(a.slice(0, 1))) return (own as unknown as { native: (p: unknown) => string }).native(a[0]);
+            offDisk('realpathSync.native', a, false);
+            return native(...a);
+          }
         });
       }
       replace(obj, name, fn);

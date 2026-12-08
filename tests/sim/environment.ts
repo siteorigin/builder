@@ -17,6 +17,7 @@ export const SIM_HOST = 'simulated-host';
 export const SIM_PID = 424242;
 
 type Restore = () => void;
+type WebCrypto = typeof globalThis.crypto;
 
 function swap<T extends object, K extends keyof T>(obj: T, key: K, value: T[K], undo: Restore[]) {
   const was = Object.getOwnPropertyDescriptor(obj, key);
@@ -38,11 +39,15 @@ function uuidOf(r: Random): `${string}-${string}-${string}-${string}-${string}` 
  * less never changes which IDs the edits get. Returns the function that puts everything back.
  */
 export async function pinEnvironment(ids: Random, bytes: Random): Promise<Restore> {
+  if (vi.isFakeTimers()) throw new Error('The simulator runs its own clock: it cannot start while fake timers are already in use.');
   const undo: Restore[] = [];
   try {
     vi.useFakeTimers({ now: EPOCH_MS, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
     undo.push(() => vi.useRealTimers());
 
+    // Runs last on the way out, once every built-in module's own functions are back, so named imports of them (which
+    // copy the module's functions when synchronized) get the real ones again.
+    undo.push(() => syncBuiltinESMExports());
     const crypto = require('node:crypto') as typeof import('node:crypto') & Record<string, unknown>;
     swap(
       crypto,
@@ -55,23 +60,22 @@ export async function pinEnvironment(ids: Random, bytes: Random): Promise<Restor
       undo
     );
     swap(crypto, 'randomUUID', (() => uuidOf(bytes)) as typeof crypto.randomUUID, undo);
-    const web = globalThis.crypto as Crypto & Record<string, unknown>;
+    const web = globalThis.crypto as WebCrypto & Record<string, unknown>;
     swap(
       web,
       'getRandomValues',
       (<T extends ArrayBufferView | null>(array: T): T => {
         if (array) ids.fill(new Uint8Array(array.buffer, array.byteOffset, array.byteLength));
         return array;
-      }) as Crypto['getRandomValues'],
+      }) as WebCrypto['getRandomValues'],
       undo
     );
-    swap(web, 'randomUUID', (() => uuidOf(ids)) as Crypto['randomUUID'], undo);
+    swap(web, 'randomUUID', (() => uuidOf(ids)) as WebCrypto['randomUUID'], undo);
     swap(Math, 'random', () => ids.uint32() / 0x100000000, undo);
 
     const os = require('node:os') as typeof import('node:os');
     swap(os, 'hostname', () => SIM_HOST, undo);
     syncBuiltinESMExports();
-    undo.push(() => syncBuiltinESMExports());
 
     swap(process, 'pid', SIM_PID, undo);
     // Only this run's own process is alive: a lock left by any other process ID on this computer is a stale one.
@@ -86,7 +90,8 @@ export async function pinEnvironment(ids: Random, bytes: Random): Promise<Restor
       undo
     );
 
-    const { setCloudFiles } = await import('../../src/main/runtime/cloud-files');
+    const { cloudFiles, setCloudFiles } = await import('../../src/main/runtime/cloud-files');
+    const previous = cloudFiles();
     setCloudFiles({
       cloudOnly: async () => false,
       keepLocal: async () => false,
@@ -94,7 +99,7 @@ export async function pinEnvironment(ids: Random, bytes: Random): Promise<Restor
       cloudOnlyFiles: async () => [],
       download: async () => true
     });
-    undo.push(() => setCloudFiles(null));
+    undo.push(() => setCloudFiles(previous));
 
     // The website's files are left out: generating them reads the theme's files from the real disk, and the canonical
     // documents' save (the journal, the documents, History, the revision) is what is simulated.

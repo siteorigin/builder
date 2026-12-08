@@ -5,10 +5,11 @@
  * scenario with what it must leave, and run seeds: the same seed must give the same trace, and the pinned seed the
  * pinned digest, on every machine and operating system.
  */
-import { describe, expect, it } from 'vitest';
-import { promises as fsp, realpathSync, statSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
+import { promises as fsp, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
+import { randomBytes } from 'node:crypto';
 import type { EditOperation } from '@shared/ops';
 import { Random } from '../sim/random';
 import { mount, VirtualDisk } from '../sim/virtual-disk';
@@ -23,7 +24,7 @@ const JOURNAL = '.siteorigin/journal.json';
  * there was a save) changes it: read the trace the failure prints, and pin the new digest once it is what the change
  * meant. It must never differ between machines or operating systems.
  */
-const PINNED = { seed: 1, steps: 40, digest: '53313503a6bc0214717babe3fe00da13c85ce3e1a6141b9201c0254c4db187b6' };
+const PINNED = { seed: 1, steps: 40, digest: '66651348950ed404468e3f9912ff2990e605ff9971cef517601de396c9968e5f' };
 
 const title = (pageId: string, value: string) => ({ type: 'page.update', pageId, title: value }) as EditOperation;
 const titleOf = (sim: Simulation, path: string) => (JSON.parse(sim.disk.readText(path) ?? '{}') as { title?: string }).title;
@@ -113,16 +114,32 @@ describe('the simulated disk', () => {
       expect(disk.violations).toEqual(['promises.copyFile is not simulated']);
     }));
 
-  it('leaves other paths to the real disk, counted against a run only while armed, and puts it back unmounted', async () => {
+  it('leaves other paths to the real disk until a run is armed, then refuses every one, and puts it back unmounted', async () => {
     const real = realpathSync.native;
+    const codeOf = (f: () => unknown) => {
+      try {
+        f();
+        return 'none';
+      } catch (e) {
+        return (e as { code?: string }).code;
+      }
+    };
     await withDisk(async (disk) => {
       expect(realpathSync.native).not.toBe(real);
       expect(statSync(tmpdir()).isDirectory()).toBe(true);
       expect(disk.violations).toEqual([]);
       disk.armed = true;
-      statSync(tmpdir());
+      expect(codeOf(() => statSync(tmpdir()))).toBe('EACCES');
+      expect(codeOf(() => readFileSync('package.json'))).toBe('EACCES');
+      expect(codeOf(() => realpathSync.native(tmpdir()))).toBe('EACCES');
+      await expect(fsp.readFile(Buffer.from(tmpdir()))).rejects.toMatchObject({ code: 'EACCES' });
       disk.armed = false;
-      expect(disk.violations).toEqual([`statSync outside the simulated disk: ${tmpdir()}`]);
+      expect(disk.violations).toEqual([
+        `statSync outside the simulated disk: ${tmpdir()}`,
+        'readFileSync outside the simulated disk: package.json',
+        `realpathSync.native outside the simulated disk: ${tmpdir()}`,
+        `promises.readFile outside the simulated disk: ${tmpdir()}`
+      ]);
       await expect(fsp.readFile(join(disk.root, 'missing.json'))).rejects.toMatchObject({ code: 'ENOENT' });
     });
     expect(realpathSync.native).toBe(real);
@@ -188,6 +205,7 @@ describe('a save stopped at each fault point', () => {
   it('the second of two documents failing leaves the first in place, unfinished, until a retry finishes both', () =>
     scripted(async (sim, home) => {
       const homeDoc = `siteorigin/pages/${home}.json`;
+      const homeTitle = titleOf(sim, homeDoc);
       const revision = sim.session.revision;
       expect(await sim.step(0, { kind: 'edit', ops: [title(home, 'Home 2'), title(ABOUT, 'About 2')], fault: 'doc-rename' })).toMatchObject(
         {
@@ -201,6 +219,9 @@ describe('a save stopped at each fault point', () => {
       expect(sim.session.revision).toBe(revision);
       expect(await sim.step(1, { kind: 'retry' })).toMatchObject({ outcome: 'retried' });
       expect([titleOf(sim, homeDoc), titleOf(sim, ABOUT_DOC)]).toEqual(['Home 2', 'About 2']);
+      // The finished save is in History, as one step: undoing it takes both documents back.
+      expect(await sim.step(2, { kind: 'undo' })).toMatchObject({ outcome: 'undo-applied' });
+      expect([titleOf(sim, homeDoc), titleOf(sim, ABOUT_DOC)]).toEqual([homeTitle, 'About']);
     }));
 
   it('documents in place whose folder cannot be flushed at the end have landed, but are not durable until a retry', () =>
@@ -257,24 +278,42 @@ describe('an external edit racing a save', () => {
       expect(sim.session.saveFailure).toBeNull();
     }));
 
-  it('saved between two documents, it is never replaced: the retry holds it in conflict, and restoring keeps a copy', () =>
+  /** A save of two documents raced by an external edit of the second, then retried: what each document holds. */
+  async function raced(sim: Simulation, home: string) {
+    const intended = new Map([
+      [`siteorigin/pages/${home}.json`, 'Home 2'],
+      [ABOUT_DOC, 'About 2']
+    ]);
+    const rec = await sim.step(0, { kind: 'edit', ops: [title(home, 'Home 2'), title(ABOUT, 'About 2')], fault: 'external-between-docs' });
+    expect(rec).toMatchObject({ outcome: 'conflict', kind: 'unfinished', fired: true });
+    const [[path, text]] = [...sim.externals];
+    const other = [...intended.keys()].find((p) => p !== path)!;
+    expect(await sim.step(1, { kind: 'retry' })).toMatchObject({ outcome: 'retried' });
+    // The retry finishes the save everywhere but the document saved meanwhile, which it holds in conflict.
+    expect(sim.disk.readText(path)).toBe(text);
+    expect(titleOf(sim, other)).toBe(intended.get(other));
+    expect(sim.session.conflicts.find((c) => c.path === path)?.kind).toBe('canonical');
+    return { path, text, mine: intended.get(path)! };
+  }
+
+  it('saved between two documents, it is never replaced: the retry holds it, and restoring puts the save back with a copy', () =>
     scripted(async (sim, home) => {
-      const rec = await sim.step(0, {
-        kind: 'edit',
-        ops: [title(home, 'Home 2'), title(ABOUT, 'About 2')],
-        fault: 'external-between-docs'
-      });
-      expect(rec).toMatchObject({ outcome: 'conflict', kind: 'unfinished', fired: true });
-      const [external] = [...sim.externals];
-      expect(external).toBeDefined();
-      expect(await sim.step(1, { kind: 'retry' })).toMatchObject({ outcome: 'retried' });
-      expect(sim.disk.readText(external[0])).toBe(external[1]);
-      const held = sim.session.conflicts.find((c) => c.path === external[0]);
-      expect(held?.kind).toBe('canonical');
-      expect(await sim.step(2, { kind: 'resolve', path: external[0], choice: 'restore' })).toMatchObject({ outcome: 'conflict-resolved' });
-      expect(sim.disk.readText(external[0])).not.toBe(external[1]);
-      const kept = sim.savedCopies().filter((c) => c.path === external[0] && c.side === 'external');
-      expect(kept.map((c) => sim.disk.readText(c.file))).toEqual([external[1]]);
+      const { path, text, mine } = await raced(sim, home);
+      expect(await sim.step(2, { kind: 'resolve', path, choice: 'restore' })).toMatchObject({ outcome: 'conflict-resolved' });
+      expect(titleOf(sim, path)).toBe(mine);
+      const kept = sim.savedCopies().filter((c) => c.path === path && c.side === 'external');
+      expect(kept.map((c) => sim.disk.readText(c.file))).toEqual([text]);
+      expect(sim.session.conflicts).toEqual([]);
+      expect(await sim.step(3, { kind: 'edit', ops: [title(ABOUT, 'Settled')] })).toMatchObject({ outcome: 'applied' });
+    }));
+
+  it('saved between two documents and kept, it stays on disk and becomes what the session holds', () =>
+    scripted(async (sim, home) => {
+      const { path, text } = await raced(sim, home);
+      expect(await sim.step(2, { kind: 'resolve', path, choice: 'keep' })).toMatchObject({ outcome: 'conflict-resolved' });
+      expect(sim.disk.readText(path)).toBe(text);
+      expect(sim.memory().get(path)).toBe(text);
+      expect(sim.externals.size).toBe(0);
       expect(sim.session.conflicts).toEqual([]);
       expect(await sim.step(3, { kind: 'edit', ops: [title(ABOUT, 'Settled')] })).toMatchObject({ outcome: 'applied' });
     }));
@@ -307,6 +346,20 @@ describe('edits, history and the lock', () => {
       expect(await sim.step(5, { kind: 'undo' })).toMatchObject({ outcome: 'undo-rejected', code: 'CONFLICT' });
     }));
 
+  it('steps through several entries both ways, from inside History as well as at its ends', () =>
+    scripted(async (sim) => {
+      const titles = () => titleOf(sim, ABOUT_DOC);
+      await sim.step(0, { kind: 'edit', ops: [title(ABOUT, 'One')] });
+      await sim.step(1, { kind: 'edit', ops: [title(ABOUT, 'Two')] });
+      const seen: Array<string | undefined> = [];
+      for (const [i, kind] of (['undo', 'undo', 'redo', 'undo', 'redo', 'redo'] as const).entries()) {
+        expect(await sim.step(2 + i, { kind })).toMatchObject({ outcome: 'undo-applied' });
+        seen.push(titles());
+      }
+      expect(seen).toEqual(['One', 'About', 'One', 'About', 'One', 'Two']);
+      expect(await sim.step(8, { kind: 'redo' })).toMatchObject({ outcome: 'undo-rejected' });
+    }));
+
   it('keeps a second instance out, and once it takes the project over the first can save nothing', () =>
     scripted(async (sim) => {
       expect(await sim.step(0, { kind: 'contend' })).toMatchObject({ outcome: 'lock-contended' });
@@ -316,6 +369,37 @@ describe('edits, history and the lock', () => {
       expect(await sim.step(2, { kind: 'edit', ops: [title(ABOUT, 'New owner')] })).toMatchObject({ outcome: 'applied' });
       expect(titleOf(sim, ABOUT_DOC)).toBe('New owner');
     }));
+});
+
+describe("a run's environment", () => {
+  it('is put back whatever happens to the run: finished, failed part-way, or unable to start', async () => {
+    const host = hostname();
+    const bytes = randomBytes;
+    const real = realpathSync.native;
+    const unchanged = () => {
+      expect(hostname()).toBe(host);
+      expect(randomBytes).toBe(bytes);
+      expect(realpathSync.native).toBe(real);
+      expect(vi.isFakeTimers()).toBe(false);
+    };
+    await simulate(1, 3);
+    unchanged();
+    await expect(
+      simulate(1, 0, async () => {
+        throw new Error('part-way');
+      })
+    ).rejects.toThrow('part-way');
+    unchanged();
+    const other = new VirtualDisk(resolve('/siteorigin-sim/in-the-way'));
+    other.makeFolder('');
+    const unmount = mount(other);
+    try {
+      await expect(simulate(1, 3)).rejects.toThrow(/already mounted/);
+    } finally {
+      unmount();
+    }
+    unchanged();
+  });
 });
 
 describe('seeded runs', () => {
