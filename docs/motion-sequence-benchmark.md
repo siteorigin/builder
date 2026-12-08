@@ -61,7 +61,7 @@ tail).
 
 | Condition                         | Engine   | rAF p50 | rAF p95 | Worst run's longest interval | Intervals over 1.5× idle | rAF callback time | rAF requests |
 | --------------------------------- | -------- | ------: | ------: | ---------------------------: | -----------------------: | ----------------: | -----------: |
-| Idle                              | WAAPI    | 16.7 ms | 16.7 ms |                      16.8 ms |                       0% |              0 ms |            0 |
+| Idle                              | WAAPI    | 16.7 ms | 16.8 ms |                      16.8 ms |                       0% |              0 ms |            0 |
 | Idle                              | Anime.js | 16.7 ms | 16.8 ms |                      16.8 ms |                       0% |            3.2 ms |           59 |
 | 100 ms main-thread task at 475 ms | WAAPI    | 16.7 ms | 16.8 ms |                     100.0 ms |                     1.6% |              0 ms |            0 |
 | 100 ms main-thread task at 475 ms | Anime.js | 16.7 ms | 16.8 ms |                      83.4 ms |                     1.5% |            4.0 ms |           55 |
