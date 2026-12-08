@@ -555,11 +555,27 @@ describe('a hosted run handing code to the frontier model (#4923)', () => {
 
   /** Developer mode as Settings say it, for the tests that turn it off while a call is under way. */
   let developer = true;
-  it.each([
-    ['the frontier model withdrawn', (offer: RouteOptions) => (offer.frontier = null)],
-    ['Developer mode turned off', () => (developer = false)],
-    ['another frontier model chosen', (offer: RouteOptions) => (offer.frontier = { provider: 'openai', model: 'gpt-6.2-astra' })]
-  ] as const)('sends nothing with %s in Settings while its client opens', async (_what, change) => {
+  const changes: Array<[string, (offer: RouteOptions) => void]> = [
+    [
+      'the frontier model withdrawn',
+      (offer) => {
+        offer.frontier = null;
+      }
+    ],
+    [
+      'Developer mode turned off',
+      () => {
+        developer = false;
+      }
+    ],
+    [
+      'another frontier model chosen',
+      (offer) => {
+        offer.frontier = { provider: 'openai', model: 'gpt-6.2-astra' };
+      }
+    ]
+  ];
+  it.each(changes)('sends nothing with %s in Settings while its client opens', async (_what, change) => {
     developer = true;
     let refused: Record<string, unknown> = {};
     const env = await setup(
