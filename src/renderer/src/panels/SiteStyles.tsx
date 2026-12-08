@@ -68,6 +68,7 @@ import { SHOW_COLORS_EVENT, type ShowColors } from '../lib/open-destination';
 import { measuringScheme } from '@shared/measuring-frame';
 import { useDeviceDark } from '../lib/appearance';
 import { usePanelHidden, useShownValue } from '../lib/hideable';
+import { OwnStyleList } from './OwnStyleList';
 import { CustomTokens } from './CustomTokens';
 import { FontSelect, familyName } from './FontSelect';
 import { FontFallbacks } from './FontFallbacks';
@@ -3310,6 +3311,7 @@ export function SiteStyles() {
           }
           onEditText={(id) => (setOpenText(id), openSection('tok-text', { focus: `[data-token-id="${CSS.escape(id)}"] .ss-text-toggle` }))}
         />
+        <OwnStyleList state={st} active={shownTab === 'tok-custom'} />
       </div>
     )
   };

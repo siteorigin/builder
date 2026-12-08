@@ -1617,6 +1617,8 @@ export type EditorDestination =
       owner: OwnerRef;
       nodeId: string;
       partId?: string;
+      /** One item of the list the part repeats over, styled on its own (#4083): its Style opens on that item alone. */
+      itemId?: string;
       prop?: 'color' | 'background';
       scope?: 'base' | 'phone' | 'tablet' | 'desktop';
     };

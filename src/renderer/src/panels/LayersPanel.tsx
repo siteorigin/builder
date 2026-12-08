@@ -28,6 +28,7 @@ import {
   PanelBottom,
   PanelRight,
   PanelTop,
+  Paintbrush,
   Pencil,
   Plus,
   Repeat,
@@ -48,6 +49,7 @@ import { refKey, sameRef, slotChildren, slotFallback } from '@shared/types';
 import { scopeForWidth } from '@shared/styles';
 import { canvasCommandKey } from '@shared/shortcuts';
 import { resolveEntrance } from '@engine/entrance';
+import { nodeOwnStyles, ownStylesWords } from '@engine/own-styles';
 import { childLists, codeTakesOverrides, displayName, findParent, subtreeIds } from '@engine/tree';
 import {
   aiActivity,
@@ -2396,6 +2398,8 @@ function LayerRowBody({
         }
       : layerLabel(state, tree, n, ownerDef);
   if (!n || !label) return null;
+  // Style values of its own (#4083), on it or on any of a placement's parts or items: what Site styles pass by.
+  const ownStyles = nodeOwnStyles(state, owner, n).flatMap((e) => e.rules);
   // Open by hand, or holding the selection (the panel opens it already in the render that first shows the selection).
   const isOpen = open && expandable;
   const name = label.label;
@@ -2518,7 +2522,7 @@ function LayerRowBody({
         data-primary={own || undefined}
         data-name={label.kind}
         data-words={label.empty ? undefined : label.excerpt}
-        aria-label={`${label.full}${custom ? ', made in this project' : ''}${vis.note ? `, ${vis.note}` : ''}${entranceNote ? `, ${entranceNote}` : ''}${own && picked && member ? ', shown in the inspector' : ''}`}
+        aria-label={`${label.full}${custom ? ', made in this project' : ''}${ownStyles.length ? ', with style changes' : ''}${vis.note ? `, ${vis.note}` : ''}${entranceNote ? `, ${entranceNote}` : ''}${own && picked && member ? ', shown in the inspector' : ''}`}
         // In a component with more than one slot, which one holds it: its row follows that slot's in the same column.
         aria-description={
           inSlot || conditions.length ? `${[inSlot ? `In ${inSlot}` : '', ...conditions].filter(Boolean).join('. ')}.` : undefined
@@ -2795,6 +2799,14 @@ function LayerRowBody({
             </span>
           </Tooltip>
         )}
+        {ownStyles.length > 0 && !renaming && (
+          // Style changes of its own (#4083): Site styles' Yours lists them all, across the site.
+          <Tooltip side="right" label="Style changes" state={ownStylesWords(ownStyles)}>
+            <span className="layer-flag layer-own-styles" data-own-styles="" role="img" aria-label="Style changes">
+              <Paintbrush aria-hidden="true" />
+            </span>
+          </Tooltip>
+        )}
         {n.locked === true && !renaming && (
           // Locked (#2404): its menu has Unlock.
           <Tooltip side="right" label="Locked" state="Choose Unlock in its menu to change it">
@@ -2955,13 +2967,17 @@ function PartRowBody({
   // A part hidden at every size shows the closed eye alone, as a layer does; at some sizes, the eye and their names.
   const ptag = pvis.own.hiddenAt.length && pvis.own.hiddenAt.length < 3 ? sizesTagText(pvis.own.hiddenAt) : '';
   const where = `Part of ${path.join(' › ')}`;
+  // The part's own style values (#4083), shared or one item's.
+  const ownStyles = nodeOwnStyles(state, owner, n)
+    .filter((e) => e.partId === pid)
+    .flatMap((e) => e.rules);
   return (
     <div
       className={`list-item layer-row layer-part${psel ? ' selected' : ''}${psel && owner.kind === 'shell' ? ' shared' : ''}${pvis.hiddenHere || pvis.hiddenBy ? ' is-hidden' : ''}`}
       data-row={rowKey}
       data-primary={psel || undefined}
       data-name={p.label}
-      aria-label={`${p.label}, part of ${name}${pvis.note ? `, ${pvis.note}` : ''}`}
+      aria-label={`${p.label}, part of ${name}${ownStyles.length ? ', with style changes' : ''}${pvis.note ? `, ${pvis.note}` : ''}`}
       style={depthVar(depth)}
       role="treeitem"
       aria-selected={psel}
@@ -3004,6 +3020,13 @@ function PartRowBody({
           {p.label}
         </span>
       </Tooltip>
+      {ownStyles.length > 0 && (
+        <Tooltip side="right" label="Style changes" state={ownStylesWords(ownStyles)}>
+          <span className="layer-flag layer-own-styles" data-own-styles="" role="img" aria-label="Style changes">
+            <Paintbrush aria-hidden="true" />
+          </span>
+        </Tooltip>
+      )}
       {pvis.own.hiddenAt.length > 0 && (
         <Tooltip side="right" label={sentence(`hidden ${sizesText(pvis.own.hiddenAt)}`)}>
           <span className={`layer-sizes${pvis.hiddenHere ? ' here' : ''}`} aria-hidden="true">

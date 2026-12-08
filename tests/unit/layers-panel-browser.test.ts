@@ -310,6 +310,38 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     expect(await tag()).toEqual([]);
   });
 
+  it('marks a row whose placement keeps style values of its own, and none that keeps none (#4083)', async () => {
+    const id = (await sections().nth(0).getAttribute('data-node'))!;
+    const row = sections().nth(0);
+    const other = sections().nth(1);
+    const plain = (await row.getAttribute('aria-label'))!;
+    const edit = (change: string) =>
+      page.evaluate(`(() => {
+        const { snapshot } = window.store.getState();
+        const state = { ...snapshot.state };
+        const p = state.pages[window.home];
+        const node = { ...p.nodes['${id}'] };
+        state.pages = { ...state.pages, [window.home]: { ...p, nodes: { ...p.nodes, ['${id}']: node } } };
+        ${change};
+        window.store.setState({ snapshot: { ...snapshot, state, revision: snapshot.revision + 1 } });
+      })()`);
+    const mark = (r: typeof row) => r.locator('[data-own-styles]').count();
+    // A new project's sections keep only what they started with: nothing new on any row.
+    expect(await mark(row)).toBe(0);
+    expect(await page.locator('.layers-tree [data-own-styles]').count()).toBe(0);
+    await edit(
+      "node.overrides = { ...node.overrides, root: { base: { background: '#e8f0ec' }, phone: { color: { token: 'color.primary' } } } }"
+    );
+    await expect.poll(() => mark(row)).toBe(1);
+    expect(await row.getAttribute('aria-label')).toContain(', with style changes');
+    expect(await mark(other)).toBe(0);
+    await row.locator('[data-own-styles]').hover();
+    await expect.poll(() => page.locator('.tip').innerText()).toContain('1 custom value and 1 site style');
+    await edit('delete node.overrides');
+    await expect.poll(() => mark(row)).toBe(0);
+    expect(await row.getAttribute('aria-label')).toBe(plain);
+  });
+
   it('names the page Layers shows in its head, and switches page from there (#953)', async () => {
     const about = state.site.pageOrder.find((id) => state.pages[id].route === '/about/')!;
     await expect.poll(() => subject().getAttribute('aria-label')).toBe('Home, switch page');

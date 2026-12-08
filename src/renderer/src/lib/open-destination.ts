@@ -325,7 +325,7 @@ function showElement(
   dest: Extract<EditorDestination, { kind: 'element' }>,
   sidebar: DestinationSidebar,
   focus?: InspectorFocus,
-  style?: { part?: { id: string; nodeId: string } }
+  style?: { part?: { id: string; nodeId: string; itemId?: string } }
 ): boolean {
   const s = getState();
   const { owner, nodeId } = dest;
@@ -333,7 +333,13 @@ function showElement(
   if (!tree || !Object.hasOwn(tree.nodes, nodeId)) return (void toast('That element is no longer on the site.', 'info'), false);
   // A part of a placement is selected as the Inspector's part picker selects it: inside the placement, at its node.
   const ref: ElementRef = style?.part
-    ? { owner, instancePath: [nodeId], nodeId: style.part.nodeId, partId: style.part.id }
+    ? {
+        owner,
+        instancePath: [nodeId],
+        nodeId: style.part.nodeId,
+        partId: style.part.id,
+        ...(style.part.itemId !== undefined ? { itemPath: [style.part.itemId] } : {})
+      }
     : { owner, instancePath: [], nodeId };
   if (s.mode !== 'edit') setMode('edit');
   if (owner.kind === 'page') selectPage(owner.id, ref);
@@ -403,18 +409,28 @@ function showStyle(state: ProjectState, dest: Extract<EditorDestination, { kind:
     node.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
   const declared =
     def && dest.partId && dest.partId !== 'root' && Object.hasOwn(def.parts ?? {}, dest.partId) ? def.parts[dest.partId] : undefined;
-  const part = declared ? { id: dest.partId!, nodeId: declared.nodeId } : undefined;
+  const itemId = declared ? dest.itemId : undefined;
+  const part = declared ? { id: dest.partId!, nodeId: declared.nodeId, ...(itemId !== undefined ? { itemId } : {}) } : undefined;
+  // One item's styles open on that item alone ("This item"), as if it had been chosen there (see showItemStyle).
+  if (itemId !== undefined) reachByItem.set(itemReachKey(dest.owner, dest.nodeId, itemId), 'item');
   if (!showElement(state, { kind: 'element', owner: dest.owner, nodeId: dest.nodeId }, sidebar, undefined, { part })) return;
-  // The resting style, at the size the colour was set for, so its row shows (and edits) that value. With no colour
-  // named, the size being edited stays as it was.
-  setState({ styleState: null, styleStatePart: null, ...(dest.prop ? { styleScope: dest.scope ?? 'base' } : {}) });
+  // The resting style, at the size the colour was set for (or the size named), so its row shows (and edits) that
+  // value. With neither named, the size being edited stays as it was.
+  setState({ styleState: null, styleStatePart: null, ...(dest.prop || dest.scope ? { styleScope: dest.scope ?? 'base' } : {}) });
   if (node.kind === 'instance' && !part)
     window.dispatchEvent(new CustomEvent(SHOW_OWN_STYLE_EVENT, { detail: { owner: dest.owner, nodeId: dest.nodeId } }));
-  const section = node.kind !== 'instance' ? 'prim-style' : part ? 'part-style' : 'style';
+  // A basic element of a component's design is styled in the design's own Style.
+  const section = node.kind !== 'instance' ? (dest.owner.kind === 'component' ? 'def-style' : 'prim-style') : part ? 'part-style' : 'style';
   // The colour's row, or the first row of the section.
   const control = `.style-row${dest.prop ? `[data-prop="${dest.prop}"]` : ''} :is(select, input, textarea, button:not(.reset-dot))`;
   const ref: ElementRef = part
-    ? { owner: dest.owner, instancePath: [dest.nodeId], nodeId: part.nodeId, partId: part.id }
+    ? {
+        owner: dest.owner,
+        instancePath: [dest.nodeId],
+        nodeId: part.nodeId,
+        partId: part.id,
+        ...(itemId !== undefined ? { itemPath: [itemId] } : {})
+      }
     : { owner: dest.owner, instancePath: [], nodeId: dest.nodeId };
   revealWhenShown(
     section,

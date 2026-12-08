@@ -100,7 +100,7 @@ const projectDesign = (state: ProjectState, owner: OwnerRef): ComponentDefinitio
 
 /** A basic element's own rules: changed since it started, or from the theme design it was copied from. */
 function elementRules(state: ProjectState, owner: OwnerRef, node: GraphNode): OwnStyleRule[] {
-  const original = designOriginal(state, projectDesign(state, owner), node.id);
+  const original = designOriginal(state, owner.kind === 'component' ? own(state.components, owner.id) : undefined, node.id);
   return rulesOf(original ? changedFromDesign(node.styles, original) : changedStyles(node.styles, startStylesOf(node)));
 }
 
@@ -189,4 +189,22 @@ function childIds(node: GraphNode): string[] {
   if ('children' in node && Array.isArray(node.children)) out.push(...node.children);
   if (node.kind === 'instance' && node.slots) for (const ids of Object.values(node.slots)) if (Array.isArray(ids)) out.push(...ids);
   return out;
+}
+
+const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * The values a set of rules keeps, in words, custom values first since a change to Site styles passes them by: "2 custom
+ * values and 1 site style", "1 site style", "1 starting style taken away".
+ */
+export function ownStylesWords(rules: readonly OwnStyleRule[]): string {
+  const custom = rules.filter((r) => r.source === 'custom').length;
+  const site = rules.filter((r) => r.source === 'token' || r.source === 'prop').length;
+  const removed = rules.filter((r) => r.source === 'removed').length;
+  const parts = [
+    custom ? counted(custom, 'custom value', 'custom values') : '',
+    site ? counted(site, 'site style', 'site styles') : '',
+    removed ? counted(removed, 'starting style taken away', 'starting styles taken away') : ''
+  ].filter(Boolean);
+  return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 }

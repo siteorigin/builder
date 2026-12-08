@@ -4,114 +4,11 @@
  * and nothing for an element that only has the styles it started with.
  */
 import { describe, expect, it } from 'vitest';
-import type { ComponentDefinition, GraphNode, InstanceNode, OwnerRef, ProjectState, TextNode } from '@shared/types';
+import type { ProjectState, TextNode } from '@shared/types';
+import { DEF, cards, project } from './fixtures/own-styles';
 import { createStarterState } from '@catalogue/starters';
-import { getTheme } from '@catalogue/index';
-import { hasOwnStyles, nodeOwnStyles, ownStyleChanges } from '@engine/own-styles';
-
-const DEF = 'project.cards';
-
-/** A design with a heading part and a card part repeated once for each item of its list. */
-function cards(): ComponentDefinition {
-  const n = (id: string, rest: Record<string, unknown>) => [id, { id, ...rest }];
-  return {
-    id: DEF,
-    componentId: DEF,
-    owner: 'project',
-    kind: 'managed',
-    name: 'Cards',
-    category: 'content',
-    properties: {
-      items: {
-        type: 'list',
-        label: 'Items',
-        itemLabel: 'Card',
-        fields: { title: { type: 'string', label: 'Title', default: '' } },
-        default: []
-      }
-    },
-    parts: {
-      root: { nodeId: 'root', label: 'Root' },
-      heading: { nodeId: 'heading', label: 'Heading' },
-      card: { nodeId: 'card', label: 'Card' }
-    },
-    tree: {
-      rootIds: ['root'],
-      nodes: Object.fromEntries([
-        n('root', { kind: 'element', tag: 'section', children: ['heading', 'rep'] }),
-        // Its own design's value, set when it was made: no start kept, so it is the design's own.
-        n('heading', { kind: 'text', tag: 'h2', text: 'Cards', styles: { base: { color: '#123456' } } }),
-        n('rep', { kind: 'repeat', list: { $prop: 'items' }, children: ['card'] }),
-        n('card', {
-          kind: 'element',
-          tag: 'article',
-          children: ['title'],
-          styles: { base: { padding: '16px' } },
-          startStyles: { base: { padding: '16px' } }
-        }),
-        n('title', { kind: 'text', tag: 'h3', text: { $item: 'title' } })
-      ])
-    },
-    provenance: { createdBy: 'user' },
-    license: 'Project'
-  } as unknown as ComponentDefinition;
-}
-
-function project() {
-  const s = createStarterState('blank', 'Own styles', false);
-  const home: OwnerRef = { kind: 'page', id: s.site.homePageId };
-  const page = s.pages[s.site.homePageId];
-  page.rootIds = [];
-  page.nodes = {};
-  s.components[DEF] = cards();
-  const add = (node: GraphNode) => {
-    page.nodes[node.id] = node;
-    page.rootIds.push(node.id);
-    return node;
-  };
-  // Only its starting styles: nothing to list.
-  add({
-    id: 'n_plain',
-    kind: 'text',
-    tag: 'p',
-    text: 'Plain',
-    styles: { base: { color: { token: 'color.text' } } },
-    startStyles: { base: { color: { token: 'color.text' } } }
-  } as TextNode);
-  // A custom background, a site colour on hover at phone size, and a starting margin taken away.
-  add({
-    id: 'n_text',
-    kind: 'text',
-    tag: 'p',
-    name: 'Intro',
-    text: 'Hello',
-    styles: { base: { background: '#e8f0ec' }, 'phone:hover': { color: { token: 'color.primary' } } },
-    startStyles: { base: { marginBlock: '8px' } }
-  } as TextNode);
-  add({
-    id: 'n_cards',
-    kind: 'instance',
-    definitionId: DEF,
-    name: 'Pricing',
-    props: {
-      items: [
-        { id: 'i1', title: 'One' },
-        { id: 'i2', title: 'Two' }
-      ]
-    },
-    overrides: {
-      root: { base: { background: '#e8f0ec' } },
-      heading: { tablet: { textStyle: 'text.h3' } },
-      // Empty, and a part the design no longer has: neither styles anything.
-      card: { base: {} },
-      gone: { base: { color: '#ff0000' } }
-    },
-    itemOverrides: {
-      card: { list: 'items', items: { i2: { base: { radius: { token: 'radius.lg' } } }, departed: { base: { radius: '2px' } } } }
-    }
-  } as unknown as InstanceNode);
-  return { s, home };
-}
+import { getTheme, listThemes } from '@catalogue/index';
+import { hasOwnStyles, nodeOwnStyles, ownStyleChanges, ownStylesWords } from '@engine/own-styles';
 
 describe('ownStyleChanges', () => {
   it('lists each element, part and single item that keeps its own values, telling site styles from custom values', () => {
@@ -150,6 +47,11 @@ describe('ownStyleChanges', () => {
     ]);
   });
 
+  it('lists nothing in a new project: its starter content starts with the styles it arrives with', () => {
+    for (const theme of listThemes().map((t) => t.id))
+      for (const kind of ['business', 'blank'] as const) expect(ownStyleChanges(createStarterState(kind, 'New', false, theme))).toEqual([]);
+  });
+
   it('shows nothing new for an element with only the styles it started with', () => {
     const { s, home } = project();
     expect(hasOwnStyles(s, home, s.pages[home.id].nodes.n_plain)).toBe(false);
@@ -160,15 +62,14 @@ describe('ownStyleChanges', () => {
   it('reads the shared header and footer, and the project’s own designs, but never a theme’s', () => {
     const { s } = project();
     const header = s.site.shell.header;
-    const logoId = header.rootIds[0];
-    header.nodes[logoId] = { ...header.nodes[logoId], styles: { ...header.nodes[logoId].styles, base: { opacity: 0.5 } } };
-    delete (header.nodes[logoId] as { startStyles?: unknown }).startStyles;
+    header.nodes.n_tag = { id: 'n_tag', kind: 'text', tag: 'p', text: 'Tagline', styles: { base: { opacity: 0.5 } } } as TextNode;
+    header.rootIds.push('n_tag');
     // A theme's own design, as fixed data: what it sets is never a change of the project's.
     const theme = structuredClone(cards());
     Object.assign(theme, { id: 'theme.cards', componentId: 'theme.cards', owner: 'theme' });
     s.components['theme.cards'] = theme;
     const list = ownStyleChanges(s);
-    expect(list.find((e) => e.owner.kind === 'shell' && e.owner.id === 'header')).toMatchObject({ nodeId: logoId, ownerLabel: 'Header' });
+    expect(list.find((e) => e.owner.kind === 'shell' && e.owner.id === 'header')).toMatchObject({ nodeId: 'n_tag', ownerLabel: 'Header' });
     const design = list.filter((e) => e.owner.kind === 'component');
     expect(design.map((e) => [e.owner.id, e.nodeId])).toEqual([[DEF, 'heading']]);
     expect(design[0].rules).toEqual([{ key: 'base', prop: 'color', source: 'custom' }]);
@@ -212,5 +113,14 @@ describe('ownStyleChanges', () => {
       ownerLabel: 'Posts layout',
       nodeId: 'n_t'
     });
+  });
+});
+
+describe('ownStylesWords', () => {
+  it('says the custom values first, then the site styles, then what was taken away', () => {
+    const r = (source: 'token' | 'prop' | 'custom' | 'removed') => ({ key: 'base' as const, prop: 'color', source });
+    expect(ownStylesWords([r('token'), r('custom'), r('custom')])).toBe('2 custom values and 1 site style');
+    expect(ownStylesWords([r('prop')])).toBe('1 site style');
+    expect(ownStylesWords([r('custom'), r('token'), r('removed')])).toBe('1 custom value, 1 site style and 1 starting style taken away');
   });
 });
