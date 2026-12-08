@@ -8,11 +8,13 @@ import {
   PackagePlus,
   RotateCcw,
   Search,
+  ShieldAlert,
   TriangleAlert,
   Wrench,
   X
 } from 'lucide-react';
 import type {
+  PackageAdvisory,
   PackageCaution,
   PackageChange,
   PackageChangePhase,
@@ -23,6 +25,7 @@ import type {
   PackageRegistryDetails,
   PackageSearchHit,
   PackageSpot,
+  PackageUpdate,
   PackageUsage,
   PackageWarning,
   ProjectPackage,
@@ -34,6 +37,18 @@ import { Modal, Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { isImeComposing } from '../lib/ime';
 import { codePathProblem } from '@shared/code-workspace';
+import {
+  AdvisoryList,
+  type CheckState,
+  SecurityCheck,
+  severityBadge,
+  severityCounts,
+  SEVERITY_LABEL,
+  UPDATE_LABEL,
+  UpdatePicker,
+  UpdatesCheck,
+  worstSeverity
+} from './PackageChecks';
 
 /** What each caution says (#4631): never a reason not to add the package, only something to know first. */
 export const CAUTIONS: Record<PackageCaution, { label: string; detail: string }> = {
@@ -431,11 +446,17 @@ function InstalledDetails({
   p,
   opening,
   registryAllowed,
+  update,
+  advisories,
   actions
 }: {
   p: ProjectPackage;
   opening: string;
   registryAllowed: boolean;
+  /** Its update, as the last check for updates found it (#4632). */
+  update: PackageUpdate | null;
+  /** The advisories the last security check found for the version set up (#4632). */
+  advisories: PackageAdvisory[];
   actions: ReactNode;
 }) {
   const [online, setOnline] = useState<Lookup | null>(null);
@@ -469,6 +490,23 @@ function InstalledDetails({
         <dd className="mono">{p.wanted || 'Any version'}</dd>
         <dt>Set up</dt>
         <dd className="mono">{p.installed ?? 'Not set up yet'}</dd>
+        {update && (
+          <>
+            <dt>Latest</dt>
+            <dd>
+              <span className="mono">{update.latest}</span>{' '}
+              <span className={`badge${update.kind === 'major' ? ' amber' : ''}`}>{UPDATE_LABEL[update.kind]}</span>{' '}
+              <button
+                type="button"
+                className="link-btn packages-link"
+                aria-label={`Release notes for ${p.name}`}
+                onClick={() => open(update.releases)}
+              >
+                Release notes <ExternalLink aria-hidden="true" />
+              </button>
+            </dd>
+          </>
+        )}
         <dt>License</dt>
         <dd>{p.license ?? details?.license ?? 'Not given'}</dd>
         {registryAllowed && (
@@ -504,6 +542,7 @@ function InstalledDetails({
           )}
         </ul>
       )}
+      {advisories.length > 0 && <AdvisoryList advisories={advisories} label={`Security advisories for ${p.name}`} />}
       {details && latest && details.cautions.length > 0 && <p className="packages-note">What npm says of its latest version, {latest}:</p>}
       {details && <Cautions details={details} skip={p.installScripts && !latest ? 'install-scripts' : undefined} />}
       {details && <Missing details={details} onRetry={() => setAsks((n) => n + 1)} />}
@@ -781,7 +820,11 @@ export function PackagesDialog() {
   const [registryAllowed, setRegistryAllowed] = useState(false);
   const [filter, setFilter] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
+  // What the pane shows besides a change (#4632): the package chosen, adding one, the checks, or choosing updates.
+  const [pane, setPane] = useState<'details' | 'add' | 'checks' | 'pick'>('details');
+  const adding = pane === 'add';
+  const [updatesState, setUpdatesState] = useState<CheckState>({ running: false, error: null });
+  const [securityState, setSecurityState] = useState<CheckState>({ running: false, error: null });
   // A change to the packages (#4634): being worked out or made (`running`), or worked out and waiting to be applied.
   const [flow, setFlow] = useState<Flow>({ stage: 'idle' });
   const [progress, setProgress] = useState<PackageChangeProgress | null>(null);
@@ -819,13 +862,18 @@ export function PackagesDialog() {
   // Read again as the tools finish being set up, so the versions shown are the ones the preview runs.
   useEffect(() => void load(), [opening, runtimeState]);
   // Nothing asked of the registry outlives the dialog, nor does a change waiting to be applied.
-  useEffect(
-    () => () => {
+  // The opening the dialog is open for: a consent saved after it closed, or after another project opened, starts no
+  // check (#4632).
+  const live = useRef<string | null>(opening);
+  useEffect(() => {
+    live.current = opening;
+    return () => {
+      live.current = null;
       stopLookups(opening);
+      void api.project.cancelPackageChecks(opening).catch(() => undefined);
       void api.project.cancelPackageChange(opening).catch(() => undefined);
-    },
-    [opening]
-  );
+    };
+  }, [opening]);
   // Where the change shown has got to.
   useEffect(
     () =>
@@ -892,7 +940,7 @@ export function PackagesDialog() {
     try {
       const r = await run(title, kind, ask);
       setResult(r);
-      if (r.ok && fromAdd) setAdding(false);
+      if (r.ok && fromAdd) setPane('details');
     } catch (e) {
       setResult({ ok: false, message: (e as Error).message || String(e) });
     } finally {
@@ -918,7 +966,53 @@ export function PackagesDialog() {
     setCancelling(true);
     void api.project.cancelPackageChange(opening, flow.id).catch(() => undefined);
   };
-  const consent = async (allowed: boolean) => {
+  /** Focus `id` (a heading) when the control that had focus went with a change of the pane. */
+  const focusHead = (id: string) =>
+    requestAnimationFrame(() => {
+      if (focusLost()) document.getElementById(id)?.focus();
+    });
+  /** Show the checks (#4632), their first heading taking focus when the control clicked went. */
+  const showChecks = () => {
+    if (held) return;
+    setPane('checks');
+    focusHead('packages-updates-head');
+  };
+  /** Run a check (#4632), then read the list again, which carries its answer for the files it read. */
+  const runCheck = async (
+    kind: 'updates' | 'advisories',
+    set: (s: CheckState | ((was: CheckState) => CheckState)) => void
+  ): Promise<void> => {
+    if (live.current !== opening) return;
+    set({ running: true, error: null });
+    focusHead(kind === 'updates' ? 'packages-updates-head' : 'packages-security-head');
+    try {
+      const r = kind === 'updates' ? await api.project.checkPackageUpdates(opening) : await api.project.checkPackageAdvisories(opening);
+      set({ running: false, error: r.ok ? null : { message: r.message, retry: r.retry } });
+    } catch (e) {
+      set({ running: false, error: { message: (e as Error).message || String(e), retry: true } });
+    }
+    await load();
+  };
+  const checkUpdates = () => void runCheck('updates', setUpdatesState);
+  const checkSecurity = () => void runCheck('advisories', setSecurityState);
+  /** Allow looking packages up on npm for the project, then check for updates at once (#4632). */
+  const allowUpdates = async () => {
+    if ((await consent(true)) && live.current === opening) checkUpdates();
+  };
+  /** Allow the security check for the project, or turn it off (#4632): kept apart from looking packages up. */
+  const securityConsent = async (allowed: boolean) => {
+    setSecurityState({ running: false, error: null });
+    try {
+      const r = await api.project.setPackageAdvisoryConsent(opening, allowed);
+      if (!r.ok) setSecurityState({ running: false, error: { message: r.message ?? 'Nothing was changed.', retry: false } });
+      else if (r.allowed && allowed && live.current === opening) return void (await runCheck('advisories', setSecurityState));
+    } catch (e) {
+      setSecurityState({ running: false, error: { message: (e as Error).message || String(e), retry: false } });
+    }
+    await load();
+    refocus();
+  };
+  const consent = async (allowed: boolean): Promise<boolean> => {
     turnedOff.current = !allowed;
     if (!allowed) {
       setRegistryAllowed(false);
@@ -934,9 +1028,11 @@ export function PackagesDialog() {
       setConsentError((e as Error).message || String(e));
     }
     setStopUnsaved(!allowed && !saved);
+    if (!allowed) setUpdatesState({ running: false, error: null });
     await load();
     // The control that was clicked may have gone with the change: focus goes to the filter, never nowhere.
     refocus();
+    return saved;
   };
 
   const f = filter.trim().toLowerCase();
@@ -944,29 +1040,65 @@ export function PackagesDialog() {
   const tools = useMemo(() => (list?.packages ?? []).filter((p) => p.tool && matches(p, f)), [list, f]);
   const current = list?.packages.find((p) => p.name === selected) ?? null;
   const warned = (list?.packages ?? []).filter((p) => p.warnings.length).length;
+  // The last checks' answers (#4632), while each is allowed: updates of the project's own packages still set up at the
+  // version checked, and the advisories for the version set up.
+  const updates = registryAllowed
+    ? (list?.updates?.updates ?? []).filter((u) => list?.packages.some((p) => !p.tool && p.name === u.name && p.installed === u.installed))
+    : [];
+  const updateOf = (p: ProjectPackage) => updates.find((u) => u.name === p.name && u.installed === p.installed) ?? null;
+  const advisoriesOf = (p: ProjectPackage) =>
+    (list?.advisories?.advisories ?? []).filter((a) => a.name === p.name && p.installed !== null && a.versions.includes(p.installed));
+  const advisoryCount = list?.advisories?.advisories.length ?? 0;
+  const majors = updates.filter((u) => u.kind === 'major').length;
+  const openPicker = () => {
+    if (held || !changeable || !updates.length) return;
+    setPane('pick');
+    requestAnimationFrame(() => document.getElementById('packages-picker-head')?.focus());
+  };
 
   const row = (p: ProjectPackage) => (
     <li key={p.name}>
       <button
         type="button"
         className="packages-row"
-        aria-pressed={!adding && selected === p.name}
+        aria-pressed={pane === 'details' && selected === p.name}
         aria-disabled={held || undefined}
         data-package-row={p.name}
         onClick={() => {
           // Held while a change runs or waits to be applied: the pane it came from stays as it was.
           if (held) return;
           setSelected(p.name);
-          setAdding(false);
+          setPane('details');
         }}
       >
         <span className="packages-row-name">{p.name}</span>
         <span className="packages-row-version mono">{p.installed ?? (p.wanted ? `${p.wanted}, not set up` : 'Not set up')}</span>
-        {p.warnings.length > 0 && (
-          <span className="badge packages-row-warn">
-            <CircleAlert aria-hidden="true" /> {p.warnings.length === 1 ? '1 warning' : `${p.warnings.length} warnings`}
-          </span>
-        )}
+        {(() => {
+          const worst = worstSeverity(advisoriesOf(p));
+          const update = updateOf(p);
+          if (!p.warnings.length && !worst && !update) return null;
+          return (
+            <span className="packages-row-badges">
+              {worst && (
+                <span className={`badge ${severityBadge(worst)}`} data-severity={worst}>
+                  <ShieldAlert aria-hidden="true" /> {SEVERITY_LABEL[worst]}
+                  <span className="sr-only"> security advisory</span>
+                </span>
+              )}
+              {update && (
+                <span className={`badge${update.kind === 'major' ? ' amber' : ''}`} data-update-kind={update.kind}>
+                  {UPDATE_LABEL[update.kind]}
+                  <span className="sr-only"> update to {update.latest}</span>
+                </span>
+              )}
+              {p.warnings.length > 0 && (
+                <span className="badge packages-row-warn">
+                  <CircleAlert aria-hidden="true" /> {p.warnings.length === 1 ? '1 warning' : `${p.warnings.length} warnings`}
+                </span>
+              )}
+            </span>
+          );
+        })()}
       </button>
     </li>
   );
@@ -974,13 +1106,11 @@ export function PackagesDialog() {
   const actions =
     current && !current.tool && changeable ? (
       <>
-        <button
-          className="btn btn-sm"
-          aria-disabled={held || undefined}
-          onClick={() => void change({ add: `${current.name}@latest` }, `Update “${current.name}”`)}
-        >
-          Update to latest
-        </button>
+        {updateOf(current) && (
+          <button className="btn btn-sm" aria-disabled={held || undefined} onClick={openPicker}>
+            Review updates
+          </button>
+        )}
         <button
           className="btn btn-sm btn-ghost"
           aria-disabled={held || undefined}
@@ -1011,16 +1141,6 @@ export function PackagesDialog() {
       <>
         <div className="packages-group-row">
           <h3 className="packages-group">Project packages</h3>
-          {changeable && list.packages.some((p) => !p.tool) && (
-            <button
-              type="button"
-              className="link-btn"
-              aria-disabled={held || undefined}
-              onClick={() => void change({ updateAll: true }, 'Update every package to its latest version')}
-            >
-              Update all
-            </button>
-          )}
         </div>
         {own.length ? (
           <ul className="packages-list" aria-label="Project packages">
@@ -1070,13 +1190,24 @@ export function PackagesDialog() {
               onChange={(e) => setFilter(e.target.value)}
             />
           </div>
+          {list && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              aria-pressed={pane === 'checks' || pane === 'pick'}
+              aria-disabled={held || undefined}
+              onClick={() => !held && setPane((v) => (v === 'checks' || v === 'pick' ? 'details' : 'checks'))}
+            >
+              <ShieldAlert aria-hidden="true" /> Updates and security
+            </button>
+          )}
           {changeable && (
             <button
               type="button"
               className="btn btn-sm"
               aria-pressed={adding}
               aria-disabled={held || undefined}
-              onClick={() => !held && setAdding((a) => !a)}
+              onClick={() => !held && setPane((v) => (v === 'add' ? 'details' : 'add'))}
             >
               <PackagePlus aria-hidden="true" /> Add package
             </button>
@@ -1091,6 +1222,25 @@ export function PackagesDialog() {
         {warned > 0 && (
           <p className="packages-summary">
             <CircleAlert aria-hidden="true" /> {warned === 1 ? '1 package has' : `${warned} packages have`} warnings: choose one to see why.
+          </p>
+        )}
+        {(advisoryCount > 0 || updates.length > 0) && pane !== 'checks' && pane !== 'pick' && (
+          <p className="packages-summary" data-testid="checks-summary">
+            {advisoryCount > 0 && (
+              <>
+                <ShieldAlert aria-hidden="true" /> {advisoryCount === 1 ? '1 security advisory' : `${advisoryCount} security advisories`}:{' '}
+                {severityCounts(list!.advisories!.advisories)}.{' '}
+              </>
+            )}
+            {updates.length > 0 && (
+              <>
+                {updates.length === 1 ? '1 update available' : `${updates.length} updates available`}
+                {majors > 0 ? `, ${majors} major` : ''}.{' '}
+              </>
+            )}
+            <button type="button" className="link-btn" aria-disabled={held || undefined} onClick={showChecks}>
+              Show updates and security
+            </button>
           </p>
         )}
         <div className="packages-body">
@@ -1113,7 +1263,41 @@ export function PackagesDialog() {
             ) : null}
             {/* Kept while a change runs, hidden, so what was typed to add stays to correct when it is refused. */}
             <div className="packages-pane-body" hidden={flow.stage !== 'idle'}>
-              {adding && changeable ? (
+              {pane === 'pick' && changeable && updates.length ? (
+                <UpdatePicker
+                  key={list?.updates?.checkedAt}
+                  updates={updates}
+                  onCancel={showChecks}
+                  onReview={(specs, n) =>
+                    void change(
+                      { update: specs },
+                      n === 1 ? `Update “${specs[0].slice(0, specs[0].lastIndexOf('@'))}”` : `Update ${n} packages`
+                    )
+                  }
+                />
+              ) : pane === 'checks' || pane === 'pick' ? (
+                <>
+                  <UpdatesCheck
+                    check={list?.updates ? { ...list.updates, updates } : null}
+                    state={updatesState}
+                    registryAllowed={registryAllowed}
+                    canChange={changeable}
+                    held={held}
+                    onAllow={() => void allowUpdates()}
+                    onCheck={checkUpdates}
+                    onReview={openPicker}
+                  />
+                  <SecurityCheck
+                    check={list?.advisories ?? null}
+                    state={securityState}
+                    allowed={!!list?.advisoriesAllowed}
+                    held={held}
+                    onAllow={() => void securityConsent(true)}
+                    onCheck={checkSecurity}
+                    onTurnOff={() => void securityConsent(false)}
+                  />
+                </>
+              ) : adding && changeable ? (
                 <AddPackage
                   opening={opening}
                   registryAllowed={registryAllowed}
@@ -1123,11 +1307,19 @@ export function PackagesDialog() {
                   onAdd={(spec) => change({ add: spec }, `Add “${spec}”`)}
                 />
               ) : current ? (
-                <InstalledDetails key={current.name} p={current} opening={opening} registryAllowed={registryAllowed} actions={actions} />
+                <InstalledDetails
+                  key={current.name}
+                  p={current}
+                  opening={opening}
+                  registryAllowed={registryAllowed}
+                  update={updateOf(current)}
+                  advisories={advisoriesOf(current)}
+                  actions={actions}
+                />
               ) : (
                 list && <p className="packages-none">Choose a package to see its details.</p>
               )}
-              {current?.tool && !adding && (
+              {current?.tool && pane === 'details' && (
                 <p className="packages-note">The website’s own tools stay at the versions the site was made with.</p>
               )}
             </div>

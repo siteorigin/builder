@@ -13,7 +13,7 @@ import { firstStepsStart } from '@shared/first-steps';
 import { sampleFixtures } from '@pipeline/sample-content';
 import { constants as fsConstants, existsSync, promises as fs, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { PackageSpot, PackageUsage, SavedVersionPage, WebsiteStart, WordPressStart } from '@shared/api';
 import type {
   ConflictChoice,
@@ -35,6 +35,8 @@ import type {
   PackageReviewResult,
   PackageRegistryDetails,
   PackageSearchHit,
+  PackageAdvisoriesCheck,
+  PackageUpdatesCheck,
   RegistryResult,
   DamagedProject,
   RepairProjectResult,
@@ -104,6 +106,7 @@ import {
   prepareDependencies,
   prepareSharedTools,
   previewOutputReady,
+  projectEnv,
   resolvePackageFiles,
   retireStoreTools,
   stageDependencies,
@@ -114,9 +117,11 @@ import {
   type StagedDependencies
 } from '../runtime/manager';
 import { batchFailure, declaredVersion, listPackages, packageAsks, packageFailure, placeOf, type PackageAsk } from '../runtime/packages';
-import { checkPackageImports, packageDiff, PackageLog, VERIFY_LIMIT_MS, type ImportCheck } from '../runtime/package-review';
-import { registryDetails, registryResult, searchRegistry } from '../runtime/package-registry';
-import { REGISTRY_CONSENT_FILE, registryConsentStore } from '../runtime/registry-consent';
+import { checkPackageImports, lockedVersions, packageDiff, PackageLog, VERIFY_LIMIT_MS, type ImportCheck } from '../runtime/package-review';
+import { registryDetails, RegistryError, registryResult, searchRegistry } from '../runtime/package-registry';
+import { ADVISORY_CONSENT_FILE, REGISTRY_CONSENT_FILE, registryConsentStore } from '../runtime/registry-consent';
+import { advisoryQuery, fetchAdvisories, registryOverrides } from '../runtime/package-advisories';
+import { checkUpdates } from '../runtime/package-updates';
 import {
   hostToolSpecs,
   hostToolsFailure,
@@ -306,7 +311,9 @@ interface PackageUndo {
 /** What was asked, as the review is titled (#4634). */
 function reviewTitle(reqs: readonly PackageAsk[], batch: boolean): string {
   if (batch)
-    return `Update ${reqs.length === 1 ? 'the project’s package' : `the project’s ${reqs.length} packages`} to their latest versions`;
+    return reqs.length === 1
+      ? `Update “${reqs[0].name}” to ${reqs[0].spec.slice(reqs[0].name.length + 1)}`
+      : `Update ${reqs.length} packages`;
   const { verb, name } = reqs[0];
   return verb === 'remove' ? `Remove “${name}”` : verb === 'add' ? `Add “${name}”` : `Update “${name}”`;
 }
@@ -315,9 +322,7 @@ function reviewTitle(reqs: readonly PackageAsk[], batch: boolean): string {
 function changeDone(reqs: readonly PackageAsk[], batch: boolean, files: PackageFiles, diff: readonly PackageDiffEntry[]): string {
   if (batch) {
     const n = diff.filter((d) => d.change === 'changed').length;
-    return n
-      ? `Updated ${n === 1 ? '1 package' : `${n} packages`} to their latest versions.`
-      : 'Updated the packages the project’s packages use.';
+    return n ? `Updated ${n === 1 ? '1 package' : `${n} packages`}.` : 'Updated the packages the project’s packages use.';
   }
   const { verb, name } = reqs[0];
   if (verb === 'remove') return `Removed “${name}”.`;
@@ -329,6 +334,21 @@ const stillDifferText = (files: readonly string[]) =>
   `${files.join(' and ')} still ${files.length === 1 ? 'differs' : 'differ'} from before the change.`;
 const REGISTRY_CLOSED = 'The project was closed, so its packages weren’t looked up.';
 const REGISTRY_OFF = 'Looking packages up on the npm registry isn’t turned on for this project.';
+const ADVISORIES_OFF = 'The security check isn’t turned on for this project.';
+const CHECK_STOPPED = 'The check was stopped.';
+/** A check of the project's packages (#4632): for updates, or for security advisories. */
+type PackageCheckKind = 'updates' | 'advisories';
+/** A check's answer, kept with the package files it read so it is never shown for files changed since. */
+interface KeptCheck<T> {
+  inputs: string;
+  result: T;
+}
+/** What a check reads, as one digest: package.json, package-lock.json and the npm settings. */
+const checkInputs = (files: ReadonlyArray<string | null>) => {
+  const h = createHash('sha256');
+  for (const f of files) h.update(f === null ? '\u0000' : `\u0001${f.length}\u0001${f}`);
+  return h.digest('hex');
+};
 /**
  * Whose consent to ask the registry is (#4631): the project, by its ID, in its folder. A copy of the project elsewhere
  * (same ID, another folder) is asked again.
@@ -4023,7 +4043,16 @@ export class ProjectLifecycle {
   /** The open project's npm packages (#1480), as Project health lists them, and why they can't be changed now. */
   async projectPackages(): Promise<ProjectPackages> {
     const s = this.context.session;
-    if (!s) return { packages: [], locked: 'No project is open.', registryAllowed: false, ownRegistry: false };
+    if (!s)
+      return {
+        packages: [],
+        locked: 'No project is open.',
+        registryAllowed: false,
+        ownRegistry: false,
+        advisoriesAllowed: false,
+        updates: null,
+        advisories: null
+      };
     // A package.json that is there but can't be read is said so, never listed as one with no packages.
     const pkg = await fs
       .readFile(join(s.dir, 'package.json'), 'utf8')
@@ -4032,12 +4061,158 @@ export class ProjectLifecycle {
       );
     const packages = await listPackages(s.dir, pkg);
     const npmrc = await readNpmrc(s.dir).catch(() => null);
+    const [registryAllowed, advisoriesAllowed] = await Promise.all([
+      this.registryConsent.allowed(consentKey(s)),
+      this.advisoryConsent.allowed(consentKey(s))
+    ]);
+    // A check's answer is shown only for the package files it read, and only while its consent stands.
+    const kept = this.packageChecks.get(s);
+    const read = kept?.updates || kept?.advisories ? await this.checkInputsOf(s).catch(() => null) : null;
+    const locked = await this.packagesLocked(s);
+    // Another project opened meanwhile: this one's answers are never given for it.
+    const inputs = this.context.session === s ? read : null;
     return {
       packages,
-      locked: await this.packagesLocked(s),
-      registryAllowed: await this.registryConsent.allowed(consentKey(s)),
-      ownRegistry: !!npmrc && OWN_REGISTRY.test(npmrc)
+      locked,
+      registryAllowed,
+      ownRegistry: !!npmrc && OWN_REGISTRY.test(npmrc),
+      advisoriesAllowed,
+      updates: registryAllowed && kept?.updates && kept.updates.inputs === inputs ? kept.updates.result : null,
+      advisories: advisoriesAllowed && kept?.advisories && kept.advisories.inputs === inputs ? kept.advisories.result : null
     };
+  }
+
+  /** The files a check of `s`'s packages reads (#4632), and their digest. */
+  private async checkFiles(s: ProjectSession) {
+    const [pkg, packageLock, shrinkwrap, npmrc, userNpmrc] = await Promise.all([
+      readIfExists(join(s.dir, 'package.json')),
+      readIfExists(join(s.dir, 'package-lock.json')),
+      readStrict(join(s.dir, 'npm-shrinkwrap.json')),
+      readNpmrc(s.dir),
+      // The author's own npm settings decide which registry npm uses too, from the home folder resolvePackageFiles runs
+      // npm with (projectEnv): settings that can't be read are never taken for none.
+      readStrict(join(process.env.HOME ?? app.getPath('home'), '.npmrc'))
+    ]);
+    // The lock npm installs from: a shrinkwrap when there is one (projectTools).
+    const lock = shrinkwrap ?? packageLock;
+    return { pkg, lock, npmrc, userNpmrc, inputs: checkInputs([pkg, packageLock, shrinkwrap, npmrc, userNpmrc]) };
+  }
+
+  private async checkInputsOf(s: ProjectSession): Promise<string> {
+    return (await this.checkFiles(s)).inputs;
+  }
+
+  /** The last checks of each project's packages (#4632), while it is open. */
+  private readonly packageChecks = new WeakMap<
+    ProjectSession,
+    { updates?: KeptCheck<PackageUpdatesCheck>; advisories?: KeptCheck<PackageAdvisoriesCheck> }
+  >();
+  /** Checks running, by kind and opening: one of each at a time, a second ask joining it. */
+  private readonly checkRuns = new Map<
+    string,
+    { opening: string; kind: PackageCheckKind; abort: AbortController; done: Promise<unknown> }
+  >();
+  /** Which projects' security check may send their public packages to npm (#4632), kept apart from looking them up. */
+  private readonly advisoryConsent = registryConsentStore(() => join(app.getPath('userData'), ADVISORY_CONSENT_FILE));
+
+  /** Stop the checks of the project open as `opening` (#4632), of `kind` or both: their answers are no longer wanted. */
+  cancelPackageChecks(opening: unknown, kind?: PackageCheckKind): void {
+    for (const run of this.checkRuns.values()) if (run.opening === opening && (!kind || run.kind === kind)) run.abort.abort();
+  }
+
+  /**
+   * Run the check of `kind` for the project open as `opening` (#4632), or join the one running: `run` reads the
+   * package files and asks the registry. Its answer is kept for the files it read, and given, only while the same
+   * project is open, its consent still stands and nobody stopped it.
+   */
+  private packageCheck<T>(
+    opening: unknown,
+    kind: PackageCheckKind,
+    run: (s: ProjectSession, files: Awaited<ReturnType<ProjectLifecycle['checkFiles']>>, signal: AbortSignal) => Promise<T>
+  ): Promise<RegistryResult<T>> {
+    const key = `${kind}\n${String(opening)}`;
+    const running = this.checkRuns.get(key);
+    // A stopped check is never joined: its answer is for no one.
+    if (running && !running.abort.signal.aborted) return running.done as Promise<RegistryResult<T>>;
+    const abort = new AbortController();
+    let entry: { opening: string; kind: PackageCheckKind; abort: AbortController; done: Promise<unknown> } | null = null;
+    const allowed = (s: ProjectSession) => (kind === 'updates' ? this.registryConsent : this.advisoryConsent).allowed(consentKey(s));
+    const off = kind === 'updates' ? REGISTRY_OFF : ADVISORIES_OFF;
+    const done = (async (): Promise<RegistryResult<T>> => {
+      try {
+        const at = await this.registryOpening(opening, false);
+        if ('message' in at) return { ok: false, message: at.message, retry: false };
+        if (!(await allowed(at.s))) return { ok: false, message: off, retry: false };
+        const gone = () => this.context.session !== at.s || this.workspaceKey !== opening;
+        let files: Awaited<ReturnType<ProjectLifecycle['checkFiles']>>;
+        try {
+          files = await this.checkFiles(at.s);
+        } catch (e) {
+          return { ok: false, message: `The project’s package files can’t be read: ${(e as Error).message}`, retry: true };
+        }
+        const r = abort.signal.aborted ? null : await registryResult(() => run(at.s, files, abort.signal));
+        const still = !!r && (await allowed(at.s));
+        // Everything checked after the last wait: closed, stopped or taken back meanwhile, the answer is for no one now.
+        if (gone()) return { ok: false, message: REGISTRY_CLOSED, retry: false };
+        if (!r || abort.signal.aborted) return { ok: false, message: CHECK_STOPPED, retry: true };
+        if (!still) return { ok: false, message: off, retry: false };
+        if (r.ok) {
+          const kept = this.packageChecks.get(at.s) ?? {};
+          (kept as Record<PackageCheckKind, KeptCheck<T>>)[kind] = { inputs: files.inputs, result: r.value };
+          this.packageChecks.set(at.s, kept);
+        }
+        return r;
+      } finally {
+        if (this.checkRuns.get(key) === entry) this.checkRuns.delete(key);
+      }
+    })();
+    entry = { opening: String(opening), kind, abort, done };
+    this.checkRuns.set(key, entry);
+    return done;
+  }
+
+  /**
+   * Check the project open as `opening` for updates (#4632), once looking packages up is allowed for it: the latest
+   * version of each of its own packages from the public registry, a few at a time within a budget.
+   */
+  checkPackageUpdates(opening: unknown): Promise<RegistryResult<PackageUpdatesCheck>> {
+    return this.packageCheck(opening, 'updates', async (s, files, signal) => {
+      if (files.pkg === null) throw new RegistryError('The project has no package.json, so it has no packages to check.', false);
+      const packages = await listPackages(s.dir, files.pkg);
+      return checkUpdates(packages, files.lock, { overrides: registryOverrides([files.npmrc, files.userNpmrc], projectEnv()), signal });
+    });
+  }
+
+  /**
+   * The security check of the project open as `opening` (#4632), once it is allowed for it: the advisories npm has for
+   * the packages its lock resolves from the public registry, sent their names and versions alone.
+   */
+  checkPackageAdvisories(opening: unknown): Promise<RegistryResult<PackageAdvisoriesCheck>> {
+    return this.packageCheck(opening, 'advisories', async (_s, files, signal) => {
+      if (files.lock === null)
+        throw new RegistryError('The project has no package-lock.json yet. Set up the website tools, then check again.', false);
+      const query = advisoryQuery(files.lock, registryOverrides([files.npmrc, files.userNpmrc], projectEnv()));
+      const { advisories, unreadable } = await fetchAdvisories(query, undefined, signal);
+      return {
+        checkedAt: Date.now(),
+        advisories,
+        checked: Object.keys(query.packages).length,
+        skipped: query.skipped,
+        over: query.over,
+        unreadable
+      };
+    });
+  }
+
+  /** Let the security check send the project open as `opening`'s public packages to npm (#4632), or stop it. */
+  async setPackageAdvisoryConsent(opening: unknown, allowed: unknown): Promise<{ ok: boolean; allowed: boolean; message?: string }> {
+    if (allowed !== true) this.cancelPackageChecks(opening, 'advisories');
+    const at = await this.registryOpening(opening, false);
+    if ('message' in at) return { ok: false, allowed: false, message: at.message };
+    const id = consentKey(at.s);
+    await this.advisoryConsent.set(id, allowed === true);
+    if (allowed !== true) delete this.packageChecks.get(at.s)?.advisories;
+    return { ok: true, allowed: await this.advisoryConsent.allowed(id) };
   }
 
   /** Which projects' Packages may ask the public npm registry (#4631): kept in the app's settings folder, never the project. */
@@ -4076,11 +4251,15 @@ export class ProjectLifecycle {
 
   /** Let Packages ask the public npm registry for the project open as `opening`, or stop it, and what it asks now (#4631). */
   async setPackageRegistryConsent(opening: unknown, allowed: unknown): Promise<{ ok: boolean; allowed: boolean; message?: string }> {
-    if (allowed !== true) this.cancelPackageLookups(opening);
+    if (allowed !== true) {
+      this.cancelPackageLookups(opening);
+      this.cancelPackageChecks(opening, 'updates');
+    }
     const at = await this.registryOpening(opening, false);
     if ('message' in at) return { ok: false, allowed: false, message: at.message };
     const id = consentKey(at.s);
     await this.registryConsent.set(id, allowed === true);
+    if (allowed !== true) delete this.packageChecks.get(at.s)?.updates;
     return { ok: true, allowed: await this.registryConsent.allowed(id) };
   }
 
@@ -4203,7 +4382,7 @@ export class ProjectLifecycle {
 
   /**
    * Work out a change to one npm package of the project open as `opening` (#1480, #4634): add or update (`{ add }`),
-   * remove (`{ remove }`), or update each of the project's own to its latest version (`{ updateAll }`). npm works the
+   * remove (`{ remove }`), or update several of the project's own, each to the version chosen (`{ update }`, #4632). npm works the
    * change out in a private folder, while the preview runs on, so nothing of the project changes; what it would change
    * is kept to be made as reviewed (applyPackageChange), only while the project's build settings stay as npm read them.
    */
@@ -4299,6 +4478,7 @@ export class ProjectLifecycle {
     }
     const halt = stopped();
     if (halt) return halt;
+    const locked = batch ? lockedVersions(files['package-lock.json']) : null;
     for (const req of reqs) {
       // npm says it succeeded: what it wrote must say so too (an `.npmrc` of the author's can tell it to change nothing).
       if ((req.verb === 'remove') !== (declaredVersion(files['package.json'], req.name) === null))
@@ -4312,12 +4492,19 @@ export class ProjectLifecycle {
           ok: false,
           message: `npm would move “${req.name}” to another part of package.json (the project’s npm settings ask for that), so nothing was changed. Check the project’s .npmrc.`
         };
+      // Each version chosen is the one npm settled on, never another in its place (#4632).
+      const chosen = req.spec.slice(req.name.length + 1);
+      if (locked && (declaredVersion(files['package.json'], req.name) !== chosen || locked.get(req.name) !== chosen))
+        return {
+          ok: false,
+          message: `npm didn’t settle on “${req.name}” ${chosen}, so nothing was changed. Check for updates again, then choose again.`
+        };
     }
     if (files['package.json'] === before['package.json'] && files['package-lock.json'] === before['package-lock.json'])
       return {
         ok: true,
         message: batch
-          ? 'The project’s packages are already at their latest versions.'
+          ? 'The project already has those versions of its packages.'
           : `The project already has that version of “${reqs[0].name}”.`
       };
     const diff = packageDiff(before, files);
@@ -5151,6 +5338,8 @@ export class ProjectLifecycle {
     for (const b of this.peers.hosting.webServerSaves) b.abort();
     // Nor a change to its app's variables (#3342): one sent already is left to the server.
     for (const b of this.peers.hosting.webServerEnvRuns) b.abort();
+    // Nor a check of its packages (#4632).
+    this.cancelPackageChecks(this.workspaceKey);
     // Nor anything sent to or asked of a media host (#4643); what discovery found for this opening goes with it.
     this.peers.media.closing(this.workspaceKey);
     // The opening a picture of its page under way belongs to (#1766), until the close lets it go below.

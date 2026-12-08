@@ -137,14 +137,22 @@
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  .packages-row-warn {
+  /* A row's badges (#4632): its worst advisory, its update, its warnings, in one column at the row's end. */
+  .packages-row-badges {
     grid-column: 2;
     grid-row: 1 / span 2;
+    display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 4px;
+  }
+  .packages-row-badges .badge {
     display: inline-flex;
     align-items: center;
     gap: 4px;
   }
-  .packages-row-warn svg {
+  .packages-row-badges svg {
     width: 12px;
     height: 12px;
   }
@@ -590,5 +598,150 @@
       border-left: 0;
       border-top: 1px solid var(--border);
     }
+  }
+
+  /* Updates and security (#4632): each check with its button, its last answer and what it couldn't check. */
+  .packages-check {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .packages-check:last-child {
+    border-bottom: 0;
+  }
+  .packages-check-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .packages-check-head h3 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .packages-check-head .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .packages-check-head .btn svg {
+    width: 14px;
+    height: 14px;
+  }
+  .packages-check-result {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .packages-check-result > p {
+    margin: 0;
+  }
+  .packages-check-when {
+    color: var(--text-2);
+  }
+  .packages-check-icon {
+    width: 14px;
+    height: 14px;
+    vertical-align: -2px;
+    color: var(--text-2);
+  }
+  .packages-check-icon.red {
+    color: var(--red);
+  }
+  .packages-check-icon.amber {
+    color: var(--amber);
+  }
+  .packages-check-partial {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    color: var(--text-2);
+  }
+  .packages-check-partial svg {
+    width: 14px;
+    height: 14px;
+    color: var(--amber);
+  }
+  .packages-check-failed {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
+  }
+  .packages-advisories,
+  .packages-picks {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+  }
+  .packages-advisory {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 8px;
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .packages-advisory-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .packages-advisory-title {
+    display: block;
+    color: var(--text-2);
+  }
+  /* Choosing updates (#4632): patch and minor ones, then the major ones apart. */
+  .packages-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .packages-picker h3 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .packages-picker-group {
+    margin: 4px 0 0;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: var(--text-2);
+  }
+  .packages-pick {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .packages-pick-label {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+    cursor: pointer;
+  }
+  .packages-pick-name {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .packages-pick-versions {
+    color: var(--text-2);
   }
 }

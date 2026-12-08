@@ -1195,6 +1195,87 @@ export interface ProjectPackages {
    * it may have other packages and versions than the public registry Packages searches.
    */
   ownRegistry: boolean;
+  /** Whether the author let the security check send the project's public packages to npm (#4632), apart from the registry. */
+  advisoriesAllowed: boolean;
+  /** The last check for updates of this opening of the project (#4632), or null when none ran. */
+  updates: PackageUpdatesCheck | null;
+  /** The last security check of this opening of the project (#4632), or null when none ran. */
+  advisories: PackageAdvisoriesCheck | null;
+}
+
+/**
+ * How far a package's latest version is from the one set up (#4632): a patch or a minor update keeps its API; a
+ * major one (a minor one below 1.0, as npm's carets read it) may break the code using it.
+ */
+export type PackageUpdateKind = 'patch' | 'minor' | 'major';
+
+/** A newer version of one of the project's own packages on the public npm registry (#4632). */
+export interface PackageUpdate {
+  name: string;
+  /** The version set up. */
+  installed: string;
+  latest: string;
+  kind: PackageUpdateKind;
+  /** Where its releases are told of: its source's releases page, else its versions on npm's website. */
+  releases: string;
+}
+
+/** What a check for updates found (#4632). */
+export interface PackageUpdatesCheck {
+  /** When it ended (ms since the epoch). */
+  checkedAt: number;
+  updates: PackageUpdate[];
+  /** How many packages are at their latest version. */
+  current: number;
+  /** Packages whose latest version couldn't be read, each with why. */
+  failed: Array<{ name: string; message: string }>;
+  /** Packages not checked: not set up, or asked for by something other than a version, range or tag (a folder, Git). */
+  skipped: number;
+  /** Ran out of time before every package was asked about: those are among `failed`. */
+  timedOut: boolean;
+}
+
+/** How serious a security advisory is, as npm rates it (#4632). */
+export type AdvisorySeverity = 'critical' | 'high' | 'moderate' | 'low' | 'info';
+
+/** A security advisory npm has for a package the project has set up (#4632). */
+export interface PackageAdvisory {
+  name: string;
+  /** The versions set up that it is about. */
+  versions: string[];
+  severity: AdvisorySeverity;
+  title: string;
+  /** Its page, as an `https:` address, or null. */
+  url: string | null;
+  /** The versions it is about, as npm says them (`<4.17.21`), or null. */
+  range: string | null;
+  id: string | null;
+}
+
+/** Packages the security check never names to npm (#4632), counted by where they come from. */
+export interface AdvisorySkips {
+  /** From a registry other than the public one. */
+  private: number;
+  /** From a folder or a file on this computer, or linked to one. */
+  local: number;
+  git: number;
+  /** One of the project's own workspaces. */
+  workspace: number;
+  /** Where it came from can't be told from the lock (no `resolved`, or not the registry's own tarball of it). */
+  unverified: number;
+}
+
+/** What a security check found (#4632). */
+export interface PackageAdvisoriesCheck {
+  checkedAt: number;
+  advisories: PackageAdvisory[];
+  /** How many packages (by name, every version of each) were sent. */
+  checked: number;
+  skipped: AdvisorySkips;
+  /** Public packages past the most one check sends, not checked. */
+  over: number;
+  /** Advisories npm sent that couldn't be read (no severity or range it knows): the check may be incomplete. */
+  unreadable: number;
 }
 
 /**
@@ -1271,11 +1352,12 @@ export interface PackageRegistryDetails {
 /** Why the registry couldn't answer (#4631): `retry` when trying again may help (offline, a timeout, the registry busy). */
 export type RegistryResult<T> = { ok: true; value: T } | { ok: false; message: string; retry: boolean };
 
-/** A change to a project's npm packages: add or update one (`name` or `name@version`), or remove one by name. */
+/** A change to a project's npm packages: add or update one (`name` or `name@version`), remove one by name, or update several. */
 export type PackageChange =
-  | { add: string; remove?: never; updateAll?: never }
-  | { remove: string; add?: never; updateAll?: never }
-  | { updateAll: true; add?: never; remove?: never };
+  | { add: string; remove?: never; update?: never }
+  | { remove: string; add?: never; update?: never }
+  /** Several of the project's own packages updated together, each to the exact version named (`zod@4.1.0`), in one resolution (#4632). */
+  | { update: string[]; add?: never; remove?: never };
 
 /** What reviewPackageChange worked out (#4634): why not, nothing to change (`message`), or a change to review. */
 export type PackageReviewResult =
@@ -4430,7 +4512,7 @@ export interface BuilderApi {
     /**
      * Work out a change to the npm packages of the project open as `opening` (its `workspaceKey`, #1480, #4634): add
      * or update (`{ add: 'zod@4.1.0' }`), remove (`{ remove: 'zod' }`) or update every package of the project's own to
-     * its latest version (`{ updateAll: true }`). npm works it out away from the project, which nothing changes; the
+     * the version chosen (`{ update: ['zod@4.1.0', 'svelte-check@4.3.1'] }`, #4632). npm works it out away from the project, which nothing changes; the
      * answer is the versions it would change, to show before applyPackageChange makes it. `id` names the work in
      * `packages:progress` events, and cancelPackageChange(opening, id) stops it.
      */
@@ -4462,6 +4544,21 @@ export interface BuilderApi {
     packageDetails(opening: string, name: string, version?: string): Promise<RegistryResult<PackageRegistryDetails>>;
     /** Stop what Packages is asking the registry for the project open as `opening` (#4631): its answers are no longer wanted. */
     cancelPackageLookups(opening: string): Promise<void>;
+    /**
+     * Check the project open as `opening` for updates of its own packages on the public npm registry (#4632), once
+     * looking packages up is allowed for it: at most 4 asked at once, within 90 seconds. A second ask while one runs
+     * joins it.
+     */
+    checkPackageUpdates(opening: string): Promise<RegistryResult<PackageUpdatesCheck>>;
+    /**
+     * Check the project open as `opening` for security advisories (#4632), once its security check is allowed: only
+     * the names and versions its package-lock.json resolves from the public registry are sent to npm, never `npm audit`.
+     */
+    checkPackageAdvisories(opening: string): Promise<RegistryResult<PackageAdvisoriesCheck>>;
+    /** Let the security check run for the project open as `opening` (#4632), or stop it: kept in the app's own settings. */
+    setPackageAdvisoryConsent(opening: string, allowed: boolean): Promise<{ ok: boolean; allowed: boolean; message?: string }>;
+    /** Stop the checks running for the project open as `opening` (#4632): their answers are no longer wanted. */
+    cancelPackageChecks(opening: string): Promise<void>;
     /**
      * Where the project open as `opening` uses the npm package `name` (#4633), found offline in its code components,
      * its own code files and package.json's scripts; or why it can't be told.

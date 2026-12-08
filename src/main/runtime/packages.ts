@@ -255,6 +255,12 @@ function registrySpec(spec: string): ParsedSpec | null {
 }
 
 /**
+ * Whether package.json's `wanted` for `name` asks the registry for it by version, range or tag: an alias
+ * (`npm:other@1`), a folder, a tarball or a Git address has no latest version there to update to.
+ */
+export const isRegistrySpec = (name: string, wanted: string): boolean => registrySpec(`${name}@${wanted}`) !== null;
+
+/**
  * What npm is asked to do for `change` (from the editor, so checked as it comes) to the packages `packageJson`
  * declares: install a registry package, by name with an optional version, range or tag, keeping one the project has
  * in its section of package.json and pinning the version it gets; or uninstall one the project declares.
@@ -322,30 +328,43 @@ export function packageFailure(req: Extract<PackageRequest, { ok: true }>, e: un
 /** One package npm is asked to change. */
 export type PackageAsk = Extract<PackageRequest, { ok: true }>;
 
+/** The most packages one batch update names (#4632). */
+const UPDATE_MAX = 500;
+
 /**
- * What npm is asked to do for `change` (packageRequest), or for `{ updateAll: true }` (#4634): every package the
- * project declares of its own (never a website tool) updated to its latest version, where package.json keeps it, as
- * one change (`batch`). Or why the change is refused.
+ * What npm is asked to do for `change` (packageRequest), or for `{ update: [...] }` (#4632): the project's own
+ * packages named (never a website tool), each updated to the exact version given (`zod@4.1.0`), where package.json
+ * keeps it, as one change (`batch`). Or why the change is refused.
  */
 export function packageAsks(
   change: unknown,
   packageJson: string | null
 ): { ok: true; reqs: PackageAsk[]; batch: boolean } | { ok: false; message: string } {
-  if (change && typeof change === 'object' && (change as { updateAll?: unknown }).updateAll === true) {
-    // Only what the project asks of the registry by version, range or tag: an alias (`npm:other@1`), a folder, a
-    // tarball or a Git address has no latest version there to update to.
-    const reqs = [...declaredPackages(packageJson)]
-      .sort()
-      .filter((name) => registrySpec(`${name}@${declaredVersion(packageJson, name) ?? ''}`) !== null)
-      .map((name) => packageRequest({ add: `${name}@latest` }, packageJson))
-      .filter((r): r is PackageAsk => r.ok && r.verb === 'update');
-    return reqs.length ? { ok: true, reqs, batch: true } : { ok: false, message: 'The project has no packages of its own to update.' };
+  const update = change && typeof change === 'object' ? (change as { update?: unknown }).update : undefined;
+  if (update !== undefined) {
+    if (!Array.isArray(update) || !update.length || update.length > UPDATE_MAX || update.some((u) => typeof u !== 'string'))
+      return { ok: false, message: 'Choose the packages to update.' };
+    const reqs: PackageAsk[] = [];
+    for (const spec of update as string[]) {
+      const req = packageRequest({ add: spec }, packageJson);
+      if (!req.ok) return req;
+      // An exact version, as the check found it: never a range or tag npm could settle another way.
+      if (registrySpec(req.spec)?.type !== 'version')
+        return { ok: false, message: `“${spec.slice(0, 100)}” names no exact version to update to.` };
+      const wanted = declaredVersion(packageJson, req.name) ?? '';
+      // Only a package the project has, asked of the registry by version, range or tag, each once.
+      if (req.verb !== 'update' || !isRegistrySpec(req.name, wanted))
+        return { ok: false, message: `“${req.name}” isn’t one of the project’s packages from npm, so it can’t be updated here.` };
+      if (reqs.some((r) => r.name === req.name)) return { ok: false, message: `“${req.name}” is named twice.` };
+      reqs.push(req);
+    }
+    return { ok: true, reqs, batch: true };
   }
   const req = packageRequest(change, packageJson);
   return req.ok ? { ok: true, reqs: [req], batch: false } : req;
 }
 
-/** What to tell the author when npm could not work out an update of every package (`e`, from resolvePackageFiles, #4634). */
+/** What to tell the author when npm could not work out an update of several packages (`e`, from resolvePackageFiles, #4632). */
 export function batchFailure(e: unknown): string {
   const code = (e as { code?: unknown } | null)?.code;
   const detail = ((e as Error | null)?.message ?? String(e)).replace(/^Installing dependencies failed \(exit [^)]*\)\.\s*/, '').trim();
@@ -353,6 +372,6 @@ export function batchFailure(e: unknown): string {
     return `npm stopped making progress while it worked out the change, so it was stopped. Check the internet connection, then try again.`;
   if (typeof code === 'string' && NETWORK_CODES.includes(code))
     return `The npm registry couldn’t be reached (${code}). Check the internet connection, then try again.`;
-  if (code === 'ERESOLVE') return `The latest versions of the project’s packages don’t fit together: ${detail}`;
+  if (code === 'ERESOLVE') return `The versions chosen don’t fit with the project’s packages: ${detail}`;
   return `npm couldn’t update the project’s packages${detail ? `: ${detail}` : '.'}`;
 }

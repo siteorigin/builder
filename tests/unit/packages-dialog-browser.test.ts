@@ -9,7 +9,7 @@ import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import type { PackageRegistryDetails, PackageSpot, ProjectPackage } from '@shared/api';
+import type { PackageAdvisoriesCheck, PackageRegistryDetails, PackageSpot, PackageUpdatesCheck, ProjectPackage } from '@shared/api';
 // Bundled through vite below; imported too, so a change to it selects this test (`vitest --changed`).
 import '../../src/renderer/src/panels/PackagesDialog.tsx?raw';
 
@@ -25,7 +25,9 @@ const ENTRY = [
   `import { useStore } from ${renderer('store')};`,
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'packages' }, runtime: { state: 'ready' }, settings: { developerMode: true, ai: {} }, providers: [], snapshot: { dir: '/projects/site', workspaceKey: 'w1', revision: 1, conflicts: [], diagnostics: [], readOnly: window.__readOnly ?? null } }));",
   'window.__modal = () => useStore.getState().modal;',
-  "flushSync(() => createRoot(document.getElementById('root')).render(h(PackagesDialog)));"
+  "const root = createRoot(document.getElementById('root'));",
+  'window.__unmount = () => root.unmount();',
+  'flushSync(() => root.render(h(PackagesDialog)));'
 ].join('\n');
 
 /**
@@ -50,8 +52,35 @@ const BRIDGE = `
   const answers = {
     packages: async () => {
       if (window.__listFails && window.__listFails-- > 0) throw new Error('EACCES: permission denied');
-      return { packages: window.__packages, locked: null, registryAllowed: window.__allowed, ownRegistry: false };
+      return {
+        packages: window.__packages,
+        locked: null,
+        registryAllowed: window.__allowed,
+        ownRegistry: false,
+        advisoriesAllowed: !!window.__advisoriesAllowed,
+        updates: window.__allowed ? window.__updates ?? null : null,
+        advisories: window.__advisoriesAllowed ? window.__advisories ?? null : null
+      };
     },
+    checkPackageUpdates: async (opening) => {
+      window.__calls.push(['checkUpdates', opening]);
+      if (window.__holdCheck) await new Promise((r) => (window.__releaseCheck = r));
+      if (window.__checkFails) return { ok: false, message: 'The npm registry couldn’t be reached.', retry: true };
+      window.__updates = window.__nextUpdates;
+      return { ok: true, value: window.__updates };
+    },
+    checkPackageAdvisories: async (opening) => {
+      window.__calls.push(['checkAdvisories', opening]);
+      window.__advisories = window.__nextAdvisories;
+      return { ok: true, value: window.__advisories };
+    },
+    setPackageAdvisoryConsent: async (opening, allowed) => {
+      window.__calls.push(['advisoryConsent', opening, allowed]);
+      if (window.__holdConsent) await new Promise((r) => (window.__releaseConsent = r));
+      window.__advisoriesAllowed = allowed;
+      return { ok: true, allowed };
+    },
+    cancelPackageChecks: async (opening) => void window.__calls.push(['cancelChecks', opening]),
     reviewPackageChange: async (change, opening, id) => {
       window.__calls.push(['review', change, opening]);
       window.__work = id;
@@ -76,6 +105,7 @@ const BRIDGE = `
     cancelPackageLookups: async (opening) => void window.__calls.push(['cancel', opening]),
     setPackageRegistryConsent: async (opening, allowed) => {
       window.__calls.push(['consent', opening, allowed]);
+      if (window.__holdConsent) await new Promise((r) => (window.__releaseConsent = r));
       if (window.__consentFails) return { ok: false, allowed: window.__allowed, message: 'The setting couldn’t be saved.' };
       window.__allowed = allowed;
       return { ok: true, allowed };
@@ -179,6 +209,49 @@ const details = (d: Partial<PackageRegistryDetails> & { name: string }): Package
   ...d
 });
 
+/** A check for updates (#4632) that found zod's next major version and a minor update of svelte-charts. */
+const UPDATES: PackageUpdatesCheck = {
+  checkedAt: Date.parse('2026-12-07T09:30:00Z'),
+  updates: [
+    { name: 'zod', installed: '4.1.0', latest: '5.0.0', kind: 'major', releases: 'https://github.com/colinhacks/zod/releases' },
+    {
+      name: 'svelte-charts',
+      installed: '1.2.0',
+      latest: '1.4.0',
+      kind: 'minor',
+      releases: 'https://www.npmjs.com/package/svelte-charts?activeTab=versions'
+    }
+  ],
+  current: 0,
+  failed: [{ name: 'left-pad', message: 'The npm registry is busy (error 503). Try again in a moment.' }],
+  skipped: 0,
+  timedOut: false
+};
+/** A security check (#4632) that found a high advisory for the zod set up, and one in a package it depends on. */
+const ADVISORIES: PackageAdvisoriesCheck = {
+  checkedAt: Date.parse('2026-12-07T09:31:00Z'),
+  advisories: [
+    {
+      name: 'zod',
+      versions: ['4.1.0'],
+      severity: 'high',
+      title: 'Denial of service in string parsing',
+      url: 'https://github.com/advisories/GHSA-zod',
+      range: '<4.1.1',
+      id: '1'
+    },
+    { name: 'cookie', versions: ['0.6.0'], severity: 'low', title: 'Out of bounds characters', url: null, range: '<0.7.0', id: '2' }
+  ],
+  checked: 140,
+  skipped: { private: 2, local: 0, git: 1, workspace: 0, unverified: 0 },
+  over: 0,
+  unreadable: 0
+};
+
+/** A registry that describes every package alike, for a dialog where looking packages up is on. */
+const ANY_DETAILS = `{ search: () => ({ ok: true, value: [] }), details: (name) => ({ ok: true, value: { ...${JSON.stringify(details({ name: 'x' }))}, name } }) }`;
+const WITH_UPDATES = `window.__updates = ${JSON.stringify(UPDATES)};`;
+
 describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () => {
   let browser: Browser;
   let script: string;
@@ -198,11 +271,16 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
   });
 
   /** Packages open, with the registry answering as `registry` (a script) says. */
-  const open = async ({ allowed = false, registry = '{}', usage = {} }: { allowed?: boolean; registry?: string; usage?: object } = {}) => {
+  const open = async ({
+    allowed = false,
+    registry = '{}',
+    usage = {},
+    extra = ''
+  }: { allowed?: boolean; registry?: string; usage?: object; extra?: string } = {}) => {
     page = await (await browser.newContext({ viewport: { width: 1200, height: 900 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    const globals = `window.__packages = ${JSON.stringify(PACKAGES)}; window.__allowed = ${allowed}; window.__registry = ${registry}; window.__usage = ${JSON.stringify(usage)};`;
+    const globals = `window.__packages = ${JSON.stringify(PACKAGES)}; window.__allowed = ${allowed}; window.__registry = ${registry}; window.__usage = ${JSON.stringify(usage)}; ${extra}`;
     await page.route(`${SITE}/**`, (route) => {
       if (new URL(route.request().url()).pathname === '/app.js')
         return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
@@ -498,7 +576,7 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
   });
 
   it('shows a change as npm worked it out before it is made, follows it step by step with a stop and its log, and rolls it back', async () => {
-    await open();
+    await open({ allowed: true, registry: ANY_DETAILS, extra: WITH_UPDATES });
     await page.evaluate(
       `window.__diff = ${JSON.stringify([
         {
@@ -523,8 +601,12 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
         }
       ])}; window.__holdApply = true;`
     );
-    // Update all asks for one change of every package; dismissing its review makes nothing.
-    await page.getByRole('button', { name: 'Update all' }).click();
+    await page.getByRole('button', { name: 'Updates and security', exact: true }).click();
+    // The updates chosen are asked for as one change; dismissing its review makes nothing.
+    await page.getByTestId('updates-result').getByRole('button', { name: 'Review updates' }).click();
+    const picker = page.getByTestId('update-picker');
+    await picker.getByRole('checkbox', { name: /zod/ }).check();
+    await picker.getByRole('button', { name: 'Update 2 packages' }).click();
     const review = page.getByTestId('package-review');
     await review.waitFor();
     expect(await review.getByRole('table', { name: 'Version changes' }).getByRole('row').allTextContents()).toEqual([
@@ -536,12 +618,18 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
     await review.getByRole('button', { name: 'Cancel' }).click();
     await page.locator('.packages-result-line', { hasText: 'The change wasn’t applied.' }).waitFor();
     let made = await calls();
-    expect(made.filter((c) => c[0] === 'review')).toEqual([['review', { updateAll: true }, 'w1']]);
+    expect(made.filter((c) => c[0] === 'review')).toEqual([['review', { update: ['zod@5.0.0', 'svelte-charts@1.4.0'] }, 'w1']]);
     expect(made.filter((c) => c[0] === 'change')).toEqual([]);
     expect(made.filter((c) => c[0] === 'cancelChange')).toEqual([['cancelChange', 'w1', null]]);
     // Applied: each step as the main process says, npm's output to show, and a stop.
     await page.getByRole('list', { name: 'Project packages' }).getByRole('button', { name: /^zod/ }).click();
-    await page.locator('.packages-details').getByRole('button', { name: 'Update to latest' }).click();
+    await page.locator('.packages-details').getByRole('button', { name: 'Review updates' }).click();
+    await page.getByTestId('update-picker').getByRole('checkbox', { name: /zod/ }).check();
+    await page
+      .getByTestId('update-picker')
+      .getByRole('checkbox', { name: /svelte-charts/ })
+      .uncheck();
+    await page.getByTestId('update-picker').getByRole('button', { name: 'Update 1 package' }).click();
     // Reviewed first: nothing is made until Apply, and then once.
     await page.getByTestId('package-review').waitFor();
     expect((await calls()).filter((c) => c[0] === 'change')).toEqual([]);
@@ -552,7 +640,7 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
       .click({ force: true });
     await page.getByTestId('package-review').waitFor();
     await page.getByRole('button', { name: 'Apply change' }).click();
-    expect((await calls()).filter((c) => c[0] === 'change')).toEqual([['change', { add: 'zod@latest' }, 'w1']]);
+    expect((await calls()).filter((c) => c[0] === 'change')).toEqual([['change', { update: ['zod@5.0.0'] }, 'w1']]);
     const progress = page.getByTestId('package-progress');
     await progress.waitFor();
     // Another work's progress is never shown.
@@ -596,12 +684,16 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
   });
 
   it('lists what the check after a change found, when the change was put back', async () => {
-    await open();
+    await open({ allowed: true, registry: ANY_DETAILS, extra: WITH_UPDATES });
     await page.evaluate(
       `window.__change = () => ({ ok: false, rolledBack: true, problems: ['“Schema” imports “zod/v4”, which the project’s packages don’t have now.'], message: 'The code components’ imports were checked against the change, and some no longer work. The package files were put back as they were.' })`
     );
-    await page.getByRole('list', { name: 'Project packages' }).getByRole('button', { name: /^zod/ }).click();
-    await page.locator('.packages-details').getByRole('button', { name: 'Update to latest' }).click();
+    await page
+      .getByRole('list', { name: 'Project packages' })
+      .getByRole('button', { name: /^svelte-charts/ })
+      .click();
+    await page.locator('.packages-details').getByRole('button', { name: 'Review updates' }).click();
+    await page.getByTestId('update-picker').getByRole('button', { name: 'Update 1 package' }).click();
     await page.getByRole('button', { name: 'Apply change' }).click();
     const failed = page.locator('.packages-result-line.failed');
     await failed.waitFor();
@@ -665,5 +757,105 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
     expect(await page.getByRole('searchbox', { name: 'Search npm' }).inputValue()).toBe('');
     // Focus never left nowhere.
     expect(await page.evaluate('document.activeElement === document.body')).toBe(false);
+  });
+  it('starts no check when the dialog closes while its consent is saved (#4632)', async () => {
+    for (const [button, check] of [
+      ['Allow and check for updates', 'checkUpdates'],
+      ['Allow security check', 'checkAdvisories']
+    ] as const) {
+      await open({ extra: 'window.__holdConsent = true;' });
+      await page.getByRole('button', { name: 'Updates and security', exact: true }).click();
+      await page.getByRole('button', { name: button }).click();
+      await page.waitForFunction('typeof window.__releaseConsent === "function"');
+      await page.evaluate('window.__unmount(); window.__releaseConsent()');
+      await page.evaluate('new Promise((r) => setTimeout(r, 50))');
+      const made = await calls();
+      expect(made.some((c) => c[0] === 'cancelChecks')).toBe(true);
+      expect(made.filter((c) => c[0] === check)).toEqual([]);
+      expect(errors).toEqual([]);
+      await page.context().close();
+    }
+  });
+
+  it('checks for updates and advisories only once each is allowed, and shows what they found by kind and severity (#4632)', async () => {
+    await open({ registry: ANY_DETAILS });
+    await page.getByRole('button', { name: 'Updates and security', exact: true }).click();
+    const updates = page.getByTestId('updates-check');
+    const security = page.getByTestId('security-check');
+    // Nothing is asked until allowed: each says what it sends.
+    expect(await updates.textContent()).toContain('npm receives their names');
+    expect(await security.textContent()).toContain('never sent');
+    expect(await security.textContent()).toContain('doesn’t run npm audit');
+    expect((await calls()).filter((c) => /^check/.test(String(c[0])))).toEqual([]);
+    // Allowing looking packages up checks for updates at once; the security check stays off.
+    await page.evaluate(`window.__nextUpdates = ${JSON.stringify(UPDATES)}; window.__nextAdvisories = ${JSON.stringify(ADVISORIES)}`);
+    await updates.getByRole('button', { name: 'Allow and check for updates' }).click();
+    const found = page.getByTestId('updates-result');
+    await found.waitFor();
+    expect(await found.textContent()).toContain('2 updates available');
+    expect(await found.locator('.badge.amber').textContent()).toBe('1 major');
+    expect(await found.locator('time').textContent()).toMatch(/^Checked /);
+    // A package that couldn't be checked is named, never taken for current.
+    await found.getByRole('button', { name: 'Show which' }).click();
+    expect(await found.getByRole('list', { name: 'Packages not checked' }).textContent()).toContain('left-pad');
+    let made = await calls();
+    expect(made.filter((c) => c[0] === 'consent' || c[0] === 'checkUpdates' || c[0] === 'checkAdvisories')).toEqual([
+      ['consent', 'w1', true],
+      ['checkUpdates', 'w1']
+    ]);
+    // The security check has its own consent.
+    await security.getByRole('button', { name: 'Allow security check' }).click();
+    const advisories = page.getByTestId('security-result');
+    await advisories.waitFor();
+    expect(await advisories.textContent()).toContain('2 advisories: 1 high, 1 low.');
+    expect(await advisories.textContent()).toContain('3 packages weren’t sent: 2 from another registry, 1 from Git.');
+    made = await calls();
+    expect(made.filter((c) => c[0] === 'advisoryConsent' || c[0] === 'checkAdvisories')).toEqual([
+      ['advisoryConsent', 'w1', true],
+      ['checkAdvisories', 'w1']
+    ]);
+    await advisories.getByRole('button', { name: /Read the advisory for zod/ }).click();
+    expect((await calls()).at(-1)).toEqual(['open', 'https://github.com/advisories/GHSA-zod']);
+    // Each package's row carries its worst advisory and its update, the major one amber.
+    const zodRow = page.locator('[data-package-row="zod"]');
+    expect(await zodRow.locator('[data-severity="high"]').count()).toBe(1);
+    expect(await zodRow.locator('.badge.amber[data-update-kind="major"]').textContent()).toContain('Major');
+    expect(await page.locator('[data-package-row="svelte-charts"] [data-update-kind="minor"]').count()).toBe(1);
+    // Reviewing updates: patch and minor chosen, major ones apart and left out, each with its release notes.
+    await found.getByRole('button', { name: 'Review updates' }).click();
+    const picker = page.getByTestId('update-picker');
+    const minor = picker.getByRole('list', { name: 'Patch and minor updates' });
+    const major = picker.getByRole('list', { name: 'Major updates' });
+    expect(await minor.getByRole('checkbox', { name: /svelte-charts/ }).isChecked()).toBe(true);
+    expect(await major.getByRole('checkbox', { name: /zod/ }).isChecked()).toBe(false);
+    await major.getByRole('button', { name: 'Release notes for zod' }).click();
+    expect((await calls()).at(-1)).toEqual(['open', 'https://github.com/colinhacks/zod/releases']);
+    // None chosen: nothing to review.
+    await minor.getByRole('checkbox', { name: /svelte-charts/ }).uncheck();
+    await picker.getByRole('button', { name: 'Choose updates' }).click({ force: true });
+    expect((await calls()).filter((c) => c[0] === 'review')).toEqual([]);
+    await picker.getByRole('button', { name: 'Cancel' }).click();
+    // Back with the packages, what the checks found is summed up above them.
+    await page.getByRole('button', { name: 'Updates and security', exact: true }).click();
+    await page.getByTestId('checks-summary').waitFor();
+    expect(await page.getByTestId('checks-summary').textContent()).toContain('2 security advisories: 1 high, 1 low.');
+    // Turning the security check off forgets its answer.
+    await page.getByTestId('checks-summary').getByRole('button', { name: 'Show updates and security' }).click();
+    await security.getByRole('button', { name: 'Turn off the security check' }).click();
+    await security.getByRole('button', { name: 'Allow security check' }).waitFor();
+    expect(await page.locator('[data-package-row="zod"] [data-severity]').count()).toBe(0);
+  });
+
+  it('says why a check for updates failed, and tries it again', async () => {
+    await open({ allowed: true, registry: ANY_DETAILS });
+    await page.evaluate(`window.__checkFails = true; window.__nextUpdates = ${JSON.stringify(UPDATES)}`);
+    await page.getByRole('button', { name: 'Updates and security', exact: true }).click();
+    const updates = page.getByTestId('updates-check');
+    await updates.getByRole('button', { name: 'Check for updates' }).click();
+    await updates.getByRole('alert').getByText('couldn’t be reached', { exact: false }).waitFor();
+    await page.evaluate('window.__checkFails = false');
+    await updates.getByRole('button', { name: 'Try again' }).click();
+    await page.getByTestId('updates-result').waitFor();
+    expect(await updates.getByRole('alert').count()).toBe(0);
   });
 });

@@ -176,7 +176,8 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
     headers: Record<string, string>,
     signal: AbortSignal,
     budget: HeaderBudget,
-    stalled: () => void
+    stalled: () => void,
+    body?: Buffer
   ) =>
     new Promise<IncomingMessage>((resolve, reject) => {
       const stall = () => {
@@ -184,7 +185,7 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
         req.destroy(new HopTimeout());
       };
       const req = net.request(u, {
-        method: 'GET',
+        method: body ? 'POST' : 'GET',
         protocol: u.protocol,
         host: hostName(u),
         port: Number(u.port) || (u.protocol === 'https:' ? 443 : 80),
@@ -225,7 +226,7 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
         clearTimeout(slow);
         reject(new Error('closed'));
       });
-      req.end();
+      req.end(body);
     });
 
   /**
@@ -259,6 +260,8 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
     const deadline = AbortSignal.timeout(opts.timeoutMs);
     const signal = opts.signal ? AbortSignal.any([opts.signal, deadline]) : deadline;
     if (opts.sink && opts.unpackGzip) throw new Error('A sink takes the body as it comes: it cannot be unpacked as well.');
+    if (opts.post && opts.redirects !== 'refuse') throw new TypeError('A body is sent to one address: a POST refuses redirects.');
+    const posted = opts.post ? Buffer.from(opts.post.body) : undefined;
     // The caller's own headers, for its first origin alone.
     const callerHeaders = Object.entries(opts.headers ?? {})
       .map(([k, v]) => [k.toLowerCase(), v] as const)
@@ -297,11 +300,13 @@ export function createSafeFetch(net: Network): { fetch: SafeFetch; check: SafeFe
               accept: opts.accept ?? '*/*',
               ...(opts.language ? { 'accept-language': opts.language } : {}),
               'accept-encoding': 'gzip, deflate, br',
-              ...(mine ? Object.fromEntries(callerHeaders) : {})
+              ...(mine ? Object.fromEntries(callerHeaders) : {}),
+              ...(posted ? { 'content-type': opts.post!.type, 'content-length': String(posted.byteLength) } : {})
             },
             signal,
             budget,
-            () => (stalled = true)
+            () => (stalled = true),
+            posted
           );
           const status = res.statusCode ?? 0;
           const location = REDIRECTS.has(status) ? res.headers.location : undefined;

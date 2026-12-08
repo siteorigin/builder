@@ -15,6 +15,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync
 } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -38,8 +39,11 @@ const settings = vi.hoisted(() => ({ trusted: new Map<string, string>(), develop
 // The registry is asked through safeFetch (#4573); the tests stand the network in with the global fetch they stub.
 vi.mock('../../src/main/safe-fetch', async (original) => ({
   ...(await original<typeof import('../../src/main/safe-fetch')>()),
-  safeFetch: async (url: string, options: { signal?: AbortSignal }) => {
-    const res = await (globalThis.fetch as (u: string, i: RequestInit) => Promise<Response>)(url, { signal: options.signal });
+  safeFetch: async (url: string, options: { signal?: AbortSignal; post?: { body: string; type: string } }) => {
+    const res = await (globalThis.fetch as (u: string, i: RequestInit) => Promise<Response>)(url, {
+      signal: options.signal,
+      ...(options.post ? { method: 'POST', body: options.post.body } : {})
+    });
     return {
       ok: true,
       url,
@@ -234,7 +238,16 @@ const addZod = (files: Files): Files => {
  * A project made from the starter (`lock: false`, without its lock; `pkg` changing its package.json), trusted and open
  * with its preview ready.
  */
-async function opened({ lock = true, pkg }: { lock?: boolean; pkg?: (manifest: Record<string, Record<string, string>>) => void } = {}) {
+async function opened({
+  lock = true,
+  pkg,
+  lockEdit
+}: {
+  lock?: boolean;
+  pkg?: (manifest: Record<string, Record<string, string>>) => void;
+  /** Changes made to its lock before it opens. */
+  lockEdit?: (lock: { packages: Record<string, unknown> }) => void;
+} = {}) {
   const dir = temp('project');
   const s = await ProjectSession.create(dir, createStarterState('blank', 'Tide Lines', false));
   await s.close();
@@ -243,6 +256,11 @@ async function opened({ lock = true, pkg }: { lock?: boolean; pkg?: (manifest: R
     const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
     pkg(manifest);
     writeFileSync(join(dir, 'package.json'), `${JSON.stringify(manifest, null, '\t')}\n`);
+  }
+  if (lockEdit) {
+    const l = JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8'));
+    lockEdit(l);
+    writeFileSync(join(dir, 'package-lock.json'), `${JSON.stringify(l, null, '\t')}\n`);
   }
   const c = new Controller(() => editor as never);
   controllers.push(c);
@@ -826,38 +844,55 @@ describe('reviewing, following, checking and rolling back a change to the packag
     expect(read('package.json')).toBe(edited);
   });
 
-  it('updates every package of the project’s own to its latest version as one change, never a website tool', async () => {
+  it('updates the packages chosen as one change, each to the exact version chosen, and refuses any it can’t (#4632)', async () => {
     const { c, opening, read } = await opened({
       pkg: (m) => {
-        m.dependencies = {
-          ...m.dependencies,
-          zod: '4.1.0',
-          marked: '^9.0.0',
-          formatter: 'npm:actual-formatter@^1.0.0',
-          local: 'file:../local',
-          forked: 'github:someone/forked'
-        };
+        m.dependencies = { ...m.dependencies, zod: '4.1.0', marked: '^9.0.0', formatter: 'npm:actual-formatter@^1.0.0' };
         m.devDependencies = { ...m.devDependencies, 'my-dev': '1.0.0' };
       }
     });
-    npm.answer = (files) => ({
-      'package.json': files['package.json'].replace('"zod": "4.1.0"', '"zod": "4.2.0"').replace('"marked": "^9.0.0"', '"marked": "16.0.0"'),
-      'package-lock.json': files['package-lock.json']
+    for (const [update, message] of [
+      [['svelte@5.99.0'], /website’s own tools/],
+      [['formatter@2.0.0'], /isn’t one of the project’s packages from npm/],
+      [['left-pad@1.3.0'], /isn’t one of the project’s packages from npm/],
+      [['zod@^4.2.0'], /names no exact version/],
+      [['zod@latest'], /names no exact version/],
+      [['zod@4.2.0', 'zod@4.3.0'], /named twice/],
+      [[], /Choose the packages/]
+    ] as const)
+      expect(await c.reviewPackageChange({ update }, opening, 'r0')).toMatchObject({ ok: false, message: expect.stringMatching(message) });
+    expect(npm.runs).toEqual([]);
+    const bump =
+      (to: Record<string, string>) =>
+      (files: Files): Files => {
+        const pkg = JSON.parse(files['package.json']);
+        const lock = JSON.parse(files['package-lock.json']);
+        for (const [name, version] of Object.entries(to)) {
+          for (const section of ['dependencies', 'devDependencies']) if (pkg[section]?.[name]) pkg[section][name] = version;
+          lock.packages[`node_modules/${name}`] = { version, resolved: `https://registry.npmjs.org/${name}/-/${name}-${version}.tgz` };
+        }
+        return { 'package.json': `${JSON.stringify(pkg, null, 2)}\n`, 'package-lock.json': `${JSON.stringify(lock, null, 2)}\n` };
+      };
+    // npm settles on another version than one chosen: nothing is offered to apply.
+    npm.answer = bump({ zod: '4.2.0', marked: '15.0.0' });
+    expect(await c.reviewPackageChange({ update: ['zod@4.2.0', 'marked@16.0.0'] }, opening, 'r1')).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/didn’t settle on “marked” 16\.0\.0/)
     });
-    const r = await c.reviewPackageChange({ updateAll: true }, opening, 'r1');
-    expect(npm.runs).toEqual([
-      // An alias has no latest version of its own name to update to; a website tool is never asked for.
-      expect.objectContaining({ command: 'install', options: ['--save-exact'], spec: ['marked@latest', 'my-dev@latest', 'zod@latest'] })
+    npm.answer = bump({ zod: '4.2.0', marked: '16.0.0' });
+    const runs = npm.runs.length;
+    const r = await c.reviewPackageChange({ update: ['zod@4.2.0', 'marked@16.0.0'] }, opening, 'r2');
+    expect(npm.runs).toHaveLength(runs + 1);
+    // One resolution of every version chosen, each kept where package.json has it.
+    expect(npm.runs.at(-1)).toEqual(
+      expect.objectContaining({ command: 'install', options: ['--save-exact'], spec: ['zod@4.2.0', 'marked@16.0.0'] })
+    );
+    expect(r.review?.title).toBe('Update 2 packages');
+    expect(r.review?.diff.map((d) => [d.name, d.wantedBefore, d.wantedAfter, d.resolvedAfter])).toEqual([
+      ['marked', '^9.0.0', '16.0.0', '16.0.0'],
+      ['zod', '4.1.0', '4.2.0', '4.2.0']
     ]);
-    expect(r.review?.title).toBe('Update the project’s 3 packages to their latest versions');
-    expect(r.review?.diff.map((d) => [d.name, d.wantedBefore, d.wantedAfter])).toEqual([
-      ['marked', '^9.0.0', '16.0.0'],
-      ['zod', '4.1.0', '4.2.0']
-    ]);
-    expect(await c.applyPackageChange(opening, r.review!.token, 'a1')).toMatchObject({
-      ok: true,
-      message: 'Updated 2 packages to their latest versions.'
-    });
+    expect(await c.applyPackageChange(opening, r.review!.token, 'a1')).toMatchObject({ ok: true, message: 'Updated 2 packages.' });
     expect(JSON.parse(read('package.json')).dependencies).toMatchObject({ zod: '4.2.0', marked: '16.0.0' });
   });
 
@@ -1245,6 +1280,197 @@ describe('looking packages up on the npm registry (#4631)', () => {
   });
 });
 
+/** A project with zod from the public registry and a package from a registry of its own, both set up (#4632). */
+async function withPackages() {
+  const at = await opened({
+    pkg: (m) => {
+      m.dependencies = { ...m.dependencies, zod: '^4.1.0', '@acme/private': '1.0.0' };
+    },
+    lockEdit: (l) => {
+      l.packages['node_modules/zod'] = { version: '4.1.0', resolved: 'https://registry.npmjs.org/zod/-/zod-4.1.0.tgz' };
+      l.packages['node_modules/@acme/private'] = { version: '1.0.0', resolved: 'https://npm.acme.test/@acme/private/-/private-1.0.0.tgz' };
+    }
+  });
+  for (const [name, version] of [
+    ['zod', '4.1.0'],
+    ['@acme/private', '1.0.0']
+  ]) {
+    mkdirSync(join(at.dir, 'node_modules', name), { recursive: true });
+    writeFileSync(join(at.dir, 'node_modules', name, 'package.json'), JSON.stringify({ name, version }));
+  }
+  return at;
+}
+const noConsent = () => {
+  for (const f of ['npm-registry-consent.json', 'npm-advisories-consent.json'])
+    writeFileSync(join(tmpdir(), f), JSON.stringify({ projects: [] }));
+};
+
+describe('checking the project’s packages for updates and advisories (#4632)', () => {
+  it('checks for updates only once looking packages up is allowed, keeps the answer for the files it read, and forgets it when taken back', async () => {
+    const { c, dir, opening } = await withPackages();
+    const fetches: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      fetches.push(url);
+      return new Response(JSON.stringify({ name: 'zod', version: '4.3.0', repository: 'github:colinhacks/zod' }));
+    });
+    try {
+      expect(await c.checkPackageUpdates(opening)).toMatchObject({
+        ok: false,
+        retry: false,
+        message: expect.stringMatching(/isn’t turned on/)
+      });
+      expect(fetches).toEqual([]);
+      await c.setPackageRegistryConsent(opening, true);
+      // A second ask while one runs joins it.
+      const [r, again] = await Promise.all([c.checkPackageUpdates(opening), c.checkPackageUpdates(opening)]);
+      expect(again).toBe(r);
+      // The package from the project's own registry is never named to the public one.
+      expect(fetches).toEqual(['https://registry.npmjs.org/zod/latest']);
+      expect(r).toMatchObject({
+        ok: true,
+        value: {
+          updates: [
+            { name: 'zod', installed: '4.1.0', latest: '4.3.0', kind: 'minor', releases: 'https://github.com/colinhacks/zod/releases' }
+          ],
+          failed: [],
+          skipped: 1,
+          timedOut: false
+        }
+      });
+      expect((await c.projectPackages()).updates).toEqual(r.ok && r.value);
+      // Only for the package files it read.
+      writeFileSync(join(dir, '.npmrc'), 'save-exact=true\n');
+      expect((await c.projectPackages()).updates).toBeNull();
+      rmSync(join(dir, '.npmrc'));
+      expect((await c.projectPackages()).updates).not.toBeNull();
+      // Taken back, it is forgotten, and not shown when allowed again.
+      await c.setPackageRegistryConsent(opening, false);
+      expect((await c.projectPackages()).updates).toBeNull();
+      await c.setPackageRegistryConsent(opening, true);
+      expect((await c.projectPackages()).updates).toBeNull();
+      expect(await c.checkPackageUpdates('another-opening')).toMatchObject({ ok: false, message: expect.stringMatching(/was closed/) });
+    } finally {
+      vi.unstubAllGlobals();
+      noConsent();
+    }
+  });
+
+  it('sends nothing when the author’s own npm settings can’t be read, or send every package to another registry', async () => {
+    const { c, opening } = await withPackages();
+    const fetches: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      fetches.push(url);
+      return new Response('{}');
+    });
+    const home = mkdtempSync(join(tmpdir(), 'so-home-'));
+    // The home folder npm runs with (HOME), whatever else says where npm settings are.
+    vi.stubEnv('HOME', home);
+    vi.stubEnv('npm_config_userconfig', join(tmpdir(), 'so-no-such-npmrc'));
+    try {
+      await c.setPackageRegistryConsent(opening, true);
+      await c.setPackageAdvisoryConsent(opening, true);
+      // Settings that are there but can't be read are never taken for none.
+      mkdirSync(join(home, '.npmrc'));
+      for (const r of [await c.checkPackageAdvisories(opening), await c.checkPackageUpdates(opening)])
+        expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/can’t be read/) });
+      expect(fetches).toEqual([]);
+      // Settings that send nothing elsewhere let both ask npm, from this home folder alone.
+      rmSync(join(home, '.npmrc'), { recursive: true });
+      writeFileSync(join(home, '.npmrc'), 'save-exact=true\n');
+      expect(await c.checkPackageUpdates(opening)).toMatchObject({ ok: true });
+      expect(fetches).toEqual(['https://registry.npmjs.org/zod/latest']);
+      fetches.length = 0;
+      // Settings sending every package to another registry keep every one from npm.
+      rmSync(join(home, '.npmrc'));
+      // A scope's registry npm reads from a quoted key may be any package's, so none is sent.
+      writeFileSync(join(home, '.npmrc'), '"@acme:registry" = https://npm.acme.test/\n');
+      const r = await c.checkPackageAdvisories(opening);
+      expect(r).toMatchObject({ ok: true, value: { checked: 0, advisories: [] } });
+      expect(await c.checkPackageUpdates(opening)).toMatchObject({ ok: true, value: { updates: [], failed: [] } });
+      expect(fetches).toEqual([]);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      noConsent();
+    }
+  });
+
+  it('runs the security check only with its own consent, posting nothing but the lock’s public packages, and stops when taken back', async () => {
+    const { c, dir, opening, read } = await withPackages();
+    const posts: Array<{ url: string; method?: string; body: string }> = [];
+    let hang = false;
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
+      posts.push({ url, method: init.method, body: String(init.body) });
+      if (hang)
+        await new Promise((_r, reject) => init.signal?.addEventListener('abort', () => reject(init.signal!.reason), { once: true }));
+      return new Response(
+        JSON.stringify({
+          zod: [{ id: 9, severity: 'high', title: 'Bad parse', url: 'https://github.com/advisories/GHSA-9', vulnerable_versions: '<4.2.0' }]
+        })
+      );
+    });
+    try {
+      // Looking packages up allowed is not the security check allowed.
+      await c.setPackageRegistryConsent(opening, true);
+      expect(await c.checkPackageAdvisories(opening)).toMatchObject({
+        ok: false,
+        message: expect.stringMatching(/security check isn’t turned on/)
+      });
+      expect(posts).toEqual([]);
+      expect((await c.projectPackages()).advisoriesAllowed).toBe(false);
+      const before = readdirSync(dir).sort();
+      expect(await c.setPackageAdvisoryConsent(opening, true)).toEqual({ ok: true, allowed: true });
+      expect(readdirSync(dir).sort()).toEqual(before);
+      // Kept in a file of its own in the app's settings folder, readable by the author alone.
+      const file = join(tmpdir(), 'npm-advisories-consent.json');
+      if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
+      expect(JSON.parse(readFileSync(file, 'utf8')).projects).toHaveLength(1);
+      // Nor does it need looking packages up.
+      await c.setPackageRegistryConsent(opening, false);
+      const r = await c.checkPackageAdvisories(opening);
+      expect(posts).toHaveLength(1);
+      expect(posts[0]).toMatchObject({ url: 'https://registry.npmjs.org/-/npm/v1/security/advisories/bulk', method: 'POST' });
+      const sent = JSON.parse(posts[0].body) as Record<string, string[]>;
+      expect(sent.zod).toEqual(['4.1.0']);
+      expect(sent['@acme/private']).toBeUndefined();
+      // Names and versions alone: nothing of the project itself.
+      const root = (JSON.parse(read('package-lock.json')) as { packages: Record<string, { name?: string }> }).packages[''].name;
+      if (root) expect(posts[0].body).not.toContain(`"${root}"`);
+      expect(Object.values(sent).every((v) => Array.isArray(v) && v.every((x) => typeof x === 'string'))).toBe(true);
+      expect(r).toMatchObject({
+        ok: true,
+        value: {
+          advisories: [
+            expect.objectContaining({ name: 'zod', severity: 'high', versions: ['4.1.0'], url: 'https://github.com/advisories/GHSA-9' })
+          ],
+          skipped: expect.objectContaining({ private: 1 }),
+          unreadable: 0
+        }
+      });
+      expect((await c.projectPackages()).advisories).toEqual(r.ok && r.value);
+      // Taken back while it runs: the request is stopped, no answer is given, and the last one is forgotten.
+      hang = true;
+      const running = c.checkPackageAdvisories(opening);
+      await until(() => posts.length === 2);
+      expect(await c.setPackageAdvisoryConsent(opening, false)).toEqual({ ok: true, allowed: false });
+      expect(await running).toMatchObject({ ok: false });
+      expect(await c.projectPackages()).toMatchObject({ advisoriesAllowed: false, advisories: null });
+      // Allowed again, the answer taken back is not shown again.
+      await c.setPackageAdvisoryConsent(opening, true);
+      expect((await c.projectPackages()).advisories).toBeNull();
+      // Closing the project stops one running too.
+      const closing = c.checkPackageAdvisories(opening);
+      await until(() => posts.length === 3);
+      await c.closeProject();
+      expect(await closing).toMatchObject({ ok: false });
+    } finally {
+      vi.unstubAllGlobals();
+      noConsent();
+    }
+  });
+});
+
 describe('the IPC of Packages (#4631)', () => {
   // The browser tests stand in for the bridge, and the controller tests call the controller: a method wired to another
   // channel, or a channel the main process never handles, would pass them all.
@@ -1259,6 +1485,10 @@ describe('the IPC of Packages (#4631)', () => {
     ['searchPackages', 'controller.searchPackages(opening, query)'],
     ['packageDetails', 'controller.packageDetails(opening, name, version)'],
     ['cancelPackageLookups', 'controller.cancelPackageLookups(opening)'],
+    ['checkPackageUpdates', 'controller.checkPackageUpdates(opening)'],
+    ['checkPackageAdvisories', 'controller.checkPackageAdvisories(opening)'],
+    ['setPackageAdvisoryConsent', 'controller.setPackageAdvisoryConsent(opening, allowed)'],
+    ['cancelPackageChecks', 'controller.cancelPackageChecks(opening)'],
     ['packageUsage', 'controller.packageUsage(opening, name)']
   ])('project.%s invokes its own channel, which the main process hands to the controller', (method, call) => {
     // The preload builds each method from the contract (#4566), so the method's own channel is the contract's.

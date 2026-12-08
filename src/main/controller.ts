@@ -1129,6 +1129,18 @@ export class Controller {
   cancelPackageLookups(opening: unknown) {
     return this.lifecycle.cancelPackageLookups(opening);
   }
+  checkPackageUpdates(opening: unknown) {
+    return this.lifecycle.checkPackageUpdates(opening);
+  }
+  checkPackageAdvisories(opening: unknown) {
+    return this.lifecycle.checkPackageAdvisories(opening);
+  }
+  setPackageAdvisoryConsent(opening: unknown, allowed: unknown) {
+    return this.lifecycle.setPackageAdvisoryConsent(opening, allowed);
+  }
+  cancelPackageChecks(opening: unknown) {
+    return this.lifecycle.cancelPackageChecks(opening);
+  }
   packageUsage(opening: unknown, name: unknown) {
     return this.lifecycle.packageUsage(opening, name);
   }
