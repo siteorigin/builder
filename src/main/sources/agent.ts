@@ -456,6 +456,13 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
       const line = /\(line (\d+)\)/.exec(r.message)?.[1];
       const stage: SourceToolIssue['stage'] =
         r.code === 'converter' ? 'run' : /could not be synced as it is/.test(r.message) ? 'collection' : 'records';
+      // A website's address in place of its feed's (#4557): the feeds its page names, to connect one of them instead.
+      if (r.feeds)
+        return fail(
+          `${r.message}\nThe feeds it names: ${r.feeds.feeds.map((f) => `${f.url}${f.title ? ` (“${f.title}”)` : ''}`).join(', ')}. Connect one as settings.url: the one the author asked for, or ask them which when it isn’t plain.`,
+          true,
+          { ...(r.code ? { code: r.code } : {}), issues: [{ stage: 'records', message: 'The address is a website, not a feed.' }] }
+        );
       return fail(r.message, r.code !== 'secrets' && r.code !== 'secret', {
         ...(r.code ? { code: r.code } : {}),
         issues: [{ stage, message: r.message, ...(line ? { line: Number(line) } : {}) }]

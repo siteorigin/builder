@@ -40,6 +40,7 @@ import { knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncOperations
 import { REDACTED, redactSecrets } from './redact';
 import { pngTextValues } from '../project/photo-metadata';
 import type { SourceTable } from '@shared/csv-source';
+import type { FeedChoice } from '@shared/feed-source';
 
 /** The project session as a sync uses it. */
 export interface SyncSession {
@@ -417,7 +418,8 @@ export async function sampleSource(
       message: message.replace('was not synced', 'could not be tested'),
       ...raw,
       ...reply,
-      ...shownTable(e instanceof SyncError ? e.table : undefined, values)
+      ...shownTable(e instanceof SyncError ? e.table : undefined, values),
+      ...shownFeeds(e instanceof SyncError ? e.feeds : undefined, values)
     };
   }
   if (holdsSecret(textOf(result.records), values) || holdsSecret(textOf(result.raw ?? []), values))
@@ -436,7 +438,8 @@ export async function sampleSource(
       code: 'invalid',
       message: `“${source.name}” could not be synced as it is: ${redactSecrets(problem, values)}`,
       ...(result.raw ? { raw: result.raw } : {}),
-      ...shownTable(result.table, values)
+      ...shownTable(result.table, values),
+      ...shownFeeds(result.feeds, values)
     };
   const plan = planSourceSync(state, source, result.records, now);
   const c = counts(plan, 0, 0) as Extract<SourceSyncResult, { ok: true }>;
@@ -452,8 +455,23 @@ export async function sampleSource(
     removed: c.removed,
     kept: c.kept,
     ...droppedLinksOf(result, values),
-    ...shownTable(result.table, values)
+    ...shownTable(result.table, values),
+    ...shownFeeds(result.feeds, values)
   };
+}
+
+/** The feeds a website's page names, as a Test shows them (#4557): unless any of it is one of the user's secrets. */
+export function shownFeeds(feeds: FeedChoice | undefined, values: readonly string[]): { feeds?: FeedChoice } {
+  if (!feeds) return {};
+  // Each address as written and as its escapes read, so a secret spelled %-encoded in a path is still found.
+  const urls = [feeds.page, ...feeds.feeds.map((f) => f.url)];
+  // Each run of escapes read as UTF-8 that forgives a byte it can't read, so one such byte leaves the rest read.
+  const decoded = urls.map((u) =>
+    u.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) =>
+      new TextDecoder('utf-8', { ignoreBOM: true }).decode(Buffer.from(run.replace(/%/g, ''), 'hex'))
+    )
+  );
+  return holdsSecret(textOf([feeds, decoded]), values) ? {} : { feeds };
 }
 
 /** A sheet's table as a Test shows it (#4556): unless one of its columns' names is one of the user's secrets. */

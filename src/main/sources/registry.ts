@@ -7,6 +7,7 @@
  */
 import type { SourceConfig } from '@shared/types';
 import type { SourceTable } from '@shared/csv-source';
+import type { FeedChoice } from '@shared/feed-source';
 import type { SafeFetch } from '../safe-fetch';
 import type { NormalizedRecord, SyncFailure } from './protocol';
 import type { Transport } from './transport';
@@ -43,6 +44,8 @@ export interface ReadContext {
   safeFetch?: SafeFetch;
   /** Told the table a sheet's records were read from, for a Test to show (#4556). */
   table?(table: SourceTable): void;
+  /** Told the feeds a website's page names and which was read, for a Test to show (#4557). */
+  feeds?(choice: FeedChoice): void;
 }
 
 export interface SourceAdapter {

@@ -17,6 +17,7 @@ import type { EditOperation } from '@shared/ops';
 import type { SourceSettingsDraft, SourceSyncCounts, SourceSyncResult } from '@shared/api';
 import { collectionHasBody } from '@shared/collections';
 import { csvLink, type SourceTable } from '@shared/csv-source';
+import { FEED_ITEMS, type FeedSlugFrom } from '@shared/feed-source';
 import {
   BODY_FORMATS,
   CONVERTER_FORBIDDEN_NAMES,
@@ -99,6 +100,10 @@ export interface SourceForm {
   dataset: string;
   groq: string;
   resource: string;
+  /** A feed (#4557): how many of its newest items are kept, as typed. Empty: the default. */
+  maxItems: string;
+  /** A feed (#4557): what an entry's address is made from. */
+  slugFrom: FeedSlugFrom;
   /** The secret a CMS's own token is, by name. */
   token: string;
   /** Sanity (#4651): whether its drafts are edited, published and unpublished from Builder. */
@@ -334,6 +339,8 @@ export function sourceForm(state: ProjectState, collection: CollectionDoc, sourc
     dataset: c.dataset ?? '',
     groq: c.groq ?? '',
     resource: c.resource ?? '',
+    maxItems: c.maxItems !== undefined ? String(c.maxItems) : '',
+    slugFrom: c.slugFrom ?? 'link',
     token: c.credentials?.token?.$secret ?? '',
     editing: c.editing === 'drafts',
     writeToken: c.credentials?.writeToken?.$secret ?? '',
@@ -351,6 +358,7 @@ export const ADDRESS_EXAMPLES: Readonly<Partial<Record<SourceAdapterId, string>>
   graphql: 'https://api.example.com/graphql',
   strapi: 'https://cms.example.com',
   wordpress: 'https://blog.example.com',
+  feed: 'https://blog.example.com/feed/',
   csv: 'https://docs.google.com/spreadsheets/d/…/edit'
 };
 
@@ -552,6 +560,17 @@ export function sourceDraft(f: SourceForm, collectionId: string): SourceSettings
       const link = csvLink(f.url);
       if (!link.ok) return link.problem;
       config.url = link.url;
+      break;
+    }
+    case 'feed': {
+      set('url', f.url);
+      const n = f.maxItems.trim();
+      if (n) {
+        if (!/^\d{1,4}$/.test(n) || Number(n) < FEED_ITEMS.min || Number(n) > FEED_ITEMS.max)
+          return `Keep from ${FEED_ITEMS.min} to ${FEED_ITEMS.max} of the feed’s newest items.`;
+        if (Number(n) !== FEED_ITEMS.default) config.maxItems = Number(n);
+      }
+      if (f.slugFrom !== 'link') config.slugFrom = f.slugFrom;
       break;
     }
   }

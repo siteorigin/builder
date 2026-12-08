@@ -21,6 +21,12 @@ export interface XmlLimits {
   maxDepth: number;
   /** Elements and runs of text together. */
   maxNodes: number;
+  /**
+   * A document type declaration that only names an outside DTD (RSS 0.91's `<!DOCTYPE rss PUBLIC "…" "…">`) is passed
+   * over unread with `skip-external`: nothing in it is fetched, and one with an internal subset (`[`), where entities are
+   * declared, is still refused. Absent: every one is refused.
+   */
+  doctype?: 'refuse' | 'skip-external';
 }
 
 export const XML_LIMITS: XmlLimits = { maxChars: 100_000_000, maxDepth: 64, maxNodes: 2_000_000 };
@@ -47,6 +53,29 @@ export function decodeXmlText(s: string): string {
   });
 }
 
+/**
+ * Where a document type declaration that begins before `from` ends (its `>`), when it names no more than an outside
+ * DTD; -1 when it has an internal subset (`[`, where entities are declared) or is never closed. Quoted identifiers may
+ * hold any character but their own quote.
+ */
+function externalDoctypeEnd(text: string, from: number): number {
+  for (let j = from; j < text.length; j++) {
+    const ch = text[j];
+    if (ch === '>') return EXTERNAL_DOCTYPE.test(text.slice(from - 9, j + 1)) ? j : -1;
+    if (ch === '[' || ch === '<') return -1;
+    if (ch === '"' || ch === "'") {
+      const close = text.indexOf(ch, j + 1);
+      if (close < 0) return -1;
+      j = close;
+    }
+  }
+  return -1;
+}
+
+/** A declaration of a document's type by an outside DTD alone, its identifiers quoted: `<!DOCTYPE rss PUBLIC "…" "…">`. */
+const EXTERNAL_DOCTYPE =
+  /^<!DOCTYPE\s+[A-Za-z_][\w.:-]*\s+(?:SYSTEM\s+(?:"[^"]*"|'[^']*')|PUBLIC\s+(?:"[^"]*"|'[^']*')\s+(?:"[^"]*"|'[^']*'))\s*>$/i;
+
 /** How many tags and runs of text the reader takes between telling `onProgress` how far it has got. */
 const PROGRESS_EVERY = 2048;
 
@@ -62,6 +91,7 @@ export function parseXml(input: string, limits: XmlLimits = XML_LIMITS, onProgre
   let nodes = 0;
   let pending = '';
   let i = 0;
+  let doctypeSeen = false;
   const line = (at: number) => text.slice(0, at).split('\n').length;
   const fail = (why: string, at = i): never => {
     throw new XmlError(`${why} (line ${line(at)}).`);
@@ -110,7 +140,14 @@ export function parseXml(input: string, limits: XmlLimits = XML_LIMITS, onProgre
     }
     if (text.startsWith('<!', i)) {
       // A document type declaration is where entities are declared: one is never read.
-      if (/^<!DOCTYPE/i.test(text.slice(i, i + 9))) fail('it declares a document type, which is not read because it could define entities');
+      if (/^<!DOCTYPE/i.test(text.slice(i, i + 9))) {
+        // One, before the document: a second, or one inside it, is refused.
+        const end = limits.doctype === 'skip-external' && !root && !stack.length && !doctypeSeen ? externalDoctypeEnd(text, i + 9) : -1;
+        if (end < 0) fail('it declares a document type, which is not read because it could define entities');
+        doctypeSeen = true;
+        i = end + 1;
+        continue;
+      }
       fail('it holds a declaration that XML does not allow here');
     }
     if (text.startsWith('<?', i)) {

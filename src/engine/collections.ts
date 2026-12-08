@@ -175,17 +175,33 @@ function explicitSlug(input: string): string {
  * The slug an entry titled `title` gets automatically: a slug of its title, numbered when its address is held by
  * anything else (a page, an old page address, a collection, another entry), kept within 60 characters.
  */
-function autoSlug(state: ProjectState, collection: Collection, title: string, entryId: string): string {
+function autoSlug(state: ProjectState, collection: Collection, title: string, entryId: string, taken?: ReadonlySet<string>): string {
   const stem = addressSlug(title) || 'entry';
   const prefix = pagesPrefix(collection);
   // An entry without a page holds no address: its slug only needs to be its own among the collection's.
   const holder = prefix === undefined ? undefined : routeIndex(state);
   const free = (slug: string) =>
-    holder ? !holder(`${prefix}${slug}/`, { entryIds: new Set([entryId]) }) : !siblingWithSlug(collection, slug, entryId);
+    !taken?.has(slug.toLowerCase()) &&
+    (holder ? !holder(`${prefix}${slug}/`, { entryIds: new Set([entryId]) }) : !siblingWithSlug(collection, slug, entryId));
   let slug = stem;
   // Windows holds a device's name ("nul"): numbered past it as past any other holder.
   for (let i = 2; !free(slug) || isDeviceName(slug); i++) slug = numberedSlug(stem, i);
   return slug;
+}
+
+/**
+ * The slug new entry `entryId` of collection `collectionId` would be given from `stem` (#4557), numbered as an entry's
+ * own slug is past anything holding its address, and past `taken` (lowercase: those that other entries made in the same
+ * batch are to have).
+ */
+export function freeEntrySlug(
+  state: ProjectState,
+  collectionId: string,
+  stem: string,
+  entryId: string,
+  taken: ReadonlySet<string> = new Set()
+): string {
+  return autoSlug(state, getCollection(state, collectionId), stem, entryId, taken);
 }
 
 /** Refuses an address something else holds, naming it. */

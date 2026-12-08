@@ -10,11 +10,12 @@ import type { FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SourceReply } from '@shared/api';
 import { missingColumn, type SourceTable } from '@shared/csv-source';
+import type { FeedChoice } from '@shared/feed-source';
 import type { SafeFetch } from '../safe-fetch';
 import { redactSecrets } from './redact';
 import { effectiveMapping, graphqlReadProblem, holdsSecretValue } from '@shared/sources';
 import { fillSecrets, fillSecretsJson } from '@shared/source-paths';
-import { recordHash } from './hash';
+import { recordHash, slugIsStem } from './hash';
 import { AdapterError, type AdapterEnv, type SourceAdapter } from './registry';
 import { createTransport, NotModified, type Fetch, type Validators } from './transport';
 import { mappingFieldsProblem, mapRecord, MappingError, missingTermsDetail, MissingTermsError, shapeConverted } from './mapping';
@@ -229,7 +230,10 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   };
   /** The table a sheet's records were read from (#4556), which a sample shows, whether or not they make entries. */
   let table: SourceTable | undefined;
-  const tableView = (): { table?: SourceTable } => (req.mode === 'sample' && table ? { table } : {});
+  /** The feeds a website's page names (#4557), which a sample shows so another can be chosen. */
+  let feedChoice: FeedChoice | undefined;
+  const tableView = (): { table?: SourceTable; feeds?: FeedChoice } =>
+    req.mode === 'sample' ? { ...(table ? { table } : {}), ...(feedChoice ? { feeds: feedChoice } : {}) } : {};
   const failed = (code: SyncFailure, detail?: string, more: { reply?: SourceReply } = {}): SyncReply => ({
     id: req.id,
     ok: false,
@@ -296,7 +300,8 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
         transport,
         env: deps.env ?? {},
         ...(deps.safeFetch ? { safeFetch: deps.safeFetch } : {}),
-        table: (t: SourceTable) => void (table = t)
+        table: (t: SourceTable) => void (table = t),
+        feeds: (c: FeedChoice) => void (feedChoice = c)
       });
       // What a converter is given never holds a secret the source was sent (a server echoing its token): a converter
       // could change it past knowing, then write it out.
@@ -489,8 +494,9 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   }
   // Only the pictures of records that changed: an unchanged record's are in the library already.
   const wanted = new Map<string, SourceImage>();
+  const stem = slugIsStem(req.adapter, req.converter, req.mapping?.slug);
   for (const r of records) {
-    if (Object.hasOwn(req.known ?? {}, r.externalId) && req.known[r.externalId] === recordHash(r)) continue;
+    if (Object.hasOwn(req.known ?? {}, r.externalId) && req.known[r.externalId] === recordHash(r, stem)) continue;
     for (const img of recordImages(r, fields)) if (!wanted.has(imageKey(img))) wanted.set(imageKey(img), img);
   }
   // With a spool, each picture is written to its file as it arrives and is never held: only its size is sent.

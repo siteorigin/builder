@@ -16,6 +16,7 @@ import {
 } from './types';
 import type { SourceDroppedLinks } from './api';
 import { csvLink } from './csv-source';
+import { feedSettingsProblem } from './feed-source';
 import { isCollectionId, isTermId } from './collections';
 import { interpolatedSecretNames, isItemPath, isPath, ITEM_PATH, secretTemplateProblem } from './source-paths';
 
@@ -269,6 +270,26 @@ export const SOURCE_ADAPTERS: Readonly<Record<string, AdapterSpec>> = Object.fre
     required: ['url'],
     credentials: {},
     defaults: { externalId: 'id', title: 'title' }
+  },
+  // A blog or news feed (#4557): each item read into the same shape whatever the feed is written in (RSS, RDF, Atom),
+  // its address made as `slugFrom` says and unique within the feed.
+  feed: {
+    label: 'Blog or news feed (RSS/Atom)',
+    keys: ['url', 'maxItems', 'slugFrom'],
+    required: ['url'],
+    credentials: {},
+    defaults: {
+      externalId: 'id',
+      title: 'title',
+      slug: 'slug',
+      publishedAt: 'published',
+      updatedAt: 'updated',
+      author: 'author',
+      excerpt: 'summary',
+      featuredImageUrl: 'image',
+      body: 'content',
+      bodyFormat: 'html'
+    }
   }
 });
 
@@ -587,6 +608,10 @@ function adapterConfigProblem(adapter: string, config: Record<string, unknown>):
     const link = csvLink(config.url);
     if (!link.ok) return `${link.problem.charAt(0).toLowerCase()}${link.problem.slice(1)}`;
     if (link.url !== config.url) return `its address is not the one its link is read at (${link.url.slice(0, 200)}).`;
+  }
+  if (adapter === 'feed') {
+    const p = feedSettingsProblem(config);
+    if (p) return p;
   }
   if (config.method !== undefined && config.method !== 'GET' && config.method !== 'POST')
     return 'it is asked with neither GET nor POST. A source only reads.';
@@ -1020,6 +1045,7 @@ export function sourceEndpoint(doc: Pick<SourceDoc, 'adapter' | 'config'>): { ho
       return { host: hostOf(url), where: shown(`${doc.adapter === 'graphql' || c.method === 'POST' ? 'POST ' : ''}${where}`) };
     }
     case 'csv':
+    case 'feed':
       return { host: hostOf(String(c.url ?? '')), where: shown(String(c.url ?? '')) };
     case 'wordpress':
       return { host: hostOf(String(c.url ?? '')), where: shown(under(String(c.url ?? ''), `wp-json/wp/v2/${c.resource ?? 'posts'}`)) };

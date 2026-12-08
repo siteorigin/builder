@@ -51,6 +51,8 @@ import { graphqlLanguage, variablesProblem } from '../lib/code-languages';
 import { readPath } from '@shared/source-paths';
 import type { SourceTable } from '@shared/csv-source';
 import { ColumnSelect, SheetPreview } from './SourceSheet';
+import { FeedChooser } from './SourceFeeds';
+import { FEED_ITEMS, type FeedChoice, type FeedSlugFrom } from '@shared/feed-source';
 import { listOf } from '../lib/list-of';
 import {
   ADAPTER_IDS,
@@ -1177,7 +1179,14 @@ function recordName(r: unknown): string | undefined {
 const scrollBehavior = (): ScrollBehavior => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 /** Each required setting as the footer asks for it, by the words the form labels it with. */
 const REQUIRED_WORDS: Record<string, (adapter: SourceForm['adapter']) => string> = {
-  url: (a) => (a === 'strapi' || a === 'wordpress' ? 'the site address' : a === 'csv' ? 'the link' : 'the address'),
+  url: (a) =>
+    a === 'strapi' || a === 'wordpress'
+      ? 'the site address'
+      : a === 'csv'
+        ? 'the link'
+        : a === 'feed'
+          ? 'the feed or website address'
+          : 'the address',
   graphql: () => 'the query',
   groq: () => 'the query',
   spaceId: () => 'the space ID',
@@ -1441,6 +1450,8 @@ export function SourceDialog({
   /** The table a Google Sheet or CSV link's last Test read (#4556), by the address it was read at: its columns to choose from. */
   /** `stale`: the latest Test (or Save's) of the settings read no table, so the one kept is an earlier Test's. */
   const [sheet, setSheet] = useState<{ url: string; table: SourceTable; stale: boolean } | null>(null);
+  /** The feeds a website's page named at the last Test (or Save's) of its address (#4557), by the address tested. */
+  const [feedChoice, setFeedChoice] = useState<{ url: string; choice: FeedChoice } | null>(null);
   /** The address was left (or the footer sent the person to it): what is wrong with it shows at it from then on, not while it is first typed. */
   const [addressLeft, setAddressLeft] = useState(false);
   const recordsHead = useRef<HTMLHeadingElement>(null);
@@ -1638,6 +1649,9 @@ export function SourceDialog({
   /** A sheet's table, while its link is the one a Test read it at (#4556): where each detail is read is chosen from its columns. */
   const sheetUrl = form.adapter === 'csv' && typeof draft === 'object' && draft ? draft.config?.url : undefined;
   const sheetTable = sheet && typeof sheetUrl === 'string' && sheet.url === sheetUrl ? sheet.table : null;
+  /** A website's feeds, while its address is the one a Test read them at (#4557): choosing one replaces it. */
+  const feedUrl = form.adapter === 'feed' && typeof draft === 'object' && draft ? draft.config?.url : undefined;
+  const feedShown = feedChoice && typeof feedUrl === 'string' && feedChoice.url === feedUrl ? feedChoice.choice : null;
   /** The columns a sheet's ID, title and address may plainly be read from, offered while none is chosen for them. */
   const suggested = sheetTable ? sheetColumnSuggestions(sheetTable, form.mapping) : {};
   /**
@@ -1788,6 +1802,11 @@ export function SourceDialog({
     if (table && typeof url === 'string') setSheet({ url, table, stale: false });
     else setSheet((was) => (was ? { ...was, stale: true } : was));
   };
+  /** Keeps the feeds a website's page named, by the address its Test (or Save's) read; one that named none clears them. */
+  const keepFeeds = (choice: FeedChoice | undefined) => {
+    const url = typeof draft === 'object' && draft ? draft.config?.url : undefined;
+    setFeedChoice(choice && typeof url === 'string' ? { url, choice } : null);
+  };
   const test = async () => {
     if (typeof draft !== 'object' || !draft || busy) return;
     // Where it was started from (the footer's Test, or the Sample's Test them again), for focus after a failure.
@@ -1809,6 +1828,7 @@ export function SourceDialog({
     setSample(next);
     if (result.ok) setPassed(next);
     keepSheet('table' in result ? result.table : undefined);
+    keepFeeds('feeds' in result ? result.feeds : undefined);
     // A Test that failed once the source answered still has its records to show: what the mapping or the script must
     // read. One that failed before then keeps the records an earlier Test read.
     const raw = 'raw' in result ? result.raw : undefined;
@@ -1844,11 +1864,13 @@ export function SourceDialog({
         message: r.message,
         ...(raw ? { raw } : {}),
         ...('reply' in r && r.reply ? { reply: r.reply } : {}),
-        ...('table' in r && r.table ? { table: r.table } : {})
+        ...('table' in r && r.table ? { table: r.table } : {}),
+        ...('feeds' in r && r.feeds ? { feeds: r.feeds } : {})
       };
       if (raw)
         setLastRaw({ raw, where: whereOf(form, secretsRead), of: result, passed: false, shape: form.shape, converter: form.converter });
       keepSheet('table' in r ? r.table : undefined);
+      keepFeeds('feeds' in r ? r.feeds : undefined);
       // A script that stopped on them keeps them shown through its repair, as a Test's own failure does.
       if (form.shape === 'converter' && scriptProblems(r.message)?.some((p) => p.ran)) setCheckAgainst(true);
       // Save was disabled while it ran and stays so: focus goes to Test, which is what comes next.
@@ -2565,6 +2587,60 @@ export function SourceDialog({
               )}
             </>
           )}
+          {form.adapter === 'feed' && (
+            <>
+              {text(
+                'url',
+                'Feed or website address',
+                ADDRESS_EXAMPLES.feed,
+                <>An RSS or Atom feed’s address, or a website’s: a Test of a website lists the feeds it names, to choose the one to read.</>
+              )}
+              {feedShown && (
+                <FeedChooser
+                  choice={feedShown}
+                  onChoose={(url) => {
+                    set({ url });
+                    // The list goes with the website's address: focus stays where the address now is.
+                    requestAnimationFrame(() => document.getElementById(`${uid}-url`)?.focus());
+                  }}
+                />
+              )}
+              <div className="sd-row">
+                <Field
+                  label="Maximum items per sync"
+                  controlId={`${uid}-maxItems`}
+                  hint={`From ${FEED_ITEMS.min} to ${FEED_ITEMS.max} of the newest it lists. An entry whose item leaves the feed is treated as the source no longer having it.`}
+                >
+                  <input
+                    id={`${uid}-maxItems`}
+                    className="input"
+                    // Text, not a number box: what is typed is what is checked, never a half-typed number read as none.
+                    type="text"
+                    inputMode="numeric"
+                    placeholder={String(FEED_ITEMS.default)}
+                    value={form.maxItems}
+                    onChange={(e) => set({ maxItems: e.target.value })}
+                  />
+                </Field>
+                <Field
+                  label="Address of new entries"
+                  controlId={`${uid}-slugFrom`}
+                  hint="Made from this when an entry is added, and numbered when another has it. An entry keeps its address after."
+                >
+                  <select
+                    id={`${uid}-slugFrom`}
+                    className="select"
+                    value={form.slugFrom}
+                    onChange={(e) => set({ slugFrom: e.target.value as FeedSlugFrom })}
+                  >
+                    <option value="link">From the post’s link</option>
+                    <option value="guid">From its GUID</option>
+                    <option value="title">From its title</option>
+                  </select>
+                </Field>
+              </div>
+            </>
+          )}
           {(form.adapter === 'strapi' || form.adapter === 'wordpress') && (
             <div className="sd-row">
               {text('url', 'Site address', ADDRESS_EXAMPLES[form.adapter])}
@@ -2872,7 +2948,7 @@ export function SourceDialog({
                 <div className="field-label" id={`${uid}-script-label`} onClick={() => scriptHandle.current?.focus()}>
                   Conversion script (JavaScript)
                 </div>
-                <ScriptReference collection={collection.settings} reads={form.adapter !== 'csv'} />
+                <ScriptReference collection={collection.settings} reads={form.adapter !== 'csv' && form.adapter !== 'feed'} />
               </div>
               {keptScript.offer && (
                 <RecoveredCodeOffer offer={keptScript.offer} onUse={keptScript.use} onDiscard={keptScript.discard} busy={busy !== null} />

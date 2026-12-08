@@ -19,9 +19,16 @@ export function canonical(v: unknown): string {
   return JSON.stringify(v ?? null);
 }
 
+/**
+ * Whether a source's slug is only the stem of a new entry's address (#4557): a feed's own, by its kind's mapping. Such a
+ * slug is never sent on update, so it is no part of what tells a sync a record changed.
+ */
+export const slugIsStem = (adapter: string, converter: unknown, slugField: string | undefined) =>
+  adapter === 'feed' && !converter && (slugField ?? 'slug') === 'slug';
+
 /** The content hash of a record: `sha256:` and its canonical form's SHA-256. Its publication counts: draft absent is false. */
-export function recordHash(r: NormalizedRecord): string {
+export function recordHash(r: NormalizedRecord, stem = false): string {
   return `sha256:${createHash('sha256')
-    .update(canonical({ ...r, draft: r.draft === true }))
+    .update(canonical({ ...r, draft: r.draft === true, ...(stem ? { slug: undefined } : {}) }))
     .digest('hex')}`;
 }

@@ -2620,7 +2620,7 @@ export interface SecretRef {
 }
 
 /** The kinds of source the app reads, each with no package to install. */
-export type SourceAdapterId = 'rest' | 'graphql' | 'contentful' | 'sanity' | 'strapi' | 'wordpress' | 'csv';
+export type SourceAdapterId = 'rest' | 'graphql' | 'contentful' | 'sanity' | 'strapi' | 'wordpress' | 'csv' | 'feed';
 
 /**
  * How a REST source's records come in pages: all at once (`none`); by page number or by offset, until a page brings
@@ -2679,6 +2679,10 @@ export interface SourceConfig {
   editing?: 'drafts';
   /** Strapi: the collection's API ID, plural ("articles"). WordPress: the type of post ("posts", "pages"). */
   resource?: string;
+  /** A feed (#4557): how many of its newest items are kept, 10 to 200. Absent: 50. */
+  maxItems?: number;
+  /** A feed (#4557): what an entry's address is made from. Absent: its post's link. */
+  slugFrom?: 'link' | 'guid' | 'title';
 }
 
 /**
