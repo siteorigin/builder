@@ -124,22 +124,10 @@ const LENGTH = /^(0|-?(\d+(\.\d+)?|\.\d+)(px|r?em|%|ch|ex|vh|vw|vmin|vmax|[sld]v
 
 /** Whether a sticky box has an offset from the top or bottom, without which it never sticks as the page scrolls. */
 function sticksVertically(props: StyleProps): boolean {
-  const inset = written(props, 'inset');
-  if (inset === undefined) return false;
-  const sides: string[] = [];
-  let depth = 0;
-  let word = '';
-  for (const ch of `${inset} `) {
-    depth += ch === '(' ? 1 : ch === ')' ? -1 : 0;
-    if (/\s/.test(ch) && depth === 0) {
-      if (word) sides.push(word);
-      word = '';
-    } else word += ch;
-  }
-  // The browser drops the whole shorthand for one side it cannot read.
-  if (sides.length < 1 || sides.length > 4 || !sides.every((side) => side === 'auto' || LENGTH.test(side))) return false;
-  // One value is every side; two are top-and-bottom then the sides; three and four give the bottom third.
-  return sides[0] !== 'auto' || (sides.length >= 3 ? sides[2] : sides[0]) !== 'auto';
+  return (['top', 'bottom'] as const).some((side) => {
+    const offset = written(props, side);
+    return offset !== undefined && LENGTH.test(offset);
+  });
 }
 
 /** Whether the filter set here applies one: not a list with nothing showing, nor one the stylesheet writes nothing for. */
@@ -391,13 +379,14 @@ function treeGuardrails(
               ? `${label}: ${where}${subject.name} is positioned absolutely, but no container around it is Relative, Sticky or Absolute, so it is placed against the whole page instead of inside ${parent.name}. Set the Position of ${parent.name} to Relative.`
               : `${label}: ${where}${subject.name} is positioned absolutely with no container around it, so it is placed against the whole page. Put it inside a container, and set that container’s Position to Relative.`
         }));
-      // A grid child in the grid's flow: one placed absolutely makes no columns, custom CSS may move either, and a
+      // A grid child in the grid's flow: one placed absolutely or fixed makes no columns, custom CSS may move either, and a
       // disclosure lays out its content in a box of its own.
       const span = spanOf(b.at[size]);
       const start = startOf(b.at[size]);
       if (
         (span === undefined && start === undefined) ||
         position === 'absolute' ||
+        position === 'fixed' ||
         parent?.kind !== 'box' ||
         parent.tag === undefined ||
         parent.tag === 'details'

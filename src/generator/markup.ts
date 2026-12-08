@@ -54,7 +54,7 @@ import {
   type Condition
 } from '@shared/types';
 import { INTERACTION_GROUP_CLASS, isInteractionGroup } from '@shared/interaction-groups';
-import { gridTemplateShares, wideOnlyStyle, withColumnSizes, stylePropVar, STYLE_BINDING_KINDS } from '@shared/styles';
+import { gridTemplateShares, wideOnlyStyle, withColumnSizes, stylePropVar, STYLE_BINDING_KINDS, INSET_SIDES } from '@shared/styles';
 import { ICONS } from '@shared/icons';
 import { resolveAssetIcon } from '@shared/asset-icons';
 import { pickImagesField } from '@shared/image-lists';
@@ -1977,7 +1977,8 @@ const SIZING_PROPS = [
   'maxWidth',
   'flexGrow',
   'position',
-  'inset',
+  ...INSET_SIDES,
+  'float',
   'marginInlineStart',
   'marginInlineEnd',
   'customCss'

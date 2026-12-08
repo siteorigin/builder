@@ -456,6 +456,11 @@ export function InstanceInspector({
       styleKey(property, `${node.id}:${partId}:${styleScopeKey(scope, inState)}:${property}`),
       expectedRevision
     );
+  const onStyles = (partId: string) => (changes: Array<{ property: string; value: StyleValue }>, doing: string) =>
+    commitOps(
+      changes.map((change) => ({ type: 'node.setStyle' as const, owner, nodeId: node.id, partId, scope, ...change })),
+      forLabel(state, doing, here, partId === 'root' ? undefined : (def.parts[partId]?.label ?? partId))
+    );
   // A style shows on the canvas the moment it is chosen, before its save (lib/style-preview).
   const onShownStyle = (partId: string) => savedWithPreview({ owner, nodeId: node.id, partId }, scope, onStyle(partId));
   const previewPartStyle = (partId: string) => previewStyle({ owner, nodeId: node.id, partId }, scope);
@@ -1347,6 +1352,7 @@ export function InstanceInspector({
             image={rootImage}
             hoverPresets={presetsAt(state, owner, node, node.overrides?.root, 'root')}
             onSet={onShownStyle('root')}
+            onSetMany={onStyles('root')}
             onPreview={previewPartStyle('root')}
             onReset={(sc, states) =>
               void applyOps(
@@ -1421,6 +1427,7 @@ export function InstanceInspector({
               styledPart === 'root' ? undefined : def.parts[styledPart]?.label
             )}
             onSet={onShownStyle(styledPart)}
+            onSetMany={onStyles(styledPart)}
             onPreview={previewPartStyle(styledPart)}
             onReset={(sc, states) =>
               void applyOps(

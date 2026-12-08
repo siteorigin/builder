@@ -1572,4 +1572,142 @@
     font-size: 12px;
     color: var(--text-2);
   }
+  /* The Position box: each side's offset around the element it places, with the pins in the middle. Its sides are the
+     page's own, so the box reads left to right whichever way the editor does. */
+  .style-inset {
+    direction: ltr;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-areas:
+      '. top .'
+      'left center right'
+      '. bottom .';
+    align-items: center;
+    column-gap: 6px;
+    row-gap: 6px;
+  }
+  /* A cell stacks its name over its field, and says where its value comes from under that. */
+  .style-inset > .style-row.is-inset {
+    grid-template-columns: minmax(0, 1fr);
+    align-self: start;
+    row-gap: 2px;
+    margin-bottom: 0;
+  }
+  .style-inset > .style-row.is-inset > .style-label {
+    min-height: 20px;
+    justify-content: center;
+  }
+  .style-inset .style-row .reset-dot {
+    margin-inline: 0;
+  }
+  .style-inset .style-source {
+    grid-column: 1;
+    align-items: center;
+    text-align: center;
+  }
+  .style-inset .style-source .style-provenance {
+    align-self: center;
+    margin-inline-start: 0;
+  }
+  .style-inset .style-typed > .input {
+    text-align: center;
+  }
+  .inset-top {
+    grid-area: top;
+  }
+  .inset-right {
+    grid-area: right;
+  }
+  .inset-bottom {
+    grid-area: bottom;
+  }
+  .inset-left {
+    grid-area: left;
+  }
+  .style-inset > .style-row.is-inset.inset-left,
+  .style-inset > .style-row.is-inset.inset-right {
+    align-self: center;
+  }
+  .inset-center {
+    grid-area: center;
+    display: grid;
+    place-items: center;
+  }
+  /* Where the pins do not apply (Relative, Sticky), the element itself marks the middle. */
+  .inset-element {
+    width: 66px;
+    height: 44px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--r-sm);
+  }
+  .inset-pins {
+    display: grid;
+    grid-template-columns: repeat(3, 24px);
+    grid-auto-rows: 24px;
+    gap: 1px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+  }
+  /* Each pin draws where it holds the element: a mark in that corner or against that edge, Fill filling its cell. */
+  .inset-pin {
+    display: grid;
+    place-items: center;
+    padding: 4px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text-3);
+    cursor: pointer;
+  }
+  .inset-pin:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .inset-pin[aria-pressed='true'] {
+    background: var(--accent-fill);
+    color: var(--on-accent);
+  }
+  .inset-pin > span {
+    width: 7px;
+    height: 7px;
+    border-radius: 1px;
+    background: currentcolor;
+  }
+  .pin-top-left > span {
+    place-self: start start;
+  }
+  .pin-top > span {
+    place-self: start center;
+    width: 14px;
+    height: 4px;
+  }
+  .pin-top-right > span {
+    place-self: start end;
+  }
+  .pin-left > span {
+    place-self: center start;
+    width: 4px;
+    height: 14px;
+  }
+  .pin-fill > span {
+    width: 14px;
+    height: 14px;
+  }
+  .pin-right > span {
+    place-self: center end;
+    width: 4px;
+    height: 14px;
+  }
+  .pin-bottom-left > span {
+    place-self: end start;
+  }
+  .pin-bottom > span {
+    place-self: end center;
+    width: 14px;
+    height: 4px;
+  }
+  .pin-bottom-right > span {
+    place-self: end end;
+  }
 }

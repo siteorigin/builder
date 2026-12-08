@@ -419,6 +419,20 @@ export function CodePartInspector({
                     expectedRevision
                   )
                 }
+                onSetMany={(changes, doing) =>
+                  commitOps(
+                    changes.map((change) => ({
+                      type: 'node.setStyle' as const,
+                      owner,
+                      nodeId: inst.id,
+                      partId,
+                      itemId,
+                      scope,
+                      ...change
+                    })),
+                    forLabel(state, doing, here, thisItem)
+                  )
+                }
                 onReset={(sc, states) =>
                   void applyOps(
                     styleResets({ type: 'node.resetStyles', owner, nodeId: inst.id, partId, itemId }, sc, states),
@@ -447,6 +461,12 @@ export function CodePartInspector({
                     expectedRevision
                   )
                 )}
+                onSetMany={(changes, doing) =>
+                  commitOps(
+                    changes.map((change) => ({ type: 'node.setStyle' as const, owner, nodeId: inst.id, partId, scope, ...change })),
+                    forLabel(state, doing, here, part.label)
+                  )
+                }
                 onPreview={previewStyle({ owner, nodeId: inst.id, partId }, scope)}
                 onReset={(sc, states) =>
                   void applyOps(

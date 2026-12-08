@@ -9616,7 +9616,7 @@
 								"rules": {
 									"layout-sticky-split@tablet": {
 										"position": "sticky",
-										"inset": "calc(var(--so-header-offset, 4.5rem) + 1.5rem)"
+										"top": "calc(var(--so-header-offset, 4.5rem) + 1.5rem)"
 									}
 								},
 								"children": [
@@ -23217,7 +23217,7 @@
 								"rules": {
 									"sticky-pin-secondary@tablet": {
 										"position": "sticky",
-										"inset": "calc(var(--so-header-offset, 4.5rem) + 1.5rem)"
+										"top": "calc(var(--so-header-offset, 4.5rem) + 1.5rem)"
 									}
 								}
 							}

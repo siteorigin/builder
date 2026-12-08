@@ -784,7 +784,7 @@ describe('what keeps a page’s scripts', () => {
         n.props.sticky = false;
         n.overrides = overrides as InstanceNode['overrides'];
       });
-    expect(blocked(unstuck({ root: { phone: { position: 'sticky', inset: '0 auto auto' } } }))).toMatchObject({ blocker: 'notice' });
+    expect(blocked(unstuck({ root: { phone: { position: 'sticky', top: '0' } } }))).toMatchObject({ blocker: 'notice' });
     expect(blocked(unstuck({ root: { desktop: { position: 'sticky' } } }))).toMatchObject({ blocker: 'notice' });
     // A position no control offers may pin it too; one that scrolls with the page, or another part's, does not.
     expect(blocked(unstuck({ root: { base: { position: 'fixed' } } }))).toMatchObject({ blocker: 'notice' });

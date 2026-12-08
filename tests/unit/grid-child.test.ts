@@ -511,7 +511,10 @@ describe('the Inspector’s style rows for a grid item', () => {
       'rowGap',
       'columnGap',
       'order',
-      'inset'
+      'top',
+      'right',
+      'bottom',
+      'left'
     ];
     return styleRowGroups(props, {
       relevant: (id) => set.includes(id) || !containerOnly.includes(id),

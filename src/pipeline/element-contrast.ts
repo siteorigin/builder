@@ -22,6 +22,7 @@ import {
   textMetrics,
   styleToCss,
   tokenVar,
+  INSET_SIDES,
   type StyleLayer
 } from '@shared/styles';
 import { axesOf, designLayers, selectedVariants } from '@shared/variants';
@@ -154,7 +155,7 @@ const READ_PROPS = new Set([
   'mixBlendMode',
   'shadow',
   'position',
-  'inset',
+  ...INSET_SIDES,
   'translateX',
   'translateY',
   'rotate',
@@ -783,7 +784,8 @@ function treeContrast(
           next.off = true;
         // Placed or moved away from where it sits, it may be over anything.
         const position = at.position;
-        const offset = at.inset !== undefined && position !== undefined && position !== 'static';
+        const offset =
+          position !== undefined && position !== 'static' && INSET_SIDES.some((side) => at[side] !== undefined && at[side] !== 'auto');
         if (
           position === 'absolute' ||
           position === 'fixed' ||
