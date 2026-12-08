@@ -172,7 +172,8 @@ describe.skipIf(!browserInstalled)('The grid track editor (#4598)', { timeout: 6
     await expect.poll(() => size.getAttribute('aria-invalid')).toBe('true');
     expect(await popover('Column 2').textContent()).toContain('is not one size');
     // Refused, the text keeps focus: Escape puts the saved size back rather than closing the popover over it.
-    await expect.poll(() => size.evaluate<boolean>('(el) => el === el.ownerDocument.activeElement')).toBe(true);
+    const sizeId = await size.getAttribute('id');
+    await expect.poll(() => page.evaluate<string | null>('document.activeElement?.id ?? null')).toBe(sizeId);
     await page.keyboard.press('Escape');
     await expect.poll(() => size.inputValue()).toBe('4fr');
     expect(await popover('Column 2').count()).toBe(1);
