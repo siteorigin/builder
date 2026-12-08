@@ -6,7 +6,10 @@
 import { promises as fs, constants as fsConstants, type BigIntStats } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { stampOf } from '@shared/file-stamp';
 import { perf } from '../perf';
+
+export { stampOf, statTrusted } from '@shared/file-stamp';
 
 const countRead = () => perf.count('files.read');
 
@@ -83,23 +86,6 @@ export async function handleStamp(abs: string): Promise<string | null> {
 export function isMissing(e: unknown): boolean {
   const code = (e as NodeJS.ErrnoException)?.code;
   return code === 'ENOENT' || code === 'ENOTDIR';
-}
-
-/** What a file's stat says about its bytes: any write to it, or a new file in its place, changes this. */
-export function stampOf(st: BigIntStats): string {
-  return `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
-}
-
-/**
- * Whether a file's stat, taken at `now` (ms), can stand for its bytes later. It must have been last changed more
- * than `settleMs` before, so a later change cannot share its timestamps. A change time that only repeats a
- * whole-second modification time (SSHFS, FAT) is no change time at all: an edit that puts the old modification time
- * back would go unseen, so such files are always read.
- */
-export function statTrusted(st: Pick<BigIntStats, 'mtimeNs' | 'ctimeNs'>, now: number, settleMs: number): boolean {
-  if (st.mtimeNs === st.ctimeNs && st.mtimeNs % 1_000_000_000n === 0n) return false;
-  const settled = (ns: bigint) => now - Number(ns / 1_000_000n) > settleMs;
-  return settled(st.mtimeNs) && settled(st.ctimeNs);
 }
 
 /**
