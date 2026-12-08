@@ -595,9 +595,6 @@ export function CommandMenu() {
   const [active, setActive] = useState(0);
   // Whether the arrow keys or the pointer have chosen a row since the search last changed.
   const [chosen, setChosen] = useState(false);
-  // The row chosen, by its id: a row the project worker's answer adds above it (#4298) never takes its place, and a
-  // choice whose row is gone is no choice.
-  const [chosenId, setChosenId] = useState<string | null>(null);
   const [sectionLimit, setSectionLimit] = useState(6);
   const [contentLimit, setContentLimit] = useState(CONTENT_ROWS);
   // With nothing typed: whether the full page list and the full insert list have been opened up.
@@ -1410,9 +1407,10 @@ export function CommandMenu() {
     // A fold that would hide one section shows it instead.
     const placed = sections.slice(0, sectionTotal <= sectionLimit + 1 ? sectionTotal : sectionLimit).map((x) => {
       const { owner } = x.ref;
+      // By the element, not its place in the list: a row the next answer puts where it was is another row.
+      const element = `${owner.kind}-${owner.id}-${x.ref.nodeId}`;
       return {
-        // By the element, not its place in the list: a row the next answer puts where it was is another row.
-        id: `sec:${owner.kind}-${owner.id}-${x.ref.nodeId}:${x.label}`,
+        id: `sec:${element}:${x.label}`,
         label: x.name,
         // Always the section first and its page under it, so the two lines mean the same thing on every row.
         place: trail(owner, x.where),
@@ -1806,10 +1804,7 @@ export function CommandMenu() {
   const tooShort = noMatches && short;
   const note = 'Type another character to include the words on your pages.';
   const advice = /\s/.test(typed) ? 'Try fewer words or check the spelling.' : 'Check the spelling or try another word.';
-  const chosenAt = chosenId === null ? -1 : filtered.findIndex((c) => c.id === chosenId);
-  const choice = chosen && (chosenId === null || chosenAt >= 0);
-  // A choice whose row is gone leaves the highlight where a search puts it.
-  const cur = chosenAt >= 0 ? chosenAt : onlyAi && !choice ? -1 : chosen && !choice ? 0 : Math.min(active, filtered.length - 1);
+  const cur = onlyAi && !chosen ? -1 : Math.min(active, filtered.length - 1);
   // A result that selects (see Cmd.selects) is on its way: another pick waits for it.
   const selecting = useRef(false);
   const open = useRef(true);
@@ -1823,7 +1818,6 @@ export function CommandMenu() {
     // Whatever runs now, an Enter held for the search's answer is let go.
     heldEnter.current = null;
     // A Show more row, clicked or entered, hands the highlight to the first row it reveals, in its place.
-    if (c?.stay) setChosenId(null);
     if (!c || unavailable(c) || selecting.current) return;
     if (c.selects) {
       const selects = c.selects;
@@ -1855,6 +1849,8 @@ export function CommandMenu() {
   // Tied to the result, so a screen reader hears the change when a different result takes a row's place.
   const optionId = (c: Cmd) => `${listId}-${c.id.replace(/[^\w-]/g, (ch) => `_${ch.charCodeAt(0).toString(16)}`)}`;
   const onDialogKey = useDialogFocus(ref, () => setState({ modal: null }));
+  // The id of the row the keys or the pointer chose (see the layout effect after moveTo).
+  const chosenRow = useRef<string | null>(null);
   // An Enter pressed before the worker answered the search typed then (see the field's keys), and the project it was
   // pressed over: any change to either lets it go, so it never runs a row that was not there, or not available, then.
   const heldEnter = useRef<{
@@ -1872,15 +1868,30 @@ export function CommandMenu() {
     follow.current = true;
     setActive(0);
     setChosen(false);
-    setChosenId(null);
+    chosenRow.current = null;
   };
   const moveTo = (i: number) => {
     heldEnter.current = null;
     follow.current = true;
     setActive(i);
     setChosen(true);
-    setChosenId(filtered[i]?.id ?? null);
+    chosenRow.current = filtered[i]?.id ?? null;
   };
+  // When the project worker's answer joins the list (#4298), a row chosen meanwhile stays chosen where the answer puts
+  // it, and a choice whose row is gone goes back to the first row, in view.
+  useLayoutEffect(() => {
+    const id = chosenRow.current;
+    if (!chosen || id === null) return;
+    const at = filtered.findIndex((c) => c.id === id);
+    if (at === cur) return;
+    follow.current = true;
+    if (at >= 0) setActive(at);
+    else {
+      chosenRow.current = null;
+      setActive(0);
+      setChosen(false);
+    }
+  }, [listedAnswer]);
   useEffect(() => {
     if (!follow.current) return;
     follow.current = false;
@@ -1913,10 +1924,7 @@ export function CommandMenu() {
       const b = el.getBoundingClientRect();
       return b.top >= top && b.bottom <= box.bottom + 1 ? [i] : [];
     });
-    if (!inView.length) return;
-    const to = row.top < top ? inView[0] : inView[inView.length - 1];
-    setActive(to);
-    if (chosenId !== null) setChosenId(filtered[to]?.id ?? null);
+    if (inView.length) setActive(row.top < top ? inView[0] : inView[inView.length - 1]);
   };
   // Announced once typing pauses, not on every keystroke.
   const hits = answers.filter((c) => c.id !== 'find:all' && !c.stay).length;
@@ -2033,7 +2041,7 @@ export function CommandMenu() {
                 e.preventDefault();
                 // Typed and entered before the site's content was searched for it: the first row once it has been,
                 // as it would have been had the answer come at once (a slug typed and entered opens its entry).
-                if (pending && !choice)
+                if (pending && !chosen)
                   heldEnter.current = { q, state: snap?.state, key: snap?.workspaceKey, readOnly: snap?.readOnly, role };
                 else pick(activeCmd);
               }
