@@ -5,8 +5,21 @@
  * same cache. Kept apart from the worker so it can be tested.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, promises as fsp, readFileSync, realpathSync, statSync } from 'node:fs';
+import {
+  closeSync,
+  constants as fsConstants,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  promises as fsp,
+  readFileSync,
+  realpathSync,
+  statSync,
+  type BigIntStats
+} from 'node:fs';
 import { extname, join, posix, relative, sep } from 'node:path';
+import { stampOf, statTrusted } from '@shared/file-stamp';
 import { languageDirection } from '@shared/languages';
 import { HIDE_FRAME_SCROLLBAR_JS } from '@shared/preview-frame';
 import {
@@ -31,39 +44,196 @@ import { RAW_TYPES, realFileInside } from './policy';
 import { isolatedPreviewPath, plainModuleId, projectSrcPath, wholeModuleId } from './paths';
 import { keepPageThroughAppTemplate, type TemplateServer } from './app-template';
 
-/**
- * Hashes of the project files the dev variants stand in for, written by the editor next to the variants
- * (before the project files themselves), re-read when they change.
- */
-let manifest: { mtimeMs: number; files: Record<string, string> } | null = null;
-function generatedHashes(dir: string): Record<string, string> {
-  const file = join(dir, '.siteorigin', 'cache', 'dev', '.clean-hashes.json');
-  try {
-    const cache = join(dir, '.siteorigin', 'cache', 'dev');
-    if (!realFileInside(cache, file) || !realFileInside(dir, file)) return {};
-    const mtimeMs = statSync(file).mtimeMs;
-    if (manifest?.mtimeMs !== mtimeMs) manifest = { mtimeMs, files: JSON.parse(readFileSync(file, 'utf8')) ?? {} };
-    return manifest.files;
-  } catch {
-    return {};
-  }
-}
-
 /** The benchmark's counters (scripts/perf/README.md), given only while marks are on. */
 type DevCount = (name: 'outsideHashes' | 'outsideHashedBytes', by?: number) => void;
 
-/** Does the project file differ from what the editor generated for it? */
-function editedOutside(dir: string, rel: string, count?: DevCount): boolean {
-  const expected = generatedHashes(dir)[rel];
-  if (!expected) return false;
+/** Opened for reading without waiting: a pipe at a generated file's path must never hold the preview up. */
+const OPEN_READ = fsConstants.O_RDONLY | (fsConstants.O_NONBLOCK ?? 0);
+/** How long a file's stat must stand unchanged before it can stand for its bytes: as long as the editor's session waits. */
+const SETTLE_MS = 3000;
+/** The most verified digests a preview keeps: more generated modules than a site's pages load, a few hundred bytes each. */
+export const DIGESTS_KEPT = 512;
+
+/** The stat of the regular file a new handle on the path reaches; 'missing' when nothing is there. */
+function handleStat(file: string): BigIntStats | 'missing' | 'failed' {
+  let fd: number;
   try {
-    const bytes = readFileSync(join(dir, ...rel.split('/')));
-    count?.('outsideHashes');
-    count?.('outsideHashedBytes', bytes.length);
-    return createHash('sha256').update(bytes).digest('hex') !== expected;
-  } catch {
-    return false;
+    fd = openSync(file, OPEN_READ);
+  } catch (e) {
+    return isMissing(e) ? 'missing' : 'failed';
   }
+  try {
+    const st = fstatSync(fd, { bigint: true });
+    // Only a regular file is read: a pipe or device could block, or never end.
+    return st.isFile() ? st : 'failed';
+  } catch {
+    return 'failed';
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * A regular file's bytes with the stat they were read under, both through one handle: kept only when that stat did
+ * not change while they were read and a new handle on the path, opened while the first is still held (so no new file
+ * can take the old one's place on the disk), still reaches the same file. So the bytes are the file's under that
+ * stat however it is replaced meanwhile. 'failed' when it cannot be read, or changed under each read.
+ */
+function readSettled(file: string): { bytes: Buffer; st: BigIntStats } | 'missing' | 'failed' {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let fd: number;
+    try {
+      fd = openSync(file, OPEN_READ);
+    } catch (e) {
+      return isMissing(e) ? 'missing' : 'failed';
+    }
+    let now: ReturnType<typeof handleStat>;
+    let read: { bytes: Buffer; st: BigIntStats } | null = null;
+    try {
+      const before = fstatSync(fd, { bigint: true });
+      if (!before.isFile()) return 'failed';
+      const bytes = readFileSync(fd);
+      if (stampOf(fstatSync(fd, { bigint: true })) === stampOf(before)) read = { bytes, st: before };
+      now = handleStat(file);
+    } catch {
+      return 'failed';
+    } finally {
+      closeSync(fd);
+    }
+    if (now === 'missing') return 'missing';
+    if (read && now !== 'failed' && stampOf(now) === stampOf(read.st)) return read;
+  }
+  return 'failed';
+}
+
+/** Nothing at the path: the file, or a folder above it, is not there. */
+function isMissing(e: unknown): boolean {
+  const code = (e as NodeJS.ErrnoException)?.code;
+  return code === 'ENOENT' || code === 'ENOTDIR';
+}
+
+/** Nothing at all at the path: not even a link to something missing, or anything that cannot be looked at. */
+function nothingAt(file: string): boolean {
+  try {
+    lstatSync(file);
+    return false;
+  } catch (e) {
+    return isMissing(e);
+  }
+}
+
+/**
+ * Whether the project's generated files are still what the editor generated, as the hashes it writes next to the
+ * variants (before the project files themselves) record them. Kept for one project, per plugin: those hashes as last
+ * read, while their file's stat stands for them, and the digest of each project file verified, while its stat does,
+ * so a module loaded for the server's render and again for the browser's is read and hashed once (#4401). Where
+ * each file leads is looked at again on every load: a link put in place of a folder above a file changes no stat of
+ * the file's own.
+ */
+function cleanFiles(dir: string, count?: DevCount) {
+  const cache = join(dir, '.siteorigin', 'cache', 'dev');
+  const file = join(cache, '.clean-hashes.json');
+  let manifest: {
+    stamp: string;
+    trusted: boolean;
+    files: Record<string, string>;
+    /** The paths named, by path ignoring case, made when first needed: null for a path two entries share. */
+    folded?: Map<string, string | null>;
+  } | null = null;
+  /** Verified digests by project path, the least recently used first. */
+  const digests = new Map<string, { stamp: string; hash: string }>();
+  /** A project path as the digests are kept by: Windows names a file in any case. */
+  const keyOf = (rel: string) => (process.platform === 'win32' ? rel.toLowerCase() : rel);
+  const none = (): Record<string, string> => {
+    manifest = null;
+    digests.clear();
+    return {};
+  };
+  /** The hashes the editor expects now: none while its file is missing, unreadable, or not really in the cache. */
+  const expected = (): Record<string, string> => {
+    if (!realFileInside(cache, file) || !realFileInside(dir, file)) return none();
+    const now = Date.now();
+    const st = handleStat(file);
+    if (typeof st === 'string') return none();
+    if (manifest?.trusted && manifest.stamp === stampOf(st) && statTrusted(st, now, SETTLE_MS)) return manifest.files;
+    const read = readSettled(file);
+    if (typeof read === 'string') return none();
+    let files: unknown;
+    try {
+      files = JSON.parse(read.bytes.toString('utf8'));
+    } catch {
+      return none();
+    }
+    if (!files || typeof files !== 'object' || Array.isArray(files)) return none();
+    const next = files as Record<string, string>;
+    // A publication let go of a file, or changed it: its digest is let go of too.
+    for (const [rel, hash] of Object.entries(manifest?.files ?? {})) if (next[rel] !== hash) digests.delete(keyOf(rel));
+    manifest = { stamp: stampOf(read.st), trusted: statTrusted(read.st, now, SETTLE_MS), files: next };
+    return next;
+  };
+  /**
+   * The hash the editor names for a project path: by the name it was written under, or (a disk that ignores case lets
+   * Vite name a file in another case, and finds its variant so too) by the one name that matches it ignoring case,
+   * while both names open the same file, or neither opens anything (the file named is gone). On a disk that tells case
+   * apart, the other name is another file.
+   */
+  const hashFor = (files: Record<string, string>, rel: string, abs: string): string | null => {
+    const hashOf = (path: string) => (typeof files[path] === 'string' && files[path] ? files[path] : null);
+    const named = hashOf(rel);
+    if (named || !manifest || manifest.files !== files) return named;
+    if (!manifest.folded) {
+      const folded = new Map<string, string | null>();
+      for (const path of Object.keys(files)) folded.set(path.toLowerCase(), folded.has(path.toLowerCase()) ? null : path);
+      manifest.folded = folded;
+    }
+    const path = manifest.folded.get(rel.toLowerCase());
+    if (!path) return null;
+    const asked = handleStat(abs);
+    const other = handleStat(join(dir, ...path.split('/')));
+    if (asked === 'missing' && other === 'missing') return hashOf(path);
+    if (typeof asked === 'string' || typeof other === 'string' || asked.dev !== other.dev || asked.ino !== other.ino) return null;
+    return hashOf(path);
+  };
+  return {
+    /**
+     * Does the project file differ from what the editor generated for it? One that is gone, or unreadable, does. One
+     * the editor names no hash for (a page it is removing) is never shadowed: its variant stands in only where nothing
+     * is at the path yet (a file a publication is adding, its variant landing first).
+     */
+    editedOutside(rel: string): boolean {
+      const abs = join(dir, ...rel.split('/'));
+      const want = hashFor(expected(), rel, abs);
+      if (!want) return !nothingAt(abs);
+      const key = keyOf(rel);
+      const kept = digests.get(key);
+      if (kept) {
+        digests.delete(key);
+        const now = Date.now();
+        const st = handleStat(abs);
+        if (st === 'missing' || st === 'failed') return true;
+        if (stampOf(st) === kept.stamp && statTrusted(st, now, SETTLE_MS)) {
+          digests.set(key, kept);
+          return kept.hash !== want;
+        }
+      }
+      const started = Date.now();
+      const read = readSettled(abs);
+      // Never shadowed by the variant: Vite reads the file as it is, or finds it gone, as the exported site would.
+      if (typeof read === 'string') return true;
+      count?.('outsideHashes');
+      count?.('outsideHashedBytes', read.bytes.length);
+      const hash = createHash('sha256').update(read.bytes).digest('hex');
+      if (statTrusted(read.st, started, SETTLE_MS)) {
+        digests.set(key, { stamp: stampOf(read.st), hash });
+        if (digests.size > DIGESTS_KEPT) digests.delete(digests.keys().next().value!);
+      }
+      return hash !== want;
+    },
+    /** The watcher saw the project file change, go or come: its digest is let go of. */
+    forget(rel: string) {
+      digests.delete(keyOf(rel));
+    }
+  };
 }
 
 /** The virtual module that starts a component preview, followed by its key and ".js". */
@@ -297,6 +467,7 @@ export interface PreviewMarks {
 
 export function devPlugin(dir: string, count?: DevCount, marks?: PreviewMarks) {
   const devRoot = join(dir, '.siteorigin', 'cache', 'dev');
+  const clean = cleanFiles(dir, count);
   const isolatedRoot = join(devRoot, ISOLATED_DIR);
   const VIRTUAL = 'virtual:siteorigin-bridge';
   // Vite names modules by real path, so a project opened through a link is matched by both names.
@@ -527,8 +698,13 @@ export function devPlugin(dir: string, count?: DevCount, marks?: PreviewMarks) {
       // Only a file really inside the cache (no link out of it) is ever served in place of the project's.
       if (!realFileInside(devRoot, variant) || !realFileInside(dir, variant)) return null;
       // A generated file edited outside the app is shown as edited, not as the editor's instrumented copy.
-      if (editedOutside(dir, rel, count)) return null;
+      if (clean.editedOutside(rel)) return null;
       return readFileSync(variant, 'utf8');
+    },
+    /** Told of each file the watcher saw added, changed or removed (once a held publication lets it through). */
+    watchChange(id: string) {
+      const rel = projectSrcPath(names, id);
+      if (rel) clean.forget(rel);
     }
   };
 }

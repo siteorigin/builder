@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -94,6 +95,8 @@ describe('dev instrumentation plugin', () => {
       `<script>\n\tconst uid = $props.id();\n</script>\n\n{#if heading}<h2${marker}>{heading}</h2>{/if}\n<input id={uid + '-0'} />\n\n<style>\n\th2 { margin: 0; }\n</style>\n`;
     put(rel, source(''));
     put(`.siteorigin/cache/dev/${rel}`, source(' data-so-node="n1"'));
+    // The project file is the one the editor generated, as it records next to the variants.
+    put('.siteorigin/cache/dev/.clean-hashes.json', JSON.stringify({ [rel]: createHash('sha256').update(source('')).digest('hex') }));
     return { load: devPlugin(dir).load, id: `${dir}/${rel}`, variant: source(' data-so-node="n1"') };
   }
 
