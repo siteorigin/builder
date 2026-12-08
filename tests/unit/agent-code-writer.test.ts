@@ -173,12 +173,7 @@ async function setup(
     codeEnabled: async () => opts.codeEnabled ?? true,
     ...(opts.learning ? { learning: () => opts.learning! } : {})
   });
-  const run = async (
-    text: string,
-    extra: Partial<ChatContext> = {},
-    recipient: Recipient | undefined = ROUTED,
-    delegation?: RunDelegation
-  ) => {
+  const run = async (text: string, extra: Partial<ChatContext> = {}, recipient: Recipient | null = ROUTED, delegation?: RunDelegation) => {
     const ctx: ChatContext = {
       pageId: session.state.site.homePageId,
       pageTitle: 'Home',
@@ -188,7 +183,7 @@ async function setup(
       scope: 'page',
       ...extra
     };
-    const r = await orch.send(text, ctx, undefined, recipient, delegation);
+    const r = await orch.send(text, ctx, undefined, recipient ?? undefined, delegation);
     expect(r.ok, r.message).toBe(true);
     while (orch.busy || busy) await new Promise((res) => setTimeout(res, 10));
     const msg = [...events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message as ChatMessage;
@@ -504,7 +499,7 @@ describe('a hosted run handing code to the frontier model (#4923)', () => {
     await env.run(
       'Add a custom Svelte countdown to the home page',
       { ...(c.scope ? { scope: c.scope } : {}), ...(guest ? { mode: 'edit' as const } : {}) },
-      guest ? undefined : (c.recipient ?? ROUTED),
+      guest ? null : (c.recipient ?? ROUTED),
       guest
     );
     expect(env.small.requests.length).toBeGreaterThan(0);
@@ -536,9 +531,10 @@ describe('write_component_code as it is offered and read (#4923)', () => {
     codeEnabled: true,
     codeWriter: WRITER
   };
-  const offered = (opts: Partial<Parameters<typeof toolsForRun>[0]>) => {
+  type RunOpts = Parameters<typeof toolsForRun>[0];
+  const offered = (opts: Partial<RunOpts>) => {
     const s = opts.state ?? state();
-    return toolsForRun({ ...base, state: s, selection: null, ...opts }).tools.find((t) => t.name === 'write_component_code');
+    return toolsForRun({ ...base, state: s, selection: null, ...opts } as RunOpts).tools.find((t) => t.name === 'write_component_code');
   };
 
   it('is offered beside the code tools of a run that may change the whole site, and never to a page, a question or a guest', () => {
