@@ -241,8 +241,9 @@ function parseDigest(text: string | undefined): { hash: string; length: number }
 }
 
 /**
- * A file of `size` bytes as recorded, read through one handle and never more than that: its text and the handle's
- * stamp, when it is a regular file of that size (no link at the path) that did not change while read; else null.
+ * A file of `size` bytes as recorded, read through one handle, never more than a byte past that (to tell it grew): its
+ * text and the handle's stamp, when it is a regular file of that size (no link at the path) that did not change while
+ * read; else null.
  */
 async function readSized(abs: string, size: number): Promise<{ text: string; stamp: string } | null> {
   perf.count('files.read');
@@ -265,6 +266,15 @@ async function readSized(abs: string, size: number): Promise<{ text: string; sta
   }
 }
 
+/** Whether the project-relative `rel` still leads to `abs` within the project, as the publication finds it (safeJoin). */
+function within(dir: string, rel: string, abs: string): boolean {
+  try {
+    return safeJoin(dir, rel) === abs;
+  } catch {
+    return false;
+  }
+}
+
 /** Whether nothing at all is at `abs` now, looked at without waiting. */
 function goneNow(abs: string): boolean {
   try {
@@ -274,11 +284,14 @@ function goneNow(abs: string): boolean {
   }
 }
 
-/** The stamp of what `abs` reaches now (as `lookAt` looks), looked at without waiting; null when nothing can be. */
-function stampNow(abs: string): string | null {
+/**
+ * The stamp of what `abs` reaches now (as `lookAt` looks, following a link at the path), or with `own` of the regular
+ * file at the path itself (as writeManifest looks), looked at without waiting; null when there is none.
+ */
+function stampNow(abs: string, own = false): string | null {
   try {
-    const st = statSync(abs, { bigint: true, throwIfNoEntry: false });
-    return st ? stampOf(st) : null;
+    const st = own ? lstatSync(abs, { bigint: true, throwIfNoEntry: false }) : statSync(abs, { bigint: true, throwIfNoEntry: false });
+    return st && (!own || st.isFile()) ? stampOf(st) : null;
   } catch {
     return null;
   }
@@ -370,7 +383,7 @@ export async function reopenPublished(host: ReopenHost, cleanHashesFile: string)
   // A file of the project's own that the publication gave way to is still there, still read as it is, and still not
   // what it generates (it would claim one that is).
   const yieldedRead: Array<{ path: string; abs: string }> = [];
-  const yieldedSeen: Array<{ abs: string; stamp: string }> = [];
+  const yieldedSeen: Array<{ path: string; abs: string; stamp: string }> = [];
   for (const [path, [hash, stamp]] of Object.entries(rec.yielded)) {
     let abs: string;
     try {
@@ -381,13 +394,13 @@ export async function reopenPublished(host: ReopenHost, cleanHashesFile: string)
     const st = await lookAt(abs);
     if (st === 'missing') return false;
     if (stamp !== null && typeof st !== 'string' && stampOf(st) === stamp) {
-      yieldedSeen.push({ abs, stamp });
+      yieldedSeen.push({ path, abs, stamp });
       continue;
     }
     const there = await host.readHash(abs);
     if (there.hash === null || there.hash === hash || !HASH.test(there.hash) || there.stamp === null) return false;
     yieldedRead.push({ path, abs });
-    yieldedSeen.push({ abs, stamp: there.stamp });
+    yieldedSeen.push({ path, abs, stamp: there.stamp });
   }
   // The theme's font copies are still what their pack supplies, read and checked as the publication reads them
   // (readPackFile), and held as it holds them, so the next save copies them from those bytes as it would.
@@ -443,12 +456,12 @@ export async function reopenPublished(host: ReopenHost, cleanHashesFile: string)
   // project's own it gave way to are as found, every file is as first looked at (each one read is the very file read),
   // and no folder on the way became a link.
   if (packsGeneration() !== packs || todayDate() !== day) return false;
-  if (stampNow(manifestPath) !== manifest.stamp) return false;
+  if (stampNow(manifestPath, true) !== manifest.stamp) return false;
   if ((ownServerHook(host.dir, known(SERVER_HOOK_FILE)) ?? null) !== rec.hook) return false;
   const kept = rec.pageModules.filter((path) => ownRouteFiles(host.dir, path, known)).sort();
   if (kept.join('\0') !== [...rec.kept].sort().join('\0')) return false;
   if (!kept.every((path) => goneNow(join(host.local('cache', 'dev'), ...path.split('/'))))) return false;
-  if (yieldedSeen.some(({ abs, stamp }) => stampNow(abs) !== stamp)) return false;
+  if (yieldedSeen.some(({ path, abs, stamp }) => !within(host.dir, path, abs) || stampNow(abs) !== stamp)) return false;
   const final = look();
   if (!final || final.some((o, i) => stampOf(o.at.st) !== stampOf(outputs[i].at.st))) return false;
   if (unproven.some(({ i }, j) => hashes[j].stamp !== stampOf(final[i].at.st))) return false;
