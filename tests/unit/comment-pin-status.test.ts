@@ -37,7 +37,7 @@ const pins = (await load('../../src/renderer/src/lib/comment-pins')) as {
   pinsSent: (sent: Array<{ id: string; key: string }>, run: { conversationId: string; runId: string }) => void;
   pinRunEvent: (e: AiEvent) => void;
   persistCommentPins: (s: PinsState, prev: PinsState) => void;
-  showPinTurn: (pin: { sent?: { conversationId: string; runId: string } }) => void;
+  showPinTurn: (pin: { id: string; sent?: { conversationId: string; runId: string } }) => void;
 };
 
 const w = (globalThis as unknown as { window: { builder: Record<string, unknown> } }).window;
@@ -113,8 +113,10 @@ describe('a sent pin’s status', () => {
     expect(statuses()).toEqual(['needs-you', 'needs-you']);
     event({ status: 'running' });
     expect(statuses()).toEqual(['working', 'working']);
-    // Another request's events are not theirs.
+    // Another request's events are not theirs, nor is a turn of another run.
     pins.pinRunEvent({ runId: 'run_other', conversationId: RUN.conversationId, kind: 'status', status: 'awaiting-input' });
+    expect(statuses()).toEqual(['working', 'working']);
+    event({ kind: 'message', message: turn('run_other', { status: 'failed' }) });
     expect(statuses()).toEqual(['working', 'working']);
     // The status that ends a run decides nothing: `completed` can still be unfinished, as its result says.
     event({ status: 'completed' });
@@ -187,6 +189,37 @@ describe('a sent pin’s status', () => {
   });
 });
 
+describe('a read of main’s copy', () => {
+  it('never puts back a status older than an event heard while it was read', async () => {
+    const batch = opened();
+    let answer!: (r: ConversationState) => void;
+    answering(() => new Promise((r) => (answer = r)));
+    pins.pinsSent(batch.sent, RUN);
+    await until(() => !!answer, 'the read');
+    // The request asks the author something while main's copy, read before, still has it running.
+    pins.pinRunEvent({ ...RUN, kind: 'status', status: 'awaiting-input' });
+    answer(read([turn(RUN.runId)], { runId: RUN.runId, status: 'running', mode: 'edit', conversationId: RUN.conversationId }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(statuses()).toEqual(['needs-you', 'needs-you']);
+  });
+
+  it('ends the pins as interrupted when their conversation is gone, and starts only when a project opens', async () => {
+    const batch = opened();
+    w.builder.project = { saveLocalState: vi.fn(async () => true) };
+    const readConversation = answering(() => Promise.reject(new Error('Unknown conversation.')));
+    pins.pinsSent(batch.sent, RUN);
+    await until(() => statuses()[0] === 'interrupted', 'interrupted');
+    // An ordinary change of the same opening reads nothing again.
+    readConversation.mockClear();
+    const s = store.getState();
+    const working = { ...s.commentPins, pins: s.commentPins.pins.map((p) => ({ ...p, sent: { ...p.sent!, status: 'working' as const } })) };
+    store.setState({ commentPins: working });
+    pins.persistCommentPins(store.getState(), s);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(readConversation).not.toHaveBeenCalled();
+  });
+});
+
 describe('Show in chat', () => {
   it('asks the chat for the pin’s turn, opening its conversation when another one shows', async () => {
     opened();
@@ -194,17 +227,28 @@ describe('Show in chat', () => {
     const readConversation = vi.fn(async () => read([]));
     w.builder.ai = { openConversation, readConversation };
     store.setState({ conversation: { id: 'c_elsewhere', messages: [] } as unknown as Conversation });
-    pins.showPinTurn({ sent: RUN });
+    pins.showPinTurn({ id: 'pin_aaaaaaaa', sent: RUN });
     expect(store.getState()).toMatchObject({ aiOpen: true, chatReveal: { ...RUN, workspaceKey: 'w1' } });
     await until(() => openConversation.mock.calls.length === 1, 'the conversation opening');
     expect(openConversation).toHaveBeenCalledWith(RUN.conversationId);
 
-    // Its conversation already showing: nothing else opens.
+    // Its conversation already showing: it is opened again all the same, so a switch elsewhere under way never wins,
+    // and the pin's card closes.
     openConversation.mockClear();
-    store.setState({ conversation: { id: RUN.conversationId, messages: [] } as unknown as Conversation, chatReveal: null });
-    pins.showPinTurn({ sent: RUN });
-    expect(store.getState().chatReveal).toMatchObject(RUN);
-    await new Promise((r) => setTimeout(r, 10));
-    expect(openConversation).not.toHaveBeenCalled();
+    store.setState({
+      conversation: { id: RUN.conversationId, messages: [] } as unknown as Conversation,
+      chatReveal: null,
+      openPin: 'pin_aaaaaaaa'
+    });
+    pins.showPinTurn({ id: 'pin_aaaaaaaa', sent: RUN });
+    expect(store.getState()).toMatchObject({ openPin: null, chatReveal: RUN });
+    await until(() => openConversation.mock.calls.length === 1, 'the conversation opening again');
+
+    // One that can't be opened (deleted since) lets the request go.
+    openConversation.mockImplementation(async () => {
+      throw new Error('That conversation was deleted.');
+    });
+    pins.showPinTurn({ id: 'pin_aaaaaaaa', sent: RUN });
+    await until(() => store.getState().chatReveal === null, 'the request let go');
   });
 });

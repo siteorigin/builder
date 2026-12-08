@@ -262,7 +262,15 @@ try {
   await bar().getByText('1 needs you').waitFor();
   await eventually(() => assert.equal(workspace().commentPins?.pins?.[0]?.sent?.status, 'unfinished'));
   await win.screenshot({ path: join(SHOTS, 'comment-pins-sent.png') });
+  // Out of the mode, a pin that needs the author stays on the canvas with its status.
+  await bar().getByRole('button', { name: 'Exit' }).click();
+  await bar().waitFor({ state: 'detached' });
+  await eventually(async () => assert.equal(await markers().first().getAttribute('data-pin-status'), 'unfinished'));
+  await toggle().click();
+  await bar().getByText('1 needs you').waitFor();
+  if (!(await card().isVisible())) await markers().first().click();
   await card().getByRole('button', { name: 'Show in chat' }).click();
+  await card().waitFor({ state: 'detached' });
   await eventually(async () => {
     const asked = win.locator('.chat-log .msg-user').last();
     const box = await asked.boundingBox();

@@ -330,6 +330,7 @@ describe('a Send of the page’s pins', () => {
     expect(afterSendPins(bound, batch.sent, { conversationId: 'c_other', runId: 'run_other' })).toBe(bound);
     const edited = keepPin(withPinDraft(state, 'pin_bbbbbbbb', said('Use a darker photo')), 'pin_bbbbbbbb');
     expect(draftIds(afterSendPins(edited, batch.sent, RUN))).toEqual(['pin_bbbbbbbb']);
+    expect(sentIds(afterSendPins(edited, batch.sent, RUN))).toEqual(['pin_aaaaaaaa']);
     const moved = withPinMoved(state, 'pin_aaaaaaaa', {
       target: ref(2),
       label: 'Other',
@@ -338,6 +339,7 @@ describe('a Send of the page’s pins', () => {
       viewport: 1280
     });
     expect(draftIds(afterSendPins(moved, batch.sent, RUN))).toEqual(['pin_aaaaaaaa']);
+    expect(sentIds(afterSendPins(moved, batch.sent, RUN))).toEqual(['pin_bbbbbbbb']);
     // Left out of Send, shown at another width or on another copy of its element, or with words in its open editor not
     // kept yet: it stays. An editor open on it with nothing changed doesn't keep it.
     const changed = (fn: (p: CommentPin) => CommentPin) => ({
@@ -428,6 +430,7 @@ describe('sent pins on the canvas (#4548)', () => {
     // A request can say completed and still be unfinished, or wait on a setting.
     expect(endedStatus(result('completed', { incomplete: true }))).toBe('unfinished');
     expect(endedStatus(result('completed', { needs: 'developer-mode' }))).toBe('unfinished');
+    expect(endedStatus(result('completed', { incomplete: true, needs: 'developer-mode' }))).toBe('unfinished');
     expect(endedStatus(result('partial'))).toBe('unfinished');
     expect(endedStatus(result('no-changes'))).toBe('unfinished');
     expect(endedStatus(result('cancelled'))).toBe('stopped');
@@ -451,6 +454,7 @@ describe('sent pins on the canvas (#4548)', () => {
     expect(withPinOpened(state, null, 'pin_aaaaaaaa')).toBe(state);
     expect(withPinIncluded(state, 'pin_aaaaaaaa', false)).toBe(state);
     expect(withPinCrop(state, 'pin_aaaaaaaa', null)).toBe(state);
+    expect(withPinCrop(state, 'pin_aaaaaaaa', shot('s_newcrop1'))).toBe(state);
     expect(
       withPinMoved(state, 'pin_aaaaaaaa', { target: ref(2), label: 'Other', offset: { x: 0, y: 0 }, point: { x: 0, y: 0 }, viewport: 1280 })
     ).toBe(state);
@@ -474,6 +478,8 @@ describe('sent pins on the canvas (#4548)', () => {
   it('are tallied for the bar, and the done ones clear in one step while the others stay', () => {
     const { state, pageId } = sent();
     expect(pinTally(state.pins)).toEqual({ working: 2, needsYou: 0, done: 0 });
+    // A draft is not counted.
+    expect(pinTally(withPinReopened(state, 'pin_aaaaaaaa').pins)).toEqual({ working: 1, needsYou: 0, done: 0 });
     const done = withRunStatus(state, RUN.runId, 'done');
     const one = { ...done, pins: done.pins.map((p, i) => (i ? { ...p, sent: { ...p.sent!, status: 'stopped' as const } } : p)) };
     expect(pinTally(one.pins)).toEqual({ working: 0, needsYou: 1, done: 1 });

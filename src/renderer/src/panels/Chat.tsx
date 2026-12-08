@@ -3036,9 +3036,12 @@ export function Chat() {
   // A sent comment pin's Show in chat (#4548): its turn, once the conversation it was sent in shows with it. The message
   // that asked is shown at the top, its turn under it, and the log stops following its end, as Find's jump does.
   const chatReveal = useStore((s) => s.chatReveal);
+  /** How long Show in chat waits for its turn to show. */
+  const CHAT_REVEAL_WAIT_MS = 10000;
   useEffect(() => {
     if (!chatReveal) return;
-    if (chatReveal.workspaceKey !== snap.workspaceKey || Date.now() - chatReveal.at > CHAT_FOCUS_WAIT_MS)
+    // A conversation read from its file can take a while: the turn is waited for longer than the composer's focus is.
+    if (chatReveal.workspaceKey !== snap.workspaceKey || Date.now() - chatReveal.at > CHAT_REVEAL_WAIT_MS)
       return void setState({ chatReveal: null });
     if (!aiOpen || conversation?.id !== chatReveal.conversationId) return;
     const at = msgs.findIndex((m) => m.role === 'assistant' && m.runId === chatReveal.runId);
@@ -3052,6 +3055,9 @@ export function Chat() {
     jumping.current = false;
     opened.current = null;
     el.scrollIntoView({ block: 'start' });
+    // Where the jump landed is the reader's place: its scroll event, down the log near its end, never follows the end.
+    lastTop.current = log.scrollTop;
+    setAway(log.scrollHeight - log.scrollTop - log.clientHeight >= FOLLOW_PX);
     setAnnounce('Showing the pins’ request in the conversation.');
   }); // eslint-disable-line react-hooks/exhaustive-deps
 

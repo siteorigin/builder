@@ -8,6 +8,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -62,6 +63,7 @@ import {
   reopenPin,
   sendablePins,
   sendPins,
+  shownPins,
   showPinTurn,
   withDraftsKept,
   withoutPin,
@@ -94,13 +96,18 @@ import './CommentPins.css';
 /** How far the pointer goes before a press on a marker is a drag, in pixels. */
 const DRAG_PX = 4;
 
-/** The pins the canvas shows now: the page's own, at the width they were dropped at, while the mode is on. */
+/** The pins the canvas shows now (lib/comment-pins, `shownPins`), the same list while nothing it reads changes. */
 function useShownPins(): CommentPin[] {
-  const on = useStore((s) => commentModeOn(s));
+  const ids = useStore((s) =>
+    shownPins(s)
+      .map((p) => p.id)
+      .join(' ')
+  );
   const pins = useStore((s) => s.commentPins);
-  const pageId = useStore((s) => s.pageId);
-  const here = useStore((s) => scopeForWidth(s.viewport));
-  return on ? pagePins(pins, pageId).filter((p) => pinBreakpoint(p) === here) : [];
+  return useMemo(() => {
+    const shown = new Set(ids.split(' '));
+    return pins.pins.filter((p) => shown.has(p.id)).sort((a, b) => a.number - b.number);
+  }, [ids, pins]);
 }
 
 /**
@@ -660,7 +667,19 @@ export function CommentPinBar() {
   const list = (el: HTMLElement) =>
     menu.openAt(
       el,
-      all.map((p) =>
+      all.flatMap((p) => [
+        // A sent pin whose element has gone (its request may have taken it) still leads to its turn in the chat.
+        ...(p.sent && st && !refExists(st, p.target)
+          ? [
+              {
+                id: `${p.id}:show`,
+                label: `Pin ${p.number}: ${excerpt(p.saved)}`,
+                description: `Sent: ${STATUS[p.sent.status].word.toLowerCase()}. Show it in the AI chat`,
+                icon: <MessageSquare aria-hidden="true" />,
+                onSelect: () => showPinTurn(p)
+              }
+            ]
+          : []),
         // A pin whose element has gone has no marker to open or move: what is left is to delete it.
         st && !refExists(st, p.target)
           ? {
@@ -691,7 +710,7 @@ export function CommentPinBar() {
                 checked: p.included,
                 onSelect: () => setState({ commentPins: withPinIncluded(getState().commentPins, p.id, !p.included) })
               }
-      ),
+      ]),
       'Pins on this page',
       { above: true }
     );
