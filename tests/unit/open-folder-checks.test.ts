@@ -5,7 +5,18 @@
  * folder is refused as ever, including one swapped in part way through a pass.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { lstatSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { SCHEMA_VERSION } from '@shared/types';
@@ -220,6 +231,35 @@ describe('the folders on the way to the documents (#4399)', () => {
     // entries past the link not again.
     expect(reads.filter((r) => r === zzzz)).toHaveLength(1);
     expect(reads.filter((r) => r === SITE)).toHaveLength(2);
+  });
+
+  it('let the scan made again still tell of a document of another format the change left alone', async () => {
+    const dir = await makeProject();
+    // A source's document comes last in the scan, in a folder the swap leaves as it is.
+    const rel = 'siteorigin/sources/feed/source.json';
+    mkdirSync(join(dir, 'siteorigin/sources/feed'), { recursive: true });
+    writeFileSync(join(dir, rel), otherFormat('feed'));
+    // And one among the entries, which the first scan finds first, through the link: never told of.
+    writeFileSync(join(dir, ENTRY_DIR, 'en_zzzz.json'), otherFormat('en_zzzz'));
+    const swapped = swapAfter(dir, entryPath(0));
+    expect(await foreignDocument(dir)).toEqual({ path: rel, version: SCHEMA_VERSION + 1 });
+    swapped();
+  });
+
+  it('let the scan tell of a document of another format it read before a folder changed, while its file is still inside', async () => {
+    const dir = await makeProject();
+    // A page of another format, read before the entries' folder is moved away, and changed before the scan is made again.
+    const rel = 'siteorigin/pages/zzzz.json';
+    writeFileSync(join(dir, rel), otherFormat('zzzz'));
+    hooks.after = {
+      at: join(dir, entryPath(0)),
+      run: () => {
+        renameSync(join(dir, ENTRY_DIR), join(tempDir('so-folder-checks-out-'), 'moved'));
+        writeFileSync(join(dir, rel), '{}');
+      }
+    };
+    expect(await foreignDocument(dir)).toEqual({ path: rel, version: SCHEMA_VERSION + 1 });
+    expect(hooks.after).toBeNull();
   });
 
   it('still refuse an entry file that is a link, and the scan reads nothing through it', async () => {

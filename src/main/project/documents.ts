@@ -29,7 +29,7 @@ import { CONVERTER_FILE, isSourceId, MAX_CONVERTER, sourceDocProblem } from '@sh
 import { shopifyConnectionProblem } from '@shared/shopify/connection';
 import { SCHEMA_VERSION } from '@shared/types';
 import { formatRefusal, isOtherFormat } from '@shared/format';
-import { FolderPass, inBatches, readIfExists, safeJoinLooking, toJson } from './fsutil';
+import { FolderPass, inBatches, readIfExists, safeJoin, safeJoinLooking, toJson } from './fsutil';
 import { perf } from '../perf';
 import { isFrozenThrough } from '@engine/draft';
 import { sameValue } from '@shared/same';
@@ -383,10 +383,24 @@ export async function foreignDocument(dir: string, read: DocReader = readDoc): P
   };
   // The folders on the way to the documents are checked once for the whole scan, each document's own file every time,
   // and the scan is made again with every path checked on its own if a folder it trusted changed meanwhile (FolderPass):
-  // what it found then may have been read from outside the project, through a folder swapped for a link.
+  // what it found then may have been read from outside the project, through a folder swapped for a link. It still counts
+  // when the scan made again finds nothing and its path is inside the project now, as a scan that read it a moment
+  // earlier would have told of it.
   const pass = new FolderPass();
   const found = await scan(pass);
-  return pass.stillOwn() ? found : scan();
+  if (pass.stillOwn()) return found;
+  const again = await scan();
+  return again ?? (found && insideNow(dir, found.path) ? found : null);
+}
+
+/** Whether the project-relative `rel` is inside the project, with no link leading out of it, as checked now. */
+function insideNow(dir: string, rel: string): boolean {
+  try {
+    safeJoin(dir, rel);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** A document of another format is refused, never read as this one. */
