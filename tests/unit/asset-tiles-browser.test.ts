@@ -63,6 +63,8 @@ const ENTRY = [
   // "Show image" asked for while no Assets panel is built (the editor builds a panel the first time it shows): the
   // request comes first, then the panel it shows is built.
   "  showUnbuilt: (id) => { flushSync(() => root.unmount()); showAsset('w', id); root = createRoot(document.getElementById('root')); flushSync(() => root.render(h(AssetsPanel, { narrow: false }))); },",
+  // The opening Assets is widened over the canvas in, or null (#4637).
+  '  wide: () => useStore.getState().assetsExpanded,',
   // The panel built again, as it is when the app opens next (what it keeps is in the page's storage).
   "  remount: () => { flushSync(() => root.unmount()); root = createRoot(document.getElementById('root')); flushSync(() => root.render(h(AssetsPanel, { narrow: false }))); },",
   '};'
@@ -681,6 +683,27 @@ describe.skipIf(!browserInstalled)(
       expect(await page.locator('.asset-grid.list').count()).toBe(1);
       await receive(other);
       expect(await page.locator('.asset-grid.compact').count()).toBe(1);
+    });
+    it('widens over the canvas while browsing images, and goes back to the sidebar for an image’s details (#4637)', async () => {
+      const expand = page.getByRole('button', { name: 'Expand', exact: true });
+      expect(await expand.getAttribute('aria-pressed')).toBe('false');
+      await expand.click();
+      expect(await page.evaluate('so.wide()')).toBe('w');
+      expect(await expand.getAttribute('aria-pressed')).toBe('true');
+      await expand.click();
+      expect(await page.evaluate('so.wide()')).toBeNull();
+      // Widened, then an image opened: its details show in the sidebar, which offers no Expand there.
+      await expand.click();
+      await page.locator('[data-asset]').nth(3).click();
+      await page.locator('.asset-detail').waitFor();
+      await expect.poll(() => page.evaluate('so.wide()')).toBeNull();
+      expect(await expand.count()).toBe(0);
+      // Another kind's tab offers none either.
+      await page.locator('.asset-detail .asset-back').click();
+      await expand.click();
+      await page.getByRole('tab', { name: /^Fonts/ }).click();
+      await expect.poll(() => page.evaluate('so.wide()')).toBeNull();
+      expect(await expand.count()).toBe(0);
     });
   }
 );
