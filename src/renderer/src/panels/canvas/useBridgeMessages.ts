@@ -94,6 +94,7 @@ import { codeTextEntry, entryAt } from '../../lib/entry-source';
 import { dropPin } from '../../lib/comment-pins';
 import { isReadOnlyCollection } from '@shared/content';
 import { shownView, viewKey, type ShownView } from '@shared/template-view';
+import { slashOnPage } from '../../lib/live-cursor';
 import { addressPath, frameEntry, observe, type FrameEntry, type VisitorHistory } from '../../lib/preview-history';
 import { perfCount, perfMark, perfOn, perfWork } from '../../lib/perf';
 import { copyEditing, copyGrant } from '../../lib/copy-only';
@@ -783,6 +784,11 @@ export function useBridgeMessages(ctx: BridgeContext): void {
         }
         case 'cursor':
           shareCursorAt(p);
+          break;
+        case 'chatKey':
+          // The page took a `/` away from its own fields for cursor chat (#4646): half of what opens a remark, the
+          // real key press the main process passes on the other, so the page alone never opens one.
+          slashOnPage('page');
           break;
         // Matched to the watch that asked for it, whatever the page's revision: sizes are sent only when they change.
         case 'columnGridMeasured':

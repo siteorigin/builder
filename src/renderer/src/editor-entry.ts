@@ -7,6 +7,7 @@ export { frameTextFocus, inlineEdit, stepVisitor } from './panels/Canvas';
 export { forgetCopy } from './lib/clipboard';
 export { runPreviewControl } from './lib/preview-control';
 export { runCanvasCommand } from './lib/canvas-commands';
+export { slashOnPage } from './lib/live-cursor';
 // Whether a theme can make a starting point, which New project asks once the engine has loaded.
 export { starterProblem } from '@catalogue/starters';
 

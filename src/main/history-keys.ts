@@ -1,4 +1,4 @@
-import { canvasCommandKey, matchesShortcut, type ShortcutChord } from '@shared/shortcuts';
+import { canvasCommandKey, isCursorChatKey, matchesShortcut, type ShortcutChord } from '@shared/shortcuts';
 import { visitorStepKey } from '@shared/preview-keys';
 import type { HistoryExpectation } from '@shared/api';
 
@@ -88,4 +88,14 @@ export function forwardsKey(k: ShortcutChord, askAi: string, mac: boolean): bool
 export function canvasKeyRoute(k: ShortcutChord, mac: boolean, framed: boolean): 'forward' | 'editor' | null {
   if (!canvasCommandKey(k, mac)) return null;
   return framed ? 'forward' : 'editor';
+}
+
+/**
+ * Whether the main process passes a `/` on to the editor for cursor chat (#4646): pressed with a frame on the page
+ * focused (`framed`), once (never a held key's repeats), and never while an input method composes. The page still has
+ * the key: the editor opens a remark only when the page says too that it took the press away from its own fields
+ * (lib/live-cursor.ts slashOnPage), so this alone opens nothing, and a field there keeps its slash.
+ */
+export function forwardsCursorChatKey(k: ShortcutChord, input: { isAutoRepeat: boolean; isComposing: boolean }, framed: boolean): boolean {
+  return framed && !input.isAutoRepeat && !input.isComposing && isCursorChatKey(k);
 }

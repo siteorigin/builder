@@ -196,6 +196,8 @@ import { shortcutLabel } from './lib/shortcut-keys';
 import { askAiHint, isAskAiKey } from './lib/ask-ai-key';
 import { canvasCommandKey } from '@shared/shortcuts';
 import { canvasKeyFree, runCanvasCommand } from './lib/canvas-commands';
+import { openCursorChat } from './lib/live-cursor';
+import { cursorChatKeyFree, isCursorChatKey } from './lib/cursor-chat-keys';
 import { contentMode, setContentMode } from './lib/content-mode';
 import { publishChanges } from './lib/publish-changes';
 import { aiFeaturesOn } from './lib/ai-features';
@@ -1131,6 +1133,19 @@ export function Editor() {
       );
       if (canvasCommand) {
         if (canvasKeyFree(e) && runCanvasCommand(canvasCommand, e.repeat)) e.preventDefault();
+        return;
+      }
+      // Cursor chat (#4646): `/` with the pointer on the page opens a remark beside it, in a live session the others are
+      // shown it in. Never from text being typed, a menu or a dialog of the editor's (nor over one), nor held down; when
+      // nothing opens, the key goes on.
+      if (
+        isCursorChatKey({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, alt: e.altKey }) &&
+        !e.repeat &&
+        cursorChatKeyFree(e) &&
+        !getState().modal &&
+        openCursorChat()
+      ) {
+        e.preventDefault();
         return;
       }
       // Undo and Redo from a control without text history of its own (a select, a checkbox, the empty chat composer) undo

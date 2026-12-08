@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { MapPin } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
@@ -15,7 +15,16 @@ import {
   type CursorMark,
   type SpotlightAway
 } from '../lib/live-marks';
-import { cursorPlace } from '../lib/live-cursor';
+import {
+  closeCursorChat,
+  cursorChat,
+  cursorPlace,
+  sendCursorChat,
+  subscribeCursorChat,
+  typeCursorChat,
+  type CursorChatState
+} from '../lib/live-cursor';
+import { MAX_CURSOR_CHAT_CHARS } from '@shared/live/limits';
 import { descOf, type BridgeDesc } from '@shared/model';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 
@@ -243,6 +252,12 @@ export function SpotlightPrompts({ away }: { away: SpotlightAway[] }) {
 /** The longest a pointer's name is drawn, in pixels, and its height: a longer name ends in an ellipsis. */
 const CURSOR_TAG_MAX = 160;
 const CURSOR_TAG_H = 20;
+/**
+ * The widest a cursor chat remark is drawn (#4646), wrapping onto more lines, and the most room its lines take: one
+ * that would not fit under the pointer's name goes over it.
+ */
+const CHAT_MAX = 240;
+const CHAT_H = 76;
 
 type CursorsProps = { boxes: Record<string, Rect>; toBox: (r: Rect) => Box; width: number; height: number };
 
@@ -256,7 +271,31 @@ export function LivePeerCursors(props: CursorsProps) {
     return now.length ? JSON.stringify(now) : '';
   });
   const cursors = useMemo(() => (key ? (JSON.parse(key) as CursorMark[]) : []), [key]);
-  return <PeerCursors cursors={cursors} {...props} />;
+  const said = useRemarkSaid(cursors);
+  return (
+    <>
+      <PeerCursors cursors={cursors} {...props} />
+      <span className="sr-only" role="status" data-testid="peer-chat-said">
+        {said}
+      </span>
+    </>
+  );
+}
+
+/**
+ * What a screen reader hears of the others' cursor chat (#4646): each remark once it is sent, said once, never the
+ * keystrokes of one being typed.
+ */
+export function useRemarkSaid(cursors: CursorMark[]): string {
+  const heard = useRef(new Map<string, string>());
+  const [said, setSaid] = useState('');
+  useEffect(() => {
+    const now = new Map(cursors.flatMap((c) => (c.chat && !c.chat.typing ? [[c.peer, c.chat.text] as const] : [])));
+    const fresh = cursors.find((c) => now.has(c.peer) && heard.current.get(c.peer) !== now.get(c.peer));
+    heard.current = now;
+    if (fresh?.chat) setSaid(`${fresh.who} says: ${fresh.chat.text}`);
+  }, [cursors]);
+  return said;
 }
 
 /**
@@ -313,6 +352,29 @@ export function PeerCursors({ cursors, boxes, toBox, width, height }: CursorsPro
             <span className="ov-cursor-tag" style={{ ...side, top, maxWidth }}>
               {c.who}
             </span>
+            {c.chat && (
+              <span
+                className={`ov-cursor-chat${c.chat.typing ? ' typing' : ''}`}
+                data-testid="peer-cursor-chat"
+                dir="auto"
+                style={{
+                  ...side,
+                  ...(top + CURSOR_TAG_H + 4 + CHAT_H > height
+                    ? { bottom: Math.max(4, height - top + 4) }
+                    : { top: top + CURSOR_TAG_H + 4 }),
+                  maxWidth: Math.max(0, Math.min(CHAT_MAX, onRight ? roomRight : roomLeft))
+                }}
+              >
+                {c.chat.text && <span className="ov-cursor-text">{c.chat.text}</span>}
+                {c.chat.typing && (
+                  <span className="ov-cursor-dots">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                )}
+              </span>
+            )}
           </div>
         );
       })}
@@ -327,4 +389,111 @@ export function marksAnnouncement(marks: CanvasMark[], away: SpotlightAway[]): s
     ...away.map((a) => ({ seq: a.seq, text: `${a.who} pointed at ${a.place}` }))
   ];
   return said.sort((a, b) => b.seq - a.seq)[0]?.text ?? '';
+}
+
+/** Where this app's own remark is opened, for the page to measure (#4646): its key, new for each remark. */
+export const ownChatKey = (chat: Pick<CursorChatState, 'seq'>) => `chat:self:${chat.seq}`;
+
+/** This app's own remark for the page to measure, as the others are shown it: where `/` was pressed. */
+export function trackedOwnChat(
+  state: ProjectState,
+  chat: CursorChatState | null
+): Array<{ key: string; desc: BridgeDesc | null; point: { x: number; y: number } }> {
+  if (!chat) return [];
+  let desc: BridgeDesc | null = null;
+  try {
+    desc = chat.anchor.target ? descOf(state, chat.anchor.target.ref) : null;
+  } catch {
+    desc = null;
+  }
+  return [{ key: ownChatKey(chat), desc, point: chat.anchor.page }];
+}
+
+/** The remark open beside this app's pointer (#4646), as it changes. */
+export const useCursorChat = (): CursorChatState | null => useSyncExternalStore(subscribeCursorChat, cursorChat);
+
+/**
+ * This app's own cursor chat (#4646): a field beside where `/` was pressed on the page, sent to the others as it is
+ * typed. Enter sends it, and it shows for a moment; Escape, or the field losing focus, takes it away. Either key gives
+ * the keyboard back to where it was. Placed where the page measures the spot (`boxes`), as the others are shown it, or
+ * where the pointer was in the frame's window until the page has measured it.
+ */
+export function OwnCursorChat({ boxes, toBox, width, height }: CursorsProps) {
+  const chat = useCursorChat();
+  const input = useRef<HTMLInputElement>(null);
+  // What had the keyboard when the remark opened (the page, or the canvas), to give it back to.
+  const before = useRef<Element | null>(null);
+  const seq = chat?.seq;
+  const typing = chat?.phase === 'typing';
+  useLayoutEffect(() => {
+    if (!typing || !input.current) return;
+    before.current = document.activeElement;
+    input.current.focus();
+  }, [seq, typing]);
+  if (!chat) return null;
+  const key = ownChatKey(chat);
+  let at: { left: number; top: number } | null = null;
+  if (Object.hasOwn(boxes, key)) {
+    const target = chat.anchor.target;
+    const p = cursorPoint({ at: target ? { x: target.x, y: target.y } : null }, boxes[key]);
+    at = toBox({ x: p.x, y: p.y, width: 0, height: 0 });
+  } else if (chat.client) at = toBox({ x: chat.client.x, y: chat.client.y, width: 0, height: 0 });
+  if (!at) return null;
+  const giveBack = () => {
+    const el = before.current;
+    before.current = null;
+    if (el instanceof HTMLElement && el.isConnected && el !== document.body) el.focus();
+  };
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+  const x = clamp(at.left, 0, width);
+  const top = clamp(clamp(at.top, 0, height) + 14, 4, Math.max(4, height - 4 - 30));
+  const roomRight = width - 4 - (x + 10);
+  const side =
+    roomRight >= CHAT_MAX || roomRight >= x - 14 ? { left: Math.max(4, x + 10) } : { right: clamp(width - x + 10, 4, width - 4) };
+  const maxWidth = Math.max(120, Math.min(CHAT_MAX, Math.max(roomRight, x - 14)));
+  return (
+    // A press on it is the field's, never the canvas's around it (a click there selects or lets go).
+    <div
+      className="ov-own-chat"
+      style={{ ...side, top, maxWidth }}
+      data-testid="own-cursor-chat"
+      onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      {chat.phase === 'typing' ? (
+        <input
+          ref={input}
+          className="ov-own-chat-input"
+          aria-label="Say something beside your pointer"
+          placeholder="Say something"
+          dir="auto"
+          autoComplete="off"
+          spellCheck
+          maxLength={MAX_CURSOR_CHAT_CHARS}
+          value={chat.text}
+          onChange={(e) => typeCursorChat(e.target.value)}
+          onKeyDown={(e) => {
+            // The `/` that opened it, held down, never types itself in.
+            if (e.key === '/' && e.repeat && !chat.text) return e.preventDefault();
+            // An input method's Enter and Escape are its own.
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (e.key !== 'Enter' && e.key !== 'Escape') return;
+            e.preventDefault();
+            e.stopPropagation();
+            // Ended before the keyboard goes back, so the field losing it never takes the remark away as well.
+            if (e.key === 'Enter') sendCursorChat();
+            else closeCursorChat();
+            giveBack();
+          }}
+          onBlur={() => {
+            if (cursorChat()?.phase === 'typing') closeCursorChat();
+          }}
+        />
+      ) : (
+        <span className="ov-own-chat-sent" dir="auto">
+          {chat.text}
+        </span>
+      )}
+    </div>
+  );
 }

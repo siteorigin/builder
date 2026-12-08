@@ -50,6 +50,7 @@ import { forgetComponentThumbs } from './components/ComponentThumb';
 import {
   focusedSurface,
   forwardedCanvasCommandRuns,
+  forwardedCursorChatRuns,
   forwardedKeyRuns,
   forwardedVisitorStep,
   menuHistoryOwner,
@@ -64,7 +65,7 @@ import { readAltReviews } from './lib/alt-review-saved';
 import { prefetchKeptPage } from './lib/kept-page';
 import { startEditorFonts } from './lib/editor-fonts';
 import { isAskAiKey } from './lib/ask-ai-key';
-import { canvasCommandKey } from '@shared/shortcuts';
+import { canvasCommandKey, isCursorChatKey } from '@shared/shortcuts';
 import { followLive, syncPresence } from './lib/live-host';
 import { followRemote, showsRemotePreview, syncRemotePresence } from './lib/remote-session';
 import { syncElementLock } from './lib/element-lock';
@@ -399,6 +400,11 @@ export function App() {
         }
         // The canvas's zoom and the switch between Edit and Preview (#4198): from the page in either mode, never from
         // text being typed there.
+        // Cursor chat's `/` (#4646), pressed on the page: half of what opens a remark, the page's word the other half.
+        if (isCursorChatKey(k)) {
+          if (forwardedCursorChatRuns(historyContext())) editor?.slashOnPage('key');
+          return;
+        }
         const canvasCommand = canvasCommandKey(k, api.platform === 'darwin');
         if (canvasCommand) {
           if (forwardedCanvasCommandRuns(historyContext())) editor?.runCanvasCommand(canvasCommand, !!k.repeat);

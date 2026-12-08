@@ -74,7 +74,15 @@ import { createPacksGate } from './packs/gate';
 import { usePackThreads } from './packs/loader';
 import { createCloudProviders } from './cloud-providers';
 import { createLeaveGate, type LeaveAnswer } from './leave-gate';
-import { canvasKeyRoute, commandMenuKeyCopy, forwardsKey, historyExpectation, isCommandMenuKey, menuKeyCopy } from './history-keys';
+import {
+  canvasKeyRoute,
+  commandMenuKeyCopy,
+  forwardsCursorChatKey,
+  forwardsKey,
+  historyExpectation,
+  isCommandMenuKey,
+  menuKeyCopy
+} from './history-keys';
 import { createMenuCommands, type RoutedCommand } from './menu-commands';
 import {
   appMenuTemplate,
@@ -3588,6 +3596,11 @@ async function createWindow() {
         e.preventDefault();
         controller.send('input:key', { ...chord, repeat: input.isAutoRepeat });
       }
+      return;
+    }
+    // Cursor chat's `/` from the page (#4646): the editor hears the real press, and the page keeps it too.
+    if (forwardsCursorChatKey(chord, input, !!editorContents.focusedFrame?.parent)) {
+      controller.send('input:key', { ...chord, repeat: false });
       return;
     }
     // Edit with AI's key is no editor shortcut while AI features are off (#3385): it goes where it was pressed.

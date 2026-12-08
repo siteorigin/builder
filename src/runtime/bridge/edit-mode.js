@@ -16,6 +16,23 @@ import { ownUi } from './chrome.js';
 let hitCount = 0;
 
 /** Adds this module's listeners, observers and patches. Run once, at startup (bridge.client.js). */
+/** Roles whose keys are their own: a `/` there is typed or chosen, never cursor chat's (#4646). */
+const SLASH_ROLES = new Set(['dialog', 'alertdialog', 'menu', 'menubar', 'listbox', 'combobox', 'textbox', 'searchbox']);
+
+/**
+ * Whether a key press belongs to the page's own field, editable region, menu or dialog, along the path it took (a field
+ * in a shadow root included, whose key reaches the document from its host).
+ */
+function keepsSlash(e) {
+  for (const el of e.composedPath()) {
+    if (!(el instanceof Element)) continue;
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return true;
+    if (el instanceof HTMLElement && el.isContentEditable) return true;
+    if (el.tagName === 'DIALOG' || SLASH_ROLES.has(el.getAttribute('role') ?? '')) return true;
+  }
+  return false;
+}
+
 export function installEditMode() {
   document.addEventListener(
     'mousemove',
@@ -273,6 +290,15 @@ export function installEditMode() {
         (e.target instanceof HTMLElement && e.target.isContentEditable);
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K') && !field) e.stopPropagation();
       if (bridge.mode !== 'edit') return;
+      // Cursor chat's `/` (#4646): while the editor shares the pointer, a press away from the page's own fields, menus and
+      // dialogs is the editor's. The page never acts on it, and the editor is told, which with the real key press it
+      // hears from the main process opens a remark beside the pointer. Held down, it is told once.
+      if (bridge.cursorOn && e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing && !keepsSlash(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) send('chatKey', {});
+        return;
+      }
       // A component's tabs choose their panel from the keyboard in Preview only. In Edit a click on one selects it, and the
       // arrows, Home and End would otherwise change what the canvas shows behind the author's back.
       const plain = !(e.metaKey || e.ctrlKey || e.altKey || e.shiftKey);
