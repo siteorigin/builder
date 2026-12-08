@@ -43,6 +43,8 @@ export class MediaHostPreviews {
   private abandon: ((e: Error) => void) | null = null;
   /** Bumped by stop, so a preview opened as the project closed is never handed out. */
   private generation = 0;
+  /** Connections removed while the project is open: a preview of one that was on its way when it went is refused. */
+  private readonly removed = new Set<string>();
   /** Lapses the previews nobody asks for, while any are open. */
   private sweeper: ReturnType<typeof setInterval> | null = null;
   private readonly tickets = new Map<string, Ticket>();
@@ -60,6 +62,7 @@ export class MediaHostPreviews {
     const generation = this.generation;
     const port = await this.listen();
     if (generation !== this.generation) throw new Error('The previews were stopped.');
+    if (this.removed.has(connection)) throw new Error('That media host is no longer connected.');
     const ticket = randomBytes(24).toString('hex');
     this.tickets.set(ticket, { connection, read, contentType, expires: this.now() + MEDIA_HOST_PREVIEW_IDLE_MS, reads: new Set() });
     this.sweeper ??= setInterval(() => this.sweep(), 60_000);
@@ -69,6 +72,7 @@ export class MediaHostPreviews {
 
   /** End every preview read with connection `id`: it was removed, and its credentials with it. */
   releaseConnection(id: string): void {
+    this.removed.add(id);
     for (const [ticket, t] of [...this.tickets]) if (t.connection === id) this.release(ticket);
   }
 
@@ -170,7 +174,8 @@ export class MediaHostPreviews {
     }
     if (controller.signal.aborted || res.destroyed) return reply.body.destroy();
     if (reply.status !== 200 && reply.status !== 206 && reply.status !== 416) {
-      discard(reply);
+      if (req.method === 'HEAD') reply.body.destroy();
+      else discard(reply);
       return refuse(reply.status === 404 ? 404 : 502);
     }
     const headers: Record<string, string> = {

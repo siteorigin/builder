@@ -145,6 +145,8 @@ describe('media host previews', () => {
     expect(gone.seen.signal?.aborted).toBe(true);
     expect((await get(gone.url)).status).toBe(404);
     expect((await get(kept.url)).status).toBe(200);
+    // A preview of it that was on its way as it went is refused.
+    await expect(previews.open(file('abc'), 'image/png', 'b.png', 'mh_gone')).rejects.toThrow();
   });
 
   it('says a refused range holds nothing, and reads none of a file for HEAD', async () => {

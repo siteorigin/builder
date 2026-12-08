@@ -22,7 +22,6 @@ import { isShellPart, type ShellPart } from '@shared/page-shell';
 import { isLibraryDocument, isLinkedFile, documentDetails } from '../../lib/documents';
 import { CountsLinks } from './shared';
 import { DocumentPicker, SectionPicker } from './media-editors';
-import { HostedPickButton } from '../media-hosts/HostedPicker';
 
 /** Whether a record has any key, without listing them. */
 const hasAny = (o: object | undefined): boolean => {
@@ -389,38 +388,38 @@ export function LinkEditor({
                   ))}
                 </select>
               ) : type === 'document' ? (
-                <>
-                  <DocumentPicker
-                    state={state}
-                    id={destId}
-                    value={target}
-                    label={named('Document')}
-                    importFor={base && base.toLowerCase() !== 'link' ? base.toLowerCase() : 'this link'}
-                    invalid={!pending && !linkedDocument && !!v.target}
-                    describedBy={!pending && !linkedDocument && v.target ? missingId : still ? pendingId : undefined}
-                    // Another document in place of this one is still counted as it was.
-                    onPick={(id) => onChange(withCount({ type: 'document', target: id }, v.type === 'document' ? v.count : undefined))}
-                    details={
-                      pending ? null : linkedDocument ? (
-                        <p className="insp-link-file">{documentDetails(linkedDocument)}. Visitors download it.</p>
-                      ) : v.target ? (
-                        <div className="field-error" id={missingId}>
-                          This document is no longer in Assets, so the link goes nowhere. Choose another, or import it again.
-                        </div>
-                      ) : null
-                    }
-                  />
-                  {/* A file on a connected media host is linked by its public address, as a web address. */}
-                  <HostedPickButton
-                    kind="document"
-                    label={named('Document')}
-                    onPick={(url) => {
-                      const wrong = linkFieldProblem('url', url, state);
-                      if (wrong) return toast(wrong, 'error');
-                      onChange(withCount({ type: 'url', target: url, newTab: v.newTab }, v.type === 'document' ? v.count : undefined));
-                    }}
-                  />
-                </>
+                <DocumentPicker
+                  state={state}
+                  id={destId}
+                  value={target}
+                  label={named('Document')}
+                  importFor={base && base.toLowerCase() !== 'link' ? base.toLowerCase() : 'this link'}
+                  invalid={!pending && !linkedDocument && !!v.target}
+                  describedBy={!pending && !linkedDocument && v.target ? missingId : still ? pendingId : undefined}
+                  // Another document in place of this one is still counted as it was.
+                  onPick={(id) => onChange(withCount({ type: 'document', target: id }, v.type === 'document' ? v.count : undefined))}
+                  // A file on a connected media host is linked by its public address, as a web address, keeping what
+                  // the link said about the site and whether its clicks are counted.
+                  onPickAddress={(url) => {
+                    const wrong = linkFieldProblem('url', url, state);
+                    if (wrong) return toast(wrong, 'error');
+                    onChange(
+                      withCount(
+                        withRels({ type: 'url', target: url, newTab: v.newTab }, v.type === 'url' ? v.rel : undefined),
+                        v.type === 'url' || v.type === 'document' ? v.count : undefined
+                      )
+                    );
+                  }}
+                  details={
+                    pending ? null : linkedDocument ? (
+                      <p className="insp-link-file">{documentDetails(linkedDocument)}. Visitors download it.</p>
+                    ) : v.target ? (
+                      <div className="field-error" id={missingId}>
+                        This document is no longer in Assets, so the link goes nowhere. Choose another, or import it again.
+                      </div>
+                    ) : null
+                  }
+                />
               ) : type === 'feed' ? (
                 // The site has one feed: its address is shown, not picked, and what it still waits for is said under it.
                 <>

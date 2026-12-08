@@ -284,6 +284,10 @@ describe.skipIf(!browserInstalled)('the Assets source switcher and hosted media 
         `window.calls['project.mediaHostUpload'].map(([r, o]) => [{ id: r.id, folder: r.folder, files: r.files.length }, o])`
       );
       expect(sent).toEqual([[{ id: MEDIA.id, folder: 'clips/', files: 2 }, 'w']]);
+      // Once uploaded, the folder is listed again.
+      const listsOfClips = () =>
+        page.evaluate<number>(`window.calls['project.mediaHostList'].filter(([r]) => r.folder === 'clips/').length`);
+      await expect.poll(listsOfClips).toBe(2);
       // A file dropped on a preview opened from the host is not uploaded behind it.
       await page.getByTestId('mh-file').locator('.mh-open').click();
       await page.getByTestId('mh-preview').waitFor();

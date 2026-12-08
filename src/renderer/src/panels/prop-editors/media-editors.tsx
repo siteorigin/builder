@@ -241,13 +241,16 @@ export function DocumentPicker({
   details,
   invalid,
   describedBy,
-  id
+  id,
+  onPickAddress
 }: {
   state: ProjectState;
   value: string;
   label: string;
   importFor: string;
   onPick: (id: string) => void;
+  /** A file on a connected media host, picked by its public address (#4644). */
+  onPickAddress?: (url: string) => void;
   details?: ReactNode;
   invalid?: boolean;
   describedBy?: string;
@@ -332,6 +335,18 @@ export function DocumentPicker({
         <FilePlus />
         {importing ? 'Importing…' : 'Import and link…'}
       </button>
+      {onPickAddress && (
+        <HostedPickButton
+          kind="document"
+          label={label}
+          disabled={importing}
+          onPick={(url) => {
+            // A file picked from a host wins over an import still on its way.
+            turn.current++;
+            onPickAddress(url);
+          }}
+        />
+      )}
     </>
   );
 }

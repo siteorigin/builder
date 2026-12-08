@@ -71,6 +71,8 @@ export function HostedMedia({
   const [making, setMaking] = useState<{ n: number; problem: string | null } | null>(null);
   const [working, setWorking] = useState<{ n: number; text: string } | null>(null);
   const counter = useRef(0);
+  // The edits whose name is on its way: Enter again meanwhile sends nothing more.
+  const sending = useRef(new Set<number>());
   const begin = (text: string) => {
     const n = ++counter.current;
     setWorking({ n, text });
@@ -172,18 +174,28 @@ export function HostedMedia({
     after(at);
   };
 
+  /** Whether edit `n` is still the one shown, read as the state is now. */
+  const makingNow = useRef(making);
+  makingNow.current = making;
+  const renamingNow = useRef(renaming);
+  renamingNow.current = renaming;
+
   const makeFolder = async (edit: number, name: string) => {
+    if (sending.current.has(edit)) return;
     const problem = mediaHostNameProblem(name);
     if (problem) return setMaking({ n: edit, problem });
     const at = { opening, id: connection.id, folder };
     const n = begin('Making the folder…');
+    sending.current.add(edit);
     const r = await api.project
       .mediaHostCreateFolder({ id: connection.id, folder, name }, opening)
       .catch((e: Error) => ({ ok: false as const, message: e.message }));
+    sending.current.delete(edit);
     end(n);
     const mine = (m: typeof making) => m?.n === edit;
     if (!r.ok) {
-      if (!here(at)) return toast(r.message, 'error');
+      // Said where it was typed while that is still open here; otherwise said all the same.
+      if (!here(at) || !mine(makingNow.current)) return toast(r.message, 'error');
       return setMaking((m) => (mine(m) ? { n: edit, problem: r.message } : m));
     }
     setMaking((m) => (mine(m) ? null : m));
@@ -192,17 +204,20 @@ export function HostedMedia({
 
   const rename = async (file: MediaHostFile, edit: number, name: string) => {
     const mine = (e: typeof renaming) => e?.n === edit;
+    if (sending.current.has(edit)) return;
     if (name === file.name) return setRenaming((e) => (mine(e) ? null : e));
     const problem = mediaHostNameProblem(name);
     if (problem) return setRenaming({ key: file.key, n: edit, problem });
     const at = { opening, id: connection.id, folder };
     const n = begin(`Renaming ${file.name}…`);
+    sending.current.add(edit);
     const r = await api.project
       .mediaHostRename({ id: connection.id, key: file.key, name }, opening)
       .catch((e: Error) => ({ ok: false as const, message: e.message }));
+    sending.current.delete(edit);
     end(n);
     if (r.ok) setRenaming((e) => (mine(e) ? null : e));
-    else if (here(at)) setRenaming((e) => (mine(e) ? { key: file.key, n: edit, problem: r.message } : e));
+    else if (here(at) && mine(renamingNow.current)) setRenaming((e) => (mine(e) ? { key: file.key, n: edit, problem: r.message } : e));
     else toast(r.message, 'error');
     // Listed again either way: a rename that copied but could not remove the old name leaves both.
     after(at);

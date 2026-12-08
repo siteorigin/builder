@@ -47,6 +47,8 @@ export function loadMediaHosts(opening: string): void {
 /** Put a connection just saved in the list, or take one just removed out of it, without listing again. */
 export function changeMediaHosts(opening: string, change: { saved: MediaHostConnection } | { removed: string }): void {
   if (listed?.opening !== opening) return;
+  // Not listed yet: the list asked for now holds the change.
+  if (!listed.connections) return loadMediaHosts(opening);
   // A list asked for before the change would answer without it: it is dropped, and what is known now stands.
   asked++;
   const now = listed.connections ?? [];
