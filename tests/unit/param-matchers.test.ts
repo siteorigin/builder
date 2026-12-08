@@ -3,7 +3,7 @@
  * made at an address naming one (`/api/posts/[id=integer]`) only once SvelteKit would find it and could run it.
  */
 import { describe, expect, it } from 'vitest';
-import { paramsModuleMatchers } from '../../src/main/project/param-matchers';
+import { paramsModuleMatchers } from '../../src/main/project/endpoint-parse';
 
 const DEFINE = "import { defineParams } from '@sveltejs/kit/params';\n";
 const found = (text: string, language: 'js' | 'ts' = 'js') => {

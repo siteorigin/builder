@@ -12,7 +12,8 @@
  * text only. A converter never sees a secret's value. The check is a guard rail as codecheck's is; the worker, a
  * process of its own ended as soon as a sync answers or takes too long, is the boundary.
  */
-import { parse, type Node } from 'acorn';
+import type { Node } from 'acorn';
+import { acorn } from '../lazy-packages';
 import vm from 'node:vm';
 import { CONVERTER_FORBIDDEN_NAMES } from '@shared/sources';
 
@@ -51,7 +52,7 @@ function literalName(n: AnyNode | undefined): string | null {
 function parsed(code: string): { ast: AnyNode } | { problem: ConverterProblem } {
   try {
     return {
-      ast: parse(code, { ecmaVersion: 'latest', sourceType: 'module', locations: true, allowHashBang: false }) as unknown as AnyNode
+      ast: acorn().parse(code, { ecmaVersion: 'latest', sourceType: 'module', locations: true, allowHashBang: false }) as unknown as AnyNode
     };
   } catch (e) {
     const loc = (e as { loc?: { line: number; column: number } }).loc;

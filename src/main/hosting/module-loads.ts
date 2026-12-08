@@ -1,13 +1,14 @@
 /**
  * What a module of a website's server code loads, read from its source with Acorn (netlify-build.ts `unloadable`, #2992).
- * Imports only Acorn, so it runs in a task thread (thread-tasks/module-loads.ts, #4287) as well as in the main process.
+ * Imports only Acorn (loaded on its first read), so it runs in a task thread (thread-tasks/module-loads.ts, #4287) as well as in the main process.
  *
  * A module is read one top-level statement at a time: each is walked as it is parsed, then dropped, so the most held at
  * once is the source and one statement's tree, never the whole module's (a tree takes some 15 times its source's memory,
  * and a bundled server chunk can run to megabytes). A read can be held to a number of nodes per statement, so it never
  * needs more memory than a task thread has: one statement can be a whole bundle, or a data table of millions of values.
  */
-import { Parser } from 'acorn';
+import type { Parser } from 'acorn';
+import { acorn } from '../lazy-packages';
 
 /** A specifier a module loads, and whether it loads it as it starts (an import or re-export) or later (`import()`). */
 export interface ModuleLoad {
@@ -66,27 +67,29 @@ interface NodeMaker {
   copyNode(node: unknown): unknown;
 }
 
-/** Acorn's parser, counting every node it makes (all are made by these three). */
-const CountingParser = Parser.extend((Base) => {
-  const count = () => {
-    if (--nodesLeft < 0) throw TOO_LARGE;
-  };
-  const Maker = Base as unknown as new (...args: never[]) => NodeMaker;
-  return class extends Maker {
-    startNode() {
-      count();
-      return super.startNode();
-    }
-    startNodeAt(pos: number, loc: unknown) {
-      count();
-      return super.startNodeAt(pos, loc);
-    }
-    copyNode(node: unknown) {
-      count();
-      return super.copyNode(node);
-    }
-  } as unknown as typeof Parser;
-});
+/** Acorn's parser, counting every node it makes (all are made by these three), made on first use. */
+let countingParser: typeof Parser | undefined;
+const CountingParser = (): typeof Parser =>
+  (countingParser ??= acorn().Parser.extend((Base) => {
+    const count = () => {
+      if (--nodesLeft < 0) throw TOO_LARGE;
+    };
+    const Maker = Base as unknown as new (...args: never[]) => NodeMaker;
+    return class extends Maker {
+      startNode() {
+        count();
+        return super.startNode();
+      }
+      startNodeAt(pos: number, loc: unknown) {
+        count();
+        return super.startNodeAt(pos, loc);
+      }
+      copyNode(node: unknown) {
+        count();
+        return super.copyNode(node);
+      }
+    } as unknown as typeof Parser;
+  }));
 
 /**
  * What `source`, an ES module, loads, by the specifiers written as plain strings: its imports and re-exports, and each
@@ -114,7 +117,7 @@ export function scanModule(source: string, maxNodes = Infinity): ModuleScan {
   };
   nodesLeft = maxNodes;
   try {
-    CountingParser.parse(source, { ecmaVersion: 'latest', sourceType: 'module', program: { type: 'Program', body } as never });
+    CountingParser().parse(source, { ecmaVersion: 'latest', sourceType: 'module', program: { type: 'Program', body } as never });
   } catch (e) {
     return e === TOO_LARGE ? { tooLarge: true } : { unreadable: true };
   } finally {

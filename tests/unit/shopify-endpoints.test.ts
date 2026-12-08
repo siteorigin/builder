@@ -39,7 +39,7 @@ import {
   shopifyEndpointsState
 } from '../../src/main/project/shopify-endpoints';
 import { changeEndpointVariable, readLocalEnvValue, readLocalEnvValues } from '../../src/main/project/endpoint-env';
-import { endpointDiagnostics } from '../../src/main/project/agent-endpoints';
+import { endpointDiagnostics } from '../../src/main/project/endpoint-parse';
 
 const PRIVATE_TOKEN = 'shpss_SENTINEL_PRIVATE_TOKEN_install';
 const DOMAIN = 'harbour-lane.myshopify.com';

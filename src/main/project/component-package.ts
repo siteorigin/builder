@@ -5,7 +5,8 @@
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
-import { tokenizer, tokTypes, type Token } from 'acorn';
+import type { Token } from 'acorn';
+import { acorn } from '../lazy-packages';
 import type { AssetRecord, ComponentDefinition, ProjectState } from '@shared/types';
 import { altUnchecked } from '@shared/asset-alt';
 import { isAppCodePath } from '@shared/code-workspace';
@@ -114,6 +115,7 @@ const SCRIPT_FILE = /\.(?:[cm]?[jt]sx?)$/i;
 function moduleSpecifiers(file: string, text: string): string[] {
   if (!SCRIPT_FILE.test(file)) return importSpecifiers(text);
   try {
+    const { tokenizer, tokTypes } = acorn();
     const toks = [...tokenizer(text, { ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true })] as Array<
       Token & { value: unknown }
     >;

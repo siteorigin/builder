@@ -36,7 +36,7 @@
  * the moment the deployment is sent, one that is cut off may be live, and is said to be unknown.
  */
 import { posix } from 'node:path';
-import { parse as parseModule } from 'acorn';
+import { acorn } from '../lazy-packages';
 import { HOSTING_CANCELLED, WORKER_NAME_RE, workerName, type HostingAccount, type HostingSite } from '@shared/hosting';
 import { redactSecrets } from '../sources/redact';
 import {
@@ -252,7 +252,7 @@ export function importGraph(modules: readonly { path: string; text: string }[]):
     external.set(m.path, theirs);
     let ast: unknown;
     try {
-      ast = parseModule(m.text, { ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true });
+      ast = acorn().parse(m.text, { ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true });
     } catch {
       continue;
     }

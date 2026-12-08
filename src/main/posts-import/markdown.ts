@@ -10,7 +10,7 @@
  * (nested settings, anchors) is passed over; a value the import needs that it cannot read is reported.
  */
 
-import { Parser } from 'acorn';
+import { acorn } from '../lazy-packages';
 
 /** A frontmatter value: text, true/false, or a list of words. */
 export type FrontValue = string | boolean | string[];
@@ -557,7 +557,7 @@ function readJs(src: string, body: string): Frontmatter {
     if (src[at] !== '{') return null;
     let node: JsNode;
     try {
-      node = Parser.parseExpressionAt(src, at, options) as unknown as JsNode;
+      node = acorn().Parser.parseExpressionAt(src, at, options) as unknown as JsNode;
     } catch {
       return null;
     }
@@ -583,7 +583,7 @@ function readJs(src: string, body: string): Frontmatter {
     return { entries: other ? entries.map((e) => ({ ...e, fixed: false })) : entries, other, own: new Set() };
   };
   const declared = (): Read => {
-    const root = Parser.parse(src, options) as unknown as JsNode;
+    const root = acorn().Parser.parse(src, options) as unknown as JsNode;
     const entries: Entry[] = [];
     let other = false;
     const own = new Set<string>();

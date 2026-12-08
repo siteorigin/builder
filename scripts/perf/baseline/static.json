@@ -2,28 +2,33 @@
   "schemaVersion": 1,
   "rows": {
     "renderer.script": {
-      "raw": 2477411,
-      "gzip": 747697,
+      "raw": 2894132,
+      "gzip": 869137,
       "files": []
     },
     "renderer.style": {
-      "raw": 140561,
-      "gzip": 26498,
+      "raw": 170531,
+      "gzip": 31082,
       "files": []
     },
     "renderer.later": {
-      "raw": 5087435,
-      "gzip": 1469092,
+      "raw": 6533613,
+      "gzip": 1887859,
       "files": []
     },
     "main": {
-      "raw": 8808608,
-      "gzip": 2343967,
+      "raw": 11857858,
+      "gzip": 3151549,
       "files": []
     },
     "preload": {
-      "raw": 17297,
-      "gzip": 4363,
+      "raw": 46413,
+      "gzip": 12029,
+      "files": []
+    },
+    "worker.code-intel-worker": {
+      "raw": 20555,
+      "gzip": 7137,
       "files": []
     },
     "worker.compile-worker": {
@@ -31,48 +36,47 @@
       "gzip": 809,
       "files": []
     },
+    "worker.dictation-worker": {
+      "raw": 19785,
+      "gzip": 7470,
+      "files": []
+    },
     "worker.git-worker": {
-      "raw": 154334,
-      "gzip": 46217,
+      "raw": 204766,
+      "gzip": 57562,
       "files": []
     },
     "worker.media-worker": {
-      "raw": 165534,
-      "gzip": 49625,
+      "raw": 189243,
+      "gzip": 55527,
       "files": []
     },
     "worker.posts-import-worker": {
-      "raw": 606935,
-      "gzip": 161787,
+      "raw": 5848758,
+      "gzip": 1572605,
       "files": []
     },
     "worker.runtime-worker": {
-      "raw": 452407,
-      "gzip": 138004,
+      "raw": 498487,
+      "gzip": 139737,
       "files": []
     },
     "worker.source-sync-worker": {
-      "raw": 275431,
-      "gzip": 81645,
+      "raw": 365233,
+      "gzip": 107468,
+      "files": []
+    },
+    "worker.thread-worker": {
+      "raw": 3292,
+      "gzip": 1396,
       "files": []
     },
     "worker.tools-worker": {
-      "raw": 3494,
-      "gzip": 1721,
+      "raw": 6844,
+      "gzip": 2721,
       "files": []
     }
   },
-  "packages": {
-    "@sveltejs/acorn-typescript": {
-      "version": "1.0.13",
-      "files": 1,
-      "bytes": 215278
-    },
-    "acorn": {
-      "version": "8.19.0",
-      "files": 1,
-      "bytes": 234658
-    }
-  },
+  "packages": {},
   "unresolved": []
 }

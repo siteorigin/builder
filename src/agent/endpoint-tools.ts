@@ -84,7 +84,7 @@ export interface EndpointToolHost {
   /** One endpoint's text, with the hash a save of it names. */
   read(file: string): Promise<{ ok: true; text: string; hash: string } | { ok: false; message: string }>;
   /** Whether `text` parses as a JavaScript or TypeScript module, running nothing. */
-  check(language: EndpointLanguage, text: string): EndpointSyntax;
+  check(language: EndpointLanguage, text: string): Promise<EndpointSyntax>;
   /** Make a new endpoint at `route` holding `text`, in the run's History step. */
   create(route: string, language: EndpointLanguage, text: string): Promise<EndpointWriteResult>;
   /** Replace an endpoint's text while it still holds the text whose hash is `expectedHash`, in the run's History step. */
@@ -438,10 +438,14 @@ async function allowSave(host: ToolHost, question: string, detail: string): Prom
 }
 
 /** The variables `text` reads, when it can be saved; or why it cannot (too large, or code that does not parse), before the author is asked. */
-function fitToSave(ep: EndpointToolHost, language: EndpointLanguage, text: string): { reads: EndpointReads } | { refused: ToolOutcome } {
+async function fitToSave(
+  ep: EndpointToolHost,
+  language: EndpointLanguage,
+  text: string
+): Promise<{ reads: EndpointReads } | { refused: ToolOutcome }> {
   if (Buffer.byteLength(text) > MAX_ENDPOINT_BYTES)
     return { refused: toolError('INVALID_ARGUMENT', `An endpoint can be at most ${MAX_ENDPOINT_BYTES / 1024} KB. Nothing was saved.`) };
-  const syntax = ep.check(language, text);
+  const syntax = await ep.check(language, text);
   if (syntax.ok) return { reads: syntax.reads };
   return {
     refused: toolError(
@@ -477,7 +481,7 @@ export async function runCreateEndpoint(a: z.infer<typeof CREATE_ENDPOINT_ARGS>,
     );
   const text = a.text ?? endpointStarter(route, a.language);
   const path = `src/routes${route}/+server.${a.language}`;
-  const fit = fitToSave(ep, a.language, text);
+  const fit = await fitToSave(ep, a.language, text);
   if ('refused' in fit) return fit.refused;
   const detail = saveDetail(null, text);
   if (detail.length > MAX_REVIEW_CHARS) return TOO_LARGE('This endpoint');
@@ -509,7 +513,7 @@ export async function runUpdateEndpoint(a: z.infer<typeof UPDATE_ENDPOINT_ARGS>,
   }
   if (next === r.text)
     return { ok: true, content: { file: a.file, hash: r.hash, changed: false, note: 'The file already holds this: nothing was saved.' } };
-  const fit = fitToSave(ep, endpointLanguage(a.file), next);
+  const fit = await fitToSave(ep, endpointLanguage(a.file), next);
   if ('refused' in fit) return fit.refused;
   const detail = saveDetail(r.text, next);
   if (detail.length > MAX_REVIEW_CHARS) return TOO_LARGE('This change');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { endpointDiagnostics } from '../../src/main/project/agent-endpoints';
+import { endpointDiagnostics } from '../../src/main/project/endpoint-parse';
 
 // What the Endpoints editor marks as an endpoint is typed (#3050): its syntax error, or the variables it imports from
 // $app/env/private that the project does not declare.

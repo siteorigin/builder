@@ -222,7 +222,7 @@ import {
 import type { ScreenshotRect } from '@shared/chat-screenshots';
 import { saveGeneratedFile } from './chat-downloads';
 import { atomicWrite } from './project/fsutil';
-import { endpointDiagnostics } from './project/agent-endpoints';
+import { latestEndpointDiagnostics, setEndpointCheckRunner } from './project/endpoint-checks';
 import { MAX_ENDPOINT_BYTES } from '@shared/endpoints';
 import { MAX_ENV_NAMES } from '@shared/endpoint-env';
 import { installHostingTestHook } from './hosting/test-hook';
@@ -2324,13 +2324,15 @@ function registerIpc() {
   handle('project:shopifySetPrivateToken', (request: unknown, opening: unknown) => controller.shopifySetPrivateToken(request, opening));
   handle('project:shopifyAllowDemo', (allow: unknown, opening: unknown) => controller.shopifyAllowDemo(allow, opening));
   handle('project:shopifyRemap', (request: unknown, opening: unknown) => controller.shopifyRemap(request, opening));
-  // What the Endpoints editor marks as an endpoint is typed (#3050): it reads only the text it is given, never the disk.
-  handle('project:checkEndpoint', (text: unknown, language: unknown, declared: unknown) => {
+  // What the Endpoints editor marks as an endpoint is typed (#3050): it reads only the text it is given, never the disk,
+  // and parses it in a task thread (#4281, setEndpointCheckRunner), one check at a time with the newest waiting.
+  const endpointDiagnostics = latestEndpointDiagnostics();
+  handle('project:checkEndpoint', async (text: unknown, language: unknown, declared: unknown) => {
     // Text larger than an endpoint may be is refused as it is saved: it is not parsed here.
     if (typeof text !== 'string' || Buffer.byteLength(text) > MAX_ENDPOINT_BYTES || (language !== 'ts' && language !== 'js'))
       return { diagnostics: [] };
     const names = Array.isArray(declared) ? declared.filter((n): n is string => typeof n === 'string').slice(0, MAX_ENV_NAMES) : null;
-    return { diagnostics: endpointDiagnostics(language, text, names) };
+    return { diagnostics: await endpointDiagnostics({ kind: 'diagnostics', language, text, declared: names }) };
   });
   handle('project:storage', (key: unknown) => (typeof key === 'string' ? controller.storageInfo(key) : null));
   handle('project:reclaimStorage', (plan: unknown, key: unknown) =>
@@ -4460,6 +4462,8 @@ app.whenReady().then(async () => {
   // A website handed to a host has each of its files hashed and searched for the user's secrets on the task threads,
   // never on this process (#4285).
   setDeployFileRunner((run) => runThreadTask<typeof import('./thread-tasks/deploy-file').default>('deploy-file', run));
+  // An endpoint's or a params module's code is parsed on the task threads, never on this process (#4281).
+  setEndpointCheckRunner((run) => runThreadTask<typeof import('./thread-tasks/endpoint-check').default>('endpoint-check', run));
   // What a new project's website tools need is worked out in a process of its own, never on this one (#961).
   setToolsCheck((req, signal) => toolsChecker.check(req, signal));
   // Every project's website tools are kept in one store in the app's data folder, each install shared by the projects

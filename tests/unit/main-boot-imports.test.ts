@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { basicFtp, ssh2, svelteCompiler, tldts } from '../../src/main/lazy-packages';
+import { acorn, acornTsParser, basicFtp, ssh2, svelteCompiler, tldts } from '../../src/main/lazy-packages';
 import { atLaunch } from './static-imports';
 
 describe('what the main process evaluates before its window', () => {
@@ -21,20 +21,29 @@ describe('what the main process evaluates before its window', () => {
     expect(app).toBeGreaterThan(on);
   });
 
-  it('never the Svelte compiler, ssh2, basic-ftp or tldts', () => {
+  it('never the Svelte compiler, Acorn, ssh2, basic-ftp or tldts', () => {
     const { packages } = atLaunch('src/main/index.ts');
     // The walk reaches the app's packages: an empty list would prove nothing.
     expect(packages.has('electron')).toBe(true);
-    expect([...packages.keys()].filter((p) => ['svelte', 'ssh2', 'basic-ftp', 'tldts'].includes(p))).toEqual([]);
+    const lazy = ['svelte', 'acorn', '@sveltejs/acorn-typescript', 'ssh2', 'basic-ftp', 'tldts'];
+    expect([...packages.keys()].filter((p) => lazy.includes(p))).toEqual([]);
   });
 });
 
 describe('the packages loaded on first use', () => {
   it('are each loaded once, and the Svelte compiler parses as its ES module build does', async () => {
-    for (const load of [svelteCompiler, ssh2, basicFtp, tldts]) expect(load()).toBe(load());
+    for (const load of [svelteCompiler, acorn, acornTsParser, ssh2, basicFtp, tldts]) expect(load()).toBe(load());
     expect(typeof ssh2().Client).toBe('function');
     expect(typeof basicFtp().Client).toBe('function');
     expect(tldts().getDomain('www.example.co.uk')).toBe('example.co.uk');
+    // Acorn with TypeScript reads what plain Acorn refuses, the same tree as the ES module plugin makes.
+    const ts = 'export const n: number = 1 satisfies number;';
+    expect(() => acorn().parse(ts, { ecmaVersion: 'latest', sourceType: 'module' })).toThrow();
+    const { tsPlugin } = await import('@sveltejs/acorn-typescript');
+    const { Parser } = await import('acorn');
+    expect(JSON.parse(JSON.stringify(acornTsParser().parse(ts, { ecmaVersion: 'latest', sourceType: 'module' })))).toEqual(
+      JSON.parse(JSON.stringify(Parser.extend(tsPlugin()).parse(ts, { ecmaVersion: 'latest', sourceType: 'module' })))
+    );
     const source = '<script>let { title } = $props();</script>\n<h1 class="a">{title}</h1>\n<style>h1 { color: red; }</style>\n';
     const esm = await import('svelte/compiler');
     expect(svelteCompiler().VERSION).toBe(esm.VERSION);
