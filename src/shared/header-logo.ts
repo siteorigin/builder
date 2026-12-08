@@ -4,8 +4,12 @@
  *
  * Beside the site name, Foundation's header shows its logo decorative (#4081): the name announces the brand once, and
  * the logo's description is never read, so nothing asks for one there.
+ *
+ * The shared footer shows a logo too (#4082): with Show logo on, its own Footer logo, or while that is empty the shared
+ * header's, which it then follows. Beside a name it is decorative, as the header's is.
  */
 import { rendersAsShipped } from '@engine/shipped-copy';
+import { footerShowsHeaderLogo, footerTakesHeaderLogo, headerLogoValue } from '@engine/tree';
 import { isBinding, type ComponentDefinition, type ProjectState } from './types';
 
 /** The header property that holds the logo's size. */
@@ -39,22 +43,27 @@ const given = (def: ComponentDefinition, props: Record<string, unknown>, key: st
 /** Said in the logo's card in place of its description while the site name shows beside it (logoUndescribed). */
 const LOGO_BESIDE_NAME_NOTE =
   'Screen readers skip the logo beside the site name, which already names the link, so it needs no description. Shown alone, it needs one.';
+/** The same for the footer's logo, whose name stays for screen readers even when it is not shown. */
+const FOOTER_LOGO_NOTE = 'Screen readers skip the footer’s logo and read the site name instead, so it needs no description.';
 
 /**
  * Whether a header placement shows the site name beside any logo it is given, where Foundation's header shows the
- * logo decorative (#4081; tests/unit/foundation-html.test.ts holds the release to that). Only for the header exactly as
- * Foundation ships it (rendersAsShipped): a copy made unique decides in its own code what it does with its logo. Each
- * setting is read as the code is given it, its own value or else its default; one bound to data or state is known only
- * where the header renders, so the name is not taken to show.
+ * logo decorative (#4081; tests/unit/foundation-html.test.ts holds the release to that). The shared footer, showing a
+ * logo, does the same and keeps its name beside it, shown or for screen readers alone (#4082). Only for the header or
+ * footer exactly as Foundation ships it (rendersAsShipped): a copy made unique decides in its own code what it does
+ * with its logo. Each setting is read as the code is given it, its own value or else its default; one bound to data or
+ * state is known only where the part renders, so the name is not taken to show.
  */
 function namesBesideLogo(def: ComponentDefinition | undefined, props: Record<string, unknown>): def is ComponentDefinition {
-  if (!def || def.componentId !== 'shell.header' || def.properties.logo?.type !== 'image' || !rendersAsShipped(def)) return false;
+  if (!def || def.properties.logo?.type !== 'image' || !rendersAsShipped(def)) return false;
   const name = given(def, props, 'siteName');
-  return given(def, props, 'showSiteName') === true && typeof name === 'string' && !!name.trim();
+  const named = typeof name === 'string' && !!name.trim();
+  if (def.componentId === 'shell.header') return given(def, props, 'showSiteName') === true && named;
+  return def.componentId === 'shell.footer' && given(def, props, 'showLogo') === true && named;
 }
 
 /**
- * Whether a header placement shows its logo beside the site name (namesBesideLogo), so its description is never read.
+ * Whether a header or footer placement shows its logo beside the site name (namesBesideLogo), so its description is never read.
  * A logo with no picture (removed, or one the library no longer has as an image) sits beside nothing.
  */
 export function headerLogoBesideName(state: ProjectState, def: ComponentDefinition | undefined, props: Record<string, unknown>): boolean {
@@ -67,5 +76,35 @@ export function headerLogoBesideName(state: ProjectState, def: ComponentDefiniti
  * undefined for every other field.
  */
 export function logoUndescribed(def: ComponentDefinition | undefined, props: Record<string, unknown>, prop: string): string | undefined {
-  return prop === 'logo' && namesBesideLogo(def, props) ? LOGO_BESIDE_NAME_NOTE : undefined;
+  if (prop !== 'logo' || !namesBesideLogo(def, props)) return undefined;
+  return def.componentId === 'shell.footer' ? FOOTER_LOGO_NOTE : LOGO_BESIDE_NAME_NOTE;
+}
+
+/** The footer properties that only mean something while it shows a logo. */
+const FOOTER_LOGO_PROPS = ['logo', 'showSiteName'];
+
+/** The properties a shared footer placement leaves out of its Content: its logo and Show site name while Show logo is off. */
+export function footerHiddenProps(def: ComponentDefinition | undefined, props: Record<string, unknown>): string[] {
+  if (!footerTakesHeaderLogo(def)) return [];
+  const show = given(def, props, 'showLogo');
+  // A switch bound to data is known only where the footer renders, so its settings stay.
+  return show === true || isBinding(show) ? [] : FOOTER_LOGO_PROPS;
+}
+
+/**
+ * Under the shared footer's Footer logo while it shows a logo: whether it shows the shared header's, and so follows
+ * it, or one of its own. Undefined for any other field or placement.
+ */
+export function footerLogoNote(
+  state: ProjectState,
+  def: ComponentDefinition | undefined,
+  props: Record<string, unknown>,
+  prop: string
+): string | undefined {
+  if (prop !== 'logo' || !footerTakesHeaderLogo(def) || given(def, props, 'showLogo') !== true) return undefined;
+  if (!footerShowsHeaderLogo(def, props))
+    return 'The footer’s own logo: changing the header’s leaves it as it is. Remove it to show the header’s again.';
+  return headerLogoValue(state)
+    ? 'Shows the shared header’s logo, so changing it there changes it here too.'
+    : 'The shared header has no logo to show yet. Choose one there, or a picture here for the footer alone.';
 }

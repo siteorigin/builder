@@ -401,6 +401,63 @@ export function headerLogo(state: ProjectState, language?: string): InstanceNode
   return placed.find(isHeader) ?? placed[0] ?? null;
 }
 
+/** Whether a design is the shared header itself, or a copy of it made unique. */
+const isHeaderDesign = (def: ComponentDefinition) => def.componentId === 'shell.header' || def.provenance?.componentId === 'shell.header';
+
+/**
+ * The logo the shared header shows in `language` (its language's own header, else the one every other language
+ * shows), as the header holds it: its own value or its design's default. Only the shared header's own logo counts, and
+ * only a picture the library has as an image; null for a header with none, one whose logo is bound to data, or no
+ * header at all. The shared footer shows it in place of a logo of its own (#4082).
+ */
+export function headerLogoValue(state: ProjectState, language?: string): Record<string, unknown> | null {
+  const node = headerLogo(state, language);
+  if (!node) return null;
+  const def = state.components[node.definitionId];
+  if (!isHeaderDesign(def)) return null;
+  const value = (Object.hasOwn(node.props, 'logo') ? node.props.logo : undefined) ?? def.properties.logo.default;
+  if (!value || typeof value !== 'object' || Array.isArray(value) || isBinding(value)) return null;
+  const assetId = (value as { assetId?: unknown }).assetId;
+  const assets = state.assets.assets;
+  return typeof assetId === 'string' && Object.hasOwn(assets, assetId) && assets[assetId].kind === 'image'
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+/**
+ * Whether a design is the shared footer that shows the header's logo while it has none of its own (#4082): the
+ * footer itself or a copy of it made unique, while it keeps a Logo picture and its Show logo switch.
+ */
+export function footerTakesHeaderLogo(def: ComponentDefinition | undefined): def is ComponentDefinition {
+  if (!def || (def.componentId !== 'shell.footer' && def.provenance?.componentId !== 'shell.footer')) return false;
+  return def.properties.logo?.type === 'image' && def.properties.showLogo?.type === 'boolean';
+}
+
+/** Whether a footer's logo value is one of its own: a picture, or a value bound to data. Empty, it shows the header's. */
+export function ownFooterLogo(value: unknown): boolean {
+  if (isBinding(value)) return true;
+  const assetId = value && typeof value === 'object' ? (value as { assetId?: unknown }).assetId : undefined;
+  return typeof assetId === 'string' && assetId !== '';
+}
+
+/** Whether a placement of the shared footer shows the header's logo: Show logo on, with no logo of its own. */
+export function footerShowsHeaderLogo(def: ComponentDefinition | undefined, props: Record<string, unknown>): boolean {
+  if (!footerTakesHeaderLogo(def)) return false;
+  const given = (key: string) => (Object.hasOwn(props, key) ? props[key] : undefined) ?? def.properties[key].default;
+  return given('showLogo') === true && !ownFooterLogo(given('logo'));
+}
+
+/** Whether any top-level placement of the shared footer shows the header's logo (footerShowsHeaderLogo). */
+export function footerFollowsHeaderLogo(state: ProjectState): boolean {
+  const tree = state.site.shell.footer;
+  return tree.rootIds.some((id) => {
+    const node = Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined;
+    if (node?.kind !== 'instance') return false;
+    const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+    return footerShowsHeaderLogo(def, node.props);
+  });
+}
+
 /** How full a menu list is: its links and the most it holds, and its top-level links and the most of those (#1931). */
 export interface MenuRoom {
   count: number;
@@ -618,8 +675,13 @@ export function liveShell(state: ProjectState, pages: readonly PageDoc[]): Proje
     const tree = state.site.shell[part];
     const marks = shellLanguages(tree);
     if (!marks.length) continue;
-    // Only what pages that show this part show, the not-found page's too (websiteShellMarks).
+    // Only what pages that show this part show, the not-found page's too (websiteShellMarks). A footer that shows the
+    // header's logo shows the header's version for its page's language too, on a page that hides the header (#4082).
     const shown = websiteShellMarks(state, part, pages, true);
+    if (part === 'header' && footerFollowsHeaderLogo(state)) {
+      const footed = pages.filter((p) => p.showFooter !== false).map((p) => ({ ...p, showHeader: true }));
+      for (const mark of websiteShellMarks(state, 'header', footed, true)) shown.add(mark);
+    }
     const unseen = tree.rootIds.filter((id) => {
       const mark = shellLanguage(Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined);
       return !!mark && !shown.has(mark);

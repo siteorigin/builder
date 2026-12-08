@@ -75,7 +75,16 @@ import { hiddenEverywhere } from './search';
 import { BROWSE_COMPONENT_FILE, listingBrowse, type BrowseControls } from './collection-browse';
 import { derived } from './cache';
 import { PARALLAX_HOST_CLASS, parallaxLayerMarkup } from './parallax';
-import { SO_STAGGER_ATTR, childLists, elementKind, entranceCapable, entranceModifiers, isEmptyLayout } from '@engine/tree';
+import {
+  SO_STAGGER_ATTR,
+  childLists,
+  elementKind,
+  entranceCapable,
+  entranceModifiers,
+  footerTakesHeaderLogo,
+  isEmptyLayout,
+  ownFooterLogo
+} from '@engine/tree';
 import { rendersAsShipped } from '@engine/shipped-copy';
 import { webMcpOn } from '@shared/webmcp';
 import { declaresFormTool, formTool } from './webmcp';
@@ -210,6 +219,12 @@ export interface EmitCtx {
    * and the expression that gives those links for the page shown.
    */
   menuSwitch?: { nodeIds: ReadonlySet<string>; expr: string };
+  /**
+   * In the shared footer: the logo the shared header shows, which a footer showing its logo with none of its own takes
+   * in its place (#4082). One value, or on a site in more than one language each language's (by lower-case code) with
+   * the site's language's for any other, picked by the page's language.
+   */
+  footerLogo?: { value: unknown } | { byLanguage: Record<string, unknown>; site: string };
   state: ProjectState;
   file: string;
   imports: Map<string, string>; // import name -> path
@@ -2570,6 +2585,14 @@ function linkContent(ctx: EmitCtx, node: GraphNode & { kind: 'link' }, label: st
   return `{#if ${bindExpr(ctx, position)} === 'end'}${at('end')}{:else}${at('start')}{/if}`;
 }
 
+/** The shared header's logo as the footer is given it (EmitCtx.footerLogo): resolved as the footer's own would be. */
+function headerLogoExpr(logo: NonNullable<EmitCtx['footerLogo']>, schema: PropSchema, rctx: ResolveContext): string {
+  const one = (value: unknown) => (value ? valueExpr('logo', schema, value, rctx) : 'null');
+  if ('value' in logo) return one(logo.value);
+  const entries = Object.entries(logo.byLanguage).map(([code, value]) => `${js(code)}: ${one(value)}`);
+  return `((logos, code) => (Object.hasOwn(logos, code) ? logos[code] : logos[${js(logo.site)}]))({ ${entries.join(', ')} }, language.toLowerCase())`;
+}
+
 function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
   const p = pad(ctx);
   const def = ctx.state.components[node.definitionId];
@@ -2661,6 +2684,9 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
     }
     // The shared header's menu ends with the links to the site's other languages, for the page shown.
     if (propName === 'links' && !ctx.def && ctx.menuSwitch?.nodeIds.has(node.id)) expr = `[...(${expr} ?? []), ...${ctx.menuSwitch.expr}]`;
+    // The shared footer with no logo of its own shows the header's (#4082).
+    if (propName === 'logo' && !ctx.def && ctx.footerLogo && footerTakesHeaderLogo(def) && !ownFooterLogo(raw))
+      expr = headerLogoExpr(ctx.footerLogo, schema, rctx);
     attrs.push(propAttr(propKey(keyed, propName), expr));
   }
   // A theme section's light tone shows as its Dark one over a picture its overlay darkens (#4089).
