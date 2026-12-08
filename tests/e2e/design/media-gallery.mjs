@@ -232,16 +232,25 @@ await waitThumbs();
 await shot('many-end', '[data-asset]', { themes: ['light'] });
 await win.locator('.side-panel-view:not([hidden]) .panel-body').evaluate((el) => (el.scrollTop = 0));
 await pause(200);
-// Smaller thumbnails, for scanning a long library by eye.
-const density = win.locator('.side-panel-view:not([hidden]) .asset-density');
-if (await density.count()) {
-  await density.click();
+// Compact and List from the View menu, and List widened over the canvas (#4637).
+const chooseView = async (name) => {
+  await win.locator('.side-panel-view:not([hidden]) .asset-view').click();
+  await win.getByRole('menuitemradio', { name }).click();
   await pause(300);
-  await waitThumbs();
-  await shot('compact', '.asset-grid.compact [data-asset]', { themes: ['light'] });
-  await density.click();
-  await pause(300);
-}
+};
+await chooseView('Compact');
+await waitThumbs();
+await shot('compact', '.asset-grid.compact [data-asset]', { themes: ['light'] });
+await chooseView('List');
+await waitThumbs();
+await shot('list', '.asset-grid.list [data-asset]', { themes: ['light'] });
+await win.locator('.side-panel-view:not([hidden]) .asset-expand').click();
+await pause(300);
+await waitThumbs();
+await shot('list-wide', '.side-panel.assets-wide .asset-grid.list [data-asset]', { themes: ['light'] });
+await win.locator('.side-panel-view:not([hidden]) .asset-expand').click();
+await pause(300);
+await chooseView('Grid');
 
 // Files dragged over a full library.
 await dragFiles('drop-overlay', '.asset-drop-overlay');

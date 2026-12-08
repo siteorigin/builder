@@ -207,6 +207,9 @@ describe.skipIf(!browserInstalled)(
       await page.getByRole('menuitemradio', { name }).click();
       await settle();
     };
+    /** A List row's facts as drawn (each fact carries the comma only a screen reader hears). */
+    const facts = async (id: string) =>
+      (await page.locator(`[data-asset="${id}"] .asset-row-facts .fact`).allTextContents()).map((t) => t.replace(/, $/, ''));
     /** The height of every row in the page, by image. */
     const rowHeights = () =>
       page.evaluate<Record<string, number>>(
@@ -630,7 +633,7 @@ describe.skipIf(!browserInstalled)(
       const first = page.locator(`[data-asset="${ids[0]}"]`);
       expect(await first.locator('.asset-row-tail').textContent()).toMatch(/\.png$/);
       expect(await first.locator('.asset-row-name').textContent()).toBe(`${state.assets.assets[ids[0]].name}.png`);
-      expect(await first.locator('.asset-row-facts .fact').allTextContents()).toEqual(['96 × 72', '2 KB', 'PNG']);
+      expect(await facts(ids[0])).toEqual(['96 × 72', '2 KB', 'PNG']);
       // Its spoken name is the image's name, as in the grid.
       expect(await first.getAttribute('aria-label')).toBe(state.assets.assets[ids[0]].name);
       // Only the rows in and near the view are in the page, each the same height.
@@ -647,7 +650,7 @@ describe.skipIf(!browserInstalled)(
       edited.assets.assets[ids[2]].name = 'A very long name for a picture that will never fit on one row of the sidebar 0042';
       await receive(edited);
       await settle();
-      expect(await page.locator(`[data-asset="${ids[1]}"] .asset-row-facts .fact`).allTextContents()).toEqual(['2 KB', 'PNG']);
+      expect(await facts(ids[1])).toEqual(['2 KB', 'PNG']);
       expect(await page.locator(`[data-asset="${ids[2]}"] .asset-row-tail`).textContent()).toBe('r 0042.png');
       expect(
         await page.evaluate<number[]>("[...document.querySelectorAll('[data-asset]')].map((e) => e.getBoundingClientRect().top)")

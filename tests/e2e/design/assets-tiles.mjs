@@ -175,14 +175,19 @@ await win.keyboard.press('Shift');
 await win.locator(`[data-asset="${lost.id}"]`).focus();
 await shot('grid-focus-missing', `[data-asset="${lost.id}"]:focus-visible`, { themes: ['light'], keep: true });
 
-// The compact grid: pictures only.
-const density = win.locator(`${view} .asset-density`);
-await density.click();
-await pause(300);
+// The compact grid: pictures only; and List, a row each with its facts (#4637).
+const chooseView = async (name) => {
+  await win.locator(`${view} .asset-view`).click();
+  await win.getByRole('menuitemradio', { name }).click();
+  await pause(300);
+};
+await chooseView('Compact');
 await waitThumbs();
 await shot('compact', '.asset-grid.compact .asset-gone');
-await density.click();
-await pause(300);
+await chooseView('List');
+await waitThumbs();
+await shot('list', '.asset-grid.list .asset-gone');
+await chooseView('Grid');
 
 // Replacing the most-used picture: the damaged pictures can't be picked here.
 await win.locator(`[data-asset="${target.id}"]`).click();
