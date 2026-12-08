@@ -727,6 +727,16 @@ export const COLLECTION_ARCHIVE_SORT = z
     'The field its index and category and tag archives list its published entries by, whichever layout the index shows: title, publishedAt, or field.<name> of a string, number or date field, with direction "asc" (A to Z, smallest or earliest first) or "desc". Entries without a value go last; ties keep the collection\'s own order. A new or edited entry takes its place by its value. null goes back to the collection\'s own order (its manual order, else newest first).'
   );
 
+/** Which entries a collection's index and archives list by a date field (shared/archive-sort.ts, #4227), as collection changes take it. */
+export const COLLECTION_ARCHIVE_DATES = z
+  .object({ field: z.string().max(80), show: z.enum(['upcoming', 'past']) })
+  .strict()
+  .nullable()
+  .optional()
+  .describe(
+    'Which of its published entries its index, its later pages and its category, tag and author archives list, whichever layout the index shows: field.<name> of one of its date fields, with show "upcoming" (only entries dated today or later) or "past" (only entries dated before today); an entry with no date there is listed by neither, and a date with a time counts by its day. Page counts and which term archives exist follow it. Worked out on the day the website is generated: a published website keeps that day\'s lists until it is published again. Entries left out keep their own pages. null lists every published entry again.'
+  );
+
 const COLLECTION_SETTINGS = {
   name: z.string().min(1).max(80).optional(),
   kind: z
@@ -867,6 +877,7 @@ const COLLECTION_SETTINGS = {
       "Controls every page of its index gives visitors, working in their browser over every published entry (with the ready-made cards, or in its own design's loops over the page's entries): search (its titles and excerpts, the facts a record's ready-made card shows, and the options of its choice filters), filters (terms.<grouping> or field.<name> of an enum, reference, boolean or number field: pick terms, options or the entries named, yes or no, or a number range) and sort (title, publishedAt, or field.<name> of a string, number or date field: both directions each). Replaces the whole setting; null removes it."
     ),
   archiveSort: COLLECTION_ARCHIVE_SORT,
+  archiveDates: COLLECTION_ARCHIVE_DATES,
   structuredData: COLLECTION_STRUCTURED_DATA,
   cardFields: COLLECTION_CARD_FIELDS
 };

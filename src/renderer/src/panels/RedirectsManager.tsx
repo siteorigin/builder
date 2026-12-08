@@ -22,6 +22,10 @@ import { WindowedRows, type WindowedRowsApi } from '../components/WindowedRows';
 import { RedirectAddressTest, RedirectImportDialog } from './RedirectTools';
 import { claimRefusals, commitOps, toast, undoAction } from '../store';
 import { OPEN_SECTION_EVENT } from '../lib/open-section';
+import { eachStateDay } from '@generator/collection-query';
+
+/** The website's redirects, resolved once for each project state on each day. */
+const resolvedOn = eachStateDay<ReturnType<typeof resolveRedirects>>();
 
 type Kind = 'page' | 'post' | 'path';
 /** The form adding a redirect (`from` null) or changing where one goes. */
@@ -269,9 +273,9 @@ export function RedirectsFields({
     return () => window.removeEventListener(OPEN_SECTION_EVENT, reveal);
   }, []);
   const list = redirectRecords(state);
-  // Worked out once per project state, never per keystroke in the form, as the website has them: one kept at a draft's
-  // address still sends visitors on.
-  const resolved = useMemo(() => resolveRedirects(state, 'website'), [state]);
+  // Worked out once per project state and day (#4227: a term's archive may wait on another), never per keystroke in the
+  // form, as the website has them: one kept at a draft's address still sends visitors on.
+  const resolved = resolvedOn(state, () => resolveRedirects(state, 'website'));
   const live = useMemo(() => new Map(resolved.live.map((r) => [r.from, r])), [resolved]);
   const resolvedProblems = useMemo(() => new Map(resolved.problems.map((p) => [`${p.kind}:${p.from}`, p])), [resolved]);
   // The old addresses waiting for a term's archive to have a published post, with that archive's address (#2784).

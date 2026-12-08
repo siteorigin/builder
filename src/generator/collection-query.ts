@@ -2,7 +2,9 @@
  * Collection queries in a generator run (#674): the entries a query finds, worked out once per state and named by the
  * query's key, so a file that lists them depends on which entries they are, not on every document the query looked
  * at. An edit that changes no query's result regenerates nothing that reads it. A query comparing a date with `today`
- * reads the run's date too (generationDay), so its files are made again once the date changes.
+ * reads the run's date too (generationDay), so its files are made again once the date changes. A run reads the date
+ * once, as it starts (generateProject), so every file it makes lists entries on the same day, even one running past
+ * midnight.
  */
 import type { EntryDoc, ProjectState } from '@shared/types';
 import {
@@ -16,7 +18,7 @@ import {
   type CollectionQuery,
   type QueryPlace
 } from '@shared/collection-query';
-import { todayDate } from '@shared/dates';
+import { generationDay, installDayReader, thisDay } from '@shared/generation-day';
 import { derived } from './cache';
 
 /** A query read once, the place it reads (none when it reads none), the date `today` names in it, and the key all are named by. */
@@ -27,15 +29,9 @@ interface Detached {
   key: string;
 }
 
-const thisDay = (): string => todayDate();
+installDayReader((state) => derived(state, 'today', thisDay, { opaque: true }));
 
-/**
- * The date a generator run lists entries on, where a query compares a date with `today`: this computer's, worked out
- * once for each state, so a file reading it is made again for a state on a later day.
- */
-export function generationDay(state: ProjectState): string {
-  return derived(state, 'today', thisDay, { opaque: true });
-}
+export { eachStateDay, generationDay } from '@shared/generation-day';
 
 /**
  * A query and its place, each read once into a detached plain copy, the place kept only when the query reads it: a

@@ -16,9 +16,14 @@
  * while everything it read is the same, and is worked out again only when something it read changed. One declared
  * opaque, which reads too much of the project for its reads to be worth recording, is worked out from the plain state
  * for every new state.
+ *
+ * A run on a later calendar day than the last takes every state as a new one (#4227): the date a run lists entries on
+ * (generator/collection-query.ts generationDay) is worked out again, so the files that read it are made again for the
+ * very state they were made from the day before, while everything else is found the same as for any new state.
  */
 import type { ProjectState } from '@shared/types';
 import { sameValue } from '@shared/same';
+import { todayDate } from '@shared/dates';
 import { isFrozenThrough } from '@engine/draft';
 import { packsGeneration } from '@catalogue/index';
 
@@ -59,8 +64,8 @@ interface Dep {
   value?: unknown;
   v?: number;
   /**
-   * The state its version was last worked out for (by its number, idOf, so a read skipped since keeps no old state
-   * alive): a state never changes while it is generated from.
+   * The state its version was last worked out for (by its number, GenerationCache.id, so a read skipped since keeps no
+   * old state alive): a state never changes while it is generated from, nor does the day.
    */
   state?: number;
   stateV?: number;
@@ -148,12 +153,15 @@ interface Recorder {
   failed?: boolean;
 }
 
-/** A number for each state, so the cache can tell states apart without holding on to them. */
-const stateIds = new WeakMap<object, number>();
+/**
+ * A number for each object found frozen in a state (a page, an entry), so the cache can tell them apart without holding
+ * on to them. States are numbered the same way, by each cache for the day it runs on (GenerationCache.id).
+ */
+const objectIds = new WeakMap<object, number>();
 let lastStateId = 0;
-function idOf(state: object): number {
-  let id = stateIds.get(state);
-  if (id === undefined) stateIds.set(state, (id = ++lastStateId));
+function idOf(object: object): number {
+  let id = objectIds.get(object);
+  if (id === undefined) objectIds.set(object, (id = ++lastStateId));
   return id;
 }
 
@@ -316,6 +324,12 @@ export class GenerationCache {
   private lastHolder = 0;
   /** The theme packs' generation everything cached was made under. */
   private packs = -1;
+  /**
+   * The calendar day (YYYY-MM-DD, this computer's) the last run was on, and the number each state was given that day:
+   * a run on another day numbers every state afresh, so nothing worked out for a state stands for it unchecked.
+   */
+  day: string | undefined;
+  private ids = new WeakMap<object, number>();
   /** Keys of the files the last run had to make, for tests and timing. */
   made: string[] = [];
   /**
@@ -399,7 +413,11 @@ export class GenerationCache {
   /** The state last asked about, and its number: a run asks about one state many times over. */
   private last?: { state: ProjectState; id: number };
   private id(state: ProjectState): number {
-    if (this.last?.state !== state) this.last = { state, id: idOf(state) };
+    if (this.last?.state !== state) {
+      let id = this.ids.get(state);
+      if (id === undefined) this.ids.set(state, (id = ++lastStateId));
+      this.last = { state, id };
+    }
     return this.last.id;
   }
 
@@ -553,12 +571,17 @@ export class GenerationCache {
    * run made under the same key when everything it read is the same. `finish()` forgets files this run did not make
    * or reuse, of its own kind: keys ending in `#dev` or `#clean` belong to one kind of run, every other key to both.
    */
-  run(state: ProjectState, instrument: boolean) {
+  run(state: ProjectState, instrument: boolean, day = todayDate()) {
     // Files and derived values read what the theme packs hold as well as the state: all made again once they are replaced.
     const packs = packsGeneration();
     if (packs !== this.packs) {
       this.clear();
       this.packs = packs;
+    }
+    if (day !== this.day) {
+      this.day = day;
+      this.ids = new WeakMap();
+      this.last = undefined;
     }
     const rec = this.recorder(null);
     const tracked = view(state, this.root(), SHAPE, rec);
@@ -646,7 +669,7 @@ export class GenerationCache {
    */
   derivedFor<T>(state: ProjectState, name: string): T | undefined {
     const dep = this.derivations.get(name);
-    return dep && this.packs === packsGeneration() && dep.state === stateIds.get(state) ? (dep.value as T) : undefined;
+    return dep && this.packs === packsGeneration() && dep.state === this.ids.get(state) ? (dep.value as T) : undefined;
   }
 
   clear() {

@@ -58,6 +58,8 @@ import { CUSTOM_DIR, defFile } from '@shared/component-paths';
 import type { ComponentImport } from '@engine/component-package';
 import { sendsFormMessages } from '@shared/form-contract';
 import { GenerationCache } from '@generator/cache';
+import { todayDate } from '@shared/dates';
+import { outsideExportDay } from '../export-day';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import { ValidationCache } from '@engine/validation-cache';
 import { type IconInput, SiteIconMaker } from './site-icons';
@@ -577,6 +579,7 @@ export class ProjectSession extends EventEmitter {
     ProjectState,
     {
       packs: number;
+      day: string;
       core?: CoreValidation;
       advice?: AdviceValidation;
       diagnostics?: Diagnostic[];
@@ -594,6 +597,12 @@ export class ProjectSession extends EventEmitter {
    * scripts, whatever the documents say.
    */
   keptPageModules: string[] = [];
+  /**
+   * The day the website's files on disk list dated entries on (#4227): that of the generation the last publication of
+   * them wrote, set once every file and the manifest are in place. Undefined until then. Generating files only in
+   * memory (a check of the code) leaves it as it is.
+   */
+  filesDay: string | undefined;
   /** A publication found a generated file someone else's only as it was about to replace it (checkGeneratedFiles). */
   private lateConflict = false;
   /** While the open's publication runs after the project is shown: the conflicts as they were before it (shownConflicts). */
@@ -1534,14 +1543,14 @@ export class ProjectSession extends EventEmitter {
   draftModules(source: string, definitionId?: string): (path: string) => boolean {
     return canonicalWrites.draftModules(this.host, source, definitionId);
   }
-  private generate(state: ProjectState, instrument: boolean): Map<string, string> {
-    return canonicalWrites.generate(this.host, state, instrument);
+  private generate(state: ProjectState, instrument: boolean, today?: string): Map<string, string> {
+    return canonicalWrites.generate(this.host, state, instrument, today);
   }
   websiteFiles(): Map<string, string> {
     return canonicalWrites.websiteFiles(this.host);
   }
-  private generateTimed(state: ProjectState, instrument: boolean): Map<string, string> {
-    return canonicalWrites.generateTimed(this.host, state, instrument);
+  private generateTimed(state: ProjectState, instrument: boolean, today?: string): Map<string, string> {
+    return canonicalWrites.generateTimed(this.host, state, instrument, today);
   }
   private seenHash(abs: string, looked?: Looked): Promise<string | undefined> {
     return canonicalWrites.seenHash(this.host, abs, looked);
@@ -1552,10 +1561,16 @@ export class ProjectSession extends EventEmitter {
   private publishing<T>(fn: () => Promise<T>): Promise<T> {
     return canonicalWrites.publishing(this.host, fn);
   }
-  private publishGenerated(initial: boolean, pre?: { clean: Map<string, string>; dev: Map<string, string> }): Promise<string[]> {
+  private publishGenerated(
+    initial: boolean,
+    pre?: { clean: Map<string, string>; dev: Map<string, string>; day: string }
+  ): Promise<string[]> {
     return canonicalWrites.publishGenerated(this.host, initial, pre);
   }
-  private publishGeneratedNow(initial: boolean, pre?: { clean: Map<string, string>; dev: Map<string, string> }): Promise<string[]> {
+  private publishGeneratedNow(
+    initial: boolean,
+    pre?: { clean: Map<string, string>; dev: Map<string, string>; day: string }
+  ): Promise<string[]> {
     return canonicalWrites.publishGeneratedNow(this.host, initial, pre);
   }
   private recallSiteIcons(): Promise<IconInput | undefined> {
@@ -1832,6 +1847,31 @@ export class ProjectSession extends EventEmitter {
   }
 
   /**
+   * The website's files made again when the day they were last made on has passed (#4227), as an export or publication
+   * made now needs them: an index listing only entries dated today or later (or only those before), and its pages, term
+   * archives and sitemap, follow today's date. Nothing of the project changes. False when they were made today, or when
+   * nothing can be written now (open read-only, another app holds it, a conflict or an unfinished save): the files stay
+   * as they are until the next change that can be saved.
+   */
+  followToday(): Promise<boolean> {
+    const stale = () => this.filesDay !== undefined && this.filesDay !== todayDate();
+    if (!stale()) return Promise.resolve(false);
+    return this.serialize(async () => {
+      if (!stale() || (await this.writeBlocked())) return false;
+      const changedFiles = await this.publishGenerated(false);
+      if (changedFiles.length)
+        this.emit('changed', {
+          revision: this.revision,
+          changedDocs: [],
+          changedFiles,
+          label: 'Follow today’s date',
+          source: 'system'
+        } satisfies SessionEvent);
+      return true;
+    });
+  }
+
+  /**
    * The themes the project needs while it is open: its own, and the one an AI run's checkpoint has, which stopping the run
    * puts back (#3781: a reload of development themes keeps both).
    */
@@ -1841,8 +1881,8 @@ export class ProjectSession extends EventEmitter {
     return [...ids];
   }
 
-  recordPublished(live: ProjectState): Promise<string | null> {
-    return sessionCommands.recordPublished(this.host, live);
+  recordPublished(live: ProjectState, day?: string): Promise<string | null> {
+    return sessionCommands.recordPublished(this.host, live, day);
   }
   setEditingMode(mode: 'full' | 'content'): Promise<ApplyResult> {
     return sessionCommands.setEditingMode(this.host, mode);
@@ -1856,7 +1896,9 @@ export class ProjectSession extends EventEmitter {
 
   /** Commands run one at a time, each (unless it only reads) holding the lock generation's claim throughout. */
   private serialize<T>(fn: () => Promise<T>, writes = true): Promise<T> {
-    const run = writes ? () => this.fenced(fn) : fn;
+    // A write is the project's own, which follows today even when an export queued it (#4227); an export's exclusive
+    // read of the project is its own, on the export's day (main/export-day.ts).
+    const run = writes ? () => outsideExportDay(() => this.fenced(fn)) : fn;
     const p = this.writing.then(run, run);
     this.writing = p.catch(() => undefined);
     return p;
@@ -3661,6 +3703,7 @@ type SessionSees = {
   generatedContent: ProjectSession['generatedContent'];
   generateTimed: ProjectSession['generateTimed'];
   generation: ProjectSession['generation'];
+  filesDay: ProjectSession['filesDay'];
   getBlob: ProjectSession['getBlob'];
   handoverContents: ProjectSession['handoverContents'];
   heartbeat: ProjectSession['heartbeat'];

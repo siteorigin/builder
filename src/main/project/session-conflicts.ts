@@ -208,7 +208,7 @@ export interface ConflictsHost {
   readonly pending: Map<string, string | null>;
   persist: (next: ProjectState, opts: PersistOptions) => Promise<SessionEvent>;
   projectModules: (state: ProjectState, files?: Map<string, string>, writes?: ProjectState) => (path: string) => boolean;
-  publishGenerated: (initial: boolean, pre?: { clean: Map<string, string>; dev: Map<string, string> }) => Promise<string[]>;
+  publishGenerated: (initial: boolean, pre?: { clean: Map<string, string>; dev: Map<string, string>; day: string }) => Promise<string[]>;
   publishing: <T>(fn: () => Promise<T>) => Promise<T>;
   publishInstalled: () => Promise<string[]>;
   putBlob: (content: string) => Promise<string>;

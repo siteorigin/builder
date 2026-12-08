@@ -20,7 +20,7 @@ import { collectionLanguage } from '@shared/languages';
 import { normalizeConnection } from '@shared/collection-rows';
 import { CURRENT_COLLECTION, normalizeCollectionQuery } from '@shared/collection-query';
 import { entryFieldLabel, entryFieldValue, type EntryReadContext } from '@shared/entry-fields';
-import { entryRow, publishedEntries, recordFacts, type RecordFact } from '@shared/entry-feed';
+import { entryRow, recordFacts, type RecordFact } from '@shared/entry-feed';
 import { archiveEntries } from '@shared/archive-sort';
 import { allTrees, childLists } from '@engine/tree';
 import { siteArchives } from './archive';
@@ -271,16 +271,17 @@ function choiceOptions(state: ProjectState, collectionId: string, key: string): 
 }
 
 /**
- * The controls a collection's index shows, from its browse setting and its published entries (or, for a listing, the
- * entries it shows): a choice offers only the options an entry has, and a filter no entry has anything for (a choice
- * with no option left, a range with no number) is left out, so no control does nothing.
+ * The controls a collection's index shows, from its browse setting and the published entries its index lists (those its
+ * archive dates keep, #4227), or, for a listing, the entries it shows: a choice offers only the options an entry has,
+ * and a filter no entry has anything for (a choice with no option left, a range with no number) is left out, so no
+ * control does nothing.
  */
 export function browseControls(state: ProjectState, collectionId: string, shown?: readonly EntryDoc[]): BrowseControls {
   const collection = state.collections[collectionId];
   const settings = collection.settings;
   const b = collectionBrowse(settings);
   if (!b) return { search: false, filters: [], sorts: [] };
-  const entries = shown ?? publishedEntries(state, collection);
+  const entries = shown ?? archiveEntries(state, collection);
   const ctx = (entry: (typeof entries)[number]): EntryReadContext => ({ state, collection, entry, neighbours: {} });
   const filters: BrowseFilter[] = [];
   for (const key of b.filters) {

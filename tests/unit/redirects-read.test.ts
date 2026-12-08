@@ -270,7 +270,7 @@ describe('read_project redirects with collection entries and drafts', () => {
     );
     expect(session.state.collections.posts.entries.en_soon).toMatchObject({ draft: true, terms: { categories: ['internal'] } });
     const waits =
-      'it leads to /blog/category/internal/, the archive of a term no published entry is filed under yet, so the website leaves it out until one is published';
+      'it leads to /blog/category/internal/, the archive of a term none of the entries its index lists is filed under yet, so the website leaves it out until one is';
     const rows = redirectsRead(session.state).redirects;
     // One leading there through another old address says where it ends, not where it goes next.
     expect(rows).toEqual([

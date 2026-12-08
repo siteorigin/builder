@@ -3603,8 +3603,12 @@ describe('publishing a full site (#2522, #2524)', () => {
     env.asked = [];
     const signal = new AbortController().signal;
     for (const provider of ['web-server', 'vercel'] as const)
-      await c.hostingServerBuilder!({ projectDir: temp('asked'), provider, signal });
-    expect(env.asked).toEqual([{ bundlePackages: true }, { host: 'vercel' }]);
+      await c.hostingServerBuilder!({ projectDir: temp('asked'), provider, signal, buildDay: '2026-03-10' });
+    // Each built for the day its staged archives were made for (#4227).
+    expect(env.asked).toEqual([
+      { bundlePackages: true, buildDay: '2026-03-10' },
+      { host: 'vercel', buildDay: '2026-03-10' }
+    ]);
 
     const message = unbundledMessage(new Map([['better-sqlite3', 'native']]));
     const failing = await bound({ node: true });
@@ -6934,7 +6938,9 @@ describe('a preview before the live site (#3882)', () => {
 
   it('publishes the website at an address of its own, keeps it with the target, and leaves the live site and its receipt alone', async () => {
     const { c, dir, host, binding } = await previewing();
+    const liveFrom = new Date();
     const live = await publish(c, 'p1');
+    const liveTo = new Date();
     if (!live.ok) throw new Error(live.message);
     const served = new Map(host.live);
     mkdirSync(join(dir, 'static'), { recursive: true });
@@ -6953,12 +6959,12 @@ describe('a preview before the live site (#3882)', () => {
         day: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)
       }
     });
-    // Built for the day it is kept with, which a publish to the live site isn't pinned to.
+    // Built for the day it is kept with. A publish to the live site is built for the day it starts on (#4227).
     expect(env.asked.at(-1)).toMatchObject({ buildDay: made.preview.day });
     // The day where the author is, as the starter's own build reads it, not UTC's.
     const local = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     expect([local(startedOn), local(new Date())]).toContain(made.preview.day);
-    expect(env.asked.at(-2)).not.toHaveProperty('buildDay');
+    expect([local(liveFrom), local(liveTo)]).toContain((env.asked.at(-2) as { buildDay?: string }).buildDay);
     expect(made.preview.digest).not.toBe(live.receipt.digest);
     expect(host.deploys.map((d) => !!d.preview)).toEqual([false, true]);
     // What the host serves, and what the project says went live, are as they were.

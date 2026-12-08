@@ -16,6 +16,8 @@ import type { Collection, EntryDoc, GraphNode, NodeTree, OwnerRef, ProjectState 
 import { slotChildren } from '@shared/types';
 import { isImageBlock, isRichBlock } from '@shared/richtext';
 import { archiveNoindex, archivePages, isIndexArchive } from '@shared/archives';
+import { archiveDatesOf } from '@shared/archive-sort';
+import { entryFieldLabel } from '@shared/entry-fields';
 import { isDraftEntry, isSyncedCollection, siteEntries } from '@shared/collections';
 import { checkSiteUrl, placeholderHost, publicUrl } from '@shared/public-url';
 import { agentDiscovery } from '@shared/llms';
@@ -1415,15 +1417,23 @@ const collectionArchives: SeoAuditRule = {
     for (const index of indexes) {
       const owner = { kind: 'collection', id: index.collectionId };
       if (!index.entryIds.length) {
+        // An index listing entries by date (#4227) can be empty with entries published: none is on the side of today it shows.
+        const collection = live.collections[index.collectionId];
+        const dates = collection && archiveDatesOf(collection.settings);
+        const dated =
+          dates && `“${entryFieldLabel(collection, dates.field)}” ${dates.show === 'upcoming' ? 'today or later' : 'before today'}`;
         out.push(
           finding('content', {
             severity: 'warning',
             code: 'SEO_ARCHIVE_EMPTY',
-            message: `${name(index.collectionId)} publishes an index at ${index.route} with no published entries to list.`,
+            message: dated
+              ? `${name(index.collectionId)} publishes an index at ${index.route} that lists only entries with a ${dated}, and no published entry has one.`
+              : `${name(index.collectionId)} publishes an index at ${index.route} with no published entries to list.`,
             owner,
             site: 'archive',
-            explanation:
-              'The index is a page of the website and is listed in the sitemap, so search engines and visitors find a page with nothing on it. Publish an entry, or turn the collection’s index page off until it has one.',
+            explanation: dated
+              ? `The index is a page of the website and is listed in the sitemap, so search engines and visitors find a page with nothing on it. Publish an entry with a ${dated}, change Show in the collection’s Index settings, or turn its index page off until it has one.`
+              : 'The index is a page of the website and is listed in the sitemap, so search engines and visitors find a page with nothing on it. Publish an entry, or turn the collection’s index page off until it has one.',
             aiFixable: false,
             // Its entries, to publish one, and its settings, where its index page is turned off (#4213).
             destination: { kind: 'collection', collectionId: index.collectionId }

@@ -46,6 +46,7 @@ import {
   isArchiveGrouping
 } from '@shared/collections';
 import { defaultArchiveDescription } from '@shared/archives';
+import { archiveDatesOf } from '@shared/archive-sort';
 import type { CollectionDoc, ElementRef, ProjectState } from '@shared/types';
 import type { EditorDestination } from '@shared/api';
 import { archiveLoopIds } from '@generator/collection-browse';
@@ -53,6 +54,7 @@ import { CollectionBrowsing } from './CollectionBrowsing';
 import { ReviewBadge } from './ReviewInbox';
 import { CollectionIndexLayout } from './CollectionIndexLayout';
 import { CollectionIndexSort } from './CollectionIndexSort';
+import { CollectionIndexDates } from './CollectionIndexDates';
 import { redirectRecords } from '@shared/redirects';
 import {
   aiActivity,
@@ -2322,6 +2324,7 @@ function CollectionArchive(props: {
           Entries
         </h5>
         <CollectionIndexSort collectionId={collectionId} name={name} settings={settings} />
+        <CollectionIndexDates collectionId={collectionId} name={name} settings={settings} />
         <div className="pages-collection-size">
           <Field label="Per page">
             {/* A choice made at once, so no typed value is ever held while the project changes under it. */}
@@ -2348,7 +2351,9 @@ function CollectionArchive(props: {
           label="Term pages"
           hint={
             grouped
-              ? 'One page per category or tag.'
+              ? archiveDatesOf(settings)
+                ? 'One page per category or tag with an entry the index lists.'
+                : 'One page per category or tag.'
               : categories
                 ? 'Pages appear once Collection settings adds categories or tags.'
                 : 'Add categories or tags in Collection settings first.'
@@ -2359,7 +2364,11 @@ function CollectionArchive(props: {
         <SwitchRow
           checked={hasAuthorArchives(settings)}
           label="Author pages"
-          hint="One page per author credited on a published entry."
+          hint={
+            archiveDatesOf(settings)
+              ? 'One page per author credited on an entry the index lists.'
+              : 'One page per author credited on a published entry.'
+          }
           info={`At ${route}author/ and the author’s slug. A name written out in a byline gets none.`}
           onChange={(on) =>
             void update({ authorArchives: on }, on ? 'Give authors their own pages' : 'Stop giving authors their own pages')

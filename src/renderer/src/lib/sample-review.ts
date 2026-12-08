@@ -15,6 +15,7 @@ import { sameSurroundings, sampleContactMatches, sampleScan, type ContentField, 
 import { breadcrumb, treeFor } from '@shared/model';
 import { walkTimed } from '@shared/perf-walks';
 import { applyHealthRules, healthRulesOf, isRuleOff } from '@shared/health-rules';
+import { eachStateDay } from '@generator/collection-query';
 
 /** "Contact", "Contact and the shared footer": where a sample detail is, by page or shared part, in reading order. */
 export function placesOf(fields: ContentField[]): string {
@@ -49,7 +50,7 @@ export function sampleDiagnostics(groups: readonly SampleContactGroup[], kept: r
     }));
 }
 
-const groupsByState = new WeakMap<ProjectState, SampleContactGroup[]>();
+const groupsByState = eachStateDay<SampleContactGroup[]>();
 /** The scan carried from each state to the next, so an edit reads again only the pages it changed. */
 const scan = sampleScan();
 
@@ -68,16 +69,13 @@ export function unkeptSampleValues(state: ProjectState, kept: readonly string[])
  * a read-only project of a newer version) has none listed: the review is advice, and never takes the editor down.
  */
 export function sampleGroups(state: ProjectState): SampleContactGroup[] {
-  let groups = groupsByState.get(state);
-  if (!groups) {
+  return groupsByState(state, () => {
     try {
-      groups = walkTimed('sampleContacts', () => sampleContactMatches(state, scan));
+      return walkTimed('sampleContacts', () => sampleContactMatches(state, scan));
     } catch {
-      groups = [];
+      return [];
     }
-    groupsByState.set(state, groups);
-  }
-  return groups;
+  });
 }
 
 const NONE: Diagnostic[] = [];

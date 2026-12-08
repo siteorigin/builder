@@ -95,7 +95,7 @@ export interface AiRunsHost {
     revision: number,
     files?: HistoryEntry['files']
   ) => { history: HistoryFile; pruned: boolean; entryId: string };
-  publishGenerated: (initial: boolean, pre?: { clean: Map<string, string>; dev: Map<string, string> }) => Promise<string[]>;
+  publishGenerated: (initial: boolean, pre?: { clean: Map<string, string>; dev: Map<string, string>; day: string }) => Promise<string[]>;
   publishing: <T>(fn: () => Promise<T>) => Promise<T>;
   putBlob: (content: string) => Promise<string>;
   readonly readOnly: ReadOnlyInfo | null;

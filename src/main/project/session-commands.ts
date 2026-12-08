@@ -32,6 +32,7 @@ import { contentModeOn } from '@pipeline/content-mode';
 import { findMissingAssetFiles } from './asset-files';
 import type { WriteFailure } from './save-error';
 import { type ThemeUpdates, themeUpdates as themeUpdatesOf } from '@engine/theme-updates';
+import { generationDay } from '@generator/collection-query';
 import type { Keeper, ValidationCache } from '@engine/validation-cache';
 import { toJson } from './fsutil';
 import { collectionPathOf, DOC_DIR, MANIFEST_FILE } from './documents';
@@ -75,6 +76,7 @@ export interface CommandsHost {
     ProjectState,
     {
       packs: number;
+      day: string;
       core?: CoreValidation;
       advice?: AdviceValidation;
       diagnostics?: Diagnostic[];
@@ -145,12 +147,13 @@ export function journalOf(session: CommandsHost, revision: number): boolean {
 
 /**
  * Record the page addresses an export delivered (`live`, the published project it was built from), its posts' among
- * them, so a page or post that moves from one keeps it working (see shared/published). Only the record is written, outside History: no undo, and
+ * them, so a page or post that moves from one keeps it working (see shared/published). `day` is the one its files
+ * listed dated entries on (#4227): an index's pages and archives are those it had that day. Only the record is written, outside History: no undo, and
  * no AI request running meanwhile, takes back an export. Null once it is recorded, or the reason it could not be.
  */
-export function recordPublished(session: CommandsHost, live: ProjectState): Promise<string | null> {
+export function recordPublished(session: CommandsHost, live: ProjectState, day?: string): Promise<string | null> {
   return session.serialize(async () => {
-    const published = withPublished(session.state.published, live, deliveredEntries(live), deliveredArchives(live));
+    const published = withPublished(session.state.published, live, deliveredEntries(live), deliveredArchives(live, day));
     if (!published) return null;
     const blocked = await session.writeBlocked();
     if (blocked) return blocked.error?.message ?? 'The project can’t be saved right now.';
@@ -527,7 +530,9 @@ export function carryChecks(session: CommandsHost, from: ProjectState, to: Proje
 export function checksOf(session: CommandsHost, state: ProjectState) {
   let checks = session.derived.get(state);
   // Worked out under the packs as they were: once they are loaded again (a theme installed, or a development release
-  // reloaded, #3781), the theme's components and what is checked against them may have changed.
-  if (checks?.packs !== packsGeneration()) session.derived.set(state, (checks = { packs: packsGeneration() }));
+  // reloaded, #3781), the theme's components and what is checked against them may have changed. Likewise on another
+  // day archives are listed on, when an index listing entries by date (#4227) has other archive pages.
+  const day = generationDay(state);
+  if (checks?.packs !== packsGeneration() || checks.day !== day) session.derived.set(state, (checks = { packs: packsGeneration(), day }));
   return checks;
 }

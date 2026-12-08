@@ -443,9 +443,9 @@ export type PublishedOnlyProjection =
  * files; the library narrowed to the files the website names and those of the records the documents still name (a
  * collection's layout with no entry published yet keeps its pictures), so an unused file and a cropped picture's
  * source go; every photo, video and recording without where it was made and the device that made it; and the library
- * as it then ships, with no crop to go back to.
+ * as it then ships, with no crop to go back to. `day` is the one its generated files list dated entries on (#4227).
  */
-export async function projectPublishedOnly(dir: string, state: ProjectState): Promise<PublishedOnlyProjection> {
+export async function projectPublishedOnly(dir: string, state: ProjectState, day?: string): Promise<PublishedOnlyProjection> {
   const stop = (message: string, warnings: string[] = []): PublishedOnlyProjection => ({ ok: false, message, warnings });
   const draftStop = draftLinksStop(state);
   if (draftStop) return stop(draftStop.message, draftStop.warnings);
@@ -477,7 +477,7 @@ export async function projectPublishedOnly(dir: string, state: ProjectState): Pr
       `The code of ${cleaned.marked.name} could not be read, so the editor's markers could not be taken out of it. Fix its code, then export again.`
     );
   let projected = cleaned.state;
-  await leaveOutDrafts(dir, live, generatedWithSources(projected, live));
+  await leaveOutDrafts(dir, live, generatedWithSources(projected, live), undefined, { made: day, built: day });
   await settleServerHook(dir);
   await settlePageModules(dir);
   const atDraft = await draftAddressFileStop(dir, state, live, 'the published content would still carry it', 'export again');
@@ -636,9 +636,9 @@ async function documentsUnread(dir: string, state: ProjectState): Promise<boolea
  * those it neither places nor imports (their files going with them), and its generated files; a route file still
  * answering at a draft's address stops, as does a used library file that is missing; the library narrowed to what the
  * website uses and its photos cleaned; then the published state's canonical documents, the sync script gone, and the
- * README for a site without drafts.
+ * README for a site without drafts. `day` is the one its generated files list dated entries on (#4227).
  */
-export async function projectPublication(dir: string, state: ProjectState): Promise<Projection> {
+export async function projectPublication(dir: string, state: ProjectState, day?: string): Promise<Projection> {
   const stop = (message: string, warnings: string[] = []): Projection => ({ ok: false, message, warnings });
   // A publication carries the whole website's source for a host to build, which a holding page can't keep visitors out
   // of (#2616): it waits until the site is Public again.
@@ -683,7 +683,7 @@ export async function projectPublication(dir: string, state: ProjectState): Prom
       `The code of ${cleaned.marked.name} could not be read, so the editor's markers could not be taken out of it. Fix its code, then prepare the publication again.`
     );
   projected = cleaned.state;
-  await leaveOutDrafts(dir, live, generatedWithSources(projected, live));
+  await leaveOutDrafts(dir, live, generatedWithSources(projected, live), undefined, { made: day, built: day });
   await settleServerHook(dir);
   await settlePageModules(dir);
   const atDraft = await draftAddressFileStop(

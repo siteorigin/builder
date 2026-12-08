@@ -35,6 +35,7 @@ import { CANONICAL_URL_MAX } from '@shared/seo';
 import {
   ARCHIVE_PRESET_TEXT,
   COLLECTION_ARCHIVE_PRESET,
+  COLLECTION_ARCHIVE_DATES,
   COLLECTION_ARCHIVE_SORT,
   COLLECTION_CARD_FIELDS,
   COLLECTION_STRUCTURED_DATA,
@@ -1861,6 +1862,7 @@ export const DEFINE_COLLECTION_ARGS = z
     structuredData: COLLECTION_STRUCTURED_DATA,
     cardFields: COLLECTION_CARD_FIELDS,
     archiveSort: COLLECTION_ARCHIVE_SORT,
+    archiveDates: COLLECTION_ARCHIVE_DATES,
     archivePreset: COLLECTION_ARCHIVE_PRESET.describe(
       `${ARCHIVE_PRESET_TEXT} An index with a design of its own (read_project indexLayout "custom") refuses it: only the author can give that up, with Layout in the index settings in Pages.`
     ),
@@ -1887,7 +1889,7 @@ export type DefineCollectionArgs = z.infer<typeof DEFINE_COLLECTION_ARGS>;
 export const DEFINE_COLLECTION_DESCRIPTION =
   'Create a collection (a Team, Projects or Events: entries kept apart from the pages), or change one. A blog is the ready-made collection "posts": create it with only collectionId "posts", which brings its index at /blog/, categories, tags and the RSS feed. A change sets its name, what one entry is called, its kind, pages and address, its custom fields and groupings, and its index settings. A list field is a repeatable group of rows each entry fills in (specifications, sessions, downloads, FAQs): type "list" with its cells (single values only), itemLabel, titleField, min and max; on update it only gains cells. fields and taxonomies only add and relabel: every field, option, grouping and term the collection has stays, with every entry\'s values, unless the update names it in removeFields, removeOptions or removeTaxonomies; fieldOrder reorders the fields. action "delete" deletes the collection and every entry in it. Then write its entries with upsert_collection_entry (custom fields as values), show them on a page with connect_collection_list, or in a section placed by upsert_page_with_sections. A collection synced from an external source (readOnly) keeps its entries as the source writes them and cannot be deleted until the author detaches it; its settings, fields and groupings can still be changed.';
 export const DEFINE_COLLECTION_BRIEF =
-  'Create a collection, update one, or delete one with its entries (only collectionId). A blog is the ready-made "posts" (create with only that collectionId). fields and taxonomies only add or relabel, keeping every one it has; removeFields, removeOptions and removeTaxonomies remove them, fieldOrder reorders fields. A "list" field is repeatable rows: cells [{name, type, ...}], itemLabel, titleField, min, max (update only adds cells). browse gives its index visitor search, filters (terms.<grouping ID> or field.<name>) and sorts (title, publishedAt, field.<name>), replacing the setting read_project shows; null removes it. cardFields: the facts on record index cards. archivePreset: the ready-made layout of its index (grid, text...). archiveSort: the field (title, publishedAt, field.<name>) and direction its index and archives list entries by; null: its own order. Then its entries with upsert_collection_entry. A readOnly one: its settings, fields and groupings only, never deleted.';
+  'Create a collection, update one, or delete one with its entries (only collectionId). A blog is the ready-made "posts" (create with only that collectionId). fields and taxonomies only add or relabel, keeping every one it has; removeFields, removeOptions and removeTaxonomies remove them, fieldOrder reorders fields. A "list" field is repeatable rows: cells [{name, type, ...}], itemLabel, titleField, min, max (update only adds cells). browse gives its index visitor search, filters (terms.<grouping ID> or field.<name>) and sorts (title, publishedAt, field.<name>), replacing the setting read_project shows; null removes it. cardFields: the facts on record index cards. archivePreset: the ready-made layout of its index (grid, text...). archiveSort: the field (title, publishedAt, field.<name>) and direction its index and archives list entries by; null: its own order. archiveDates: {field: field.<name> of a date field, show: "upcoming" | "past"} lists only entries dated today or later, or before today, on its index and archives (fixed when the site is generated); null: every entry. Then its entries with upsert_collection_entry. A readOnly one: its settings, fields and groupings only, never deleted.';
 
 /** An enum's choices with the new ones added after its own. */
 const withOptions = (have: Array<{ value: string; label: string }>, added: string[]) => {
@@ -2096,6 +2098,7 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
     cardFields: args.cardFields,
     archivePreset: args.archivePreset,
     archiveSort: args.archiveSort,
+    archiveDates: args.archiveDates,
     description: args.description,
     pageSize: args.pageSize,
     termArchives: args.termArchives,
@@ -2254,6 +2257,7 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
             ...(now.cardFields ? { cardFields: now.cardFields } : {}),
             ...(now.archivePreset ? { archivePreset: now.archivePreset } : {}),
             ...(now.archiveSort ? { archiveSort: now.archiveSort } : {}),
+            ...(now.archiveDates ? { archiveDates: now.archiveDates } : {}),
             entryType: collectionEntryType(now),
             ...(now.structuredData ? { structuredData: now.structuredData } : {})
           }

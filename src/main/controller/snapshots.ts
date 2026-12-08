@@ -36,6 +36,8 @@ import { shippedHashes } from '@engine/shipped-copy';
 import type { LiveGuestEdit } from '../live/host';
 import { perf } from '../perf';
 import { packsGeneration } from '@catalogue/index';
+import { outsideExportDay } from '../export-day';
+import { todayDate } from '@shared/dates';
 import type { ControllerContext, Coordinators } from './context';
 import { VersionMatch } from './version-match';
 
@@ -86,6 +88,8 @@ interface AdviceWait {
   opening: string;
   state: ProjectState;
   packs: number;
+  /** The day it was asked for on (#4227): another lists entries by date otherwise. */
+  day: string;
   turn: NodeJS.Immediate | null;
 }
 
@@ -120,7 +124,7 @@ export class SnapshotFeed {
 
   /** The snapshot guests were last given, and what it was made from (guestSnapshot): a copy of the whole project, let
    *  go as soon as the live session ends and when the project closes (#1039). */
-  shared: (LiveSnapshotSource & { kept: object; packs: number; snapshot: LiveProjectSnapshot }) | null = null;
+  shared: (LiveSnapshotSource & { kept: object; packs: number; day: string; snapshot: LiveProjectSnapshot }) | null = null;
 
   /**
    * Each open project's documents as of its last change that finished, with that change's revision. A save installs
@@ -217,7 +221,8 @@ export class SnapshotFeed {
     }
     // A state whose advice its turn could not work out waits for the next change, never tried again on each send.
     const wait = this.adviceWait;
-    const failed = !!wait && !wait.turn && wait.session === s && wait.state === s.state && wait.packs === packsGeneration();
+    const failed =
+      !!wait && !wait.turn && wait.session === s && wait.state === s.state && wait.packs === packsGeneration() && wait.day === todayDate();
     let ready: AdviceValidation | undefined;
     try {
       if (!failed) ready = s.adviceReady();
@@ -241,9 +246,9 @@ export class SnapshotFeed {
    */
   private awaitAdvice(s: ProjectSession, opening: string) {
     const wait = this.adviceWait;
-    const [state, packs] = [s.state, packsGeneration()];
-    if (wait && wait.session === s && wait.opening === opening && wait.state === state && wait.packs === packs) return;
-    this.adviceWait = { session: s, opening, state, packs, turn: wait?.turn ?? setImmediate(() => this.settleAdvice()) };
+    const [state, packs, day] = [s.state, packsGeneration(), todayDate()];
+    if (wait && wait.session === s && wait.opening === opening && wait.state === state && wait.packs === packs && wait.day === day) return;
+    this.adviceWait = { session: s, opening, state, packs, day, turn: wait?.turn ?? setImmediate(() => this.settleAdvice()) };
   }
 
   /**
@@ -281,8 +286,11 @@ export class SnapshotFeed {
   }
 
   broadcast() {
-    this.sendSnapshot();
-    this.context.live.editorChanged();
+    // What the editor is told of the project follows today, whatever export's work sent it (#4227).
+    outsideExportDay(() => {
+      this.sendSnapshot();
+      this.context.live.editorChanged();
+    });
   }
 
   /**
@@ -290,6 +298,10 @@ export class SnapshotFeed {
    * whole to another window than the one last sent to, and after `forgetEditorCopy`.
    */
   sendSnapshot(): boolean {
+    return outsideExportDay(() => this.sendSnapshotNow());
+  }
+
+  private sendSnapshotNow(): boolean {
     const snap = this.snapshot(true);
     if (!snap) return false;
     const w = this.context.getWindow();
@@ -342,6 +354,11 @@ export class SnapshotFeed {
    * that has changed, so guests are sent each change once.
    */
   guestSnapshot(opening: string): LiveProjectSnapshot | null {
+    // Worked out for today, whatever export's work asked for it (#4227).
+    return outsideExportDay(() => this.guestSnapshotNow(opening));
+  }
+
+  private guestSnapshotNow(opening: string): LiveProjectSnapshot | null {
     const s = this.context.session;
     if (!s || !this.peers.lifecycle.workspaceKey || opening !== this.peers.lifecycle.workspaceKey) return null;
     const settled = this.settled.get(s) ?? { state: s.state, revision: s.revision };
@@ -354,12 +371,15 @@ export class SnapshotFeed {
     };
     // Sample content the author keeps as it is leaves the guests' Project health too, at the same revision.
     const kept = s.samplesKept;
-    // What is worked out from the documents and the themes: the themes loaded again (#3781) change it at the same revision.
+    // What is worked out from the documents and the themes: the themes loaded again (#3781) change it at the same revision,
+    // as another day does an index listing entries by date (#4227).
     const packs = packsGeneration();
+    const day = todayDate();
     const last = this.shared;
     if (
       last &&
       last.packs === packs &&
+      last.day === day &&
       last.state === source.state &&
       last.revision === source.revision &&
       last.readOnly === source.readOnly &&
@@ -368,7 +388,7 @@ export class SnapshotFeed {
       last.kept === kept
     )
       return last.snapshot;
-    const same = !!last && last.state === source.state && last.packs === packs;
+    const same = !!last && last.state === source.state && last.packs === packs && last.day === day;
     // What a copy editor may change is worked out from the same documents the guests are sent, once for each.
     const copyEditable = same ? last.copyEditable : copyEditableProps(source.state);
     // Which of them are as the app bundles them, code and all: guests are sent no code to tell (#2184).
@@ -376,7 +396,7 @@ export class SnapshotFeed {
     // Project health of the documents the guests are sent (#1797), which may be a revision behind this session's own.
     const diagnostics = same && last.kept === kept ? last.diagnostics : s.documentDiagnostics(source.state);
     const snapshot = liveSnapshot({ ...source, copyEditable, shipped, diagnostics } satisfies LiveSnapshotSource, [s.dir, homedir()]);
-    this.shared = { ...source, copyEditable, shipped, diagnostics, kept, packs, snapshot };
+    this.shared = { ...source, copyEditable, shipped, diagnostics, kept, packs, day, snapshot };
     return snapshot;
   }
 

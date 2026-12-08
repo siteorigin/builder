@@ -1,7 +1,7 @@
 import { axesOf, selectedVariants } from '@shared/variants';
 import { collectionEntryType } from '@shared/entry-structured-data';
 import { storedBrowse } from '@shared/collection-browse';
-import { archiveSortOf } from '@shared/archive-sort';
+import { archiveDatesOf, archiveSortOf } from '@shared/archive-sort';
 import { archiveLoopIds } from '@generator/collection-browse';
 import { agentDiscovery, oneLine } from '@shared/llms';
 import { toolOverrides, webMcpOn } from '@shared/webmcp';
@@ -450,7 +450,7 @@ export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT
         row.inactive =
           redirectTargetKey(problem.to) === RSS_HREF
             ? `it leads to the site's feed (${problem.to}), which the website has only with a public URL and a published post in its feed, so it leaves this redirect out until then`
-            : `it leads to ${problem.to}, the archive of a term no published entry is filed under yet, so the website leaves it out until one is published`;
+            : `it leads to ${problem.to}, the archive of a term none of the entries its index lists is filed under yet, so the website leaves it out until one is`;
       else if (problem) row.problem = redirectProblemText(problem);
     }
     return row;
@@ -854,6 +854,8 @@ export function collectionsSummary(state: ProjectState) {
         ...(hasArchivePages(s) && s?.archivePreset ? { archivePreset: s.archivePreset } : {}),
         // The field its index lists entries by, when chosen (define_collection's archiveSort; null goes back to its own order).
         ...(hasArchivePages(s) && s && archiveSortOf(s) ? { archiveSort: s.archiveSort } : {}),
+        // Which entries it lists by a date field, when chosen (define_collection's archiveDates; null lists every entry).
+        ...(hasArchivePages(s) && s && archiveDatesOf(s) ? { archiveDates: archiveDatesOf(s) } : {}),
         // What visitors can do on its index and in the listings that browse it (define_collection's browse replaces it
         // whole), and whether the index's own design keeps it from the index: one with no loop over the page's entries.
         ...(s && storedBrowse(s)

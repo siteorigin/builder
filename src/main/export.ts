@@ -2,6 +2,7 @@
  * Export helpers: copying a clean snapshot of a project, checking it, and making the exported source ready
  * to hand over. Nothing here depends on Electron, so it is unit tested directly.
  */
+import { todayDate } from '@shared/dates';
 import { isSvgIconAsset } from '@shared/asset-icons';
 import { isShopifyConnection } from '@shared/shopify/connection';
 import { galleryAssetIds } from '@shared/gallery-field';
@@ -2231,16 +2232,32 @@ function replacedServerHook(dir: string): boolean {
  * of `state` become those of `live` instead (a publication's state, which leaves out more, #1154). With `drafts`, each
  * generated file the drafts make or add to is put there with the text it has with them (by path), for
  * draftOnlyAssetFiles.
+ *
+ * `days` are the dates the copy's generated files list dated entries on (#4227): `made`, the day they were made on, and
+ * `built`, the day the website is built for (both today when absent). Made on another day, they are first made as they
+ * are on the build's, so an index listing entries by date goes out as it is that day.
  */
 export async function leaveOutDrafts(
   dir: string,
   state: ProjectState,
   live: ProjectState = publishedState(state),
-  drafts?: Map<string, string>
+  drafts?: Map<string, string>,
+  days: { made?: string; built?: string } = {}
 ): Promise<void> {
+  const built = days.built ?? todayDate();
+  const made = days.made ?? built;
+  if (live === state && made === built) return;
+  const full = generateProject(state, { instrument: false, today: built });
+  if (made !== built) await regenerateStaged(dir, generateProject(state, { instrument: false, today: made }), full);
   if (live === state) return;
-  const full = generateProject(state, { instrument: false });
-  const published = generateProject(live, { instrument: false });
+  await regenerateStaged(dir, full, generateProject(live, { instrument: false, today: built }), drafts);
+}
+
+/**
+ * Make a staged copy's generated files, made as `full`, those of `published` instead: only files its manifest says
+ * SiteOrigin Builder generated, listed there again as they are written (leaveOutDrafts).
+ */
+async function regenerateStaged(dir: string, full: Map<string, string>, published: Map<string, string>, drafts?: Map<string, string>) {
   const manifest = JSON.parse((await readExportText(join(dir, MANIFEST_PATH))) ?? '{}') as {
     files?: Record<string, string>;
     pending?: Record<string, string>;

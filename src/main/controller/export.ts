@@ -45,6 +45,8 @@ import type { ProjectState, PublishedDoc } from '@shared/types';
 import { EXPORT_CANCELLED } from '@shared/api';
 import { installedThemeNote, installedThemeRequirement } from '@catalogue/index';
 import { isFileAddress, routeUrl, slugify } from '@shared/routes';
+import { todayDate } from '@shared/dates';
+import { exportDay, onExportDay } from '../export-day';
 import { formNameNotes, searchSocketNote, websiteFormNotes } from '@pipeline/validate';
 import { hostFormNotes, withHostFormNotes } from '@pipeline/website-forms';
 import { builtStore, emptyCollectionIndexes, exportedCounts, siteOwnRoutes } from '@shared/export-summary';
@@ -393,6 +395,11 @@ interface SnapshotOptions {
    * those still there and a review can show as the snapshot is taken (reviewState).
    */
   reviewDrafts?: ReviewDraftRoutes;
+  /**
+   * The day the website is built for (YYYY-MM-DD), in place of today: a preview published live on a later day (#3882)
+   * goes as it was previewed, its generated files kept as they were made (ProjectSession.followToday is not asked).
+   */
+  buildDay?: string;
 }
 
 /** The drafts a review build is asked to show: each draft page's and draft entry's address, by its ID. */
@@ -427,6 +434,8 @@ type SourceSnapshot =
       unsaved?: string;
       drafts?: Map<string, string>;
       review?: { state: ProjectState; shown: ReviewShown };
+      /** The day the copy's generated files list dated entries on (#4227): the build's (SnapshotOptions.buildDay), else today as the export started. */
+      day: string;
     }
   | { ok: false; message: string };
 
@@ -1106,9 +1115,14 @@ export class ExportCoordinator {
   /**
    * Export the editable project to `dest` (a new folder, or a ZIP file). Used by export and tests. Its brief and to-do
    * list stay behind unless `privateNotes` asks for them (#2194). With `publishedOnly` (#2140), the project handed over
-   * holds only what the website publishes (projectPublishedOnly), and the notes asked for besides.
+   * holds only what the website publishes (projectPublishedOnly), and the notes asked for besides. Worked out for the
+   * day it starts on, every step of it (main/export-day.ts).
    */
-  async exportSourceTo(
+  exportSourceTo(...args: Parameters<ExportCoordinator['exportSourceOnDay']>): Promise<ExportResult> {
+    return onExportDay(undefined, () => this.exportSourceOnDay(...args));
+  }
+
+  private async exportSourceOnDay(
     dest: string,
     format: ExportFormat = 'folder',
     privateNotes?: ExportNotesChoice,
@@ -1147,7 +1161,9 @@ export class ExportCoordinator {
       await settleServerHook(folder);
       await settlePageModules(folder);
       // Published content only (#2140): no draft, no file the website leaves out, no photo that says where it was taken.
-      const clean = options.publishedOnly ? await timed('export.publishedOnly', () => projectPublishedOnly(folder, snap.state))() : null;
+      const clean = options.publishedOnly
+        ? await timed('export.publishedOnly', () => projectPublishedOnly(folder, snap.state, snap.day))()
+        : null;
       if (clean && !clean.ok) return { ok: false, message: clean.message, warnings: clean.warnings };
       // The published-only copy rewrote the project's documents: where the site is published is said in its note again (#2655).
       if (clean) await writeHandoverPublication(folder, await this.hosting.handoverPublication(s));
@@ -1161,8 +1177,8 @@ export class ExportCoordinator {
       // to the record the copied folder holds, which is the project's as it is on disk. A published-only copy starts a
       // record of its own, naming no draft: the addresses earlier exports delivered are its redirects already.
       const record = clean
-        ? withPublished(undefined, handed, deliveredEntries(handed), deliveredArchives(handed))
-        : withPublished(await copiedRecord(folder, snap.state.published), live, deliveredEntries(live), deliveredArchives(live));
+        ? withPublished(undefined, handed, deliveredEntries(handed), deliveredArchives(handed, snap.day))
+        : withPublished(await copiedRecord(folder, snap.state.published), live, deliveredEntries(live), deliveredArchives(live, snap.day));
       if (record) await fs.writeFile(join(folder, PUBLISHED_FILE), toJson(record));
       // Its README and notices say what it has now: no drafts, no originals, no sources to sync.
       if (clean) await finishExportedSource(folder, handed, null, await this.hosting.handoverHost(s));
@@ -1228,7 +1244,7 @@ export class ExportCoordinator {
       const problem = await this.publish(s, folder, dest, format, `${slugify(snap.state.site.name) || 'website'}-source`);
       if (problem) return { ok: false, message: problem, warnings: [] };
       this.context.allowReveal(dest);
-      await this.notePublished(s, live, warn);
+      await this.notePublished(s, live, warn, undefined, snap.day);
       await this.listExported(s, snap.milestone, warn);
       this.recordExport(s, {
         kind: 'source',
@@ -1613,11 +1629,18 @@ export class ExportCoordinator {
    * The open project's website as it would be published, staged in `staging` (#1154): the website build's isolated
    * copy, its root files held still too, turned into the publication (projectPublication).
    */
-  /** `publishing`: the publish it is staged for, which keeps what it sends (#2649). */
-  private async stagePublication(
+  /**
+   * `publishing`: the publish it is staged for, which keeps what it sends (#2649). Worked out for the day it starts on,
+   * every step of it (main/export-day.ts).
+   */
+  private stagePublication(...args: Parameters<ExportCoordinator['stagePublicationOnDay']>): Promise<Projection> {
+    return onExportDay(undefined, () => this.stagePublicationOnDay(...args));
+  }
+
+  private async stagePublicationOnDay(
     s: ProjectSession,
     staging: string,
-    publishing?: { held: Array<() => void>; sent?: PublishCapture; live?: ProjectState; warnings: string[] },
+    publishing?: { held: Array<() => void>; sent?: PublishCapture; live?: ProjectState; day?: string; warnings: string[] },
     deliver = false
   ): Promise<Projection> {
     const project = join(staging, 'project');
@@ -1638,9 +1661,10 @@ export class ExportCoordinator {
       };
       // The website the push delivers, whose addresses it records once it lands (#3093): none while it is held.
       publishing.live = holdingMode(snap.state.site) ? undefined : publishedState(snap.state);
+      publishing.day = snap.day;
       if (snap.unsaved) publishing.warnings.push(snap.unsaved);
     }
-    return projectPublication(project, snap.state);
+    return projectPublication(project, snap.state, snap.day);
   }
 
   /**
@@ -1690,7 +1714,7 @@ export class ExportCoordinator {
     signal?: AbortSignal,
     follows?: { commit: Oid; tree: Oid; adopted?: boolean } | null,
     author?: GitPublicationAuthor | null,
-    publishing?: { held: Array<() => void>; sent?: PublishCapture; live?: ProjectState; warnings: string[] }
+    publishing?: { held: Array<() => void>; sent?: PublishCapture; live?: ProjectState; day?: string; warnings: string[] }
   ): Promise<PreparedPublication> {
     const closed = { ok: false as const, message: 'The project was closed before the publication was prepared.', warnings: [] };
     if (s && this.context.session !== s) return closed;
@@ -1942,6 +1966,11 @@ export class ExportCoordinator {
       if (!icons?.drawing) break;
     }
     preparing();
+    // The day the copy's files list dated entries on (#4227), whichever day the export finishes on. The session's own are
+    // made again for it first when they were made on an earlier day, without holding the lock, as the icons are; files
+    // that couldn't be, or a build for another day, are brought to it in the copy (leaveOutDrafts).
+    const day = opts.buildDay ?? exportDay() ?? todayDate();
+    if (day === todayDate()) await timed('export.followToday', () => s.followToday().catch(() => false))();
     // Everything in here holds the writer lock: no edit lands until it returns (the benchmark's export.lockHeld).
     return s.exclusive(
       timed('export.lockHeld', async () => {
@@ -2031,7 +2060,9 @@ export class ExportCoordinator {
           opts.forBuild && opts.website && !shows && holdingMode(s.state.site)
             ? holdingState(target || publishedState(s.state))
             : undefined;
-        await timed('export.leaveOutDrafts', () => leaveOutDrafts(dest, s.state, held ?? target, drafts))();
+        // The files copied are those the session last made, on the day it made them.
+        const days = { made: s.filesDay ?? day, built: day };
+        await timed('export.leaveOutDrafts', () => leaveOutDrafts(dest, s.state, held ?? target, drafts, days))();
         if (held) await timed('export.leaveOutOwnPages', () => leaveOutOwnPages(dest, held))();
         // Not the files kept only for the project's undo and saved versions (#1391), as Duplicate project leaves them out
         // (#1378): an imported file no record lists goes out while what the published site is built from names it, the
@@ -2062,6 +2093,7 @@ export class ExportCoordinator {
           revision: s.revision,
           epoch: this.context.changeEpochs.get(s) ?? 0,
           state: s.state,
+          day,
           ...(milestone ? { milestone } : {}),
           ...(authored !== undefined ? { authored } : {}),
           ...(unsaved ? { unsaved } : {}),
@@ -2095,7 +2127,15 @@ export class ExportCoordinator {
     };
   }
 
-  async buildFromStaging(
+  /**
+   * Build the website from a staged copy of the open project, worked out for the day it is built for (a preview's, or
+   * the day it starts on), every step of it: what it stages, checks, delivers and records (main/export-day.ts).
+   */
+  buildFromStaging(...args: Parameters<ExportCoordinator['buildFromStagingOnDay']>): Promise<ExportResult> {
+    return onExportDay(args[5]?.deploy?.buildDay, () => this.buildFromStagingOnDay(...args));
+  }
+
+  private async buildFromStagingOnDay(
     s: ProjectSession,
     staging: string,
     dest: string,
@@ -2142,7 +2182,8 @@ export class ExportCoordinator {
         ? {}
         : { milestone: opts.deploy ? PUBLISHED_VERSION : EXPORTED_SITE, held: opts.held, ...(opts.deploy ? { publishing: true } : {}) }),
       ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}),
-      ...(opts.review && draftCount(opts.reviewDrafts) ? { reviewDrafts: opts.reviewDrafts } : {})
+      ...(opts.review && draftCount(opts.reviewDrafts) ? { reviewDrafts: opts.reviewDrafts } : {}),
+      ...(opts.deploy?.buildDay ? { buildDay: opts.deploy.buildDay } : {})
     });
     if (!snap.ok) return { ok: false, message: snap.message, warnings: [] };
     // The project's own endpoints the website is built with (#3052), read from the snapshot before the build touches it.
@@ -2337,9 +2378,17 @@ export class ExportCoordinator {
         ? await timed(
             'export.serverBuild',
             () =>
-              serverBuilder({ projectDir: project, provider: host, signal: job?.signal ?? new AbortController().signal }).catch(
-                (e: unknown): BuildOutcome => ({ ok: false, error: e instanceof Error ? e.message : String(e), logs: [], exited: true })
-              ),
+              serverBuilder({
+                projectDir: project,
+                provider: host,
+                signal: job?.signal ?? new AbortController().signal,
+                buildDay: snap.day
+              }).catch((e: unknown): BuildOutcome => ({
+                ok: false,
+                error: e instanceof Error ? e.message : String(e),
+                logs: [],
+                exited: true
+              })),
             (b) => ({ ok: b?.ok ?? false })
           )()
         : await timed(
@@ -2347,7 +2396,8 @@ export class ExportCoordinator {
             () =>
               buildProject(project, job?.signal, {
                 publicEnv: publicEnv.values,
-                ...(opts.deploy?.buildDay ? { buildDay: opts.deploy.buildDay } : {})
+                // Its own collection lists comparing with today start from the day its archives were staged for.
+                buildDay: snap.day
               }),
             (b) => ({ ok: b?.ok ?? false, ...(b?.cancelled ? { cancelled: true } : {}) })
           )();
@@ -2595,7 +2645,7 @@ export class ExportCoordinator {
         return { ok: false, message: `Editor-only markup was found in ${route}. Export aborted.`, warnings: warnings() };
     }
     // So is each page of every collection's index and category archives.
-    const archives = archivePages(live);
+    const archives = archivePages(live, snap.day);
     for (const { route } of archives) {
       const file = join(pagesRoot, route, 'index.html');
       if (!existsSync(file)) return { ok: false, message: `The build is missing ${route}.`, warnings: warnings() };
@@ -2840,6 +2890,7 @@ export class ExportCoordinator {
           live,
           state,
           revision,
+          day: snap.day,
           notes,
           warn,
           sent,
@@ -2963,7 +3014,7 @@ export class ExportCoordinator {
     // soon as it is delivered, before anything else waits, so a later export delivered first is never taken back.
     const exportedPrint = withEndpoints(websitePrint(state), endpointsBuilt ?? {});
     this.keepWebsiteBaseline(s, { exportedAt, path: dest, format, revision, print: exportedPrint });
-    if (!holding) await this.notePublished(s, live, warn, (n) => void notes.push(n));
+    if (!holding) await this.notePublished(s, live, warn, (n) => void notes.push(n), snap.day);
     await this.listExported(s, snap.milestone, warn);
     if (format === 'zip' || node) {
       // A Node.js server is started where it is published: the export has no preview of its own to open.
@@ -3530,17 +3581,19 @@ export class ExportCoordinator {
   /**
    * Record the page addresses an export delivered, so pages that move from them keep them working. The export is done
    * either way: a record that cannot be written is a note, since a page moved later then leaves no old address.
+   * `day` is the one its generated files listed dated entries on (#4227): today when absent.
    */
   async notePublished(
     s: ProjectSession,
     live: ProjectState,
     warn: (...messages: string[]) => void,
-    note: (n: ExportNote) => void = (n) => warn(n.message)
+    note: (n: ExportNote) => void = (n) => warn(n.message),
+    day?: string
   ) {
     const problem =
       this.context.session !== s
         ? 'the project was closed before the export finished'
-        : await s.recordPublished(live).catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
+        : await s.recordPublished(live, day).catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
     if (problem)
       return warn(
         `The exported page addresses couldn’t be recorded in the project (${problem.replace(/\.$/, '')}), so a page moved before the next export won’t keep its old address working. Export again once the project can be saved.`

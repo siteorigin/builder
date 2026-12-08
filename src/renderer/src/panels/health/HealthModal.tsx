@@ -57,7 +57,7 @@ import { diagnosticHandoff } from '@shared/seoHandoff';
 import { cloudCopiesHeading } from '../../lib/cloud-copies';
 import { AiHandoffButton } from '../../components/AiHandoff';
 import { Facts, Modal, Spinner, dialogFocusClaimed } from '../../components/ui';
-import { auditForHealth, needsFixing } from '../../lib/seo-health';
+import { auditOnce, needsFixing } from '../../lib/seo-health';
 import { plural, runtimeInfo, useHealthAnnouncement } from './status';
 import { conflictSubject, keptAs, deletedCodeOf, ConflictRow, CloudCopyRow } from './conflicts';
 import {
@@ -314,7 +314,8 @@ export function HealthModal() {
   const samples = useMemo(() => diagnostics.filter(isSampleFinding), [diagnostics]);
   // The SEO audit reads the project as it is now, while the dialog is open.
   const projectState = snap?.state;
-  const seoAudit = useMemo(() => (projectState ? auditForHealth(projectState) : null), [projectState]);
+  // Once for each state and day: an index listing entries by date (#4227) may list none on another.
+  const seoAudit = projectState ? auditOnce(projectState) : null;
   // An audit finding that is also one of the project's own (an entry's picture without a description) leads to the same place.
   const seoDestinations = useMemo(
     () =>

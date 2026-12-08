@@ -24,6 +24,12 @@ export interface GenerateOptions {
   previewOpen?: string;
   /** Sample products in the shop components, also in a block drawn outside its section: a pack's thumbnails and a component's isolated preview. */
   shopSamples?: boolean;
+  /**
+   * The date the run lists entries on (YYYY-MM-DD), where a list compares a date with today or an index lists entries
+   * by date (#4227): the day the files it is staged beside were made, so the run agrees with them. Absent: today on
+   * this computer, read once as the run starts.
+   */
+  today?: string;
 }
 
 export type FileMap = Map<string, string>;

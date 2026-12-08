@@ -338,8 +338,8 @@ export class HostingPublishing {
    * its site is a Node.js server that holds the packages it imports (#3338), as nothing may be installed there. Tests
    * give a fixture builder.
    */
-  hostingServerBuilder: HostingServerBuilder | null = ({ projectDir, provider, signal }) =>
-    buildProject(projectDir, signal, provider === 'web-server' ? { bundlePackages: true } : { host: provider });
+  hostingServerBuilder: HostingServerBuilder | null = ({ projectDir, provider, signal, buildDay }) =>
+    buildProject(projectDir, signal, provider === 'web-server' ? { bundlePackages: true, buildDay } : { host: provider, buildDay });
 
   /** How a full site is checked at the host once it went live (hosting/smoke.ts): tests give their own fetch and timings. */
   hostingSmoke: Pick<SmokeOptions, 'fetch' | 'budgetMs' | 'attemptMs' | 'backoffMs' | 'releaseBudgetMs'> = {};
@@ -510,6 +510,8 @@ export class HostingPublishing {
       revision: number;
       before: string | null;
       live: ProjectState;
+      /** The day its generated files list dated entries on (#4227). */
+      day: string;
       checked: boolean;
       mode: HostingPublishMode;
       /** The preview it published live (#3882): let go once Check what's live records it. */ promoted?: string;
@@ -3272,6 +3274,7 @@ export class HostingPublishing {
         live,
         state,
         revision,
+        day,
         notes,
         warn,
         browserCheck: checkedBuilt,
@@ -3612,6 +3615,7 @@ export class HostingPublishing {
                 revision,
                 before: seen.observed,
                 live,
+                day,
                 checked: false,
                 mode: bound.mode,
                 ...(promote ? { promoted: promote } : {})
@@ -3836,7 +3840,7 @@ export class HostingPublishing {
           );
         // The addresses visitors now reach are the project's published ones, as a website export records them. A holding
         // website (#2616) answers at none of them but Home: they are kept for the whole site's return.
-        if (!isHoldingWebsite(live)) await this.exports.notePublished(s, live, warn, (n) => void notes.push(n));
+        if (!isHoldingWebsite(live)) await this.exports.notePublished(s, live, warn, (n) => void notes.push(n), day);
         const shown = clean(notes);
         const next = {
           firstPublish: !bound.receipt,
@@ -4311,7 +4315,9 @@ export class HostingPublishing {
       await this.exports.notePublished(
         s,
         unknown.live,
-        (...m) => void said.push(...m.map((x) => redactSecrets(x, [access.token, ...tokens])))
+        (...m) => void said.push(...m.map((x) => redactSecrets(x, [access.token, ...tokens]))),
+        undefined,
+        unknown.day
       );
       const recorded = behindHost
         ? `The publish went live on ${label} after all, and is recorded as the last publish. Whether ${label} asks for a password there wasn’t checked: open the site in a private window to check that it does, or publish again to have it checked.`

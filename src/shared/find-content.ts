@@ -61,7 +61,7 @@ import { listFieldRows } from '@shared/list-field';
 import { brandLabel, brandPlacements, followsSiteName, siteNameText, BRAND_PROP } from '@shared/site-name';
 import { patchIdentity, sitePublisher, type IdentityPatch } from '@shared/site-identity';
 import { walkCount } from '@shared/perf-walks';
-import { generationDay } from '@generator/collection-query';
+import { eachStateDay, generationDay } from '@shared/generation-day';
 
 /** A collection entry, as the owner of its title, excerpt and text: `id` is the entry's. */
 export interface EntryOwner {
@@ -236,20 +236,20 @@ const indexRoute = (state: ProjectState, id: string): string | undefined => {
   if (!routes) indexRoutes.set(state, (routes = collectionIndexRoutes(state)));
   return own(routes, id);
 };
-const termRoutes = new WeakMap<ProjectState, Record<string, string>>();
+const termRoutes = eachStateDay<Record<string, string>>();
 /** The address of a link's term archive (#3140), while the website has it. */
-const termRoute = (state: ProjectState, id: string, term: NonNullable<LinkValue['term']>): string | undefined => {
-  let routes = termRoutes.get(state);
-  if (!routes) termRoutes.set(state, (routes = termArchiveRoutes(archivePages(state))));
-  return own(routes, termArchiveKey(id, term));
-};
-const authorRoutes = new WeakMap<ProjectState, Record<string, string>>();
+const termRoute = (state: ProjectState, id: string, term: NonNullable<LinkValue['term']>): string | undefined =>
+  own(
+    termRoutes(state, () => termArchiveRoutes(archivePages(state))),
+    termArchiveKey(id, term)
+  );
+const authorRoutes = eachStateDay<Record<string, string>>();
 /** The address of a link's author archive (#4338), while the website has it. */
-const authorRoute = (state: ProjectState, id: string, authorId: string): string | undefined => {
-  let routes = authorRoutes.get(state);
-  if (!routes) authorRoutes.set(state, (routes = authorArchiveRoutes(archivePages(state))));
-  return own(routes, authorArchiveKey(id, authorId));
-};
+const authorRoute = (state: ProjectState, id: string, authorId: string): string | undefined =>
+  own(
+    authorRoutes(state, () => authorArchiveRoutes(archivePages(state))),
+    authorArchiveKey(id, authorId)
+  );
 const isLink = (v: unknown): v is LinkValue =>
   !!v && typeof v === 'object' && typeof (v as LinkValue).type === 'string' && typeof (v as LinkValue).target === 'string';
 const sameLink = (a: LinkValue | undefined, b: LinkValue | undefined) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);

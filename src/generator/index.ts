@@ -107,6 +107,8 @@ import { WEB_MANIFEST } from '@shared/site-icons';
 import { webMcpOn } from '@shared/webmcp';
 import { adaptedForm, declaresFormTool, WEBMCP_SEARCH_FILE, webMcpSearchJs } from './webmcp';
 import { inGenerationRun } from './structured-data';
+import { inGenerationDay } from '@shared/generation-day';
+import { todayDate } from '@shared/dates';
 import { RSS_PATH, collectionFeedPath, feedCollectionIds, generateCollectionRssFeed, generateRssFeed } from './rss';
 import {
   type GenerateOptions,
@@ -471,13 +473,15 @@ export function generateLibrary(state: ProjectState, opts: GenerateOptions = {})
  */
 export function generateProject(state: ProjectState, opts: GenerateOptions = {}, cache?: GenerationCache): FileMap {
   const site = websiteState(state);
+  // One day for the whole run, so every file lists dated entries alike (#4227), even when it runs past midnight.
+  const day = opts.today ?? todayDate();
   // Every page's and entry's structured data reads the same documents: the run works them out once (structured-data.ts).
-  return inGenerationRun(() => generateFiles(site, opts, cache));
+  return inGenerationDay(day, () => inGenerationRun(() => generateFiles(site, opts, day, cache)));
 }
 
-function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: GenerationCache): FileMap {
+function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, cache?: GenerationCache): FileMap {
   const files: FileMap = new Map();
-  const run = cache?.run(state, !!opts.instrument);
+  const run = cache?.run(state, !!opts.instrument, day);
   // Content that differs between the clean and instrumented output is kept apart by its key; the rest is shared.
   const mode = opts.instrument ? '#dev' : '#clean';
   const file = (key: string, make: (state: ProjectState) => string): string => (run ? run.file(key, make) : make(state));

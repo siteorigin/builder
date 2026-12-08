@@ -12,6 +12,7 @@ import { defFile } from '@shared/component-paths';
 import { publicUrl } from '@shared/public-url';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { markupReport, type MarkupProblem, type MarkupReport } from '../media-codecheck';
+import { eachStateDay } from '@generator/collection-query';
 
 export const VIDEO_AUTOPLAY_CODE = 'VIDEO_AUTOPLAY_UNSAFE';
 export const NOOPENER_CODE = 'LINK_NOOPENER_MISSING';
@@ -49,12 +50,10 @@ function sentence(p: MarkupProblem, host: string | null): { lead: string; fix: s
 }
 
 /** Worked out once for a state, which the session never changes: its snapshots ask again as the other advice settles. */
-const known = new WeakMap<ProjectState, Diagnostic[]>();
+const known = eachStateDay<Diagnostic[]>();
 
 export function codeMarkupDiagnostics(state: ProjectState): Diagnostic[] {
-  let out = known.get(state);
-  if (!out) known.set(state, (out = find(state)));
-  return out;
+  return known(state, () => find(state));
 }
 
 function find(state: ProjectState): Diagnostic[] {

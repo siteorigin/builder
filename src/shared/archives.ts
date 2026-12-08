@@ -1,6 +1,8 @@
 /**
  * Collection archives: the pages that list a collection's published entries in the collection's order (`entryOrder`
- * when set, otherwise newest first), or by the field its archive sort chooses (shared/archive-sort.ts), a page size at a time.
+ * when set, otherwise newest first), or by the field its archive sort chooses (shared/archive-sort.ts), a page size at a time:
+ * all of them, or only those its archive dates keep on the day the website is generated (#4227), so its page count and
+ * which term and author archives it has follow them too.
  * Each collection has an index at its own address (`/blog/`, then `/blog/page/2/`, `/blog/page/3/`...) and, unless it
  * says otherwise, each term of its groupings with a published entry has an archive (`/blog/category/news/`, then
  * `/blog/category/news/page/2/`...; `/blog/tag/nitrogen/`...; `/routes/massif/valais/` for a grouping of its own, in
@@ -29,7 +31,7 @@ import {
   siteEntries
 } from './collections';
 import { hasTerm } from './entry-feed';
-import { archiveEntries } from './archive-sort';
+import { archiveEntries, datedArchiveEntries } from './archive-sort';
 import { validateRoute, validateSegment } from './routes';
 import { entryAuthorIds, projectAuthors } from './authors';
 import { collectionLanguage } from './languages';
@@ -179,8 +181,10 @@ export const groupingName = (collection: Collection | undefined, taxonomy: strin
  * has holds (a page, an entry, an old address kept working, another collection's own address, another archive page,
  * as a project made before archives or edited by hand may have): its series stops before it, so no Previous or Next
  * link leads somewhere else. A draft holds nothing here: the website leaves it out, and its archive page shows there.
+ * Entries a collection's archive dates leave out on `today` (absent: the date the website is generated on) are listed
+ * on none of its archive pages, while their own pages keep their addresses.
  */
-export function archivePages(state: ProjectState): ArchivePage[] {
+export function archivePages(state: ProjectState, today?: string): ArchivePage[] {
   // Only what the website has holds an address: a draft (or an old address leading to one) is left out of it, so the
   // series is the same whether drafts are in the state or not, and an archive page shows where a draft is kept back.
   const homeId = state.site?.homePageId;
@@ -221,7 +225,7 @@ export function archivePages(state: ProjectState): ArchivePage[] {
     )
       continue;
     const size = archivePageSize(collection.settings);
-    const all = archiveEntries(state, collection);
+    const all = archiveEntries(state, collection, today);
     const series = (which: ArchiveSeries, at: (n: number) => string, entries: EntryDoc[]) => {
       const wanted = Math.max(1, Math.ceil(entries.length / size));
       // The series ends before the first address something else holds.
@@ -277,7 +281,8 @@ export function archivePages(state: ProjectState): ArchivePage[] {
 
 /**
  * Finds the term of a collection whose archive's first page is at an address (lowercase, without a query or section)
- * while no published entry is filed under it, so the archive is not there yet: it will be once one is (#2784). None
+ * while no published entry its archives list (#4227: those its archive dates keep today) is filed under it, so the
+ * archive is not there yet: it will be once one is (#2784). None
  * when the collection, its term archives, the grouping or the term is gone, when a published entry is filed under it
  * (whatever keeps its archive away then is a fault), or for any other address. Each collection's published terms are
  * worked out once, the first time it is asked about, so a long list of old addresses walks its entries once.
@@ -288,8 +293,9 @@ export function termArchiveAwaiter(state: ProjectState): (collectionId: string, 
     let terms = published.get(collection.settings.id);
     if (terms) return terms;
     terms = new Set<string>();
-    for (const e of Object.values(collection.entries)) {
-      if (!e || typeof e !== 'object' || isDraftEntry(e) || !e.terms || typeof e.terms !== 'object') continue;
+    const kept = Object.values(collection.entries).filter((e) => !!e && typeof e === 'object' && !isDraftEntry(e));
+    for (const e of datedArchiveEntries(state, collection, kept)) {
+      if (!e.terms || typeof e.terms !== 'object') continue;
       // Only a term ID as hasTerm matches it: a hand-edited value of any other kind files the entry under nothing.
       for (const [taxonomy, ids] of Object.entries(e.terms))
         if (Array.isArray(ids)) for (const id of ids) if (typeof id === 'string') terms.add(`${taxonomy}\n${id}`);
@@ -550,6 +556,10 @@ export function linkableIndexes(state: ProjectState): Array<{ id: string; name: 
 }
 
 /** The archive pages an export of `live` (the published project) delivers, by address and collection, for its record (#3093). */
-export function deliveredArchives(live: ProjectState): Array<{ collectionId: string; route: string; authorId?: string }> {
-  return archivePages(live).map((p) => ({ collectionId: p.collectionId, route: p.route, ...(p.authorId ? { authorId: p.authorId } : {}) }));
+export function deliveredArchives(live: ProjectState, today?: string): Array<{ collectionId: string; route: string; authorId?: string }> {
+  return archivePages(live, today).map((p) => ({
+    collectionId: p.collectionId,
+    route: p.route,
+    ...(p.authorId ? { authorId: p.authorId } : {})
+  }));
 }

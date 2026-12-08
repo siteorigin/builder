@@ -10,6 +10,7 @@ import { siteEntries } from '@shared/collections';
 import { archivePages } from '@shared/archives';
 import { pagesShowing } from '@shared/page-shell';
 import type { SlotOverview } from './slot-overview';
+import { eachStateDay } from '@generator/collection-query';
 
 /** Names in a list: "Home", "Home and About", "Home, About and Contact", "Home, About, Contact and 2 more". */
 function listed(names: string[]): string {
@@ -21,11 +22,10 @@ function listed(names: string[]): string {
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** The pages each collection's layouts show on, by collection ID: its entries' own pages, and its archive pages. Each worked out once a state, when first asked for. */
-const layoutPages = new WeakMap<ProjectState, { template?: Map<string, string[]>; archive?: Map<string, string[]> }>();
+const layoutPages = eachStateDay<{ template?: Map<string, string[]>; archive?: Map<string, string[]> }>();
 /** The addresses of the pages a collection's entry layout (`template`) or archive layout (`archive`) shows on. */
 function layoutRoutes(st: ProjectState, owner: OwnerRef): string[] {
-  let known = layoutPages.get(st);
-  if (!known) layoutPages.set(st, (known = {}));
+  const known = layoutPages(st, () => ({}));
   const kind = owner.kind === 'template' ? 'template' : 'archive';
   let byCollection = known[kind];
   if (!byCollection) {
@@ -163,8 +163,7 @@ export function reachOf(st: ProjectState, places: ReturnType<typeof placesOf>) {
  */
 export function componentReachText(st: ProjectState, definitionId: string): string {
   // The chat asks on every render: each state's answer is worked out once.
-  let known = reachTexts.get(st);
-  if (!known) reachTexts.set(st, (known = new Map()));
+  const known = reachTexts(st, () => new Map<string, string>());
   let text = known.get(definitionId);
   if (text === undefined) {
     const r = reachOf(st, placesOf(st, definitionId));
@@ -183,7 +182,7 @@ export function componentReachText(st: ProjectState, definitionId: string): stri
   }
   return text;
 }
-const reachTexts = new WeakMap<ProjectState, Map<string, string>>();
+const reachTexts = eachStateDay<Map<string, string>>();
 
 /**
  * What Edit everywhere would change for a component: the places it is used (a theme design's uses inside the theme's
