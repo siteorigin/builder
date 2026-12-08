@@ -190,9 +190,8 @@ describe.skipIf(!browserInstalled)('the footer’s newsletter sign-up in the Ins
     await show({ ...placed, state: { ...placed.state, manifest: { ...placed.state.manifest, editingMode: 'content' } } });
     expect(await toggle().isDisabled()).toBe(true);
     // The reason is said with it, as its description.
-    expect(
-      await toggle().evaluate((el) => document.getElementById(el.getAttribute('aria-describedby')!.split(' ')[0])?.textContent)
-    ).toContain('Content mode protects the site’s design');
+    const described = (await toggle().getAttribute('aria-describedby'))!.split(' ')[0];
+    expect(await page.locator(`[id="${described}"]`).innerText()).toContain('Content mode protects the site’s design');
     expect(await batches()).toEqual([]);
   });
 });
