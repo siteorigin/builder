@@ -174,8 +174,9 @@ export function unsupportedTags(settings: Settings, kind: 'features' | 'variatio
 
 /** A face's weight (`400`, or a variable range `100 900`) as its lowest and highest. */
 function weightRange(face: string): [number, number] | null {
-  const [low, high = low] = face.trim().split(/\s+/).map(Number);
-  return Number.isFinite(low) && Number.isFinite(high) ? [low, high] : null;
+  const [a, b = a] = face.trim().split(/\s+/).map(Number);
+  // A range written high to low is read low to high, as the browser reads it.
+  return Number.isFinite(a) && Number.isFinite(b) ? [Math.min(a, b), Math.max(a, b)] : null;
 }
 
 /**

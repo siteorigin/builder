@@ -559,6 +559,8 @@ async function fontTables(buf: Buffer, tags: readonly string[] = META_TABLES): P
   const tables = new Map<string, Buffer>();
   const sig = buf.toString('ascii', 0, 4);
   if (sig === 'wOFF') {
+    // An optional table is inflated once at most, though the file list it again and again and every try fail.
+    const tried = new Set<string>();
     const n = buf.readUInt16BE(12);
     if (44 + n * 20 > buf.length) throw new FontFileError('it is damaged');
     for (let k = 0; k < n; k++) {
@@ -569,7 +571,8 @@ async function fontTables(buf: Buffer, tags: readonly string[] = META_TABLES): P
       const comp = buf.readUInt32BE(e + 8);
       const orig = buf.readUInt32BE(e + 12);
       // The character map only adds what a file covers: a font is never refused over it.
-      if (OPTIONAL_TABLES.has(tag) && (tables.has(tag) || orig > tableLimit(tag) || comp > orig || offset + comp > buf.length)) continue;
+      if (OPTIONAL_TABLES.has(tag) && (tried.has(tag) || orig > tableLimit(tag) || comp > orig || offset + comp > buf.length)) continue;
+      tried.add(tag);
       if (tables.has(tag)) throw new FontFileError('it is damaged');
       if (orig > tableLimit(tag) || comp > orig || offset + comp > buf.length) throw new FontFileError('it is damaged');
       const raw = buf.subarray(offset, offset + comp);

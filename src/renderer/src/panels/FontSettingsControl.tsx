@@ -81,12 +81,13 @@ function useSettings(
   clearTo: 'normal' | null
 ) {
   const saved = value ?? '';
-  const sent = useRef<string[]>([]);
+  // Each change sent, as its own entry: two changes may send the same value, and a refusal lets go of its own alone.
+  const sent = useRef<Array<{ css: string }>>([]);
   const [pending, setPending] = useState<string | null>(null);
   useEffect(() => {
-    const at = sent.current.indexOf(saved);
+    const at = sent.current.findIndex((e) => e.css === saved);
     sent.current = at < 0 ? [] : sent.current.slice(at + 1);
-    setPending(sent.current.at(-1) ?? null);
+    setPending(sent.current.at(-1)?.css ?? null);
   }, [saved]);
   const shown = pending ?? saved;
   const settings = useMemo(() => (shown ? (parseSettings(shown, kind) ?? {}) : {}), [shown, kind]);
@@ -95,15 +96,14 @@ function useSettings(
     // What the saved value will read once this lands: an empty list is saved as nothing, or as "normal" where that is
     // what keeps settings from elsewhere out.
     const css = Object.keys(next).length ? formatSettings(next) : (clearTo ?? '');
-    sent.current = [...sent.current, css];
+    const entry = { css };
+    sent.current = [...sent.current, entry];
     setPending(css);
     // A change refused (the AI working, say) is let go, so it neither shows nor rides along with the next.
     void Promise.resolve(onSet(css || null)).then((r) => {
-      if (r !== null && r !== false) return;
-      const at = sent.current.lastIndexOf(css);
-      if (at < 0) return;
-      sent.current = [...sent.current.slice(0, at), ...sent.current.slice(at + 1)];
-      setPending(sent.current.at(-1) ?? null);
+      if ((r !== null && r !== false) || !sent.current.includes(entry)) return;
+      sent.current = sent.current.filter((e) => e !== entry);
+      setPending(sent.current.at(-1)?.css ?? null);
     });
   };
   return { settings, save };
@@ -238,8 +238,12 @@ function AxisSlider({
   // The drag's value, read when it ends: pointer up, a key let go and leaving the slider can each end one, and only the
   // first commits it.
   const dragging = useRef<number | null>(null);
-  // A save (or an undo, or another editor's change) arriving ends the drag and its draft: it is not committed over it.
+  const live = useRef(onLive);
+  live.current = onLive;
+  // A save (or an undo, or another editor's change) arriving ends the drag and its draft: it is not committed over it,
+  // and a drag it cut short takes its preview off the canvas.
   useEffect(() => {
+    if (dragging.current !== null) live.current?.(null);
     dragging.current = null;
     setDraft(null);
   }, [value]);
@@ -248,8 +252,9 @@ function AxisSlider({
     const n = dragging.current;
     dragging.current = null;
     if (n === null) return;
-    // Let go where it started (the font's default, for an axis not set) is no change.
-    if (n !== (value ?? axis.default)) onCommit(n);
+    // Let go where it started (the font's default, for an axis not set) is no change; but optical size left unset
+    // follows the type size, so its default set by hand is a change.
+    if (n !== (value ?? (axis.tag === 'opsz' ? undefined : axis.default))) onCommit(n);
     else {
       setDraft(null);
       onLive?.(null);

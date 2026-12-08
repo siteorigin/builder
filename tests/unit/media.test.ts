@@ -949,6 +949,17 @@ describe("a font's OpenType features and variable axes (#4527)", () => {
           ])
         )
       ).toEqual({ features: [], axes: [] });
+    // A version 1.1 table with its list after the longer header is read.
+    const list = Buffer.concat([u16(1), Buffer.from('smcp', 'latin1'), u16(0)]);
+    const good11 = Buffer.concat([u16(1), u16(1), u16(0), u16(14), u16(0), u32(0), list]);
+    expect(
+      await fontTypography(
+        woff([
+          ['name', nameTable('X')],
+          ['GSUB', good11]
+        ])
+      )
+    ).toEqual({ features: ['smcp'], axes: [] });
   });
 
   it('is null, never a throw, for a file it cannot read, and skips a cut layout table', async () => {
