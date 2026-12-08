@@ -394,7 +394,14 @@ describe('handlesTarget: a code component’s part takes the size handles it dec
   it('offers a part only the sizes its component declares for it', () => {
     const s = fresh();
     expect(handlesTarget(s, part(s, 'hero.split', 'container'))?.offered).toEqual(['maxWidth']);
-    expect(handlesTarget(s, part(s, 'hero.split', 'media'))?.offered).toEqual(['aspectRatio']);
+    // The Split hero's Copy and Image container lie on the site's grid and size its picture (#4903); the picture itself
+    // declares no size of its own, so it has no handles.
+    expect(handlesTarget(s, part(s, 'hero.split', 'content'))?.offered).toEqual(['maxWidth', 'columnSpan']);
+    expect(handlesTarget(s, part(s, 'hero.split', 'figure'))?.offered).toEqual(['width', 'maxWidth', 'height', 'aspectRatio', 'columnSpan']);
+    expect(handlesTarget(s, part(s, 'hero.split', 'media'))).toBeNull();
+    // Content with image's picture declares Aspect ratio alone.
+    const studio = createStarterState('studio', 'Test Studio', true);
+    expect(handlesTarget(studio, part(studio, 'content.media', 'media'))?.offered).toEqual(['aspectRatio']);
     // Its padding stays the inspector's: a part that declares a size and padding has the size's handle alone.
     const action = handlesTarget(s, part(s, 'hero.split', 'action'))!;
     expect(action.offered).toEqual(['minHeight']);
@@ -418,18 +425,18 @@ describe('handlesTarget: a code component’s part takes the size handles it dec
   it('saves a dragged size as one edit to the placement’s styles for the part', () => {
     const s = fresh();
     const hero = placed(s, 'hero.split');
-    const op = spacingOp(handlesTarget(s, part(s, 'hero.split', 'media'))!, 'base', 'aspectRatio', '1/1');
+    const op = spacingOp(handlesTarget(s, part(s, 'hero.split', 'figure'))!, 'base', 'height', '480px');
     expect(op).toEqual({
       type: 'node.setStyle',
       owner: owner(s),
       nodeId: hero.id,
-      partId: 'media',
+      partId: 'figure',
       scope: 'base',
-      property: 'aspectRatio',
-      value: '1/1'
+      property: 'height',
+      value: '480px'
     });
     const after = apply(s, [op]);
-    expect((after.pages[homeId(s)].nodes[hero.id] as InstanceNode).overrides?.media).toEqual({ base: { aspectRatio: '1/1' } });
+    expect((after.pages[homeId(s)].nodes[hero.id] as InstanceNode).overrides?.figure).toEqual({ base: { height: '480px' } });
   });
 });
 

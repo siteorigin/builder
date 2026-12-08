@@ -513,6 +513,8 @@ describe('max width handles', () => {
 // ---------------------------------------------------------------------------
 
 const fresh = () => createStarterState('business', 'Test Studio', true);
+/** A Studio site, whose Home has Content with image, its picture a code component's part declaring Aspect ratio alone. */
+const studio = () => createStarterState('studio', 'Test Studio', true);
 const homeOwner = (s: ProjectState) => ({ kind: 'page' as const, id: s.site.homePageId });
 const placed = (s: ProjectState, componentId: string) => {
   const p = s.pages[s.site.homePageId];
@@ -1211,20 +1213,23 @@ describe('size handles: a box’s width and height by its edges, an image’s by
   });
 
   it('takes a code component’s part for a picture where it declares a shape of its own (#4900)', () => {
-    const s = fresh();
+    const s = studio();
     const hero = placed(s, 'hero.split');
-    const media = handlesTarget(s, partRef(s, hero, 'media'))!;
+    const media = handlesTarget(s, partRef(s, placed(s, 'content.media'), 'media'))!;
     const container = handlesTarget(s, partRef(s, hero, 'container'))!;
     expect(sizeKind(s, media)).toBe('image');
     expect(sizeKind(s, container)).toBe('other');
+    // The Split hero's Image container is its picture's shape (#4903): it has a picture's corner too.
+    expect(sizeKind(s, handlesTarget(s, partRef(s, hero, 'figure'))!)).toBe('image');
+    expect(sizeKind(s, handlesTarget(s, partRef(s, hero, 'content'))!)).toBe('other');
     // A part of a section designed in the editor is offered what its design offers it, as before.
     const { s: withIt, n } = withSection(undefined, designedSection);
     expect(handlesTarget(withIt, partRef(withIt, n, 'container'))).toEqual(spacingTarget(withIt, partRef(withIt, n, 'container')));
   });
 
   it('sets a picture’s shape by its bottom edge where it declares Aspect ratio and no height (#4900)', () => {
-    const s = fresh();
-    const media = handlesTarget(s, partRef(s, placed(s, 'hero.split'), 'media'))!;
+    const s = studio();
+    const media = handlesTarget(s, partRef(s, placed(s, 'content.media'), 'media'))!;
     const shaped = sized({ box: { x: 0, y: 0, width: 400, height: 300 } }, { riseRatio: 'top' });
     expect(planRatio(media, 'base', 'desktop', shaped, EDGES)).toEqual({
       property: 'aspectRatio',
