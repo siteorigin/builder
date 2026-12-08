@@ -479,7 +479,9 @@ describe('pages served as plain HTML, on a site whose pages cross-fade (#5050)',
     const on = twoPlainPages(true);
     expect(staticPageIds(on).sort()).toEqual([LANDING, SECOND].sort());
     const clean = generateProject(on);
-    expect(clean.get('src/routes/+layout.svelte')).toContain(`{#if page.data?.${STATIC_HTML_DATA}}{@html ${JSON.stringify(STYLE).replace(/</g, '\\u003c')}}{/if}`);
+    expect(clean.get('src/routes/+layout.svelte')).toContain(
+      `{#if page.data?.${STATIC_HTML_DATA}}{@html ${JSON.stringify(STYLE).replace(/</g, '\\u003c')}}{/if}`
+    );
     for (const id of [LANDING, SECOND]) {
       const head = await renderedHead(clean, on.pages[id].route.replace(/\/$/, ''), pageFile(on.pages[id]));
       expect(head).toContain(STYLE);
@@ -487,7 +489,9 @@ describe('pages served as plain HTML, on a site whose pages cross-fade (#5050)',
       expect(head).not.toMatch(EXECUTABLE);
     }
     // The browser's transition only follows a visitor who has not asked for reduced motion.
-    expect(STATIC_PAGE_TRANSITION_CSS).toMatch(/^@media \(prefers-reduced-motion: no-preference\) \{ @view-transition \{ navigation: auto; \} \}$/m);
+    expect(STATIC_PAGE_TRANSITION_CSS).toMatch(
+      /^@media \(prefers-reduced-motion: no-preference\) \{ @view-transition \{ navigation: auto; \} \}$/m
+    );
     // A page whose scripts run fades with them, as before, and never opts in to the browser's own.
     const home = await renderedHead(clean, '/', pageFile(on.pages[on.site.homePageId]));
     expect(home).not.toContain('@view-transition');
