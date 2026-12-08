@@ -139,7 +139,7 @@ function repositoryPath(from, bare, aliases) {
  * What an import names: `[{ kind: 'path', path }]` (one per file a glob matches), or `[{ kind: 'node' }]`,
  * `[{ kind: 'electron' }]` or `[{ kind: 'package' }]`. A path is the file it resolves to when there is one.
  */
-function classify(from, { specifier, glob }, aliases, files) {
+function classify(from, { specifier, glob, beside }, aliases, files) {
   if (glob) {
     // Matched as Vite matches them (tinyglobby, through picomatch): no dotfiles, no extglobs, and only the pattern's
     // own glob part is syntax; the folder it starts from (the importer's, an alias's, and the pattern's literal leading
@@ -162,7 +162,8 @@ function classify(from, { specifier, glob }, aliases, files) {
     return [...files].filter((f) => tests.some((match) => match(f))).map((f) => ({ kind: 'path', path: f }));
   }
   const bare = specifier.replace(/[?#].*$/, '');
-  const path = repositoryPath(from, bare, aliases);
+  // A worker's address that is no alias sits beside the module, `./` or not.
+  const path = repositoryPath(from, bare, aliases) ?? (beside ? repositoryPath(from, `./${bare}`, aliases) : undefined);
   if (path !== undefined) return [{ kind: 'path', path: resolveFile(path, files) ?? path }];
   if (bare === 'electron' || bare.startsWith('electron/')) return [{ kind: 'electron' }];
   if (isBuiltin(bare)) return [{ kind: 'node' }];
@@ -211,8 +212,6 @@ const keyOf = (property) =>
 export function importsOf(path, text) {
   const chunks = path.endsWith('.svelte') ? svelteScripts(path, text) : [{ code: text, offset: 0 }];
   const out = [];
-  // `require`, and what `createRequire(…)` made: calling one loads a module.
-  const requires = new Set(['require']);
   for (const { code, offset } of chunks) {
     const kind = /\.[cm]?jsx$/.test(path)
       ? ts.ScriptKind.JSX
@@ -222,6 +221,36 @@ export function importsOf(path, text) {
           ? ts.ScriptKind.TSX
           : ts.ScriptKind.TS;
     const source = ts.createSourceFile(path, code, ts.ScriptTarget.Latest, true, kind);
+    /**
+     * Where a `createRequire(base)` call resolves relative names from: '' beside the module, a folder relative to it
+     * (`new URL('../main/', import.meta.url)`), or null when it cannot be told (only package names are then read).
+     */
+    const requireBase = (call) => {
+      const base = call.arguments[0] && unwrap(call.arguments[0]);
+      if (!base) return null;
+      if (/^(?:import\.meta\.url|__filename)$/.test(base.getText(source))) return '';
+      if (
+        ts.isNewExpression(base) &&
+        ts.isIdentifier(base.expression) &&
+        base.expression.text === 'URL' &&
+        base.arguments?.length === 2 &&
+        ts.isStringLiteralLike(unwrap(base.arguments[0])) &&
+        base.arguments[1].getText(source) === 'import.meta.url'
+      ) {
+        const at = unwrap(base.arguments[0]).text;
+        return at.endsWith('/') ? at : `${posix.dirname(at)}/`;
+      }
+      return null;
+    };
+    const isCreateRequire = (node) => ts.isCallExpression(node) && /(?:^|\.)createRequire$/.test(node.expression.getText(source));
+    // `require`, and the functions `createRequire(…)` made, wherever in the file they are declared: calling one loads a module.
+    const requires = new Map([['require', '']]);
+    const collect = (node) => {
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && isCreateRequire(unwrap(node.initializer)))
+        requires.set(node.name.text, requireBase(unwrap(node.initializer)));
+      ts.forEachChild(node, collect);
+    };
+    collect(source);
     const name = (node, typeOnly = false) => {
       node = node && unwrap(node);
       if (node && ts.isStringLiteralLike(node))
@@ -240,30 +269,37 @@ export function importsOf(path, text) {
         name(node.moduleReference.expression, node.isTypeOnly);
       else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) name(node.argument.literal, true);
       else if (
-        ts.isVariableDeclaration(node) &&
-        ts.isIdentifier(node.name) &&
-        node.initializer &&
-        ts.isCallExpression(unwrap(node.initializer)) &&
-        /(?:^|\.)createRequire$/.test(unwrap(node.initializer).expression.getText(source))
-      )
-        requires.add(node.name.text);
-      else if (
         ts.isCallExpression(node) &&
         (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
           (ts.isIdentifier(node.expression) && requires.has(node.expression.text)) ||
-          (ts.isCallExpression(node.expression) && /(?:^|\.)createRequire$/.test(node.expression.expression.getText(source))))
+          isCreateRequire(node.expression))
       ) {
+        const base =
+          node.expression.kind === ts.SyntaxKind.ImportKeyword
+            ? ''
+            : ts.isIdentifier(node.expression)
+              ? requires.get(node.expression.text)
+              : requireBase(node.expression);
         const arg = node.arguments[0] && unwrap(node.arguments[0]);
-        // A template with substitutions is a glob to Vite (`import(`./pages/${name}.ts`)`).
-        if (arg && ts.isTemplateExpression(arg) && /^\.{1,2}\//.test(arg.head.text))
+        if (arg && ts.isTemplateExpression(arg) && /^\.{1,2}\//.test(arg.head.text)) {
+          // A template with substitutions is a glob to Vite (`import(`./pages/${name}.ts`)`), its query apart.
+          const written = arg.head.text + arg.templateSpans.map((span) => `*${span.literal.text}`).join('');
+          const query = /\?.*$/.exec(written)?.[0] ?? '';
           out.push({
             specifier: arg.getText(source),
             line: lineAt(text, offset + arg.getStart(source)),
             typeOnly: false,
-            noCode: false,
-            glob: { caseSensitive: true, include: [arg.head.text + arg.templateSpans.map((span) => `*${span.literal.text}`).join('')] }
+            noCode: loadsNoCode(query),
+            glob: { caseSensitive: true, include: [written.slice(0, written.length - query.length)] }
           });
-        else name(arg);
+        } else if (arg && ts.isStringLiteralLike(arg) && /^\.{1,2}\//.test(arg.text)) {
+          // A relative name resolves from where the require function was made; one that cannot be told is not read.
+          if (base !== null && base !== undefined) {
+            const joined = base ? posix.normalize(posix.join(base, arg.text)) : arg.text;
+            const specifier = /^\.{1,2}\//.test(joined) ? joined : `./${joined}`;
+            out.push({ specifier, line: lineAt(text, offset + arg.getStart(source)), typeOnly: false, noCode: loadsNoCode(specifier) });
+          }
+        } else name(arg);
       } else if (ts.isCallExpression(node) && node.expression.getText(source) === 'import.meta.glob' && node.arguments.length) {
         const [first, options] = node.arguments.map(unwrap);
         const patterns = (ts.isArrayLiteralExpression(first) ? first.elements.map(unwrap) : [first])
@@ -299,11 +335,15 @@ export function importsOf(path, text) {
           url.arguments?.length === 2 &&
           url.arguments[1].getText(source) === 'import.meta.url'
         ) {
-          // The address is relative to the module, `./` or not.
           const address = unwrap(url.arguments[0]);
           if (ts.isStringLiteralLike(address)) {
-            const specifier = /^(?:\.{1,2}\/|\/|[a-z][\w+.-]*:)/i.test(address.text) ? address.text : `./${address.text}`;
-            out.push({ specifier, line: lineAt(text, offset + address.getStart(source)), typeOnly: false, noCode: loadsNoCode(specifier) });
+            out.push({
+              specifier: address.text,
+              line: lineAt(text, offset + address.getStart(source)),
+              typeOnly: false,
+              noCode: loadsNoCode(address.text),
+              beside: true
+            });
           }
         }
       }
