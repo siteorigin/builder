@@ -31,7 +31,7 @@ export type ReviewRef = z.infer<typeof REVIEW_REF_SCHEMA>;
  * secret: it only tells a choice made against one value from a later one.
  */
 export function placeToken(value: unknown): string {
-  const text = value === undefined ? '-' : canonicalJson(value);
+  const text = value === undefined ? '-' : textOf(value);
   // FNV-1a twice, from two starting points: 64 bits, kept free of any runtime's crypto (the relay type-checks this too).
   let a = 0x811c9dc5;
   let b = 0x01000193 ^ text.length;
@@ -40,7 +40,17 @@ export function placeToken(value: unknown): string {
     a = Math.imul(a ^ c, 0x01000193);
     b = Math.imul(b ^ c, 0x01000193) ^ (b >>> 15);
   }
-  return `${text.length.toString(36)}.${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}`;
+  const part = (n: number) => (n >>> 0).toString(36).padStart(7, '0');
+  return `${text.length.toString(36)}.${part(a)}${part(b)}`;
+}
+
+/** The value as text for its token: canonical, or as JSON writes it for one canonical JSON refuses (a lone surrogate). */
+function textOf(value: unknown): string {
+  try {
+    return canonicalJson(value);
+  } catch {
+    return JSON.stringify(value) ?? String(value);
+  }
 }
 
 /** The owner's choice at a place both changed: keep the project's value (`mine`) or take the writer's. */

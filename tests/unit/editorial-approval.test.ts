@@ -751,6 +751,26 @@ describe('an unattended approval', () => {
       expect(calls[0]).toBe('approve true');
     });
 
+    it('makes no draft again, once deleted, beside a later version’s', async () => {
+      const first = await received(NO_TRUST);
+      await staging.putDecision({
+        ...first.ref,
+        payloadDigest: first.digest,
+        decision: 'accept-draft',
+        collectionId: 'posts',
+        entryId: editorialEntryId(first.ref),
+        outcome: 'created',
+        at: Date.now()
+      });
+      const second = await submitted(2);
+      lastRef = second.ref;
+      // The first draft deleted, and the second version's post made since.
+      const calls: string[] = [];
+      const src = { ...(await source()), state: () => holding(second.ref), ...host(calls) };
+      expect((await decideReview(src, { ref: first.ref, action: 'approve', publishes: true })).status).not.toBe('done');
+      expect(calls).toEqual([]);
+    });
+
     it('lands an approval only as it was shown: one that would publish is never taken for one that would not', async () => {
       const { ref } = await received(NO_TRUST);
       lastRef = ref;

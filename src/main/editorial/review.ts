@@ -563,16 +563,19 @@ async function judgePage(state: ProjectState, k: Kept, accepted: boolean): Promi
  */
 function madeBefore(state: ProjectState, all: readonly Kept[], k: Kept): string | null {
   const brief = k.proposal.brief;
-  if (brief.target === 'page-copy' || brief.mode !== 'create' || k.state === 'accepted-draft') return null;
+  if (brief.target === 'page-copy' || brief.mode !== 'create') return null;
+  const madeOf = (r: Kept) =>
+    brief.target === 'entry'
+      ? own(own(state.collections, brief.collection.id)?.entries, editorialEntryId(r.ref))
+      : own(state.pages, acceptedPageId(r.ref));
+  // Accepted as a draft, and the draft still there: approving it publishes that, and makes nothing new.
+  if (k.state === 'accepted-draft' && madeOf(k)) return null;
   const of = (r: Kept) => r.proposal.context;
   for (const r of all) {
     // Never the round itself: its own target, made by a try whose record was lost, is its to settle.
     if (r.ref.mailboxId !== k.ref.mailboxId || r.ref.submissionId === k.ref.submissionId) continue;
     if (of(r).grantId !== of(k).grantId || of(r).assignmentId !== of(k).assignmentId) continue;
-    const made =
-      brief.target === 'entry'
-        ? own(own(state.collections, brief.collection.id)?.entries, editorialEntryId(r.ref))
-        : own(state.pages, acceptedPageId(r.ref));
+    const made = madeOf(r);
     if (!made) continue;
     const as = `${made.draft ? 'the draft ' : ''}“${made.title}”`;
     return r.state === 'approved'
