@@ -165,6 +165,14 @@ describe('a style stepped from the keyboard (#4596)', () => {
     expect(top()).toBeUndefined();
   });
 
+  it('sends each focal point at once: every change of one is its own Undo step, never held in place of another', async () => {
+    const { save } = await setup();
+    void save('objectPosition', '10% 10%');
+    void save('objectPosition', '20% 20%');
+    expect(applied.map((ops) => (ops[0] as { value: unknown }).value)).toEqual(['10% 10%', '20% 20%']);
+    while (unanswered.length) await unanswered.shift()!();
+  });
+
   it('sends a held step ahead of another edit at once, without waiting for the keys to pause', async () => {
     const { step, top, styleOf, save } = await setup();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
