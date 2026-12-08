@@ -450,7 +450,8 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       const { page, close } = await open(width, narrow);
       try {
         const head = page.locator('.panel-head.asset-head');
-        expect(await controlHeights(head)).toEqual([26, 26]);
+        // Images: Expand (#4637), Import from URL and Add images.
+        expect(await controlHeights(head)).toEqual([26, 26, 26]);
         await page.locator('#asset-section-tab-fonts').click();
         expect(await controlHeights(head)).toEqual([26, 26]);
       } finally {
