@@ -29,7 +29,12 @@ function project(mapping?: SourceDoc['mapping']): ProjectState {
   ] as EditOperation[]).state;
 }
 
-const rec = (id: string, slug: string, title = `Post ${id}`): NormalizedRecord => ({ externalId: id, title, slug, publishedAt: '2026-01-01' });
+const rec = (id: string, slug: string, title = `Post ${id}`): NormalizedRecord => ({
+  externalId: id,
+  title,
+  slug,
+  publishedAt: '2026-01-01'
+});
 
 function sync(s: ProjectState, records: NormalizedRecord[]) {
   const source = s.sources!.blog;

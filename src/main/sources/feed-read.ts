@@ -368,7 +368,20 @@ function atomText(n: Node | undefined): string {
 // Dates
 // ---------------------------------------------------------------------------
 
-const MONTHS: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+const MONTHS: Record<string, number> = {
+  jan: 1,
+  feb: 2,
+  mar: 3,
+  apr: 4,
+  may: 5,
+  jun: 6,
+  jul: 7,
+  aug: 8,
+  sep: 9,
+  oct: 10,
+  nov: 11,
+  dec: 12
+};
 const ZONES: Record<string, string> = {
   GMT: '+00:00',
   UT: '+00:00',
@@ -405,7 +418,10 @@ export function feedDate(raw: string): string | undefined {
     const zone = !z || /^z$/i.test(z) ? '+00:00' : z.includes(':') ? z : `${z.slice(0, 3)}:${z.slice(3)}`;
     return `${y}-${mo}-${d}T${h}:${mi}:${s}${zone}`;
   }
-  const rfc = /^(?:[A-Za-z]{2,9},?\s*)?(\d{1,2})\s+([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{2,4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?\s*([+-]\d{4}|[A-Za-z]{1,5})?/.exec(t);
+  const rfc =
+    /^(?:[A-Za-z]{2,9},?\s*)?(\d{1,2})\s+([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{2,4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?\s*([+-]\d{4}|[A-Za-z]{1,5})?/.exec(
+      t
+    );
   if (rfc) {
     const [, d, mon, yr, h = '0', mi = '0', s = '0', z] = rfc;
     const mo = MONTHS[mon.toLowerCase()];
@@ -478,18 +494,24 @@ function rssItem(item: Node, rdf: boolean): Item {
   const author =
     kidText(item, [DC], 'creator') || rssAuthor(kidText(item, RSS_NS, 'author')) || kidText(item, [ITUNES], 'author') || undefined;
   const summary =
-    htmlAsText(encoded ? description : '') || kidText(item, [ITUNES], 'summary') || kidText(item, [ITUNES], 'subtitle') || htmlAsText(description);
+    htmlAsText(encoded ? description : '') ||
+    kidText(item, [ITUNES], 'summary') ||
+    kidText(item, [ITUNES], 'subtitle') ||
+    htmlAsText(description);
   const media = mediaOf(item);
   const enclosures = kids(item, RSS_NS, 'enclosure')
     .map((e) => ({ url: webUrl(e.attrs.url, e.base), type: e.attrs.type?.trim() || undefined }))
     .filter((e): e is { url: string; type: string | undefined } => !!e.url);
   const picture = enclosures.find((e) => /^image\//i.test(e.type ?? ''));
   // A picture sent as the item's enclosure is its picture, and still its enclosure.
-  const file = enclosures.find((e) => e !== picture) ?? picture ?? (media.file ? { url: media.file.url, type: media.file.type } : undefined);
+  const file =
+    enclosures.find((e) => e !== picture) ?? picture ?? (media.file ? { url: media.file.url, type: media.file.type } : undefined);
   const itunesImage = kids(item, [ITUNES], 'image')
     .map((n) => webUrl(n.attrs.href, n.base))
     .find(Boolean);
-  const title = decodeEntities(kidText(item, RSS_NS, 'title')).replace(/\s+/g, ' ').trim();
+  const title = decodeEntities(kidText(item, RSS_NS, 'title'))
+    .replace(/\s+/g, ' ')
+    .trim();
   return {
     ...(guid ? { guid: guid.slice(0, 2048) } : {}),
     title,
@@ -519,7 +541,8 @@ function atomItem(entry: Node, feedAuthor: string | undefined): Item {
     .filter((e): e is { url: string; type: string | undefined } => !!e.url);
   const picture = enclosures.find((e) => /^image\//i.test(e.type ?? ''));
   const media = mediaOf(entry);
-  const file = enclosures.find((e) => e !== picture) ?? picture ?? (media.file ? { url: media.file.url, type: media.file.type } : undefined);
+  const file =
+    enclosures.find((e) => e !== picture) ?? picture ?? (media.file ? { url: media.file.url, type: media.file.type } : undefined);
   const guid = kidText(entry, ATOM_NS, 'id') || undefined;
   const contentNode = kid(entry, ATOM_NS, 'content');
   const summaryNode = kid(entry, ATOM_NS, 'summary');

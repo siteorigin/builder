@@ -318,8 +318,7 @@ export function syncOperations(plan: SyncPlan, state: ProjectState, assetIds: Re
   for (const p of plan.republish) ops.push({ type: 'entry.update', collectionId, entryId: p.entryId, draft: p.record.draft === true });
   for (const id of plan.unpublish) ops.push({ type: 'entry.update', collectionId, entryId: id, draft: true });
   for (const id of plan.remove) ops.push({ type: 'entry.remove', collectionId, entryId: id });
-  for (const p of plan.creates)
-    ops.push({ type: 'entry.create', collectionId, entryId: p.entryId, ...withSlug(p, true) } as EditOperation);
+  for (const p of plan.creates) ops.push({ type: 'entry.create', collectionId, entryId: p.entryId, ...withSlug(p, true) } as EditOperation);
   // Last, once every entry it lists is there and every one it leaves out is gone.
   if (plan.order) ops.push({ type: 'entry.reorder', collectionId, entryIds: plan.order });
   return ops;

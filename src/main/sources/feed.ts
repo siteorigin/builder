@@ -18,7 +18,8 @@ export const MAX_FEED_BYTES = 8 * 1024 * 1024;
 /** The longest a feed takes to arrive, its redirects included. */
 export const FEED_TIMEOUT_MS = 45_000;
 
-const ACCEPT = 'application/rss+xml,application/atom+xml,application/rdf+xml;q=0.9,application/xml;q=0.8,text/xml;q=0.8,text/html;q=0.5,*/*;q=0.3';
+const ACCEPT =
+  'application/rss+xml,application/atom+xml,application/rdf+xml;q=0.9,application/xml;q=0.8,text/xml;q=0.8,text/html;q=0.5,*/*;q=0.3';
 
 /** What a redirect from https to http is refused with: what was read privately is never read in the open. */
 const DOWNGRADE = 'downgrade';
@@ -31,7 +32,10 @@ function fetchError(f: SafeFetchFailure): AdapterError {
     case 'blocked-port':
       return new AdapterError('failed', 'its address names a port a sync never reads from');
     case 'refused':
-      return new AdapterError('failed', f.message === DOWNGRADE ? 'its address redirects from https to http, which a sync never follows' : 'its address cannot be read');
+      return new AdapterError(
+        'failed',
+        f.message === DOWNGRADE ? 'its address redirects from https to http, which a sync never follows' : 'its address cannot be read'
+      );
     case 'invalid-url':
     case 'credentials':
       return new AdapterError('failed', 'its address cannot be read');
@@ -85,9 +89,15 @@ function decode(bytes: Buffer, contentType: string): string {
 
 /** Whether a reply says, by its type or its first bytes, that it is a web page rather than a feed. */
 const isPage = (got: SafeFetchSuccess, text: string) =>
-  /^\s*(?:text\/html|application\/xhtml\+xml)\b/i.test(got.contentType) ? !looksLikeFeed(text) : got.sniffed === 'html' && !looksLikeFeed(text);
+  /^\s*(?:text\/html|application\/xhtml\+xml)\b/i.test(got.contentType)
+    ? !looksLikeFeed(text)
+    : got.sniffed === 'html' && !looksLikeFeed(text);
 
-async function fetchText(safeFetch: SafeFetch, url: string, signal: AbortSignal | undefined): Promise<{ got: SafeFetchSuccess; text: string }> {
+async function fetchText(
+  safeFetch: SafeFetch,
+  url: string,
+  signal: AbortSignal | undefined
+): Promise<{ got: SafeFetchSuccess; text: string }> {
   const got = await safeFetch(url, {
     maxBytes: MAX_FEED_BYTES,
     timeoutMs: FEED_TIMEOUT_MS,

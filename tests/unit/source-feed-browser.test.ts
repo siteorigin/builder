@@ -81,7 +81,8 @@ const CHOICE = {
 const website = {
   ok: false,
   code: 'invalid',
-  message: '“Posts source” could not be tested: the address is a website, not a feed: its page names 3 feeds. Choose one in the source’s settings.',
+  message:
+    '“Posts source” could not be tested: the address is a website, not a feed: its page names 3 feeds. Choose one in the source’s settings.',
   feeds: CHOICE
 };
 const passed = { ok: true, raw: [], records: [], total: 3, created: 3, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0 };
@@ -127,8 +128,7 @@ describe.skipIf(!browserInstalled)('a blog or news feed in Connect external sour
 
   const answer = (...results: unknown[]) =>
     page.evaluate((r) => ((globalThis as unknown as { __results: unknown[] }).__results = r), results);
-  const drafts = () =>
-    page.evaluate(() => (globalThis as unknown as { __drafts: Array<{ config: Record<string, unknown> }> }).__drafts);
+  const drafts = () => page.evaluate(() => (globalThis as unknown as { __drafts: Array<{ config: Record<string, unknown> }> }).__drafts);
   const testOnce = async () => {
     await page.getByTestId('source-test').click();
     await expect.poll(() => page.getByTestId('source-test').isEnabled()).toBe(true);
@@ -142,7 +142,8 @@ describe.skipIf(!browserInstalled)('a blog or news feed in Connect external sour
     const feeds = page.getByTestId('source-feeds');
     await expect.poll(() => feeds.isVisible()).toBe(true);
     const text = (await feeds.textContent()) ?? '';
-    for (const words of ['names 3 feeds', 'Posts', 'Comments', 'Atom feed', 'https://feeds.example.net/blog.atom']) expect(text).toContain(words);
+    for (const words of ['names 3 feeds', 'Posts', 'Comments', 'Atom feed', 'https://feeds.example.net/blog.atom'])
+      expect(text).toContain(words);
     await page.getByRole('button', { name: 'Use Comments' }).click();
     expect(await address().inputValue()).toBe('https://blog.example.com/comments/feed/');
     // Chosen, the list goes: it was the website's.

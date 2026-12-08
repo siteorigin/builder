@@ -134,7 +134,10 @@ describe('readFeed', () => {
   });
 
   it('keeps the first items the feed lists, as many as asked', () => {
-    const items = Array.from({ length: 30 }, (_, i) => `<item><title>Post ${i}</title><guid>g${i}</guid><pubDate>${feedDay(i)}</pubDate></item>`).join('');
+    const items = Array.from(
+      { length: 30 },
+      (_, i) => `<item><title>Post ${i}</title><guid>g${i}</guid><pubDate>${feedDay(i)}</pubDate></item>`
+    ).join('');
     const feed = readFeed(`<rss><channel>${items}</channel></rss>`, FEED, { maxItems: 10 });
     expect(feed.records.map((r) => r.id)).toEqual(Array.from({ length: 10 }, (_, i) => `g${i}`));
     // Any count asked outside 10 to 200 is held to it.
@@ -172,7 +175,11 @@ describe('readFeed', () => {
       `<rss><channel><item><title>Pic</title><guid>p</guid><enclosure url="/a.png" type="image/png" length="1"/></item></channel></rss>`,
       FEED
     ).records;
-    expect(r).toMatchObject({ image: 'https://blog.example.com/a.png', enclosure: 'https://blog.example.com/a.png', enclosureType: 'image/png' });
+    expect(r).toMatchObject({
+      image: 'https://blog.example.com/a.png',
+      enclosure: 'https://blog.example.com/a.png',
+      enclosureType: 'image/png'
+    });
   });
 
   it('reads an XHTML element’s addresses against its own xml:base', () => {

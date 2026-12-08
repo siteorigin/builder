@@ -32,7 +32,13 @@ describe('a feed’s settings (#4557)', () => {
   it('is offered as a kind of source, read by its own mapping', () => {
     expect(ADAPTER_IDS).toContain('feed');
     expect(SOURCE_ADAPTERS.feed.label).toBe('Blog or news feed (RSS/Atom)');
-    expect(SOURCE_ADAPTERS.feed.defaults).toMatchObject({ externalId: 'id', title: 'title', slug: 'slug', body: 'content', bodyFormat: 'html' });
+    expect(SOURCE_ADAPTERS.feed.defaults).toMatchObject({
+      externalId: 'id',
+      title: 'title',
+      slug: 'slug',
+      body: 'content',
+      bodyFormat: 'html'
+    });
   });
 
   it('checks how many items it keeps and where its addresses come from', () => {
@@ -53,14 +59,23 @@ describe('a feed’s settings (#4557)', () => {
     expect(addressProblem(form)).toBeNull();
     expect(sourceDraft(form, 'posts')).toMatchObject({ adapter: 'feed', config: { url: 'https://blog.example.com/' } });
     // The defaults are left unsaid.
-    expect(sourceDraft({ ...form, maxItems: '50', slugFrom: 'link' }, 'posts')).toMatchObject({ config: { url: 'https://blog.example.com/' } });
+    expect(sourceDraft({ ...form, maxItems: '50', slugFrom: 'link' }, 'posts')).toMatchObject({
+      config: { url: 'https://blog.example.com/' }
+    });
     const draft = sourceDraft({ ...form, maxItems: '25', slugFrom: 'title' }, 'posts');
     expect(typeof draft === 'object' && draft.config).toEqual({ url: 'https://blog.example.com/', maxItems: 25, slugFrom: 'title' });
     expect(sourceDraft({ ...form, maxItems: '5' }, 'posts')).toMatch(/from 10 to 200/);
     expect(sourceDraft({ ...form, maxItems: '1e2' }, 'posts')).toMatch(/from 10 to 200/);
     // Opened again, a saved feed's settings are its form's.
     const saved = applyOperations(s, [
-      { type: 'source.upsert', sourceId: 'blog', name: 'Blog', adapter: 'feed', collectionId: 'posts', config: { url: 'https://blog.example.com/feed/', maxItems: 25, slugFrom: 'guid' } } as EditOperation
+      {
+        type: 'source.upsert',
+        sourceId: 'blog',
+        name: 'Blog',
+        adapter: 'feed',
+        collectionId: 'posts',
+        config: { url: 'https://blog.example.com/feed/', maxItems: 25, slugFrom: 'guid' }
+      } as EditOperation
     ]).state;
     expect(sourceForm(saved, saved.collections.posts, saved.sources!.blog)).toMatchObject({ maxItems: '25', slugFrom: 'guid' });
   });
@@ -72,11 +87,17 @@ describe('a feed’s settings (#4557)', () => {
     expect(isFeedChoice({ ...choice, feeds: [] })).toBe(false);
     expect(isFeedChoice({ ...choice, feeds: [{ url: 'javascript:alert(1)', format: 'rss' }] })).toBe(false);
     expect(isFeedChoice({ ...choice, feeds: [{ url: 'https://x.example/', format: 'json' }] })).toBe(false);
-    expect(isFeedChoice({ ...choice, feeds: Array.from({ length: 21 }, (_, i) => ({ url: `https://x.example/${i}`, format: 'rss' })) })).toBe(false);
+    expect(
+      isFeedChoice({ ...choice, feeds: Array.from({ length: 21 }, (_, i) => ({ url: `https://x.example/${i}`, format: 'rss' })) })
+    ).toBe(false);
   });
 
   it('is one the assistant can connect, and asks about by name', () => {
-    const args = { collectionId: 'posts', adapter: 'feed', settings: { url: 'https://blog.example.com/feed/', maxItems: 30, slugFrom: 'title' } };
+    const args = {
+      collectionId: 'posts',
+      adapter: 'feed',
+      settings: { url: 'https://blog.example.com/feed/', maxItems: 30, slugFrom: 'title' }
+    };
     expect(CONNECT_SOURCE_ARGS.safeParse(args).success).toBe(true);
     expect(CONNECT_SOURCE_ARGS.safeParse({ ...args, settings: { ...args.settings, maxItems: 500 } }).success).toBe(false);
     expect(asksForSource('Syndicate the RSS from our old blog into Posts')).toBe(true);

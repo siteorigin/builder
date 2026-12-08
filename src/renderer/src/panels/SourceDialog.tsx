@@ -1179,7 +1179,14 @@ function recordName(r: unknown): string | undefined {
 const scrollBehavior = (): ScrollBehavior => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 /** Each required setting as the footer asks for it, by the words the form labels it with. */
 const REQUIRED_WORDS: Record<string, (adapter: SourceForm['adapter']) => string> = {
-  url: (a) => (a === 'strapi' || a === 'wordpress' ? 'the site address' : a === 'csv' ? 'the link' : a === 'feed' ? 'the feed or website address' : 'the address'),
+  url: (a) =>
+    a === 'strapi' || a === 'wordpress'
+      ? 'the site address'
+      : a === 'csv'
+        ? 'the link'
+        : a === 'feed'
+          ? 'the feed or website address'
+          : 'the address',
   graphql: () => 'the query',
   groq: () => 'the query',
   spaceId: () => 'the space ID',
@@ -2586,9 +2593,7 @@ export function SourceDialog({
                 'url',
                 'Feed or website address',
                 ADDRESS_EXAMPLES.feed,
-                <>
-                  An RSS or Atom feed’s address, or a website’s: a Test of a website lists the feeds it names, to choose the one to read.
-                </>
+                <>An RSS or Atom feed’s address, or a website’s: a Test of a website lists the feeds it names, to choose the one to read.</>
               )}
               {feedShown && <FeedChooser choice={feedShown} onChoose={(url) => set({ url })} />}
               <div className="sd-row">
