@@ -420,6 +420,21 @@
     display: none;
   }
 
+  /* A long list of names: one line each, its code at the end. */
+  .ss-language-list .option-select-option {
+    min-height: 30px;
+    padding: 5px 8px;
+  }
+  .ss-language-list .option-select-text {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .ss-language-list .option-select-name {
+    flex: 1;
+    font-weight: 500;
+  }
+
   /* Site details' Multiple languages fold: what it holds is spaced as a card's fields are. */
   .ss-languages > :not(summary) {
     margin-block: 10px 0;
