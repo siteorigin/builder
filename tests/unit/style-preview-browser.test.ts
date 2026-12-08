@@ -166,6 +166,22 @@ describe.skipIf(!browserInstalled)('the page’s side of a style shown before it
     await send('track', { selected: null, hovered: null });
   });
 
+  it('shows a clip shape dragged in the Inspector, even a polygon of the most points, and takes it off when cleared (#4523)', async () => {
+    const points = Array.from({ length: 24 }, (_, i) => `${(i * 4.17).toFixed(2)}% 99.99%`).join(', ');
+    const polygon = `polygon(${points})`;
+    expect(polygon.length).toBeGreaterThan(300);
+    await showOwn('a', 1, 'box', [['clip-path', 'circle(40% at 50% 50%)']]);
+    expect(await css('box', 'clip-path')).toBe('circle(40% at 50% 50%)');
+    await showOwn('a', 2, 'box', [['clip-path', polygon]]);
+    expect(await css('box', 'clip-path')).toMatch(/^polygon\(/);
+    await send('stylePreview', { id: 'a', seq: 2, clear: true });
+    expect(await shown()).toBe(0);
+    expect(await css('box', 'clip-path')).toBe('none');
+    // Anything past the longest shape is never shown.
+    await showOwn('a', 3, 'box', [['clip-path', `polygon(${points}, ${points.slice(0, 120)})`]]);
+    expect(await shown()).toBe(0);
+  });
+
   it('shows on every copy of an element, as its saved rule does, whichever copy was picked', async () => {
     await send('stylePreview', {
       id: 'a',
