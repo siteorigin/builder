@@ -4,10 +4,10 @@
  * turn every failure into something it handles. The tree is used by default on Linux and asked for elsewhere, so these
  * run on every platform, and on Linux against the default.
  */
-import fs, { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
-import { isAbsolute, join, resolve } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { isAbsolute, join, resolve, sep } from 'node:path';
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { watchTree, type FolderWatch } from '../../src/main/folder-watch';
 
 const TREE = process.platform === 'linux' ? {} : { tree: true };
@@ -21,6 +21,7 @@ const dirs: string[] = [];
 const watches: FolderWatch[] = [];
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   for (const w of watches.splice(0)) w.close();
   for (const d of dirs.splice(0)) {
@@ -51,7 +52,9 @@ function start(dir: string, options: { tree?: boolean } = TREE) {
   const w = watchTree(dir, (_event, file) => void events.push(file), options);
   w.on('error', (e: NodeJS.ErrnoException) => void errors.push(e));
   watches.push(w);
-  return { w, events, errors };
+  // A tree of watches has read the whole tree, and watches every folder in it (the native watch never says).
+  const ready = new Promise<void>((r) => w.once('ready', () => r()));
+  return { w, events, errors, ready };
 }
 
 /**
@@ -96,11 +99,65 @@ async function reported(events: Array<string | null>, dir: string, file: string)
 
 const settle = (ms = 500) => new Promise((r) => setTimeout(r, ms));
 
+type SilentWatch = EventEmitter & { close: Mock };
+
+/** fs.watch made silent: each watch is one the test makes speak (`emit('change', event, name)`), by the folder it watches. */
+function silentWatches() {
+  const made = new Map<string, SilentWatch[]>();
+  vi.spyOn(fs, 'watch').mockImplementation(((path: fs.PathLike, listener?: unknown) => {
+    const w: SilentWatch = Object.assign(new EventEmitter(), { close: vi.fn() });
+    if (typeof listener === 'function') w.on('change', listener as (...args: unknown[]) => void);
+    made.set(String(path), [...(made.get(String(path)) ?? []), w]);
+    return w;
+  }) as unknown as typeof fs.watch);
+  return made;
+}
+
+/** The first read of a folder `which` picks is held once it has its listing, until released. */
+function holdRead(which: (path: string) => boolean) {
+  const readdir = fs.promises.readdir;
+  let release!: () => void;
+  const released = new Promise<void>((r) => (release = r));
+  let reached!: () => void;
+  const held = new Promise<void>((r) => (reached = r));
+  let holding = false;
+  vi.spyOn(fs.promises, 'readdir').mockImplementation((async (path: fs.PathLike, options?: unknown) => {
+    const listing = await (readdir as (...args: unknown[]) => Promise<unknown>)(path, options);
+    if (!holding && which(String(path))) {
+      holding = true;
+      reached();
+      await released;
+    }
+    return listing;
+  }) as typeof fs.promises.readdir);
+  return { held, release };
+}
+
+/** Wait on real time while timers are faked (vi.waitFor would move the faked ones on). */
+async function until(check: () => boolean, ms = 5000) {
+  const end = performance.now() + ms;
+  while (!check() && performance.now() < end) await new Promise((r) => setImmediate(r));
+  expect(check()).toBe(true);
+}
+
+/** Let real time pass while timers are faked. */
+const pass = (ms: number) =>
+  until(
+    (
+      (end) => () =>
+        performance.now() >= end
+    )(performance.now() + ms),
+    ms + 1000
+  );
+
 describe('watching a folder and everything in it', { timeout: 30_000 }, () => {
   it('reports an added file when the platform watch stays silent', async () => {
     const dir = temp();
     vi.spyOn(fs, 'watch').mockImplementation((() => Object.assign(new EventEmitter(), { close: vi.fn() })) as unknown as typeof fs.watch);
-    const { events, errors } = start(dir, { tree: true });
+    const { events, errors, ready } = start(dir, { tree: true });
+    // The first read of the tree is what a poll compares with: a change within the clock tick the watch began in cannot
+    // be told from what was there before it, so it is made after.
+    await ready;
     writeFileSync(join(dir, 'silent.txt'), 'new');
     await vi.waitFor(() => expect(events).toContain('silent.txt'), { timeout: 5000 });
     expect(errors).toEqual([]);
@@ -111,7 +168,8 @@ describe('watching a folder and everything in it', { timeout: 30_000 }, () => {
     const file = join(dir, 'page.svelte');
     writeFileSync(file, 'before');
     vi.spyOn(fs, 'watch').mockImplementation((() => Object.assign(new EventEmitter(), { close: vi.fn() })) as unknown as typeof fs.watch);
-    const { events, errors } = start(dir, { tree: true });
+    const { events, errors, ready } = start(dir, { tree: true });
+    await ready;
     writeFileSync(file, 'after the edit');
     await vi.waitFor(() => expect(events).toContain('page.svelte'), { timeout: 5000 });
     expect(errors).toEqual([]);
@@ -313,22 +371,24 @@ describe('watching a folder and everything in it', { timeout: 30_000 }, () => {
     expect(errors).toEqual([]);
   });
 
-  it('reads a folder by name when its typed listing fails on an entry that just went', async () => {
+  it('skips an entry that went between the folder being listed and the entry being looked at', async () => {
     const dir = temp();
     mkdirSync(join(dir, 'a'));
     writeFileSync(join(dir, 'file.txt'), '');
-    const readdir = fs.readdirSync;
-    let failed = 0;
-    vi.spyOn(fs, 'readdirSync').mockImplementation(((path: fs.PathLike, options?: unknown) => {
-      // As Node fails a typed listing where the file system does not say what an entry is and one just went.
-      if (String(path) === dir && (options as { withFileTypes?: boolean } | undefined)?.withFileTypes && !failed++)
-        throw Object.assign(new Error('ENOENT: no such file or directory, lstat'), { code: 'ENOENT' });
-      return (readdir as (...args: unknown[]) => unknown)(path, options);
-    }) as typeof fs.readdirSync);
-    const { events, errors } = start(dir);
-    expect(failed).toBe(1);
+    const readdir = fs.promises.readdir;
+    let listed = 0;
+    vi.spyOn(fs.promises, 'readdir').mockImplementation((async (path: fs.PathLike, options?: unknown) => {
+      const names = (await (readdir as (...args: unknown[]) => Promise<string[]>)(path, options)) as string[];
+      // The first read of the folder, which reports nothing, lists one gone before it is looked at.
+      if (String(path) !== dir || listed++) return names;
+      return [...names, 'vanished'];
+    }) as typeof fs.promises.readdir);
+    const { events, errors, ready } = start(dir, { tree: true });
+    await ready;
+    expect(listed).toBeGreaterThan(0);
     await untilWatching(dir, events);
     await reported(events, dir, join('a', 'x.txt'));
+    expect(events).not.toContain('vanished');
     expect(errors).toEqual([]);
   });
 
@@ -422,9 +482,11 @@ describe('watching a folder and everything in it', { timeout: 30_000 }, () => {
     const dir = temp();
     const watch = fs.watch;
     const made: Array<ReturnType<typeof vi.spyOn>> = [];
+    const paths: string[] = [];
     vi.spyOn(fs, 'watch').mockImplementation(((...args: unknown[]) => {
       const w = (watch as (...a: unknown[]) => fs.FSWatcher)(...args);
       made.push(vi.spyOn(w, 'close'));
+      paths.push(String(args[0]));
       return w;
     }) as typeof fs.watch);
     const events: Array<string | null> = [];
@@ -442,6 +504,8 @@ describe('watching a folder and everything in it', { timeout: 30_000 }, () => {
     await vi.waitFor(() => expect(events).toContain('new'), { timeout: 15_000 });
     await settle();
     for (const close of made) expect(close).toHaveBeenCalled();
+    // Told of it, then closed before its turn came to be watched: it never was.
+    if (!events.includes(join('new', 'deep'))) expect(paths.filter((p) => p.startsWith(join(dir, 'new')))).toEqual([]);
   });
 
   it('reports nothing once closed, and can be closed again', async () => {
@@ -461,4 +525,427 @@ describe('watching a folder and everything in it', { timeout: 30_000 }, () => {
     expect(events).toHaveLength(seen);
     expect(errors).toEqual([]);
   });
+});
+
+/**
+ * The tree below the watched folder is read and polled without holding the main process's event loop (issue 4293):
+ * every look is asynchronous, one step at a time, and what the watches tell meanwhile is reconciled with it.
+ */
+describe('reading the tree of watches off the event loop', { timeout: 30_000 }, () => {
+  it('looks at nothing but the watched folder itself synchronously, starting or polling', async () => {
+    const dir = temp();
+    mkdirSync(join(dir, 'a', 'b'), { recursive: true });
+    writeFileSync(join(dir, 'a', 'page.svelte'), 'before');
+    const ours = (spy: Mock) => spy.mock.calls.filter(([path]) => String(path).startsWith(dir)).length;
+    const sync = {
+      realpath: vi.spyOn(fs, 'realpathSync') as unknown as Mock,
+      lstat: vi.spyOn(fs, 'lstatSync') as unknown as Mock,
+      stat: vi.spyOn(fs, 'statSync') as unknown as Mock,
+      readdir: vi.spyOn(fs, 'readdirSync') as unknown as Mock,
+      exists: vi.spyOn(fs, 'existsSync') as unknown as Mock
+    };
+    // Silent, so only the poll can find what changes.
+    silentWatches();
+    const { events, errors, ready } = start(dir, { tree: true });
+    expect([ours(sync.realpath), ours(sync.lstat)]).toEqual([1, 1]);
+    await ready;
+    writeFileSync(join(dir, 'a', 'b', 'new.txt'), '');
+    await vi.waitFor(() => expect(events).toContain(join('a', 'b', 'new.txt')), { timeout: 10_000 });
+    writeFileSync(join(dir, 'a', 'page.svelte'), 'after an edit in place');
+    await vi.waitFor(() => expect(events).toContain(join('a', 'page.svelte')), { timeout: 10_000 });
+    expect(Object.values(sync).map(ours)).toEqual([1, 1, 0, 0, 0]);
+    expect(errors).toEqual([]);
+  });
+
+  it('reports what changed after it began in a folder its first read had not reached yet', async () => {
+    const dir = temp();
+    mkdirSync(join(dir, 'a', 'b'), { recursive: true });
+    writeFileSync(join(dir, 'a', 'b', 'kept.txt'), 'before');
+    writeFileSync(join(dir, 'a', 'b', 'gone.txt'), '');
+    writeFileSync(join(dir, 'a', 'b', 'mode.txt'), '');
+    writeFileSync(join(dir, 'a', 'old.txt'), '');
+    // Older than the watch, even where a file system keeps whole seconds.
+    await settle(2100);
+    const made = silentWatches();
+    const read = holdRead((path) => path === join(dir, 'a'));
+    const { events, errors } = start(dir, { tree: true });
+    await read.held;
+    await settle(1100);
+    // a/b is not watched yet: what changes in it now no watch could have told.
+    expect(made.has(join(dir, 'a', 'b'))).toBe(false);
+    writeFileSync(join(dir, 'a', 'b', 'kept.txt'), 'edited');
+    rmSync(join(dir, 'a', 'b', 'gone.txt'));
+    // Only its inode's change time moves.
+    fs.chmodSync(join(dir, 'a', 'b', 'mode.txt'), 0o600);
+    read.release();
+    await vi.waitFor(() =>
+      expect(events).toEqual(expect.arrayContaining([join('a', 'b', 'kept.txt'), join('a', 'b', 'mode.txt'), join('a', 'b')]))
+    );
+    expect(events).not.toContain(join('a', 'old.txt'));
+    expect(errors).toEqual([]);
+  });
+
+  it('reports a folder whose file went while the folder itself was being read for the first time', async () => {
+    const dir = temp();
+    mkdirSync(join(dir, 'a'));
+    writeFileSync(join(dir, 'a', 'only.txt'), '');
+    await settle(2100);
+    silentWatches();
+    const read = holdRead((path) => path === join(dir, 'a'));
+    const { events, errors, ready } = start(dir, { tree: true });
+    // Listed with the file in it, and stamped before it went, a clock tick or more after the watch began.
+    await read.held;
+    await settle(50);
+    rmSync(join(dir, 'a', 'only.txt'));
+    read.release();
+    await ready;
+    expect(events).toEqual(['a']);
+    expect(errors).toEqual([]);
+  });
+
+  it('reports a change in the watched folder itself, unnamed, made while it was being read for the first time', async () => {
+    const dir = temp();
+    writeFileSync(join(dir, 'top.txt'), '');
+    await settle(2100);
+    silentWatches();
+    const read = holdRead((path) => path === dir);
+    const { events, errors, ready } = start(dir, { tree: true });
+    await read.held;
+    await settle(50);
+    rmSync(join(dir, 'top.txt'));
+    read.release();
+    await ready;
+    expect(events).toEqual([null]);
+    expect(errors).toEqual([]);
+  });
+
+  it('looks at no more than 32 paths at a time', async () => {
+    const dir = temp();
+    mkdirSync(join(dir, 'many'));
+    for (let i = 0; i < 80; i++) writeFileSync(join(dir, 'many', `${i}.txt`), '');
+    silentWatches();
+    const lstat = fs.promises.lstat;
+    let open = 0;
+    let most = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    vi.spyOn(fs.promises, 'lstat').mockImplementation((async (path: fs.PathLike, ...rest: unknown[]) => {
+      if (!String(path).startsWith(join(dir, 'many') + sep)) return (lstat as (...args: unknown[]) => Promise<fs.Stats>)(path, ...rest);
+      most = Math.max(most, ++open);
+      await gate;
+      open--;
+      return (lstat as (...args: unknown[]) => Promise<fs.Stats>)(path, ...rest);
+    }) as typeof fs.promises.lstat);
+    const { errors, ready } = start(dir, { tree: true });
+    await vi.waitFor(() => expect(open).toBe(32));
+    await settle(100);
+    expect(most).toBe(32);
+    release();
+    await ready;
+    expect(most).toBe(32);
+    expect(errors).toEqual([]);
+  });
+
+  it('starts a poll only once the one before has finished, and rests a full interval after it', async () => {
+    const dir = temp();
+    silentWatches();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const lstat = fs.promises.lstat;
+    let looks = 0;
+    let hold: Promise<void> | null = null;
+    vi.spyOn(fs.promises, 'lstat').mockImplementation((async (path: fs.PathLike, ...rest: unknown[]) => {
+      if (String(path) === dir) {
+        looks++;
+        if (hold) await hold;
+      }
+      return (lstat as (...args: unknown[]) => Promise<fs.Stats>)(path, ...rest);
+    }) as typeof fs.promises.lstat);
+    const { errors } = start(dir, { tree: true });
+    // The first read of the tree has finished when the wait for the first poll begins.
+    await until(() => vi.getTimerCount() === 1);
+    let release!: () => void;
+    hold = new Promise((r) => (release = r));
+    const before = looks;
+    vi.advanceTimersByTime(2000);
+    await until(() => looks === before + 1);
+    // However long it takes, no other poll starts, nor is one waited for.
+    vi.advanceTimersByTime(20_000);
+    await pass(100);
+    expect(looks).toBe(before + 1);
+    expect(vi.getTimerCount()).toBe(0);
+    hold = null;
+    release();
+    await until(() => vi.getTimerCount() === 1);
+    vi.advanceTimersByTime(1999);
+    await pass(100);
+    expect(looks).toBe(before + 1);
+    vi.advanceTimersByTime(1);
+    await until(() => looks === before + 2);
+    expect(errors).toEqual([]);
+  });
+
+  it('opens no watch, reports nothing and fails nothing once closed while a folder is being read', async () => {
+    const dir = temp();
+    mkdirSync(join(dir, 'a', 'b'), { recursive: true });
+    writeFileSync(join(dir, 'a', 'x.txt'), '');
+    // Made long enough before the watch that its first read reports none of it.
+    await settle(2100);
+    const made = silentWatches();
+    const read = holdRead((path) => path === join(dir, 'a'));
+    const { w, events, errors } = start(dir, { tree: true });
+    await read.held;
+    w.close();
+    const looks = vi.spyOn(fs.promises, 'lstat');
+    read.release();
+    await settle(2500);
+    expect([...made.keys()]).toEqual([dir, join(dir, 'a')]);
+    for (const watches of made.values()) for (const watch of watches) expect(watch.close).toHaveBeenCalled();
+    // Nothing more is looked at, and what the closed watches still tell is not heard.
+    expect(looks).not.toHaveBeenCalled();
+    made.get(join(dir, 'a'))![0].emit('change', 'rename', 'late.txt');
+    made.get(dir)![0].emit('error', Object.assign(new Error('EINVAL'), { code: 'EINVAL' }));
+    await settle(100);
+    expect(looks).not.toHaveBeenCalled();
+    expect(events).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it('reports what a watch tells while the tree is read at once, and watches a folder it tells of once', async () => {
+    const dir = temp();
+    const made = silentWatches();
+    const read = holdRead((path) => path === dir);
+    const reads = fs.promises.readdir as unknown as Mock;
+    const { events, errors } = start(dir, { tree: true });
+    await read.held;
+    // Made after the folder was listed, so the read held does not hold it.
+    mkdirSync(join(dir, 'new'));
+    writeFileSync(join(dir, 'new', 'early.txt'), '');
+    made.get(dir)![0].emit('change', 'rename', 'new');
+    made.get(dir)![0].emit('change', 'rename', 'new');
+    expect(events).toEqual(['new', 'new']);
+    read.release();
+    await vi.waitFor(() => expect(events).toContain(join('new', 'early.txt')));
+    await settle(2500);
+    expect(made.get(join(dir, 'new'))).toHaveLength(1);
+    // Told twice before its turn came, it was read once.
+    expect(reads.mock.calls.filter(([path]) => String(path) === join(dir, 'new'))).toHaveLength(1);
+    expect(errors).toEqual([]);
+  });
+
+  it('watches a folder put in place of a watched one, even when the old one fails while its parent is read', async () => {
+    const dir = temp();
+    const outside = temp();
+    mkdirSync(join(dir, 'sub'));
+    const made = silentWatches();
+    const { events, errors } = start(dir, { tree: true });
+    await vi.waitFor(() => expect(made.has(join(dir, 'sub'))).toBe(true));
+    await settle(200);
+    // Replaced, with no watch telling of it.
+    renameSync(join(dir, 'sub'), join(outside, 'aside'));
+    mkdirSync(join(dir, 'sub'));
+    writeFileSync(join(dir, 'sub', 'held.txt'), '');
+    const read = holdRead((path) => path === dir);
+    await read.held;
+    // The old folder's watch fails while the poll reads its parent.
+    made.get(join(dir, 'sub'))![0].emit('error', Object.assign(new Error('EINVAL'), { code: 'EINVAL' }));
+    read.release();
+    // By the read that was held, not some later poll.
+    await vi.waitFor(() => expect(events).toContain(join('sub', 'held.txt')), { timeout: 1500 });
+    writeFileSync(join(dir, 'sub', 'later.txt'), '');
+    await vi.waitFor(() => expect(events).toContain(join('sub', 'later.txt')), { timeout: 10_000 });
+    const watches = made.get(join(dir, 'sub'))!;
+    expect(watches[0].close).toHaveBeenCalled();
+    expect(watches.filter((watch) => !watch.close.mock.calls.length)).toHaveLength(1);
+    expect(errors).toEqual([]);
+  });
+
+  it.skipIf(process.platform === 'win32')('does not follow a link to a folder, starting or polling', async () => {
+    const dir = temp();
+    const outside = temp();
+    mkdirSync(join(outside, 'inner'));
+    symlinkSync(outside, join(dir, 'link'));
+    const made = silentWatches();
+    const { events, errors, ready } = start(dir, { tree: true });
+    await ready;
+    writeFileSync(join(dir, 'seen.txt'), '');
+    await vi.waitFor(() => expect(events).toContain('seen.txt'), { timeout: 10_000 });
+    writeFileSync(join(outside, 'inner', 'x.txt'), '');
+    writeFileSync(join(outside, 'y.txt'), '');
+    await settle(2500);
+    expect([...made.keys()]).toEqual([dir]);
+    expect(events.filter((e) => e?.startsWith(`link${sep}`))).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it.skipIf(process.platform === 'win32')('does not watch a folder replaced by a link after its parent listed it', async () => {
+    const dir = temp();
+    const outside = temp();
+    mkdirSync(join(dir, 'sub'));
+    const made = silentWatches();
+    const read = holdRead((path) => path === dir);
+    const { errors, ready } = start(dir, { tree: true });
+    await read.held;
+    rmSync(join(dir, 'sub'), { recursive: true });
+    symlinkSync(outside, join(dir, 'sub'));
+    read.release();
+    await ready;
+    expect([...made.keys()]).toEqual([dir]);
+    expect(errors).toEqual([]);
+  });
+
+  it('opens no watch for a folder once a listener told of it closed the watch', async () => {
+    const dir = temp();
+    const made = silentWatches();
+    const events: Array<string | null> = [];
+    const w = watchTree(
+      dir,
+      (_e, file) => {
+        events.push(file);
+        if (file === 'new') w.close();
+      },
+      { tree: true }
+    );
+    watches.push(w);
+    mkdirSync(join(dir, 'new', 'deep'), { recursive: true });
+    made.get(dir)![0].emit('change', 'rename', 'new');
+    await settle(2500);
+    expect(events).toEqual(['new']);
+    expect([...made.keys()]).toEqual([dir]);
+  });
+
+  it('reports a file told of and gone again before its turn to be looked at came', async () => {
+    const dir = temp();
+    const made = silentWatches();
+    const read = holdRead((path) => path === dir);
+    const { events, errors, ready } = start(dir, { tree: true });
+    await read.held;
+    writeFileSync(join(dir, 'brief.txt'), '');
+    made.get(dir)![0].emit('change', 'rename', 'brief.txt');
+    // Read by whoever was told, then gone with no watch telling of it.
+    rmSync(join(dir, 'brief.txt'));
+    read.release();
+    await ready;
+    await vi.waitFor(() => expect(events.filter((e) => e === 'brief.txt')).toHaveLength(2));
+    expect(errors).toEqual([]);
+  });
+
+  it('follows a file again that only seemed gone when the poll looked at it', async () => {
+    const dir = temp();
+    writeFileSync(join(dir, 'page.svelte'), 'before');
+    silentWatches();
+    const { events, errors, ready } = start(dir, { tree: true });
+    await ready;
+    const lstat = fs.promises.lstat;
+    let missed = 0;
+    vi.spyOn(fs.promises, 'lstat').mockImplementation((async (path: fs.PathLike, ...rest: unknown[]) => {
+      if (String(path) === join(dir, 'page.svelte') && !missed++)
+        throw Object.assign(new Error('ENOENT: no such file or directory, lstat'), { code: 'ENOENT' });
+      return (lstat as (...args: unknown[]) => Promise<fs.Stats>)(path, ...rest);
+    }) as typeof fs.promises.lstat);
+    // Missed once, then found again by a read of its folder: an edit to it after that is still found.
+    await vi.waitFor(() => expect(events.filter((e) => e === 'page.svelte')).toHaveLength(2), { timeout: 10_000 });
+    writeFileSync(join(dir, 'page.svelte'), 'after an edit in place');
+    await vi.waitFor(() => expect(events.filter((e) => e === 'page.svelte')).toHaveLength(3), { timeout: 10_000 });
+    expect(errors).toEqual([]);
+  });
+
+  it('reports the folder itself for changes past the most that wait their turn by name', async () => {
+    const dir = temp();
+    const made = silentWatches();
+    const read = holdRead((path) => path === dir);
+    const { events, errors, ready } = start(dir, { tree: true });
+    await read.held;
+    // Each told and gone at once: by the time their turn comes, a read of the folder finds none of them.
+    for (let i = 0; i <= 1000; i++) made.get(dir)![0].emit('change', 'change', `burst-${i}.txt`);
+    expect(events.filter((e) => e === null)).toEqual([]);
+    read.release();
+    await ready;
+    await vi.waitFor(() => expect(events).toContain(null));
+    expect(errors).toEqual([]);
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'lets a folder go, not the whole watch, when one above it is replaced by a link to a folder that cannot be searched',
+    async () => {
+      const dir = temp();
+      const outside = temp();
+      mkdirSync(join(dir, 'a', 'b'), { recursive: true });
+      writeFileSync(join(dir, 'a', 'b', 'x.txt'), '');
+      mkdirSync(join(dir, 'other'));
+      mkdirSync(join(outside, 'locked', 'b'), { recursive: true });
+      writeFileSync(join(outside, 'locked', 'b', 'x.txt'), '');
+      const made = silentWatches();
+      const { events, errors, ready } = start(dir, { tree: true });
+      await ready;
+      renameSync(join(dir, 'a'), join(outside, 'aside'));
+      symlinkSync(join(outside, 'locked'), join(dir, 'a'));
+      fs.chmodSync(join(outside, 'locked'), 0);
+      try {
+        // Told by a/b's own watch, so a/b is looked at by itself, before any poll finds a/ replaced.
+        made.get(join(dir, 'a', 'b'))![0].emit('change', 'change', null);
+        await vi.waitFor(() => expect(made.get(join(dir, 'a', 'b'))![0].close).toHaveBeenCalled());
+        writeFileSync(join(dir, 'other', 'later.txt'), '');
+        await vi.waitFor(() => expect(events).toContain(join('other', 'later.txt')), { timeout: 10_000 });
+        expect(made.get(join(dir, 'a'))![0].close).toHaveBeenCalled();
+        expect(errors).toEqual([]);
+      } finally {
+        fs.chmodSync(join(outside, 'locked'), 0o700);
+      }
+    }
+  );
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'lets a folder go, not the whole watch, when its files cannot be reached at a poll',
+    async () => {
+      const dir = temp();
+      const outside = temp();
+      mkdirSync(join(dir, 'a', 'b'), { recursive: true });
+      writeFileSync(join(dir, 'a', 'b', 'x.txt'), '');
+      mkdirSync(join(dir, 'other'));
+      mkdirSync(join(outside, 'locked', 'b'), { recursive: true });
+      const made = silentWatches();
+      const { events, errors, ready } = start(dir, { tree: true });
+      await ready;
+      // a/b's own poll, its stamp unchanged, finds its files unreachable before any other poll finds a/ replaced.
+      const lstat = fs.promises.lstat;
+      let swapped = false;
+      vi.spyOn(fs.promises, 'lstat').mockImplementation((async (path: fs.PathLike, ...rest: unknown[]) => {
+        if (!swapped && String(path) === join(dir, 'a', 'b', 'x.txt')) {
+          swapped = true;
+          renameSync(join(dir, 'a'), join(outside, 'aside'));
+          symlinkSync(join(outside, 'locked'), join(dir, 'a'));
+          fs.chmodSync(join(outside, 'locked'), 0);
+        }
+        return (lstat as (...args: unknown[]) => Promise<fs.Stats>)(path, ...rest);
+      }) as typeof fs.promises.lstat);
+      try {
+        await vi.waitFor(() => expect(made.get(join(dir, 'a', 'b'))![0].close).toHaveBeenCalled(), { timeout: 10_000 });
+        writeFileSync(join(dir, 'other', 'later.txt'), '');
+        await vi.waitFor(() => expect(events).toContain(join('other', 'later.txt')), { timeout: 10_000 });
+        expect(errors).toEqual([]);
+      } finally {
+        fs.chmodSync(join(outside, 'locked'), 0o700);
+      }
+    }
+  );
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'ends with an error, not as deleted, when a folder above the watched one can no longer be searched (EACCES)',
+    async () => {
+      const parent = temp();
+      const dir = join(parent, 'watched');
+      mkdirSync(join(dir, 'a'), { recursive: true });
+      writeFileSync(join(dir, 'a', 'x.txt'), '');
+      silentWatches();
+      const { events, errors, ready } = start(dir, { tree: true });
+      await ready;
+      fs.chmodSync(parent, 0o600);
+      try {
+        await vi.waitFor(() => expect(errors.map((e) => e.code)).toEqual(['EACCES']), { timeout: 10_000 });
+        expect(events).not.toContain('');
+      } finally {
+        fs.chmodSync(parent, 0o700);
+      }
+    }
+  );
 });
