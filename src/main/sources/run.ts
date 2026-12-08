@@ -18,7 +18,7 @@ import { recordHash } from './hash';
 import { AdapterError, type AdapterEnv, type SourceAdapter } from './registry';
 import { createTransport, NotModified, type Fetch, type Validators } from './transport';
 import { mappingFieldsProblem, mapRecord, MappingError, missingTermsDetail, MissingTermsError, shapeConverted } from './mapping';
-import { ConverterError, runConverter } from './converter';
+import { ConverterError, readsItsOwnWay, runConverter } from './converter';
 import { replyPreview } from './reply-preview';
 import { contentfulRichText, htmlRichText, markdownRichText, portableText, strapiBlocks, type LinkRead } from './richtext';
 import {
@@ -316,6 +316,10 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
       let read: unknown[];
       let shaped: unknown;
       if (typeof req.converter === 'string') {
+        // A kind that reads its own records gives a converter every row it read: one that reads some of its own instead
+        // (fetchAll) could give none, and every entry would read as removed.
+        if (adapter.ownFetch && readsItsOwnWay(req.converter))
+          return failed('converter', 'a converter of this kind of source converts the records it is given: take out its fetchAll');
         // What a converter reads as text is no record's own page, so its relative links have nowhere to be read from.
         const links: LinkRead = { dropped: 0 };
         const out = await runConverter(

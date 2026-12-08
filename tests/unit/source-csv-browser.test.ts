@@ -1,8 +1,8 @@
 /**
  * A Google Sheet or CSV link in Connect external source (#4556): the link pasted is saved as the address it is read at,
- * a Test shows the table it read (what separates its cells, the row naming its columns, what each column holds), and
- * the ID, title and address are chosen from its columns, the plain ones suggested. The real dialog runs in a real
- * browser.
+ * a Test shows the table it read (what separates its cells, the row naming its columns, what each column holds), the
+ * ID, title and address are chosen from its columns, the plain ones offered, and every other detail is typed with its
+ * columns offered. The real dialog runs in a real browser.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -80,10 +80,10 @@ const TABLE = {
     { label: 'Store ID', path: 'Store ID', type: 'text' },
     { label: 'Name', path: 'Name', type: 'text' },
     { label: 'Opens', path: 'Opens', type: 'date' },
-    { label: 'Phone.Main', path: 'Phone_Main', type: 'text' }
+    { label: 'Phone.Main', path: 'Phone%2EMain', type: 'text' }
   ]
 };
-const RAW = [{ 'Store ID': 'S-1', Name: 'Harbour St', Opens: '2026-01-05', Phone_Main: '555 0100' }];
+const RAW = [{ 'Store ID': 'S-1', Name: 'Harbour St', Opens: '2026-01-05', 'Phone%2EMain': '555 0100' }];
 const noId = {
   ok: false,
   code: 'invalid',
@@ -103,6 +103,13 @@ const passed = {
   removed: 0,
   kept: 0,
   table: TABLE
+};
+const renamed = {
+  ok: false,
+  code: 'invalid',
+  message: '“Stores source” could not be saved: its records cannot be entries (the sheet has no column Store ID, which its mapping reads).',
+  raw: RAW,
+  table: { ...TABLE, columns: [{ label: 'Code', path: 'Code', type: 'text' }, ...TABLE.columns.slice(1)] }
 };
 const unshared = {
   ok: false,
@@ -153,6 +160,7 @@ describe.skipIf(!browserInstalled)('a Google Sheet or CSV link in Connect extern
 
   const answer = (...results: unknown[]) =>
     page.evaluate((r) => ((globalThis as unknown as { __results: unknown[] }).__results = r), results);
+  const save = (...results: unknown[]) => page.evaluate((r) => ((globalThis as unknown as { __saves: unknown[] }).__saves = r), results);
   const drafts = () =>
     page.evaluate(() => (globalThis as unknown as { __drafts: Array<{ config: { url?: string }; mapping?: unknown }> }).__drafts);
   const testOnce = async () => {
@@ -184,13 +192,18 @@ describe.skipIf(!browserInstalled)('a Google Sheet or CSV link in Connect extern
       '24 rows of entries',
       'Store ID',
       'Dates',
-      'read as Phone_Main'
+      'read as Phone%2EMain'
     ])
       expect(text).toContain(words);
-    // The plain ones are chosen: a Name column for the title. The ID is the author's to choose.
+    // The failure stays said: the plain columns are offered, never chosen behind the author's back.
+    expect(await page.getByTestId('source-status').textContent()).toContain('has no ID at id');
     const id = page.getByLabel('ID', { exact: true });
     const title = page.getByLabel('Title', { exact: true });
+    expect(await title.inputValue()).toBe('');
+    expect(await page.getByTestId('source-sheet-suggested').textContent()).toContain('the title from “Name”');
+    await page.getByRole('button', { name: 'Use this column' }).click();
     expect(await title.inputValue()).toBe('Name');
+    expect(await page.getByTestId('source-sheet-suggested').count()).toBe(0);
     expect(await id.inputValue()).toBe('');
     expect(await id.locator('option').allTextContents()).toEqual([
       'Not read: the sheet has no id column',
@@ -200,10 +213,52 @@ describe.skipIf(!browserInstalled)('a Google Sheet or CSV link in Connect extern
       'Phone.Main'
     ]);
     await id.selectOption({ label: 'Store ID' });
-    await page.getByLabel('Phone', { exact: true }).selectOption({ label: 'Phone.Main' });
+    // Every other detail is typed, its columns offered as it is.
+    const phone = page.getByLabel('Phone', { exact: true });
+    expect(await phone.evaluate((e) => e.tagName)).toBe('INPUT');
+    expect(
+      await page
+        .locator(`datalist#${await phone.getAttribute('list')} option`)
+        .evaluateAll((o) => o.map((x) => (x as HTMLOptionElement).value))
+    ).toEqual(['Store ID', 'Name', 'Opens', 'Phone%2EMain']);
+    await phone.fill(' Phone%2EMain ');
     await testOnce();
-    expect((await drafts())[1].mapping).toEqual({ externalId: 'Store ID', title: 'Name', values: { phone: 'Phone_Main' } });
+    expect((await drafts())[1].mapping).toEqual({ externalId: 'Store ID', title: 'Name', values: { phone: 'Phone%2EMain' } });
     expect(await page.getByTestId('source-status').textContent()).not.toContain('could not be tested');
+    expect(await page.getByTestId('source-save').isEnabled()).toBe(true);
+    // A choice changed since the Test can't be saved until it is tested.
+    await title.selectOption({ label: 'Opens' });
+    expect(await page.getByTestId('source-save').isEnabled()).toBe(false);
+    await title.selectOption({ label: 'Name' });
+    // Save's own Test, on columns renamed since: the table shown is the one it read, not an earlier one.
+    await save(renamed);
+    await page.getByTestId('source-save').click();
+    await expect.poll(async () => (await page.getByTestId('source-status').textContent()) ?? '').toContain('no column Store ID');
+    const after = (await page.getByTestId('source-sheet').textContent()) ?? '';
+    expect(after).toContain('Code');
+    expect(after).not.toContain('From an earlier Test');
+    expect(await id.locator('option').allTextContents()).toContain('Store ID (not a column of the sheet)');
+    expect(errors).toEqual([]);
+  });
+
+  it('tells columns apart whose names differ only by their spaces', async () => {
+    await link().fill(EXPORT);
+    const spaced = {
+      ...TABLE,
+      columns: [
+        { label: 'Sales Region', path: 'Sales Region', type: 'text' },
+        { label: 'Sales  Region', path: 'Sales  Region', type: 'text' },
+        { label: 'title', path: 'title', type: 'text' }
+      ]
+    };
+    await answer({ ...noId, table: spaced });
+    await testOnce();
+    expect(await page.getByLabel('ID', { exact: true }).locator('option').allTextContents()).toEqual([
+      'Not read: the sheet has no id column',
+      'Sales Region (column 1)',
+      'Sales Region (column 2)',
+      'title'
+    ]);
     expect(errors).toEqual([]);
   });
 
@@ -218,7 +273,7 @@ describe.skipIf(!browserInstalled)('a Google Sheet or CSV link in Connect extern
     // Another link's columns are not this one's.
     await link().fill('https://data.example.org/other.csv');
     expect(await page.getByTestId('source-sheet').count()).toBe(0);
-    expect(await page.getByLabel('ID', { exact: true }).evaluate((e) => e.tagName)).toBe('INPUT');
+    expect(await page.getByLabel('ID', { exact: true }).evaluate((e: Element) => e.tagName)).toBe('INPUT');
     expect(errors).toEqual([]);
   });
 });

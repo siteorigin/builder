@@ -8,6 +8,7 @@ import { runSync, type ImageFetcher } from '../../src/main/sources/run';
 import { ADAPTERS } from '../../src/main/sources/adapters';
 import type { SyncReply, SyncRequest } from '../../src/main/sources/protocol';
 import type { SafeFetch } from '../../src/main/safe-fetch/types';
+import { syncFailureMessage } from '../../src/main/sources/client';
 import { cannedWeb, closeCannedWebs, testNetwork } from './safe-fetch-harness';
 
 afterEach(() => closeCannedWebs());
@@ -16,7 +17,7 @@ const ID = '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcd';
 const EXPORT = `https://docs.google.com/spreadsheets/d/${ID}/export?format=csv&gid=7`;
 const CDN = 'https://doc-0g-1c-sheets.googleusercontent.com/export/abc?format=csv&gid=7';
 const STORES =
-  'Store ID,Name,Opens,Open late,Site\r\nS-001,Harbour St,2026-01-05,TRUE,https://example.com/harbour\r\nS-002,"Hill, The",2026-02-11,false,\r\n';
+  'Store ID,Name,Opens,Open late,Site\r\nS-001,Harbour St,2026-01-05,TRUE,https://example.com/harbour\r\nS-002,"Hill, The",2026-02-11,FALSE,\r\n';
 
 const noImages: ImageFetcher = async () => {
   throw new Error('no picture is fetched here');
@@ -60,6 +61,7 @@ describe('a Google Sheet or CSV link as a source (#4556)', () => {
       'Open late': 'TRUE',
       Site: 'https://example.com/harbour'
     });
+    expect(r.raw?.[1]).toEqual({ 'Store ID': 'S-002', Name: 'Hill, The', Opens: '2026-02-11', 'Open late': 'FALSE', Site: '' });
     expect(r.table).toEqual({
       delimiter: ',',
       headerRow: 1,
@@ -71,6 +73,19 @@ describe('a Google Sheet or CSV link as a source (#4556)', () => {
         { label: 'Open late', path: 'Open late', type: 'boolean' },
         { label: 'Site', path: 'Site', type: 'url' }
       ]
+    });
+  });
+
+  it('reads a blank cell of a typed field as no value, and still says one that isn’t of its type', async () => {
+    const mapping = { externalId: 'id', title: 'title', values: { price: 'price' } };
+    const web = await cannedWeb({ [EXPORT]: () => text('id,title,price\r\n1,One,12\r\n2,Two,\r\n') });
+    const r = await run(request(EXPORT, { mapping, fields: { price: 'number' } }), web.fetch);
+    expect(r.ok && r.records.map((x) => x.values?.price)).toEqual([12, undefined]);
+    await closeCannedWebs();
+    const wrong = await cannedWeb({ [EXPORT]: () => text('id,title,price\r\n1,One,twelve\r\n') });
+    expect(failure(await run(request(EXPORT, { mapping, fields: { price: 'number' } }), wrong.fetch))).toMatchObject({
+      code: 'invalid',
+      detail: expect.stringContaining('is not')
     });
   });
 
@@ -95,6 +110,37 @@ describe('a Google Sheet or CSV link as a source (#4556)', () => {
     expect(t.ok && [t.table?.delimiter, t.records[0].title, t.table?.columns[2].type]).toEqual(['\t', 'Soup, of the day', 'number']);
     const s = await run(request(semi, { mapping }), web.fetch);
     expect(s.ok && [s.table?.delimiter, s.records[0].title, s.table?.columns[2].type]).toEqual([';', 'Soup, of the day', 'text']);
+    await closeCannedWebs();
+    // What the address says wins over what the first row looks like: a TSV export whose header holds commas, and
+    // Google's CSV export (always commas) whose header holds semicolons.
+    const said = await cannedWeb({
+      [tsv]: () => text('id\ttitle\tnotes, and more, and more, and more\na\tSoup\tx\n', 200, 'text/plain'),
+      [EXPORT]: () => text('id,title,Hours;note;zone;days\r\na,Soup,9-5;x;y;z\r\n')
+    });
+    const tabs = await run(request(tsv, { mapping }), said.fetch);
+    expect(tabs.ok && [tabs.table?.delimiter, tabs.table?.columns.length]).toEqual(['\t', 3]);
+    const commas = await run(request(EXPORT, { mapping }), said.fetch);
+    expect(commas.ok && [commas.table?.delimiter, commas.records[0].title]).toEqual([',', 'Soup']);
+  });
+
+  it('reads a file in the encoding it says, or by its byte order mark, and never guesses at one it can’t read', async () => {
+    const latin = Buffer.from('id,title\r\ncaf\xe9,Caf\xe9\r\n', 'latin1');
+    const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('id,title\r\nü,Über\r\n', 'utf16le')]);
+    const web = await cannedWeb({
+      'https://data.example.org/latin.csv': () => new Response(latin, { headers: { 'content-type': 'text/csv; charset=windows-1252' } }),
+      'https://data.example.org/utf16.csv': () => new Response(utf16, { headers: { 'content-type': 'text/csv' } }),
+      'https://data.example.org/stores.csv': () => new Response(latin, { headers: { 'content-type': 'text/csv' } })
+    });
+    const mapping = { externalId: 'id', title: 'title' };
+    const declared = await run(request('https://data.example.org/latin.csv', { mapping }), web.fetch);
+    expect(declared.ok && declared.records[0].externalId).toBe('café');
+    const marked = await run(request('https://data.example.org/utf16.csv', { mapping }), web.fetch);
+    expect(marked.ok && marked.records[0].title).toBe('Über');
+    // Undeclared and not UTF-8: an ID read as other characters would be another entry.
+    expect(failure(await run(request('https://data.example.org/stores.csv', { mapping }), web.fetch))).toMatchObject({
+      code: 'invalid',
+      detail: expect.stringContaining('CSV UTF-8')
+    });
   });
 
   it('says how to share a sheet that sends Google’s sign-in, refuses, or sends a page', async () => {
@@ -111,22 +157,47 @@ describe('a Google Sheet or CSV link as a source (#4556)', () => {
       expect(web.asked).toEqual([EXPORT]);
       await closeCannedWebs();
     }
+    // Said in words that tell the author what to do, in a Test and in a sync's status.
+    expect(syncFailureMessage('Stores', 'sheet-private')).toContain('set General access to “Anyone with the link” with the Viewer role');
+    // Google's refusal where a link redirected to its export, and its page sent as one, whatever comes first.
+    const alias = 'https://data.example.org/stores';
+    const via = await cannedWeb({
+      [alias]: () => new Response(null, { status: 302, headers: { location: CDN } }),
+      [CDN]: () => text('', 403),
+      [EXPORT]: () => text(`<!-- ${'x'.repeat(5000)} --><html><body>Sign in</body></html>`, 200, 'text/html; charset=utf-8')
+    });
+    expect(failure(await run(request(alias), via.fetch))).toMatchObject({ code: 'sheet-private' });
+    expect(failure(await run(request(EXPORT), via.fetch))).toMatchObject({ code: 'sheet-private' });
+  });
+
+  it('reads a file whose address only looks like a sign-in, on a port of its own, or whose header starts like a tag', async () => {
+    const odd = 'https://data.example.org:8443/ServiceLogin/report.csv';
+    const web = await cannedWeb({ [odd]: () => text('<Name>,id,title\r\nx,1,One\r\n') });
+    const r = await run(request(odd, { mapping: { externalId: 'id', title: 'title' } }), web.fetch);
+    expect(r.ok && r.records[0].title).toBe('One');
   });
 
   it('says a page or a refusal from any other address in words of its own', async () => {
     const file = 'https://data.example.org/stores.csv';
     const page = await cannedWeb({ [file]: () => text('<html><body>Stores</body></html>', 200, 'text/html') });
     expect(failure(await run(request(file), page.fetch))).toMatchObject({ code: 'failed', detail: expect.stringContaining('a web page') });
-    const refused = await cannedWeb({ [file]: () => text('', 403) });
-    expect(failure(await run(request(file), refused.fetch))).toMatchObject({
-      code: 'failed',
-      detail: expect.stringContaining('isn’t public')
-    });
+    for (const status of [401, 403]) {
+      await closeCannedWebs();
+      const refused = await cannedWeb({ [file]: () => text('', status) });
+      expect(failure(await run(request(file), refused.fetch))).toEqual({
+        code: 'failed',
+        detail: `the server answered ${status}, so the file isn’t public`
+      });
+    }
   });
 
   it('never takes part of a file for the whole of it', async () => {
-    const web = await cannedWeb({ [EXPORT]: () => text(STORES, 206) });
-    expect(failure(await run(request(EXPORT), web.fetch))).toMatchObject({ code: 'failed' });
+    const file = 'https://data.example.org/stores.csv';
+    const web = await cannedWeb({ [file]: () => text('Store ID,Name\r\nS-001,Harbour St\r\n', 206) });
+    expect(failure(await run(request(file, { mode: 'sync' }), web.fetch))).toEqual({
+      code: 'failed',
+      detail: 'the server answered 206, not with the whole file'
+    });
   });
 
   it('never asks this computer or the local network, by a name that leads there or a redirect', async () => {
@@ -171,7 +242,10 @@ describe('a Google Sheet or CSV link as a source (#4556)', () => {
     });
     await closeCannedWebs();
     const blank = await cannedWeb({ [EXPORT]: () => text('Store ID,Name\r\nS-1,A\r\n,B\r\n') });
-    expect(failure(await run(request(EXPORT, { mode: 'sync' }), blank.fetch))).toMatchObject({ code: 'invalid' });
+    expect(failure(await run(request(EXPORT, { mode: 'sync' }), blank.fetch))).toMatchObject({
+      code: 'invalid',
+      detail: expect.stringContaining('no ID')
+    });
   });
 
   it('stops on a column its mapping reads that the sheet no longer has, even with only its header row', async () => {
@@ -191,6 +265,11 @@ describe('a Google Sheet or CSV link as a source (#4556)', () => {
       code: 'invalid',
       detail: expect.stringContaining('no column Store ID')
     });
+    // Its ID and title there, but not a field's column.
+    expect(failure(await run(request(EXPORT, { mapping: phone, fields: { phone: 'string' }, mode: 'sync' }), header.fetch))).toEqual({
+      code: 'invalid',
+      detail: 'the sheet has no column Phone, which its mapping reads'
+    });
   });
 
   it('refuses a table whose columns can’t be told apart, or that has more rows than a sync reads', async () => {
@@ -199,6 +278,12 @@ describe('a Google Sheet or CSV link as a source (#4556)', () => {
       code: 'invalid',
       detail: expect.stringContaining('two columns')
     });
+    await closeCannedWebs();
+    const most = await cannedWeb({
+      [EXPORT]: () => text(`id,title\r\n${Array.from({ length: 5000 }, (_, i) => `${i},t`).join('\r\n')}\r\n`)
+    });
+    const whole = await run(request(EXPORT, { mapping: { externalId: 'id', title: 'title' }, mode: 'sync' }), most.fetch);
+    expect(whole.ok && whole.records.length).toBe(5000);
     await closeCannedWebs();
     const many = await cannedWeb({
       [EXPORT]: () => text(`id,title\r\n${Array.from({ length: 5001 }, (_, i) => `${i},t`).join('\r\n')}\r\n`)
@@ -225,7 +310,17 @@ describe('a Google Sheet or CSV link as a source (#4556)', () => {
       }),
       web.fetch
     );
-    expect(failure(fetchAll)).toMatchObject({ code: 'converter', detail: expect.stringContaining('asks for no more') });
+    expect(failure(fetchAll)).toMatchObject({ code: 'converter', detail: expect.stringContaining('take out its fetchAll') });
+    // One that reads nothing at all would read as every entry removed.
+    const none = await run(
+      request(EXPORT, {
+        mapping: undefined,
+        mode: 'sync',
+        converter: 'export async function fetchAll() { return []; }\nexport function convert(items) { return items; }'
+      }),
+      web.fetch
+    );
+    expect(failure(none)).toMatchObject({ code: 'converter', detail: expect.stringContaining('take out its fetchAll') });
     expect(web.asked).toEqual([EXPORT]);
   });
 });

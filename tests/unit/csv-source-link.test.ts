@@ -16,10 +16,23 @@ describe('csvLink (#4556)', () => {
     );
   });
 
-  it('keeps a tab named in the query, as newer links write it', () => {
+  it('keeps a tab named in the query, as newer links write it, or among other things after the #', () => {
     expect(url(`https://docs.google.com/spreadsheets/d/${ID}/edit?gid=42#gid=42`)).toBe(
       `https://docs.google.com/spreadsheets/d/${ID}/export?format=csv&gid=42`
     );
+    expect(url(`https://docs.google.com/spreadsheets/d/${ID}/edit?gid=42`)).toBe(
+      `https://docs.google.com/spreadsheets/d/${ID}/export?format=csv&gid=42`
+    );
+    expect(url(`https://docs.google.com/spreadsheets/d/${ID}/edit#range=A1&gid=8`)).toBe(
+      `https://docs.google.com/spreadsheets/d/${ID}/export?format=csv&gid=8`
+    );
+  });
+
+  it('refuses a link that names two different tabs', () => {
+    expect(csvLink(`https://docs.google.com/spreadsheets/d/${ID}/edit?gid=1#gid=2`)).toEqual({
+      ok: false,
+      problem: expect.stringContaining('two different tabs')
+    });
   });
 
   it('reads the first tab when the link names none', () => {
@@ -30,7 +43,7 @@ describe('csvLink (#4556)', () => {
   });
 
   it('reads view, htmlview and an account’s own link as the same sheet', () => {
-    for (const path of [`d/${ID}/view`, `d/${ID}/htmlview`, `u/1/d/${ID}/edit`])
+    for (const path of [`d/${ID}/view`, `d/${ID}/htmlview`, `u/0/d/${ID}/edit`, `u/2/d/${ID}/edit`])
       expect(url(`https://docs.google.com/spreadsheets/${path}#gid=7`)).toBe(
         `https://docs.google.com/spreadsheets/d/${ID}/export?format=csv&gid=7`
       );
@@ -40,8 +53,12 @@ describe('csvLink (#4556)', () => {
     expect(url(`https://docs.google.com/spreadsheets/d/${ID}/export?format=tsv&gid=3`)).toBe(
       `https://docs.google.com/spreadsheets/d/${ID}/export?format=tsv&gid=3`
     );
-    expect(url(`https://docs.google.com/spreadsheets/d/${ID}/export?format=csv&gid=3`)).toBe(
+    expect(url(`https://docs.google.com/spreadsheets/d/${ID}/export?format=csv#gid=3`)).toBe(
       `https://docs.google.com/spreadsheets/d/${ID}/export?format=csv&gid=3`
+    );
+    // An export of another format is read as CSV.
+    expect(url(`https://docs.google.com/spreadsheets/d/${ID}/export?format=xlsx`)).toBe(
+      `https://docs.google.com/spreadsheets/d/${ID}/export?format=csv`
     );
   });
 
@@ -55,36 +72,58 @@ describe('csvLink (#4556)', () => {
     expect(url(`https://docs.google.com/spreadsheets/d/e/${PUB}/pub?output=tsv`)).toBe(
       `https://docs.google.com/spreadsheets/d/e/${PUB}/pub?output=tsv`
     );
+    // An older sheet's published page, under its own ID.
+    expect(url(`https://docs.google.com/spreadsheets/d/${ID}/pubhtml?gid=2`)).toBe(
+      `https://docs.google.com/spreadsheets/d/${ID}/pub?gid=2&single=true&output=csv`
+    );
   });
 
-  it('reads a chart query as written, without its # part', () => {
-    expect(url(`https://docs.google.com/spreadsheets/d/${ID}/gviz/tq?tqx=out:csv&sheet=Menu#x`)).toBe(
-      `https://docs.google.com/spreadsheets/d/${ID}/gviz/tq?tqx=out:csv&sheet=Menu`
+  it('reads a chart query as written, without its # part, with a tab named there put in its query', () => {
+    expect(csvLink(`https://docs.google.com/spreadsheets/d/${ID}/gviz/tq?tqx=out:csv&sheet=Menu#x`)).toEqual({
+      ok: true,
+      url: `https://docs.google.com/spreadsheets/d/${ID}/gviz/tq?tqx=out:csv&sheet=Menu`,
+      google: true
+    });
+    expect(url(`https://docs.google.com/spreadsheets/d/${ID}/gviz/tq?tqx=out:csv#gid=7`)).toBe(
+      `https://docs.google.com/spreadsheets/d/${ID}/gviz/tq?tqx=out:csv&gid=7`
     );
   });
 
   it('reads any other https address as given, without its # part', () => {
     const r = csvLink(' https://data.example.org/stores.csv?year=2026#top ');
     expect(r).toEqual({ ok: true, url: 'https://data.example.org/stores.csv?year=2026', google: false });
+    // No extension is needed, nor the usual port.
+    expect(url('https://data.example.org:8443/export?table=stores')).toBe('https://data.example.org:8443/export?table=stores');
   });
 
-  it('refuses what is no https link, or a Google link that is to no sheet', () => {
-    for (const bad of [
-      '',
-      'not a link',
-      'http://data.example.org/stores.csv',
-      'ftp://data.example.org/stores.csv',
-      'https://user:pass@data.example.org/stores.csv',
-      'https://docs.google.com/spreadsheets/u/0/',
-      'https://docs.google.com/spreadsheets/d/short/edit',
-      'https://docs.google.com/spreadsheets/d/e/'
-    ])
-      expect(csvLink(bad).ok, bad).toBe(false);
+  it('refuses what is no https link, or a Google link that is to no sheet, saying why', () => {
+    for (const [bad, why] of [
+      ['', 'Paste the link'],
+      ['not a link', 'can’t be read'],
+      ['http://data.example.org/stores.csv', 'https://'],
+      ['ftp://data.example.org/stores.csv', 'isn’t a web address'],
+      ['https://user:pass@data.example.org/stores.csv', 'user name or password'],
+      ['https://localhost/stores.csv', 'private network'],
+      ['https://nas.local/stores.csv', 'private network'],
+      ['https://intranet/stores.csv', 'private network'],
+      ['https://10.1.2.3/stores.csv', 'private network'],
+      ['https://172.20.0.1/stores.csv', 'private network'],
+      ['https://[fd00::1]/stores.csv', 'private network'],
+      ['https://docs.google.com/spreadsheets/u/0/', 'isn’t to a Google Sheet'],
+      ['https://docs.google.com/spreadsheets/d/short/edit', 'isn’t to a Google Sheet'],
+      ['https://docs.google.com/spreadsheets/d/e/', 'isn’t to a Google Sheet']
+    ]) {
+      const r = csvLink(bad);
+      expect(r.ok ? null : r.problem, bad).toContain(why);
+    }
+    // A public address written as one is read.
+    expect(csvLink('https://93.184.216.34/stores.csv').ok).toBe(true);
   });
 
   it('tells Google’s sheet addresses from others', () => {
     expect(isGoogleSheetUrl(url(`https://docs.google.com/spreadsheets/d/${ID}/edit`))).toBe(true);
     expect(isGoogleSheetUrl('https://data.example.org/stores.csv')).toBe(false);
+    expect(isGoogleSheetUrl('https://docs.google.com/document/d/abc/edit')).toBe(false);
     expect(isGoogleSheetUrl('not a link')).toBe(false);
   });
 });

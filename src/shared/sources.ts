@@ -260,14 +260,15 @@ export const SOURCE_ADAPTERS: Readonly<Record<string, AdapterSpec>> = Object.fre
       bodyFormat: 'html'
     }
   },
-  // A sheet's records are its rows, each cell under its column's name (#4556): an ID, title and slug column are read
-  // where they are named so, and the author chooses others from the columns a Test shows.
+  // A sheet's records are its rows, each cell under its column's name (#4556): an ID and title column are read where
+  // they are named so, and the author chooses others from the columns a Test shows. An entry's address is read only
+  // from a column chosen for it, so a column added to the sheet later never changes an address.
   csv: {
     label: 'Google Sheet or CSV link',
     keys: ['url'],
     required: ['url'],
     credentials: {},
-    defaults: { externalId: 'id', title: 'title', slug: 'slug' }
+    defaults: { externalId: 'id', title: 'title' }
   }
 });
 

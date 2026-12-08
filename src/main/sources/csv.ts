@@ -21,35 +21,74 @@ const SIGN_IN = 'sign-in';
 /** Whether an address is Google's sign-in, where an unshared sheet's export sends whoever asks. */
 const isSignIn = (u: URL) => {
   const host = u.hostname.toLowerCase();
-  return host === 'accounts.google.com' || host.endsWith('.accounts.google.com') || /\/ServiceLogin\b/i.test(u.pathname);
+  return host === 'accounts.google.com' || host.endsWith('.accounts.google.com');
 };
 
-/** The separator an address says its file is written with: a tab for a TSV export or a `.tsv` file, else none. */
-function addressSeparator(url: string, contentType: string): TableDelimiter | undefined {
+/** Whether a host is one Google serves a sheet's export from: its own, or where its export redirects. */
+const isGoogleHost = (host: string) => {
+  const h = host.toLowerCase();
+  return h === 'docs.google.com' || h.endsWith('.googleusercontent.com');
+};
+
+/**
+ * The separator a file is written with, when its address or type says so: a tab for a TSV export, a `.tsv` file or a
+ * tab-separated type; a comma for a Google Sheet's CSV export, which Google always writes so (a header with
+ * semicolons in its cells is still read by its commas). Undefined: told from its first row.
+ */
+function fileSeparator(link: string, google: boolean, contentType: string): TableDelimiter | undefined {
+  if (/^\s*text\/tab-separated-values\b/i.test(contentType)) return '\t';
+  let u: URL;
   try {
-    const u = new URL(url);
-    if (u.searchParams.get('format') === 'tsv' || u.searchParams.get('output') === 'tsv' || /\.tsv$/i.test(u.pathname)) return '\t';
+    u = new URL(link);
   } catch {
-    // An address that can't be read says nothing about its file.
+    return undefined;
   }
-  return /^text\/tab-separated-values\b/i.test(contentType) ? '\t' : undefined;
+  if (u.searchParams.get('format') === 'tsv' || u.searchParams.get('output') === 'tsv' || /\.tsv$/i.test(u.pathname)) return '\t';
+  return google &&
+    (u.searchParams.get('format') === 'csv' || u.searchParams.get('output') === 'csv' || /out:csv/.test(u.searchParams.get('tqx') ?? ''))
+    ? ','
+    : undefined;
 }
 
-/** A file's text: UTF-16 when its byte order mark says so, else UTF-8. */
-function decode(bytes: Buffer): string {
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes.subarray(2));
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes.subarray(2));
-  return new TextDecoder('utf-8').decode(bytes);
+const NOT_TEXT = 'its file isn’t UTF-8 text and doesn’t say which encoding it is in: save it as CSV UTF-8';
+
+/**
+ * A file's text, read strictly, so a cell (an ID above all) is never read as other characters than it was written
+ * with: in UTF-16 when its byte order mark says so, else in the encoding its type names, else in UTF-8.
+ */
+function decode(bytes: Buffer, contentType: string): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le', { fatal: true }).decode(bytes.subarray(2));
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be', { fatal: true }).decode(bytes.subarray(2));
+  const charset = /;\s*charset\s*=\s*"?([\w.:-]+)"?/i.exec(contentType)?.[1];
+  let decoder: TextDecoder;
+  try {
+    decoder = new TextDecoder(charset ?? 'utf-8', { fatal: true });
+  } catch {
+    throw new AdapterError('invalid', `its file is in an encoding that can’t be read (${charset!.slice(0, 40)}): save it as CSV UTF-8`);
+  }
+  try {
+    return decoder.decode(bytes);
+  } catch {
+    throw new AdapterError('invalid', charset ? `its file isn’t ${charset.slice(0, 40)} text, as its server says it is` : NOT_TEXT);
+  }
 }
+
+/** Whether a reply's type says it is a web page, which a CSV or TSV file never is. */
+const pageType = (contentType: string) => /^\s*(?:text\/html|application\/xhtml\+xml)\b/i.test(contentType);
+/** Whether a reply's type says it is delimited text, whatever its first bytes look like (`<Name>,id`). */
+const delimitedType = (contentType: string) => /^\s*(?:text\/(?:csv|tab-separated-values|plain)|application\/csv)\b/i.test(contentType);
 
 /** Why a sheet's file did not arrive, as a reader's error. */
-function fetchError(f: SafeFetchFailure, google: boolean): AdapterError {
+function fetchError(f: SafeFetchFailure, link: boolean): AdapterError {
+  // Google's own answer, at its address or where its export was redirected.
+  const google = link || isGoogleHost(f.host);
   switch (f.code) {
     case 'refused':
       return f.message === SIGN_IN ? new AdapterError('sheet-private') : new AdapterError('failed', 'its address cannot be read');
     case 'blocked-address':
-    case 'blocked-port':
       return new AdapterError('failed', 'its address leads to this computer or a private network, which a sync never reads');
+    case 'blocked-port':
+      return new AdapterError('failed', 'its address names a port a sync never reads from');
     case 'invalid-url':
     case 'credentials':
       return new AdapterError('failed', 'its address cannot be read');
@@ -119,6 +158,7 @@ export const csv: SourceAdapter = {
       signal,
       httpsOnly: true,
       maxUrlLength: 8192,
+      ports: 'web',
       accept: 'text/csv,text/tab-separated-values,text/plain;q=0.9,*/*;q=0.5',
       checkHop: (u) => (isSignIn(u) ? SIGN_IN : null),
       expect: ['empty', 'text', 'html', 'xml']
@@ -126,14 +166,16 @@ export const csv: SourceAdapter = {
     if (!got.ok) throw fetchError(got, google);
     // Part of a file is never the whole of one: rows it leaves out would read as removed.
     if (got.status !== 200) throw new AdapterError('failed', `the server answered ${got.status}, not with the whole file`);
-    if (got.sniffed === 'html' || got.sniffed === 'xml')
-      throw google
+    // A web page in place of the file: by its type, or by its first bytes when its type doesn't say it is delimited text.
+    const typed = got.contentType;
+    if (pageType(typed) || ((got.sniffed === 'html' || got.sniffed === 'xml') && !delimitedType(typed)))
+      throw google || isGoogleHost(new URL(got.url).hostname)
         ? new AdapterError('sheet-private')
         : new AdapterError('failed', 'the address sent a web page, not a CSV or TSV file: link to the file itself');
     let read;
     try {
-      read = readSourceTable(decode(got.bytes ?? Buffer.alloc(0)), {
-        separator: addressSeparator(got.url, got.contentType) ?? addressSeparator(link.url, ''),
+      read = readSourceTable(decode(got.bytes ?? Buffer.alloc(0), typed), {
+        separator: fileSeparator(link.url, google, typed),
         maxRows: MAX_RECORDS
       });
     } catch (e) {

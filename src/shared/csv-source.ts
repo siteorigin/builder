@@ -112,6 +112,9 @@ export function csvLink(input: string): CsvLink {
   if (!id || !SHEET_ID.test(id)) return notASheet;
   // A chart query already asks for CSV (or not, which its own settings say): it is read as written.
   if (steps[3] === 'gviz') {
+    // A tab named only after the `#` is put where the query reads it.
+    // Added to the query as written, so the rest of it is sent as it was.
+    if (gid !== null && !u.searchParams.has('gid')) u.search = `${u.search ? `${u.search}&` : '?'}gid=${gid}`;
     u.hash = '';
     return { ok: true, url: u.href, google: true };
   }
@@ -173,8 +176,8 @@ export interface SourceTable {
 
 /** The most columns a sheet's records have, as a collection's import takes. */
 export const MAX_TABLE_COLUMNS = 128;
-/** The longest a column's name is. */
-const MAX_COLUMN_NAME = 200;
+/** The longest a column's name is: its path, every character written out, within the longest a path may be. */
+const MAX_COLUMN_NAME = 100;
 
 /** Why a table can't be read as records, in words for the author; `tooLarge` when it is only too big. */
 export class TableError extends Error {
@@ -187,13 +190,15 @@ export class TableError extends Error {
 }
 
 /**
- * Where a column named `label` is read from in a record: its name, when a path reads exactly it, else its name with each
- * dot and bracket made an underscore, and one that is only digits (which a path reads as a place in a list) after one.
- * A name, never a place, so a column keeps its mapping when columns are moved around.
+ * Where a column named `label` is read from in a record: its name, when a path reads exactly it; else its name with each
+ * dot, bracket and percent sign written as an address writes it (`Store.ID` is `Store%2EID`), and one that is only
+ * digits (which a path reads as a place in a list) after a percent sign (`007` is `%007`). Made from the name alone, so
+ * a column keeps its mapping when columns are moved around; and no two names make one path, so a column renamed is
+ * never read in place of another.
  */
 export function columnPath(label: string): string {
-  const plain = label.replace(/[.[\]]/g, '_');
-  return /^\d+$/.test(plain) ? `_${plain}` : plain;
+  if (/^\d+$/.test(label)) return `%${label}`;
+  return label.replace(/[%.[\]]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 }
 
 const NUMBER = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i;
@@ -243,19 +248,16 @@ export function readSourceTable(
   if (width > MAX_TABLE_COLUMNS)
     throw new TableError(`it has ${width} columns: a source reads at most ${MAX_TABLE_COLUMNS}. Remove the columns it doesn’t need`);
   const labels = header.slice(0, width).map((h) => h.trim());
-  const paths = new Map<string, string>();
+  // Columns are named by their places in what is said: a name may hold anything, and is never cut short in words.
+  const places = new Map<string, number>();
   const columns = labels.map((label, i) => {
     if (!label) throw new TableError(`column ${i + 1} has no name in row ${at[0]}: name every column`);
     if (label.length > MAX_COLUMN_NAME) throw new TableError(`the name of column ${i + 1} is longer than ${MAX_COLUMN_NAME} characters`);
     const path = columnPath(label);
-    const other = paths.get(path);
+    const other = places.get(path);
     if (other !== undefined)
-      throw new TableError(
-        other === label
-          ? `two columns are named “${label.slice(0, 60)}”: give each column its own name`
-          : `the columns “${other.slice(0, 60)}” and “${label.slice(0, 60)}” read as the same name: rename one`
-      );
-    paths.set(path, label);
+      throw new TableError(`two columns are named alike, columns ${other + 1} and ${i + 1}: give each column its own name`);
+    places.set(path, i);
     return { label, path };
   });
   const records = data.map((row, i) => {
@@ -287,6 +289,8 @@ export function isSourceTable(v: unknown, maxRows: number): v is SourceTable {
     whole(t.rows, 0, maxRows) &&
     Array.isArray(t.columns) &&
     whole(t.columns.length, 1, MAX_TABLE_COLUMNS) &&
+    // Each column's path is its name's own, and no two are one.
+    new Set(t.columns.map((c: unknown) => (c as SourceTableColumn | null)?.path)).size === t.columns.length &&
     t.columns.every(
       (c: unknown) =>
         !!c &&
@@ -295,6 +299,7 @@ export function isSourceTable(v: unknown, maxRows: number): v is SourceTable {
         !!(c as SourceTableColumn).label.trim() &&
         (c as SourceTableColumn).label.length <= MAX_COLUMN_NAME &&
         isPath((c as SourceTableColumn).path) &&
+        (c as SourceTableColumn).path === columnPath((c as SourceTableColumn).label) &&
         typeof (c as SourceTableColumn).type === 'string' &&
         Object.hasOwn(COLUMN_TYPE_WORDS, (c as SourceTableColumn).type)
     )

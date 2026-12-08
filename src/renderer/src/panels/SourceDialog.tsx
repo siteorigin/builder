@@ -1261,7 +1261,13 @@ type SampleShown = {
  * `values` names them by (with their labels and kinds, a list's cells, a choice's options), its groupings by the keys
  * `terms` names them by (with their terms' IDs), and the helpers convert and fetchAll are given.
  */
-function ScriptReference({ collection }: { collection: CollectionDoc }) {
+function ScriptReference({
+  collection,
+  reads = true
+}: {
+  collection: CollectionDoc;
+  /** Whether a script may read the source itself. */ reads?: boolean;
+}) {
   const fields = converterFields(collection);
   const groupings = converterGroupings(collection);
   const details = [
@@ -1355,11 +1361,13 @@ function ScriptReference({ collection }: { collection: CollectionDoc }) {
             <code>helpers.richText.fromText</code>, <code>fromHtml</code>, <code>fromMarkdown</code>, <code>fromContentful</code>,{' '}
             <code>fromPortableText</code> and <code>fromStrapiBlocks</code> make rich text.
           </li>
-          <li>
-            <code>export async function fetchAll(helpers)</code> reads the records itself, for several addresses joined or pages the
-            settings above can’t follow: it returns the records convert gets, and its helpers add{' '}
-            <code>helpers.fetchJson(url, {'{ method, headers, query, body }'})</code>, which asks the source’s own server.
-          </li>
+          {reads && (
+            <li>
+              <code>export async function fetchAll(helpers)</code> reads the records itself, for several addresses joined or pages the
+              settings above can’t follow: it returns the records convert gets, and its helpers add{' '}
+              <code>helpers.fetchJson(url, {'{ method, headers, query, body }'})</code>, which asks the source’s own server.
+            </li>
+          )}
         </ul>
       </div>
     </Disclosure>
@@ -1431,7 +1439,8 @@ export function SourceDialog({
   /** The last Test stopped inside the script: those records stay on show while it is fixed, until a Test passes. */
   const [checkAgainst, setCheckAgainst] = useState(false);
   /** The table a Google Sheet or CSV link's last Test read (#4556), by the address it was read at: its columns to choose from. */
-  const [sheet, setSheet] = useState<{ url: string; table: SourceTable } | null>(null);
+  /** `stale`: the latest Test (or Save's) of the settings read no table, so the one kept is an earlier Test's. */
+  const [sheet, setSheet] = useState<{ url: string; table: SourceTable; stale: boolean } | null>(null);
   /** The address was left (or the footer sent the person to it): what is wrong with it shows at it from then on, not while it is first typed. */
   const [addressLeft, setAddressLeft] = useState(false);
   const recordsHead = useRef<HTMLHeadingElement>(null);
@@ -1629,11 +1638,14 @@ export function SourceDialog({
   /** A sheet's table, while its link is the one a Test read it at (#4556): where each detail is read is chosen from its columns. */
   const sheetUrl = form.adapter === 'csv' && typeof draft === 'object' && draft ? draft.config?.url : undefined;
   const sheetTable = sheet && typeof sheetUrl === 'string' && sheet.url === sheetUrl ? sheet.table : null;
-  /** The last Test didn't read the table shown: it failed before the sheet arrived. */
-  const sheetStale = !!sheetTable && !!sample && sample.result.table !== sheetTable;
-  /** Where a detail is read from: one of the sheet's columns, once a Test has read them, or a path typed. */
+  /** The columns a sheet's ID, title and address may plainly be read from, offered while none is chosen for them. */
+  const suggested = sheetTable ? sheetColumnSuggestions(sheetTable, form.mapping) : {};
+  /**
+   * Where a detail is read from. A sheet's ID, title and address are chosen from its columns once a Test has read them;
+   * every other detail is typed, with its columns offered as it is.
+   */
   const pathControl = (id: string, mapKey: string, placeholder: string, fallback?: string) =>
-    sheetTable ? (
+    sheetTable && (mapKey === 'externalId' || mapKey === 'title' || mapKey === 'slug') ? (
       <ColumnSelect
         id={id}
         table={sheetTable}
@@ -1646,6 +1658,7 @@ export function SourceDialog({
         id={id}
         className="input"
         placeholder={placeholder}
+        list={sheetTable ? `${uid}-sheet-columns` : undefined}
         value={form.mapping[mapKey] ?? ''}
         onChange={(e) => set({ mapping: { ...form.mapping, [mapKey]: e.target.value } })}
       />
@@ -1767,24 +1780,13 @@ export function SourceDialog({
   };
 
   /**
-   * Keeps the table a sheet's Test read, by the address it read it at, and with `suggest`, chooses the columns its ID,
-   * title and address are plainly read from where none is chosen yet (sheetColumnSuggestions).
+   * Keeps the table a sheet's Test (or Save's) read, by the address it read it at; one that read none leaves the table
+   * kept from an earlier one, marked as such.
    */
-  const keepSheet = (table: SourceTable | undefined, suggest: boolean) => {
+  const keepSheet = (table: SourceTable | undefined) => {
     const url = typeof draft === 'object' && draft ? draft.config?.url : undefined;
-    if (!table || typeof url !== 'string') return;
-    setSheet({ url, table });
-    if (!suggest || form.adapter !== 'csv') return;
-    const suggested = sheetColumnSuggestions(table, form.mapping);
-    if (Object.keys(suggested).length)
-      setForm((f) =>
-        f && f.adapter === 'csv'
-          ? {
-              ...f,
-              mapping: { ...f.mapping, ...Object.fromEntries(Object.entries(suggested).filter(([k]) => !(f.mapping[k] ?? '').trim())) }
-            }
-          : f
-      );
+    if (table && typeof url === 'string') setSheet({ url, table, stale: false });
+    else setSheet((was) => (was ? { ...was, stale: true } : was));
   };
   const test = async () => {
     if (typeof draft !== 'object' || !draft || busy) return;
@@ -1806,7 +1808,7 @@ export function SourceDialog({
     };
     setSample(next);
     if (result.ok) setPassed(next);
-    keepSheet('table' in result ? result.table : undefined, true);
+    keepSheet('table' in result ? result.table : undefined);
     // A Test that failed once the source answered still has its records to show: what the mapping or the script must
     // read. One that failed before then keeps the records an earlier Test read.
     const raw = 'raw' in result ? result.raw : undefined;
@@ -1841,11 +1843,12 @@ export function SourceDialog({
         ok: false,
         message: r.message,
         ...(raw ? { raw } : {}),
-        ...('reply' in r && r.reply ? { reply: r.reply } : {})
+        ...('reply' in r && r.reply ? { reply: r.reply } : {}),
+        ...('table' in r && r.table ? { table: r.table } : {})
       };
       if (raw)
         setLastRaw({ raw, where: whereOf(form, secretsRead), of: result, passed: false, shape: form.shape, converter: form.converter });
-      keepSheet('table' in r ? r.table : undefined, false);
+      keepSheet('table' in r ? r.table : undefined);
       // A script that stopped on them keeps them shown through its repair, as a Test's own failure does.
       if (form.shape === 'converter' && scriptProblems(r.message)?.some((p) => p.ran)) setCheckAgainst(true);
       // Save was disabled while it ran and stays so: focus goes to Test, which is what comes next.
@@ -2547,10 +2550,19 @@ export function SourceDialog({
                 ADDRESS_EXAMPLES.csv,
                 <>
                   The link Share gives in Google Sheets, with General access set to “Anyone with the link”, or the <code>https://</code>{' '}
-                  address of a CSV or TSV file. The tab open when the link was copied is the one read.
+                  address of a CSV or TSV file. A link copied from the address bar with a tab open names that tab (its <code>gid</code>); a
+                  link that names none reads the first tab.
                 </>
               )}
-              {sheetTable && <SheetPreview table={sheetTable} stale={sheetStale} />}
+              {sheetTable && (
+                <SheetPreview
+                  table={sheetTable}
+                  stale={sheet!.stale}
+                  suggested={suggested}
+                  onUse={() => set({ mapping: { ...form.mapping, ...suggested } })}
+                  listId={`${uid}-sheet-columns`}
+                />
+              )}
             </>
           )}
           {(form.adapter === 'strapi' || form.adapter === 'wordpress') && (
@@ -2860,7 +2872,7 @@ export function SourceDialog({
                 <div className="field-label" id={`${uid}-script-label`} onClick={() => scriptHandle.current?.focus()}>
                   Conversion script (JavaScript)
                 </div>
-                <ScriptReference collection={collection.settings} />
+                <ScriptReference collection={collection.settings} reads={form.adapter !== 'csv'} />
               </div>
               {keptScript.offer && (
                 <RecoveredCodeOffer offer={keptScript.offer} onUse={keptScript.use} onDiscard={keptScript.discard} busy={busy !== null} />
