@@ -213,7 +213,7 @@ import { boundSite, carriedByRun, liveUpdateTarget, sayWebsiteChange } from '../
 import { PostTermFields, TermsManager, postTaxonomies, termsManagerTitle } from './PostTerms';
 import { cardPicture, entryTermLabels } from '@shared/entry-fields';
 import type { EditOperation } from '@shared/ops';
-import { closeOpenEntry, importIntoSite, openLayout, openSeoView, setMode, showContentIndex } from '../lib/actions';
+import { closeOpenEntry, importIntoSite, noteContentChoice, openLayout, openSeoView, setMode, showContentIndex } from '../lib/actions';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { visitAddress } from './Canvas';
 import { SeoInlineActions, subjectKey, useDocumentPreview, useTypedSeo } from './SeoPreview';
@@ -425,6 +425,8 @@ function ContentClose() {
         className="btn btn-sm post-leave"
         aria-label="Close Content"
         onClick={() => {
+          // A crumb or another way into Content still waiting for a save gives way to this.
+          noteContentChoice();
           leaveContent();
           // Focus lands on the rail's button, where Content opens from, not on the page.
           requestAnimationFrame(() => document.querySelector<HTMLElement>('.rail [data-rail="posts"]')?.focus());

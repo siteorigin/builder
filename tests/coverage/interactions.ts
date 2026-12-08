@@ -5725,7 +5725,7 @@ export const INTERACTIONS: Interaction[] = [
       'panel:Posts › Close Content'
     ],
     outcome:
-      'A new post creates the blog and opens the centred writer; headings, lists, a page link and a library picture with its caption are saved; nothing typed is lost on switching panels; Undo and Redo are the project’s; the featured image is chosen, imported and removed in the visual picker, each an undo step; Close gives the page back from any state of Content, saving what was typed',
+      'A new post creates the blog and opens the centred writer; headings, lists, a page link and a library picture with its caption are saved; nothing typed is lost on switching panels; Undo and Redo are the project’s; the featured image is chosen, imported and removed in the visual picker, each an undo step; Close, at the top of the Content workspace, gives the page back, and what was typed is saved',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/posts.mjs', kind: 'e2e', step: 'Close on the Content workspace gives the page back (#4932)' },

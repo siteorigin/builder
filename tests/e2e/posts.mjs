@@ -62,6 +62,8 @@ assert.equal(await placeShown.innerText(), home.title, 'the toolbar names Home')
 step('Close on the Content workspace gives the page back (#4932)');
 await win.locator('.rail [aria-label="Content"]').click();
 const closeContent = win.locator('.post-writer').getByRole('button', { name: 'Close Content', exact: true });
+await closeContent.waitFor();
+assert.notEqual(await win.locator('.canvas-holder').getAttribute('inert'), null, 'the canvas is inert under Content');
 await closeContent.click();
 await eventually(async () => {
   assert.equal(await win.locator('.post-writer-holder').isVisible(), false, 'the writer is gone');
@@ -298,6 +300,7 @@ await body.locator('p').last().click();
 await win.keyboard.press('End');
 await win.keyboard.type(' See you soon.');
 await closeContent.click();
+await eventually(async () => assert.equal(await win.locator('.post-writer-holder').isVisible(), false, 'the writer is gone'));
 await eventually(
   () => assert.match(words(entryFile(entryId).body), /Thanks for coming\. See you soon\./, 'the words reach the file'),
   20000
