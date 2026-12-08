@@ -1753,7 +1753,7 @@ function registerIpc() {
       applyWindowAppearance();
       controller.send('appearance', appearance);
     }
-    return { ...s, language: committedLanguage() };
+    return s;
   });
   // While Settings records a shortcut, the app's menus leave every key to it (Cmd/Ctrl+W, say, is refused there by
   // name rather than closing the window). The editor's page still sees every key press.

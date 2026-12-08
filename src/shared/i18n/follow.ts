@@ -27,8 +27,8 @@ interface Switcher {
 
 /**
  * Keeps a translator in the locale the main process says: the one it reads in now, then each change it tells of, each
- * handed to the translator at once so a later one overtakes one still switching. Until the first paint, the namespaces
- * it shows are held in use, so the switch waits for them and the first paint is never English first. `ready` resolves
+ * handed to the translator at once so a later one overtakes one still switching. The namespaces of the first screens
+ * are held in use until `stop`, so every switch waits for them and they never show English first. `ready` resolves
  * once that paint can be drawn: in the locale, or in English once `wait` has passed without one (main did not answer,
  * or what it named could not load in time); a locale told later still shows.
  */
@@ -39,16 +39,18 @@ export function followMainLocale(
   wait = 1500
 ): { ready: Promise<void>; stop: () => void } {
   let latest: string | null = null;
+  /** Counts the locales taken, so only the latest settles the first paint. */
+  let takes = 0;
   let settled = false;
   let markReady!: () => void;
   const ready = new Promise<void>((resolve) => (markReady = resolve));
+  // Held for as long as the window follows main: Welcome comes back whenever a project closes, so each switch waits
+  // for its messages too, and it never shows English first.
   const holds = firstPaint.map((namespace) => translator.retain(namespace));
   const settle = () => {
     if (settled) return;
     settled = true;
     clearTimeout(deadline);
-    // The screens hold what they show from their first paint on.
-    for (const release of holds) release();
     markReady();
   };
   // One bound on the first paint, whatever main does: it never stays blank.
@@ -56,12 +58,17 @@ export function followMainLocale(
   const take = (locale: unknown) => {
     if (!isEditorLocale(locale)) return;
     latest = locale;
+    const ticket = ++takes;
     void translator.setLocale(locale).then(
-      () => latest === locale && settle(),
-      () => latest === locale && settle()
+      () => ticket === takes && settle(),
+      () => ticket === takes && settle()
     );
   };
-  const stop = source.changed(take);
+  const off = source.changed(take);
+  const stop = () => {
+    off();
+    for (const release of holds) release();
+  };
   // Asked on a later turn, so a source that throws leaves the first paint to the deadline rather than to nothing.
   void Promise.resolve()
     .then(() => source.current())

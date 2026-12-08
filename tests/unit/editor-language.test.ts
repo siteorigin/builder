@@ -325,6 +325,41 @@ describe('a window following the main process’s locale', () => {
     expect(translator.locale).toBe('zh-TW');
   });
 
+  it('waits for the latest locale told even when an earlier one told again is overtaken', async () => {
+    const { translator, release } = editorWindow();
+    const main = source();
+    const { ready } = followMainLocale(translator, main, FIRST, 5000);
+    let drawn = false;
+    void ready.then(() => (drawn = true));
+    main.tell('ar');
+    main.tell('zh-TW');
+    main.tell('ar');
+    await tick();
+    expect(drawn).toBe(false);
+    for (const id of ['ar/app', 'ar/welcome']) release(id);
+    await ready;
+    expect(translator.locale).toBe('ar');
+  });
+
+  it('keeps the first screens’ messages loading with every later switch, until it stops', async () => {
+    const { translator, release, held } = editorWindow();
+    const main = source();
+    const { ready, stop } = followMainLocale(translator, main, FIRST, 5000);
+    await tick();
+    main.answer('en');
+    await ready;
+    main.tell('zh-CN');
+    await tick();
+    // Welcome isn't on screen, but a project closing brings it back: it loads with the switch.
+    expect([...held.keys()].sort()).toEqual(['zh-CN/app', 'zh-CN/welcome']);
+    for (const id of ['zh-CN/app', 'zh-CN/welcome']) release(id);
+    await vi.waitFor(() => expect(translator.locale).toBe('zh-CN'));
+    stop();
+    main.tell('ar');
+    await tick();
+    expect([...held.keys()].some((id) => id.startsWith('ar/'))).toBe(false);
+  });
+
   it('is drawn in English when main cannot say its locale, never answers, or names one that never loads', async () => {
     const refused = followMainLocale(
       editorWindow().translator,

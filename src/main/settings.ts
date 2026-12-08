@@ -177,6 +177,8 @@ let languageChanges = 0;
 
 /** The editor's language as it is on disk: what the main process shows the editor, its menus and dialogs in. */
 export const committedLanguage = (): EditorLanguage => savedLanguage;
+/** Settings as a reply gives them: with the language on disk, never one another change is still writing (#4565). */
+const replied = (settings: AppSettings): AppSettings => ({ ...settings, language: savedLanguage });
 
 /** The shortcuts in use now, for key presses the main process sees before the editor does. */
 export const currentShortcuts = (): ShortcutSettings => cache?.settings.shortcuts ?? DEFAULT_SHORTCUTS;
@@ -440,7 +442,7 @@ export async function updateSettings(raw: SettingsPatch): Promise<AppSettings> {
     if (languageChange !== null && languageChange === languageChanges) s.settings.language = savedLanguage;
     throw e;
   }
-  return s.settings;
+  return replied(s.settings);
 }
 
 /** Use `editor`, an application checked by external-editor.ts checkEditorApp, as the code editor from now on. */
@@ -448,7 +450,7 @@ export async function setExternalEditor(editor: ExternalEditor): Promise<AppSett
   const s = await loadSettings();
   s.settings = { ...s.settings, externalEditor: storedEditor(editor) };
   await saveSettings();
-  return s.settings;
+  return replied(s.settings);
 }
 
 /**
