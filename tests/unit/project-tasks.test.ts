@@ -420,10 +420,11 @@ describe('the to-do list in a project session', () => {
     expect(await refusedWith([{ type: 'task.clearCompleted' }], [{ type: 'task.clearCompleted' }] as EditOperation[])).toMatch(
       /only the changes it composed/
     );
+    // A move only as the grant names it: the one the tool composes to line a task up for the AI (#4032).
     expect(
       await refusedWith(
         [{ type: 'task.move', taskId: A, anchorId: B, side: 'before' }] as EditOperation[],
-        [{ type: 'task.move', taskId: A, anchorId: B, side: 'before' }] as EditOperation[]
+        [{ type: 'task.move', taskId: A, anchorId: B, side: 'after' }] as EditOperation[]
       )
     ).toMatch(/only the changes it composed/);
     const two = [add(A, 'One'), add(B, 'Two')];

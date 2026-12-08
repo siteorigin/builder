@@ -9,6 +9,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiEvent, ChatChange, ChatContext } from '@shared/api';
+import type { EditOperation } from '@shared/ops';
 import type { ProjectState, ProjectTask } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { Orchestrator } from '@agent/orchestrator';
@@ -21,11 +22,12 @@ import {
   TASK_RUN_LABEL,
   taskContext,
   taskWriteIntent,
+  updateTasksTool,
   withoutTaskAsks
 } from '@agent/task-tools';
 import { executeTool, type ToolHost } from '@agent/tools';
 import { applyContextBudget } from '@agent/budget';
-import { AI_QUEUE_ASK, MAX_TASKS } from '@shared/tasks';
+import { AI_QUEUE_ASK, MAX_TASKS, taskWriteRefusal } from '@shared/tasks';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { changeTarget, canOpen } from '../../src/renderer/src/lib/result';
 import { ProjectSession } from '../../src/main/project/session';
@@ -98,7 +100,8 @@ async function setup(
   if (opts.tasks?.length) {
     const ops = opts.tasks.flatMap((t) => [
       { type: 'task.add' as const, taskId: t.id, title: t.title, ...(t.note ? { note: t.note } : {}) },
-      ...(t.done ? [{ type: 'task.setDone' as const, taskId: t.id, done: true }] : [])
+      ...(t.done ? [{ type: 'task.setDone' as const, taskId: t.id, done: true }] : []),
+      ...(t.queued ? [{ type: 'task.update' as const, taskId: t.id, queued: true }] : [])
     ]);
     expect((await session.apply({ operations: ops }, { label: 'Add tasks' })).ok).toBe(true);
   }
@@ -799,5 +802,217 @@ describe('to-do list changes on the result card (#1928)', () => {
       'Added task “Short-lived”',
       'Removed task “Short-lived”'
     ]);
+  });
+});
+
+describe('Up next for AI from Chat (#4032)', () => {
+  const HERO: ProjectTask = { id: 'task_hero0001', title: 'Rewrite the hero', done: false };
+  const lanes = (s: ProjectState) => {
+    const open = (s.tasks?.items ?? []).filter((t) => !t.done);
+    return { next: open.filter((t) => t.queued).map((t) => t.title), todo: open.filter((t) => !t.queued).map((t) => t.title) };
+  };
+  const changeProps = (tool: ReturnType<typeof updateTasksTool>) =>
+    Object.keys(
+      (tool.parameters as { properties: { changes: { items: { properties: Record<string, unknown> } } } }).properties.changes.items
+        .properties
+    );
+
+  const allowance = (text: string) => taskWriteIntent(text) ?? null;
+
+  it('reads a request to line tasks up for the AI, or take them out of its queue, as that and nothing more', () => {
+    // Lining up what it adds is not lining up what is already on the list, and the other way round.
+    expect(allowance('Add a task to rewrite the About page and line it up for AI')).toEqual({ actions: ['add'], queueAdds: true });
+    expect(allowance('Add a task for the AI to rewrite the About page')).toEqual({ actions: ['add'], queueAdds: true });
+    expect(allowance('Add two tasks for the footer and put them in Up next for AI')).toEqual({ actions: ['add'], queueAdds: true });
+    expect(allowance('Add these to Up next for AI: fix the hero, finish Pricing')).toEqual({
+      actions: ['add', 'queue'],
+      queueAdds: true
+    });
+    expect(allowance('Add a task for the footer and queue the hero task')).toEqual({ actions: ['add', 'queue'] });
+    expect(actions('Put the hero task in Up next for AI')).toEqual(['queue']);
+    expect(actions('Put the hero task in “Up next for AI”')).toEqual(['queue']);
+    expect(actions('Line up the hero task for the AI')).toEqual(['queue']);
+    expect(actions('Queue the hero task')).toEqual(['queue']);
+    expect(actions('Take that task out of the AI queue')).toEqual(['unqueue']);
+    expect(actions('Unqueue the hero task')).toEqual(['unqueue']);
+    expect(actions('Move the hero task back to To do')).toEqual(['unqueue']);
+    // Taking a task out of the queue leaves it on the list.
+    expect(actions('Remove the hero task from Up next for AI')).toEqual(['unqueue']);
+    expect(actions('Remove the hero task from “Up next for AI”')).toEqual(['unqueue']);
+    expect(actions('Remove the hero task')).toEqual(['remove']);
+    expect(actions('Delete the hero task because it is in the AI queue')).toEqual(['remove']);
+  });
+
+  it('gives no queue change to a request that does not ask for one', () => {
+    expect(actions('Add a task to rewrite the About page')).toEqual(['add']);
+    expect(actions('Tick off the hero task')).toEqual(['complete']);
+    // What a task says, a question, a veto, and layout words that only sound like the lane.
+    expect(actions('Add a task to line up the testimonials for the AI')).toEqual(['add']);
+    expect(actions('What is in the AI queue?')).toEqual([]);
+    expect(actions('Add a task to fix the form but don’t line it up for AI')).toEqual(['add']);
+    expect(actions('Put the button up next to the logo')).toEqual([]);
+    expect(actions('Move the button into the AI queue section on Home')).toEqual([]);
+    expect(allowance('Add a task for the AI landing page')).toEqual({ actions: ['add'] });
+    expect(actions('Queue the hero task. Actually, don’t put it in the AI queue.')).toEqual([]);
+    expect(actions('Unqueue the hero task. Actually, don’t take it out of the AI queue.')).toEqual([]);
+    expect(actions('Add “Line it up for AI” as a task to my to-do list')).toEqual(['add']);
+    expect(taskWriteIntent(`${AI_QUEUE_ASK.one}\n\n1. “Put the hero task in Up next for AI”`)?.actions).toEqual(['complete']);
+  });
+
+  it('offers queued on add and the queue actions only to a run asked to change the queue', () => {
+    const plain = updateTasksTool({ actions: ['add'] });
+    expect(changeProps(plain)).not.toContain('queued');
+    expect(plain.description).not.toContain('Up next for AI');
+    const adds = updateTasksTool({ actions: ['add'], queueAdds: true });
+    expect(changeProps(adds)).toContain('queued');
+    expect(adds.description).toContain('Up next for AI');
+    expect(adds.brief).toContain('queue');
+    // Lining up or taking out tasks on the list never lets a run add one straight to the queue.
+    expect(changeProps(updateTasksTool({ actions: ['add', 'queue', 'unqueue'] }))).not.toContain('queued');
+  });
+
+  it('adds a task straight to the end of Up next for AI when asked', async () => {
+    const env = await setup(
+      [
+        () => call('c1', 'update_project_tasks', { changes: [{ action: 'add', title: 'Rewrite the About page', queued: true }] }),
+        () => finish('Lined it up.')
+      ],
+      { tasks: [{ ...FORM, queued: true }, OPEN] }
+    );
+    await env.run('Add a task to rewrite the About page and line it up for AI');
+    expect(actionsOffered(env.adapter.requests[0])).toEqual(['add']);
+    expect(resultOf(env.adapter, 'c1')).toMatchObject({ ok: true, changes: [{ action: 'add' }] });
+    expect(lanes(env.session.state)).toEqual({ next: [FORM.title, 'Rewrite the About page'], todo: [OPEN.title] });
+    expect(env.changes().map((c) => c.label)).toEqual(['Added task “Rewrite the About page” to Up next for AI']);
+  });
+
+  it('refuses queued on an add the author did not ask to line up, changing nothing', async () => {
+    const env = await setup([
+      () => call('c1', 'update_project_tasks', { changes: [{ action: 'add', title: 'Rewrite the About page', queued: true }] }),
+      () => finish('Done.')
+    ]);
+    await env.run('Add a task to rewrite the About page');
+    expect(resultOf(env.adapter, 'c1')).toMatchObject({ ok: false });
+    expect(env.session.state.tasks).toBeUndefined();
+    // Nor from a run asked to line up a task already on the list.
+    const env2 = await setup(
+      [
+        () => call('c1', 'update_project_tasks', { changes: [{ action: 'add', title: 'Rewrite the About page', queued: true }] }),
+        () => finish('Done.')
+      ],
+      { tasks: [HERO] }
+    );
+    await env2.run('Add a task for the footer and queue the hero task');
+    expect(resultOf(env2.adapter, 'c1')).toMatchObject({ ok: false });
+    expect(titles(env2.session.state)).toEqual([`[ ] ${HERO.title}`]);
+  });
+
+  it('keeps the queue in the order the project ends up with when one call also ticks off and reopens tasks', async () => {
+    const A: ProjectTask = { id: 'task_alpha001', title: 'Alpha', done: false };
+    const D: ProjectTask = { id: 'task_delta001', title: 'Delta', done: true };
+    const Q: ProjectTask = { id: 'task_queue001', title: 'Queued', done: false, queued: true };
+    const env = await setup(
+      [
+        () =>
+          call('c1', 'update_project_tasks', {
+            changes: [
+              { action: 'queue', taskId: A.id },
+              { action: 'complete', taskId: A.id },
+              { action: 'reopen', taskId: D.id },
+              { action: 'unqueue', taskId: Q.id },
+              { action: 'queue', taskId: D.id },
+              { action: 'queue', taskId: Q.id }
+            ]
+          }),
+        () => finish('Done.')
+      ],
+      { tasks: [A, D, Q] }
+    );
+    await env.run(
+      'Line up the alpha task for the AI, tick off the alpha task, reopen the delta task, take the queued task out of the AI queue, line up the delta task for the AI and line up the queued task for the AI'
+    );
+    expect(resultOf(env.adapter, 'c1')).toMatchObject({ ok: true });
+    expect(lanes(env.session.state)).toEqual({ next: ['Delta', 'Queued'], todo: [] });
+  });
+
+  it('lines an open task up at the end of the queue, and takes one back to To do, as one undoable step', async () => {
+    const env = await setup(
+      [
+        () =>
+          call('c1', 'update_project_tasks', {
+            changes: [
+              { action: 'queue', taskId: HERO.id },
+              { action: 'unqueue', taskId: FORM.id },
+              { action: 'queue', taskId: OPEN.id }
+            ]
+          }),
+        () => finish('Done.')
+      ],
+      // The hero task sits before the queue's last task, so lining it up moves it after that one.
+      { tasks: [HERO, { ...FORM, queued: true }, { ...OPEN, queued: true }, DONE] }
+    );
+    await env.run('Put the hero task in Up next for AI and take the contact form task out of the AI queue');
+    expect(actionsOffered(env.adapter.requests[0])).toEqual(['queue', 'unqueue']);
+    expect(resultOf(env.adapter, 'c1')).toMatchObject({
+      ok: true,
+      changes: [
+        { action: 'queue', taskId: HERO.id },
+        { action: 'unqueue', taskId: FORM.id },
+        { action: 'queue', taskId: OPEN.id, unchanged: true }
+      ]
+    });
+    expect(lanes(env.session.state)).toEqual({ next: [OPEN.title, HERO.title], todo: [FORM.title] });
+    expect(env.changes().map((c) => c.label)).toEqual([
+      `Lined up task “${HERO.title}” for AI`,
+      `Took task “${FORM.title}” out of Up next for AI`
+    ]);
+    expect(env.session.historyInfo().entries.at(-1)?.label).toBe(TASK_RUN_LABEL);
+    expect((await env.session.undo()).ok).toBe(true);
+    expect(lanes(env.session.state)).toEqual({ next: [FORM.title, OPEN.title], todo: [HERO.title] });
+  });
+
+  it('never lines up a done task, nor queues from a run asked only to take tasks out', async () => {
+    const env = await setup(
+      [() => call('c1', 'update_project_tasks', { changes: [{ action: 'queue', taskId: DONE.id }] }), () => finish('Done.')],
+      { tasks: [HERO, { ...FORM, queued: true }, DONE] }
+    );
+    await env.run('Line up the sharing image task for the AI');
+    expect(resultOf(env.adapter, 'c1')).toMatchObject({ ok: false });
+    expect(lanes(env.session.state)).toEqual({ next: [FORM.title], todo: [HERO.title] });
+    const env2 = await setup(
+      [
+        () =>
+          call('c1', 'update_project_tasks', {
+            changes: [
+              { action: 'unqueue', taskId: FORM.id },
+              { action: 'queue', taskId: HERO.id }
+            ]
+          }),
+        () => finish('Done.')
+      ],
+      { tasks: [HERO, { ...FORM, queued: true }] }
+    );
+    await env2.run('Take the contact form task out of the AI queue');
+    expect(resultOf(env2.adapter, 'c1')).toMatchObject({ ok: false });
+    expect(lanes(env2.session.state)).toEqual({ next: [FORM.title], todo: [HERO.title] });
+  });
+
+  it('lets the project take only the queue changes and the move the tool composed', async () => {
+    const env = await setup([], { tasks: [HERO, { ...FORM, queued: true }] });
+    const composed: EditOperation[] = [
+      { type: 'task.update', taskId: HERO.id, queued: true },
+      { type: 'task.move', taskId: HERO.id, anchorId: FORM.id, side: 'after' }
+    ];
+    expect(taskWriteRefusal(composed, { ops: composed })).toBeNull();
+    const refusedWith = async (operations: EditOperation[]) =>
+      (await env.session.apply({ operations }, { label: 'AI', source: 'ai', taskWrite: { ops: composed } })).error?.message;
+    // A different move, a move alone, or the queue flag turned around.
+    expect(await refusedWith([composed[0], { ...composed[1], side: 'before' } as EditOperation])).toMatch(/only the changes it composed/);
+    expect(await refusedWith([composed[1]])).toMatch(/only the changes it composed/);
+    expect(await refusedWith([{ ...composed[0], queued: false } as EditOperation, composed[1]])).toMatch(/only the changes it composed/);
+    expect(lanes(env.session.state)).toEqual({ next: [FORM.title], todo: [HERO.title] });
+    const r = await env.session.apply({ operations: composed }, { label: 'AI', source: 'ai', taskWrite: { ops: composed } });
+    expect(r.ok).toBe(true);
+    expect(lanes(env.session.state)).toEqual({ next: [FORM.title, HERO.title], todo: [] });
   });
 });

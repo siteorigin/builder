@@ -159,14 +159,15 @@ export function sameTaskTarget(a: ProjectTaskTarget | undefined, b: ProjectTaskT
 /**
  * What one batch of an AI run may change of the to-do list (#1928): exactly the operations update_project_tasks
  * composed, in order. Given by that tool's own call, never by the model; the project refuses every other task change
- * from a run, and every operation the tool never composes (a move, clearing the done tasks).
+ * from a run, and every operation the tool never composes (clearing the done tasks). A move is one it composes only to
+ * line a task up at the end of Up next for AI (#4032), and the grant names that very move.
  */
 export interface TaskWriteGrant {
   ops: readonly { type: string }[];
 }
 
 /** The task operations update_project_tasks composes. */
-const GRANTABLE = new Set<string>(['task.add', 'task.update', 'task.setDone', 'task.remove']);
+const GRANTABLE = new Set<string>(['task.add', 'task.update', 'task.setDone', 'task.move', 'task.remove']);
 
 /** Why a batch asks for more than its task grant allows, or null. */
 export function taskWriteRefusal(ops: readonly { type: string }[], grant: TaskWriteGrant): string | null {
