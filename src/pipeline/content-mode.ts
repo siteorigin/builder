@@ -259,6 +259,13 @@ function operationProblem(
       return op.imported !== undefined ? STRUCTURE : null;
     case 'author.remove':
       return null;
+    // Who a collection's new posts are credited to (#4331) is a choice among those authors, made beside a post's byline,
+    // retiring an author or removing one; the collection's other settings are its setup.
+    case 'collection.update':
+      return Object.keys(op).every((k) => k === 'type' || k === 'collectionId' || k === 'defaultAuthorId') &&
+        op.defaultAuthorId !== undefined
+        ? null
+        : STRUCTURE;
     case 'asset.add':
       return op.asset.kind === 'font' || op.asset.font !== undefined || op.asset.fontSource !== undefined
         ? 'Fonts are part of the site’s design.'

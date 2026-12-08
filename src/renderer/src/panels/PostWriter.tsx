@@ -2628,7 +2628,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         pluralNoun={pluralNoun(nounLower)}
         guest={guest}
         locked={readOnly || gone}
-        send={(ops, label) => follow(applyOps(ops, label)).then((r) => !!r)}
+        sendAt={sendAt}
+        track={track}
+        refused={refused}
       />
       {paged && (
         <fieldset disabled={guest} style={{ display: 'contents' }}>

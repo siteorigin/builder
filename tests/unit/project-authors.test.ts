@@ -587,6 +587,15 @@ describe('the author directory beyond the editor', () => {
     const imported = { kind: 'wordpress', site: 'https://old.example', authorId: '7' };
     expect(contentModeRefusal(s, [create(B, 'Ben Ong', { imported })])).toMatchObject({ operationIndex: 0 });
     expect(contentModeRefusal(s, [update(A, { bio: 'Fine' }), update(A, { imported: null })])).toMatchObject({ operationIndex: 1 });
+    // Who a collection's new posts are credited to is chosen with them (#4331); the collection's other settings are not.
+    expect(contentModeRefusal(s, [{ type: 'collection.update', collectionId: 'posts', defaultAuthorId: A }])).toBeNull();
+    expect(contentModeRefusal(s, [{ type: 'collection.update', collectionId: 'posts', defaultAuthorId: null }])).toBeNull();
+    expect(
+      contentModeRefusal(s, [{ type: 'collection.update', collectionId: 'posts', defaultAuthorId: A, name: 'Journal' }])
+    ).toMatchObject({ operationIndex: 0 });
+    expect(contentModeRefusal(s, [{ type: 'collection.update', collectionId: 'posts', name: 'Journal' }])).toMatchObject({
+      operationIndex: 0
+    });
   });
 
   it('names in History the authors added, removed and changed', () => {

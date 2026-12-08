@@ -56,6 +56,9 @@ const ENTRY = [
   'window.so = {',
   '  main,',
   '  last: () => main.sent.at(-1)?.operations ?? null,',
+  // A change made elsewhere (another writer in a live session, another window): applied in main at once, its copy
+  // reaching this window `lag` ms later.
+  '  elsewhere: ([ops, lag]) => { const next = applyOperations(main.state, ops).state; main.state = next; main.revision++; const revision = main.revision; setTimeout(() => flushSync(() => { const s = useStore.getState().snapshot; if (s.revision < revision) useStore.setState({ snapshot: { ...s, state: next, revision } }); }), lag ?? 0); },',
   '  credits: (id) => main.state.collections.posts.entries[id ?? "en_spring"].authors ?? null,',
   '  defaultAuthor: () => main.state.collections.posts.settings.defaultAuthorId ?? null,',
   '  authors: () => Object.fromEntries(Object.values(main.state.authors?.authors ?? {}).map((a) => [a.name, a])),',
@@ -121,6 +124,7 @@ const site = (): ProjectState =>
 type So = {
   main: { sent: Array<{ operations: EditOperation[]; expectedRevision?: number }>; revision: number };
   last(): EditOperation[] | null;
+  elsewhere(arg: [EditOperation[], number?]): void;
   credits(id?: string): unknown;
   defaultAuthor(): string | null;
   authors(): Record<string, { id: string; name: string; role?: string; retired: boolean }>;
@@ -139,6 +143,7 @@ describe.skipIf(!browserInstalled)('a post’s byline and the site’s authors (
       arg
     ] as const) as Promise<T>;
   const credits = (id?: string) => so((s, a) => s.credits(a as string | undefined), id);
+  const elsewhere = (ops: EditOperation[], lag = 0) => so((s, a) => s.elsewhere(a as [EditOperation[], number]), [ops, lag]);
   const byline = () => page.getByRole('combobox', { name: 'Byline' });
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const mount = async () => {
@@ -238,6 +243,59 @@ describe.skipIf(!browserInstalled)('a post’s byline and the site’s authors (
     expect(await credits()).toBeNull();
   });
 
+  it('never writes over a credit saved elsewhere meanwhile: the change is worked out again from the newer byline', async () => {
+    await mount();
+    await byline().fill('Guest Writer');
+    await byline().press('Enter');
+    await shows(['Guest Writer']);
+    // Another writer adds a name, saved before this window hears of it.
+    await elsewhere(
+      [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', authors: [{ credit: 'Guest Writer' }, { credit: 'Kim Bay' }] }],
+      300
+    );
+    await byline().fill('Pat Doe');
+    await byline().press('Enter');
+    await shows(['Guest Writer', 'Kim Bay', 'Pat Doe']);
+    expect(await credits()).toEqual([{ credit: 'Guest Writer' }, { credit: 'Kim Bay' }, { credit: 'Pat Doe' }]);
+    // A credit moved meanwhile is found where it is now, not where it was drawn.
+    await elsewhere(
+      [
+        {
+          type: 'entry.update',
+          collectionId: 'posts',
+          entryId: 'en_spring',
+          authors: [{ credit: 'Kim Bay' }, { credit: 'Guest Writer' }, { credit: 'Pat Doe' }]
+        }
+      ],
+      300
+    );
+    await byline().blur();
+    await button('Remove Guest Writer from the byline').click();
+    await shows(['Kim Bay', 'Pat Doe']);
+    expect(await credits()).toEqual([{ credit: 'Kim Bay' }, { credit: 'Pat Doe' }]);
+  });
+
+  it('keeps a rename as typed until it is saved, and leaves an emptied one as it was', async () => {
+    await mount();
+    await byline().fill('Guest Writer');
+    await byline().press('Enter');
+    await byline().fill('Kim Bay');
+    await byline().press('Enter');
+    await shows(['Guest Writer', 'Kim Bay']);
+    await byline().blur();
+    await button('Rename Guest Writer').click();
+    const field = page.getByRole('textbox', { name: 'Rename Guest Writer' });
+    await field.fill('kim  bay');
+    await field.press('Enter');
+    // Refused beside the field it was typed in, which keeps the text.
+    await expect.poll(() => field.getAttribute('aria-invalid')).toBe('true');
+    expect(await field.inputValue()).toBe('kim  bay');
+    await field.fill('');
+    await field.press('Enter');
+    await shows(['Guest Writer', 'Kim Bay']);
+    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Rename Guest Writer');
+  });
+
   it('credits new posts in the collection to one of the byline’s authors, and to no one again', async () => {
     await mount();
     await byline().fill('Ana');
@@ -277,13 +335,32 @@ describe.skipIf(!browserInstalled)('a post’s byline and the site’s authors (
     await dialog.getByLabel('Website').fill('https://rita.example');
     await dialog.getByRole('button', { name: 'Add author' }).click();
     await expect.poll(async () => (await so((s) => s.authors()))['Rita Moss']).toMatchObject({ role: 'Photographer', retired: false });
-    // Back at the list, edited: renamed and retired in one change.
+    // Back at the list, edited: renamed and retired in one change, which credits new posts to no one any more.
+    await elsewhere([{ type: 'collection.update', collectionId: 'posts', defaultAuthorId: SAM }]);
     await dialog.getByRole('button', { name: /^Sam Lee/ }).click();
+    // A role given elsewhere while the form is open is never written over by the form's empty one.
+    await elsewhere([{ type: 'author.update', authorId: SAM, role: 'Columnist' }]);
     await dialog.getByLabel('Name').fill('Samuel Lee');
     await dialog.getByRole('switch', { name: 'Retired' }).click();
     await dialog.getByRole('button', { name: 'Save' }).click();
-    await expect.poll(async () => (await so((s) => s.authors()))['Samuel Lee']).toMatchObject({ id: SAM, retired: true });
-    expect(await so((s) => s.last())).toEqual([{ type: 'author.update', authorId: SAM, name: 'Samuel Lee', retired: true }]);
+    await expect
+      .poll(async () => (await so((s) => s.authors()))['Samuel Lee'])
+      .toMatchObject({ id: SAM, retired: true, role: 'Columnist' });
+    expect(await so((s) => s.last())).toEqual([
+      { type: 'author.update', authorId: SAM, name: 'Samuel Lee', retired: true },
+      { type: 'collection.update', collectionId: 'posts', defaultAuthorId: null }
+    ]);
+    expect(await so((s) => s.defaultAuthor())).toBeNull();
+    // A field this form changes that changed elsewhere too is refused, naming it, and nothing is sent.
+    await dialog.getByRole('button', { name: /^Rita Moss/ }).click();
+    await elsewhere([{ type: 'author.update', authorId: (await so((s) => s.authors()))['Rita Moss'].id, role: 'Editor' }]);
+    await dialog.getByLabel('Role').fill('Photo editor');
+    const sent = await so((s) => s.main.sent.length);
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect
+      .poll(() => dialog.locator('.field-error').innerText())
+      .toBe('Role changed elsewhere while this was open. Go back and open Rita Moss again to see it.');
+    expect(await so((s) => s.main.sent.length)).toBe(sent);
   });
 
   it('removes an author with every post crediting them credited to another author, in one change', async () => {
@@ -305,6 +382,11 @@ describe.skipIf(!browserInstalled)('a post’s byline and the site’s authors (
     expect(await dialog.getByRole('combobox', { name: 'Author who takes their place' }).locator('option').allInnerTexts()).toEqual([
       'Sam Lee'
     ]);
+    // The project changed while the review was open: it is reviewed again before anything is removed.
+    await elsewhere([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_other', title: 'Other, edited' }]);
+    await expect.poll(() => dialog.getByRole('button', { name: 'Remove author' }).isDisabled()).toBe(true);
+    await dialog.getByRole('button', { name: 'Back' }).click();
+    await dialog.getByRole('button', { name: 'Remove author…' }).click();
     const revision = await so((s) => s.main.revision);
     await dialog.getByRole('button', { name: 'Remove author' }).click();
     await expect.poll(async () => (await so((s) => s.authors()))['Ana Ruiz']).toBeUndefined();

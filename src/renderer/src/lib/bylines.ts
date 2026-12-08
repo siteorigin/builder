@@ -15,9 +15,17 @@ export function sameCredit(a: EntryAuthorCredit, b: EntryAuthorCredit): boolean 
   return creditKey(a.credit) === creditKey(b.credit);
 }
 
-/** An entry's credits as a list, [] for none (or a hand-edited value that is no list). */
+/**
+ * An entry's credits as a list, [] for none: only those that are one (an author's ID, or a name written out), so a
+ * byline edited by hand into something else never stops the writer, and its next change stores only real credits.
+ */
 export const creditsOf = (entry: Pick<EntryDoc, 'authors'> | undefined): EntryAuthorCredit[] =>
-  Array.isArray(entry?.authors) ? [...entry.authors] : [];
+  Array.isArray(entry?.authors)
+    ? (entry.authors as unknown[]).filter(
+        (c): c is EntryAuthorCredit =>
+          isProfileCredit(c) || (!!c && typeof c === 'object' && typeof (c as { credit?: unknown }).credit === 'string')
+      )
+    : [];
 
 /** Why `credit` cannot be added to `credits`, or null when it can: it is already there, or the byline is full. */
 export function addCreditProblem(

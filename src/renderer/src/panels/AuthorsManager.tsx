@@ -5,9 +5,11 @@ import { authorWithSlug, freeAuthorSlug, projectAuthors } from '@shared/authors'
 import type { EditOperation } from '@shared/ops';
 import type { AuthorProfile, ProjectState } from '@shared/types';
 import { checkProfileUrl } from '@shared/site-identity';
+import { TEXT_LIMITS } from '@shared/text-limits';
 import { validateSegment } from '@shared/routes';
 import { authorUses, offeredAuthors, removeAuthorOps } from '../lib/bylines';
 import { claimRefusals, commitOps, useStore } from '../store';
+import { usePanelHidden } from '../lib/hideable';
 import { Field, Modal, SwitchRow } from '../components/ui';
 import { SiteImageField } from './PropEditors';
 
@@ -42,10 +44,12 @@ export function AuthorsManager({ onClose }: { onClose: () => void }) {
   const snap = useStore((s) => s.snapshot);
   const opening = useRef(snap?.workspaceKey);
   const [view, setView] = useState<View>({ kind: 'list' });
-  // Another project opened meanwhile: this one's authors are no longer what is open.
+  // Content put away (another panel, Fix in Assets), whose view of the project then stands still, or another project
+  // opened: the dialog goes with it rather than show a project that may have moved on.
+  const hidden = usePanelHidden();
   useEffect(() => {
-    if (snap?.workspaceKey !== opening.current) onClose();
-  }, [snap?.workspaceKey, onClose]);
+    if (hidden || snap?.workspaceKey !== opening.current) onClose();
+  }, [hidden, snap?.workspaceKey, onClose]);
   if (!snap) return null;
   const state = snap.state;
   const readOnly = !!snap.readOnly;
@@ -69,6 +73,7 @@ export function AuthorsManager({ onClose }: { onClose: () => void }) {
         key={view.authorId}
         state={state}
         revision={snap.revision}
+        readOnly={readOnly}
         author={authors[view.authorId]}
         onBack={() => setView({ kind: 'edit', authorId: view.authorId })}
         onDone={back}
@@ -135,7 +140,6 @@ interface AuthorDraft {
   slug: string;
   role: string;
   bio: string;
-  avatar: string | null;
   url: string;
   sameAs: string;
   retired: boolean;
@@ -146,7 +150,6 @@ const draftOf = (a: AuthorProfile | null): AuthorDraft => ({
   slug: a?.slug ?? '',
   role: a?.role ?? '',
   bio: a?.bio ?? '',
-  avatar: a?.avatar ?? null,
   url: a?.url ?? '',
   sameAs: (a?.sameAs ?? []).join('\n'),
   retired: a?.retired ?? false
@@ -158,6 +161,24 @@ const linesOf = (text: string) =>
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
+
+/** The profile addresses as they are stored: each as checkProfileUrl writes it, once. */
+const profilesOf = (text: string) => [...new Set(linesOf(text).map((l) => checkProfileUrl(l, 'A profile address').value || l))];
+
+/** A field's value as the form compares it: trimmed text, the profile list as stored, or the retired state. */
+const compared = (d: AuthorDraft, k: keyof AuthorDraft): string =>
+  k === 'retired' ? String(d.retired) : k === 'sameAs' ? profilesOf(d.sameAs).join('\n') : d[k].trim();
+
+/** What each field is called, for a note naming it. */
+const FIELD_NAMES: Record<keyof AuthorDraft, string> = {
+  name: 'Name',
+  slug: 'Address',
+  role: 'Role',
+  bio: 'Bio',
+  url: 'Website',
+  sameAs: 'Profiles elsewhere',
+  retired: 'Retired'
+};
 
 /** Why the draft cannot be saved as it is, by field, or null. */
 function draftProblem(state: ProjectState, d: AuthorDraft, id: string | null): { field: keyof AuthorDraft; message: string } | null {
@@ -197,7 +218,9 @@ function AuthorForm({
   onRemove: (authorId: string) => void;
 }) {
   const uid = useId();
-  const [draft, setDraft] = useState<AuthorDraft>(() => draftOf(author));
+  /** The author's details as the form opened with them: what is changed is what differs from these. */
+  const [opened] = useState<AuthorDraft>(() => draftOf(author));
+  const [draft, setDraft] = useState<AuthorDraft>(opened);
   const [problem, setProblem] = useState<{ field: keyof AuthorDraft | 'save'; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof AuthorDraft>(key: K, value: AuthorDraft[K]) => {
@@ -211,18 +234,32 @@ function AuthorForm({
     if (readOnly || busy) return;
     const bad = draftProblem(state, draft, author?.id ?? null);
     if (bad) return setProblem(bad);
-    const was = draftOf(author);
+    const was = opened;
+    const changed = (Object.keys(FIELD_NAMES) as Array<keyof AuthorDraft>).filter((k) => compared(draft, k) !== compared(was, k));
+    // A field changed elsewhere since the form opened (another window, a sync of the project's folder) is never
+    // written over with what the form opened with: only the fields changed here are sent, and each of those must
+    // still hold what it held.
+    if (author) {
+      const now = draftOf(author);
+      const moved = changed.filter((k) => compared(now, k) !== compared(was, k) && compared(now, k) !== compared(draft, k));
+      if (moved.length)
+        return setProblem({
+          field: 'save',
+          message: `${moved.map((k) => FIELD_NAMES[k]).join(', ')} changed elsewhere while this was open. Go back and open ${author.name} again to see it.`
+        });
+    }
     const fields: Record<string, unknown> = {};
-    const text = (k: 'name' | 'slug' | 'role' | 'bio' | 'url') => {
-      const v = draft[k].trim();
-      if (v !== was[k].trim()) fields[k] = v || (author && k !== 'name' && k !== 'slug' ? null : undefined);
-    };
-    (['name', 'slug', 'role', 'bio', 'url'] as const).forEach(text);
-    if (draft.avatar !== was.avatar) fields.avatar = draft.avatar ?? (author ? null : undefined);
-    const profiles = linesOf(draft.sameAs);
-    if (profiles.join('\n') !== linesOf(was.sameAs).join('\n')) fields.sameAs = profiles.length ? profiles : author ? null : undefined;
-    if (draft.retired !== was.retired) fields.retired = draft.retired;
-    for (const k of Object.keys(fields)) if (fields[k] === undefined) delete fields[k];
+    for (const k of changed) {
+      if (k === 'retired') fields.retired = draft.retired;
+      else if (k === 'sameAs') {
+        const profiles = profilesOf(draft.sameAs);
+        if (profiles.length || author) fields.sameAs = profiles.length ? profiles : null;
+      } else {
+        const v = draft[k].trim();
+        if (v) fields[k] = v;
+        else if (author && k !== 'name' && k !== 'slug') fields[k] = null;
+      }
+    }
     if (author && !Object.keys(fields).length) return onBack();
     const ops: EditOperation[] = [
       (author ? { type: 'author.update', authorId: author.id, ...fields } : { type: 'author.create', ...fields }) as EditOperation
@@ -272,7 +309,13 @@ function AuthorForm({
       >
         <fieldset disabled={readOnly || busy} className="author-fields">
           <Field label="Name" error={errorFor('name')}>
-            <input className="input" value={draft.name} autoFocus maxLength={200} onChange={(e) => set('name', e.target.value)} />
+            <input
+              className="input"
+              value={draft.name}
+              autoFocus
+              maxLength={TEXT_LIMITS.authorName}
+              onChange={(e) => set('name', e.target.value)}
+            />
           </Field>
           <Field label="Address" hint="The last part of their author page’s address." error={errorFor('slug')}>
             <input
@@ -284,15 +327,39 @@ function AuthorForm({
             />
           </Field>
           <Field label="Role" hint="A short title, such as Editor or Staff photographer." error={errorFor('role')}>
-            <input className="input" value={draft.role} onChange={(e) => set('role', e.target.value)} />
+            <input className="input" value={draft.role} maxLength={TEXT_LIMITS.authorRole} onChange={(e) => set('role', e.target.value)} />
           </Field>
           <div className="author-field-wide">
             <Field label="Bio" hint="A few words about them, as plain text." error={errorFor('bio')}>
-              <textarea className="textarea" rows={3} value={draft.bio} onChange={(e) => set('bio', e.target.value)} />
+              <textarea
+                className="textarea"
+                rows={3}
+                value={draft.bio}
+                maxLength={TEXT_LIMITS.authorBio}
+                onChange={(e) => set('bio', e.target.value)}
+              />
             </Field>
           </div>
           <div className="author-field-wide">
-            <SiteImageField title="Portrait" plain="portrait" state={state} value={draft.avatar} onChange={(id) => set('avatar', id)} />
+            {author ? (
+              // Saved as it is chosen, as a post's featured image is: an image imported here is placed as it arrives.
+              <SiteImageField
+                title="Portrait"
+                plain="portrait"
+                state={state}
+                value={author.avatar}
+                onChange={(id) =>
+                  void save(
+                    [{ type: 'author.update', authorId: author.id, avatar: id } as EditOperation],
+                    `Change ${author.name}’s portrait`
+                  ).then((why) => why && setProblem({ field: 'save', message: why }))
+                }
+              />
+            ) : (
+              <Field label="Portrait">
+                <p className="field-hint">Add a portrait once they’re added.</p>
+              </Field>
+            )}
           </div>
           <Field label="Website" hint="Their own site, if they have one." error={errorFor('url')}>
             <input
@@ -355,6 +422,7 @@ function AuthorForm({
 function RemoveAuthor({
   state,
   revision,
+  readOnly,
   author,
   onBack,
   onDone,
@@ -362,6 +430,8 @@ function RemoveAuthor({
 }: {
   state: ProjectState;
   revision: number;
+  /** The project takes no change now (another window has it, a read-only copy). */
+  readOnly: boolean;
   author: AuthorProfile;
   onBack: () => void;
   onDone: () => void;
@@ -382,7 +452,7 @@ function RemoveAuthor({
     ? null
     : removeAuthorOps(state, author.id, instead === 'author' && named ? { authorId: to } : { written: true });
   const remove = async () => {
-    if (!ops || busy || stale) return;
+    if (!ops || busy || stale || readOnly) return;
     setBusy(true);
     const refused = await save(ops, `Remove author ${author.name}`, reviewed);
     setBusy(false);
@@ -404,7 +474,7 @@ function RemoveAuthor({
           <button className="btn" onClick={onBack} disabled={busy}>
             Back
           </button>
-          <button className="btn btn-danger-fill" onClick={() => void remove()} disabled={busy || !ops || stale}>
+          <button className="btn btn-danger-fill" onClick={() => void remove()} disabled={busy || !ops || stale || readOnly}>
             Remove author
           </button>
         </>

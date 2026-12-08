@@ -1,7 +1,7 @@
 import './PostByline.css';
-import { useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { ArrowDown, ArrowUp, Pencil, X } from 'lucide-react';
-import { creditKey, creditTextProblem, isProfileCredit, newAuthorId, projectAuthors } from '@shared/authors';
+import { creditKey, creditTextProblem, HOST_AUTHOR_CREDITS, isProfileCredit, newAuthorId, projectAuthors } from '@shared/authors';
 import type { EditOperation } from '@shared/ops';
 import type { Collection, EntryAuthorCredit, EntryDoc, ProjectState } from '@shared/types';
 import { isImeComposing } from '../lib/ime';
@@ -12,10 +12,11 @@ import {
   movedCredit,
   offeredAuthors,
   renamedCredit,
+  sameCredit,
   withCredit,
   withoutCredit
 } from '../lib/bylines';
-import { getState } from '../store';
+import { getState, shownAt } from '../store';
 import { Field, SwitchRow } from '../components/ui';
 
 /** What the combobox offers for what is typed: an author of the directory, a name for this post alone, or a new author. */
@@ -24,14 +25,30 @@ type BylineOption =
   | { kind: 'written'; text: string }
   | { kind: 'create'; text: string };
 
+/** The answer to a change sent at a revision, as the writer's sendAt gives it. */
+type Sent = { ok: boolean; revision: number; error?: { code: string; message?: string } } | null;
+
+/** What a change makes of the credits as the project has them: the new byline (null for none), or why it cannot. */
+type Made = EntryAuthorCredit[] | null | { problem: string };
+
+/**
+ * How long a change keeps being worked out again while other saves (a field saved as the author pauses, another
+ * writer's) move the project on, before it is refused. From the click, as the post's categories have it (PostTerms).
+ */
+const STALE_FOR_MS = 6_000;
+
 /**
  * A post's byline (#4331): its credits in order, each an author of the site's directory or a name written out for this
  * post alone, with one combobox to add another (an author, a new author, or a name), and each credit moved, renamed
  * (a name written out) or taken away. A live session's guest writes names out, and never changes which of the
  * directory's authors the post credits or their order (guestEntryChange); the directory itself is the host's.
  *
- * `send` saves a batch as the writer follows its saves, and says whether it was saved. `locked`: the post takes no
- * change here (read only, synced, paused, published while a guest writes it).
+ * Every change is worked out from the post's credits as the project has them, and sent checked against that revision,
+ * so it never writes over a change saved meanwhile (another writer's, in a live session): moved on, it is worked out
+ * again from the project's newer copy. A credit is named by who it is, never by where it was drawn.
+ *
+ * `sendAt` and `track` are the writer's (it follows its saves); `refused` counts a change the byline could not save, so
+ * an action its blur came from (Add to next publish) stops. `locked`: the post takes no change here.
  */
 export function PostByline({
   state,
@@ -41,7 +58,9 @@ export function PostByline({
   pluralNoun,
   guest,
   locked,
-  send
+  sendAt,
+  track,
+  refused
 }: {
   state: ProjectState;
   collection: Collection;
@@ -51,62 +70,93 @@ export function PostByline({
   pluralNoun: string;
   guest: boolean;
   locked: boolean;
-  send: (ops: EditOperation[], label: string) => Promise<boolean>;
+  sendAt: (ops: EditOperation[], label: string, revision: number) => Promise<Sent>;
+  track: <T>(change: Promise<T>) => Promise<T>;
+  refused: () => void;
 }) {
   const id = useId();
   const inputId = `${id}-input`;
   const listId = `${id}-list`;
+  const renameErrorId = `${id}-rename-error`;
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** The name written out being renamed, by its place in the byline, and the text typed for it. */
-  const [renaming, setRenaming] = useState<{ index: number; text: string } | null>(null);
+  /** The name written out being renamed (`from`, as it was written), the text typed for it, and why it was not saved. */
+  const [renaming, setRenaming] = useState<{ from: string; text: string; error?: string } | null>(null);
   /** Said to screen readers once a credit has moved. */
   const [moved, setMoved] = useState('');
   /** Which of several authors the byline credits new posts would go to, while new posts go to none of them. */
   const [defaultPick, setDefaultPick] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const busyNow = useRef(false);
   const authors = projectAuthors(state);
   const credits = creditsOf(entry);
   const collectionId = collection.settings.id;
   const entryId = entry.id;
-  const disabled = locked || busy;
+  const disabled = locked;
 
   const nameOf = (c: EntryAuthorCredit) =>
     isProfileCredit(c) ? (Object.hasOwn(authors, c.authorId) ? authors[c.authorId].name : c.authorId) : c.credit;
 
-  /** The post's credits as the project has them now, which every change starts from: never a copy drawn a while ago. */
-  const current = (): EntryAuthorCredit[] | null => {
-    const now = getState().snapshot?.state.collections[collectionId]?.entries[entryId];
-    return now ? creditsOf(now) : null;
-  };
-
-  /** Save `make` of the credits as they are now: refused here, said beside the field, when a guest may not make it. */
-  const change = async (
-    make: (now: EntryAuthorCredit[]) => EntryAuthorCredit[] | null | false,
-    label: string,
-    also: EditOperation[] = []
-  ) => {
-    const now = current();
-    if (!now || disabled) return false;
-    const next = make(now);
-    if (next === false) return false;
-    if (guest && !guestMayCredit(now, next)) {
-      setError('Only the host can credit an author of the site’s directory, take one away or change their order.');
-      return false;
-    }
+  /**
+   * Send what `plan` makes of the project as it is now, at its revision, again from the newer copy if the project moved
+   * on meanwhile; one change at a time. Whether it was saved; why not is said beside the field.
+   */
+  const commit = async (plan: (now: ProjectState) => { ops: EditOperation[]; label: string } | { problem: string } | null) => {
+    if (locked || busyNow.current) return false;
+    busyNow.current = true;
     setBusy(true);
     setError(null);
+    const opening = getState().snapshot?.workspaceKey;
+    const until = performance.now() + STALE_FOR_MS;
+    const fail = (message: string) => {
+      setError(message);
+      refused();
+      return false;
+    };
     try {
-      const ok = await send([...also, { type: 'entry.update', collectionId, entryId, authors: next } as EditOperation], label);
-      if (!ok) setError('The byline was not changed.');
-      return ok;
+      return await track(
+        (async () => {
+          for (let tries = 0; ; tries++) {
+            const now = getState().snapshot;
+            if (!now || now.workspaceKey !== opening) return fail('The project was closed before the byline was saved.');
+            const planned = plan(now.state);
+            if (!planned) return false;
+            if ('problem' in planned) return fail(planned.problem);
+            const r = await sendAt(planned.ops, planned.label, now.revision);
+            if (r?.ok) return true;
+            if (!r || r.error?.code !== 'STALE_REVISION') return fail(r?.error?.message ?? 'The byline was not changed.');
+            // Moved on (another save landed first): worked out again once the project's newer copy is here.
+            const left = until - performance.now();
+            const shown = left > 0 && (await shownAt(Math.max(r.revision, now.revision + 1), now.workspaceKey, left));
+            if (!shown || performance.now() >= until) return fail('The project kept changing while the byline was saving. Try again.');
+            if (tries >= 3) await new Promise((done) => setTimeout(done, Math.min(50 * (tries - 2), 250)));
+          }
+        })()
+      );
     } finally {
+      busyNow.current = false;
       setBusy(false);
     }
   };
+
+  /** Change the post's credits to what `make` makes of them as the project has them now, with `also` before it. */
+  const change = (make: (now: EntryAuthorCredit[]) => Made, label: string, also: EditOperation[] = []) =>
+    commit((now) => {
+      const e = now.collections[collectionId]?.entries[entryId];
+      if (!e) return { problem: `This ${noun} is no longer in the project.` };
+      const was = creditsOf(e);
+      const next = make(was);
+      if (next && !Array.isArray(next)) return next.problem ? next : null;
+      if (guest && !guestMayCredit(was, next)) return { problem: HOST_AUTHOR_CREDITS };
+      return { ops: [...also, { type: 'entry.update', collectionId, entryId, authors: next } as EditOperation], label };
+    });
+
+  /** Where `credit` stands in `now`, or why it can't be changed: gone or changed since it was drawn. */
+  const placeOf = (now: EntryAuthorCredit[], credit: EntryAuthorCredit) => now.findIndex((c) => sameCredit(c, credit));
+  const GONE = { problem: 'That credit changed meanwhile. Check the byline and try again.' };
 
   // What the combobox offers: the directory's authors who still write and are not credited yet (for the host), then,
   // for text typed, that name written out for this post, and (for the host) a new author by that name.
@@ -126,38 +176,45 @@ export function PostByline({
       detail: (sameName.get(a.name.toLowerCase()) ?? 0) > 1 ? a.slug : a.role
     }));
   if (typed) {
-    // An author who still writes by that very name is offered above; a retired one may share a new author's name.
-    const exact = offeredAuthors(state).some((a) => a.name.toLowerCase() === needle);
+    // An author offered above by that very name is the one meant; otherwise a new author may take it.
+    const exact = options.some((o) => o.kind === 'author' && o.name.toLowerCase() === needle);
     options.push({ kind: 'written', text: typed });
     if (!guest && !exact) options.push({ kind: 'create', text: typed });
   }
   const at = Math.min(active, Math.max(0, options.length - 1));
   const shown = open && !disabled && options.length > 0;
   const optionId = (i: number) => `${id}-o${i}`;
+  // The active choice kept in view as the keyboard moves through a long list.
+  useEffect(() => {
+    if (shown) document.getElementById(optionId(at))?.scrollIntoView({ block: 'nearest' });
+  }, [shown, at]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pick = async (o: BylineOption) => {
+    if (busyNow.current) return;
     if (o.kind !== 'author') {
       const problem = creditTextProblem(o.text);
       if (problem) return setError(problem);
     }
     // A new author and their credit go in one change: one Undo takes both back.
-    const made = o.kind === 'create' ? newAuthorId() : null;
-    const credit: EntryAuthorCredit =
-      o.kind === 'author' ? { authorId: o.authorId } : o.kind === 'create' && made ? { authorId: made } : { credit: o.text };
-    const also: EditOperation[] = made ? [{ type: 'author.create', authorId: made, name: o.text } as EditOperation] : [];
-    const refused = (now: EntryAuthorCredit[]) => addCreditProblem(now, credit, authors);
-    const before = current();
-    const problem = before && refused(before);
-    if (problem) return setError(problem);
+    let credit: EntryAuthorCredit;
+    let also: EditOperation[] = [];
+    if (o.kind === 'author') credit = { authorId: o.authorId };
+    else if (o.kind === 'create') {
+      const made = newAuthorId();
+      credit = { authorId: made };
+      also = [{ type: 'author.create', authorId: made, name: o.text } as EditOperation];
+    } else credit = { credit: o.text };
     const ok = await change(
-      (now) => withCredit(now, credit) ?? false,
+      (now) => {
+        const problem = addCreditProblem(now, credit, authors);
+        return problem ? { problem } : withCredit(now, credit);
+      },
       o.kind === 'create' ? `Add ${o.text} to the site’s authors` : `Change ${noun} byline`,
       also
     );
     if (ok) {
       setQuery('');
       setActive(0);
-      input.current?.focus({ preventScroll: true });
     }
   };
 
@@ -184,23 +241,61 @@ export function PostByline({
   /** Whether a guest may make `next` of the byline as drawn: the host may make any. */
   const may = (next: EntryAuthorCredit[] | null) => !guest || guestMayCredit(credits, next);
 
-  const move = async (index: number, by: -1 | 1) => {
-    const name = nameOf(credits[index]);
-    const ok = await change((now) => movedCredit(now, index, by) ?? false, `Change ${noun} byline`);
-    if (ok) setMoved(`${name} moved to place ${index + by + 1} of ${credits.length}.`);
+  const move = async (credit: EntryAuthorCredit, by: -1 | 1) => {
+    const name = nameOf(credit);
+    let place = 0;
+    let of = 0;
+    const ok = await change((now) => {
+      const i = placeOf(now, credit);
+      if (i < 0) return GONE;
+      place = i + by + 1;
+      of = now.length;
+      return movedCredit(now, i, by) ?? GONE;
+    }, `Change ${noun} byline`);
+    if (ok) setMoved(`${name} moved to place ${place} of ${of}.`);
   };
 
-  const rename = async () => {
-    if (!renaming) return;
-    const { index, text } = renaming;
+  const remove = (credit: EntryAuthorCredit) =>
+    change((now) => {
+      const i = placeOf(now, credit);
+      return i < 0 ? GONE : withoutCredit(now, i);
+    }, `Change ${noun} byline`);
+
+  /** Focus back on a rename's button once it is drawn again. */
+  const toRenameButton = (name: string) =>
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>(`#${CSS.escape(id)}-credits [data-rename="${CSS.escape(creditKey(name))}"]`)?.focus()
+    );
+
+  const rename = async (refocus = false) => {
+    if (!renaming || busyNow.current) return;
+    const { from, text } = renaming;
     const t = text.replace(/\s+/g, ' ').trim();
-    const problem = t ? creditTextProblem(t) : 'A credit needs a name.';
-    if (problem) return setError(problem);
-    const was = credits[index];
-    if (was && !isProfileCredit(was) && credits.some((c, i) => i !== index && !isProfileCredit(c) && creditKey(c.credit) === creditKey(t)))
-      return setError(`“${t}” is already in the byline.`);
-    setRenaming(null);
-    await change((now) => renamedCredit(now, index, t) ?? false, `Change ${noun} byline`);
+    // Emptied, it is left as it was: taking a credit away is Remove's.
+    if (!t || t === from) {
+      setRenaming(null);
+      if (refocus) toRenameButton(from);
+      return;
+    }
+    const problem =
+      creditTextProblem(t) ??
+      (credits.some((c) => !isProfileCredit(c) && c.credit !== from && creditKey(c.credit) === creditKey(t))
+        ? `“${t}” is already in the byline.`
+        : null);
+    if (problem) {
+      setRenaming({ from, text, error: problem });
+      refused();
+      return;
+    }
+    const ok = await change((now) => {
+      const i = placeOf(now, { credit: from });
+      return i < 0 ? GONE : (renamedCredit(now, i, t) ?? GONE);
+    }, `Change ${noun} byline`);
+    // Kept as typed until it is saved: a refusal leaves the text to fix or try again.
+    if (ok) {
+      setRenaming(null);
+      if (refocus) toRenameButton(t);
+    } else setRenaming((r) => (r && r.from === from ? { ...r, error: 'The new name was not saved.' } : r));
   };
 
   // The collection's default for new posts: one of the directory's authors this byline credits, who still writes.
@@ -208,19 +303,11 @@ export function PostByline({
   const eligible = credits.filter(isProfileCredit).filter((c) => Object.hasOwn(authors, c.authorId) && !authors[c.authorId].retired);
   const isDefault = !!defaultId && eligible.some((c) => c.authorId === defaultId);
   const chosenDefault = isDefault ? defaultId : (eligible.find((c) => c.authorId === defaultPick) ?? eligible[0])?.authorId;
-  const setDefault = async (authorId: string | null) => {
-    setBusy(true);
-    setError(null);
-    try {
-      const ok = await send(
-        [{ type: 'collection.update', collectionId, defaultAuthorId: authorId } as EditOperation],
-        authorId ? 'Credit new posts to an author' : 'Credit new posts to no one'
-      );
-      if (!ok) setError('Who new posts are credited to was not changed.');
-    } finally {
-      setBusy(false);
-    }
-  };
+  const setDefault = (authorId: string | null) =>
+    commit(() => ({
+      ops: [{ type: 'collection.update', collectionId, defaultAuthorId: authorId } as EditOperation],
+      label: authorId ? `Credit new ${pluralNoun} to an author` : `Credit new ${pluralNoun} to no one`
+    }));
   const elsewhere = defaultId && !isDefault && Object.hasOwn(authors, defaultId) ? authors[defaultId] : undefined;
 
   return (
@@ -237,7 +324,7 @@ export function PostByline({
       >
         <div className="byline">
           {credits.length > 0 && (
-            <ol className="byline-credits" aria-label="Credits">
+            <ol id={`${id}-credits`} className="byline-credits" aria-label="Credits">
               {credits.map((c, i) => {
                 const name = nameOf(c);
                 const profile = isProfileCredit(c);
@@ -247,23 +334,27 @@ export function PostByline({
                 const without = withoutCredit(credits, i);
                 return (
                   <li key={profile ? `a:${c.authorId}` : `w:${i}:${c.credit}`} className="byline-credit">
-                    {renaming?.index === i ? (
+                    {renaming && !profile && renaming.from === c.credit ? (
                       <input
                         className="input byline-rename"
                         aria-label={`Rename ${name}`}
+                        aria-invalid={renaming.error ? true : undefined}
+                        aria-describedby={renaming.error ? renameErrorId : undefined}
                         autoFocus
                         value={renaming.text}
                         disabled={disabled}
-                        onChange={(e) => setRenaming({ index: i, text: e.target.value })}
+                        readOnly={busy}
+                        onChange={(e) => setRenaming({ from: c.credit, text: e.target.value })}
                         onKeyDown={(e) => {
                           if (isImeComposing(e)) return;
                           if (e.key === 'Enter') {
                             e.preventDefault();
-                            void rename();
+                            void rename(true);
                           } else if (e.key === 'Escape') {
                             e.preventDefault();
                             e.stopPropagation();
                             setRenaming(null);
+                            toRenameButton(c.credit);
                           }
                         }}
                         onBlur={() => void rename()}
@@ -283,14 +374,15 @@ export function PostByline({
                       </span>
                     )}
                     <span className="byline-actions">
-                      {!profile && renaming?.index !== i && (
+                      {!profile && renaming?.from !== c.credit && (
                         <button
                           type="button"
                           className="icon-btn"
                           aria-label={`Rename ${name}`}
                           title="Rename"
+                          data-rename={creditKey(c.credit)}
                           disabled={disabled}
-                          onClick={() => setRenaming({ index: i, text: name })}
+                          onClick={() => setRenaming({ from: c.credit, text: c.credit })}
                         >
                           <Pencil aria-hidden="true" />
                         </button>
@@ -303,7 +395,7 @@ export function PostByline({
                             aria-label={`Move ${name} earlier`}
                             title="Move earlier"
                             disabled={disabled || !earlier || !may(earlier)}
-                            onClick={() => void move(i, -1)}
+                            onClick={() => void move(c, -1)}
                           >
                             <ArrowUp aria-hidden="true" />
                           </button>
@@ -313,7 +405,7 @@ export function PostByline({
                             aria-label={`Move ${name} later`}
                             title="Move later"
                             disabled={disabled || !later || !may(later)}
-                            onClick={() => void move(i, 1)}
+                            onClick={() => void move(c, 1)}
                           >
                             <ArrowDown aria-hidden="true" />
                           </button>
@@ -325,7 +417,7 @@ export function PostByline({
                         aria-label={`Remove ${name} from the byline`}
                         title="Remove"
                         disabled={disabled || !may(without)}
-                        onClick={() => void change((now) => withoutCredit(now, i), `Change ${noun} byline`)}
+                        onClick={() => void remove(c)}
                       >
                         <X aria-hidden="true" />
                       </button>
@@ -334,6 +426,11 @@ export function PostByline({
                 );
               })}
             </ol>
+          )}
+          {renaming?.error && (
+            <p id={renameErrorId} className="field-error" role="alert">
+              {renaming.error}
+            </p>
           )}
           <div className="byline-add">
             <input
@@ -347,6 +444,7 @@ export function PostByline({
               aria-autocomplete="list"
               aria-activedescendant={shown ? optionId(at) : undefined}
               aria-describedby={`${inputId}-note`}
+              aria-busy={busy || undefined}
               placeholder={credits.length ? 'Add a co-author' : guest ? 'Who wrote it' : 'Choose or type a name'}
               autoComplete="off"
               spellCheck={false}

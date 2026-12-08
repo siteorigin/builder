@@ -12,6 +12,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import {
   addCreditProblem,
   authorUses,
+  creditsOf,
   guestMayCredit,
   movedCredit,
   offeredAuthors,
@@ -64,9 +65,19 @@ describe('byline steps', () => {
     expect(withCredit(list, { credit: '  New  Voice ' })).toEqual([...list, { credit: 'New  Voice' }]);
     expect(withCredit(list, { authorId: ANA })).toBeNull();
     expect(withCredit(list, { credit: 'guest   writer' })).toBeNull();
+    // Compared as compatibility forms: a full-width name is the same name.
+    expect(withCredit(list, { credit: 'Ｇｕｅｓｔ Writer' })).toBeNull();
     expect(addCreditProblem(list, { authorId: ANA }, { [ANA]: { id: ANA, name: 'Ana Ruiz', slug: 'ana', retired: false } })).toBe(
       'Ana Ruiz is already in the byline.'
     );
+  });
+
+  it('reads only real credits from a byline edited by hand', () => {
+    expect(creditsOf({ authors: [null, { authorId: ANA }, 'Ana', { credit: 7 }, { credit: 'Guest' }] as never })).toEqual([
+      { authorId: ANA },
+      { credit: 'Guest' }
+    ]);
+    expect(creditsOf({ authors: 'Ana' as never })).toEqual([]);
   });
 
   it('stops at the most credits a byline may give', () => {
@@ -80,11 +91,15 @@ describe('byline steps', () => {
     expect(movedCredit(list, 0, 1)).toEqual([list[1], list[0]]);
     expect(movedCredit(list, 0, -1)).toBeNull();
     expect(movedCredit(list, 1, 1)).toBeNull();
+    const three: EntryAuthorCredit[] = [{ credit: 'A' }, { credit: 'B' }, { credit: 'C' }];
+    expect(movedCredit(three, 1, 1)).toEqual([{ credit: 'A' }, { credit: 'C' }, { credit: 'B' }]);
+    expect(movedCredit(three, 1, -1)).toEqual([{ credit: 'B' }, { credit: 'A' }, { credit: 'C' }]);
   });
 
   it('takes a credit away, and the last one leaves no byline', () => {
     expect(withoutCredit(list, 0)).toEqual([{ credit: 'Guest Writer' }]);
     expect(withoutCredit([{ authorId: ANA }], 0)).toBeNull();
+    expect(withoutCredit([{ credit: 'A' }, { credit: 'B' }, { credit: 'C' }], 1)).toEqual([{ credit: 'A' }, { credit: 'C' }]);
   });
 
   it('renames only a name written out, and never into another credit', () => {
@@ -93,6 +108,11 @@ describe('byline steps', () => {
     expect(renamedCredit(list, 0, 'Someone')).toBeNull();
     expect(renamedCredit([{ credit: 'A' }, { credit: 'B' }], 1, 'a')).toBeNull();
     expect(renamedCredit(list, 1, '  ')).toBeNull();
+    expect(renamedCredit([{ credit: 'A' }, { credit: 'B' }, { credit: 'C' }], 1, 'Bee')).toEqual([
+      { credit: 'A' },
+      { credit: 'Bee' },
+      { credit: 'C' }
+    ]);
   });
 
   it('lets a guest change names written out, never which authors are credited or their order', () => {
@@ -103,6 +123,8 @@ describe('byline steps', () => {
     expect(guestMayCredit(prior, null)).toBe(false);
     expect(guestMayCredit([{ credit: 'X' }], null)).toBe(true);
     expect(guestMayCredit([], [{ authorId: ANA }])).toBe(false);
+    const three: EntryAuthorCredit[] = [{ authorId: ANA }, { authorId: SAM }, { authorId: OLD }];
+    expect(guestMayCredit(three, [{ authorId: ANA }, { authorId: OLD }, { authorId: SAM }])).toBe(false);
   });
 
   it('offers the site’s authors in Content once it has posts to credit them on, or has authors already', () => {
