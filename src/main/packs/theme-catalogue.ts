@@ -1,0 +1,348 @@
+/**
+ * The theme catalogue in the main process (#4985): it fetches the signed catalogue index builder-themes publishes,
+ * checks it with the index's verifier (catalogue-index.ts), keeps the last one it accepted with the history the next
+ * check is held to (theme-catalogue-cache.ts), and tells the editor which themes it could install or update now
+ * (catalogue/theme-catalogue.ts).
+ *
+ * The index is asked for again with its ETag, so an unchanged catalogue costs a 304. The first check waits until launch
+ * has settled, as app updates do (app-updates.ts), then the catalogue is checked again every few hours while the app
+ * runs. Where it comes from is theme-catalogue-source.ts: an automated launch never touches the network, and reads only
+ * a fixture its test names.
+ *
+ * No Electron import, so a test drives it with its own network, store, clock and timers.
+ */
+import { readFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { discoveryProblem, type AppCompatibility } from '@catalogue/catalogue-index';
+import { catalogueEntries, type LoadedThemes, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
+import type { SafeFetch, SafeFetchResult } from '../safe-fetch/types';
+import {
+  CATALOGUE_INDEX_LIMITS,
+  trustedCatalogueKeys,
+  verifyCatalogueIndex,
+  type CatalogueIndexSeen,
+  type VerifiedCatalogueIndex
+} from './catalogue-index';
+import type { ThemeCatalogueCacheRecord, ThemeCatalogueStore } from './theme-catalogue-cache';
+import { CATALOGUE_INDEX_FILE, FIXTURE_KEY_FILE, FIXTURE_KEY_ID, type ThemeCatalogueSource } from './theme-catalogue-source';
+
+/** The first check waits this long after launch, so it never competes with opening a project. */
+export const CATALOGUE_FIRST_CHECK_MS = 30_000;
+/** Then the catalogue is checked again this long after each check ends, whether it worked or not. */
+export const CATALOGUE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
+/** How long one fetch of the index may take. */
+export const CATALOGUE_FETCH_TIMEOUT_MS = 60_000;
+/** The longest a Node timer waits: a later moment is reached in steps of this. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+export interface ThemeCatalogueOptions {
+  source: ThemeCatalogueSource;
+  fetch: SafeFetch;
+  /** Where the last accepted index is kept between launches. */
+  store: ThemeCatalogueStore;
+  /** This app's version, release format and document schema: a release must have been built for them. */
+  app: AppCompatibility;
+  /** The themes loaded now, for each entry's installed state. */
+  loaded: () => LoadedThemes;
+  /** The catalogue keys a fetched index may be signed with; the app's own unless given. */
+  keys?: () => Readonly<Record<string, string>>;
+  /** Read a fixture's index file and public key (readCatalogueFixture unless given). */
+  readFixture?: (dir: string) => Promise<{ file: Uint8Array; key: string }>;
+  now?: () => Date;
+  setTimeout?: (fn: () => void, ms: number) => unknown;
+  clearTimeout?: (handle: unknown) => void;
+  firstCheckMs?: number;
+  intervalMs?: number;
+  /** The view changed: a check ended, the installed themes changed, or the index shown expired. */
+  onChange?: (view: ThemeCatalogueView) => void;
+  /** A line for the main log. */
+  log?: (message: string) => void;
+}
+
+export interface ThemeCatalogue {
+  /** Read the saved copy (or the fixture), then check the catalogue after `firstCheckMs` and every `intervalMs` after. */
+  start(): void;
+  /** The catalogue as it is now, once the saved copy has been read: never waits for the network. */
+  view(): Promise<ThemeCatalogueView>;
+  /** Check the catalogue now, or join the check under way. Nothing for a launch that fetches nothing. */
+  check(): Promise<void>;
+  /** The installed themes changed: tell the editor each entry's installed state as it now is. */
+  installedChanged(): void;
+  /** Stop the timers and the fetch under way, and say nothing more: the app is quitting. */
+  dispose(): void;
+}
+
+/** The index shown: the last one accepted, with where and when it was fetched. */
+interface Shown {
+  verified: Extract<VerifiedCatalogueIndex, { ok: true }>;
+  /** The signed file, exactly as fetched. */
+  file: Uint8Array;
+  url: string;
+  etag?: string;
+  fetchedAt: string;
+  checkedAt: string;
+}
+
+/** A moment as ISO 8601, or the epoch when the clock can't be read (discovery is refused then anyway). */
+const iso = (at: Date) => (Number.isFinite(at.getTime()) ? at.toISOString() : new Date(0).toISOString());
+const minute = (stamp: string) => `${stamp.slice(0, 16).replace('T', ' ')} UTC`;
+
+/** A test's fixture: the signed index and the public key beside it, each read only within its limit. */
+export async function readCatalogueFixture(dir: string): Promise<{ file: Uint8Array; key: string }> {
+  const read = async (name: string, max: number) => {
+    const path = join(dir, name);
+    if ((await stat(path)).size > max) throw new Error(`${name} is too large.`);
+    return readFile(path);
+  };
+  const file = await read(CATALOGUE_INDEX_FILE, CATALOGUE_INDEX_LIMITS.bytes);
+  const key = (await read(FIXTURE_KEY_FILE, 16 * 1024)).toString('utf8');
+  return { file, key };
+}
+
+export function createThemeCatalogue(options: ThemeCatalogueOptions): ThemeCatalogue {
+  const { source, store, app, loaded } = options;
+  const keys = options.keys ?? trustedCatalogueKeys;
+  const readFixture = options.readFixture ?? readCatalogueFixture;
+  const now = options.now ?? (() => new Date());
+  const later = options.setTimeout ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+  const cancel = options.clearTimeout ?? ((handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>));
+  const firstCheckMs = options.firstCheckMs ?? CATALOGUE_FIRST_CHECK_MS;
+  const intervalMs = options.intervalMs ?? CATALOGUE_CHECK_INTERVAL_MS;
+  const log = options.log ?? (() => undefined);
+
+  let shown: Shown | null = null;
+  /** What every index accepted adds up to, which the next is held to: kept even when the saved copy can't be shown. */
+  let seen: CatalogueIndexSeen | null = null;
+  /** The index or history in memory has not reached the store yet: the next check saves it first. */
+  let unsaved = false;
+  /** How this launch's last check ended; null before it has made one. */
+  let lastCheck: { ok: true } | { ok: false; reason: string } | null = null;
+  /** Why there is no catalogue at all this launch: none named, or its fixture was refused. */
+  let unavailable: string | null = source.kind === 'off' ? source.reason : null;
+  let loading: Promise<void> | null = null;
+  let ready = false;
+  let started = false;
+  let running: Promise<void> | null = null;
+  let fetching: AbortController | null = null;
+  let timer: unknown = null;
+  let expiry: unknown = null;
+  let disposed = false;
+
+  function compute(at: Date): ThemeCatalogueView {
+    if (unavailable) return { state: 'unavailable', reason: unavailable, index: null, themes: [] };
+    if (!shown) {
+      const reason = lastCheck && !lastCheck.ok ? lastCheck.reason : 'The theme catalogue has not been fetched yet.';
+      return { state: 'unavailable', reason, index: null, themes: [] };
+    }
+    const { index } = shown.verified;
+    const head = { sequence: index.sequence, issuedAt: index.issuedAt, expiresAt: index.expiresAt };
+    const problem = discoveryProblem(index, at);
+    // Its revocations still apply, but nothing is offered from it.
+    if (problem && at.getTime() >= Date.parse(index.expiresAt)) return { state: 'expired', reason: problem, index: head, themes: [] };
+    if (problem) return { state: 'unavailable', reason: problem, index: head, themes: [] };
+    const themes = catalogueEntries(index, app, at, loaded());
+    const checkedAt = shown.checkedAt;
+    if (lastCheck?.ok) return { state: 'fresh', checkedAt, index: head, themes };
+    if (lastCheck) return { state: 'stale', checkedAt, reason: lastCheck.reason, index: head, themes };
+    // Not checked yet this launch: a copy confirmed within the last interval is as fresh as a check would make it.
+    const age = at.getTime() - Date.parse(checkedAt);
+    if (age >= 0 && age < intervalMs) return { state: 'fresh', checkedAt, index: head, themes };
+    return {
+      state: 'stale',
+      checkedAt,
+      reason: `This is the copy of the theme catalogue saved at ${minute(checkedAt)}. It has not been checked since.`,
+      index: head,
+      themes
+    };
+  }
+
+  /** Tell the editor the view as it is now, and wake again when the index shown expires. */
+  function emit() {
+    if (disposed || !ready) return;
+    const at = now();
+    if (expiry !== null) cancel(expiry);
+    expiry = null;
+    const ends = shown ? Date.parse(shown.verified.index.expiresAt) - at.getTime() : NaN;
+    if (ends > 0)
+      expiry = later(() => {
+        expiry = null;
+        emit();
+      }, Math.min(ends, MAX_TIMER_MS));
+    options.onChange?.(compute(at));
+  }
+
+  async function save() {
+    if (!seen || disposed) return;
+    const record: ThemeCatalogueCacheRecord = {
+      seen,
+      ...(shown
+        ? {
+            copy: {
+              file: Buffer.from(shown.file).toString('base64'),
+              url: shown.url,
+              ...(shown.etag ? { etag: shown.etag } : {}),
+              fetchedAt: shown.fetchedAt,
+              checkedAt: shown.checkedAt
+            }
+          }
+        : {})
+    };
+    try {
+      await store.write(record);
+      unsaved = false;
+    } catch (e) {
+      // Kept in memory, so this launch never goes back to the older copy on disk; the next check saves it again.
+      log(`The theme catalogue could not be saved: ${(e as Error).message}`);
+    }
+  }
+
+  async function loadSaved() {
+    const { record, problem } = await store.read();
+    if (problem) log(`${problem} It is set aside: the next catalogue that verifies replaces it.`);
+    if (!record) return;
+    seen = record.seen;
+    const copy = record.copy;
+    if (!copy) return;
+    const file = Buffer.from(copy.file, 'base64');
+    const v = verifyCatalogueIndex(file, { seen: record.seen, now: now(), keys: keys() });
+    // Only the copy the history was saved with: another file, even a genuine one, is not that copy.
+    if (!v.ok || v.seen.sequence !== record.seen.sequence || v.digest !== record.seen.digest) {
+      log(`The saved theme catalogue is set aside: ${v.ok ? 'it is not the index its history was saved with.' : v.reason}`);
+      return;
+    }
+    shown = { verified: v, file, url: copy.url, etag: copy.etag, fetchedAt: copy.fetchedAt, checkedAt: copy.checkedAt };
+    seen = v.seen;
+  }
+
+  async function loadFixture(dir: string) {
+    let fixture: { file: Uint8Array; key: string };
+    try {
+      fixture = await readFixture(dir);
+    } catch (e) {
+      unavailable = `The theme catalogue fixture could not be read: ${(e as Error).message}`;
+      return;
+    }
+    const at = now();
+    const v = verifyCatalogueIndex(fixture.file, { seen: null, now: at, keys: { [FIXTURE_KEY_ID]: fixture.key } });
+    if (!v.ok) {
+      unavailable = v.reason;
+      return;
+    }
+    shown = { verified: v, file: fixture.file, url: `file:${dir}`, fetchedAt: iso(at), checkedAt: iso(at) };
+    seen = v.seen;
+    lastCheck = { ok: true };
+  }
+
+  function load(): Promise<void> {
+    loading ??= (async () => {
+      try {
+        if (source.kind === 'remote') await loadSaved();
+        else if (source.kind === 'fixture') await loadFixture(source.dir);
+      } catch (e) {
+        log(`The theme catalogue could not be loaded: ${(e as Error).message}`);
+      }
+      ready = true;
+    })();
+    return loading;
+  }
+
+  const fail = (reason: string) => {
+    lastCheck = { ok: false, reason };
+    log(reason);
+  };
+
+  /** One check: fetch the index (with the ETag of the copy shown), verify it, keep it, and say what changed. */
+  async function run(url: string): Promise<void> {
+    if (unsaved) await save();
+    const asked = shown && shown.url === url ? shown.etag : undefined;
+    const controller = new AbortController();
+    fetching = controller;
+    let r: SafeFetchResult;
+    try {
+      r = await options.fetch(url, {
+        maxBytes: CATALOGUE_INDEX_LIMITS.bytes,
+        timeoutMs: CATALOGUE_FETCH_TIMEOUT_MS,
+        signal: controller.signal,
+        httpsOnly: true,
+        statuses: 'any',
+        accept: 'application/json',
+        ...(asked ? { headers: { 'if-none-match': asked } } : {})
+      });
+    } finally {
+      if (fetching === controller) fetching = null;
+    }
+    if (disposed) return;
+    const at = now();
+    if (!r.ok) fail(`The theme catalogue could not be checked. ${r.message}`);
+    else if (r.status === 304) {
+      if (asked && shown) {
+        // Unchanged since the copy shown was fetched: confirmed, and its expiry is still its own.
+        shown = { ...shown, checkedAt: iso(at) };
+        lastCheck = { ok: true };
+        unsaved = true;
+        await save();
+      } else fail('The theme catalogue could not be checked. Its server answered that nothing had changed, though it was not asked.');
+    } else if (r.status !== 200 || !r.bytes) fail(`The theme catalogue could not be checked. Its server answered ${r.status}.`);
+    else {
+      const v = verifyCatalogueIndex(r.bytes, { seen, now: at, keys: keys() });
+      // A refused index changes nothing: the copy shown, its history and its ETag stay as they were.
+      if (!v.ok) fail(v.reason);
+      else {
+        shown = { verified: v, file: r.bytes, url, ...(r.etag ? { etag: r.etag } : {}), fetchedAt: iso(at), checkedAt: iso(at) };
+        seen = v.seen;
+        lastCheck = { ok: true };
+        unsaved = true;
+        await save();
+      }
+    }
+    emit();
+  }
+
+  const schedule = (ms: number) => {
+    if (timer !== null) cancel(timer);
+    timer = null;
+    if (disposed || source.kind !== 'remote') return;
+    timer = later(() => {
+      timer = null;
+      void check();
+    }, ms);
+  };
+
+  async function check(): Promise<void> {
+    if (disposed || source.kind !== 'remote') return;
+    await load();
+    if (disposed) return;
+    if (running) return running;
+    const op = run(source.url)
+      .catch((e: unknown) => log(`The theme catalogue check failed: ${(e as Error).message}`))
+      .finally(() => {
+        if (running === op) running = null;
+        schedule(intervalMs);
+      });
+    running = op;
+    return op;
+  }
+
+  return {
+    start() {
+      if (started || disposed) return;
+      started = true;
+      void load().then(emit);
+      schedule(firstCheckMs);
+    },
+    async view() {
+      await load();
+      return compute(now());
+    },
+    check,
+    installedChanged: () => emit(),
+    dispose() {
+      disposed = true;
+      if (timer !== null) cancel(timer);
+      if (expiry !== null) cancel(expiry);
+      timer = expiry = null;
+      fetching?.abort();
+      fetching = null;
+    }
+  };
+}

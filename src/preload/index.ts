@@ -79,6 +79,7 @@ const ALLOWED_EVENTS = new Set([
   'notes:changed',
   'library:changed',
   'packs:changed',
+  'theme-catalogue:changed',
   'preview:reduced-motion-lost'
 ]);
 

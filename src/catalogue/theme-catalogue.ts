@@ -1,0 +1,121 @@
+/**
+ * The theme catalogue as the editor sees it (#4985): the themes the app could install or update from the newest signed
+ * catalogue index the main process verified (main/packs/theme-catalogue.ts), each with what its releases offer and
+ * whether it is installed, and the state of the catalogue as a whole. The editor searches it here, locally, so typing
+ * in a search box never makes a request.
+ *
+ * Like catalogue-index.ts, it imports nothing of Node or the main process, so the editor can import it.
+ */
+import { offeredReleases, type AppCompatibility, type CatalogueIndex, type CatalogueOffers } from './catalogue-index';
+import { comparePackVersions, type ThemePack } from './pack';
+
+/** A release the app could install: the newest first, each with exactly what it offers. */
+export interface ThemeCatalogueRelease {
+  version: string;
+  /** SHA-256 of the release's `pack.json`: what a project pins it by. */
+  digest: string;
+  publishedAt: string;
+  /** Its site kits (with their site types), style variations, fonts and cover records. */
+  offers: CatalogueOffers;
+}
+
+/**
+ * Whether the theme is installed: not at all; installed, at `version`, from the app's own releases (`bundled`), a
+ * development folder (`dev`) or the person's installed themes (`user`); or installed from the person's themes at an
+ * older version than the catalogue's newest release that runs here.
+ */
+export type ThemeCatalogueInstalled =
+  | { state: 'not-installed' }
+  | { state: 'installed'; version: string; source: NonNullable<ThemePack['source']> }
+  | { state: 'update-available'; version: string; source: 'user' };
+
+export interface ThemeCatalogueEntry {
+  id: string;
+  name: string;
+  description: string;
+  author: string;
+  /** SPDX identifier of its components' licence. */
+  license: string;
+  tags: string[];
+  /** The releases the app could install now: listed, built for this app, and not withdrawn; the newest first. */
+  releases: ThemeCatalogueRelease[];
+  installed: ThemeCatalogueInstalled;
+}
+
+/**
+ * The catalogue's state:
+ * - `fresh`: the newest index, fetched or confirmed unchanged since the last check;
+ * - `stale`: a copy saved earlier, shown because the catalogue could not be checked now (`reason` says why);
+ * - `expired`: the newest index the app has is past its expiry, so nothing is offered from it until a current one is
+ *   fetched;
+ * - `unavailable`: no index to show, or none this launch may fetch, and why.
+ * `checkedAt` is when the index shown was last fetched or confirmed unchanged.
+ */
+export type ThemeCatalogueState =
+  | { state: 'fresh'; checkedAt: string }
+  | { state: 'stale'; checkedAt: string; reason: string }
+  | { state: 'expired'; reason: string }
+  | { state: 'unavailable'; reason: string };
+
+/** What the editor is sent: the catalogue's state, the index it shows, and the themes on offer (none unless fresh or stale). */
+export type ThemeCatalogueView = ThemeCatalogueState & {
+  /** The index shown, while there is one. */
+  index: { sequence: number; issuedAt: string; expiresAt: string } | null;
+  themes: ThemeCatalogueEntry[];
+};
+
+/** The themes loaded now, as far as the installed state reads them. */
+export interface LoadedThemes {
+  packs: readonly Pick<ThemePack, 'id' | 'version' | 'source'>[];
+  /** The IDs of the app's own releases, which an installed release never replaces. */
+  committed: ReadonlySet<string>;
+}
+
+/** Whether theme `id` is installed, given the newest release the catalogue offers for it. */
+export function installedState(id: string, newest: string | undefined, loaded: LoadedThemes): ThemeCatalogueInstalled {
+  const pack = loaded.packs.find((p) => p.id === id);
+  if (!pack) return { state: 'not-installed' };
+  const source = pack.source ?? 'bundled';
+  // The app's own release, or a development one standing in for a theme, is the one used whatever the catalogue has.
+  if (source === 'user' && !loaded.committed.has(id) && newest !== undefined && comparePackVersions(newest, pack.version) > 0)
+    return { state: 'update-available', version: pack.version, source };
+  return { state: 'installed', version: pack.version, source };
+}
+
+/**
+ * The themes the index offers this app now (offeredReleases: listed, compatible, not revoked, newest first; nothing
+ * from an index that may not be used for discovery), with their installed state. The release archives stay in the main
+ * process, which alone downloads them.
+ */
+export function catalogueEntries(index: CatalogueIndex, app: AppCompatibility, now: Date, loaded: LoadedThemes): ThemeCatalogueEntry[] {
+  const offered = offeredReleases(index, app, now);
+  if (!offered.ok) return [];
+  return offered.themes.map(({ theme, releases }) => ({
+    id: theme.id,
+    name: theme.name,
+    description: theme.description,
+    author: theme.author,
+    license: theme.license,
+    tags: [...theme.tags],
+    releases: releases.map((r) => ({ version: r.version, digest: r.digest, publishedAt: r.publishedAt, offers: r.offers })),
+    installed: installedState(theme.id, releases[0]?.version, loaded)
+  }));
+}
+
+/** Text folded for matching: lower case, without accents, and with runs of space as one. */
+function fold(text: string): string {
+  return text.normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase('en').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * The entries a search finds, in the catalogue's order: each word of `query` must appear in the theme's name, one of
+ * its tags, or its description, ignoring case and accents. An empty query finds every entry.
+ */
+export function searchThemeCatalogue<T extends Pick<ThemeCatalogueEntry, 'name' | 'tags' | 'description'>>(entries: readonly T[], query: string): T[] {
+  const words = fold(query).split(' ').filter(Boolean);
+  if (!words.length) return [...entries];
+  return entries.filter((entry) => {
+    const fields = [entry.name, entry.description, ...entry.tags].map(fold);
+    return words.every((word) => fields.some((field) => field.includes(word)));
+  });
+}
