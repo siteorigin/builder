@@ -170,6 +170,18 @@ describe('a 12-column split restructured in one click (#4898)', () => {
     expect(layoutOffers(nav, owner, 'n_box')!.columns!.add).toBe(true);
   });
 
+  it('changes no columns in a figure, whose caption keeps its place, and adds none beside a list’s terms', () => {
+    const { state, owner } = withInserted({ primitive: 'grid', starter: 'split-5-7' });
+    const figure = applyOperations(state, [{ type: 'node.setContent', owner, nodeId: 'n_box', field: 'tag', value: 'figure' }]).state;
+    expect(layoutOffers(figure, owner, 'n_box')!.columns).toBeNull();
+    // A group of a term and its description, as a `div` inside a description list holds them.
+    const items = structuredClone(state);
+    const [a, b] = box(items).children;
+    const nodes = items.pages[owner.id].nodes as Record<string, { tag?: string }>;
+    [nodes[a].tag, nodes[b].tag] = ['dt', 'dd'];
+    expect(layoutOffers(items, owner, 'n_box')!.columns!.add).toBe(false);
+  });
+
   it('adds no column inside a list, where a Stack can’t go', () => {
     const { state, owner } = withInserted({ primitive: 'grid', starter: 'split-5-7' });
     const list = applyOperations(state, [{ type: 'node.setContent', owner, nodeId: 'n_box', field: 'tag', value: 'ul' }]).state;
@@ -281,6 +293,23 @@ describe('switching a container between a Stack, a Row and a Grid, keeping what 
     const row = act(s, owner, { kind: 'switch', to: 'row' }).s;
     const grid = act(row, owner, { kind: 'switch', to: 'grid' }).s;
     expect(box(grid).styles).toMatchObject({ tablet: { columns: 12 }, desktop: { columns: 12 } });
+  });
+
+  it('one item pinned to a line, or to `auto`, doesn’t make the others twelfths', () => {
+    const { state, owner } = withInserted({ primitive: 'grid', starter: 'split-5-7' });
+    const [a, b] = box(state).children;
+    let s = styled(state, owner, a, [
+      ['desktop', 'columnStart', '1'],
+      ['desktop', 'columnSpan', null],
+      ['tablet', 'columnSpan', null]
+    ]);
+    s = styled(s, owner, b, [
+      ['desktop', 'columnStart', 'auto'],
+      ['desktop', 'columnSpan', null],
+      ['tablet', 'columnSpan', null]
+    ]);
+    const grid = act(act(s, owner, { kind: 'switch', to: 'row' }).s, owner, { kind: 'switch', to: 'grid' }).s;
+    expect(box(grid).styles).toMatchObject({ tablet: { columns: 2 }, desktop: { columns: 2 } });
   });
 
   it('a Stack becomes a Grid with a column for each item, up to two on tablets and three on desktops', () => {

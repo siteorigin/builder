@@ -70,6 +70,13 @@ const GRID_TRACK_PROPS = [
 const PLACED_ITEM_PROPS = ['columnStart', 'gridArea', 'rowSpan', 'order'];
 /** The tags a new column (a Stack, a `div`) can't go into: text, or a list that holds only its own items. */
 const NO_COLUMN_TAGS = new Set(['span', 'p', 'summary', 'ul', 'ol', 'dl']);
+/** Children a new column can't sit beside: a list's items, a description list's terms. */
+const LISTED_TAGS = new Set(['li', 'dt', 'dd']);
+/**
+ * Containers whose caption, summary or legend has a place of its own, which a column moved or added beside it could
+ * take (a `details` lays its body out in a box of the browser's, so columns added there aren't the grid's either).
+ */
+const CAPTIONED_TAGS = new Set(['figure', 'details', 'fieldset']);
 const MAX_COLUMNS = 12;
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
@@ -130,7 +137,7 @@ const itemStyles = (k: GraphNode | undefined): ResponsiveStyles | undefined =>
 
 /** How a grid's items make its columns, or null when they don't in a way a column action can follow. */
 function columnModel(state: ProjectState, owner: OwnerRef, tree: NodeTree, node: ElementNode): ColumnModel | null {
-  if (containerKind(node) !== 'grid' || layoutPerSize(node)) return null;
+  if (containerKind(node) !== 'grid' || layoutPerSize(node) || CAPTIONED_TAGS.has(node.tag as string)) return null;
   const ids = node.children;
   const kids = ids.map((id) => own(tree.nodes, id));
   // A list or slot shows any number of items; a placement's own design can place its root where these styles can't see.
@@ -220,6 +227,7 @@ const evenSizes = (node: ElementNode, model: ColumnModel) =>
 /** Whether Add column can add one: room for one more track where every column has its own, and a tag a Stack can go in. */
 function addable(tree: NodeTree, node: ElementNode, model: ColumnModel): boolean {
   if (typeof node.tag !== 'string' || NO_COLUMN_TAGS.has(node.tag)) return false;
+  if (model.ids.some((id) => LISTED_TAGS.has((own(tree.nodes, id) as { tag?: unknown } | undefined)?.tag as string))) return false;
   const n = model.ids.length;
   if (model.template) return n < MAX_COLUMNS;
   if (evenSizes(node, model).some(([, t]) => t === n && n >= MAX_COLUMNS)) return false;
@@ -358,8 +366,8 @@ function switchOps(tree: NodeTree, owner: OwnerRef, node: ElementNode, to: Conta
       if (stored(styles, size, 'columns') !== undefined) continue;
       const spans = node.children.map((id) => count(atSize(styleOf(tree, id), size, 'columnSpan')));
       const total = spans.every((v) => v !== null) ? spans.reduce((a, b) => a! + b!, 0)! : 0;
-      // Items pinned to lines there need every track of the twelve they were placed on.
-      const lined = node.children.some((id) => atSize(styleOf(tree, id), size, 'columnStart') !== undefined);
+      // Items all pinned to numbered lines there need every track of the twelve they were placed on.
+      const lined = node.children.every((id) => count(atSize(styleOf(tree, id), size, 'columnStart')) !== null);
       const tracks = lined ? MAX_COLUMNS : spans.length && total && total <= MAX_COLUMNS ? total : Math.min(n, size === 'tablet' ? 2 : 3);
       if (tracks > 1) ops.push(setStyle(owner, node.id, size, 'columns', tracks));
     }
