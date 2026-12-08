@@ -1439,9 +1439,19 @@ export function PublishPanel({
   // The project open, and whom each host is connected as: the link files are read again when either changes (#4561).
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
   // A host's token refused, then replaced in place (the same connection), reads them again too.
+  // So does a host's controls reading the hosts again (a token replaced in the same connection, a permission allowed).
+  const [hostsRead, setHostsRead] = useState(0);
   const connectionsKey = connections
-    ? `${connections.map((c) => `${c.provider}:${c.connected ? c.accounts.map((a) => a.id).join(',') : ''}`).join(';')}/${hosting.refused.join(',')}`
+    ? `${connections.map((c) => `${c.provider}:${c.connected ? c.accounts.map((a) => a.id).join(',') : ''}`).join(';')}/${hosting.refused.join(',')}/${hostsRead}`
     : null;
+  /** A connection as a choice names it: its account's name, numbered when two of the host's connections share one. */
+  const connectionLabel = (id: string): string | undefined => {
+    const accounts = connections?.find((c) => c.accounts.some((a) => a.id === id))?.accounts ?? [];
+    const at = accounts.findIndex((a) => a.id === id);
+    if (at < 0) return undefined;
+    const name = accounts[at]!.name;
+    return accounts.filter((a) => a.name === name).length > 1 ? `${name} (connection ${at + 1})` : name;
+  };
   const wrongMode = (p: HostingProviderId) =>
     `Choosing a ${kindFor(p, mode)} for the ${modeSite(mode)} at ${HOSTING_PROVIDER_LABELS[p]} isn’t available in this version yet: export it under Export files to put it online by hand.`;
   // The other way's target, kept for when the website goes out that way again, and how this way gets one of its own.
@@ -2235,7 +2245,7 @@ export function PublishPanel({
           connectionsKey={connectionsKey}
           // Not while what a site serves is being asked about: that answer is the one being waited on.
           disabled={locked || working || hosting.held || choice.saving || !!pendingTarget}
-          connectionName={(id) => connections?.flatMap((c) => c.accounts).find((a) => a.id === id)?.name}
+          connectionName={connectionLabel}
           onImport={(t) => {
             if (t.mode !== modeNow.current || !workspaceKey)
               return Promise.resolve({ ok: false, code: 'unsupported-target', message: wrongMode(t.provider) });
@@ -2320,6 +2330,7 @@ export function PublishPanel({
                 disabled={locked || hosting.held || choice.saving}
                 refresh={() => {
                   setChosen(shown);
+                  setHostsRead((n) => n + 1);
                   return hosting.refresh();
                 }}
                 // Only a target for the way the website goes out now: a choice that lands after it changed (a project made,

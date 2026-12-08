@@ -7174,6 +7174,10 @@ describe('a hosting link already in the project (#4561)', () => {
       ]
     });
     expect(await c.hostingDetectLinks('sideways')).toMatchObject({ ok: false, code: 'invalid' });
+    // Asked of one host, only its files are said.
+    expect(await c.hostingDetectLinks('static', 'cloudflare')).toMatchObject({ ok: true, links: [{ hint: { file: 'wrangler.toml' } }] });
+    expect(await c.hostingDetectLinks('static', 'vercel')).toEqual({ ok: true, links: [] });
+    expect(await c.hostingDetectLinks('static', 'web-server')).toMatchObject({ ok: false, code: 'invalid' });
 
     const connected = await c.hostingConnect('netlify', TOKEN);
     if (!connected.ok || !connected.connectionId) throw new Error('not connected');

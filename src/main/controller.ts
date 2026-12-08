@@ -2304,8 +2304,8 @@ export class Controller {
     return this.hosting.hostingSetBinding(target, options);
   }
 
-  hostingDetectLinks(mode: unknown): Promise<HostingDetectLinksResult> {
-    return this.hosting.hostingDetectLinks(mode);
+  hostingDetectLinks(mode: unknown, provider?: unknown): Promise<HostingDetectLinksResult> {
+    return this.hosting.hostingDetectLinks(mode, provider);
   }
 
   hostingSetWebServer(request: unknown): Promise<WebServerBindingResult> {

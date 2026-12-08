@@ -81,7 +81,7 @@ const BRIDGE = `
     // An answer a test queues in window.__bindAnswers first (a site serving something else, #2656), then the target saved.
     hostingSetBinding: (...a) => answer('bind', a, () => window.__bindAnswers?.shift() ?? ({ ok: true, binding: (window.__binding = { ...a[0], id: 'hb_00000000000000000000000' + ++bindings, receipt: null }) })),
     // The link files in the project (#4561): none unless a test puts them in window.__links.
-    hostingDetectLinks: (...a) => answer('detect', a, () => window.__links ?? { ok: true, links: [] }),
+    hostingDetectLinks: (...a) => answer('detect', a, () => window.__links ? { ...window.__links, links: window.__links.links.filter((l) => !a[1] || l.hint.provider === a[1]) } : { ok: true, links: [] }),
     hostingPublish: (...a) => answer('publish', a, () => window.__published ?? ({ ok: false, code: 'failed', message: 'Not now.', warnings: [] })),
     hostingProductionUrl: async () => ({ ok: true, url: 'https://harbour-lane.vercel.app/' }),
     staticExportEndpoints: async () => ({ ok: true, routes: [] }),
@@ -289,7 +289,12 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
       expect(await offer().innerText()).toContain(
         '.vercel/project.json links this project to the Vercel project harbour-lane, in Harbour Team.'
       );
-      expect(await calls('detect')).toEqual([['static']]);
+      // Each host asked on its own, so one slow to answer never holds up another's offer.
+      expect(await calls('detect')).toEqual([
+        ['static', 'cloudflare'],
+        ['static', 'netlify'],
+        ['static', 'vercel']
+      ]);
       // Offered, never chosen on its own.
       expect(await calls('bind')).toEqual([]);
       await offer().getByRole('button', { name: 'Use this site', exact: true }).click();

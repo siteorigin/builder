@@ -253,10 +253,14 @@ describe('what a link comes to against the connected accounts', () => {
     expect(matchHostingLink(vercel, 'static', [listing('hc_a', [])])).toMatchObject({ state: 'not-found' });
     expect(matchHostingLink(vercel, 'static', [listing('hc_a', [], true)])).toMatchObject({ state: 'unchecked' });
     expect(matchHostingLink(vercel, 'static', [null])).toMatchObject({ state: 'unchecked' });
-    // A sign-in that may not list Workers: the Worker may be there unseen, never said to be missing.
+    // A sign-in that may not list Workers: the Worker may be there unseen, never said to be missing, and checking again
+    // can't change that: allowing it can.
     expect(matchHostingLink(cfAccount, 'full', [listing('hc_b', [site('shop', 'acc_b', 'pages')], false, ['worker'])])).toMatchObject({
-      state: 'unchecked'
+      state: 'permission',
+      targets: []
     });
+    // One that may not list Pages projects says nothing of a Worker.
+    expect(matchHostingLink(cfAccount, 'full', [listing('hc_b', [], false, ['pages'])])).toMatchObject({ state: 'not-found' });
     // A Worker takes a full site alone.
     expect(matchHostingLink(cfAccount, 'static', [listing('hc_b', [site('shop', 'acc_b', 'worker')])])).toMatchObject({
       state: 'other-mode',

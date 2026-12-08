@@ -701,7 +701,7 @@ export const IPC = {
     nullable(hostingTarget),
     opt(shape({ replaceLive: opt(str), onlyUnboundIn: opt(str) }))
   ),
-  'project:hostingDetectLinks': ch('project.hostingDetectLinks', oneOf('static', 'full')),
+  'project:hostingDetectLinks': ch('project.hostingDetectLinks', oneOf('static', 'full'), opt(oneOf('cloudflare', 'netlify', 'vercel'))),
   'project:hostingProductionUrl': ch('project.hostingProductionUrl', opt(str)),
   'project:hostingVisitorAccess': ch('project.hostingVisitorAccess', oneOf('static', 'full'), str),
   'project:hostingSetWebServer': ch('project.hostingSetWebServer', webServerBinding),

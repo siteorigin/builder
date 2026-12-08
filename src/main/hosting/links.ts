@@ -177,9 +177,16 @@ export function matchHostingLink(
       });
     }
   }
-  // A listing cut short, or one that couldn't list this kind, may have the site unseen: never said to be missing.
-  const complete = listings.every((l) => l && !l.partial && !l.denied?.includes(hint.kind));
-  if (!targets.length) return none(complete ? 'not-found' : 'unchecked');
+  // A listing cut short, or one that couldn't list this kind, may have the site unseen: never said to be missing. One
+  // that may not list this kind is said so, since checking again can't change it: allowing it at the host does.
+  if (!targets.length)
+    return none(
+      listings.some((l) => l?.denied?.includes(hint.kind))
+        ? 'permission'
+        : listings.every((l) => l && !l.partial)
+          ? 'not-found'
+          : 'unchecked'
+    );
   // One site, through one connection, in the account the file names (Netlify's site ID names its account): imported
   // as it is. Otherwise the author says which, or confirms the one found without the account the file left out.
   const settled = targets.length === 1 && (hint.provider === 'netlify' || hint.accountId !== undefined);

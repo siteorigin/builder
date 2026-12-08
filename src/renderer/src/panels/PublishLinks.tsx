@@ -9,7 +9,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link2 } from 'lucide-react';
 import {
+  CLOUD_HOSTING_PROVIDERS,
+  HOSTING_LINK_FILES,
   HOSTING_PROVIDER_LABELS,
+  type CloudHostingProviderId,
   hostingKindNoun,
   type HostingBindingResult,
   type HostingDetectedLink,
@@ -48,6 +51,8 @@ function linkLine(link: HostingDetectedLink, mode: HostingPublishMode): string {
       return `${links}, which none of the ${host} accounts connected here has. Connect the account it is in, or choose another site below.`;
     case 'unchecked':
       return `${links}, but ${host}’s sites couldn’t all be read, so it wasn’t found. Check again in a moment.`;
+    case 'permission':
+      return `${links}, but your ${host} sign-in doesn’t allow listing ${hostingKindNoun(link.hint.kind)}s, so it wasn’t found. Allow it under ${host} below.`;
     case 'other-mode':
       return `${links}. A ${hostingKindNoun(link.hint.kind)} takes ${mode === 'full' ? 'a static site' : 'a site with a server'} only, so it can’t be used for this one.`;
   }
@@ -133,7 +138,7 @@ function LinkOffer({
           </button>
         </div>
       )}
-      {(link.state === 'not-connected' || link.state === 'not-found') && (
+      {(link.state === 'not-connected' || link.state === 'not-found' || link.state === 'permission') && (
         <div className="publish-link-actions">
           <button type="button" className="link-btn" disabled={disabled} onClick={() => onShowHost(link.hint.provider)}>
             Show {HOSTING_PROVIDER_LABELS[link.hint.provider]}
@@ -181,27 +186,33 @@ export function PublishLinks({
   /** The name a connection's account goes by here, to tell apart two choices of the same site and account. */
   connectionName: (connectionId: string) => string | undefined;
 }) {
-  const [found, setFound] = useState<{ key: string; links: HostingDetectedLink[] } | null>(null);
+  // Each host's answer, kept as it comes, so a slow host never holds up another's offer.
+  const [found, setFound] = useState<{ key: string; by: Partial<Record<CloudHostingProviderId, HostingDetectedLink[]>> } | null>(null);
   const [checks, setChecks] = useState(0);
   // Read only for the project, way and connections it was asked for: an answer to an earlier ask is dropped.
   const key = `${opening ?? ''}\n${mode}\n${connectionsKey ?? ''}\n${checks}`;
   useEffect(() => {
+    // What an earlier ask found is never shown meanwhile: coming back to a way of publishing, or to none chosen, asks again.
+    setFound(opening && !bound && connectionsKey !== null ? { key, by: {} } : null);
     if (!opening || bound || connectionsKey === null) return;
     let here = true;
-    // What an earlier ask found is never shown meanwhile: coming back to a way of publishing asks again.
-    setFound(null);
-    // A bridge that can't answer is no link found: Publish works as it did.
-    void Promise.resolve()
-      .then(() => api.project.hostingDetectLinks(mode))
-      .then((r) => {
-        if (here) setFound({ key, links: r?.ok === true && Array.isArray(r.links) ? r.links : [] });
-      })
-      .catch(() => {
-        if (here) setFound({ key, links: [] });
-      });
+    const took = (provider: CloudHostingProviderId, links: HostingDetectedLink[]) =>
+      here && setFound((f) => (f?.key === key ? { key, by: { ...f.by, [provider]: links } } : f));
+    for (const provider of CLOUD_HOSTING_PROVIDERS)
+      // A bridge that can't answer is no link found: Publish works as it did.
+      void Promise.resolve()
+        .then(() => api.project.hostingDetectLinks(mode, provider))
+        .then((r) => took(provider, r?.ok === true && Array.isArray(r.links) ? r.links : []))
+        .catch(() => took(provider, []));
     return () => void (here = false);
   }, [key, opening, mode, bound, connectionsKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const links = !bound && found?.key === key ? found.links : [];
+  // In the order the files are looked for, whichever host answered first.
+  const links =
+    !bound && found?.key === key
+      ? Object.values(found.by)
+          .flat()
+          .sort((a, b) => HOSTING_LINK_FILES.indexOf(a.hint.file) - HOSTING_LINK_FILES.indexOf(b.hint.file))
+      : [];
   if (!links.length) return null;
   return (
     <div className="publish-links" data-testid="publish-links">

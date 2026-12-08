@@ -125,6 +125,7 @@ import {
   HOSTING_KIND_MODES,
   HOSTING_PROVIDER_KINDS,
   hostingKindTakes,
+  isCloudHostingProvider,
   HOSTING_PUBLISH_MODES,
   hostingCan,
   hostingKindNoun,
@@ -1627,17 +1628,20 @@ export class HostingPublishing {
    * choose (it is chosen as a listed site is, asked about if it serves what this project did not put there). None while
    * that way has a target, or one that can't be read: a saved target always comes first.
    */
-  async hostingDetectLinks(mode: unknown): Promise<HostingDetectLinksResult> {
+  async hostingDetectLinks(mode: unknown, provider?: unknown): Promise<HostingDetectLinksResult> {
     const s = this.context.session;
     if (!s) return { ok: false, code: 'closed', message: 'No project open.' };
     if (!isHostingPublishMode(mode))
       return { ok: false, code: 'invalid', message: 'Choose whether to publish a static site or a site with a server.' };
+    if (provider !== undefined && !isCloudHostingProvider(provider))
+      return { ok: false, code: 'invalid', message: 'That is not a host the project can publish to.' };
     try {
       if (await readDeployBinding(s.dir, this.deployOwner(s), mode)) return { ok: true, links: [] };
     } catch {
       return { ok: true, links: [] };
     }
-    const hints = await readHostingLinks(s.dir);
+    // Only the host asked about, when one is: its answer never waits on another's.
+    const hints = (await readHostingLinks(s.dir)).filter((h) => provider === undefined || h.provider === provider);
     if (!hints.length) return { ok: true, links: [] };
     let tokens: string[];
     let connections: Awaited<ReturnType<HostingCredentialStore['list']>>;
