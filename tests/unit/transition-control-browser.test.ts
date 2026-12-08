@@ -149,7 +149,7 @@ describe.skipIf(!browserInstalled)('the transition list', () => {
   it('hides a layer without losing it, and removes one', async () => {
     await page.getByRole('button', { name: 'Hide Opacity' }).click();
     await expect.poll(async () => (await last())?.transitions[0]).toEqual({ property: 'opacity', duration: '200ms', hidden: true });
-    await expect(page.getByRole('button', { name: 'Hide Opacity' })).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => page.getByRole('button', { name: 'Hide Opacity' }).getAttribute('aria-pressed')).toBe('true');
     await page.getByRole('button', { name: 'Remove Shadow' }).click();
     await expect.poll(names).toEqual(['Opacity']);
   });
@@ -178,8 +178,8 @@ describe.skipIf(!browserInstalled)('the transition list', () => {
     );
     await setValue('colors');
     await expect.poll(names).toEqual(['Colors']);
-    await expect(layer(0).getByRole('textbox', { name: 'Colors duration, as a time' })).toHaveValue('600ms');
-    await expect(layer(0).getByRole('combobox', { name: 'Colors easing' })).toHaveValue('linear');
+    await expect.poll(() => layer(0).getByRole('textbox', { name: 'Colors duration, as a time' }).inputValue()).toBe('600ms');
+    await expect.poll(() => layer(0).getByRole('combobox', { name: 'Colors easing' }).inputValue()).toBe('linear');
     expect(await sets()).toEqual([]);
     const delay = layer(0).getByRole('textbox', { name: 'Colors delay' });
     await delay.fill('100');
@@ -195,6 +195,8 @@ describe.skipIf(!browserInstalled)('the transition list', () => {
     await curve.fill('cubic-bezier(0.3, 1.5, 0.7, 1)');
     await curve.press('Enter');
     await expect.poll(async () => (await last())?.transitions[1].easing).toBe('cubic-bezier(0.3, 1.5, 0.7, 1)');
-    await expect(layer(1).locator('svg.style-transition-curve')).toHaveAttribute('data-easing', 'cubic-bezier(0.3, 1.5, 0.7, 1)');
+    await expect
+      .poll(() => layer(1).locator('svg.style-transition-curve').getAttribute('data-easing'))
+      .toBe('cubic-bezier(0.3, 1.5, 0.7, 1)');
   });
 });

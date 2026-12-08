@@ -1304,7 +1304,8 @@ describe('transforms and transitions', () => {
     const components = css(s, 'components');
     const node = `.${GRID_CLASS}__grid`;
     expect(ruleOf(section(components, null), `:where(${node})`)).toBe(
-      `:where(${node}) {\n\ttransition-duration: 200ms;\n\t--_so-translate-x: 0px;\n\t--_so-translate-y: 0px;\n`
+      // A transition follows the other named properties in a rule (styleDeclOrder), so a list wins Duration's longhand.
+      `:where(${node}) {\n\t--_so-translate-x: 0px;\n\t--_so-translate-y: 0px;\n\ttransition-duration: 200ms;\n`
     );
     // Both axes write the same translate once, and nothing else is merged.
     const own = ruleOf(section(components, null), node);
