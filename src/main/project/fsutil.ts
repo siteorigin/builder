@@ -143,6 +143,22 @@ export class FolderPass {
   }
 }
 
+/**
+ * A FolderPass for the paths checked in the code running now, up to its next wait, and a new one after that: paths
+ * checked one after another with nothing read between them share what was found on the way, as in one synchronous
+ * pass, and nothing found is trusted across a wait.
+ */
+export function passPerTurn(): () => FolderPass {
+  let pass: FolderPass | null = null;
+  return () => {
+    if (!pass) {
+      pass = new FolderPass();
+      queueMicrotask(() => (pass = null));
+    }
+    return pass;
+  };
+}
+
 /** Roots already found to be normalized absolute folders other than a disk's top: a part is joined to one by a separator. */
 const plainRoots = new Map<string, boolean>();
 function isPlainRoot(root: string): boolean {

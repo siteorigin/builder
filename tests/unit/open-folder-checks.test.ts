@@ -173,10 +173,16 @@ const host = (dir: string, texts: Map<string, { text: string; stamp: string }>) 
 const otherFormat = (id: string) => JSON.stringify({ schemaVersion: SCHEMA_VERSION + 1, id });
 
 describe('the folders on the way to the documents (#4399)', () => {
-  it('are each looked at once by the format scan, and every entry file on its own', async () => {
+  it('are each looked at once for every few documents the format scan reads together, and every entry file on its own', async () => {
     const dir = await makeProject();
     const { sync } = await looks(dir, () => foreignDocument(dir));
-    expectOnePass(sync);
+    const documents = [...sync.keys()].filter((rel) => rel.endsWith('.json')).length;
+    // The scan reads its documents sixteen at a time, checking each sixteen together first.
+    const batches = Math.ceil(documents / 16);
+    expect(batches).toBeLessThan(ENTRIES / 4);
+    for (const f of FOLDERS) expect(sync.get(f), f).toBeLessThanOrEqual(batches);
+    const entries = [...sync].filter(([rel]) => rel.startsWith(`${ENTRY_DIR}/`));
+    expect(Object.fromEntries(entries)).toEqual(Object.fromEntries(Array.from({ length: ENTRIES }, (_, i) => [entryPath(i), 1])));
   });
 
   it('are each looked at once by the read, and every entry file on its own', async () => {
@@ -217,49 +223,35 @@ describe('the folders on the way to the documents (#4399)', () => {
     swapped();
   });
 
-  it('let the scan be made again, telling of nothing it read through a folder swapped for a link part way through it', async () => {
+  it('let the scan refuse a folder swapped for a link once the documents checked with it are read', async () => {
     const dir = await makeProject();
-    // A document of another format among the entries: once their folder is a link, it is outside the project.
+    // A document of another format among the last entries, read with the next few: by then their folder is a link
+    // leading out of the project.
     const zzzz = `${ENTRY_DIR}/en_zzzz.json`;
     writeFileSync(join(dir, zzzz), otherFormat('en_zzzz'));
     const reads: string[] = [];
-    const swapped = swapAfter(dir, entryPath(0));
-    const found = await foreignDocument(dir, async (abs, rel) => (reads.push(rel), readFileSync(abs, 'utf8')));
-    swapped();
+    const found = await foreignDocument(dir, async (abs, rel) => {
+      reads.push(rel);
+      const text = readFileSync(abs, 'utf8');
+      if (rel === entryPath(0)) swapForLink(dir);
+      return text;
+    });
+    expect(lstatSync(join(dir, ENTRY_DIR)).isSymbolicLink()).toBe(true);
     expect(found).toBeNull();
-    // Read through the link once, then made again with every path checked on its own: the site read twice, the
-    // entries past the link not again.
-    expect(reads.filter((r) => r === zzzz)).toHaveLength(1);
-    expect(reads.filter((r) => r === SITE)).toHaveLength(2);
+    expect(reads).toContain(entryPath(0));
+    expect(reads).not.toContain(zzzz);
   });
 
-  it('let the scan made again still tell of a document of another format the change left alone', async () => {
+  it('let the scan tell of a document of another format it read before its folder changed', async () => {
     const dir = await makeProject();
-    // A source's document comes last in the scan, in a folder the swap leaves as it is.
-    const rel = 'siteorigin/sources/feed/source.json';
-    mkdirSync(join(dir, 'siteorigin/sources/feed'), { recursive: true });
-    writeFileSync(join(dir, rel), otherFormat('feed'));
-    // And one among the entries, which the first scan finds first, through the link: never told of.
-    writeFileSync(join(dir, ENTRY_DIR, 'en_zzzz.json'), otherFormat('en_zzzz'));
-    const swapped = swapAfter(dir, entryPath(0));
-    expect(await foreignDocument(dir)).toEqual({ path: rel, version: SCHEMA_VERSION + 1 });
-    swapped();
-  });
-
-  it('let the scan tell of a document of another format it read before a folder changed, while its file is still inside', async () => {
-    const dir = await makeProject();
-    // A page of another format, read before the entries' folder is moved away, and changed before the scan is made again.
-    const rel = 'siteorigin/pages/zzzz.json';
-    writeFileSync(join(dir, rel), otherFormat('zzzz'));
-    hooks.after = {
-      at: join(dir, entryPath(0)),
-      run: () => {
-        renameSync(join(dir, ENTRY_DIR), join(tempDir('so-folder-checks-out-'), 'moved'));
-        writeFileSync(join(dir, rel), '{}');
-      }
-    };
-    expect(await foreignDocument(dir)).toEqual({ path: rel, version: SCHEMA_VERSION + 1 });
-    expect(hooks.after).toBeNull();
+    const zzzz = `${ENTRY_DIR}/en_zzzz.json`;
+    writeFileSync(join(dir, zzzz), otherFormat('en_zzzz'));
+    const found = await foreignDocument(dir, async (abs, rel) => {
+      const text = readFileSync(abs, 'utf8');
+      if (rel === zzzz) swapForLink(dir);
+      return text;
+    });
+    expect(found).toEqual({ path: zzzz, version: SCHEMA_VERSION + 1 });
   });
 
   it('still refuse an entry file that is a link, and the scan reads nothing through it', async () => {

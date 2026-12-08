@@ -29,7 +29,7 @@ import { CONVERTER_FILE, isSourceId, MAX_CONVERTER, sourceDocProblem } from '@sh
 import { shopifyConnectionProblem } from '@shared/shopify/connection';
 import { SCHEMA_VERSION } from '@shared/types';
 import { formatRefusal, isOtherFormat } from '@shared/format';
-import { FolderPass, inBatches, readIfExists, safeJoin, safeJoinLooking, toJson } from './fsutil';
+import { FolderPass, inBatches, passPerTurn, readIfExists, safeJoinLooking, toJson } from './fsutil';
 import { perf } from '../perf';
 import { isFrozenThrough } from '@engine/draft';
 import { sameValue } from '@shared/same';
@@ -367,40 +367,21 @@ export async function foreignDocument(dir: string, read: DocReader = readDoc): P
       if (f.endsWith('.json') && isEntryId(f.slice(0, -5))) paths.push(entryDocPath(c, f.slice(0, -5)));
   }
   for (const d of await names(`${DOC_DIR}/sources`)) if (isSourceId(d)) paths.push(sourceDocPath(d));
-  // Each document is judged on its own, so they are read a few at a time.
-  const scan = async (pass?: FolderPass) => {
-    const found = await inBatches(paths, async (rel) => {
-      try {
-        const v = (JSON.parse((await read(safeJoinLooking(dir, rel, pass).abs, rel)) ?? 'null') as { schemaVersion?: unknown } | null)
-          ?.schemaVersion;
-        return isOtherFormat(v) ? { path: rel, version: v } : null;
-      } catch {
-        // Unreadable or not a document: the normal read reports it.
-        return null;
-      }
-    });
-    return found.find((f) => f !== null) ?? null;
-  };
-  // The folders on the way to the documents are checked once for the whole scan, each document's own file every time,
-  // and the scan is made again with every path checked on its own if a folder it trusted changed meanwhile (FolderPass):
-  // what it found then may have been read from outside the project, through a folder swapped for a link. It still counts
-  // when the scan made again finds nothing and its path is inside the project now, as a scan that read it a moment
-  // earlier would have told of it.
-  const pass = new FolderPass();
-  const found = await scan(pass);
-  if (pass.stillOwn()) return found;
-  const again = await scan();
-  return again ?? (found && insideNow(dir, found.path) ? found : null);
-}
-
-/** Whether the project-relative `rel` is inside the project, with no link leading out of it, as checked now. */
-function insideNow(dir: string, rel: string): boolean {
-  try {
-    safeJoin(dir, rel);
-    return true;
-  } catch {
-    return false;
-  }
+  // Each document is judged on its own, so they are read a few at a time. The paths of each few are checked together,
+  // one after another before any is read, as ever: the folders on the way are looked at once for those few (FolderPass),
+  // each document's own file every time.
+  const passes = passPerTurn();
+  const found = await inBatches(paths, async (rel) => {
+    try {
+      const v = (JSON.parse((await read(safeJoinLooking(dir, rel, passes()).abs, rel)) ?? 'null') as { schemaVersion?: unknown } | null)
+        ?.schemaVersion;
+      return isOtherFormat(v) ? { path: rel, version: v } : null;
+    } catch {
+      // Unreadable or not a document: the normal read reports it.
+      return null;
+    }
+  });
+  return found.find((f) => f !== null) ?? null;
 }
 
 /** A document of another format is refused, never read as this one. */
