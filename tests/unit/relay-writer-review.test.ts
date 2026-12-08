@@ -15,7 +15,7 @@ import {
   type DiffRow,
   type DiffSection,
   type Revision
-} from '../../relay/writer/diff';
+} from '../../src/shared/editorial/diff';
 import { openForReview, type ReviewInput } from '../../relay/writer/review-open';
 import { documentPageBrief, entryBody, makeWorld, NOW, pageCopyBrief, picture, type World } from './editorial-fixtures';
 import { claimFor, frames64 } from './mailbox-fixtures';

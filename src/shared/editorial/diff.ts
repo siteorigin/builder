@@ -1,13 +1,5 @@
-import type {
-  Brief,
-  CopyField,
-  DocumentPageBrief,
-  EntryBrief,
-  EntryDraft,
-  PageCopyBrief,
-  SubmissionBody
-} from '../../src/shared/editorial/briefs';
-import { canonicalJson } from '../../src/shared/editorial/bytes';
+import type { Brief, CopyField, DocumentPageBrief, EntryBrief, EntryDraft, PageCopyBrief, SubmissionBody } from './briefs';
+import { canonicalJson } from './bytes';
 import {
   creditKey,
   type EditorialLink,
@@ -16,7 +8,7 @@ import {
   type FieldDescriptor,
   type ImageRef,
   type ImageSource
-} from '../../src/shared/editorial/content';
+} from './content';
 import { describeLink, runText, type Block } from './runs';
 
 /**

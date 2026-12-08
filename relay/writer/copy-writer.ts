@@ -9,7 +9,7 @@ import { imagePicker } from './fields';
 import type { DraftIssue } from './drafts';
 import { copyChanges, copyFieldsOf, copyProblem, copyStart, copyTables, CELL_WORDS, type CopyTable } from './page-rules';
 import { RichTextEditor } from './richtext';
-import { insertText, runText } from './runs';
+import { insertText, runText } from '../../src/shared/editorial/runs';
 import { briefHeader, openSession, type WriterView } from './session';
 
 /**

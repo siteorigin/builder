@@ -5,7 +5,7 @@ import { contactInText, contactKey } from '../../src/shared/contact-links';
 import { COPY_EDITOR_CELL_SOURCE } from '../../src/shared/live/copy-editor';
 import { normalizeRoute, validateRoute } from '../../src/shared/routes';
 import { TEXT_LIMITS } from '../../src/shared/text-limits';
-import { blockRuns, cleanRichText, normalizeRun, runText } from './runs';
+import { blockRuns, cleanRichText, normalizeRun, runText } from '../../src/shared/editorial/runs';
 
 /**
  * What the owner's Builder takes from a prose page or a page's copy (engine/editorial-pages.ts applies them, and

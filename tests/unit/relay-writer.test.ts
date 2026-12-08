@@ -14,7 +14,7 @@ import {
   setLink,
   splitRun,
   toggleMark
-} from '../../relay/writer/runs';
+} from '../../src/shared/editorial/runs';
 import { DOWNLOAD_WARNING_MS, packageFileName, submissionStatus, type StatusInput } from '../../relay/writer/status';
 
 /**

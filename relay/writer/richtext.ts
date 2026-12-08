@@ -20,7 +20,7 @@ import {
   type ListType,
   type Mark,
   type TextType
-} from './runs';
+} from '../../src/shared/editorial/runs';
 
 /**
  * The writer's rich text editor: a document's blocks (paragraphs, headings, quotes, code, lists, tables, rules and

@@ -1,6 +1,6 @@
 import { LINK_SCHEMA, type EditorialLink, type EditorialRun } from '../../src/shared/editorial/content';
 import { h } from './dom';
-import { describeLink, normalizeRun, type Span } from './runs';
+import { describeLink, normalizeRun, type Span } from '../../src/shared/editorial/runs';
 
 /**
  * One editable run of text on the page: a paragraph, a heading, a list item or a table cell. The browser edits it as

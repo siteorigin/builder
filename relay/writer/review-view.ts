@@ -16,7 +16,7 @@ import {
   type Revision,
   type TextOp,
   type ValueDiff
-} from './diff';
+} from '../../src/shared/editorial/diff';
 import {
   decide,
   decisionProblem,
@@ -28,7 +28,7 @@ import {
   threadKey,
   type QueueCheck
 } from './review';
-import type { Block } from './runs';
+import type { Block } from '../../src/shared/editorial/runs';
 import { formatTime, type Tone } from './status';
 import type { WriterView } from './editor';
 
