@@ -249,6 +249,9 @@ describe('page list section', () => {
     const bare = structuredClone(s);
     delete bare.assets.assets.a_kitchen.altSuggestion;
     expect(alt(bare).map((d) => d.message)).toEqual([expect.stringContaining('the “Kitchens” card shows its page’s sharing image')]);
+    // No field of the card holds that image: the warning names the image, which Project health opens in Assets (#4270).
+    expect(alt(bare)[0]).toMatchObject({ assetId: KITCHEN_IMAGE.id });
+    expect(alt(bare)[0].at).toBeUndefined();
     // A card's own image stored without alt text (hand-edited JSON) is the ordinary literal warning, not a crash.
     const own = structuredClone(s);
     const projects = own.pages.pg_projects;
