@@ -1348,8 +1348,9 @@ export function Canvas() {
         const canServe = await api.project.previewRouteReady(route, revision).catch(() => false);
         if (seq !== recoverySeq.current || !canServe || frameRef.current !== frame) continue;
         if (samePath(route, frameAt.current) && !frameLoadFailed.current) return;
-        // A build error stands on the page: its loads are build recovery's, within its cap, where it can load it (#4509).
-        if (recovering() && recoveryLoads()) return;
+        // A build error stands on this page: its loads are build recovery's, within its cap (#4509).
+        const target = recovering() ? recoveryTarget() : null;
+        if (target && samePath(route, addressPath(target))) return;
         frameLoadFailed.current = false;
         // The same page, loaded again: it comes back where the author had it (#4511).
         reloadingFrame(scrollMemory.current, openingSession);
@@ -1378,41 +1379,46 @@ export function Canvas() {
     const s = getState();
     return !!buildIssue.current && s.previewIssue === buildIssue.current && !showsStudio() && !isRemoteShell(s);
   };
-  /** The address of the page with the build error, when it is known: none in Edit means the editor's page. */
-  const buildAddress = () => {
-    const where = buildWhere.current;
-    if (typeof where === 'object') return where.address;
-    return where === 'frame' && (getState().mode !== 'preview' || getState().frameReady) ? frameAt.current : null;
-  };
   /**
-   * Whether build recovery can load the page again: Preview's only where it knows the page's address, never the one the
-   * frame last named for an error that may be another page's, which Try again is left for.
+   * The page build recovery asks about and loads again: in Edit, the editor's page; in Preview, the page's own address
+   * when it is known (named by the page, or where the frame's page said it was ready), never the address the frame last
+   * named for an error that may be another page's, nor one other than a page the editor asked for and is opening.
    */
-  const recoveryLoads = () => getState().mode !== 'preview' || !!buildAddress();
+  const recoveryTarget = (): string | null => {
+    const s = getState();
+    if (!s.snapshot) return null;
+    if (s.mode !== 'preview') return shownView(s.snapshot.state, s.pageId, s.templateMode)?.route ?? null;
+    const where = buildWhere.current;
+    const at = typeof where === 'object' ? where.address : where === 'frame' && s.frameReady ? frameAt.current : null;
+    const asked = nav.current.request?.path;
+    return at && (!asked || samePath(addressPath(at), asked)) ? at : null;
+  };
+  /** What the last question was about: a page loads again only when it is the one the preview said it can serve. */
+  const recoveryAsked = useRef<string | null>(null);
   recoveryHooks.current = {
     probe: async () => {
       const s = getState();
+      recoveryAsked.current = null;
       if (!recovering() || !s.snapshot || s.runtime.state !== 'ready') return false;
-      // The address the page is on (a visitor's, while previewing), or the editor's page while none has arrived.
-      if (!recoveryLoads()) return false;
-      const at = buildAddress();
-      const route = at ? addressPath(at) : shownView(s.snapshot.state, s.pageId, s.templateMode)?.route;
-      if (!route) return false;
-      return (await api.project.previewRouteReady(route, s.snapshot.revision).catch(() => false)) === true;
+      const target = recoveryTarget();
+      if (!target) return false;
+      const ready = (await api.project.previewRouteReady(addressPath(target), s.snapshot.revision).catch(() => false)) === true;
+      if (ready) recoveryAsked.current = target;
+      return ready;
     },
     reload: () => {
       // Try again or Revert is loading the page already.
       if (!recovering() || retrying || reverting) return;
       const s = getState();
-      if (!recoveryLoads()) return;
-      const at = buildAddress();
+      const target = recoveryTarget();
+      if (!target || target !== recoveryAsked.current) return;
       const shown = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode)?.route : undefined;
       const frame = frameRef.current;
-      // A visitor previewing an address of their own is shown it again, in place, as they had it: a new frame would open
-      // the editor's page, without its query.
-      if (s.mode === 'preview' && at && frame && s.runtime.state === 'ready' && !(shown && at === shown)) {
+      // A visitor previewing an address of their own is shown it again, in place: a new frame would open the editor's
+      // page. Without its fragment, so the address is loaded again rather than scrolled to (#4511 keeps the place).
+      if (s.mode === 'preview' && frame && s.runtime.state === 'ready' && !(shown && target === shown)) {
         reloadingFrame(scrollMemory.current, session);
-        frame.src = s.runtime.url + at;
+        frame.src = s.runtime.url + target.split('#')[0];
         return;
       }
       reloadFrame();

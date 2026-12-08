@@ -16,7 +16,7 @@ import { createStarterState } from '@catalogue/starters';
 import { generateProject } from '@generator/index';
 import { watchErrorPages } from '../../src/runtime/dev-plugin';
 import { PROTOCOL } from '@shared/bridge';
-import { VITE_OVERLAY_WATCH_JS } from '@shared/preview-frame';
+import { EARLY_NAVIGATION, VITE_OVERLAY_WATCH_JS } from '@shared/preview-frame';
 import { bridge as bridgeSource } from './bridge-script';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -347,7 +347,7 @@ describe.skipIf(!browserInstalled)('Vite’s error overlay on the page (#4509)',
         {
           type: 'runtimeError',
           protocolVersion: PROTOCOL,
-          navigationId: expect.stringMatching(/\S/),
+          navigationId: EARLY_NAVIGATION,
           // Its own address, path, query and fragment: the editor knows no other for a page whose bridge never starts.
           payload: {
             message: '[plugin:vite-plugin-svelte] Unexpected token',
