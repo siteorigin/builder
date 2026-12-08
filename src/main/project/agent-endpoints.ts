@@ -7,9 +7,7 @@
  * here, nor does a test answer's text: it is checked here against what the request expects. Nothing here depends on
  * Electron, so it is unit tested directly.
  */
-import { parse as parseModule, Parser } from 'acorn';
-import { tsPlugin } from '@sveltejs/acorn-typescript';
-import { svelteCompiler } from '../lazy-packages';
+import { acorn, acornTsParser, svelteCompiler } from '../lazy-packages';
 import {
   endpointAnswers,
   endpointFileFor,
@@ -78,9 +76,6 @@ export interface AgentEndpointDeps {
 /** The opening of the script an endpoint's text is parsed in, for its syntax alone (endpointSyntax). */
 const scriptOpen = (language: EndpointLanguage) => `<script module${language === 'ts' ? ' lang="ts"' : ''}>`;
 
-/** TypeScript as acorn reads it, the way the Svelte compiler does, so an endpoint is parsed as the module it is. */
-const TSParser = Parser.extend(tsPlugin());
-
 /** A problem the Endpoints editor marks in an endpoint's text as it is typed: line from 1, column from 0. */
 export interface EndpointDiagnostic {
   message: string;
@@ -110,7 +105,8 @@ export function endpointDiagnostics(language: EndpointLanguage, text: string, de
   let body: Node[];
   try {
     const options = { ecmaVersion: 'latest', sourceType: 'module', locations: true } as const;
-    body = ((language === 'ts' ? TSParser : Parser).parse(text, options) as unknown as { body: Node[] }).body;
+    // TypeScript as acorn reads it, the way the Svelte compiler does, so an endpoint is parsed as the module it is.
+    body = ((language === 'ts' ? acornTsParser() : acorn().Parser).parse(text, options) as unknown as { body: Node[] }).body;
   } catch (e) {
     const loc = (e as { loc?: { line?: unknown; column?: unknown } }).loc;
     const why = (e instanceof Error ? e.message : String(e)).split('\n')[0].replace(/\s*\(\d+:\d+\)$/, '');
@@ -167,7 +163,7 @@ export function endpointSyntax(language: EndpointLanguage, text: string): Endpoi
   try {
     // JavaScript is read as it is, a module of its own.
     if (language === 'js')
-      return { ok: true, reads: variablesRead(parseModule(text, { ecmaVersion: 'latest', sourceType: 'module', locations: true })) };
+      return { ok: true, reads: variablesRead(acorn().parse(text, { ecmaVersion: 'latest', sourceType: 'module', locations: true })) };
     // TypeScript is read as a component's module script, which a closing tag anywhere in it would end early: written
     // as <\/script, which means the same in a string or a pattern, it cannot.
     const close = /<\/script/i.exec(text);
@@ -208,7 +204,7 @@ export function endpointSyntax(language: EndpointLanguage, text: string): Endpoi
 export function endpointPrerenders(language: EndpointLanguage, text: string): boolean {
   let body: unknown[];
   try {
-    if (language === 'js') body = parseModule(text, { ecmaVersion: 'latest', sourceType: 'module' }).body;
+    if (language === 'js') body = acorn().parse(text, { ecmaVersion: 'latest', sourceType: 'module' }).body;
     else {
       if (/<\/script/i.test(text)) return false;
       body =

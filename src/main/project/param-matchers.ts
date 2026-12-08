@@ -3,28 +3,25 @@
  * refuses to build a site, the preview included, with a route whose matcher its params module does not export, so an
  * endpoint is made at such an address only once the module appears to define it. The module is parsed, never run.
  */
-import { lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { promises as fs, type Stats } from 'node:fs';
 import { join } from 'node:path';
-import { Parser } from 'acorn';
-import { tsPlugin } from '@sveltejs/acorn-typescript';
 import { newEndpointParams } from '@shared/endpoints';
+import { acorn, acornTsParser } from '../lazy-packages';
 
 /** The extensions SvelteKit gives a module it resolves (`moduleExtensions`), in its order. */
 const MODULE_EXTENSIONS = ['.js', '.ts'];
 
-const TSParser = Parser.extend(tsPlugin());
-
 type Node = { type: string; [key: string]: unknown };
 
 /** What `rel` below `dir` is, through plain folders with no link on the way. */
-function kind(dir: string, rel: string): 'file' | 'folder' | null {
+async function kind(dir: string, rel: string): Promise<'file' | 'folder' | null> {
   let at = dir;
   const parts = rel.split('/');
   for (const [i, part] of parts.entries()) {
     at = join(at, part);
-    let st: ReturnType<typeof lstatSync>;
+    let st: Stats;
     try {
-      st = lstatSync(at);
+      st = await fs.lstat(at);
     } catch {
       return null;
     }
@@ -35,25 +32,34 @@ function kind(dir: string, rel: string): 'file' | 'folder' | null {
   return null;
 }
 
+/** The first of `items` that `test` passes, asked one at a time in their order. */
+async function firstOf<T>(items: readonly T[], test: (item: T) => Promise<boolean>): Promise<T | undefined> {
+  for (const item of items) if (await test(item)) return item;
+  return undefined;
+}
+
 /**
  * The params module SvelteKit loads for `entry` (`src/params`), found as its resolve_entry finds it: the file itself, a
  * folder's index, or the file with a module extension beside it, each in the order the folder lists them.
  */
-function resolveEntry(dir: string, entry: string): string | null {
-  const at = kind(dir, entry);
+async function resolveEntry(dir: string, entry: string): Promise<string | null> {
+  const at = await kind(dir, entry);
   if (at === 'file') return entry;
-  if (at === 'folder' && MODULE_EXTENSIONS.some((x) => kind(dir, `${entry}/index${x}`) === 'file'))
+  if (at === 'folder' && (await firstOf(MODULE_EXTENSIONS, async (x) => (await kind(dir, `${entry}/index${x}`)) === 'file')) !== undefined)
     return resolveEntry(dir, `${entry}/index`);
   const slash = entry.lastIndexOf('/');
   const [parent, base] = [entry.slice(0, slash), entry.slice(slash + 1)];
-  if (kind(dir, parent) !== 'folder') return null;
+  if ((await kind(dir, parent)) !== 'folder') return null;
   let names: string[];
   try {
-    names = readdirSync(join(dir, parent));
+    names = await fs.readdir(join(dir, parent));
   } catch {
     return null;
   }
-  const found = names.find((n) => (n === base || MODULE_EXTENSIONS.some((x) => n === base + x)) && kind(dir, `${parent}/${n}`) === 'file');
+  const found = await firstOf(
+    names,
+    async (n) => (n === base || MODULE_EXTENSIONS.some((x) => n === base + x)) && (await kind(dir, `${parent}/${n}`)) === 'file'
+  );
   return found ? `${parent}/${found}` : null;
 }
 
@@ -83,7 +89,9 @@ export function paramsModuleMatchers(text: string, language: 'js' | 'ts'): Map<s
   let body: Node[];
   try {
     body = (
-      (language === 'ts' ? TSParser : Parser).parse(text, { ecmaVersion: 'latest', sourceType: 'module' }) as unknown as { body: Node[] }
+      (language === 'ts' ? acornTsParser() : acorn().Parser).parse(text, { ecmaVersion: 'latest', sourceType: 'module' }) as unknown as {
+        body: Node[];
+      }
     ).body;
   } catch {
     return null;
@@ -168,13 +176,13 @@ const EXAMPLE = (name: string) =>
  * errs towards yes. One the site's Vite config puts elsewhere (`files: { params: … }`) is not looked for: a matcher it
  * defines is refused, and the author adds that endpoint by hand.
  */
-export function endpointMatcherProblem(dir: string, route: string): string | null {
+export async function endpointMatcherProblem(dir: string, route: string): Promise<string | null> {
   const matchers = [...new Set(newEndpointParams(route).flatMap((p) => (p.matcher ? [p.matcher] : [])))];
   if (!matchers.length) return null;
-  const file = resolveEntry(dir, 'src/params');
+  const file = await resolveEntry(dir, 'src/params');
   if (!file)
     return `${route} uses the matcher ${matchers[0]}, and the site has no params module to define it: add src/params.ts with ${EXAMPLE(matchers[0])}, or leave the matcher out.`;
-  const defined = paramsModuleMatchers(readFileSync(join(dir, file), 'utf8'), file.endsWith('.ts') ? 'ts' : 'js');
+  const defined = paramsModuleMatchers(await fs.readFile(join(dir, file), 'utf8'), file.endsWith('.ts') ? 'ts' : 'js');
   if (!defined) return null;
   const missing = matchers.find((m) => !defined.has(m));
   if (missing)

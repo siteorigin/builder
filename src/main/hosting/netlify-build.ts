@@ -24,7 +24,7 @@ import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { createRequire, isBuiltin } from 'node:module';
 import { dirname, join, posix } from 'node:path';
-import { parse } from 'acorn';
+import { acorn } from '../lazy-packages';
 import { ThreadTaskError, type ThreadPool } from '../thread-pool';
 import { zipEntries } from '../zip';
 import { scanModuleLoads, type ModuleLoad, type ModuleScan } from './module-loads';
@@ -134,7 +134,7 @@ export function netlifyRoute(path: string): NetlifyRoute {
 export function entryConfig(entry: string, source: string): Record<string, unknown> {
   let program: ReturnType<typeof parse>;
   try {
-    program = parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
+    program = acorn().parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
   } catch {
     throw unsupported(`has a function, ${entry}, that could not be read`);
   }
