@@ -293,7 +293,7 @@ const r1 = await apply([
     ...stack,
     scope: 'base',
     property: 'backgroundImage',
-    value: { assetId: asset, size: 'cover', position: '30% 20%', scrim: 'rgba(0, 0, 0, 0.45)' }
+    value: { layers: [{ type: 'color', color: 'rgba(0, 0, 0, 0.45)' }, { type: 'image', assetId: asset, position: '30% 20%' }] }
   }
 ]);
 if (!r1.ok) throw new Error(`could not set the background picture: ${JSON.stringify(r1.error ?? r1)}`);

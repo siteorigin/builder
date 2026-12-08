@@ -119,34 +119,37 @@ const showRow = async () => {
 };
 await showRow();
 await shot('bg-empty', bgRow, LIGHT);
-await setCard('backgroundImage', { assetId: asset });
-await dock.locator(`${bgRow} .style-media-options`).waitFor({ timeout: 15000 });
+await setCard('backgroundImage', { layers: [{ type: 'image', assetId: asset }] });
+await dock.locator(`${bgRow} .style-media-options`).first().waitFor({ timeout: 15000 });
 await showRow();
 await shot('bg-picture', bgRow, BOTH);
-await setCard('backgroundImage', { assetId: asset, size: 'cover', position: '30% 20%', scrim: 'rgba(0, 0, 0, 0.45)' });
-await win
-  .waitForFunction(() => document.querySelector('.style-row[data-prop="backgroundImage"] select:last-of-type')?.value !== '', null, {
-    timeout: 15000
-  })
-  .catch(() => {});
+await setCard('backgroundImage', {
+  layers: [{ type: 'color', color: 'rgba(0, 0, 0, 0.45)' }, { type: 'image', assetId: asset, position: '30% 20%' }]
+});
+await dock.locator(`${bgRow} .style-layer`).nth(1).waitFor({ timeout: 15000 });
 await showRow();
 await shot('bg-scrim-preset', bgRow, BOTH);
-await setCard('backgroundImage', { assetId: asset, scrim: 'linear-gradient(to bottom, rgba(20, 40, 80, 0.2), rgba(0, 0, 0, 0.8))' });
+await setCard('backgroundImage', {
+  layers: [
+    { type: 'gradient', gradient: 'linear-gradient(to bottom, rgba(20, 40, 80, 0.2), rgba(0, 0, 0, 0.8))' },
+    { type: 'image', assetId: asset }
+  ]
+});
 await pause(800);
 await showRow();
 await shot('bg-scrim-custom', bgRow, LIGHT);
-// Custom chosen over a preset opens the field with that preset in it, to adjust.
-await setCard('backgroundImage', { assetId: asset, scrim: 'rgba(0, 0, 0, 0.45)' });
+// A color layer added on top of the picture, from the menu under the stack.
+await setCard('backgroundImage', { layers: [{ type: 'image', assetId: asset }] });
 await pause(800);
-await dock.locator(`${bgRow} .style-media-options select`).nth(1).selectOption('custom');
-await dock.locator(`${bgRow} .style-media-custom input`).waitFor({ timeout: 10000 });
+await dock.locator(`${bgRow} [data-layer-add]`).selectOption('color');
+await dock.locator(`${bgRow} .style-layer`).nth(1).waitFor({ timeout: 10000 });
 await showRow();
-await shot('bg-custom-from-preset', bgRow, LIGHT);
+await shot('bg-layer-added', bgRow, LIGHT);
 // The picture set for All sizes, seen from Phone: it shows through, saying where it comes from.
 await sizeRadio('Phone').click();
 await pause(600);
 await showRow();
-await shot('bg-inherited-phone', bgRow, LIGHT, { check: async () => (await dock.locator(`${bgRow} .insp-note`).count()) > 0 });
+await shot('bg-inherited-phone', bgRow, LIGHT, { check: async () => (await dock.locator(`${bgRow} .style-custom-hint`).count()) > 0 });
 await sizeRadio('All sizes').click();
 await pause(300);
 
@@ -214,8 +217,8 @@ await pause(300);
 await shot('narrow-states-focus', '.style-scope', LIGHT);
 await card.click({ modifiers: ['Alt'], position: { x: 6, y: 6 } });
 await expandStyle();
-await setCard('backgroundImage', { assetId: asset, scrim: 'rgba(0, 0, 0, 0.65)' });
-await dock.locator(`${bgRow} .style-media-options`).waitFor({ timeout: 15000 });
+await setCard('backgroundImage', { layers: [{ type: 'color', color: 'rgba(0, 0, 0, 0.65)' }, { type: 'image', assetId: asset }] });
+await dock.locator(`${bgRow} .style-layer`).first().waitFor({ timeout: 15000 });
 await showRow();
 await shot('narrow-bg-scrim', bgRow, LIGHT);
 
