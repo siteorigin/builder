@@ -55,6 +55,22 @@ profile it was given (`SITEORIGIN_USER_DATA`). The switch is read as the app sta
 the app running with that profile: a second copy hands its window over to the one already open, whose learning mode
 stays as it started.
 
+### Through the test driver
+
+A script that drives the app with the test driver (`tests/driver/session.ts`) asks for teacher mode in the session's
+options, `new Session({ teacher: { dir, labels } })`: the session launches its app with the switch, learning mode on and
+`dir` for the recordings, in its own isolated profile, and labels every chat with `driver-session` (the session's ID),
+`fixture`, `provider` and, when one is named, `model`, beside the caller's own labels. `dir` must be absolute, and outside
+the session's run folder and artifacts, which closing the session removes; closing quits the app, which writes its last
+records before it exits. No request to the driver (and so no MCP client) can ask for it, and a session without it is
+never recorded, whatever learning variables the driver's own environment sets.
+
+`npm run test:teacher-smoke` (`scripts/teacher-smoke.mjs`, after `npm run build`) runs one short teacher chat that way
+and checks the file it leaves: its `header`, the run's `request` lines with their `student` and `teacher` blocks, and
+the run's `outcome` last. It uses a real provider (`SITEORIGIN_DRIVER_LIVE=1` and `OPENAI_API_KEY`, or
+`--provider anthropic` with `ANTHROPIC_API_KEY`), which costs money; `--scripted` runs it free against the driver's
+scripted local model, whose requests are recorded without the teacher blocks.
+
 While it is on, a chat sent to OpenAI or Anthropic is held to the SiteOrigin AI model's contract: its context window
 (65,536 tokens) and output cap (4,096 tokens), its small tool set with each tool's short description, `request_tools`
 for the tools of a domain (collections, data sources, a shop and so on), its editor context, and no pictures (a message

@@ -18,7 +18,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { constants, existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
 import type { ElectronApplication, ElementHandle, Page } from 'playwright';
@@ -186,6 +186,143 @@ export interface SessionOptions {
    * refuses `headed` and `artifactsDir`. The MCP server's hosts run contained, since its client is a model.
    */
   contained?: boolean;
+  /**
+   * Record the session's AI chats in teacher mode (#4919, #4921; docs/learning-mode.md): the app is launched with
+   * learning mode on, `--learning-teacher=siteorigin` and this folder for its recordings. Only a caller in this process
+   * can ask for it (no request can), and without it the session is never recorded, whatever learning variables the
+   * driver's own environment sets.
+   */
+  teacher?: TeacherCapture;
+}
+
+/** Where, and with what labels, a teacher session's recordings go (SessionOptions.teacher). */
+export interface TeacherCapture {
+  /**
+   * An absolute folder for the recordings, kept after the session: outside the session's run folder and its artifacts,
+   * which closing removes, and outside every project (the app refuses one inside a project, and records nothing).
+   */
+  dir: string;
+  /** Labels for every recorded chat, beside the session's own (TEACHER_LABELS). */
+  labels?: Record<string, string>;
+}
+
+/** The model teacher sessions teach for: the free SiteOrigin AI tier's, the only one teacher mode knows. */
+export const TEACHER_TARGET = 'siteorigin';
+/** The labels the session gives every chat it records itself: a caller's labels may not name them. */
+export const TEACHER_LABELS = ['driver-session', 'fixture', 'provider', 'model'] as const;
+
+/**
+ * A teacher capture as asked for, checked before anything is made: an absolute folder the app reads as it is given (it
+ * trims the variable, so no space around it), and labels that survive the app's `key=value,…` form whole (no comma
+ * anywhere, no `=` in a key, no key given twice or of the session's own).
+ */
+export function parseTeacher(teacher: TeacherCapture): TeacherCapture {
+  const dir = teacher.dir;
+  if (typeof dir !== 'string' || !dir || dir !== dir.trim() || dir.includes('\0') || !isAbsolute(dir))
+    throw new DriverError('BAD_REQUEST', 'A teacher session records into an absolute folder ("teacher.dir"), with no space around it.');
+  // No prototype: a key such as `__proto__` is a label like any other, as the app reads it.
+  const labels: Record<string, string> = Object.create(null);
+  for (const [raw, value] of Object.entries(teacher.labels ?? {})) {
+    const key = raw.trim();
+    if (typeof value !== 'string' || !key || /[,=\0]/.test(key) || /[,\0]/.test(value))
+      throw new DriverError('BAD_REQUEST', `The teacher label "${raw}" is a key with no "," or "=" and a text value with no ",".`);
+    if ((TEACHER_LABELS as readonly string[]).includes(key))
+      throw new DriverError('BAD_REQUEST', `The teacher label "${raw}" is the session's own: ${TEACHER_LABELS.join(', ')}.`);
+    if (Object.hasOwn(labels, key)) throw new DriverError('BAD_REQUEST', `The teacher label "${key}" is given more than once.`);
+    labels[key] = value.trim();
+  }
+  const resolved = resolve(dir);
+  if (resolved !== resolved.trim())
+    throw new DriverError('BAD_REQUEST', 'A teacher session records into an absolute folder ("teacher.dir"), with no space around it.');
+  return { dir: resolved, labels };
+}
+
+/**
+ * A folder's canonical path, links resolved, though it may not exist yet: its nearest existing folder's real path with
+ * the rest of the path after it.
+ */
+async function canonical(path: string): Promise<string> {
+  let at = resolve(path);
+  const rest: string[] = [];
+  for (;;) {
+    const real = await realpath(at).catch(() => null);
+    if (real) return join(real, ...rest.reverse());
+    // Only a part that is not there yet is taken as it is: a link to nowhere, or one that cannot be read, is refused.
+    const there = await lstat(at).then(
+      () => true,
+      (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? false : true)
+    );
+    if (there)
+      throw new DriverError('BAD_REQUEST', `The teacher folder's path ${at} cannot be followed (a link to nowhere, or unreadable).`, {
+        details: { phase: 'root' }
+      });
+    const up = dirname(at);
+    if (up === at) return resolve(path);
+    rest.push(basename(at));
+    at = up;
+  }
+}
+
+/**
+ * The teacher folder's canonical path, the one the app is given, refusing a folder closing would remove (the run folder
+ * or the session's artifacts, or anything inside them, by any link to them), so a recording the app wrote whole is never
+ * deleted under the caller. A folder that holds them is the caller's: closing removes only what the session made.
+ */
+export async function checkTeacherDir(dir: string, paths: Pick<SessionPaths, 'root' | 'artifacts'>): Promise<string> {
+  const real = await canonical(dir);
+  // The app trims the folder it is given: a path that ends in a space (a name, or a link's target) would be another.
+  if (real !== real.trim())
+    throw new DriverError('BAD_REQUEST', `The teacher folder ${dir} ends in a space, which the app would leave out.`, {
+      details: { phase: 'root' }
+    });
+  for (const owned of [paths.root, paths.artifacts]) {
+    const folder = await canonical(owned);
+    if (isInside(folder, real))
+      throw new DriverError(
+        'BAD_REQUEST',
+        `The teacher folder ${dir} is or is inside ${folder}, which closing the session removes: name a folder of its own.`,
+        { details: { phase: 'root' } }
+      );
+  }
+  return real;
+}
+
+/**
+ * How a session's app is launched: its environment (sessionEnv) and the switches after the app path. Learning mode is
+ * asked for only with `teacher`, by the switch and the learning variables together; every other session has neither.
+ */
+export function sessionLaunch(
+  paths: SessionPaths,
+  {
+    headed = false,
+    teacher,
+    labels = {},
+    base = process.env,
+    platform = process.platform
+  }: {
+    headed?: boolean;
+    teacher?: TeacherCapture | null;
+    /** The session's own labels (TEACHER_LABELS), with a teacher. */
+    labels?: Record<string, string>;
+    base?: NodeJS.ProcessEnv;
+    platform?: NodeJS.Platform;
+  } = {}
+): { env: Record<string, string>; args: string[] } {
+  const env = sessionEnv(paths, { headed, base, platform });
+  // The profile from the first instruction the app runs, so even a build that ignores SITEORIGIN_USER_DATA never
+  // takes the single-instance lock of a Builder already running in the person's own profile.
+  const args = [`--user-data-dir=${paths.profile}`];
+  if (!teacher) return { env, args };
+  const all = { ...teacher.labels, ...labels };
+  Object.assign(env, {
+    SITEORIGIN_LEARNING: '1',
+    SITEORIGIN_LEARNING_DIR: teacher.dir,
+    SITEORIGIN_LEARNING_LABELS: Object.entries(all)
+      .map(([k, v]) => `${k}=${v}`)
+      .join(',')
+  });
+  args.push(`--learning-teacher=${TEACHER_TARGET}`);
+  return { env, args };
 }
 
 /**
@@ -274,7 +411,8 @@ export function isEditorUrl(url: string): boolean {
 /** Whether `child` is `parent` or inside it. */
 export function isInside(parent: string, child: string): boolean {
   const rel = relative(parent, child);
-  return rel === '' || (!!rel && !rel.startsWith('..') && !isAbsolute(rel));
+  // A component named `..`, never a folder whose name starts with it (`..records`).
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 /**
@@ -840,6 +978,8 @@ export class Session {
   readonly assistant = new AssistantTracker();
   /** A real provider's setup, when the session was started with one (its key never leaves this object). */
   private live: LiveSetup | null = null;
+  /** Where the app records the session's chats in teacher mode (SessionOptions.teacher), checked; null when it does not. */
+  private teacher: TeacherCapture | null = null;
 
   private readonly options: SessionOptions;
   private readonly appRoot: string;
@@ -2460,8 +2600,10 @@ export class Session {
       );
     const parsed = parseStartArgs(args as Record<string, unknown>, this.options.contained);
     // Refused before anything is made: a live session needs the host's own say-so and key.
+    const teacher = this.options.teacher ? parseTeacher(this.options.teacher) : null;
     this.live = parsed.live ? liveSetup(parsed.live, process.env) : null;
     if (this.live?.key) this.secrets.add(this.live.key);
+    this.teacher = teacher;
     this.args = parsed;
     this.state = 'starting';
     let phase: StartPhase = 'build';
@@ -2538,6 +2680,8 @@ export class Session {
     this.build = await buildIdentity(this.appRoot);
     left();
     this.paths = await this.makeRoot();
+    // The app is given the folder as checked, links resolved, so it records where the check looked.
+    if (this.teacher) this.teacher = { ...this.teacher, dir: await checkTeacherDir(this.teacher.dir, this.paths) };
     this.logTimer = setInterval(() => void this.flushLog(), LOG_FLUSH_MS);
     this.logTimer.unref();
     await reach('root');
@@ -2553,12 +2697,11 @@ export class Session {
     // Nothing is launched once the session is closing; a launch already under way is ended as its process appears.
     left();
     at('app.spawned');
+    const { env, args } = sessionLaunch(this.paths, { headed: this.args.headed, teacher: this.teacher, labels: this.teacherLabels() });
     const launch = startElectron({
-      env: sessionEnv(this.paths, { headed: this.args.headed }),
+      env,
       cwd: this.appRoot,
-      // The profile from the first instruction the app runs, so even a build that ignores SITEORIGIN_USER_DATA never
-      // takes the single-instance lock of a Builder already running in the person's own profile.
-      args: [`--user-data-dir=${this.paths.profile}`],
+      args,
       // Playwright's own deadline comes after the session's, which kills the app first: Playwright's leaves waits
       // that reject with no one listening.
       timeoutMs: left() + 30_000,
@@ -2674,6 +2817,20 @@ export class Session {
         'The app does not answer its native choosers from the test: it predates desktop fixtures. Rebuild it (npm run build).',
         { details: { phase: 'isolation' } }
       );
+  }
+
+  /** The labels a teacher session gives every chat it records: which session, fixture, provider and model it was. */
+  private teacherLabels(): Record<string, string> {
+    if (!this.teacher) return {};
+    // A label's value never holds a comma, which would split it.
+    const value = (v: string) => v.replace(/,/g, ' ').trim();
+    const provider = this.live ? this.live.provider : (this.args.provider ?? 'scripted');
+    return {
+      'driver-session': this.id,
+      fixture: this.args.fixture ?? 'welcome',
+      provider,
+      ...(this.live?.model ? { model: value(this.live.model) } : {})
+    };
   }
 
   private async useScriptedProvider(page: Page, baseURL: string, left: () => number) {
