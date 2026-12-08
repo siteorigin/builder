@@ -370,6 +370,28 @@ describe('styleProvenance, rules that take part together', () => {
     expect(gap.loss?.kind === 'beaten' && gap.loss.by.scope).toBe('desktop');
   });
 
+  it('resolves Custom CSS one declaration at a time, even when tracing Custom CSS itself', () => {
+    const own: ResponsiveStyles = { base: { customCss: 'opacity: 0.4;' }, desktop: { customCss: 'color: red;' } };
+    const entries = trace('customCss', [{ styles: own, strength: OWN }], { scope: 'desktop' });
+    expect(entries.every((e) => !e.loss)).toBe(true);
+  });
+
+  it('lets a weaker Layout keep the direction it writes once Custom CSS undoes the stronger one', () => {
+    const own: ResponsiveStyles = { base: { layout: 'stack' }, desktop: { layout: 'grid', customCss: 'display: flex;' } };
+    const entries = trace('layout', [{ styles: own, strength: OWN }], { scope: 'desktop' });
+    expect(entries.find((e) => e.prop === 'layout' && e.scope === 'desktop')?.loss?.kind).toBe('beaten');
+    // The stack still sets the direction, with Custom CSS taking its display.
+    expect(entries.find((e) => e.prop === 'layout' && e.scope === 'base')).toMatchObject({ wins: true, losesSides: ['customCss'] });
+    expect(entries.find((e) => e.prop === 'customCss')).toMatchObject({ winsSide: true });
+  });
+
+  it('counts Custom CSS that sets every side’s colour against Border', () => {
+    const own: ResponsiveStyles = { base: { border: '1px solid red' }, desktop: { customCss: 'border-color: blue;' } };
+    const entries = trace('border', [{ styles: own, strength: OWN }], { scope: 'desktop' });
+    expect(entries.find((e) => e.prop === 'border')).toMatchObject({ wins: true, losesSides: ['customCss'] });
+    expect(entries.find((e) => e.prop === 'customCss')).toMatchObject({ winsSide: true });
+  });
+
   it('orders rules for other states the same way whatever order they were stored in', () => {
     const a = { base: { opacity: 0.5 }, 'base:hover': { opacity: 0.7 }, 'base:focus': { opacity: 0.9 } } as ResponsiveStyles;
     const b = { 'base:focus': { opacity: 0.9 }, 'base:hover': { opacity: 0.7 }, base: { opacity: 0.5 } } as ResponsiveStyles;

@@ -85,6 +85,15 @@ const BUCKET: Record<string, number> = { base: 0, wide: 0.5, phone: 1, tablet: 1
 /** Container width rules, after every size, in the order the stylesheet writes them. */
 const CONTAINER_BUCKET: Record<ContainerScope, number> = { 'cq-narrow': 2, 'cq-medium': 2.1, 'cq-wide': 2.2 };
 
+/** Whether CSS property `c` sets `atom`: the same, a shorthand of it, or a border width, style or colour for every side. */
+const setsCss = (c: string, atom: string) => {
+  if (cssCovers(c, atom)) return true;
+  const each = /^border-(width|style|color)$/.exec(c);
+  return !!each && atom.startsWith('border-') && atom.endsWith(`-${each[1]}`);
+};
+/** A CSS property split, as far as it goes, into the longhands other rules can each set. */
+const expand = (name: string): string[] => cssParts(name)?.flatMap(expand) ?? [name];
+
 const rankAfter = (a: number[], b: number[]) => {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i];
   return false;
@@ -181,17 +190,20 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview,
   type Atom = { name: string; rest?: boolean };
   const atoms: Atom[] = [];
   for (const t of own) {
-    const named = cssParts(t);
-    if (named) {
-      atoms.push(...named.map((name) => ({ name })));
+    if (cssParts(t)) {
+      atoms.push(...expand(t).map((name) => ({ name })));
       continue;
     }
-    const subs = [...new Set(all.flatMap(cssOf).filter((c) => c !== t && cssCovers(t, c)))];
+    const subs = [...new Set(all.flatMap(cssOf).filter((c) => c !== t && setsCss(t, c)))];
     atoms.push(...subs.map((name) => ({ name })), { name: t, ...(subs.length ? { rest: true } : {}) });
   }
   // A rule touches an atom where it writes that CSS property or a shorthand of it; what of a shorthand its separately set
   // parts leave (`rest`) only the shorthand itself, or a wider one, writes.
-  const touches = (e: Ranked, a: Atom) => cssOf(e).some((c) => cssCovers(c, a.name));
+  const seen = new Set<string>();
+  for (let i = atoms.length - 1; i >= 0; i--)
+    if (seen.has(atoms[i].name)) atoms.splice(i, 1);
+    else seen.add(atoms[i].name);
+  const touches = (e: Ranked, a: Atom) => cssOf(e).some((c) => setsCss(c, a.name));
   const touched = (e: Ranked) => atoms.filter((a) => touches(e, a));
   for (let i = all.length - 1; i >= 0; i--) if (!touched(all[i]).length) all.splice(i, 1);
   const applies = all.filter((e) => !e.loss);
@@ -199,10 +211,18 @@ export function styleProvenance({ prop, layers, ownLayer, scope, state, preview,
     list.reduce<Ranked | undefined>((best, e) => (!best || rankAfter(e.rank, best.rank) ? e : best), undefined);
   // The property's own rules and its rivals' replace one another whole, as the generator writes one of them: only the
   // strongest takes part per atom (a Horizontal stack under a Desktop Grid keeps no flex-direction of its own there).
-  const wholeProps = new Set([prop, ...cssRivals(prop)]);
-  const lead = strongest(applies.filter((e) => wholeProps.has(e.prop)));
-  const contenders = applies.filter((e) => !wholeProps.has(e.prop) || e === lead);
-  const holder = new Map(atoms.map((a) => [a, strongest(contenders.filter((e) => touches(e, a)))]));
+  // Custom CSS is resolved one declaration at a time; and where other rules take every part of the leading rule, the
+  // rest compete for what they write as any rule does (a Vertical stack's direction under a Grid that Custom CSS undoes).
+  const wholeProps = new Set([prop, ...cssRivals(prop)].filter((p) => p !== 'customCss'));
+  let lead = strongest(applies.filter((e) => wholeProps.has(e.prop)));
+  const holderOf = (list: Ranked[]) => new Map(atoms.map((a) => [a, strongest(list.filter((e) => touches(e, a)))]));
+  let contenders = applies.filter((e) => !wholeProps.has(e.prop) || e === lead);
+  let holder = holderOf(contenders);
+  if (lead && !atoms.some((a) => holder.get(a) === lead)) {
+    lead = undefined;
+    contenders = applies;
+    holder = holderOf(contenders);
+  }
   const held = atoms.filter((a) => holder.get(a));
   // How one rule beats another that applies here too.
   const how = (e: Ranked, by: Ranked): Extract<ProvenanceLoss, { kind: 'beaten' }>['how'] => {

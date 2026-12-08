@@ -24,14 +24,15 @@ function boxInside(box) {
 
 /**
  * The element a code placement's own styles land on: the one inside its wrapper carrying the placement's node class (a
- * page's `so-n-…`, or a design's `so-…__{node}`), hidden or not.
+ * page's `so-n-…` or root override `so-o-…-root`, or a design's `so-…__{node}`), hidden or not.
  */
 function styledRoot(wrapper) {
   const id = wrapper.getAttribute('data-so-node') ?? '';
   if (!id) return null;
-  const page = `so-n-${id}`.replace(/[^a-zA-Z0-9_-]/g, '-');
+  const safe = (name) => name.replace(/[^a-zA-Z0-9_-]/g, '-');
+  const named = new Set([safe(`so-n-${id}`), safe(`so-o-${id}-root`)]);
   for (const c of wrapper.querySelectorAll('[class]'))
-    for (const name of c.classList) if (name === page || (name.startsWith('so-') && name.endsWith(`__${id}`))) return c;
+    for (const name of c.classList) if (named.has(name) || (name.startsWith('so-') && name.endsWith(`__${id}`))) return c;
   return null;
 }
 
