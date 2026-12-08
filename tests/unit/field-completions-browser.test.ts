@@ -138,7 +138,7 @@ describe.skipIf(!browserInstalled)('completions in the site’s Custom CSS (#462
     expect(await field().inputValue()).toBe(`.hero { color: var(${sky}`);
     expect(await list().count()).toBe(0);
     // Undo takes the pick back, as it would typing.
-    await page.keyboard.press('Meta+z');
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
     expect(await field().inputValue()).toBe('.hero { color: var(--so-color-cu');
   });
 
