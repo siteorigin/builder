@@ -258,7 +258,7 @@ describe('Project health on what code components render', () => {
       singularName: 'Team member',
       hasBody: false,
       pages: { detail: false, archive: false },
-      fields: {}
+      fields: { show: { type: 'boolean', label: 'Show' } }
     });
     const owner = home(s);
     const box = await apply(s, { type: 'node.insert', owner, parentId: null, primitive: 'container' });
@@ -270,7 +270,19 @@ describe('Project health on what code components render', () => {
       parentId: loop.results![0].nodeId as string,
       definitionId: design.definitionId as string
     });
-    expect(markup(s).map((d) => [d.code, d.nodeId])).toEqual([['VIDEO_AUTOPLAY_UNSAFE', placed.results![0].nodeId]]);
+    const nodeId = placed.results![0].nodeId as string;
+    expect(markup(s).map((d) => [d.code, d.nodeId])).toEqual([['VIDEO_AUTOPLAY_UNSAFE', nodeId]]);
+    // A row decides whether the design shows it: some row may.
+    await apply(s, {
+      type: 'component.setPropSchema',
+      definitionId: inside.id,
+      prop: 'media',
+      schema: { type: 'boolean', label: 'Media', default: false }
+    });
+    const clip = Object.values(s.state.components[inside.id].tree!.nodes).find((n) => n.kind === 'instance')!;
+    await apply(s, { type: 'node.setBinding', owner: inside, nodeId: clip.id, field: 'when', binding: { $prop: 'media' } });
+    await apply(s, { type: 'node.setBinding', owner, nodeId, field: 'prop', prop: 'media', binding: { $item: 'field.show' } });
+    expect(markup(s).map((d) => d.code)).toEqual(['VIDEO_AUTOPLAY_UNSAFE']);
   });
 
   it('says a collection layout’s once, however many entry pages show it', async () => {
