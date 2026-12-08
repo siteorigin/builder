@@ -142,6 +142,40 @@ export type MediaHostUploadResult = { name: string; ok: true; file: MediaHostFil
 export type MediaHostUploaded = { ok: true; results: MediaHostUploadResult[] } | { ok: false; message: string; canceled?: boolean };
 export type MediaHostChange = { ok: true; file?: MediaHostFile; folder?: MediaHostFolder } | { ok: false; message: string };
 
+/** How the editor shows a file of a host in its preview: a picture, a player, or neither. */
+export type MediaHostPreviewKind = 'image' | 'video' | 'audio';
+
+/**
+ * A preview of a host's file (#4644): an address on this computer that streams it from the host, with the host's own
+ * credentials, for as long as the preview is open (`ticket` ends it). The editor shows nothing from the web itself.
+ */
+export type MediaHostPreview = { ok: true; url: string; ticket: string; kind: MediaHostPreviewKind } | { ok: false; message: string };
+
+const PREVIEW_KINDS: Readonly<Record<string, MediaHostPreviewKind>> = {
+  jpg: 'image',
+  png: 'image',
+  webp: 'image',
+  gif: 'image',
+  avif: 'image',
+  svg: 'image',
+  ico: 'image',
+  mp4: 'video',
+  webm: 'video',
+  ogv: 'video',
+  mp3: 'audio',
+  m4a: 'audio',
+  wav: 'audio',
+  ogg: 'audio',
+  flac: 'audio',
+  aac: 'audio',
+  opus: 'audio'
+};
+
+/** What the editor previews a file as, by its name, or null for a file it has no preview of (a PDF, a ZIP). */
+export function mediaHostPreviewKind(name: string): MediaHostPreviewKind | null {
+  return PREVIEW_KINDS[mediaHostTypeOf(name)] ?? null;
+}
+
 /** One segment of a key: a file or folder name. */
 function nameProblem(name: string): string | null {
   if (!name) return 'A name cannot be empty.';

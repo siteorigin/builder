@@ -25,6 +25,7 @@ import {
   mediaHostFolderProblem,
   mediaHostKeyProblem,
   mediaHostNameProblem,
+  mediaHostPreviewKind,
   mediaHostPublicUrl,
   mediaHostTypeOf,
   R2_JURISDICTIONS,
@@ -36,6 +37,7 @@ import {
   type MediaHostFile,
   type MediaHostList,
   type MediaHostListing,
+  type MediaHostPreviewKind,
   type MediaHostSaved,
   type MediaHostUploaded,
   type MediaHostUploadResult,
@@ -57,6 +59,7 @@ import {
   mediaAddressProblem,
   systemLookup,
   type Lookup,
+  type MediaResponse,
   type MediaTransport
 } from './net';
 import { MediaHostCredentialError, type MediaHostOwner, type MediaHostPlace, type MediaHostSecret, type MediaHostStore } from './store';
@@ -652,6 +655,37 @@ export function createMediaHosts(opts: MediaHostsOptions) {
         await at.adapter.remove(key as string, signal);
         return { ok: true };
       });
+    },
+
+    /**
+     * How the file at `key` is read for a preview (#4644): by connection `id` of `owner`, and only a file the editor
+     * previews (a picture, a video, a recording), served as the type its name says, never the host's.
+     */
+    async reader(
+      owner: MediaHostOwner,
+      id: unknown,
+      key: unknown
+    ): Promise<
+      | {
+          read: (range: string | undefined, signal?: AbortSignal) => Promise<MediaResponse>;
+          kind: MediaHostPreviewKind;
+          contentType: string;
+        }
+      | { message: string }
+    > {
+      const problem = mediaHostKeyProblem(key);
+      if (problem) return { message: problem };
+      const k = key as string;
+      const kind = mediaHostPreviewKind(k);
+      if (!kind) return { message: `${splitMediaHostKey(k).name} has no preview here. Open its public address instead.` };
+      try {
+        const at = await open(owner, id);
+        if ('message' in at) return at;
+        const adapter = at.adapter;
+        return { read: (range, signal) => adapter.read(k, range, signal), kind, contentType: mediaHostContentType(k) };
+      } catch (e) {
+        return { message: mediaHostFailure(e) };
+      }
     },
 
     /** Every secret kept: for a website to be searched for before it goes out. */

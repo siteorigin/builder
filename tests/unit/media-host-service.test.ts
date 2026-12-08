@@ -104,6 +104,19 @@ function fakeWorld() {
       }
       if (req.method === 'HEAD')
         return objects.has(key) ? replyOf(200, '', { 'content-length': String(objects.get(key)!.length) }) : replyOf(404);
+      if (req.method === 'GET') {
+        const b = objects.get(key);
+        if (!b) return replyOf(404, '<Error><Code>NoSuchKey</Code></Error>');
+        const r = /^bytes=(\d+)-(\d*)$/.exec(req.headers?.range ?? '');
+        if (!r) return { status: 200, headers: { 'content-length': String(b.length) }, body: Readable.from([b]) };
+        const end = r[2] ? Math.min(Number(r[2]), b.length - 1) : b.length - 1;
+        const part = b.subarray(Number(r[1]), end + 1);
+        return {
+          status: 206,
+          headers: { 'content-length': String(part.length), 'content-range': `bytes ${r[1]}-${end}/${b.length}` },
+          body: Readable.from([part])
+        };
+      }
       if (req.method === 'PUT' && req.headers?.['x-amz-copy-source']) {
         const from = decodeURIComponent(req.headers['x-amz-copy-source'].split('/').slice(2).join('/'));
         if (!objects.has(from)) return replyOf(404, '<Error><Code>NoSuchKey</Code></Error>');
@@ -839,5 +852,47 @@ describe('what the review of #4643 found', () => {
     const path = await connectS3();
     const virtual = await connectS3({ ...s3Draft, addressing: 'virtual' });
     expect(virtual.id).not.toBe(path.id);
+  });
+});
+
+describe('previews of a host’s files (#4644)', () => {
+  it('reads an S3 file with the bucket’s keys, passing the range a player asks for', async () => {
+    const c = await connectS3();
+    world.s3.set('clips/intro.mp4', Buffer.from('0123456789'));
+    const reader = await hosts.reader(owner, c.id, 'clips/intro.mp4');
+    if ('message' in reader) throw new Error(reader.message);
+    expect(reader).toMatchObject({ kind: 'video', contentType: 'video/mp4' });
+    const part = await reader.read('bytes=2-5');
+    expect(part.status).toBe(206);
+    expect(part.headers['content-range']).toBe('bytes 2-5/10');
+    expect(await readReply(part)).toBe('2345');
+    expect(world.requests.at(-1)?.headers?.range).toBe('bytes=2-5');
+    const whole = await reader.read(undefined);
+    expect(await readReply(whole)).toBe('0123456789');
+  });
+
+  it('reads a Bunny file with the zone’s password', async () => {
+    const saved = await hosts.save(owner, SCOPE, {
+      kind: 'bunny',
+      zone: 'zone',
+      storageHost: 'ny.storage.bunnycdn.com',
+      password: ZONE_PASSWORD
+    });
+    if (!saved.ok) throw new Error(saved.message);
+    world.bunny.set('a/song.mp3', Buffer.from('ID3-song'));
+    const reader = await hosts.reader(owner, saved.connection.id, 'a/song.mp3');
+    if ('message' in reader) throw new Error(reader.message);
+    expect(reader.kind).toBe('audio');
+    expect(await readReply(await reader.read(undefined))).toBe('ID3-song');
+    expect(world.requests.at(-1)?.headers?.accesskey).toBe(ZONE_PASSWORD);
+  });
+
+  it('previews only pictures, videos and recordings, of the project’s own connections, by a key that stays in its place', async () => {
+    const c = await connectS3();
+    expect(await hosts.reader(owner, c.id, 'docs/terms.pdf')).toEqual({ message: expect.stringMatching(/no preview/) });
+    expect(await hosts.reader(owner, c.id, '../x.jpg')).toEqual({ message: expect.any(String) });
+    expect(await hosts.reader({ projectId: 'p2', dir: '/sites/two' }, c.id, 'a.jpg')).toEqual({
+      message: 'That media host is no longer connected to this project.'
+    });
   });
 });

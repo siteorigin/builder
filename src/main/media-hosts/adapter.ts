@@ -4,6 +4,7 @@
  * and every failure is a MediaHostError in words the author can act on.
  */
 import type { Readable } from 'node:stream';
+import type { MediaResponse } from './net';
 
 export class MediaHostError extends Error {}
 
@@ -42,6 +43,11 @@ export interface MediaHostAdapter {
   copy(from: string, to: string, size: number, contentType: string, signal?: AbortSignal): Promise<void>;
   /** Remove the file at `key`. */
   remove(key: string, signal?: AbortSignal): Promise<void>;
+  /**
+   * The host's reply to a read of the file at `key`, whatever its status: the bytes `range` asks for (a `bytes=` range,
+   * checked by the caller) or all of them. The caller reads or lets go of its body.
+   */
+  read(key: string, range: string | undefined, signal?: AbortSignal): Promise<MediaResponse>;
 }
 
 /** What a host's refusal says, by its status. */

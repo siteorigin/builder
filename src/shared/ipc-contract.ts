@@ -497,6 +497,8 @@ export const IPC = {
   'project:mediaHostReplace': ch('project.mediaHostReplace', obj, str),
   'project:mediaHostRename': ch('project.mediaHostRename', obj, str),
   'project:mediaHostDelete': ch('project.mediaHostDelete', obj, str),
+  'project:mediaHostPreview': ch('project.mediaHostPreview', obj, str),
+  'project:mediaHostPreviewEnd': ch('project.mediaHostPreviewEnd', str),
   // The Contributors dialog (#4344): the controller checks every object in full (shared/editorial/management.ts).
   'project:editorialContributors': ch('project.editorialContributors', str, opt(bool)),
   'project:editorialTargets': ch('project.editorialTargets', str),

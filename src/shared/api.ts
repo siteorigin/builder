@@ -17,6 +17,7 @@ import type {
   MediaHostDraft,
   MediaHostList,
   MediaHostListing,
+  MediaHostPreview,
   MediaHostSaved,
   MediaHostUploaded
 } from './media-hosts';
@@ -4225,6 +4226,10 @@ export interface BuilderApi {
     mediaHostRename(request: { id: string; key: string; name: string }, opening: string): Promise<MediaHostChange>;
     /** Remove the file at `key`. */
     mediaHostDelete(request: { id: string; key: string }, opening: string): Promise<MediaHostChange>;
+    /** Preview the file at `key` (#4644): a loopback address that streams it from its host until `mediaHostPreviewEnd`. */
+    mediaHostPreview(request: { id: string; key: string }, opening: string): Promise<MediaHostPreview>;
+    /** End a preview: its address stops working. */
+    mediaHostPreviewEnd(ticket: string): Promise<void>;
     /**
      * The Contributors dialog's view of the project (#4344): whether it has contributor links, and each link it issued.
      * `refresh` asks the relay how each link stands (claimed, expired).
