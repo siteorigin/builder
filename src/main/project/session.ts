@@ -1967,6 +1967,11 @@ export class ProjectSession extends EventEmitter {
        * author it was not given, not even its collection's default (#4327), as crediting an author is the host's.
        */
       guest?: boolean;
+      /**
+       * The change is folded into History rather than recorded as a step (PersistOptions.amendHistory): alt text written
+       * automatically for a picture an import added (#4269), which Undo of the import takes with it. Only with `history: false`.
+       */
+      amendHistory?: boolean;
     }
   ): Promise<ApplyResult> {
     // A form routing grant is good for one call at most, whichever way it goes, even one that never gets its turn.
@@ -2346,6 +2351,13 @@ export class ProjectSession extends EventEmitter {
                 message: 'Only the editor can give an image a new file. Ask the user to locate it in Assets.',
                 recoverable: true
               }
+            };
+          // Alt text written automatically (#4269) is the main process's own, for a picture still waiting for it.
+          if (opts.source !== 'system' && ops.some((o) => o.type === 'asset.fillAlt' && o.pending))
+            return {
+              ok: false,
+              revision: this.revision,
+              error: { code: 'SCOPE_MISMATCH', message: 'Only SiteOrigin Builder writes alt text automatically.', recoverable: true }
             };
           // Alt text a bulk run wrote is the author's to accept, in its review (#4266).
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.fillAlt'))

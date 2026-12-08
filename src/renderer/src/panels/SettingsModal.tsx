@@ -60,7 +60,8 @@ import { MyThemes } from './MyThemes';
 import { DictationSettings } from './DictationSettings';
 import { HostingSettings } from './HostingSettings';
 import { AskAiShortcut, SendKeyChoice, SHORTCUT_REFERENCE_HEADING, ShortcutReference } from './ShortcutSettings';
-import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY, describerPrivacy } from '../lib/ai-privacy';
+import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY, autoAltNote, describerPrivacy } from '../lib/ai-privacy';
+import { routeOf } from '@shared/auto-alt';
 import { useDescriberChoice } from '../components/AltWriter';
 import { ENDPOINT_CODE_DRAFT, hasDraft } from '../lib/pending';
 import { ltrText, useI18n } from '../lib/i18n';
@@ -88,6 +89,8 @@ const hostOf = (url: string) => {
 /** The Developer mode switch, which a chat turn that needed it opens Settings at. */
 export const DEVELOPER_MODE_SWITCH = 'settings-developer-mode';
 const GIT_SNAPSHOTS_SWITCH = 'settings-git-snapshots';
+/** The switch that writes alt text for new images automatically (#4269). */
+const AUTO_ALT_SWITCH = 'settings-auto-alt';
 /** The AI features switch (#3385), which the way back to AI (AI assistant settings… with AI off) opens Settings at. */
 export const AI_FEATURES_SWITCH = 'settings-ai-features';
 /** The Default model menu's value for automatic routing (#3866), which no model's key can be. */
@@ -2102,15 +2105,31 @@ export function SettingsModal() {
                           />
                         </div>
                       </div>
-                      {describer && (
+                      {(describer || settings.ai.autoAltText) && (
                         <>
                           <h3 className="settings-group-title" id="settings-alt-ai-title">
                             Alt text with AI
                           </h3>
-                          <div className="settings-aside" data-testid="settings-describer-note">
-                            <Info aria-hidden="true" />
-                            <span>{describerPrivacy(describer) ?? (describer.ok ? '' : describer.message)}</span>
+                          {/* Writing it for new images on its own (#4269): turned on for the model named here alone. */}
+                          <div className="settings-group" role="group" aria-labelledby="settings-alt-ai-title">
+                            <div className="settings-row">
+                              <SwitchRow
+                                id={AUTO_ALT_SWITCH}
+                                checked={!!settings.ai.autoAltText}
+                                disabled={!settings.ai.autoAltText && !describer?.ok}
+                                onChange={(v) => void update({ ai: { autoAltText: v && describer?.ok ? routeOf(describer) : null } })}
+                                label="Write alt text for new images"
+                                hint={autoAltNote(describer, settings.ai.autoAltText ?? null)}
+                              />
+                            </div>
                           </div>
+                          {/* Why no model can describe images is said once, beside the switch. */}
+                          {describer?.ok && (
+                            <div className="settings-aside" data-testid="settings-describer-note">
+                              <Info aria-hidden="true" />
+                              <span>{describerPrivacy(describer)}</span>
+                            </div>
+                          )}
                         </>
                       )}
                     </>

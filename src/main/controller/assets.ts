@@ -5,7 +5,7 @@
 import { dialog } from 'electron';
 import { constants as fsConstants, promises as fs } from 'node:fs';
 import { basename, isAbsolute, join, relative } from 'node:path';
-import type { FontFileData, ImportChoices, ImportReview, ImportReviewRow, SavedAltReview, WebCopyPlan } from '@shared/api';
+import type { DescriberRoute, FontFileData, ImportChoices, ImportReview, ImportReviewRow, SavedAltReview, WebCopyPlan } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import type { AltReview, AssetRecord, FontSource } from '@shared/types';
 import { altUnchecked } from '@shared/asset-alt';
@@ -61,6 +61,7 @@ import { readPackFile } from '../packs/files';
 import { LibraryImageReader } from '../project/library-image';
 import { perf, timed } from '../perf';
 import type { ControllerContext, Coordinators } from './context';
+import type { AutoAlt } from '../auto-alt';
 import type { LibraryImport } from './support';
 
 /** The image a recovery was made for changed (relinked, removed) before its files could be written. */
@@ -218,6 +219,37 @@ export class AssetCoordinator {
 
   /** The platform's HEIC decoder (sips on macOS), or null where there is none. */
   photoDecoder: PhotoDecoder | null = heicDecoder();
+
+  /** Writing alt text for new images automatically (#4269), when the app has it (index.ts): none in a test without it. */
+  autoAlt: AutoAlt | null = null;
+
+  /** Whether `s` is still the project open, and not closing: what automatic alt text asks before each step (#4269). */
+  private openNow(s: ProjectSession) {
+    return () => this.context.session === s && !this.peers.lifecycle.closing;
+  }
+
+  /** Have the pictures of `s` admitted for automatic alt text described (#4269), while it is the project open. */
+  altPending(s: ProjectSession) {
+    if (this.autoAlt && !s.readOnly) this.autoAlt.kick(s, this.openNow(s));
+  }
+
+  /** The model new pictures wait for automatic alt text from (#4269), while the switch takes them, else null. */
+  altRoute(): DescriberRoute | null {
+    return this.autoAlt?.admitting() ?? null;
+  }
+
+  /**
+   * Pictures an import of `s` just added waiting for automatic alt text (#4269), marked under `route` (`altRoute` when
+   * it marked them): admitted for that model alone, and described after the import.
+   */
+  admitAlt(s: ProjectSession, assets: readonly AssetRecord[], route: DescriberRoute | null) {
+    if (this.autoAlt && route && assets.some((a) => a.altPending)) this.autoAlt.admit(s, this.openNow(s), assets, route);
+  }
+
+  /** An image added now, waiting for automatic alt text (#4269) when the switch takes it (`route`): one with no words of its own. */
+  awaitingAlt(record: AssetRecord, route: DescriberRoute | null): AssetRecord {
+    return record.kind === 'image' && !record.altSuggestion?.trim() && route ? { ...record, altPending: true } : record;
+  }
 
   /**
    * Imports into the project one at a time: each batch finds the pictures the one before it added, so the same
@@ -473,6 +505,8 @@ export class AssetCoordinator {
     askingRun: string | null,
     library?: LibraryImport
   ): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string; ops?: EditOperation[] }> {
+    // A switch for automatic alt text that can't take pictures now asks again, for the imports after this one (#4269).
+    if (this.autoAlt && !this.autoAlt.accepting()) void this.autoAlt.refresh().catch(() => undefined);
     // Files are written before their asset records exist, so the session holds off sweeping assets meanwhile. The editor
     // has its answer once the pictures have landed; their copies follow in the same turn (#979), which the span covers.
     return this.serialImportAnswering(async () => {
@@ -501,6 +535,8 @@ export class AssetCoordinator {
               : [];
             const notes: string[] = [];
             const ops: Array<{ type: 'asset.add'; asset: AssetRecord }> = [];
+            // The model its pictures wait for words from, as the switch names it now: never one it names later (#4269).
+            const altRoute = this.altRoute();
             const backfills = [];
             // Files imported earlier in this batch count as existing too: the same picture dropped twice is one asset.
             const known = Object.values(s.state.assets.assets);
@@ -587,7 +623,7 @@ export class AssetCoordinator {
                   ...(font ? { font } : {}),
                   ...(fontSource && existing ? { fontSource } : {})
                 });
-              if (!existing) ops.push({ type: 'asset.add' as const, asset: record });
+              if (!existing) ops.push({ type: 'asset.add' as const, asset: this.awaitingAlt(record, altRoute) });
             }
             for (const { record, names } of matched.values()) {
               if (names.length > 1)
@@ -682,6 +718,12 @@ export class AssetCoordinator {
               message: errors.join(' ') || undefined,
               ...(notes.length ? { note: notes.join(' ') } : {})
             };
+            // Their alt text is written after, never in this import's turn (#4269).
+            this.admitAlt(
+              s,
+              ops.map((o) => o.asset),
+              altRoute
+            );
             // Started inside this import's hold on the asset sweep, so there is no moment between them for a sweep.
             return { answer, rest: waiting.length ? this.makeCopies(s, waiting) : undefined };
           }

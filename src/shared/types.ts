@@ -2198,6 +2198,12 @@ export interface AssetRecord {
    * unseen. New words or the author's confirmation clear it; it is only ever on an image that has a suggestion.
    */
   altSuggestionUnchecked?: true;
+  /**
+   * Suggested alt text is to be written for this picture automatically (#4269): it was added, with none, while the
+   * author had that turned on. The project records it, so a description a quit left unwritten is written when it opens
+   * again. Any edit of its suggestion clears it, so words the author wrote, changed or removed meanwhile stay as they are.
+   */
+  altPending?: true;
   /** For a font: the family it provides and the weight (or variable range, "100 900") and style of this file. */
   font?: FontFace;
   /**

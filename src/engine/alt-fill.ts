@@ -100,11 +100,15 @@ function found(state: ProjectState, assetId: string): Found[] {
   return out;
 }
 
-/** Why `op` would leave its image as it is (gone, described meanwhile, or its file changed), or null when it fills it. */
-export function fillSkip(state: ProjectState, op: Pick<Op<'asset.fillAlt'>, 'assetId' | 'hash'>): AltFillSkip | null {
+/**
+ * Why `op` would leave its image as it is (gone, described meanwhile, or its file changed), or null when it fills it. An
+ * automatic fill (`pending`, #4269) also leaves one no longer waiting for its words: the author edited its suggestion
+ * meanwhile, even back to none.
+ */
+export function fillSkip(state: ProjectState, op: Pick<Op<'asset.fillAlt'>, 'assetId' | 'hash' | 'pending'>): AltFillSkip | null {
   const a = Object.hasOwn(state.assets.assets, op.assetId) ? state.assets.assets[op.assetId] : undefined;
   if (a?.kind !== 'image') return 'removed';
-  if (libraryAlt(a)) return 'described';
+  if (libraryAlt(a) || (op.pending && a.altPending !== true)) return 'described';
   if (op.hash !== undefined && a.hash !== op.hash) return 'changed';
   return null;
 }
@@ -117,14 +121,21 @@ export function fillSkip(state: ProjectState, op: Pick<Op<'asset.fillAlt'>, 'ass
  */
 export function assetFillAlt(state: ProjectState, op: Op<'asset.fillAlt'>): OpResult {
   const text = op.alt.trim();
-  if (!text) fail('Alt text to fill with can’t be empty.');
+  if (!text && !op.pending) fail('Alt text to fill with can’t be empty.');
+  if (op.pending && op.hash === undefined) fail('Alt text written automatically names the file it describes.');
   const skipped = fillSkip(state, op);
   if (skipped) return { skipped };
   const a = state.assets.assets[op.assetId];
-  const fills = found(state, op.assetId).filter((u) => u.how === 'fill' && u.value);
+  delete a.altPending;
+  // No words (#4269): the picture looks decorative, or the assistant described it, and stops waiting with none.
+  if (!text) return { filled: 0 };
+  // A component's starting picture is its design: words written automatically leave it to the author (#4269).
+  const fills = found(state, op.assetId).filter((u) => u.how === 'fill' && u.value && !(op.pending && 'definitionId' in u.place));
   a.altSuggestion = text;
-  // The author read these words in the review and accepted them: they are checked (#4263).
-  delete a.altSuggestionUnchecked;
+  // The author read these words in the review and accepted them: they are checked (#4263). Words written automatically
+  // (#4269) no one has read yet.
+  if (op.pending) a.altSuggestionUnchecked = true;
+  else delete a.altSuggestionUnchecked;
   for (const u of fills) u.value!.alt = u.line ? oneLine(text) : text;
   const filled = fills.length;
   return { filled };

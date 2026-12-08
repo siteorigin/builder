@@ -287,8 +287,11 @@ function operationProblem(
       return replaceProblem(state, op, formDestination);
     // A picture's alt text, in the library and in the places that show it with none (#4266), is content; the starting
     // picture of a component every copy shows is its design.
+    // Words written automatically (#4269) never reach a component's starting picture.
     case 'asset.fillAlt':
-      return !fillSkip(state, op) && altFillUses(state, op.assetId).some((u) => u.how === 'fill' && 'definitionId' in u.place)
+      return !op.pending &&
+        !fillSkip(state, op) &&
+        altFillUses(state, op.assetId).some((u) => u.how === 'fill' && 'definitionId' in u.place)
         ? DESIGN
         : null;
     default:

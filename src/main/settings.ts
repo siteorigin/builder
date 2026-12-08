@@ -4,6 +4,7 @@ import { promises as fs, statSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import type {
   AppSettings,
+  DescriberRoute,
   KeyCheck,
   KeyProviderId,
   LocalCheck,
@@ -25,6 +26,7 @@ import { createSiteOriginSession, type SiteOriginSession } from './siteorigin-se
 import { PROVIDER_LABELS } from '@shared/turn-model';
 import { isFrontierProvider, type AiRouting } from '@shared/ai-routing';
 import { isAutoCompactThreshold, type AutoCompactThreshold } from '@shared/context-usage';
+import { autoAltRoute, sameRoute } from '@shared/auto-alt';
 import { isEditorLanguage, type EditorLanguage } from '@shared/i18n/locales';
 import {
   DEFAULT_DICTATION_SETTINGS,
@@ -98,7 +100,9 @@ const DEFAULTS: SettingsFile = {
       setupAcknowledged: false,
       askToKeepChanges: false,
       // A conversation is compacted only when the author asks, until they choose a share of the window for it (#4543).
-      autoCompact: null
+      autoCompact: null,
+      // Nothing is described on its own until the author turns it on for a model (#4269).
+      autoAltText: null
     }
   },
   recents: [],
@@ -188,11 +192,21 @@ let languageChanges = 0;
 /** The auto-compact share (#4543) as the settings file last had it, and a count of changes to it, as for the language. */
 let savedAutoCompact: AutoCompactThreshold | null = null;
 let autoCompactChanges = 0;
+/** The opt-in to automatic alt text as on disk (#4269): one whose save failed never sends a picture anywhere. */
+let savedAutoAltText: DescriberRoute | null = null;
+let autoAltChanges = 0;
 
 /** The editor's language as it is on disk: what the main process shows the editor, its menus and dialogs in. */
 export const committedLanguage = (): EditorLanguage => savedLanguage;
 /** Settings as a reply gives them: with the language on disk, never one another change is still writing (#4565). */
 const replied = (settings: AppSettings): AppSettings => ({ ...settings, language: savedLanguage });
+
+/** The model writing alt text for new images automatically is on for (#4269), or null while it is off. */
+export const savedAutoAlt = (): DescriberRoute | null => {
+  // On only once it is on disk, and off as soon as it is asked to be: a picture never goes on a switch whose save failed.
+  const shown = cache?.settings.ai.autoAltText ?? null;
+  return sameRoute(shown, savedAutoAltText) ? savedAutoAltText : null;
+};
 
 /** The shortcuts in use now, for key presses the main process sees before the editor does. */
 export const currentShortcuts = (): ShortcutSettings => cache?.settings.shortcuts ?? DEFAULT_SHORTCUTS;
@@ -250,6 +264,8 @@ export async function loadSettings(): Promise<SettingsFile> {
     if (!isFrontierProvider(cache.settings.ai.frontier)) cache.settings.ai.frontier = null;
     // A share of the window that is not one Settings offers compacts nothing automatically (#4543).
     if (!isAutoCompactThreshold(cache.settings.ai.autoCompact)) cache.settings.ai.autoCompact = null;
+    // An opt-in that names no model Builder knows is off (#4269).
+    cache.settings.ai.autoAltText = autoAltRoute(cache.settings.ai.autoAltText);
     // A relay address that is not text is none. Text that is not a usable address is kept, so starting a live session
     // reports it rather than quietly using the production relay.
     if (typeof cache.settings.liveRelayUrl !== 'string' || !cache.settings.liveRelayUrl.trim()) cache.settings.liveRelayUrl = null;
@@ -261,6 +277,7 @@ export async function loadSettings(): Promise<SettingsFile> {
     if (!isEditorLanguage(cache.settings.language)) cache.settings.language = 'system';
     savedLanguage = cache.settings.language;
     savedAutoCompact = cache.settings.ai.autoCompact;
+    savedAutoAltText = cache.settings.ai.autoAltText ?? null;
   } catch (e) {
     unread = (e as NodeJS.ErrnoException).code !== 'ENOENT';
     // Kept in the main process's log (main-log.ts): settings that could not be read start from the defaults.
@@ -284,6 +301,7 @@ export function saveSettings(): Promise<void> {
     const shortcuts = cache.settings.shortcuts;
     const language = cache.settings.language;
     const autoCompact = cache.settings.ai.autoCompact;
+    const autoAltText = cache.settings.ai.autoAltText ?? null;
     try {
       await atomicWrite(file(), JSON.stringify(cache, null, 2));
     } finally {
@@ -294,6 +312,7 @@ export function saveSettings(): Promise<void> {
     savedShortcuts = shortcuts;
     savedLanguage = language;
     savedAutoCompact = autoCompact;
+    savedAutoAltText = autoAltText;
     renamesSaved = Math.max(renamesSaved, upTo);
   });
   writes = run.catch(() => undefined);
@@ -376,6 +395,9 @@ export function settingsPatch(raw: unknown): SettingsPatch {
     take(raw.ai, ai, 'setupAcknowledged', bool);
     take(raw.ai, ai, 'askToKeepChanges', bool);
     take(raw.ai, ai, 'autoCompact', (v) => v === null || isAutoCompactThreshold(v));
+    // Off (null), or on for the model it names (#4269): one that names none Builder knows is left out.
+    if (Object.hasOwn(raw.ai, 'autoAltText') && (raw.ai.autoAltText === null || autoAltRoute(raw.ai.autoAltText)))
+      ai.autoAltText = raw.ai.autoAltText === null ? null : autoAltRoute(raw.ai.autoAltText);
     if (isRecord(raw.ai.models)) {
       const models: Record<string, unknown> = {};
       for (const provider of PROVIDERS) take(raw.ai.models, models, provider, text);
@@ -463,6 +485,7 @@ export async function updateSettings(raw: SettingsPatch): Promise<AppSettings> {
   if (developerModeLocked()) s.settings.developerMode = false;
   const languageChange = patch.language !== undefined ? ++languageChanges : null;
   const autoCompactChange = patch.ai?.autoCompact !== undefined ? ++autoCompactChanges : null;
+  const autoAltChange = patch.ai?.autoAltText !== undefined ? ++autoAltChanges : null;
   try {
     await saveSettings();
   } catch (e) {
@@ -473,6 +496,8 @@ export async function updateSettings(raw: SettingsPatch): Promise<AppSettings> {
     if (languageChange !== null && languageChange === languageChanges) s.settings.language = savedLanguage;
     // Nor is the auto-compact share: a request compacts at the one on disk, which Settings still shows.
     if (autoCompactChange !== null && autoCompactChange === autoCompactChanges) s.settings.ai.autoCompact = savedAutoCompact;
+    // Nor is the switch for automatic alt text (#4269): pictures go only where the switch on disk says.
+    if (autoAltChange !== null && autoAltChange === autoAltChanges) s.settings.ai.autoAltText = savedAutoAltText;
     throw e;
   }
   return replied(s.settings);

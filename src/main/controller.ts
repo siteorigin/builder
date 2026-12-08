@@ -128,6 +128,7 @@ import type { AgentFontLibrary, AgentImages, AgentLibrary, AuthorSave } from '@a
 import type { ImageFetcher } from './sources/run';
 import type { WordPressBackup, ZipExport } from './posts-import/source';
 import type { PhotoDecoder } from './project/photo-convert';
+import type { AutoAlt } from './auto-alt';
 import { safeJoin } from './project/fsutil';
 import type { FontsourceListing, LibraryFontRef } from '@catalogue/font-library';
 import { DevServer } from './runtime/manager';
@@ -1388,6 +1389,14 @@ export class Controller {
 
   photoMetadata(assetId: string): Promise<{ location: boolean; device: boolean } | null> {
     return this.assets.photoMetadata(assetId);
+  }
+
+  /** Writing alt text for new images automatically (#4269), which index.ts gives the controller. */
+  get autoAlt(): AutoAlt | null {
+    return this.assets.autoAlt;
+  }
+  set autoAlt(value: AutoAlt | null) {
+    this.assets.autoAlt = value;
   }
 
   get photoDecoder(): PhotoDecoder | null {
