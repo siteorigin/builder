@@ -195,7 +195,8 @@ describe.skipIf(!browserInstalled)('A style’s options pointed at before one is
     const told = (await points()).at(-1)![2];
     expect(typeof told).toBe('string');
     await second.hover();
-    await expect.poll(async () => (await points()).at(-1)?.[2]).not.toBe(told);
+    await expect.poll(async () => (await points()).at(-1)?.[2]).toEqual(expect.any(String));
+    expect((await points()).at(-1)?.[2]).not.toBe(told);
     // Off the list: nothing pointed at.
     await page.mouse.move(470, 890);
     await expect.poll(async () => (await points()).at(-1)).toEqual(['point', 'color', null]);
@@ -204,6 +205,8 @@ describe.skipIf(!browserInstalled)('A style’s options pointed at before one is
     await expect.poll(async () => (await points()).at(-1)?.[2]).toBe(told);
     await first.click();
     await expect.poll(sets).toHaveLength(1);
+    // What was pointed at is what the copy saves.
+    expect((await sets())[0]).toEqual(['set', 'color', told]);
     // The copy is saved, and the color pointed at comes off after it.
     const entries = await log();
     expect(entries.slice(entries.findIndex((e) => e[0] === 'set')).filter((e) => e[0] === 'point')).toEqual([['point', 'color', null]]);

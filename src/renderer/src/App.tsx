@@ -388,7 +388,14 @@ export function App() {
         // A tooltip showing over the editor takes Escape, as it does from the editor itself (components/Tooltip). Only
         // while the preview frame has focus: otherwise the editor sees this Escape too, and its tooltip takes it there.
         // A preview pointed at in a panel ends on it too, as it does from the editor (escapeOverEditor).
-        if (k.key === 'Escape' && !k.meta && !k.ctrl && !k.alt && document.activeElement instanceof HTMLIFrameElement && escapeOverEditor())
+        if (
+          k.key === 'Escape' &&
+          !k.meta &&
+          !k.ctrl &&
+          !k.alt &&
+          document.activeElement instanceof HTMLIFrameElement &&
+          escapeOverEditor(!!k.repeat)
+        )
           return;
         // Back and Forward step through the visitor's journey, never the project's history.
         const dir = forwardedVisitorStep(historyContext(), k, api.platform === 'darwin');

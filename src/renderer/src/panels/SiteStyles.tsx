@@ -844,8 +844,17 @@ function StyleVariations({
   }, [theme]);
   // The tiles going (the panel closing, another theme) take what was pointed at off the canvas.
   useEffect(() => () => pointer.close(), [pointer]);
-  // Escape puts the page back wherever focus is (a tooltip open over the tile or not), and is then taken.
-  useEffect(() => onEditorEscape(() => pointer.escape()), [pointer]);
+  // Escape puts the page back wherever focus is (a tooltip open over the tile or not). The key is taken only from the
+  // tiles, the page or nowhere in particular: a dialog or menu holding focus still closes on it too.
+  const group = useRef<HTMLDivElement>(null);
+  useEffect(
+    () =>
+      onEditorEscape(() => {
+        const at = document.activeElement;
+        return pointer.escape() && (!at || at === document.body || at instanceof HTMLIFrameElement || !!group.current?.contains(at));
+      }),
+    [pointer]
+  );
   // The assistant starting work (or the project turning read-only) takes the look pointed at off; it shows again after.
   const quiet = useStore((s) => !!(s.snapshot?.aiBusy || s.snapshot?.readOnly));
   useEffect(() => pointer.refresh(), [pointer, quiet]);
@@ -868,7 +877,7 @@ function StyleVariations({
     ...variations
   ];
   return (
-    <div className="ss-variations" role="group" aria-label="Style variations">
+    <div ref={group} className="ss-variations" role="group" aria-label="Style variations">
       <div className="ss-eyebrow">Style variations</div>
       <div className="ss-variation-list">
         {looks.map((v) => (

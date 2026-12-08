@@ -398,17 +398,19 @@ export function stylePreviewMessage(p) {
   else if (!leftBehind(p)) showStyle(id, seq, p);
 }
 /**
- * Take a pick off as the editor asks (an option no longer pointed at, a save refused), in one step: its elements'
- * transitions held while the page takes its own value back, so nothing eases back from what the pick showed.
+ * Take a pick off as the editor asks (an option no longer pointed at, a save refused), in one step: every transition
+ * held while the page takes its own value back, the pick's elements' and those inheriting from them alike, so nothing
+ * eases back from what the pick showed.
  */
+const HOLD_ALL = ['', '::before', '::after'].map((pseudo) => `*:not(#so-sp-hold):not(#so-sp-hold):not(#so-sp-hold)${pseudo}`).join(', ');
 function letGo(id) {
   const p = stylesShown.get(id);
   if (!p) return;
   const hold = document.createElement('style');
-  hold.textContent = `@media ${p.media} { ${holdOf(p)} { transition: none !important; } }`;
+  hold.textContent = `${HOLD_ALL} { transition: none !important; }`;
   document.head.appendChild(hold);
   p.el.remove();
-  // The page's styles worked out without the pick while the hold is on (its marks still match the hold).
+  // The page's styles worked out without the pick while the hold is on.
   void document.documentElement.offsetWidth;
   clearStyle(id);
   hold.remove();

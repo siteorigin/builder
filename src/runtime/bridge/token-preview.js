@@ -244,6 +244,9 @@ function savedMatches(p) {
  * still on its way, or a later change that undid it), then the page shows its save; one whose save never reaches the
  * page goes TOKEN_SHOW_MS after it was shown.
  */
+/** The control a change is of: every theme style variation chosen is one, each choice under an id of its own (#4594). */
+const controlOf = (id) => (id.startsWith('variation:chosen:') ? 'variation:chosen' : id);
+
 function settleTokens(p) {
   p.raf = 0;
   if (tokensShown.get(p.key) !== p) return;
@@ -283,7 +286,7 @@ function settleTokens(p) {
         drop(p);
         // The control's earlier changes are behind this save: one kept for a palette the page doesn't show would come
         // back over it when the page next shows that palette.
-        for (const q of [...tokensShown.values()]) if (q.id === p.id && q.seq < p.seq) drop(q);
+        for (const q of [...tokensShown.values()]) if (controlOf(q.id) === controlOf(p.id) && q.seq < p.seq) drop(q);
       }
       return;
     }

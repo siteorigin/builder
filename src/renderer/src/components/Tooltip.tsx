@@ -70,11 +70,17 @@ export function onEditorEscape(fn: () => boolean): () => void {
   return () => void onEscape.delete(fn);
 }
 
-/** Escape pressed over the editor: previews pointed at end, then the tooltips close. Whether either took the key. */
-export function escapeOverEditor(): boolean {
+/**
+ * Escape pressed over the editor: previews pointed at end, then the tooltips close. Whether either took the key. Held
+ * down, its repeats go where the first press went: one taken here keeps the rest from the editor's own Escape.
+ */
+let tookEscape = false;
+export function escapeOverEditor(repeat = false): boolean {
+  if (repeat) return tookEscape;
   let took = false;
   for (const fn of [...onEscape]) took = fn() || took;
-  return dismissTooltip() || took;
+  tookEscape = dismissTooltip() || took;
+  return tookEscape;
 }
 
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
@@ -83,7 +89,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
   window.addEventListener(
     'keydown',
     (e) => {
-      if (e.key !== 'Escape' || e.repeat || !escapeOverEditor()) return;
+      if (e.key !== 'Escape' || !escapeOverEditor(e.repeat)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
     },

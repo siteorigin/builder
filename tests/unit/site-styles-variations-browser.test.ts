@@ -261,6 +261,20 @@ describe.skipIf(!browserInstalled)('Site styles’ style variations (#4064)', { 
       expect(await applied()).toBe(0);
     });
 
+    it('lets Escape go on to a field holding focus outside the tiles, putting the page back all the same', async () => {
+      await call('mount', created());
+      await expect.poll(pressed).toEqual(['Foundation default']);
+      await page.evaluate(
+        `(() => { const f = document.createElement('input'); f.id = 'elsewhere'; document.body.append(f); window.heard = 0; f.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.heard++; }); })()`
+      );
+      await tile('Night').hover();
+      await expect.poll(showing).toEqual([['variation:pointed', brandOf('night')]]);
+      await page.focus('#elsewhere');
+      await page.keyboard.press('Escape');
+      await expect.poll(showing).toEqual([]);
+      expect(await page.evaluate<number>('window.heard')).toBe(1);
+    });
+
     it('keeps the look chosen on the canvas, shown before the one pointed at comes off, and hands it to its save', async () => {
       await call('mount', created());
       await expect.poll(pressed).toEqual(['Foundation default']);
