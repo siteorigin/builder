@@ -4880,13 +4880,14 @@ export interface BuilderApi {
      * Settle a file conflict. `convert` (a design's own file, `conflicts[].convert`) makes the edited file a code
      * component in the design's place; `merge` (a project document) writes `content`, the two versions merged difference
      * by difference (#4624). `expect` is the SHA-256 of the file's bytes as the author compared them (needed by `merge`),
-     * and `opening` the snapshot's `workspaceKey` it was chosen in. `saved`: the sides settling it kept under Saved copies.
+     * and `opening` the snapshot's `workspaceKey` it was chosen in (needed by `merge`). `saved`: the sides settling it
+     * kept under Saved copies; `changed`: refused because the file on disk is no longer the one compared.
      */
     resolveConflict(
       path: string,
       choice: ConflictChoice,
       opts?: { expect?: string; opening?: string; content?: string }
-    ): Promise<{ ok: boolean; message?: string; definitionId?: string; saved?: SavedCopy['side'][] }>;
+    ): Promise<{ ok: boolean; message?: string; definitionId?: string; saved?: SavedCopy['side'][]; changed?: true }>;
     /**
      * The versions of a file in conflict, to compare before choosing: SiteOrigin Builder's and the one on disk, and
      * for a conflict an AI request's rollback left (`aiRun`), the version that request tried to save.

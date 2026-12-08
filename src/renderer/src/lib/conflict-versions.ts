@@ -101,6 +101,29 @@ export interface PairDiff {
 export function pairDiff(textA: string, textB: string): PairDiff {
   const a = textA.split('\n');
   const b = textB.split('\n');
+  const { hunks, approximate } = matchLines(a, b);
+  const side = (key: 'a' | 'b'): LineDiff => {
+    const other = key === 'a' ? 'bLines' : 'aLines';
+    const own = key === 'a' ? 'aLines' : 'bLines';
+    const diff: LineDiff = { changed: new Set(), gaps: new Set(), missing: 0, approximate };
+    for (const h of hunks) {
+      for (let k = 0; k < h[own]; k++) diff.changed.add(h[key] + k);
+      if (!h[own] && h[other]) {
+        diff.gaps.add(h[key]);
+        diff.missing += h[other];
+      }
+    }
+    return diff;
+  };
+  return { a: side('a'), b: side('b'), hunks };
+}
+
+/**
+ * Two lists of lines matched: the lines they share at the start and end first, the rest by their longest common
+ * subsequence, giving the differences between them in order. Past DIFF_LIMIT line pairs to weigh, everything between
+ * the shared start and end is one difference (`approximate`).
+ */
+function matchLines(a: readonly string[], b: readonly string[]): { hunks: DiffHunk[]; approximate: boolean } {
   let start = 0;
   while (start < a.length && start < b.length && a[start] === b[start]) start++;
   let endA = a.length;
@@ -148,20 +171,7 @@ export function pairDiff(textA: string, textB: string): PairDiff {
     }
     close();
   }
-  const side = (key: 'a' | 'b'): LineDiff => {
-    const other = key === 'a' ? 'bLines' : 'aLines';
-    const own = key === 'a' ? 'aLines' : 'bLines';
-    const diff: LineDiff = { changed: new Set(), gaps: new Set(), missing: 0, approximate };
-    for (const h of hunks) {
-      for (let k = 0; k < h[own]; k++) diff.changed.add(h[key] + k);
-      if (!h[own] && h[other]) {
-        diff.gaps.add(h[key]);
-        diff.missing += h[other];
-      }
-    }
-    return diff;
-  };
-  return { a: side('a'), b: side('b'), hunks };
+  return { hunks, approximate };
 }
 
 /**
@@ -178,46 +188,94 @@ export function hunkStarts(d: PairDiff, key: 'a' | 'b', lineCount: number): numb
 /** Which version one difference of a merge takes: SiteOrigin Builder's lines, the file on disk's, or both, Builder's first. */
 export type MergePick = 'builder' | 'disk' | 'both';
 
+/** One line of a version being merged: its text, and what ends it (a newline, CR and newline, or nothing: the last line). */
+export interface MergeLine {
+  text: string;
+  end: '\n' | '\r\n' | '';
+}
+
 /**
- * The differences between SiteOrigin Builder's version (`a`) and the file on disk (`b`) that a merge chooses between,
- * one by one (#4624); null when the conflict can only be settled whole: a generated file, either version not text (a
- * file deleted or not there, binary, not UTF-8, too large, unreadable), versions too long to match line by line, or
- * versions that are the same.
+ * The differences between SiteOrigin Builder's version and the file on disk that a merge chooses between, one by one
+ * (#4624): each version's lines, and the differences in order (`a`: Builder's lines, `b`: the disk's). Lines are matched
+ * by their text, so a file whose lines end in CR and newline is merged line by line with one whose lines end in a
+ * newline; whether the last line ends in one is a difference of its own.
  */
-export function mergeDiff(kind: 'canonical' | 'generated', v: ConflictVersions): PairDiff | null {
+export interface MergeDiff {
+  builder: MergeLine[];
+  disk: MergeLine[];
+  hunks: DiffHunk[];
+}
+
+/** A version's lines, each with what ends it. Text ending in a newline has no empty line after it; empty text has none. */
+function mergeLines(text: string): MergeLine[] {
+  const lines: MergeLine[] = [];
+  let at = 0;
+  while (at < text.length) {
+    const nl = text.indexOf('\n', at);
+    if (nl < 0) {
+      lines.push({ text: text.slice(at), end: '' });
+      break;
+    }
+    const crlf = nl > at && text[nl - 1] === '\r';
+    lines.push({ text: text.slice(at, crlf ? nl - 1 : nl), end: crlf ? '\r\n' : '\n' });
+    at = nl + 1;
+  }
+  return lines;
+}
+
+/**
+ * The differences a merge of a conflict chooses between, or null when the conflict can only be settled whole: a
+ * generated file, either version not text (a file deleted or not there, binary, holding NUL bytes, not UTF-8, too
+ * large, unreadable), versions too long to match line by line, or versions whose lines all match.
+ */
+export function mergeDiff(kind: 'canonical' | 'generated', v: ConflictVersions): MergeDiff | null {
   if (kind !== 'canonical' || v.builder?.state !== 'text' || v.disk?.state !== 'text') return null;
-  const d = pairDiff(v.builder.text, v.disk.text);
-  return d.a.approximate || !d.hunks.length ? null : d;
+  if (v.builder.text.includes('\0') || v.disk.text.includes('\0')) return null;
+  const builder = mergeLines(v.builder.text);
+  const disk = mergeLines(v.disk.text);
+  const key = (l: MergeLine) => (l.end ? `${l.text}\n` : l.text);
+  const { hunks, approximate } = matchLines(builder.map(key), disk.map(key));
+  return approximate || !hunks.length ? null : { builder, disk, hunks };
 }
 
-/** The lines of one difference on each side of a merge: SiteOrigin Builder's (`builder`) and the file on disk's (`disk`). */
-export function mergeHunkLines(builder: string, disk: string, d: PairDiff): Array<{ builder: string[]; disk: string[] }> {
-  const a = builder.split('\n');
-  const b = disk.split('\n');
-  return d.hunks.map((h) => ({ builder: a.slice(h.a, h.a + h.aLines), disk: b.slice(h.b, h.b + h.bLines) }));
+/** The text of each difference's lines on either side of a merge. */
+export function mergeHunkLines(d: MergeDiff): Array<{ builder: string[]; disk: string[] }> {
+  return d.hunks.map((h) => ({
+    builder: d.builder.slice(h.a, h.a + h.aLines).map((l) => l.text),
+    disk: d.disk.slice(h.b, h.b + h.bLines).map((l) => l.text)
+  }));
+}
+
+/** Text from lines: one that ends in nothing before others ends as the lines around it do, so it never runs into the next. */
+function joinLines(lines: readonly MergeLine[]): string {
+  const sep = lines.find((l) => l.end)?.end ?? '\n';
+  let out = '';
+  lines.forEach((l, k) => (out += l.text + (l.end || (k < lines.length - 1 ? sep : ''))));
+  return out;
 }
 
 /**
- * The file a merge makes: the lines the two versions share as they are, and each difference as its pick says (one
- * without a pick takes the file on disk's lines). Lines keep their own endings, so a file with CRLF lines stays so.
+ * The file a merge makes, from each difference's pick (one without a pick takes SiteOrigin Builder's lines). Taking
+ * every difference from one side gives that version exactly. Otherwise the lines the two share are the file on disk's,
+ * each line chosen keeps its own ending, and Both puts Builder's lines before the disk's.
  */
-export function mergedText(builder: string, disk: string, d: PairDiff, picks: readonly MergePick[]): string {
-  const a = builder.split('\n');
-  const b = disk.split('\n');
-  const out: string[] = [];
-  const take = (from: string[], start: number, end: number) => {
+export function mergedText(d: MergeDiff, picks: readonly MergePick[]): string {
+  const pick = (k: number) => picks[k] ?? 'builder';
+  if (d.hunks.every((_, k) => pick(k) === 'builder')) return joinLines(d.builder);
+  if (d.hunks.every((_, k) => pick(k) === 'disk')) return joinLines(d.disk);
+  const out: MergeLine[] = [];
+  const take = (from: MergeLine[], start: number, end: number) => {
     for (let k = start; k < end; k++) out.push(from[k]);
   };
-  let i = 0;
+  let j = 0;
   d.hunks.forEach((h, k) => {
-    take(a, i, h.a);
-    const pick = picks[k] ?? 'disk';
-    if (pick !== 'disk') take(a, h.a, h.a + h.aLines);
-    if (pick !== 'builder') take(b, h.b, h.b + h.bLines);
-    i = h.a + h.aLines;
+    take(d.disk, j, h.b);
+    if (pick(k) !== 'disk') take(d.builder, h.a, h.a + h.aLines);
+    if (pick(k) !== 'builder') take(d.disk, h.b, h.b + h.bLines);
+    j = h.b + h.bLines;
   });
-  take(a, i, a.length);
-  return out.join('\n');
+  take(d.disk, j, d.disk.length);
+  return joinLines(out);
 }
 
 /** What a compared pair's bar says of how the two differ, once for both (`which`: what the two are called). */
