@@ -311,6 +311,42 @@ describe.skipIf(!browserInstalled)('Markdown within a line in the post writer', 
   });
 
   it.each([
+    ['*`code`*', [{ text: 'code', em: true, code: true }, { text: '日本' }]],
+    ['## **Big**', [{ text: 'Big', strong: true }, { text: '日本' }]]
+  ])('keeps words composed after %s out of it', async (typed, spans) => {
+    const cdp = await page.context().newCDPSession(page);
+    await type(typed);
+    await page.evaluate(`{
+      const el = document.getElementById('body');
+      let done = null;
+      el.addEventListener('compositionstart', () => (done = postDom.composingAfter(el)));
+      el.addEventListener('compositionend', (e) => done?.(e.data));
+    }`);
+    await cdp.send('Input.imeSetComposition', { text: '日本', selectionStart: 2, selectionEnd: 2 });
+    await cdp.send('Input.insertText', { text: '日本' });
+    expect(((await read()) as Array<{ spans: RichSpan[] }>)[0].spans).toEqual(spans);
+    await cdp.detach();
+  });
+
+  it('keeps Italic pressed after italic code out of the code', async () => {
+    await type('*`code`*');
+    expect(await call('toggleItalic')).toBe(true);
+    await type('x');
+    expect(await read()).toEqual([p({ text: 'code', em: true, code: true }, { text: 'x', em: true })]);
+  });
+
+  it('starts the words afresh after a line break, and never wraps a link in a link', async () => {
+    await writer('<p>**one<br>two</p>');
+    await type('**');
+    expect(await page.evaluate(`document.querySelector('#body strong')`)).toBeNull();
+    await writer('<p>[see <a href="https://example.com">here</a>&nbsp;</p>');
+    await type('](example.org)');
+    expect(await page.evaluate(`document.querySelectorAll('#body a').length`)).toBe(1);
+  });
+
+  it.each([
+    '[a](storefront:cart)',
+    '[a](3 4)',
     '2 * 3 * 4',
     'a \\*b* c',
     'x ** ** y',

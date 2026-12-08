@@ -43,7 +43,7 @@ import { CODE_LINES } from '@shared/richtext-tree';
 import { collectionIndexRoutes } from '@shared/archives';
 import { isLinkedFileKind } from '@shared/document-files';
 import { entryRoute } from '@shared/collections';
-import { MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS } from '@engine/values';
+import { MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, normalizeLink } from '@engine/values';
 import { pastedMarkdownHtml } from '@shared/markdown-html';
 import { articleLinks, KEPT_LINK, withScheme } from './article-links';
 import { CODE_CHAR, inlineMarkdown } from './inline-markdown';
@@ -1978,14 +1978,15 @@ function setPending(root: HTMLElement, code: HTMLElement | null, before: boolean
 const leftMark = (p: PendingCode) => !!p.code && p.code.tagName !== 'CODE';
 
 /**
- * Bold or Italic pressed just after a mark left at the caret: that mark again goes on in it, and the other one is taken by
- * the words typed next (or no longer, pressed again). False when no mark is being left.
+ * Bold or Italic pressed just after typed Markdown's result was left at the caret: the result's own mark goes on in it,
+ * and any other is taken by the words typed next (or no longer, pressed again). Where it ends in code, which they must
+ * not go on in, its own mark is taken by them too. False when nothing like that is being left.
  */
 function togglePendingMark(root: HTMLElement, tag: 'STRONG' | 'EM'): boolean {
   const p = livePending(root);
   if (!p || !leftMark(p)) return false;
-  if (p.code!.tagName === tag) pendingCode = null;
-  else p.also = p.also ? undefined : tag;
+  if (p.code!.tagName === tag && !codeOf(root, p.node)) pendingCode = null;
+  else p.also = p.also === tag ? undefined : tag;
   return true;
 }
 
@@ -2194,6 +2195,24 @@ export function codeTyping(root: HTMLElement, e: Pick<InputEvent, 'inputType' | 
 }
 
 /**
+ * A composition (IME) starting where code or typed Markdown's result was left at the caret: the browser composes inside
+ * it, undisturbed. The function it returns, called with the words once the composition has ended, puts them after it as
+ * typed words are, and says whether it moved them. Null when nothing is being left.
+ */
+export function composingAfter(root: HTMLElement): ((data: string) => boolean) | null {
+  const p = livePending(root);
+  if (!p?.code) return null;
+  return (data) => {
+    const text = p.node as Text;
+    if (!data || text.nodeType !== Node.TEXT_NODE || !root.contains(text) || !p.code!.contains(text)) return false;
+    if (text.data.slice(p.offset, p.offset + data.length) !== data) return false;
+    text.deleteData(p.offset, data.length);
+    typePending(root, p, data);
+    return true;
+  };
+}
+
+/**
  * A closing backtick typed after words that an opening one starts (see backtickCode), as a function that makes them
  * code; null for any other input. The writer cancels the event and runs it as a formatting command.
  */
@@ -2231,13 +2250,21 @@ function lineToCaret(
 
 /**
  * Where a link typed as Markdown goes, read as a pasted one is; null when it goes nowhere: never the writer's own record
- * of a link, nor a web address with no site named.
+ * of a link, nor a web address with no site named, nor anywhere the project would refuse to save (a storefront with no
+ * store, a collection with no index).
  */
 function typedLink(address: string, state: ProjectState): LinkValue | null {
   const href = withScheme(address);
   if (href.startsWith(KEPT_LINK)) return null;
   if (/^https?:/i.test(href) && !URL.canParse(href)) return null;
-  return pastedLinks(state).link(href, false, []);
+  const link = pastedLinks(state).link(href, false, []);
+  if (!link) return null;
+  try {
+    normalizeLink(link, state, 'The link');
+  } catch {
+    return null;
+  }
+  return link;
 }
 
 /** The mark's Markdown element, the elements that already carry it, the browser's command, and the blocks that draw it. */

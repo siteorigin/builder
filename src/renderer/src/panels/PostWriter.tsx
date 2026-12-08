@@ -166,6 +166,7 @@ import {
   toggleItalic,
   toggleBold,
   inlineShortcut,
+  composingAfter,
   figureElement,
   fillFigure,
   indentItem,
@@ -745,6 +746,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   /** A formatting command is running: what it types is not read as Markdown (Paste and Match Style keeps its marks). */
   const commanding = useRef(false);
   const onTypedRef = useRef<(e: InputEvent) => void>(() => {});
+  /** Where the words being composed go once they are (composingAfter). */
+  const composed = useRef<((data: string) => boolean) | null>(null);
   /** The latest `start`, for the Content panel opening the post it has just made (see setOpenWriter). */
   const startRef = useRef<(typed: string) => boolean>(() => false);
   /** Why the stored text cannot be edited here, if it cannot. */
@@ -3391,8 +3394,15 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                       if (perfOn) perfWork('post.keystroke', () => onTyped(input));
                       else onTyped(input);
                     }}
-                    onCompositionStart={() => draft.compositionStart()}
-                    onCompositionEnd={() => draft.compositionEnd()}
+                    onCompositionStart={(e) => {
+                      composed.current = composingAfter(e.currentTarget);
+                      draft.compositionStart();
+                    }}
+                    onCompositionEnd={(e) => {
+                      draft.compositionEnd();
+                      if (composed.current?.(e.data)) draft.input();
+                      composed.current = null;
+                    }}
                     // Coming back to the text starts an undo step of its own; leaving it saves.
                     onFocus={() => draft.newStep()}
                     onBlur={() => void draft.flush()}
