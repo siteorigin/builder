@@ -10,7 +10,7 @@ import {
   RECOVERY_FIRST_MS,
   RECOVERY_MAX_MS,
   RECOVERY_PAUSE_AFTER_MS,
-  RECOVERY_RELOAD_GRACE_MS,
+  RECOVERY_PROBE_TIMEOUT_MS,
   RECOVERY_RELOAD_WINDOW_MS,
   type RecoveryClock
 } from '../../src/renderer/src/lib/build-error-recovery';
@@ -37,10 +37,10 @@ function fakeClock() {
       timers.delete(due[0]);
       now = due[1].at;
       due[1].fn();
-      for (let i = 0; i < 5; i++) await Promise.resolve();
+      for (let i = 0; i < 20; i++) await Promise.resolve();
     }
     now = end;
-    for (let i = 0; i < 5; i++) await Promise.resolve();
+    for (let i = 0; i < 20; i++) await Promise.resolve();
   };
   return { clock, advance, pending: () => timers.size, now: () => now };
 }
@@ -68,16 +68,19 @@ describe('recovering the canvas from a build error (#4509)', () => {
     t.r.start();
     await t.advance(RECOVERY_PAUSE_AFTER_MS - 1);
     const gaps = t.asks.map((at, i) => at - (i ? t.asks[i - 1] : 0));
-    expect(gaps.slice(0, 6)).toEqual([1000, 1000, 2000, 4000, 8000, 16000]);
-    expect(Math.max(...gaps)).toBe(RECOVERY_MAX_MS);
+    expect(gaps).toEqual([1000, 1000, 2000, 4000, 8000, 16000, 30000, 30000]);
     expect(t.reloads).toEqual([]);
   });
 
   it('pauses after two minutes of failure, and asks again from the start once a change is saved or the window is back', async () => {
     const t = setup();
     t.r.start();
-    await t.advance(RECOVERY_PAUSE_AFTER_MS + RECOVERY_MAX_MS);
+    // Asked at 92 s, then due at 122 s: still asking just before, paused at it.
+    await t.advance(121_999);
+    expect(t.r.state).toBe('polling');
+    await t.advance(1);
     expect(t.r.state).toBe('paused');
+    expect(t.asks.at(-1)).toBe(92_000);
     expect(t.pending()).toBe(0);
     const before = t.asks.length;
     await t.advance(10 * 60_000);
@@ -98,6 +101,7 @@ describe('recovering the canvas from a build error (#4509)', () => {
     expect(t.reloads).toEqual([4000]);
     t.r.stop();
     expect(t.r.state).toBe('idle');
+    expect(t.pending()).toBe(0);
     await t.advance(5 * 60_000);
     expect(t.reloads.length).toBe(1);
     expect(t.pending()).toBe(0);
@@ -108,10 +112,10 @@ describe('recovering the canvas from a build error (#4509)', () => {
     t.r.start();
     await t.advance(RECOVERY_FIRST_MS);
     expect(t.reloads).toEqual([1000]);
-    await t.advance(RECOVERY_RELOAD_GRACE_MS - 1);
+    await t.advance(9_999);
     expect(t.reloads.length).toBe(1);
     await t.advance(1);
-    expect(t.reloads).toEqual([1000, 1000 + RECOVERY_RELOAD_GRACE_MS]);
+    expect(t.reloads).toEqual([1000, 11_000]);
   });
 
   it('loads the page at most three times a minute, however often it breaks again, across errors', async () => {
@@ -166,20 +170,57 @@ describe('recovering the canvas from a build error (#4509)', () => {
     t.r.start();
     await t.advance(RECOVERY_FIRST_MS);
     expect(t.asks.at(-1)).toBe(at + RECOVERY_FIRST_MS);
+    // Its two minutes count from its own start.
+    await t.advance(RECOVERY_PAUSE_AFTER_MS - RECOVERY_FIRST_MS - RECOVERY_MAX_MS);
+    expect(t.r.state).toBe('polling');
   });
 
-  it('starting again while asking changes nothing, and an answer to a question asked before a stop is not acted on', async () => {
-    let answer: (v: boolean) => void = () => undefined;
-    const t = setup(() => new Promise<boolean>((resolve) => (answer = resolve)));
+  it('starting again while asking changes nothing, and an answer to a question asked before a stop or a nudge is not acted on', async () => {
+    const answers: Array<(v: boolean) => void> = [];
+    const t = setup(() => new Promise<boolean>((resolve) => answers.push(resolve)));
     t.r.start();
     await t.advance(RECOVERY_FIRST_MS);
-    expect(t.asks.length).toBe(1);
+    expect(t.asks).toEqual([1000]);
+    // A second start while asking neither asks again nor restarts the backoff.
     t.r.start();
+    await t.advance(0);
+    expect(t.asks).toEqual([1000]);
+    // A nudge while the question is out: its answer belongs to the asking before.
+    t.r.nudge();
+    answers[0](true);
+    await t.advance(0);
+    expect(t.reloads).toEqual([]);
+    await t.advance(RECOVERY_FIRST_MS);
+    expect(t.asks).toEqual([1000, 2000]);
     t.r.stop();
-    answer(true);
+    answers[1](true);
     await t.advance(0);
     expect(t.reloads).toEqual([]);
     expect(t.pending()).toBe(0);
+  });
+
+  it('a change saved or the window coming back never lets more than three loads into a minute', async () => {
+    const t = setup(() => true);
+    t.r.start();
+    await t.advance(25_000);
+    expect(t.reloads.length).toBe(3);
+    for (let i = 0; i < 10; i++) {
+      t.r.nudge();
+      await t.advance(2000);
+    }
+    expect(t.reloads.length).toBe(3);
+  });
+
+  it('takes a preview that does not answer within fifteen seconds as unable to serve the page, and asks again', async () => {
+    const t = setup((n) => (n === 1 ? new Promise<boolean>(() => undefined) : false));
+    t.r.start();
+    await t.advance(RECOVERY_FIRST_MS);
+    expect(t.asks).toEqual([1000]);
+    await t.advance(RECOVERY_PROBE_TIMEOUT_MS - 1);
+    expect(t.asks).toEqual([1000]);
+    await t.advance(1 + RECOVERY_FIRST_MS);
+    expect(t.asks).toEqual([1000, 17_000]);
+    expect(t.r.state).toBe('polling');
   });
 
   it('does nothing on a nudge with no error standing', async () => {

@@ -18,6 +18,8 @@ export const RECOVERY_FIRST_MS = 1000;
 export const RECOVERY_MAX_MS = 30_000;
 /** How long the error may stand, asked about all the while, before the asking pauses. */
 export const RECOVERY_PAUSE_AFTER_MS = 2 * 60_000;
+/** How long the preview has to answer: one that says nothing by then is taken as unable to serve the page yet. */
+export const RECOVERY_PROBE_TIMEOUT_MS = 15_000;
 /** A page loaded again takes a while to say whether it works: nothing more is asked of the preview meanwhile. */
 export const RECOVERY_RELOAD_GRACE_MS = 10_000;
 /** Loads made within RECOVERY_RELOAD_WINDOW_MS, at most. */
@@ -53,8 +55,9 @@ export interface BuildErrorRecovery {
   readonly state: RecoveryState;
 }
 
+// A clock that the computer's own clock changing never moves (the reload cap counts real time).
 const browserClock: RecoveryClock = {
-  now: () => Date.now(),
+  now: () => performance.now(),
   setTimeout: (fn, ms) => setTimeout(fn, ms),
   clearTimeout: (t) => clearTimeout(t as ReturnType<typeof setTimeout>)
 };
@@ -101,12 +104,19 @@ export function createBuildErrorRecovery(hooks: RecoveryHooks, clock: RecoveryCl
       return;
     }
     const asked = run;
-    let served = false;
-    try {
-      served = await hooks.probe();
-    } catch {
-      served = false;
-    }
+    const served = await new Promise<boolean>((resolve) => {
+      const late = clock.setTimeout(() => resolve(false), RECOVERY_PROBE_TIMEOUT_MS);
+      const settle = (v: boolean) => {
+        clock.clearTimeout(late);
+        resolve(v);
+      };
+      Promise.resolve()
+        .then(() => hooks.probe())
+        .then(
+          (v) => settle(v === true),
+          () => settle(false)
+        );
+    });
     if (asked !== run || state !== 'polling') return;
     const wait = delay;
     delay = Math.min(delay * 2, RECOVERY_MAX_MS);

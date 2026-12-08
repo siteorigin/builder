@@ -20,6 +20,27 @@ let told = false;
  * still broken until an update arrives with no overlay left after it.
  */
 let broken = false;
+/** The file the error is in, as Vite named it ('' when it named none): an update that touches it may be its fix. */
+let brokenFile = '';
+
+/** A file as Vite names it in an error, or in an update (an address from the server's root, `/@fs/` for any other). */
+const plainFile = (file) =>
+  String(file || '')
+    .replace(/\\/g, '/')
+    .split('?')[0]
+    .replace(/^\/@fs(?=\/)/, '');
+
+/** Whether the update Vite applied touched the file the error is in. */
+function touchesBroken(payload) {
+  const file = plainFile(brokenFile);
+  if (!file || file === 'unknown file' || !Array.isArray(payload?.updates)) return false;
+  return payload.updates.some((u) =>
+    [u?.path, u?.acceptedPath].some((p) => {
+      const path = plainFile(p);
+      return !!path && (file === path || file.endsWith(path.startsWith('/') ? path : `/${path}`));
+    })
+  );
+}
 
 /** What the overlay says: Vite's message (with the plugin that raised it), the file, and the stack, from its shadow root. */
 function overlayError(el) {
@@ -43,6 +64,7 @@ function unreported() {
   if (!el || el === reported) return null;
   reported = el;
   broken = true;
+  if (!told) brokenFile = overlayError(el).file;
   if (told) {
     told = false;
     return null;
@@ -68,26 +90,37 @@ export function overlayAtReady() {
   return el ? overlayError(el) : null;
 }
 
-/** The bridge reported Vite's `vite:error` itself (bridge.client.js): the overlay Vite draws next is not said again. */
-export function viteErrorReported() {
+/**
+ * The bridge reported Vite's `vite:error` itself (bridge.client.js), for an error in `file`: the overlay Vite draws next
+ * is not said again.
+ */
+export function viteErrorReported(file) {
   told = true;
   broken = true;
+  brokenFile = typeof file === 'string' ? file : '';
   setTimeout(() => {
     told = false;
   }, 0);
 }
 
 /**
- * An update was applied (`vite:afterUpdate`): Vite clears its overlay before it applies one, so a page that had one and
- * has none now is working again, and the editor hears so. An update whose own module fails draws a new overlay, which
- * is reported again.
+ * An update was applied (`vite:afterUpdate`). Vite clears its overlay before it applies any update, whatever it is of,
+ * so the overlay going says nothing by itself: a page that had one is working again only when the update touched the
+ * file the error was in and left no overlay after it, and the editor hears so then. Otherwise the error stands (the
+ * canvas loads the page again to see), and one that the update itself raised draws a new overlay, which is reported.
  */
-export function updateApplied() {
+export function updateApplied(payload) {
   told = false;
-  if (!broken || document.querySelector(OVERLAY_TAG)) return;
+  if (!broken || document.querySelector(OVERLAY_TAG) || !touchesBroken(payload)) return;
   broken = false;
+  brokenFile = '';
   reported = null;
   send('overlayCleared', {});
+}
+
+/** Whether the page still has a build error no update has mended (see updateApplied). */
+export function buildBroken() {
+  return broken;
 }
 
 /**

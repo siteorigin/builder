@@ -37,7 +37,8 @@ export const errors = [];
  */
 export function reportError(message, stack, file, build = false) {
   send('runtimeError', {
-    message,
+    // Bounded, so a build error's whole source in its message never takes the report past what the editor reads.
+    message: String(message).slice(0, 4000),
     ...(typeof stack === 'string' && stack ? { stack: stack.slice(0, 4000) } : {}),
     ...(typeof file === 'string' && file ? { file: file.slice(0, 500) } : {}),
     ...(build ? { build: true } : {}),

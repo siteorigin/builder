@@ -379,6 +379,21 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       if (!path || !workspace || !s.frameReady || frameLoadFailed.current || s.previewIssue || showsStudio()) return;
       noteScroll(scrollMemory.current, { doc: documentOf(session, navigationId), workspace, path, y, width, now: Date.now() });
     };
+    /**
+     * The page reported a build error (#4509): Vite's overlay, or an update that failed to compile. It is the canvas's
+     * problem, and the page is loaded again once the preview can serve it. A component preview has its own way back.
+     */
+    const raiseBuildError = (error: { message?: unknown; file?: unknown; stack?: unknown }, revision: number | null) => {
+      if (typeof error.message !== 'string' || showsStudio()) return;
+      const message = error.message.slice(0, 400);
+      const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
+      noteIssue(message, [text(error.file), text(error.stack), message], revision);
+      markTimedOut(false);
+      setFrameError(message);
+      setRetrying(false);
+      buildIssue.current = message;
+      buildRecovery.current!.start();
+    };
     const handle = (m: BridgeMessage, unmeasured: boolean, held?: HeldPick) => {
       const s = getState();
       const st = s.snapshot?.state;
@@ -446,12 +461,17 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // where the author had it: its reports say it is broken until the note goes (#1526).
           const brokenPage = errorPage || (typeof p.status === 'number' && p.status >= 400 && !(p.status >= 500 && p.broken === true));
           if (brokenPage) arrivedBroken(scrollMemory.current, documentOf(session, m.navigationId), path);
+          // Vite's overlay was already over the page as it arrived (#4509): broken by a build error, raised below.
+          const buildError = p.buildError && typeof p.buildError === 'object' ? (p.buildError as Record<string, unknown>) : null;
           if (intended?.route && samePath(intended.route, path) && errorPage) {
             frameLoadFailed.current = true;
             frameAt.current = null;
             // The frame is back on the editor's page, failed: it is no longer where a visitor's link went.
             setState({ frameReady: false, ...(s.sitePreviewAt !== null ? { sitePreviewAt: null } : {}) });
             recoverRoute(intended.route, s.snapshot!.revision, session);
+            // An error page under Vite's overlay is recovered from for as long as the build error stands, not only as
+            // long as a page that has not arrived yet is waited for.
+            if (buildError) raiseBuildError(buildError, null);
             break;
           }
           // A component preview reports whether the component is on the page; only the one the frame was last given counts.
@@ -514,17 +534,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           if (s.mode === 'preview' && !nav.current.request) recoverySeq.current++;
           // Scheduled once the frame's page is known, which the baseline belongs to.
           if (!elsewhere) notePageWorking();
-          // Vite's overlay was already over the page as it arrived (#4509): it is here, but broken by a build error, which
-          // the canvas recovers from as from one raised later.
-          const buildError = p.buildError as { message?: unknown; file?: unknown; stack?: unknown } | undefined;
-          if (!studio && buildError && typeof buildError.message === 'string') {
-            const message = buildError.message.slice(0, 400);
-            const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
-            noteIssue(message, [text(buildError.file), text(buildError.stack), message], shownRevision.current);
-            setFrameError(message);
-            buildIssue.current = message;
-            buildRecovery.current!.start();
-          }
+          // The page is here, but broken by a build error, which the canvas recovers from as from one raised later.
+          if (!studio && buildError) raiseBuildError(buildError, shownRevision.current);
           // Each document starts at 100%: told the canvas zoom before it is asked to show anything, so the room it keeps
           // under the site's header is at the editor's size from the first scroll (#4173). Canvas tells it of a change.
           post('chromeScale', { scale: currentZoom() });
@@ -1241,6 +1252,14 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           break;
         }
         case 'runtimeError': {
+          // While a build error stands, Vite's overlay covers the page: another problem on it (a placement's note reported
+          // as the page arrived) is not shown in its place, nor ends its recovery.
+          if (p.build !== true && buildIssue.current && getState().previewIssue === buildIssue.current) break;
+          if (p.build === true) {
+            gate.current!.failed();
+            raiseBuildError(p, typeof p.revision === 'number' && Number.isSafeInteger(p.revision) ? p.revision : null);
+            if (!showsStudio()) break;
+          }
           const message = String(p.message).slice(0, 400);
           const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
           noteIssue(
@@ -1251,16 +1270,6 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           markTimedOut(false);
           setFrameError(message);
           setRetrying(false);
-          // A page waiting for a save's update that failed to build will not show it: picks work again, on the page as
-          // it is. Any other error on the page (a script of the site's own) says nothing about the update.
-          if (p.build === true) {
-            gate.current!.failed();
-            // The page is loaded again once the preview can serve it (#4509). A component preview has its own way back.
-            if (!showsStudio()) {
-              buildIssue.current = message;
-              buildRecovery.current!.start();
-            }
-          }
           break;
         }
         case 'overlayCleared': {
@@ -1288,7 +1297,9 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // A change shown by the page clears its own error, not the canvas's report that a page never arrived, and not
           // an error the page had while showing this same change (the change that broke it, shown a moment later).
           const sameChange = at !== undefined && errorAt.current !== null && at <= errorAt.current;
-          if (!timedOut.current && !sameChange) {
+          // Nor a build error the page says still stands (#4509): a change that touched none of its files mends nothing.
+          const stillBroken = p.buildBroken === true && !!buildIssue.current && getState().previewIssue === buildIssue.current;
+          if (!timedOut.current && !sameChange && !stillBroken) {
             setFrameError(null);
             errorAt.current = null;
             notePageWorking(at);

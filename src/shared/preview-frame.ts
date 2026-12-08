@@ -18,3 +18,30 @@ export const EDITOR_FRAME_NAME = /^so-/;
  * preview has it, never the website (the preview bridge makes sure of it again as it starts).
  */
 export const HIDE_FRAME_SCROLLBAR_JS = `if (${EDITOR_FRAME_NAME}.test(window.name)) document.documentElement.style.setProperty("scrollbar-width", "none", "important");`;
+
+/**
+ * A classic script for the head of a page the editor previews (#4509): Vite's error overlay drawn before the preview
+ * bridge runs, or on a page whose bridge never loads (a browser-only module that failed to compile stops the site's
+ * layout mounting, which is what loads the bridge), is told to the editor as the page's build error, as the bridge
+ * would tell it (`runtimeError`, protocol 1, see src/shared/bridge.ts). The canvas then names it and recovers from it.
+ * Once the bridge has started it says this itself, and the script stops watching. Only in the editor's frames, never on
+ * the website, and only for the overlay itself: it reads the message, plugin, file and stack Vite put in its shadow root.
+ */
+export const VITE_OVERLAY_WATCH_JS =
+  `if (${EDITOR_FRAME_NAME}.test(window.name) && window.parent !== window) (() => {` +
+  `let told = null, onBody = false;` +
+  `const watch = new MutationObserver(() => tell());` +
+  `const tell = () => {` +
+  `if (window.__siteoriginBridge) return watch.disconnect();` +
+  `if (!onBody && document.body) { onBody = true; watch.disconnect(); watch.observe(document.body, { childList: true }); }` +
+  `const el = document.querySelector("vite-error-overlay");` +
+  `if (!el || el === told || !el.shadowRoot) return;` +
+  `told = el;` +
+  `const t = (s) => ((el.shadowRoot.querySelector(s) || {}).textContent || "").trim();` +
+  `const plugin = t(".plugin"), body = t(".message-body");` +
+  `window.parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: "early.0", revision: 0, type: "runtimeError", payload: {` +
+  `message: (plugin && body ? plugin + " " + body : body || plugin || "Build error").slice(0, 2000),` +
+  `file: t(".file").replace(/:\\d+(?::\\d+)?$/, "").slice(0, 500), stack: t(".stack").slice(0, 4000), build: true } }, "*");` +
+  `};` +
+  `watch.observe(document.documentElement, { childList: true });` +
+  `})();`;

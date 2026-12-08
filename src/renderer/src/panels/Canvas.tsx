@@ -1386,6 +1386,16 @@ export function Canvas() {
     reload: () => {
       // Try again or Revert is loading the page already.
       if (!recovering() || retrying || reverting) return;
+      const s = getState();
+      const at = frameAt.current;
+      const shown = s.snapshot ? shownView(s.snapshot.state, s.pageId, s.templateMode)?.route : undefined;
+      const frame = frameRef.current;
+      // A visitor previewing an address of their own is shown it again, in place: a new frame would open the editor's page.
+      if (s.mode === 'preview' && at && frame && s.runtime.state === 'ready' && !(shown && samePath(shown, at))) {
+        reloadingFrame(scrollMemory.current, session);
+        frame.src = s.runtime.url + at;
+        return;
+      }
       reloadFrame();
     }
   };
@@ -4510,8 +4520,9 @@ export function Canvas() {
       : null;
   const sourceOffered = cause?.definitionId && snapshot?.state.components[cause.definitionId] ? cause.definitionId : null;
   /** What went wrong, under the bar's own words, naming the component it was put down to (#1526). */
+  // A build error is named before the page has said it is ready too (#4509): its overlay may be all that arrived.
   const issueDetail =
-    cause && frameReady && !slowPage
+    cause && (frameReady || cause.message === buildIssue.current) && !slowPage
       ? sourceOffered
         ? `${snapshot!.state.components[sourceOffered].name}: ${cause.message}`
         : cause.message

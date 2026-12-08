@@ -30,7 +30,7 @@ import { clearVariants, settleVariants } from './bridge/variant-preview.js';
 import { installPageWatch } from './bridge/page-watch.js';
 import { hiddenWatched } from './bridge/hidden-reveal.js';
 import { installReporting, reportError, reportHistory, reportRenderErrors, retryRenderErrors } from './bridge/reporting.js';
-import { installViteOverlay, overlayAtReady, updateApplied, viteErrorReported } from './bridge/vite-overlay.js';
+import { buildBroken, installViteOverlay, overlayAtReady, updateApplied, viteErrorReported } from './bridge/vite-overlay.js';
 import { EDITOR_FRAME_NAME } from '../shared/preview-frame.ts';
 
 installNavigation();
@@ -84,7 +84,8 @@ if (import.meta.hot) {
         // A placement still showing its note is reported for this change before the change is said to be shown, so
         // the editor never takes the page as working with it.
         reportRenderErrors();
-        send('revisionApplied', { revision: applied });
+        // A change shown while a build error still stands (an overlay no update has mended) does not mend it (#4509).
+        send('revisionApplied', { revision: applied, ...(buildBroken() ? { buildBroken: true } : {}) });
         // The preview server waits for this before the editor replaces the files of the next save: the canvas's, not a
         // measuring frame's, which may take an update long before the canvas has.
         if (!measuring) import.meta.hot.send('siteorigin:applied', { revision: applied, batch });
@@ -99,11 +100,12 @@ if (import.meta.hot) {
     endMove();
     endStandIns();
     clearVariants();
-    reportError(err?.message || 'Build error', err?.stack, err?.loc?.file || err?.id, true);
+    const file = err?.loc?.file || err?.id;
+    reportError(err?.message || 'Build error', err?.stack, file, true);
     // Vite draws its overlay for this error next (bridge/vite-overlay.js): it is not reported twice.
-    viteErrorReported();
+    viteErrorReported(file);
   });
-  // An update applied with Vite's overlay gone from the page: the error it showed is mended (#4509).
+  // An update of the file Vite's overlay named, applied with the overlay gone from the page: its error is mended (#4509).
   import.meta.hot.on('vite:afterUpdate', updateApplied);
 }
 
