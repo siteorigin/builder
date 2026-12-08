@@ -2830,7 +2830,11 @@ export class ProjectLifecycle {
       ]);
       if (!ready) return skip('the website tools need setting up');
       // Where they are once that look has placed the shared tools serving the project, if any (placeFromStore).
-      return off() ? null : { hash, modules: toolsLocation(dir).modules, previewsLeft, output };
+      // Kit where the tools are, which the server loads first: without it the start has nothing to fork, and the
+      // publication nothing to wait for.
+      const modules = toolsLocation(dir).modules;
+      if (!existsSync(join(modules, '@sveltejs', 'kit', 'package.json'))) return skip('the website tools have no SvelteKit');
+      return off() ? null : { hash, modules, previewsLeft, output };
     })().catch((e: unknown) => {
       trace('preview', `early start failed: ${traced(e)}`);
       return null;
