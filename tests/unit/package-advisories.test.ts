@@ -86,21 +86,24 @@ describe('what the security check sends (#4632)', () => {
     // An unquoted value ends at a comment, as npm reads it.
     expect(registryOverrides(['registry=https://registry.npmjs.org/ # the public one\n']).all).toBe(false);
     expect(registryOverrides(['registry=https://npm.acme.test/ ; ours\n']).all).toBe(true);
-    // A variable npm fills in is filled in the same way, and one that isn't set may be anywhere.
-    expect(registryOverrides(['${KEY}=x\n'], { KEY: 'color' }).all).toBe(false);
-    expect(registryOverrides(['${KEY}=x\n']).all).toBe(true);
-    expect(registryOverrides(['@acme:registry=${REG}\n'], { REG: 'https://registry.npmjs.org/' }).scopes.size).toBe(0);
+    // A setting naming a variable npm fills in, or another settings file, may send packages anywhere.
+    expect(registryOverrides(['${KEY}=x\n'], { KEY: 'color' }).all).toBe(true);
+    expect(registryOverrides(['@acme:registry=${REG}\n'], { REG: 'https://registry.npmjs.org/' }).scopes).toEqual(new Set(['@acme']));
     expect(registryOverrides(['scope=${SCOPE}\n']).all).toBe(true);
+    expect(registryOverrides(['userconfig=~/company.npmrc\n']).all).toBe(true);
+    expect(registryOverrides(['globalconfig=/etc/npmrc\n']).all).toBe(true);
+    expect(registryOverrides(['color=false\n']).all).toBe(false);
     // `scope=` makes its registry every unscoped package's too, wherever either is set.
     expect(registryOverrides(['scope=acme\n@acme:registry=https://npm.acme.test/\n', 'scope=other # theirs\n']).all).toBe(true);
     // Lines end as npm ends them, a double-quoted key is read as JSON, and a registry's own settings choose none.
     expect(registryOverrides(['color=false\rregistry=https://npm.acme.test/']).all).toBe(true);
     expect(registryOverrides(['"\\u0072egistry"=https://npm.acme.test/\n']).all).toBe(true);
+    expect(registryOverrides(['\'"registry"\'=https://npm.acme.test/\n']).all).toBe(true);
     expect(registryOverrides(['//${PRIVATE_HOST}/:_authToken=${NPM_TOKEN}\n']).all).toBe(false);
     // A variable's `_` is npm's `-`, and its value's variables are filled in.
     expect(registryOverrides([], { 'npm_config_@acme_team:registry': 'https://npm.acme.test/' }).scopes).toEqual(new Set(['@acme-team']));
-    expect(registryOverrides([], { npm_config_registry: '${REG}' }).all).toBe(true);
-    expect(registryOverrides([], { npm_config_registry: '${REG}', REG: 'https://registry.npmjs.org/' }).all).toBe(false);
+    expect(registryOverrides([], { npm_config_registry: '${REG}', REG: 'https://registry.npmjs.org/' }).all).toBe(true);
+    expect(registryOverrides([], { npm_config_userconfig: '/elsewhere/.npmrc' }).all).toBe(true);
     expect(registryOverrides(['scope=acme\n@acme:registry=https://npm.acme.test/\n']).all).toBe(true);
     expect(registryOverrides(['scope=acme\n']).all).toBe(false);
     // So do npm's variables.

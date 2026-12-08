@@ -82,41 +82,34 @@ function isPublicRegistry(value: string): boolean {
 }
 
 /**
- * A key or value of npm's settings as npm reads it (the `ini` format): trimmed, unquoted, an unquoted one cut at a
- * comment, and each `${VAR}` filled in from `env`. Null when a variable isn't set: what npm would read can't be told.
+ * A key or value of npm's settings as npm reads it (the `ini` format): trimmed, unquoted (a double-quoted one read as
+ * JSON), an unquoted one cut at a comment. Null when it names a variable npm fills in: what npm would read is never
+ * guessed.
  */
-function setting(raw: string, env: NodeJS.ProcessEnv): string | null {
+function setting(raw: string): string | null {
   let v = raw.trim();
-  const quoted = /^(['"])(.*)\1$/.exec(v);
-  if (quoted) {
-    v = quoted[2];
-    // A double-quoted one is read as JSON, escapes and all.
+  for (let quoted = /^(['"])(.*)\1$/.exec(v); quoted; quoted = /^(['"])(.*)\1$/.exec(v)) {
+    v = quoted[2].trim();
     if (quoted[1] === '"')
       try {
-        v = String(JSON.parse(`"${quoted[2]}"`));
+        v = String(JSON.parse(`"${quoted[2]}"`)).trim();
       } catch {
         /* read as it stands, as npm does */
       }
-  } else {
-    const comment = v.search(/(?<!\\)[;#]/);
-    if (comment !== -1) v = v.slice(0, comment);
   }
-  let unset = false;
-  v = v.trim().replace(/\$\{([^}]*)\}/g, (_, name: string) => {
-    const optional = name.endsWith('?');
-    const value = env[optional ? name.slice(0, -1) : name];
-    if (value === undefined && !optional) unset = true;
-    return value ?? '';
-  });
-  return unset ? null : v;
+  if (v === raw.trim()) {
+    const comment = v.search(/(?<!\\)[;#]/);
+    if (comment !== -1) v = v.slice(0, comment).trim();
+  }
+  return v.includes('${') ? null : v;
 }
 
 /**
  * The registries npm settings send packages to instead of the public one (#4632): from each .npmrc's text (`npmrcs`:
  * the project's, the author's own) and the `npm_config_*` variables of `env`, the environment npm runs in. `scope=` makes a scope's registry every
  * unscoped package's too; which source's `scope` npm takes is never guessed, so a scope set anywhere to a registry of
- * its own counts for every package. A setting that can't be read for certain (a variable that isn't set) is taken as
- * sending every package elsewhere.
+ * its own counts for every package. A setting that can't be read for certain (one naming a variable) is taken as
+ * sending every package elsewhere, and so are settings read from another file (`userconfig`, `globalconfig`).
  */
 export function registryOverrides(npmrcs: ReadonlyArray<string | null>, env: NodeJS.ProcessEnv = {}): RegistryOverrides {
   const settings: Array<[string | null, string | null]> = [];
@@ -127,17 +120,17 @@ export function registryOverrides(npmrcs: ReadonlyArray<string | null>, env: Nod
       if (!line || line.startsWith(';') || line.startsWith('#') || line.startsWith('//')) continue;
       const eq = line.indexOf('=');
       if (eq === -1) continue;
-      settings.push([setting(line.slice(0, eq), env)?.toLowerCase() ?? null, setting(line.slice(eq + 1), env)]);
+      settings.push([setting(line.slice(0, eq))?.toLowerCase() ?? null, setting(line.slice(eq + 1))]);
     }
-  // npm reads `_` in a variable's name as `-`, and fills in the variables its value names.
+  // npm reads `_` in a variable's name as `-`.
   for (const [k, v] of Object.entries(env))
     if (typeof v === 'string' && /^npm_config_/i.test(k) && !/^npm_config__*\/\//i.test(k))
-      settings.push([k.slice('npm_config_'.length).toLowerCase().replace(/_/g, '-'), setting(JSON.stringify(v), env)]);
+      settings.push([k.slice('npm_config_'.length).toLowerCase().replace(/_/g, '-'), setting(JSON.stringify(v))]);
   const out: RegistryOverrides = { all: false, scopes: new Set() };
   const scopes = new Set<string>();
   for (const [key, value] of settings) {
-    if (key === null) {
-      // A key npm fills in can be any registry setting.
+    if (key === null || key === 'userconfig' || key === 'globalconfig') {
+      // A key npm fills in can be any registry setting, and another file can hold any.
       out.all = true;
       continue;
     }

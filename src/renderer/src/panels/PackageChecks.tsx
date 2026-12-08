@@ -11,7 +11,7 @@ import type {
 } from '@shared/api';
 import { api } from '../store';
 import { Spinner } from '../components/ui';
-import { dayAndTime, fullWhen, lowerDay } from '../lib/when';
+import { dayAndTime, lowerDay } from '../lib/when';
 
 const open = (url: string) => void api.app.openExternal(url);
 
@@ -49,7 +49,7 @@ export function severityCounts(advisories: readonly PackageAdvisory[]): string {
 function Checked({ at }: { at: number }) {
   const iso = new Date(at).toISOString();
   return (
-    <time className="packages-check-when" dateTime={iso} title={fullWhen(iso)}>
+    <time className="packages-check-when" dateTime={iso}>
       Checked {lowerDay(dayAndTime(iso))}
     </time>
   );
