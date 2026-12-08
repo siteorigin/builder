@@ -2809,12 +2809,28 @@ export interface CollectionDoc {
    * (`entryOrder` when set, otherwise newest first). Holds whichever layout the index shows. Archives only.
    */
   archiveSort?: ArchiveSort;
+  /**
+   * Which of its published entries its index, term and author archives list by one of its date fields (#4227, see
+   * shared/archive-sort.ts): only those dated today or later, or only those dated before today, on the day the website
+   * is generated. Absent: every published entry. Holds whichever layout the index shows. Archives only: an entry left
+   * out keeps its own page.
+   */
+  archiveDates?: ArchiveDates;
 }
 
 /** How a collection's index and term archives order its entries: by one field, ascending or descending. */
 export interface ArchiveSort {
   field: string;
   direction: 'asc' | 'desc';
+}
+
+/**
+ * Which entries a collection's index and archives list by a date field (`field.<name>` of a date field): `upcoming`,
+ * those dated today or later; `past`, those dated before today. An entry with no date there is listed by neither.
+ */
+export interface ArchiveDates {
+  field: string;
+  show: 'upcoming' | 'past';
 }
 
 /**

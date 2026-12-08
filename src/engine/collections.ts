@@ -6,6 +6,7 @@
 import { redirectTargetKey, splitRedirectTarget } from '@shared/redirects';
 import { isLinkedFileKind } from '@shared/document-files';
 import type {
+  ArchiveDates,
   ArchiveSort,
   Collection,
   CollectionBrowse,
@@ -74,7 +75,7 @@ import { cellFills, cellFitProblem, entryListField, listBindingMap } from '@shar
 import { browseFilterKind, browseProblem, browseSortKind, storedBrowse } from '@shared/collection-browse';
 import { RECORD_CARD_FACTS, chosenCardFields } from '@shared/entry-feed';
 import { archivePresetProblem, type ArchivePreset } from '@shared/archive-presets';
-import { archiveSortOf, archiveSortProblem } from '@shared/archive-sort';
+import { archiveDateFields, archiveDatesOf, archiveDatesProblem, archiveSortOf, archiveSortProblem } from '@shared/archive-sort';
 import { checkCollectionStructuredData, isEntryStructuredType, prunedStructuredData } from '@shared/entry-structured-data';
 import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
 import { AUTHOR_ID_RE, entryCreditsProblem, projectAuthors, storedCredits } from '@shared/authors';
@@ -1142,6 +1143,17 @@ function archiveSortFrom(settings: CollectionDoc, input: ArchiveSort): ArchiveSo
   return { field: input.field, direction: input.direction };
 }
 
+/** Which entries a collection's index lists by a date field (#4227), as given, checked against the fields it has. */
+function archiveDatesFrom(settings: CollectionDoc, input: ArchiveDates): ArchiveDates {
+  if (!archiveDateFields(settings).includes(input.field)) {
+    const label = entryFieldSchema({ settings }, input.field)
+      ? `“${entryFieldLabel({ settings }, input.field)}”`
+      : `"${input.field.slice(0, 80)}"`;
+    fail(`The ${settings.name} index can pick its entries by one of its date fields (field.<name>), and ${label} is not one.`);
+  }
+  return { field: input.field, show: input.show };
+}
+
 /** Sets or removes what a collection's entries are for search engines (shared/entry-structured-data.ts), checked against its fields. */
 function setStructuredData(settings: CollectionDoc, input: unknown) {
   const c = checkCollectionStructuredData(input, settings.fields);
@@ -1233,6 +1245,7 @@ export function collectionCreate(state: ProjectState, op: Op<'collection.create'
   if (op.rssContent === 'full') settings.rssContent = op.rssContent;
   if (op.browse) setBrowse(settings, browseOf(settings, op.browse));
   if (op.archiveSort) settings.archiveSort = archiveSortFrom(settings, op.archiveSort);
+  if (op.archiveDates) settings.archiveDates = archiveDatesFrom(settings, op.archiveDates);
   if (op.structuredData) setStructuredData(settings, op.structuredData);
   if (op.cardFields) settings.cardFields = cardFieldsOf(settings, op.cardFields);
   if (op.language !== undefined) setCollectionLanguage(settings, op.language);
@@ -1453,6 +1466,9 @@ export function collectionUpdate(
     if (op.browse === undefined && c.settings.browse !== undefined) setBrowse(c.settings, storedBrowse(c.settings));
     // And the index's sort, which goes back to the collection's own order.
     if (op.archiveSort === undefined && c.settings.archiveSort !== undefined && !archiveSortOf(c.settings)) delete c.settings.archiveSort;
+    // And which entries it lists by a date field, which goes back to every published entry.
+    if (op.archiveDates === undefined && c.settings.archiveDates !== undefined && !archiveDatesOf(c.settings))
+      delete c.settings.archiveDates;
     // So does a fact read from such a field: it is read from nothing, and the type stays.
     if (op.structuredData === undefined && c.settings.structuredData !== undefined) {
       const kept = prunedStructuredData(c.settings.structuredData, fields);
@@ -1463,6 +1479,8 @@ export function collectionUpdate(
   // Checked against the fields it has once the rest of the change is made.
   if (op.archiveSort === null) delete c.settings.archiveSort;
   else if (op.archiveSort !== undefined) c.settings.archiveSort = archiveSortFrom(c.settings, op.archiveSort);
+  if (op.archiveDates === null) delete c.settings.archiveDates;
+  else if (op.archiveDates !== undefined) c.settings.archiveDates = archiveDatesFrom(c.settings, op.archiveDates);
   if (op.structuredData === null) delete c.settings.structuredData;
   else if (op.structuredData !== undefined) setStructuredData(c.settings, op.structuredData);
   // Likewise its choice of card facts, once its kind and fields are what the change makes them.
@@ -3134,6 +3152,8 @@ function collectionSettingProblem(s: CollectionDoc): string | null {
   if (preset) return preset;
   const sort = archiveSortProblem(s);
   if (sort) return sort;
+  const dates = archiveDatesProblem(s);
+  if (dates) return dates;
   return browseProblem(s, (k) => `"${k.slice(0, 80)}"`);
 }
 

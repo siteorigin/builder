@@ -58,6 +58,7 @@ import { CUSTOM_DIR, defFile } from '@shared/component-paths';
 import type { ComponentImport } from '@engine/component-package';
 import { sendsFormMessages } from '@shared/form-contract';
 import { GenerationCache } from '@generator/cache';
+import { todayDate } from '@shared/dates';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import { ValidationCache } from '@engine/validation-cache';
 import { type IconInput, SiteIconMaker } from './site-icons';
@@ -1827,6 +1828,31 @@ export class ProjectSession extends EventEmitter {
         label: 'Reload themes',
         source: 'system'
       } satisfies SessionEvent);
+      return true;
+    });
+  }
+
+  /**
+   * The website's files made again when the day they were last made on has passed (#4227), as an export or publication
+   * made now needs them: an index listing only entries dated today or later (or only those before), and its pages, term
+   * archives and sitemap, follow today's date. Nothing of the project changes. False when they were made today, or when
+   * nothing can be written now (open read-only, another app holds it, a conflict or an unfinished save): the files stay
+   * as they are until the next change that can be saved.
+   */
+  followToday(): Promise<boolean> {
+    const stale = () => this.generation.day !== undefined && this.generation.day !== todayDate();
+    if (!stale()) return Promise.resolve(false);
+    return this.serialize(async () => {
+      if (!stale() || (await this.writeBlocked())) return false;
+      const changedFiles = await this.publishGenerated(false);
+      if (changedFiles.length)
+        this.emit('changed', {
+          revision: this.revision,
+          changedDocs: [],
+          changedFiles,
+          label: 'Follow today’s date',
+          source: 'system'
+        } satisfies SessionEvent);
       return true;
     });
   }

@@ -45,6 +45,7 @@ import type { ProjectState, PublishedDoc } from '@shared/types';
 import { EXPORT_CANCELLED } from '@shared/api';
 import { installedThemeNote, installedThemeRequirement } from '@catalogue/index';
 import { isFileAddress, routeUrl, slugify } from '@shared/routes';
+import { todayDate } from '@shared/dates';
 import { formNameNotes, searchSocketNote, websiteFormNotes } from '@pipeline/validate';
 import { hostFormNotes, withHostFormNotes } from '@pipeline/website-forms';
 import { builtStore, emptyCollectionIndexes, exportedCounts, siteOwnRoutes } from '@shared/export-summary';
@@ -393,6 +394,11 @@ interface SnapshotOptions {
    * those still there and a review can show as the snapshot is taken (reviewState).
    */
   reviewDrafts?: ReviewDraftRoutes;
+  /**
+   * The day the website is built for (YYYY-MM-DD), in place of today: a preview published live on a later day (#3882)
+   * goes as it was previewed, its generated files kept as they were made (ProjectSession.followToday is not asked).
+   */
+  buildDay?: string;
 }
 
 /** The drafts a review build is asked to show: each draft page's and draft entry's address, by its ID. */
@@ -1942,6 +1948,9 @@ export class ExportCoordinator {
       if (!icons?.drawing) break;
     }
     preparing();
+    // The website's files follow today's date (#4227): made yesterday and not since, an index listing entries by date
+    // would go out as it was yesterday. Made again first, without holding the lock, as the icons are.
+    if (!opts.buildDay || opts.buildDay === todayDate()) await timed('export.followToday', () => s.followToday())();
     // Everything in here holds the writer lock: no edit lands until it returns (the benchmark's export.lockHeld).
     return s.exclusive(
       timed('export.lockHeld', async () => {
@@ -2142,7 +2151,8 @@ export class ExportCoordinator {
         ? {}
         : { milestone: opts.deploy ? PUBLISHED_VERSION : EXPORTED_SITE, held: opts.held, ...(opts.deploy ? { publishing: true } : {}) }),
       ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}),
-      ...(opts.review && draftCount(opts.reviewDrafts) ? { reviewDrafts: opts.reviewDrafts } : {})
+      ...(opts.review && draftCount(opts.reviewDrafts) ? { reviewDrafts: opts.reviewDrafts } : {}),
+      ...(opts.deploy?.buildDay ? { buildDay: opts.deploy.buildDay } : {})
     });
     if (!snap.ok) return { ok: false, message: snap.message, warnings: [] };
     // The project's own endpoints the website is built with (#3052), read from the snapshot before the build touches it.

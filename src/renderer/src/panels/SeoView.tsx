@@ -90,7 +90,8 @@ import { DraftInput, Field, LockedFields, SwitchRow, Tabs, useLockedFields } fro
 import { SeoSitemap } from './SeoSitemap';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { archiveNoindex, defaultArchiveDescription } from '@shared/archives';
-import { archiveSortOf } from '@shared/archive-sort';
+import { archiveDatesOf, archiveSortOf } from '@shared/archive-sort';
+import { entryFieldLabel } from '@shared/entry-fields';
 import { browseChoices } from '@shared/collection-browse';
 import { postAt } from '../lib/posts';
 import { savePostSeo, seoSlugKey } from '../lib/post-seo';
@@ -1443,6 +1444,11 @@ function SeoViewArchive({
     : ordered
       ? 'in collection order'
       : 'newest first';
+  // Only those dated today or later, or before today, as of the day the website is published (#4227).
+  const dates = archiveDatesOf(collection.settings);
+  const datedNote = dates
+    ? ` whose “${entryFieldLabel(collection, dates.field)}” is ${dates.show === 'upcoming' ? 'today or later' : 'before today'} on the day the site is published`
+    : '';
   return (
     <div className="seo-doc" data-seo-doc={doc.key}>
       <Hideable hidden={!shown}>
@@ -1453,8 +1459,8 @@ function SeoViewArchive({
               <LayoutList aria-hidden="true" />
               <span className="seo-finding-text">
                 {!term
-                  ? `The website writes this page from ${name}: it lists its published entries, ${orderNote}.`
-                  : `The website writes this page from ${name}: it lists the published entries in “${termLabel}”, ${orderNote}.`}
+                  ? `The website writes this page from ${name}: it lists its published entries${datedNote}, ${orderNote}.`
+                  : `The website writes this page from ${name}: it lists the published entries in “${termLabel}”${datedNote}, ${orderNote}.`}
                 {archive && archive.pages > 1 ? ` Its ${archive.pages} pages say the same, each at its own address.` : ''}
               </span>
             </p>

@@ -53,6 +53,7 @@ import { CollectionBrowsing } from './CollectionBrowsing';
 import { ReviewBadge } from './ReviewInbox';
 import { CollectionIndexLayout } from './CollectionIndexLayout';
 import { CollectionIndexSort } from './CollectionIndexSort';
+import { CollectionIndexDates } from './CollectionIndexDates';
 import { redirectRecords } from '@shared/redirects';
 import {
   aiActivity,
@@ -2322,6 +2323,7 @@ function CollectionArchive(props: {
           Entries
         </h5>
         <CollectionIndexSort collectionId={collectionId} name={name} settings={settings} />
+        <CollectionIndexDates collectionId={collectionId} name={name} settings={settings} />
         <div className="pages-collection-size">
           <Field label="Per page">
             {/* A choice made at once, so no typed value is ever held while the project changes under it. */}

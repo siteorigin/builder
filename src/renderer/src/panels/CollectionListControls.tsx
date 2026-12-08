@@ -36,7 +36,8 @@ import {
 } from '@shared/collection-query';
 import { fieldFitProblem, normalizeConnection, rowFieldSchemas } from '@shared/collection-rows';
 import { requiredGap, requiredKindFits } from '@shared/required';
-import { isEntryDateField, isShownOnly } from '@shared/entry-fields';
+import { entryFieldLabel, isEntryDateField, isShownOnly } from '@shared/entry-fields';
+import { archiveDatesOf } from '@shared/archive-sort';
 import { hasArchivePages } from '@shared/collections';
 import { formatDateFieldValue, isCalendarDateTime, todayDate } from '@shared/dates';
 import { connectionProblem, loopCollection, loopProblem, queryCollectionOf } from '@engine/collection-sources';
@@ -1445,16 +1446,25 @@ export function LoopSourceControls({ state, owner, node }: { state: ProjectState
   }
   /** Where a jump to Content from this loop returns to (#3018). */
   const section: ElementRef = { owner, instancePath: [], nodeId: node.id };
-  if (list.$archive === true)
+  if (list.$archive === true) {
+    const collection = loopCollection(state, owner, node);
+    // Which entries the index lists by date (#4227) is the index's own setting, so every layout it shows lists the same.
+    const dates = collection ? archiveDatesOf(collection.settings) : undefined;
     return (
       <>
         <p className="insp-note field-hint">
           Repeats once for each entry the archive page shown lists: its share of the collection’s entries, page by page. Bind the elements
           inside to the entry’s fields.
         </p>
-        <SourceJumps collection={loopCollection(state, owner, node)} from={section} />
+        <p className="insp-note faint">
+          {collection && dates
+            ? `Only entries whose “${entryFieldLabel(collection, dates.field)}” is ${dates.show === 'upcoming' ? 'today or later' : 'before today'}, as Show in its Index settings in Pages says.`
+            : 'Which entries it lists, and in what order, are set in its Index settings in Pages.'}
+        </p>
+        <SourceJumps collection={collection} from={section} />
       </>
     );
+  }
   const query = normalizeCollectionQuery(list.$query) ?? { collectionId: '' };
   const tree = getTree(state, owner);
   const problem = loopProblem(state, owner, tree, node);
