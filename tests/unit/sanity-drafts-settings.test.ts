@@ -13,6 +13,7 @@ import type { EditOperation } from '@shared/ops';
 import type { CollectionDoc, SourceDoc } from '@shared/types';
 import { editsDrafts, sourceDocProblem, sourceReadSecretNames, sourceSecretNames, writeSecretName } from '@shared/sources';
 import { groqProvenance, sanityDraftFields } from '@shared/sanity-drafts';
+import { sanityAssetLabel, sanityAssetUrl, sanityPreviewUrl } from '@shared/sanity-assets';
 import { createApprovalStore } from '../../src/main/sources/approvals';
 import { createSecretStore } from '../../src/main/sources/secrets';
 import { readSecretNames } from '../../src/main/sources/sync';
@@ -530,5 +531,79 @@ describe('the settings form', () => {
     expect(draftStatus({ published: false, draft: true })).toBe('Draft, not published');
     expect(draftStatus({ published: true, draft: true })).toBe('Published, with unpublished changes');
     expect(draftStatus({ published: true, draft: false })).toBe('Published');
+  });
+});
+
+describe('pictures and files (#4653)', () => {
+  it('are the featured image and the image and audio fields, edited at the object holding their asset', () => {
+    const r = sanityDraftFields(
+      editing({}, { mapping: { featuredImageUrl: 'mainImage.asset.url', values: { hero: 'hero', episode: 'episode.asset' } } }),
+      collection({ hero: { type: 'image', label: 'Hero', required: true }, episode: { type: 'audio', label: 'Episode' } } as never)
+    );
+    expect(r.fields.filter((f) => f.kind === 'image' || f.kind === 'file')).toEqual([
+      { key: 'value:hero', label: 'Hero', kind: 'image', path: 'hero', required: true },
+      { key: 'value:episode', label: 'Episode', kind: 'file', path: 'episode', required: false },
+      { key: 'featuredImage', label: 'Featured image', kind: 'image', path: 'mainImage', required: false }
+    ]);
+    expect(r.skipped).toEqual([]);
+  });
+
+  it('are edited only where the query reads them straight from the document', () => {
+    const r = sanityDraftFields(
+      editing(
+        { groq: '*[_type == "post"]{ _id, title, "photo": mainImage.asset->url, "cover": cover.asset.url }' },
+        { mapping: { featuredImageUrl: 'photo', values: { cover: 'cover' } } }
+      ),
+      collection({ cover: { type: 'image', label: 'Cover' } } as never)
+    );
+    expect(r.fields.find((f) => f.key === 'value:cover')).toMatchObject({ kind: 'image', path: 'cover' });
+    expect(r.fields.some((f) => f.key === 'featuredImage')).toBe(false);
+    expect(r.skipped.find((s) => s.label === 'Featured image')?.why).toMatch(/makes it from photo/);
+  });
+
+  it('are asked to upload by exactly a document and a detail, and saved by the asset alone', () => {
+    expect(draftRequestOf({ kind: 'upload', id: 'post-1', key: 'featuredImage' })).toEqual({
+      kind: 'upload',
+      id: 'post-1',
+      key: 'featuredImage'
+    });
+    expect(draftRequestOf({ kind: 'upload', id: 'post-1', key: 'featuredImage', path: '/etc/passwd' })).toBeNull();
+    expect(draftRequestOf({ kind: 'upload', id: 'post-1' })).toBeNull();
+    const base = { published: 'p1', draft: null };
+    const ref = 'image-abc123-800x600-jpg';
+    expect(draftRequestOf({ kind: 'save', id: 'post-1', base, values: { featuredImage: { ref } } })).toMatchObject({
+      values: { featuredImage: { ref } }
+    });
+    expect(draftRequestOf({ kind: 'save', id: 'post-1', base, values: { featuredImage: { ref, url: 'https://x' } } })).toBeNull();
+    expect(draftRequestOf({ kind: 'save', id: 'post-1', base, values: { featuredImage: { ref: 'image-../x' } } })).toBeNull();
+  });
+
+  it('are held in the form as their asset’s ID, and sent as it, or as none when removed', () => {
+    const image = { key: 'featuredImage', label: 'Featured image', kind: 'image', path: 'mainImage', required: false } as const;
+    const file = { key: 'value:episode', label: 'Episode', kind: 'file', path: 'episode', required: false } as const;
+    const ref = 'image-abc123-800x600-jpg';
+    expect(formValue(image, { ref })).toBe(ref);
+    expect(formValue(image, null)).toBe('');
+    const was = { featuredImage: ref, 'value:episode': 'file-f00d-mp3' };
+    expect(saveValues([image, file], { featuredImage: 'image-def456-10x20-png', 'value:episode': '' }, was, [])).toEqual({
+      values: { featuredImage: { ref: 'image-def456-10x20-png' }, 'value:episode': null }
+    });
+    expect(saveValues([image], { featuredImage: 'file-f00d-mp3' }, was, [])).toEqual({
+      errors: [{ key: 'featuredImage', message: 'It is not a picture.' }]
+    });
+  });
+
+  it('preview a raster picture made small, an SVG drawing as it is, and a file not at all', () => {
+    expect(sanityPreviewUrl('image-abc123-800x600-jpg', 'abc123', 'production')).toBe(
+      'https://cdn.sanity.io/images/abc123/production/abc123-800x600.jpg?w=640&h=360&fit=max&auto=format'
+    );
+    expect(sanityPreviewUrl('image-abc123-800x600-svg', 'abc123', 'production')).toBe(
+      'https://cdn.sanity.io/images/abc123/production/abc123-800x600.svg'
+    );
+    expect(sanityPreviewUrl('file-f00d-mp3', 'abc123', 'production')).toBeNull();
+    expect(sanityAssetUrl('file-f00d-mp3', 'abc123', 'production')).toBe('https://cdn.sanity.io/files/abc123/production/f00d.mp3');
+    expect(sanityAssetLabel('image-abc123-800x600-jpg')).toBe('JPG picture, 800 × 600 pixels');
+    expect(sanityAssetLabel('image-abc123-800x600-svg')).toBe('SVG drawing');
+    expect(sanityAssetLabel('file-f00d-mp3')).toBe('MP3 file');
   });
 });

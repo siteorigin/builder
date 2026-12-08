@@ -561,3 +561,121 @@ describe('the IPC', () => {
     expect(guest).toMatch(/sanityDraft: async \(\) => \(\{\s*ok: false as const,/);
   });
 });
+
+describe('uploading a picture or a file (#4653)', () => {
+  const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)]);
+  const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 1)]);
+  const NEXT = 'image-def456-1200x800-png';
+  type Sources = { sources: { chooseSanityUpload: (asset: string) => Promise<string | null> } };
+
+  /** A source edited with a featured image, its document listed, and a chooser that answers the file `choose` names. */
+  async function ready() {
+    const o = await opened();
+    const draft = { ...settings(), mapping: { featuredImageUrl: 'mainImage.asset.url' } };
+    expect(await o.c.saveSource(draft, o.c.openingKey!)).toMatchObject({ ok: true });
+    env.draft = () => ({
+      ok: true,
+      draft: { kind: 'list', rows: [{ id: 'post-1', title: 'x', published: true, draft: false }], total: 1 }
+    });
+    expect(await o.c.sanityDraft('posts', { kind: 'list' }, o.c.openingKey!)).toMatchObject({ ok: true });
+    env.sent = [];
+    const folder = tmp('so-sanity-upload-');
+    let chosen: string | null = null;
+    const asked: string[] = [];
+    (o.c as unknown as Sources).sources.chooseSanityUpload = async (asset) => (asked.push(asset), chosen);
+    const choose = (name: string | null, bytes: Buffer = PNG) => {
+      chosen = name === null ? null : join(folder, name);
+      if (chosen) writeFileSync(chosen, bytes);
+    };
+    const upload = (key = 'featuredImage', id = 'post-1') => o.c.sanityDraft('posts', { kind: 'upload', id, key }, o.c.openingKey!);
+    return { ...o, choose, upload, asked };
+  }
+
+  it('uploads the file chosen as it was checked, with the editing secret, and answers its asset for a Save', async () => {
+    const o = await ready();
+    o.choose('bed photo.png');
+    env.draft = () => ({ ok: true, draft: { kind: 'uploaded', ref: NEXT } });
+    expect(await o.upload()).toEqual({ ok: true, kind: 'uploaded', key: 'featuredImage', ref: NEXT, name: 'bed photo.png' });
+    expect(o.asked).toEqual(['image']);
+    expect(env.sent).toHaveLength(1);
+    const sent = env.sent[0] as Sent & { action: { bytes: Uint8Array } };
+    expect(sent).toMatchObject({
+      mode: 'draft',
+      secrets: { editor: EDITOR },
+      action: { kind: 'upload', id: 'post-1', asset: 'image', name: 'bed photo.png', type: 'image/png' }
+    });
+    expect(Buffer.from(sent.action.bytes).equals(PNG)).toBe(true);
+  });
+
+  it('asks Sanity nothing for a chooser closed, or a file of the wrong kind, empty, too large or holding a secret', async () => {
+    const o = await ready();
+    env.draft = () => ({ ok: true, draft: { kind: 'uploaded', ref: NEXT } });
+    o.choose(null);
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'canceled' });
+    o.choose('notes.txt', Buffer.from('hello'));
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'refused', message: expect.stringMatching(/Choose a picture/) });
+    o.choose('bed.png', JPEG);
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'refused', message: 'It is not the PNG file its name says it is.' });
+    o.choose('empty.png', Buffer.alloc(0));
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'refused', message: 'It is empty.' });
+    o.choose('huge.png', Buffer.concat([PNG, Buffer.alloc(20 * 1024 * 1024)]));
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'refused', message: expect.stringMatching(/larger than 20 MB/) });
+    o.choose('leak.png', Buffer.concat([PNG, Buffer.from(READER)]));
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'refused', message: expect.stringMatching(/secrets/) });
+    o.choose(`${EDITOR}.png`);
+    const named = await o.upload();
+    expect(named).toMatchObject({ ok: false, code: 'refused' });
+    expect(JSON.stringify(named)).not.toContain(EDITOR);
+    expect(env.sent).toEqual([]);
+  });
+
+  it('uploads an SVG drawing only when it is one, declaring no entities', async () => {
+    const o = await ready();
+    env.draft = () => ({ ok: true, draft: { kind: 'uploaded', ref: 'image-abc-24x24-svg' } });
+    o.choose(
+      'logo.svg',
+      Buffer.from('<?xml version="1.0"?>\n<!-- a logo -->\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"></svg>')
+    );
+    expect(await o.upload()).toMatchObject({ ok: true, ref: 'image-abc-24x24-svg' });
+    expect(env.sent.map((m) => (m.action as { type?: string }).type)).toEqual(['image/svg+xml']);
+    env.sent = [];
+    o.choose('page.svg', Buffer.from('<html><svg></svg></html>'));
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'refused' });
+    o.choose('bomb.svg', Buffer.from('<!DOCTYPE svg [<!ENTITY a "aaaa">]><svg>&a;</svg>'));
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'refused' });
+    expect(env.sent).toEqual([]);
+  });
+
+  it('refuses a detail that takes no file, a document no list named, and a read-only project, choosing nothing', async () => {
+    const o = await ready();
+    o.choose('bed.png');
+    expect(await o.upload('title')).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await o.upload('featuredImage', 'post-9')).toMatchObject({ ok: false, code: 'unknown-document' });
+    (o.c.session as unknown as { readOnly: unknown }).readOnly = { reason: 'Another app is editing this project.', canUnlock: true };
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'read-only' });
+    expect(o.asked).toEqual([]);
+    expect(env.sent).toEqual([]);
+  });
+
+  it('says an upload Sanity refused in words of its own, never the server’s', async () => {
+    const o = await ready();
+    o.choose('bed.png');
+    env.draft = () => ({ ok: false, code: 'failed' });
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/Sanity did not take the file/) });
+    env.draft = () => ({ ok: true, draft: { kind: 'uploaded', ref: 'file-f00d-mp3' } });
+    expect(await o.upload()).toMatchObject({ ok: false, code: 'invalid' });
+  });
+
+  it('is never ended by a newer read, and ends with the project', async () => {
+    const o = await ready();
+    o.choose('bed.png');
+    env.draft = (m) => (m.action?.kind === 'upload' ? { hold: true } : { ok: true, draft: { kind: 'read', document: doc() } });
+    const uploading = o.upload();
+    await vi.waitFor(() => expect(env.sent.some((m) => m.action?.kind === 'upload')).toBe(true));
+    expect(await o.c.sanityDraft('posts', { kind: 'read', id: 'post-1' }, o.c.openingKey!)).toMatchObject({ ok: true, kind: 'read' });
+    const settled = await Promise.race([uploading.then(() => 'settled'), new Promise((r) => setTimeout(() => r('waiting'), 50))]);
+    expect(settled).toBe('waiting');
+    await o.c.close();
+    expect(await uploading).toMatchObject({ ok: false, code: 'closed' });
+  });
+});

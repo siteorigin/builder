@@ -24,6 +24,8 @@ interface Seen {
   url: URL;
   headers: IncomingMessage['headers'];
   body: string;
+  /** The body as it was sent, byte for byte. */
+  raw: Buffer;
 }
 
 type Doc = Record<string, unknown> & { _id: string; _rev: string };
@@ -46,6 +48,8 @@ async function sanity(
     hangAfter?: boolean;
     /** The dataset is not there: reading documents and querying answer 404. */
     noDataset?: boolean;
+    /** What an upload to the assets is answered with, and its status. */
+    asset?: { body: unknown; status?: number; redirect?: boolean };
   } = {}
 ) {
   const seen: Seen[] = [];
@@ -54,11 +58,13 @@ async function sanity(
   let changed = false;
   let origin = '';
   const s = createServer((req, res) => {
-    let body = '';
-    req.on('data', (c: Buffer) => (body += c.toString('utf8')));
+    const chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => {
       const url = new URL(req.url ?? '/', origin);
-      seen.push({ method: req.method ?? 'GET', url, headers: req.headers, body });
+      const raw = Buffer.concat(chunks);
+      const body = raw.toString('utf8');
+      seen.push({ method: req.method ?? 'GET', url, headers: req.headers, body, raw });
       answer(req.method ?? 'GET', url, body, res);
     });
   });
@@ -69,6 +75,13 @@ async function sanity(
   const answer = (method: string, url: URL, body: string, res: ServerResponse) => {
     const path = url.pathname.replace(`/${SANITY_DRAFT_API}/`, '');
     if (method === 'POST' && opts.dropPost) return void res.destroy();
+    if (path.startsWith('assets/')) {
+      if (opts.asset?.redirect) {
+        res.writeHead(307, { location: `${origin}/elsewhere` });
+        return void res.end();
+      }
+      return send(res, opts.asset?.body ?? { error: 'no' }, opts.asset?.status ?? 200);
+    }
     if (opts.noDataset && (path.startsWith('data/doc/') || path.startsWith('data/query/'))) return send(res, { error: 'not found' }, 404);
     if (path.startsWith('data/doc/production/')) {
       if (opts.hangAfter && changed) return;
@@ -683,5 +696,154 @@ describe('a document’s text (#4652)', () => {
     expect(detailsPatch({ ...draft, body: text }, WITH_TEXT, { body: { runs: [[], []], kept: shown.kept } })).toEqual({
       set: { body: [picture] }
     });
+  });
+});
+
+describe('pictures and files (#4653)', () => {
+  const MEDIA: DraftField[] = [
+    { key: 'title', label: 'Title', kind: 'text', path: 'title', required: true },
+    { key: 'featuredImage', label: 'Featured image', kind: 'image', path: 'mainImage', required: false },
+    { key: 'value:episode', label: 'Episode', kind: 'file', path: 'episode', required: false }
+  ];
+  const IMG = 'image-abc123-800x600-jpg';
+  const NEXT = 'image-def456-1200x800-png';
+  const picture = (extra: Record<string, unknown> = {}) => ({
+    _type: 'image',
+    asset: { _type: 'reference', _ref: IMG },
+    alt: 'A raised bed',
+    caption: 'Spring',
+    crop: { top: 0.1, bottom: 0, left: 0, right: 0 },
+    hotspot: { x: 0.5, y: 0.5, width: 0.3, height: 0.3 },
+    ...extra
+  });
+
+  it('reads a picture and a file by their assets, and one it cannot edit as shown only', async () => {
+    const api = await sanity([
+      { ...published, mainImage: picture(), episode: { _type: 'file', asset: { _ref: 'file-f00d-mp3' } } },
+      { ...draft, mainImage: { _upload: { progress: 10 }, alt: 'x' }, episode: 'https://cdn.example/a.mp3' }
+    ]);
+    const r = await run(api.origin, { kind: 'read', id: 'post-1' }, MEDIA);
+    expect(r.ok && r.draft.kind === 'read' && r.draft.document).toMatchObject({
+      published: { title: 'Live title', featuredImage: { ref: IMG }, 'value:episode': { ref: 'file-f00d-mp3' } },
+      draft: { title: 'Draft title' },
+      locked: ['featuredImage', 'value:episode']
+    });
+  });
+
+  it('treats a picture with a description and no asset as none yet, and one of the wrong kind as shown only', async () => {
+    const api = await sanity([{ ...draft, mainImage: { _type: 'image', alt: 'Waiting' }, episode: { asset: { _ref: IMG } } }]);
+    const r = await run(api.origin, { kind: 'read', id: 'post-1' }, MEDIA);
+    const d = r.ok && r.draft.kind === 'read' ? r.draft.document : null;
+    expect(d?.draft).toEqual({ title: 'Draft title' });
+    expect(d?.locked).toEqual(['value:episode']);
+  });
+
+  it('replaces a picture’s asset keeping its description and caption, and clears its crop and hotspot', () => {
+    const doc = { _id: 'drafts.post-1', mainImage: picture() };
+    expect(detailsPatch(doc, MEDIA, { featuredImage: { ref: NEXT } })).toEqual({
+      set: { 'mainImage.asset': { _type: 'reference', _ref: NEXT } },
+      unset: ['mainImage.crop', 'mainImage.hotspot']
+    });
+    // The same asset again changes nothing: its crop and hotspot stay.
+    expect(detailsPatch(doc, MEDIA, { featuredImage: { ref: IMG } })).toBeNull();
+    // A picture with no crop drawn has none to clear.
+    expect(
+      detailsPatch({ _id: 'x', mainImage: { _type: 'image', asset: { _ref: IMG }, alt: 'A' } }, MEDIA, { featuredImage: { ref: NEXT } })
+    ).toEqual({
+      set: { 'mainImage.asset': { _type: 'reference', _ref: NEXT } }
+    });
+  });
+
+  it('makes the picture or file where there is none, and takes it out whole when removed', () => {
+    expect(detailsPatch({ _id: 'x' }, MEDIA, { featuredImage: { ref: NEXT }, 'value:episode': { ref: 'file-f00d-mp3' } })).toEqual({
+      set: {
+        mainImage: { _type: 'image', asset: { _type: 'reference', _ref: NEXT } },
+        episode: { _type: 'file', asset: { _type: 'reference', _ref: 'file-f00d-mp3' } }
+      }
+    });
+    expect(detailsPatch({ _id: 'x', mainImage: picture() }, MEDIA, { featuredImage: null })).toEqual({ unset: ['mainImage'] });
+  });
+
+  it('refuses an asset of the other kind, or one for a picture it shows only', () => {
+    expect(() => detailsPatch({ _id: 'x' }, MEDIA, { featuredImage: { ref: 'file-f00d-mp3' } })).toThrow();
+    expect(() => detailsPatch({ _id: 'x' }, MEDIA, { 'value:episode': { ref: NEXT } })).toThrow();
+    expect(() => detailsPatch({ _id: 'x', mainImage: 'https://cdn.example/a.jpg' }, MEDIA, { featuredImage: { ref: NEXT } })).toThrow();
+  });
+
+  it('saves a replaced picture into the draft guarded by its revision', async () => {
+    const api = await sanity([published, { ...draft, mainImage: picture() }]);
+    const r = await run(
+      api.origin,
+      { kind: 'save', id: 'post-1', base: { published: 'p1', draft: 'd1' }, values: { featuredImage: { ref: NEXT } } },
+      MEDIA
+    );
+    expect(r.ok).toBe(true);
+    expect(body(api.posts()[0])).toEqual({
+      mutations: [
+        {
+          patch: {
+            id: 'drafts.post-1',
+            ifRevisionID: 'd1',
+            set: { 'mainImage.asset': { _type: 'reference', _ref: NEXT } },
+            unset: ['mainImage.crop', 'mainImage.hotspot']
+          }
+        }
+      ]
+    });
+  });
+
+  it('uploads a file’s bytes as they are to the dataset’s assets, signed in, and answers the asset made', async () => {
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2, 255]);
+    const api = await sanity([], {
+      asset: { body: { document: { _id: NEXT, _type: 'sanity.imageAsset', url: 'https://cdn.sanity.io/x.png' } } }
+    });
+    const r = await run(
+      api.origin,
+      { kind: 'upload', id: 'post-1', asset: 'image', name: 'bed photo.png', type: 'image/png', bytes },
+      MEDIA
+    );
+    expect(r).toEqual({ id: 1, ok: true, draft: { kind: 'uploaded', ref: NEXT } });
+    const [post] = api.posts();
+    expect(post.url.pathname).toBe(`/${SANITY_DRAFT_API}/assets/images/production`);
+    expect(post.url.searchParams.get('filename')).toBe('bed photo.png');
+    expect(post.headers['content-type']).toBe('image/png');
+    expect(post.headers.authorization).toBe(`Bearer ${TOKEN}`);
+    expect(post.raw.equals(Buffer.from(bytes))).toBe(true);
+    // Only the upload: no document is read or changed.
+    expect(api.seen).toHaveLength(1);
+  });
+
+  it('uploads a recording to the files, and refuses an answer naming an asset of another kind', async () => {
+    const bytes = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0]);
+    const files = await sanity([], { asset: { body: { document: { _id: 'file-f00d-mp3' } } } });
+    expect(
+      await run(files.origin, { kind: 'upload', id: 'post-1', asset: 'file', name: 'ep.mp3', type: 'audio/mpeg', bytes }, MEDIA)
+    ).toMatchObject({
+      ok: true,
+      draft: { kind: 'uploaded', ref: 'file-f00d-mp3' }
+    });
+    expect(files.posts()[0].url.pathname).toBe(`/${SANITY_DRAFT_API}/assets/files/production`);
+    const wrong = await sanity([], { asset: { body: { document: { _id: NEXT } } } });
+    expect(
+      await run(wrong.origin, { kind: 'upload', id: 'post-1', asset: 'file', name: 'ep.mp3', type: 'audio/mpeg', bytes }, MEDIA)
+    ).toMatchObject({
+      ok: false,
+      code: 'invalid'
+    });
+  });
+
+  it('never follows a redirect of an upload, and says a refused one failed without Sanity’s words', async () => {
+    const bytes = new Uint8Array([1, 2, 3]);
+    const moved = await sanity([], { asset: { body: {}, redirect: true } });
+    expect(
+      await run(moved.origin, { kind: 'upload', id: 'post-1', asset: 'image', name: 'a.png', type: 'image/png', bytes }, MEDIA)
+    ).toMatchObject({
+      ok: false,
+      code: 'failed'
+    });
+    expect(moved.seen).toHaveLength(1);
+    const refused = await sanity([], { asset: { body: { error: `Unsupported, token ${TOKEN}` }, status: 415 } });
+    const r = await run(refused.origin, { kind: 'upload', id: 'post-1', asset: 'image', name: 'a.png', type: 'image/png', bytes }, MEDIA);
+    expect(r).toEqual({ id: 1, ok: false, code: 'failed' });
   });
 });

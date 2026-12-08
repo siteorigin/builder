@@ -43,10 +43,10 @@ export function sanityAssetLabel(ref: string): string {
   const image = SANITY_IMAGE_REF.exec(ref);
   if (image) {
     const [w, h] = image[2].split('x');
-    return image[3] === 'svg' ? 'An SVG drawing' : `A ${image[3].toUpperCase()} picture, ${w} × ${h} pixels`;
+    return image[3] === 'svg' ? 'SVG drawing' : `${image[3].toUpperCase()} picture, ${w} × ${h} pixels`;
   }
   const file = SANITY_FILE_REF.exec(ref);
-  return file ? `A ${file[2].toUpperCase()} file` : 'A file';
+  return file ? `${file[2].toUpperCase()} file` : 'File';
 }
 
 /** The local files uploaded as a picture, by extension, with the type Sanity is told. */
