@@ -17,24 +17,34 @@ const created = (s: ProjectState, o: Record<string, unknown>) => applyOperations
 
 /**
  * Records whose key order is part of what the project says, so a reordering is a different project, not the same one
- * written another way: a form's fields (the order the editor offers them in, and a card's facts), taxonomies and their
- * terms (the order they are offered and archived in), and variant axes (a later one's styles win).
+ * written another way. In a component's definition: its properties, a list's fields, its parts, slots and UI state (the
+ * order the editor offers them in) and its variant axes and options (a later one's styles win). In a collection's
+ * settings: its fields (a card's facts follow them), its taxonomies and their terms (the order they are offered and
+ * archived in). The same names elsewhere are lookups whose order means nothing, an entry's terms among them.
  */
-const ORDERED = new Set(['fields', 'taxonomies', 'terms', 'variantAxes']);
+const DEFINITION_ORDERED = new Set(['properties', 'fields', 'parts', 'slots', 'state', 'variantAxes', 'options']);
+const SETTINGS_ORDERED = new Set(['fields', 'taxonomies', 'terms']);
+const keepsOrder = (path: readonly string[]): boolean => {
+  const key = path[path.length - 1];
+  if (path[0] === 'components' && path.length > 2) return DEFINITION_ORDERED.has(key);
+  if (path[0] === 'collections' && path[2] === 'settings' && path.length > 3) return SETTINGS_ORDERED.has(key);
+  return false;
+};
 
 /**
- * `value` with every plain object's keys in reverse order, all the way down, except where the order means something
- * (ORDERED, whose values are still reordered inside). Arrays keep their order: theirs is always meaningful.
+ * `value` with every plain object's keys in reverse order, all the way down, except for the records whose order means
+ * something (keepsOrder), whose values are still reordered inside. Arrays keep their order: theirs is always meaningful.
  */
-function reversedKeys<T>(value: T, ordered = false): T {
-  if (Array.isArray(value)) return value.map((v) => reversedKeys(v)) as T;
+function reversedKeys<T>(value: T, path: readonly string[] = []): T {
+  if (Array.isArray(value)) return value.map((v, i) => reversedKeys(v, [...path, String(i)])) as T;
   if (!value || typeof value !== 'object') return value;
   const proto = Object.getPrototypeOf(value);
   if (proto !== Object.prototype && proto !== null) return value;
   const entries = Object.entries(value as Record<string, unknown>);
-  if (!ordered) entries.reverse();
+  if (!keepsOrder(path)) entries.reverse();
   const out: Record<string, unknown> = Object.create(proto);
-  for (const [k, v] of entries) out[k] = reversedKeys(v, ORDERED.has(k));
+  for (const [k, v] of entries)
+    Object.defineProperty(out, k, { value: reversedKeys(v, [...path, k]), enumerable: true, writable: true, configurable: true });
   return out as T;
 }
 
@@ -44,7 +54,7 @@ function reversedKeys<T>(value: T, ordered = false): T {
  * tokens, and old addresses sent on to a page, an entry and an archive.
  */
 function richSite(): ProjectState {
-  let s = fixtureState({ ...FIXTURES.small, name: 'determinism', pages: 3, entries: 4, assets: 2, components: 2 }).state;
+  let s = fixtureState({ ...FIXTURES.small, pages: 3, entries: 4, assets: 2, components: 2 }).state;
   s = run(
     s,
     op({ type: 'site.update', baseUrl: 'https://example.com' }),
@@ -55,7 +65,10 @@ function richSite(): ProjectState {
       kind: 'structured',
       route: '/events/',
       pageSize: 2,
-      taxonomies: { categories: { label: 'Categories', terms: { talks: { label: 'Talks' }, retro: { label: 'Retro' } } } },
+      taxonomies: {
+        categories: { label: 'Categories', terms: { talks: { label: 'Talks' }, retro: { label: 'Retro' } } },
+        audience: { label: 'Audience', terms: { public: { label: 'Public' }, members: { label: 'Members' } } }
+      },
       fields: {
         starts: { type: 'date', label: 'Starts', time: true },
         venue: { type: 'string', label: 'Venue' },
@@ -65,6 +78,8 @@ function richSite(): ProjectState {
     }),
     ...[
       ['en_old0', 'Old', '2026-02-01T18:30', ['retro']],
+      // The day before NOW's in UTC, and still today in Honolulu an hour after midnight UTC.
+      ['en_eve0', 'Eve', '2026-03-09', ['talks']],
       ['en_next', 'Next', '2026-03-11', ['talks']],
       ['en_late', 'Later', '2026-04-01T09:00', ['talks', 'retro']]
     ].map(([entryId, title, starts, terms]) =>
@@ -76,7 +91,7 @@ function richSite(): ProjectState {
         publishedAt: '2026-01-01',
         draft: false,
         values: { starts, venue: `${title} hall`, featured: title === 'Next' },
-        terms: { categories: terms }
+        terms: { categories: terms, audience: title === 'Old' ? ['members'] : ['public', 'members'] }
       })
     ),
     op({ type: 'collection.update', collectionId: 'events', archiveDates: { field: 'field.starts', show: 'upcoming' } }),
@@ -152,7 +167,7 @@ describe('generator determinism (#4613)', () => {
     expect(Object.keys(site.pages).length).toBeGreaterThanOrEqual(7);
     expect(Object.keys(site.collections).sort()).toEqual(['events', 'posts']);
     expect(site.tokens.custom.length).toBe(2);
-    expect(site.site.redirects.length).toBe(4);
+    expect(site.site.redirects!.length).toBe(4);
     expect(Object.keys(site.assets.assets).length).toBe(2);
     expect(paths).toContain('src/routes/fr/a-propos/+page.svelte');
     expect(paths).toContain('src/routes/events/+page.svelte');
@@ -175,6 +190,19 @@ describe('generator determinism (#4613)', () => {
     expect(Object.keys(turned.site)).toEqual(Object.keys(site.site).reverse());
     expect(Object.keys(turned.collections.events.entries)).toEqual(Object.keys(site.collections.events.entries).reverse());
     expect(Object.keys(turned.collections.events.settings.fields)).toEqual(Object.keys(site.collections.events.settings.fields));
+    expect(Object.keys(turned.collections.events.settings.taxonomies!)).toEqual(['categories', 'audience']);
+    // An entry's terms are a lookup by taxonomy, so they are turned round.
+    expect(Object.keys(turned.collections.events.entries.en_late.terms!)).toEqual(['audience', 'categories']);
+    // Every definition is turned round too, the bundled ones the generator recognises among them, but its properties
+    // keep the order the editor offers them in.
+    const ids = Object.keys(site.components);
+    expect(ids.some((id) => site.components[id].owner === 'theme')).toBe(true);
+    for (const id of ids) {
+      expect(Object.keys(turned.components[id]), id).toEqual(Object.keys(site.components[id]).reverse());
+      expect(Object.keys(turned.components[id].properties), id).toEqual(Object.keys(site.components[id].properties));
+    }
+    const home = site.pages[site.site.homePageId];
+    expect(Object.keys(turned.pages[home.id].nodes)).toEqual(Object.keys(home.nodes).reverse());
     expect(turned.site.pageOrder).toEqual(site.site.pageOrder);
     expect(turned.site.redirects).toEqual(site.site.redirects);
     expect(turned).toEqual(site);
@@ -205,11 +233,17 @@ describe('generator determinism (#4613)', () => {
   it('lists dated entries alike in every time zone once the day is given, even where it is another date there', () => {
     // 01:00 UTC is still the day before in Honolulu: the run's day is an input, and with it fixed the bytes are too.
     const late = new Date('2026-03-10T01:00:00Z');
-    const at = (zone: string, instrument: boolean) =>
+    const at = (zone: string, instrument: boolean, today: string | null = '2026-03-10') =>
       inZone(zone, () => {
         vi.setSystemTime(late);
-        return generateProject(reversedKeys(site), { instrument, today: '2026-03-10' });
+        return generateProject(reversedKeys(site), today === null ? { instrument } : { instrument, today });
       });
+    // Left to the computer's own date, Honolulu's is still the 9th, and Eve, that day, is still to come there.
+    const upcoming = (files: Map<string, string>) =>
+      [...files.get('src/routes/events/+page.svelte')!.matchAll(/class="so-archive__title"><a [^>]*>\{"([^"]+)"\}/g)].map((m) => m[1]);
+    expect(upcoming(at('Pacific/Honolulu', false, null))).toEqual(['Eve', 'Next']);
+    expect(upcoming(at('UTC', false, null))).toEqual(['Next', 'Later']);
+    expect(upcoming(at('Pacific/Honolulu', false))).toEqual(['Next', 'Later']);
     for (const instrument of [false, true]) {
       const utc = at('UTC', instrument);
       for (const zone of ZONES.slice(1)) expect(differences(utc, at(zone, instrument)), `${zone}, instrument ${instrument}`).toEqual([]);

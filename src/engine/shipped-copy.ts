@@ -20,6 +20,7 @@
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import type { PaintNode } from '@shared/section-paint';
 import { definitionHash } from '@shared/definition-hash';
+import { orderlessJson as orderless } from '@shared/orderless-json';
 import { findTheme } from '@catalogue/index';
 
 /**
@@ -51,19 +52,13 @@ const bundled = (def: ComponentDefinition): ComponentDefinition | undefined => (
 const shippedJson = new WeakMap<ComponentDefinition, string>();
 
 /**
- * A definition as JSON with every object's keys sorted, so two that differ only in the order their keys were written
- * in (a project's copy read back from its documents, say) compare as the same (#4613). Arrays keep their order.
+ * The records of a definition whose members' order is part of what it says: the order the editor offers its
+ * properties, a list's fields, its parts, slots and UI state in, and its variant axes and options (a later one's styles
+ * win). Everything else may be written in any order (#4613).
  */
-const orderlessJson = (def: ComponentDefinition): string =>
-  JSON.stringify(def, (_key, value: unknown) =>
-    value && typeof value === 'object' && !Array.isArray(value)
-      ? Object.fromEntries(
-          Object.keys(value)
-            .sort()
-            .map((k) => [k, (value as Record<string, unknown>)[k]])
-        )
-      : value
-  );
+const ORDERED_RECORDS: ReadonlySet<string> = new Set(['properties', 'fields', 'parts', 'slots', 'state', 'variantAxes', 'options']);
+/** A definition as JSON that is the same however its keys were written, but for the order of ORDERED_RECORDS. */
+const orderlessJson = (def: ComponentDefinition): string => orderless(def, ORDERED_RECORDS);
 
 /** Whether `def` is exactly `shipped`, as installing it copies it into a project: its code, properties and everything else. */
 function sameAs(def: ComponentDefinition, shipped: ComponentDefinition): boolean {

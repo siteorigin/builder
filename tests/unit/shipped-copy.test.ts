@@ -19,6 +19,7 @@ import {
   unmarkedSource,
   SHIPPED_ONCE_SLOTS,
   rendersAsShipped,
+  shippedHashes,
   shippedOnceSlots
 } from '@engine/shipped-copy';
 import { FOUNDATION_COPY } from './fixtures/foundation-copy';
@@ -788,16 +789,16 @@ describe('the slots of Foundation’s layouts that show once (#1781)', () => {
 });
 
 describe('a section as a publication carries it', () => {
-  it('is read as shipped whatever order its keys were written in, and still not once anything changes (#4613)', async () => {
+  it('is read as shipped whatever order its keys were written in, but not with its fields in another order (#4613)', async () => {
     const { withoutCodeMarkers } = await import('../../src/main/codecheck');
-    const reversed = <T>(v: T): T =>
+    // Every object's keys the other way round, but for the records whose order the editor shows.
+    const ordered = new Set(['properties', 'fields', 'parts', 'slots', 'state', 'variantAxes', 'options']);
+    const reversed = <T>(v: T, keep = false): T =>
       Array.isArray(v)
-        ? (v.map(reversed) as T)
+        ? (v.map((x) => reversed(x)) as T)
         : v && typeof v === 'object'
           ? (Object.fromEntries(
-              Object.entries(v)
-                .reverse()
-                .map(([k, x]) => [k, reversed(x)])
+              (keep ? Object.entries(v) : Object.entries(v).reverse()).map(([k, x]) => [k, reversed(x, ordered.has(k))])
             ) as T)
           : v;
     const gallery = findTheme('foundation')!.components.find((c) => c.componentId === 'media.gallery')!;
@@ -805,9 +806,21 @@ describe('a section as a publication carries it', () => {
     expect(Object.keys(turned)).toEqual(Object.keys(gallery).reverse());
     expect(rendersAsShipped(turned)).toBe(true);
     expect(bundledRendering(turned)).toBe(gallery);
+    expect(Object.keys(shippedHashes({ components: { [gallery.id]: gallery } }))).toEqual([gallery.id]);
+    expect(shippedHashes({ components: { [gallery.id]: turned } })).toEqual(shippedHashes({ components: { [gallery.id]: gallery } }));
     const clean = reversed({ ...gallery, source: await withoutCodeMarkers(gallery.source!) });
     expect(bundledRendering(clean)).toBe(gallery);
     expect(bundledRendering({ ...turned, name: 'Gallery (mine)' })).toBeUndefined();
+    // The images' fields in another order are offered in that order, so a live session's guest is never handed the
+    // shipped copy in place of the host's.
+    const images = gallery.properties.images as PropSchema & { fields: Record<string, PropSchema> };
+    expect(Object.keys(images.fields).length).toBeGreaterThan(1);
+    const reordered = {
+      ...gallery,
+      properties: { ...gallery.properties, images: { ...images, fields: Object.fromEntries(Object.entries(images.fields).reverse()) } }
+    } as ComponentDefinition;
+    expect(bundledRendering(reordered)).toBeUndefined();
+    expect(shippedHashes({ components: { [gallery.id]: reordered } })).toEqual({});
   });
 
   it('is read as shipped with its editor markers taken out exactly as the exports take them out, and only then (#1351)', async () => {
