@@ -63,7 +63,7 @@ import { prefetchKeptPage, releaseKeptPage } from './lib/kept-page';
 import { WORDPRESS_SOURCE_KINDS, WORDPRESS_SOURCE_SHORT, WORDPRESS_SOURCE_WHERE } from '@shared/wordpress-sources';
 import { SourceMark } from './components/SourceMark';
 import { droppedProject, isFileDrag } from './lib/welcome-drop';
-import { takeHandedPaths } from './lib/folder-handoff';
+import { forgetHandedPath, takeHandedPaths } from './lib/folder-handoff';
 import { Tooltip } from './components/Tooltip';
 import { registerLinkOpener } from './lib/deep-links';
 
@@ -412,6 +412,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     // The disabled buttons show it; this also stops the Open project menu command, which no button state reaches.
     if (openingRef.current) return;
     openingRef.current = true;
+    // Whatever opens now takes the place of a folder the system handed over that has waited (lib/folder-handoff).
+    forgetHandedPath();
     perfMark('open.requested', { chosen: dir === undefined ? 'dialog' : 'path' });
     // Nothing a closed project left is given back from here on: this open may need it (lib/release-memory.ts).
     memoryRelease.forgone();

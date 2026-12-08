@@ -4,7 +4,7 @@
  * with a word to the author.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { handOffPath, RETRY_MS, takeHandedPaths, WAIT_MS } from '../../src/renderer/src/lib/folder-handoff';
+import { forgetHandedPath, handOffPath, RETRY_MS, takeHandedPaths, WAIT_MS } from '../../src/renderer/src/lib/folder-handoff';
 
 describe('a folder handed to the app', () => {
   const stops: (() => void)[] = [];
@@ -36,6 +36,22 @@ describe('a folder handed to the app', () => {
     busy = false;
     vi.advanceTimersByTime(RETRY_MS);
     expect(opened).toEqual(['/sites/second']);
+    // Taken once: never offered again.
+    vi.advanceTimersByTime(RETRY_MS * 5);
+    expect(opened).toEqual(['/sites/second']);
+  });
+
+  it('is let go without a word once the author opens something themselves', () => {
+    const expired = vi.fn();
+    let busy = true;
+    const opened: string[] = [];
+    stops.push(takeHandedPaths((p) => (busy ? false : (opened.push(p), true))));
+    handOffPath('/sites/clients', expired);
+    forgetHandedPath();
+    busy = false;
+    vi.advanceTimersByTime(WAIT_MS + RETRY_MS);
+    expect(opened).toEqual([]);
+    expect(expired).not.toHaveBeenCalled();
   });
 
   it('waits for a screen to come, and is offered to it as it starts taking paths', () => {
@@ -49,12 +65,17 @@ describe('a folder handed to the app', () => {
 
   it('is let go, with a word to the author, when no screen can take it in time', () => {
     const expired = vi.fn();
-    stops.push(takeHandedPaths(() => false));
+    let busy = true;
+    const opened: string[] = [];
+    stops.push(takeHandedPaths((p) => (busy ? false : (opened.push(p), true))));
     handOffPath('/sites/clients', expired);
     vi.advanceTimersByTime(WAIT_MS - RETRY_MS);
     expect(expired).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(RETRY_MS * 2);
+    // At the moment it has waited its time, it is let go rather than opened, though the screen is now free.
+    busy = false;
+    vi.advanceTimersByTime(RETRY_MS);
     expect(expired).toHaveBeenCalledExactlyOnceWith('/sites/clients');
+    expect(opened).toEqual([]);
     // Nothing is offered once it has gone.
     const late: string[] = [];
     stops.push(takeHandedPaths((p) => (late.push(p), true)));

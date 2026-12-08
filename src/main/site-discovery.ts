@@ -103,7 +103,12 @@ export async function discoverSites(
       // Folders below the deepest level looked in are left unread, and there may be sites in them; a link back to a
       // folder already looked in, or out of the one given, is nothing left unread.
       if (top.folders.length) partial = true;
-      else for (const link of top.links) if (!partial && (await followed(join(dir, link))) !== null) partial = true;
+      for (const link of top.links) {
+        if (partial) break;
+        if (opts.signal?.aborted) return stopped();
+        if (now() > until) partial = true;
+        else if ((await followed(join(dir, link))) !== null) partial = true;
+      }
       continue;
     }
     // Plain folders are inside a real folder, so their real path is their path; a link is followed to where it leads.

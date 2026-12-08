@@ -1781,12 +1781,19 @@ export class ProjectLifecycle {
       if (wordpress) return { ok: false, wordpress };
       // A plain website's folder (#4562), never one SiteOrigin Builder exported (notAProject says what that is): dropped,
       // handed to the app, or chosen with Open project… (#4563), where its sections would otherwise be offered as sites.
-      const website = dropped || (dirArg === undefined && replaces === undefined) ? await droppedWebsite(dir) : null;
+      // Chosen, a folder inside a project offers that project first (#1433), whatever it holds.
+      const chooser = dirArg === undefined && replaces === undefined;
+      if (!dropped && chooser) {
+        const { said } = await aroundChosen(dir);
+        if (abort.signal.aborted) return { ok: false };
+        if (said) return { ok: false, ...said };
+      }
+      const website = dropped || chooser ? await droppedWebsite(dir) : null;
       if (abort.signal.aborted) return { ok: false };
       if (website) return { ok: false, website };
       // A folder dropped on the window or handed to the app (#4563), or chosen with Open project…, that holds projects
       // or websites further down offers them to choose from; one inside a project offers that project (#1433).
-      if (dropped || (dirArg === undefined && replaces === undefined)) {
+      if (dropped || chooser) {
         const chosen = await chosenFolder(dir, abort.signal, dropped);
         return abort.signal.aborted ? { ok: false } : { ok: false, ...chosen };
       }

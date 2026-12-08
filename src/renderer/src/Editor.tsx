@@ -191,7 +191,7 @@ import {
 } from './lib/layout';
 import { closeProject, endEditingHold, saveNow } from './lib/leave';
 import { watchWindowDrops } from './lib/window-drop';
-import { takeHandedPaths } from './lib/folder-handoff';
+import { forgetHandedPath, takeHandedPaths } from './lib/folder-handoff';
 import { shortcutLabel } from './lib/shortcut-keys';
 import { askAiHint, isAskAiKey } from './lib/ask-ai-key';
 import { canvasCommandKey } from '@shared/shortcuts';
@@ -996,6 +996,8 @@ export function Editor() {
   ) => {
     if (openingProject.current) return;
     openingProject.current = true;
+    // Whatever opens now takes the place of a folder the system handed over that has waited (lib/folder-handoff).
+    forgetHandedPath();
     perfMark('open.requested', { chosen: dir === undefined ? 'dialog' : 'path' });
     // The project this was asked over: an offer in the reply belongs to it, and goes when it does.
     const askedIn = getState().snapshot?.workspaceKey;

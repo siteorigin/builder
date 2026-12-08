@@ -902,6 +902,20 @@ describe('starting a new project from a website folder given to Welcome (#4562)'
     });
   });
 
+  it('offers the project a folder chosen with Open project… is inside, though the folder looks like a website (#1433, #4563)', async () => {
+    const dir = tmp('so-project-');
+    writeFileSync(join(dir, 'siteorigin.project.json'), JSON.stringify({ name: 'Fynbos and Fern' }));
+    const examples = join(dir, 'static', 'examples');
+    mkdirSync(examples, { recursive: true });
+    writeFileSync(join(examples, 'index.html'), '<html><head><title>Example</title></head><body>Hi</body></html>');
+    answer([examples]);
+    expect(await new Controller(() => ({}) as never).open(undefined, { folder: true })).toEqual({
+      ok: false,
+      message: expect.stringContaining('“Fynbos and Fern”'),
+      nearby: { dir, name: 'Fynbos and Fern' }
+    });
+  });
+
   it('chooses a website’s folder with Start from a website folder, and says what anything else is', async () => {
     const dir = website();
     const c = new Controller(() => ({}) as never);

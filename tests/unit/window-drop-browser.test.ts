@@ -30,7 +30,7 @@ const SETUP = `(() => {
   document.getElementById('assets').addEventListener('drop', takes);
   const stops = (e) => e.stopPropagation();
   for (const t of ['dragenter', 'dragover', 'drop']) document.getElementById('stopper').addEventListener(t, stops);
-  // Cancels every drop, whatever it carries, but takes no drag of a file.
+  // Cancels every drop, whatever it carries: whatever cancels a drop has it.
   document.getElementById('row').addEventListener('drop', (e) => e.preventDefault());
   w.stop = w.windowDrop.watchWindowDrops(window, {
     takes: () => w.taking,
@@ -110,22 +110,24 @@ describe.skipIf(!browserInstalled)('dropping a folder on the editor’s window',
     await expect.poll(log).toEqual({ cues: [true, false], drops: [] });
   });
 
-  it('takes a drop on a part that cancels every drop but took no drag of a file', async () => {
+  it('leaves a drop to a part that cancels it, and opens nothing itself', async () => {
     await drag('dragover', ['cafe'], '#row');
     expect((await log()).cues).toEqual([true]);
     await drag('drop', ['cafe'], '#row');
-    await expect.poll(log).toEqual({ cues: [true, false], drops: [{ path: '/drops/cafe' }] });
+    await expect.poll(log).toEqual({ cues: [true, false], drops: [] });
   });
 
-  it('takes the cue away once the drag is heard no more, or the pointer moves again', async () => {
+  it('takes the cue away once the pointer moves or is pressed again, the drag having ended unheard', async () => {
     await drag('dragover', ['cafe']);
     expect(await dragging()).toBe(true);
-    // A drag that ended over something since gone says nothing more: the cue goes after a while.
-    await expect.poll(log, { timeout: 4000 }).toEqual({ cues: [true, false], drops: [] });
+    await page.mouse.move(5, 5);
+    await expect.poll(log).toEqual({ cues: [true, false], drops: [] });
     expect(await dragging()).toBe(false);
     await drag('dragover', ['cafe']);
-    await page.mouse.move(5, 5);
+    await page.mouse.down();
+    await page.mouse.up();
     await expect.poll(log).toEqual({ cues: [true, false, true, false], drops: [] });
+    expect(await dragging()).toBe(false);
   });
 
   it('takes no text, and opens nothing for several things, a file with no path, or while it takes no drop, saying why', async () => {

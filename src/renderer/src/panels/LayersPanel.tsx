@@ -2582,6 +2582,8 @@ function LayerRowBody({
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrop(null);
         }}
         onDrop={(e) => {
+          // Only a layer's own move is this row's to take: a folder from the desktop goes to the window (#4563).
+          if (!dragging) return;
           e.preventDefault();
           const d = dragging;
           const where = drop?.where;
@@ -3188,6 +3190,8 @@ function SlotRowBody({
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrop(false);
       }}
       onDrop={(e) => {
+        // Only a layer's own move is this slot's to take: a folder from the desktop goes to the window (#4563).
+        if (!dragging) return;
         e.preventDefault();
         const d = dragging;
         const ops = dropMove();

@@ -22,12 +22,6 @@ export const PAGE_FILE_DRAG = 'builder-file-drag';
  * drag left as the pointer moves between some elements, and onto the page's frame before it lets the pointer through.
  */
 export const LEAVE_MS = 80;
-/**
- * How long a drag may go unheard before it is taken to have ended: Chromium sends `dragover` again and again while a
- * file is over the window, even with the pointer still, but says nothing when a drag ends over a part of the editor
- * that has since gone.
- */
-export const IDLE_MS = 2000;
 
 export interface WindowDropOptions {
   /** Whether the window takes a drop now: no project on its way, no dialog up. */
@@ -45,7 +39,6 @@ export function watchWindowDrops(win: Window, opts: WindowDropOptions): () => vo
   const body = win.document.body;
   let shown = false;
   let leaving: ReturnType<typeof setTimeout> | null = null;
-  let idle: ReturnType<typeof setTimeout> | null = null;
   let claimCheck: ReturnType<typeof setTimeout> | null = null;
   /** The latest drag event heard on its way down, and the latest heard back at the window. */
   let down: Event | null = null;
@@ -62,8 +55,6 @@ export function watchWindowDrops(win: Window, opts: WindowDropOptions): () => vo
   };
   const end = () => {
     stopLeaving();
-    if (idle !== null) clearTimeout(idle);
-    idle = null;
     if (claimCheck !== null) clearTimeout(claimCheck);
     claimCheck = null;
     down = up = null;
@@ -77,8 +68,6 @@ export function watchWindowDrops(win: Window, opts: WindowDropOptions): () => vo
     if (!files(e)) return;
     stopLeaving();
     body.classList.add(FILE_DRAGGING);
-    if (idle !== null) clearTimeout(idle);
-    idle = setTimeout(end, IDLE_MS);
     down = e;
     if (claimCheck !== null) clearTimeout(claimCheck);
     claimCheck = setTimeout(() => {
@@ -107,12 +96,10 @@ export function watchWindowDrops(win: Window, opts: WindowDropOptions): () => vo
   const onDropDown = (e: DragEvent) => {
     if (files(e)) setTimeout(end, 0);
   };
-  // One no part took is the window's: one dropped where the window took the drag, too, though a part there cancels every
-  // drop whatever it carries (a row that takes only its own list's moves).
+  // One no part took is the window's.
   const onDrop = (e: DragEvent) => {
-    const took = shown;
     end();
-    if (!files(e) || (e.defaultPrevented && !took)) return;
+    if (!files(e) || e.defaultPrevented) return;
     e.preventDefault();
     if (!opts.takes()) return;
     const what = droppedProject([...(e.dataTransfer?.files ?? [])].map((f) => opts.pathOf(f)));
@@ -135,7 +122,8 @@ export function watchWindowDrops(win: Window, opts: WindowDropOptions): () => vo
   win.addEventListener('drop', onDropDown, true);
   win.addEventListener('drop', onDrop);
   win.addEventListener('dragend', end);
-  // The pointer moving again, or pressed: no drag goes on, whatever was missed.
+  // The pointer moving again, or pressed: no drag goes on, whatever was missed (a drag that ended over a part of the
+  // editor since gone says nothing more). A page hears neither while a drag is on.
   const onPointer = () => (shown || body.classList.contains(FILE_DRAGGING)) && end();
   win.addEventListener('pointermove', onPointer);
   win.addEventListener('pointerdown', onPointer);

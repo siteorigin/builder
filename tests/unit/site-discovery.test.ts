@@ -124,6 +124,10 @@ describe('discoverSites', () => {
     mkdirSync(join(deep, 'a', 'b', 'c'), { recursive: true });
     symlinkSync(deep, join(deep, 'a', 'b', 'c', 'up'));
     expect(await discoverSites(deep)).toEqual({ folder: deep, found: [], partial: false });
+    // A link there to a folder of the root's never looked in is something left unread.
+    mkdirSync(join(deep, '.kept', 'site'), { recursive: true });
+    symlinkSync(join(deep, '.kept', 'site'), join(deep, 'a', 'b', 'c', 'kept'));
+    expect(await discoverSites(deep)).toEqual({ folder: deep, found: [], partial: true });
   });
 
   it('never looks past its limit of folders, and never offers a section of an export whose _app is past the entries read', async () => {

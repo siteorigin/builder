@@ -4308,10 +4308,11 @@ export function Chat() {
           }}
           onDrop={(e) => {
             if (!isFileDrag([...e.dataTransfer.types])) return;
-            e.preventDefault();
             fileDepth.current = 0;
             setFileOver(false);
+            // With no conversation, as its drag was, the drop is not the composer's: the window takes it (#4563).
             if (!conversation) return;
+            e.preventDefault();
             if (asking && !takesNewImage(asking))
               return void toast(
                 takesImage(asking)
