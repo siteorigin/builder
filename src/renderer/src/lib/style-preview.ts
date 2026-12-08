@@ -29,7 +29,15 @@ import {
 import { normalizeColorText } from '@shared/color-names';
 import { codeImportantProps, codeTakesOverrides } from '@engine/tree';
 import { designCalled } from '@generator/index';
-import { designMedia, isBorderDecl, mayDrawLink, overrideWeight, restingDecls, ruleFrame } from '@generator/style-rules';
+import {
+  backgroundExtrasOf,
+  designMedia,
+  isBorderDecl,
+  mayDrawLink,
+  overrideWeight,
+  restingDecls,
+  ruleFrame
+} from '@generator/style-rules';
 import { safeDecl } from '@generator/tokens';
 import { paintDecls } from '@generator/background';
 import { hasBackgroundImage } from '@shared/background-image';
@@ -364,7 +372,8 @@ export function stylePreview(p: StylePick): StyleShow | null {
   const written = restingDecls(frame, t.link, p.property, value);
   // The background shorthand resets a picture's longhands, so its rule paints them again (see the generator's addRules).
   const repaints = p.property === 'background' && written.length > 0 && t.picture();
-  if (repaints) written.push(...paintDecls(backgroundImageLayers(value)));
+  // As many longhands as the stylesheet paints again: a layer's scrolling, origin or clip kept while the colour shows.
+  if (repaints) written.push(...paintDecls(backgroundImageLayers(value), backgroundExtrasOf(p.state)));
   // What the stylesheet leaves out is never shown.
   if (!written.every(safeDecl)) return null;
   const decls = written.map(split);

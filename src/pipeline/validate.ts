@@ -2845,7 +2845,10 @@ function startStylesShape(n: GraphNode): boolean {
   const plain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
   return (
     plain(rs) &&
-    Object.entries(rs).every(([key, sc]) => parseStyleScopeKey(key) !== null && plain(sc) && !Object.hasOwn(sc, 'backgroundImage'))
+    Object.entries(rs).every(
+      // Layers showing a library picture are never kept to start from (see withStartStyles).
+      ([key, sc]) => parseStyleScopeKey(key) !== null && plain(sc) && !backgroundAssetIds(sc.backgroundImage).length
+    )
   );
 }
 

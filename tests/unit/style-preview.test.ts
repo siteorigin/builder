@@ -557,7 +557,7 @@ describe('style preview: backgrounds, borders, corners and shadows', () => {
 
   it('paints a picture again under a background where the rule can carry one, as the stylesheet does', () => {
     const { state, owner } = withBox();
-    const picture = { assetId: 'photo', fit: 'cover' };
+    const picture = { layers: [{ type: 'image', assetId: 'photo' }] };
     (state.pages[owner.id].nodes.box as { styles?: object }).styles = { phone: { backgroundImage: picture } };
     const paints = (show: StyleShow | null) => show?.decls.map(([k]) => k);
     const painted = ['background', 'background-image', 'background-size', 'background-position', 'background-repeat'];
@@ -580,6 +580,18 @@ describe('style preview: backgrounds, borders, corners and shadows', () => {
     expect(
       paints(stylePreview({ ...pick(m.state, m.owner, m.hero.id), partId: m.part, property: 'background', value: '#ff0000' }))
     ).toEqual(painted);
+    // A layer fixed as the page scrolls (#4602): its scrolling is painted again too, as the stylesheet does.
+    (state.pages[owner.id].nodes.box as { styles?: object }).styles = {
+      phone: { backgroundImage: { layers: [{ type: 'image', assetId: 'photo', attachment: 'fixed' }] } }
+    };
+    const fixed = own(state, owner, 'background', '#ff0000');
+    expect(paints(fixed)).toEqual([...painted, 'background-attachment']);
+    const savedFixed = setOwn(state, owner, 'box', 'background', '#ff0000');
+    expect(
+      ruleDecls(savedFixed, `.${fixed!.cls}`, null)
+        .filter(([k]) => k.startsWith('background'))
+        .map(([k, v]) => [k, v])
+    ).toEqual(fixed!.decls);
   });
 
   it('copies a border for a hovered secondary button where the stylesheet does', () => {
@@ -643,7 +655,7 @@ describe('style preview: handed to its save', () => {
     let answer: (v: unknown) => void = () => {};
     savePick(
       'picture',
-      () => at('backgroundImage', { assetId: 'photo', fit: 'cover' } as unknown as StyleValue, 'phone'),
+      () => at('backgroundImage', { layers: [{ type: 'image', assetId: 'photo' }] } as unknown as StyleValue, 'phone'),
       () => new Promise((r) => (answer = r))
     );
     expect(showPick('colour', at('background', '#ff0000'))).toBeNull();

@@ -1064,17 +1064,13 @@ export function ruleFrame(
   return zoomFramed(node) ? (frame ?? 'image') : frame;
 }
 
+/** The background longhands beyond the four the project's stylesheet writes and paints again (see projectExtras). */
+export const backgroundExtrasOf = (state: ProjectState): ReadonlySet<BackgroundExtra> =>
+  isTracked(state) ? derived(state, 'backgroundExtras', projectExtras, { opaque: true }) : perRun(state, 'backgroundExtras', projectExtras);
+
 /** The background options for an element that can carry layers or a clip (see RuleOpts.media). */
 function mediaFor(state: ProjectState, capable: boolean, files?: Map<string, string>): MediaOpts | undefined {
-  return capable
-    ? {
-        assets: state.assets.assets,
-        extras: isTracked(state)
-          ? derived(state, 'backgroundExtras', projectExtras, { opaque: true })
-          : perRun(state, 'backgroundExtras', projectExtras),
-        ...(files ? { files } : {})
-      }
-    : undefined;
+  return capable ? { assets: state.assets.assets, extras: backgroundExtrasOf(state), ...(files ? { files } : {}) } : undefined;
 }
 
 /**

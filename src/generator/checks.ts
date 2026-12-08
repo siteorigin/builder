@@ -1,7 +1,7 @@
 /**
  * Checks on what a page will actually show, evaluated with the same rules the generated components use.
  */
-import { hasBackgroundImage } from '@shared/background-image';
+import { backgroundAssetIds, backgroundPaints } from '@shared/background-image';
 import type {
   ListItem,
   Binding,
@@ -1617,12 +1617,17 @@ export function unlinkedButtons(state: ProjectState, tree: NodeTree): UnlinkedBu
  * a placed section has to show is emptySections' to say.
  */
 export function blankPages(state: ProjectState): PageDoc[] {
+  // Background layers at some size: an empty stack (a reset) shows nothing.
+  const paintsBackground = (styles: Record<string, Record<string, unknown> | undefined> | undefined) =>
+    Object.values(styles ?? {}).some(
+      (p) => !!p && (backgroundAssetIds(p.backgroundImage).length > 0 || backgroundPaints(p.backgroundImage).length > 0)
+    );
   // `seen` ends the walk of a damaged document whose container holds itself, which validation reports.
   const blank = (page: PageDoc, id: string, seen: Set<string>): boolean => {
     const n = Object.hasOwn(page.nodes, id) ? page.nodes[id] : undefined;
     if (!n || seen.has(id) || hiddenEverywhere(n.styles, n.kind === 'instance' ? n.overrides?.root : undefined)) return true;
     seen.add(id);
-    return n.kind === 'element' && !hasBackgroundImage(n.styles) && (n.children ?? []).every((c) => blank(page, c, seen));
+    return n.kind === 'element' && !paintsBackground(n.styles) && (n.children ?? []).every((c) => blank(page, c, seen));
   };
   return state.site.pageOrder.flatMap((id) => {
     const page = Object.hasOwn(state.pages, id) ? state.pages[id] : undefined;

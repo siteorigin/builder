@@ -1160,9 +1160,18 @@ function styleTokens(n: GraphNode): string[] {
   return out;
 }
 
-/** The site colour a drop shadow or an outline names by its variable that this site doesn't have, if any. */
+/**
+ * The site colour a drop shadow, an outline or a background layer names by its variable that this site doesn't have,
+ * if any.
+ */
 function missingRuleColor(state: ProjectState, prop: string, v: unknown): string | undefined {
-  const written = isFilterValue(v) ? filterColors(v) : prop === 'outlineColor' && typeof v === 'string' ? [v] : [];
+  const written = isFilterValue(v)
+    ? filterColors(v)
+    : prop === 'backgroundImage'
+      ? backgroundPaints(v)
+      : prop === 'outlineColor' && typeof v === 'string'
+        ? [v]
+        : [];
   return written.map((c) => missingScrimColor(state, c)).find(Boolean);
 }
 

@@ -131,7 +131,8 @@ describe('filter, blend mode and outline styles', () => {
 
   it.each([
     ['filter', { layers: [{ kind: 'drop-shadow', x: '0px', y: '2px', blur: '4px', color: 'var(--so-color-nope)' }] }],
-    ['outlineColor', 'var(--so-color-nope)']
+    ['outlineColor', 'var(--so-color-nope)'],
+    ['backgroundImage', { layers: [{ type: 'color', color: 'var(--so-color-nope)' }] }]
   ])('never bring back a %s naming a colour the site lacks, by paste or reset', (prop, value) => {
     const s = withBoxes();
     const box = () => home(s).nodes.n_box as ElementNode;
