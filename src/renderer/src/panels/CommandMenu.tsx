@@ -1357,9 +1357,9 @@ export function CommandMenu() {
             void ask();
             return;
           }
-          // Not found: the commands are what this search lists, and an Enter held for it is let go rather than run on
-          // rows the search never ranked.
-          heldEnter.current = null;
+          // Not found: the commands are what this search lists, and an Enter held for its first row is let go rather
+          // than run on rows the search never ranked (one held for a chosen row still runs it, if it is listed).
+          if (heldEnter.current?.row === null) heldEnter.current = null;
           setAnswer({ q, state: projectState, role, result: NO_ANSWER, failed: true, day: today });
         }
       );
@@ -1869,6 +1869,8 @@ export function CommandMenu() {
     key: string | undefined;
     readOnly: unknown;
     role: GuestRole | null;
+    /** The row chosen when it was pressed, by id: run only if the answer still lists it. Null: the first row. */
+    row: string | null;
   } | null>(null);
   const search = (value: string) => {
     heldEnter.current = null;
@@ -1993,10 +1995,13 @@ export function CommandMenu() {
     const held = heldEnter.current;
     heldEnter.current = null;
     const live = useStore.getState();
+    // A row chosen before the answer runs only if the answer still lists it, found by id in the rows it lists; a row
+    // from the previous search the answer drops never runs under this one. Unchosen, the first row the answer ranks,
+    // and none when the worker could not search.
+    const target = held.row !== null ? filtered.find((c) => c.id === held.row) : listedAnswer?.failed ? undefined : activeCmd;
     if (
+      target &&
       held.q === q &&
-      // Answered by a search the worker could not make: nothing it ranked to run.
-      !listedAnswer?.failed &&
       held.state === snap?.state &&
       held.key === snap?.workspaceKey &&
       held.readOnly === snap?.readOnly &&
@@ -2009,7 +2014,7 @@ export function CommandMenu() {
       live.snapshot?.readOnly === held.readOnly &&
       shellRole(live) === held.role
     )
-      pick(activeCmd);
+      pick(target);
   });
   // The worker started, with its copy of the project, once the menu is on screen: the first search does not wait for
   // it, and the copy is not made while a key is being typed.
@@ -2074,8 +2079,17 @@ export function CommandMenu() {
                 e.preventDefault();
                 // Typed and entered before the site's content was searched for it: the first row once it has been,
                 // as it would have been had the answer come at once (a slug typed and entered opens its entry).
-                if (pending && !chosen)
-                  heldEnter.current = { q, state: snap?.state, key: snap?.workspaceKey, readOnly: snap?.readOnly, role };
+                // A row chosen meanwhile, perhaps one of the previous search's, waits too, and runs only if the answer
+                // still lists it.
+                if (pending)
+                  heldEnter.current = {
+                    q,
+                    state: snap?.state,
+                    key: snap?.workspaceKey,
+                    readOnly: snap?.readOnly,
+                    role,
+                    row: chosen ? (activeCmd?.id ?? null) : null
+                  };
                 // A search the worker could not answer runs only a row chosen with the keys or the pointer: its first
                 // row may not be the one the text names (a slug typed for an entry is not a command's name).
                 else if (!listedAnswer?.failed || chosen) pick(activeCmd);
