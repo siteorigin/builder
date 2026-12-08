@@ -141,4 +141,18 @@ describe('a name outside its element keeps off what is around it (#4940)', () =>
     const top = box(40, 10, 300, 40);
     expect(tagBeside(top, 80, { at: 'below', right: false }, FRAME, [], [box(40, 52, 300, 10)])).toEqual({ at: 'below', right: false });
   });
+
+  it('reckons the name no wider than the side leaves it, and keeps it from under an Add button', () => {
+    // A 220px name on a 120px element: anchored to its right it is drawn 158px wide, from the page's left edge on.
+    const narrow = box(40, 200, 120, 40);
+    const beyond = box(170, 188, 100, 10);
+    expect(tagBeside(narrow, 220, above, FRAME, [], [beyond])).toEqual({ at: 'above', right: true });
+    // A shorter name covers nothing where it is.
+    expect(tagBeside(narrow, 80, above, FRAME, [], [beyond])).toEqual(above);
+    // An Add button at the other end sends it below instead.
+    const add = box(310, 185, 22, 22);
+    expect(tagBeside(heading, 80, above, FRAME, [], [eyebrow], [add])).toEqual({ at: 'below', right: false });
+    // A button alone moves nothing.
+    expect(tagBeside(heading, 80, above, FRAME, [], [], [box(46, 185, 22, 22)])).toEqual(above);
+  });
 });

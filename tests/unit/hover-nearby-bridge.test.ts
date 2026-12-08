@@ -12,17 +12,18 @@ const browserInstalled = existsSync(chromium.executablePath());
 const HOST = 'http://host.test';
 const SITE = 'http://nearby.test';
 const FRAME = `<!doctype html><html><head><style>body{margin:0;font:16px/20px sans-serif}div,p,h1{margin:0}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden}</style></head><body>
+.sr{position:absolute;width:1px;height:1px;overflow:hidden}.track{width:100px;height:20px;overflow:hidden;white-space:nowrap}</style></head><body>
 <div style="height:300px">Far above the heading</div>
 <div style="display:flex">
   <div style="width:400px">
     <div><p><span id="eyebrow">Studio</span></p></div>
+    <div class="track"><span style="display:inline-block;width:100px"></span>Scrolled out of its track</div>
     <p style="visibility:hidden">Not shown</p>
     <p class="sr">For screen readers only</p>
     <h1 id="heading" data-so-ctx="page:p" data-so-node="heading" style="height:60px">Calm <em>spaces</em></h1>
     <img id="pic" alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="display:block;width:120px;height:40px" />
   </div>
-  <div style="padding-top:40px">Beside</div>
+  <div style="padding-top:70px">Beside</div>
 </div>
 <script type="module" src="/bridge.js"></script></body></html>`;
 
@@ -70,7 +71,9 @@ describe.skipIf(!browserInstalled)('what is around the hovered element', () => {
     );
 
   it('reports the line of text above and the picture below, and reports again when only they move', async () => {
-    await post('setMode', { mode: 'edit' });
+    await post('mode', { mode: 'edit' });
+    // At half size the name reaches 60px of the page.
+    await post('chromeScale', { scale: 0.5 });
     await post('track', { selected: null, hovered: { ctx: 'page:p', node: 'heading', items: '' } });
     const heading = await boxOf('heading');
     await expect.poll(async () => (await report())?.hovered).toEqual([heading]);
@@ -90,5 +93,22 @@ describe.skipIf(!browserInstalled)('what is around the hovered element', () => {
     expect((await report())!.hovered).toEqual([heading]);
     await post('track', { selected: null, hovered: null });
     await expect.poll(async () => (await report())?.nearby).toBeUndefined();
+  });
+
+  it('looks only as far as the name reaches at the canvas’s zoom, and before anything deep in a neighbour', async () => {
+    await post('mode', { mode: 'edit' });
+    // A long body after the heading, nested deeper than the eyebrow: it never keeps the eyebrow from being seen.
+    await frame.evaluate(
+      `document.getElementById('pic').insertAdjacentHTML('afterend', '<div>' + '<p><span><b>Body</b></span></p>'.repeat(300) + '</div>')`
+    );
+    await post('track', { selected: null, hovered: { ctx: 'page:p', node: 'heading', items: '' } });
+    const eyebrow = await boxOf('eyebrow');
+    const hasEyebrow = async () => !!(await report())?.nearby?.some((b) => b.x === eyebrow.x && Math.abs(b.width - eyebrow.width) < 0.1);
+    await expect.poll(hasEyebrow).toBe(true);
+    // At 400% the name reaches 7px of the page, short of the eyebrow 20px up; told the zoom, the page reports again.
+    await post('chromeScale', { scale: 4 });
+    await expect.poll(hasEyebrow).toBe(false);
+    await post('chromeScale', { scale: 0.15 });
+    await expect.poll(hasEyebrow).toBe(true);
   });
 });

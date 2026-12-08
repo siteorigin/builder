@@ -2,77 +2,108 @@
 // The text and pictures just above and below the hovered element, so the editor's name for it keeps off them (#4940)
 // ---------------------------------------------------------------------------
 
-/** How far above and below the element is looked, in the page's pixels: the name's height at the canvas's smallest zooms. */
-const REACH = 120;
+import { bridge } from './state.js';
+
+/** How far above and below the element is looked, in the editor's pixels: the name, and the room the outline keeps. */
+const REACH = 30;
 /** The most nodes looked at and boxes reported, since this runs on every frame of a hover. */
-const MAX_NODES = 120;
+const MAX_NODES = 200;
 const MAX_BOXES = 24;
 const PICTURES = new Set(['img', 'video', 'canvas', 'svg', 'iframe']);
 
-// Read through the prototype: a form's control named "childNodes" or "parentNode" would hide the form's own.
-const read = (name) => Object.getOwnPropertyDescriptor(Node.prototype, name).get;
+// Read through the prototype: a form's control named "childNodes" or "nodeType" would hide the form's own.
+const read = (proto, name) => Object.getOwnPropertyDescriptor(proto, name).get;
 let readers = null;
 
 /**
- * The boxes of the lines of text and the pictures around `el` (whose box is `box`) that show above or below it, nearest
- * first as far as the page's tree goes: its siblings, then its ancestors'. Never its own content.
+ * The boxes of the lines of text and the pictures around `el` (whose box is `box`) that show above or below it: from its
+ * siblings and its ancestors' siblings, and what those hold. Never its own content.
  */
 export function nearbyBoxes(el, box) {
   readers ??= {
-    parent: read('parentNode'),
-    children: read('childNodes'),
-    previous: read('previousSibling'),
-    next: read('nextSibling')
+    type: read(Node.prototype, 'nodeType'),
+    name: read(Element.prototype, 'localName'),
+    parent: read(Node.prototype, 'parentNode'),
+    first: read(Node.prototype, 'firstChild'),
+    last: read(Node.prototype, 'lastChild'),
+    previous: read(Node.prototype, 'previousSibling'),
+    next: read(Node.prototype, 'nextSibling')
   };
   const end = box.y + box.height;
-  const from = box.y - REACH;
-  const to = end + REACH;
+  const reach = REACH / bridge.chromeScale;
+  const from = Math.max(0, box.y - reach);
+  const to = Math.min(innerHeight, end + reach);
   const out = [];
   let left = MAX_NODES;
   const full = () => left <= 0 || out.length >= MAX_BOXES;
-  const add = (r) => {
+  /** A box as far as `clip` (what the boxes around it show) lets it show, where that is in reach. */
+  const add = (r, clip) => {
+    const x1 = Math.max(r.left, clip.left);
+    const x2 = Math.min(r.right, clip.right);
+    const y1 = Math.max(r.top, clip.top);
+    const y2 = Math.min(r.bottom, clip.bottom);
     // In reach, and past the element's own rows: what sits only beside it is not where its name goes.
-    if (r.width <= 1 || r.height <= 1 || r.bottom <= from || r.top >= to || (r.top >= box.y && r.bottom <= end)) return;
-    if (r.right <= 0 || r.left >= innerWidth || out.length >= MAX_BOXES) return;
-    out.push({ x: r.left, y: r.top, width: r.width, height: r.height });
+    if (x2 - x1 <= 1 || y2 - y1 <= 1 || y2 <= from || y1 >= to || (y1 >= box.y && y2 <= end)) return;
+    out.push({ x: x1, y: y1, width: x2 - x1, height: y2 - y1 });
   };
+  // The runs of siblings still to read, each from the end nearest the element outwards. They take turns, one node each,
+  // so a long run (a post's body) never takes the whole budget from another (the eyebrow above).
+  const runs = [];
+  const run = (node, step, clip) => node && runs.push({ node, step, clip });
+  const page = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+  for (let at = el; at && at !== document.body; at = readers.parent.call(at)) {
+    run(readers.previous.call(at), 'previous', page);
+    run(readers.next.call(at), 'next', page);
+  }
   const range = document.createRange();
-  const visit = (node, backwards) => {
-    if (full()) return;
+  for (let i = 0; i < runs.length && !full(); i++) {
+    const { node, step, clip } = runs[i];
+    const following = readers[step].call(node);
     left--;
-    if (node.nodeType === Node.TEXT_NODE) {
-      if (!node.data.trim()) return;
-      range.selectNodeContents(node);
-      for (const r of range.getClientRects()) add(r);
-      return;
+    const type = readers.type.call(node);
+    if (type === Node.TEXT_NODE) {
+      if (node.data.trim()) {
+        range.selectNodeContents(node);
+        for (const r of range.getClientRects()) {
+          if (out.length >= MAX_BOXES) break;
+          add(r, clip);
+        }
+      }
+      run(following, step, clip);
+      continue;
     }
-    if (node.nodeType !== Node.ELEMENT_NODE) return;
-    const style = getComputedStyle(node);
-    if (style.display === 'none' || style.visibility !== 'visible' || style.opacity === '0') return;
+    const style = type === Node.ELEMENT_NODE ? getComputedStyle(node) : null;
+    if (!style || style.display === 'none' || style.visibility !== 'visible' || style.opacity === '0') {
+      run(following, step, clip);
+      continue;
+    }
+    let inner = clip;
     if (style.display !== 'contents') {
       const r = Element.prototype.getBoundingClientRect.call(node);
-      if (PICTURES.has(node.localName)) return add(r);
+      // Past reach going away from the element: what follows it in the run is further still, unless it is placed out of
+      // the page's flow, which says nothing about where the rest are.
+      const inFlow = style.position !== 'absolute' && style.position !== 'fixed';
+      if (inFlow && r.height && (step === 'previous' ? r.bottom <= from : r.top >= to)) continue;
+      run(following, step, clip);
+      if (PICTURES.has(readers.name.call(node))) {
+        add(r, clip);
+        continue;
+      }
       // Text kept for screen readers alone, clipped to a pixel.
-      if (r.width <= 1 && r.height <= 1 && style.overflow !== 'visible') return;
-      if (r.height && (r.bottom <= from || r.top >= to)) return;
-    }
-    const children = readers.children.call(node);
-    for (let i = 0; i < children.length && !full(); i++) visit(children[backwards ? children.length - 1 - i : i], backwards);
-  };
-  for (let at = el; at && at !== document.body && !full(); at = readers.parent.call(at)) {
-    // One step each way in turn, so a long run of siblings on one side never takes the whole budget.
-    let before = readers.previous.call(at);
-    let after = readers.next.call(at);
-    while ((before || after) && !full()) {
-      if (before) {
-        visit(before, true);
-        before = readers.previous.call(before);
-      }
-      if (after) {
-        visit(after, false);
-        after = readers.next.call(after);
-      }
-    }
+      if (r.width <= 1 && r.height <= 1 && style.overflow !== 'visible') continue;
+      if (r.height && (r.bottom <= from || r.top >= to)) continue;
+      // A box that clips what it holds (a carousel's track) shows none of what is past its edges.
+      const x = style.overflowX !== 'visible';
+      const y = style.overflowY !== 'visible';
+      if (x || y)
+        inner = {
+          left: x ? Math.max(clip.left, r.left) : clip.left,
+          right: x ? Math.min(clip.right, r.right) : clip.right,
+          top: y ? Math.max(clip.top, r.top) : clip.top,
+          bottom: y ? Math.min(clip.bottom, r.bottom) : clip.bottom
+        };
+    } else run(following, step, clip);
+    run(step === 'previous' ? readers.last.call(node) : readers.first.call(node), step, inner);
   }
   return out;
 }

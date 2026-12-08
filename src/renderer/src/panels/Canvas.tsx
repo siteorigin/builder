@@ -224,7 +224,7 @@ import { SpacingHints } from './SpacingHints';
 import { QuickInsert } from './QuickInsert';
 import { addPoints, offeredAt, pointLabel, resolvePoint, type AddPoint, type QuickItem } from '../lib/inline-insert';
 import { placeAdds, underHeader, type AddBox } from '../lib/add-place';
-import { headerClip, inHeader, TAG_H, tagBeside, tagPlace } from '../lib/header-clip';
+import { headerClip, inHeader, outsideRoom, TAG_H, tagBeside, tagPlace } from '../lib/header-clip';
 import { PasteHere } from './CopyPaste';
 import { isShellPart, showsPart } from '@shared/page-shell';
 import { shownView, templateOwner, viewAt, viewKey } from '@shared/template-view';
@@ -5393,7 +5393,9 @@ export function Canvas() {
                           { at: fits.at, right: nearEdge },
                           { width: frameW, height: frameH * z },
                           hovHeaders,
-                          (rects.nearby ?? []).map(toBox)
+                          (rects.nearby ?? []).map(toBox),
+                          // The Add buttons, 22px dots centred where they are placed.
+                          placedAdds.map(({ at }) => ({ left: at.left - 11, top: at.top - 11, width: 22, height: 22 }))
                         )
                       : null;
                   const place = beside ? { at: beside.at } : fits;
@@ -5409,10 +5411,7 @@ export function Canvas() {
                     : { left: Math.max(1, 1 - b.left) };
                   // Never wider than the frame leaves on its side (nor, inside, than its own box), so a long name ends
                   // in an ellipsis, not at an edge.
-                  const room = Math.min(
-                    TAG_MAX_W,
-                    inside ? span : Math.max(48, (right ? Math.min(b.left + b.width, frameW) : frameW - Math.max(b.left, 0)) - 2)
-                  );
+                  const room = Math.min(TAG_MAX_W, inside ? span : outsideRoom(b, right, frameW));
                   const tagAt = {
                     ...side,
                     maxWidth: room,
