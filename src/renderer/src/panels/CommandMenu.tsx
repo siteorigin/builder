@@ -1995,6 +1995,8 @@ export function CommandMenu() {
     const live = useStore.getState();
     if (
       held.q === q &&
+      // Answered by a search the worker could not make: nothing it ranked to run.
+      !listedAnswer?.failed &&
       held.state === snap?.state &&
       held.key === snap?.workspaceKey &&
       held.readOnly === snap?.readOnly &&
