@@ -32,6 +32,7 @@ import {
 import { MAX_LIBRARY_FILE, readLibraryFile } from './library-image';
 import { stampOf } from './stable-read';
 import { sanitizeSvg } from './svg';
+import { handleFileCheck } from './file-checks';
 import { sanitizeContributorPicture } from '../editorial/picture';
 import { isCopyMime, type CopyMime } from '@shared/picture-formats';
 import type { ImageEdit } from '@shared/image-edit';
@@ -815,6 +816,8 @@ export async function handleVariantRequest(m: VariantRequest, post?: (early: Var
 
 async function handle(m: VariantRequest, tally?: Tally, post?: (early: VariantReply) => void): Promise<VariantReply> {
   try {
+    const checked = await handleFileCheck(m);
+    if (checked) return checked;
     if (m.kind === 'library' && m.path && m.library)
       return { id: m.id, ok: true, variants: [], ...(await lookAtLibraryImage({ ...m, path: m.path, library: m.library }, post, tally)) };
     if (m.kind === 'web' && m.path) {

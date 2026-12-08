@@ -37,20 +37,25 @@ class FakeRuntime extends EventEmitter {
   }
 }
 
-vi.mock('electron', () => ({
-  app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
-  BrowserWindow: class {},
-  shell: { showItemInFolder: () => undefined },
-  nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
-  dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: async () => ({ canceled: true }) },
-  utilityProcess: { fork: () => new FakeRuntime() }
-}));
+// The media worker, which reads each font (#4282), runs here in this process; any other is the preview's.
+vi.mock('electron', async () => {
+  const { InlineMediaWorker } = await import('./inline-media-worker');
+  return {
+    app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
+    BrowserWindow: class {},
+    shell: { showItemInFolder: () => undefined },
+    nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
+    dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: async () => ({ canceled: true }) },
+    utilityProcess: { fork: (path: string) => (/media-worker/.test(path) ? new InlineMediaWorker() : new FakeRuntime()) }
+  };
+});
 
 const { FONT_LIBRARY, LIBRARY_SAMPLE, SCRIPT_SAMPLES } = await import('@catalogue/font-library');
 const lib = await import('../../src/main/font-library');
 const { fontInfo } = await import('../../src/main/project/media');
 const { sha } = await import('../../src/main/project/fsutil');
 const { stopMediaWorker } = await import('../../src/main/project/assets');
+const { inlineMedia } = await import('./inline-media-worker');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
 const { createStarterState } = await import('@catalogue/starters');
@@ -570,6 +575,26 @@ async function openProject() {
 }
 
 describe('adding a family from the font library to a project', () => {
+  it('reads every file in the media worker before any is written, and changes nothing when the worker fails (#4282)', async () => {
+    const { c, key } = await openProject();
+    const s = c.session!;
+    const before = s.revision;
+    inlineMedia.kinds.length = 0;
+    inlineMedia.fail = true;
+    try {
+      const r = await c.addLibraryFont({ source: 'bundled', id: 'jetbrains-mono' }, key);
+      expect(r).toMatchObject({
+        ok: false,
+        message: expect.stringMatching(/^JetBrains Mono was not added because \S+ could not be read\. Try again\.$/)
+      });
+    } finally {
+      inlineMedia.fail = false;
+    }
+    // Only the first file was asked about: the family stopped there, before the importer read any.
+    expect(inlineMedia.kinds.filter((k) => k === 'font' || k === 'woff2')).toEqual(['font']);
+    expect(s.revision).toBe(before);
+  });
+
   it('imports every file as the project’s own font, with its licence and character range, as one change', async () => {
     const { c, dir, key } = await openProject();
     const s = c.session!;

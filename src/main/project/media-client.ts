@@ -13,6 +13,7 @@ import type { CopyMime } from '@shared/picture-formats';
 import type { ImageEdit } from '@shared/image-edit';
 import type { PhotoCredits, PhotoMetadata } from './photo-metadata';
 import type { SanitizeResult, SanitizedPicture } from '../editorial/picture';
+import type { FontInfo } from './media';
 import { MAX_ATTACHMENT_PIXELS } from '@shared/editorial/limits';
 
 // The decode cap lives with the picture formats, where Project health reads it too; the main process never loads the
@@ -31,6 +32,19 @@ export const CONVERT_NOT_STILL = 'Only a single still JPEG, PNG, WebP or AVIF pi
 /** The worker's reason for refusing to convert a picture whose file holds more than the one picture a conversion keeps (holdsMorePictures). */
 export const CONVERT_MORE_PICTURES = 'The picture holds more than one image, which a conversion would leave out.';
 
+/**
+ * How long an SVG's check may take in the worker (#4282). One made to be slow to read is stopped (the limit reaches into a
+ * regular expression still running) and refused as too complex, leaving the worker free for the requests behind it.
+ */
+export const SVG_CHECK_MS = 1000;
+/**
+ * How long an SVG the author imports may take to check (#4282): longer than a downloaded one gets, so a large drawing of
+ * their own still comes in. A check holds the worker's thread while it runs, so with MEDIA_PARALLEL (at most four)
+ * requests in flight one can wait three checks behind the others and take one of its own: 20 seconds, inside the 30
+ * every request has, so slow SVGs never make another request look stuck and take the worker down with it.
+ */
+export const SVG_IMPORT_MS = 5_000;
+
 /** The longest side of a web-sized copy: sharp on a large, high-density screen, and far lighter than a camera original. */
 export const WEB_EDGE = 2560;
 
@@ -48,9 +62,10 @@ export interface VariantRequest {
   /**
    * What the worker is asked for: responsive copies (the default), a web-sized copy, whether it is opaque, the
    * website's square PNG icons (see site-icons.ts), a library image's small copy for a model to read (#4262), or a
-   * contributor's attached picture made safe to stage (#4329, sanitizeContributorPicture).
+   * contributor's attached picture made safe to stage (#4329, sanitizeContributorPicture), or one of the file checks of
+   * file-checks.ts (#4282): a desktop font's WOFF2 web font, a web font's details, or an SVG made safe.
    */
-  kind?: 'variants' | 'web' | 'opaque' | 'icons' | 'library' | 'edit' | 'model' | 'editorial' | 'convert';
+  kind?: 'variants' | 'web' | 'opaque' | 'icons' | 'library' | 'edit' | 'model' | 'editorial' | 'convert' | 'woff2' | 'font' | 'svg';
   data: Uint8Array;
   mime: string;
   width: number;
@@ -82,6 +97,8 @@ export interface VariantRequest {
   edit?: ImageEdit;
   /** For a library image converted in place (#4635): the format it is converted to. */
   target?: 'image/avif' | 'image/webp';
+  /** For an SVG: how long its check may take, in milliseconds, before it is refused as too complex. */
+  checkMs?: number;
   /** Report what the request cost in the worker (MediaStats), for the benchmark's marks. */
   stats?: boolean;
 }
@@ -156,9 +173,13 @@ export type VariantReply = (
       converted?: { data: Uint8Array; width: number; height: number };
       model?: { data: Uint8Array; mime: ModelCopy['mime']; width: number; height: number };
       editorial?: Omit<SanitizedPicture, 'data'> & { data: Uint8Array };
+      /** The file checks (#4282): a desktop font's WOFF2 web font, a web font's details, an SVG's rebuilt markup. */
+      woff2?: Uint8Array;
+      font?: FontInfo;
+      svg?: string;
       /** Sent ahead of the reply: what a library image says, before its copy is made. */ early?: true;
     }
-  | { id: number; ok: false; error: string; unreadable?: boolean; changed?: boolean }
+  | { id: number; ok: false; error: string; unreadable?: boolean; changed?: boolean; timedOut?: boolean }
 ) & { stats?: MediaStats };
 
 /** A picture checked by the worker: unreadable only when the decoder refused it, never because the worker failed. */
@@ -189,6 +210,13 @@ export type ConvertResult = { ok: true; picture: ConvertedPicture } | { ok: fals
  * cancelled.
  */
 export type ModelCopyResult = { ok: true; copy: ModelCopy } | { ok: false; unreadable: boolean; changed?: true };
+
+/**
+ * A file check's answer (#4282): what it made, or why not. `error` is the file's own reason, as the check threw it (a
+ * WOFF2 conversion's DesktopFontError message, fontInfo's or sanitizeSvg's), and is absent when the worker failed,
+ * crashed or took too long, which says nothing of the file. `timedOut` is an SVG that took longer than its `checkMs`.
+ */
+export type FileCheck<T> = { ok: true; value: T } | { ok: false; error?: string; timedOut?: true };
 
 /** The worker process as the client uses it: Electron's UtilityProcess, or a stand-in in tests. */
 export interface WorkerHandle {
@@ -254,6 +282,15 @@ export interface VariantClient {
    * worker that fails, crashes or takes too long refuses it too, as nothing proves it safe. Never rejects.
    */
   editorial(buf: Buffer, mediaType: string): Promise<SanitizeResult>;
+  /** A desktop font's WOFF2 web font, made as sfntToWoff2 makes it (the same bytes every time). Never rejects. */
+  woff2(buf: Buffer): Promise<FileCheck<Buffer>>;
+  /** A WOFF or WOFF2 font's family, weight and style, as fontInfo reads them. Never rejects. */
+  fontInfo(buf: Buffer): Promise<FileCheck<FontInfo>>;
+  /**
+   * An SVG rebuilt from its allowlist, as sanitizeSvg makes it, within `checkMs` (SVG_CHECK_MS unless given). `signal`
+   * skips a request still waiting for the worker (one under way finishes, unseen). Never rejects.
+   */
+  sanitizeSvg(buf: Buffer, checkMs?: number, signal?: AbortSignal): Promise<FileCheck<string>>;
   /** Whether every pixel of a picture with an alpha channel is opaque; null when the worker could not tell. Never rejects. */
   opaque(buf: Buffer, mime: string, pixels?: number): Promise<boolean | null>;
   /** Square PNG icons of a picture, one for each of `icons`, or why there are none. Never rejects. */
@@ -427,7 +464,12 @@ export function createVariantClient(
           () => (kill(), lose(id)),
           ask.kind === 'convert'
             ? convertTimeoutMs
-            : ask.kind === 'web' || ask.kind === 'library' || ask.kind === 'edit' || ask.kind === 'model' || ask.kind === 'editorial'
+            : ask.kind === 'web' ||
+                ask.kind === 'library' ||
+                ask.kind === 'edit' ||
+                ask.kind === 'model' ||
+                ask.kind === 'editorial' ||
+                ask.kind === 'woff2'
               ? webTimeoutMs
               : !ask.kind || ask.kind === 'variants'
                 ? copiesTimeoutMs
@@ -500,6 +542,9 @@ export function createVariantClient(
     }
   };
   const bytes = (buf: Buffer) => new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+  /** A file check that made nothing: the file's own reason when the worker gave one, otherwise none. */
+  const checkFailed = (r: VariantReply | null): { ok: false; error?: string; timedOut?: true } =>
+    r && !r.ok && r.unreadable ? { ok: false, error: r.error, ...(r.timedOut ? { timedOut: true as const } : {}) } : { ok: false };
   const inspected = (r: VariantReply | null): Inspected =>
     r?.ok
       ? { unreadable: false, variants: (r.variants ?? []).map((v) => ({ width: v.width, mime: v.mime, data: toBuffer(v.data) })) }
@@ -564,6 +609,26 @@ export function createVariantClient(
         r?.ok && r.editorial
           ? { ok: true, picture: { ...r.editorial, data: toBuffer(r.editorial.data) } }
           : { ok: false, reason: r && !r.ok && r.unreadable ? r.error : 'The picture could not be checked.' }
+      ),
+    woff2: (buf) =>
+      // The font, its tables copied out and Brotli's work on them take about eight bytes of memory for each of its bytes,
+      // where a decoded pixel takes four: counted as two pixels a byte, a large font shares the worker with one other at
+      // most, and one near the 64 MB limit has it to itself.
+      request({ kind: 'woff2', data: bytes(buf), mime: 'font/ttf', width: 0 }, buf.length * 2).then((r) =>
+        r?.ok && r.woff2 ? { ok: true as const, value: toBuffer(r.woff2) } : checkFailed(r)
+      ),
+    fontInfo: (buf) =>
+      request({ kind: 'font', data: bytes(buf), mime: 'font/woff2', width: 0 }).then((r) =>
+        r?.ok && r.font ? { ok: true as const, value: r.font } : checkFailed(r)
+      ),
+    sanitizeSvg: (buf, checkMs, signal) =>
+      request(
+        { kind: 'svg', data: bytes(buf), mime: 'image/svg+xml', width: 0, checkMs: checkMs ?? SVG_CHECK_MS },
+        undefined,
+        undefined,
+        signal
+      ).then((r) =>
+        signal?.aborted ? { ok: false as const } : r?.ok && typeof r.svg === 'string' ? { ok: true as const, value: r.svg } : checkFailed(r)
       ),
     opaque: (buf, mime, pixels) =>
       request({ kind: 'opaque', data: bytes(buf), mime, width: 0 }, pixels).then((r) =>

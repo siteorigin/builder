@@ -22,13 +22,12 @@ import type { AssetRecord, FontSource, ProjectState } from '@shared/types';
 import type { ThemePack } from '@catalogue/pack';
 import { ProjectSession, operationsRefusal } from '../project/session';
 import type { CommitOptions } from '../project/session-types';
-import { importImageBytes } from '../project/assets';
+import { fontInfoInWorker, importImageBytes } from '../project/assets';
 import type { AgentFontLibrary, AgentImages, AgentLibrary } from '@agent/orchestrator';
 import { downloadRemoteImage, remoteImageAddressProblem } from '../remote-image';
 import type { ImageFetcher } from '../sources/run';
 import { findMissingAssetFiles } from '../project/asset-files';
 import { atomicWrite, sha } from '../project/fsutil';
-import { fontInfo } from '../project/media';
 import { projectFontStack } from '@shared/fonts';
 import { acquireFamily, fontsourceListing, FontLibraryError, previewFamily } from '../font-library';
 import { FONTSOURCE_ID_RE, libraryFamily, type FontsourceListing, type LibraryFontRef } from '@catalogue/font-library';
@@ -160,14 +159,14 @@ export class LibraryCoordinator {
       };
     // Every file is read as a font before any is written, so a family with one damaged file changes nothing.
     for (const f of got.files) {
-      const problem = await fontInfo(f.bytes).then(
-        () => null,
-        (e: Error) => e.message
-      );
-      if (problem)
+      // Read in the media worker (#4282). One that failed says nothing of the file.
+      const read = await fontInfoInWorker(f.bytes);
+      if (!read.ok)
         return {
           ok: false,
-          message: `${got.family} was not added because ${f.name} is not a font the site can use (${problem}). Try again later.`
+          message: read.error
+            ? `${got.family} was not added because ${f.name} is not a font the site can use (${read.error}). Try again later.`
+            : `${got.family} was not added because ${f.name} could not be read. Try again.`
         };
     }
     if (this.peers.lifecycle.openedAs(key) !== s) return { ok: false, message: 'The project was closed before the font could be added.' };

@@ -7,15 +7,13 @@
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { runInNewContext } from 'node:vm';
 import { MAX_URL_IMAGES, type UrlImage } from '@shared/api';
 import { AdapterError } from './sources/registry';
 import { imageAddressProblem } from './sources/protocol';
 import { createFetchImage } from './sources/fetch-image';
 import type { ImageFetcher } from './sources/run';
 import { imageProblem, isAnimatedPng } from './project/media';
-import { photoType } from './project/assets';
-import { sanitizeSvg } from './project/svg';
+import { photoType, sanitizeSvgInWorker } from './project/assets';
 import { fileName } from './posts-import/download';
 
 /** The longest address taken: far past any a site uses for a picture. */
@@ -34,11 +32,6 @@ const LOCAL =
 /** A page where a picture was expected: the commonest mistake, pasting the address of the page an image is on. */
 const A_PAGE = 'This address is a web page, not a JPEG, PNG, WebP, GIF, AVIF, SVG or HEIC image. Copy the address of the image itself.';
 const PAGE_START = /^\uFEFF?\s*<(?:!doctype\s+html|html)[\s>]/i;
-/**
- * How long an SVG may take to check. One made to be slow to read would hold the whole app, here and again when the
- * importer reads it, so it is stopped (the limit reaches into a regular expression still running) and refused.
- */
-const SVG_CHECK_MS = 1000;
 /** An SVG's root, after any declaration, comment or doctype: how one is known where its server gives another type. */
 const SVG_ROOT = /^\uFEFF?\s*(?:<[?!][^>]*>\s*)*<svg[\s/>]/i;
 /** The importer's fetcher: each name checked as each connection is made (safeFetch, through sources/fetch-image.ts). */
@@ -67,7 +60,7 @@ export function urlImageProblem(url: string): string | null {
 }
 
 /** What `bytes` are, by what they hold rather than what their server calls them, as the extension the importer knows; or why they are no picture. */
-function pictureIn(bytes: Buffer, mime: string, url: string): { ext: string } | { problem: string } {
+async function pictureIn(bytes: Buffer, mime: string, url: string, signal: AbortSignal): Promise<{ ext: string } | { problem: string }> {
   if (!bytes.length) return { problem: 'The file at this address is empty.' };
   const type = photoType(bytes);
   if (!type) {
@@ -76,13 +69,12 @@ function pictureIn(bytes: Buffer, mime: string, url: string): { ext: string } | 
     if (mime !== 'image/svg+xml' && !named && !SVG_ROOT.test(head))
       return { problem: mime === 'text/html' || PAGE_START.test(head) ? A_PAGE : NOT_A_PICTURE };
     if (bytes.length > MAX_FILE_BYTES) return { problem: tooLarge(MAX_FILE_BYTES) };
-    try {
-      runInNewContext('check()', { check: () => void sanitizeSvg(bytes) }, { timeout: SVG_CHECK_MS });
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') return { problem: 'This SVG is too complex to import.' };
-      return { problem: `This SVG can’t be imported: ${(e as Error).message.replace(/\.$/, '')}.` };
-    }
-    return { ext: '.svg' };
+    // Checked in the media worker (#4282), where one made to be slow to read is stopped at SVG_CHECK_MS and refused.
+    const checked = await sanitizeSvgInWorker(bytes, signal);
+    if (checked.ok) return { ext: '.svg' };
+    if (checked.timedOut) return { problem: 'This SVG is too complex to import.' };
+    if (checked.error) return { problem: `This SVG can’t be imported: ${checked.error.replace(/\.$/, '')}.` };
+    return { problem: 'This SVG could not be checked. Try again.' };
   }
   const { stored, ext } = type === 'heic' ? { stored: 'image/heic', ext: '.heic' } : type;
   // No still copy is made of an animation, so it is kept as it is or not at all.
@@ -130,6 +122,9 @@ async function one(url: string, dir: string, signal: AbortSignal, opts: UrlImage
   const timer = AbortSignal.timeout(opts.timeoutMs ?? URL_IMAGE_TIMEOUT_MS);
   const ended = AbortSignal.any([signal, timer]);
   let gaveUp: (() => void) | undefined;
+  let released: (() => void) | undefined;
+  let checking: AbortSignal | undefined;
+  let checkTimer: AbortSignal | undefined;
   // The hop being asked, which a redirect can have led to another host: what went wrong is told of that one.
   let hop = url;
   try {
@@ -151,7 +146,18 @@ async function one(url: string, dir: string, signal: AbortSignal, opts: UrlImage
     };
     const got = await Promise.race([(opts.fetchImage ?? platformFetchImage)(url, MAX_PHOTO_BYTES, ended, check), over]);
     const bytes = got.bytes ? Buffer.from(got.bytes.buffer, got.bytes.byteOffset, got.bytes.byteLength) : Buffer.alloc(0);
-    const picture = pictureIn(bytes, got.mime.split(';')[0].trim().toLowerCase(), hop);
+    // The picture has arrived: an SVG's check, in the media worker, may wait there behind an import's photos, which is
+    // never the host's doing. It gets a time of its own, and a release or that time running out keeps nothing and drops
+    // a check still waiting for the worker.
+    checkTimer = AbortSignal.timeout(opts.timeoutMs ?? URL_IMAGE_TIMEOUT_MS);
+    const until = AbortSignal.any([signal, checkTimer]);
+    checking = until;
+    const off = new Promise<never>((_, reject) => {
+      released = () => reject(until.reason as Error);
+      until.addEventListener('abort', released, { once: true });
+    });
+    until.throwIfAborted();
+    const picture = await Promise.race([pictureIn(bytes, got.mime.split(';')[0].trim().toLowerCase(), hop, until), off]);
     if ('problem' in picture) return { url, problem: picture.problem };
     await mkdir(dir, { mode: 0o700 });
     const path = join(dir, fileName(url, picture.ext));
@@ -159,11 +165,14 @@ async function one(url: string, dir: string, signal: AbortSignal, opts: UrlImage
     return { url, path };
   } catch (e) {
     if (signal.aborted) return { url, problem: 'Canceled.' };
-    if (timer.aborted) return { url, problem: `${new URL(hop).host} took too long to send the image. Try again.` };
+    // Saving runs past the time limit once the picture has arrived: a failure there is this computer's, not the host's.
     if ((e as NodeJS.ErrnoException).syscall) return { url, problem: 'The image could not be saved on this computer.' };
+    if (checkTimer?.aborted) return { url, problem: 'This SVG could not be checked in time. Try again.' };
+    if (timer.aborted) return { url, problem: `${new URL(hop).host} took too long to send the image. Try again.` };
     return { url, problem: failure(hop, e) };
   } finally {
     if (gaveUp) ended.removeEventListener('abort', gaveUp);
+    if (released) checking?.removeEventListener('abort', released);
   }
 }
 

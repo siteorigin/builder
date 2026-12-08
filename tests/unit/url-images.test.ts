@@ -10,13 +10,23 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import sharp from 'sharp';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { MAX_URL_IMAGES } from '@shared/api';
-import { MAX_PASTED_BATCHES, PastedImages } from '../../src/main/pasted-images';
-import { createFetchImage } from '../../src/main/sources/fetch-image';
 import type { ImageFetcher } from '../../src/main/sources/run';
-import { downloadUrlImages, urlImageProblem } from '../../src/main/url-images';
 import { cannedWeb, closeCannedWebs, PUBLIC, testNetwork } from './safe-fetch-harness';
+
+// An SVG is checked in the media worker (#4282), run here in this process.
+vi.mock('electron', async () => {
+  const { InlineMediaWorker } = await import('./inline-media-worker');
+  return { utilityProcess: { fork: () => new InlineMediaWorker() } };
+});
+
+const { MAX_PASTED_BATCHES, PastedImages } = await import('../../src/main/pasted-images');
+const { createFetchImage } = await import('../../src/main/sources/fetch-image');
+const { downloadUrlImages, urlImageProblem } = await import('../../src/main/url-images');
+const { stopMediaWorker } = await import('../../src/main/project/assets');
+const { inlineMedia } = await import('./inline-media-worker');
+afterAll(() => stopMediaWorker());
 
 const dirs: string[] = [];
 const temp = () => {
@@ -256,6 +266,23 @@ describe('the images downloaded', () => {
     );
   });
 
+  it('checks an SVG in the media worker, never in the editor’s main process (#4282)', async () => {
+    const url = 'https://example.com/a.svg';
+    inlineMedia.kinds.length = 0;
+    expect(await problemOf(url, { [url]: { type: 'image/svg+xml', body: text(SVG) } })).toBe('kept a.svg');
+    expect(inlineMedia.kinds).toEqual(['svg']);
+    expect(await problemOf(url, { [url]: { type: 'image/svg+xml', body: text(`<!DOCTYPE svg [<!ENTITY a "b">]>${SVG}`) } })).toBe(
+      'This SVG can’t be imported: it declares XML entities.'
+    );
+    // A worker that fails says nothing of the SVG, which is then not kept.
+    inlineMedia.fail = true;
+    try {
+      expect(await problemOf(url, { [url]: { type: 'image/svg+xml', body: text(SVG) } })).toBe('This SVG could not be checked. Try again.');
+    } finally {
+      inlineMedia.fail = false;
+    }
+  });
+
   it('says why each that could not be had was not', async () => {
     const url = 'https://example.com/a.png';
     const png = await raster('png');
@@ -344,6 +371,45 @@ describe('the folder downloaded images are kept in', () => {
     await pasted.release('two');
     expect(await off).toEqual([{ url: 'https://example.com/a.png', problem: 'Canceled.' }]);
     expect(readdirSync(root)).toEqual([]);
+  });
+
+  it('gives an SVG that arrived a time of its own to be checked, and never blames its host for the wait (#4282)', async () => {
+    const url = 'https://example.com/a.svg';
+    const { fetchImage } = await web({ [url]: { type: 'image/svg+xml', body: text(SVG) } });
+    let answer!: () => void;
+    inlineMedia.held = new Promise<void>((r) => (answer = r));
+    try {
+      expect(await get([url], fetchImage, temp(), new AbortController().signal, 300)).toEqual([
+        { url, problem: 'This SVG could not be checked in time. Try again.' }
+      ]);
+    } finally {
+      answer();
+      inlineMedia.held = null;
+    }
+  });
+
+  it('keeps no SVG released while the media worker is still checking it (#4282)', async () => {
+    const root = temp();
+    const pasted = new PastedImages(() => root);
+    const { fetchImage } = await web({ 'https://example.com/a.svg': { type: 'image/svg+xml', body: text(SVG) } });
+    let answer!: () => void;
+    inlineMedia.held = new Promise<void>((r) => (answer = r));
+    inlineMedia.kinds.length = 0;
+    try {
+      const off = pasted.fill('svg', (dir, signal) => downloadUrlImages(['https://example.com/a.svg'], dir, signal, { fetchImage }));
+      await vi.waitFor(() => expect(inlineMedia.kinds).toEqual(['svg']));
+      await pasted.release('svg');
+      expect(await off).toEqual([{ url: 'https://example.com/a.svg', problem: 'Canceled.' }]);
+      // The worker's late answer keeps nothing either, once it has arrived and anything it led to has run.
+      const answered = inlineMedia.answered;
+      answer();
+      await vi.waitFor(() => expect(inlineMedia.answered).toBe(answered + 1));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(readdirSync(root)).toEqual([]);
+    } finally {
+      answer();
+      inlineMedia.held = null;
+    }
   });
 
   it('takes no name twice, no name that is none, and no more batches than there is room for', async () => {

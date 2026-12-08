@@ -8,10 +8,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('electron', () => ({
-  app: { isPackaged: false, getPath: () => tmpdir(), getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
-  utilityProcess: { fork: () => ({}) }
-}));
+// A font is read in the media worker (#4282), run here in this process.
+vi.mock('electron', async () => {
+  const { InlineMediaWorker } = await import('./inline-media-worker');
+  return {
+    app: { isPackaged: false, getPath: () => tmpdir(), getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
+    utilityProcess: { fork: () => new InlineMediaWorker() }
+  };
+});
 
 const { importAssetBatch, stopMediaWorker } = await import('../../src/main/project/assets');
 const { fontFaceCss, projectFontFamilies } = await import('@shared/fonts');
