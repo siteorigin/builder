@@ -26,7 +26,23 @@ import { CliError } from './envelope';
 /** The project's own local folder (LOCAL_DIR in session-shared.ts, which this light module does not import). */
 export const LOCAL_DIR = '.siteorigin';
 
-const lockPathOf = (dir: string) => join(dir, LOCAL_DIR, 'lock.json');
+const LOCK_FILE = `${LOCAL_DIR}/lock.json`;
+const lockPathOf = (dir: string) => join(dir, LOCK_FILE);
+
+/**
+ * The lock as `readLock` reads it, only ever from a file of the project's own: a lock file that is a link (to a file
+ * outside the project, say) is never read through, as the journal's folders are not (transaction.ts).
+ */
+async function readOwnLock(path: string): Promise<LockSeen | null> {
+  const st = await fs.lstat(path).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
+  if (st && !st.isFile())
+    throw new CliError(
+      'INVALID_PROJECT',
+      `${LOCK_FILE} is not a file of the project's own (a link, say), so the CLI does not read it. Move it out of the project, then run this again.`,
+      { paths: [LOCK_FILE] }
+    );
+  return readLock(path);
+}
 
 const lockedMessage = (host: string) =>
   `The project is open in SiteOrigin Builder or being changed by another command on ${host}, so nothing was changed. Close it there, then try again.`;
@@ -51,7 +67,7 @@ async function acquire(dir: string): Promise<Held> {
       taken = true;
       break;
     }
-    const seen = await readLock(path);
+    const seen = await readOwnLock(path);
     if (!seen) continue; // let go of meanwhile
     const verdict = verdictOf(path, seen, instance);
     if (!verdict.stale) throw new CliError('LOCKED', lockedMessage(verdict.owner.host));
@@ -59,7 +75,7 @@ async function acquire(dir: string): Promise<Held> {
     const claim = await claimLock(path, verdict.generation, { holder: token, waitMs: Math.max(0, deadline - performance.now()) });
     if (!claim) continue;
     try {
-      if (!sameLock(await readLock(path), seen)) continue;
+      if (!sameLock(await readOwnLock(path), seen)) continue;
       if ((await removeIfUnchanged(path, seen)) && (await createExclusive(path, body))) {
         await removeClaims(path, verdict.generation);
         taken = true;
@@ -69,8 +85,12 @@ async function acquire(dir: string): Promise<Held> {
     }
   }
   if (!taken) throw new CliError('LOCKED', lockedMessage('this computer'));
-  // Our own generation's claim, held for the whole write: a takeover waits for it.
-  const claim = await claimLock(path, token, { holder: token, waitMs: 1000 });
+  // Our own generation's claim, held for the whole write: a takeover waits for it. A claim that cannot be made (a full
+  // disk) lets go of the lock just made, which would otherwise outlive the command in a server that goes on running.
+  const claim = await claimLock(path, token, { holder: token, waitMs: 1000 }).catch(async (e: unknown) => {
+    await release({ path, token, claim: '' });
+    throw e;
+  });
   const held = { path, token, claim: claim ?? '' };
   // Taken over between creating the lock and claiming it (an Unlock in the app): the claim is of a lock no longer ours.
   if (!claim || !(await stillHeld(held))) {
@@ -86,7 +106,7 @@ async function acquire(dir: string): Promise<Held> {
  */
 export async function liveLockHost(dir: string): Promise<string | null> {
   const path = lockPathOf(dir);
-  const seen = await readLock(path).catch(() => null);
+  const seen = await readOwnLock(path).catch(() => null);
   if (!seen) return null;
   const verdict = verdictOf(path, seen, `cli-${randomBytes(6).toString('hex')}`);
   return verdict.stale ? null : verdict.owner.host;
@@ -111,13 +131,13 @@ const FRESH_MS = 1000;
 
 /** Is the lock still this process's own? */
 async function stillHeld(held: Pick<Held, 'path' | 'token'>): Promise<boolean> {
-  const seen = await readLock(held.path).catch(() => null);
+  const seen = await readOwnLock(held.path).catch(() => null);
   return !!seen && parseLock(seen.text)?.token === held.token;
 }
 
 async function release(held: Held): Promise<void> {
   // Let go of under the claim, so no takeover lands between the check and the removal; never another's lock.
-  const seen: LockSeen | null = await readLock(held.path).catch(() => null);
+  const seen: LockSeen | null = await readOwnLock(held.path).catch(() => null);
   if (seen && parseLock(seen.text)?.token === held.token) await removeIfUnchanged(held.path, seen).catch(() => undefined);
   if (held.claim) await fs.rm(held.claim, { force: true }).catch(() => undefined);
 }
