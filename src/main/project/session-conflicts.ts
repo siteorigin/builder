@@ -183,7 +183,7 @@ export interface ConflictsHost {
   blobWrites: (blobs: Map<string, string>) => Array<{ path: string; data: string }>;
   codeOwnerOf: (path: string) => string | undefined;
   conflicts: Conflict[];
-  readonly contentHashes: Map<string, { content: string | Buffer; hash: string }>;
+  readonly contentHashes: Map<string, { content?: string | Buffer; hash: string }>;
   noteCloudCopies: (copies: CloudCopy[]) => boolean;
   convertEditedLocked: (conflict: Conflict, opts: ConvertOptions) => Promise<{ ok: boolean; message?: string; definitionId?: string }>;
   declaredPackages: () => Promise<Set<string>>;
@@ -221,7 +221,7 @@ export interface ConflictsHost {
   readonly pending: Map<string, string | null>;
   persist: (next: ProjectState, opts: PersistOptions) => Promise<SessionEvent>;
   projectModules: (state: ProjectState, files?: Map<string, string>, writes?: ProjectState) => (path: string) => boolean;
-  publishGenerated: (initial: boolean, pre?: { clean: Map<string, string>; dev: Map<string, string>; day: string }) => Promise<string[]>;
+  publishGenerated: (initial: boolean) => Promise<string[]>;
   publishing: <T>(fn: () => Promise<T>) => Promise<T>;
   publishInstalled: () => Promise<string[]>;
   putBlob: (content: string) => Promise<string>;

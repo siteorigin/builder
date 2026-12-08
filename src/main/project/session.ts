@@ -165,7 +165,8 @@ import type { AssetFile, AssetInventory } from './session-history';
 import type { LockHost } from './session-lock';
 import { type KeptScan, type ScannedDoc, SETTLE_MS } from './settled-scan';
 import type { ConflictsHost } from './session-conflicts';
-import type { WritesHost } from './session-writes';
+import type { Pregenerated, WritesHost } from './session-writes';
+import { ReopenMemo } from './reopen-record';
 import type { CommandsHost } from './session-commands';
 import type { HistoryHost } from './session-history';
 import type { Keeper } from '@engine/validation-cache';
@@ -529,7 +530,7 @@ export class ProjectSession extends EventEmitter {
    * Generated files as last read from disk, by absolute path: the file's stat then and the hash of its bytes. A file
    * whose stat has not changed since is not read again.
    */
-  private seenOnDisk = new Map<string, { stamp: string; hash: string }>();
+  private seenOnDisk = new Map<string, { stamp: string; hash: string; written?: true }>();
   /** What the project's files held when a saved version last read them (hash-memo.ts): a file left alone is not read again. */
   private readonly versionHashes = new HashMemo(() => this.settleMs);
   /** Generated files whose variant changed alone but which could not be touched for the preview: tried again. */
@@ -546,8 +547,13 @@ export class ProjectSession extends EventEmitter {
    * null before the first. A preview server that read another serves a page it compiled then as it was.
    */
   cleanRecord: string | null = null;
-  /** The hash of each generated file's latest content, by absolute path, so unchanged content is not hashed again. */
-  private contentHashes = new Map<string, { content: string | Buffer; hash: string }>();
+  /**
+   * The hash of each generated file's latest content, by absolute path, so unchanged content is not hashed again. An
+   * opening that took the record of the last publication (reopen-record.ts) knows the hashes alone, not the content.
+   */
+  private contentHashes = new Map<string, { content?: string | Buffer; hash: string }>();
+  /** What this session keeps between the records of its publications, for the next opening (reopen-record.ts). */
+  private readonly reopen = new ReopenMemo();
   /**
    * Set by whatever runs the preview. Asked before the first file of a publication the preview watches is replaced,
    * it resolves once the preview holds its hot updates, with the call that hands it the files the publication changed,
@@ -1061,7 +1067,7 @@ export class ProjectSession extends EventEmitter {
       // Looked at again after any wait for the preview's server: another app that took the project over meanwhile (it
       // is read-only here now) gets nothing written by this one. A look that could not tell writes, as it always did.
       if (forked) await forked();
-      if (!forked || (await s.stillOwner()) || !s.readOnly) await s.publishGenerated(false);
+      if (!forked || (await s.stillOwner()) || !s.readOnly) await s.publishGenerated(false, undefined, true);
     } else await s.publishShown(shown, forked);
     if (sweepLater) return;
     const sweeping = perf.span('session.open.sweep');
@@ -1116,7 +1122,7 @@ export class ProjectSession extends EventEmitter {
       await forked?.();
       // Looked at again once the editor has the project: a takeover meanwhile gets nothing written by this app.
       if (!(await this.stillOwner())) return;
-      await this.publishGenerated(false);
+      await this.publishGenerated(false, undefined, true);
     } catch {
       if (!this.readOnly) this.unsettled = true;
     } finally {
@@ -1572,16 +1578,10 @@ export class ProjectSession extends EventEmitter {
   private publishing<T>(fn: () => Promise<T>): Promise<T> {
     return canonicalWrites.publishing(this.host, fn);
   }
-  private publishGenerated(
-    initial: boolean,
-    pre?: { clean: Map<string, string>; dev: Map<string, string>; day: string }
-  ): Promise<string[]> {
-    return canonicalWrites.publishGenerated(this.host, initial, pre);
+  private publishGenerated(initial: boolean, pre?: Pregenerated, reopen?: boolean): Promise<string[]> {
+    return canonicalWrites.publishGenerated(this.host, initial, pre, reopen);
   }
-  private publishGeneratedNow(
-    initial: boolean,
-    pre?: { clean: Map<string, string>; dev: Map<string, string>; day: string }
-  ): Promise<string[]> {
+  private publishGeneratedNow(initial: boolean, pre?: Pregenerated): Promise<string[]> {
     return canonicalWrites.publishGeneratedNow(this.host, initial, pre);
   }
   private recallSiteIcons(): Promise<IconInput | undefined> {
@@ -3817,6 +3817,7 @@ type SessionSees = {
   putFilesBack: ProjectSession['putFilesBack'];
   readBack: ProjectSession['readBack'];
   readHash: ProjectSession['readHash'];
+  reopen: ProjectSession['reopen'];
   readOnly: ProjectSession['readOnly'];
   recallSiteIcons: ProjectSession['recallSiteIcons'];
   reclaimBlocked: ProjectSession['reclaimBlocked'];
