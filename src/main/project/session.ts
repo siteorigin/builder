@@ -117,7 +117,6 @@ import {
   browserGlobalDiagnostics,
   BUILD_FILES,
   DiskConflictError,
-  FATAL_CODES,
   foreignJournal,
   GuardRefusal,
   historyRevision,
@@ -1025,8 +1024,8 @@ export class ProjectSession extends EventEmitter {
     loading();
     // Validate the final state (after any rollback) before generating anything from it.
     const validating = perf.span('session.open.validate');
-    // The checks the editor's first snapshot shows (diagnostics), worked out once for this state.
-    const fatal = s.diagnostics().filter((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
+    // The save gate's checks alone (#4397): Project health's advice is worked out after the editor has the project.
+    const fatal = s.fatalProblems(s.state);
     validating();
     if (fatal.length)
       throw new ProjectFormatError(
@@ -1701,7 +1700,7 @@ export class ProjectSession extends EventEmitter {
         // generated from it. Its History, revision and generated manifest are read as they are, or not at all: one
         // that cannot be read now is never taken for none.
         const read = await readProject(this.dir, { overlay: this.pending });
-        const fatal = this.documentDiagnostics(read.state).filter((d) => d.severity === 'error' && FATAL_CODES.has(d.code));
+        const fatal = this.fatalProblems(read.state);
         if (fatal.length)
           throw new Error(
             `The project’s documents are inconsistent: ${fatal
@@ -2961,6 +2960,9 @@ export class ProjectSession extends EventEmitter {
   }
   private coreOf(state: ProjectState): CoreValidation {
     return sessionCommands.coreOf(this.host, state);
+  }
+  private fatalProblems(state: ProjectState): Diagnostic[] {
+    return sessionCommands.fatalProblems(this.host, state);
   }
   private introducedProblems(next: ProjectState): Diagnostic[] {
     return sessionCommands.introducedProblems(this.host, next);

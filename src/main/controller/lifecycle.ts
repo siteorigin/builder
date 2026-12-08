@@ -2533,12 +2533,23 @@ export class ProjectLifecycle {
       if (runtimeError) this.context.send('runtime:status', runtimeError);
       else await this.startRuntime();
     } finally {
+      // Forked by now, or never going to be: Project health's advice waits no longer (holdAdvice).
+      this.peers.snapshots.releaseAdvice(session);
       // A cloud drive's conflict copies of what the app generates (#3438), removed once the preview has started (or
       // could not), so neither the open nor the start waits on the disk for them. Never in a project only inspected, and
       // none once it is closed or taken over.
       const editing = () => this.context.session === session && !session.readOnly;
       if (editing()) void removeConflictCopies(session.dir, { stillOpen: editing });
     }
+  }
+
+  /** The sessions a preview server has been forked for (previewForked): weakly, so each goes with its project. */
+  private forked = new WeakSet<ProjectSession>();
+
+  /** A preview server has been forked for `session`: Project health's advice of its opening waits no longer (#4397). */
+  private previewForked(session: ProjectSession) {
+    this.forked.add(session);
+    this.peers.snapshots.releaseAdvice(session);
   }
 
   /** attach, up to the editor's first snapshot of the project; answers the opening it made (its `workspaceKey`). */
@@ -2593,6 +2604,9 @@ export class ProjectLifecycle {
     this.workspaceKey = opening;
     // Another opening: the editor is sent it whole, never as a change from the project before.
     this.peers.snapshots.forgetEditorCopy();
+    // Project health's advice of the whole site is worked out once its preview's server is forked (#4397), unless no
+    // preview is coming or it was forked already: until then the editor is shown the save gate's checks.
+    if (!runtimeError && !this.forked.has(session)) this.peers.snapshots.holdAdvice(session, opening);
     // Its preview is its own: one the project before left at rest is never started for it.
     this.previewRest = 'none';
     this.context.onOpeningChange?.();
@@ -2983,6 +2997,7 @@ export class ProjectLifecycle {
     session.once('lock-lost', () => void this.dropEarly(session));
     if (taken) {
       trace('preview', 'early start: taking the server started when the project was pointed at');
+      this.previewForked(session);
       // Nobody to see it (the window closed while the project opened): it goes, and starts once a window shows the project.
       if (this.previewUnseen()) void this.dropEarly(session);
       return undefined;
@@ -3050,6 +3065,7 @@ export class ProjectLifecycle {
         early.dev = dev;
         // Forked by the time start returns its promise: the publication waits no longer.
         const starting = dev.start();
+        this.previewForked(session);
         decided();
         await starting;
       } finally {
@@ -3714,7 +3730,12 @@ export class ProjectLifecycle {
       // Taken over where it is now (starting, or already listening); what it does next is reported as it happens.
       onStatus(dev.status);
       await early.started;
-    } else await dev.start();
+    } else {
+      // Forked by the time start returns its promise.
+      const starting = dev.start();
+      this.previewForked(session);
+      await starting;
+    }
     // Anything the other app wrote between the copy and the watches.
     if (stage) this.syncStage(session);
   }

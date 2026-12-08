@@ -113,6 +113,20 @@ interface AdviceWait {
   turn: NodeJS.Immediate | null;
 }
 
+/**
+ * The longest an opening's advice waits for its preview's server to be forked (#4397): a start that waits on something
+ * else first (a new project's website tools being set up) has Project health's advice worked out without it.
+ */
+export const OPENING_ADVICE_HOLD_MS = 3000;
+
+/** An opening whose advice waits for its preview's fork (holdAdvice), and whether the editor was sent anything meanwhile. */
+interface AdviceHold {
+  session: ProjectSession;
+  opening: string;
+  timer: NodeJS.Timeout;
+  wanted: boolean;
+}
+
 const matching = (ids: string[] | undefined): Pick<ProjectSnapshot, 'matchingVersions'> => (ids ? { matchingVersions: ids } : {});
 
 /** The open project as the editor and a live session's guests see it. */
@@ -167,6 +181,9 @@ export class SnapshotFeed {
 
   /** The state whose advice the editor is to be sent once it is worked out (healthOf), if any. */
   private adviceWait: AdviceWait | null = null;
+
+  /** The opening whose advice waits for its preview's server to be forked (holdAdvice), if any. */
+  private adviceHold: AdviceHold | null = null;
 
   /**
    * The open project as it is now. Whole, its Project health worked out, unless `feed` (what the editor is sent): then
@@ -235,6 +252,14 @@ export class SnapshotFeed {
   private healthOf(s: ProjectSession, feed: boolean): Diagnostic[] {
     const opening = this.peers.lifecycle.workspaceKey;
     if (!feed) return s.diagnostics();
+    // An opening's first snapshots, while its preview's server is still to be forked (#4397): the save gate's checks,
+    // and the advice once the fork is made, so the whole site's advice never holds up the editor or the preview.
+    const hold = this.adviceHold;
+    if (opening && hold && hold.session === s && hold.opening === opening) {
+      hold.wanted = true;
+      const shown = this.advised.get(s);
+      return s.diagnosticsWith(shown?.opening === opening ? shown.advice : NO_ADVICE);
+    }
     // Shown whole now: no advice is waited for.
     if (!opening || s.readOnly) {
       this.forgetAdvice();
@@ -306,6 +331,35 @@ export class SnapshotFeed {
     this.adviceWait = null;
   }
 
+  /**
+   * Hold `opening`'s Project health advice until its preview's server has been forked (releaseAdvice), or for
+   * OPENING_ADVICE_HOLD_MS at most (#4397): the editor is sent the save gate's checks meanwhile. Working the whole site's
+   * advice out holds the main process, and the server's start waits on reads the main process answers.
+   */
+  holdAdvice(session: ProjectSession, opening: string) {
+    this.dropHold();
+    const timer = setTimeout(() => this.releaseAdvice(session), OPENING_ADVICE_HOLD_MS);
+    timer.unref?.();
+    this.adviceHold = { session, opening, timer, wanted: false };
+  }
+
+  /**
+   * `session`'s preview has been forked, or its start has given up: the advice its opening held is worked out on a later
+   * turn (awaitAdvice) and sent, if the editor was sent anything meanwhile and the opening is still the open one.
+   */
+  releaseAdvice(session: ProjectSession) {
+    const hold = this.adviceHold;
+    if (!hold || hold.session !== session) return;
+    this.dropHold();
+    if (hold.wanted && this.context.session === session && this.peers.lifecycle.workspaceKey === hold.opening)
+      this.awaitAdvice(session, hold.opening);
+  }
+
+  private dropHold() {
+    if (this.adviceHold) clearTimeout(this.adviceHold.timer);
+    this.adviceHold = null;
+  }
+
   broadcast() {
     // What the editor is told of the project follows today, whatever export's work sent it (#4227).
     outsideExportDay(() => {
@@ -346,6 +400,7 @@ export class SnapshotFeed {
   forgetEditorCopy() {
     this.feed.reset();
     this.forgetAdvice();
+    this.dropHold();
   }
 
   /**
