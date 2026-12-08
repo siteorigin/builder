@@ -84,12 +84,15 @@ const STAT_LIMIT = 32;
  */
 const PENDING_LIMIT = 1000;
 
-/** A path's own metadata (a link's, not what it leads to), or null when it is not there. */
+/**
+ * A path's own metadata (a link's, not what it leads to), or null when it is not there: also when a folder on the way
+ * to it has been replaced by a link that leads round in a loop, so the path no longer reaches anything.
+ */
 async function lstat(path: string): Promise<fs.Stats | null> {
   try {
     return await fs.promises.lstat(path);
   } catch (e) {
-    if (isGone(e)) return null;
+    if (isGone(e) || errorCode(e) === 'ELOOP') return null;
     throw e;
   }
 }
@@ -101,7 +104,7 @@ async function lstat(path: string): Promise<fs.Stats | null> {
 async function lookAtAll<T, R>(items: readonly T[], look: (item: T) => Promise<R>, stopped: () => boolean): Promise<R[]> {
   const answers = new Array<R>(items.length);
   let next = 0;
-  let failure: { error: unknown } | null = null;
+  let failure = null as { error: unknown } | null;
   const worker = async () => {
     while (!failure && !stopped() && next < items.length) {
       const i = next++;
@@ -259,7 +262,11 @@ class TreeWatch extends EventEmitter implements FolderWatch {
       });
     } catch (e) {
       // The listener's failure, as any other step's, ends the watch rather than reaching the event loop.
-      this.fail(e);
+      try {
+        this.fail(e);
+      } catch {
+        // A `close` listener failing as the watch ends: the watch has ended all the same.
+      }
     }
   }
 
@@ -278,6 +285,9 @@ class TreeWatch extends EventEmitter implements FolderWatch {
       const stat = await lstat(path);
       if (this.closed) return;
       const entries = this.entries.get(dir);
+      // Gone since it was told of as changed, perhaps after it was read: no poll would find it gone, so it is told of.
+      if (!stat && event !== 'rename' && entries?.has(name)) this.report('rename', path);
+      if (this.closed) return;
       if (entries) {
         if (stat) entries.add(name);
         else entries.delete(name);
@@ -364,7 +374,8 @@ class TreeWatch extends EventEmitter implements FolderWatch {
   private rearmSoon(dir: string, watcher: FSWatcher) {
     if (this.closed) return;
     if (this.rearm.size === 0) setImmediate(() => void this.enqueue(() => this.rearmAll()));
-    if (!this.rearm.has(dir)) this.rearm.set(dir, watcher);
+    // The latest watch to ask: an earlier one has been replaced by it.
+    this.rearm.set(dir, watcher);
   }
 
   private async rearmAll() {
@@ -426,11 +437,20 @@ class TreeWatch extends EventEmitter implements FolderWatch {
     }
     // Registered before anything is awaited, so closing closes it.
     this.folders.set(dir, { watcher, id });
-    // Its path may now lead through a link put in place of the folder it was found in: then that folder has gone, and
-    // with it this one, whose watch would be of something outside the tree.
-    const parent = dirname(dir);
-    if (!(await this.stillSame(parent))) return this.closed ? undefined : this.gone(parent);
-    if (this.closed || this.folders.get(dir)?.watcher !== watcher) return;
+    // Its path may now lead through a link put in place of a folder above it: then that folder has gone, and with it
+    // this one, whose watch would be of something outside the tree. Each folder up to the root is checked.
+    const above: string[] = [];
+    for (let d = dirname(dir); d !== this.root && d.startsWith(this.root + sep); d = dirname(d)) above.push(d);
+    above.push(this.root);
+    const same = await lookAtAll(
+      above,
+      (d) => this.stillSame(d),
+      () => this.closed
+    );
+    if (this.closed) return;
+    const moved = above.findLast((_, i) => !same[i]);
+    if (moved !== undefined) return this.gone(moved);
+    if (this.folders.get(dir)?.watcher !== watcher) return;
     await this.scan(dir, report);
   }
 
@@ -483,6 +503,13 @@ class TreeWatch extends EventEmitter implements FolderWatch {
     const previous = this.entries.get(dir) ?? new Set<string>();
     const previousFiles = this.files.get(dir) ?? new Map<string, string>();
     const present = names.flatMap((name, i) => (stats[i] ? [{ name, stat: stats[i] }] : []));
+    // Listed, then gone before it was looked at: told of, since what reads it may have found it in between.
+    if (report !== 'quiet') {
+      for (const [i, name] of names.entries()) {
+        if (!known()) return;
+        if (!stats[i] && (report === 'all' || !previous.has(name))) this.report('rename', join(dir, name));
+      }
+    }
     const current = new Set(present.map((entry) => entry.name));
     const currentFiles = new Map<string, string>();
     this.entries.set(dir, current);
@@ -526,8 +553,12 @@ class TreeWatch extends EventEmitter implements FolderWatch {
     this.close();
   }
 
-  /** Stop watching a folder and everything below it. */
+  /**
+   * Stop watching a folder and everything below it. Its parent is read again at the next poll, whatever its stamp: the
+   * folder may have been forgotten on a look that found it missing only for a moment.
+   */
   private forget(path: string) {
+    if (path !== this.root) this.stamps.delete(dirname(path));
     const below = path + sep;
     for (const [dir, { watcher }] of this.folders) {
       if (dir !== path && !dir.startsWith(below)) continue;

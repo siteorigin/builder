@@ -379,13 +379,13 @@ describe('watching a folder and everything in it', { timeout: 30_000 }, () => {
     let listed = 0;
     vi.spyOn(fs.promises, 'readdir').mockImplementation((async (path: fs.PathLike, options?: unknown) => {
       const names = (await (readdir as (...args: unknown[]) => Promise<string[]>)(path, options)) as string[];
-      if (String(path) !== dir) return names;
-      listed++;
+      // The first read of the folder, which reports nothing, lists one gone before it is looked at.
+      if (String(path) !== dir || listed++) return names;
       return [...names, 'vanished'];
     }) as typeof fs.promises.readdir);
     const { events, errors, ready } = start(dir, { tree: true });
     await ready;
-    expect(listed).toBe(1);
+    expect(listed).toBeGreaterThan(0);
     await untilWatching(dir, events);
     await reported(events, dir, join('a', 'x.txt'));
     expect(events).not.toContain('vanished');
@@ -593,12 +593,29 @@ describe('reading the tree of watches off the event loop', { timeout: 30_000 }, 
     silentWatches();
     const read = holdRead((path) => path === join(dir, 'a'));
     const { events, errors, ready } = start(dir, { tree: true });
-    // Listed with the file in it, and stamped before it went.
+    // Listed with the file in it, and stamped before it went, a clock tick or more after the watch began.
     await read.held;
+    await settle(50);
     rmSync(join(dir, 'a', 'only.txt'));
     read.release();
     await ready;
     expect(events).toEqual(['a']);
+    expect(errors).toEqual([]);
+  });
+
+  it('reports a change in the watched folder itself, unnamed, made while it was being read for the first time', async () => {
+    const dir = temp();
+    writeFileSync(join(dir, 'top.txt'), '');
+    await settle(2100);
+    silentWatches();
+    const read = holdRead((path) => path === dir);
+    const { events, errors, ready } = start(dir, { tree: true });
+    await read.held;
+    await settle(50);
+    rmSync(join(dir, 'top.txt'));
+    read.release();
+    await ready;
+    expect(events).toEqual([null]);
     expect(errors).toEqual([]);
   });
 
