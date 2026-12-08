@@ -325,7 +325,20 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await page.evaluate('window.hold = false; window.answer()');
     await expect.poll(() => page.evaluate('window.__store.getState().pendingSave')).toBe(0);
     expect(await back.count()).toBe(0);
+    // Held to be sent later, the field showing the saved language again: still not offered.
+    const hold = (operations: unknown[]) =>
+      page.evaluate(
+        `window.__store.setState({ heldEdits: ${JSON.stringify(operations.length ? [{ id: 1, key: 'k', workspace: 'w1', operations, label: 'Update site settings', base: [], place: 'Site', text: null, phase: 'waiting', seq: 1 }] : [])} })`
+      );
+    await hold([{ type: 'site.update', language: 'en-HK' }]);
+    await page.locator('input#site-language').fill('en');
+    await page.waitForTimeout(100);
+    expect(await back.count()).toBe(0);
+    await hold([]);
     await patchSite({ language: 'en-HK' });
+    await page.locator('input#site-language').press('Escape');
+    // Pressed from the field holding the saved code with a space after it: one click, and nothing more is sent.
+    await page.locator('input#site-language').fill('en-HK ');
     await back.click();
     const list = page.locator('button#site-language');
     await expect.poll(async () => (await list.textContent())?.trim()).toMatch(/Hong Kong/);

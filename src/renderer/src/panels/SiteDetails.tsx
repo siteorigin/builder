@@ -669,10 +669,17 @@ function LanguageField({ state, onChange }: { state: ProjectState; onChange: (la
   const [refused, setRefused] = useState<{ code: string; over: unknown } | null>(null);
   const handle = useRef<DraftHandle | null>(null);
   const [text, setText] = useState(typeof saved === 'string' ? saved : '');
-  const saving = useStore((s) => s.pendingSave > 0);
+  // A save on its way, or a language held to be sent later (while the AI works, or a live session is away).
+  const waiting = useStore(
+    (s) =>
+      s.pendingSave > 0 ||
+      s.heldEdits.some(
+        (h) => h.workspace === s.snapshot?.workspaceKey && h.operations.some((o) => o.type === 'site.update' && o.language !== undefined)
+      )
+  );
   // The list is offered only while no typed code can still land. Until one does, the list would show the language being
   // replaced, where choosing that one sends nothing. Text the field refuses is never sent.
-  const listable = readable && !saving && (languageTyped(text) === saved || !!siteLanguageCheck(state)(text));
+  const listable = readable && !waiting && (languageTyped(text) === saved || !!siteLanguageCheck(state)(text));
   // The person switched between the list and the field: focus follows to the one now shown.
   const follow = useRef(false);
   useEffect(() => {
@@ -705,6 +712,8 @@ function LanguageField({ state, onChange }: { state: ProjectState; onChange: (la
               <button
                 type="button"
                 className="link-btn"
+                // Focus stays in the field, so a press never saves there and takes this button away before its click.
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   // Going back to the list gives up text the field couldn't save.
                   handle.current?.discard();
