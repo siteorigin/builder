@@ -168,7 +168,8 @@ describe('the operation policy table (#4611)', () => {
       'entry.update',
       'author.update',
       'collection.renameTerm',
-      'redirect.update'
+      'redirect.update',
+      'site.update'
     ] as const)
       expect(kind(t), t).toBe('structural');
     for (const t of [
@@ -179,7 +180,7 @@ describe('the operation policy table (#4611)', () => {
       'asset.relink',
       'token.rename',
       'theme.applyVariation',
-      'site.update'
+      'page.setHeaderMenu'
     ] as const)
       expect(kind(t), t).toBe('content');
   });

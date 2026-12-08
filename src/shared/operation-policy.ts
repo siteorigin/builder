@@ -35,7 +35,7 @@ export type OperationDomain =
  * - structural: changes which of the project's things there are, where they sit, or how they are addressed: adds,
  *   removes, moves, duplicates or replaces a page, node, component, token, asset, collection, term, entry, author, task
  *   or redirect, changes a component's contract, or changes a public address (a page's, an entry's, an archive's, a
- *   redirect's).
+ *   redirect's, the site's own).
  * - content: changes the values and settings one existing thing holds, a list- or table-shaped value (a placement's
  *   list items, a table's rows) and a file swapped under the same asset included.
  */
@@ -84,7 +84,7 @@ export const OPERATION_POLICY: Record<EditOperation['type'], OperationPolicy> = 
   'page.remove': { domain: 'page', kind: 'structural', pageOrder: 'always', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
   'page.setHeaderMenu': {
     domain: 'navigation',
-    kind: 'structural',
+    kind: 'content',
     pageOrder: 'always',
     locks: 'guarded',
     pageRun: 'none',
@@ -152,7 +152,7 @@ export const OPERATION_POLICY: Record<EditOperation['type'], OperationPolicy> = 
   'token.rename': { domain: 'design', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'token.remove': { domain: 'design', kind: 'structural', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'token.replace': { domain: 'design', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
-  'site.update': { domain: 'site', kind: 'content', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
+  'site.update': { domain: 'site', kind: 'structural', pageOrder: 'never', locks: 'site-wide', pageRun: 'none', layoutRun: 'none' },
   'redirect.add': { domain: 'navigation', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
   'redirect.update': { domain: 'navigation', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
   'shell.localize': { domain: 'tree', kind: 'structural', pageOrder: 'never', locks: 'guarded', pageRun: 'none', layoutRun: 'none' },
@@ -294,7 +294,7 @@ export const OPERATION_POLICY: Record<EditOperation['type'], OperationPolicy> = 
   },
   'component.orderProperties': {
     domain: 'component',
-    kind: 'structural',
+    kind: 'content',
     pageOrder: 'never',
     locks: 'site-wide',
     pageRun: 'none',
