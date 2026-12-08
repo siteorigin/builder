@@ -60,6 +60,8 @@ const ENTRY = [
   'window.so = {',
   '  post: () => useStore.getState().post?.entryId ?? null,',
   '  close: () => flushSync(() => useStore.setState({ post: null })),',
+  '  open: (entryId) => flushSync(() => useStore.setState({ post: { collectionId: "team", entryId } })),',
+  '  set: (patch) => flushSync(() => useStore.setState(patch)),',
   // The project changed elsewhere (a sync, a collaborator, an Undo): the record taken away.
   '  remove: (entryId) => { const s = useStore.getState().snapshot; const state = applyOperations(s.state, [{ type: "entry.remove", collectionId: "team", entryId }]).state; flushSync(() => useStore.setState({ snapshot: { ...s, state, revision: s.revision + 1 } })); }',
   '};'
@@ -107,7 +109,8 @@ async function bundle(): Promise<string> {
 
 const RECORDS = 600;
 const id = (n: number) => `en_r${String(n).padStart(4, '0')}`;
-/** A Team of RECORDS members, every 50th a draft; one far down the list has a name of its own, for the find. */
+/** A Team of RECORDS members, every 50th a draft; one far down the list has a name of its own, for the find. And a
+ *  collection of Partners, to be listed in between. */
 function team(): ProjectState {
   const ops: EditOperation[] = [
     {
@@ -128,6 +131,18 @@ function team(): ProjectState {
       title: n === 450 ? 'Zebra Quist' : `Member ${n}`,
       draft: n % 50 === 0
     } as EditOperation);
+  ops.push(
+    {
+      type: 'collection.create',
+      collectionId: 'partners',
+      name: 'Partners',
+      kind: 'structured',
+      singularName: 'Partner',
+      route: '/partners/',
+      fields: {}
+    } as EditOperation,
+    { type: 'entry.create', collectionId: 'partners', entryId: 'en_mill', title: 'Mill Works' } as EditOperation
+  );
   return applyOperations(createStarterState('business', 'Riverside Studio', false), ops).state;
 }
 
@@ -279,7 +294,13 @@ describe.skipIf(!browserInstalled)("a large collection's list in Content's main 
     // Every row drawn but the list's first has its hairline, the first after a spacer too; Draft's column is as wide on
     // a published row as on a draft, so the columns hold wherever the list is.
     const columns = () =>
-      page.locator('.entry-list-status').evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().width)))]);
+      page
+        .locator('.entry-list-status')
+        .evaluateAll((els) => [
+          ...new Set(
+            els.map((e) => Math.round((e as unknown as { getBoundingClientRect(): { width: number } }).getBoundingClientRect().width))
+          )
+        ]);
     expect(await columns()).toHaveLength(1);
     // A find draws only the rows it keeps, at their places in what it found.
     await scroll(0);
@@ -308,6 +329,12 @@ describe.skipIf(!browserInstalled)("a large collection's list in Content's main 
     expect(await inView(ORDER[RECORDS - 1])).toBe(true);
     await scroll(0);
     await expect.poll(() => page.locator(`[data-entry="${ORDER[RECORDS - 2]}"]`).count()).toBe(0);
+    // The row with the focus keeps the list's one tab stop, scrolled out of view as it is.
+    expect(
+      await page
+        .locator('[role="option"][tabindex="0"]')
+        .evaluateAll((els) => els.map((e) => (e as unknown as { dataset: Record<string, string> }).dataset.entry))
+    ).toEqual([ORDER[RECORDS - 1]]);
     await page.keyboard.press('ArrowUp');
     await expect.poll(focused).toEqual({ entry: ORDER[RECORDS - 2], pos: String(RECORDS - 1) });
     await page.keyboard.press('Home');
@@ -354,6 +381,17 @@ describe.skipIf(!browserInstalled)("a large collection's list in Content's main 
     await so('remove', ORDER[0]);
     await expect.poll(focused).toEqual({ entry: ORDER[1], pos: '1' });
     expect(await inView(ORDER[1])).toBe(true);
+    // Midway down, the list then scrolled to its end: the record after it, not drawn, takes its place and the focus.
+    await scroll('half');
+    await expect.poll(() => inRange(150, 450)).toBe(true);
+    const mid = (await rows()).find((r) => r.shown)!;
+    await page.locator(`[data-entry="${mid.entry}"]`).focus();
+    const after = ORDER[ORDER.indexOf(mid.entry!) + 1];
+    await scroll('end');
+    await expect.poll(() => page.locator(`[data-entry="${after}"]`).count()).toBe(0);
+    await so('remove', mid.entry);
+    await expect.poll(focused).toEqual({ entry: after, pos: String(mid.pos) });
+    expect(await inView(after)).toBe(true);
   });
 
   it('comes back from a record far down the list with its row in view and focused', async () => {
@@ -381,7 +419,8 @@ describe.skipIf(!browserInstalled)("a large collection's list in Content's main 
     await frames();
     const before = await firstShown();
     expect(before).not.toBe(null);
-    expect(await scrolled()).toBeGreaterThan(0);
+    const top = await scrolled();
+    expect(top).toBeGreaterThan(0);
     // Focus somewhere else meanwhile: never taken back by the list.
     await page.locator('#elsewhere').focus();
     await setHidden(true);
@@ -392,12 +431,44 @@ describe.skipIf(!browserInstalled)("a large collection's list in Content's main 
     expect(await drawsOf(ORDER)).toBe(true);
     expect(await drawn()).toBeLessThan(60);
     expect(await focused()).toEqual({ entry: 'BUTTON', pos: null });
-    // A find is kept too, with the rows it found.
+    // Its first row gone meanwhile: scrolled as far as it was, about the rows that were there.
+    await setHidden(true);
+    await so('remove', before!.entry);
+    await setHidden(false);
+    await expect.poll(async () => Math.abs((await scrolled()) - top)).toBeLessThan(80);
+    await expect.poll(() => inRange(100, RECORDS)).toBe(true);
+    // A find and a filter are kept too, with the rows they found.
     await scroll(0);
     await find().fill('Member 2');
-    await expect.poll(() => page.locator('[role="option"]').first().getAttribute('aria-setsize')).not.toBe(String(RECORDS));
+    await page.getByRole('radio', { name: /^Drafts/ }).click();
+    const team = structuredClone(state.collections.team);
+    delete team.entries[before!.entry!];
+    const drafts = entryListView(team, 'Member 2', 'drafts', state.collections, { authors: state.authors }).rows.map((r) => r.id);
+    expect(drafts.length).toBeGreaterThan(0);
+    await expect.poll(() => drawsOf(drafts)).toBe(true);
     await setHidden(true);
     await setHidden(false);
     await expect.poll(() => find().inputValue()).toBe('Member 2');
+    expect(await page.getByRole('radio', { name: /^Drafts/ }).getAttribute('aria-checked')).toBe('true');
+    await expect.poll(() => drawsOf(drafts)).toBe(true);
+  });
+
+  it('starts afresh for another collection listed meanwhile, and for an entry opened from elsewhere', async () => {
+    await mount();
+    await find().fill('Member 2');
+    await page.getByRole('radio', { name: /^Published/ }).click();
+    // Another collection listed, then this one again: unfound and unfiltered.
+    await so('set', { contentCollection: 'partners' });
+    await expect.poll(() => page.locator('h2').first().innerText()).toBe('Partners');
+    await so('set', { contentCollection: 'team' });
+    await expect.poll(() => page.locator('h2').first().innerText()).toBe('Team');
+    expect(await find().inputValue()).toBe('');
+    expect(await page.getByRole('radio', { name: /^All/ }).getAttribute('aria-checked')).toBe('true');
+    // A draft opened from elsewhere (the sidebar, a new entry made) while Published is chosen: closed, the list shows it.
+    await page.getByRole('radio', { name: /^Published/ }).click();
+    await so('open', id(100));
+    await expect.poll(() => page.locator('.entry-list').count()).toBe(0);
+    await so('close');
+    await expect.poll(() => page.getByRole('radio', { name: /^All/ }).getAttribute('aria-checked')).toBe('true');
   });
 });

@@ -13,7 +13,7 @@ import { Marked, found, fold, shortDate } from '../components/ListText';
 import { Picture } from '../components/AssetPicture';
 import { SourceStaleBadge, syncAgainLabel, SyncTime } from './SourceSyncNote';
 import { isImeComposing } from '../lib/ime';
-import { POST_STATUSES, postSummarizer, type PostRow, type PostStatus, type PostSummary } from '../lib/posts';
+import { POST_STATUSES, listedCollection, postSummarizer, type PostRow, type PostStatus, type PostSummary } from '../lib/posts';
 import { entryNounLower, isArticleCollection, isReadOnlyCollection, pluralNoun } from '@shared/content';
 import {
   emptyCollectionNote,
@@ -84,9 +84,11 @@ interface EntryShape {
 
 /**
  * Where the list was when it went: its find and filter, with the entry opened from it, or, when another workspace or
- * view took its place, the row keyboard focus was on (if it was in the list) and where the list was scrolled to (the
- * first row under its toolbar, and how far down the view it was). Coming back to the collection (the breadcrumb,
- * closing the entry, back to Content) finds the list as it was left: the entry's row in view, or the rows it showed.
+ * view only covered it (the collection still the one listed, no entry open), the row keyboard focus was on (if it was
+ * in the list) and where the list was scrolled to: the first row under its toolbar, how far down the view it was, and
+ * the scroll offset, for when that row is gone meanwhile. Coming back to the collection (the breadcrumb, closing the
+ * entry, back to Content) finds the list as it was left: the entry's row in view, or the rows it showed. Anything else
+ * (another collection, an entry opened from elsewhere, Content's collections) keeps nothing, so the list starts afresh.
  * Taken by the next list shown, whichever collection it is; only the same collection in the same opening uses it.
  */
 let left: {
@@ -95,7 +97,7 @@ let left: {
   query: string;
   status: PostStatus;
   entryId: string | null;
-  view?: { entryId: string; top: number };
+  view?: { entryId: string | null; top: number; scroll: number };
 } | null = null;
 
 /**
@@ -157,22 +159,32 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   /** What the list shows now, for where it is when it goes. */
   const shows = useRef({ opening, id, query, status, focused });
   shows.current = { opening, id, query, status, focused };
-  // Going without an entry opened from it (another workspace, the canvas, Content's own collections): where it was is
-  // kept for when it comes back. While it is still laid out: the views around it hide after it is gone.
+  // Covered without an entry opened from it (another workspace, the canvas): where it was is kept for when it shows
+  // again. Measured while it is still laid out: the views around it hide after it is gone.
   useLayoutEffect(
     () => () => {
       const { opening, id, query, status, focused } = shows.current;
       if (!opening || (left && left.opening === opening && left.collectionId === id)) return;
+      const s = getState();
+      if (
+        !s.snapshot ||
+        s.snapshot.workspaceKey !== opening ||
+        s.post ||
+        s.contentIndex ||
+        listedCollection(s.snapshot.state, s.contentCollection, s.post)?.settings.id !== id
+      )
+        return;
       const box = scrollRef.current;
       const list = listRef.current;
-      let view: { entryId: string; top: number } | undefined;
+      const view = { entryId: null as string | null, top: 0, scroll: box?.scrollTop ?? 0 };
       if (box && list && box.clientHeight && box.scrollTop > 0) {
         const top = box.getBoundingClientRect().top + box.clientTop;
         const under = toolsRef.current?.getBoundingClientRect().bottom ?? top;
         for (const row of list.querySelectorAll<HTMLElement>('[data-entry]')) {
           const r = row.getBoundingClientRect();
           if (!r.height || r.bottom <= under) continue;
-          view = { entryId: row.dataset.entry!, top: r.top - top };
+          view.entryId = row.dataset.entry!;
+          view.top = r.top - top;
           break;
         }
       }
@@ -187,18 +199,6 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     () => entryListView(collection, query, status, collections, { authors }),
     [collection, query, status, collections, authors]
   );
-  /** The rows as the windowed list lays them out: a row with a second line is taller than one without, until drawn. */
-  const shapes = useMemo(
-    () =>
-      view.rows.map((r, i): EntryShape => ({
-        key: r.id,
-        kind: 'entry',
-        size: r.matched || r.route || r.matchedText ? 'two' : 'one',
-        r,
-        i
-      })),
-    [view.rows]
-  );
   // A record's facts under its title (#2869), read for the rows the list draws, each once while the project is the
   // same, so a find or a scroll only looks them up.
   const summaryOf = useMemo(() => {
@@ -210,6 +210,22 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
       return seen.get(entryId);
     };
   }, [state, collection]);
+  /** The rows as the windowed list lays them out: rows of one size are about one height until drawn, a row with a
+   *  second line (its facts, excerpt, address, or what a find matched) taller than one without, a found title wrapping. */
+  const shapes = useMemo(() => {
+    const article = isArticleCollection(collection);
+    const lines = (r: PostRow) =>
+      (!!r.matched && r.matched !== 'title') ||
+      !!r.route ||
+      !!(article ? collection.entries[r.id]?.excerpt?.trim() : summaryOf(r.id)?.text);
+    return view.rows.map((r, i): EntryShape => ({
+      key: r.id,
+      kind: 'entry',
+      size: `${lines(r) ? 'two' : 'one'}${r.matched === 'title' ? ':found' : ''}`,
+      r,
+      i
+    }));
+  }, [view.rows, collection, summaryOf]);
   // Pictures and dates are the collection's, not the find's: the slots stay as they are however the list is narrowed.
   const pictured = useMemo(
     () => !!state && Object.keys(collection.entries).some((e) => !!entryPicture(state, collection, e)),
@@ -287,9 +303,12 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     const put = (row: HTMLElement | null) => {
       const box = scrollRef.current;
       if (!back.view) return row?.scrollIntoView({ block: 'nearest' });
-      if (row && box) box.scrollTop += row.getBoundingClientRect().top - (box.getBoundingClientRect().top + box.clientTop) - back.view.top;
+      if (!box) return;
+      // Its first row gone meanwhile (a sync, a collaborator), or none under the toolbar: scrolled as far as it was.
+      if (!row) return void (box.scrollTop = back.view.scroll);
+      box.scrollTop += row.getBoundingClientRect().top - (box.getBoundingClientRect().top + box.clientTop) - back.view.top;
     };
-    const first = back.view?.entryId ?? back.entryId;
+    const first = back.view ? back.view.entryId : back.entryId;
     put(first ? (listRef.current?.querySelector<HTMLElement>(`[data-entry="${CSS.escape(first)}"]`) ?? null) : null);
     const raf = requestAnimationFrame(() => {
       // Once the list has measured the rows it drew, where it was put first by guessed heights is made exact.
@@ -553,6 +572,9 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
             e.stopPropagation();
             clearFind();
             requestAnimationFrame(() => {
+              // Not once focus has moved on (to the find, another row) meanwhile.
+              const now = document.activeElement as HTMLElement | null;
+              if (now && now !== document.body && now.closest<HTMLElement>('[data-entry]')?.dataset.entry !== r.id) return;
               const row = rowAt(r.id);
               // Rows put back above it would push it out of view: brought back into it.
               row?.scrollIntoView({ block: 'nearest' });
