@@ -367,7 +367,7 @@ export function PrimitiveInspector({
               commitOps(
                 [{ type: 'node.setStyle', owner, nodeId: node.id, ...styleAt(scope, inState), property, value }],
                 styleLabel(state, property, refTo(owner, node.id), undefined, value, inState),
-                styleKey(property, `${node.id}:${styleScopeKey(scope, inState)}:${property}`),
+                styleKey(property, `${node.id}:${styleScopeKey(scope, inState)}:${property}`, value),
                 expectedRevision
               )
             )}

@@ -319,6 +319,262 @@
     white-space: nowrap;
   }
 
+  /* ---------- Gradient mode (GradientEditor.tsx) ---------- */
+  .gradient-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .gradient-editor .color-pop-label {
+    padding: 0;
+  }
+  .gradient-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .gradient-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text);
+    cursor: pointer;
+  }
+  /* The gradient as it paints, over the checker so its see-through parts show. */
+  .gradient-sample {
+    height: 56px;
+    border-radius: var(--r-sm);
+    box-shadow:
+      inset 0 0 0 1px var(--swatch-edge),
+      0 0 0 1px var(--border-control);
+  }
+  .gradient-geometry {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+  }
+  .gradient-selects {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .gradient-field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .gradient-field .select {
+    width: 100%;
+  }
+  .gradient-angle {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .gradient-angle-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  /* A dial: its hand points the way the gradient runs, clockwise from straight up, as CSS measures it. */
+  .gradient-dial {
+    position: relative;
+    width: 40px;
+    height: 40px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--panel);
+    box-shadow: 0 0 0 1px var(--border-control);
+    touch-action: none;
+    cursor: grab;
+    outline: none;
+  }
+  .gradient-dial:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .gradient-dial-hand {
+    position: absolute;
+    inset: 4px;
+    border-radius: 50%;
+    pointer-events: none;
+  }
+  .gradient-dial-hand::before {
+    content: '';
+    position: absolute;
+    left: calc(50% - 1px);
+    top: 0;
+    width: 2px;
+    height: 50%;
+    border-radius: 1px;
+    background: var(--accent);
+  }
+  .gradient-dial-hand::after {
+    content: '';
+    position: absolute;
+    left: calc(50% - 4px);
+    top: -2px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .gradient-degrees {
+    width: 64px;
+  }
+  /* Nine points to centre on, in a square: the chosen one filled. */
+  .gradient-centre-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .gradient-centre {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(3, 16px);
+    gap: 4px;
+    padding: 4px;
+    border-radius: var(--r-sm);
+    background: var(--panel);
+    box-shadow: 0 0 0 1px var(--border-control);
+  }
+  .gradient-centre-custom {
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    translate: -50% -50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px var(--panel);
+    pointer-events: none;
+  }
+  .gradient-centre-point {
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    cursor: pointer;
+  }
+  .gradient-centre-point::before {
+    content: '';
+    display: block;
+    width: 6px;
+    height: 6px;
+    margin: 5px;
+    border-radius: 50%;
+    background: var(--text-3);
+  }
+  .gradient-centre-point:hover::before {
+    background: var(--text);
+  }
+  .gradient-centre-point[aria-checked='true']::before {
+    width: 10px;
+    height: 10px;
+    margin: 3px;
+    background: var(--accent);
+  }
+  .gradient-centre-point:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 0;
+  }
+  .gradient-stops-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: -4px;
+  }
+  .gradient-hint {
+    font-size: 11px;
+    color: var(--text-2);
+  }
+  /* The stops along the line, left to right: a press on the bar adds one there. */
+  .gradient-bar {
+    position: relative;
+    height: 24px;
+    touch-action: none;
+    cursor: copy;
+  }
+  .gradient-bar::before {
+    content: '';
+    position: absolute;
+    inset: 5px 0;
+    border-radius: 7px;
+    background:
+      var(--bar) 7px 0 / calc(100% - 14px) 100% no-repeat,
+      var(--checker) 0 0 / 8px 8px;
+    box-shadow:
+      inset 0 0 0 1px var(--swatch-edge),
+      0 0 0 1px var(--border-control);
+  }
+  .gradient-stop {
+    position: absolute;
+    top: 50%;
+    width: 14px;
+    height: 22px;
+    border-radius: 4px;
+    translate: -50% -50%;
+    background:
+      linear-gradient(var(--stop), var(--stop)),
+      var(--checker) 0 0 / 6px 6px;
+    box-shadow:
+      0 0 0 2px #fff,
+      0 0 0 3px rgb(0 0 0 / 0.55);
+    cursor: grab;
+    outline: none;
+  }
+  .gradient-stop.chosen {
+    box-shadow:
+      0 0 0 2px #fff,
+      0 0 0 4px var(--accent);
+    z-index: 1;
+  }
+  .gradient-stop:focus-visible {
+    box-shadow:
+      0 0 0 2px #fff,
+      0 0 0 4px var(--focus);
+    z-index: 2;
+  }
+  .gradient-stop:active {
+    cursor: grabbing;
+  }
+  .gradient-stop-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .gradient-stop-row .color-pop-label {
+    flex: 1;
+  }
+  .gradient-place {
+    width: 64px;
+  }
+  .gradient-stop-row .icon-btn svg {
+    width: 15px;
+    height: 15px;
+  }
+  .gradient-stop-color {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .gradient-stop-color .color-pop-area {
+    height: 112px;
+    margin-bottom: 4px;
+  }
+  /* The site colours sit between the stop's colour and the whole gradient's CSS, ruled off above and below. */
+  .gradient-editor .color-pop-presets {
+    margin: 0 -12px;
+    border-bottom: 1px solid var(--border);
+  }
+
   /* Forced colours strip box-shadows and background images and paint backgrounds Canvas: the swatches, chips, picker
      surfaces and thumbs show real colour values, so they opt out and keep a system-colour outline (#2264). */
   @media (forced-colors: active) {
@@ -327,8 +583,22 @@
     .color-chip,
     .color-pop-area,
     .color-pop-track,
-    .color-pop-thumb {
+    .color-pop-thumb,
+    .gradient-sample,
+    .gradient-bar,
+    .gradient-stop {
       forced-color-adjust: none;
+    }
+    .gradient-sample,
+    .gradient-bar::before,
+    .gradient-dial,
+    .gradient-centre {
+      outline: 1px solid CanvasText;
+    }
+    .gradient-stop.chosen,
+    .gradient-stop:focus-visible,
+    .gradient-dial:focus-visible {
+      outline: 2px solid Highlight;
     }
     .color-pick,
     .color-chip,

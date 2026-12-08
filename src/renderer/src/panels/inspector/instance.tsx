@@ -454,7 +454,7 @@ export function InstanceInspector({
     commitOps(
       [{ type: 'node.setStyle', owner, nodeId: node.id, partId, ...styleAt(scope, inState), property, value }],
       styleLabel(state, property, here, partId === 'root' ? undefined : (def.parts[partId]?.label ?? partId), value, inState),
-      styleKey(property, `${node.id}:${partId}:${styleScopeKey(scope, inState)}:${property}`),
+      styleKey(property, `${node.id}:${partId}:${styleScopeKey(scope, inState)}:${property}`, value),
       expectedRevision
     );
   const onStyles = (partId: string) => (changes: Array<{ property: string; value: StyleValue }>, doing: string) =>

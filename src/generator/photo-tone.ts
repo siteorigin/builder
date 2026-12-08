@@ -55,9 +55,9 @@ export function darkensPicture(scrim: string): boolean {
   if (!read || !stops?.length || stops.some((s) => s.color === null)) return false;
   const colors = stops as Array<{ color: Rgba; at: string[] }>;
   if (!colors.every(({ color: c }) => c.a === 0 || relativeLuminance(c) <= DARKEST)) return false;
-  const marks = read.kind === 'linear' ? placed(colors) : null;
-  // Top to bottom, across the middle. Across, the faintest along the line from its start to its end. A radial one, which
-  // may reach past its last stop's place, or one with a stop placed in pixels: any stop's.
+  const marks = read.kind === 'linear' && !read.repeating ? placed(colors) : null;
+  // Top to bottom, across the middle. Across, the faintest along the line from its start to its end. A radial or conic
+  // one, which may reach past its last stop's place, a repeating one, or one with a stop placed in pixels: any stop's.
   const cover = !marks
     ? Math.min(...colors.map((s) => s.color.a))
     : upright(read.lead)
