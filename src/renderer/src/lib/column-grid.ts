@@ -2,6 +2,7 @@
 // width. The editor's own view, never part of the site. Pure and DOM-free, so the unit tests compile it as it is.
 
 import { scopeForWidth } from '@shared/styles';
+import { readNumberDraft } from './number-draft';
 
 /**
  * How the grid is drawn. A null size follows the site: its widest content (`container.content`) for the max width,
@@ -19,6 +20,8 @@ export interface ColumnGridSettings {
   opacity: number;
   /** Each column's number at its top. */
   numbers: boolean;
+  /** Whether the canvas's resize and split handles snap to the columns (#4895): kept here for them to read. */
+  snap: boolean;
 }
 
 export const COLUMN_GRID_DEFAULTS: ColumnGridSettings = {
@@ -28,7 +31,8 @@ export const COLUMN_GRID_DEFAULTS: ColumnGridSettings = {
   maxWidth: null,
   color: '#ff4d6d',
   opacity: 12,
-  numbers: false
+  numbers: false,
+  snap: false
 };
 
 /** What each setting may be. A size is in CSS pixels at the page's own scale, whatever the zoom. */
@@ -71,7 +75,8 @@ export function parseColumnGridSettings(raw: unknown): ColumnGridSettings {
       typeof o.opacity === 'number' && Number.isFinite(o.opacity)
         ? Math.min(max, Math.max(min, Math.round(o.opacity)))
         : COLUMN_GRID_DEFAULTS.opacity,
-    numbers: typeof o.numbers === 'boolean' ? o.numbers : COLUMN_GRID_DEFAULTS.numbers
+    numbers: typeof o.numbers === 'boolean' ? o.numbers : COLUMN_GRID_DEFAULTS.numbers,
+    snap: typeof o.snap === 'boolean' ? o.snap : COLUMN_GRID_DEFAULTS.snap
   };
 }
 
@@ -129,4 +134,56 @@ export function columnGridLayout(width: number, settings: ColumnGridSettings, si
 export function gridFill(color: string, alpha: number): string {
   const n = Number.parseInt(color.slice(1), 16);
   return `rgb(${(n >> 16) & 255} ${(n >> 8) & 255} ${n & 255} / ${Math.round(alpha * 1000) / 1000})`;
+}
+
+/**
+ * What a field's text sets: a whole number in range, null (an empty size follows the site), or why it sets nothing.
+ * Opacity always has a value, so an emptied opacity is refused rather than taken as none.
+ */
+export function readGridField(key: Sized | 'opacity', text: string): { value: number | null } | { problem: string } {
+  const { min, max } = COLUMN_GRID_LIMITS[key];
+  const r = readNumberDraft(text, { min, max });
+  if ('problem' in r) return r;
+  if ('empty' in r) return key === 'opacity' ? { problem: `Type a number from ${min} to ${max}.` } : { value: null };
+  // Every field keeps a whole number (a count, CSS pixels, a percent): a fraction is refused rather than rounded away.
+  if (!Number.isInteger(r.value)) return { problem: `Use a whole number from ${min} to ${max}.` };
+  return { value: r.value };
+}
+
+/**
+ * Where the grid's settings popover goes (#4895): under its anchor, beside the canvas's middle rather than over it, kept 8px inside the window.
+ * It sits right of the middle when there is room there, else left of it, else as near its anchor as the window allows.
+ */
+export function placeColumnGridPopover(
+  anchor: { left: number; right: number; bottom: number },
+  width: number,
+  windowWidth: number,
+  canvas: { left: number; right: number } | null
+): { left: number; top: number } {
+  const top = anchor.bottom + 6;
+  const clamp = (left: number) => Math.max(8, Math.min(left, windowWidth - width - 8));
+  const near = clamp(anchor.right - width);
+  if (!canvas) return { left: near, top };
+  const middle = (canvas.left + canvas.right) / 2;
+  const clear = 24;
+  if (near >= middle + clear || near + width <= middle - clear) return { left: near, top };
+  const right = Math.max(near, middle + clear);
+  if (right + width <= windowWidth - 8) return { left: right, top };
+  const left = Math.min(near, middle - clear - width);
+  if (left >= 8) return { left, top };
+  return { left: near, top };
+}
+
+/** What onColumnNumber reads the drawn numbers from: the document, in the editor. */
+export interface NumberedRoot {
+  querySelectorAll(selector: string): Iterable<{ getBoundingClientRect(): { left: number; right: number; top: number; bottom: number } }>;
+}
+
+/** Whether a point in the window falls on one of the column grid's numbers (#4895), as drawn over the canvas. */
+export function onColumnNumber(x: number, y: number, root: NumberedRoot): boolean {
+  for (const el of root.querySelectorAll('[data-testid="column-grid"] .ov-grid-num')) {
+    const r = el.getBoundingClientRect();
+    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
+  }
+  return false;
 }

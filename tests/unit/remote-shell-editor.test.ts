@@ -1789,7 +1789,7 @@ describe('the host’s AI (#769)', () => {
   });
 
   it('lets a guest open the Command Menu and Project health, and still none of the host’s own dialogs (#1853)', () => {
-    for (const kind of ['cmdk', 'health', 'settings', 'find', 'column-grid']) expect(session.REMOTE_MODALS.has(kind), kind).toBe(true);
+    for (const kind of ['cmdk', 'health', 'settings', 'find']) expect(session.REMOTE_MODALS.has(kind), kind).toBe(true);
     for (const kind of [
       'export',
       'history',
@@ -1799,7 +1799,9 @@ describe('the host’s AI (#769)', () => {
       'source',
       'page-source',
       'edit-definition',
-      'rename-component'
+      'rename-component',
+      // The column grid's settings are the guest's own, in a toolbar popover rather than a dialog (#4895).
+      'column-grid'
     ])
       expect(session.REMOTE_MODALS.has(kind), kind).toBe(false);
   });
@@ -1830,6 +1832,7 @@ describe('the host’s AI (#769)', () => {
       'zoom-100',
       'column-grid',
       'column-grid-settings',
+      'column-grid-snap',
       'outline',
       'sidebar',
       'dock',
@@ -1880,6 +1883,7 @@ describe('the host’s AI (#769)', () => {
       'zoom-100',
       'column-grid',
       'column-grid-settings',
+      'column-grid-snap',
       'outline',
       'sidebar',
       'dock',

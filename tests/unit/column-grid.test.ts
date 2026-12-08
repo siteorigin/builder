@@ -11,6 +11,9 @@ import {
   columnGridLayout,
   gridFill,
   parseColumnGridSettings,
+  onColumnNumber,
+  placeColumnGridPopover,
+  readGridField,
   SITE_CONTAINER_FALLBACK,
   type ColumnGridSettings
 } from '../../src/renderer/src/lib/column-grid';
@@ -89,15 +92,80 @@ describe('the column grid', () => {
     expect(parseColumnGridSettings(null)).toEqual(COLUMN_GRID_DEFAULTS);
     expect(parseColumnGridSettings('nonsense')).toEqual(COLUMN_GRID_DEFAULTS);
     expect(
-      parseColumnGridSettings({ columns: 99, gutter: -5, margin: 12.6, maxWidth: 'wide', color: '#ABCDEF', opacity: 0, numbers: true })
-    ).toEqual({ columns: 24, gutter: 0, margin: 13, maxWidth: null, color: '#abcdef', opacity: 5, numbers: true });
+      parseColumnGridSettings({
+        columns: 99,
+        gutter: -5,
+        margin: 12.6,
+        maxWidth: 'wide',
+        color: '#ABCDEF',
+        opacity: 0,
+        numbers: true,
+        snap: true
+      })
+    ).toEqual({ columns: 24, gutter: 0, margin: 13, maxWidth: null, color: '#abcdef', opacity: 5, numbers: true, snap: true });
     expect(parseColumnGridSettings({ maxWidth: 50 }).maxWidth).toBe(COLUMN_GRID_LIMITS.maxWidth.min);
     expect(parseColumnGridSettings({ maxWidth: 1e9 }).maxWidth).toBe(COLUMN_GRID_LIMITS.maxWidth.max);
-    expect(parseColumnGridSettings({ color: 'red', opacity: Number.NaN, numbers: 'yes' })).toMatchObject({
+    expect(parseColumnGridSettings({ color: 'red', opacity: Number.NaN, numbers: 'yes', snap: 1 })).toMatchObject({
       color: COLUMN_GRID_DEFAULTS.color,
       opacity: COLUMN_GRID_DEFAULTS.opacity,
-      numbers: false
+      numbers: false,
+      snap: false
     });
+  });
+});
+
+describe('the column grid’s settings popover (#4895)', () => {
+  it('reads each field as it is typed: a whole number in range, an empty size as the site’s, anything else refused', () => {
+    expect(readGridField('columns', '8')).toEqual({ value: 8 });
+    expect(readGridField('maxWidth', ' 1200 ')).toEqual({ value: 1200 });
+    expect(readGridField('gutter', '')).toEqual({ value: null });
+    // The prefixes typed on the way to a valid width set nothing, so the grid keeps its last good width meanwhile.
+    for (const text of ['1', '12', '120']) expect(readGridField('maxWidth', text), text).toHaveProperty('problem');
+    expect(readGridField('columns', '2.5')).toEqual({ problem: 'Use a whole number from 1 to 24.' });
+    expect(readGridField('margin', '12px')).toHaveProperty('problem');
+    // Opacity always has a value.
+    expect(readGridField('opacity', '')).toEqual({ problem: 'Type a number from 5 to 100.' });
+    expect(readGridField('opacity', '40')).toEqual({ value: 40 });
+    expect(readGridField('gutter', '201')).toHaveProperty('problem');
+    expect(parseColumnGridSettings({ snap: false }).snap).toBe(false);
+  });
+
+  it('hangs under its anchor and beside the canvas’s middle, never over it', () => {
+    const canvas = { left: 0, right: 1600 };
+    // Under a toggle right of the middle, its right edge with the toggle’s, it would cover the middle: it moves right.
+    expect(placeColumnGridPopover({ left: 900, right: 944, bottom: 46 }, 320, 1600, canvas)).toEqual({ left: 824, top: 52 });
+    // Already clear of the middle, it keeps to its anchor.
+    expect(placeColumnGridPopover({ left: 1300, right: 1344, bottom: 46 }, 320, 1600, canvas)).toEqual({ left: 1024, top: 52 });
+    // No room right of the middle: it goes left of it.
+    expect(placeColumnGridPopover({ left: 660, right: 700, bottom: 46 }, 320, 1000, { left: 300, right: 1000 })).toEqual({
+      left: 306,
+      top: 52
+    });
+    // Too narrow either side, it stays as near its anchor as the window allows.
+    expect(placeColumnGridPopover({ left: 200, right: 240, bottom: 46 }, 320, 400, { left: 0, right: 400 })).toEqual({ left: 8, top: 52 });
+    // With no canvas on screen, under its anchor.
+    expect(placeColumnGridPopover({ left: 900, right: 944, bottom: 46 }, 320, 1600, null)).toEqual({ left: 624, top: 52 });
+    // Clear of the middle on its left, it keeps to its anchor too.
+    expect(placeColumnGridPopover({ left: 400, right: 440, bottom: 46 }, 320, 1600, canvas)).toEqual({ left: 120, top: 52 });
+  });
+
+  it('finds a right-click on a column’s number, and only there', () => {
+    const rect = (left: number, top: number) => ({ left, top, right: left + 20, bottom: top + 16 });
+    const numbers = [rect(100, 60), rect(300, 60)];
+    const root = {
+      querySelectorAll: (q: string) => {
+        expect(q).toBe('[data-testid="column-grid"] .ov-grid-num');
+        return numbers.map((r) => ({ getBoundingClientRect: () => r }));
+      }
+    };
+    expect(onColumnNumber(110, 68, root)).toBe(true);
+    expect(onColumnNumber(320, 76, root)).toBe(true);
+    // Beside a number, or under the row of them, is the page's own right-click.
+    expect(onColumnNumber(200, 68, root)).toBe(false);
+    expect(onColumnNumber(110, 90, root)).toBe(false);
+    expect(onColumnNumber(110, 50, root)).toBe(false);
+    expect(onColumnNumber(90, 68, root)).toBe(false);
+    expect(onColumnNumber(110, 68, { querySelectorAll: () => [] })).toBe(false);
   });
 });
 
@@ -139,8 +207,8 @@ describe('the column grid’s settings on this computer', () => {
   });
 
   it('are kept as they change, cleaned of anything out of range', () => {
-    store.setColumnGrid({ gutter: 16, opacity: 400, numbers: true });
-    const now = { ...COLUMN_GRID_DEFAULTS, columns: 6, gutter: 16, opacity: 100, numbers: true };
+    store.setColumnGrid({ gutter: 16, opacity: 400, numbers: true, snap: true });
+    const now = { ...COLUMN_GRID_DEFAULTS, columns: 6, gutter: 16, opacity: 100, numbers: true, snap: true };
     expect(store.getState().columnGrid).toEqual(now);
     expect(JSON.parse(kept.get('siteorigin.columnGrid')!)).toEqual(now);
     // Emptied back to the site's own.

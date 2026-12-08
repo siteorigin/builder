@@ -19,6 +19,7 @@ import {
   Bot,
   Code2,
   Columns3,
+  Magnet,
   Globe,
   Languages,
   PlugZap,
@@ -95,6 +96,7 @@ import {
   api,
   KEYBOARD_SHORTCUTS,
   projectHistory,
+  setColumnGrid,
   setState,
   previewSize,
   toast,
@@ -571,6 +573,7 @@ export function CommandMenu() {
   const pageId = useStore((s) => s.pageId);
   const mode = useStore((s) => s.mode);
   const gridShown = useStore((s) => s.columnGridShown);
+  const gridSnap = useStore((s) => s.columnGrid.snap);
   const studio = useStore((s) => !!s.definitionMode?.studio);
   // In focus writing mode (#3028) every panel is out of sight: each toggle offers to show it.
   const focusing = useStore(focusWritingShown);
@@ -1035,7 +1038,16 @@ export function CommandMenu() {
               keywords: 'canvas columns grid guides gutter margin max width',
               group: 'View',
               icon: <Columns3 />,
-              run: () => setState({ modal: { kind: 'column-grid' } })
+              // The toolbar's settings popover (#4895), once the menu has put focus back.
+              run: () => void requestAnimationFrame(() => setState({ columnGridOpen: true }))
+            },
+            {
+              id: 'column-grid-snap',
+              label: gridSnap ? 'Turn off snap to grid' : 'Turn on snap to grid',
+              keywords: 'canvas columns grid snap snapping magnetic align handles',
+              group: 'View',
+              icon: <Magnet />,
+              run: () => setColumnGrid({ snap: !gridSnap })
             }
           ]),
       {
