@@ -3062,9 +3062,9 @@ const CSS_WIDE = /^(inherit|initial|unset|revert|revert-layer)$/i;
 /** One grid line as custom CSS can name it plainly: a line number, `span N`, `auto`, or a line's name. */
 const PLAIN_LINE = /^([-+]?[1-9]\d*|span \+?[1-9]\d*|auto|(?!(?:span|default)$)-?-?[a-z_][\w-]*)$/i;
 /**
- * A custom `grid-column` declaration as its two longhands, or null for one this does not read plainly (importance, a
- * function, a line 0 or a keyword beside another line, for which the browser drops the whole shorthand). A keyword or
- * a name alone ends at itself, as the shorthand reads it; any other single value ends at `auto`.
+ * A custom `grid-column` declaration as its two longhands: none for one the browser drops whole (a line 0, bare `span`,
+ * a keyword beside another line), and null for one with a function in it, which this does not read. A keyword or a
+ * name alone ends at itself, as the shorthand reads it; any other single value ends at `auto`.
  */
 function splitLines(decl: string): string[] | null {
   const parts = decl
@@ -3072,7 +3072,8 @@ function splitLines(decl: string): string[] | null {
     .split('/')
     .map((s) => s.trim());
   if (parts.length === 1 && CSS_WIDE.test(parts[0])) return [`grid-column-start: ${parts[0]}`, `grid-column-end: ${parts[0]}`];
-  if (parts.length > 2 || !parts.every((v) => !CSS_WIDE.test(v) && PLAIN_LINE.test(v))) return null;
+  if (parts.some((v) => v.includes('('))) return null;
+  if (parts.length > 2 || !parts.every((v) => !CSS_WIDE.test(v) && PLAIN_LINE.test(v))) return [];
   const [start, end = /^(auto|span .*|[-+]?\d+)$/i.test(start) ? 'auto' : start] = parts;
   return [`grid-column-start: ${start}`, `grid-column-end: ${end}`];
 }

@@ -66,6 +66,8 @@ describe('the Match site grid preset', () => {
     expect(fold([{ base: { customCss: 'grid-column: span / +5' } }, { base: { columnStart: '3' } }]).desktop?.customCss).not.toBe(
       'grid-column-end: +5'
     );
+    // Nothing of one the browser drops, so the stronger start stays held to the grid.
+    expect(fold([{ base: { customCss: 'grid-column: span' } }, { base: { columnStart: '8' } }]).desktop).toEqual({ columnStart: '8' });
     // A keyword alone sets both lines: the end is kept, the start is the stronger one's.
     expect(fold([{ base: { customCss: 'grid-column: initial' } }, { base: { columnStart: '8' } }]).desktop?.customCss).toBe(
       'grid-column-end: initial'
