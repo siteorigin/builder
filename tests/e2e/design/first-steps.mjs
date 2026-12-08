@@ -77,32 +77,13 @@ const list = '.get-started';
 await shot('opened', list, { text: '0 of 5' });
 await shot('list-fresh', list, { crop: true, text: '0 of 5' });
 
-// The first step: its button opens the heading's text in the Inspector.
+// The first step: its button selects the heading's words on the page, to type over (#4994).
 await win.locator('.gs-step', { hasText: 'main heading' }).click();
-await pause(900);
-await shot('heading-step', '.dock', { themes: LIGHT });
-// Written through the same operation the field commits, so the step ticks from the project, not the click.
-const home = await win.evaluate(() => window.builder.project.snapshot().then((s) => s.state.site.homePageId));
-const hero = await win.evaluate((id) => window.builder.project.snapshot().then((s) => s.state.pages[id].rootIds[0]), home);
-const r = await win.evaluate(
-  ({ home, hero }) =>
-    window.builder.project.apply(
-      {
-        operations: [
-          {
-            type: 'instance.setProp',
-            owner: { kind: 'page', id: home },
-            nodeId: hero,
-            prop: 'heading',
-            value: 'Rooms that work as hard as you do'
-          }
-        ]
-      },
-      { label: 'Edit heading' }
-    ),
-  { home, hero }
-);
-if (!r.ok) throw new Error(`heading edit refused: ${r.error?.message}`);
+await win.frameLocator('.frame-box iframe').locator('h1[contenteditable]').first().waitFor();
+await pause(600);
+await shot('heading-step', '.frame-box', { themes: LIGHT });
+await win.keyboard.type('Rooms that work as hard as you do');
+await win.keyboard.press('Enter');
 await pause(900);
 await shot('list-one-done', list, { crop: true, text: '1 of 5' });
 

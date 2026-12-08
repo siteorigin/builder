@@ -36,7 +36,9 @@ describe('a new site’s main heading on the canvas', () => {
     // No Get started (a project that did not start from a kit), or the step already done.
     expect(unwrittenHeading(s, null, { ref, code })).toBe(false);
     const owner = { kind: 'page' as const, id: h.pageId };
-    const written = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId: h.nodeId, prop: 'heading', value: 'Rooms that work' }]).state;
+    const written = applyOperations(s, [
+      { type: 'instance.setProp', owner, nodeId: h.nodeId, prop: 'heading', value: 'Rooms that work' }
+    ]).state;
     expect(unwrittenHeading(written, record, { ref, code: headingCodeText(written, h)! })).toBe(false);
   });
 

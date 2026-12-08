@@ -1811,7 +1811,10 @@ export function Canvas() {
         }
         if (!req.code && within && canInlineEdit(req.ref)) {
           frameRef.current?.focus();
-          return beginTextEditNow.current(req.ref, within, undefined, undefined, undefined, undefined, { all: true, fallback: req.fallback });
+          return beginTextEditNow.current(req.ref, within, undefined, undefined, undefined, undefined, {
+            all: true,
+            fallback: req.fallback
+          });
         }
         req.fallback();
       };

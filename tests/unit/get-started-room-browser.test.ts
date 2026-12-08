@@ -261,7 +261,7 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
     try {
       const heading = firstStepsStart(business, colorIds(business)).heading!;
       await page.evaluate(
-          `window.store.setState({ dockOpen: false, dockAwaitsPick: true, mode: 'preview' }); window.requests = []; window.takeHeadingEdits((r) => window.requests.push(r)); window.sidebars = []; window.store.subscribe((s, prev) => { if (s.leftTab !== prev.leftTab) window.sidebars.push(s.leftTab); }); window.showInspector();`
+        `window.store.setState({ dockOpen: false, dockAwaitsPick: true, mode: 'preview' }); window.requests = []; window.takeHeadingEdits((r) => window.requests.push(r)); window.sidebars = []; window.store.subscribe((s, prev) => { if (s.leftTab !== prev.leftTab) window.sidebars.push(s.leftTab); }); window.showInspector();`
       );
       await page.getByRole('button', { name: 'Rewrite the main heading' }).click();
       const asked = await page.evaluate<{ opening: string; ref: unknown; code: { prop: string; nodeId: string } | null }>(
@@ -270,12 +270,9 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       expect(await page.evaluate(`window.requests.length`)).toBe(1);
       const ref = { owner: { kind: 'page', id: business.site.homePageId }, instancePath: [], nodeId: heading.nodeId };
       expect(asked).toMatchObject({ opening: 'w1', ref, code: { nodeId: heading.nodeId, prop: 'heading' } });
-      expect(await page.evaluate(`(() => { const s = window.store.getState(); return [s.mode, s.selection, s.dockOpen, s.dockAwaitsPick]; })()`)).toEqual([
-        'edit',
-        ref,
-        false,
-        true
-      ]);
+      expect(
+        await page.evaluate(`(() => { const s = window.store.getState(); return [s.mode, s.selection, s.dockOpen, s.dockAwaitsPick]; })()`)
+      ).toEqual(['edit', ref, false, true]);
       expect(await page.evaluate(`window.sidebars`)).toEqual([]);
       // Picked something else meanwhile: the canvas giving up opens nothing over it.
       await page.evaluate(`window.store.setState({ selection: null }); window.requests[0].fallback()`);
