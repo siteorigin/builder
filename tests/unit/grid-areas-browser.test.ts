@@ -208,6 +208,18 @@ describe.skipIf(!browserInstalled)('Named grid areas (#4599)', { timeout: 60_000
     expect(await pick.locator('option[value="auto"]').textContent()).toBe('Auto');
     await pick.selectOption('side');
     await expect.poll(() => sets()).toEqual([['gridArea', 'side']]);
+    // Opening Custom and choosing the saved area again puts the field away, and writes the choice.
+    await pick.selectOption({ label: 'Custom name…' });
+    await pick.selectOption('side');
+    expect(await page.getByLabel('Grid area name', { exact: true }).count()).toBe(0);
+    await expect
+      .poll(() => sets())
+      .toEqual([
+        ['gridArea', 'side'],
+        ['gridArea', 'side']
+      ]);
+    await pick.selectOption('hero');
+    await expect.poll(() => sets()).toContainEqual(['gridArea', 'hero']);
     await pick.selectOption({ label: 'Custom name…' });
     const custom = page.getByLabel('Grid area name', { exact: true });
     await custom.fill('a.b');

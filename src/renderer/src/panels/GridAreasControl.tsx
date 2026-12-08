@@ -418,10 +418,11 @@ export function GridAreaControl({
             setProblem(null);
             setCustom(true);
           } else {
-            // Choosing what is already saved writes nothing, so the custom field is put away here.
+            // The custom field is put away here: choosing what is already saved may write nothing.
             setCustom(false);
             setProblem(null);
-            if (v !== (set ?? '')) onSet(v === '' ? null : v);
+            // After a custom name, the choice is written even when it matches the saved one: that name may be on its way.
+            if (custom || v !== (set ?? '')) onSet(v === '' ? null : v);
           }
         }}
       >

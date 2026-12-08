@@ -1032,7 +1032,8 @@ export function StyleControls({
               label={label}
               value={value}
               under={under}
-              clears={under === undefined}
+              // In a container width, a rule taken away lets every screen size's areas back into that width.
+              clears={under === undefined && !range}
               describedBy={lines.length ? sourceId : undefined}
               onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
             />
