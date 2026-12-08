@@ -55,6 +55,21 @@ const within = (folder: string, path: string) => {
 };
 
 /**
+ * A file's lines, each decoded on its own: a recording only ever grows, and may be more than one string can hold. The
+ * text after the last newline is a line of its own (one cut off part way); a file ending with a newline has none after.
+ */
+export function linesOf(bytes: Buffer): string[] {
+  const lines: string[] = [];
+  let start = 0;
+  for (let at = bytes.indexOf(0x0a); at >= 0; at = bytes.indexOf(0x0a, start)) {
+    lines.push(bytes.toString('utf8', start, at));
+    start = at + 1;
+  }
+  if (start < bytes.length) lines.push(bytes.toString('utf8', start));
+  return lines;
+}
+
+/**
  * Exports the recordings to `out`. Throws (with a message for the person running it) when a recording cannot be read
  * or the output folder is not one the export may write to; records the exporter cannot use are reported, not thrown.
  */
@@ -88,7 +103,7 @@ export async function runLearningExport(args: ExportArgs): Promise<{ report: Exp
   if (existsSync(out) && (!statSync(out).isDirectory() || readdirSync(out).length))
     throw new Error(`${out} already exists and is not an empty folder. Name a new one, so no earlier export is overwritten.`);
 
-  const { examples, report } = exportHostedTeacher(unique.map((file) => ({ file, jsonl: readFileSync(file, 'utf8') })));
+  const { examples, report } = exportHostedTeacher(unique.map((file) => ({ file, jsonl: linesOf(readFileSync(file)) })));
   // Made here, not found: a folder (or a link) that appeared since the check above is refused. Private, as the
   // recordings are (src/main/learning.ts): the examples hold whole chats.
   if (!existsSync(out)) {
@@ -101,7 +116,8 @@ export async function runLearningExport(args: ExportArgs): Promise<{ report: Exp
   // One example at a time: a large export is more than one string can hold.
   const file = await open(join(out, EXPORT_FILES.examples), 'wx', 0o600);
   try {
-    for (const e of examples) await file.write(JSON.stringify(e) + '\n');
+    // appendFile writes every byte, where one write may write only some.
+    for (const e of examples) await file.appendFile(JSON.stringify(e) + '\n');
   } finally {
     await file.close();
   }

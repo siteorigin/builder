@@ -8,7 +8,7 @@ import { toolsDigest } from '@agent/teacher';
 import type { CanonicalItem, ToolDefinition } from '@agent/types';
 import { SITEORIGIN_AI_MODEL } from '@shared/siteorigin-ai';
 import { ASK_LOCATE_NUDGE, UNAPPLIED_EDIT_NUDGE } from '@agent/orchestrator-prompts';
-import { parseExportArgs, runLearningExport } from '../../scripts/learning/export';
+import { linesOf, parseExportArgs, runLearningExport } from '../../scripts/learning/export';
 
 const TEACHER_SYSTEM = 'FULL focused instructions for the teacher.';
 const STUDENT_SYSTEM = 'Minimal instructions for the student.';
@@ -649,7 +649,26 @@ describe('hosted teacher export: what the recording shows of a run', () => {
     });
     kept.lines[kept.lines.length - 1] = JSON.stringify({ ...JSON.parse(kept.lines.at(-1)!), mutated: true, ops: [] });
     k.end('completed');
-    expect(exported(kept).report.rejectedBy).toEqual({});
+    const keptSync = exported(kept);
+    expect(keptSync.report.rejectedBy).toEqual({});
+    expect(keptSync.examples).toHaveLength(1);
+
+    // Ended completed, an edit of the site's own that left no change was put back: the run goes.
+    const back = new Recording('c_back');
+    const b = back.run('run_back', 'Retitle, then put it back.');
+    b.turn({
+      step: 1,
+      items: [user('Retitle, then put it back.')],
+      reply: { calls: [{ id: 'b1', name: 'read_page', args: { pageId: 'home' } }] },
+      results: [{ id: 'b1', ok: true, content: { ok: true } }]
+    });
+    back.lines[back.lines.length - 1] = JSON.stringify({
+      ...JSON.parse(back.lines.at(-1)!),
+      mutated: true,
+      ops: [{ type: 'page.update' }]
+    });
+    b.end('completed');
+    expect(exported(back).report.rejectedBy).toEqual({ rolled_back: 1 });
   });
 
   it('reports a run it cannot read and goes on with the rest', () => {
@@ -860,6 +879,12 @@ describe('learning:export files', () => {
     };
     return { root, dir, unchanged };
   }
+
+  it('reads a recording line by line, keeping a line cut off at its end', () => {
+    expect(linesOf(Buffer.from('{"a":1}\n{"b":"é"}\n'))).toEqual(['{"a":1}', '{"b":"é"}']);
+    expect(linesOf(Buffer.from('{"a":1}\n{"b":'))).toEqual(['{"a":1}', '{"b":']);
+    expect(linesOf(Buffer.from(''))).toEqual([]);
+  });
 
   it('reads the command line', () => {
     expect(parseExportArgs(['--out', 'x', 'a.jsonl', 'b'])).toEqual({ out: 'x', inputs: ['a.jsonl', 'b'] });

@@ -34,7 +34,8 @@ export const LEARNING_EXPORT_VERSION = 1;
 /** One recording: its path (for the report only) and its text. */
 export interface LearningInput {
   file: string;
-  jsonl: string;
+  /** The file's text, or its lines (a recording can be more than one string holds). */
+  jsonl: string | readonly string[];
 }
 
 /**
@@ -319,7 +320,7 @@ export function exportHostedTeacher(inputs: readonly LearningInput[]): ExportRes
   const parsed = inputs.map((input) => ({ input, lines: 0, runs: new Map<string, Line[]>() }));
   const filesOfRun = new Map<string, Set<string>>();
   for (const p of parsed) {
-    const raw = p.input.jsonl.split('\n');
+    const raw = typeof p.input.jsonl === 'string' ? p.input.jsonl.split('\n') : [...p.input.jsonl];
     // A file ends with a newline: the empty text after it is no line.
     if (raw.at(-1) === '') raw.pop();
     p.lines = raw.length;
@@ -511,7 +512,15 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         l.record.ops.every((o) => isObj(o) && typeof o.type === 'string' && o.type.startsWith('task.'))
       )
   );
-  if (outcome === 'no-changes' && landed && Array.isArray(result.changes) && !result.changes.length)
+  // Ended completed, an edit with ops of its own that left no change was put back too (a sync lists none, so is not).
+  const edited = results.some(
+    (l) =>
+      after(l) &&
+      l.record.mutated === true &&
+      Array.isArray(l.record.ops) &&
+      l.record.ops.some((o) => isObj(o) && typeof o.type === 'string' && !o.type.startsWith('task.'))
+  );
+  if (((outcome === 'no-changes' && landed) || edited) && Array.isArray(result.changes) && !result.changes.length)
     runFinding('rolled_back', outcomes[0].no, 'Edits the run made landed, but its end lists no change: they were taken back.');
   if (Array.isArray(result.sourceDrafts) && result.sourceDrafts.some((d) => isObj(d) && d.reason === 'reverted'))
     runFinding('rolled_back', outcomes[0].no, 'A source draft the run made was reverted.');
