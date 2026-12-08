@@ -551,6 +551,10 @@ describe('style registry', () => {
     const sample: Record<string, unknown> = {
       layout: 'grid',
       columns: 2,
+      columnCount: '2',
+      columnRuleStyle: 'solid',
+      columnRuleColor: '#000',
+      multicolSpan: 'all',
       containerType: 'inline-size',
       align: 'center',
       justify: 'center',

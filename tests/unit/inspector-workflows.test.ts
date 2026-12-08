@@ -5,11 +5,11 @@ import { applyOperations, captureClipboard } from '@pipeline/apply';
 import { EngineError, anchorCapable, codeTakesOverrides, enclosingRepeatProp, entranceCapable } from '@engine/tree';
 import { validateState } from '@pipeline/validate';
 import { isSampleFinding } from '@pipeline/sample-content';
-import { generateProject } from '@generator/index';
+import { generateProject, generateSiteCss } from '@generator/index';
 import { overrideClass } from '@shared/component-names';
 import { defFile } from '@shared/component-paths';
 import { pageSections, planSectionPick } from '@generator/checks';
-import { columnLayoutPart } from '@shared/styles';
+import { columnLayoutPart, MULTICOL_PROPS } from '@shared/styles';
 import { P, item, prop } from '@catalogue/dsl';
 import { foundationDesign, projectDesign } from './fixtures/packs';
 import {
@@ -961,7 +961,19 @@ describe('a Section’s columns, arranged from the placement (#514)', () => {
   };
   const COLUMNS = {
     partId: 'container',
-    controls: ['layout', 'columns', 'gridTemplate', 'gridAutoFlow', 'gridAutoRows', 'gap', 'rowGap', 'columnGap', 'align', 'justify']
+    controls: [
+      'layout',
+      'columns',
+      'gridTemplate',
+      'gridAutoFlow',
+      'gridAutoRows',
+      'gap',
+      'rowGap',
+      'columnGap',
+      'align',
+      'justify',
+      ...MULTICOL_PROPS
+    ]
   };
 
   it('offers Column sizes and separate row and column gaps on its Container, beside its layout and columns', () => {
@@ -975,6 +987,25 @@ describe('a Section’s columns, arranged from the placement (#514)', () => {
     expect(columnLayoutPart(def)).toEqual(COLUMNS);
   });
 
+  it('writes text columns set on the shipped Section’s Container to the stylesheet', () => {
+    const { s, id } = withSection();
+    const r = applyOperations(
+      s,
+      (['layout', 'columnCount'] as const).map((property) => ({
+        type: 'node.setStyle' as const,
+        owner: owner(s),
+        nodeId: id,
+        partId: 'container',
+        scope: 'base' as const,
+        property,
+        value: property === 'layout' ? 'block' : '3'
+      }))
+    );
+    const css = generateSiteCss(r.state);
+    expect(css).toMatch(/display: block[^}]*;/);
+    expect(css).toMatch(/column-count: 3[^}]*;/);
+  });
+
   it('offers the shipped theme’s Section its column controls without Parts', () => {
     expect(columnLayoutPart(withSection().def)).toEqual(COLUMNS);
   });
@@ -984,7 +1015,19 @@ describe('a Section’s columns, arranged from the placement (#514)', () => {
     const code = { ...def, kind: 'code' as const, tree: undefined, slots: { content: { label: 'Content' } } };
     expect(columnLayoutPart(code)).toEqual({
       partId: 'container',
-      controls: ['layout', 'columns', 'gridTemplate', 'gridAutoFlow', 'gridAutoRows', 'gap', 'rowGap', 'columnGap', 'align', 'justify']
+      controls: [
+        'layout',
+        'columns',
+        'gridTemplate',
+        'gridAutoFlow',
+        'gridAutoRows',
+        'gap',
+        'rowGap',
+        'columnGap',
+        'align',
+        'justify',
+        ...MULTICOL_PROPS
+      ]
     });
   });
 
@@ -992,7 +1035,10 @@ describe('a Section’s columns, arranged from the placement (#514)', () => {
     const { s, def: installed, id } = withManagedSection();
     const def = structuredClone(installed);
     def.parts.container.styleControls = ['maxWidth', 'gap', 'layout', 'columns', 'align', 'justify', 'textAlign'];
-    expect(columnLayoutPart(def)).toEqual({ partId: 'container', controls: ['layout', 'columns', 'gap', 'align', 'justify'] });
+    expect(columnLayoutPart(def)).toEqual({
+      partId: 'container',
+      controls: ['layout', 'columns', 'gap', 'columnGap', 'align', 'justify', ...MULTICOL_PROPS]
+    });
     // Its layout locked: nothing to arrange.
     def.parts.container.styleControls = ['maxWidth', 'gap'];
     expect(columnLayoutPart(def)).toBeNull();

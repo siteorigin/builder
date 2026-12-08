@@ -46,7 +46,7 @@ import {
 import { isEmbedContract, embedFieldNotes } from '@shared/embed';
 import { listsEntries, entryQuery } from '@shared/entry-feed';
 import { SHOW_OWN_STYLE_EVENT, showItemStyle } from '../../lib/open-destination';
-import { scopeForWidth, placementStyleControls } from '@shared/styles';
+import { scopeForWidth, placementStyleControls, partStacksInCode } from '@shared/styles';
 import { codePartImage, codePartImageProps, footerSocialUnlinked, shippedCode, type UnlinkedButton } from '@generator/checks';
 import { photoVariants } from '@generator/photo-tone';
 import { repeatedPartList } from '@shared/item-styles';
@@ -1409,6 +1409,7 @@ export function InstanceInspector({
             inherited={undefined}
             wideColumns
             allowed={placementStyleControls(def, styledPart, codeStyled) ?? undefined}
+            stacksInCode={partStacksInCode(def, styledPart)}
             // A part inside the code sits in markup no tree describes: only the whole component can be told apart.
             gridChild={styledPart === 'root' && isGridChild(state, selection, scope)}
             gridAreas={styledPart === 'root' ? gridAreasAround(state, selection, scope) : undefined}

@@ -3641,9 +3641,10 @@ describe('selection tools', () => {
     // text properties (#4527): 12 allowed; and for the clip shape among the style properties, with one example of its
     // grammar (#4523): 15 over the limit before it measured, 20 allowed; and for the four offsets, float and clear in
     // place of one offset (#4869): 4 over the limit before it measured, 10 allowed; and for a grid's Row sizes and Extra column
-    // widths (#4598): 3 over the limit before it measured (3618), 8 allowed.
+    // widths (#4598): 3 over the limit before it measured (3618), 8 allowed; and for the text column properties with a
+    // sentence of guidance (#4526): 71 measured, 75 allowed.
     expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(
-      3000 + 70 + 100 + 5 + 2 + 30 + 3 + 12 + 6 + 240 + 40 + 50 + 15 + 12 + 20 + 10 + 8
+      3000 + 70 + 100 + 5 + 2 + 30 + 3 + 12 + 6 + 240 + 40 + 50 + 15 + 12 + 20 + 10 + 8 + 75
     );
   });
 });
