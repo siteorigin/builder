@@ -39,8 +39,9 @@ if (opts.provider !== 'openai' && opts.provider !== 'anthropic') throw new Error
 const SCRIPTED = opts.scripted;
 const MODEL = opts.model?.trim() || undefined;
 // How long the run may take once the session is ready, as the driver's live limit allows (LIVE_LIMITS: up to 900 s).
-const TIMEOUT_MS = Number(opts.timeout) * 1000;
-if (!Number.isInteger(TIMEOUT_MS) || TIMEOUT_MS < 1000 || TIMEOUT_MS > 900_000)
+const TIMEOUT_S = Number(opts.timeout);
+const TIMEOUT_MS = TIMEOUT_S * 1000;
+if (!Number.isInteger(TIMEOUT_S) || TIMEOUT_S < 1 || TIMEOUT_S > 900)
   throw new Error('--timeout is a whole number of seconds from 1 to 900.');
 const QUESTION = 'In one short sentence, what is this website about?';
 const ANSWER = 'It is the website of a small interior design studio.';

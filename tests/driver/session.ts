@@ -18,7 +18,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { constants, existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
 import type { ElectronApplication, ElementHandle, Page } from 'playwright';
@@ -231,7 +231,10 @@ export function parseTeacher(teacher: TeacherCapture): TeacherCapture {
     if (Object.hasOwn(labels, key)) throw new DriverError('BAD_REQUEST', `The teacher label "${key}" is given more than once.`);
     labels[key] = value.trim();
   }
-  return { dir: resolve(dir), labels };
+  const resolved = resolve(dir);
+  if (resolved !== resolved.trim())
+    throw new DriverError('BAD_REQUEST', 'A teacher session records into an absolute folder ("teacher.dir"), with no space around it.');
+  return { dir: resolved, labels };
 }
 
 /**
@@ -255,7 +258,7 @@ async function canonical(path: string): Promise<string> {
       });
     const up = dirname(at);
     if (up === at) return resolve(path);
-    rest.push(at.slice(up.length).replace(/^[\\/]+/, ''));
+    rest.push(basename(at));
     at = up;
   }
 }
@@ -267,6 +270,11 @@ async function canonical(path: string): Promise<string> {
  */
 export async function checkTeacherDir(dir: string, paths: Pick<SessionPaths, 'root' | 'artifacts'>): Promise<string> {
   const real = await canonical(dir);
+  // The app trims the folder it is given: a path that ends in a space (a name, or a link's target) would be another.
+  if (real !== real.trim())
+    throw new DriverError('BAD_REQUEST', `The teacher folder ${dir} ends in a space, which the app would leave out.`, {
+      details: { phase: 'root' }
+    });
   for (const owned of [paths.root, paths.artifacts]) {
     const folder = await canonical(owned);
     if (isInside(folder, real))

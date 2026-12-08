@@ -58,6 +58,7 @@ describe('launching a session', () => {
         for (const name of LEARNING_VARS) expect(env[name]).toBeUndefined();
         expect(args).toEqual(['--user-data-dir=/r/profile']);
         expect(env[headed ? 'SITEORIGIN_HEADED' : 'SITEORIGIN_HEADLESS']).toBe('1');
+        expect(env[headed ? 'SITEORIGIN_HEADLESS' : 'SITEORIGIN_HEADED']).toBeUndefined();
       }
   });
 
@@ -102,17 +103,28 @@ describe('a teacher capture', () => {
       { dir: '/data/t', labels: { experiment: 'one', ' experiment ': 'two' } },
       // The app trims the folder it is given: one with a space around it would be another folder than the one checked.
       { dir: '/data/t ' },
+      { dir: '/data/t /' },
+      { dir: '/data/t\0x' },
+      { dir: '/data/t', labels: { note: 'a\0b' } },
       { dir: ' /data/t' }
     ] as TeacherCapture[])
       expect(() => parseTeacher(bad), JSON.stringify(bad)).toThrow(expect.objectContaining({ code: 'BAD_REQUEST' }));
   });
 
   it('writes its labels so the app reads back each one as it was given', () => {
-    const teacher = parseTeacher({ dir: '/data/t', labels: { experiment: 'v1', prompt: 'a=b', __proto__: 'kept' } as never });
+    // An own `__proto__` key, as JSON makes it (a literal one would set the prototype instead).
+    const given = JSON.parse('{"experiment":"v1","prompt":"a=b","__proto__":"kept"}') as Record<string, string>;
+    const teacher = parseTeacher({ dir: '/data/t', labels: given });
     const { env } = sessionLaunch(paths, { teacher, labels: { 'driver-session': 's-1', model: 'gpt-x' } });
     const { labels, problems } = parseLearningLabels(env.SITEORIGIN_LEARNING_LABELS);
     expect(problems).toEqual([]);
-    expect({ ...labels }).toEqual({ experiment: 'v1', prompt: 'a=b', __proto__: 'kept', 'driver-session': 's-1', model: 'gpt-x' });
+    expect(Object.entries(labels)).toEqual([
+      ['experiment', 'v1'],
+      ['prompt', 'a=b'],
+      ['__proto__', 'kept'],
+      ['driver-session', 's-1'],
+      ['model', 'gpt-x']
+    ]);
   });
 
   it('refuses a folder closing the session would remove, by any path to it', async () => {
@@ -121,6 +133,9 @@ describe('a teacher capture', () => {
     const owned = { root, artifacts };
     const link = join(scratch, `link-${n++}`);
     symlinkSync(root, link);
+    const safe = mkdtempSync(join(scratch, 'safe-'));
+    const safeLink = join(scratch, `safe-link-${n++}`);
+    symlinkSync(safe, safeLink);
     const dangling = join(scratch, `dangling-${n++}`);
     symlinkSync(join(scratch, 'nowhere', 'at-all'), dangling);
     for (const dir of [
@@ -129,7 +144,9 @@ describe('a teacher capture', () => {
       join(artifacts, 'deep', 'teacher'),
       join(link, 'teacher'),
       join(dangling, 'teacher'),
-      join(artifacts, '..records')
+      join(artifacts, '..records'),
+      // A name ending in a space, which the app would trim into the artifacts folder.
+      `${artifacts} `
     ])
       await expect(checkTeacherDir(dir, owned), dir).rejects.toMatchObject({ code: 'BAD_REQUEST' });
     // Beside them, or holding them (closing removes only what the session made), a folder of the caller's stays.
@@ -138,7 +155,10 @@ describe('a teacher capture', () => {
       [join(scratch, 'kept', 'not-made-yet'), join(scratch, 'kept', 'not-made-yet')],
       [join(scratch, '..records'), join(scratch, '..records')],
       [scratch, scratch],
-      [join(link, '..', 'beside'), join(scratch, 'beside')]
+      // Through a link to a folder of the caller's, the app is given where the link leads.
+      [join(safeLink, 'teacher'), join(safe, 'teacher')],
+      // A name that starts with a backslash is a name like any other where it is allowed (not on Windows).
+      ...(process.platform === 'win32' ? [] : [[join(scratch, '\\recordings'), join(scratch, '\\recordings')]])
     ])
       await expect(checkTeacherDir(dir, owned), dir).resolves.toBe(real);
   });
@@ -147,6 +167,7 @@ describe('a teacher capture', () => {
     expect(isInside('/r/artifacts', '/r/artifacts/..records')).toBe(true);
     expect(isInside('/r/artifacts', '/r/..records')).toBe(false);
     expect(isInside('/r/artifacts', '/r')).toBe(false);
+    expect(isInside('/r/artifacts', '/r/artifacts')).toBe(true);
   });
 });
 
