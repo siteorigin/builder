@@ -1032,7 +1032,7 @@ export function StyleControls({
               label={label}
               value={value}
               under={under}
-              clears={scope === 'base' && !state && under === undefined}
+              clears={under === undefined}
               describedBy={lines.length ? sourceId : undefined}
               onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
             />

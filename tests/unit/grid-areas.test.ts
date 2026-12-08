@@ -43,6 +43,9 @@ describe('named grid areas (#4599)', () => {
     expect(parseGridAreas(`"${Array(13).fill('.').join(' ')}"`)).toMatch(/at most 12 columns/);
     expect(parseGridAreas(Array(13).fill('"a"').join(' '))).toMatch(/at most 12 rows/);
     expect(parseGridAreas(Array(12).fill('"a"').join(' '))).not.toBeTypeOf('string');
+    expect(parseGridAreas(`"${Array(12).fill('a').join(' ')}"`)).not.toBeTypeOf('string');
+    // Names keep their case: CSS reads Hero and hero as two areas.
+    expect(gridAreaNames('"Hero hero"')).toEqual(['Hero', 'hero']);
     expect(parseGridAreas("'a'")).toMatch(/double quotes/);
     expect(parseGridAreas('"a" b')).toMatch(/double quotes/);
   });
@@ -54,7 +57,7 @@ describe('named grid areas (#4599)', () => {
     expect(areaNameError('2col')).toMatch(/not an area name/);
     expect(areaNameError('--x')).toMatch(/not an area name/);
     expect(areaNameError('a/b')).toMatch(/not an area name/);
-    for (const word of ['auto', 'span', 'none', 'INHERIT', 'default']) expect(areaNameError(word), word).toMatch(/keyword/);
+    for (const word of ['auto', 'span', 'none', 'INHERIT', 'default', 'revert-layer']) expect(areaNameError(word), word).toMatch(/keyword/);
   });
 
   it('checks a placement against the other areas before it can be written', () => {
@@ -67,6 +70,8 @@ describe('named grid areas (#4599)', () => {
     expect(gridAreaRectError(rect('side', 0, 1, 2, 2), others)).toMatch(/Column start must be a whole number from 1 to 12/);
     expect(gridAreaRectError(rect('side', 1, 13, 2, 2), others)).toMatch(/Column end must be/);
     expect(gridAreaRectError(rect('side', 1, NaN, 2, 2), others)).toMatch(/Column end must be/);
+    expect(gridAreaRectError(rect('side', 1, 1, 2, 2.5), others)).toMatch(/Row end must be a whole number/);
+    expect(gridAreaRectError(rect('side', 1, 1, 13, 13), others)).toMatch(/Row start must be/);
     expect(gridAreaRectError(rect('a.b', 1, 1, 2, 2), others)).toMatch(/dot/);
     expect(gridAreasError([rect('a', 1, 1, 1, 1), rect('b', 1, 1, 1, 1)])).toMatch(/^b: .*shares cells/);
   });
@@ -77,6 +82,8 @@ describe('named grid areas (#4599)', () => {
     expect(text).toBe('"hero hero hero" "side main main" "side main main"');
     expect(gridAreaRects(text)).toEqual(areas);
     expect(serializeGridAreas([rect('a', 2, 2, 2, 2)])).toBe('". ." ". a"');
+    // As wide as the furthest column end, as tall as the furthest row end.
+    expect(serializeGridAreas([rect('a', 1, 3, 1, 1), rect('b', 1, 1, 2, 2)])).toBe('"a a a" "b . ."');
     expect(serializeGridAreas([])).toBeNull();
     expect(serializeGridAreas([rect('a', 1, 2, 1, 1), rect('b', 2, 2, 1, 1)])).toBeNull();
   });
@@ -84,6 +91,8 @@ describe('named grid areas (#4599)', () => {
   it('spells a matrix one way, whatever spaces and dots it was written with', () => {
     expect(canonicalGridAreas('  "a   ...  b"\n\t"a . b" ')).toBe('"a . b" "a . b"');
     expect(canonicalGridAreas('none')).toBe('none');
+    // A row of empty cells is a row of the grid, and stays.
+    expect(canonicalGridAreas('"a" "."')).toBe('"a" "."');
     expect(canonicalGridAreas('"a b a"')).toBeNull();
   });
 });

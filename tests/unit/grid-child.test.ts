@@ -72,9 +72,11 @@ describe('the named areas a grid item can take (#4599)', () => {
     expect(gridAreasAround(s.state, s.ref(cell), 'base')).toEqual([]);
     s.style(grid, 'gridTemplateAreas', '"hero hero" "side main"');
     s.style(grid, 'gridTemplateAreas', '"main" "side" "extra"', 'phone');
+    s.style(grid, 'gridTemplateAreas', '"hero wide"', 'desktop');
     // All sizes reaches tablet and desktop, where areas set for all sizes apply; a phone has its own.
-    expect(gridAreasAround(s.state, s.ref(cell), 'base')).toEqual(['hero', 'side', 'main']);
-    expect(gridAreasAround(s.state, s.ref(cell), 'desktop')).toEqual(['hero', 'side', 'main']);
+    expect(gridAreasAround(s.state, s.ref(cell), 'base')).toEqual(['hero', 'side', 'main', 'wide']);
+    expect(gridAreasAround(s.state, s.ref(cell), 'tablet')).toEqual(['hero', 'side', 'main']);
+    expect(gridAreasAround(s.state, s.ref(cell), 'desktop')).toEqual(['hero', 'wide']);
     expect(gridAreasAround(s.state, s.ref(cell), 'phone')).toEqual(['main', 'side', 'extra']);
     // Only a direct item takes an area.
     expect(gridAreasAround(s.state, s.ref(text), 'base')).toEqual([]);

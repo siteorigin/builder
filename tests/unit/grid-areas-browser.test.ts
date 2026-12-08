@@ -174,6 +174,22 @@ describe.skipIf(!browserInstalled)('Named grid areas (#4599)', { timeout: 60_000
     await field('Row end').press('Enter');
     await expect.poll(() => page.getByRole('alert').textContent()).toMatch(/Row end cannot come before Row start/);
     expect(await sets()).toEqual([]);
+    // Done writes nothing it cannot, and stays open with the reason.
+    await field('Row end').fill('1');
+    await field('Row start').fill('3');
+    await editor().getByRole('button', { name: 'Done' }).click();
+    expect(await editor().count()).toBe(1);
+    expect(await page.getByRole('alert').textContent()).toMatch(/Row end cannot come before Row start/);
+    // Only the fields at fault are marked.
+    expect(await field('Name').getAttribute('aria-invalid')).toBeNull();
+    expect(await field('Row end').getAttribute('aria-invalid')).toBe('true');
+    expect(await sets()).toEqual([]);
+    // A good draft is written by Done, which then closes.
+    await field('Row start').fill('2');
+    await field('Row end').fill('2');
+    await editor().getByRole('button', { name: 'Done' }).click();
+    expect(await editor().count()).toBe(0);
+    expect(await sets()).toEqual([]);
   });
 
   it('removes areas, and removing the last clears the rule', async () => {
@@ -189,6 +205,7 @@ describe.skipIf(!browserInstalled)('Named grid areas (#4599)', { timeout: 60_000
     await open({ base: { layout: 'grid' } });
     const pick = page.getByLabel('Grid area', { exact: true });
     expect(await pick.locator('optgroup option').allTextContents()).toEqual(['hero', 'side']);
+    expect(await pick.locator('option[value="auto"]').textContent()).toBe('Auto');
     await pick.selectOption('side');
     await expect.poll(() => sets()).toEqual([['gridArea', 'side']]);
     await pick.selectOption({ label: 'Custom name…' });
@@ -201,5 +218,8 @@ describe.skipIf(!browserInstalled)('Named grid areas (#4599)', { timeout: 60_000
     await expect.poll(() => sets()).toContainEqual(['gridArea', 'footer']);
     // A name the grid does not have is kept, and said so.
     expect(await pick.locator('option:checked').textContent()).toBe('footer (not in this grid)');
+    // Choosing Auto writes it.
+    await pick.selectOption('auto');
+    await expect.poll(() => sets()).toContainEqual(['gridArea', 'auto']);
   });
 });

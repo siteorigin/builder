@@ -2418,7 +2418,8 @@ export function styleToCss(propId: string, raw: StyleValue): string[] {
       return areas ? [`grid-template-areas: ${areas}`] : [];
     }
     case 'gridArea':
-      return [`grid-area: ${v}`];
+      // The start line a weaker Column start or Full width composes is let go, so only stronger numbers move its edges.
+      return [`${COLUMN_LINE_VAR}: initial`, `${COLUMN_FULL_VAR}: initial`, `grid-area: ${v}`];
     case 'columnStart':
       return [`${COLUMN_LINE_VAR}: ${value === 'auto' ? 'auto' : Number(value)}`, COLUMN_START_DECL];
     case 'columnSpan':
@@ -2745,7 +2746,9 @@ export function wideOnlyStyle(prop: string, value: unknown, wideColumns = false)
   // Column sizes for all sizes are uneven or as-many-as-fit tracks: a phone keeps its own column count.
   if (prop === 'gridTemplate') return true;
   // Areas for all sizes are a wide layout too, and so is an item placed in one: a phone keeps its own grid.
-  if (prop === 'gridTemplateAreas' || prop === 'gridArea') return true;
+  if (prop === 'gridTemplateAreas') return true;
+  // Auto places the item by its order, as on a phone, so it applies at every size.
+  if (prop === 'gridArea') return typeof value !== 'string' || value.trim() !== 'auto';
   if (!wideColumns) return false;
   return prop === 'columns' && n > 1;
 }

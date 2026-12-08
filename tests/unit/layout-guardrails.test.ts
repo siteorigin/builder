@@ -865,6 +865,8 @@ describe('a grid child starting where its columns run out (#1136)', () => {
     expect(at({ desktop: { columnStart: '5' } })[0]).toContain(
       'starts on line 5 and spans 1 column, but its grid has only 3 columns, so the grid adds 2 columns'
     );
+    // In a named area its edges come from the area (#4599).
+    expect(at({ desktop: { columnStart: '5', gridArea: 'feature' } })).toEqual([]);
   });
 
   it('leaves out Auto, and Full width, which always starts on line 1', () => {

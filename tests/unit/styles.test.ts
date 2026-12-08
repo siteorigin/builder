@@ -466,6 +466,16 @@ describe('grid tracks and row spans (#352)', () => {
     text = css(s, 'site');
     expect(ruleOf(section(text, PHONE), grid)).toContain('grid-template-areas: "main" "side"');
     expect(ruleOf(section(text, PHONE), item)).toContain('grid-area: side');
+    // In one rule, an area comes before the numbers set beside it, which still move its edges.
+    s = applyOperations(s, [set(itemId, 'base', 'columnSpan', '2')]).state;
+    const wide = ruleOf(section(css(s, 'site'), WIDE), item);
+    expect(wide.indexOf('grid-area: main')).toBeGreaterThan(-1);
+    expect(wide.indexOf('grid-area: main')).toBeLessThan(wide.indexOf('grid-column-end: span 2'));
+    // Auto, with Full width beside it, stays at every size, so Full width still wins on wide screens.
+    s = applyOperations(s, [set(itemId, 'base', 'gridArea', 'auto'), set(itemId, 'base', 'columnSpan', 'full')]).state;
+    text = css(s, 'site');
+    expect(ruleOf(section(text, null), item)).toMatch(/grid-area: auto;[\s\S]*grid-column-end: -1/);
+    expect(section(text, WIDE)).not.toContain('grid-area');
     // Removing the areas clears the rule.
     s = applyOperations(s, [set(gridId, 'base', 'gridTemplateAreas', null)]).state;
     expect(home(s).nodes[gridId].styles?.base?.gridTemplateAreas).toBeUndefined();
@@ -490,12 +500,18 @@ describe('grid tracks and row spans (#352)', () => {
     // A hand-edited document that breaks the grammar writes nothing for it, and is told.
     expect(styleToCss('gridTemplateAreas', '"a b a"')).toEqual([]);
     expect(styleToCss('gridArea', 'a;b')).toEqual([]);
-    expect(styleToCss('gridArea', 'auto')).toEqual(['grid-area: auto']);
+    expect(styleToCss('gridArea', 'auto').at(-1)).toBe('grid-area: auto');
+    // A name lets go of the start line a weaker Column start or Full width composed.
+    expect(styleToCss('gridArea', 'main')).toEqual(['--_so-column-line: initial', '--_so-full-start: initial', 'grid-area: main']);
     expect(wideOnlyStyle('gridTemplateAreas', '"a"')).toBe(true);
     expect(wideOnlyStyle('gridArea', 'a')).toBe(true);
+    // Auto places it by its order, as a phone does, so it applies at every size.
+    expect(wideOnlyStyle('gridArea', 'auto')).toBe(false);
     const bad = structuredClone(r.state);
     home(bad).nodes[gridId].styles = { base: { layout: 'grid', gridTemplateAreas: '"a b a"' } };
     expect(validateState(bad).some((d) => d.code === 'STYLE_VALUE_INVALID' && /not a rectangle/.test(d.message))).toBe(true);
+    home(bad).nodes[gridId].styles = { base: { layout: 'grid', gridArea: 'a.b' } };
+    expect(validateState(bad).some((d) => d.code === 'STYLE_VALUE_INVALID' && /dot/.test(d.message))).toBe(true);
   });
 
   it('refuses a bad track list through node.setStyle and keeps the one stored', () => {

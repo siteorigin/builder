@@ -306,12 +306,16 @@ function styledNode(state: ProjectState, ref: ElementRef, look?: EditedLook): { 
 export function gridAreasAround(state: ProjectState, ref: ElementRef, scope: StyleScope, look?: EditedLook): string[] {
   const at = styledNode(state, ref, look);
   if (!at) return [];
-  const sizes = scope === 'base' ? (['tablet', 'desktop'] as const) : isContainerScope(scope) ? SIZES : ([scope] as const);
+  const range = isContainerScope(scope) ? scope : undefined;
+  const sizes = scope === 'base' ? (['tablet', 'desktop'] as const) : range ? SIZES : ([scope as 'phone' | 'tablet' | 'desktop'] as const);
   const names = new Set<string>();
   someParentBox(at.walk, at.frame, at.node.id, (layers) => {
     const styles = cascadeStyles(layers);
-    for (const size of sizes)
-      if (styles[size]?.layout === 'grid') for (const name of gridAreaNames(styles[size]?.gridTemplateAreas)) names.add(name);
+    for (const size of sizes) {
+      // A container width's own rules win wherever that width holds: they are what an edit there sits in.
+      const read = (prop: string) => (range ? styleWinnerInRange(layers, size, range, prop)?.value : undefined) ?? styles[size]?.[prop];
+      if (read('layout') === 'grid') for (const name of gridAreaNames(read('gridTemplateAreas'))) names.add(name);
+    }
     return false;
   });
   return [...names];

@@ -16,7 +16,7 @@ import { Tooltip } from '../../components/Tooltip';
 import { FieldHome, Segmented } from '../../components/ui';
 import { repeatedPartList, itemStylesOf, liveItemStyles } from '@shared/item-styles';
 import { itemReachKey, reachByItem, showReach } from '../../lib/item-reach';
-import { isGridChild, isOrderedChild } from '../../lib/grid-child';
+import { gridAreasAround, isGridChild, isOrderedChild } from '../../lib/grid-child';
 import { countsLinks } from '@shared/link-count';
 import { useRevealedItem, CountsLinks, PropField, ScalarField, ContactMismatch } from '../PropEditors';
 import { asCodeTakes } from '../../lib/richtext';
@@ -710,6 +710,7 @@ export function PartInspector({
                 // Rows the shared style uses show here too, so the item can change what every item was given.
                 allowed={sharedRows(partStyleControls(def, partId!))}
                 gridChild={isGridChild(state, selection, scope)}
+                gridAreas={gridAreasAround(state, selection, scope)}
                 orderedChild={isOrderedChild(state, selection, scope)}
                 grouped={partInInteractionGroup(def, partId!, inGroupAt(state, owner, inst.id))}
                 tokens={tokens}
@@ -792,6 +793,7 @@ export function PartInspector({
                 allowed={partStyleControls(def, partId!)}
                 // The style every item shares: no one item's own styles decide the box around it.
                 gridChild={isGridChild(state, { ...selection, itemPath: undefined }, scope)}
+                gridAreas={gridAreasAround(state, { ...selection, itemPath: undefined }, scope)}
                 orderedChild={isOrderedChild(state, { ...selection, itemPath: undefined }, scope)}
                 grouped={partInInteractionGroup(def, partId!, inGroupAt(state, owner, inst.id))}
                 tokens={tokens}

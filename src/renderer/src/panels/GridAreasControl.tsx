@@ -63,10 +63,16 @@ export function GridAreasControl({
   describedBy?: string;
   onSet: (v: StyleValue | null) => unknown;
 }) {
-  // The value sent and not yet back as the saved one, so the list shows it meanwhile ('' for the rule removed).
+  // What was sent and has not come back as the saved value yet, oldest first ('' for the rule removed): the list shows
+  // the newest, and the next change is made to it, so two made before the first save lands both hold.
   const saved = value === undefined ? '' : String(value);
+  const sent = useRef<string[]>([]);
   const [pending, setPending] = useState<string | null>(null);
-  useEffect(() => setPending(null), [saved]);
+  useEffect(() => {
+    const at = sent.current.indexOf(saved);
+    sent.current = at < 0 ? [] : sent.current.slice(at + 1);
+    setPending(sent.current.at(-1) ?? null);
+  }, [saved]);
   const shownValue = pending === null ? (value ?? under) : pending === '' ? under : pending;
   const rects = gridAreaRects(shownValue);
   const latest = useRef(rects);
@@ -79,11 +85,18 @@ export function GridAreasControl({
   const names = rects.map((r) => r.name);
   if (names.join('\n') !== known.current.join('\n')) {
     // Areas the list already had keep their keys; a set from elsewhere (an undo, another size) starts afresh.
+    // An area renamed in place (an undo of a rename) keeps the key of the one it replaces, unless that key is taken.
     const prior = known.current;
-    keys.current = names.map((n, i) => {
-      const at = prior.indexOf(n);
-      return at >= 0 ? keys.current[at] : prior.length === names.length ? keys.current[i] : nextKey.current++;
-    });
+    const used = new Set<number>();
+    const take = (k: number | undefined) => {
+      const key = k === undefined || used.has(k) ? nextKey.current++ : k;
+      used.add(key);
+      return key;
+    };
+    const kept = names.map((n) => (prior.includes(n) ? take(keys.current[prior.indexOf(n)]) : undefined));
+    keys.current = names.map(
+      (n, i) => kept[i] ?? take(prior.length === names.length && !names.includes(prior[i]) ? keys.current[i] : undefined)
+    );
     known.current = names;
   }
   while (keys.current.length < rects.length) keys.current.push(nextKey.current++);
@@ -98,12 +111,18 @@ export function GridAreasControl({
     const text = next.length ? serializeGridAreas(next) : null;
     if (next.length && !text) return false;
     const written = text ?? (clears ? null : 'none');
-    setPending(written ?? '');
+    const mark = written ?? '';
+    sent.current.push(mark);
+    setPending(mark);
+    // A refused save is dropped alone: a newer one still showing stays.
+    const refused = () => {
+      const at = sent.current.indexOf(mark);
+      if (at < 0) return;
+      sent.current.splice(at, 1);
+      setPending(sent.current.at(-1) ?? null);
+    };
     const result = onSet(written);
-    void Promise.resolve(result).then(
-      (r) => (r === null || r === false ? setPending(null) : undefined),
-      () => setPending(null)
-    );
+    void Promise.resolve(result).then((r) => (r === null || r === false ? refused() : undefined), refused);
     return true;
   };
 
@@ -157,7 +176,7 @@ export function GridAreasControl({
             className="icon-btn sm"
             aria-label="Add area"
             data-area-add
-            aria-disabled={rects.length >= MAX_AREA_TRACKS * MAX_AREA_TRACKS || undefined}
+            aria-disabled={!freeCell(rects, freshName(rects)) || undefined}
             onClick={add}
           >
             <Plus aria-hidden="true" />
@@ -228,7 +247,8 @@ function AreaEditor({
 }) {
   const [name, setName] = useState(rect.name);
   const [edges, setEdges] = useState<Record<Edge, string>>(() => edgeText(rect));
-  const [problem, setProblem] = useState<string | null>(null);
+  // Why the draft cannot be written, and which fields it is about.
+  const [problem, setProblem] = useState<{ text: string; on: 'name' | 'cells' } | null>(null);
   const problemId = useId();
   // The saved area changing (a commit landing, an undo) brings the fields to it.
   const savedKey = JSON.stringify(rect);
@@ -238,14 +258,18 @@ function AreaEditor({
     setProblem(null);
   }, [savedKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const commit = (nextName: string, nextEdges: Record<Edge, string>) => {
+  /** Writes the draft when it can be; false, with the reason shown, when it cannot. */
+  const commit = (nextName: string, nextEdges: Record<Edge, string>): boolean => {
     // An emptied name puts the area's name back.
     if (!nextName) {
       setName(rect.name);
       nextName = rect.name;
     }
     const nameError = areaNameError(nextName);
-    if (nameError) return setProblem(nameError);
+    if (nameError) {
+      setProblem({ text: nameError, on: 'name' });
+      return false;
+    }
     const n = (e: Edge) => (/^\d+$/.test(nextEdges[e].trim()) ? Number(nextEdges[e].trim()) : NaN);
     const next: GridAreaRect = {
       name: nextName,
@@ -254,8 +278,12 @@ function AreaEditor({
       rowStart: n('rowStart'),
       rowEnd: n('rowEnd')
     };
-    setProblem(onChange(next));
+    const error = onChange(next);
+    // A name another area has is the name's fault; anything else is where the cells are.
+    setProblem(error ? { text: error, on: /already called/.test(error) ? 'name' : 'cells' } : null);
+    return !error;
   };
+  const invalid = (on: 'name' | 'cells') => (problem?.on === on ? { 'aria-invalid': true, 'aria-describedby': problemId } : {});
   const keys = (e: KeyboardEvent<HTMLInputElement>, edge?: Edge) => {
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -282,11 +310,10 @@ function AreaEditor({
       <label className="style-area-field">
         <span>Name</span>
         <input
-          className={`input sm mono${problem ? ' is-invalid' : ''}`}
+          className={`input sm mono${problem?.on === 'name' ? ' is-invalid' : ''}`}
           value={name}
           spellCheck={false}
-          aria-invalid={!!problem || undefined}
-          aria-describedby={problem ? problemId : undefined}
+          {...invalid('name')}
           // Spaces would split the name into two cells, so they never go in.
           onChange={(e) => setName(e.target.value.replace(/\s+/g, ''))}
           onBlur={() => commit(name, edges)}
@@ -298,11 +325,10 @@ function AreaEditor({
           <label className="style-area-field" key={edge}>
             <span>{words}</span>
             <input
-              className={`input sm${problem ? ' is-invalid' : ''}`}
+              className={`input sm${problem?.on === 'cells' ? ' is-invalid' : ''}`}
               inputMode="numeric"
               value={edges[edge]}
-              aria-invalid={!!problem || undefined}
-              aria-describedby={problem ? problemId : undefined}
+              {...invalid('cells')}
               onChange={(e) => setEdges({ ...edges, [edge]: e.target.value.replace(/\s+/g, '') })}
               onBlur={() => commit(name, edges)}
               onKeyDown={(e) => keys(e, edge)}
@@ -312,10 +338,12 @@ function AreaEditor({
       </div>
       {problem && (
         <div className="field-error style-custom-error" id={problemId} role="alert">
-          {problem}
+          {problem.text}
         </div>
       )}
-      <button type="button" className="btn sm" onClick={onClose}>
+      {/* Done writes the draft first: one that cannot be written stays open, with the reason. Pressing it leaves the
+          field focused, so its blur does not check the draft a second time. */}
+      <button type="button" className="btn sm" onMouseDown={(e) => e.preventDefault()} onClick={() => commit(name, edges) && onClose()}>
         Done
       </button>
     </div>
@@ -389,7 +417,12 @@ export function GridAreaControl({
             setText(set && set !== 'auto' ? set : '');
             setProblem(null);
             setCustom(true);
-          } else onSet(v === '' ? null : v);
+          } else {
+            // Choosing what is already saved writes nothing, so the custom field is put away here.
+            setCustom(false);
+            setProblem(null);
+            if (v !== (set ?? '')) onSet(v === '' ? null : v);
+          }
         }}
       >
         <option value="">{underText || 'Not placed by name'}</option>
