@@ -1842,6 +1842,12 @@ describe('restoring with Git snapshots on (#1155)', () => {
     expect(restoredRows(dir)).toEqual([pending.row]);
     expect(existsSync(join(dir, RECORDING))).toBe(false);
     expect(catalogue(dir).find((v) => v.id === r.backup!.id)).toEqual(backup);
+    // Listed as the project opened, before anything was measured: the history is measured once the editor has the
+    // project (#4398), the version just listed included.
+    expect(again.versionsInfo()).toMatchObject({ sizesPending: true, bytes: 0 });
+    expect(again.versionsInfo().list.map((v) => v.name)).toContain('Restored “First”');
+    expect(await again.measureVersionSizes()).toBe(true);
+    expect(again.versionsInfo().historyBytes).toBeGreaterThan(0);
     await again.close();
     // Nothing is left to do, however often it is opened.
     const third = await reopen(dir);
