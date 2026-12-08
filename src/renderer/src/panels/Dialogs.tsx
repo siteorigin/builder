@@ -86,6 +86,7 @@ import { copyNeedsDeveloperMode, copySource, isThemeCode, openCodeCopy, openDeve
 import { editReach, reachOf, shellTitles } from '../lib/component-reach';
 import { contentMode } from '../lib/content-mode';
 import { isRemoteShell, shellRole } from '../lib/remote-session';
+import { LIVE_BATCH_MAX_OPERATIONS } from '@shared/live/capabilities';
 import { componentRequest, componentRequestContext, newComponentPlace, startBlankOps } from '../lib/new-component';
 import { previewSubject } from '../lib/component-open';
 import { REBUILD_CHANGE_MAX, rebuildSaid, sendRebuild } from '../lib/theme-rebuild';
@@ -2952,6 +2953,13 @@ export function DeletePagesModal({ pageIds, opening }: { pageIds: string[]; open
   const hold = useProjectBlock('delete these pages');
   const guest = useStore(isRemoteShell);
   const count = plan.pageIds.length;
+  // A collaborator's change goes to the host as one request, which takes so many edits at most.
+  const blocked =
+    plan.blocked ??
+    (guest && (plan.operations?.length ?? 0) > LIVE_BATCH_MAX_OPERATIONS
+      ? `In a live session, up to ${LIVE_BATCH_MAX_OPERATIONS} pages can be deleted at once.`
+      : null);
+  const operations = blocked ? null : plan.operations;
   // Every page deleted some other way (the assistant, an undo elsewhere), or another project opened: nothing is left
   // for this dialog to ask about.
   const stale = !busy && (snap?.workspaceKey !== opening || count === 0);
@@ -2962,14 +2970,14 @@ export function DeletePagesModal({ pageIds, opening }: { pageIds: string[]; open
   if (stale) return null;
   const target = replacement ? st.pages[replacement] : undefined;
   const remove = async () => {
-    if (!plan.operations || busy || hold) return;
+    if (!operations || busy || hold) return;
     const workspaceKey = snap?.workspaceKey;
     // Read before the change lands: the project's update can move the canvas off a deleted page before applyOps answers.
     const wasOpen = plan.pageIds.includes(getState().pageId ?? '');
     setBusy(true);
     let done: Awaited<ReturnType<typeof applyOps>> = null;
     try {
-      done = await applyOps(plan.operations, `Delete ${count} page${count === 1 ? '' : 's'}`, undefined, snap?.revision);
+      done = await applyOps(operations, `Delete ${count} page${count === 1 ? '' : 's'}`, undefined, snap?.revision);
     } finally {
       setBusy(false);
     }
@@ -3039,7 +3047,6 @@ export function DeletePagesModal({ pageIds, opening }: { pageIds: string[]; open
     });
   // Undo is the host's in a live session: a collaborator's deletion is taken back there.
   details.push({ kind: 'note', icon: <Undo2 />, text: guest ? 'The host can undo this in one step.' : 'You can undo this in one step.' });
-  const asks = links.length > 0 || plan.redirects > 0;
   const titles = plan.pageIds.map((id) => st.pages[id]);
   const what = plural(count, 'page');
   const published = titles.filter((p) => !isDraftPage(st, p)).length;
@@ -3053,12 +3060,12 @@ export function DeletePagesModal({ pageIds, opening }: { pageIds: string[]; open
       footer={
         <>
           {hold && <BlockedNote block={hold} id="delete-pages-held" live={false} className="foot-blocked" />}
-          <BlockedStatus block={hold} lifted={plan.blocked ?? `You can delete ${count === 1 ? 'this page' : 'these pages'} now.`} />
+          <BlockedStatus block={hold} lifted={blocked ?? `You can delete ${count === 1 ? 'this page' : 'these pages'} now.`} />
           <span className="page-dialog-status" role="status">
-            {plan.blocked && (
+            {blocked && (
               <>
                 <Info />
-                <span>{plan.blocked}</span>
+                <span>{blocked}</span>
               </>
             )}
           </span>
@@ -3067,7 +3074,7 @@ export function DeletePagesModal({ pageIds, opening }: { pageIds: string[]; open
           </SafeButton>
           <button
             className="btn btn-danger"
-            disabled={!plan.operations || busy || !!hold}
+            disabled={!operations || busy || !!hold}
             aria-describedby={hold ? 'delete-pages-held' : undefined}
             onClick={() => void remove()}
           >
@@ -3095,33 +3102,34 @@ export function DeletePagesModal({ pageIds, opening }: { pageIds: string[]; open
             </li>
           ))}
         </ScrollList>
-        {(asks || !replacement) && (
-          <Field label={`Send ${links.length ? `their ${plural(links.length, 'link')}` : 'their old addresses'} to`}>
-            <select
-              className="select"
-              aria-required="true"
-              data-unset={!replacement || undefined}
-              value={replacement ?? NO_PAGE}
-              disabled={busy}
-              onChange={(e) => setPicked(e.target.value)}
-            >
-              {!replacement && (
-                <option value={NO_PAGE} disabled>
-                  Choose a page…
+        {/* Always shown: links between the pages going are sent here on the way, and the canvas goes here too. */}
+        <Field
+          label={`Send ${links.length ? `their ${plural(links.length, 'link')}` : plan.redirects ? 'their old addresses' : 'any links to them'} to`}
+        >
+          <select
+            className="select"
+            aria-required="true"
+            data-unset={!replacement || undefined}
+            value={replacement ?? NO_PAGE}
+            disabled={busy}
+            onChange={(e) => setPicked(e.target.value)}
+          >
+            {!replacement && (
+              <option value={NO_PAGE} disabled>
+                Choose a page…
+              </option>
+            )}
+            {choices.map((id) => {
+              const p = st.pages[id];
+              const shared = choices.some((o) => o !== id && st.pages[o].title.trim().toLowerCase() === p.title.trim().toLowerCase());
+              return (
+                <option key={id} value={id}>
+                  {shared ? `${p.title} (${p.route})` : p.title}
                 </option>
-              )}
-              {choices.map((id) => {
-                const p = st.pages[id];
-                const shared = choices.some((o) => o !== id && st.pages[o].title.trim().toLowerCase() === p.title.trim().toLowerCase());
-                return (
-                  <option key={id} value={id}>
-                    {shared ? `${p.title} (${p.route})` : p.title}
-                  </option>
-                );
-              })}
-            </select>
-          </Field>
-        )}
+              );
+            })}
+          </select>
+        </Field>
         <Details items={details} />
       </div>
     </Modal>
