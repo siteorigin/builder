@@ -34,6 +34,8 @@ import { listFiles, readAliases } from './check-policy.mjs';
 
 const CODE = /\.(?:[cm]?[jt]sx?|svelte)$/;
 const DECLARATION = /\.d\.[cm]?ts$/;
+/** A path segment of an `import.meta.glob` pattern that holds glob syntax. */
+const GLOB_SYNTAX = /[*?{}[\]()!+@]/;
 /** The extensions a path that leaves its own out may name, also after `/index` for a folder, in Vite's order. */
 const EXTENSIONS = ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.svelte'];
 /** The TypeScript source a `.js`-style specifier names (TypeScript's and Vite's own rule). */
@@ -139,14 +141,21 @@ function repositoryPath(from, bare, aliases) {
  */
 function classify(from, { specifier, glob }, aliases, files) {
   if (glob) {
-    // A glob's `?` matches a character; Vite takes its query from the options instead.
     // Matched as Vite matches them (tinyglobby, through picomatch): with case unless the call says otherwise, no
-    // dotfiles, no extglobs.
+    // dotfiles, no extglobs. Only the pattern's own glob part is syntax: the folder it starts from (the importer's,
+    // an alias's, and the pattern's literal leading segments) is a path, compared exactly. A glob's `?` matches a
+    // character; Vite takes its query from the options instead.
     const options = { dot: false, noextglob: true, nocase: !glob.caseSensitive };
     const tests = (patterns) =>
-      patterns.flatMap((p) => {
-        const path = repositoryPath(from, p, aliases);
-        return path === undefined ? [] : [picomatch(path, options)];
+      patterns.flatMap((pattern) => {
+        const segments = pattern.split('/');
+        const first = segments.findIndex((segment) => GLOB_SYNTAX.test(segment));
+        const base = repositoryPath(from, (first < 0 ? segments : segments.slice(0, first)).join('/') || '.', aliases);
+        if (base === undefined) return [];
+        if (first < 0) return [(file) => file === base];
+        const match = picomatch(segments.slice(first).join('/'), options);
+        const prefix = base === '.' ? '' : `${base}/`;
+        return [(file) => file.startsWith(prefix) && match(file.slice(prefix.length))];
       });
     const include = tests(glob.include);
     const exclude = tests(glob.exclude);

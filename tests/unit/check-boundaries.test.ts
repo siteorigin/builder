@@ -212,6 +212,7 @@ describe('import boundaries', () => {
           "const queries = import.meta.glob('../../engine/q-*.ts', { query: '?raw', import: 'default' });",
           "import { adapt } from '../../../lib/adapter.js';",
           "import { dir } from '@engine/dir';",
+          "import { group } from '../../pipeline/(group)/adapter';",
           ''
         ].join('\n')
       },
@@ -227,6 +228,12 @@ describe('import boundaries', () => {
       { path: 'src/engine/job.ts', content: "import { parentPort } from 'node:worker_threads';\n" },
       // A module outside src/ is walked too.
       { path: 'lib/adapter.ts', content: "import { spawn } from 'node:child_process';\nexport const adapt = 1;\n" },
+      // The importer's own folder is a path, not glob syntax.
+      {
+        path: 'src/pipeline/(group)/adapter.ts',
+        content: "const all = import.meta.glob('./*.ts', { eager: true });\nexport const group = 1;\n"
+      },
+      { path: 'src/pipeline/(group)/server.ts', content: "import fs from 'node:fs';\n" },
       { path: 'src/engine/inline-job.ts', content: "import os from 'node:os';\n" },
       { path: 'src/engine/s-one.ts', content: "import os from 'node:os';\n" },
       { path: 'src/engine/shared-job.ts', content: "import os from 'node:os';\n" },
@@ -255,7 +262,8 @@ describe('import boundaries', () => {
         ['src/engine/s-one.ts', 1, 'src/renderer -> node'],
         ['src/engine/shared-job.ts', 1, 'src/renderer -> node'],
         ['src/engine/build.d.ts', 1, 'src/renderer -> node'],
-        ['src/engine/pick.js', 1, 'src/renderer -> node']
+        ['src/engine/pick.js', 1, 'src/renderer -> node'],
+        ['src/pipeline/(group)/server.ts', 1, 'src/renderer -> node']
       ].sort()
     );
     expect(violations.find((v) => v.file === 'src/engine/walk.ts')?.message).toContain(
@@ -284,6 +292,7 @@ describe('import boundaries', () => {
           "const loose = import.meta.glob('../../../main/INDEX*.ts', { caseSensitive: false });",
           "const workers = import.meta.glob(['../../../main/**/*-worker.ts', '!../../../main/**-worker.ts']);",
           "const flat = import.meta.glob('../../../main/**/index.ts');",
+          "const folded = import.meta.glob(['../../../main/index.ts', '!../../../main/INDEX*.ts'], { caseSensitive: false });",
           ''
         ].join('\n')
       }
