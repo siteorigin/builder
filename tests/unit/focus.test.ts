@@ -298,6 +298,47 @@ describe('sending focal point changes one after another', () => {
     expect(sent).toEqual(['10% 10%']);
   });
 
+  it('joins held arrows into the one change waiting behind the save on its way (#4596)', async () => {
+    const project: FocusState = { point: { x: 50, y: 50 }, revision: 1 };
+    const commits = new FocusCommits(() => project);
+    const sent: Array<[string, number | undefined]> = [];
+    const answers: Array<(r: unknown) => void> = [];
+    const apply = (text: string, rev?: number) => (sent.push([text, rev]), new Promise((r) => answers.push(r)));
+    // Across is stepped from the keyboard: the first step goes, every step after it waits behind that save.
+    const steps = [51, 52, 53, 54].map((x) => commits.send((b) => formatFocus({ ...b, x }), apply, 'base'));
+    // Then Down, held while Across's first save is still on its way: it joins the same waiting change, which is sent by
+    // the newest change's own save.
+    const newest = (text: string, rev?: number) => apply(`${text} (down)`, rev);
+    steps.push(commits.send((b) => formatFocus({ ...b, y: 70 }), newest, 'base'));
+    await settle();
+    expect(sent).toEqual([['51% 50%', 1]]);
+    // Those after the first are one change: one promise, one save.
+    expect(new Set(steps.slice(1)).size).toBe(1);
+    answers[0]({ revision: 2 });
+    await settle();
+    // Built on the accepted first step, with both the last Across and Down, at the revision the first step made.
+    expect(sent).toEqual([
+      ['51% 50%', 1],
+      ['54% 70% (down)', 2]
+    ]);
+    answers[1]({ revision: 3 });
+    expect(await steps[0]).toEqual({ text: '51% 50%', made: 2 });
+    expect(await steps[4]).toEqual({ text: '54% 70%', made: 3 });
+    // A drag (made on its own revision) never joins typed steps waiting: it waits its own turn.
+    void commits.send((b) => formatFocus({ ...b, x: 60 }), apply, 'base');
+    void commits.send((b) => formatFocus({ ...b, x: 61 }), apply, 'base');
+    void commits.send(() => '10% 10%', apply, 3);
+    answers[2]({ revision: 4 });
+    await settle();
+    answers[3]({ revision: 5 });
+    await settle();
+    expect(sent.slice(2)).toEqual([
+      ['60% 70%', 3],
+      ['61% 70%', 4],
+      ['10% 10%', 3]
+    ]);
+  });
+
   it('treats a failed send as refused, and carries on with the next', async () => {
     const project: FocusState = { point: { x: 50, y: 50 }, revision: 1 };
     const commits = new FocusCommits(() => project);

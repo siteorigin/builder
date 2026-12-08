@@ -13,7 +13,7 @@ import type {
   GraphNode,
   NodeTree
 } from '@shared/types';
-import { isBinding } from '@shared/types';
+import { isBinding, styleScopeKey } from '@shared/types';
 import { cascadeStyles } from '@shared/styles';
 import { paintsGradient } from '@shared/gradient';
 import { codePartImage } from '@generator/checks';
@@ -22,7 +22,7 @@ import { enclosingRepeatProp, getTree } from '@engine/tree';
 import { hoverPresetTarget } from '@engine/hover-presets';
 import type { HoverPresetsAt } from '../HoverPresets';
 import { placementRole } from '@engine/insert-role';
-import { getState, useStore } from '../../store';
+import { getState, saveInLane, useStore } from '../../store';
 import { endPick, endPointedPick, pointPick, savePick, showPick, type StylePick } from '../../lib/style-preview';
 import { onEditorEscape } from '../../components/Tooltip';
 import { scopeForWidth } from '@shared/styles';
@@ -72,17 +72,34 @@ function pickAt(t: StyleTarget, scope: StyleScope, property: string, value: Styl
   };
 }
 /**
- * A style control's save that shows the style on the canvas the moment it is chosen, when it can be, before the save
- * has been generated and published (lib/style-preview).
+ * A style control's save that sends the saves of one style at one size one at a time, the newest waiting while one is
+ * on its way (saveInLane), so arrows held on a field or a handle never queue a save per step (#4596). `lane` names the
+ * styles it sets (an element, a part, a design's look). One made on a given revision (a drag, a focal point) is sent at
+ * once: held, it would find the project moved on.
  */
-export const savedWithPreview =
-  (t: StyleTarget, scope: StyleScope, save: StyleSave): StyleSave =>
+export const savedInLane =
+  (lane: string, scope: StyleScope, save: StyleSave): StyleSave =>
   (property, value, expectedRevision, inState) =>
+    // A focal point or a gradient is saved once per gesture, each its own Undo step (styleKey): never one in place of another.
+    expectedRevision === undefined && styleKey(property, lane, value) !== undefined
+      ? saveInLane(`style:${lane}:${JSON.stringify([property, styleScopeKey(scope, inState)])}`, () =>
+          save(property, value, undefined, inState)
+        )
+      : save(property, value, expectedRevision, inState);
+
+/**
+ * A style control's save that shows the style on the canvas the moment it is chosen, when it can be, before the save
+ * has been generated and published (lib/style-preview), and goes in its lane (savedInLane).
+ */
+export const savedWithPreview = (t: StyleTarget, scope: StyleScope, save: StyleSave): StyleSave => {
+  const laned = savedInLane(JSON.stringify([t.owner.kind, t.owner.id, t.nodeId, t.partId ?? '']), scope, save);
+  return (property, value, expectedRevision, inState) =>
     savePick(
       pickId(t, property),
       () => pickAt(t, scope, property, value, inState),
-      () => save(property, value, expectedRevision, inState)
+      () => laned(property, value, expectedRevision, inState)
     );
+};
 /**
  * A colour dragged in its picker shows each step at once; the step saved last is the one handed to its save. Null takes
  * the control's pick off the canvas, so the page shows what is saved (an axis let go where it began, #4527).

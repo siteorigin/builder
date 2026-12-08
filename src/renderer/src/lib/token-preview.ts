@@ -335,6 +335,16 @@ export const tokenPreviewId = (op: Pick<Op<'token.set'>, 'tokenId' | 'scheme'>) 
   `token:${op.scheme === 'dark' ? 'dark' : 'light'}:${op.tokenId}`;
 
 /**
+ * A token change's save lane (store.ts saveInLane, #4596): the token in its palette, and for a patch of a text style
+ * (its size, its weight), the fields it changes, so a newer patch of one field never takes the place of another's.
+ */
+export const tokenLane = (op: Pick<Op<'token.set'>, 'tokenId' | 'scheme' | 'value'>): string => {
+  const v = op.value;
+  const fields = v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).sort() : [];
+  return JSON.stringify([tokenPreviewId(op), fields]);
+};
+
+/**
  * A token change sent: shown on the canvas at once, and handed to its save (`commit`, which returns what commitOps
  * does). One a colour picker shows itself (`shown: false`) is only saved: the picker hands each pick's save over.
  */

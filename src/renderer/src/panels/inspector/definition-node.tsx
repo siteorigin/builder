@@ -58,6 +58,7 @@ import {
   presetsAt,
   resetWords,
   shownImage,
+  savedInLane,
   styleAt,
   styleKey,
   styleResets,
@@ -466,12 +467,14 @@ export function DefinitionNodeInspector({
           node={node}
           variants={startChoices}
           tokens={tokens}
-          onSet={(partId) => (property, value, expectedRevision) =>
-            commitOps(
-              [{ type: 'node.setStyle', owner, nodeId: node.id, partId, scope, property, value }],
-              styleLabel(state, property, refTo(owner, node.id), placedDef?.parts[partId]?.label, value),
-              styleKey(property, `${def.id}:${node.id}:${partId}:${scope}:${property}`, value),
-              expectedRevision
+          onSet={(partId) =>
+            savedInLane(JSON.stringify(['def', def.id, node.id, partId]), scope, (property, value, expectedRevision) =>
+              commitOps(
+                [{ type: 'node.setStyle', owner, nodeId: node.id, partId, scope, property, value }],
+                styleLabel(state, property, refTo(owner, node.id), placedDef?.parts[partId]?.label, value),
+                styleKey(property, `${def.id}:${node.id}:${partId}:${scope}:${property}`, value),
+                expectedRevision
+              )
             )
           }
         />
@@ -533,29 +536,32 @@ export function DefinitionNodeInspector({
                 grouped={inGroupAt(state, owner, node.id)}
                 properties={followable}
                 onNewProperty={canAddProperty ? followNew(look) : undefined}
-                onSet={(property, value, expectedRevision, inState) =>
-                  commitOps(
-                    [
-                      {
-                        type: 'node.setStyle',
-                        owner,
-                        nodeId: node.id,
-                        variant: look.variant,
-                        axis: look.axis,
-                        ...styleAt(scope, inState),
+                onSet={savedInLane(
+                  JSON.stringify(['def', def.id, node.id, look.axis, look.variant]),
+                  scope,
+                  (property, value, expectedRevision, inState) =>
+                    commitOps(
+                      [
+                        {
+                          type: 'node.setStyle',
+                          owner,
+                          nodeId: node.id,
+                          variant: look.variant,
+                          axis: look.axis,
+                          ...styleAt(scope, inState),
+                          property,
+                          value
+                        }
+                      ],
+                      `${value === null ? 'Reset' : 'Set'} ${styleWords(property)}${inState ? ` ${STATE_WORDS[inState]}` : ''} for the ${lookOption!.label} look of ${subjectWords(state, refTo(owner, node.id))}`,
+                      styleKey(
                         property,
+                        `${def.id}:${node.id}:${look.axis}:${look.variant}:${styleScopeKey(scope, inState)}:${property}`,
                         value
-                      }
-                    ],
-                    `${value === null ? 'Reset' : 'Set'} ${styleWords(property)}${inState ? ` ${STATE_WORDS[inState]}` : ''} for the ${lookOption!.label} look of ${subjectWords(state, refTo(owner, node.id))}`,
-                    styleKey(
-                      property,
-                      `${def.id}:${node.id}:${look.axis}:${look.variant}:${styleScopeKey(scope, inState)}:${property}`,
-                      value
-                    ),
-                    expectedRevision
-                  )
-                }
+                      ),
+                      expectedRevision
+                    )
+                )}
                 onSetMany={(changes, doing) =>
                   commitOps(
                     changes.map((change) => ({
@@ -612,14 +618,14 @@ export function DefinitionNodeInspector({
                   : undefined
               }
               hoverPresets={presetsAt(state, owner, node, node.overrides?.root, 'root')}
-              onSet={(property, value, expectedRevision, inState) =>
+              onSet={savedInLane(JSON.stringify(['def', def.id, node.id, 'root']), scope, (property, value, expectedRevision, inState) =>
                 commitOps(
                   [{ type: 'node.setStyle', owner, nodeId: node.id, partId: 'root', ...styleAt(scope, inState), property, value }],
                   styleLabel(state, property, refTo(owner, node.id), undefined, value, inState),
                   styleKey(property, `${def.id}:${node.id}:root:${styleScopeKey(scope, inState)}:${property}`, value),
                   expectedRevision
                 )
-              }
+              )}
               onSetMany={(changes, doing) =>
                 commitOps(
                   changes.map((change) => ({
@@ -660,7 +666,7 @@ export function DefinitionNodeInspector({
               hoverPresets={presetsAt(state, owner, node, node.styles)}
               properties={followable}
               onNewProperty={canAddProperty ? followNew() : undefined}
-              onSet={(property, value, expectedRevision, inState) => {
+              onSet={savedInLane(JSON.stringify(['def', def.id, node.id]), scope, (property, value, expectedRevision, inState) => {
                 // Resetting a value restores the original design's value, when there is one.
                 const restore = value === null ? original?.[styleScopeKey(scope, inState)]?.[property] : undefined;
                 return commitOps(
@@ -669,7 +675,7 @@ export function DefinitionNodeInspector({
                   styleKey(property, `${def.id}:${node.id}:${styleScopeKey(scope, inState)}:${property}`, restore ?? value),
                   expectedRevision
                 );
-              }}
+              })}
               onSetMany={(changes, doing) =>
                 commitOps(
                   changes.map((change) => ({ type: 'node.setStyle' as const, owner, nodeId: node.id, scope, ...change })),

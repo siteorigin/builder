@@ -108,7 +108,7 @@ import {
   type ApplyOutcome,
   type UnsentText
 } from './lib/pending';
-import { sendHeldPicks } from './lib/pick-gate';
+import { picksSoFar, sendHeldPicks, sendInLane } from './lib/pick-gate';
 import {
   checkHeld,
   fieldKey,
@@ -1640,10 +1640,12 @@ export function whenThemesReady(): Promise<void> {
 function sendEdit(
   batch: Parameters<BuilderApi['project']['apply']>[0],
   opts: Parameters<BuilderApi['project']['apply']>[1],
-  typed?: string | null
+  typed?: string | null,
+  picksBefore?: number
 ): ReturnType<BuilderApi['project']['apply']> {
-  // A colour picked before this edit was made reaches the project before it (lib/pick-gate).
-  sendPicksAhead();
+  // A colour picked before this edit was made reaches the project before it (lib/pick-gate). Only those: an edit sent
+  // in turn after others (a typed one) leaves a step held since for its own lane to send.
+  sendPicksAhead(picksBefore);
   if (perfOn) perfMark('edit.requested', { operations: batch.operations.length, revision: getState().snapshot?.revision ?? null });
   return sendTyped(typed, () => api.project.apply(batch, opts));
 }
@@ -2865,17 +2867,37 @@ export function claimRefusals<T>(sink: RefusalSink, commit: () => T): T {
 }
 
 /**
+ * Send a control's save through its lane (lib/pick-gate, sendInLane): while a save of the same lane is on its way, or
+ * its steps come as a burst, only the newest waits, and goes once that save has been answered. A save held goes as the
+ * commit it was made in (its typed draft, the field that hears its refusal), never as whatever is being committed then.
+ * One that cannot wait is sent at once: checked before it is applied (commitIfUnchanged), or typed while the AI ran.
+ */
+export function saveInLane(key: string, send: () => unknown): unknown {
+  if (checked || draft?.check) return send();
+  const made = { draft, refusalSink };
+  return sendInLane(key, () => {
+    const now = { draft, refusalSink };
+    ({ draft, refusalSink } = made);
+    try {
+      return send();
+    } finally {
+      ({ draft, refusalSink } = now);
+    }
+  });
+}
+
+/**
  * Send every colour pick held back while a save of its swatch is on its way (lib/pick-gate), ahead of an edit, an Undo
  * or a request to the AI that is about to reach the project. Each is an edit of its own: never one of the commit being
  * sent (its typed draft, its field's refusals, its check), even when that commit is what asked.
  */
-export function sendPicksAhead(): void {
+export function sendPicksAhead(picksBefore?: number): void {
   const was = { draft, refusalSink, checked };
   draft = null;
   refusalSink = null;
   checked = null;
   try {
-    sendHeldPicks();
+    sendHeldPicks(picksBefore);
   } finally {
     ({ draft, refusalSink, checked } = was);
   }
@@ -2949,7 +2971,8 @@ export async function commitOps(
         refused: draft.refused,
         saved: draft.saved,
         tentative: !!draft.tentative,
-        kept: draft.kept
+        kept: draft.kept,
+        picks: picksSoFar()
       }
     : null;
   coalesceKey ??= draft?.coalesce;
@@ -3295,6 +3318,8 @@ async function writeTyped(
     control?: object;
     tentative?: boolean;
     kept?: KeptDraftRef;
+    /** Where the picks had got to when it was made (sendEdit sends only those picked before it). */
+    picks?: number;
   },
   operations: EditOperation[],
   label: string,
@@ -3333,7 +3358,10 @@ async function writeTyped(
   for (let tries = 0; ; tries++) {
     // The project closed (or another opened): sent as it is, for the project to refuse.
     if (!snap || snap.workspaceKey !== base.workspaceKey)
-      return { held: false, result: await sendEdit({ operations }, { label, coalesceKey, opening: base.workspaceKey }, typed.text) };
+      return {
+        held: false,
+        result: await sendEdit({ operations }, { label, coalesceKey, opening: base.workspaceKey }, typed.text, typed.picks)
+      };
     if (snap.revision !== base.revision || typed.review) {
       const check = checkHeld(snap.state, operations, before);
       if (check.kind === 'gone') return hold({ phase: 'gone', note: check.what });
@@ -3410,7 +3438,8 @@ async function writeTyped(
       r = await sendEdit(
         { operations, expectedRevision: expected ?? snap.revision },
         { label, coalesceKey, opening: base.workspaceKey },
-        typed.text
+        typed.text,
+        typed.picks
       );
     } catch (e) {
       settled();

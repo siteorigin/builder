@@ -13,6 +13,12 @@
  * it is answered first sends any picked before it on other swatches. A settle (Save, Close Project) waits for a
  * swatch's picks until the last of them has been answered.
  *
+ * The same gate keeps any control that saves at each step (an arrow key held on a style's field, a handle nudged, a font
+ * axis tapped) to one save of its own on its way at a time (sendInLane, #4596). Such a control's steps come as a burst,
+ * so its gate also waits for the burst to pause (`quiet`) before it sends the step held: a burst saves its first step
+ * and the value it ends on, and a long one also as often as `most` allows, so the page keeps up and the saves stay one
+ * Undo step.
+ *
  * Plain module state with no DOM or store import, so the rules are tested on their own.
  */
 import { trackApply } from './pending';
@@ -23,6 +29,14 @@ export type PickSend = () => unknown;
 export interface PickGate {
   /** Take a pick: sent now, or held in place of a pick held before it, which is let go (its `dropped` is called). */
   pick(send: PickSend, dropped?: () => void): void;
+}
+
+/** How a gate paces a burst of picks (see pickGate). */
+export interface PickPace {
+  /** A pick taken within this many milliseconds of the one before it is held, and sent only once the picks pause so long. */
+  quiet?: number;
+  /** A held pick is sent once this many milliseconds have passed since the gate last sent one, even while the picks go on. */
+  most?: number;
 }
 
 /** Every gate's held pick, by the function that sends it at once, with the order it was picked in. */
@@ -42,20 +56,31 @@ function sendHeld(upTo = Infinity): void {
   }
 }
 
-/** Send every held pick now, oldest first, ahead of what is about to reach the project. */
-export function sendHeldPicks(): void {
-  sendHeld();
+/**
+ * Send every held pick now, oldest first, ahead of what is about to reach the project. `upTo` (picksSoFar when that
+ * was made) sends only those picked before it: a step held since, behind a save of its own lane, is no edit's to send.
+ */
+export function sendHeldPicks(upTo = Infinity): void {
+  sendHeld(upTo);
 }
+
+/** Where the picks have got to, for an edit made now to send only those picked before it (sendHeldPicks). */
+export const picksSoFar = (): number => picked;
 
 /** Whether held picks are being sent now, ahead of a newer edit (see sendHeldPicks): what that edit shows stays. */
 export const sendingHeldPicks = (): boolean => sending;
 
-export function pickGate(): PickGate {
+export function pickGate({ quiet = 0, most = Infinity }: PickPace = {}): PickGate {
   /** This gate's picks sent and not answered yet. */
   let running = 0;
   let waiting: { send: PickSend; dropped?: () => void } | null = null;
   /** Ends the settle's wait for this gate's picks, once none is held or being saved. */
   let drained: (() => void) | null = null;
+  /** When the newest pick was taken, and when the gate last sent one (see PickPace). */
+  let pickedAt = -Infinity;
+  let sentAt = -Infinity;
+  /** Sends the held pick once the burst has paused, or once `most` has passed since the last send. */
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const flush = () => {
     const w = waiting;
     if (!w) return;
@@ -63,8 +88,20 @@ export function pickGate(): PickGate {
     held.delete(flush);
     run(w.send);
   };
+  /** Send the held pick, with every one held on other gates before it, once nothing of this gate's is being saved. */
+  const release = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    if (running || !waiting) return;
+    const due = Math.min(pickedAt + quiet, sentAt + most) - Date.now();
+    if (due > 0) timer = setTimeout(release, due);
+    else sendHeld(held.get(flush));
+  };
   const run = (send: PickSend) => {
+    clearTimeout(timer);
+    timer = undefined;
     running++;
+    sentAt = Date.now();
     let saved: Promise<unknown>;
     try {
       saved = Promise.resolve(send());
@@ -77,7 +114,7 @@ export function pickGate(): PickGate {
       .then(() => {
         running--;
         if (running) return;
-        if (waiting) return sendHeld(held.get(flush));
+        if (waiting) return release();
         const done = drained;
         drained = null;
         done?.();
@@ -86,12 +123,68 @@ export function pickGate(): PickGate {
   return {
     pick(send, dropped) {
       if (!drained) trackApply(new Promise((resolve) => (drained = () => resolve({ ok: true }))));
-      if (!running) return run(send);
+      const now = Date.now();
+      const burst = now - pickedAt < quiet;
+      pickedAt = now;
+      // Taken while held picks are being sent, oldest first (a held colour step whose save goes through here): it goes
+      // now, in its turn. A pick this gate holds was taken after it, so it is sent after it, in its own turn.
+      if (sending) return run(send);
+      if (!running && !burst) return run(send);
       waiting?.dropped?.();
       waiting = { send, dropped };
       // Its place is the newest pick's: a pick held on another swatch since then goes first.
       held.delete(flush);
       held.set(flush, ++picked);
+      if (!running) release();
     }
   };
 }
+
+/** A lane's pace: a burst of steps saves its first and its last, and at most every 1.5s while it goes on. */
+export const LANE_PACE: PickPace = { quiet: 300, most: 1500 };
+
+/** Each control lane's gate, while any of its saves is held or on its way and until its steps have paused. */
+const lanes = new Map<string, { gate: PickGate; open: number; idle?: ReturnType<typeof setTimeout> }>();
+
+/**
+ * Send a control's save through its lane, `key` (one destination: a style of one element at one size, a site style):
+ * at once when none of the lane's saves is on its way and its steps have paused, and otherwise held in place of the
+ * one held before it (pickGate, paced by LANE_PACE). Resolves to what the save resolves to. A save let go unsent
+ * resolves to null at once, as a refused one does: its value is never written, so a control that follows each value it
+ * sent until the project shows it (a font axis, a grid track, a clip-path point) lets go of it and shows the newer one.
+ */
+export function sendInLane(key: string, send: () => unknown, pace: PickPace = LANE_PACE): Promise<unknown> {
+  let lane = lanes.get(key);
+  if (!lane) lanes.set(key, (lane = { gate: pickGate(pace), open: 0 }));
+  const mine = lane;
+  let answer!: (r: unknown) => void;
+  const answered = new Promise<unknown>((resolve) => (answer = resolve));
+  clearTimeout(mine.idle);
+  mine.open++;
+  // Kept while its steps may still be coming, so a step taken just after the last was answered is part of the burst.
+  const close = () => {
+    if (--mine.open === 0)
+      mine.idle = setTimeout(() => {
+        if (mine.open === 0 && lanes.get(key) === mine) lanes.delete(key);
+      }, pace.quiet ?? 0);
+  };
+  void answered.then(close, close);
+  mine.gate.pick(
+    () => {
+      let saved: Promise<unknown>;
+      try {
+        saved = Promise.resolve(send());
+      } catch (e) {
+        saved = Promise.reject(e);
+      }
+      answer(saved);
+      return saved;
+    },
+    // Let go for the save taken just now: never written.
+    () => answer(null)
+  );
+  return answered;
+}
+
+/** Whether any lane has a save held or on its way (for tests). */
+export const laneCount = (): number => lanes.size;
