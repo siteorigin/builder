@@ -4969,6 +4969,11 @@ describe('cmdk metrics', () => {
     const records = typed((k) => 2 + k).filter((x) => !(x.name === 'cmdk.results' && x.attrs?.chars === CMDK_QUERY.length && x.t > 1000));
     const got = cmdk.measure(new Trace(records), facts);
     expect(got.missing).toEqual(['cmdk.results (a key whose search was never listed)', 'cmdk.results (the whole search)']);
+    // A key's search given up for the next key's (the project worker cancels it, #4298) is counted, not timed.
+    const superseded = typed((k) => 2 + k).filter((x) => !(x.name === 'cmdk.results' && (x.attrs?.chars === 2 || x.attrs?.chars === 3)));
+    const some = cmdk.measure(new Trace(superseded), facts);
+    expect(some.missing).toEqual([]);
+    expect([some.metrics['cmdk.supersededKeys'].value, some.metrics['cmdk.resultsMs'].value]).toEqual([2, 7]);
     const short = cmdk.measure(new Trace(typed((k) => 2 + k, { keys: 3 })), facts);
     expect(short.missing).toContain(`cmdk.keystroke (3 of the ${CMDK_QUERY.length} keys typed)`);
   });

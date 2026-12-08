@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
+import { bundledWorkers, workerUrlBase } from './helpers/bundled-workers';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
@@ -72,7 +73,7 @@ const BRIDGE = `
   window.builder = any('');
 `;
 
-async function bundle(): Promise<{ script: string; styles: string }> {
+async function bundle(): Promise<{ script: string; styles: string; workers: Record<string, string> }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
@@ -81,7 +82,7 @@ async function bundle(): Promise<{ script: string; styles: string }> {
         ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
       )
     },
-    define: { 'process.env.NODE_ENV': '"development"' },
+    define: { 'process.env.NODE_ENV': '"development"', ...workerUrlBase(SITE) },
     plugins: [
       {
         name: 'pages-options',
@@ -102,7 +103,8 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   if (!chunk || chunk.type !== 'chunk') throw new Error('the Pages panel did not bundle');
   return {
     script: chunk.code,
-    styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n')
+    styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n'),
+    workers: bundledWorkers(files)
   };
 }
 
@@ -182,7 +184,7 @@ const MEASURE = `(w) => {
 
 describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { timeout: 60_000 }, () => {
   let browser: Browser;
-  let built: { script: string; styles: string };
+  let built: { script: string; styles: string; workers: Record<string, string> };
   const packs = json(listThemes());
 
   beforeAll(async () => {
@@ -200,6 +202,8 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
     await page.route(`${SITE}/**`, (route) => {
       const url = new URL(route.request().url());
       if (url.pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
+      if (Object.hasOwn(built.workers, url.pathname))
+        return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.workers[url.pathname] });
       if (url.pathname === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',

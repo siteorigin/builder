@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
+import { bundledWorkers, workerUrlBase } from './helpers/bundled-workers';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Diagnostic } from '@shared/api';
 import { listThemes } from '@catalogue/index';
@@ -50,7 +51,7 @@ const BRIDGE = `
   window.builder = any('');
 `;
 
-async function bundle(): Promise<{ script: string; styles: string }> {
+async function bundle(): Promise<{ script: string; styles: string; workers: Record<string, string> }> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
@@ -59,7 +60,7 @@ async function bundle(): Promise<{ script: string; styles: string }> {
         ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
       )
     },
-    define: { 'process.env.NODE_ENV': '"development"' },
+    define: { 'process.env.NODE_ENV': '"development"', ...workerUrlBase(SITE) },
     plugins: [
       {
         name: 'remote-guest-menus',
@@ -80,7 +81,8 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   if (!chunk || chunk.type !== 'chunk') throw new Error('the dialogs did not bundle');
   return {
     script: chunk.code,
-    styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n')
+    styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n'),
+    workers: bundledWorkers(files)
   };
 }
 
@@ -88,7 +90,7 @@ type Role = 'collaborator' | 'viewer' | 'copy-editor' | null;
 
 describe.skipIf(!browserInstalled)('the Command Menu and Project health for a live session’s guest (#1853)', { timeout: 60_000 }, () => {
   let browser: Browser;
-  let built: { script: string; styles: string };
+  let built: { script: string; styles: string; workers: Record<string, string> };
   let page: Page;
   let errors: string[];
   const state = createStarterState('business', 'Acme', false);
@@ -120,6 +122,8 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
     await page.route(`${SITE}/**`, (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
+      if (Object.hasOwn(built.workers, path))
+        return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.workers[path] });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
@@ -134,7 +138,9 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
     await page.evaluate("window.__open('cmdk')");
     const box = page.getByRole('combobox', { name: 'Search pages, sections, content and commands' });
     await box.fill(query);
-    // A search the role has nothing for lists no rows at all: wait for the menu to have answered it.
+    // A search the role has nothing for lists no rows at all: wait for the menu to have answered it, the site's content
+    // searched too (#4298).
+    await page.locator('.cmdk-list[aria-busy="false"]').waitFor({ state: 'attached' });
     await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
     return page.locator('[role="option"] .cmdk-label').allTextContents();
   };

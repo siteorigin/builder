@@ -341,12 +341,31 @@ function fieldLabel(state: ProjectState, tree: NodeTree, c: RenderedContent): { 
  * live session's copy editor, who may write the text but not one picture of it alone (that says whether it is
  * decorative, #2786).
  */
-export function contentFields(
+export function contentFields(state: ProjectState, opts: { alts?: true | 'all'; wholeText?: boolean } = {}): ContentField[] {
+  const parts = contentFieldsInParts(state, opts);
+  for (;;) {
+    const step = parts.next();
+    if (step.done) return step.value;
+  }
+}
+
+/**
+ * contentFields, listed a part at a time: it yields after each page or shared part and before each entry, so a caller
+ * listing a large site away from the editor's thread can stop between parts (the command menu's search, #4298).
+ */
+export function* contentFieldsInParts(
   state: ProjectState,
   { alts = true, wholeText = false }: { alts?: true | 'all'; wholeText?: boolean } = {}
-): ContentField[] {
+): Generator<void, ContentField[], void> {
   const all = alts === 'all';
-  return [...siteFields(state), ...pageFields(state, true, true, alts), ...entryFields(state, all, all && !wholeText)];
+  const out = siteFields(state);
+  for (const t of fieldTrees(state, true)) {
+    yield;
+    // One at a time: a tree of many tables can list more fields than one call takes arguments.
+    for (const f of treeFields(state, t, true, alts)) out.push(f);
+  }
+  yield* entryFields(state, all, all && !wholeText, out);
+  return out;
 }
 
 /** A setting's field: plain text, changed by a site or page edit and opened where it is set by hand. */
@@ -479,7 +498,7 @@ function pageSeoFields(state: ProjectState, id: string): ContentField[] {
     );
 }
 
-/** A tree whose fields pageFields lists: a page, the shared header or footer, or a collection's layout. */
+/** A tree whose fields contentFields lists: a page, the shared header or footer, or a collection's layout. */
 interface FieldTree {
   owner: OwnerRef;
   tree: NodeTree;
@@ -489,11 +508,7 @@ interface FieldTree {
 }
 
 /** The fields the pages and the shared header and footer show, in reading order; `seo` adds each page's search settings. */
-function pageFields(state: ProjectState, seo = false, layouts = false, alts: boolean | 'all' = true): ContentField[] {
-  return fieldTrees(state, layouts).flatMap((t) => treeFields(state, t, seo, alts));
-}
-
-/** The trees pageFields reads, in reading order: the header, the pages in the site's order, the footer, then layouts. */
+/** The trees contentFields reads, in reading order: the header, the pages in the site's order, the footer, then layouts. */
 function fieldTrees(state: ProjectState, layouts: boolean): FieldTree[] {
   const pages = state.site.pageOrder.filter((id) => own(state.pages, id));
   const headerPages = pagesShowing(state, 'header').length;
@@ -523,7 +538,7 @@ function fieldTrees(state: ProjectState, layouts: boolean): FieldTree[] {
 }
 
 /**
- * The fields one of pageFields' trees shows, in reading order; `seo` adds a page's search settings, and `alts` its
+ * The fields one of contentFields' trees shows, in reading order; `seo` adds a page's search settings, and `alts` its
  * images' alt text (left out of the sample contact audit, which reads what the page says).
  */
 function treeFields(
@@ -600,10 +615,9 @@ const ENTRY_LABELS: Record<EntryField, string> = {
  * Drafts are included, as draft pages are; a synced collection's entries are found but changed only at their source.
  * An entry's text is left out where its collection shows none (the writer hides it, and the website leaves it out).
  * `allAlts`: every picture's alt text, a decorative one's and one without words too (#4143). `alone`: a picture in the
- * text is changed by itself (`alt.block`), not with the text.
+ * text is changed by itself (`alt.block`), not with the text. Added to `out`, yielding before each entry.
  */
-function entryFields(state: ProjectState, allAlts = false, alone = false): ContentField[] {
-  const out: ContentField[] = [];
+function* entryFields(state: ProjectState, allAlts: boolean, alone: boolean, out: ContentField[]): Generator<void, void, void> {
   const imageOf = allAlts ? pictureImage : describedImage;
   // By name, as the Content panel lists them.
   const collections = Object.values(state.collections ?? {}).sort(
@@ -615,6 +629,7 @@ function entryFields(state: ProjectState, allAlts = false, alone = false): Conte
     const paged = hasDetailPages(c.settings);
     const bodied = collectionHasBody(c.settings);
     for (const e of orderedEntries(c)) {
+      yield;
       const where = (typeof e.title === 'string' && e.title.trim()) || 'Untitled entry';
       /** A picture's alt text (#4140), found as the site publishes it and changed with an entry edit. */
       const alt = (
@@ -825,7 +840,6 @@ function entryFields(state: ProjectState, allAlts = false, alone = false): Conte
       }
     }
   }
-  return out;
 }
 
 /**

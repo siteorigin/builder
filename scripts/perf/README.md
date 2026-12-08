@@ -494,7 +494,8 @@ at once (untimed, afterwards) lists the same rows in the same order. Times from 
 `openMs` (to the menu's first commit, `cmdk.shown`) and `openPaintMs` (to the frame after it, `cmdk.painted`); per key,
 `keyMs` (median `cmdk.keystroke` span: the key's update with the React render and commit it sets off) and `keyMsTotal`,
 `resultsMs` (median, from a key to the commit listing its search's results, `cmdk.results`, which may come after the
-key's own) and `lastResultsMs` (the same for the last key). Counts: `keystrokes`, the rows and content rows the whole
+key's own, since the project worker searches the site's content) and `lastResultsMs` (the same for the last key). Counts:
+`keystrokes`, `supersededKeys` (keys whose search was given up for the next key's before it was listed), the rows and content rows the whole
 search lists (`rows`, `contentRows`), the React commits and component renders while typing (`typeCommits`,
 `typeRenders`), and from the frame watch over the typing `type.frames`, `type.droppedFrames`, `type.longestFrameMs`,
 `type.longTasks` and `type.longTaskMs`.

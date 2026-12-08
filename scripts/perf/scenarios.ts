@@ -7124,7 +7124,7 @@ export const cmdk: Scenario = {
     );
     // As many sections as the menu lists before Show more, and as many of the site's words as it previews: the search
     // matches more of both on the large fixture.
-    const sections = typed.filter((r) => /^sec_3a\d/.test(r)).length;
+    const sections = typed.filter((r) => /^sec_3a(?!more)/.test(r)).length;
     const words = typed.filter((r) => r.startsWith('find_3a') && !r.startsWith('find_3aall')).length;
     expect(sections >= 6, `typing “${CMDK_QUERY}” lists ${sections} sections on the site, not the 6 it lists before Show more`);
     expect(words >= 5, `typing “${CMDK_QUERY}” lists ${words} of the site’s words, not the 5 it previews`);
@@ -7134,8 +7134,14 @@ export const cmdk: Scenario = {
     );
     // Not timed: the same search entered at once lists the same rows in the same order, so what was typed a key at a
     // time was not left behind on an earlier search.
-    await input.fill('');
+    // In a menu opened afresh, which holds no answer from before (#4298): listed once the project worker has searched the
+    // site's content for it.
+    await win.keyboard.press('Escape');
+    await win.locator('.cmdk').waitFor({ state: 'detached', timeout: 15_000 });
+    await win.keyboard.press('ControlOrMeta+K');
+    await input.waitFor({ timeout: 15_000 });
     await input.fill(CMDK_QUERY);
+    await win.locator('.cmdk-list[aria-busy="false"]').waitFor({ state: 'attached', timeout: 15_000 });
     await sleep(1000);
     const pasted = await menuRows(win);
     expect(
@@ -7173,9 +7179,13 @@ export const cmdk: Scenario = {
         const shown = trace.first('cmdk.results', resultsFor(chars), started, typeEnd.t);
         return shown ? shown.t - started : NaN;
       });
-      if (waits.some((w) => !Number.isFinite(w))) m.need('cmdk.results (a key whose search was never listed)', undefined);
+      const listed = waits.filter((w) => Number.isFinite(w));
+      if (!Number.isFinite(waits[waits.length - 1])) m.need('cmdk.results (a key whose search was never listed)', undefined);
       else {
-        m.ms('cmdk.resultsMs', median(waits));
+        // A key typed before the site's content was searched for the one before it gives that search up (#4298): counted,
+        // not timed.
+        m.count('cmdk.supersededKeys', waits.length - listed.length);
+        m.ms('cmdk.resultsMs', median(listed));
         m.ms('cmdk.lastResultsMs', waits[waits.length - 1]);
       }
     }
