@@ -18632,3 +18632,150 @@ describe('Make it my own (#3478)', () => {
     expect(made(session.state, source.id)).toEqual([]);
   });
 });
+
+describe('scroll motion on a selected container (#5055)', () => {
+  const MOTION = { preset: 'rise', distance: 32, start: 10, end: 70 };
+  const BOX = 'el_box';
+  const refFor = (env: Awaited<ReturnType<typeof setup>>, nodeId: string) => {
+    const pageId = env.session.state.site.homePageId;
+    return {
+      pageId,
+      pageTitle: 'Home',
+      selection: { owner: { kind: 'page' as const, id: pageId }, instancePath: [], nodeId },
+      selectionLabel: 'Box',
+      viewport: 1280
+    };
+  };
+  const withBox = (s: ProjectState, extra: Record<string, unknown> = {}) => {
+    const home = s.pages[s.site.homePageId];
+    home.nodes[BOX] = { id: BOX, kind: 'element', tag: 'div', children: ['tx_in'], ...extra } as never;
+    home.nodes.tx_in = { id: 'tx_in', kind: 'text', tag: 'p', text: 'Hi' } as never;
+    home.rootIds.push(BOX);
+  };
+  const motionOf = (env: Awaited<ReturnType<typeof setup>>) =>
+    (env.session.state.pages[env.session.state.site.homePageId].nodes[BOX] as { scrollMotion?: unknown }).scrollMotion;
+  const op = (env: Awaited<ReturnType<typeof setup>>, nodeId: string, motion: unknown) => ({
+    type: 'node.setScrollMotion',
+    owner: { kind: 'page', id: env.session.state.site.homePageId },
+    nodeId,
+    motion
+  });
+  const offersIt = (req: { tools: Array<{ name: string; parameters: unknown }> }) =>
+    JSON.stringify(req.tools.find((t) => t.name === 'apply_operations')?.parameters).includes('node.setScrollMotion');
+  const batch = (env: Awaited<ReturnType<typeof setup>>, o: unknown) => ({ expectedRevision: env.session.revision, operations: [o] });
+  const lastResult = (env: Awaited<ReturnType<typeof setup>>) => JSON.stringify(env.adapter.requests.at(-1)!.items.at(-1));
+
+  it('offers the operation and the container’s motion only while an eligible container is selected, and sets then clears it', async () => {
+    const env = await setup(
+      [
+        () => [call('m1', 'apply_operations', batch(env, op(env, BOX, MOTION)))],
+        () => [call('m2', 'apply_operations', batch(env, op(env, BOX, null)))],
+        () => finish('Done.')
+      ],
+      { prepare: (s) => withBox(s) }
+    );
+    await env.run('Make this box rise as it scrolls into view, then take it off again', refFor(env, BOX));
+    const first = env.adapter.requests[0];
+    expect(offersIt(first)).toBe(true);
+    // Its readback says how it is set, and the clear that follows leaves it as it was.
+    expect(JSON.stringify(first.items)).toContain('node.setScrollMotion');
+    expect(motionOf(env)).toBeUndefined();
+    expect(env.adapter.requests).toHaveLength(3);
+    expect(lastResult(env)).toMatch(/ok\W+true/);
+  });
+
+  it('writes the motion it is sent, and reads it back on the selection', async () => {
+    const env = await setup([() => [call('m1', 'apply_operations', batch(env, op(env, BOX, MOTION)))], () => finish('Done.')], {
+      prepare: (s) => withBox(s)
+    });
+    await env.run('Make this box rise as it scrolls into view', refFor(env, BOX));
+    expect(motionOf(env)).toEqual(MOTION);
+    const again = await setup([() => finish('Nothing.')], { prepare: (s) => withBox(s, { scrollMotion: MOTION }) });
+    await again.run('What does this box do on scroll?', refFor(again, BOX));
+    expect(JSON.stringify(again.adapter.requests[0].items).replace(/\\n|\\"|\s/g, '')).toContain(
+      'current:{preset:rise,distance:32,start:10,end:70}'
+    );
+  });
+
+  it('takes the shared schema’s validation errors without changing the page', async () => {
+    const env = await setup(
+      [() => [call('m1', 'apply_operations', batch(env, op(env, BOX, { ...MOTION, start: 80, end: 20 })))], () => finish('Done.')],
+      { prepare: (s) => withBox(s) }
+    );
+    await env.run('Make this box rise', refFor(env, BOX));
+    expect(motionOf(env)).toBeUndefined();
+    expect(lastResult(env)).toMatch(/start must be less than end/);
+  });
+
+  it('refuses a locked container, and leaves it as it is', async () => {
+    const env = await setup([() => [call('m1', 'apply_operations', batch(env, op(env, BOX, MOTION)))], () => finish('Done.')], {
+      prepare: (s) => withBox(s, { locked: true })
+    });
+    await env.run('Make this box rise', refFor(env, BOX));
+    // Not offered for it, and a send is refused all the same.
+    expect(offersIt(env.adapter.requests[0])).toBe(false);
+    expect(motionOf(env)).toBeUndefined();
+    expect(lastResult(env)).toMatch(/SCOPE_MISMATCH.*cannot rise/);
+  });
+
+  it('refuses a selection that is not a page container, and one that is not the container sent', async () => {
+    const env = await setup(
+      [
+        () => [call('m1', 'apply_operations', batch(env, op(env, BOX, MOTION)))],
+        () => [
+          call('m2', 'apply_operations', batch(env, op(env, env.session.state.pages[env.session.state.site.homePageId].rootIds[0], MOTION)))
+        ],
+        () => finish('Done.')
+      ],
+      { prepare: (s) => withBox(s) }
+    );
+    const home = env.session.state.pages[env.session.state.site.homePageId];
+    // A section placement selected: not a container.
+    await env.run('Make this rise', refFor(env, home.rootIds[0]));
+    const [asked, second] = env.adapter.requests;
+    expect(offersIt(asked)).toBe(false);
+    expect(motionOf(env)).toBeUndefined();
+    expect(JSON.stringify(second.items.at(-1))).toContain('SCOPE_MISMATCH');
+    // The selected section itself is no container: refused, not sent to the engine.
+    expect(JSON.stringify(env.adapter.requests[2].items.at(-1))).toMatch(/SCOPE_MISMATCH.*cannot rise/);
+  });
+
+  it('takes scroll motion on its own: a batch that also copies into the container is refused whole', async () => {
+    const env = await setup(
+      [
+        () => [
+          call('m1', 'apply_operations', {
+            expectedRevision: env.session.revision,
+            operations: [
+              op(env, BOX, MOTION),
+              {
+                type: 'node.copy',
+                owner: { kind: 'page', id: env.session.state.site.homePageId },
+                nodeId: BOX,
+                toOwner: { kind: 'page', id: env.session.state.site.homePageId },
+                parentId: BOX
+              },
+              op(env, BOX, null)
+            ]
+          })
+        ],
+        () => finish('Done.')
+      ],
+      { prepare: (s) => withBox(s) }
+    );
+    await env.run('Make this box rise', refFor(env, BOX));
+    expect(motionOf(env)).toBeUndefined();
+    expect(env.session.state.pages[env.session.state.site.homePageId].nodes[BOX]).toMatchObject({ children: ['tx_in'] });
+    expect(lastResult(env)).toMatch(/SCOPE_MISMATCH.*on its own/);
+  });
+
+  it('is not offered or sent with nothing selected', async () => {
+    const env = await setup([() => [call('m1', 'apply_operations', batch(env, op(env, BOX, MOTION)))], () => finish('Done.')], {
+      prepare: (s) => withBox(s)
+    });
+    await env.run('Make the box rise');
+    expect(offersIt(env.adapter.requests[0])).toBe(false);
+    expect(motionOf(env)).toBeUndefined();
+    expect(lastResult(env)).toContain('SCOPE_MISMATCH');
+  });
+});

@@ -3469,6 +3469,7 @@ export class Orchestrator extends ConversationStore {
       selection: () => selected,
       definitionTarget: () => startDefinition,
       selectionLimited: () => authority.kind === 'selection',
+      selectionGroup: () => authority.kind === 'selection' && !!authority.others?.length,
       selectionNarrow: () => authority.kind === 'selection' && (!!authority.part || authority.owner.kind === 'component'),
       componentLimited: () => authority.kind === 'component',
       pageLimit: () => (authority.kind === 'page' ? { pageId: authority.pageId, label: authority.label } : null),

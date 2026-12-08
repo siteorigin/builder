@@ -89,6 +89,7 @@ import { seoText, siteNoindex } from '@shared/seo';
 import { holdingMode, holdingNoindex, holdingText, passwordProtected, sitePassword } from '@shared/site-visibility';
 import { themeUpdateNote, themeUpdatesSummary } from './theme-update';
 import { codePartReach, type CodePartTexts } from './scope';
+import { selectionTakesScrollMotion } from './selection';
 import type { Diagnostic } from '@pipeline/validate';
 import { directDependencies } from '@engine/definitions';
 import { showsPart, SHELL_PARTS } from '@shared/page-shell';
@@ -1049,6 +1050,8 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       if (n.overlay) base.overlay = n.overlay;
       if (n.styles) base.styles = n.styles;
       if (n.appear) base.appear = n.appear;
+      // Rises into place with the page's scroll (node.setScrollMotion, #5051).
+      if (n.scrollMotion) base.scrollMotion = n.scrollMotion;
       if (n.appearFrom) base.appearFrom = n.appearFrom;
       if (n.appearDelay !== undefined) base.appearDelay = n.appearDelay;
       if (depth < 5) base.children = n.children.map((c) => compactNode(state, tree, c, depth + 1));
@@ -1916,10 +1919,22 @@ export function describeSelection(
     const selected = tree.nodes[ref.nodeId];
     if (selected?.kind === 'instance') node.props = selectedProps(state.components[selected.definitionId], selected.props, state.pages);
     const update = selected?.kind === 'instance' ? themeUpdateNote(state, state.components[selected.definitionId]) : undefined;
+    // A selected container that can rise with the scroll says what it does now and how it is set (#5055): only then, so
+    // nothing is added for any other selection.
+    const motion =
+      opts.operations !== false && selectionTakesScrollMotion(state, { owner: ref.owner, nodeId: ref.nodeId })
+        ? {
+            scrollMotion: {
+              current: selected?.kind === 'element' ? (selected.scrollMotion ?? null) : null,
+              note: 'Set or clear it with node.setScrollMotion (motion null clears); a container with an entrance (appear) takes it only once that is cleared.'
+            }
+          }
+        : {};
     return {
       owner: ref.owner,
       nodeId: ref.nodeId,
       node,
+      ...motion,
       ...insideLocked,
       ...(update ? { themeUpdate: update } : {}),
       ...updatesInside(state, tree, ref.nodeId, selected?.kind === 'instance' ? selected.definitionId : undefined)

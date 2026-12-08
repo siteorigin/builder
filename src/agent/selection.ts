@@ -64,6 +64,8 @@ import {
 } from '@shared/hover-presets';
 import { hoverPresetTarget } from '@engine/hover-presets';
 import { codeTakesOverrides, getTree } from '@engine/tree';
+import { lockedAt } from '@engine/locks';
+import { pageContainerReached } from '@shared/scroll-motion';
 import { TABLE_ACTIONS, TABLE_LIMITS, type TableAction } from '@engine/table';
 
 /** The table steps a selection run takes: rows by the dozen are written as the whole table (update_selected_props). */
@@ -522,6 +524,47 @@ export function selectionTakesBackground(state: ProjectState, target: SelectionT
   if (!r?.def) return false;
   const list = placementStyleControls(r.def, target!.partId ?? 'root', codeTakesOverrides(r.def));
   return list === undefined || !!list?.includes('backgroundImage');
+}
+
+/**
+ * Whether the selection is a container that can rise with the page's scroll (#5055): an ordinary container of a page,
+ * reached from its top level through containers alone, that neither it nor anything around it has locked. Only then
+ * does a run take node.setScrollMotion; the engine still checks a send (an entrance it already has, say).
+ */
+export function selectionTakesScrollMotion(state: ProjectState, target: SelectionTarget | null | undefined): boolean {
+  if (!target || target.nested || target.partId !== undefined || target.itemId !== undefined || target.owner.kind !== 'page') return false;
+  const r = resolve(state, target);
+  return !!r && r.node.kind === 'element' && pageContainerReached(r.tree, r.node.id) && !lockedAt(r.tree, r.node.id);
+}
+
+/**
+ * Why a batch's scroll motion is refused, or null (#5055). It is the run's one selected container's alone: a run with
+ * nothing selected, layers selected together, or a scope widened past the selection never takes it, nor does a batch
+ * that sends anything else beside it (a copy into the container would carry the motion to a node nobody selected). A
+ * rise is set only on a container that can take it; clearing is allowed on the selected one whatever its state. What
+ * else is wrong with it (an entrance it already has) is the engine's to say.
+ */
+export function scrollMotionRefusal(
+  ops: ReadonlyArray<{ type: string }>,
+  state: ProjectState,
+  target: SelectionTarget | null | undefined,
+  /** The run is limited to its one selection: not widened, not several layers. */
+  alone: boolean
+): string | null {
+  const sent = ops.filter((o) => o.type === 'node.setScrollMotion') as unknown as Array<{
+    owner: OwnerRef;
+    nodeId: string;
+    motion: unknown;
+  }>;
+  if (!sent.length) return null;
+  if (!alone || !target || target.nested || target.owner.kind !== 'page')
+    return 'Scroll motion is set on a single selected container of a page: select the container first.';
+  if (sent.length !== ops.length) return 'Send scroll motion on its own, without other operations in the batch.';
+  if (!sent.every((o) => o.owner.kind === target.owner.kind && o.owner.id === target.owner.id && o.nodeId === target.nodeId))
+    return 'Scroll motion is set on the selected container only.';
+  return sent.some((o) => o.motion !== null) && !selectionTakesScrollMotion(state, target)
+    ? 'The selection cannot rise with the scroll: only an unlocked container reached from the page’s top level through containers can.'
+    : null;
 }
 
 export function selectionTools(

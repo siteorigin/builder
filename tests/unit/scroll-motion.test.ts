@@ -204,7 +204,7 @@ describe('setting scroll motion', () => {
     expect(pageContentChanged(s.pages[LANDING], after.pages[LANDING], { rewritten: true })).toBe(false);
   });
 
-  it('is a design change: Content mode refuses it, collaborators may make it, the assistant never sends it', () => {
+  it('is a design change: Content mode refuses it, collaborators may make it, and the assistant is offered it only for a selected container (#5055)', () => {
     const { s, section } = landing();
     const contentMode = { ...s, manifest: { ...s.manifest, editingMode: 'content' } } as ProjectState;
     expect(contentModeRefusal(contentMode, [setMotion(page(LANDING), section, RISE)])).not.toBeNull();
@@ -322,7 +322,7 @@ describe('in the project session', () => {
   const dirs: string[] = [];
   afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
-  it('saves, reopens, undoes and redoes it, and refuses it from an AI run', async () => {
+  it('saves, reopens, undoes and redoes it', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'so-rise-'));
     dirs.push(dir);
     const { s: start, section } = landing();
@@ -334,9 +334,6 @@ describe('in the project session', () => {
     expect((await s.apply({ operations: [setMotion(page(LANDING), section, RISE)] }, { label: 'Rise' })).ok).toBe(true);
     expect(onDisk()).toEqual(RISE);
     expect(s.historyInfo().undoLabel).toBe('Rise');
-    const ai = await s.apply({ operations: [setMotion(page(LANDING), section, null)] }, { label: 'AI', source: 'ai' });
-    expect(ai.ok).toBe(false);
-    expect(onDisk()).toEqual(RISE);
     await s.close();
 
     const reopened = await ProjectSession.open(dir, 'test');
