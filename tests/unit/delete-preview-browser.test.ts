@@ -267,27 +267,66 @@ describe.skipIf(!browserInstalled)('the page’s side of an element deleted on t
     expect(await marks()).toBe(0);
   });
 
-  it('goes on through a navigation, putting back only what it hid in place', async () => {
+  it('goes on through a navigation, keeping what the page still has and dropping what it took down', async () => {
     const go = (to: string) => inFrame(`history.pushState(null, '', ${JSON.stringify(to)}); dispatchEvent(new PopStateEvent('popstate'));`);
     const hidden = () => inFrame<number>(`return doc.querySelectorAll('[data-so-delete-hidden]').length;`);
     await del([d('b'), { ...d('x'), edge: true }]);
     expect(await hidden()).toBe(2);
+    // Another query, the list still mounted: both places kept.
     await go('/frame?tab=2');
     await settle();
-    // What was taken out is not put back (the navigation may have torn it down); what was hidden stays the deletion's.
-    expect(await marks()).toBe(0);
+    expect(await marks()).toBe(1);
     expect(await hidden()).toBe(2);
-    // The page rendering the element again after the navigation: taken off again.
-    await inFrame(`doc.getElementById('list').insertAdjacentHTML('beforeend', '<li data-so-ctx="page:p" data-so-node="b">b</li>');`);
+    // The page rendering the element again in its place after the navigation: taken off again, the earlier dropped.
+    await inFrame(
+      `doc.querySelector('#list li:last-child').insertAdjacentHTML('afterend', '<li data-so-ctx="page:p" data-so-node="b">b</li>');`
+    );
     await settle();
     expect(await nodes('#list li')).toEqual(['a', 'c']);
     expect(await marks()).toBe(1);
-    // Refused: the elements still the page's go back, the one taken out before the navigation does not.
     await send('deletePreview', { id: `d${n}`, clear: true });
     expect(await hidden()).toBe(0);
     expect(await nodes('#list li')).toEqual(['a', 'c', 'b']);
-    await inFrame(`doc.querySelector('#list li:last-child').remove();`);
+    await inFrame(
+      `doc.querySelector('#list li:last-child').remove(); doc.querySelector('#list li:last-child').before(doc.querySelector('#list li:last-child').cloneNode(true)); doc.querySelector('#list li:nth-child(2)').outerHTML = '<li data-so-ctx="page:p" data-so-node="b">b</li>';`
+    );
+    expect(await nodes('#list li')).toEqual(['a', 'b', 'c']);
+    // A navigation that takes the list down: nothing of it is put back, the list mounting again as the page renders it.
+    await del([d('b')]);
+    await inFrame(`window.soList = doc.getElementById('list'); window.soAt = soList.nextSibling; soList.remove();`);
+    await go('/other');
+    await settle();
+    await send('deletePreview', { id: `d${n}`, clear: true });
+    expect(await inFrame<string[]>(`return [...soList.children].map((el) => el.dataset.soNode);`)).toEqual(['a', 'c']);
+    await inFrame(
+      `soList.querySelector('li:last-child').before(Object.assign(doc.createElement('li'), { innerHTML: 'b' })); soList.children[1].dataset.soCtx = 'page:p'; soList.children[1].dataset.soNode = 'b'; soAt.before(soList);`
+    );
     await go('/frame');
+    expect(await nodes('#list li')).toEqual(['a', 'b', 'c']);
+  });
+
+  it('hides in place an element beside a comment of the page’s own, and keeps it hidden as another copy mounts beside it', async () => {
+    const hidden = () => inFrame<string[]>(`return [...doc.querySelectorAll('[data-so-delete-hidden]')].map((el) => el.dataset.soNode);`);
+    // A block's anchor after c: c may end that block, so it stays where Svelte has it.
+    await inFrame(`doc.querySelector('#list li:last-child').after(doc.createComment(''));`);
+    await del([d('c')]);
+    expect(await marks()).toBe(0);
+    expect(await hidden()).toEqual(['c']);
+    // A second copy beside it (another outlet of the same content): hidden too, the first still hidden.
+    await inFrame(
+      `doc.querySelector('#list li:last-child').before(Object.assign(doc.createElement('li'), { textContent: 'c' })); const c2 = doc.querySelectorAll('#list li')[2]; c2.dataset.soCtx = 'page:p'; c2.dataset.soNode = 'c';`
+    );
+    await settle();
+    // The first copy is still the page's, hidden in its place; the second, between two elements, is taken out.
+    expect(await hidden()).toEqual(['c']);
+    expect(await marks()).toBe(1);
+    await send('deletePreview', { id: `d${n}`, clear: true });
+    expect(await hidden()).toEqual([]);
+    expect(await nodes('#list li')).toEqual(['a', 'b', 'c', 'c']);
+    await inFrame(
+      `doc.querySelectorAll('#list li')[2].remove(); [...doc.getElementById('list').childNodes].filter((x) => x.nodeType === 8).forEach((x) => x.remove());`
+    );
+    expect(await nodes('#list li')).toEqual(['a', 'b', 'c']);
   });
 
   it('puts the element back in Preview and on a build error, and takes nothing out in Preview or for another page', async () => {

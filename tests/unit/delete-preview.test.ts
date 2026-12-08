@@ -77,20 +77,18 @@ describe('what the page takes off for a deletion', () => {
   it('names each element as the page finds it in every row, a placement by the root its design renders', () => {
     expect(deletionShow(state(), page, ['w1'])).toEqual({ descs: [{ ctx: 'page:p', node: 'w1' }], empty: [] });
     expect(deletionShow(state(), page, ['h'])?.descs).toEqual([{ ctx: 'page:p|h', node: 'hr' }]);
-    // A list by the elements each of its rows renders, nested lists' too; those that start or end a row are its edges.
+    // A list by the elements each of its rows renders, nested lists' too, each one of what a row renders.
     expect(deletionShow(state(), page, ['list'])?.descs).toEqual([
       { ctx: 'page:p', node: 'title', edge: true },
-      { ctx: 'page:p', node: 'mid' },
+      { ctx: 'page:p', node: 'mid', edge: true },
       { ctx: 'page:p', node: 'item', edge: true }
     ]);
-    expect(deletionShow(state(), page, ['title'])?.descs).toEqual([{ ctx: 'page:p', node: 'title', edge: true }]);
-    expect(deletionShow(state(), page, ['mid'])?.descs).toEqual([{ ctx: 'page:p', node: 'mid' }]);
+    expect(deletionShow(state(), page, ['mid'])?.descs).toEqual([{ ctx: 'page:p', node: 'mid', edge: true }]);
     // One a row's element holds is inside the row, and is taken out.
     expect(deletionShow(state(), page, ['in1'])?.descs).toEqual([{ ctx: 'page:p', node: 'in1' }]);
-    // The first and last of what a placement's slot renders, and of a slot's own content, are edges too.
-    expect(deletionShow(state(), page, ['g1'])?.descs).toEqual([{ ctx: 'page:p', node: 'g1', edge: true }]);
-    expect(deletionShow(state(), page, ['g2'])?.descs).toEqual([{ ctx: 'page:p', node: 'g2' }]);
-    expect(deletionShow(state(), page, ['g3'])?.descs).toEqual([{ ctx: 'page:p', node: 'g3', edge: true }]);
+    // What a placement's slot renders, and a slot's own content, likewise; an element an element holds is none.
+    expect(deletionShow(state(), page, ['g2'])?.descs).toEqual([{ ctx: 'page:p', node: 'g2', edge: true }]);
+    expect(deletionShow(state(), page, ['w2'])?.descs).toEqual([{ ctx: 'page:p', node: 'w2' }]);
     const hero = { kind: 'component', id: 'hero' } as const;
     expect(deletionShow(state(), hero, ['fb'], (r) => [{ ctx: 'x', node: r.nodeId }])?.descs).toEqual([
       { ctx: 'x', node: 'fb', edge: true }

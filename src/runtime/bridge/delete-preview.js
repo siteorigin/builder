@@ -17,10 +17,11 @@ import { STAND_IN } from './stand-ins.js';
  * tears its blocks down by walking from their first node to their last; the preview's every hot-updated file starts
  * and ends on nodes of its own, or is one element alone (hotBoundary in generator/markup.ts), so an element taken out
  * is never the end of a walk the update makes, and the comment that stands in its place goes with the walk. The
- * exception is what a list's row, a placement's slot or a slot's own content renders: each is a block of its own,
- * started and ended by its first and last nodes, which Svelte walks and moves whenever the page's state changes it.
- * An element at either end of one (the editor says which, `edge`, from the project's tree) is hidden in its place
- * instead (DELETE_HIDDEN), so a block is never left without its ends.
+ * exception is an element that may be the end of a block of Svelte's (a list's row, a slot's content, a branch shown
+ * by a condition), which Svelte walks and moves whenever the page's state changes it: one the editor says is in a row
+ * or a slot's content (`edge`, from the project's tree), or one beside a comment of Svelte's (the anchors and markers
+ * it keeps beside a block). Those are hidden in their place instead (DELETE_HIDDEN), so a block never loses its ends,
+ * and an element taken out is only ever inside one: its comment goes wherever the page takes that block.
  */
 const MARK = 'so-deleted';
 /** On a page's own element a deletion hides rather than takes out: one at either end of a block (see above). */
@@ -58,6 +59,14 @@ const ownEls = (d) =>
 const itemsOf = (el) => GET.call(el, 'data-so-items') || '';
 /** Where an element of a deletion stands: the comment in its place, or the element itself when hidden in place. */
 const placeOf = (p) => p.mark || p.unit;
+/** The node beside `n` the other way from it, whitespace aside. */
+function beside(n, next) {
+  let s = next ? n.nextSibling : n.previousSibling;
+  while (s && s.nodeType === Node.TEXT_NODE && !s.data.trim()) s = next ? s.nextSibling : s.previousSibling;
+  return s;
+}
+/** Whether a comment not of this bridge's stands beside `unit`: Svelte's anchor or marker for a block it may end. */
+const besideBlock = (unit) => [beside(unit, false), beside(unit, true)].some((s) => s?.nodeType === Node.COMMENT_NODE && s.data !== MARK);
 
 /**
  * Take out what the page shows of each deleted element, now: the outermost of them only (one inside another goes with
@@ -74,13 +83,14 @@ function park(d, again = false) {
     }
   const top = units.filter((u) => !units.some((o) => o !== u && CONTAINS.call(o.unit, u.unit)));
   if (!top.length) return false;
-  const rendered = (p) => top.some((u) => u.desc === p.desc && u.items === p.items && u.unit.parentNode === placeOf(p).parentNode);
+  // Only one taken out can be rendered afresh in its place: one hidden there is still the page's own.
+  const rendered = (p) => !!p.mark && top.some((u) => u.desc === p.desc && u.items === p.items && u.unit.parentNode === p.mark.parentNode);
   const stale = d.parked.filter(rendered);
   for (const p of stale) drop(p);
   d.parked = d.parked.filter((p) => !stale.includes(p));
   for (const u of top) {
     let mark = null;
-    if (u.desc.edge) SET.call(u.unit, DELETE_HIDDEN, '');
+    if (u.desc.edge || besideBlock(u.unit)) SET.call(u.unit, DELETE_HIDDEN, '');
     else {
       mark = document.createComment(MARK);
       REPLACE.call(u.unit, mark);
@@ -118,7 +128,7 @@ function end(d, restore) {
   clearTimeout(d.timer);
   crossed(d);
   for (const p of d.parked) {
-    if (!placeOf(p).parentNode) continue;
+    if (!placeOf(p).isConnected) continue;
     if (p.mark && (restore === true || (restore === 'again' && p.again))) p.mark.replaceWith(p.unit);
     else drop(p);
   }
@@ -134,15 +144,14 @@ function end(d, restore) {
 }
 
 /**
- * The page has navigated since the deletion was shown: what it took out is the page's no more (the navigation may have
- * torn it down, or rendered it afresh), so its comments are dropped and none is put back. An element hidden in its
- * place is still the page's while it stays there, and the deletion carries on with those and with whatever the page
- * shows now.
+ * The page has navigated since the deletion was shown. An element taken out is never the end of a block (see above),
+ * so its comment leaves the page with whatever block the navigation takes down, and one still on the page marks a place
+ * the page still has: kept, to be put back if it comes to that. What the navigation took down is dropped. The deletion
+ * carries on with the page now shown.
  */
 function crossed(d) {
   if (d.navigationId === bridge.navigationId) return;
-  for (const p of d.parked) if (p.mark) p.mark.remove();
-  d.parked = d.parked.filter((p) => !p.mark);
+  d.parked = d.parked.filter((p) => placeOf(p).isConnected);
   d.navigationId = bridge.navigationId;
   d.tries = 0;
 }
@@ -156,8 +165,8 @@ export function endDeletes() {
  * Bring the deletions up to date with the page: run whenever the page changes (page-watch's observer), before it is
  * painted, or goes to another page (reporting.js). An element the page renders again before its save arrives (an
  * earlier change re-rendering its part of the page) is taken out again, so it never shows back; a page that keeps
- * rendering it past TRIES is left showing it. A navigation leaves nothing taken out to put back (crossed), and the
- * deletion goes on with the page now shown: an element of it the page shows there is taken off too (the same header).
+ * rendering it past TRIES is left showing it. A navigation keeps what the page still has (crossed), and the deletion
+ * goes on with the page now shown: an element of it the page shows there is taken off too (the same header).
  */
 export function reconcileDeletes() {
   for (const d of [...shown.values()]) {

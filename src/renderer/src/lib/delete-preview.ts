@@ -19,8 +19,9 @@ export interface DeletionDesc {
   ctx: string;
   node: string;
   /**
-   * The element is the first or last of what a list's row, a placement's slot or a slot's own content renders: the page
-   * hides it in its place rather than take it out, since those are the ends Svelte finds and moves that content by.
+   * The element is one of what a list's row, a placement's slot or a slot's own content renders: the page hides it in
+   * its place rather than take it out, since the first and last of those (as rendered, which the tree alone cannot
+   * tell) are the ends Svelte finds and moves that content by.
    */
   edge?: true;
 }
@@ -107,13 +108,11 @@ export function deletionShow(
   const tree = treeFor(state, owner);
   if (!tree || !ids.length || ids.some((id) => !Object.hasOwn(tree.nodes, id))) return null;
   const at = (nodeId: string) => addresses({ owner, instancePath: [], nodeId });
-  // The first and last of a list's row, a placement's slot or a slot's own content: the ends of a block of Svelte's.
+  // What a list's row, a placement's slot or a slot's own content renders: a block of Svelte's, whose ends are among them.
   const atEdge = (id: string) => {
-    const info = findParent(tree, id);
-    const kind = info?.parentId ? tree.nodes[info.parentId]?.kind : undefined;
-    return (
-      !!info && (kind === 'repeat' || kind === 'instance' || kind === 'slot') && (info.index === 0 || info.index === info.list.length - 1)
-    );
+    const pid = findParent(tree, id)?.parentId;
+    const kind = pid ? tree.nodes[pid]?.kind : undefined;
+    return kind === 'repeat' || kind === 'instance' || kind === 'slot';
   };
   const descs = ids
     .flatMap((id) => rendered(tree, id))
