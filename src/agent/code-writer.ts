@@ -130,6 +130,13 @@ export function readCodeReply(text: string): { source: string; properties?: Reco
   }
   // A schema or code cut short is never taken as left out.
   if (open) return { error: 'It left a code block unfinished.' };
+  const before = (first < 0 ? lines : lines.slice(0, first)).join('\n').trim().split('\n')[0] ?? '';
+  // A whole reply wrapped in one outer fence (```` around ```svelte) is read inside it, never saved with its fences.
+  const only = blocks.length === 1 ? blocks[0] : undefined;
+  if (only && ['', 'md', 'markdown'].includes(only.lang) && /^ {0,3}`{3,}/m.test(only.body)) {
+    const inner = readCodeReply(only.body);
+    return 'error' in inner ? inner : { ...inner, note: inner.note || before.slice(0, 300) };
+  }
   const svelte = blocks.filter((b) => b.lang === 'svelte');
   const code = svelte.length ? svelte : blocks.filter((b) => b.lang === '' || b.lang === 'html');
   if (code.length > 1) return { error: 'It returned more than one block of code, not one component.' };
@@ -148,7 +155,6 @@ export function readCodeReply(text: string): { source: string; properties?: Reco
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { error: 'Its property schema was not a JSON object.' };
     properties = parsed as Record<string, unknown>;
   }
-  const before = (first < 0 ? lines : lines.slice(0, first)).join('\n').trim().split('\n')[0] ?? '';
   return { source: `${code[0].body.trimEnd()}\n`, ...(properties ? { properties } : {}), note: before.slice(0, 300) };
 }
 

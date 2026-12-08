@@ -557,7 +557,8 @@ describe('a hosted run handing code to the frontier model (#4923)', () => {
   let developer = true;
   it.each([
     ['the frontier model withdrawn', (offer: RouteOptions) => (offer.frontier = null)],
-    ['Developer mode turned off', () => (developer = false)]
+    ['Developer mode turned off', () => (developer = false)],
+    ['another frontier model chosen', (offer: RouteOptions) => (offer.frontier = { provider: 'openai', model: 'gpt-6.2-astra' })]
   ] as const)('sends nothing with %s in Settings while its client opens', async (_what, change) => {
     developer = true;
     let refused: Record<string, unknown> = {};
@@ -754,6 +755,16 @@ describe('write_component_code as it is offered and read (#4923)', () => {
       note: ''
     });
     expect(readCodeReply('````svelte\n<pre>\n```\n</pre>\n````')).toEqual({ source: '<pre>\n```\n</pre>\n', note: '' });
+    expect(readCodeReply('```svelte\n<p>Hi</p>\n````')).toEqual({ source: '<p>Hi</p>\n', note: '' });
+    // A whole reply wrapped in one outer fence is read inside it.
+    expect(readCodeReply('Here.\n````\n```svelte\n<p>Hi</p>\n```\n```json\n{ "a": {} }\n```\n````')).toEqual({
+      source: '<p>Hi</p>\n',
+      properties: { a: {} },
+      note: 'Here.'
+    });
+    expect(readCodeReply('````markdown\n```svelte\n<p>A</p>\n```\n```svelte\n<p>B</p>\n```\n````')).toEqual({
+      error: 'It returned more than one block of code, not one component.'
+    });
     expect(readCodeReply('```\n<p>A</p>\n```\n```html\n<p>B</p>\n```')).toEqual({
       error: 'It returned more than one block of code, not one component.'
     });
@@ -902,7 +913,10 @@ describe('write_component_code before and after the frontier model (#4923)', () 
     const g = fixture({ ok: false, reason: 'unusable', message: 'It returned no component code.', by: WRITER } as never);
     expect(errorOf(await go(g, { definitionId: 'c_ticker' }))).toMatchObject({ recoverable: true });
     expect(errorOf(await go(g, { definitionId: 'c_ticker' })).message).toMatch(/or call again with a clearer task\.$/);
-    expect(f.landed.length + g.landed.length).toBe(0);
+    const h = fixture({ ok: false, reason: 'failed', message: 'It did not finish its reply.', by: WRITER } as never);
+    expect(errorOf(await go(h, { definitionId: 'c_ticker' }))).toMatchObject({ recoverable: true });
+    expect(errorOf(await go(h, { definitionId: 'c_ticker' })).message).toMatch(/or call again with a clearer task\.$/);
+    expect(f.landed.length + g.landed.length + h.landed.length).toBe(0);
   });
 
   it('lands nothing for renames a reply sent no schema for', async () => {
