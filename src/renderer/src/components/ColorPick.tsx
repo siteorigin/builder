@@ -11,6 +11,9 @@ import {
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { Link2, Pipette } from 'lucide-react';
+import { gradientCss, parseGradient, startGradient } from '@shared/gradient';
+import { colorFieldProblem } from '@shared/color';
+import { isGradient } from '@shared/styles';
 import {
   colorFromPicker,
   colorWithAlpha,
@@ -27,7 +30,8 @@ import { resolveCssColor } from '../lib/color';
 import { pickGate, type PickGate } from '../lib/pick-gate';
 import { getState } from '../store';
 import { ColorTextInput } from './ColorTextInput';
-import { DraftInput, openMenus } from './ui';
+import { GradientEditor, type GradientHandle } from './GradientEditor';
+import { DraftInput, openMenus, Segmented } from './ui';
 import { Tooltip } from './Tooltip';
 
 const LANDED_MS = 500; // how long a pick stays in flight after its save succeeds: the saved value arrives meanwhile (a save that changes nothing never sends one)
@@ -42,6 +46,8 @@ export interface ColorPreset {
   label: string;
   /** The colour it paints now, as CSS. */
   value: string;
+  /** The CSS that follows it (its variable): what a gradient's stop takes, so the stop changes when it does. */
+  ref?: string;
 }
 
 const pct = (n: number) => Math.round(n * 100);
@@ -110,6 +116,10 @@ export interface PickShown {
  * if the picker has closed by then. A save that lands mid-drag only retires the picks up to it. A pick the owner
  * reports as not saved (its `onPick` returns a promise that resolves to null or false, or rejects) is dropped, and
  * with nothing left in flight the swatch goes back to the saved color.
+ *
+ * With `gradients` (a background, an image's overlay) the picker also has a Gradient mode (GradientEditor), and opens
+ * in it on a gradient. A gradient is saved once per change: a drag shows on the swatch as it goes (and through
+ * `onLive`), and is saved as it is let go.
  */
 export function ColorPick({
   value,
@@ -123,6 +133,9 @@ export function ColorPick({
   propId,
   problemOf,
   text,
+  gradients,
+  paint,
+  onLive,
   label = 'Color',
   title,
   className = ''
@@ -156,12 +169,20 @@ export function ColorPick({
   problemOf?: (text: string) => { message: string } | null;
   /** The saved value as written, for the picker's text field, when `value` is that value painted (a site colour it names written out). */
   text?: string;
+  /** Offer a Gradient mode: linear, radial and conic gradients, built and edited visually (#4520). */
+  gradients?: boolean;
+  /** CSS with each site colour it names written out, for painting it here (the site's variables are not defined in the editor). */
+  paint?: (css: string) => string | undefined;
+  /** Each step of a gradient being dragged, before anything is saved, and null when the drag is called off. */
+  onLive?: (css: string | null) => void;
   /** What the colour is for, such as "Brand color": the swatch and the picker are named after it. */
   label?: string;
   title?: string;
   className?: string;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
+  /** A gradient being dragged: shown on the swatch, never saved until it is let go. */
+  const [live, setLive] = useState<string | null>(null);
   const shown = draft ?? value;
   const rgba = resolveCssColor(value);
   const empty = !shown.trim();
@@ -233,9 +254,12 @@ export function ColorPick({
 
   const opacity = opacityWords(shown);
   const named = `${label}, ${linked ? `same as ${follows}${empty ? '' : `, ${shown}`}` : empty ? 'not set' : shown}${opacity ? `, ${opacity}` : ''}`;
-  const paint = swatchPaint(shown);
-  const state = `${linked ? ' linked' : ''}${!paint && !empty ? ' unpainted' : ''}${open ? ' open' : ''}`;
-  const fill = <span key={shown} className="color-pick-fill" style={wellPaint(shown)} aria-hidden="true" />;
+  // What the swatch paints: a drag's step while one is shown, with each site colour it names written out.
+  const painted = (css: string) => paint?.(css) ?? css;
+  const well = painted(live ?? shown);
+  const swatch = swatchPaint(well);
+  const state = `${linked ? ' linked' : ''}${!swatch && !empty ? ' unpainted' : ''}${open ? ' open' : ''}`;
+  const fill = <span key={well} className="color-pick-fill" style={wellPaint(well)} aria-hidden="true" />;
   const mark = linked && (
     <span className="color-pick-link" aria-hidden="true">
       <Link2 />
@@ -288,9 +312,16 @@ export function ColorPick({
           problemOf={problemOf}
           // Once a colour is picked, the field shows it; until then, the value as written.
           text={draft === null ? text : undefined}
+          gradients={!!gradients}
+          paint={paint}
+          live={(css) => {
+            setLive(css);
+            onLive?.(css);
+          }}
           pick={pick}
           busy={() => inflight.current.length > 0}
           onClose={(refocus) => {
+            setLive(null);
             setOpen(false);
             if (refocus) trigger.current?.focus();
           }}
@@ -319,6 +350,9 @@ function ColorPopover({
   propId,
   problemOf,
   text,
+  gradients,
+  paint,
+  live,
   pick,
   busy,
   onClose
@@ -337,6 +371,9 @@ function ColorPopover({
   propId?: string;
   problemOf?: (text: string) => { message: string } | null;
   text?: string;
+  gradients: boolean;
+  paint?: (css: string) => string | undefined;
+  live: (css: string | null) => void;
   pick: (next: Hsva | string, withAlpha?: boolean) => void;
   busy: () => boolean;
   onClose: (refocus: boolean) => void;
@@ -376,6 +413,18 @@ function ColorPopover({
   const sampling = useRef(false);
   const [alphaProblem, setAlphaProblem] = useState<string | null>(null);
   const alphaErrorId = useId();
+  // The value as written (a site colour as its variable): what Gradient mode reads, and opens in when it is a gradient.
+  const written = text ?? shown;
+  const [mode, setMode] = useState<'color' | 'gradient'>(() => (gradients && isGradient(written) ? 'gradient' : 'color'));
+  const gradient = useRef<GradientHandle>(null);
+  /** Why a whole value can't be saved: the owner's reason, or the style property's. */
+  const wholeProblem = (css: string) => (problemOf ? problemOf(css) : colorFieldProblem(css, propId ?? 'background'));
+  /** A gradient made from the colour there is (or black), as the first change in Gradient mode: one save. */
+  const startFrom = () => {
+    const from = written.trim();
+    const made = from && !isGradient(from) ? gradientCss(startGradient(from)) : '';
+    pick(made && parseGradient(made) && !wholeProblem(made) ? made : gradientCss(startGradient('#000000')));
+  };
 
   // The colour moving under the picker (an undo, the AI, a pick refused and taken back): with nothing of ours in
   // flight, show it, keeping the hue (and saturation) a grey or black has no say in.
@@ -470,6 +519,7 @@ function ColorPopover({
   }, [placedAt, follows]);
 
   const flush = () => {
+    gradient.current?.flush();
     cancelAnimationFrame(frame.current);
     frame.current = 0;
     const p = pending.current;
@@ -615,74 +665,106 @@ function ColorPopover({
         </div>
       ) : (
         <>
-          {unreadable && (
-            <p className="color-pop-note">
-              <span>
-                The picker can’t show <bdi className="mono">{shown}</bdi>. Choosing a color here replaces it.
-              </span>
-            </p>
+          {gradients && (
+            <Segmented<'color' | 'gradient'>
+              label={`${label}: a color or a gradient`}
+              full
+              value={mode}
+              options={[
+                { value: 'color', label: 'Color' },
+                { value: 'gradient', label: 'Gradient' }
+              ]}
+              onChange={(m) => {
+                // Gradient chosen over a colour makes one from it, as the first change: one save, one Undo step.
+                if (m === 'gradient' && !isGradient(written)) startFrom();
+                setMode(m);
+              }}
+            />
           )}
-          <Area hsv={hsv} hueCss={hueCss} placed={placed} onChange={change} onEnd={flush} />
-          <div className="color-pop-controls">
-            <Track
-              kind="hue"
-              value={hsv.h}
-              max={360}
-              label="Hue"
-              text={`Hue ${Math.round(hsv.h)} degrees`}
-              placed={placed}
-              onChange={(h, how) => change({ ...hsv, h }, how)}
-              onEnd={flush}
+          {mode === 'gradient' ? (
+            <GradientEditor
+              handle={gradient}
+              value={written}
+              label={label}
+              paint={(css) => paint?.(css)}
+              presets={presets}
+              problemOf={wholeProblem}
+              commit={(css) => pick(css)}
+              live={live}
+              onStart={startFrom}
             />
-            {eyedropper ? (
-              <Tooltip label="Pick a color from the screen">
-                <button
-                  type="button"
-                  className="icon-btn color-pop-dropper"
-                  aria-label="Pick a color from the screen"
-                  onClick={() => void sample()}
-                >
-                  <Pipette aria-hidden="true" />
-                </button>
-              </Tooltip>
-            ) : (
-              <span />
-            )}
-            <Track
-              kind="alpha"
-              value={hsv.a * 100}
-              max={100}
-              label="Opacity"
-              text={`Opacity ${pctText(hsv.a)}%`}
-              placed={placed}
-              style={{ '--solid': solid } as CSSProperties}
-              onChange={(a, how) => change({ ...hsv, a: a / 100 }, how)}
-              onEnd={flush}
-            />
-            <span className="color-pop-alpha">
-              <DraftInput
-                className="input sm color-pop-alpha-input"
-                value={placed ? pctText(hsv.a) : ''}
-                ariaLabel={`${label} opacity, 0 to 100%`}
-                aria-invalid={alphaProblem ? true : undefined}
-                aria-describedby={alphaProblem ? alphaErrorId : undefined}
-                check={(t) =>
-                  /^\s*(\d{1,3}(\.\d+)?|\.\d+)\s*%?\s*$/.test(t) && Number(t.replace('%', '')) <= 100
-                    ? null
-                    : { message: 'Opacity is a number from 0 to 100.' }
-                }
-                onProblem={(p) => setAlphaProblem(p?.message ?? null)}
-                onCommit={(t) => change({ ...now.current, a: Number(t.replace('%', '').trim()) / 100 }, 'typed')}
-              />
-              <span className="color-pop-unit" aria-hidden="true">
-                %
-              </span>
-            </span>
-          </div>
-          {alphaProblem && (
-            <div className="field-error color-pop-error" id={alphaErrorId} role="alert">
-              {alphaProblem} Not saved.
-            </div>
+          ) : (
+            <>
+              {unreadable && (
+                <p className="color-pop-note">
+                  <span>
+                    The picker can’t show <bdi className="mono">{shown}</bdi>. Choosing a color here replaces it.
+                  </span>
+                </p>
+              )}
+              <Area hsv={hsv} hueCss={hueCss} placed={placed} onChange={change} onEnd={flush} />
+              <div className="color-pop-controls">
+                <Track
+                  kind="hue"
+                  value={hsv.h}
+                  max={360}
+                  label="Hue"
+                  text={`Hue ${Math.round(hsv.h)} degrees`}
+                  placed={placed}
+                  onChange={(h, how) => change({ ...hsv, h }, how)}
+                  onEnd={flush}
+                />
+                {eyedropper ? (
+                  <Tooltip label="Pick a color from the screen">
+                    <button
+                      type="button"
+                      className="icon-btn color-pop-dropper"
+                      aria-label="Pick a color from the screen"
+                      onClick={() => void sample()}
+                    >
+                      <Pipette aria-hidden="true" />
+                    </button>
+                  </Tooltip>
+                ) : (
+                  <span />
+                )}
+                <Track
+                  kind="alpha"
+                  value={hsv.a * 100}
+                  max={100}
+                  label="Opacity"
+                  text={`Opacity ${pctText(hsv.a)}%`}
+                  placed={placed}
+                  style={{ '--solid': solid } as CSSProperties}
+                  onChange={(a, how) => change({ ...hsv, a: a / 100 }, how)}
+                  onEnd={flush}
+                />
+                <span className="color-pop-alpha">
+                  <DraftInput
+                    className="input sm color-pop-alpha-input"
+                    value={placed ? pctText(hsv.a) : ''}
+                    ariaLabel={`${label} opacity, 0 to 100%`}
+                    aria-invalid={alphaProblem ? true : undefined}
+                    aria-describedby={alphaProblem ? alphaErrorId : undefined}
+                    check={(t) =>
+                      /^\s*(\d{1,3}(\.\d+)?|\.\d+)\s*%?\s*$/.test(t) && Number(t.replace('%', '')) <= 100
+                        ? null
+                        : { message: 'Opacity is a number from 0 to 100.' }
+                    }
+                    onProblem={(p) => setAlphaProblem(p?.message ?? null)}
+                    onCommit={(t) => change({ ...now.current, a: Number(t.replace('%', '').trim()) / 100 }, 'typed')}
+                  />
+                  <span className="color-pop-unit" aria-hidden="true">
+                    %
+                  </span>
+                </span>
+              </div>
+              {alphaProblem && (
+                <div className="field-error color-pop-error" id={alphaErrorId} role="alert">
+                  {alphaProblem} Not saved.
+                </div>
+              )}
+            </>
           )}
           <ColorTextInput
             propId={propId}
@@ -693,7 +775,7 @@ function ColorPopover({
             ariaLabel={`${label} value`}
             onSave={(v) => take(v)}
           />
-          {!!presets?.length && (
+          {mode === 'color' && !!presets?.length && (
             <Presets
               presets={presets}
               onPoint={onPresetPoint}
@@ -762,7 +844,7 @@ function drag(e: ReactPointerEvent<HTMLElement>, onMove: (x: number, y: number) 
  * Saturation across, brightness up. Two ranges behind one area, so assistive software reads and sets each on its own;
  * the area is one tab stop (saturation), and its arrows work both: Left and Right saturation, Up and Down brightness.
  */
-function Area({
+export function Area({
   hsv,
   hueCss,
   placed,
@@ -829,7 +911,7 @@ function Area({
   );
 }
 
-function Track({
+export function Track({
   kind,
   value,
   max,
@@ -877,15 +959,17 @@ function Track({
 }
 
 /** The site's colours to copy, named: one tab stop, Up and Down move between them, Enter or a click copies one. */
-function Presets({
+export function Presets({
   presets,
   onChoose,
-  onPoint
+  onPoint,
+  heading = 'Copy a site color'
 }: {
   presets: ColorPreset[];
-  onChoose: (value: string) => void;
+  onChoose: (value: string, preset: ColorPreset) => void;
   /** The colour pointed at, or moved to with the keys, before it is copied; null when none is. */
   onPoint?: (value: string | null) => void;
+  heading?: string;
 }) {
   const list = useRef<HTMLDivElement>(null);
   const headId = useId();
@@ -910,7 +994,7 @@ function Presets({
   return (
     <div className="color-pop-presets">
       <div className="color-pop-label" id={headId}>
-        Copy a site color
+        {heading}
       </div>
       <div
         ref={list}
@@ -938,7 +1022,7 @@ function Presets({
               onBlur={() => point('keys', null)}
               onPointerEnter={(e) => e.pointerType !== 'touch' && point('pointer', p.value)}
               onPointerLeave={() => point('pointer', null)}
-              onClick={() => onChoose(p.value)}
+              onClick={() => onChoose(p.value, p)}
             >
               <ColorChip color={p.value} className="wide" />
               <span className="color-pop-preset-name">{p.label}</span>

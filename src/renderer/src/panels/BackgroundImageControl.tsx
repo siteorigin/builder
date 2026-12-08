@@ -159,6 +159,9 @@ export function BackgroundImageControl({
   // also has never closes them under the pointer (the inspector starts again for each selection). Nothing saved
   // since is a draft: the overlay there still applies.
   const [draftFrom, setDraftFrom] = useState<string | null>(null);
+  // An overlay picked or dragged in its picker, shown on the thumbnail before its save: only while the overlay it
+  // began from is still the one saved, so a save landing (or any other change) puts the saved one back.
+  const [live, setLive] = useState<{ from: string; css: string } | null>(null);
   const value = isBackgroundImageValue(raw) ? raw : undefined;
   const drafting = draftFrom !== null && draftFrom === ((value ?? (isBackgroundImageValue(under) ? under : undefined))?.scrim ?? '');
   if (!state) return null;
@@ -180,7 +183,9 @@ export function BackgroundImageControl({
   const ratio = previewed ? boxRatio : null;
   // What the overlay paints, its site colours written out: the swatch, the thumbnail's overlay and the picker show it.
   const paint = scrim && isScrim(scrim) ? overlayPaint(scrim, tokens) : undefined;
-  const swatch = paint ? ({ '--overlay': overlayLayer(paint) } as CSSProperties) : undefined;
+  const showing = live && live.from === scrim ? live.css : scrim;
+  const shownPaint = showing === scrim ? paint : isScrim(showing) ? overlayPaint(showing, tokens) : undefined;
+  const swatch = shownPaint ? ({ '--overlay': overlayLayer(shownPaint) } as CSSProperties) : undefined;
   // Removing this picture brings back the one under it, when there is one: the action says which.
   // In a container width it may be the previewed size's own ("From Desktop").
   const backLabel = !isBackgroundImageValue(under)
@@ -264,8 +269,23 @@ export function BackgroundImageControl({
                   text={scrim}
                   presets={tokens.flatMap((t) => {
                     const color = t.group === 'color' ? siteColor(tokens, t.id) : undefined;
-                    return color !== undefined && isScrim(color) ? [{ id: t.id, label: t.label, value: color }] : [];
+                    return color !== undefined && isScrim(color)
+                      ? [{ id: t.id, label: t.label, value: color, ref: `var(${tokenVar(t.id)})` }]
+                      : [];
                   })}
+                  // An overlay can be a gradient, built in the picker's Gradient mode (#4520), whose stops may follow site colours.
+                  gradients
+                  paint={(css) => overlayPaint(css, tokens)}
+                  onLive={(css) => setLive(css === null ? null : { from: scrim, css })}
+                  onPreview={(css) => {
+                    setLive({ from: scrim, css });
+                    // Refused, or never sent: the thumbnail shows the saved overlay again.
+                    const drop = () => setLive((l) => (l?.css === css ? null : l));
+                    return {
+                      handOver: (saved: unknown) => void Promise.resolve(saved).then((r) => (r === null || r === false) && drop(), drop),
+                      cancel: drop
+                    };
+                  }}
                   onPick={(next) => {
                     setDraftFrom((from) => from ?? scrim);
                     return write({ ...shown, scrim: normalizeColorText(next) });

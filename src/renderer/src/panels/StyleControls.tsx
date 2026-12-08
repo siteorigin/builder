@@ -61,6 +61,7 @@ import {
   wrapApplies,
   INSET_SIDES,
   isInsetSide,
+  tokenVar,
   type InsetSide,
   type StyleLayer,
   type StylePropDef
@@ -71,7 +72,7 @@ import { parseRatioPair, ratioPreset } from '@shared/ratio';
 import { FitControl, RatioControl } from './AspectControls';
 import { ColorChip, ColorPick, opacityWords } from '../components/ColorPick';
 import { FocusEditor, type FocusImage } from './FocusEditor';
-import { BackgroundImageControl, describeBackgroundImage } from './BackgroundImageControl';
+import { BackgroundImageControl, describeBackgroundImage, overlayPaint } from './BackgroundImageControl';
 import { DraftInput, Segmented, useMenu, type DraftHandle, type MenuItem } from '../components/ui';
 import { INSET_PINS, activePin, pinValues, stepOffset } from '../lib/inset-pins';
 import { CursorPicker } from './CursorPicker';
@@ -2314,9 +2315,12 @@ function Control({
               onPresetPoint={onPoint ? pointCopy : undefined}
               presets={tokOpts
                 .filter((t) => t.group === 'color')
-                .map((t) => ({ id: t.id, label: t.label, value: linkedColor(tokens, { token: t.id }) }))}
+                .map((t) => ({ id: t.id, label: t.label, value: linkedColor(tokens, { token: t.id }), ref: `var(${tokenVar(t.id)})` }))}
               propId={def.id}
               label={label}
+              // A background can be a gradient, built in the picker's Gradient mode (#4520), whose stops may follow site colours.
+              gradients={def.id === 'background'}
+              paint={(css) => overlayPaint(css, tokens)}
             />
           )}
           {def.kind === 'border' || def.kind === 'shadow' ? (
