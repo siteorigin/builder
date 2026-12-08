@@ -19,10 +19,10 @@ export interface DeletionDesc {
   ctx: string;
   node: string;
   /**
-   * The element stands at the top level of a list's row: the page hides it in its place rather than take it out, since
-   * a row's first and last elements are the ends Svelte finds and moves the row by.
+   * The element is the first or last of what a list's row, a placement's slot or a slot's own content renders: the page
+   * hides it in its place rather than take it out, since those are the ends Svelte finds and moves that content by.
    */
-  row?: true;
+  edge?: true;
 }
 
 /** What the page is asked to take off (the bridge's `deletePreview` message), its id aside. */
@@ -107,14 +107,17 @@ export function deletionShow(
   const tree = treeFor(state, owner);
   if (!tree || !ids.length || ids.some((id) => !Object.hasOwn(tree.nodes, id))) return null;
   const at = (nodeId: string) => addresses({ owner, instancePath: [], nodeId });
-  // An element whose parent is a list stands at the top level of each of its rows.
-  const inRow = (id: string) => {
-    const pid = findParent(tree, id)?.parentId;
-    return !!pid && tree.nodes[pid]?.kind === 'repeat';
+  // The first and last of a list's row, a placement's slot or a slot's own content: the ends of a block of Svelte's.
+  const atEdge = (id: string) => {
+    const info = findParent(tree, id);
+    const kind = info?.parentId ? tree.nodes[info.parentId]?.kind : undefined;
+    return (
+      !!info && (kind === 'repeat' || kind === 'instance' || kind === 'slot') && (info.index === 0 || info.index === info.list.length - 1)
+    );
   };
   const descs = ids
     .flatMap((id) => rendered(tree, id))
-    .flatMap((id) => (inRow(id) ? at(id).map((d): DeletionDesc => ({ ...d, row: true })) : at(id)));
+    .flatMap((id) => (atEdge(id) ? at(id).map((d): DeletionDesc => ({ ...d, edge: true })) : at(id)));
   if (!descs.length) return null;
   // A container whose every element goes is left empty, which the page frames while editing (emptyFrameAttr in
   // generator/markup.ts): named as it names it.

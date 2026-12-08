@@ -16,14 +16,14 @@ import { STAND_IN } from './stand-ins.js';
  * refused or never arrives, and dropped once the page shows the change. Svelte still holds the element taken out, and
  * tears its blocks down by walking from their first node to their last; the preview's every hot-updated file starts
  * and ends on nodes of its own, or is one element alone (hotBoundary in generator/markup.ts), so an element taken out
- * is never the end of a walk the update makes, and the comment that stands in its place goes with the walk. A list's
- * rows are the exception: each row is a block of its own, started and ended by its first and last elements, which
- * Svelte walks and places others before whenever the list changes. An element that stands at a row's top level (the
- * editor says which, `row`, from the project's tree) is hidden in its place instead (DELETE_HIDDEN), so a row is never
- * left without its ends.
+ * is never the end of a walk the update makes, and the comment that stands in its place goes with the walk. The
+ * exception is what a list's row, a placement's slot or a slot's own content renders: each is a block of its own,
+ * started and ended by its first and last nodes, which Svelte walks and moves whenever the page's state changes it.
+ * An element at either end of one (the editor says which, `edge`, from the project's tree) is hidden in its place
+ * instead (DELETE_HIDDEN), so a block is never left without its ends.
  */
 const MARK = 'so-deleted';
-/** On a page's own element a deletion hides rather than takes out: one at the top level of a list's row. */
+/** On a page's own element a deletion hides rather than takes out: one at either end of a block (see above). */
 export const DELETE_HIDDEN = 'data-so-delete-hidden';
 /** How long a deletion shows at most, the page not showing its save (a save that never answers). */
 export const DELETE_SHOW_MS = 15000;
@@ -80,7 +80,7 @@ function park(d, again = false) {
   d.parked = d.parked.filter((p) => !stale.includes(p));
   for (const u of top) {
     let mark = null;
-    if (u.desc.row) SET.call(u.unit, DELETE_HIDDEN, '');
+    if (u.desc.edge) SET.call(u.unit, DELETE_HIDDEN, '');
     else {
       mark = document.createComment(MARK);
       REPLACE.call(u.unit, mark);
@@ -90,13 +90,10 @@ function park(d, again = false) {
   return true;
 }
 
-/**
- * Leave an element of a deletion where the page has it: its comment dropped, or shown again where it was hidden; one
- * hidden stays hidden through a navigation, which keeps the deletion's elements off the page however it ends.
- */
-function drop(p, away = false) {
+/** Leave an element of a deletion where the page has it: its comment dropped, or shown again where it was hidden. */
+function drop(p) {
   if (p.mark) p.mark.remove();
-  else if (!away) REMOVE.call(p.unit, DELETE_HIDDEN);
+  else REMOVE.call(p.unit, DELETE_HIDDEN);
 }
 
 /** Frame each container the deletion leaves empty, as the page will once it renders the change (see emptyFrameAttr). */
@@ -119,11 +116,11 @@ function end(d, restore) {
   if (shown.get(d.id) !== d) return;
   shown.delete(d.id);
   clearTimeout(d.timer);
-  const away = d.navigationId !== bridge.navigationId;
+  crossed(d);
   for (const p of d.parked) {
     if (!placeOf(p).parentNode) continue;
     if (p.mark && (restore === true || (restore === 'again' && p.again))) p.mark.replaceWith(p.unit);
-    else drop(p, away && !restore);
+    else drop(p);
   }
   if (restore)
     for (const el of d.emptied) {
@@ -136,24 +133,35 @@ function end(d, restore) {
   scheduleRects();
 }
 
+/**
+ * The page has navigated since the deletion was shown: what it took out is the page's no more (the navigation may have
+ * torn it down, or rendered it afresh), so its comments are dropped and none is put back. An element hidden in its
+ * place is still the page's while it stays there, and the deletion carries on with those and with whatever the page
+ * shows now.
+ */
+function crossed(d) {
+  if (d.navigationId === bridge.navigationId) return;
+  for (const p of d.parked) if (p.mark) p.mark.remove();
+  d.parked = d.parked.filter((p) => !p.mark);
+  d.navigationId = bridge.navigationId;
+  d.tries = 0;
+}
+
 /** Take every deletion off the page, putting back what it took out (Preview, a build error). */
 export function endDeletes() {
-  for (const d of [...shown.values()]) end(d, d.navigationId === bridge.navigationId);
+  for (const d of [...shown.values()]) end(d, true);
 }
 
 /**
  * Bring the deletions up to date with the page: run whenever the page changes (page-watch's observer), before it is
  * painted, or goes to another page (reporting.js). An element the page renders again before its save arrives (an
  * earlier change re-rendering its part of the page) is taken out again, so it never shows back; a page that keeps
- * rendering it past TRIES is left showing it. Another page arriving ends the deletion: its comments are dropped, and
- * nothing is put back on a page it was not taken from: whatever the navigation tore down of it is none of the page's.
+ * rendering it past TRIES is left showing it. A navigation leaves nothing taken out to put back (crossed), and the
+ * deletion goes on with the page now shown: an element of it the page shows there is taken off too (the same header).
  */
 export function reconcileDeletes() {
   for (const d of [...shown.values()]) {
-    if (d.navigationId !== bridge.navigationId) {
-      end(d, false);
-      continue;
-    }
+    crossed(d);
     if (bridge.mode !== 'edit') {
       end(d, true);
       continue;
@@ -189,7 +197,7 @@ export function settleDeletes() {
 
 const descOf = (v) =>
   v && typeof v === 'object' && typeof v.ctx === 'string' && typeof v.node === 'string'
-    ? { ctx: v.ctx, node: v.node, row: v.row === true }
+    ? { ctx: v.ctx, node: v.node, edge: v.edge === true }
     : null;
 const emptyOf = (v) => {
   const d = descOf(v);
@@ -207,7 +215,7 @@ export function deletePreviewMessage(p, current) {
   if (!id) return;
   const d = shown.get(id);
   if (p.clear) {
-    if (d) end(d, d.navigationId === bridge.navigationId);
+    if (d) end(d, true);
     return;
   }
   if (p.handoff !== undefined) {
@@ -245,6 +253,6 @@ export function deletePreviewMessage(p, current) {
   if (!park(made)) return;
   shown.set(id, made);
   frame(made);
-  made.timer = setTimeout(() => end(made, made.navigationId === bridge.navigationId), DELETE_SHOW_MS);
+  made.timer = setTimeout(() => end(made, true), DELETE_SHOW_MS);
   scheduleRects();
 }

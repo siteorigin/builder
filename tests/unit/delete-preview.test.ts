@@ -42,12 +42,16 @@ const state = () =>
           folds: { id: 'folds', kind: 'element', tag: 'div', styles: stack, collapseEmpty: true, children: ['f1'] },
           f1: { id: 'f1', kind: 'text', tag: 'p', text: 'One' },
           // A list whose rows each render a title and a nested list's items: the list itself renders no element.
-          list: { id: 'list', kind: 'repeat', children: ['title', 'inner'] },
+          list: { id: 'list', kind: 'repeat', children: ['title', 'mid', 'inner'] },
           title: { id: 'title', kind: 'text', tag: 'h3', text: 'Title' },
+          mid: { id: 'mid', kind: 'text', tag: 'p', text: 'Middle' },
           inner: { id: 'inner', kind: 'repeat', children: ['item'] },
           item: { id: 'item', kind: 'element', tag: 'div', children: ['in1'] },
           in1: { id: 'in1', kind: 'text', tag: 'p', text: 'Item' },
-          h: { id: 'h', kind: 'instance', definitionId: 'hero', props: {} }
+          h: { id: 'h', kind: 'instance', definitionId: 'hero', props: {}, slots: { body: ['g1', 'g2', 'g3'] } },
+          g1: { id: 'g1', kind: 'text', tag: 'p', text: 'One' },
+          g2: { id: 'g2', kind: 'text', tag: 'p', text: 'Two' },
+          g3: { id: 'g3', kind: 'text', tag: 'p', text: 'Three' }
         }
       }
     },
@@ -57,7 +61,14 @@ const state = () =>
         kind: 'managed',
         name: 'Hero',
         properties: {},
-        tree: { rootIds: ['hr'], nodes: { hr: { id: 'hr', kind: 'element', tag: 'section', children: [] } } }
+        tree: {
+          rootIds: ['hr'],
+          nodes: {
+            hr: { id: 'hr', kind: 'element', tag: 'section', children: ['sl'] },
+            sl: { id: 'sl', kind: 'slot', slot: 'body', children: ['fb'] },
+            fb: { id: 'fb', kind: 'text', tag: 'p', text: 'Fallback' }
+          }
+        }
       }
     }
   }) as unknown as ProjectState;
@@ -66,14 +77,24 @@ describe('what the page takes off for a deletion', () => {
   it('names each element as the page finds it in every row, a placement by the root its design renders', () => {
     expect(deletionShow(state(), page, ['w1'])).toEqual({ descs: [{ ctx: 'page:p', node: 'w1' }], empty: [] });
     expect(deletionShow(state(), page, ['h'])?.descs).toEqual([{ ctx: 'page:p|h', node: 'hr' }]);
-    // A list by the elements each of its rows renders, nested lists' too, each at the top level of its row.
+    // A list by the elements each of its rows renders, nested lists' too; those that start or end a row are its edges.
     expect(deletionShow(state(), page, ['list'])?.descs).toEqual([
-      { ctx: 'page:p', node: 'title', row: true },
-      { ctx: 'page:p', node: 'item', row: true }
+      { ctx: 'page:p', node: 'title', edge: true },
+      { ctx: 'page:p', node: 'mid' },
+      { ctx: 'page:p', node: 'item', edge: true }
     ]);
-    expect(deletionShow(state(), page, ['title'])?.descs).toEqual([{ ctx: 'page:p', node: 'title', row: true }]);
+    expect(deletionShow(state(), page, ['title'])?.descs).toEqual([{ ctx: 'page:p', node: 'title', edge: true }]);
+    expect(deletionShow(state(), page, ['mid'])?.descs).toEqual([{ ctx: 'page:p', node: 'mid' }]);
     // One a row's element holds is inside the row, and is taken out.
     expect(deletionShow(state(), page, ['in1'])?.descs).toEqual([{ ctx: 'page:p', node: 'in1' }]);
+    // The first and last of what a placement's slot renders, and of a slot's own content, are edges too.
+    expect(deletionShow(state(), page, ['g1'])?.descs).toEqual([{ ctx: 'page:p', node: 'g1', edge: true }]);
+    expect(deletionShow(state(), page, ['g2'])?.descs).toEqual([{ ctx: 'page:p', node: 'g2' }]);
+    expect(deletionShow(state(), page, ['g3'])?.descs).toEqual([{ ctx: 'page:p', node: 'g3', edge: true }]);
+    const hero = { kind: 'component', id: 'hero' } as const;
+    expect(deletionShow(state(), hero, ['fb'], (r) => [{ ctx: 'x', node: r.nodeId }])?.descs).toEqual([
+      { ctx: 'x', node: 'fb', edge: true }
+    ]);
     // Where else the canvas shows them (a design edited everywhere, through each placement).
     const through = (ref: ElementRef) => [
       { ctx: `page:p|one`, node: ref.nodeId },
