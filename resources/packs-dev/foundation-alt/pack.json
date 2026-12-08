@@ -7240,7 +7240,7 @@
 			"slots": {
 				"newsletter": {
 					"label": "Newsletter sign-up",
-					"description": "One Signup form, shown across the footer above the small print on every page that shows it.",
+					"description": "One Signup form, above the footer's small print.",
 					"componentIds": [
 						"block.signup"
 					],

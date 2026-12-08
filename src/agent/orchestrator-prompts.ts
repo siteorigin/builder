@@ -834,7 +834,7 @@ function footerNewsletterGuidance(state: ProjectState): string {
   const tree = state.site.shell.footer;
   const node = tree.rootIds.map((id) => tree.nodes[id]).find((n) => n?.kind === 'instance');
   if (node?.kind !== 'instance' || !declaresFooterNewsletter(state.components[node.definitionId])) return '';
-  return ` A newsletter or mailing-list sign-up on every page is a Signup form in the footer's "${FOOTER_NEWSLETTER_SLOT}" slot: node.insert with owner { kind: "shell", id: "footer" }, parentId the footer's node ID, slot "${FOOTER_NEWSLETTER_SLOT}" and componentId "${NEWSLETTER_FORM}", then set its "headingLevel" to "${FOOTER_NEWSLETTER_HEADING}"; node.remove takes it away. The slot holds one, and a language with a footer of its own needs its own. Only a run that may change the footer can add it: otherwise say so. Never add a page section for it, which shows on that page only.`;
+  return ` A sign-up for every page is a Signup form ("${NEWSLETTER_FORM}") in the footer's "${FOOTER_NEWSLETTER_SLOT}" slot: node.insert with owner { kind: "shell", id: "footer" } and parentId the footer's node, then set "headingLevel" to "${FOOTER_NEWSLETTER_HEADING}". A language with its own footer needs its own. Never a page section.`;
 }
 
 function headerNoticeGuidance(state: ProjectState, tools: RunTools['tools']): string {
