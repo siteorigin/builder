@@ -175,6 +175,7 @@ import { MAX_COPY_NAME, packageNameFor, projectDisplayName, projectFolder, proje
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';
 import { newId } from '@shared/ids';
 import { packFileInfo, readPackFile } from '../packs/files';
+import { themeHolds } from '../packs/theme-holds';
 import { sampleAssetId } from '@engine/theme-content';
 import { carryOver } from '@engine/redesign';
 import { perf, timed } from '../perf';
@@ -1366,6 +1367,9 @@ export class ProjectLifecycle {
     const stopTools = () => toolsAbort.abort();
     if (signal.aborted) stopTools();
     else signal.addEventListener('abort', stopTools, { once: true });
+    // The themes held from the moment the starter is made with one until the new project is attached (theme-holds.ts):
+    // an install or removal waits for it, so the project is generated from the release it pins.
+    let releaseThemes: (() => void) | null = null;
     try {
       if (signal.aborted) throw new Error('Canceled');
       progress({ step: 'files', message: 'Preparing project files…' });
@@ -1430,6 +1434,7 @@ export class ProjectLifecycle {
       // that copy from now on, so the form closing as the editor opens never stops it, and nothing else is started.
       if (seedUnderWay({ 'package.json': pkgText, 'package-lock.json': lockText })) stage();
       looked();
+      releaseThemes = await themeHolds.hold();
       const withImages = starterTakesSamples(opts.starter, opts.themeId) && opts.sampleImages;
       const state = createStarterState(opts.starter, name, withImages, opts.themeId, opts.variation);
       // The theme's sample pictures the new site shows: their records were made with it, for the files to fill in.
@@ -1582,6 +1587,7 @@ export class ProjectLifecycle {
       // The opening this creation made, named in its answer: another may be open by the time the answer is read, or by
       // the time it is attached (the editor's own handling of a new opening is waited for).
       const workspaceKey = await this.attachShown(staged, { ...firstSteps, ...fixtures }, null);
+      releaseThemes();
       attaching({ revision: staged.revision });
       this.pictureStarterAhead(staged);
       trace('open', `attached as ${this.workspaceKey}, setting up its website tools and starting the preview`);
@@ -1619,6 +1625,7 @@ export class ProjectLifecycle {
         folderId && folderId === madeId ? { opening: workspaceKey, dir, folderId, source: opts.wordpressStart!, failed: false } : null;
       return { ok: true, workspaceKey };
     } catch (e) {
+      (releaseThemes as (() => void) | null)?.();
       // An install still running beside the project stops, and its folder goes, whether or not it was handed over.
       await (tools as StagedDependencies | null)?.discard();
       await this.dropCreatedTools(session);
@@ -2130,9 +2137,26 @@ export class ProjectLifecycle {
     }
   }
 
+  /**
+   * Open a trusted project (openTrustedHeld), holding the registered themes until it is attached or the opening ends
+   * (theme-holds.ts): its theme pin is checked against them and its files generated from them before the guard against
+   * replacing a theme in use can see it, so an install or removal of a theme waits for it.
+   */
   private async openTrusted(
     dir: string,
     opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null; page?: string } = {}
+  ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
+    const releaseThemes = await themeHolds.hold();
+    try {
+      return await this.openTrustedHeld(dir, opts);
+    } finally {
+      releaseThemes();
+    }
+  }
+
+  private async openTrustedHeld(
+    dir: string,
+    opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null; page?: string }
   ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
     // Opening the folder that is open now (an unlock, say) reopens it: this app holds a folder's lock only once, so it
     // is left (what is being typed in it saved first) and closed before it opens again.

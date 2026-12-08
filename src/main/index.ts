@@ -71,7 +71,9 @@ import {
   reviewedWithout
 } from './packs/installed';
 import { devPackDirs, withoutInstalled } from './packs/dev-packs';
-import { installPackFile, PACK_FILE_EXTENSION, removeInstalledPack } from './packs/install-file';
+import { installPackFile, PACK_FILE_EXTENSION, removeInstalledPack, type InstallOptions, type InstallResult } from './packs/install-file';
+import { installCatalogueRelease } from './packs/install-catalogue';
+import { themeHolds } from './packs/theme-holds';
 import { reusesBeyond } from './packs/loader';
 import { createPacksGate } from './packs/gate';
 import { createThemeCatalogue, type ThemeCatalogue } from './packs/theme-catalogue';
@@ -299,7 +301,8 @@ import { declareCodeNames } from '@engine/definitions';
 import { electronUpdater, svelteCompiler } from './lazy-packages';
 import { reducedMotionPreview, type ReducedMotionPreview } from './reduced-motion-preview';
 import { SCHEMA_VERSION, type ComponentDefinition } from '@shared/types';
-import { PACK_FORMAT } from '@catalogue/pack';
+import { PACK_FORMAT, PACK_ID_RE, PACK_VERSION_RE } from '@catalogue/pack';
+import type { ThemeInstallProgress, ThemeInstallRequest, ThemeInstallResult } from '@catalogue/theme-catalogue';
 import { AppClipboard } from './app-clipboard';
 import { keepLinkTargetsOnRemove } from '../runtime/windows-remove';
 
@@ -457,13 +460,112 @@ function neededThemeReusesBeyond(reviewed: ReadonlySet<string>): boolean {
   return controller.themeIdsInUse().some((id) => reusesBeyond(findTheme(id), reviewed));
 }
 
-async function reloadPacks(): Promise<void> {
+/** Register the themes as they now are on disk, and tell the editor and the theme catalogue. */
+async function registerThemes(): Promise<void> {
   // The development folders' releases as they were last read (#3781): only reloading them reads them again.
   const catalogue = await loadInstalledPacks(themeRoots(), { rescanDev: false });
   if (win && !win.isDestroyed()) win.webContents.send('packs:changed', catalogue);
   themeCatalogueService().installedChanged();
+}
+
+/** After a theme change was registered: the open project follows a development release an installed one replaced. */
+async function afterThemesRegistered(): Promise<void> {
   // An installed theme with a development release's ID takes its place: the open project is made from it again.
   if (devThemes().length) await controller.themesReloaded();
+}
+
+/**
+ * Change the installed themes (`change`, then registering them) with no project opening meanwhile (theme-holds.ts) and
+ * no edit of the open project under way (whileProjectQuiet), so the guard sees every theme a project holds and nothing
+ * generates from the themes between the change and their registration. The open project follows afterwards, since that
+ * takes its own turn.
+ */
+async function changeThemesQuietly<T>(change: () => Promise<T>, changed: (result: T) => boolean): Promise<T> {
+  const result = await themeHolds.change(() =>
+    controller.whileProjectQuiet(async () => {
+      const r = await change();
+      if (changed(r)) await registerThemes();
+      return r;
+    })
+  );
+  if (changed(result)) await afterThemesRegistered();
+  return result;
+}
+
+/**
+ * The guards every install of a theme is held to, whether from a file or the catalogue, made in the install's turn of
+ * the theme changes: the catalogue of themes is as the changes queued before it left it, and the project and its AI
+ * run are asked at the moment the release would go in place.
+ */
+function installGuards(): Required<Pick<InstallOptions, 'committed' | 'reviewedWithout' | 'installedVersion' | 'inUse' | 'whileQuiet'>> {
+  const cat = installedCatalogue();
+  return {
+    committed: committedPackIds(),
+    reviewedWithout,
+    installedVersion: (id) => cat.packs.find((p) => p.id === id && p.source === 'user')?.version,
+    // The open project is pinned to its theme's release (and an AI run's checkpoint to its own): replacing it under the
+    // project would stop it saving, and so would replacing the release whose code its theme reuses. A project open
+    // read-only for want of its theme is not held to it (#4993): installing the release it needs repairs it.
+    inUse: (id, reviewed) =>
+      controller.themeIdsInstallsKeep().includes(id)
+        ? 'The open project uses this theme. Open another project first, then install it.'
+        : reviewed && neededThemeReusesBeyond(reviewed)
+          ? 'The open project’s theme reuses code from this theme. Open another project first, then install it.'
+          : null,
+    whileQuiet: (swap) => changeThemesQuietly(swap, (done: InstallResult) => done.ok)
+  };
+}
+
+/** Installs from the catalogue under way, by the editor's name for each: Cancel aborts its signal. */
+const catalogueInstalls = new Map<string, AbortController>();
+
+/** An automated launch never touches the network (theme-catalogue-source.ts): it downloads no theme. */
+const offlineFetch: typeof safeFetch = async (url) => ({
+  ok: false,
+  code: 'refused',
+  message: 'An automated launch downloads no themes.',
+  host: (() => {
+    try {
+      return new URL(url).hostname;
+    } catch {
+      return '';
+    }
+  })(),
+  redirected: false
+});
+
+/**
+ * Install a theme release from the catalogue (#4987), in turn with the other theme changes: downloaded, checked, put in
+ * place and registered, telling the editor how far it has got.
+ */
+async function installFromCatalogue(request: ThemeInstallRequest): Promise<ThemeInstallResult> {
+  const { requestId, theme, version } = request;
+  if (catalogueInstalls.has(requestId)) return { ok: false, reason: 'busy', message: 'That install is already under way.' };
+  const abort = new AbortController();
+  catalogueInstalls.set(requestId, abort);
+  const tell = (p: Pick<ThemeInstallProgress, 'phase' | 'received' | 'total'>) => {
+    if (win && !win.isDestroyed()) win.webContents.send('packs:installProgress', { requestId, theme, version, ...p } satisfies ThemeInstallProgress);
+  };
+  try {
+    tell({ phase: 'queued', received: 0, total: 0 });
+    return await themeChanges(async (): Promise<ThemeInstallResult> => {
+      // Canceled while it waited for its turn.
+      if (abort.signal.aborted) return { ok: false, canceled: true, message: 'Canceled.' };
+      const cat = installedCatalogue();
+      return installCatalogueRelease(request, {
+        catalogue: themeCatalogueService(),
+        fetch: automated ? offlineFetch : safeFetch,
+        userDir: cat.userDir || join(app.getPath('userData'), 'packs'),
+        // The first-party releases' code, also while a development release stands in for its theme (#3781).
+        reviewed: shippedPackCode(),
+        install: installGuards(),
+        signal: abort.signal,
+        onProgress: tell
+      });
+    });
+  } finally {
+    catalogueInstalls.delete(requestId);
+  }
 }
 
 /**
@@ -1733,41 +1835,42 @@ function registerIpc() {
     });
     if (r.canceled || !r.filePaths[0]) return { ok: false as const, message: '', canceled: true };
     return themeChanges(async () => {
-      // The catalogue as the installs queued before this one left it.
-      const cat = installedCatalogue();
-      // The first-party releases' code, also while a development release stands in for its theme (#3781).
-      const reviewed = shippedPackCode();
-      const userDir = cat.userDir || join(app.getPath('userData'), 'packs');
-      const done = await installPackFile(r.filePaths[0], userDir, reviewed, {
-        committed: committedPackIds(),
-        reviewedWithout,
-        installedVersion: (id) => cat.packs.find((p) => p.id === id && p.source === 'user')?.version,
-        // The open project is pinned to its theme's release (and an AI run's checkpoint to its own): replacing it under
-        // the project would stop it saving, and so would replacing the release whose code its theme reuses.
-        inUse: (id, reviewed) =>
-          controller.themeIdsInUse().includes(id)
-            ? 'The open project uses this theme. Open another project first, then install it.'
-            : reviewed && neededThemeReusesBeyond(reviewed)
-              ? 'The open project’s theme reuses code from this theme. Open another project first, then install it.'
-              : null
-      });
-      if (done.ok) await reloadPacks();
-      return done;
+      const userDir = installedCatalogue().userDir || join(app.getPath('userData'), 'packs');
+      // The first-party releases' code, also while a development release stands in for its theme (#3781). Registered
+      // with the swap (installGuards' whileQuiet) once it is in place.
+      return installPackFile(r.filePaths[0], userDir, shippedPackCode(), installGuards());
     });
+  });
+  // The theme catalogue (#4987): install the release a person chose, or a project pins, with its progress as
+  // `packs:installProgress`, and cancel one.
+  handle('packs:installCatalogue', (request: ThemeInstallRequest) => {
+    const { requestId, theme, version, digest } = request;
+    if (typeof requestId !== 'string' || !requestId || requestId.length > 100) throw new Error('An install is named');
+    if (typeof theme !== 'string' || !PACK_ID_RE.test(theme)) throw new Error('A theme ID');
+    if (typeof version !== 'string' || version.length > 64 || !PACK_VERSION_RE.test(version)) throw new Error('A release version');
+    if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) throw new Error('A manifest digest');
+    return installFromCatalogue({ requestId, theme, version, digest });
+  });
+  handle('packs:cancelCatalogueInstall', (requestId: string) => {
+    catalogueInstalls.get(requestId)?.abort();
   });
   handle('packs:remove', async (id: unknown) => {
     if (typeof id !== 'string') return { ok: false, message: 'That theme is not installed.' };
-    return themeChanges(async () => {
-      // Against the project and the themes as the changes queued before it left them: the themes the project needs (its
-      // own, and an AI run's checkpoint's) stay, and so does the code an unsigned one of them reuses.
-      if (controller.themeIdsInUse().includes(id))
-        return { ok: false, message: 'The open project uses this theme. Open another project first.' };
-      if (neededThemeReusesBeyond(reviewedWithout(id)))
-        return { ok: false, message: 'The open project’s theme reuses code from this theme. Open another project first.' };
-      const r = await removeInstalledPack(id, installedCatalogue().userDir);
-      if (r.ok) await reloadPacks();
-      return r;
-    });
+    return themeChanges(() =>
+      changeThemesQuietly(
+        async (): Promise<{ ok: true } | { ok: false; message: string }> => {
+          // Against the project and the themes as the changes queued before it left them, with no opening or edit under
+          // way: the themes the project needs (its own, and an AI run's checkpoint's) stay, and so does the code an
+          // unsigned one of them reuses.
+          if (controller.themeIdsInUse().includes(id))
+            return { ok: false, message: 'The open project uses this theme. Open another project first.' };
+          if (neededThemeReusesBeyond(reviewedWithout(id)))
+            return { ok: false, message: 'The open project’s theme reuses code from this theme. Open another project first.' };
+          return removeInstalledPack(id, installedCatalogue().userDir);
+        },
+        (r) => r.ok
+      )
+    );
   });
   // Settings → Themes: load the development theme folders again after a rebuild (#3781), queued with installs and removals.
   handle('packs:reloadDev', () => themeChanges(reloadDevThemes));
@@ -4975,6 +5078,8 @@ app.on('will-quit', () => {
   updates?.dispose();
   themeCatalogue?.dispose();
   catalogueImages?.dispose();
+  // A theme download under way stops, and leaves nothing behind (what a stop part way leaves, the next launch clears).
+  for (const install of catalogueInstalls.values()) install.abort();
   // A sign-in through the browser still waiting for it leaves nothing listening on loopback.
   void controller.hostingSignInCancel();
   pastedImages.removeAll();

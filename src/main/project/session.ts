@@ -1893,6 +1893,18 @@ export class ProjectSession extends EventEmitter {
     return [...ids];
   }
 
+  /**
+   * The themes an install may not replace: those in use (themeIdsInUse), but for the project's own theme when it is open
+   * read-only for want of it (#4993). Its pin can't be met by the themes registered, so nothing it saves comes from them,
+   * and installing the release it needs is how it is repaired. An AI run's checkpoint keeps its theme either way.
+   */
+  themeIdsInstallsKeep(): string[] {
+    const ids = new Set<string>();
+    if (!this.readOnly || !themePinProblem(this.state)) ids.add(this.state.site.themeId);
+    if (this.activeRun) ids.add(this.activeRun.beforeState.site.themeId);
+    return [...ids];
+  }
+
   recordPublished(live: ProjectState, day?: string): Promise<string | null> {
     return sessionCommands.recordPublished(this.host, live, day);
   }

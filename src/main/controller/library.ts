@@ -325,6 +325,14 @@ export class LibraryCoordinator {
   }
 
   /**
+   * The themes an install may not replace (ProjectSession.themeIdsInstallsKeep): those the open project needs, but for a
+   * theme it is open read-only for want of. None when no project is open.
+   */
+  themeIdsInstallsKeep(): string[] {
+    return this.context.session?.themeIdsInstallsKeep() ?? [];
+  }
+
+  /**
    * The theme packs were loaded again with a development release rebuilt (#3781): the open project's files follow its
    * theme as it now is (ProjectSession.themesReloaded), and the editor is sent its theme updates worked out afresh.
    */

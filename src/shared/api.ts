@@ -139,7 +139,14 @@ import type { PreviewStartMark } from './preview-start';
 import type { ComponentThumb } from './component-thumbs';
 import type { ProjectChange } from './project-feed';
 import type { ThemePack } from '@catalogue/pack';
-import type { CatalogueImage, ThemeCatalogueView } from '@catalogue/theme-catalogue';
+import type {
+  CatalogueImage,
+  ThemeCatalogueView,
+  ThemeInstallFailure,
+  ThemeInstallProgress,
+  ThemeInstallRequest,
+  ThemeInstallResult
+} from '@catalogue/theme-catalogue';
 import type { FontsourceListing, LibraryFontRef } from '@catalogue/font-library';
 import type { FontCoverage } from './font-scripts';
 import type { FamilyTypography } from './font-features';
@@ -3835,8 +3842,17 @@ export interface BuilderApi {
      */
     installTheme(): Promise<
       | { ok: true; id: string; name: string; version: string; signed: boolean; replaced: string | null }
-      | { ok: false; message: string; canceled?: true }
+      | { ok: false; message: string; reason?: ThemeInstallFailure; canceled?: true }
     >;
+    /**
+     * Install a release from the theme catalogue (#4987), named as `themeCatalogue()` lists it (its theme, version and
+     * manifest digest), or as a project pins it. It waits for the theme changes asked for before it, then is downloaded,
+     * checked to be that very release as SiteOrigin signed it, and put in place: `packs:installProgress` says how far it
+     * has got, and `packs:changed` brings the new catalogue once it is. Refused, nothing changes, and `reason` says why.
+     */
+    installCatalogueTheme(request: ThemeInstallRequest): Promise<ThemeInstallResult>;
+    /** Cancel the install `requestId` names, until its release goes in place: it then answers `canceled`. */
+    cancelCatalogueThemeInstall(requestId: string): Promise<void>;
     /** Remove an installed theme (never one that ships with the app, nor the open project's). */
     removeTheme(id: string): Promise<{ ok: true } | { ok: false; message: string }>;
     /**
@@ -5380,6 +5396,8 @@ export interface BuilderApi {
   on(channel: 'packs:changed', cb: (catalogue: PackCatalogue) => void): () => void;
   /** The theme catalogue changed (#4985): a check ended, the installed themes changed, or the index shown expired. */
   on(channel: 'theme-catalog:changed', cb: (view: ThemeCatalogueView) => void): () => void;
+  /** An install from the theme catalogue moved on (BuilderApi.app.installCatalogueTheme, #4987). */
+  on(channel: 'packs:installProgress', cb: (progress: ThemeInstallProgress) => void): () => void;
   on(channel: 'create:progress', cb: (p: ProgressEvent) => void): () => void;
   /** Where the review edition being captured has got to (#1413): the build, then each picture, then keeping it. */
   on(channel: 'review:progress', cb: (p: ReviewCaptureProgress) => void): () => void;

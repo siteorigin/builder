@@ -467,6 +467,7 @@ describe('revocation', () => {
     expect(offeredVersions(offeredReleases(i, APP, NOW))).toEqual([['aurora', ['1.1.0']]]);
     expect(catalogueRelease(i, want, APP, NOW)).toEqual({
       ok: false,
+      code: 'withdrawn',
       reason: 'SiteOrigin withdrew Aurora 1.0.0: It leaks form submissions.'
     });
     i.themes[0].releases[0].status = 'archived';
@@ -475,6 +476,7 @@ describe('revocation', () => {
     i.themes[0].releases.shift();
     expect(catalogueRelease(i, want, APP, NOW)).toEqual({
       ok: false,
+      code: 'withdrawn',
       reason: 'SiteOrigin withdrew Aurora 1.0.0: It leaks form submissions.'
     });
   });
@@ -542,10 +544,12 @@ describe('what the catalogue offers', () => {
     });
     expect(catalogueRelease(i, { theme: 'aurora', version: '2.0.0' }, APP, NOW)).toEqual({
       ok: false,
+      code: 'incompatible',
       reason: 'Aurora 2.0.0 does not run in this version of SiteOrigin Builder.'
     });
     expect(catalogueRelease(i, { theme: 'aurora', version: '9.0.0' }, APP, NOW)).toEqual({
       ok: false,
+      code: 'missing',
       reason: 'The theme catalogue has no release 9.0.0 of "aurora".'
     });
   });
@@ -555,6 +559,7 @@ describe('what the catalogue offers', () => {
     expect(catalogueRelease(index(), { ...pin, digest: digestOf('a') }, APP, NOW).ok).toBe(true);
     const other = {
       ok: false,
+      code: 'other-copy',
       reason: "The theme catalogue's Aurora 1.0.0 is not the copy this project was made with: their contents differ."
     };
     expect(catalogueRelease(index(), { ...pin, digest: digestOf('9') }, APP, NOW)).toEqual(other);
@@ -565,6 +570,7 @@ describe('what the catalogue offers', () => {
     const own = index({ revoked: [{ ...pin, version: '0.9.0', digest: digestOf('9'), reason: 'It was signed by mistake.' }] });
     expect(catalogueRelease(own, { ...pin, version: '0.9.0', digest: digestOf('9') }, APP, NOW)).toEqual({
       ok: false,
+      code: 'withdrawn',
       reason: 'SiteOrigin withdrew Aurora 0.9.0: It was signed by mistake.'
     });
   });
@@ -579,6 +585,7 @@ describe('what the catalogue offers', () => {
       expect(offeredReleases(index(), APP, now)).toEqual({ ok: false, reason: expect.stringMatching(why) });
       expect(catalogueRelease(index(), { theme: 'aurora', version: '1.1.0' }, APP, now)).toEqual({
         ok: false,
+        code: 'not-current',
         reason: expect.stringMatching(why)
       });
       const v = verify(signed(index()), null, now);
