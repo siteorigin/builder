@@ -54,10 +54,11 @@ export function PublishScripts({
       .then(() => api.project.hostingPublishScripts())
       .then((r) => {
         if (at !== reads.current) return;
-        if (r?.ok) {
-          setScripts(r.scripts);
+        // Only a list of names is taken as one.
+        if (r?.ok === true && Array.isArray(r.scripts)) {
+          setScripts(r.scripts.filter((n): n is string => typeof n === 'string'));
           setProblem(null);
-        } else setProblem(r?.message ?? 'The project’s scripts could not be read.');
+        } else setProblem(r?.ok === false && typeof r.message === 'string' ? r.message : 'The project’s scripts could not be read.');
       })
       .catch(() => at === reads.current && setProblem('The project’s scripts could not be read.'));
   }, []);
