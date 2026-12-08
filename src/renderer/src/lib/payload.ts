@@ -123,6 +123,57 @@ export interface FrameLayout {
    * whether that width leaves out its padding and border, and the width its container gives it.
    */
   width: { centered: boolean; max: number | null; content: boolean; basis: number } | null;
+  /** A grid item: the grid around it and the tracks it covers, for its span handles. Absent for anything else, and for a
+   *  grid whose tracks the page could not place. */
+  cell?: FrameCell;
+}
+
+/** One track of a grid along its axis: where it starts and how long it is, in frame pixels. */
+export type FrameTrack = [from: number, size: number];
+
+/**
+ * The grid a selected item sits in, as the page lays it out: its columns (in track order: the first is on the right of
+ * a right-to-left grid) and rows, and the tracks the item covers, each as the first (counted from 1) and how many.
+ */
+export interface FrameCell {
+  cols: FrameTrack[];
+  rows: FrameTrack[];
+  col: [first: number, count: number];
+  row: [first: number, count: number];
+  rtl: boolean;
+}
+
+const tracksOf = (v: unknown, max: number): FrameTrack[] | null => {
+  const l = list(v, max);
+  if (!l || !l.length) return null;
+  const out: FrameTrack[] = [];
+  for (const t of l) {
+    if (!Array.isArray(t) || t.length !== 2 || !finite(t[0]) || Math.abs(t[0]) >= 100000 || !size(t[1])) return null;
+    out.push([t[0], t[1]]);
+  }
+  return out;
+};
+const placedIn = (v: unknown, n: number): [number, number] | null =>
+  Array.isArray(v) &&
+  v.length === 2 &&
+  Number.isInteger(v[0]) &&
+  Number.isInteger(v[1]) &&
+  v[0] >= 1 &&
+  v[1] >= 1 &&
+  v[0] + v[1] - 1 <= n
+    ? [v[0], v[1]]
+    : null;
+
+/** The grid around a selected item, as the frame reports it; null for anything malformed. */
+export function cellOf(v: unknown): FrameCell | null {
+  if (!v || typeof v !== 'object') return null;
+  const r = v as Record<string, unknown>;
+  const cols = tracksOf(r.cols, MAX_COLUMNS);
+  const rows = tracksOf(r.rows, MAX_LAYOUT_ITEMS);
+  if (!cols || !rows) return null;
+  const col = placedIn(r.col, cols.length);
+  const row = placedIn(r.row, rows.length);
+  return col && row ? { cols, rows, col, row, rtl: r.rtl === true } : null;
 }
 
 const size = (n: unknown): n is number => finite(n) && n >= 0 && n < 100000;
@@ -151,6 +202,7 @@ export function layoutOf(v: unknown): FrameLayout | null {
     w && size(w.basis) && (w.max === null || size(w.max))
       ? { centered: w.centered === true, max: w.max as number | null, content: w.content === true, basis: w.basis }
       : null;
+  const cell = cellOf(r.cell);
   const i = r.inner && typeof r.inner === 'object' ? (r.inner as Record<string, unknown>) : null;
   const inner =
     i && finite(i.x) && finite(i.y) && size(i.width) && size(i.height) ? { x: i.x, y: i.y, width: i.width, height: i.height } : null;
@@ -168,7 +220,8 @@ export function layoutOf(v: unknown): FrameLayout | null {
     rows: (r.kind === 'grid' && sizes(r.rows, MAX_LAYOUT_ITEMS)) || [],
     packedCols: r.packedCols === true,
     packedRows: r.packedRows === true,
-    width
+    width,
+    ...(cell ? { cell } : {})
   };
 }
 

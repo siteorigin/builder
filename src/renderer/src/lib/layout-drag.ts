@@ -524,8 +524,9 @@ export const splitMedia = (scope: ResponsiveScope): string | null => (scope === 
 // Keeping handles apart
 // ---------------------------------------------------------------------------
 
-/** What a handle on the overlay sets: padding, margin and gap are bars; a column divider and a max width are grips. */
-export type HandleKind = 'padding' | 'margin' | 'gap' | 'width' | 'split';
+/** What a handle on the overlay sets: padding, margin and gap are bars; a column divider, a max width and a grid item's
+ *  span edge are grips. */
+export type HandleKind = 'padding' | 'margin' | 'gap' | 'width' | 'split' | 'span';
 
 /** A handle on the overlay: what it is, where it sits and which way it drags. */
 export interface Spot {
@@ -543,7 +544,7 @@ export const LONG_HALF = 16;
  * which a bar runs LONG_HALF either side along its length (across a column, down a row's edge).
  */
 export function hitHalves(h: { kind: HandleKind; axis: 'x' | 'y' }): { hx: number; hy: number } {
-  if (h.kind === 'split' || h.kind === 'width') return { hx: GRIP_HALF, hy: GRIP_HALF };
+  if (h.kind === 'split' || h.kind === 'width' || h.kind === 'span') return { hx: GRIP_HALF, hy: GRIP_HALF };
   return h.axis === 'y' ? { hx: LONG_HALF, hy: GRIP_HALF } : { hx: GRIP_HALF, hy: LONG_HALF };
 }
 

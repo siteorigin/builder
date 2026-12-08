@@ -466,10 +466,10 @@
   }
   /* A bar is a grab bar, long for its weight (6:1), so beside the round + it never reads as a minus sign; its target
      runs its length. */
-  .ov-space-handle.y:not(.split, .width) {
+  .ov-space-handle.y:not(.split, .width, .span) {
     width: 32px;
   }
-  .ov-space-handle.x:not(.split, .width) {
+  .ov-space-handle.x:not(.split, .width, .span) {
     height: 32px;
   }
   .ov-space-handle::before {
@@ -571,6 +571,33 @@
     width: 12px;
     height: 22px;
   }
+  /* A grid item's span edge: a white pill edged in the selection colour, standing across its edge. */
+  .ov-space-handle.span::before {
+    width: 8px;
+    height: 20px;
+    border-radius: 4px;
+    background: #fff;
+    box-shadow:
+      inset 0 0 0 2px var(--select),
+      0 0 0 1px #101828;
+  }
+  .ov-space-handle.span.y::before {
+    width: 20px;
+    height: 8px;
+  }
+  .ov-space-handle.span:hover::before,
+  .ov-space-handle.span.active::before,
+  .ov-space-handle.span:focus-visible::before {
+    width: 10px;
+    height: 24px;
+    border-radius: 5px;
+  }
+  .ov-space-handle.span.y:hover::before,
+  .ov-space-handle.span.y.active::before,
+  .ov-space-handle.span.y:focus-visible::before {
+    width: 24px;
+    height: 10px;
+  }
   /* Focus: the house 2px --focus ring, 2px out, with white inside it and ink outside so it holds on the page. */
   .ov-space-handle:focus-visible {
     outline: 2px solid var(--focus);
@@ -610,6 +637,13 @@
   /* The two columns a divider trades between: edged like the other bands, with no tint over their content. */
   .ov-space-band.split {
     background: none;
+  }
+  /* The grid's tracks a span edge snaps to: their lines alone. The area a drag would give the item is tinted. */
+  .ov-space-band.span {
+    background: none;
+  }
+  .ov-space-band.span-area {
+    background: color-mix(in srgb, var(--select) 22%, transparent);
   }
   .ov-space-band.edge {
     background: var(--select);

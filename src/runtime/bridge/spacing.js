@@ -134,6 +134,85 @@ function autoMargin(el, prop) {
 }
 
 /**
+ * A grid's tracks along one axis as boxes along it, `[from, size]` in frame pixels in track order (the first on the
+ * right of a right-to-left grid's columns), from the content box's `start` to `end`. Null where they cannot be placed
+ * for certain: a gap worked out with calc(), or spare room that alignment spreads or centres.
+ */
+function placeTracks(sizes, gap, start, end, packed, reverse) {
+  if (!sizes || !sizes.length || gap === null) return null;
+  const total = sizes.reduce((a, b) => a + b, 0) + gap * (sizes.length - 1);
+  if (!packed && Math.abs(total - (end - start)) > 1) return null;
+  let at = 0;
+  return sizes.map((size) => {
+    const from = reverse ? end - at - size : start + at;
+    at += size + gap;
+    return [from, size];
+  });
+}
+/** A grid item's placement value as computed: a line number, `span N`, or nothing either says (auto, an area's name). */
+function placeValue(v) {
+  const t = String(v).trim();
+  const span = /^span (\d+)$/.exec(t);
+  if (span) return { span: Number(span[1]) };
+  return /^-?\d+$/.test(t) ? { line: Number(t) } : {};
+}
+/**
+ * The tracks an item covers along one axis, `[first, count]` with tracks counted from 1: its own lines where they
+ * say (a line to start on, a span or a line to end on), and where it starts otherwise the first track its box covers
+ * more than a pixel of. Null where that cannot be told.
+ */
+function coveredTracks(tracks, lo, hi, startValue, endValue) {
+  const n = tracks.length;
+  const s = placeValue(startValue);
+  const e = placeValue(endValue);
+  const covers = tracks.flatMap(([from, size], i) => (Math.min(hi, from + size) - Math.max(lo, from) > 1 ? [i + 1] : []));
+  let first = s.line > 0 ? s.line : s.line < 0 ? n + 2 + s.line : null;
+  if (first === null) {
+    if (!covers.length) return null;
+    first = Math.min(...covers);
+  }
+  let count;
+  if (e.span) count = e.span;
+  else if (e.line > 0) count = e.line - first;
+  else if (e.line < 0) count = n + 2 + e.line - first;
+  else count = s.span ?? 1;
+  if (!(first >= 1 && first <= n && count >= 1)) return null;
+  return [first, Math.min(count, n - first + 1)];
+}
+
+/**
+ * What the span handles need of a grid item, in CSS pixels: the grid's columns and rows as they are laid out now, and
+ * the ones the item covers. Null for a grid whose tracks cannot be placed for certain (see `placeTracks`, `trackSizes`).
+ */
+function gridCell(el, s, box, parent, ps) {
+  if (ps.contentVisibility === 'hidden') return null;
+  const pr = rectOf(parent);
+  if (!pr) return null;
+  const x = pr.x + parent.clientLeft + pxOf(ps.paddingLeft);
+  const y = pr.y + parent.clientTop + pxOf(ps.paddingTop);
+  const w = contentWidth(parent, ps);
+  const h = contentHeight(parent, ps);
+  const packed = (v) =>
+    /^((un)?safe )?(normal|stretch|start|flex-start)$/.test(v) ||
+    (v === 'left' && ps.direction !== 'rtl') ||
+    (v === 'right' && ps.direction === 'rtl');
+  const rtl = ps.direction === 'rtl';
+  const cols = placeTracks(trackSizes(ps.gridTemplateColumns, 12), usedGap(ps.columnGap, w), x, x + w, packed(ps.justifyContent), rtl);
+  const rows = placeTracks(
+    trackSizes(ps.gridTemplateRows, LAYOUT_ITEMS),
+    usedGap(ps.rowGap, setHeight(parent) ? h : null),
+    y,
+    y + h,
+    packed(ps.alignContent),
+    false
+  );
+  if (!cols || !rows) return null;
+  const col = coveredTracks(cols, box.x, box.x + box.width, s.gridColumnStart, s.gridColumnEnd);
+  const row = coveredTracks(rows, box.y, box.y + box.height, s.gridRowStart, s.gridRowEnd);
+  return col && row ? { cols, rows, col, row, rtl } : null;
+}
+
+/**
  * What the gap, max width and column handles need of the selected box, in CSS pixels: how it lays out what it holds
  * (a stack's items, a grid's tracks, its gaps) and how wide it may be in its container. Only the selected box and a
  * bounded number of its own children are read, in the pass that has just measured it. Nothing inside a box whose
@@ -181,6 +260,11 @@ export function layoutReport(el) {
   }
   const parent = layoutParent(el);
   const ps = parent && getComputedStyle(parent);
+  // A grid item: the tracks of the grid it sits in, and the ones it covers, for its span handles.
+  if (parent && isGrid(ps.display)) {
+    const cell = gridCell(el, s, box, parent, ps);
+    if (cell) out.cell = cell;
+  }
   // A grid item's container is its grid area, whose width the page does not report: no width for it.
   if (parent && !isGrid(ps.display)) {
     const basis = contentWidth(parent, ps);
@@ -253,18 +337,26 @@ export function measureSpace(vars, desc, basis) {
  * own stylesheet shows the saved change. { el (a <style>), desc, props, text, still, until, deadline, raf }
  */
 export const spacingShown = new Map();
-/** What a drag can show, by property: margins may pull in (below zero), padding, gaps and widths may not, and
- *  column sizes are only the fr shares a column drag writes, as the stylesheet writes them. */
+/** What a drag can show, by property: margins may pull in (below zero), padding, gaps and widths may not, column
+ *  sizes are only the fr shares a column drag writes, and a grid item's lines only those a span drag writes, as the
+ *  stylesheet writes them. */
 const LENGTH_VALUE = /^(var\(--so-[a-zA-Z0-9-]+\)|\d+(\.\d+)?px|0)$/;
 const SIGNED_VALUE = /^(var\(--so-[a-zA-Z0-9-]+\)|-?\d+(\.\d+)?px|0)$/;
 const TRACKS_VALUE = /^minmax\(0, \d+(\.\d+)?fr\)( minmax\(0, \d+(\.\d+)?fr\)){1,11}$/;
+/** A grid item's placement as a span drag writes it: a start line, and a span along either axis. */
+const LINE_VALUE = /^([1-9]|1[0-2])$/;
+const SPAN_VALUE = /^span ([1-9]|1[0-2])$/;
 const SPACING_PROPS = new Map([
   ...['padding-block-start', 'padding-block-end', 'padding-inline-start', 'padding-inline-end', 'row-gap', 'column-gap', 'max-width'].map(
     (p) => [p, LENGTH_VALUE]
   ),
   ['margin-block-start', SIGNED_VALUE],
   ['margin-block-end', SIGNED_VALUE],
-  ['grid-template-columns', TRACKS_VALUE]
+  ['grid-template-columns', TRACKS_VALUE],
+  ['grid-column-start', LINE_VALUE],
+  ['grid-column-end', SPAN_VALUE],
+  ['grid-row-start', SPAN_VALUE],
+  ['grid-row-end', SPAN_VALUE]
 ]);
 export const SPACING_MEDIA = /^\((min|max)-width: \d+(\.\d+)?px\)( and \((min|max)-width: \d+(\.\d+)?px\))?$/;
 /**
