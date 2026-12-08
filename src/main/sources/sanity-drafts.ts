@@ -325,9 +325,13 @@ export function detailsPatch(
       const ref = given === null ? null : (given as DraftAsset).ref;
       const was = Object.hasOwn(now.details, key) ? (now.details[key] as DraftAsset).ref : null;
       if (ref === was) continue;
-      // Taken out: the whole detail goes, as Sanity Studio's Remove takes it.
+      // Taken out: its asset goes, with a picture's crop and hotspot drawn on it; whatever else the object holds (a
+      // description, a caption, details of the author's own) stays.
       if (ref === null) {
-        unset.push(f.path);
+        const found = at(doc, f.path);
+        const held = found !== 'absent' && found !== 'blocked' && isRecord(found.value) ? found.value : {};
+        for (const k of f.kind === 'image' ? ['asset', 'crop', 'hotspot'] : ['asset'])
+          if (Object.hasOwn(held, k)) unset.push(`${f.path}.${k}`);
         continue;
       }
       const reference = { _type: 'reference', _ref: ref };

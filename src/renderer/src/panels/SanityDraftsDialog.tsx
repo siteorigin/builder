@@ -236,8 +236,6 @@ export function SanityDraftsDialog({
   const doc = shown?.document;
   const dirty = shown ? changedKeys(fields, form, shown.was).filter((k) => !doc!.locked.includes(k)) : [];
   const writing = WRITES.has(busy);
-  /** Held open while a change or an upload is under way: closed, an upload would go on with nobody to use it. */
-  const holding = KEPT.has(busy);
   /** Why Publish waits, while it does. */
   const publishWait = dirty.length
     ? 'Save the draft before publishing it.'
@@ -390,8 +388,10 @@ export function SanityDraftsDialog({
     for (const f of fields) {
       if (doc.locked.includes(f.key) || from.locked.includes(f.key)) continue;
       if (isAssetKind(f.kind)) {
-        const then = formValue(f, Object.hasOwn(details, f.key) ? details[f.key] : null);
-        if (then !== form[f.key]) media.push(f.label);
+        // Back to what the draft holds, the form's own change to it replaced as the others are.
+        const saved = shown?.was[f.key] ?? '';
+        back[f.key] = saved;
+        if (formValue(f, Object.hasOwn(details, f.key) ? details[f.key] : null) !== saved) media.push(f.label);
         continue;
       }
       const v = formValue(f, Object.hasOwn(details, f.key) ? details[f.key] : null);
@@ -457,8 +457,8 @@ export function SanityDraftsDialog({
     const hint = locked
       ? 'It holds what can only be edited in Sanity Studio.'
       : picture
-        ? 'A new picture keeps this one’s description and caption, and clears its crop and hotspot. Remove takes out the whole picture, its description and caption included.'
-        : 'Remove takes out the whole file detail.';
+        ? 'A new picture keeps this one’s description and caption, and clears its crop and hotspot. Remove takes out the picture and keeps its description and caption.'
+        : undefined;
     const name = ref ? uploadedNames[ref] : undefined;
     return (
       <div key={f.key} className="sdr-field" data-testid={`sanity-draft-field-${f.key}`}>
@@ -844,7 +844,7 @@ export function SanityDraftsDialog({
       wide
       title={doc ? title(doc) : `${source.name}: Sanity drafts`}
       onClose={onClose}
-      busy={holding}
+      busy={writing}
       dismissOnBackdrop={false}
       footer={
         doc ? (

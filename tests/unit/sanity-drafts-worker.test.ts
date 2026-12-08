@@ -775,7 +775,15 @@ describe('pictures and files (#4653)', () => {
         episode: { _type: 'file', asset: { _type: 'reference', _ref: 'file-f00d-mp3' } }
       }
     });
-    expect(detailsPatch({ _id: 'x', mainImage: picture() }, MEDIA, { featuredImage: null })).toEqual({ unset: ['mainImage'] });
+    // Removed: its asset goes, with the crop and hotspot drawn on it; its description, caption and the rest stay.
+    expect(detailsPatch({ _id: 'x', mainImage: { ...picture(), credit: 'Ann' } }, MEDIA, { featuredImage: null })).toEqual({
+      unset: ['mainImage.asset', 'mainImage.crop', 'mainImage.hotspot']
+    });
+    expect(
+      detailsPatch({ _id: 'x', episode: { _type: 'file', asset: { _ref: 'file-f00d-mp3' }, crop: 1 } }, MEDIA, { 'value:episode': null })
+    ).toEqual({
+      unset: ['episode.asset']
+    });
   });
 
   it('refuses an asset of the other kind, or one for a picture it shows only', () => {

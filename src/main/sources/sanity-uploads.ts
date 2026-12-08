@@ -85,7 +85,25 @@ export async function readUpload(
   }
   if (!bytes.length) return { ok: false, message: 'It is empty.' };
   if (!bytesAre(ext, bytes)) return { ok: false, message: `It is not the ${ext.toUpperCase()} file its name says it is.` };
-  if (holdsSecret(name, secrets) || pictureHoldsSecret(bytes, secrets))
-    return { ok: false, message: 'It holds one of your secrets, in its name or its contents, so it is not uploaded.' };
-  return { ok: true, upload: { asset, name, type: types[ext], bytes } };
+  const upload: CheckedUpload = { asset, name, type: types[ext], bytes };
+  return uploadHoldsSecret(upload, secrets) ? { ok: false, message: HOLDS_SECRET } : { ok: true, upload };
 }
+
+/** What an upload holding a secret is told. */
+export const HOLDS_SECRET = 'It holds one of your secrets, in its name or its contents, so it is not uploaded.';
+
+/**
+ * Whether an upload holds one of `secrets`: in its name, in its bytes as they are and in a PNG's text (as a sync's
+ * pictures are checked), and in its bytes as UTF-16 text, as a picture's or a recording's metadata may write it.
+ */
+export function uploadHoldsSecret(upload: Pick<CheckedUpload, 'name' | 'bytes'>, secrets: readonly string[]): boolean {
+  if (holdsSecret(upload.name, secrets) || pictureHoldsSecret(upload.bytes, secrets)) return true;
+  return secrets.some(
+    (v) =>
+      v.length >= MIN_SECRET &&
+      (upload.bytes.includes(Buffer.from(v, 'utf16le')) || upload.bytes.includes(Buffer.from(v, 'utf16le').swap16()))
+  );
+}
+
+/** The shortest secret looked for in a file's bytes as UTF-16, as the other checks look for one. */
+const MIN_SECRET = 8;

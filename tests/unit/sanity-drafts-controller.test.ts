@@ -660,6 +660,16 @@ describe('uploading a picture or a file (#4653)', () => {
     expect(env.sent).toEqual([]);
   });
 
+  it('refuses a secret its bytes hold as UTF-16 text, as a picture’s metadata may write it', async () => {
+    const o = await ready();
+    for (const enc of ['le', 'be'] as const) {
+      const text = Buffer.from(READER, 'utf16le');
+      o.choose('bed.png', Buffer.concat([PNG, enc === 'le' ? text : Buffer.from(text).swap16()]));
+      expect(await o.upload()).toMatchObject({ ok: false, code: 'refused', message: expect.stringMatching(/secrets/) });
+    }
+    expect(env.sent).toEqual([]);
+  });
+
   it('refuses a file name too long to send, and says a chooser that failed rather than taking it for closed', async () => {
     const o = await ready();
     o.choose(`${'a'.repeat(197)}.png`);

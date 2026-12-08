@@ -242,6 +242,11 @@ describe('what the CMSs send', () => {
     ) as { photo: { url?: string }; author: { url?: string } };
     expect(alone.photo.url).toBe('https://cdn.sanity.io/images/p1/staging/abc123-800x600.jpg');
     expect(alone.author.url).toBeUndefined();
+    // Never an SVG drawing's, which a sync cannot take: such a picture is left with none, as before.
+    const drawing = sanityImageUrls({ photo: { _ref: 'image-abc123-24x24-svg' } }, { projectId: 'p1', dataset: 'staging' }) as {
+      photo: { url?: string };
+    };
+    expect(drawing.photo.url).toBeUndefined();
     // A detail named "__proto__" stays one of the document's own.
     const odd = sanityImageUrls(JSON.parse('{"__proto__": {"x": 1}, "title": "A"}'), { projectId: 'p1', dataset: 'production' }) as object;
     expect(Object.hasOwn(odd, '__proto__')).toBe(true);

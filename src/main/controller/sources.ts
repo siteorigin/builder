@@ -18,7 +18,7 @@ import { DraftRunError } from '../sources/client';
 import { changesDocument, draftFailureMessage, uploadFailureMessage } from '../sources/draft-editing';
 import { isAssetKind, sanityDraftFields, type DraftField, type SanityDraftRequest, type SanityDraftResult } from '@shared/sanity-drafts';
 import type { SanityAssetKind } from '@shared/sanity-assets';
-import { readUpload, uploadFilters } from '../sources/sanity-uploads';
+import { HOLDS_SECRET, readUpload, uploadFilters, uploadHoldsSecret } from '../sources/sanity-uploads';
 import type { DraftAction } from '../sources/sanity-drafts';
 import { redactSecrets } from '../sources/redact';
 import { keptSyncResult, SOURCE_SYNC_FILE, withSyncResult, writeSourceSyncStatus } from '../sources/sync-status';
@@ -645,9 +645,15 @@ export class SourceCoordinator {
     if (!at.current()) return at.ended();
     if (!read.ok) return at.clean({ ok: false, code: 'refused', message: read.message });
     const { upload } = read;
-    // Read-only may have come while the file was read: nothing is sent from a project that may not change.
+    // Read-only, or a secret saved, may have come while the file was read: nothing is sent from a project that may not
+    // change, and the bytes are checked once more against the secrets as they are now.
     const lockedNow = at.readOnly();
     if (lockedNow !== null) return { ok: false, code: 'read-only', message: lockedNow };
+    const latest = await at.secretsNow();
+    if (!at.current()) return at.ended();
+    if (latest === null)
+      return { ok: false, code: 'secrets', message: 'Your saved secrets could not be read to check the file, so it was not uploaded.' };
+    if (uploadHoldsSecret(upload, latest)) return at.clean({ ok: false, code: 'refused', message: HOLDS_SECRET });
     try {
       const r = await at.ask({
         kind: 'upload',

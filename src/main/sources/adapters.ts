@@ -492,8 +492,9 @@ export function sanityImageUrls(v: unknown, config: SourceConfig, depth = 0, inP
   const ref = asset && typeof asset === 'object' && !Array.isArray(asset) && asset.url === undefined ? asset._ref : undefined;
   const url = at(ref);
   if (url && fits(ref, picture)) out.asset = { ...asset, url };
-  // An asset's reference on its own, as a query that gives a picture's `asset` alone has it, gets its address too.
-  else if (out.asset === undefined && out.url === undefined && fits(out._ref, inPicture)) {
+  // An asset's reference on its own, as a query that gives a picture's `asset` alone has it, gets its address too: never
+  // an SVG drawing's, which a sync cannot take, so such a picture is left with none, as it was read before.
+  else if (out.asset === undefined && out.url === undefined && fits(out._ref, inPicture) && !/-svg$/.test(String(out._ref))) {
     const own = at(out._ref);
     if (own) out.url = own;
   }
