@@ -1060,4 +1060,46 @@
       text-align: left;
     }
   }
+
+  /* A Google Sheet or CSV link's table (SourceSheet.tsx, #4556): its facts, then a column of names beside what each holds. */
+  .sd-sheet {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .sd-sheet-facts {
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .sd-sheet-columns {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 12px;
+    line-height: 1.45;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .sd-sheet-columns th,
+  .sd-sheet-columns td {
+    padding: 5px 8px;
+    text-align: start;
+    vertical-align: baseline;
+    border-bottom: 1px solid var(--border);
+    overflow-wrap: anywhere;
+  }
+  .sd-sheet-columns th {
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .sd-sheet-columns > tbody > tr:last-child > * {
+    border-bottom: 0;
+  }
+  .sd-sheet-type,
+  .sd-sheet-path {
+    color: var(--text-2);
+  }
+  .sd-sheet.stale .sd-sheet-columns {
+    border-style: dashed;
+  }
 }

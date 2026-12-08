@@ -1,11 +1,13 @@
 /**
  * The kinds of source the sync worker can read, by the name a source's settings give (`adapter`): a REST or GraphQL
- * API, Contentful, Sanity, Strapi and WordPress, each with the platform's own fetch and no package to install. Each
- * reads every record its source has as the source sends it; the records are then put in the shape of entries by the
- * source's mapping over the kind's own reading of them (see mapping.ts), or by the author's converter. A source of a
- * kind not here fails its sync with `adapter-unavailable`.
+ * API, Contentful, Sanity, Strapi, WordPress, and a Google Sheet or CSV link (#4556), each with the platform's own fetch
+ * and no package to install. Each reads every record its source has as the source sends it; the records are then put in
+ * the shape of entries by the source's mapping over the kind's own reading of them (see mapping.ts), or by the
+ * author's converter. A source of a kind not here fails its sync with `adapter-unavailable`.
  */
 import type { SourceConfig } from '@shared/types';
+import type { SourceTable } from '@shared/csv-source';
+import type { SafeFetch } from '../safe-fetch';
 import type { NormalizedRecord, SyncFailure } from './protocol';
 import type { Transport } from './transport';
 
@@ -34,6 +36,13 @@ export interface ReadContext {
   /** The source's own server, and only it. */
   transport: Transport;
   env: AdapterEnv;
+  /**
+   * The web as a kind that signs in with nothing reads it (a sheet's file, #4556): every address on the way checked as
+   * public. Never given a source's credentials.
+   */
+  safeFetch?: SafeFetch;
+  /** Told the table a sheet's records were read from, for a Test to show (#4556). */
+  table?(table: SourceTable): void;
 }
 
 export interface SourceAdapter {
@@ -48,6 +57,13 @@ export interface SourceAdapter {
    * first may change while the first does not.
    */
   conditional?(config: SourceConfig): boolean;
+  /**
+   * Whether it reads its records itself, through `safeFetch`, and never through the transport: a converter of its
+   * records may convert them, but never asks its server for more.
+   */
+  ownFetch?: boolean;
+  /** Its records are rows of text cells (a sheet's): a blank cell is a value not given, never one of the wrong type. */
+  blankCells?: boolean;
   /** The headers every request carries: its credentials, filled in. */
   headers?(config: SourceConfig, secrets: Readonly<Record<string, string>>): Record<string, string>;
   /**

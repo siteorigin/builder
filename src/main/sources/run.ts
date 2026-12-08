@@ -9,6 +9,8 @@ import { promises as fs } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SourceReply } from '@shared/api';
+import { missingColumn, type SourceTable } from '@shared/csv-source';
+import type { SafeFetch } from '../safe-fetch';
 import { redactSecrets } from './redact';
 import { effectiveMapping, graphqlReadProblem, holdsSecretValue } from '@shared/sources';
 import { fillSecrets, fillSecretsJson } from '@shared/source-paths';
@@ -16,7 +18,7 @@ import { recordHash } from './hash';
 import { AdapterError, type AdapterEnv, type SourceAdapter } from './registry';
 import { createTransport, NotModified, type Fetch, type Validators } from './transport';
 import { mappingFieldsProblem, mapRecord, MappingError, missingTermsDetail, MissingTermsError, shapeConverted } from './mapping';
-import { ConverterError, runConverter } from './converter';
+import { ConverterError, converterProblems, readsItsOwnWay, runConverter } from './converter';
 import { replyPreview } from './reply-preview';
 import { contentfulRichText, htmlRichText, markdownRichText, portableText, strapiBlocks, type LinkRead } from './richtext';
 import {
@@ -78,6 +80,8 @@ export interface RunDeps {
   signal?: AbortSignal;
   /** How a source's server is asked: the platform's fetch, or a test's. */
   fetch?: Fetch;
+  /** How a kind that signs in with nothing reads the web (a sheet's file, #4556): safe-fetch, or a test's. */
+  safeFetch?: SafeFetch;
   env?: AdapterEnv;
 }
 
@@ -202,6 +206,12 @@ function textsOf(records: unknown): Set<string> {
   return out;
 }
 
+/** A row of a sheet's cells without its blank ones: a cell left empty is a value not given (#4556). */
+function withoutBlankCells(item: unknown): unknown {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+  return Object.fromEntries(Object.entries(item).filter(([, v]) => !(typeof v === 'string' && !v.trim())));
+}
+
 export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncReply> {
   const secrets = Object.values(req.secrets ?? {});
   /**
@@ -217,6 +227,9 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
       return {};
     }
   };
+  /** The table a sheet's records were read from (#4556), which a sample shows, whether or not they make entries. */
+  let table: SourceTable | undefined;
+  const tableView = (): { table?: SourceTable } => (req.mode === 'sample' && table ? { table } : {});
   const failed = (code: SyncFailure, detail?: string, more: { reply?: SourceReply } = {}): SyncReply => ({
     id: req.id,
     ok: false,
@@ -224,6 +237,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
     // Taken out before it is cut short, so no part of a secret is left at the cut.
     ...(detail ? { detail: redactSecrets(detail, secrets).slice(0, MAX_DETAIL) } : {}),
     ...fetchedView(),
+    ...tableView(),
     ...more
   });
   /**
@@ -275,19 +289,28 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
       own = loopbackOrigin(origin) ?? undefined;
       const transport = createTransport(origin, signal, deps.fetch, conditional ? req.conditional : undefined);
       const headers = () => adapter.headers?.(req.config, given) ?? {};
+      const context = () => ({
+        config: req.config,
+        secrets: given,
+        signal,
+        transport,
+        env: deps.env ?? {},
+        ...(deps.safeFetch ? { safeFetch: deps.safeFetch } : {}),
+        table: (t: SourceTable) => void (table = t)
+      });
       // What a converter is given never holds a secret the source was sent (a server echoing its token): a converter
       // could change it past knowing, then write it out.
       const echoed = (v: unknown) => holdsSecretValue(JSON.stringify(v ?? null), secrets);
       const ECHO = 'the source sent back one of the secrets it was sent, which a converter is never given';
       const items = async () => {
-        const read = await adapter.items!({ config: req.config, secrets: given, signal, transport, env: deps.env ?? {} });
+        const read = await adapter.items!(context());
         if (typeof req.converter === 'string' && echoed(read)) throw new AdapterError('invalid', ECHO);
         return read;
       };
       // The records as the kind of source reads them, put in no shape: its mapping and converter are what is being
       // written, so neither may stand between the source and what the assistant reads.
       if (req.mode === 'inspect') {
-        const read = await adapter.items({ config: req.config, secrets: given, signal, transport, env: deps.env ?? {} });
+        const read = await adapter.items(context());
         if (!Array.isArray(read)) return failed('invalid', 'the reader gave no list of records');
         if (read.length > MAX_RECORDS) return failed('too-large', `it has more than ${MAX_RECORDS} records`);
         try {
@@ -299,6 +322,11 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
       let read: unknown[];
       let shaped: unknown;
       if (typeof req.converter === 'string') {
+        // A kind that reads its own records gives a converter every row it read: one that reads some of its own instead
+        // (fetchAll) could give none, and every entry would read as removed.
+        // One that can't be read is said as such when it is run.
+        if (adapter.ownFetch && !converterProblems(req.converter).length && readsItsOwnWay(req.converter))
+          return failed('converter', 'a converter of this kind of source converts the records it is given: take out its fetchAll');
         // What a converter reads as text is no record's own page, so its relative links have nowhere to be read from.
         const links: LinkRead = { dropped: 0 };
         const out = await runConverter(
@@ -315,6 +343,9 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
                       ? htmlRichText(text, links)
                       : markdownRichText(text, links),
             fetchJson: async (url, init) => {
+              // A kind that reads its records itself has no server a converter may ask.
+              if (adapter.ownFetch)
+                throw new ConverterError('a converter of this kind of source converts the records it is given and asks for no more');
               const r = converterRequest(init as Record<string, unknown>, given, req.adapter);
               let u: URL;
               try {
@@ -364,6 +395,12 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
         const wrong = mappingFieldsProblem(mapping, fields, req.taxonomies ?? {});
         if (wrong) return failed('invalid', wrong);
         read = await items();
+        // A sheet's mapping reads its columns by name: one it doesn't have is said before any row is read without it.
+        const absent = table ? missingColumn(table, req.mapping, mapping) : null;
+        if (absent !== null) {
+          if (Array.isArray(read)) fetched = read;
+          return failed('invalid', `the sheet has no column ${absent.slice(0, 80)}, which its mapping reads`);
+        }
         if (conditional) replied = transport.validators();
         if (Array.isArray(read)) fetched = read;
         try {
@@ -372,7 +409,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
             // any way it can be spelled, is never read from: its query would ride along into the entry's links.
             const page = adapter.pageOf?.(item);
             const links: LinkRead = { base: page && !holdsSecretValue(addressViews(page), secrets) ? page : undefined, dropped: 0 };
-            const r = mapRecord(item, mapping, fields, i, links, req.taxonomies ?? {});
+            const r = mapRecord(adapter.blankCells ? withoutBlankCells(item) : item, mapping, fields, i, links, req.taxonomies ?? {});
             if (links.dropped) {
               dropped.count += links.dropped;
               if (dropped.records++ < DROPPED_LINK_RECORDS) dropped.first.push(i);
@@ -443,7 +480,8 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
         records,
         images: [],
         raw: (raw ?? []).map(sampleView),
-        ...(dropped.count ? { droppedLinks: dropped } : {})
+        ...(dropped.count ? { droppedLinks: dropped } : {}),
+        ...tableView()
       };
     } catch {
       return failed('invalid', 'a record cannot be read');

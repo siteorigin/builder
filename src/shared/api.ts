@@ -146,6 +146,7 @@ import type { LiveApplyResult, LiveProjectSnapshot } from './live/snapshot';
 import type { LiveAiAccess, LiveAiContext, LiveAiTurn } from './live/ai';
 import type { ContributorsResult, ContributorsView, ContributorTargets, GrantRef, InviteDraft, TrustInput } from './editorial/management';
 import type { GuestNotes, LiveNoteResult, LiveNotes, NoteDraft, NotesChangedEvent } from './live/notes';
+import type { SourceTable } from './csv-source';
 
 export type Appearance = 'system' | 'light' | 'dark';
 /** `siteorigin`: the free tier SiteOrigin hosts (#3865), used without a key (shared/siteorigin-ai.ts). */
@@ -3468,12 +3469,15 @@ export type SourceSampleResult =
       removed: number;
       kept: number;
       droppedLinks?: SourceDroppedLinks;
+      /** A sheet's: the table its records were read from (#4556). */
+      table?: SourceTable;
     }
   /**
    * `raw`: the first few records as the source sent them, when it answered before the Test failed. `reply`: a REST or
-   * GraphQL source's reply, when it had no list of records where the settings say.
+   * GraphQL source's reply, when it had no list of records where the settings say. `table`: a sheet's table, when its
+   * records were read from one before the Test failed (#4556), so its columns can be chosen.
    */
-  | { ok: false; message: string; code?: string; raw?: unknown[]; reply?: SourceReply };
+  | { ok: false; message: string; code?: string; raw?: unknown[]; reply?: SourceReply; table?: SourceTable };
 
 /**
  * A reply a source sent with no list of records where its settings say (#3048), shortened to read (`clipped` when
@@ -4177,7 +4181,7 @@ export interface BuilderApi {
       base: string | null
     ): Promise<
       | { ok: true; revision: number; /** Saved, but not all it asked for (editing its drafts, #4651): why, to say. */ warning?: string }
-      | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply }
+      | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply; table?: SourceTable }
     >;
     /** Sync external source `sourceId` into its collection now. */
     syncSource(sourceId: string, opening: string): Promise<SourceSyncResult>;

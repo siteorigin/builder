@@ -49,6 +49,8 @@ import { ChoiceField, Disclosure, Field, Modal, Spinner, SwitchRow } from '../co
 import { Tooltip } from '../components/Tooltip';
 import { graphqlLanguage, variablesProblem } from '../lib/code-languages';
 import { readPath } from '@shared/source-paths';
+import type { SourceTable } from '@shared/csv-source';
+import { ColumnSelect, SheetPreview } from './SourceSheet';
 import { listOf } from '../lib/list-of';
 import {
   ADAPTER_IDS,
@@ -65,6 +67,7 @@ import {
   draftSecretNames,
   namesFetchAll,
   kindChange,
+  sheetColumnSuggestions,
   possessive,
   sourceDraft,
   sourceForm,
@@ -1174,7 +1177,7 @@ function recordName(r: unknown): string | undefined {
 const scrollBehavior = (): ScrollBehavior => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 /** Each required setting as the footer asks for it, by the words the form labels it with. */
 const REQUIRED_WORDS: Record<string, (adapter: SourceForm['adapter']) => string> = {
-  url: (a) => (a === 'strapi' || a === 'wordpress' ? 'the site address' : 'the address'),
+  url: (a) => (a === 'strapi' || a === 'wordpress' ? 'the site address' : a === 'csv' ? 'the link' : 'the address'),
   graphql: () => 'the query',
   groq: () => 'the query',
   spaceId: () => 'the space ID',
@@ -1258,7 +1261,13 @@ type SampleShown = {
  * `values` names them by (with their labels and kinds, a list's cells, a choice's options), its groupings by the keys
  * `terms` names them by (with their terms' IDs), and the helpers convert and fetchAll are given.
  */
-function ScriptReference({ collection }: { collection: CollectionDoc }) {
+function ScriptReference({
+  collection,
+  reads = true
+}: {
+  collection: CollectionDoc;
+  /** Whether a script may read the source itself. */ reads?: boolean;
+}) {
   const fields = converterFields(collection);
   const groupings = converterGroupings(collection);
   const details = [
@@ -1352,11 +1361,13 @@ function ScriptReference({ collection }: { collection: CollectionDoc }) {
             <code>helpers.richText.fromText</code>, <code>fromHtml</code>, <code>fromMarkdown</code>, <code>fromContentful</code>,{' '}
             <code>fromPortableText</code> and <code>fromStrapiBlocks</code> make rich text.
           </li>
-          <li>
-            <code>export async function fetchAll(helpers)</code> reads the records itself, for several addresses joined or pages the
-            settings above can’t follow: it returns the records convert gets, and its helpers add{' '}
-            <code>helpers.fetchJson(url, {'{ method, headers, query, body }'})</code>, which asks the source’s own server.
-          </li>
+          {reads && (
+            <li>
+              <code>export async function fetchAll(helpers)</code> reads the records itself, for several addresses joined or pages the
+              settings above can’t follow: it returns the records convert gets, and its helpers add{' '}
+              <code>helpers.fetchJson(url, {'{ method, headers, query, body }'})</code>, which asks the source’s own server.
+            </li>
+          )}
         </ul>
       </div>
     </Disclosure>
@@ -1427,6 +1438,9 @@ export function SourceDialog({
   } | null>(null);
   /** The last Test stopped inside the script: those records stay on show while it is fixed, until a Test passes. */
   const [checkAgainst, setCheckAgainst] = useState(false);
+  /** The table a Google Sheet or CSV link's last Test read (#4556), by the address it was read at: its columns to choose from. */
+  /** `stale`: the latest Test (or Save's) of the settings read no table, so the one kept is an earlier Test's. */
+  const [sheet, setSheet] = useState<{ url: string; table: SourceTable; stale: boolean } | null>(null);
   /** The address was left (or the footer sent the person to it): what is wrong with it shows at it from then on, not while it is first typed. */
   const [addressLeft, setAddressLeft] = useState(false);
   const recordsHead = useRef<HTMLHeadingElement>(null);
@@ -1621,6 +1635,34 @@ export function SourceDialog({
     </>
   ) : null;
   const defaults = effectiveMapping(form.adapter, undefined);
+  /** A sheet's table, while its link is the one a Test read it at (#4556): where each detail is read is chosen from its columns. */
+  const sheetUrl = form.adapter === 'csv' && typeof draft === 'object' && draft ? draft.config?.url : undefined;
+  const sheetTable = sheet && typeof sheetUrl === 'string' && sheet.url === sheetUrl ? sheet.table : null;
+  /** The columns a sheet's ID, title and address may plainly be read from, offered while none is chosen for them. */
+  const suggested = sheetTable ? sheetColumnSuggestions(sheetTable, form.mapping) : {};
+  /**
+   * Where a detail is read from. A sheet's ID, title and address are chosen from its columns once a Test has read them;
+   * every other detail is typed, with its columns offered as it is.
+   */
+  const pathControl = (id: string, mapKey: string, placeholder: string, fallback?: string) =>
+    sheetTable && (mapKey === 'externalId' || mapKey === 'title' || mapKey === 'slug') ? (
+      <ColumnSelect
+        id={id}
+        table={sheetTable}
+        value={form.mapping[mapKey] ?? ''}
+        fallback={fallback}
+        onChange={(v) => set({ mapping: { ...form.mapping, [mapKey]: v } })}
+      />
+    ) : (
+      <input
+        id={id}
+        className="input"
+        placeholder={placeholder}
+        list={sheetTable ? `${uid}-sheet-columns` : undefined}
+        value={form.mapping[mapKey] ?? ''}
+        onChange={(e) => set({ mapping: { ...form.mapping, [mapKey]: e.target.value } })}
+      />
+    );
   const fields = Object.entries(collection.settings.fields ?? {});
   const groupings: Groupings = Object.entries(collection.settings.taxonomies ?? {});
   const text = (k: keyof SourceForm, label: string, placeholder?: string, hint?: ReactNode) => (
@@ -1737,6 +1779,15 @@ export function SourceDialog({
     return out;
   };
 
+  /**
+   * Keeps the table a sheet's Test (or Save's) read, by the address it read it at; one that read none leaves the table
+   * kept from an earlier one, marked as such.
+   */
+  const keepSheet = (table: SourceTable | undefined) => {
+    const url = typeof draft === 'object' && draft ? draft.config?.url : undefined;
+    if (table && typeof url === 'string') setSheet({ url, table, stale: false });
+    else setSheet((was) => (was ? { ...was, stale: true } : was));
+  };
   const test = async () => {
     if (typeof draft !== 'object' || !draft || busy) return;
     // Where it was started from (the footer's Test, or the Sample's Test them again), for focus after a failure.
@@ -1757,6 +1808,7 @@ export function SourceDialog({
     };
     setSample(next);
     if (result.ok) setPassed(next);
+    keepSheet('table' in result ? result.table : undefined);
     // A Test that failed once the source answered still has its records to show: what the mapping or the script must
     // read. One that failed before then keeps the records an earlier Test read.
     const raw = 'raw' in result ? result.raw : undefined;
@@ -1791,10 +1843,12 @@ export function SourceDialog({
         ok: false,
         message: r.message,
         ...(raw ? { raw } : {}),
-        ...('reply' in r && r.reply ? { reply: r.reply } : {})
+        ...('reply' in r && r.reply ? { reply: r.reply } : {}),
+        ...('table' in r && r.table ? { table: r.table } : {})
       };
       if (raw)
         setLastRaw({ raw, where: whereOf(form, secretsRead), of: result, passed: false, shape: form.shape, converter: form.converter });
+      keepSheet('table' in r ? r.table : undefined);
       // A script that stopped on them keeps them shown through its repair, as a Test's own failure does.
       if (form.shape === 'converter' && scriptProblems(r.message)?.some((p) => p.ran)) setCheckAgainst(true);
       // Save was disabled while it ran and stays so: focus goes to Test, which is what comes next.
@@ -2019,13 +2073,7 @@ export function SourceDialog({
   if (defaultsOpen && !left) setDefaultsFold({ adapter: form.adapter, own: ownDefaulted, open: true });
   const detailBox = (d: (typeof MAPPED_DETAILS)[number]) => (
     <Field key={d.key} label={d.label} controlId={`${uid}-map-${d.key}`}>
-      <input
-        id={`${uid}-map-${d.key}`}
-        className="input"
-        placeholder={defaults[d.key] ?? 'Not read'}
-        value={form.mapping[d.key] ?? ''}
-        onChange={(e) => set({ mapping: { ...form.mapping, [d.key]: e.target.value } })}
-      />
+      {pathControl(`${uid}-map-${d.key}`, d.key, defaults[d.key] ?? 'Not read', defaults[d.key])}
     </Field>
   );
   const formatBox = (
@@ -2494,6 +2542,29 @@ export function SourceDialog({
               )}
             </>
           )}
+          {form.adapter === 'csv' && (
+            <>
+              {text(
+                'url',
+                'Google Sheet or CSV link',
+                ADDRESS_EXAMPLES.csv,
+                <>
+                  The link Share gives in Google Sheets, with General access set to “Anyone with the link”, or the <code>https://</code>{' '}
+                  address of a CSV or TSV file. A link copied from the address bar with a tab open names that tab (its <code>gid</code>); a
+                  link that names none reads the first tab.
+                </>
+              )}
+              {sheetTable && (
+                <SheetPreview
+                  table={sheetTable}
+                  stale={sheet!.stale}
+                  suggested={suggested}
+                  onUse={() => set({ mapping: { ...form.mapping, ...suggested } })}
+                  listId={`${uid}-sheet-columns`}
+                />
+              )}
+            </>
+          )}
           {(form.adapter === 'strapi' || form.adapter === 'wordpress') && (
             <div className="sd-row">
               {text('url', 'Site address', ADDRESS_EXAMPLES[form.adapter])}
@@ -2596,10 +2667,18 @@ export function SourceDialog({
           />
           {form.shape === 'mapping' ? (
             <>
-              <p className="sd-part-hint">
-                For each detail, the name it has in a record, such as <code>name</code> or <code>author.name</code>. Leave a box empty to
-                use the default shown in it.
-              </p>
+              {sheetTable ? (
+                <p className="sd-part-hint">
+                  For each detail, the column of the sheet it is read from. The ID column holds a value no other row has, which keeps each
+                  entry tied to its row when rows are added, moved or removed.
+                </p>
+              ) : (
+                <p className="sd-part-hint">
+                  For each detail, the name it has in a record, such as <code>name</code> or <code>author.name</code>. Leave a box empty to
+                  use the default shown in it.
+                  {form.adapter === 'csv' && ' Test the settings to choose each from the sheet’s columns.'}
+                </p>
+              )}
               {(defaulted.length > 0 || formatDefaulted) && (
                 <p className="sd-part-hint" data-testid="source-defaults-used">
                   {spec.label}’s defaults are used for{' '}
@@ -2636,13 +2715,7 @@ export function SourceDialog({
               <div className="sd-map" role="group" aria-label="Where each search setting is read from">
                 {MAPPED_DETAILS.filter((d) => d.seo).map((d) => (
                   <Field key={d.key} label={d.label} controlId={`${uid}-map-${d.key}`}>
-                    <input
-                      id={`${uid}-map-${d.key}`}
-                      className="input"
-                      placeholder="Not read"
-                      value={form.mapping[d.key] ?? ''}
-                      onChange={(e) => set({ mapping: { ...form.mapping, [d.key]: e.target.value } })}
-                    />
+                    {pathControl(`${uid}-map-${d.key}`, d.key, 'Not read')}
                   </Field>
                 ))}
               </div>
@@ -2660,13 +2733,7 @@ export function SourceDialog({
                   >
                     {groupings.map(([tax, g]) => (
                       <Field key={tax} label={g.label} controlId={`${uid}-map-terms-${tax}`}>
-                        <input
-                          id={`${uid}-map-terms-${tax}`}
-                          className="input"
-                          placeholder="Not read"
-                          value={form.mapping[`terms.${tax}`] ?? ''}
-                          onChange={(e) => set({ mapping: { ...form.mapping, [`terms.${tax}`]: e.target.value } })}
-                        />
+                        {pathControl(`${uid}-map-terms-${tax}`, `terms.${tax}`, 'Not read')}
                       </Field>
                     ))}
                     {/* A grouping the collection no longer has, which its sync would refuse: shown so it can be cleared. */}
@@ -2726,15 +2793,19 @@ export function SourceDialog({
                           controlId={`${uid}-map-values-${name}`}
                           {...(why ? (path.trim() ? { error: `${why} Clear it.` } : { hint: why }) : {})}
                         >
-                          <input
-                            id={`${uid}-map-values-${name}`}
-                            className="input"
-                            placeholder={why ? 'Not synced' : 'Not read'}
-                            // Read-only rather than disabled: still reached by Tab, so what it says beside it is heard.
-                            readOnly={!!why && !path.trim()}
-                            value={path}
-                            onChange={(e) => set({ mapping: { ...form.mapping, [`values.${name}`]: e.target.value } })}
-                          />
+                          {why ? (
+                            <input
+                              id={`${uid}-map-values-${name}`}
+                              className="input"
+                              placeholder="Not synced"
+                              // Read-only rather than disabled: still reached by Tab, so what it says beside it is heard.
+                              readOnly={!path.trim()}
+                              value={path}
+                              onChange={(e) => set({ mapping: { ...form.mapping, [`values.${name}`]: e.target.value } })}
+                            />
+                          ) : (
+                            pathControl(`${uid}-map-values-${name}`, `values.${name}`, 'Not read')
+                          )}
                         </Field>
                       );
                     })}
@@ -2801,7 +2872,7 @@ export function SourceDialog({
                 <div className="field-label" id={`${uid}-script-label`} onClick={() => scriptHandle.current?.focus()}>
                   Conversion script (JavaScript)
                 </div>
-                <ScriptReference collection={collection.settings} />
+                <ScriptReference collection={collection.settings} reads={form.adapter !== 'csv'} />
               </div>
               {keptScript.offer && (
                 <RecoveredCodeOffer offer={keptScript.offer} onUse={keptScript.use} onDiscard={keptScript.discard} busy={busy !== null} />

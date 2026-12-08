@@ -7,6 +7,8 @@
 import { redactSecrets } from './redact';
 import { isSourceReply } from './reply-preview';
 import type { SourceReply } from '@shared/api';
+import { copyTable, isSourceTable, type SourceTable } from '@shared/csv-source';
+import { SHEET_PRIVATE_REASON } from '@shared/sources';
 import {
   isDroppedLinks,
   MAX_DETAIL,
@@ -84,7 +86,9 @@ export class SyncError extends Error {
     /** A failed sample's first few records as the source sent them, when it answered before the failure. */
     public readonly raw?: unknown[],
     /** A failed sample's reply with no list of records where the settings say, shortened (reply-preview.ts). */
-    public readonly reply?: SourceReply
+    public readonly reply?: SourceReply,
+    /** A failed sample's table, when a sheet's records were read from one before the failure (#4556). */
+    public readonly table?: SourceTable
   ) {
     super(message);
   }
@@ -102,7 +106,8 @@ const REASONS: Record<SyncErrorCode, string> = {
   timeout: 'it took too long, so it was stopped',
   crashed: 'the sync stopped unexpectedly',
   stopped: 'it was stopped',
-  'not-started': 'the sync could not start'
+  'not-started': 'the sync could not start',
+  'sheet-private': SHEET_PRIVATE_REASON
 };
 
 /** The author's words for a failed sync of `name`, with a detail the worker gave, its secrets already taken out. */
@@ -133,6 +138,8 @@ export interface SyncResult {
   notModified?: true;
   /** The validators the source's one reply came with (#4558), to send on the next sync. */
   validators?: Validators;
+  /** For a sample of a sheet: the table its records were read from (#4556). */
+  table?: SourceTable;
 }
 
 export interface SyncRunner {
@@ -322,7 +329,7 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
       return new Promise<SyncResult>((resolve, reject) => {
         const secrets = Object.values(request.secrets ?? {});
         // Always rejects: a detail that cannot be put in words is left out, never left to stop the sync from settling.
-        const refuse = (code: SyncErrorCode, detail?: string, raw?: unknown[], reply?: SourceReply) => {
+        const refuse = (code: SyncErrorCode, detail?: string, raw?: unknown[], reply?: SourceReply, table?: SourceTable) => {
           let message: string;
           try {
             message = syncFailureMessage(
@@ -333,7 +340,7 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
           } catch {
             message = syncFailureMessage(name, code);
           }
-          reject(new SyncError(code, message, raw, reply));
+          reject(new SyncError(code, message, raw, reply, table));
         };
         if (signal?.aborted) return refuse('stopped');
         const id = ++ids;
@@ -354,8 +361,8 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
           end(w);
           settle();
         };
-        const fail = (code: SyncErrorCode, detail?: string, raw?: unknown[], reply?: SourceReply) =>
-          finish(() => refuse(code, detail, raw, reply));
+        const fail = (code: SyncErrorCode, detail?: string, raw?: unknown[], reply?: SourceReply, table?: SourceTable) =>
+          finish(() => refuse(code, detail, raw, reply, table));
         const timer = setTimeout(() => fail('timeout'), own ?? timeoutMs);
         live.set(w, fail);
         signal?.addEventListener('abort', onAbort, { once: true });
@@ -383,7 +390,9 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
                 (inspected || !isDroppedLinks(m.droppedLinks, m.records.length, typeof request.converter === 'string'))) ||
               // Not modified only answers a sync sent validators, and brings nothing.
               (m.notModified !== undefined &&
-                (m.notModified !== true || !request.conditional || m.records.length || m.images.length || m.validators !== undefined))
+                (m.notModified !== true || !request.conditional || m.records.length || m.images.length || m.validators !== undefined)) ||
+              // Only a sample shows the table it read.
+              (m.table !== undefined && (request.mode !== 'sample' || !isSourceTable(m.table, MAX_RECORDS)))
             )
               fail('invalid');
             else
@@ -397,7 +406,8 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
                     ? { droppedLinks: { count: m.droppedLinks.count, records: m.droppedLinks.records, first: [...m.droppedLinks.first] } }
                     : {}),
                   ...(m.notModified ? { notModified: true as const } : {}),
-                  ...withValidators(inspected || request.mode === 'sample' ? undefined : m.validators)
+                  ...withValidators(inspected || request.mode === 'sample' ? undefined : m.validators),
+                  ...(m.table ? { table: copyTable(m.table) } : {})
                 })
               );
           } else if (m.ok === false && typeof m.code === 'string' && Object.hasOwn(REASONS, m.code))
@@ -406,7 +416,8 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
               m.code,
               m.detail,
               request.mode === 'sample' && Array.isArray(m.raw) && m.raw.length <= SAMPLE_SIZE ? m.raw : undefined,
-              request.mode === 'sample' && isSourceReply(m.reply) ? m.reply : undefined
+              request.mode === 'sample' && isSourceReply(m.reply) ? m.reply : undefined,
+              request.mode === 'sample' && isSourceTable(m.table, MAX_RECORDS) ? copyTable(m.table) : undefined
             );
           else fail('failed');
         });

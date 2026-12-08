@@ -348,14 +348,17 @@ export function fieldValue(v: unknown, kind: string | undefined, read: LinkRead 
       const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN;
       return Number.isFinite(n) ? n : undefined;
     }
-    case 'boolean':
+    case 'boolean': {
+      // A spreadsheet writes TRUE and FALSE (#4556).
+      const t = typeof v === 'string' ? v.trim().toLowerCase() : v;
       return typeof v === 'boolean'
         ? v
-        : v === 'true' || v === 1 || v === '1'
+        : t === 'true' || t === 1 || t === '1'
           ? true
-          : v === 'false' || v === 0 || v === '0'
+          : t === 'false' || t === 0 || t === '0'
             ? false
             : undefined;
+    }
     case 'date':
       return calendarDay(v);
     case 'datetime':

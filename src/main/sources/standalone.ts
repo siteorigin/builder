@@ -40,6 +40,7 @@ import { formatRefusal } from '@shared/format';
 import type { SyncImage, SyncReply, SyncRequest } from './protocol';
 import { runSync } from './run';
 import { ADAPTERS } from './adapters';
+import { safeFetch } from '../safe-fetch';
 import { checkHost, fetchSyncImage } from './fetch-image';
 
 /** The flag the script starts its own child with, to read one source. */
@@ -780,7 +781,7 @@ function serveWorker() {
   process.once('message', async (m: SyncRequest) => {
     let reply: SyncReply;
     try {
-      reply = await runSync(m, { adapters: ADAPTERS, fetchImage: fetchSyncImage, checkHost });
+      reply = await runSync(m, { adapters: ADAPTERS, fetchImage: fetchSyncImage, checkHost, safeFetch });
     } catch {
       reply = { id: m?.id ?? 0, ok: false, code: 'failed' };
     }

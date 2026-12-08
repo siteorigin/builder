@@ -5,6 +5,7 @@
  */
 import type { WorkerReply, WorkerRequest } from './protocol';
 import { ADAPTERS } from './adapters';
+import { safeFetch } from '../safe-fetch';
 import { runDraftRequest } from './sanity-drafts';
 import { checkHost, fetchSyncImage } from './fetch-image';
 import { runSync } from './run';
@@ -20,7 +21,9 @@ port.on('message', async ({ data: m }) => {
   try {
     // Editing a Sanity source's drafts (#4651) reads and fetches nothing a sync does: no records, no pictures.
     reply =
-      m?.mode === 'draft' ? await runDraftRequest(m) : await runSync(m, { adapters: ADAPTERS, fetchImage: fetchSyncImage, checkHost });
+      m?.mode === 'draft'
+        ? await runDraftRequest(m)
+        : await runSync(m, { adapters: ADAPTERS, fetchImage: fetchSyncImage, checkHost, safeFetch });
   } catch {
     reply = { id: m?.id ?? 0, ok: false, code: 'failed' };
   }
