@@ -70,7 +70,7 @@ const { EditorialService } = await import('../../src/main/controller/editorial')
 const { acceptedPageId } = await import('../../src/main/editorial/apply-pages');
 const { createEditorialStaging } = await import('../../src/main/editorial/staging');
 const { editorialEntryId } = await import('../../src/main/editorial/entries');
-const { documentPageRegions, pageCopySlots } = await import('@engine/editorial-pages');
+const { documentPageRegions, pageCopySlots, placeId } = await import('@engine/editorial-pages');
 type Session = InstanceType<typeof ProjectSession>;
 type Service = InstanceType<typeof EditorialService>;
 
@@ -84,9 +84,13 @@ afterAll(() => relay?.dispose());
 
 const dirs: string[] = [];
 const open = new Set<Session>();
+/** Whether an AI run is under way, as the controller's host says. */
+let aiBusy = false;
 const sessions: Session[] = [];
 const services: Service[] = [];
 afterEach(async () => {
+  // Idle again, however the test ended.
+  aiBusy = false;
   // Stopped whatever an assertion left running, before the folders it reads go.
   for (const service of services.splice(0)) await service.closed().catch(() => undefined);
   for (const s of sessions.splice(0)) await s.close().catch(() => undefined);
@@ -115,7 +119,7 @@ function builder(changed: () => void = () => {}): Service {
   const service = new EditorialService({
     userData: () => env.userData,
     stillOpen: (s) => open.has(s as Session),
-    aiBusy: () => false,
+    aiBusy: () => aiBusy,
     importImage: (s, name, bytes, known) => importImageBytes(s.dir, name, bytes, known),
     importPicture: (s, image, known) => importPackageImage(s.dir, image, known),
     serialImport: (fn) => fn(),
@@ -613,20 +617,41 @@ describe('the Review Inbox, offline end to end', () => {
     });
     unsettled.mockRestore();
     expect(await createEditorialStaging(dir).decision(termsRef, 'approve')).toBeNull();
+    // Closed as the approval's record waits for its turn: nothing is recorded, and the approval says so.
+    const closing = vi.spyOn(s, 'whileOwner').mockImplementationOnce((held) =>
+      hold(async () => {
+        const recording = held();
+        open.delete(s);
+        await recording;
+      })
+    );
+    expect(await service.reviewDecide(s, { ref: termsRef, action: 'approve', publishes: false })).toMatchObject({
+      status: 'refused',
+      message: 'The project is no longer open, so nothing was recorded.'
+    });
+    closing.mockRestore();
+    open.add(s);
+    expect(await createEditorialStaging(dir).decision(termsRef, 'approve')).toBeNull();
+    const termsRound = async () => (await service.reviewList(s)).threads.find((t) => t.key === threadOf(terms).key)!.rounds[0];
+    expect(await termsRound()).toMatchObject({ state: 'accepted-draft', replySent: null });
     let deleting: ReturnType<typeof s.apply> | undefined;
     let recordedFirst = false;
+    // An AI run starts once the approval holds the project, and waits for it: the approval is still recorded.
     const first = vi.spyOn(s, 'whileOwner').mockImplementationOnce((fn) =>
       hold(async () => {
+        const recording = fn();
+        aiBusy = true;
         deleting = s.apply(
           { operations: [{ type: 'page.remove', pageId: termsId } as EditOperation], expectedRevision: s.revision },
           { label: 'Delete', source: 'user' }
         );
-        await fn();
+        await recording;
         recordedFirst = (await createEditorialStaging(dir).decision(termsRef, 'approve')) !== null && !!s.state.pages[termsId];
       })
     );
     expect(await service.reviewDecide(s, { ref: termsRef, action: 'approve', publishes: false })).toMatchObject({ status: 'done' });
     first.mockRestore();
+    aiBusy = false;
     expect(recordedFirst).toBe(true);
     expect((await deleting!).ok).toBe(true);
     expect(s.state.pages[termsId]).toBeUndefined();
@@ -657,6 +682,25 @@ describe('the Review Inbox, offline end to end', () => {
     expect(await service.reviewDecide(s, { ref: deliveryRef, action: 'approve', publishes: deliveryShown })).toMatchObject({
       status: 'interrupted'
     });
+    // Closed as the resumed approval's record waits for its turn: nothing is recorded, and this try's intent is taken
+    // back while the project is still this app's. The stopped acceptance's intent stays, so the next try still asks.
+    const deliveryClosing = vi.spyOn(s, 'whileOwner').mockImplementationOnce((held) =>
+      hold(async () => {
+        const recording = held();
+        open.delete(s);
+        await recording;
+      })
+    );
+    expect(await service.reviewDecide(s, { ref: deliveryRef, action: 'approve', publishes: deliveryShown, again: true })).toMatchObject({
+      status: 'refused',
+      message: 'The project is no longer open, so nothing was recorded.'
+    });
+    deliveryClosing.mockRestore();
+    open.add(s);
+    const deliveryStaging = createEditorialStaging(dir);
+    expect(await deliveryStaging.decision(deliveryRef, 'approve')).toBeNull();
+    expect(await deliveryStaging.intent(deliveryRef, 'approve')).toBeNull();
+    expect(await deliveryStaging.intent(deliveryRef, 'accept-draft')).not.toBeNull();
     let deliveryDeleting: ReturnType<typeof s.apply> | undefined;
     let deliveryFirst = false;
     const resumed = vi.spyOn(s, 'whileOwner').mockImplementationOnce((fn) =>
@@ -682,7 +726,51 @@ describe('the Review Inbox, offline end to end', () => {
     expect(copyDetail.compare).toBe('current');
     expect(copyDetail.sections.flatMap((x) => x.rows).find((r) => r.place === field.fieldId)).toMatchObject({ changed: true });
     expect(copyDetail.publishes).toBe(false);
-    expect(await service.reviewDecide(s, { ref: copyThread.rounds[0].ref, action: 'approve', publishes: false })).toMatchObject({
+    // The owner makes the writer's change in the editor first, so approving it saves nothing: it is recorded only if the
+    // project is as it was when the landing found nothing to save. An edit that lands in between is asked again.
+    const copyRef = copyThread.rounds[0].ref;
+    const slot = pageCopySlots(s.state, copyPage.id).find((x) => placeId(x.locator) === field.fieldId)!;
+    const at = slot.locator;
+    if (at.at !== 'node' && at.at !== 'prop') throw new Error(`An unexpected place for the copy: ${at.at}.`);
+    const copyOwner = { kind: 'page', id: copyPage.id };
+    const madeByHand = await s.apply(
+      {
+        operations: [
+          (at.at === 'node'
+            ? { type: 'node.setContent', owner: copyOwner, nodeId: at.nodeId, field: 'text', value: 'Fresh bread every morning' }
+            : {
+                type: 'instance.setProp',
+                owner: copyOwner,
+                nodeId: at.nodeId,
+                prop: at.prop,
+                value: 'Fresh bread every morning'
+              }) as EditOperation
+        ],
+        expectedRevision: s.revision
+      },
+      { label: 'Edit', source: 'user' }
+    );
+    expect(madeByHand.ok).toBe(true);
+    const between = vi.spyOn(s, 'whileOwner').mockImplementationOnce(async (fn) => {
+      const edited = await s.apply(
+        {
+          operations: [
+            { type: 'page.update', pageId: legalPage.id, description: 'How we use what you tell us, plainly.' } as EditOperation
+          ],
+          expectedRevision: s.revision
+        },
+        { label: 'Describe', source: 'user' }
+      );
+      expect(edited.ok).toBe(true);
+      return hold(fn);
+    });
+    expect(await service.reviewDecide(s, { ref: copyRef, action: 'approve', publishes: false })).toMatchObject({
+      status: 'conflict',
+      message: 'The project changed while this was being decided. Look at it again.'
+    });
+    between.mockRestore();
+    expect(await createEditorialStaging(dir).decision(copyRef, 'approve')).toBeNull();
+    expect(await service.reviewDecide(s, { ref: copyRef, action: 'approve', publishes: false })).toMatchObject({
       status: 'done'
     });
     expect(pageCopySlots(s.state, copyPage.id).some((x) => x.value === 'Fresh bread every morning')).toBe(true);
