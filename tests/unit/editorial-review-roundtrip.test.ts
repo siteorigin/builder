@@ -68,6 +68,7 @@ const { isDraftEntry } = await import('@shared/collections');
 const { contributorTargets } = await import('../../src/main/editorial/invite');
 const { EditorialService } = await import('../../src/main/controller/editorial');
 const { acceptedPageId } = await import('../../src/main/editorial/apply-pages');
+const { createEditorialStaging } = await import('../../src/main/editorial/staging');
 const { editorialEntryId } = await import('../../src/main/editorial/entries');
 const { documentPageRegions, pageCopySlots } = await import('@engine/editorial-pages');
 type Session = InstanceType<typeof ProjectSession>;
@@ -326,6 +327,7 @@ describe('the Review Inbox, offline end to end', () => {
       targets: [
         { kind: 'collection', collectionId: 'stories' },
         { kind: 'new-page', title: 'Privacy policy' },
+        { kind: 'new-page', title: 'Terms of use' },
         { kind: 'page-copy', pageId: copyPage.id }
       ],
       instructions: 'Keep it short.',
@@ -345,7 +347,7 @@ describe('the Review Inbox, offline end to end', () => {
     open.clear();
     await s.close();
 
-    // The writer's browser: a new entry with a photo, a legal page and the page's copy rewritten.
+    // The writer's browser: a new entry with a photo, two legal pages and the page's copy rewritten.
     const writer = await claim(writerUrl);
     const editor = await claim(editorUrl);
     expect(writer.invitation.assignments.every((a) => a.reviewers.length === 1)).toBe(true);
@@ -372,7 +374,9 @@ describe('the Review Inbox, offline end to end', () => {
       },
       [photo]
     );
-    const pageBrief = briefOf<DocumentPageBrief>(writer, 'document-page');
+    const pageOf = (title: string) =>
+      writer.invitation.assignments.map((a) => a.brief).find((b) => b.target === 'document-page' && b.title === title) as DocumentPageBrief;
+    const pageBrief = pageOf('Privacy policy');
     const legal = await seal(writer, pageBrief, {
       attachments: [],
       draft: {
@@ -382,6 +386,16 @@ describe('the Review Inbox, offline end to end', () => {
         regions: pageBrief.snapshot.regions.map((r) => ({ regionId: r.regionId, blocks: [para('We keep only what we need.')] }))
       }
     });
+    const termsBrief = pageOf('Terms of use');
+    const terms = await seal(writer, termsBrief, {
+      attachments: [],
+      draft: {
+        title: 'Terms of use',
+        routeHint: termsBrief.snapshot.routeHint,
+        seo: { title: 'Terms', description: 'What you agree to.' },
+        regions: termsBrief.snapshot.regions.map((r) => ({ regionId: r.regionId, blocks: [para('Be kind to the bakers.')] }))
+      }
+    });
     const copyBrief = briefOf<PageCopyBrief>(writer, 'page-copy');
     const field = copyBrief.sections.flatMap((x) => x.fields).find((f) => f.kind === 'text' && typeof f.value === 'string')!;
     expect(field).toBeDefined();
@@ -389,7 +403,7 @@ describe('the Review Inbox, offline end to end', () => {
       attachments: [],
       draft: { changes: [{ fieldId: field.fieldId, value: 'Fresh bread every morning' }] }
     });
-    for (const sealed of [entry, legal, copy]) await send(writer, sealed);
+    for (const sealed of [entry, legal, terms, copy]) await send(writer, sealed);
 
     // The Editor recommends the entry.
     const recommendation = await sealDecision({
@@ -422,7 +436,7 @@ describe('the Review Inbox, offline end to end', () => {
     await service.opened(s);
     await until(async () => {
       const got: ReviewInbox = await service.reviewList(s);
-      return got.threads.length === 3 && got.threads.every((t) => t.rounds.length) ? got : null;
+      return got.threads.length === 4 && got.threads.every((t) => t.rounds.length) ? got : null;
     });
     // Each submission's ciphertext, photo and all, is gone once Builder acknowledged it; the Editor's word stays only
     // for the writer to read, out of the owner's queue.
@@ -433,7 +447,7 @@ describe('the Review Inbox, offline end to end', () => {
     expect(told).toBeGreaterThan(0);
     // Everything is taken in by now, the Editor's word with it.
     const inbox = await service.reviewList(s);
-    expect(inbox.waiting).toEqual({ all: 3, entries: 1, pages: 2, byCollection: { stories: 1 } });
+    expect(inbox.waiting).toEqual({ all: 4, entries: 1, pages: 3, byCollection: { stories: 1 } });
     const entryThread = inbox.threads.find((t) => t.target === 'entry')!;
     expect(entryThread).toMatchObject({ writer: { name: 'Sam Rivers', role: 'author' }, where: 'Stories', mode: 'create' });
     expect(entryThread.rounds[0]).toMatchObject({
@@ -506,7 +520,8 @@ describe('the Review Inbox, offline end to end', () => {
     expect(Object.keys(s.state.assets.assets).some((id) => placed.includes(id))).toBe(true);
 
     // The legal page: approved as shown, accepted as a draft, and approved in the end, made again and published.
-    const legalThread = inbox.threads.find((t) => t.target === 'document-page')!;
+    const threadOf = (x: SealedSubmission) => inbox.threads.find((t) => t.rounds[0].ref.submissionId === x.envelope.context.submissionId)!;
+    const legalThread = threadOf(legal);
     const legalRef = legalThread.rounds[0].ref;
     // Approved as the owner was shown: one that would publish is never taken for one that would not.
     expect(await service.reviewDecide(s, { ref: legalRef, action: 'approve', publishes: false })).toMatchObject({ status: 'conflict' });
@@ -559,6 +574,34 @@ describe('the Review Inbox, offline end to end', () => {
     expect(legalPage.draft ?? false).toBe(false);
     expect(JSON.stringify(documentPageRegions(s.state, legalPage.id))).toContain('We keep only what we need.');
 
+    // The terms: accepted as a draft and published in Pages, then approved, as a delete in Pages comes in behind it. The
+    // approval is recorded before the delete lands, and the writer is told.
+    const termsRef = threadOf(terms).rounds[0].ref;
+    const termsId = acceptedPageId(termsRef);
+    expect(await service.reviewDecide(s, { ref: termsRef, action: 'accept-draft' })).toMatchObject({ status: 'done' });
+    const termsPublished = await s.apply(
+      { operations: [{ type: 'page.update', pageId: termsId, draft: false } as EditOperation], expectedRevision: s.revision },
+      { label: 'Publish', source: 'user' }
+    );
+    expect(termsPublished.ok).toBe(true);
+    let deleting: ReturnType<typeof s.apply> | undefined;
+    let recordedFirst = false;
+    const first = vi.spyOn(s, 'whileOwner').mockImplementationOnce((fn) =>
+      hold(async () => {
+        deleting = s.apply(
+          { operations: [{ type: 'page.remove', pageId: termsId } as EditOperation], expectedRevision: s.revision },
+          { label: 'Delete', source: 'user' }
+        );
+        await fn();
+        recordedFirst = (await createEditorialStaging(dir).decision(termsRef, 'approve')) !== null && !!s.state.pages[termsId];
+      })
+    );
+    expect(await service.reviewDecide(s, { ref: termsRef, action: 'approve', publishes: false })).toMatchObject({ status: 'done' });
+    first.mockRestore();
+    expect(recordedFirst).toBe(true);
+    expect((await deleting!).ok).toBe(true);
+    expect(s.state.pages[termsId]).toBeUndefined();
+
     // The page's copy: compared with the page now, and approved.
     const copyThread = inbox.threads.find((t) => t.target === 'page-copy')!;
     const copyDetail = await service.reviewDetail(s, copyThread.rounds[0].ref);
@@ -575,10 +618,10 @@ describe('the Review Inbox, offline end to end', () => {
     expect(after.waiting.all).toBe(0);
     await until(async () => (await service.reviewList(s)).threads.every((t) => t.rounds.every((r) => r.replySent === true)));
     // The writer's page opens each with the link's key: the note asked for, and every approval.
-    const read = await answers(writer, mailboxId, [entry, revision, legal, copy]);
+    const read = await answers(writer, mailboxId, [entry, revision, legal, terms, copy]);
     const id = (x: SealedSubmission) => x.envelope.context.submissionId;
     expect(read.get(id(entry))).toEqual({ v: 1, decision: 'request-changes', feedback: 'A line on the bakery, please.' });
-    for (const x of [revision, legal, copy]) expect(read.get(id(x))).toEqual({ v: 1, decision: 'accept' });
+    for (const x of [revision, legal, terms, copy]) expect(read.get(id(x))).toEqual({ v: 1, decision: 'accept' });
     await service.closed();
   });
 });

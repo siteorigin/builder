@@ -87,9 +87,9 @@ export interface DecisionHost {
   publishPage(pageId: string, title: string): Promise<{ ok: true } | { ok: false; reason: string; unsure?: boolean }>;
   /**
    * Run `fn` while no edit lands in the project and this app still holds it (ProjectSession.whileOwner), so what it reads
-   * stays true until it ends. Null, with `fn` never run, when the project is no longer this opening's to change.
+   * stays true until it ends. `refused`, with `fn` never run, says why the project can't be changed here now.
    */
-  steady<T>(fn: () => Promise<T>): Promise<{ value: T } | null>;
+  steady<T>(fn: () => Promise<T>): Promise<{ value: Awaited<T> } | { refused: string }>;
   /** A reply was kept to be sent: the sync sends it. */
   replied(): void;
   now?: () => number;
@@ -782,7 +782,7 @@ async function land(
       await landed('unchanged');
       return { message: 'Approved.' };
     });
-    return held ? held.value : refused('The project can’t be changed here right now, so nothing was recorded. Try again.');
+    return 'value' in held ? held.value : refused(held.refused);
   }
   if (create) {
     // A plain approval, of a page the owner was shown is public already, never makes it again, public, once it is gone.

@@ -734,11 +734,15 @@ export class EditorialService {
             host.serialImport(() => s.withImport(() => applyPageProposal(this.pageHost(s, open), ref, overrides, opts))),
           steady: async (fn) => {
             // Held as an edit is, with the project's lock claimed throughout, and only while it is still open here.
-            const held: { done?: { value: Awaited<ReturnType<typeof fn>> } } = {};
+            const held: { done?: { value: Awaited<ReturnType<typeof fn>> } | { refused: string } } = {};
             await s.whileOwner(async () => {
               if (open()) held.done = { value: await fn() };
+              else
+                held.done = {
+                  refused: host.aiBusy() ? 'The AI is making changes. Try again once it has finished.' : 'The project is no longer open.'
+                };
             });
-            return held.done ?? null;
+            return held.done ?? { refused: 'Another app took this project over, so nothing was recorded.' };
           },
           publishPage: async (pageId, title) => {
             if (!open()) return { ok: false, reason: 'The project is no longer open.' };
