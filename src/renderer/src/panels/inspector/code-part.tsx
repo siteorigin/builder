@@ -1,3 +1,4 @@
+import { placementRuleFields } from '@shared/prop-rules';
 import { useState, useEffect, useId } from 'react';
 import { Code, Component, List } from 'lucide-react';
 import type { ProjectState, ElementRef, ListProp, ListItem, PropSchema } from '@shared/types';
@@ -312,9 +313,9 @@ export function CodePartInspector({
                 <CountsLinks.Provider value={countsLinks(def)}>
                   <PropField
                     name={prop}
-                    schema={asCodeTakes(state, def, prop, schema)}
+                    schema={asCodeTakes(state, def, prop, placementRuleFields(def, inst).schema(prop, schema))}
                     tooLong={prop === TURNSTILE_PROP ? (text) => siteKeyTooLong(def, prop, text) : undefined}
-                    value={inst.props[prop] ?? schema.default}
+                    value={inst.props[prop] ?? placementRuleFields(def, inst).fallback(prop)}
                     state={state}
                     onChange={(v, edit) =>
                       void applyWith(

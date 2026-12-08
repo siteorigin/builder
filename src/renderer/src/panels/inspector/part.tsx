@@ -1,3 +1,4 @@
+import { placementRuleFields } from '@shared/prop-rules';
 import { selectedVariantStyles, designLayers, designStyles } from '@shared/variants';
 import { useState, useEffect, useId } from 'react';
 import { Component, List } from 'lucide-react';
@@ -442,8 +443,8 @@ export function PartInspector({
                     <CountsLinks.Provider value={countsLinks(def)}>
                       <PropField
                         name={b.prop}
-                        schema={asCodeTakes(state, def, b.prop, schema)}
-                        value={inst.props[b.prop] ?? schema.default}
+                        schema={asCodeTakes(state, def, b.prop, placementRuleFields(def, inst).schema(b.prop, schema))}
+                        value={inst.props[b.prop] ?? placementRuleFields(def, inst).fallback(b.prop)}
                         state={state}
                         hint={
                           mixedReach

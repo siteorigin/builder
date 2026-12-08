@@ -1486,7 +1486,10 @@ const KEPT_PROPERTY_KEYS = [
   'copyEditable',
   'sampleDefault',
   'published',
-  'maxTopLevel'
+  'maxTopLevel',
+  // Its rules and conditional defaults (#4531), set in Component Studio or with component.setPropSchema.
+  'rules',
+  'conditionalDefaults'
 ] as const;
 
 /** `sent` with the settings `old` had that this tool cannot give, its fields' included, where `sent` names none. */

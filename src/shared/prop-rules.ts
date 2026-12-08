@@ -448,10 +448,10 @@ export function propRuleProblems(def: Def): PropRuleProblem[] {
       'cycle',
       cycle.length === 2
         ? `“${labelOf(def, cycle[0])}” depends on its own value.`
-        : `${cycle
-            .slice(0, -1)
-            .map((p, i) => `“${labelOf(def, p)}” ${i ? 'which ' : ''}depends on “${labelOf(def, cycle[i + 1])}”`)
-            .join(', ')}: a property’s rules and defaults can’t depend on each other in a circle.`
+        : `“${labelOf(def, cycle[0])}” depends on “${labelOf(def, cycle[1])}”${cycle
+            .slice(2)
+            .map((p) => `, which depends on “${labelOf(def, p)}”`)
+            .join('')}: a property’s rules and defaults can’t depend on each other in a circle.`
     );
   return out;
 }
