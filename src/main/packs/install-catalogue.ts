@@ -9,7 +9,8 @@
  *
  * No Electron import: the caller passes the catalogue, the fetch, the folder and the guards, so a test drives it.
  */
-import { promises as fs, type FileHandle } from 'node:fs';
+import { promises as fs } from 'node:fs';
+import type { FileHandle } from 'node:fs/promises';
 import { createHash, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import type { ThemeInstallFailure, ThemeInstallProgress, ThemeInstallRequest, ThemeInstallResult } from '@catalogue/theme-catalogue';
@@ -45,7 +46,7 @@ const fail = (reason: ThemeInstallFailure, message: string) => ({ ok: false as c
 
 /** Write every byte of `chunk` at the handle's position. */
 async function writeAll(handle: FileHandle, chunk: Uint8Array): Promise<void> {
-  for (let at = 0; at < chunk.byteLength; ) at += (await handle.write(chunk, at, chunk.byteLength - at)).bytesWritten;
+  for (let at = 0; at < chunk.byteLength;) at += (await handle.write(chunk, at, chunk.byteLength - at)).bytesWritten;
 }
 
 /** Download the release `want` names from the catalogue and install it. */
@@ -72,7 +73,13 @@ export async function installCatalogueRelease(
     const hash = createHash('sha256');
     let received = 0;
     let reported = -Infinity;
-    onProgress?.({ phase: 'downloading', received, total: archive.size });
+    /** The bytes the last report said had arrived. */
+    let told = 0;
+    const tell = () => {
+      told = received;
+      onProgress?.({ phase: 'downloading', received, total: archive.size });
+    };
+    tell();
     const r = await opts.fetch(archive.url, {
       // More than the record says is refused as it arrives, before it is all on disk.
       maxBytes: archive.size,
@@ -89,7 +96,7 @@ export async function installCatalogueRelease(
         const at = now();
         if (at - reported >= PROGRESS_INTERVAL_MS) {
           reported = at;
-          onProgress?.({ phase: 'downloading', received, total: archive.size });
+          tell();
         }
       }
     });
@@ -100,6 +107,8 @@ export async function installCatalogueRelease(
         return fail('too-large', 'The theme was not installed: its download is larger than the theme catalog says it is.');
       return fail('download', `The theme could not be downloaded. ${r.message}`);
     }
+    // The last of it, which the spacing of the reports may have held back.
+    if (told !== received) tell();
     if (received !== archive.size)
       return fail('size', 'The theme was not installed: its download is not the size the theme catalog says it is.');
     if (hash.digest('hex') !== archive.sha256)

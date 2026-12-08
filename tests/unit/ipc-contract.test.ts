@@ -198,6 +198,12 @@ describe('the IPC contract', () => {
     for (const batch of [null, 'x', [], { operations: 'x' }, new Date(0)])
       expect(refusal('project:apply', [batch])).toMatchObject({ channel: 'project:apply', issues: [{ index: 0 }] });
     expect(refusal('live:stop', [{ workspaceKey: 'w' }])).toMatchObject({ issues: [{ index: 0 }] });
+    // An install from the theme catalogue names its request, theme, version and digest, each as a string (#4987).
+    const install = { requestId: 'r1', theme: 'studio', version: '1.0.0', digest: 'a'.repeat(64) };
+    expect(checkIpcArgs('app:installCatalogueTheme', [install])).toEqual([install]);
+    for (const bad of [{ ...install, digest: undefined }, { ...install, version: 1 }, 'studio', null])
+      expect(refusal('app:installCatalogueTheme', [bad])).toMatchObject({ channel: 'app:installCatalogueTheme', issues: [{ index: 0 }] });
+    expect(refusal('app:cancelCatalogueThemeInstall', [])).toMatchObject({ issues: [{ index: 0, got: 'left out' }] });
     expect(refusal('project:hostingConnect', ['geocities', 'token'])).toMatchObject({ issues: [{ index: 0 }] });
     expect(refusal('project:stagePastedImages', [[{ type: 'image/png', bytes: [1, 2] }]])).toMatchObject({ issues: [{ index: 0 }] });
     expect(refusal('project:stagePastedImages', [[{ type: 'image/png', bytes: new Uint8Array([1]) }], 'library'])).toMatchObject({

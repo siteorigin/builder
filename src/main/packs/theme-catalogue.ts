@@ -13,7 +13,15 @@
  */
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { catalogueRelease, discoveryProblem, offeredReleases, type AppCompatibility, type CatalogueFile, type CatalogueRelease, type CatalogueReleaseProblem } from '@catalogue/catalogue-index';
+import {
+  catalogueRelease,
+  discoveryProblem,
+  offeredReleases,
+  type AppCompatibility,
+  type CatalogueFile,
+  type CatalogueRelease,
+  type CatalogueReleaseProblem
+} from '@catalogue/catalogue-index';
 import { catalogueEntries, type LoadedThemes, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
 import type { SafeFetch, SafeFetchResult } from '../safe-fetch';
 import {
@@ -98,8 +106,7 @@ export interface ThemeCatalogue {
 
 /** The release the catalogue may install, or why not: catalogueRelease's answer, or `no-catalog` when there is no index. */
 export type CatalogueReleaseLookup =
-  | { ok: true; release: CatalogueRelease }
-  | { ok: false; code: CatalogueReleaseProblem | 'no-catalog'; reason: string };
+  { ok: true; release: CatalogueRelease } | { ok: false; code: CatalogueReleaseProblem | 'no-catalog'; reason: string };
 
 /** The index shown: the last one accepted, with where and when it was fetched. */
 interface Shown {

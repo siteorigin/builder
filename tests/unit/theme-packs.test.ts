@@ -511,6 +511,39 @@ describe('pinning an installed pack', () => {
     expect(readFileSync(join(d, 'src/lib/siteorigin/styles/theme.css'), 'utf8')).toBe(theme);
   });
 
+  it('lets an install repair a project open read-only for want of its theme, and keeps the theme of any other (#4987)', async () => {
+    const d = tmp();
+    withInstalled('d1');
+    const state = applyOperations(createStarterState('business', 'Repair', false), [{ type: 'theme.apply', themeId: 'studio' }]).state;
+    await (await ProjectSession.create(d, state)).close();
+    try {
+      await restorePacks();
+      const missing = await ProjectSession.openReadOnly(d, { reason: 'Its theme is not installed.', canUnlock: false });
+      try {
+        // It still uses the theme, but nothing of it comes from the themes here: installing the release it pins repairs it.
+        expect(missing.themeIdsInUse()).toEqual(['studio']);
+        expect(missing.themeIdsInstallsKeep()).toEqual([]);
+        // Another copy of the release it pins is not the one it needs either.
+        withInstalled('d2');
+        expect(missing.themeIdsInstallsKeep()).toEqual([]);
+        // Once the release it pins is here, it holds the theme as any open project does.
+        withInstalled('d1');
+        expect(missing.themeIdsInstallsKeep()).toEqual(['studio']);
+      } finally {
+        await missing.close();
+      }
+      // Open to edit, or read-only for another reason (another app holds it), the project keeps its theme.
+      const editable = await ProjectSession.open(d, 'test');
+      expect(editable.themeIdsInstallsKeep()).toEqual(['studio']);
+      await editable.close();
+      const locked = await ProjectSession.openReadOnly(d, { reason: 'Another app is editing it.', canUnlock: true });
+      expect(locked.themeIdsInstallsKeep()).toEqual(['studio']);
+      await locked.close();
+    } finally {
+      await restorePacks();
+    }
+  });
+
   it('refuses to undo back to a theme that is no longer installed', async () => {
     const d = tmp();
     withInstalled('d1');

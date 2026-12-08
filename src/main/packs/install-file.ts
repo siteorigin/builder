@@ -121,7 +121,10 @@ export async function installPackFile(
       `That file is not a theme release: a ${PACK_FILE_EXTENSION} file holds one folder, named after its theme, with ${PACK_MANIFEST} in it.`
     );
   if (expected && top !== expected.id)
-    return refuse('mismatch', `The theme was not installed: it holds the theme "${top}", not the "${expected.id}" the theme catalog names.`);
+    return refuse(
+      'mismatch',
+      `The theme was not installed: it holds the theme "${top}", not the "${expected.id}" the theme catalog names.`
+    );
   // Unpacked whole before it is checked: held to a theme's size, not a project's.
   if (entries.reduce((n, e) => n + (e.path.startsWith(`${top}/`) ? e.size : 0), 0) > LIMITS.packBytes)
     return refuse('refused', `That theme is larger than ${LIMITS.packBytes / 1024 ** 2} MB, the most a theme may be.`);
@@ -175,7 +178,10 @@ export async function installPackFile(
       );
     const before = installedVersion?.(pack.id);
     if (before && !allowDowngrade && comparePackVersions(pack.version, before) < 0)
-      return refuse('downgrade', `${pack.name} ${before} is installed, which is newer than this ${expected ? 'release' : "file's"} ${pack.version}.`);
+      return refuse(
+        'downgrade',
+        `${pack.name} ${before} is installed, which is newer than this ${expected ? 'release' : "file's"} ${pack.version}.`
+      );
     const dest = join(userDir, pack.id);
     const old = join(userDir, asideName(pack.id));
     return await whileQuiet(async (): Promise<InstallResult> => {
@@ -200,7 +206,14 @@ export async function installPackFile(
       }
       // In place now: a release moved aside that can't be deleted is cleared at the next load (recoverInstalls).
       if (had) await fs.rm(old, { recursive: true, force: true }).catch(() => undefined);
-      return { ok: true, id: pack.id, name: pack.name, version: pack.version, signed: !!pack.signed, replaced: before ?? (had ? '' : null) };
+      return {
+        ok: true,
+        id: pack.id,
+        name: pack.name,
+        version: pack.version,
+        signed: !!pack.signed,
+        replaced: before ?? (had ? '' : null)
+      };
     });
   } catch (e) {
     if (signal?.aborted && !swapping) return CANCELED;

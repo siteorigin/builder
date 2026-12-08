@@ -544,7 +544,8 @@ async function installFromCatalogue(request: ThemeInstallRequest): Promise<Theme
   const abort = new AbortController();
   catalogueInstalls.set(requestId, abort);
   const tell = (p: Pick<ThemeInstallProgress, 'phase' | 'received' | 'total'>) => {
-    if (win && !win.isDestroyed()) win.webContents.send('packs:installProgress', { requestId, theme, version, ...p } satisfies ThemeInstallProgress);
+    if (win && !win.isDestroyed())
+      win.webContents.send('packs:installProgress', { requestId, theme, version, ...p } satisfies ThemeInstallProgress);
   };
   try {
     tell({ phase: 'queued', received: 0, total: 0 });
@@ -1843,7 +1844,7 @@ function registerIpc() {
   });
   // The theme catalogue (#4987): install the release a person chose, or a project pins, with its progress as
   // `packs:installProgress`, and cancel one.
-  handle('packs:installCatalogue', (request: ThemeInstallRequest) => {
+  handle('app:installCatalogueTheme', (request: ThemeInstallRequest) => {
     const { requestId, theme, version, digest } = request;
     if (typeof requestId !== 'string' || !requestId || requestId.length > 100) throw new Error('An install is named');
     if (typeof theme !== 'string' || !PACK_ID_RE.test(theme)) throw new Error('A theme ID');
@@ -1851,7 +1852,7 @@ function registerIpc() {
     if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) throw new Error('A manifest digest');
     return installFromCatalogue({ requestId, theme, version, digest });
   });
-  handle('packs:cancelCatalogueInstall', (requestId: string) => {
+  handle('app:cancelCatalogueThemeInstall', (requestId: string) => {
     catalogueInstalls.get(requestId)?.abort();
   });
   handle('packs:remove', async (id: unknown) => {
