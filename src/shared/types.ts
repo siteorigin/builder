@@ -133,10 +133,22 @@ export type FilterLayer =
 /** The `filter` style value: its layers in the order they apply (see shared/filters.ts). Only `filter` holds one. */
 export type FilterValue = { layers: FilterLayer[]; token?: never };
 /**
- * A literal style value, a reference to a site token, background layers (`backgroundImage` only), a filter list
- * (`filter` only), or (in a managed design) a component's site style property.
+ * One function of a `transform` stack: each axis is CSS text (a length, an angle or a factor, or one calc(), var(),
+ * min(), max() or clamp() expression), so units and expressions survive. A hidden layer is kept, unwritten.
  */
-export type StyleValue = string | number | boolean | StyleTokenRef | BackgroundImageValue | FilterValue | StylePropRef;
+export type TransformLayer =
+  | { kind: 'move' | 'scale' | 'rotate'; x: string; y: string; z: string; hidden?: boolean }
+  | { kind: 'skew'; x: string; y: string; hidden?: boolean };
+/**
+ * The `transform` style value: its functions in the order they apply, after an optional self `perspective()`, which is
+ * always written first (see shared/transforms.ts). Only `transform` holds one.
+ */
+export type TransformValue = { transforms: TransformLayer[]; perspective?: string; token?: never };
+/**
+ * A literal style value, a reference to a site token, background layers (`backgroundImage` only), a filter list
+ * (`filter` only), a transform stack (`transform` only), or (in a managed design) a component's site style property.
+ */
+export type StyleValue = string | number | boolean | StyleTokenRef | BackgroundImageValue | FilterValue | TransformValue | StylePropRef;
 export type StyleProps = Record<string, StyleValue>;
 /**
  * Style rules by where they apply: each size range's resting rules, and the rules for its interactive states, side by

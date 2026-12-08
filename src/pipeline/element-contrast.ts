@@ -161,7 +161,8 @@ const READ_PROPS = new Set([
   'translateX',
   'translateY',
   'rotate',
-  'scale'
+  'scale',
+  'transform'
 ]);
 /** Custom CSS that may paint text, or what is behind it, or change its size. */
 const PAINT_CSS =
@@ -794,7 +795,7 @@ function treeContrast(
           position === 'absolute' ||
           position === 'fixed' ||
           offset ||
-          ['translateX', 'translateY', 'rotate', 'scale'].some((t) => at[t] !== undefined)
+          ['translateX', 'translateY', 'rotate', 'scale', 'transform'].some((t) => at[t] !== undefined)
         )
           [next.ground, next.picture] = [null, null];
         /** A shipped section's own rule paints an opaque background here, covering what the author chose around it. */

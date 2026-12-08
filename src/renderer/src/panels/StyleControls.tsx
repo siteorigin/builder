@@ -1,6 +1,7 @@
 import './StyleControls.css';
 import { FontSettingsField, textFontStack, textStyleMetrics } from './FontSettingsControl';
 import { describeFilter } from '@shared/filters';
+import { describeOrigin, describeTransform } from '@shared/transforms';
 import { describeClipPath } from '@shared/clip-path';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
 import {
@@ -82,6 +83,8 @@ import { ColorTextInput } from '../components/ColorTextInput';
 import { FontSelect } from './FontSelect';
 import { StyleParts } from './StyleParts';
 import { FilterControl } from './FilterControl';
+import { TransformControl } from './TransformControl';
+import { OriginControl } from './OriginControl';
 import { GridAreaControl, GridAreasControl, describeGridAreas } from './GridAreasControl';
 import { GridTracksControl } from './GridTracksControl';
 import { framedKey, framedRatio, getState, queryKey, selectedRatio, setState, setViewport, useOverlay, useStore } from '../store';
@@ -267,6 +270,8 @@ export function describeStyleValue(
   if (isStylePropRef(raw)) return `${propertyLabel(raw.$prop, properties)} (property)`;
   if (def.kind === 'media') return describeBackgroundImage(raw);
   if (def.kind === 'filter') return raw === undefined ? '' : describeFilter(raw);
+  if (def.kind === 'transform') return raw === undefined ? '' : describeTransform(raw);
+  if (def.kind === 'origin') return raw === undefined ? '' : describeOrigin(raw);
   if (def.kind === 'clipPath') return raw === undefined ? '' : describeClipPath(raw);
   if (def.kind === 'areas') return raw === undefined ? '' : describeGridAreas(raw);
   const v = linkOf(def, raw);
@@ -1322,6 +1327,29 @@ export function StyleControls({
               describedBy={lines.length ? sourceId : undefined}
               onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
             />
+          ) : p.kind === 'transform' ? (
+            // Each size and state has its own stack, as the other layered editors do; only the resting one previews as
+            // it is dragged.
+            <TransformControl
+              key={`${scope}:${state ?? ''}`}
+              label={label}
+              value={value}
+              under={under}
+              underText={underText}
+              clears={scope === 'base' && !state && under === undefined}
+              describedBy={lines.length ? sourceId : undefined}
+              onSet={(v, rev) => onSet(p.id, v, rev, state ?? undefined)}
+              onPreview={onPreview && !state ? (v) => onPreview(p.id, v) : undefined}
+            />
+          ) : p.kind === 'origin' ? (
+            <OriginControl
+              key={`${scope}:${state ?? ''}`}
+              label={label}
+              value={value}
+              under={under}
+              describedBy={lines.length ? sourceId : undefined}
+              onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)}
+            />
           ) : p.kind === 'fontFeatures' || p.kind === 'fontVariations' ? (
             // What the element's font offers (#4527): its own font, else its text style's, else Body's.
             (() => {
@@ -1882,7 +1910,10 @@ function Control({
   const state = !set ? ' is-inherited' : changed === false ? ' is-start' : ' is-set';
   // A colour showing through at a strength is named alone: its Strength field, right under it, says how strong.
   const underTok = def.kind === 'color' && !set && isToken(under) && partStrength(under) ? under : undefined;
-  const ghostText = underTok ? tokenText(def, tokens, underTok.token) : underText || 'Default';
+  // With nothing under it, a property that names what CSS starts it at says so (Back face: Visible).
+  const ghostText = underTok
+    ? tokenText(def, tokens, underTok.token)
+    : underText || (def.kind === 'enum' && def.options?.find((o) => o.value === def.placeholder)?.label) || 'Default';
   // The "not changed here" choice, grouped under its source so it never reads as picking that value.
   const ghost = underFrom ? (
     <optgroup label={underFrom}>

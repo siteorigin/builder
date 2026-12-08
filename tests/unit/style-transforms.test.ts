@@ -1,0 +1,291 @@
+/**
+ * 3D transforms, skew, perspective and origins as style properties (#4600): a transform is a stack of layers that keeps
+ * hidden ones, written after its self perspective; hover, focus and group states may replace it; origins are two
+ * percentages; and a value outside the grammar is refused by the operations and writes nothing from a hand-edited
+ * document.
+ */
+import { describe, expect, it } from 'vitest';
+import { validateOperation, type EditOperation } from '@shared/ops';
+import type { ElementNode, ProjectState, StyleValue, TransformValue } from '@shared/types';
+import { STYLE_PROPS, isStateStyleProp, partStyleControls, styleSetFor, styleToCss, validateStyleValue } from '@shared/styles';
+import { isFilterValue } from '@shared/filters';
+import {
+  describeOrigin,
+  describeTransform,
+  isExpression,
+  isTransformValue,
+  transformCss,
+  transformError,
+  transformTexts
+} from '@shared/transforms';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@pipeline/apply';
+import { validateState } from '@pipeline/validate';
+import { literalTokenUses } from '@engine/tokens';
+import { generateSiteCss } from '@generator/index';
+import { appearCss } from '@generator/appear';
+import { SELECTION_ARGS } from '../../src/agent/selection';
+import { DEFINITION_ARGS } from '../../src/agent/definition';
+import { captureStyle, planStylePaste } from '../../src/renderer/src/lib/style-copy';
+import { refinementShown } from '../../src/renderer/src/lib/style-source';
+import { originToSave, readAxis, readPercent, sliderReading, sliderText } from '../../src/renderer/src/lib/transform-fields';
+
+const owner = (s: ProjectState) => ({ kind: 'page' as const, id: s.site.homePageId });
+const home = (s: ProjectState) => s.pages[s.site.homePageId];
+function withBoxes(): ProjectState {
+  const s = createStarterState('business', 'Test Studio', false);
+  for (const id of ['n_box', 'n_other']) {
+    home(s).nodes[id] = { id, kind: 'element', tag: 'div', children: [] } as ElementNode;
+    home(s).rootIds.push(id);
+  }
+  return s;
+}
+function set(s: ProjectState, property: string, value: unknown, state?: string): ProjectState {
+  const op = { type: 'node.setStyle', owner: owner(s), nodeId: 'n_box', scope: 'base', ...(state ? { state } : {}), property, value };
+  const v = validateOperation(op);
+  if (!v.ok) throw new Error(v.message);
+  return applyOperations(s, [v.op as EditOperation]).state;
+}
+const styles = (s: ProjectState) => home(s).nodes.n_box.styles;
+
+const every: TransformValue = {
+  perspective: '800px',
+  transforms: [
+    { kind: 'move', x: '12px', y: '-10%', z: '0px' },
+    { kind: 'move', x: '0', y: '0', z: '2rem' },
+    { kind: 'scale', x: '1.1', y: '0.9', z: '1' },
+    { kind: 'scale', x: '1', y: '1', z: '2' },
+    { kind: 'rotate', x: '0deg', y: '30deg', z: '0deg' },
+    { kind: 'rotate', x: '10deg', y: '0', z: '-0.25turn' },
+    { kind: 'rotate', x: '0deg', y: '0deg', z: '0deg' },
+    { kind: 'skew', x: '10deg', y: '-5deg' }
+  ]
+};
+
+describe('transform, origin, perspective and backface styles', () => {
+  it('are motion controls, and the stack is one hover, focus and group states may change', () => {
+    for (const prop of ['transform', 'transformOrigin', 'backfaceVisibility', 'perspective', 'perspectiveOrigin'])
+      expect(STYLE_PROPS.find((p) => p.id === prop)?.group, prop).toBe('motion');
+    for (const state of ['hover', 'focus', 'groupHover', 'groupFocus'] as const)
+      expect(isStateStyleProp('transform', state), state).toBe(true);
+    for (const state of ['active', 'selected'] as const) expect(isStateStyleProp('transform', state), state).toBe(false);
+    for (const prop of ['transformOrigin', 'backfaceVisibility', 'perspective', 'perspectiveOrigin'])
+      expect(isStateStyleProp(prop, 'hover'), prop).toBe(false);
+    for (const kind of ['element', 'text', 'image', 'link', 'icon']) {
+      expect(styleSetFor({ kind }), kind).toEqual(expect.arrayContaining(['transform', 'transformOrigin', 'backfaceVisibility']));
+      // Only a box has children to share a depth.
+      expect(styleSetFor({ kind })?.includes('perspective'), kind).toBe(kind === 'element');
+    }
+  });
+
+  it('write the stack in order after its perspective, in 3D only where it leaves the page', () => {
+    expect(styleToCss('transform', every)).toEqual([
+      'transform: perspective(800px) translate(12px, -10%) translate3d(0, 0, 2rem) scale(1.1, 0.9) scale3d(1, 1, 2) rotateY(30deg) rotateX(10deg) rotate(-0.25turn) rotate(0deg) skew(10deg, -5deg)'
+    ]);
+    // Perspective is written first wherever it sits in the stored value.
+    expect(transformCss({ transforms: [{ kind: 'rotate', x: '0deg', y: '45deg', z: '0deg' }], perspective: '50rem' })).toBe(
+      'perspective(50rem) rotateY(45deg)'
+    );
+  });
+
+  it('leave hidden layers and a zero perspective out, and write none when nothing shows', () => {
+    const hidden: TransformValue = {
+      perspective: '0px',
+      transforms: [
+        { kind: 'rotate', x: '0deg', y: '180deg', z: '0deg', hidden: true },
+        { kind: 'skew', x: '5deg', y: '0deg' }
+      ]
+    };
+    expect(styleToCss('transform', hidden)).toEqual(['transform: skew(5deg, 0deg)']);
+    expect(styleToCss('transform', { transforms: [{ kind: 'skew', x: '5deg', y: '0deg', hidden: true }] })).toEqual(['transform: none']);
+    expect(styleToCss('transform', { transforms: [] })).toEqual(['transform: none']);
+    expect(describeTransform(hidden)).toBe('Rotate Y 180deg (hidden), Skew 5deg 0deg');
+    expect(describeTransform(every)).toBe(
+      'Perspective 800px, Move 12px -10%, Move 0 0 2rem, Scale 1.1 0.9, Scale 1 1 2, Rotate Y 30deg, Rotate X 10deg Z -0.25turn, Rotate 0deg, Skew 10deg -5deg'
+    );
+  });
+
+  it('keep units and expressions as written', () => {
+    const value: TransformValue = {
+      perspective: 'var(--depth)',
+      transforms: [{ kind: 'move', x: 'calc(1rem + var(--so-space-sm))', y: 'min(10%, 2rem)', z: '0px' }]
+    };
+    expect(transformError(value)).toBeNull();
+    expect(styleToCss('transform', value)).toEqual([
+      'transform: perspective(var(--depth)) translate(calc(1rem + var(--so-space-sm)), min(10%, 2rem))'
+    ]);
+    expect(transformTexts(value)).toEqual(['var(--depth)', 'calc(1rem + var(--so-space-sm))', 'min(10%, 2rem)', '0px']);
+    expect(isExpression('calc(1px) rotate(3deg)')).toBe(false);
+    expect(isExpression('var(x)')).toBe(false);
+    expect(isExpression('calc((1px)')).toBe(false);
+  });
+
+  it('keep a transform stack and a filter list apart, whatever their shape', () => {
+    expect(isFilterValue({ transforms: [] })).toBe(false);
+    expect(isTransformValue({ layers: [] })).toBe(false);
+    expect(isTransformValue({ transforms: [], layers: [] })).toBe(false);
+    expect(validateStyleValue('filter', { transforms: [] } as unknown as StyleValue)).toBeTruthy();
+    expect(validateStyleValue('transform', { layers: [] } as unknown as StyleValue)).toBeTruthy();
+  });
+
+  it('write origins, a children perspective and a back face as plain CSS', () => {
+    expect(styleToCss('transformOrigin', '0% 100%')).toEqual(['transform-origin: 0% 100%']);
+    expect(styleToCss('perspectiveOrigin', '25.5% 40%')).toEqual(['perspective-origin: 25.5% 40%']);
+    expect(styleToCss('perspective', '800px')).toEqual(['perspective: 800px']);
+    expect(styleToCss('perspective', '0')).toEqual(['perspective: none']);
+    expect(styleToCss('perspective', '0px')).toEqual(['perspective: none']);
+    expect(styleToCss('perspective', 'none')).toEqual(['perspective: none']);
+    expect(styleToCss('backfaceVisibility', 'hidden')).toEqual(['backface-visibility: hidden']);
+    expect(describeOrigin('0% 0%')).toBe('Top left');
+    expect(describeOrigin('50% 50%')).toBe('Center');
+    expect(describeOrigin('100% 50%')).toBe('Right');
+    expect(describeOrigin('20% 75%')).toBe('Left 20%, top 75%');
+  });
+
+  it.each<[string, unknown]>([
+    ['transform', 'rotate(10deg)'],
+    ['transform', { transforms: [{ kind: 'spin', x: '1', y: '1', z: '1' }] }],
+    ['transform', { transforms: [{ kind: 'move', x: '10px', y: '0' }] }],
+    ['transform', { transforms: [{ kind: 'move', x: '10', y: '0', z: '0' }] }],
+    ['transform', { transforms: [{ kind: 'move', x: '0', y: '0', z: '10%' }] }],
+    ['transform', { transforms: [{ kind: 'scale', x: '110%', y: '1', z: '1' }] }],
+    ['transform', { transforms: [{ kind: 'rotate', x: '0', y: '0', z: '10px' }] }],
+    ['transform', { transforms: [{ kind: 'skew', x: 'none', y: '0deg' }] }],
+    ['transform', { transforms: [{ kind: 'skew', x: '0deg', y: '0deg', z: '0deg' }] }],
+    ['transform', { transforms: [{ kind: 'skew', x: 'calc(1deg) rotate(9deg)', y: '0deg' }] }],
+    ['transform', { transforms: [{ kind: 'skew', x: '1deg; color: red', y: '0deg' }] }],
+    // A hidden layer is checked too: it can be shown again.
+    ['transform', { transforms: [{ kind: 'skew', x: 'nonedeg', y: '0deg', hidden: true }] }],
+    ['transform', { transforms: [], perspective: '-10px' }],
+    ['transform', { transforms: [], perspective: '50%' }],
+    ['transform', { transforms: Array.from({ length: 13 }, () => ({ kind: 'skew', x: '1deg', y: '0deg' })) }],
+    ['transformOrigin', 'top left'],
+    ['transformOrigin', '120% 0%'],
+    ['transformOrigin', '10px 0%'],
+    ['perspectiveOrigin', 'center'],
+    ['perspective', '-100px'],
+    ['perspective', '40%'],
+    ['backfaceVisibility', 'collapse']
+  ])('refuse %s %j and write nothing for it', (property, value) => {
+    expect(validateStyleValue(property, value as StyleValue)).toBeTruthy();
+    expect(styleToCss(property, value as StyleValue)).toEqual([]);
+    expect(() => set(withBoxes(), property, value)).toThrow();
+    const s = withBoxes();
+    home(s).nodes.n_box.styles = { base: { [property]: value as StyleValue } };
+    expect(validateState(s).some((d) => d.code === 'STYLE_VALUE_INVALID' && d.nodeId === 'n_box')).toBe(true);
+  });
+
+  it('store the stack trimmed, dropping a zero perspective, and export it with a hover replacing it for motion only', () => {
+    let s = set(withBoxes(), 'transform', {
+      perspective: '0',
+      transforms: [{ kind: 'rotate', x: ' 0deg', y: '20deg ', z: '0deg', hidden: false }]
+    });
+    expect(styles(s)?.base).toEqual({ transform: { transforms: [{ kind: 'rotate', x: '0deg', y: '20deg', z: '0deg' }] } });
+    s = set(s, 'transform', { perspective: '600px', transforms: [{ kind: 'rotate', x: '0deg', y: '180deg', z: '0deg' }] }, 'hover');
+    s = set(s, 'transformOrigin', '0% 50%');
+    s = set(s, 'backfaceVisibility', 'hidden');
+    const css = generateSiteCss(s);
+    for (const decl of [
+      'transform: rotateY(20deg)',
+      'transform: perspective(600px) rotateY(180deg)',
+      'transform-origin: 0% 50%',
+      'backface-visibility: hidden'
+    ])
+      expect(css).toContain(decl);
+    // A hover that moves it does so only for visitors who have not asked for reduced motion.
+    const motionOk = css.split('(prefers-reduced-motion: no-preference)').slice(1).join('');
+    expect(motionOk).toContain('transform: perspective(600px) rotateY(180deg)');
+  });
+
+  it('give a box its children perspective and origin', () => {
+    let s = set(withBoxes(), 'perspective', '1000px');
+    s = set(s, 'perspectiveOrigin', '50% 0%');
+    const css = generateSiteCss(s);
+    expect(css).toContain('perspective: 1000px');
+    expect(css).toContain('perspective-origin: 50% 0%');
+  });
+
+  it('count a site style read in a transform axis as a use, and refuse a paste that reads one removed since', () => {
+    const value = { transforms: [{ kind: 'move', x: 'var(--so-space-sm)', y: '0px', z: '0px', hidden: true }] };
+    const s = set(withBoxes(), 'transform', value);
+    expect(literalTokenUses(s, 'space.sm').length).toBeGreaterThan(0);
+    const to = { owner: owner(s), instancePath: [], nodeId: 'n_other' };
+    const copy = captureStyle(s, { owner: owner(s), instancePath: [], nodeId: 'n_box' })!;
+    const pasted = applyOperations(s, planStylePaste(s, copy, to, 'every').operations).state;
+    expect(home(pasted).nodes.n_other.styles?.base).toEqual(styles(s)?.base);
+    // A style the site had when it was copied, and has no longer.
+    const gone = set(withBoxes(), 'transform', { transforms: [{ kind: 'move', x: 'var(--so-space-gone)', y: '0px', z: '0px' }] });
+    const stale = captureStyle(gone, { owner: owner(gone), instancePath: [], nodeId: 'n_box' })!;
+    stale.vars = [...(stale.vars ?? []), '--so-space-gone'];
+    expect(planStylePaste(gone, stale, to, 'every').operations).toEqual([]);
+  });
+
+  it('are values the assistant tools accept', () => {
+    const value = { perspective: '800px', transforms: [{ kind: 'rotate', x: '0deg', y: '30deg', z: '0deg' }] };
+    const args = { scope: 'base', styles: [{ property: 'transform', value }] };
+    expect(SELECTION_ARGS.style_selected_element.safeParse(args).success).toBe(true);
+    expect(DEFINITION_ARGS.style_definition_element.safeParse(args).success).toBe(true);
+  });
+
+  it('offer the stack on a part that offers a shift, scale or turn', () => {
+    const def = {
+      kind: 'design',
+      parts: { card: { nodeId: 'n_card', styleControls: ['background', 'translateY', 'scale', 'hidden'] } }
+    } as unknown as Parameters<typeof partStyleControls>[0];
+    expect(partStyleControls(def, 'card')).toEqual(['background', 'translateY', 'scale', 'transform', 'hidden']);
+  });
+
+  it('show an origin row once something turns, scales or transforms it, and a perspective origin once there is a perspective', () => {
+    const offered = () => true;
+    const values = (set: Record<string, StyleValue[]>) => (p: string) => set[p] ?? [];
+    expect(refinementShown('transformOrigin', values({}), offered)).toBe(false);
+    expect(refinementShown('transformOrigin', values({ transform: [{ transforms: [] }] }), offered)).toBe(true);
+    expect(refinementShown('perspectiveOrigin', values({}), offered)).toBe(false);
+    expect(refinementShown('perspectiveOrigin', values({ perspective: ['800px'] }), offered)).toBe(true);
+  });
+
+  it('enter after a stack of its own, adding the lift to it and ending on nothing added', () => {
+    const css = appearCss();
+    expect(css).toContain('@keyframes so-appear-lift { from { transform: translateY(1.25rem); } to { transform: translateY(0); } }');
+    expect(css).toMatch(
+      /\[data-appear="lift"\][^{]*\{ animation-name: so-appear-fade, so-appear-lift; animation-composition: replace, add; \}/
+    );
+    expect(css).toMatch(
+      /\[data-appear="scale-subtle"\][^{]*\{ animation-name: so-appear-fade, so-appear-scale; animation-composition: replace, add; \}/
+    );
+  });
+});
+
+describe('transform and origin fields', () => {
+  it('read a slider from a literal, keeping its unit, and never from an expression or a word', () => {
+    expect(sliderReading('2rem', 'length')).toEqual({ n: 2, unit: 'rem' });
+    expect(sliderReading('0', 'angle')).toEqual({ n: 0, unit: 'deg' });
+    expect(sliderReading('calc(1px + 2px)', 'length')).toBeNull();
+    expect(sliderReading('var(--x)', 'factor')).toBeNull();
+    expect(sliderReading('none', 'perspective')).toBeNull();
+    expect(sliderText('2rem', 'length', 3.5)).toBe('3.5rem');
+    expect(sliderText('0.25turn', 'angle', 0.5)).toBe('0.5turn');
+    expect(sliderText('0', 'depth', 40)).toBe('40px');
+    expect(sliderText('none', 'perspective', 40)).toBeNull();
+    expect(sliderText('1', 'factor', 1.234)).toBe('1.23');
+  });
+
+  it('read typed axes, giving a bare number its unit but never adding one to a word', () => {
+    expect(readAxis('12', 'length')).toBe('12px');
+    expect(readAxis('45', 'angle')).toBe('45deg');
+    expect(readAxis('1.2', 'factor')).toBe('1.2');
+    expect(readAxis('', 'factor')).toBe('1');
+    expect(readAxis(' calc(100% - 2rem) ', 'length')).toBe('calc(100% - 2rem)');
+    expect(readAxis('none', 'perspective')).toBeNull();
+    expect(readAxis('10%', 'depth')).toBeNull();
+  });
+
+  it('clear an origin set to the middle, unless something under it sets another point', () => {
+    expect(originToSave({ x: 50, y: 50 }, undefined)).toBeNull();
+    expect(originToSave({ x: 50, y: 50 }, '50% 50%')).toBeNull();
+    expect(originToSave({ x: 50, y: 50 }, '0% 0%')).toBe('50% 50%');
+    expect(originToSave({ x: 0, y: 100 }, undefined)).toBe('0% 100%');
+    expect(readPercent('12.5 %')).toBe(12.5);
+    expect(readPercent('101')).toBeNull();
+  });
+});

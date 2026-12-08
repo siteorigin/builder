@@ -136,6 +136,15 @@ const filtered = (props: StyleProps) => {
   return !!decl && decl !== 'filter: none';
 };
 
+/**
+ * Whether the transform stack set here applies one: not a stack with nothing showing, nor one the stylesheet writes
+ * nothing for. Any that does makes a containing block, even one that moves nothing.
+ */
+const transformed = (props: StyleProps) => {
+  const [decl] = props.transform === undefined ? [] : styleToCss('transform', props.transform);
+  return !!decl && decl !== 'transform: none';
+};
+
 /** Custom CSS that may make a box what an absolutely positioned element inside it is placed in. */
 const CONTAINING_CSS =
   /^(position|transform|translate|rotate|scale|filter|backdrop-filter|-webkit-backdrop-filter|perspective|contain|container(-type)?|will-change|content-visibility)$/;
@@ -146,7 +155,10 @@ function contains(b: KnownBox, size: Size): boolean {
   const position = written(at, 'position');
   if (position === 'relative' || position === 'sticky' || position === 'absolute' || position === 'fixed') return true;
   // Any shift, scale or turn does, even one that moves nothing; so does a blur behind it.
-  if (['translateX', 'translateY', 'scale', 'rotate'].some((p) => written(at, p) !== undefined)) return true;
+  if (['translateX', 'translateY', 'scale', 'rotate'].some((p) => written(at, p) !== undefined) || transformed(at)) return true;
+  // So does a perspective for its children.
+  const perspective = written(at, 'perspective');
+  if (perspective !== undefined && styleToCss('perspective', perspective)[0] !== 'perspective: none') return true;
   const blur = written(at, 'backdropBlur');
   if (blur !== undefined && Number.parseFloat(blur) !== 0) return true;
   // So does any filter that applies, even one that changes nothing to see.

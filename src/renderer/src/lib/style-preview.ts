@@ -49,7 +49,7 @@ import { overrideClass, pageNodeClass } from '@shared/component-names';
 /**
  * The properties shown before their save. Colour and type, whose CSS is plain declarations that follow the site's
  * variables (a family is left out: a font the page does not use yet has no face on it until the save adds one). The
- * box's layout, spacing, size and resting transforms, whose CSS is plain declarations too (a shift also starts both
+ * box's layout, spacing, size and resting transforms (a transform stack, its origins and perspective included), whose CSS is plain declarations too (a shift also starts both
  * axes at zero beneath every rule, as the saved stylesheet does). And its background colour or gradient (with the
  * longhands that paint its picture again, where it can carry one), borders, corners and shadow. Anything the generator
  * writes with more than that (background pictures, columns, visibility, motion) waits for its save.
@@ -106,7 +106,12 @@ export const PREVIEW_PROPS: ReadonlySet<string> = new Set([
   'radiusStartEnd',
   'radiusEndStart',
   'radiusEndEnd',
-  'shadow'
+  'shadow',
+  'transform',
+  'transformOrigin',
+  'backfaceVisibility',
+  'perspective',
+  'perspectiveOrigin'
 ]);
 
 /** The style each side or corner is written after, and so over. */

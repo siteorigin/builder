@@ -172,12 +172,12 @@ style.textContent =
   // An entrance the Inspector replays (startReplay), in Edit and Preview alike: the site's keyframes and timing
   // (generator/appear.ts, at the site's speed and with a lift's direction) under names of the editor's own, only on
   // screens without reduced motion. The fade's backwards fill holds each staggered or waiting item out of sight until its turn.
-  ' @keyframes so-replay-fade { from { opacity: 0; } } @keyframes so-replay-lift { from { transform: translateY(1.25rem); } } @keyframes so-replay-drop { from { transform: translateY(-1.25rem); } } @keyframes so-replay-scale { from { transform: scale(0.96); } } @keyframes so-replay-settle { from { transform: scale(1.03); } }' +
+  ' @keyframes so-replay-fade { from { opacity: 0; } } @keyframes so-replay-lift { from { transform: translateY(1.25rem); } to { transform: translateY(0); } } @keyframes so-replay-drop { from { transform: translateY(-1.25rem); } to { transform: translateY(0); } } @keyframes so-replay-scale { from { transform: scale(0.96); } to { transform: scale(1); } } @keyframes so-replay-settle { from { transform: scale(1.03); } }' +
   ' @media screen and (prefers-reduced-motion: no-preference) {' +
   ' [data-so-replay]:not(#so-editor) { animation: so-replay-fade var(--so-appear-duration, 0.6s) cubic-bezier(0.22, 1, 0.36, 1) backwards !important; }' +
-  ' [data-so-replay="lift"]:not(#so-editor) { animation-name: so-replay-fade, so-replay-lift !important; }' +
+  ' [data-so-replay="lift"]:not(#so-editor) { animation-name: so-replay-fade, so-replay-lift !important; animation-composition: replace, add !important; }' +
   ' [data-so-replay="lift"][data-appear-from="above"]:not(#so-editor) { animation-name: so-replay-fade, so-replay-drop !important; }' +
-  ' [data-so-replay="scale-subtle"]:not(#so-editor) { animation-name: so-replay-fade, so-replay-scale !important; }' +
+  ' [data-so-replay="scale-subtle"]:not(#so-editor) { animation-name: so-replay-fade, so-replay-scale !important; animation-composition: replace, add !important; }' +
   ' .so-img-frame > picture > [data-so-replay="settle"]:not(#so-editor) { animation-name: so-replay-fade, so-replay-settle !important; }' +
   [1, 2, 3, 4, 5, 6]
     .map(

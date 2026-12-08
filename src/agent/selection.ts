@@ -4,6 +4,7 @@
  * that the run's authority still checks.
  */
 import { FILTER_KINDS, MAX_FILTER_LAYERS } from '@shared/filters';
+import { MAX_TRANSFORM_LAYERS, TRANSFORM_KINDS } from '@shared/transforms';
 import { variantOptions } from '@shared/variants';
 import { z } from 'zod';
 import {
@@ -127,7 +128,7 @@ const STYLE_DESCRIPTION_HEAD =
   STATE_STYLE_WORDS +
   '); ';
 const STYLE_DESCRIPTION_TAIL =
-  'set transition on the resting style to animate the change; null values clear the state\'s value. For a see-through surface, give color or background a color token with alpha, {"token":"color.surface","alpha":0.7} for 70%; add backdropBlur such as "12px" for frosted glass, "0" for none. filter takes {"layers":[...]}; a state\'s list replaces the resting one. clipPath masks an image or box to a shape in percentages, such as "circle(closest-side at 50% 50%)". An outline (a focus ring) needs outlineStyle. For a cropped image, objectPosition takes the focal point as "X% Y%" across and down, each 0 to 100 with at most one decimal, such as "50% 20%". For pictures, gradients and colors behind the content of a container or section, backgroundImage takes {"layers":[...]}, top first, each an image ("assetId"), gradient or color; put a color or gradient over a picture whenever text sits on top. backgroundClip "text" over a gradient makes a gradient headline. Motion: translateX and translateY take a length such as "-4px", scale a factor such as 1.03, rotate degrees such as -2, transformOrigin "center" or an edge or corner such as "top left", transition a preset (' +
+  'set transition on the resting style to animate the change; null values clear the state\'s value. For a see-through surface, give color or background a color token with alpha, {"token":"color.surface","alpha":0.7} for 70%; add backdropBlur such as "12px" for frosted glass, "0" for none. filter takes {"layers":[...]}; a state\'s list replaces the resting one. clipPath masks an image or box to a shape in percentages, such as "circle(closest-side at 50% 50%)". An outline (a focus ring) needs outlineStyle. For a cropped image, objectPosition takes the focal point as "X% Y%" across and down, each 0 to 100 with at most one decimal, such as "50% 20%". For pictures, gradients and colors behind the content of a container or section, backgroundImage takes {"layers":[...]}, top first, each an image ("assetId"), gradient or color; put a color or gradient over a picture whenever text sits on top. backgroundClip "text" over a gradient makes a gradient headline. Motion: translateX and translateY take a length such as "-4px", scale a factor such as 1.03, rotate degrees such as -2, transform {"transforms":[...]} in order (move, scale, rotate, skew; 3D too), transformOrigin "X% Y%" such as "0% 0%" for the top left, transition a preset (' +
   styleOptionWords('transition', ', ') +
   '), transitionDuration milliseconds such as 200 and transitionEasing ' +
   styleOptionWords('transitionEasing') +
@@ -156,7 +157,7 @@ export const SELECTION_BRIEFS: Record<keyof typeof SELECTION_ARGS, string> = {
   edit_selected_table:
     'Set a cell, rename or align a column, duplicate a row, or insert, remove or move a row or column, by the IDs in its content.',
   style_selected_element:
-    'scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}; a color token with "alpha":0.7 paints at 70%, see-through; backdropBlur "12px" frosts what shows through. objectPosition is a focal point "X% Y%" across and down (each 0 to 100, at most one decimal, such as "50% 20%"). backgroundImage stacks layers (pictures, gradients, colors) behind a container, top first; put a color layer over a picture when text sits on it. translateX/Y take a length ("-4px"), scale a factor (1.03), rotate degrees, transformOrigin center or an edge or corner ("top left"), transition a preset (' +
+    'scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}; a color token with "alpha":0.7 paints at 70%, see-through; backdropBlur "12px" frosts what shows through. objectPosition is a focal point "X% Y%" across and down (each 0 to 100, at most one decimal, such as "50% 20%"). backgroundImage stacks layers (pictures, gradients, colors) behind a container, top first; put a color layer over a picture when text sits on it. translateX/Y take a length ("-4px"), scale a factor (1.03), rotate degrees, transform a stack {"transforms":[...]}, transformOrigin "X% Y%", transition a preset (' +
     styleOptionWords('transition', ', ') +
     '), transitionDuration ms, transitionEasing ' +
     styleOptionWords('transitionEasing') +
@@ -358,10 +359,35 @@ export const STYLE_VALUE: JsonSchema = {
       required: ['layers'],
       additionalProperties: false
     },
+    {
+      type: 'object',
+      properties: {
+        transforms: {
+          type: 'array',
+          maxItems: MAX_TRANSFORM_LAYERS,
+          description: 'transform only. Axes are CSS text: move lengths, scale factors, rotate and skew angles; skew has no z.',
+          items: {
+            type: 'object',
+            properties: {
+              kind: { type: 'string', enum: [...TRANSFORM_KINDS] },
+              x: { type: 'string' },
+              y: { type: 'string' },
+              z: { type: 'string' },
+              hidden: { type: 'boolean' }
+            },
+            required: ['kind', 'x', 'y'],
+            additionalProperties: false
+          }
+        },
+        perspective: { type: 'string', description: 'Written first, such as "800px".' }
+      },
+      required: ['transforms'],
+      additionalProperties: false
+    },
     { type: 'null' }
   ],
   description:
-    'A value, a token reference, background layers (backgroundImage only), a filter list (filter only), or null to remove the override.'
+    'A value, a token reference, background layers (backgroundImage only), a filter list (filter only), a transform stack (transform only), or null to remove the override.'
 };
 
 type ListSchema = Extract<PropSchema, { type: 'list' }>;

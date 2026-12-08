@@ -278,7 +278,8 @@ export function styleReached(input: StyleSourceInput): StyleValue[] {
 }
 
 /**
- * Whether a row that refines another control has something to refine yet: an origin needs a scale or rotation, a
+ * Whether a row that refines another control has something to refine yet: an origin needs a scale, rotation or
+ * transform stack (a perspective origin, a children perspective), a
  * duration or easing a transition preset other than none, at some size the edit reaches (`valuesOf` gives a
  * property's value at each). A row with a value there, or whose control is not on offer here, always shows.
  * Undefined for every other property.
@@ -289,7 +290,9 @@ export function refinementShown(
   offered: (prop: string) => boolean
 ): boolean | undefined {
   const any = (p: string) => valuesOf(p).length > 0;
-  if (prop === 'transformOrigin') return any(prop) || any('scale') || any('rotate') || (!offered('scale') && !offered('rotate'));
+  const moves = ['scale', 'rotate', 'transform'];
+  if (prop === 'transformOrigin') return any(prop) || moves.some(any) || !moves.some(offered);
+  if (prop === 'perspectiveOrigin') return any(prop) || any('perspective') || !offered('perspective');
   if (prop === 'transitionDuration' || prop === 'transitionEasing')
     return any(prop) || valuesOf('transition').some((v) => v !== 'none') || !offered('transition');
   return undefined;
