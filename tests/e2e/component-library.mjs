@@ -524,7 +524,7 @@ await win.evaluate(() => window.builder.project.undo());
 await eventually(async () => assert.deepEqual((await snapshot()).pages[pageId], pageBefore185, 'two Undos put the heading back'));
 
 step('an unplaced component is shown on its own, at any width (#347)');
-/** Show components in isolated preview frames in the editor, step by step, and give back what each reported. */
+/** Show components in isolated preview frames (hidden windows of the main process, #4297), step by step, and give back what each reported. */
 const preview = (steps) =>
   withTimeout(
     win.evaluate((s) => window.builderTest.previewComponent(s), steps),

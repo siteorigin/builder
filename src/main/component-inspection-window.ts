@@ -44,37 +44,42 @@ export function createComponentInspector(opts: ComponentInspectorOptions): Compo
   /** Ends with dispose: every batch under way then. */
   let ending = new AbortController();
 
-  /** A frame in a window of its own, until `signal` ends or the window is lost (`lost` is told then). */
-  const surface: ComponentBatchDeps['surface'] = (frame, signal, lost) =>
-    new Promise<ComponentSurface>((resolve, reject) => {
-      let given = false;
-      void inHiddenPage(
-        { session: electronSession.defaultSession, width: frame.width, height: HEIGHT, signal, open, guard: opts.guard },
-        async (page, gone) => {
-          const s = await openComponentSurface(
-            page,
-            { host: opts.host(), width: frame.first, scheme: frame.scheme, reduceMotion: opts.reduceMotion(), sessionId: frame.sessionId },
-            gone
-          );
-          given = true;
-          resolve(s);
-          // The window is the frame's until the batch is done with it, or it is lost.
-          await new Promise<void>((done) => (gone.aborted ? done() : gone.addEventListener('abort', () => done(), { once: true })));
-        }
-      ).then(
-        (outcome) => {
-          if (!given) {
-            reject(
-              new Error(outcome.ok ? 'its window closed' : outcome.why === 'threw' ? String(outcome.error) : 'its window did not open')
+  /**
+   * A frame in a window of its own, until `signal` ends or the window is lost (`lost` is told then), with reduced motion
+   * as the batch was asked with it, so every step of a batch is measured alike.
+   */
+  const surface =
+    (reduceMotion: boolean): ComponentBatchDeps['surface'] =>
+    (frame, signal, lost) =>
+      new Promise<ComponentSurface>((resolve, reject) => {
+        let given = false;
+        void inHiddenPage(
+          { session: electronSession.defaultSession, width: frame.width, height: HEIGHT, signal, open, guard: opts.guard },
+          async (page, gone) => {
+            const s = await openComponentSurface(
+              page,
+              { host: opts.host(), width: frame.first, scheme: frame.scheme, reduceMotion, sessionId: frame.sessionId },
+              gone
             );
-            return;
+            given = true;
+            resolve(s);
+            // The window is the frame's until the batch is done with it, or it is lost.
+            await new Promise<void>((done) => (gone.aborted ? done() : gone.addEventListener('abort', () => done(), { once: true })));
           }
-          // Ended on its own rather than by the batch: the frame is told, so the step under way stops waiting on it.
-          if (!signal.aborted) lost();
-        },
-        (e: unknown) => (given ? lost() : reject(e instanceof Error ? e : new Error(String(e))))
-      );
-    });
+        ).then(
+          (outcome) => {
+            if (!given) {
+              reject(
+                new Error(outcome.ok ? 'its window closed' : outcome.why === 'threw' ? String(outcome.error) : 'its window did not open')
+              );
+              return;
+            }
+            // Ended on its own rather than by the batch: the frame is told, so the step under way stops waiting on it.
+            if (!signal.aborted) lost();
+          },
+          (e: unknown) => (given ? lost() : reject(e instanceof Error ? e : new Error(String(e))))
+        );
+      });
 
   return {
     run(req, signal, current) {
@@ -91,7 +96,7 @@ export function createComponentInspector(opts: ComponentInspectorOptions): Compo
           },
           measured: opts.measured,
           current,
-          surface
+          surface: surface(opts.reduceMotion())
         },
         stop
       );

@@ -10,6 +10,7 @@ import {
   PREVIEW_LOAD_MS,
   PREVIEW_MEASURE_MS,
   PREVIEW_PREPARE_MS,
+  RESIZE_MS,
   runComponentBatch,
   stepPlace,
   type ComponentBatchDeps
@@ -40,7 +41,15 @@ interface FakeWindow {
  * frames answer as the preview's bridge does (ready with the path loaded, then each inspection at the frame's width).
  * `quiet` frames never answer.
  */
-function world(over: Partial<ComponentBatchDeps> & { quiet?: (w: FakeWindow) => boolean; unmounted?: boolean } = {}) {
+function world(
+  over: Partial<ComponentBatchDeps> & {
+    quiet?: (w: FakeWindow) => boolean;
+    /** The component said not to be on the page: in its ready, or only in its measurement. */
+    unmounted?: 'ready' | 'measured';
+    /** The window cannot be pointed at a page, or never answers a new width. */
+    broken?: 'navigate' | 'resize';
+  } = {}
+) {
   const windows: FakeWindow[] = [];
   const prepared: ComponentPreviewSpec[] = [];
   const released: string[] = [];
@@ -83,13 +92,22 @@ function world(over: Partial<ComponentBatchDeps> & { quiet?: (w: FakeWindow) => 
       const surface: ComponentSurface = {
         listen: (cb) => (listeners.add(cb), () => void listeners.delete(cb)),
         navigate: async (url) => {
+          if (over.broken === 'navigate') throw new Error('no page');
           w.loads.push(url);
           path = new URL(url).pathname;
-          if (!quiet()) setTimeout(() => w.say('ready', { path, preview: { mounted: !over.unmounted, key: 'k' } }), 0);
+          const key = path.split('/').at(-2);
+          events.push(`load ${key}`);
+          if (!quiet())
+            setTimeout(() => {
+              events.push(`ready ${key}`);
+              w.say('ready', { path, preview: { mounted: over.unmounted !== 'ready', key } });
+            }, 0);
         },
-        resize: async (to) => {
+        resize: (to) => {
+          if (over.broken === 'resize' && w.widths.length) return new Promise(() => undefined);
           w.widths.push(to);
           width = to;
+          return Promise.resolve();
         },
         post: async (message, origin) => {
           const m = message as { type: string; payload: Record<string, unknown> };
@@ -103,7 +121,7 @@ function world(over: Partial<ComponentBatchDeps> & { quiet?: (w: FakeWindow) => 
                 report: {
                   viewportWidth: at,
                   issues: [],
-                  preview: { mounted: true, bounds: { x: 0, y: 0, width: at, height: 40 }, text: 'Hi' }
+                  preview: { mounted: over.unmounted !== 'measured', bounds: { x: 0, y: 0, width: at, height: 40 }, text: 'Hi' }
                 }
               }),
             0
@@ -149,6 +167,9 @@ describe('a batch of component previews in hidden windows', () => {
       origin: PREVIEW,
       payload: { width: 390, animations: true, readability: true, gaps: true }
     });
+    expect(w.windows[0].posted[2].payload).toMatchObject({ width: 1280 });
+    // Each measurement asked for by a request of its own.
+    expect(w.windows[0].posted[1].payload.requestId).not.toBe(w.windows[0].posted[2].payload.requestId);
     // Nothing kept once the batch is answered: its window closed, and the preview's files released.
     expect(w.open()).toBe(0);
     expect(w.released).toEqual(['k1']);
@@ -164,7 +185,18 @@ describe('a batch of component previews in hidden windows', () => {
       ['ready', 'cmp_b']
     ]);
     expect(w.windows).toHaveLength(1);
-    expect(w.events).toEqual(['open 1', 'prepare k1', 'prepare k2', 'release k1', 'close 1', 'release k2']);
+    expect(w.events).toEqual([
+      'open 1',
+      'prepare k1',
+      'load k1',
+      'ready k1',
+      'prepare k2',
+      'load k2',
+      'ready k2',
+      'release k1',
+      'close 1',
+      'release k2'
+    ]);
   });
 
   it('prepares the case again when the project or the preview changed since it was shown', async () => {
@@ -194,6 +226,7 @@ describe('a batch of component previews in hidden windows', () => {
     );
     expect(results.map((r) => r.state)).toEqual(['ready', 'ready', 'ready']);
     expect(w.windows.map((x) => x.width)).toEqual([1280, 800]);
+    expect(w.windows[0].sessionId).not.toBe(w.windows[1].sessionId);
     expect(w.prepared).toHaveLength(2);
     expect(w.open()).toBe(0);
   });
@@ -249,7 +282,7 @@ describe('a batch of component previews in hidden windows', () => {
             const path = new URL(url).pathname;
             setTimeout(() => {
               // An earlier load of the frame, and another origin, say nothing of this one.
-              win.say('ready', { path: '/__siteorigin/component/old/', preview: { mounted: true } });
+              win.say('ready', { path: path.replace(/k\d+/, (k) => 'x'.repeat(k.length)), preview: { mounted: true } });
               win.say('ready', { path, preview: { mounted: true } }, 'http://127.0.0.1:9999');
             }, 0);
           }
@@ -265,11 +298,13 @@ describe('a batch of component previews in hidden windows', () => {
   });
 
   it('says a component that could not be shown, and a preparation that failed', async () => {
-    const unmounted = world({ unmounted: true });
-    expect((await run([both(spec())[0]], unmounted.deps))[0]).toMatchObject({
-      state: 'error',
-      error: 'The component could not be shown.'
-    });
+    for (const when of ['ready', 'measured'] as const) {
+      const unmounted = world({ unmounted: when });
+      expect((await run([both(spec())[0]], unmounted.deps))[0]).toMatchObject({
+        state: 'error',
+        error: 'The component could not be shown.'
+      });
+    }
     const failing = world({ prepare: async (): Promise<PreparedComponentPreview> => ({ ok: false, message: 'No such component.' }) });
     expect(await run([both(spec())[0]], failing.deps)).toEqual([{ state: 'error', error: 'No such component.', width: 390 }]);
     const throwing = world({ prepare: () => Promise.reject(new Error('disk full')) });
@@ -352,5 +387,39 @@ describe('a batch of component previews in hidden windows', () => {
     expect(await run([both(spec())[0]], w.deps)).toEqual([
       { state: 'error', error: 'The component preview could not be shown: its window did not open.', width: 390 }
     ]);
+  });
+
+  it('ends a step at once when its window is lost while its preview is prepared, releasing the late key', async () => {
+    let late: ((p: PreparedComponentPreview) => void) | null = null;
+    const w = world({ prepare: () => new Promise((resolve) => (late = resolve)) });
+    const done = run([both(spec())[0]], w.deps);
+    await vi.waitFor(() => expect(late).not.toBeNull());
+    w.windows[0].lost();
+    // Answered at once, not once the preparation's own deadline passes.
+    const answer = await Promise.race([done, new Promise((r) => setTimeout(() => r('still waiting'), 1000))]);
+    expect(answer).toEqual([{ state: 'error', error: 'The component preview could not be shown: its window closed.', width: 390 }]);
+    late!({ ok: true, key: 'k7', path: '/__siteorigin/component/k7/', definitionId: 'cmp_card' });
+    await vi.waitFor(() => expect(w.released).toEqual(['k7']));
+  });
+
+  it('gives up on a window that cannot be pointed at the preview, or never takes a new width', async () => {
+    const lost = world({ broken: 'navigate' });
+    expect((await run(both(spec()), lost.deps)).map((r) => r.error)).toEqual([
+      'The component preview could not be shown: its window closed.',
+      'The component preview could not be shown: its window closed.'
+    ]);
+    // Each step tried a new window, and none is left open; the files of the preview it could not show are released.
+    expect(lost.windows).toHaveLength(2);
+    expect(lost.open()).toBe(0);
+    expect(lost.released).toEqual(['k1', 'k2']);
+
+    vi.useFakeTimers();
+    const stuck = world({ broken: 'resize' });
+    const done = run(both(spec()), stuck.deps);
+    await vi.advanceTimersByTimeAsync(RESIZE_MS + 10);
+    const results = await done;
+    expect(results.map((r) => r.state)).toEqual(['ready', 'error']);
+    expect(results[1].error).toBe('The component preview could not be shown: its window closed.');
+    expect(stuck.open()).toBe(0);
   });
 });

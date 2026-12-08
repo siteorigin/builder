@@ -1,8 +1,9 @@
 import type { PaletteScheme } from '@shared/color-scheme';
 
 /**
- * Where the editor's measuring frames sit (lib/inspect.ts): in the window, transparent and behind the editor, rather
- * than outside it or `visibility: hidden`. Chromium does not render a frame of another origin that is either (the
+ * Where a measuring frame sits in the hidden window that holds it (main/layout-inspection-page,
+ * main/component-inspection-page): in the window, transparent and behind its page, rather than outside it or
+ * `visibility: hidden`. Chromium does not render a frame of another origin that is either (the
  * preview is one), so it gets no animation frames, resize or intersection callbacks: the page would be measured unlike
  * the preview shows it, after waiting out its deadline for frames that never come (#976).
  */

@@ -27,6 +27,11 @@ const FOLLOW = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }
 const TELL_MS = 2000;
 /** The longest origin passed on with a message. */
 const MAX_ORIGIN_CHARS = 2048;
+/**
+ * The only messages of the frame's bridge a batch reads (main/component-inspection-batch): the rest (hover, selection,
+ * scroll and the like, which a busy preview may send many of) are never passed on, so this process reads none of them.
+ */
+const PASSED_ON = ['ready', 'inspectResult', 'navigated', 'revisionApplied'];
 
 export interface ComponentSurfaceOptions {
   /** The empty page on the editor's origin that holds the frame. */
@@ -73,8 +78,11 @@ function hostScript(opts: ComponentSurfaceOptions): string {
   frame.inert = true;
   Object.assign(frame.style, ${JSON.stringify(style)});
   const relay = ${RELAY};
+  const passedOn = ${JSON.stringify(PASSED_ON)};
   addEventListener('message', (e) => {
     if (e.source !== frame.contentWindow || typeof e.origin !== 'string' || e.origin.length > ${MAX_ORIGIN_CHARS}) return;
+    const type = e.data && typeof e.data === 'object' ? e.data.type : undefined;
+    if (!passedOn.includes(type)) return;
     let text;
     try {
       text = JSON.stringify(e.data);

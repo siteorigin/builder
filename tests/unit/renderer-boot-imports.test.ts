@@ -18,7 +18,6 @@ describe('what the editor’s page evaluates to show Welcome', () => {
       'src/renderer/src/panels/InsertPanel.tsx',
       'src/renderer/src/panels/Inspector.tsx',
       'src/renderer/src/panels/Chat.tsx',
-      'src/renderer/src/lib/inspect.ts',
       'src/renderer/src/lib/clipboard.ts',
       'src/renderer/src/lib/actions.ts'
     ])

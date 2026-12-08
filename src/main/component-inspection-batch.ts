@@ -20,6 +20,14 @@ export const PREVIEW_LOAD_MS = 12000;
 export const PREVIEW_MEASURE_MS = 8000;
 /** How long the preview's files get to be prepared. */
 export const PREVIEW_PREPARE_MS = 15000;
+/** How long a frame's window gets to open and show its frame, and the frame to take a new width. */
+export const WINDOW_OPEN_MS = 15000;
+export const RESIZE_MS = 5000;
+/**
+ * The longest one step can take, every wait at its deadline: its window, its width, its files, its page and its
+ * measurement. A batch past its budget starts no step, so it ends at most this long after it.
+ */
+export const STEP_MS = WINDOW_OPEN_MS + RESIZE_MS + PREVIEW_PREPARE_MS + PREVIEW_LOAD_MS + PREVIEW_MEASURE_MS;
 /** The most steps a batch runs, and how many frames it may have open. */
 export const MAX_STEPS = 50;
 const MAX_FRAMES = 4;
@@ -178,10 +186,12 @@ function componentFrame(deps: ComponentBatchDeps, maxWidth: number): ComponentFr
         if (windowStop !== stop) return;
         lostWindow = true;
         waiting?.done(null);
+        // A preparation under way is waited for no longer: the step ends at once (a key that comes late is released).
+        abandon?.();
         drop();
       }),
       // The window's own deadlines end it sooner; this one only keeps a window that never answers from holding the step.
-      PREVIEW_PREPARE_MS,
+      WINDOW_OPEN_MS,
       () => stop.abort()
     );
     if (!opened || stop.signal.aborted || windowStop !== stop) {
@@ -214,19 +224,27 @@ function componentFrame(deps: ComponentBatchDeps, maxWidth: number): ComponentFr
     const target = await open(width, scheme);
     if (disposed) return fail('The component preview was closed.');
     if (!target) return fail('The component preview could not be shown: its window did not open.');
-    try {
-      await target.resize(width);
-    } catch {
-      drop();
+    // A window that cannot take the width (a command it never answers) is done with: the next step opens another.
+    if (
+      !(await bounded(
+        target.resize(width).then(() => true),
+        RESIZE_MS,
+        () => undefined
+      ))
+    ) {
+      if (surface === target) {
+        lostWindow = true;
+        drop();
+      }
       return closed();
     }
     const from = JSON.stringify([spec, revision, url]);
     if (from === shownFrom) definitionId = shownDefinition;
     else {
       const prepared = await prepare(spec);
-      if (disposed) {
+      if (disposed || surface !== target) {
         if (prepared?.ok) release(prepared.key);
-        return fail('The component preview was closed.');
+        return closed();
       }
       if (!prepared) return fail('Timed out preparing the component preview.');
       if (!prepared.ok) return fail(prepared.message);
@@ -240,7 +258,15 @@ function componentFrame(deps: ComponentBatchDeps, maxWidth: number): ComponentFr
       const ready = await next(
         (m) => m.type === 'ready',
         PREVIEW_LOAD_MS,
-        () => target.navigate(url + prepared.path)
+        () =>
+          // A window that cannot be pointed at the preview is done with, and so is what it showed.
+          target.navigate(url + prepared.path).catch((e: unknown) => {
+            if (surface === target) {
+              lostWindow = true;
+              drop();
+            }
+            throw e;
+          })
       );
       // The frame no longer shows the one it showed before.
       release(previous);

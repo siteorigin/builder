@@ -66,6 +66,9 @@ describe('the frame of a component inspection', () => {
     expect(made).toContain("frame.setAttribute('sandbox', 'allow-scripts allow-same-origin')");
     expect(made).toContain('"width":"390px"');
     expect(made).toContain('"height":"900px"');
+    // Only what the batch reads is passed on: the rest of a busy preview's messages never reach this process.
+    expect(made).toContain('const passedOn = ["ready","inspectResult","navigated","revisionApplied"]');
+    expect(made).toContain('if (!passedOn.includes(type)) return;');
     await s.navigate('http://127.0.0.1:5173/__siteorigin/component/k1/');
     await s.resize(1280);
     await s.post({ type: 'inspect' }, 'http://127.0.0.1:5173');

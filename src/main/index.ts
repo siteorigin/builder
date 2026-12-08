@@ -210,6 +210,7 @@ import { createKeptPageCamera } from './kept-page-capture';
 import { createMotionChecker } from './motion-check-window';
 import { createLayoutInspector } from './layout-inspection-window';
 import { createComponentInspector } from './component-inspection-window';
+import { STEP_MS } from './component-inspection-batch';
 import { measureWhenPublished } from './layout-inspection';
 import { KeptPageStore } from './kept-page-store';
 import { KeptDraftStore } from './kept-drafts';
@@ -801,7 +802,9 @@ function previewComponents(
 ): Promise<ComponentPreviewResult[]> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return resolve([]);
+    // The project open now, and this opening of it: a project closing has no opening any more.
     const opening = controller.session;
+    const openingKey = controller.openingKey;
     const stop = new AbortController();
     let settled = false;
     const settle = () => {
@@ -822,12 +825,12 @@ function previewComponents(
         stop.abort();
         reject(new Error('The preview did not respond in time.'));
       },
-      // A step may wait for its files (15s), its page (12s) and its measurement (8s); a budgeted batch starts none
-      // after its budget, so it ends at most one step later.
-      measure?.budgetMs !== undefined ? measure.budgetMs + 40000 : 40000 * Math.max(1, steps.length)
+      // A step may wait for its window, its files, its page and its measurement (STEP_MS), and the batch first for the
+      // preview to publish; a budgeted batch starts none after its budget, so it ends at most one step later.
+      PUBLISH_WAIT_MS + (measure?.budgetMs !== undefined ? measure.budgetMs + STEP_MS : STEP_MS * Math.max(1, steps.length))
     );
     signal?.addEventListener('abort', onAbort, { once: true });
-    const current = () => !!opening && controller.session === opening;
+    const current = () => !!opening && !!openingKey && controller.session === opening && controller.openingKey === openingKey;
     // Shown once the preview has published what the components are shown with (the site's styles among it).
     publishedPreview().then(
       ({ caughtUp }) => {
