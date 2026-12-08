@@ -534,9 +534,9 @@ export function Chat() {
     if (e.key !== 'Tab' || !e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || e.isComposing) return;
     e.preventDefault();
     e.stopPropagation();
-    if (clearingHistory || !conversation) return;
+    const key = getState().snapshot?.workspaceKey;
+    if (clearingHistory || !conversation || !key) return;
     const delta = e.shiftKey ? -1 : 1;
-    const key = snap.workspaceKey;
     void api.ai.conversations().then(
       ({ list, organization }) => {
         const s = getState();

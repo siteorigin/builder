@@ -104,7 +104,7 @@
     border-radius: 2px;
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-text) 80%, transparent);
   }
-  /* Open, then Rename and Delete together. Delete warns in red when pointed at or focused, and only then. */
+  /* Open, then Pin, Archive, Rename and Delete together. Delete warns in red when pointed at or focused, and only then. */
   .conversation-actions {
     display: flex;
     flex: none;
@@ -172,6 +172,126 @@
   }
   .conversation-empty {
     padding: 24px 12px;
+  }
+  /* Unread, Pinned and Show archived, then New section, on one line under the search (#4546). */
+  .conversation-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: -4px 0 12px;
+  }
+  .conversation-filter[aria-pressed='true'] {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent-text);
+  }
+  .conversation-filters .btn svg {
+    width: 14px;
+    height: 14px;
+  }
+  .section-naming {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    min-width: 0;
+  }
+  .section-naming .input {
+    width: 200px;
+    min-width: 0;
+    height: 26px;
+  }
+  .conversation-moves-off {
+    margin: -4px 0 8px;
+    font-size: 12px;
+  }
+  /* A section heading: a fold toggle with its name and count, and its tools at the end. */
+  .conversation-section-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 32px;
+    padding-block: 2px;
+  }
+  .conversation-section-head .section-naming .input {
+    font-weight: 600;
+  }
+  .conversation-section-fold {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 2px 4px;
+    margin-inline-start: -4px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+  .conversation-section-fold:hover:not(:disabled) {
+    background: var(--hover);
+  }
+  .conversation-section-fold:disabled {
+    cursor: default;
+  }
+  .conversation-section-fold svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    transition: transform 120ms ease;
+  }
+  .conversation-section-fold[aria-expanded='true'] svg {
+    transform: rotate(90deg);
+  }
+  .conversation-section-count {
+    flex: none;
+    font-weight: 400;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .conversation-section-tools {
+    display: flex;
+    flex: none;
+    gap: 2px;
+  }
+  .conversation-section-tools .icon-btn {
+    width: 24px;
+    height: 24px;
+  }
+  .conversation-section-tools .icon-btn[aria-disabled='true'] {
+    color: var(--disabled-ink);
+    cursor: not-allowed;
+  }
+  .conversation-section.collapsed .conversation-section-head {
+    border-bottom: 0;
+  }
+  .conversation-list li.conversation-section-empty {
+    min-height: 40px;
+    align-items: center;
+    font-size: 12px;
+  }
+  /* Dragging: the row moved is faded, and a line marks where it would land. */
+  .conversation-list li[draggable='true'] {
+    cursor: grab;
+  }
+  .conversation-list li.dragging {
+    opacity: 0.5;
+  }
+  .conversation-list li.drop-before {
+    box-shadow: inset 0 2px 0 var(--accent);
+  }
+  .conversation-list.drop-end {
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .conversation-section-fold svg {
+      transition: none;
+    }
   }
   .conversation-count {
     font-size: 12px;
