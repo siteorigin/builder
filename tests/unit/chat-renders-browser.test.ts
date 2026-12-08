@@ -33,7 +33,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { Chat } from ${src('renderer/src/panels/Chat')};`,
-  `import { applyAiEvent, getConfirm, pendingConfirms, useStore } from ${src('renderer/src/store')};`,
+  `import { applyAiEvent, getConfirm, pendingConfirms, stopAiRun, useStore } from ${src('renderer/src/store')};`,
   "const time = '2026-11-24T00:00:00.000Z';",
   'window.mount = (state) => {',
   'window.state = state;',
@@ -117,6 +117,20 @@ const ENTRY = [
   "  reached: () => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), model: { provider: 'local', id: 'test-model', label: 'Test model', localServer: 'http://127.0.0.1:9/v1' } } })),",
   "  stopping: () => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'status', status: 'stopping', mode: 'ask' })),",
   '  queued: () => useStore.getState().chatQueue.c_r ?? null,',
+  // Stop pressed outside the chat, as the canvas's Stop does (#4540).
+  "  stopElsewhere: () => flushSync(() => void stopAiRun('run_live')),",
+  // Another request in this conversation (#4540): the one a queued message started, as main sends it, then its end.
+  '  begun: (runId) => flushSync(() => {',
+  "    const context = { pageId: window.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, mode: 'ask' };",
+  "    applyAiEvent({ runId, conversationId: 'c_r', kind: 'message', message: { id: 'm_u_' + runId, role: 'user', text: 'Next', time, context, runId } });",
+  "    applyAiEvent({ runId, conversationId: 'c_r', kind: 'message', message: { id: 'm_a_' + runId, role: 'assistant', text: '', time, runId, model: { provider: 'local', id: 'test-model', label: 'Test model', localServer: 'http://127.0.0.1:9/v1' } } });",
+  "    applyAiEvent({ runId, conversationId: 'c_r', kind: 'status', status: 'running', mode: 'ask' });",
+  '  }),',
+  '  finished: (runId, result) => flushSync(() => {',
+  "    applyAiEvent({ runId, conversationId: '', kind: 'status', status: result?.status ?? 'no-changes', mode: 'ask' });",
+  "    applyAiEvent({ runId, conversationId: 'c_r', kind: 'message', message: { id: 'm_a_' + runId, role: 'assistant', text: 'Done.', time, runId, model: { provider: 'local', id: 'test-model', label: 'Test model', localServer: 'http://127.0.0.1:9/v1' }, result: { status: 'no-changes', summary: 'Done.', changes: [], validation: [], checks: [], canUndo: false, ask: true, ...result } } });",
+  '  }),',
+  '  setChatMode: (mode) => flushSync(() => useStore.setState({ chatMode: mode })),',
   '  queueAll: () => useStore.getState().chatQueue,',
   // The next message's model, as Settings choose it.
   '  model: (id) => flushSync(() => useStore.setState({ settings: { ...useStore.getState().settings, ai: { ...useStore.getState().settings.ai, models: { local: id } } } })),',
@@ -1138,28 +1152,28 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
   describe('a follow-up queued while the request runs (#1998)', () => {
     const box = () => page.getByRole('textbox', { name: 'Message', exact: true });
     const card = () => page.locator('.queued-message');
+    const items = () => card().locator('.queued-item');
     const sends = () => page.evaluate<unknown[][]>("so.calls('ai.send')");
+    const steers = () => page.evaluate<unknown[][]>("so.calls('ai.steer')");
+    /** Queue a message with ⌘ or Ctrl and Enter, as the key hint says (#4540). */
     const queue = async (text = 'Now the footer') => {
       await box().fill(text);
-      await box().press('Enter');
+      await box().press('ControlOrMeta+Enter');
       await card().waitFor();
     };
 
     it('queues the message with what goes with it, and sends it once the request has ended cleanly', async () => {
-      expect(await box().getAttribute('placeholder')).toBe('Queue a follow-up…');
+      expect(await box().getAttribute('placeholder')).toBe('Steer this request, or queue a follow-up…');
       await queue();
-      // Out of the box and onto its card, with Edit and Cancel; nothing is sent yet, and nothing is said to wait.
+      // Out of the box and onto its card, with Send now, Edit and Remove; nothing is sent yet, and nothing is said to wait.
       expect(await page.evaluate<string>('so.draft()')).toBe('');
       expect(await card().innerText()).toContain('Now the footer');
       expect(await card().locator('.queued-target').innerText()).toBe('Question about Home');
       expect(await card().getByRole('button', { name: 'Edit' }).count()).toBe(1);
-      expect(await card().getByRole('button', { name: 'Cancel' }).count()).toBe(1);
-      expect(await card().getByRole('button', { name: 'Send now' }).count()).toBe(0);
+      expect(await card().getByRole('button', { name: 'Remove' }).count()).toBe(1);
+      expect(await card().getByRole('button', { name: 'Send now' }).isDisabled()).toBe(false);
       expect(await page.evaluate<string[]>('so.toasts()')).toEqual([]);
-      // One at a time: the Queue button waits for this one to be edited or cancelled.
-      await box().fill('And the header');
-      expect(await page.getByRole('button', { name: 'Queue' }).isDisabled()).toBe(true);
-      await box().fill('');
+      expect(await steers()).toEqual([]);
       // The request's status alone ends nothing: its checks come with its result.
       await page.evaluate("so.ended('no-changes')");
       expect(await sends()).toEqual([]);
@@ -1178,6 +1192,122 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       // Sent once, whatever renders after it.
       await page.evaluate('so.idle()');
       expect(await sends()).toHaveLength(1);
+    });
+
+    it('queues several, and sends them one at a time, each once the request before it has ended cleanly (#4540)', async () => {
+      await queue('Now the footer');
+      await queue('And the header');
+      expect(await items().count()).toBe(2);
+      expect(await items().nth(0).innerText()).toContain('Now the footer');
+      expect(await items().nth(1).innerText()).toContain('And the header');
+      expect(await card().locator('.queued-head').innerText()).toContain('to send in order');
+      await page.evaluate("so.ended('no-changes')");
+      await page.evaluate('so.result({})');
+      await expect.poll(sends).toHaveLength(1);
+      expect(((await sends())[0] as [string])[0]).toBe('Now the footer');
+      // The second waits for the request the first started, however long it takes to arrive.
+      await expect.poll(() => items().count()).toBe(1);
+      await page.evaluate("so.begun('run_next')");
+      expect(await sends()).toHaveLength(1);
+      await page.evaluate("so.finished('run_next')");
+      await expect.poll(sends).toHaveLength(2);
+      expect(((await sends())[1] as [string])[0]).toBe('And the header');
+      await card().waitFor({ state: 'detached' });
+    });
+
+    it('pauses the rest when a request they wait for fails, and goes on from the first with Resume (#4540)', async () => {
+      await queue('Now the footer');
+      await queue('And the header');
+      await page.evaluate("so.ended('failed')");
+      await page.evaluate("so.result({ status: 'failed', summary: 'The server did not answer.' })");
+      await expect.poll(() => card().locator('.queued-head').innerText()).toBe('Paused: The request before it did not succeed.');
+      expect(await sends()).toEqual([]);
+      await card().getByRole('button', { name: 'Resume' }).click();
+      await expect.poll(sends).toHaveLength(1);
+      expect(((await sends())[0] as [string])[0]).toBe('Now the footer');
+      // Resumed: the second follows the first as before.
+      await expect.poll(() => card().locator('.queued-head').innerText()).toContain('Queued');
+      await page.evaluate("so.begun('run_next')");
+      await page.evaluate("so.finished('run_next')");
+      await expect.poll(sends).toHaveLength(2);
+    });
+
+    it('steers the running request with Enter, keeping the draft out of the queue (#4540)', async () => {
+      await page.evaluate("window.answers['ai.steer'] = { ok: true }");
+      await box().fill('Use a warmer tone');
+      await box().press('Enter');
+      await expect.poll(steers).toEqual([['run_live', 'Use a warmer tone']]);
+      expect(await page.evaluate<string>('so.draft()')).toBe('');
+      expect(await page.evaluate('so.queued()')).toBeNull();
+      expect(await sends()).toEqual([]);
+      // The Steer button does the same.
+      await box().fill('And shorter');
+      await page.getByRole('button', { name: 'Steer' }).click();
+      await expect.poll(steers).toHaveLength(2);
+    });
+
+    it('keeps a steered message in the box until main takes it, and sends or queues nothing else meanwhile (#4540)', async () => {
+      await page.evaluate("void (window.answers['ai.steer'] = new Promise((resolve) => (window.releaseSteer = resolve)))");
+      await box().fill('Use a warmer tone');
+      await box().press('Enter');
+      await expect.poll(steers).toHaveLength(1);
+      expect(await page.evaluate<string>('so.draft()')).toBe('Use a warmer tone');
+      // Neither queued nor steered again while it is on its way.
+      await box().press('ControlOrMeta+Enter');
+      expect(await page.getByRole('button', { name: 'Queue' }).isDisabled()).toBe(true);
+      expect(await page.evaluate('so.queued()')).toBeNull();
+      // Nor sent as a request of its own once the request has ended, before main has answered.
+      await page.evaluate('so.done()');
+      await page.evaluate('so.idle()');
+      const sendButton = page.getByRole('button', { name: 'Send', exact: true });
+      await sendButton.waitFor();
+      expect(await sendButton.isDisabled()).toBe(true);
+      await box().press('Enter');
+      expect(await sends()).toEqual([]);
+      expect(await steers()).toHaveLength(1);
+      expect(await page.evaluate<string>('so.draft()')).toBe('Use a warmer tone');
+      await page.evaluate('window.releaseSteer({ ok: true })');
+      await expect.poll(() => page.evaluate<string>('so.draft()')).toBe('');
+      expect(await page.evaluate('so.queued()')).toBeNull();
+      expect(await sends()).toEqual([]);
+    });
+
+    it('queues a message the request no longer takes, or that cannot go into it, and says so (#4540)', async () => {
+      await page.evaluate(
+        "window.answers['ai.steer'] = { ok: false, message: 'The request is finishing, so your message can’t be added to it.' }"
+      );
+      await box().fill('Use a warmer tone');
+      await box().press('Enter');
+      await card().waitFor();
+      expect(await card().innerText()).toContain('Use a warmer tone');
+      expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual(
+        expect.stringContaining('It was queued to go after the request.')
+      );
+      // An edit while a question runs is never sent into it: queued at once.
+      await page.evaluate("so.setChatMode('edit')");
+      await box().fill('Make the heading bold');
+      await box().press('Enter');
+      await expect.poll(() => items().count()).toBe(2);
+      expect(await steers()).toHaveLength(1);
+      expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual(
+        'Queued to go after this request. It is an edit, and the request running is a question.'
+      );
+      // Its Send now says why it waits.
+      expect(await items().nth(1).getByRole('button', { name: 'Send now' }).isDisabled()).toBe(true);
+    });
+
+    it('sends a queued message into the request with Send now, and drops one with Remove (#4540)', async () => {
+      await page.evaluate("window.answers['ai.steer'] = { ok: true }");
+      await queue('Now the footer');
+      await queue('And the header');
+      await items().nth(1).getByRole('button', { name: 'Remove' }).click();
+      await expect.poll(() => items().count()).toBe(1);
+      await items().nth(0).getByRole('button', { name: 'Send now' }).click();
+      await expect.poll(steers).toEqual([['run_live', 'Now the footer']]);
+      await card().waitFor({ state: 'detached' });
+      await page.evaluate("so.ended('no-changes')");
+      await page.evaluate('so.result({})');
+      expect(await sends()).toEqual([]);
     });
 
     it('holds it when the request asks a question, and sends it only when the author says so', async () => {
@@ -1280,15 +1410,43 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
       expect(await page.evaluate<number>('Object.keys(so.queueAll()).length')).toBe(0);
     });
 
-    it('puts it back in the box with Edit, and drops it with Cancel', async () => {
+    it('pauses the queue when Stop is pressed outside the chat, even if the request then ends cleanly (#4540)', async () => {
+      await queue();
+      await page.evaluate('so.stopElsewhere()');
+      expect(await page.evaluate("so.calls('ai.stop')")).toEqual([['run_live']]);
+      // Main finished the request before it heard Stop: no stopping status came, and the queue still waits.
+      await page.evaluate("so.ended('no-changes')");
+      await page.evaluate('so.result({})');
+      await expect.poll(() => card().locator('.queued-head').innerText()).toBe('Paused: You stopped the request before it.');
+      expect(await sends()).toEqual([]);
+    });
+
+    it('leaves the queue as it was when the author keeps their draft rather than edit a queued message (#4540)', async () => {
+      await queue('Now the footer');
+      await queue('And the header');
+      await box().fill('Something else');
+      await items().nth(0).getByRole('button', { name: 'Edit' }).click();
+      await page.waitForFunction("so.confirming() === 'Replace your draft?'");
+      await page.evaluate('so.confirm(false)');
+      await expect.poll(() => card().locator('.queued-head').innerText()).toContain('Queued');
+      expect(await items().count()).toBe(2);
+      expect(await box().inputValue()).toBe('Something else');
+      // And it goes when the request ends, as before.
+      await page.evaluate("so.ended('no-changes')");
+      await page.evaluate('so.result({})');
+      await expect.poll(sends).toHaveLength(1);
+      expect(((await sends())[0] as [string])[0]).toBe('Now the footer');
+    });
+
+    it('puts it back in the box with Edit, and drops it with Remove', async () => {
       await queue();
       await card().getByRole('button', { name: 'Edit' }).click();
       await card().waitFor({ state: 'detached' });
       expect(await page.evaluate<string>('so.draft()')).toBe('Now the footer');
-      // Queued again, then cancelled: gone, and never sent.
-      await box().press('Enter');
+      // Queued again, then removed: gone, and never sent.
+      await box().press('ControlOrMeta+Enter');
       await card().waitFor();
-      await card().getByRole('button', { name: 'Cancel' }).click();
+      await card().getByRole('button', { name: 'Remove' }).click();
       await card().waitFor({ state: 'detached' });
       expect(await page.evaluate<string>('so.draft()')).toBe('');
       await page.evaluate("so.ended('no-changes')");

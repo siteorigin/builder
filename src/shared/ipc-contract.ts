@@ -870,6 +870,7 @@ export const IPC = {
   'ai:saveGeneratedFile': ch('ai.saveGeneratedFile', str, str, str),
   'ai:stop': ch('ai.stop', str),
   'ai:answer': ch('ai.answer', str, str, either(str, shape({ assetId: str }))),
+  'ai:steer': ch('ai.steer', str, str),
   'ai:undoTurn': ch('ai.undoTurn', str),
   'ai:fixCode': ch('ai.fixCode', str, opt(str)),
   'ai:cancelFix': ch('ai.cancelFix'),

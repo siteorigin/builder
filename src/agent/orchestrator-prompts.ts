@@ -145,6 +145,28 @@ export function withAttachments(text: string, raw: unknown, files: ChatTextFile[
 
 /** What a question tool hears when the user stops the request instead of answering. */
 export const STOPPED_ANSWER = '(The user stopped the request.)';
+
+/**
+ * A message the author sent into the running request (#4540), as the model hears it at its next step: theirs to follow
+ * from there, the work already done kept unless it says otherwise, and the items it names with `@` listed with their
+ * IDs as the project has them now.
+ */
+export function steerText(text: string, mentioned: Array<Record<string, unknown>>): string {
+  const named = mentioned.length
+    ? `\nEach @[Name](kind:ids) in it is that exact item, as the project has it now: ${JSON.stringify(mentioned)}`
+    : '';
+  return `The user added this while you worked on their request. Follow it from here, within what this request may change, and keep the work already done unless it says otherwise:\n${text}${named}`;
+}
+
+/** A steering message as a later request replays it (#4540): the author's words, said while that request ran. */
+export const steerReplay = (text: string): string => `While you worked on that request, I added: ${text}`;
+
+/**
+ * Said with a nudge back to the original request once the author has steered the run (#4540): what they added since
+ * may have dropped part of it, which is never brought back.
+ */
+export const STEERED_NUDGE =
+  ' If what the user added while you worked changed what they want, follow that instead, and leave out what they dropped.';
 /** How a request that failed before changing anything says so. */
 export const UNCHANGED = 'Nothing in the site was changed.';
 

@@ -41,7 +41,12 @@ export const sendKeyDetail = (platform: string) => `${shortcutLabel('⌘↩', pl
  * sending, how to start a new line; otherwise what the other key does now: send, queue behind the request running
  * here, or nothing to say while the message can only be kept.
  */
-export function composerKeyHint(platform: string, sendOnEnter: boolean, submits: 'send' | 'queue' | null): string {
+export function composerKeyHint(platform: string, sendOnEnter: boolean, submits: 'send' | 'queue' | 'steer' | null): string {
+  // While a request runs in this conversation (#4540), Enter sends into it, when Enter sends, and ⌘↩ queues.
+  if (submits === 'steer')
+    return sendOnEnter
+      ? `${shortcutLabel('↩', platform)} to steer, ${shortcutLabel('⌘↩', platform)} to queue`
+      : `${shortcutLabel('⌘↩', platform)} to queue`;
   if (sendOnEnter) return `${shortcutLabel('⇧↩', platform)} for a new line`;
   return submits ? `${shortcutLabel('⌘↩', platform)} to ${submits}` : '';
 }

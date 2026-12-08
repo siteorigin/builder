@@ -517,6 +517,12 @@ export interface ActiveRun {
   status: RunStatus;
   /** The question waiting for an answer; an answer or Stop takes it, so it is settled exactly once. */
   pendingQuestion: PendingQuestion | null;
+  /**
+   * The run takes messages the author sends into it (#4540): from when it is admitted until it starts to end. Closed
+   * in the same tick as the run decides it is finishing, so a message is never taken that no step will hear; reopened
+   * when a step starts after all.
+   */
+  steerable: boolean;
   /** What the author saved while the question just answered waited (PendingQuestion.edits), for its answer to say. */
   authorEdits: AuthorSave[];
   message: ChatMessage;

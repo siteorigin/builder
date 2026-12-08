@@ -90,7 +90,7 @@ import {
   type ChatScreenshots,
   type ChatTextFiles
 } from './lib/chatDrafts';
-import { holdQueuedAfter, keptWithQueue, type ChatQueue } from './lib/chatQueue';
+import { keptWithQueue, pauseQueuesAfter, type ChatQueue } from './lib/chatQueue';
 import type { ScreenshotRect } from '@shared/chat-screenshots';
 import type { ChatModel } from './lib/chatModel';
 import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
@@ -1038,7 +1038,7 @@ export interface State {
     /** A Send of comment pins (#4547): each pin it sends, as it was sent, which leaves the canvas once the request is sent. */
     pins?: Array<{ id: string; key: string }>;
   } | null;
-  /** Follow-ups written while a request ran, each sent after it (#1998): one per conversation, this opening's alone. */
+  /** Follow-ups written while a request ran, sent one at a time after it (#1998, #4540): a queue per conversation, this opening's alone. */
   chatQueue: ChatQueue;
   /**
    * Conversations whose request ended while another one was on screen, not yet looked at (#4546): this opening's alone,
@@ -3515,7 +3515,7 @@ function refuseWhileAiBusy(
     : 'The AI is making changes. Stop it to edit manually.';
   // The notice outlives the request, so Stop AI is offered only for a request it can name, never a later one.
   const stops = off ? undefined : getState().snapshot?.aiRunId;
-  toast(message, 'error', stops ? { label: 'Stop AI', stops, run: () => void api.ai.stop(stops) } : undefined);
+  toast(message, 'error', stops ? { label: 'Stop AI', stops, run: () => void stopAiRun(stops) } : undefined);
   return message;
 }
 
@@ -3701,7 +3701,7 @@ export async function applyHeld(id: number, opts: { replace?: boolean; stopRunId
     // Resolves once that request has ended and its changes are rolled back. Another request is left alone.
     let stopped: Awaited<ReturnType<typeof api.ai.stop>> | null = null;
     try {
-      stopped = await api.ai.stop(opts.stopRunId);
+      stopped = await stopAiRun(opts.stopRunId);
     } catch {
       /* The snapshot below says whether it ended. */
     }
@@ -4574,9 +4574,9 @@ export function applyAiEvent(e: AiEvent) {
     if (!ask) aiEpoch++;
     // A request whose project closed mid-run (tagged with no conversation) ends for no project open now.
     const detached = e.conversationId === '' || (s.activeRunId === e.runId && s.runConversationId === '');
-    // A follow-up queued behind a request the author stops is theirs to send once they have seen how it ended: the
-    // request can still finish cleanly after Stop is pressed (#1998).
-    const stopped = e.status === 'stopping' ? holdQueuedAfter(s.chatQueue, e.runId, 'You stopped the request before it.') : s.chatQueue;
+    // Follow-ups queued behind a request the author stops are theirs to send once they have seen how it ended: the
+    // request can still finish cleanly after Stop is pressed (#1998, #4540).
+    const stopped = e.status === 'stopping' ? pauseQueuesAfter(s.chatQueue, e.runId, QUEUE_STOPPED) : s.chatQueue;
     // A request that ended in a thread other than the one on screen has something new there to read (#4546); one the
     // author stopped has nothing they haven't seen.
     const unread =
@@ -4798,6 +4798,25 @@ export async function openThread(
  * request can end), in the opening on screen. True once it shows; a thread that cannot be opened is said so. Opened in
  * main even when it is on screen: a switch to another thread may still be under way, and this one is asked for later.
  */
+/** What a queue waiting for a request the author stopped says (#1998). */
+export const QUEUE_STOPPED = 'You stopped the request before it.';
+/** Requests the author pressed Stop for, from any control: see `stopAiRun`. */
+const stoppedRuns = new Set<string>();
+/**
+ * Stop a request, from wherever the author pressed Stop. A queue waiting for it is paused from the press (#4540): the
+ * request may finish cleanly before main hears it, and the author has said they want to see how it ended first. A
+ * queued message main has not yet started a request for is paused once it has (`stoppedRun`).
+ */
+export function stopAiRun(runId: string): ReturnType<typeof api.ai.stop> {
+  stoppedRuns.add(runId);
+  const s = getState();
+  const paused = pauseQueuesAfter(s.chatQueue, runId, QUEUE_STOPPED);
+  if (paused !== s.chatQueue) setState({ chatQueue: paused });
+  return api.ai.stop(runId);
+}
+/** Whether the author pressed Stop for the request. */
+export const stoppedRun = (runId: string): boolean => stoppedRuns.has(runId);
+
 export function openRunThread(id = getState().runConversationId): Promise<boolean> {
   const { snapshot } = getState();
   if (!id || !snapshot) return Promise.resolve(false);

@@ -71,6 +71,11 @@ describe('the question the composer answers', () => {
     // Back to ordinary chat once the question is answered: queued while this conversation's run works (#1998), held
     // while another conversation's does, sent after it ends.
     expect(composerAction({ text: 'Now the footer', waiting: false, running: true, queue: true })).toBe('queue');
+    // Enter sends it into this conversation's request instead (#4540); in another's, it is still kept here.
+    expect(composerAction({ text: 'Now the footer', waiting: false, running: true, queue: true, steer: true })).toBe('steer');
+    expect(composerAction({ text: 'Now the footer', waiting: false, running: true, steer: true })).toBe('hold');
+    expect(composerAction({ text: 'Now the footer', waiting: true, running: true, queue: true, steer: true })).toBe('answer');
+    expect(composerAction({ text: 'Now', waiting: false, running: true, queue: true, steer: true, sinceAnswerMs: 200 })).toBe('none');
     expect(composerAction({ text: 'Now the footer', waiting: false, running: true })).toBe('hold');
     expect(composerAction({ text: 'Now the footer', waiting: false, running: false })).toBe('send');
     expect(composerAction({ text: '', waiting: false, running: false })).toBe('none');
@@ -156,7 +161,7 @@ describe('a turn shows every question it asked', () => {
 
   it('shows a question stored by an earlier version', () => {
     const m = turn({ questions: undefined, question: { text: 'Which tone?', choices: ['Calm'], answered: 'Calm' } });
-    expect(shownQuestions(m, null)).toEqual([{ text: 'Which tone?', choices: ['Calm'], answered: 'Calm', key: 'm_a:0' }]);
+    expect(shownQuestions(m, null)).toEqual([{ text: 'Which tone?', choices: ['Calm'], answered: 'Calm', key: 'm_a:0', index: 0 }]);
   });
 });
 
@@ -310,6 +315,6 @@ describe('questions that offer library images (#12)', () => {
       answeredAssetId: 'a_2'
     };
     const m: ChatMessage = { id: 'm1', role: 'assistant', text: '', time: '', questions: [asked] };
-    expect(shownQuestions(m, null)).toEqual([{ ...asked, key: 'q1' }]);
+    expect(shownQuestions(m, null)).toEqual([{ ...asked, key: 'q1', index: 0 }]);
   });
 });

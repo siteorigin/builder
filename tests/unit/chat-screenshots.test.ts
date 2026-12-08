@@ -568,23 +568,21 @@ describe('screenshots kept with an unsent message', () => {
   });
 
   it('come back with a queued message saved as a draft, and say so on it', () => {
-    const queue: ChatQueue = {
-      c_one: {
-        id: 'q1',
-        workspaceKey: 'w1',
-        conversationId: 'c_one',
-        afterRunId: 'run_1',
-        text: 'Then this',
-        context: { pageId: 'p', pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, screenshots: [a] },
-        recipient: null
-      }
+    const message = {
+      id: 'q1',
+      text: 'Then this',
+      context: { pageId: 'p', pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, screenshots: [a] },
+      recipient: null
     };
+    const queue: ChatQueue = { c_one: { workspaceKey: 'w1', conversationId: 'c_one', afterRunId: 'run_1', items: [message] } };
     const kept = keptWithQueue({}, {}, {}, queue, 'w1', withScreenshots({}, 'c_one', [b]));
     expect(kept.shots).toEqual({ c_one: [a, b] });
-    expect(queuedTarget(queue.c_one.context)).toContain('1 screenshot');
-    expect(queuedTarget({ ...queue.c_one.context, screenshots: [a, b] })).toContain('2 screenshots');
+    expect(queuedTarget(message.context)).toContain('1 screenshot');
+    expect(queuedTarget({ ...message.context, screenshots: [a, b] })).toContain('2 screenshots');
     // They come back even when the draft's library images leave no room for the queued message's.
-    const crowded: ChatQueue = { c_one: { ...queue.c_one, context: { ...queue.c_one.context, assetIds: ['i1', 'i2'] } } };
+    const crowded: ChatQueue = {
+      c_one: { ...queue.c_one, items: [{ ...message, context: { ...message.context, assetIds: ['i1', 'i2'] } }] }
+    };
     const full = keptWithQueue({}, { c_one: ['i3', 'i4', 'i5'] }, {}, crowded, 'w1', withScreenshots({}, 'c_one', [b]));
     expect(full.images).toEqual({ c_one: ['i3', 'i4', 'i5'] });
     expect(full.shots).toEqual({ c_one: [a, b] });

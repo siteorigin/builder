@@ -115,6 +115,34 @@ describe('the summary of the earlier conversation', () => {
     expect(conflicted).not.toContain('changed nothing');
   });
 
+  it('says what the author added while a turn ran where the model heard it among the answers (#4540)', () => {
+    const turn = exchange('Paint the hero', {
+      questions: [
+        { id: 'q0', text: '', choices: [] },
+        { id: 'q1', text: 'Which shade?', choices: [], answered: 'Actually, green' },
+        { id: 'q2', text: 'Darker?', choices: [], answered: 'Yes' }
+      ],
+      steers: [
+        { id: 's1', text: 'Use blue', time: t, heard: true, asked: 1 },
+        { id: 's2', text: 'And the button', time: t, heard: true, asked: 2 },
+        { id: 's3', text: 'Bold it too', time: t, heard: true, asked: 3 },
+        { id: 's4', text: 'Never sent', time: t }
+      ]
+    });
+    const summary = summarizeEarlier(turn, 2)!;
+    // Counted in the answers kept: the malformed first question is left out.
+    expect(summary.turns[0].added).toEqual([
+      { a: 'Use blue', at: 0 },
+      { a: 'And the button', at: 1 },
+      { a: 'Bold it too', at: 2 }
+    ]);
+    const text = summaryText(summary);
+    const order = ['added: "Use blue"', 'answered "Actually, green"', 'added: "And the button"', 'answered "Yes"', 'added: "Bold it too"'];
+    expect(order.map((w) => text.indexOf(w))).toEqual([...order.map((w) => text.indexOf(w))].sort((a, b) => a - b));
+    expect(order.every((w) => text.includes(w))).toBe(true);
+    expect(text).not.toContain('Never sent');
+  });
+
   it('keeps no more of an answer than a replay in full sends, and an image chosen by its ID', () => {
     const answer = `${'a'.repeat(MAX_REPLAYED_ANSWER)}PRIVATE TAIL`;
     const long = summarizeEarlier(exchange('Paste it', { questions: [{ id: 'q', text: 'The copy?', choices: [], answered: answer }] }), 2)!;

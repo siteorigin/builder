@@ -120,6 +120,27 @@ describe('transcriptMarkdown', () => {
     );
   });
 
+  it('writes what the author added while a request ran where the model heard it, and one never heard last (#4540)', () => {
+    const page = mentionToken({ kind: 'page', pageId: 'p_about', label: 'About' });
+    const turn = reply('a1', 'Done.', {
+      questions: [
+        { id: 'q1', text: 'Which heading?', choices: [], answered: 'The first' },
+        { id: 'q2', text: 'And the footer?', choices: [], answered: 'Yes' }
+      ],
+      steers: [
+        { id: 's1', text: `Also ${page}`, time, heard: true, asked: 1 },
+        { id: 's2', text: 'Keep it short', time, heard: true, asked: 2 },
+        { id: 's3', text: 'And bold', time }
+      ]
+    });
+    const { markdown } = transcriptMarkdown(chat([user('u1', 'Fix the headings'), turn]));
+    expect(markdown).toContain(
+      '## Assistant\n\n> **Question:** Which heading?\n>\n> **Answer:** The first\n\n> **You added:** Also @About\n\n' +
+        '> **Question:** And the footer?\n>\n> **Answer:** Yes\n\n> **You added:** Keep it short\n\n' +
+        '> **You added, not picked up:** And bold\n\nDone.'
+    );
+  });
+
   it('closes a code fence a reply left open, so it cannot take in the next heading', () => {
     const { markdown } = transcriptMarkdown(chat([reply('a1', 'Here:\n```ts\nconst a = 1;'), user('u2', 'Thanks')]));
     expect(markdown).toContain('const a = 1;\n```\n\n## You\n\nThanks');

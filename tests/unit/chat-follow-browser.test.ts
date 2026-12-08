@@ -263,9 +263,10 @@ describe.skipIf(!browserInstalled)('the AI log follows its end and shows what wa
       await frames();
       expect(inView(await seen('[data-message-id="m_sent"]'))).toBe(true);
       expect(await atEnd()).toBe(true);
-      // A follow-up queued while it runs: the Queued card takes height from the log, which stays at its end.
+      // A follow-up queued while it runs (⌘ or Ctrl with Enter, #4540): the Queued card takes height from the log, which
+      // stays at its end.
       await box().fill('Also check footer links');
-      await box().press('Enter');
+      await box().press('ControlOrMeta+Enter');
       await page.locator('.queued-message').waitFor();
       await frames();
       expect(inView(await seen('[data-message-id="m_sent"]'))).toBe(true);

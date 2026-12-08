@@ -2,16 +2,22 @@ import { describe, expect, it } from 'vitest';
 import type { ChatMessage } from '../../src/shared/api';
 import { createStarterState } from '../../src/catalogue/starters';
 import {
+  dispatched,
+  enqueue,
   heldReason,
   keptWithQueue,
+  pauseQueue,
+  pauseQueuesAfter,
   queuedContext,
-  queuedFor,
+  queueFor,
   queuedStep,
   queuedTarget,
   routingFrontier,
   sameDestination,
+  steerRefusal,
   updateQueued,
-  withQueued,
+  withQueue,
+  type ConversationQueue,
   type QueuedMessage
 } from '../../src/renderer/src/lib/chatQueue';
 
@@ -26,59 +32,105 @@ const result = (r: Partial<Result> = {}): Result => ({
 });
 const queued = (q: Partial<QueuedMessage> = {}): QueuedMessage => ({
   id: 'q1',
-  workspaceKey: 'w1',
-  conversationId: 'c1',
-  afterRunId: 'run_1',
   text: 'Now the footer',
   context: { pageId: 'home', pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, scope: 'page' },
   recipient: { provider: 'openai', id: 'gpt-6.2-sol' },
   ...q
 });
+/** A conversation's queue waiting for `run_1`, with `items` (one message by default). */
+const line = (q: Partial<ConversationQueue> = {}): ConversationQueue => ({
+  workspaceKey: 'w1',
+  conversationId: 'c1',
+  afterRunId: 'run_1',
+  items: [queued()],
+  ...q
+});
+const at = { workspaceKey: 'w1', conversationId: 'c1', afterRunId: 'run_1', asked: 0 };
 
-describe('queued follow-up messages (#1998)', () => {
-  it('keeps one message per conversation, and changes only the one still queued', () => {
-    const q = queued();
-    let queue = withQueued({}, 'c1', q);
-    expect(queuedFor(queue, 'c1')).toBe(q);
-    expect(queuedFor(queue, 'c2')).toBeNull();
-    expect(queuedFor(queue, null)).toBeNull();
-    // A message that has since been replaced is not changed by what was meant for the one before.
-    expect(updateQueued(queue, 'c1', 'other', { held: 'x' })).toBe(queue);
-    queue = updateQueued(queue, 'c1', 'q1', { held: 'Stopped.' });
-    expect(queuedFor(queue, 'c1')?.held).toBe('Stopped.');
-    expect(queuedFor(updateQueued(queue, 'c1', 'q1', null), 'c1')).toBeNull();
-    expect(withQueued(queue, 'c2', null)).toBe(queue);
+describe('queued follow-up messages (#1998, #4540)', () => {
+  it('keeps each conversation’s follow-ups in the order queued, and changes only one still queued', () => {
+    const a = queued();
+    const b = queued({ id: 'q2', text: 'And the header' });
+    let queue = enqueue(enqueue({}, at, a), { ...at, afterRunId: 'run_later', asked: 3 }, b);
+    // The second joins the first, which keeps the request it waits for.
+    expect(queueFor(queue, 'c1')).toEqual({ ...at, items: [a, b] });
+    expect(queueFor(queue, 'c2')).toBeNull();
+    expect(queueFor(queue, null)).toBeNull();
+    // A message no longer queued is not changed by what was meant for it.
+    expect(updateQueued(queue, 'c1', 'other', { editing: true })).toBe(queue);
+    queue = updateQueued(queue, 'c1', 'q2', { editing: true });
+    expect(queueFor(queue, 'c1')?.items[1].editing).toBe(true);
+    // Taken out, the rest stay in order; the last taken out takes the conversation's queue with it.
+    expect(queueFor(updateQueued(queue, 'c1', 'q1', null), 'c1')?.items.map((i) => i.id)).toEqual(['q2']);
+    expect(queueFor(updateQueued(updateQueued(queue, 'c1', 'q1', null), 'c1', 'q2', null), 'c1')).toBeNull();
+    expect(withQueue(queue, 'c2', null)).toBe(queue);
     // An inherited name is never a conversation.
-    expect(queuedFor({}, 'constructor')).toBeNull();
+    expect(queueFor({}, 'constructor')).toBeNull();
     // Each conversation keeps its own.
-    const other = queued({ id: 'q2', conversationId: 'c2' });
-    const both = withQueued(withQueued({}, 'c1', q), 'c2', other);
-    expect([queuedFor(both, 'c1'), queuedFor(both, 'c2')]).toEqual([q, other]);
-    expect(queuedFor(updateQueued(both, 'c2', 'q2', null), 'c1')).toBe(q);
+    const other = queued({ id: 'q3' });
+    const both = enqueue(enqueue({}, at, a), { ...at, conversationId: 'c2' }, other);
+    expect([queueFor(both, 'c1')?.items, queueFor(both, 'c2')?.items]).toEqual([[a], [other]]);
+    // Another opening's queue is not joined: this one's starts afresh.
+    expect(queueFor(enqueue(both, { ...at, workspaceKey: 'w2' }, b), 'c1')).toEqual({ ...at, workspaceKey: 'w2', items: [b] });
+  });
+
+  it('pauses with the reason it was first given, and joins a paused queue without resuming it', () => {
+    // Queued behind a request being stopped: paused from the start.
+    const stopped = enqueue({}, { ...at, paused: 'You stopped the request before it.' }, queued());
+    expect(queueFor(stopped, 'c1')?.paused).toBe('You stopped the request before it.');
+    expect(queueFor(pauseQueue(stopped, 'c1', 'Other'), 'c1')?.paused).toBe('You stopped the request before it.');
+    const joined = enqueue(stopped, at, queued({ id: 'q2' }));
+    expect(queueFor(joined, 'c1')).toMatchObject({ paused: 'You stopped the request before it.', afterRunId: 'run_1' });
+    expect(pauseQueue({}, 'c1', 'x')).toEqual({});
+    // Stop pauses only the queues waiting for the request stopped.
+    const two = { c1: line(), c2: line({ conversationId: 'c2', afterRunId: 'run_2' }) };
+    const after = pauseQueuesAfter(two, 'run_1', 'Stopped.');
+    expect([after.c1.paused, after.c2.paused]).toEqual(['Stopped.', undefined]);
+    expect(pauseQueuesAfter(after, 'run_1', 'Again.')).toBe(after);
+  });
+
+  it('sends the next one after the one just sent, once that request has ended cleanly', () => {
+    const a = queued();
+    const b = queued({ id: 'q2', text: 'And the header' });
+    // Started: out of the queue, and the next waits for its request, from its start.
+    const queue = dispatched({ c1: line({ items: [a, b], asked: 2, sending: 'q1' }) }, 'c1', 'q1', 'run_2');
+    expect(queue.c1).toEqual({ ...at, afterRunId: 'run_2', asked: 0, items: [b] });
+    // Its request has not ended: the next waits; once it has, cleanly and with nothing running, it goes.
+    expect(queuedStep(queue.c1, { result: result() }, false)).toEqual({ kind: 'wait' });
+    expect(queuedStep(queue.c1, {}, true)).toEqual({ kind: 'wait' });
+    expect(queuedStep(queue.c1, { result: result() }, true)).toEqual({ kind: 'send' });
+    // A pause that came while it was on its way stays (the author left the conversation), and so does Stop pressed
+    // for the request it started.
+    const left = dispatched({ c1: line({ items: [a, b], paused: 'You left.', sending: 'q1' }) }, 'c1', 'q1', 'run_2');
+    expect(left.c1).toMatchObject({ paused: 'You left.', afterRunId: 'run_2', items: [b] });
+    expect(left.c1.sending).toBeUndefined();
+    expect(dispatched({ c1: line({ items: [a, b] }) }, 'c1', 'q1', 'run_2', 'Stopped.').c1.paused).toBe('Stopped.');
+    // The last one sent leaves no queue behind.
+    expect(dispatched({ c1: line() }, 'c1', 'q1', 'run_2')).toEqual({});
   });
 
   it('sends after a request that ended cleanly, once the app is idle', () => {
-    expect(queuedStep(queued(), { result: result() }, true)).toEqual({ kind: 'send' });
-    expect(queuedStep(queued(), { result: result({ status: 'no-changes', canUndo: false }) }, true)).toEqual({ kind: 'send' });
+    expect(queuedStep(line(), { result: result() }, true)).toEqual({ kind: 'send' });
+    expect(queuedStep(line(), { result: result({ status: 'no-changes', canUndo: false }) }, true)).toEqual({ kind: 'send' });
     // Its checks all passed.
     expect(
       queuedStep(
-        queued(),
+        line(),
         { result: result({ checks: [{ status: 'pass', text: 'Fits the screen' }], validation: ['Fits the screen'] }) },
         true
       )
     ).toEqual({ kind: 'send' });
     // The project is still held by the request (its end not yet heard), or another send is under way.
-    expect(queuedStep(queued(), { result: result() }, false)).toEqual({ kind: 'wait' });
+    expect(queuedStep(line(), { result: result() }, false)).toEqual({ kind: 'wait' });
   });
 
   it('waits for the request’s own result: its status alone says nothing about its checks', () => {
-    expect(queuedStep(queued(), undefined, true)).toEqual({ kind: 'wait' });
-    expect(queuedStep(queued(), {}, true)).toEqual({ kind: 'wait' });
+    expect(queuedStep(line(), undefined, true)).toEqual({ kind: 'wait' });
+    expect(queuedStep(line(), {}, true)).toEqual({ kind: 'wait' });
   });
 
-  it('holds the message for the author whenever the request did not simply finish', () => {
-    const hold = (r: Partial<Result>) => queuedStep(queued(), { result: result(r) }, true);
+  it('pauses the queue for the author whenever the request did not simply finish', () => {
+    const hold = (r: Partial<Result>) => queuedStep(line(), { result: result(r) }, true);
     expect(hold({ status: 'cancelled', summary: 'Stopped.' })).toEqual({ kind: 'hold', reason: 'The request before it was stopped.' });
     expect(hold({ status: 'failed' })).toMatchObject({ kind: 'hold' });
     expect(hold({ status: 'conflicted' })).toEqual({
@@ -98,26 +150,26 @@ describe('queued follow-up messages (#1998)', () => {
     expect(hold({ checks: [{ status: 'unverified', text: 'Could not check' }], validation: ['Could not check'] })).toMatchObject({
       kind: 'hold'
     });
-    // Held even while the app is not idle yet: the result already says so.
-    expect(queuedStep(queued(), { result: result({ status: 'cancelled' }) }, false)).toMatchObject({ kind: 'hold' });
+    // Paused even while the app is not idle yet: the result already says so.
+    expect(queuedStep(line(), { result: result({ status: 'cancelled' }) }, false)).toMatchObject({ kind: 'hold' });
   });
 
-  it('holds it as soon as the request asks a question, and after the question is answered and the request finishes', () => {
+  it('pauses as soon as the request asks a question, and after the question is answered and the request finishes', () => {
     const question = { id: 'q_1', text: 'Which tone?', choices: [] };
     // Waiting on the answer: no result yet.
-    expect(queuedStep(queued(), { questions: [question] }, false)).toEqual({ kind: 'hold', reason: 'The AI asked you something first.' });
+    expect(queuedStep(line(), { questions: [question] }, false)).toEqual({ kind: 'hold', reason: 'The AI asked you something first.' });
     // Answered, and finished cleanly: what the author meant to say next may have changed.
-    expect(queuedStep(queued(), { questions: [{ ...question, answered: 'Calm' }], result: result() }, true)).toMatchObject({
+    expect(queuedStep(line(), { questions: [{ ...question, answered: 'Calm' }], result: result() }, true)).toMatchObject({
       kind: 'hold'
     });
     expect(heldReason({ question: { text: 'Which tone?', choices: [] }, result: result() })).toBe('The AI asked you something first.');
     // A question asked and answered before the message was queued was seen already.
-    expect(queuedStep(queued({ asked: 1 }), { questions: [{ ...question, answered: 'Calm' }], result: result() }, true)).toEqual({
+    expect(queuedStep(line({ asked: 1 }), { questions: [{ ...question, answered: 'Calm' }], result: result() }, true)).toEqual({
       kind: 'send'
     });
     expect(
       queuedStep(
-        queued({ asked: 1 }),
+        line({ asked: 1 }),
         {
           questions: [
             { ...question, answered: 'Calm' },
@@ -129,11 +181,70 @@ describe('queued follow-up messages (#1998)', () => {
     ).toMatchObject({ kind: 'hold' });
   });
 
-  it('never sends or re-holds a message the author holds, one being sent, or one going back into the box', () => {
-    for (const q of [queued({ held: 'The request before it was stopped.' }), queued({ sending: true }), queued({ editing: true })]) {
+  it('never sends or pauses again a paused queue, one with a message on its way, or one with a message going back into the box', () => {
+    for (const q of [
+      line({ paused: 'The request before it was stopped.' }),
+      line({ sending: 'q1' }),
+      line({ items: [queued({ editing: true })] }),
+      line({ items: [queued(), queued({ id: 'q2', editing: true })] }),
+      line({ items: [] })
+    ]) {
       expect(queuedStep(q, { result: result() }, true)).toEqual({ kind: 'wait' });
-      expect(queuedStep(q, { result: result({ status: 'failed' }) }, true)).toEqual({ kind: 'wait' });
+      if (!q.items.some((i) => i.editing)) expect(queuedStep(q, { result: result({ status: 'failed' }) }, true)).toEqual({ kind: 'wait' });
     }
+  });
+
+  it('sends only words, as the kind of request running, into it (#4540)', () => {
+    const page = queued().context;
+    expect(steerRefusal(page, 'edit')).toBeNull();
+    expect(steerRefusal({ ...page, mode: 'ask' }, 'ask')).toBeNull();
+    expect(steerRefusal({ ...page, mode: 'ask' }, 'edit')).toBe('It is a question, and the request running is an edit.');
+    expect(steerRefusal(page, 'ask')).toBe('It is an edit, and the request running is a question.');
+    const attached = 'It has attachments, which go with a request of their own.';
+    expect(steerRefusal({ ...page, assetIds: ['a1'] }, 'edit')).toBe(attached);
+    expect(steerRefusal({ ...page, textFiles: [{ id: 't1', name: 'a.txt', text: 'x' }] }, 'edit')).toBe(attached);
+    expect(steerRefusal({ ...page, assetIds: [] }, 'edit')).toBeNull();
+  });
+
+  it('sends into the request only a message about what it is about, whatever width or label it was written with (#4540)', () => {
+    const page = queued().context;
+    const heading = { owner: { kind: 'page' as const, id: 'home' }, instancePath: [], nodeId: 'n_heading' };
+    const running = { ...page, selection: heading, selectionLabel: 'Heading' };
+    expect(steerRefusal({ ...running, viewport: 390, selectionLabel: 'Title' }, 'edit', running)).toBeNull();
+    // Unknown, it is not compared.
+    expect(steerRefusal(page, 'edit', null)).toBeNull();
+    // Another page's heading, or the page without it: it goes with what it was written for.
+    const about = { ...running, pageId: 'about', pageTitle: 'About' };
+    expect(steerRefusal(about, 'edit', running)).toBe('It is about About → Heading, and the request running is about Home → Heading.');
+    expect(steerRefusal(page, 'edit', running)).toBe('It is about Home, and the request running is about Home → Heading.');
+    // Two elements with the same label are still two.
+    expect(steerRefusal({ ...running, selection: { ...heading, nodeId: 'n_other' } }, 'edit', running)).toBe(
+      'It is about something other than what the request running is about.'
+    );
+    const post = { ...page, post: { collectionId: 'blog', entryId: 'p1', title: 'Launch' } };
+    expect(steerRefusal({ ...post, post: { ...post.post, entryId: 'p2', title: 'Recap' } }, 'edit', post)).toBe(
+      'It is about Recap, and the request running is about Launch.'
+    );
+    // Another card of the same repeated list, or another part of the same element, is another target.
+    const card = { ...running, selection: { ...heading, itemPath: ['i1'] } };
+    expect(steerRefusal(card, 'edit', running)).toBe('It is about something other than what the request running is about.');
+    expect(steerRefusal({ ...running, selection: { ...heading, itemPath: ['i2'] } }, 'edit', card)).not.toBeNull();
+    expect(steerRefusal({ ...running, selection: { ...heading, partId: 'title' } }, 'edit', running)).not.toBeNull();
+    expect(steerRefusal({ ...card, viewport: 390 }, 'edit', card)).toBeNull();
+    // A whole-site edit may change anything, from whichever page either was written on.
+    const site = { ...page, scope: 'site' as const };
+    expect(steerRefusal({ ...about, scope: 'site' }, 'edit', site)).toBeNull();
+    // From an SEO archive, the same archive whatever it is called by now.
+    const news = { ...site, seo: { view: 'archive' as const, collectionId: 'blog', term: { taxonomy: 'tag', id: 't1' }, title: 'News' } };
+    expect(steerRefusal({ ...news, seo: { ...news.seo, title: 'Updates' } }, 'edit', news)).toBeNull();
+    expect(steerRefusal({ ...news, seo: { ...news.seo, term: { taxonomy: 'tag', id: 't2' } } }, 'edit', news)).not.toBeNull();
+    // From a post, it is still from that post: "this post" means the one it was written from.
+    const fromPost = { ...post, scope: 'site' as const };
+    expect(steerRefusal(fromPost, 'edit', fromPost)).toBeNull();
+    expect(steerRefusal({ ...fromPost, post: { ...post.post, entryId: 'p2', title: 'Recap' } }, 'edit', fromPost)).toBe(
+      'It is about something other than what the request running is about.'
+    );
+    expect(steerRefusal(running, 'edit', site)).toBe('It is about Home → Heading, and the request running is about the whole site.');
   });
 
   it('goes by itself only to the provider, model and local server it was queued for', () => {
@@ -197,7 +308,7 @@ describe('queued follow-up messages (#1998)', () => {
   it('is saved with its conversation’s draft, so a project closed before it is sent brings it back in the box', () => {
     const file = { id: 'tf_1', name: 'copy.txt', text: 'Words' };
     const q = queued({ text: 'Now the footer', context: { ...queued().context, assetIds: ['img1'], textFiles: [file] } });
-    const queue = withQueued({}, 'c1', q);
+    const queue = { c1: line({ items: [q] }) };
     const drafts = { c1: 'And the header' };
     const kept = keptWithQueue(drafts, { c1: ['img2'] }, {}, queue, 'w1');
     expect(kept.drafts).toEqual({ c1: 'Now the footer\n\nAnd the header' });
@@ -214,11 +325,61 @@ describe('queued follow-up messages (#1998)', () => {
     expect(none.drafts).toBe(drafts);
     expect(keptWithQueue(drafts, images, {}, {}, 'w1').drafts).toBe(drafts);
     // One message cannot carry both drafts' images: the draft keeps its own, and the queued words still come back.
-    const full = withQueued({}, 'c1', queued({ context: { ...queued().context, assetIds: ['a', 'b', 'c'] } }));
+    const full = { c1: line({ items: [queued({ context: { ...queued().context, assetIds: ['a', 'b', 'c'] } })] }) };
     const over = keptWithQueue({ c1: 'Next' }, { c1: ['d', 'e'] }, { c1: [file] }, full, 'w1');
-    expect(over).toEqual({ drafts: { c1: 'Now the footer\n\nNext' }, images: { c1: ['d', 'e'] }, files: { c1: [file] }, shots: {} });
+    expect(over).toEqual({
+      drafts: { c1: 'Now the footer\n(Attach again: 3 images. The queued messages came back as one, which can’t carry them all.)\n\nNext' },
+      images: { c1: ['d', 'e'] },
+      files: { c1: [file] },
+      shots: {}
+    });
     // With nothing typed since, the box comes back with the queued message alone.
     expect(keptWithQueue({}, {}, {}, queue, 'w1').drafts).toEqual({ c1: 'Now the footer' });
+  });
+
+  it('brings every queued message back, oldest first, with the attachments of each that still fits (#4540)', () => {
+    const several = {
+      c1: line({
+        items: [
+          queued({ text: 'First', context: { ...queued().context, assetIds: ['a', 'b'] } }),
+          queued({ id: 'q2', text: '  ', context: { ...queued().context, assetIds: ['c'] } }),
+          queued({ id: 'q3', text: 'Third', context: { ...queued().context, assetIds: ['b', 'd'] } })
+        ]
+      })
+    };
+    const kept = keptWithQueue({ c1: 'Mine' }, { c1: ['e'] }, {}, several, 'w1');
+    // Up to four images in one message: the draft's own and the first two messages' fit; the third's new one does not,
+    // and is named for the author to attach again (one it shares with the first is back already).
+    const again = '(Attach again: 1 image. The queued messages came back as one, which can’t carry them all.)';
+    expect(kept.drafts).toEqual({ c1: `First\n\nThird\n${again}\n\nMine` });
+    expect(kept.images).toEqual({ c1: ['a', 'b', 'c', 'e'] });
+    // A message with nothing but attachments that don't fit still says so.
+    const file = (n: number) => ({ id: `tf_${n}`, name: `notes-${n}.txt`, text: 'Words' });
+    const files = {
+      c1: line({
+        items: [
+          queued({ text: 'Four', context: { ...queued().context, textFiles: [1, 2, 3, 4].map(file) } }),
+          queued({ id: 'q2', text: '', context: { ...queued().context, textFiles: [file(5)] } })
+        ]
+      })
+    };
+    // One that comes back with a later message is not asked for again.
+    const later = {
+      c1: line({
+        items: [
+          queued({ text: 'Both', context: { ...queued().context, assetIds: ['a', 'b'] } }),
+          queued({ id: 'q2', text: 'One', context: { ...queued().context, assetIds: ['a'] } })
+        ]
+      })
+    };
+    expect(keptWithQueue({}, { c1: ['x', 'y', 'z'] }, {}, later, 'w1')).toMatchObject({
+      drafts: { c1: `Both\n${again}\n\nOne` },
+      images: { c1: ['a', 'x', 'y', 'z'] }
+    });
+    expect(keptWithQueue({}, {}, {}, files, 'w1')).toMatchObject({
+      drafts: { c1: 'Four\n\n(Attach again: “notes-5.txt”. The queued messages came back as one, which can’t carry them all.)' },
+      files: { c1: [1, 2, 3, 4].map(file) }
+    });
   });
 
   it('says what a queued message goes with, Whole site from a post or layout included (#1961)', () => {
