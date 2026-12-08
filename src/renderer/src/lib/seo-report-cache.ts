@@ -318,7 +318,8 @@ export function countSeoReports(count: (() => void) | null): void {
  * until the project's own is ready. Put away (`shown` false), it holds what it last showed and asks for nothing.
  */
 export function useSeoReport(shown = true): SeoReportShown | null {
-  const snap = useSyncExternalStore(seoReports.subscribe, seoReports.snapshot);
+  // The same snapshot drawn to a string (renderToStaticMarkup) as in the editor.
+  const snap = useSyncExternalStore(seoReports.subscribe, seoReports.snapshot, seoReports.snapshot);
   // Drawn again as the editor's project changes, so a report taken up is always the project's as it is now (with
   // today's date and the themes loaded now): one the cache had before is never shown for the first time.
   const opening = useStore((s) => (s.snapshot ? (s.snapshot.workspaceKey ?? '') : null));
