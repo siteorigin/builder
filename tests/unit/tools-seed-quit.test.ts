@@ -12,7 +12,7 @@ const quit = index.slice(index.indexOf("app.on('before-quit'"));
 describe('quitting with website tools set up ahead of Create (#4393)', () => {
   it('waits for them to stop on a quit with no project open, beginning no project meanwhile', () => {
     expect(quit).toMatch(
-      /if \(quitState === 'idle' && \(writesLeft\(\) \|\| toolsSeeding\(\)\)\) \{\s*e\.preventDefault\(\);\s*quitState = 'closing';\s*(?:\/\/.*\n\s*)*controller\.quitting = true;\s*void Promise\.all\(\[drainWrites\(\), endToolsSeeds\(TOOLS_SEED_QUIT_MS\)\]\)/
+      /if \(quitState === 'idle' && \(writesLeft\(\) \|\| toolsSeeding\(\)\)\) \{\s*e\.preventDefault\(\);\s*quitState = 'closing';\s*(?:\/\/.*\n\s*)*controller\.quitting = true;\s*void Promise\.all\(\[drainWrites\(\), endToolsSeeds\(TOOLS_SEED_QUIT_MS\)\]\)\.finally\(\(\) => \{\s*quitState = 'done';\s*app\.quit\(\);\s*\}\);/
     );
     // A quit with nothing left to wait for starts none either.
     expect(quit).toMatch(/quitAccepted = true;\s*void endToolsSeeds\(0\);/);
@@ -24,10 +24,15 @@ describe('quitting with website tools set up ahead of Create (#4393)', () => {
     expect(asked).toBeGreaterThan(-1);
     expect(drained).toBeGreaterThan(asked);
     expect(quit.slice(asked, drained)).toMatch(/if \(!ok\) \{[^}]*return;\s*\}/);
+    // Only once every project being made has gone and the open one has closed.
+    expect(quit.slice(asked, drained)).toMatch(
+      /await controller\.stopCreating\(\);[^]*await controller\.close\(\);\s*\} finally \{\s*(?:\/\/.*\n\s*)*$/
+    );
   });
 
   it('lets them start again when the quit did not go ahead, and lets go of the form’s hold when its window goes', () => {
-    expect(index).toMatch(/function updateInstallFailed\(\) \{[^}]*resumeToolsSeeds\(\);/);
+    // Projects may be begun again too.
+    expect(index).toMatch(/function updateInstallFailed\(\) \{[^}]*controller\.quitting = false;[^}]*resumeToolsSeeds\(\);/);
     expect(index).toMatch(
       /self\.webContents\.on\('render-process-gone', \(_e, details\) => \{[^]*?controller\.releaseWebsiteTools\(\);[^]*?\n {2}\}\);/
     );

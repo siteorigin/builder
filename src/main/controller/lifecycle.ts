@@ -882,6 +882,12 @@ export class ProjectLifecycle {
   /** New projects being made (or unpacked from a ZIP file), each until it is shown or has gone again. */
   private creations = new Map<Promise<unknown>, AbortController>();
 
+  /**
+   * New projects being made that may yet wait on the website tools set up while New project is open (#4393): each
+   * settles once its creation has looked (seedUnderWay), been cancelled, or ended.
+   */
+  private mayJoinTools = new Set<Promise<void>>();
+
   /** Copies of the open project under way (see duplicate). */
   private duplicates = new Set<Promise<unknown>>();
 
@@ -1092,15 +1098,21 @@ export class ProjectLifecycle {
     // (the window was closed and opened again meanwhile) has its own, which this one never clears.
     const abort = new AbortController();
     this.createAbort = abort;
+    let looked!: () => void;
+    const looking = new Promise<void>((r) => (looked = r));
+    abort.signal.addEventListener('abort', () => looked(), { once: true });
+    this.mayJoinTools.add(looking);
+    void looking.then(() => this.mayJoinTools.delete(looking));
     const run = timed(
       'controller.create',
-      () => this.createProject(opts, abort),
+      () => this.createProject(opts, abort, looked),
       (r) => ({ ok: r?.ok ?? false })
     )();
     this.creations.set(run, abort);
     try {
       return await run;
     } finally {
+      looked();
       this.creations.delete(run);
       if (this.createAbort === abort) this.createAbort = null;
     }
@@ -1166,7 +1178,8 @@ export class ProjectLifecycle {
     return null;
   }
 
-  private async createProject(opts: CreateProjectOptions, abort: AbortController): Promise<CreateResult> {
+  /** `looked`: called once the creation has asked whether to wait on the website tools the form set going (#4393). */
+  private async createProject(opts: CreateProjectOptions, abort: AbortController, looked: () => void): Promise<CreateResult> {
     const signal = abort.signal;
     const progress = (p: ProgressEvent) => this.progress({ ...p, attempt: opts.attempt });
     const name = opts.name.trim();
@@ -1310,6 +1323,7 @@ export class ProjectLifecycle {
       // The New project form is setting these up from the tools shipped with the app (#4393): this creation waits on
       // that copy from now on, so the form closing as the editor opens never stops it, and nothing else is started.
       if (seedUnderWay({ 'package.json': pkgText, 'package-lock.json': lockText })) stage();
+      looked();
       const withImages = starterTakesSamples(opts.starter, opts.themeId) && opts.sampleImages;
       const state = createStarterState(opts.starter, name, withImages, opts.themeId, opts.variation);
       // The theme's sample pictures the new site shows: their records were made with it, for the files to fill in.
@@ -1575,16 +1589,16 @@ export class ProjectLifecycle {
   /**
    * The New project form `hold` has closed (or, with none, whichever is open has gone with its window): the tools set
    * up for it stop, unless a Create waits on them. A form that has been replaced since is no longer the one held. A
-   * creation under way keeps them going until it has ended: it waits on them itself only once its package files are
-   * written (seedUnderWay), and its window can close before then.
+   * Create pressed before then keeps them going until it has looked for them: it waits on them itself only once its
+   * package files are written (seedUnderWay), and its window can close before that. One cancelled, or ended, has none.
    */
   releaseWebsiteTools(hold?: string): void {
     const held = this.toolsHold;
     if (!held || (hold !== undefined && held.id !== hold)) return;
     this.toolsHold = null;
-    const creating = [...this.creations.keys()];
-    if (!creating.length) held.end.abort();
-    else void Promise.allSettled(creating).then(() => held.end.abort());
+    const looking = [...this.mayJoinTools];
+    if (!looking.length) held.end.abort();
+    else void Promise.all(looking).then(() => held.end.abort());
   }
 
   /**

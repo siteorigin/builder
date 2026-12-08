@@ -70,6 +70,8 @@ const deps = vi.hoisted(() => ({
   seedAsked: [] as Array<Record<string, string>>,
   /** The hold the last New project form's check of the website tools was given. */
   seedHold: null as AbortSignal | null,
+  /** Whether that hold had been let go each time a creation asked after the copy (seedUnderWay). */
+  seedHoldGone: [] as boolean[],
   // The site's document as each preview server found it when it started.
   startedWith: [] as string[]
 }));
@@ -91,7 +93,11 @@ vi.mock('../../src/main/runtime/manager', async () => {
     dependenciesReady: async (dir: string) => deps.ready ?? deps.installed.has(dir),
     prepareDependencies,
     previewOutputReady: async () => {},
-    seedUnderWay: (files: Record<string, string>) => (deps.seedAsked.push(files), deps.seeding),
+    seedUnderWay: (files: Record<string, string>) => (
+      deps.seedAsked.push(files),
+      deps.seedHoldGone.push(!!deps.seedHold?.aborted),
+      deps.seeding
+    ),
     starterTools: async (_dir: string, seed?: AbortSignal) => ((deps.seedHold = seed ?? null), 'local'),
     stageDependencies: (dir: string, files: Record<string, string>, signal?: AbortSignal) => {
       const staged = { dir, held: readdirSync(dir).sort(), discarded: false, files };
@@ -157,6 +163,7 @@ afterEach(async () => {
   deps.seeding = false;
   deps.seedAsked = [];
   deps.seedHold = null;
+  deps.seedHoldGone = [];
   deps.startedWith = [];
   settings.recentsFail = false;
   settings.atTrust = null;
@@ -168,7 +175,12 @@ afterEach(async () => {
 function setup() {
   const parent = realpathSync(mkdtempSync(join(tmpdir(), 'so-create-retry-')));
   dirs.push(parent);
-  const hooks = { cancelAt: null as Step | null, sent: [] as Array<{ channel: string; payload: unknown }> };
+  const hooks = {
+    cancelAt: null as Step | null,
+    sent: [] as Array<{ channel: string; payload: unknown }>,
+    /** Told each step of the creation as it begins. */
+    onStep: null as ((step: string) => void) | null
+  };
   const view = editorView();
   let c!: InstanceType<typeof Controller>;
   const win = {
@@ -177,6 +189,7 @@ function setup() {
       send: (channel: string, p: { step: string }) => {
         hooks.sent.push({ channel, payload: view(channel, p) });
         if (channel !== 'create:progress') return;
+        hooks.onStep?.(p.step);
         if (p.step === hooks.cancelAt) {
           hooks.cancelAt = null;
           c.cancelCreate();
@@ -199,7 +212,7 @@ const theirLock = JSON.stringify({
   started: new Date().toISOString()
 });
 
-const opts = (parent: string) => ({ name: 'Meadow Studio', parentDir: parent, starter: 'business' as const, sampleImages: true });
+const opts = (parent: string, name = 'Meadow Studio') => ({ name, parentDir: parent, starter: 'business' as const, sampleImages: true });
 
 /** Press Cancel while the project's files are written, or once it holds its lock, the last point before the switch. */
 function cancelAt(c: InstanceType<typeof Controller>, hooks: { cancelAt: Step | null }, step: 'files' | 'lock') {
@@ -326,8 +339,8 @@ describe('New project after Cancel', () => {
     }
   });
 
-  it('holds what the New project form set going until it closes, or until a Create under way as its window went has ended', async () => {
-    const { c, parent } = setup();
+  it('holds what the New project form set going until it closes, or until a Create pressed before then has looked for it', async () => {
+    const { c, parent, hooks } = setup();
     expect(await c.websiteTools('form-1')).toBe('local');
     const first = deps.seedHold!;
     // A form opened in its place takes the hold over; a late release from the one before changes nothing.
@@ -336,15 +349,39 @@ describe('New project after Cancel', () => {
     const second = deps.seedHold!;
     c.releaseWebsiteTools('form-1');
     expect(second.aborted).toBe(false);
-    // The window goes just after Create is pressed: the hold lasts until the creation has ended.
-    const creating = c.create(opts(parent));
-    c.releaseWebsiteTools();
+    // The form closes just after Create is pressed: the hold lasts until the creation has joined the copy, and goes
+    // as soon as it has, well before the creation ends (the editor opening).
+    deps.seeding = true;
+    let goneAtOpening: boolean | null = null;
+    hooks.onStep = (step) => {
+      if (step === 'preview') goneAtOpening = second.aborted;
+    };
+    const joining = c.create(opts(parent, 'joined'));
+    c.releaseWebsiteTools('form-2');
     expect(second.aborted).toBe(false);
-    expect((await creating).ok).toBe(true);
-    await vi.waitFor(() => expect(second.aborted).toBe(true));
-    // With nothing being made, a form closing lets go at once; with no form asking, nothing is held.
+    expect((await joining).ok).toBe(true);
+    expect(deps.seedHoldGone).toEqual([false]);
+    expect(goneAtOpening).toBe(true);
+    hooks.onStep = null;
+    // The window goes just after Create is pressed, and the Create is cancelled before it looked: the hold goes with
+    // the cancel, not once the creation has ended.
+    deps.seeding = false;
     expect(await c.websiteTools('form-3')).toBe('local');
-    c.releaseWebsiteTools('form-3');
+    const third = deps.seedHold!;
+    let creatingAtGone: boolean | null = null;
+    third.addEventListener('abort', () => (creatingAtGone = c.isCreating));
+    hooks.cancelAt = 'files';
+    const cancelled = c.create(opts(parent, 'cancelled'));
+    c.releaseWebsiteTools();
+    expect(third.aborted).toBe(false);
+    expect(await cancelled).toEqual({ ok: false, message: 'Canceled.' });
+    await vi.waitFor(() => expect(third.aborted).toBe(true));
+    expect(creatingAtGone).toBe(true);
+    // It went on as far as asking after the copy before it heard the cancel, and found it let go by then.
+    expect(deps.seedHoldGone).toEqual([false, true]);
+    // With nothing being made, a form closing lets go at once; with no form asking, nothing is held.
+    expect(await c.websiteTools('form-4')).toBe('local');
+    c.releaseWebsiteTools('form-4');
     expect(deps.seedHold!.aborted).toBe(true);
     expect(await c.websiteTools()).toBe('local');
     expect(deps.seedHold).toBeNull();

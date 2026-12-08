@@ -390,6 +390,9 @@ describe('the shared store of website tools', () => {
       expect(installs[3].seed).toBe(false);
       installs[3].finish();
       expect((await project).root).toBe(join(root, 'entries', A));
+      // Still never seeded, set up or not.
+      expect(await store.seed(A, files(A), new AbortController().signal)).toBeNull();
+      expect(installs).toHaveLength(4);
     });
   });
 

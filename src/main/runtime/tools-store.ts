@@ -267,12 +267,12 @@ export class ToolsStore {
           if (signal.aborted) throw canceled();
           await fs.writeFile(join(stage, ENTRY_STAMP), JSON.stringify({ key }));
           await fs.mkdir(join(this.root, 'entries'), { recursive: true });
-          // Stopped meanwhile (the app quitting, say): nothing is published, nor anything there moved aside.
+          // Stopped meanwhile (the app quitting, say): nothing is published, nor anything there moved aside, nor tried
+          // again while a file held open keeps either move waiting.
           if (signal.aborted) throw canceled();
           // An entry there that is not whole (damaged, or emptied outside the app) goes to the trash first.
-          await this.discard(dir);
-          if (signal.aborted) throw canceled();
-          await this.move(stage, dir);
+          await this.discard(dir, signal);
+          await this.move(stage, dir, signal);
           this.touched.set(key, this.now());
           if (!seed) return { root: dir, installed: true, natives };
           // Loaded once as the seed's entry is in place, whether the seed or a project that joined it is still waiting;
@@ -300,9 +300,10 @@ export class ToolsStore {
     return acquisition;
   }
 
-  /** Rename `from` to `to`, trying a move Windows refuses for a moment again. */
-  private async move(from: string, to: string): Promise<void> {
+  /** Rename `from` to `to`, trying a move Windows refuses for a moment again; never once `signal` has aborted. */
+  private async move(from: string, to: string, signal?: AbortSignal): Promise<void> {
     for (let attempt = 1; ; attempt++) {
+      if (signal?.aborted) throw canceled();
       try {
         await fs.rename(from, to);
         return;
@@ -314,11 +315,11 @@ export class ToolsStore {
   }
 
   /** Move the entry at `dir` to the trash and remove it there: whether there was one. */
-  private async discard(dir: string): Promise<boolean> {
+  private async discard(dir: string, signal?: AbortSignal): Promise<boolean> {
     const trash = join(this.root, 'trash', `${process.pid}-${randomBytes(6).toString('hex')}`);
     await fs.mkdir(join(this.root, 'trash'), { recursive: true });
     try {
-      await this.move(dir, trash);
+      await this.move(dir, trash, signal);
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false;
       throw e;
