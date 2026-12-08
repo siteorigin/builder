@@ -11,7 +11,7 @@ import {
   type FirstPageWait,
   type StartupProgress
 } from '../../src/renderer/src/lib/first-page';
-import { PREVIEW_START_LABELS, PREVIEW_START_STEPS, type PreviewStartMark } from '../../src/shared/preview-start';
+import { PREVIEW_START_STEPS, type PreviewStartMark } from '../../src/shared/preview-start';
 import type { KeptFrame, KeptPageInfo } from '../../src/shared/kept-page';
 
 const wait = (over: Partial<FirstPageWait>): FirstPageWait => ({
@@ -169,30 +169,17 @@ describe('the progress shown over a project’s first page (#4403)', () => {
     }
   });
 
-  it('says the start as a whole until its process reports a step, then the step it is on, by the start’s own words', () => {
+  it('says the preview starting through every step its process reports, in the status bar’s words, each further along', () => {
     // A start not spoken for yet (an early start whose process the opening has not taken over): no steps at all.
     expect(startupProgress(wait({ runtime: 'idle' }))).toMatchObject({ phase: 'starting', label: 'Starting preview' });
     expect(startupProgress(wait({ runtime: 'starting' }))).toMatchObject({ phase: 'starting', label: 'Starting preview' });
     expect(startupProgress(wait({ runtime: 'starting' }), [])).toMatchObject({ phase: 'starting', label: 'Starting preview' });
-    expect(startupProgress(wait({ runtime: 'starting' }), marks('process'))).toMatchObject({
-      phase: 'process',
-      label: 'Starting the preview process'
-    });
-    expect(startupProgress(wait({ runtime: 'starting' }), marks('process', 'natives', 'loading'))).toMatchObject({
-      phase: 'loading',
-      label: 'Loading Vite'
-    });
-    expect(
-      startupProgress(wait({ runtime: 'starting' }), marks('process', 'loading', 'creating', 'listening', 'first-page'))
-    ).toMatchObject({
-      phase: 'first-page',
-      label: 'Waiting for the home page'
-    });
-    // Every step its process reports, in the start's own words (the card's list, PreviewStatus StartSteps).
+    // Each step its process reports is its own phase, said as the preview starting: the steps pass too quickly to read
+    // and name the preview's machinery (the card lists them, once a start runs long).
     for (const step of PREVIEW_START_STEPS)
       expect(startupProgress(wait({ runtime: 'starting' }), marks('process', step))).toMatchObject({
         phase: step,
-        label: PREVIEW_START_LABELS[step]
+        label: 'Starting preview'
       });
     // A start that skips a step (natives, off macOS) passes over its place: the same step is as far along either way.
     const skipped = startupProgress(wait({ runtime: 'starting' }), marks('process', 'loading'));
@@ -202,6 +189,14 @@ describe('the progress shown over a project’s first page (#4403)', () => {
     // Steps belong to a start: a preview not started yet, or a ready one, never reads them.
     expect(phase(startupProgress(wait({ runtime: 'idle' }), marks('process', 'loading')))).toBe('starting');
     expect(phase(startupProgress(wait({ runtime: 'ready', frameShown: true }), marks('process')))).toBe('opening');
+  });
+
+  it('says the page opening as the preview starting while the picture kept of it stands in, as the status bar does (#1766)', () => {
+    expect(startupProgress(wait({ runtime: 'ready', frameShown: true }), undefined, true)).toMatchObject({
+      phase: 'opening',
+      label: 'Starting preview'
+    });
+    expect(startupProgress(wait({ runtime: 'starting' }), marks('process'), true)).toMatchObject({ label: 'Starting preview' });
   });
 
   it('says a new project’s website tools are being set up while its starter’s page stands in (#3832)', () => {
@@ -218,14 +213,17 @@ describe('the progress shown over a project’s first page (#4403)', () => {
     expect(startupProgress(wait({ runtime: 'ready', frameShown: false }))).toBeNull();
   });
 
-  it('moves only forward through a wait, from the setup to the page opening, short of done', () => {
+  it('moves only forward through a wait, from the preview not asked for yet to the page opening, short of done', () => {
+    // In the order a new project's wait passes through them: the preview not asked for yet, its website tools set up,
+    // the start before its process speaks, each step, then the page opening.
     const sequence = [
-      startupProgress(wait({ runtime: 'preparing', standIn: true })),
       startupProgress(wait({ runtime: 'idle' })),
+      startupProgress(wait({ runtime: 'preparing', standIn: true })),
+      startupProgress(wait({ runtime: 'starting' })),
       ...PREVIEW_START_STEPS.map((_, i) => startupProgress(wait({ runtime: 'starting' }), marks(...PREVIEW_START_STEPS.slice(0, i + 1)))),
       startupProgress(wait({ runtime: 'ready', frameShown: true }))
     ];
-    expect(sequence.map(phase)).toEqual([...STARTUP_PHASES]);
+    expect(sequence.slice(1).map(phase)).toEqual([...STARTUP_PHASES]);
     const done = sequence.map((p) => p!.done);
     for (let i = 1; i < done.length; i++) expect(done[i]).toBeGreaterThan(done[i - 1]);
     expect(done[0]).toBeGreaterThan(0);
