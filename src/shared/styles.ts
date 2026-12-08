@@ -3061,12 +3061,9 @@ function literalCss(prop: string, value: StyleValue, won: { columnStart?: StyleV
   const read = (v: StyleValue | undefined) => String(v ?? '').trim();
   const span = read(won.columnSpan);
   const line = Number(read(won.columnStart)) || undefined;
-  // Held inside a grid that matches the site's, as the composed form is.
-  const start = line === undefined ? undefined : clampedLine(line);
-  if (prop === 'columnStart') return [`grid-column-start: ${span === 'full' ? 1 : (start ?? 'auto')}`];
-  const n = Number(span);
-  const end = `span max(1, min(${n}, var(${GRID_CAP_VAR}, 999) + 1 - ${start ?? 1}))`;
-  return [span === 'full' ? 'grid-column: 1 / -1' : `grid-column: ${start ?? `span min(${n}, var(${GRID_CAP_VAR}, ${n}))`} / ${end}`];
+  if (prop === 'columnStart') return [`grid-column-start: ${span === 'full' ? 1 : (line ?? 'auto')}`];
+  // Plain numbers, which custom CSS can hold: a grid that matches the site's does not hold these to its columns.
+  return [span === 'full' ? 'grid-column: 1 / -1' : `grid-column: ${line ?? `span ${Number(span)}`} / span ${Number(span)}`];
 }
 
 /**
