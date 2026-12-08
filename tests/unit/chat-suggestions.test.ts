@@ -617,6 +617,11 @@ describe('the image starter picks a real target', () => {
     expect(texts(starters(state, second)).join('\n')).not.toMatch(/empty image/);
     state.pages[second].rootIds.push(steps.id);
     expect(texts(starters(state, second))[0]).toBe('Suggest what kind of photo suits the empty image on the “お問い合わせ” page');
+    // Inside a design, which may leave it out, it is not read, as no code there is.
+    const wrapped = applyOperations(state, [
+      { type: 'component.createFromNode', owner: { kind: 'page', id: second }, nodeId: steps.id, name: 'Tour block' }
+    ]).state;
+    expect(texts(starters(wrapped, second)).join('\n')).not.toMatch(/empty image/);
     state.assets.assets.a_photo = asset('a_photo', 'Quayside');
     (steps.props.steps as Array<{ image: unknown }>)[1].image = { assetId: 'a_photo', alt: 'The quay' };
     expect(texts(starters(state, second)).join('\n')).not.toMatch(/empty image/);

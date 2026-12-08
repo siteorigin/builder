@@ -210,15 +210,15 @@ const newestFirst = (a: AssetRecord, b: AssetRecord) => b.createdAt.localeCompar
 
 /**
  * Steps with pictures draws each step's picture in two places (with its words on a phone, in one pane on a wider
- * screen), which unfilledImages does not read: an empty one in a section the page renders shows a placeholder all the
- * same.
+ * screen), which unfilledImages does not read: an empty one shows a placeholder all the same. Sections are read where
+ * unfilledImages reads code: those the page places and renders, not one inside a design or a collection's list.
  */
 function emptyStepPicture(state: ProjectState, tree: NodeTree): boolean {
   let found = false;
   walkRendered(state, tree, {
     everyState: true,
-    code: (def, props, _reportId, _placement, n) => {
-      if (found || n.listSources?.steps || def.componentId !== 'content.steps-media' || !rendersAsShipped(def)) return;
+    code: (def, props, _reportId, _placement, n, _scope, inDef) => {
+      if (found || inDef || n.listSources?.steps || def.componentId !== 'content.steps-media' || !rendersAsShipped(def)) return;
       const schema = own(def.properties, 'steps');
       if (schema?.type !== 'list' || !Array.isArray(props.steps)) return;
       found = props.steps.some((step: Record<string, unknown> | null) => {
