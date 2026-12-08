@@ -191,7 +191,7 @@ describe('the folders on the way to the documents (#4399)', () => {
   });
 });
 
-describe('the format scan\'s texts checked again before the read uses them (#4399)', () => {
+describe("the format scan's texts checked again before the read uses them (#4399)", () => {
   it('are kept while their files are as scanned, each folder on the way looked at once', async () => {
     const dir = await makeProject();
     const scanned = scannedEntries(dir);
