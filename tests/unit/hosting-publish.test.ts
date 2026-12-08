@@ -6938,7 +6938,9 @@ describe('a preview before the live site (#3882)', () => {
 
   it('publishes the website at an address of its own, keeps it with the target, and leaves the live site and its receipt alone', async () => {
     const { c, dir, host, binding } = await previewing();
+    const liveFrom = new Date();
     const live = await publish(c, 'p1');
+    const liveTo = new Date();
     if (!live.ok) throw new Error(live.message);
     const served = new Map(host.live);
     mkdirSync(join(dir, 'static'), { recursive: true });
@@ -6962,7 +6964,7 @@ describe('a preview before the live site (#3882)', () => {
     // The day where the author is, as the starter's own build reads it, not UTC's.
     const local = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     expect([local(startedOn), local(new Date())]).toContain(made.preview.day);
-    expect([local(startedOn), local(new Date())]).toContain((env.asked.at(-2) as { buildDay?: string }).buildDay);
+    expect([local(liveFrom), local(liveTo)]).toContain((env.asked.at(-2) as { buildDay?: string }).buildDay);
     expect(made.preview.digest).not.toBe(live.receipt.digest);
     expect(host.deploys.map((d) => !!d.preview)).toEqual([false, true]);
     // What the host serves, and what the project says went live, are as they were.

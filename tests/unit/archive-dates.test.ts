@@ -17,6 +17,7 @@ import { RUNTIME_DIR, generateProject } from '@generator/index';
 import { publishedState } from '@engine/published-state';
 import { browseControls, browseIndexFile } from '@generator/collection-browse';
 import { GenerationCache } from '@generator/cache';
+import { ValidationCache } from '@engine/validation-cache';
 import { archivePages, deliveredArchives, termArchiveAwaiter } from '@shared/archives';
 import { archiveDatesOf, archiveEntries } from '@shared/archive-sort';
 import { publishedEntries } from '@shared/entry-feed';
@@ -417,6 +418,20 @@ describe('archive dates (#4227)', () => {
     const routes = (day?: string) => deliveredArchives(live, day).map((a) => a.route);
     expect(routes('2026-03-11')).toEqual(['/events/', '/events/category/talks/']);
     expect(routes()).toEqual(['/events/', '/events/page/2/', '/events/category/talks/', '/events/category/talks/page/2/']);
+  });
+
+  it('keeps what validation worked out of a project for the day it was worked out on', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const s = dated(events(), 'upcoming');
+    const cache = new ValidationCache();
+    const places = () => archivePages(s).map((p) => p.route);
+    onDay(10, 23, 59);
+    const before = cache.keeper(s).shared('archivePlaces', places);
+    expect(cache.keeper(s).shared('archivePlaces', () => [])).toBe(before);
+    // Past midnight the same project, kept parts and all, is checked again.
+    onDay(11, 0, 1);
+    expect(cache.keeper(s).shared('archivePlaces', places)).toEqual(['/events/', '/events/category/talks/']);
+    expect(before).toContain('/events/page/2/');
   });
 
   it('shows the choice to the AI in read_project, and define_collection takes it', () => {

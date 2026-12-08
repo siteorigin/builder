@@ -32,6 +32,7 @@ import { contentModeOn } from '@pipeline/content-mode';
 import { findMissingAssetFiles } from './asset-files';
 import type { WriteFailure } from './save-error';
 import { type ThemeUpdates, themeUpdates as themeUpdatesOf } from '@engine/theme-updates';
+import { todayDate } from '@shared/dates';
 import type { Keeper, ValidationCache } from '@engine/validation-cache';
 import { toJson } from './fsutil';
 import { collectionPathOf, DOC_DIR, MANIFEST_FILE } from './documents';
@@ -75,6 +76,7 @@ export interface CommandsHost {
     ProjectState,
     {
       packs: number;
+      day: string;
       core?: CoreValidation;
       advice?: AdviceValidation;
       diagnostics?: Diagnostic[];
@@ -528,7 +530,9 @@ export function carryChecks(session: CommandsHost, from: ProjectState, to: Proje
 export function checksOf(session: CommandsHost, state: ProjectState) {
   let checks = session.derived.get(state);
   // Worked out under the packs as they were: once they are loaded again (a theme installed, or a development release
-  // reloaded, #3781), the theme's components and what is checked against them may have changed.
-  if (checks?.packs !== packsGeneration()) session.derived.set(state, (checks = { packs: packsGeneration() }));
+  // reloaded, #3781), the theme's components and what is checked against them may have changed. Likewise on another
+  // day, when an index listing entries by date (#4227) has other archive pages.
+  const day = todayDate();
+  if (checks?.packs !== packsGeneration() || checks.day !== day) session.derived.set(state, (checks = { packs: packsGeneration(), day }));
   return checks;
 }

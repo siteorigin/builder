@@ -36,6 +36,7 @@ import { shippedHashes } from '@engine/shipped-copy';
 import type { LiveGuestEdit } from '../live/host';
 import { perf } from '../perf';
 import { packsGeneration } from '@catalogue/index';
+import { outsideExportDay } from '../export-day';
 import type { ControllerContext, Coordinators } from './context';
 import { VersionMatch } from './version-match';
 
@@ -281,8 +282,11 @@ export class SnapshotFeed {
   }
 
   broadcast() {
-    this.sendSnapshot();
-    this.context.live.editorChanged();
+    // What the editor is told of the project follows today, whatever export's work sent it (#4227).
+    outsideExportDay(() => {
+      this.sendSnapshot();
+      this.context.live.editorChanged();
+    });
   }
 
   /**
@@ -290,6 +294,10 @@ export class SnapshotFeed {
    * whole to another window than the one last sent to, and after `forgetEditorCopy`.
    */
   sendSnapshot(): boolean {
+    return outsideExportDay(() => this.sendSnapshotNow());
+  }
+
+  private sendSnapshotNow(): boolean {
     const snap = this.snapshot(true);
     if (!snap) return false;
     const w = this.context.getWindow();

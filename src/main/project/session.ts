@@ -579,6 +579,7 @@ export class ProjectSession extends EventEmitter {
     ProjectState,
     {
       packs: number;
+      day: string;
       core?: CoreValidation;
       advice?: AdviceValidation;
       diagnostics?: Diagnostic[];
