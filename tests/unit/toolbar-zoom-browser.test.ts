@@ -12,6 +12,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ProjectSnapshot } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
+import { hoverTip } from './app-tip';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://toolbar-zoom.test';
@@ -333,7 +334,7 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     await page.keyboard.press('Escape');
   });
 
-  it('turns the column grid on and off in Edit, says so on Zoom, and opens its settings (#4514)', async () => {
+  it('turns the column grid on and off in Edit, leaves Zoom unmarked, and opens its settings (#4514)', async () => {
     const page = await open('darwin', 1600);
     const norm = (t: string) => t.replace(/\s+/g, ' ').trim();
     const zoom = page.locator('.toolbar').getByRole('button', { name: /^Zoom: / });
@@ -345,9 +346,9 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     expect(norm(await grid.innerText())).toMatch(/^Column grid .*⇧⌘7$/);
     await grid.click();
     expect(await page.evaluate("window.get('columnGridShown')")).toBe(true);
-    // Zoom's trigger notes it, as it notes reduced motion.
-    expect(await zoom.getAttribute('aria-label')).toBe('Zoom: fit to window, 63%; column grid');
-    expect(await zoom.getAttribute('class')).toContain('noted');
+    // The toolbar's own toggle says the grid is on, so Zoom's trigger notes nothing of it (reduced motion it still notes).
+    expect(await zoom.getAttribute('aria-label')).toBe('Zoom: fit to window, 63%');
+    expect(await zoom.getAttribute('class')).not.toContain('noted');
     await zoom.click();
     expect(await grid.getAttribute('aria-checked')).toBe('true');
     await grid.click();
@@ -361,6 +362,57 @@ describe.skipIf(!browserInstalled)('Toolbar under View zoom (#1367)', { timeout:
     // Its settings open from here in either mode.
     await menu.getByRole('menuitem', { name: /^Column grid settings/ }).click();
     expect(await page.evaluate("window.get('modal')")).toEqual({ kind: 'column-grid' });
+    await page.context().close();
+  });
+
+  it('toggles the column grid from its own button beside Zoom, which stays put and says why outside Edit (#4514)', async () => {
+    const page = await open('darwin', 1600);
+    const bar = page.locator('.toolbar');
+    const toggle = bar.getByRole('button', { name: 'Column grid', exact: true });
+    const zoom = bar.getByRole('button', { name: /^Zoom: / });
+    await page.evaluate("window.set({ zoom: 'fit', fitScale: 63, mode: 'edit', columnGridShown: false, definitionMode: null })");
+    // A plain icon toggle between Zoom and the divider before Edit and Preview.
+    expect(await toggle.getAttribute('class')).toBe('icon-btn');
+    expect(await toggle.getAttribute('aria-pressed')).toBe('false');
+    const order = await page.evaluate(`(() => {
+      const t = [...document.querySelectorAll('.toolbar button')].find((b) => b.getAttribute('aria-label') === 'Column grid');
+      return [t.previousElementSibling?.className, t.nextElementSibling?.className];
+    })()`);
+    expect(order).toEqual([expect.stringContaining('zoom-btn'), 'toolbar-divider']);
+    await toggle.click();
+    expect(await page.evaluate("window.get('columnGridShown')")).toBe(true);
+    expect(await toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(await zoom.getAttribute('aria-label')).toBe('Zoom: fit to window, 63%');
+    // Its tooltip names it and its key.
+    expect(await hoverTip(page, toggle)).toEqual({ name: 'Column grid', keys: ['⇧⌘7'], state: null });
+    await toggle.click();
+    expect(await page.evaluate("window.get('columnGridShown')")).toBe(false);
+    // In Preview it keeps its place, unpressed and unavailable, and a click changes nothing; the mode switch doesn't move.
+    await page.evaluate('window.set({ columnGridShown: true })');
+    const modeAt = async () => (await bar.getByRole('radiogroup', { name: 'Mode' }).boundingBox())!.x;
+    const editX = await modeAt();
+    await page.evaluate("window.set({ mode: 'preview' })");
+    expect(await modeAt()).toBe(editX);
+    expect(await toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(await toggle.getAttribute('aria-disabled')).toBe('true');
+    expect(await hoverTip(page, toggle)).toEqual({ name: 'Column grid', keys: ['⇧⌘7'], state: 'Shown in Edit only' });
+    await toggle.click();
+    expect(await page.evaluate("window.get('columnGridShown')")).toBe(true);
+    // Component Studio has no page's columns, and says so.
+    await page.evaluate(
+      `window.set({ mode: 'edit', definitionMode: { definitionId: 'card', returnPageId: ${JSON.stringify(state.site.homePageId)}, studio: { variants: {}, sample: 'defaults' } } })`
+    );
+    expect(await toggle.getAttribute('aria-disabled')).toBe('true');
+    expect(await toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(await hoverTip(page, toggle)).toEqual({
+      name: 'Column grid',
+      keys: ['⇧⌘7'],
+      state: 'Shown over pages, not in Component Studio'
+    });
+    await page.evaluate('window.set({ definitionMode: null })');
+    // Covered by another workspace, it leaves with the canvas's other controls.
+    await page.evaluate("window.set({ workspace: 'seo' })");
+    expect(await toggle.count()).toBe(0);
     await page.context().close();
   });
 
