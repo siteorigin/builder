@@ -63,12 +63,12 @@ export function useProjectAnswer<Output>(
   });
 
   let h = state ? held.current : null;
-  const exact = !!h && h.state === state && h.packs === packs && (!key || h.opening === key.opening);
+  let exact = !!h && h.state === state && h.packs === packs && (!key || h.opening === key.opening);
   // An answer for the project open, while its next is worked out; also what a hidden panel's held-back state shows.
   const sameOpening = !!h && !!live && h.opening === live.opening;
   if (state && !exact && !sameOpening) {
     if (key) h = null;
-    else h = held.current = work(state);
+    else ((h = held.current = work(state)), (exact = true));
   }
 
   useEffect(() => {

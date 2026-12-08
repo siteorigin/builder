@@ -50,11 +50,16 @@ export function* tokenUsageSteps(state: ProjectState): Generator<void, TokenUsag
   yield;
   // Only the project's own styles can be removed, so only theirs are looked for in CSS text.
   const texts = cssVarTexts(state);
+  const written: Record<string, string[]> = {};
+  for (const c of state.tokens.custom) {
+    yield;
+    written[c.id] = literalTokenUses(state, c.id, texts);
+  }
   return {
     places,
     counts,
     props,
-    written: Object.fromEntries(state.tokens.custom.map((c) => [c.id, literalTokenUses(state, c.id, texts)])),
+    written,
     darkBlocked: state.tokens.custom.filter((c) => counts[c.id] && darkBlocksKeep(state, c, direct)).map((c) => c.id)
   };
 }

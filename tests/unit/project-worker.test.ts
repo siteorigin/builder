@@ -876,11 +876,27 @@ describe('a surface’s answer, asked of a worker that answers when told to (#43
     expect(await gone).toBeNull();
     expect(moved.asked).toHaveLength(1);
 
+    const repacked = stub(KEY);
+    const reloaded = askFor(repacked.source, projectInfo, KEY, new AbortController().signal);
+    repacked.move({ ...KEY, packs: 2 });
+    repacked.asked[0].reject(new ProjectQueryError('stale', 'moved'));
+    expect(await reloaded).toBeNull();
+    expect(repacked.asked).toHaveLength(1);
+
     const closing = stub(KEY);
     const closed = askFor(closing.source, projectInfo, KEY, new AbortController().signal);
     closing.asked[0].reject(new ProjectQueryError('closed', 'closed'));
     expect(await closed).toBeNull();
     expect(closing.asked).toHaveLength(1);
+  });
+
+  it('says a failure once, asking nothing more, while the key still holds', async () => {
+    const on = stub(KEY);
+    const got = askFor(on.source, projectInfo, KEY, new AbortController().signal);
+    const error = new ProjectQueryError('failed', 'It threw.');
+    on.asked[0].reject(error);
+    expect(await got).toEqual({ failed: error });
+    expect(on.asked).toHaveLength(1);
   });
 });
 
