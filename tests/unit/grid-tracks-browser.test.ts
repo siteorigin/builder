@@ -166,11 +166,11 @@ describe.skipIf(!browserInstalled)('The grid track editor (#4598)', { timeout: 6
     expect(await columns().textContent()).toContain('12 columns');
     const add = columns().getByRole('button', { name: 'Add column' });
     expect(await add.getAttribute('aria-disabled')).toBe('true');
-    await add.click();
+    await add.click({ force: true });
     await chip(/^Column 1:/).click();
     const duplicate = popover('Column 1').getByRole('button', { name: 'Duplicate' });
     expect(await duplicate.getAttribute('aria-disabled')).toBe('true');
-    await duplicate.click();
+    await duplicate.click({ force: true });
     expect(await sets()).toEqual([]);
   });
 
@@ -202,12 +202,12 @@ describe.skipIf(!browserInstalled)('The grid track editor (#4598)', { timeout: 6
     await open({ base: { layout: 'grid', gridTemplate: '1fr 1fr' } });
     expect(await fitSwitch().getAttribute('aria-disabled')).toBe('true');
     expect(await columns().textContent()).toContain('Remove the other tracks first');
-    await fitSwitch().click();
+    await fitSwitch().click({ force: true });
     await chip(/^Column 2:/).click();
     await popover('Column 2').getByRole('button', { name: 'Remove', exact: true }).click();
     await expect.poll(() => sets()).toEqual([['gridTemplate', '1fr']]);
     await expect.poll(() => columns().textContent()).toContain('length above 0');
-    await fitSwitch().click();
+    await fitSwitch().click({ force: true });
     expect(await sets()).toEqual([['gridTemplate', '1fr']]);
   });
 
