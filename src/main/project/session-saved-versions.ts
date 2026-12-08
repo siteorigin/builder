@@ -3724,12 +3724,12 @@ export async function aiTurnReview(
   }
   // Nor an API endpoint, which the project's state does not hold, that names one: made in a later turn or by hand, it
   // may import it for its server (#4549). A turn that wrote endpoints of its own is not taken back here (above).
-  const gone = Object.keys(session.state.components).filter((id) => !next.components[id]);
-  if (gone.length) {
+  const taken = Object.keys(session.state.components).filter((id) => !next.components[id]);
+  if (taken.length) {
     const fileName = (id: string) => `/${defFile(session.state.components[id]).split('/').pop()}`;
-    const named = await endpointNaming(session.dir, gone.map(fileName));
+    const named = await endpointNaming(session.dir, taken.map(fileName));
     if (named) {
-      const id = gone.find((g) => fileName(g) === named.name)!;
+      const id = taken.find((g) => fileName(g) === named.name)!;
       return problem(`the API endpoint ${named.file} imports “${session.state.components[id].name}”, which this turn added.`);
     }
   }
