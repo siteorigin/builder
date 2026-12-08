@@ -3646,7 +3646,8 @@ describe('selection tools', () => {
     // a picture's, a gradient's and a color's fields, and background clip among the style properties (#4602), its
     // descriptions trimmed: 7 over the limit, 15 allowed; and for the transform stack, its origins, perspective and
     // back face among the style properties, with the shape of a stack's layers (#4925): 154 over the limit before it measured (3867), 155 allowed;
-    // and for Easing's own curves, cubic-bezier() (#4524): 4 over the limit before it measured (3872), 5 allowed.
+    // and for Easing's own curves, cubic-bezier() (#4524): 4 over the limit before it measured (3872), 5 allowed;
+    // and for text decoration, wrapping and truncation among the style properties, with the shape of a text shadow list (#4974): MEASURED
     expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(
       3000 + 70 + 100 + 5 + 2 + 30 + 3 + 12 + 6 + 240 + 40 + 50 + 15 + 12 + 20 + 10 + 8 + 75 + 15 + 155 + 5
     );
