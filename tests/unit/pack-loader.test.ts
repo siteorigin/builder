@@ -411,6 +411,25 @@ describe('loading a theme pack release', () => {
       /the property "bands" starts on the site's column count/
     ],
     [
+      'a list item whose object’s token field is on the site grid count',
+      (d) =>
+        edit(d, (m) => {
+          const hero = m.components.find((c) => c.componentId === 'hero.centered')!;
+          const width = { type: 'token', label: 'Width', tokenGroup: 'container', default: { token: 'container.content' } };
+          hero.properties = {
+            ...hero.properties,
+            bands: {
+              type: 'list',
+              label: 'Bands',
+              itemLabel: 'Band',
+              fields: { frame: { type: 'object', label: 'Frame', fields: { width }, default: { width: width.default } } },
+              default: [{ frame: { width: { token: 'grid.columns' } } }]
+            }
+          } as typeof hero.properties;
+        }),
+      /the property "bands" starts on the site's column count/
+    ],
+    [
       'a spacing style that overwrites a text style’s metric',
       (d) =>
         edit(d, (m) => {

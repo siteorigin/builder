@@ -50,19 +50,23 @@ import { GRID_COLUMNS, GRID_GUTTER, gridColumnsError, gridColumnsValue } from '@
 
 /**
  * Whether a component property starts a token on the site's column count: its own default as a token property, or, at
- * any depth of an object's or list's fields, a token field's default or the value the property's default gives it.
+ * any depth of an object's or list's fields, a token field's default or a value any default above gives it (`given`).
  */
-function namesCount(prop: unknown): boolean {
+function namesCount(prop: unknown, given: unknown[] = []): boolean {
   if (!prop || typeof prop !== 'object') return false;
   const p = prop as { type?: unknown; default?: unknown; fields?: unknown };
-  const isCount = (v: unknown) => !!v && typeof v === 'object' && (v as { token?: unknown }).token === GRID_COLUMNS;
-  if (p.type === 'token') return isCount(p.default);
+  const values = [p.default, ...given];
+  if (p.type === 'token') return values.some((v) => !!v && typeof v === 'object' && (v as { token?: unknown }).token === GRID_COLUMNS);
   if (!p.fields || typeof p.fields !== 'object') return false;
-  const rows = (Array.isArray(p.default) ? p.default : [p.default]).filter(
-    (r): r is Record<string, unknown> => !!r && typeof r === 'object'
-  );
-  return Object.entries(p.fields as Record<string, unknown>).some(
-    ([k, f]) => namesCount(f) || ((f as { type?: unknown } | null)?.type === 'token' && rows.some((r) => isCount(r[k])))
+  // An object's value, or each item of a list's.
+  const rows = values
+    .flatMap((v) => (Array.isArray(v) ? v : [v]))
+    .filter((r): r is Record<string, unknown> => !!r && typeof r === 'object');
+  return Object.entries(p.fields as Record<string, unknown>).some(([k, f]) =>
+    namesCount(
+      f,
+      rows.map((r) => r[k])
+    )
   );
 }
 

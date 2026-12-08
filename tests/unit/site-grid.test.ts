@@ -126,7 +126,7 @@ describe('a size that follows the count', () => {
   });
 
   it('is reported when tokens.json gives the count no whole number of columns', () => {
-    for (const bad of ['30', '12px', { token: 'container.content' }]) {
+    for (const bad of ['30', '12px', { token: 'container.content' }, { token: 'color.brand', family: 'sans-serif' }]) {
       const s = site();
       s.tokens.overrides[GRID_COLUMNS] = bad;
       expect(validateState(s).find((d) => d.code === 'TOKEN_GROUP')?.message, JSON.stringify(bad)).toMatch(
