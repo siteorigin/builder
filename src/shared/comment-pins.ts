@@ -57,7 +57,31 @@ export interface CommentPin {
   saved: PinContent;
   /** What its open editor holds that is not kept yet, kept across a reload; Escape puts `saved` back. */
   draft?: PinContent;
+  /**
+   * The AI request it went with, once sent (#4548): the pin stays on the canvas with that request's status, read-only,
+   * until it is cleared or reopened as a draft.
+   */
+  sent?: PinRun;
 }
+
+/**
+ * Where a sent pin's request stands: `working` while it runs, `needs-you` while it waits on a question, then how it
+ * ended: `done` (finished cleanly), `unfinished` (partial, nothing made, or waiting on a setting), `stopped`, `failed`,
+ * or `interrupted` (it ended with no result, as when the app closed mid-run).
+ */
+export type PinStatus = 'working' | 'needs-you' | 'done' | 'unfinished' | 'stopped' | 'failed' | 'interrupted';
+
+export const PIN_STATUSES: readonly PinStatus[] = ['working', 'needs-you', 'done', 'unfinished', 'stopped', 'failed', 'interrupted'];
+
+/** A sent pin's request: the conversation it was sent in, its run, and where it stands. */
+export interface PinRun {
+  conversationId: string;
+  runId: string;
+  status: PinStatus;
+}
+
+/** Whether a sent pin's request is still going: its status can still change by itself. */
+export const pinRunLive = (status: PinStatus): boolean => status === 'working' || status === 'needs-you';
 
 /** The project's unsent pins, in the order dropped, and the number the next one takes. */
 export interface CommentPinsState {
@@ -141,6 +165,7 @@ export function readCommentPin(v: unknown): CommentPin | null {
   const saved = readContent(p.saved);
   if (!target || !offset || !point || !saved || !finite(p.viewport) || p.viewport <= 0) return null;
   const draft = p.draft === undefined ? null : readContent(p.draft);
+  const sent = readPinRun(p.sent);
   return {
     id: p.id,
     number: p.number!,
@@ -154,8 +179,17 @@ export function readCommentPin(v: unknown): CommentPin | null {
     included: p.included !== false,
     createdAt: typeof p.createdAt === 'string' ? p.createdAt : '',
     saved,
-    ...(draft ? { draft } : {})
+    // A sent pin is read-only: it holds no editor's draft.
+    ...(sent ? { sent } : draft ? { draft } : {})
   };
+}
+
+/** A sent pin's request read back from the workspace file, or null when it is not one the editor kept. */
+export function readPinRun(v: unknown): PinRun | null {
+  const r = v as Partial<PinRun> | null;
+  if (!r || typeof r !== 'object' || !isId(r.conversationId) || !isId(r.runId)) return null;
+  if (!PIN_STATUSES.includes(r.status as PinStatus)) return null;
+  return { conversationId: r.conversationId, runId: r.runId, status: r.status as PinStatus };
 }
 
 /** The pins read from a workspace file: each well formed one once, by ID and number, at most MAX_COMMENT_PINS. */

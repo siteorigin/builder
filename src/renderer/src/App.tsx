@@ -37,7 +37,7 @@ import {
 } from './lib/chatDrafts';
 import { readFirstSteps } from '@shared/first-steps';
 import { cleanCommentPins, NO_COMMENT_PINS } from '@shared/comment-pins';
-import { persistCommentPins } from './lib/comment-pins';
+import { persistCommentPins, pinRunEvent } from './lib/comment-pins';
 import { Welcome } from './Welcome';
 import { DamagedProjectModal, DownloadingModal, UnpackingModal } from './components/ProjectDialogs';
 import { EditorSkeleton } from './components/EditorSkeleton';
@@ -300,7 +300,12 @@ export function App() {
           toast(runtime.message, 'error');
       }),
       // Each assistant event timed with the render it sets off, while marks are on (scripts/perf: the chat scenario).
-      api.on('ai:event', perfOn ? (e) => perfWork('chat.aiEvent', () => applyAiEvent(e), { kind: e.kind }) : applyAiEvent),
+      api.on('ai:event', (e) => {
+        // A sent comment pin's request (#4548) is heard whichever conversation shows: its turn's result included.
+        pinRunEvent(e);
+        if (perfOn) perfWork('chat.aiEvent', () => applyAiEvent(e), { kind: e.kind });
+        else applyAiEvent(e);
+      }),
       // An AI request saved a component to the personal library (#1970): an Insert panel open now lists it.
       api.on('library:changed', () => setState({ libraryVersion: getState().libraryVersion + 1 })),
       // Asked for only while a project is open, so the editor's code is loaded or on its way (in order: a cancel follows

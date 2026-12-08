@@ -1,16 +1,53 @@
 /**
  * Comment pin mode's controls on the canvas (#4547, lib/comment-pins): the numbered markers over the page, each on the
  * element it was dropped on (dragged onto another to move it), the editor beside the open one, and the bar at the
- * canvas's foot with the count, Send and Exit.
+ * canvas's foot with the count, Send and Exit. A sent pin (#4548) shows its request's status on its marker and opens a
+ * read-only card instead of the editor, with Show in chat and Reopen.
  */
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  type RefObject
+} from 'react';
 import { createPortal } from 'react-dom';
-import { Crop, ImagePlus, ListChecks, MessageSquarePlus, Send, Trash2, X } from 'lucide-react';
-import { pinBreakpoint, pinWidthLabel, MAX_PIN_IMAGES, MAX_PIN_TEXT, type CommentPin, type PinContent } from '@shared/comment-pins';
+import {
+  Check,
+  CircleAlert,
+  CircleDashed,
+  CircleHelp,
+  CircleStop,
+  Crop,
+  ImagePlus,
+  ListChecks,
+  LoaderCircle,
+  MessageSquare,
+  MessageSquarePlus,
+  RotateCcw,
+  Send,
+  Trash2,
+  X,
+  type LucideIcon
+} from 'lucide-react';
+import {
+  pinBreakpoint,
+  pinWidthLabel,
+  MAX_PIN_IMAGES,
+  MAX_PIN_TEXT,
+  type CommentPin,
+  type PinContent,
+  type PinStatus
+} from '@shared/comment-pins';
 import { refExists } from '@shared/model';
 import { scopeForWidth } from '@shared/styles';
 import { getState, setState, toast, useOverlay, useStore } from '../store';
 import {
+  clearDonePins,
   closePin,
   commentModeOn,
   cropPin,
@@ -20,9 +57,12 @@ import {
   openPin,
   pagePins,
   pinKey,
+  pinTally,
   removePinCrop,
+  reopenPin,
   sendablePins,
   sendPins,
+  showPinTurn,
   withDraftsKept,
   withoutPin,
   withPinDraft,
@@ -79,6 +119,56 @@ const excerpt = (c: PinContent) => {
   return words.length > 60 ? `${words.slice(0, 59).trimEnd()}…` : words || (c.assetIds.length ? 'An image' : 'No comment yet');
 };
 
+/** What a sent pin's status is called, what it means, and its glyph. */
+const STATUS: Record<PinStatus, { word: string; says: string; icon: LucideIcon }> = {
+  working: { word: 'Working', says: 'The AI is working on this pin.', icon: LoaderCircle },
+  'needs-you': { word: 'Needs you', says: 'The AI asked a question. Answer it in the AI chat.', icon: CircleHelp },
+  done: { word: 'Done', says: 'The AI finished this request.', icon: Check },
+  unfinished: {
+    word: 'Unfinished',
+    says: 'The request ended before all of it was done. Continue it in the AI chat, or reopen the pin to send it again.',
+    icon: CircleDashed
+  },
+  stopped: { word: 'Stopped', says: 'The request was stopped before it finished. Reopen the pin to send it again.', icon: CircleStop },
+  failed: { word: 'Failed', says: 'The request failed. The AI chat says why. Reopen the pin to send it again.', icon: CircleAlert },
+  interrupted: {
+    word: 'Interrupted',
+    says: 'The request ended without a result, as when the app closes while it runs. Reopen the pin to send it again.',
+    icon: CircleDashed
+  }
+};
+
+/** Beside its marker, inside the window: to its right, or to its left where there is no room, and moved up to fit. */
+function usePlacedBeside(ref: RefObject<HTMLDivElement | null>, marker: () => HTMLElement | null) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const m = marker();
+    if (!el || !m) return;
+    const r = m.getBoundingClientRect();
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const gap = 10;
+    const left = r.right + gap + w <= innerWidth - 8 ? r.right + gap : Math.max(8, r.left - gap - w);
+    const top = Math.min(Math.max(8, r.top - 12), Math.max(8, innerHeight - h - 8));
+    el.style.left = `${Math.round(left)}px`;
+    el.style.top = `${Math.round(top)}px`;
+  });
+}
+
+/** A press anywhere else in the window closes it, as Done does: not one in a menu or dialog it opened. */
+function useClosedOutside(ref: RefObject<HTMLDivElement | null>, marker: () => HTMLElement | null) {
+  useEffect(() => {
+    const down = (e: globalThis.PointerEvent) => {
+      const t = e.target instanceof Element ? e.target : null;
+      if (!t || ref.current?.contains(t) || marker()?.contains(t)) return;
+      if (t.closest('.menu, .overlay-backdrop, .tip, [data-radix-popper-content-wrapper]')) return;
+      closePin();
+    };
+    document.addEventListener('pointerdown', down, true);
+    return () => document.removeEventListener('pointerdown', down, true);
+  }, [ref, marker]);
+}
+
 /**
  * The markers over the page, in the canvas's overlay (`z` its zoom; `width` and `height` how much of the page shows):
  * each where the page measured its element, at the place in it the pin was dropped.
@@ -122,7 +212,12 @@ export function CommentPinLayer({ z, width, height }: { z: number; width: number
           />
         ) : null
       )}
-      {openShown && <PinEditor key={openShown.pin.id} pin={openShown.pin} marker={() => markers.current.get(openShown.pin.id) ?? null} />}
+      {openShown &&
+        (openShown.pin.sent ? (
+          <SentPinCard key={openShown.pin.id} pin={openShown.pin} marker={() => markers.current.get(openShown.pin.id) ?? null} />
+        ) : (
+          <PinEditor key={openShown.pin.id} pin={openShown.pin} marker={() => markers.current.get(openShown.pin.id) ?? null} />
+        ))}
     </div>
   );
 }
@@ -151,7 +246,8 @@ function Marker({
   const holding = (on: boolean) => document.documentElement.classList.toggle('pin-dragging', on);
   useEffect(() => () => void (press.current && holding(false)), []);
   const down = (e: PointerEvent<HTMLButtonElement>) => {
-    if (e.button !== 0) return;
+    // A sent pin stays where it was sent from: Reopen makes it a draft that moves again.
+    if (e.button !== 0 || pin.sent) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     press.current = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: false };
     dragged.current = false;
@@ -181,17 +277,24 @@ function Marker({
     });
   };
   const content = pin.draft ?? pin.saved;
-  const name = `Pin ${pin.number} on ${pin.label}: ${excerpt(content)}${pin.included ? '' : ' (left out of Send)'}`;
+  const status = pin.sent ? STATUS[pin.sent.status] : null;
+  const name = `Pin ${pin.number} on ${pin.label}: ${excerpt(content)}${
+    status ? `, sent to the AI: ${status.word.toLowerCase()}` : pin.included ? '' : ' (left out of Send)'
+  }`;
+  const Glyph = status?.icon;
   return (
     <Tooltip label={open || drag ? undefined : name} side="top">
       <button
         ref={set}
         type="button"
-        className={`comment-pin${open ? ' open' : ''}${pin.included ? '' : ' excluded'}${drag ? ' dragging' : ''}${cropping ? ' cropping' : ''}`}
+        className={`comment-pin${open ? ' open' : ''}${pin.sent ? ` sent is-${pin.sent.status}` : pin.included ? '' : ' excluded'}${
+          drag ? ' dragging' : ''
+        }${cropping ? ' cropping' : ''}`}
         style={style}
         aria-label={name}
         aria-expanded={open}
         data-pin-id={pin.id}
+        data-pin-status={pin.sent?.status}
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
@@ -207,8 +310,95 @@ function Marker({
         }}
       >
         {pin.number}
+        {Glyph && (
+          <span className="comment-pin-status" aria-hidden="true">
+            <Glyph />
+          </span>
+        )}
       </button>
     </Tooltip>
+  );
+}
+
+/**
+ * The card beside an open sent pin (#4548): read-only, with its request's status, what it said, its crop, Show in chat,
+ * Reopen (a draft again, to change and send again) and Clear.
+ */
+function SentPinCard({ pin, marker }: { pin: CommentPin; marker: () => HTMLElement | null }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  usePlacedBeside(ref, marker);
+  useClosedOutside(ref, marker);
+  // The keyboard comes to it when it opens.
+  useEffect(() => ref.current?.focus({ preventScroll: true }), []);
+  const run = pin.sent!;
+  const status = STATUS[run.status];
+  const Glyph = status.icon;
+  const words = shownDraft(pin.saved.text).text.trim();
+  const clear = () => setState({ commentPins: withoutPin(getState().commentPins, pin.id), openPin: null });
+  return createPortal(
+    <div
+      ref={ref}
+      className="comment-pin-editor comment-pin-sent"
+      role="dialog"
+      aria-labelledby={titleId}
+      tabIndex={-1}
+      data-pin-id={pin.id}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !e.defaultPrevented && !isImeComposing(e)) {
+          e.preventDefault();
+          e.stopPropagation();
+          closePin();
+          marker()?.focus();
+        }
+      }}
+    >
+      <div className="comment-pin-head">
+        <span className="comment-pin-number" aria-hidden="true">
+          {pin.number}
+        </span>
+        <span className="comment-pin-title" id={titleId}>
+          Pin {pin.number} on {pin.label}
+        </span>
+        <span className="comment-pin-where">{pinWidthLabel(pin.viewport)}</span>
+      </div>
+      <div className={`comment-pin-state is-${run.status}`} role="status">
+        <Glyph aria-hidden="true" />
+        <span>
+          <strong>{status.word}</strong> {status.says}
+        </span>
+      </div>
+      {words ? <p className="comment-pin-said">{words}</p> : <p className="comment-pin-note comment-pin-said">An image, no words</p>}
+      {pin.saved.crop && (
+        <div className="comment-pin-crop">
+          <ScreenshotChips shots={[pin.saved.crop]} label={`Crop for pin ${pin.number}`} />
+        </div>
+      )}
+      <div className="comment-pin-foot">
+        <Tooltip label="Show in chat" state="The message these pins went in, and the AI’s turn">
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => showPinTurn(pin)}>
+            <MessageSquare aria-hidden="true" /> Show in chat
+          </button>
+        </Tooltip>
+        <span className="grow" />
+        <Tooltip label={run.status === 'done' ? 'Clear pin' : 'Delete pin'}>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label={`${run.status === 'done' ? 'Clear' : 'Delete'} pin ${pin.number}`}
+            onClick={clear}
+          >
+            {run.status === 'done' ? <Check /> : <Trash2 />}
+          </button>
+        </Tooltip>
+        <Tooltip label="Reopen" state="As a draft, to change it and send it again">
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => reopenPin(pin.id)}>
+            <RotateCcw aria-hidden="true" /> Reopen
+          </button>
+        </Tooltip>
+      </div>
+    </div>,
+    document.body
   );
 }
 
@@ -235,20 +425,7 @@ function PinEditor({ pin, marker }: { pin: CommentPin; marker: () => HTMLElement
   const mentionOpen = !!typed && mentionMenuShows(typed.query, rows.length);
   const at = Math.min(active, Math.max(0, rows.length - 1));
 
-  // Beside the marker, inside the window: to its right, or to its left where there is no room, and moved up to fit.
-  useLayoutEffect(() => {
-    const el = ref.current;
-    const m = marker();
-    if (!el || !m) return;
-    const r = m.getBoundingClientRect();
-    const w = el.offsetWidth;
-    const h = el.offsetHeight;
-    const gap = 10;
-    const left = r.right + gap + w <= innerWidth - 8 ? r.right + gap : Math.max(8, r.left - gap - w);
-    const top = Math.min(Math.max(8, r.top - 12), Math.max(8, innerHeight - h - 8));
-    el.style.left = `${Math.round(left)}px`;
-    el.style.top = `${Math.round(top)}px`;
-  });
+  usePlacedBeside(ref, marker);
   // The keyboard comes to its comment when it opens.
   useEffect(() => box.current?.focus({ preventScroll: true }), []);
   useLayoutEffect(() => {
@@ -257,17 +434,8 @@ function PinEditor({ pin, marker }: { pin: CommentPin; marker: () => HTMLElement
     setCaret(place.current);
     place.current = null;
   });
-  // A press anywhere else in the editor's window keeps what it holds, as Done does: not one in a menu or dialog it opened.
-  useEffect(() => {
-    const down = (e: globalThis.PointerEvent) => {
-      const t = e.target instanceof Element ? e.target : null;
-      if (!t || ref.current?.contains(t) || marker()?.contains(t)) return;
-      if (t.closest('.menu, .overlay-backdrop, .tip, [data-radix-popper-content-wrapper]')) return;
-      closePin();
-    };
-    document.addEventListener('pointerdown', down, true);
-    return () => document.removeEventListener('pointerdown', down, true);
-  }, [marker]);
+  // A press anywhere else in the editor's window keeps what it holds, as Done does.
+  useClosedOutside(ref, marker);
 
   const pick = (i: number) => {
     const row = rows[i];
@@ -482,6 +650,13 @@ export function CommentPinBar() {
   // What Send would take: the open editors' words kept, as it keeps them.
   const sendable = sendablePins(withDraftsKept(pins, pageId), pageId);
   const elsewhere = all.filter((p) => pinBreakpoint(p) !== here).length;
+  // Where the page's sent pins stand (#4548).
+  const tally = pinTally(all);
+  const standing = [
+    tally.working ? `${tally.working} working` : '',
+    tally.needsYou ? `${tally.needsYou} ${tally.needsYou === 1 ? 'needs' : 'need'} you` : '',
+    tally.done ? `${tally.done} done` : ''
+  ].filter(Boolean);
   const list = (el: HTMLElement) =>
     menu.openAt(
       el,
@@ -500,14 +675,22 @@ export function CommentPinBar() {
                   ...(getState().openPin === p.id ? { openPin: null } : {})
                 })
             }
-          : {
-              id: p.id,
-              label: `Pin ${p.number}: ${excerpt(p.saved)}`,
-              description: `${p.label}, ${pinWidthLabel(p.viewport)}${everKept(p) ? '' : ', no comment yet'}`,
-              toggle: true,
-              checked: p.included,
-              onSelect: () => setState({ commentPins: withPinIncluded(getState().commentPins, p.id, !p.included) })
-            }
+          : p.sent
+            ? {
+                id: p.id,
+                label: `Pin ${p.number}: ${excerpt(p.saved)}`,
+                description: `${p.label}, sent: ${STATUS[p.sent.status].word.toLowerCase()}. Show it in the AI chat`,
+                icon: <MessageSquare aria-hidden="true" />,
+                onSelect: () => showPinTurn(p)
+              }
+            : {
+                id: p.id,
+                label: `Pin ${p.number}: ${excerpt(p.saved)}`,
+                description: `${p.label}, ${pinWidthLabel(p.viewport)}${everKept(p) ? '' : ', no comment yet'}`,
+                toggle: true,
+                checked: p.included,
+                onSelect: () => setState({ commentPins: withPinIncluded(getState().commentPins, p.id, !p.included) })
+              }
       ),
       'Pins on this page',
       { above: true }
@@ -521,7 +704,19 @@ export function CommentPinBar() {
             ? `${plural(all.length, 'pin', 'pins')}${elsewhere ? `, ${elsewhere} at another width` : ''}`
             : 'Click the page to pin a comment'}
         </span>
+        {standing.length > 0 && (
+          <span className="comment-pin-standing" role="status">
+            {standing.join(', ')}
+          </span>
+        )}
       </span>
+      {tally.done > 0 && (
+        <Tooltip label="Clear the done pins" state="Their requests finished" side="top">
+          <button type="button" onClick={clearDonePins}>
+            <Check aria-hidden="true" /> Clear done
+          </button>
+        </Tooltip>
+      )}
       {all.length > 0 && (
         <Tooltip label="Choose the pins to send" side="top">
           <button

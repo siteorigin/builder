@@ -1054,6 +1054,11 @@ export interface State {
   chatFocus: ChatFocusRequest | null;
   /** A Command Menu request for the chat to start a new conversation or open Find, rename or delete, taken once Chat shows (see Chat). */
   chatCommand: { kind: 'new' | 'manage'; workspaceKey: string; at: number } | null;
+  /**
+   * A request to show the turn of run `runId` in conversation `conversationId` (a sent comment pin's, #4548), taken once
+   * Chat shows that conversation with the turn in it (see Chat).
+   */
+  chatReveal: { conversationId: string; runId: string; workspaceKey: string; at: number } | null;
   /** Sample contact details the author chose to publish as they are, so the export stops reviewing them. */
   keptSamples: string[];
   /** A Public URL the author keeps though the site is published at another address (LocalWorkspaceState.keptPublicUrl). */
@@ -1323,6 +1328,7 @@ const live = create<State>((set) => ({
   chatMode: 'edit',
   chatFocus: null,
   chatCommand: null,
+  chatReveal: null,
   keptSamples: [],
   keptPublicUrl: null,
   keptSampleContent: [],

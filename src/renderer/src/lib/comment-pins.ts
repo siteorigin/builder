@@ -3,7 +3,8 @@
  * on the element under the pointer (the page's bridge reports the click as `commentPoint` instead of selecting), takes
  * a crop of the canvas around the element (lib/canvas-capture) and opens the pin's editor beside it. The pins of the
  * open project are the store's `commentPins`, saved in its workspace state as they change. Send hands the included pins
- * of the page to the AI chat as one message (the store's `chatRequest`), and they leave the page once it is sent.
+ * of the page to the AI chat as one message (the store's `chatRequest`). Once it is sent they stay on the page, read-only,
+ * with the status of the request they went with (#4548), until they are cleared or reopened as drafts.
  *
  * The editing rules: what the editor holds is the pin's `draft` until it is kept. Clicking outside the editor (or Done)
  * keeps a draft that says something; one that says nothing leaves the pin as it was, and takes away a pin never kept.
@@ -13,10 +14,11 @@ import { aiFeaturesOn } from './ai-features';
 import type { BridgeDesc } from '@shared/model';
 import { descOf, refExists } from '@shared/model';
 import { isRemoteOpening } from '@shared/remote-snapshot';
-import { MAX_COMMENT_PINS, MAX_SHOWN_PINS, pinBreakpoint } from '@shared/comment-pins';
+import { MAX_COMMENT_PINS, MAX_SHOWN_PINS, pinBreakpoint, pinRunLive, type CommentPin, type PinRun } from '@shared/comment-pins';
+import type { AiEvent } from '@shared/api';
 import { scopeForWidth } from '@shared/styles';
 import { newId } from '@shared/ids';
-import { api, getOverlay, getState, setState, toast, type State } from '../store';
+import { api, getOverlay, getState, openRunThread, setState, toast, type State } from '../store';
 import { activeWorkspace } from './workspace';
 import { captureCanvasRect, canvasFrame, frameSettled } from './canvas-capture';
 import {
@@ -34,7 +36,12 @@ import {
   afterSendPins,
   withDraftsKept,
   pinBatch,
-  pinPlace
+  pinPlace,
+  liveStatus,
+  endedStatus,
+  withRunStatus,
+  withPinReopened,
+  withoutDonePins
 } from './comment-pin-state';
 
 export * from './comment-pin-state';
@@ -123,6 +130,9 @@ export function settleCommentMode(s: State, prev: State) {
 /** Save the open project's pins to its workspace state as they change, and turn the mode off when it can't stay on. */
 export function persistCommentPins(s: State, prev: State) {
   const key = s.snapshot?.workspaceKey;
+  // A project opened with pins sent before: where their requests stand now is read once, as they may have ended (or the
+  // app closed under them) while it was not open.
+  if (key && key !== prev.snapshot?.workspaceKey) reconcileSentPins();
   if (key && s.commentPins !== prev.commentPins && key === prev.snapshot?.workspaceKey && !s.snapshot?.readOnly && !isRemoteOpening(key))
     void api.project.saveLocalState({ commentPins: s.commentPins }, key);
   // After the save: what settling changes is saved after it, by the call its own change makes.
@@ -341,11 +351,125 @@ export function sendPins(): boolean {
   return true;
 }
 
-/** Once the chat has sent a request of pins: they leave the page, unless changed since. */
-export function pinsSent(sent: ReadonlyArray<{ id: string; key: string }> | undefined) {
+/**
+ * Once the chat has sent a request of pins as `run`: they stay on the page with its status, unless changed since. The
+ * request may have moved on (or ended) before the chat heard it had started, so where it stands is read once now.
+ */
+export function pinsSent(sent: ReadonlyArray<{ id: string; key: string }> | undefined, run: Pick<PinRun, 'conversationId' | 'runId'>) {
   if (!sent?.length) return;
   const s = getState();
-  const next = afterSendPins(s.commentPins, sent);
-  if (next !== s.commentPins)
-    setState({ commentPins: next, ...(s.openPin && !next.pins.some((p) => p.id === s.openPin) ? { openPin: null } : {}) });
+  const next = afterSendPins(s.commentPins, sent, run);
+  if (next === s.commentPins) return;
+  // The editor of a pin now sent closes: a sent pin opens read-only.
+  const open = s.openPin ? next.pins.find((p) => p.id === s.openPin) : undefined;
+  setState({ commentPins: next, ...(s.openPin && (!open || open.sent) ? { openPin: null } : {}) });
+  reconcileSentPins(run.conversationId);
+}
+
+// ---------------------------------------------------------------------------
+// Sent pins (#4548)
+// ---------------------------------------------------------------------------
+
+const setRunStatus = (runId: string, status: Parameters<typeof withRunStatus>[2]) => {
+  const pins = getState().commentPins;
+  const next = withRunStatus(pins, runId, status);
+  if (next !== pins) setState({ commentPins: next });
+};
+
+/**
+ * An event of an AI request (main's `ai:event`), heard whichever conversation shows: a sent pin's request running or
+ * waiting on a question, and the result its turn ends with, which says how it ended (a request can say `completed`
+ * and still be unfinished, so the status that ends a run decides nothing).
+ */
+export function pinRunEvent(e: AiEvent) {
+  const s = getState();
+  if (!s.commentPins.pins.some((p) => p.sent?.runId === e.runId)) return;
+  if (e.kind === 'status' && e.status && !['completed', 'partial', 'no-changes', 'cancelled', 'failed', 'conflicted'].includes(e.status))
+    return setRunStatus(e.runId, liveStatus(e.status));
+  const m = e.kind === 'message' ? e.message : undefined;
+  if (m?.role === 'assistant' && m.runId === e.runId && m.result) setRunStatus(e.runId, endedStatus(m.result));
+}
+
+/** Reads of a conversation for its sent pins under way: a later one for the same conversation supersedes it. */
+const reading = new Map<string, symbol>();
+
+/**
+ * Read where the requests of the open project's sent pins stand that are still going, as main has them now (in
+ * `conversationId`, or every conversation): the turn's result once it has one, the request's status while it runs, and
+ * interrupted when it is neither (it ended with no result, as when the app closed mid-run). A read that fails leaves
+ * them as they are; each stays where Reopen and Clear can reach it.
+ */
+export function reconcileSentPins(conversationId?: string) {
+  const s = getState();
+  const opening = s.snapshot?.workspaceKey;
+  if (!opening) return;
+  const ids = new Set(
+    s.commentPins.pins.flatMap((p) =>
+      p.sent && pinRunLive(p.sent.status) && (!conversationId || p.sent.conversationId === conversationId) ? [p.sent.conversationId] : []
+    )
+  );
+  for (const id of ids) {
+    const token = Symbol(id);
+    reading.set(id, token);
+    void Promise.resolve()
+      .then(() => api.ai.readConversation(id, opening))
+      .then(
+        (read) => {
+          if (reading.get(id) !== token || getState().snapshot?.workspaceKey !== opening) return;
+          reading.delete(id);
+          let pins = getState().commentPins;
+          const runs = new Set(
+            pins.pins.flatMap((p) => (p.sent?.conversationId === id && pinRunLive(p.sent.status) ? [p.sent.runId] : []))
+          );
+          for (const runId of runs) {
+            const turn = read.conversation.messages.find((m) => m.role === 'assistant' && m.runId === runId);
+            const status = turn?.result
+              ? endedStatus(turn.result)
+              : read.run?.runId === runId
+                ? liveStatus(read.run.status)
+                : 'interrupted';
+            pins = withRunStatus(pins, runId, status);
+          }
+          if (pins !== getState().commentPins) setState({ commentPins: pins });
+        },
+        () => {
+          if (reading.get(id) === token) reading.delete(id);
+        }
+      );
+  }
+}
+
+/**
+ * Make a sent pin a draft again (Reopen): its words, images and crop kept, its editor open, and taken by the next Send.
+ * Comment pin mode turns on for it, or says why it can't.
+ */
+export function reopenPin(id: string): boolean {
+  const pin = getState().commentPins.pins.find((p) => p.id === id);
+  if (!pin?.sent) return false;
+  if (!commentModeOn(getState()) && !startCommentMode()) return false;
+  const s = getState();
+  setState({ commentPins: withPinReopened(s.commentPins, id), openPin: null });
+  openPin(id);
+  return true;
+}
+
+/** Take away the page's sent pins whose request is done. */
+export function clearDonePins() {
+  const s = getState();
+  const next = withoutDonePins(s.commentPins, s.pageId);
+  if (next === s.commentPins) return;
+  const open = s.openPin ? next.pins.find((p) => p.id === s.openPin) : undefined;
+  setState({ commentPins: next, ...(s.openPin && !open ? { openPin: null } : {}) });
+}
+
+/** Show the turn a sent pin went with in the AI chat: its conversation opened if another one shows. */
+export function showPinTurn(pin: Pick<CommentPin, 'sent'>) {
+  const s = getState();
+  const run = pin.sent;
+  if (!run || !s.snapshot) return;
+  setState({
+    aiOpen: true,
+    chatReveal: { conversationId: run.conversationId, runId: run.runId, workspaceKey: s.snapshot.workspaceKey, at: Date.now() }
+  });
+  if (s.conversation?.id !== run.conversationId) void openRunThread(run.conversationId);
 }

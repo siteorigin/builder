@@ -272,3 +272,113 @@
     justify-content: center;
   }
 }
+
+/* Sent pins (#4548): the marker keeps its number and gains its request's status glyph, a small disc on its corner,
+   coloured by how it stands; a done one is drawn quiet, one that needs the author stands out. The open one's card
+   says the status in words beside the glyph. */
+@layer components {
+  .comment-pin.sent {
+    cursor: pointer;
+  }
+  .comment-pin-status {
+    position: absolute;
+    top: -7px;
+    inset-inline-end: -7px;
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    border: 1.5px solid var(--on-accent);
+    border-radius: 50%;
+    background: var(--raised);
+    color: var(--text-2);
+  }
+  .comment-pin-status svg {
+    width: 10px;
+    height: 10px;
+    stroke-width: 3;
+  }
+  .comment-pin.is-working .comment-pin-status svg {
+    animation: comment-pin-spin 1s linear infinite;
+  }
+  @keyframes comment-pin-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .comment-pin.is-working .comment-pin-status svg {
+      animation: none;
+    }
+  }
+  .comment-pin:is(.is-needs-you, .is-unfinished, .is-stopped, .is-interrupted) .comment-pin-status {
+    background: var(--amber);
+    color: var(--on-accent);
+  }
+  .comment-pin.is-failed .comment-pin-status {
+    background: var(--red);
+    color: var(--on-accent);
+  }
+  .comment-pin.is-done {
+    background: var(--raised);
+    color: var(--text-2);
+    border-color: var(--border-strong, var(--border));
+    box-shadow: 0 4px 10px rgb(0 0 0 / 0.2);
+  }
+  .comment-pin.is-done .comment-pin-status {
+    background: var(--green);
+    color: var(--on-accent);
+  }
+
+  .comment-pin-sent:focus {
+    outline: none;
+  }
+  .comment-pin-state {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0 10px;
+    padding: 8px 10px;
+    border-radius: var(--r-sm);
+    background: var(--hover);
+    color: var(--text-2);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .comment-pin-state strong {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .comment-pin-state > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 1px;
+  }
+  .comment-pin-state.is-working > svg {
+    animation: comment-pin-spin 1s linear infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .comment-pin-state.is-working > svg {
+      animation: none;
+    }
+  }
+  .comment-pin-said {
+    margin: 0 12px;
+    max-height: 7.5em;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--text);
+    line-height: 1.5;
+  }
+  .comment-pin-foot .btn svg {
+    width: 14px;
+    height: 14px;
+  }
+  .comment-pin-bar .comment-pin-standing {
+    margin-inline-start: 6px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+}

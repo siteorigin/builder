@@ -2438,7 +2438,9 @@ export function Chat() {
   // One send at a time, whoever starts it (the composer, a handed request, a queued follow-up): two started in the same
   // render would both see `sending` unset.
   const sendLock = useRef(false);
-  const send = async (text = draft, context?: ChatContext, opts?: { keepFocus?: boolean }): Promise<boolean> => {
+  /** `started` hears the request main started for it, with the conversation it was filed in. */
+  type SendOpts = { keepFocus?: boolean; started?: (run: { runId: string; conversationId: string }) => void };
+  const send = async (text = draft, context?: ChatContext, opts?: SendOpts): Promise<boolean> => {
     if (sendLock.current) return false;
     sendLock.current = true;
     try {
@@ -2447,7 +2449,7 @@ export function Chat() {
       sendLock.current = false;
     }
   };
-  const sendOnce = async (text: string, context?: ChatContext, opts?: { keepFocus?: boolean }): Promise<boolean> => {
+  const sendOnce = async (text: string, context?: ChatContext, opts?: SendOpts): Promise<boolean> => {
     if (!text.trim() || running || sending || !conversation) return false;
     if (!configured) return (openSettings(), false);
     if (getState().settingsSaving) return false;
@@ -2574,6 +2576,7 @@ export function Chat() {
       if (sent.current?.id === conversationId) sent.current = null;
       return (toast(r.message ?? 'Could not start the request.', 'error'), false);
     }
+    if (r.runId) opts?.started?.({ runId: r.runId, conversationId });
     // A continuation was never typed, so whatever is in the composer is the user's own next message.
     if (context) return true;
     // Clear what was sent, but never text typed (or images attached) while the request was starting.
@@ -2807,10 +2810,14 @@ export function Chat() {
     }
     // Held from the moment it starts, so whatever renders meanwhile never sends it twice.
     setState({ chatRequest: { ...req, held: true } });
-    void send(req.text, req.context).then(
+    void send(req.text, req.context, {
+      // A Send of comment pins (#4547): once main has started its request, they stay on the canvas with that request's
+      // status (#4548), in the project they were sent from.
+      started: (run) => {
+        if (req.pins && getState().snapshot?.workspaceKey === req.workspaceKey) pinsSent(req.pins, run);
+      }
+    }).then(
       (sent) => {
-        // A Send of comment pins (#4547): they leave the canvas once sent, in the project they were sent from.
-        if (sent && req.pins && getState().snapshot?.workspaceKey === req.workspaceKey) pinsSent(req.pins);
         if (sent && getState().chatRequest?.id === req.id) setState({ chatRequest: null });
       },
       () => undefined
@@ -3025,6 +3032,28 @@ export function Chat() {
       'Conversations'
     );
   };
+
+  // A sent comment pin's Show in chat (#4548): its turn, once the conversation it was sent in shows with it. The message
+  // that asked is shown at the top, its turn under it, and the log stops following its end, as Find's jump does.
+  const chatReveal = useStore((s) => s.chatReveal);
+  useEffect(() => {
+    if (!chatReveal) return;
+    if (chatReveal.workspaceKey !== snap.workspaceKey || Date.now() - chatReveal.at > CHAT_FOCUS_WAIT_MS)
+      return void setState({ chatReveal: null });
+    if (!aiOpen || conversation?.id !== chatReveal.conversationId) return;
+    const at = msgs.findIndex((m) => m.role === 'assistant' && m.runId === chatReveal.runId);
+    const log = logRef.current;
+    if (at < 0 || !log) return;
+    const asked = msgs[at - 1]?.role === 'user' ? msgs[at - 1] : msgs[at];
+    const el = Array.from(log.querySelectorAll<HTMLElement>('[data-message-id]')).find((n) => n.dataset.messageId === asked.id);
+    if (!el) return;
+    setState({ chatReveal: null });
+    following.current = false;
+    jumping.current = false;
+    opened.current = null;
+    el.scrollIntoView({ block: 'start' });
+    setAnnounce('Showing the pins’ request in the conversation.');
+  }); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The Command Menu's New AI conversation and Find, rename or delete (#2057), once the chat shows in this project.
   const chatCommand = useStore((s) => s.chatCommand);
