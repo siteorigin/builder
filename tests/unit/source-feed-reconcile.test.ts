@@ -65,6 +65,14 @@ describe('a feed’s entry addresses (#4557)', () => {
     expect([slugOf(s, 'a'), slugOf(s, 'b'), slugOf(s, 'c')]).toEqual(['weekly', 'weekly-2', 'weekly-3']);
   });
 
+  it('leaves an entry unchanged when only its stem changes', () => {
+    let s = project();
+    s = sync(s, [rec('a', 'from-link', 'Same')]).next;
+    const again = sync(s, [rec('a', 'same', 'Same')]);
+    expect(again.plan.updates).toEqual([]);
+    expect(slugOf(again.next, 'a')).toBe('from-link');
+  });
+
   it('numbers a stem past an address something else holds', () => {
     let s = project();
     s = applyOperations(s, [{ type: 'page.create', title: 'Hello', route: '/posts/hello/' }] as EditOperation[]).state;

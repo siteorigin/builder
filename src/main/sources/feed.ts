@@ -74,10 +74,12 @@ function fetchError(f: SafeFetchFailure): AdapterError {
 function decode(bytes: Buffer, contentType: string): string {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes.subarray(2));
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes.subarray(2));
+  const head = bytes.subarray(0, 4096).toString('latin1');
+  // A page's <meta charset> says nothing of a feed, where it can only be text inside a comment or a post.
   const declared =
     /;\s*charset\s*=\s*"?([\w.:-]+)"?/i.exec(contentType)?.[1] ??
-    /^\s*<\?xml[^>]*\bencoding\s*=\s*["']([\w.:-]+)["']/i.exec(bytes.subarray(0, 200).toString('latin1'))?.[1] ??
-    /<meta[^>]+charset\s*=\s*["']?([\w.:-]+)/i.exec(bytes.subarray(0, 2048).toString('latin1'))?.[1];
+    /^\s*<\?xml[^>]*\bencoding\s*=\s*["']([\w.:-]+)["']/i.exec(head)?.[1] ??
+    (/^\s*<\?xml\b/i.test(head) || looksLikeFeed(head) ? undefined : /<meta[^>]+charset\s*=\s*["']?([\w.:-]+)/i.exec(head)?.[1]);
   let decoder: InstanceType<typeof TextDecoder>;
   try {
     decoder = new TextDecoder(declared ?? 'utf-8');

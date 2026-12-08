@@ -250,3 +250,143 @@ describe('looksLikeFeed', () => {
     expect(looksLikeFeed('<!doctype html><html></html>')).toBe(false);
   });
 });
+
+describe('a hostile feed (#4557 review)', () => {
+  const fast = (fn: () => unknown) => {
+    const t = Date.now();
+    fn();
+    return Date.now() - t;
+  };
+
+  it('reads text of many `<`, scripts and pictures in one pass', () => {
+    const lts = '<'.repeat(2_000_000);
+    expect(
+      fast(() =>
+        readFeed(
+          `<rss><channel><item><title>x</title><guid>g</guid><description><![CDATA[${lts}]]></description></item></channel></rss>`,
+          FEED
+        )
+      )
+    ).toBeLessThan(3000);
+    const scripts = '<script></script>'.repeat(200_000);
+    expect(fast(() => cleanHtml(scripts, FEED))).toBeLessThan(3000);
+    const imgs = '<img alt=x>'.repeat(200_000);
+    expect(
+      fast(() =>
+        readFeed(
+          `<rss><channel><item><title>x</title><guid>g</guid><description><![CDATA[${imgs}]]></description></item></channel></rss>`,
+          FEED
+        )
+      )
+    ).toBeLessThan(3000);
+  });
+
+  it('declares namespaces on many elements without copying them', () => {
+    const decls = Array.from({ length: 5000 }, (_, i) => ` xmlns:p${i}="urn:x"`).join('');
+    const items = Array.from({ length: 5000 }, (_, i) => `<p${i}:x xmlns:q="urn:y"/>`).join('');
+    expect(
+      fast(() => readFeed(`<rss${decls}><channel>${items}<item><title>a</title><guid>g</guid></item></channel></rss>`, FEED))
+    ).toBeLessThan(3000);
+  });
+
+  it('never lets a post’s text grow past what a feed may hold', () => {
+    const base = `https://x.example/${'a'.repeat(2000)}/`;
+    const links = '<a href=b>x</a>'.repeat(2000);
+    const items = Array.from(
+      { length: 200 },
+      (_, i) => `<item><title>t</title><guid>g${i}</guid><description><![CDATA[${links}]]></description></item>`
+    ).join('');
+    expect(() => readFeed(`<rss xml:base="${base}"><channel>${items}</channel></rss>`, FEED, { maxItems: 200 })).toThrow(
+      /larger than a sync reads/
+    );
+  });
+
+  it('drops an address a browser would read past a slash, and a frame’s own document', () => {
+    expect(cleanHtml('<a/href="JaVaScRiPt:alert(1)">x</a>', FEED)).toBe('<a>x</a>');
+    expect(cleanHtml('<iframe srcdoc="&lt;script&gt;x()&lt;/script&gt;" src="https://v.example/e"></iframe>', FEED)).toBe(
+      '<iframe src="https://v.example/e"></iframe>'
+    );
+    expect(cleanHtml('<object data="x.swf"></object><p>kept</p>', FEED)).toBe('<p>kept</p>');
+    expect(cleanHtml('<img srcset="/a.png 1x, /b.png 2x">', FEED)).toBe(
+      '<img srcset="https://blog.example.com/a.png 1x, https://blog.example.com/b.png 2x">'
+    );
+  });
+
+  it('refuses any DOCTYPE but one outside DTD before the document', () => {
+    const rss = '<rss><channel><item><title>a</title><guid>g</guid></item></channel></rss>';
+    expect(() => readFeed(`<!DOCTYPE rss %p;>${rss}`, FEED)).toThrow(/document type/);
+    expect(() => readFeed(`<!DOCTYPE rss SYSTEM "a.dtd"><!DOCTYPE rss SYSTEM "b.dtd">${rss}`, FEED)).toThrow(/document type/);
+    expect(() => readFeed(`<!DOCTYPE rss SYSTEM "a[.dtd" [<!ENTITY x "y">]>${rss}`, FEED)).toThrow(/document type/);
+    expect(readFeed(`<!DOCTYPE rss SYSTEM "http://x.example/rss.dtd">${rss}`, FEED).records).toHaveLength(1);
+  });
+
+  it('reads addresses against the base of the element that has them', () => {
+    const [rss] = readFeed(
+      `<rss><channel><item><title>a</title><guid>g</guid><link xml:base="https://cdn.example/posts/">one</link></item></channel></rss>`,
+      FEED
+    ).records;
+    expect(rss.link).toBe('https://cdn.example/posts/one');
+    const [atom] = readFeed(
+      `<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>x</id><title>T</title>
+        <content src="body" xml:base="https://site.example/wrong/"/>
+        <summary type="html" xml:base="https://site.example/right/">&lt;img src="p.jpg"&gt;</summary>
+      </entry></feed>`,
+      FEED
+    ).records;
+    expect(atom.content).toBe('<img src="https://site.example/right/p.jpg">');
+    // Never a picture a comment holds.
+    const [hidden] = readFeed(
+      `<rss><channel><item><title>a</title><guid>g</guid><description><![CDATA[<!-- <img src="/old.jpg"> --><p>x</p>]]></description></item></channel></rss>`,
+      FEED
+    ).records;
+    expect(hidden.image).toBeUndefined();
+  });
+
+  it('falls back to the summary for content that is no text, and to another title for one that is none', () => {
+    const [r] = readFeed(
+      `<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>x</id><title type="text">&lt;b&gt;</title>
+        <content type="image/png">iVBORw0KGgo=</content><summary>Readable</summary></entry></feed>`,
+      FEED
+    ).records;
+    expect(r.content).toBe('<p>Readable</p>');
+    expect(r.title).toBe('Readable');
+  });
+
+  it('knows items with no GUID or link by their title and date, two alike as two, and a long GUID by its hash', () => {
+    const item = (summary: string) =>
+      `<item><title>Same</title><pubDate>Mon, 01 Jun 2026 00:00:00 GMT</pubDate><description>${summary}</description></item>`;
+    const twins = readFeed(`<rss><channel>${item('one')}${item('two')}</channel></rss>`, FEED).records;
+    expect(twins).toHaveLength(2);
+    expect(twins[1].id).toBe(`${twins[0].id}-2`);
+    // An edit to its text keeps it the same item.
+    expect(readFeed(`<rss><channel>${item('edited')}</channel></rss>`, FEED).records[0].id).toBe(twins[0].id);
+    const long = `tag:x,2026:${'a'.repeat(600)}`;
+    const [l] = readFeed(`<rss><channel><item><title>L</title><guid>${long}</guid></item></channel></rss>`, FEED).records;
+    expect(l.id).toMatch(/^feed:[0-9a-f]{32}$/);
+    expect(l.guid).toBe(long);
+  });
+
+  it('refuses dates with offsets a clock lacks, or words after them', () => {
+    expect(feedDate('2026-05-05T09:30:00.125+99:99')).toBeUndefined();
+    expect(feedDate('5 May 2026 09:30 XYZ trailing')).toBeUndefined();
+    expect(feedDate('Tue, 05 May 2026 09:30:00 -0800 (PST)')).toBe('2026-05-05T09:30:00-08:00');
+    expect(feedDate('2026-05-05')).toBe('2026-05-05T00:00:00+00:00');
+  });
+
+  it('keeps at most 200 items, however many are asked', () => {
+    const items = Array.from({ length: 250 }, (_, i) => `<item><title>P</title><guid>g${i}</guid></item>`).join('');
+    expect(readFeed(`<rss><channel>${items}</channel></rss>`, FEED, { maxItems: 1000 }).records).toHaveLength(200);
+  });
+
+  it('finds feeds in a page’s own text, never in its title or by a type that is no feed’s', () => {
+    const html = `<html><head><title>İstanbul <link rel="alternate" type="application/rss+xml" href="/fake.xml"></title>
+      <link rel="alternate" type="constructor" href="/proto.xml">
+      <link rel="stylesheet" type="application/rss+xml" href="/style.xml">
+      <link rel="alternate" type="application/rss+xml" href="/real.xml"></head></html>`;
+    expect(discoverFeeds(html, 'https://www.example.com/')).toEqual([{ url: 'https://www.example.com/real.xml', format: 'rss' }]);
+  });
+
+  it('tells a feed by its root past a long comment', () => {
+    expect(looksLikeFeed(`<?xml version="1.0"?><!--${'x'.repeat(80_000)}--><rss version="2.0"/>`)).toBe(true);
+  });
+});

@@ -61,7 +61,7 @@ export function decodeXmlText(s: string): string {
 function externalDoctypeEnd(text: string, from: number): number {
   for (let j = from; j < text.length; j++) {
     const ch = text[j];
-    if (ch === '>') return j;
+    if (ch === '>') return EXTERNAL_DOCTYPE.test(text.slice(from - 9, j + 1)) ? j : -1;
     if (ch === '[' || ch === '<') return -1;
     if (ch === '"' || ch === "'") {
       const close = text.indexOf(ch, j + 1);
@@ -71,6 +71,10 @@ function externalDoctypeEnd(text: string, from: number): number {
   }
   return -1;
 }
+
+/** A declaration of a document's type by an outside DTD alone, its identifiers quoted: `<!DOCTYPE rss PUBLIC "…" "…">`. */
+const EXTERNAL_DOCTYPE =
+  /^<!DOCTYPE\s+[A-Za-z_][\w.:-]*\s+(?:SYSTEM\s+(?:"[^"]*"|'[^']*')|PUBLIC\s+(?:"[^"]*"|'[^']*')(?:\s+(?:"[^"]*"|'[^']*'))?)\s*>$/i;
 
 /** How many tags and runs of text the reader takes between telling `onProgress` how far it has got. */
 const PROGRESS_EVERY = 2048;
@@ -87,6 +91,7 @@ export function parseXml(input: string, limits: XmlLimits = XML_LIMITS, onProgre
   let nodes = 0;
   let pending = '';
   let i = 0;
+  let doctypeSeen = false;
   const line = (at: number) => text.slice(0, at).split('\n').length;
   const fail = (why: string, at = i): never => {
     throw new XmlError(`${why} (line ${line(at)}).`);
@@ -136,8 +141,10 @@ export function parseXml(input: string, limits: XmlLimits = XML_LIMITS, onProgre
     if (text.startsWith('<!', i)) {
       // A document type declaration is where entities are declared: one is never read.
       if (/^<!DOCTYPE/i.test(text.slice(i, i + 9))) {
-        const end = limits.doctype === 'skip-external' && !root && !stack.length ? externalDoctypeEnd(text, i + 9) : -1;
+        // One, before the document: a second, or one inside it, is refused.
+        const end = limits.doctype === 'skip-external' && !root && !stack.length && !doctypeSeen ? externalDoctypeEnd(text, i + 9) : -1;
         if (end < 0) fail('it declares a document type, which is not read because it could define entities');
+        doctypeSeen = true;
         i = end + 1;
         continue;
       }

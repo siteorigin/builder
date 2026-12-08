@@ -24,7 +24,12 @@ export function FeedChooser({ choice, onChoose }: { choice: FeedChoice; onChoose
               <span className="badge">{FORMAT_WORDS[f.format]}</span>
               <code className="sd-feed-url">{f.url}</code>
             </div>
-            <button type="button" className="btn" onClick={() => onChoose(f.url)} aria-label={`Use ${f.title ?? f.url}`}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => onChoose(f.url)}
+              aria-label={`Use ${f.title ?? `${FORMAT_WORDS[f.format]} feed`}, ${f.url}`}
+            >
               Use this feed
             </button>
           </li>

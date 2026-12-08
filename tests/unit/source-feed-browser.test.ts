@@ -146,6 +146,12 @@ describe.skipIf(!browserInstalled)('a blog or news feed in Connect external sour
       expect(text).toContain(words);
     await page.getByRole('button', { name: 'Use Comments' }).click();
     expect(await address().inputValue()).toBe('https://blog.example.com/comments/feed/');
+    // Focus goes to the address, not back to the top of the dialog.
+    await expect
+      .poll(() =>
+        address().evaluate((el) => (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement === el)
+      )
+      .toBe(true);
     // Chosen, the list goes: it was the website's.
     expect(await feeds.count()).toBe(0);
     await page.getByLabel('Maximum items per sync').fill('25');

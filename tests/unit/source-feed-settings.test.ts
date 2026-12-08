@@ -36,6 +36,8 @@ describe('a feed’s settings (#4557)', () => {
       externalId: 'id',
       title: 'title',
       slug: 'slug',
+      author: 'author',
+      updatedAt: 'updated',
       body: 'content',
       bodyFormat: 'html'
     });
@@ -45,6 +47,7 @@ describe('a feed’s settings (#4557)', () => {
     const url = 'https://blog.example.com/feed/';
     expect(sourceDocProblem(doc({ url }))).toBeNull();
     expect(sourceDocProblem(doc({ url, maxItems: 10, slugFrom: 'guid' }))).toBeNull();
+    expect(sourceDocProblem(doc({ url, maxItems: 200, slugFrom: 'title' }))).toBeNull();
     expect(sourceDocProblem(doc({ url, maxItems: 9 }))).toMatch(/from 10 to 200/);
     expect(sourceDocProblem(doc({ url, maxItems: 201 }))).toMatch(/from 10 to 200/);
     expect(sourceDocProblem(doc({ url, maxItems: 20.5 }))).toMatch(/from 10 to 200/);
@@ -55,13 +58,16 @@ describe('a feed’s settings (#4557)', () => {
 
   it('saves what the dialog’s form says', () => {
     const s = project();
-    const form = { ...sourceForm(s, s.collections.posts, undefined), adapter: 'feed' as const, url: ' https://blog.example.com/ ' };
+    const form = {
+      ...sourceForm(s, s.collections.posts.settings, undefined),
+      adapter: 'feed' as const,
+      url: ' https://blog.example.com/ '
+    };
     expect(addressProblem(form)).toBeNull();
     expect(sourceDraft(form, 'posts')).toMatchObject({ adapter: 'feed', config: { url: 'https://blog.example.com/' } });
     // The defaults are left unsaid.
-    expect(sourceDraft({ ...form, maxItems: '50', slugFrom: 'link' }, 'posts')).toMatchObject({
-      config: { url: 'https://blog.example.com/' }
-    });
+    const defaults = sourceDraft({ ...form, maxItems: '50', slugFrom: 'link' }, 'posts');
+    expect(typeof defaults === 'object' && defaults.config).toEqual({ url: 'https://blog.example.com/' });
     const draft = sourceDraft({ ...form, maxItems: '25', slugFrom: 'title' }, 'posts');
     expect(typeof draft === 'object' && draft.config).toEqual({ url: 'https://blog.example.com/', maxItems: 25, slugFrom: 'title' });
     expect(sourceDraft({ ...form, maxItems: '5' }, 'posts')).toMatch(/from 10 to 200/);
@@ -77,7 +83,7 @@ describe('a feed’s settings (#4557)', () => {
         config: { url: 'https://blog.example.com/feed/', maxItems: 25, slugFrom: 'guid' }
       } as EditOperation
     ]).state;
-    expect(sourceForm(saved, saved.collections.posts, saved.sources!.blog)).toMatchObject({ maxItems: '25', slugFrom: 'guid' });
+    expect(sourceForm(saved, saved.collections.posts.settings, saved.sources!.blog)).toMatchObject({ maxItems: '25', slugFrom: 'guid' });
   });
 
   it('takes the feeds a website names only as they should be', () => {
@@ -85,6 +91,12 @@ describe('a feed’s settings (#4557)', () => {
     expect(isFeedChoice(choice)).toBe(true);
     expect(copyFeedChoice({ ...choice, extra: 1 } as never)).toEqual(choice);
     expect(isFeedChoice({ ...choice, feeds: [] })).toBe(false);
+    // Only addresses a source's settings could keep.
+    expect(isFeedChoice({ ...choice, feeds: [{ url: 'https://user:pw@blog.example.com/feed/', format: 'rss' }] })).toBe(false);
+    expect(isFeedChoice({ ...choice, feeds: [{ url: 'https://blog.example.com/feed/#x', format: 'rss' }] })).toBe(false);
+    expect(isFeedChoice({ ...choice, feeds: [{ url: 'https://blog.example.com/feed/', format: 'rss', title: 'x'.repeat(201) }] })).toBe(
+      false
+    );
     expect(isFeedChoice({ ...choice, feeds: [{ url: 'javascript:alert(1)', format: 'rss' }] })).toBe(false);
     expect(isFeedChoice({ ...choice, feeds: [{ url: 'https://x.example/', format: 'json' }] })).toBe(false);
     expect(
@@ -100,6 +112,7 @@ describe('a feed’s settings (#4557)', () => {
     };
     expect(CONNECT_SOURCE_ARGS.safeParse(args).success).toBe(true);
     expect(CONNECT_SOURCE_ARGS.safeParse({ ...args, settings: { ...args.settings, maxItems: 500 } }).success).toBe(false);
+    expect(CONNECT_SOURCE_ARGS.safeParse({ ...args, settings: { ...args.settings, maxItems: 20.5 } }).success).toBe(false);
     expect(asksForSource('Syndicate the RSS from our old blog into Posts')).toBe(true);
     expect(asksForSource('Pull in our podcast episodes')).toBe(true);
   });

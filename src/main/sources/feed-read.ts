@@ -54,7 +54,6 @@ export class FeedError extends Error {}
 // Names
 // ---------------------------------------------------------------------------
 
-const XML_NS = 'http://www.w3.org/XML/1998/namespace';
 const ATOM = 'http://www.w3.org/2005/Atom';
 const ATOM03 = 'http://purl.org/atom/ns#';
 const RSS1 = 'http://purl.org/rss/1.0/';
@@ -80,26 +79,37 @@ interface Node {
   base: string;
 }
 
+/** The longest base address kept: a longer one is passed over, so no relative address grows past it. */
+const MAX_BASE = 2048;
+
 function resolveBase(raw: string | undefined, base: string): string {
-  if (!raw?.trim()) return base;
+  if (!raw?.trim() || raw.length > MAX_BASE) return base;
   try {
-    return new URL(raw.trim(), base).href;
+    const href = new URL(raw.trim(), base).href;
+    return href.length > MAX_BASE ? base : href;
   } catch {
     return base;
   }
 }
 
-function named(el: XmlElement, scope: ReadonlyMap<string, string>, base: string): Node {
-  let own: Map<string, string> | null = null;
+/**
+ * The namespaces in scope, by prefix (`p:` before each, so no prefix is a property of objects): each element that
+ * declares one sees its parent's through its prototype, never a copy, so declarations on many elements cost no more
+ * than they hold. Nesting is capped, and so is the chain.
+ */
+type Scope = Readonly<Record<string, string>>;
+
+function named(el: XmlElement, scope: Scope, base: string): Node {
+  let own: Record<string, string> | null = null;
   for (const [k, v] of Object.entries(el.attrs)) {
-    if (k === 'xmlns') (own ??= new Map(scope)).set('', v);
-    else if (k.startsWith('xmlns:')) (own ??= new Map(scope)).set(k.slice(6), v);
+    if (k === 'xmlns') (own ??= Object.create(scope) as Record<string, string>)['p:'] = v;
+    else if (k.startsWith('xmlns:')) (own ??= Object.create(scope) as Record<string, string>)[`p:${k.slice(6)}`] = v;
   }
   const s = own ?? scope;
   const colon = el.name.indexOf(':');
   const prefix = colon < 0 ? '' : el.name.slice(0, colon);
   // A prefix nothing declares is kept as itself, so it still never reads as another namespace's element.
-  const ns = s.get(prefix) ?? (prefix ? `?${prefix}` : '');
+  const ns = s[`p:${prefix}`] ?? (prefix ? `?${prefix}` : '');
   const attrs: Record<string, string> = {};
   for (const [k, v] of Object.entries(el.attrs)) {
     if (k === 'xmlns' || k.startsWith('xmlns:')) continue;
@@ -107,7 +117,7 @@ function named(el: XmlElement, scope: ReadonlyMap<string, string>, base: string)
     if (!Object.hasOwn(attrs, local) || !k.includes(':')) attrs[local] = v;
   }
   const xmlBase = el.attrs['xml:base'];
-  const b = xmlBase !== undefined && s.get('xml') === XML_NS ? resolveBase(xmlBase, base) : base;
+  const b = xmlBase !== undefined ? resolveBase(xmlBase, base) : base;
   return {
     ns,
     local: el.name.slice(colon + 1),
@@ -129,6 +139,11 @@ function textIn(n: Node | undefined): string {
   return out;
 }
 const kidText = (n: Node | undefined, ns: readonly string[], local: string): string => textIn(kid(n, ns, local)).trim();
+/** A child's text as a whole web address, read against the base where the child is written. */
+const kidUrl = (n: Node | undefined, ns: readonly string[], local: string): string | undefined => {
+  const k = kid(n, ns, local);
+  return k ? webUrl(textIn(k), k.base) : undefined;
+};
 
 // ---------------------------------------------------------------------------
 // Addresses and text
@@ -143,7 +158,7 @@ export function webUrl(raw: string | undefined, base?: string): string | undefin
   if (!t || t.length > 4096) return undefined;
   try {
     const u = new URL(t.replace(/[\t\n\r]/g, ''), base);
-    return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : undefined;
+    return (u.protocol === 'https:' || u.protocol === 'http:') && u.href.length <= 4096 ? u.href : undefined;
   } catch {
     return undefined;
   }
@@ -163,8 +178,33 @@ const escapeText = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 
 /** Attributes whose value is one address. */
 const URL_ATTRS = new Set(['href', 'src', 'poster', 'cite', 'action', 'formaction', 'background', 'longdesc', 'data', 'xlink:href']);
-/** Elements whose content never belongs in a post's text. */
-const DROPPED_ELEMENTS = new Set(['script', 'noscript', 'template']);
+/** Attributes that hold a document of their own, whose addresses nothing here reads. */
+const DROPPED_ATTRS = new Set(['srcdoc']);
+/** Elements whose content never belongs in a post's text: scripts, styles, and what loads or describes a document. */
+const DROPPED_ELEMENTS = new Set([
+  'script',
+  'noscript',
+  'template',
+  'style',
+  'object',
+  'embed',
+  'frame',
+  'frameset',
+  'base',
+  'meta',
+  'link'
+]);
+/** Elements dropped with nothing inside them: void, or never closed. */
+const VOID_DROPPED = new Set(['embed', 'base', 'meta', 'link']);
+
+/** Where the first case-insensitive `needle` is in `text` from `from`, or -1: read once, never lowercasing all of it. */
+function indexOfCI(text: string, needle: string, from: number): number {
+  const re = new RegExp(needle.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'), 'gi');
+  re.lastIndex = from;
+  return re.exec(text)?.index ?? -1;
+}
+/** Whether `text` has `word` at `at`, whatever its case. */
+const atCI = (text: string, at: number, word: string) => text.slice(at, at + word.length).toLowerCase() === word;
 
 interface Tag {
   name: string;
@@ -197,8 +237,13 @@ function readTag(html: string, lt: number): Tag | null {
       j += 2;
       break;
     }
+    // A slash between attributes separates them, as a browser reads it (`<a/href=…>`).
+    if (html[j] === '/') {
+      j++;
+      continue;
+    }
     let k = j;
-    while (k < html.length && !space(html[k]) && html[k] !== '=' && html[k] !== '>' && !html.startsWith('/>', k)) k++;
+    while (k < html.length && !space(html[k]) && html[k] !== '=' && html[k] !== '>' && html[k] !== '/') k++;
     if (k === j) {
       j++;
       continue;
@@ -232,7 +277,7 @@ function readTag(html: string, lt: number): Tag | null {
  * mail or phone address or a place on the page (`javascript:`, `data:`), its scripts and event handlers dropped.
  * Everything else is left as written; the entry's text is then read from it as any HTML is.
  */
-export function cleanHtml(html: string, base: string): string {
+export function cleanHtml(html: string, base: string, budget?: { left: number }): string {
   let out = '';
   let i = 0;
   while (i < html.length) {
@@ -249,23 +294,24 @@ export function cleanHtml(html: string, base: string): string {
     }
     const tag = readTag(html, lt);
     if (!tag) {
+      // A closing tag, or a `<` that opens none, as written: a browser reads no attribute of either.
       out += '<';
       i = lt + 1;
       continue;
     }
     if (DROPPED_ELEMENTS.has(tag.name)) {
-      if (tag.selfClosing) {
+      if (tag.selfClosing || VOID_DROPPED.has(tag.name)) {
         i = tag.end;
         continue;
       }
-      const close = html.toLowerCase().indexOf(`</${tag.name}`, tag.end);
+      const close = indexOfCI(html, `</${tag.name}`, tag.end);
       const gt = close < 0 ? -1 : html.indexOf('>', close);
       i = gt < 0 ? html.length : gt + 1;
       continue;
     }
     let rebuilt = `<${tag.name}`;
     for (const [name, value] of tag.attrs) {
-      if (name.startsWith('on')) continue;
+      if (name.startsWith('on') || DROPPED_ATTRS.has(name)) continue;
       if (value === null) {
         rebuilt += ` ${name}`;
         continue;
@@ -294,31 +340,30 @@ export function cleanHtml(html: string, base: string): string {
     }
     out += `${rebuilt}${tag.selfClosing ? ' /' : ''}>`;
     i = tag.end;
+    // Addresses made whole can make a post's text longer than it was sent: never past what a feed's posts may hold.
+    if (budget && out.length > budget.left) throw new FeedError('its posts’ text is larger than a sync reads');
   }
+  if (budget) budget.left -= out.length;
   return out;
 }
 
 /** Text written as HTML (an RSS description, an Atom `html` construct) as plain text, on one line. */
 export function htmlAsText(html: string): string {
-  return decodeEntities(html.replace(/<[^>]*>/g, ' '))
+  // `<` stops a tag as well as `>`, so text of many `<` is read in one pass.
+  return decodeEntities(html.replace(/<[^<>]*>/g, ' '))
     .replace(/\s+/g, ' ')
     .trim();
 }
 
-/** The first picture a post's HTML shows, as a whole web address. */
+/** The first picture a post's HTML shows, as a whole web address: read from its cleaned HTML, so never a comment's. */
 function firstPicture(html: string | undefined, base: string): string | undefined {
   if (!html) return undefined;
-  let at = 0;
-  for (let n = 0; n < 200; n++) {
-    const lt = html.toLowerCase().indexOf('<img', at);
-    if (lt < 0) return undefined;
-    const tag = readTag(html, lt);
-    if (tag?.name === 'img') {
-      const src = tag.attrs.find(([k]) => k === 'src')?.[1];
-      const url = src ? webUrl(decodeEntities(src), base) : undefined;
-      if (url) return url;
-    }
-    at = lt + 4;
+  const re = /<img\b/gi;
+  for (let n = 0, m = re.exec(html); m && n < 200; n++, m = re.exec(html)) {
+    const tag = readTag(html, m.index);
+    const src = tag?.attrs.find(([k]) => k === 'src')?.[1];
+    const url = src ? webUrl(decodeEntities(src), base) : undefined;
+    if (url) return url;
   }
   return undefined;
 }
@@ -353,7 +398,9 @@ function atomHtml(n: Node | undefined): string | undefined {
     return div ? div.children.map((c) => (typeof c === 'string' ? escapeText(c) : xhtml(c))).join('') : escapeText(textIn(n));
   }
   if (type === 'html' || type === 'text/html') return textIn(n);
-  return textAsHtml(textIn(n));
+  // Text, written plainly; any other type (a picture, a file in base64) is no text an entry can show.
+  if (type === 'text' || type.startsWith('text/')) return textAsHtml(textIn(n));
+  return undefined;
 }
 
 /** An Atom text construct as plain text. */
@@ -398,6 +445,13 @@ const ZONES: Record<string, string> = {
 };
 const pad = (n: number | string, w = 2) => String(n).padStart(w, '0');
 
+/** Whether a zone's offset (`+05:30`, `-0800`, `Z`) is one a clock has. */
+function zoneReal(z: string | undefined): boolean {
+  if (!z || /^z$/i.test(z)) return true;
+  const m = /^[+-](\d{2}):?(\d{2})$/.exec(z);
+  return !!m && +m[1] <= 14 && +m[2] <= 59;
+}
+
 /** Whether the day and time are ones the calendar and clock have. */
 function real(y: number, mo: number, d: number, h: number, mi: number, s: number): boolean {
   if (mo < 1 || mo > 12 || d < 1 || h > 23 || mi > 59 || s > 60) return false;
@@ -414,12 +468,12 @@ export function feedDate(raw: string): string | undefined {
   const iso = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(Z|[+-]\d{2}:?\d{2})?)?$/i.exec(t);
   if (iso) {
     const [, y, mo, d, h = '00', mi = '00', s = '00', z] = iso;
-    if (!real(+y, +mo, +d, +h, +mi, +s)) return undefined;
+    if (!real(+y, +mo, +d, +h, +mi, +s) || !zoneReal(z)) return undefined;
     const zone = !z || /^z$/i.test(z) ? '+00:00' : z.includes(':') ? z : `${z.slice(0, 3)}:${z.slice(3)}`;
     return `${y}-${mo}-${d}T${h}:${mi}:${s}${zone}`;
   }
   const rfc =
-    /^(?:[A-Za-z]{2,9},?\s*)?(\d{1,2})\s+([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{2,4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?\s*([+-]\d{4}|[A-Za-z]{1,5})?/.exec(
+    /^(?:[A-Za-z]{2,9},?\s*)?(\d{1,2})\s+([A-Za-z]{3})[A-Za-z]*\.?\s+(\d{2,4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?\s*([+-]\d{4}|[A-Za-z]{1,5})?\s*(?:\([^()]*\))?$/.exec(
       t
     );
   if (rfc) {
@@ -427,7 +481,7 @@ export function feedDate(raw: string): string | undefined {
     const mo = MONTHS[mon.toLowerCase()];
     let y = +yr;
     if (yr.length === 2) y += y < 50 ? 2000 : 1900;
-    if (!mo || !real(y, mo, +d, +h, +mi, +s)) return undefined;
+    if (!mo || !real(y, mo, +d, +h, +mi, +s) || (z !== undefined && /^[+-]/.test(z) && !zoneReal(z))) return undefined;
     const zone = !z ? '+00:00' : /^[+-]/.test(z) ? `${z.slice(0, 3)}:${z.slice(3)}` : (ZONES[z.toUpperCase()] ?? '+00:00');
     return `${pad(y, 4)}-${pad(mo)}-${pad(d)}T${pad(h)}:${pad(mi)}:${pad(s)}${zone}`;
   }
@@ -480,15 +534,28 @@ function mediaOf(item: Node): { image?: string; file?: { url: string; type?: str
   return { image, file };
 }
 
-function rssItem(item: Node, rdf: boolean): Item {
+/** A feed's posts' text together, once its addresses are made whole, at most: a feed of 200 long posts fits well inside. */
+export const MAX_FEED_TEXT = 32 * 1024 * 1024;
+
+/** The base a post's HTML is read against: the one its own element declares, else its post's page, as feed readers do. */
+const htmlBase = (n: Node | undefined, feedUrl: string, link: string | undefined, fallback: string) =>
+  n && n.base !== feedUrl ? n.base : (link ?? fallback);
+
+/** A title as plain text, when anything is left of it once read as HTML: an entry's title is read so. */
+const titled = (t: string) => (htmlAsText(t) ? t : '');
+
+function rssItem(item: Node, rdf: boolean, feedUrl: string, budget: { left: number }): Item {
   const base = item.base;
   const guidNode = kid(item, RSS_NS, 'guid');
   const guid = textIn(guidNode).trim() || (rdf ? item.attrs.about?.trim() : undefined) || undefined;
   const permalink = guidNode && guidNode.attrs.isPermaLink?.toLowerCase() !== 'false' ? webUrl(guid, base) : undefined;
-  const link = webUrl(kidText(item, RSS_NS, 'link'), base) ?? permalink ?? webUrl(kidText(item, [ATOM], 'link'), base);
+  const link = kidUrl(item, RSS_NS, 'link') ?? permalink ?? kidUrl(item, [ATOM], 'link');
   const description = kidText(item, RSS_NS, 'description');
   const encoded = kidText(item, [CONTENT], 'encoded');
   const html = encoded || description;
+  const content = html
+    ? cleanHtml(html, htmlBase(encoded ? kid(item, [CONTENT], 'encoded') : kid(item, RSS_NS, 'description'), feedUrl, link, base), budget)
+    : undefined;
   const published = feedDate(kidText(item, RSS_NS, 'pubDate')) ?? feedDate(kidText(item, [DC], 'date'));
   const updated = feedDate(kidText(item, [ATOM], 'updated')) ?? feedDate(kidText(item, [DCTERMS], 'modified'));
   const author =
@@ -509,9 +576,11 @@ function rssItem(item: Node, rdf: boolean): Item {
   const itunesImage = kids(item, [ITUNES], 'image')
     .map((n) => webUrl(n.attrs.href, n.base))
     .find(Boolean);
-  const title = decodeEntities(kidText(item, RSS_NS, 'title'))
-    .replace(/\s+/g, ' ')
-    .trim();
+  const title = titled(
+    decodeEntities(kidText(item, RSS_NS, 'title').slice(0, 2000))
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
   return {
     ...(guid ? { guid: guid.slice(0, 2048) } : {}),
     title,
@@ -520,16 +589,16 @@ function rssItem(item: Node, rdf: boolean): Item {
     ...(updated ? { updated } : {}),
     ...(author ? { author: author.replace(/\s+/g, ' ').trim() } : {}),
     ...(summary ? { summary: summary.slice(0, 2000) } : {}),
-    ...(html ? { content: cleanHtml(html, link ?? base) } : {}),
+    ...(content ? { content } : {}),
     categories: unique([...kids(item, RSS_NS, 'category').map(textIn), ...kids(item, [DC], 'subject').map(textIn)]),
-    ...withImage(media.image ?? picture?.url ?? itunesImage ?? firstPicture(html, link ?? base)),
+    ...withImage(media.image ?? picture?.url ?? itunesImage ?? firstPicture(content, base)),
     ...(file ? { enclosure: file.url, ...(file.type ? { enclosureType: file.type.slice(0, 200) } : {}) } : {})
   };
 }
 
 const withImage = (image: string | undefined) => (image ? { image } : {});
 
-function atomItem(entry: Node, feedAuthor: string | undefined): Item {
+function atomItem(entry: Node, feedAuthor: string | undefined, budget: { left: number }): Item {
   const links = kids(entry, ATOM_NS, 'link');
   const rel = (l: Node) => (l.attrs.rel ?? 'alternate').toLowerCase();
   const alternates = links.filter((l) => rel(l) === 'alternate');
@@ -546,8 +615,11 @@ function atomItem(entry: Node, feedAuthor: string | undefined): Item {
   const guid = kidText(entry, ATOM_NS, 'id') || undefined;
   const contentNode = kid(entry, ATOM_NS, 'content');
   const summaryNode = kid(entry, ATOM_NS, 'summary');
-  const html = atomHtml(contentNode) ?? atomHtml(summaryNode);
-  const base = contentNode?.base ?? entry.base;
+  const fromContent = atomHtml(contentNode);
+  const html = fromContent ?? atomHtml(summaryNode);
+  // Read against the base of the element its HTML came from.
+  const base = (fromContent !== undefined ? contentNode : summaryNode)?.base ?? entry.base;
+  const content = html ? cleanHtml(html, base, budget) : undefined;
   const published = feedDate(kidText(entry, ATOM_NS, 'published')) ?? feedDate(kidText(entry, ATOM_NS, 'issued'));
   const updated = feedDate(kidText(entry, ATOM_NS, 'updated')) ?? feedDate(kidText(entry, ATOM_NS, 'modified'));
   const author =
@@ -557,15 +629,15 @@ function atomItem(entry: Node, feedAuthor: string | undefined): Item {
   const summary = atomText(summaryNode) || (contentNode && !summaryNode ? htmlAsText(html ?? '') : '');
   return {
     ...(guid ? { guid: guid.slice(0, 2048) } : {}),
-    title: atomText(kid(entry, ATOM_NS, 'title')),
+    title: titled(atomText(kid(entry, ATOM_NS, 'title')).slice(0, 2000)),
     ...(link ? { link } : {}),
     ...(published ? { published } : {}),
     ...(updated ? { updated } : {}),
     ...(author ? { author: author.replace(/\s+/g, ' ').trim() } : {}),
     ...(summary ? { summary: summary.slice(0, 2000) } : {}),
-    ...(html ? { content: cleanHtml(html, base) } : {}),
+    ...(content ? { content } : {}),
     categories: unique(kids(entry, ATOM_NS, 'category').map((c) => c.attrs.label || c.attrs.term || '')),
-    ...withImage(media.image ?? picture?.url ?? firstPicture(html, base)),
+    ...withImage(media.image ?? picture?.url ?? firstPicture(content, base)),
     ...(file ? { enclosure: file.url, ...(file.type ? { enclosureType: file.type.slice(0, 200) } : {}) } : {})
   };
 }
@@ -607,17 +679,16 @@ function slugOf(r: Item, from: FeedSlugFrom): string {
 // Feeds
 // ---------------------------------------------------------------------------
 
-/** What an item is known by when it has no GUID or link: made from its title and date. */
-const madeId = (r: Item) =>
-  `feed:${createHash('sha256')
-    .update(JSON.stringify([r.title, r.published ?? r.updated ?? '', r.summary?.slice(0, 200) ?? '']))
-    .digest('hex')
-    .slice(0, 32)}`;
+const hashed = (v: unknown) => `feed:${createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 32)}`;
+/** What an item is known by when it has no GUID or link: made from its title and date, which an edit to its text keeps. */
+const madeId = (r: Item) => hashed([r.title, r.published ?? r.updated ?? '']);
+/** The longest ID a record keeps as written: a longer GUID or link is known by its hash, whole. */
+const MAX_ID = 500;
 
 /** The name of a document's root element, past its declaration, comments, processing instructions and DTD. */
 function rootName(text: string): string | null {
   let i = text.charCodeAt(0) === 0xfeff ? 1 : 0;
-  const end = Math.min(text.length, 65_536);
+  const end = text.length;
   while (i < end) {
     const lt = text.indexOf('<', i);
     if (lt < 0 || lt >= end) return null;
@@ -660,7 +731,8 @@ export function readFeed(text: string, url: string, opts: { maxItems?: number; s
     if (e instanceof XmlError) throw new FeedError(`its feed can’t be read: ${e.message.replace(/\.$/, '')}`);
     throw e;
   }
-  const root = named(doc, new Map([['xml', XML_NS]]), url);
+  const root = named(doc, {}, url);
+  const budget = { left: MAX_FEED_TEXT };
   let format: FeedFormat;
   let title: string | undefined;
   let nodes: Node[];
@@ -672,14 +744,14 @@ export function readFeed(text: string, url: string, opts: { maxItems?: number; s
     title = kidText(channel, RSS_NS, 'title') || undefined;
     // RSS 0.91 and some 2.0 feeds put their items beside the channel rather than in it.
     nodes = [...kids(channel, RSS_NS, 'item'), ...kids(root, RSS_NS, 'item')];
-    read = (n) => rssItem(n, false);
+    read = (n) => rssItem(n, false, url, budget);
   } else if (root.local === 'RDF' && root.ns === RDF) {
     format = 'rdf';
     const channel = kid(root, [RSS1, RSS090], 'channel');
     if (!channel) throw new FeedError('its RSS feed has no channel, so its items can’t be read');
     title = kidText(channel, [RSS1, RSS090], 'title') || undefined;
     nodes = kids(root, [RSS1, RSS090], 'item');
-    read = (n) => rssItem(n, true);
+    read = (n) => rssItem(n, true, url, budget);
   } else if (root.local === 'feed' && (ATOM_NS as readonly string[]).includes(root.ns)) {
     format = 'atom';
     title = atomText(kid(root, ATOM_NS, 'title')) || undefined;
@@ -687,7 +759,7 @@ export function readFeed(text: string, url: string, opts: { maxItems?: number; s
       .map((a) => kidText(a, ATOM_NS, 'name'))
       .find(Boolean);
     nodes = kids(root, ATOM_NS, 'entry');
-    read = (n) => atomItem(n, feedAuthor);
+    read = (n) => atomItem(n, feedAuthor, budget);
   } else throw new FeedError('the address sent XML that isn’t an RSS or Atom feed');
 
   const max = Math.min(Math.max(opts.maxItems ?? FEED_ITEMS.default, FEED_ITEMS.min), FEED_ITEMS.max);
@@ -699,11 +771,17 @@ export function readFeed(text: string, url: string, opts: { maxItems?: number; s
   for (const n of nodes) {
     if (records.length >= max) break;
     const r = read(n);
-    const titled = r.title ? r : { ...r, title: r.summary ? r.summary.slice(0, 80) : (r.link ?? r.published ?? 'Untitled') };
-    const id = r.guid || r.link || madeId(titled);
-    if (seen.has(id)) continue;
+    const t = r.title ? r : { ...r, title: r.summary ? r.summary.slice(0, 80) : (r.link ?? r.published ?? 'Untitled') };
+    const given = r.guid || r.link;
+    let id = given ? (given.length > MAX_ID ? hashed(given) : given) : madeId(t);
+    if (seen.has(id)) {
+      // A GUID or link given twice is the feed repeating an item. Two items with neither, titled and dated alike, are two.
+      if (given) continue;
+      const made = id;
+      for (let k = 2; seen.has(id); k++) id = `${made}-${k}`;
+    }
     seen.add(id);
-    records.push({ ...titled, id, slug: slugOf(titled, from) });
+    records.push({ ...t, id, slug: slugOf(t, from) });
   }
   return { format, ...(title ? { title: title.slice(0, 200) } : {}), records };
 }
@@ -711,6 +789,9 @@ export function readFeed(text: string, url: string, opts: { maxItems?: number; s
 // ---------------------------------------------------------------------------
 // A website's feeds
 // ---------------------------------------------------------------------------
+
+/** Elements whose content a page's reader takes as text. */
+const RAW_TEXT = ['script', 'style', 'title', 'textarea', 'noscript', 'template', 'xmp'];
 
 const FEED_TYPES: Record<string, FeedFormat> = {
   'application/rss+xml': 'rss',
@@ -738,23 +819,24 @@ export function discoverFeeds(html: string, pageUrl: string): FeedLink[] {
   let base = pageUrl;
   let baseSet = false;
   let at = 0;
-  const lower = html.toLowerCase();
+  // Read in the page's own text: lowercasing all of it can move what follows (İ is two characters lowercased).
   for (let n = 0; n < 20_000 && out.length < MAX_FEED_LINKS; n++) {
-    const lt = lower.indexOf('<', at);
+    const lt = html.indexOf('<', at);
     if (lt < 0) break;
-    if (lower.startsWith('<!--', lt)) {
-      const e = lower.indexOf('-->', lt + 4);
+    if (html.startsWith('<!--', lt)) {
+      const e = html.indexOf('-->', lt + 4);
       at = e < 0 ? html.length : e + 3;
       continue;
     }
-    if (lower.startsWith('<script', lt) || lower.startsWith('<style', lt)) {
-      const name = lower.startsWith('<script', lt) ? 'script' : 'style';
-      const close = lower.indexOf(`</${name}`, lt + 1);
+    // What is inside a script, a style or a title is text, never a tag, however it looks.
+    const raw = RAW_TEXT.find((name) => atCI(html, lt, `<${name}`) && /[\s/>]/.test(html[lt + name.length + 1] ?? ''));
+    if (raw) {
+      const close = indexOfCI(html, `</${raw}`, lt + 1);
       at = close < 0 ? html.length : close + 2;
       continue;
     }
-    if (lower.startsWith('</head', lt) || lower.startsWith('<body', lt)) break;
-    const tag = lower.startsWith('<link', lt) || lower.startsWith('<base', lt) ? readTag(html, lt) : null;
+    if (atCI(html, lt, '</head') || atCI(html, lt, '<body')) break;
+    const tag = atCI(html, lt, '<link') || atCI(html, lt, '<base') ? readTag(html, lt) : null;
     at = tag ? tag.end : lt + 1;
     if (!tag) continue;
     const attr = (k: string) => {
@@ -771,7 +853,8 @@ export function discoverFeeds(html: string, pageUrl: string): FeedLink[] {
     }
     if (tag.name !== 'link') continue;
     const rels = (attr('rel') ?? '').toLowerCase().split(/\s+/);
-    const format = FEED_TYPES[(attr('type') ?? '').toLowerCase().split(';')[0].trim()];
+    const type = (attr('type') ?? '').toLowerCase().split(';')[0].trim();
+    const format = Object.hasOwn(FEED_TYPES, type) ? FEED_TYPES[type] : undefined;
     if (!rels.includes('alternate') || !format) continue;
     const url = savable(webUrl(attr('href'), base));
     if (!url || seen.has(url)) continue;

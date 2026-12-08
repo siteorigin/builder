@@ -462,7 +462,17 @@ export async function sampleSource(
 
 /** The feeds a website's page names, as a Test shows them (#4557): unless any of it is one of the user's secrets. */
 function shownFeeds(feeds: FeedChoice | undefined, values: readonly string[]): { feeds?: FeedChoice } {
-  return feeds && !holdsSecret(textOf(feeds), values) ? { feeds } : {};
+  if (!feeds) return {};
+  // Each address as written and as its escapes read, so a secret spelled %-encoded in a path is still found.
+  const urls = [feeds.page, ...feeds.feeds.map((f) => f.url)];
+  const decoded = urls.map((u) => {
+    try {
+      return decodeURIComponent(u);
+    } catch {
+      return u;
+    }
+  });
+  return holdsSecret(textOf([feeds, decoded]), values) ? {} : { feeds };
 }
 
 /** A sheet's table as a Test shows it (#4556): unless one of its columns' names is one of the user's secrets. */

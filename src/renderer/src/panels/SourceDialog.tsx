@@ -2595,7 +2595,16 @@ export function SourceDialog({
                 ADDRESS_EXAMPLES.feed,
                 <>An RSS or Atom feed’s address, or a website’s: a Test of a website lists the feeds it names, to choose the one to read.</>
               )}
-              {feedShown && <FeedChooser choice={feedShown} onChoose={(url) => set({ url })} />}
+              {feedShown && (
+                <FeedChooser
+                  choice={feedShown}
+                  onChoose={(url) => {
+                    set({ url });
+                    // The list goes with the website's address: focus stays where the address now is.
+                    requestAnimationFrame(() => document.getElementById(`${uid}-url`)?.focus());
+                  }}
+                />
+              )}
               <div className="sd-row">
                 <Field
                   label="Maximum items per sync"
@@ -2605,11 +2614,9 @@ export function SourceDialog({
                   <input
                     id={`${uid}-maxItems`}
                     className="input"
-                    type="number"
+                    // Text, not a number box: what is typed is what is checked, never a half-typed number read as none.
+                    type="text"
                     inputMode="numeric"
-                    min={FEED_ITEMS.min}
-                    max={FEED_ITEMS.max}
-                    step={1}
                     placeholder={String(FEED_ITEMS.default)}
                     value={form.maxItems}
                     onChange={(e) => set({ maxItems: e.target.value })}

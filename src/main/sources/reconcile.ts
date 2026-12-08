@@ -13,7 +13,7 @@ import { findEntry, orderedEntries } from '@shared/collections';
 import { sourceRemoval } from '@shared/sources';
 import { freeEntrySlug } from '@engine/collections';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import { recordHash } from './hash';
+import { recordHash, slugIsStem } from './hash';
 import { oneLine } from './mapping';
 import {
   imageKey,
@@ -67,7 +67,7 @@ export interface SyncPlan {
 }
 
 /** Whether `source`'s records give their slugs as stems: a feed read by its own default mapping. */
-const givesSlugStems = (source: SourceDoc) => source.adapter === 'feed' && !source.converter && (source.mapping?.slug ?? 'slug') === 'slug';
+const givesSlugStems = (source: SourceDoc) => slugIsStem(source.adapter, source.converter, source.mapping?.slug);
 
 /** Whether the plan changes nothing at all. */
 export const planIsEmpty = (p: SyncPlan) =>
@@ -168,7 +168,7 @@ export function planSourceSync(state: ProjectState, source: SourceDoc, records: 
           `“${source.name}” files a record under a term ${t.label} does not have. Add it in Content, then sync again.`
         );
     }
-    const hash = recordHash(r);
+    const hash = recordHash(r, plan.slugStems);
     const entryId = index.get(r.externalId);
     if (entryId === undefined) {
       const id = syncedEntryId(source.id, r.externalId, (x) => planned.has(x) || !!findEntry(state, x));

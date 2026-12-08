@@ -148,11 +148,15 @@ describe('a blog or news feed as a source (#4557)', () => {
   it('never reads part of a feed, or a feed with no channel, as the whole of one', async () => {
     const web = await cannedWeb({
       [FEED]: () => reply(RSS, 'application/rss+xml', 206),
+      'https://blog.example.com/created': () => reply(RSS, 'application/rss+xml', 201),
       'https://blog.example.com/empty': () => reply('<rss version="2.0"/>')
     });
     expect(failure(await run(request(FEED, { mode: 'sync' }), web.fetch))).toEqual({
       code: 'failed',
       detail: 'the server answered 206, not with the whole feed'
+    });
+    expect(failure(await run(request('https://blog.example.com/created', { mode: 'sync' }), web.fetch))).toMatchObject({
+      detail: 'the server answered 201, not with the whole feed'
     });
     expect(failure(await run(request('https://blog.example.com/empty', { mode: 'sync' }), web.fetch))).toEqual({
       code: 'invalid',
@@ -162,11 +166,13 @@ describe('a blog or news feed as a source (#4557)', () => {
 
   it('keeps the items the settings ask for, and makes addresses from what they say', async () => {
     const items = Array.from(
-      { length: 15 },
+      { length: 30 },
       (_, i) => `<item><title>Post ${i}</title><guid>tag:x,2026:${i}</guid><link>https://blog.example.com/p/${i}/</link></item>`
     ).join('');
     const web = await cannedWeb({ [FEED]: () => reply(`<rss><channel>${items}</channel></rss>`) });
-    const r = await run(request(FEED, { config: { url: FEED, maxItems: 10, slugFrom: 'title' }, mode: 'sync' }), web.fetch);
-    expect(r.ok && r.records.map((x) => x.slug)).toEqual(Array.from({ length: 10 }, (_, i) => `post-${i}`));
+    const r = await run(request(FEED, { config: { url: FEED, maxItems: 25, slugFrom: 'title' }, mode: 'sync' }), web.fetch);
+    expect(r.ok && r.records.map((x) => x.slug)).toEqual(Array.from({ length: 25 }, (_, i) => `post-${i}`));
+    const g = await run(request(FEED, { config: { url: FEED, maxItems: 10, slugFrom: 'guid' }, mode: 'sync' }), web.fetch);
+    expect(g.ok && g.records.map((x) => x.slug)).toEqual(Array.from({ length: 10 }, (_, i) => `tag-x-2026-${i}`));
   });
 });

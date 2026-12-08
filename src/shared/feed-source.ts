@@ -39,7 +39,8 @@ const isWebUrl = (v: unknown): v is string => {
   if (typeof v !== 'string' || v.length > 2048) return false;
   try {
     const u = new URL(v);
-    return u.protocol === 'https:' || u.protocol === 'http:';
+    // As a source's settings may keep it (sourceUrlProblem): no sign-in, and no # part.
+    return (u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password && !u.hash && !v.includes('${');
   } catch {
     return false;
   }
