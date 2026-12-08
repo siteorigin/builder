@@ -99,9 +99,19 @@ describe('repository policy check', () => {
   it('reports a stylesheet @import whose casing differs', () => {
     const violations = check([
       { path: 'src/styles/Tokens.css' },
-      { path: 'src/styles/index.css', content: "@import './tokens.css';\n@import url('./Tokens.css');\n" }
+      {
+        path: 'src/styles/index.css',
+        content: [
+          "@import './tokens.css';",
+          "@import url('./tokens.css');",
+          '@import url(./tokens.css);',
+          "@import /* theme */ './tokens.css';",
+          "/* @import './tokens.css'; */",
+          "@import './Tokens.css';"
+        ].join('\n')
+      }
     ]);
-    expect(violations.map((v) => [v.file, v.line, v.rule])).toEqual([['src/styles/index.css', 1, 'import-case']]);
+    expect(violations.map((v) => [v.file, v.line, v.rule])).toEqual([1, 2, 3, 4].map((n) => ['src/styles/index.css', n, 'import-case']));
   });
 
   it('resolves in the order a case-insensitive disk does: a mis-cased file wins over an exact index', () => {
@@ -116,7 +126,7 @@ describe('repository policy check', () => {
     writeFileSync(join(root, 'package-lock.json'), '{}');
     writeFileSync(
       join(root, 'tsconfig.base.json'),
-      '{\n  // aliases\n  "compilerOptions": { "paths": { "@shared/*": ["./src/shared/*"], }, },\n}\n'
+      '{\n  "compilerOptions": { // aliases\n    "paths": { "@shared/*": ["./src/shared/*" /* the shared code */], }, },\n}\n'
     );
     writeFileSync(join(root, 'src/shared/Util.ts'), 'export {};\n');
     writeFileSync(join(root, 'src/a.ts'), "import '@shared/util';\n");
@@ -138,7 +148,7 @@ describe('repository policy check', () => {
     const files = [{ path: 'src/Docs/a.md' }, { path: 'src/docs/b.md' }];
     expect(rules(check(files))).toEqual(['path-case']);
     // A folder against a file of the same name.
-    expect(rules(check([{ path: 'Docs' }, { path: 'docs/readme.md' }]))).toEqual(['path-case']);
+    expect(rules(check([{ path: 'docs/readme.md' }], [{ path: 'Docs' }, { path: 'docs/readme.md' }]))).toEqual(['path-case']);
   });
 
   it('reports blanket and file-wide type suppressions with their line, in line and block comments', () => {
@@ -153,8 +163,9 @@ describe('repository policy check', () => {
           `/*`,
           ` ${TS}ignore */`,
           `// ${TS}expect-error a reason`,
-          `const text = '// ${TS}ignore';`,
-          `// use ${TS}expect-error rather than ${TS}ignore`
+          `const text = 'ignore';`,
+          `// use ${TS}expect-error rather than ${TS}ignore`,
+          `// ${TS}ignore-next-line`
         ].join('\n')
       }
     ]);
@@ -162,7 +173,8 @@ describe('repository policy check', () => {
       [1, 'ts-suppression'],
       [3, 'ts-suppression'],
       [4, 'ts-suppression'],
-      [6, 'ts-suppression']
+      [6, 'ts-suppression'],
+      [10, 'ts-suppression']
     ]);
   });
 

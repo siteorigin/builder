@@ -37,12 +37,36 @@ const IMPORT = new RegExp(
     String.raw`\b(?:import|export)\b[^'"\`;]*?\bfrom\s*['"]([^'"]+)['"]`,
     String.raw`\bimport\s*['"]([^'"]+)['"]`,
     String.raw`\b(?:import|require|vi\.(?:mock|doMock|importActual|importMock))\s*\(\s*(?:\/\*[\s\S]*?\*\/\s*)*['"]([^'"]+)['"]`,
-    String.raw`@import\s+(?:url\(\s*)?['"]([^'"]+)['"]`
+    String.raw`@import\s+(?:url\(\s*)?['"]([^'"]+)['"]`,
+    String.raw`@import\s+url\(\s*([^'")\s]+)\s*\)`
   ].join('|'),
   'g'
 );
-const TS_DIRECTIVE = /^@ts-(nocheck|ignore)(?![\w-])/;
+const TS_DIRECTIVE = /^@ts-(nocheck|ignore)/;
 const DISABLE_DIRECTIVE = /^(eslint|oxlint)-disable(-next-line|-line)?(?![\w-])([\s\S]*)$/;
+
+/** JSON with comments and trailing commas (as tsconfig allows) as plain JSON; strings are left alone. */
+function stripJsonc(source) {
+  let out = '';
+  for (let i = 0; i < source.length;) {
+    const c = source[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < source.length && source[j] !== '"') j += source[j] === '\\' ? 2 : 1;
+      out += source.slice(i, j + 1);
+      i = j + 1;
+    } else if (c === '/' && source[i + 1] === '/') {
+      while (i < source.length && source[i] !== '\n') i++;
+    } else if (c === '/' && source[i + 1] === '*') {
+      const end = source.indexOf('*/', i + 2);
+      i = end < 0 ? source.length : end + 2;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out.replace(/,(\s*[}\]])/g, '$1');
+}
 
 /** The path aliases the compiler resolves, from tsconfig.base.json, as `{ '@shared': 'src/shared' }`. */
 function readAliases(root) {
@@ -53,10 +77,7 @@ function readAliases(root) {
     if (error?.code === 'ENOENT') return {};
     throw error;
   }
-  const text = source
-    .replace(/^\s*\/\/.*$/gm, '')
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/,(\s*[}\]])/g, '$1');
+  const text = stripJsonc(source);
   const paths = JSON.parse(text).compilerOptions?.paths ?? {};
   const out = {};
   for (const [alias, targets] of Object.entries(paths)) {
@@ -92,63 +113,25 @@ export function listFiles(root) {
 }
 
 /**
- * The comments of a JavaScript, TypeScript, Svelte or CSS source, as `{ text, line, block }` (`text` without its
- * delimiters), skipping everything inside string and template literals. A quote ends at its line, so a stray apostrophe
- * in markup cannot swallow the rest of the file; a `/` after an operand is division, after anything else a regex.
+ * The comments of a source, as `{ text, line }` (`text` without its delimiters, `line` of its first row). It matches
+ * `//` and `/* *\/` wherever they appear, strings included: a tokenizer that tracks strings, regexes and templates can
+ * lose its place in real code and then miss a directive without a sound, where this errs on the loud side (a directive
+ * quoted in a string is reported, and the fix is to build the text from pieces).
  */
-function commentsOf(text, css) {
+function commentsOf(text) {
   const out = [];
   let line = 1;
-  let prev = '';
-  for (let i = 0; i < text.length;) {
-    const c = text[i];
-    const next = text[i + 1];
-    if (c === '\n') {
-      line++;
-      i++;
-      prev = '';
-    } else if (c === '/' && next === '/' && !css) {
-      let end = text.indexOf('\n', i);
-      if (end < 0) end = text.length;
-      out.push({ text: text.slice(i + 2, end), line, block: false });
-      i = end;
-    } else if (c === '/' && next === '*') {
-      let end = text.indexOf('*/', i + 2);
-      end = end < 0 ? text.length : end;
-      const body = text.slice(i + 2, end);
-      out.push({ text: body, line, block: true });
-      line += body.split('\n').length - 1;
-      i = Math.min(text.length, end + 2);
-    } else if (c === '"' || c === "'") {
-      let j = i + 1;
-      while (j < text.length && text[j] !== c && text[j] !== '\n') j += text[j] === '\\' ? 2 : 1;
-      i = j + 1;
-      prev = 'x';
-    } else if (c === '`' && !css) {
-      let j = i + 1;
-      while (j < text.length && text[j] !== '`') {
-        if (text[j] === '\n') line++;
-        j += text[j] === '\\' ? 2 : 1;
-      }
-      i = j + 1;
-      prev = 'x';
-    } else if (c === '/' && !css && (prev === '' || '(,=:[!&|?{};+-*%<>~^'.includes(prev))) {
-      let j = i + 1;
-      let inClass = false;
-      while (j < text.length && text[j] !== '\n' && (text[j] !== '/' || inClass)) {
-        if (text[j] === '[') inClass = true;
-        else if (text[j] === ']') inClass = false;
-        j += text[j] === '\\' ? 2 : 1;
-      }
-      i = j + 1;
-      prev = 'x';
-    } else {
-      if (!/\s/.test(c)) prev = /[\w$)\]}]/.test(c) ? 'x' : c;
-      i++;
-    }
+  let at = 0;
+  for (const m of text.matchAll(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g)) {
+    for (let i = text.indexOf('\n', at); i >= 0 && i < m.index; i = text.indexOf('\n', i + 1)) line++;
+    at = m.index;
+    out.push({ text: m[0].startsWith('//') ? m[0].slice(2) : m[0].slice(2, -2), line, block: m[0][1] === '*' });
   }
   return out;
 }
+
+/** The same source with its comments blanked, keeping line numbers. */
+const withoutComments = (text) => text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '));
 
 /** Check a tree. `files` is the list of `{ path, mode }` to check; contents are read from `root`. Returns `[{ file, line, rule, message }]`. */
 export function checkPolicy({ root, files = listFiles(root), aliases = readAliases(root) }) {
@@ -231,7 +214,7 @@ export function checkPolicy({ root, files = listFiles(root), aliases = readAlias
 
     // ts-suppression and blanket-disable: directive comments only, not strings or prose.
     if (CODE.test(path) && (text.includes('@ts-') || text.includes('-disable'))) {
-      for (const comment of commentsOf(text, false)) {
+      for (const comment of commentsOf(text)) {
         const rows = comment.text.split('\n');
         for (let r = 0; r < rows.length; r++) {
           const row = rows[r].replace(/^[\s*/]+/, '');
@@ -254,8 +237,8 @@ export function checkPolicy({ root, files = listFiles(root), aliases = readAlias
     if (!/from|import|require|mock/.test(text)) continue;
     const code = CODE.test(path) || path.endsWith('.css');
     if (!code) continue;
-    for (const m of text.matchAll(IMPORT)) {
-      const raw = (m[1] ?? m[2] ?? m[3] ?? m[4]).replace(/[?#].*$/, '');
+    for (const m of (path.endsWith('.css') ? withoutComments(text) : text).matchAll(IMPORT)) {
+      const raw = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5]).replace(/[?#].*$/, '');
       let base;
       if (raw.startsWith('.')) base = posix.normalize(posix.join(posix.dirname(path), raw));
       else {
@@ -281,7 +264,14 @@ export function formatViolation(v) {
 }
 
 const self = fileURLToPath(import.meta.url);
-if (process.argv[1] && realpathSync(resolve(process.argv[1])) === realpathSync(self)) {
+const real = (p) => {
+  try {
+    return realpathSync(resolve(p));
+  } catch {
+    return undefined;
+  }
+};
+if (process.argv[1] && real(process.argv[1]) === real(self)) {
   const flag = process.argv.indexOf('--root');
   const root = flag > 0 ? resolve(process.argv[flag + 1] ?? '.') : resolve(dirname(self), '..');
   const started = Date.now();
