@@ -190,8 +190,12 @@ export function ConversationsModal({
    */
   const writes = useRef<Promise<void>>(Promise.resolve());
   const generation = useRef(0);
-  // Changes made here, counted: a read that one overtook keeps that change on screen, which is saved after it.
+  // Changes made here, counted, and how many are still to be saved: a read taken before any of them, or while one
+  // waits, keeps what is on screen, which is saved after it.
   const edits = useRef(0);
+  const unsaved = useRef(0);
+  // The organization as main last said it was saved: what a failed save goes back to.
+  const savedOrg = useRef(listing.organization);
   // A save failed and the list is being read again: nothing is changed until it has been.
   const recovering = useRef(false);
   const reload = async () => {
@@ -200,10 +204,12 @@ export function ConversationsModal({
     if (!r || !stillOpen()) return;
     setItems(r.list);
     revision.current = r.revision;
-    if (edits.current === asked) setOrg(r.organization);
+    savedOrg.current = r.organization;
+    if (edits.current === asked && !unsaved.current) setOrg(r.organization);
   };
-  const organize = (next: ConversationOrganization) => {
-    if (recovering.current) return;
+  /** Change the organization here at once, and save it in turn: false when a failed save is still being recovered from. */
+  const organize = (next: ConversationOrganization): boolean => {
+    if (recovering.current) return false;
     const saved = pruneOrganization(
       next,
       items.map((c) => c.id)
@@ -211,23 +217,31 @@ export function ConversationsModal({
     edits.current++;
     setOrg(saved);
     // Read-only here, a section is still folded or unfolded for a look; nothing is saved.
-    if (readOnly) return;
+    if (readOnly) return true;
     const mine = generation.current;
+    unsaved.current++;
     writes.current = writes.current.then(async () => {
-      if (mine !== generation.current || !stillOpen()) return;
       try {
-        revision.current = (await api.ai.organizeConversations(saved, revision.current, opening)).revision;
+        if (mine !== generation.current || !stillOpen()) return;
+        const r = await api.ai.organizeConversations(saved, revision.current, opening);
+        revision.current = r.revision;
+        savedOrg.current = r.organization;
       } catch (err) {
         if (!stillOpen()) return;
         generation.current++;
         recovering.current = true;
         setError(`That change wasn’t saved. ${errorText(err) || 'Try again.'}`);
-        // What is on screen gives way to what was saved.
+        // What is on screen gives way to what was saved, at once, and again to what main reads now.
+        setOrg(savedOrg.current);
         edits.current++;
+        unsaved.current = 0;
         await reload();
         recovering.current = false;
+      } finally {
+        unsaved.current = Math.max(0, unsaved.current - 1);
       }
     });
+    return true;
   };
 
   // A request that ended may have added a conversation, or replies to search: the list is read again, after any save.
@@ -488,14 +502,12 @@ export function ConversationsModal({
   };
 
   const togglePin = (c: ConversationSummary, pinned: boolean) => {
-    if (orgBlocked) return;
-    organize(withPinned(org, c.id, !pinned));
+    if (orgBlocked || !organize(withPinned(org, c.id, !pinned))) return;
     setMoved(pinned ? `Unpinned “${shownTitle(c)}”.` : `Pinned “${shownTitle(c)}” to the top of its section.`);
     focusAction(c.id, 'pin');
   };
   const toggleArchive = (c: ConversationSummary, archived: boolean, index: number) => {
-    if (orgBlocked) return;
-    organize(withArchived(org, c.id, !archived));
+    if (orgBlocked || !organize(withArchived(org, c.id, !archived))) return;
     if (archived) {
       setMoved(`Unarchived “${shownTitle(c)}”.`);
       return focusAction(c.id, 'archive');
@@ -1082,7 +1094,7 @@ export function ConversationsModal({
           {filterButton('Pinned', pinnedOnly, setPinnedOnly)}
           {filterButton('Show archived', showArchived, setShowArchived)}
           <span className="spacer" />
-          {naming?.id === null
+          {naming?.id === null && items.length > 0
             ? sectionForm(null)
             : !orgBlocked &&
               items.length > 0 &&

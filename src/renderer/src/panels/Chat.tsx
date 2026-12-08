@@ -67,7 +67,7 @@ import {
   selectChatImages,
   setChatDraft,
   openThread,
-  claimNavigation,
+  navigationMark,
   openRunThread,
   replaceThread
 } from '../store';
@@ -530,9 +530,11 @@ export function Chat() {
    * Pressed again before it shows, it goes on from the one asked for.
    */
   const cycling = useRef<string | null>(null);
-  // The presses waiting on the list, added up, and the move they claimed: any other move made meanwhile (New
-  // conversation, a pick from the menu) overtakes them, and a later press takes them along.
-  const presses = useRef<{ steps: number; still: (() => boolean) | null }>({ steps: 0, still: null });
+  // The presses waiting on the list, added up, and how many moves between conversations there had been when the first
+  // was pressed; `own`, the count once this shortcut's last move began. Any other move made meanwhile (New
+  // conversation, a pick from the menu) overtakes the presses, which then do nothing.
+  const presses = useRef({ steps: 0, mark: 0 });
+  const ownMove = useRef(-1);
   const cycleKey = useRef<(e: KeyboardEvent) => void>(() => {});
   cycleKey.current = (e) => {
     if (e.key !== 'Tab' || !e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || e.isComposing) return;
@@ -541,16 +543,16 @@ export function Chat() {
     const key = getState().snapshot?.workspaceKey;
     if (clearingHistory || !conversation || !key) return;
     const p = presses.current;
-    if (!p.still?.()) p.steps = 0;
+    if (!p.steps) p.mark = navigationMark();
     p.steps += e.shiftKey ? -1 : 1;
-    const still = claimNavigation(key);
-    p.still = still;
     void api.ai.conversations().then(
       ({ list, organization }) => {
-        if (!still()) return;
+        // Taken along by an earlier press's list.
+        if (!p.steps) return;
         const steps = p.steps;
         p.steps = 0;
-        p.still = null;
+        const now = navigationMark();
+        if (getState().snapshot?.workspaceKey !== key || (now !== p.mark && now !== ownMove.current)) return;
         const order = arrange(list, organization, {}).flatMap((g) => g.rows.map((r) => r.c.id));
         const shown = getState().conversation?.id;
         // From the one asked for last, while it is still on its way; else from the one on screen.
@@ -559,16 +561,22 @@ export function Chat() {
         // Back to the one on screen while another is on its way is a move of its own: that one must not show.
         if (!to || (to === shown && !cycling.current)) return;
         cycling.current = to;
-        void openThread(api.ai.openConversation(to), key)
+        const opened = openThread(api.ai.openConversation(to), key);
+        ownMove.current = navigationMark();
+        void opened
           .then(
-            (opened) => opened && focusComposer(),
+            (shownNow) => shownNow && focusComposer(),
             (err: Error) => getState().snapshot?.workspaceKey === key && toast(err.message || 'Could not open that conversation.', 'error')
           )
           .finally(() => {
-            if (cycling.current === to) cycling.current = null;
+            // A press still waiting on its list goes on from this one.
+            if (cycling.current === to && !p.steps) cycling.current = null;
           });
       },
-      (err: Error) => still() && toast(err.message || 'Could not list the earlier conversations.', 'error')
+      (err: Error) => {
+        p.steps = 0;
+        if (getState().snapshot?.workspaceKey === key) toast(err.message || 'Could not list the earlier conversations.', 'error');
+      }
     );
   };
   useEffect(() => {

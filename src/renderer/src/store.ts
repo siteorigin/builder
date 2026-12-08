@@ -4678,6 +4678,8 @@ export async function showConversation(
 
 /** Moves between conversations, counted: only the latest one asked for shows its conversation. */
 let navigation = 0;
+/** How many moves between conversations have been asked for so far: a move begun since a mark was taken changes it. */
+export const navigationMark = () => navigation;
 
 /**
  * Take the next move between conversations: what it answers says whether it is still the latest one asked for, in

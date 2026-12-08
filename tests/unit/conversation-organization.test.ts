@@ -205,6 +205,12 @@ describe('moving a conversation', () => {
     expect(placeConversation(o, list, 'c_d', null, 'c_b')).toBeNull();
   });
 
+  it('keeps pin order in a section, as stored', () => {
+    const o = org({ sections: [{ id: 's_one', name: 'One', ids: ['c_a', 'c_b'] }], pinned: ['c_a'] });
+    // An unpinned conversation dropped above the pinned one lands just below it.
+    expect(placeConversation(o, list, 'c_c', 's_one', 'c_a')!.sections[0].ids).toEqual(['c_a', 'c_c', 'c_b']);
+  });
+
   it('changes nothing for a drop where it already is, or onto an unknown place', () => {
     const o = org({});
     expect(placeConversation(o, list, 'c_a', null, 'c_a')).toBeNull();

@@ -871,11 +871,19 @@ describe('organizing conversations (#4546)', () => {
     const release = hold(env.orch);
     const deleting = env.orch.deleteConversation('c_brief2');
     // Made from a list that still has the archived thread, and queued behind its delete.
-    const saving = env.orch.organizeConversations(organized, revision);
+    const stale = {
+      sections: [{ id: 's_homepage', name: 'Homepage', ids: ['c_brief1', 'c_brief2'] }],
+      inbox: [],
+      pinned: ['c_brief2', 'c_brief1'],
+      archived: ['c_brief2']
+    };
+    const saving = env.orch.organizeConversations(stale, revision);
     release();
     await deleting;
-    expect((await saving).organization.archived).toEqual([]);
-    expect(JSON.parse(readFileSync(join(env.chatDir, 'organization.json'), 'utf8')).archived).toEqual([]);
+    // Out of every list: its section, the pins and the archive.
+    const kept = { ...organized, archived: [] };
+    expect((await saving).organization).toEqual(kept);
+    expect(JSON.parse(readFileSync(join(env.chatDir, 'organization.json'), 'utf8'))).toEqual(kept);
   });
 
   it('reads a broken organization file as an empty one', async () => {
