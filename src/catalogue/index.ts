@@ -119,15 +119,6 @@ export function themePinProblem(state: {
 }
 
 /**
- * Whether a loaded pack is one the app does not ship, so an exported sync script carries it (export.ts writeSyncTheme):
- * an installed pack, or a development release (#3781) of a theme of its own. A development release of a theme the app
- * ships stands in for that theme, which the script has.
- */
-export function notShipped(pack: ThemePack | undefined): pack is ThemePack {
-  return pack?.source === 'user' || (pack?.source === 'dev' && !BUNDLED_PACK_IDS.includes(pack.id));
-}
-
-/**
  * The installed theme someone needs before they can edit this project in SiteOrigin Builder (#1477): its name, ID
  * and the release the project's theme lock records. Null for a theme that ships with the app, which every copy of
  * SiteOrigin Builder has.

@@ -20,6 +20,7 @@ import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import type { ProjectState } from '@shared/types';
 import { OPERATION_SCHEMAS } from '@shared/ops';
+import { takeThemesDir, type CliOptions } from './cli';
 import { COMMANDS, executeCommand, type CommandSpec } from './commands';
 import { CliError, errorEnvelope, exitOf, type Envelope } from './envelope';
 import { readSnapshot, requireProject } from './plan';
@@ -740,40 +741,54 @@ export interface McpIo {
 }
 
 export const MCP_USAGE = [
-  'Usage: siteorigin mcp [--project <folder>]',
+  'Usage: siteorigin mcp [--project <folder>] [--themes-dir <folder>]',
   '',
   "Serves the project's commands to an AI coding tool as a local MCP server: one JSON-RPC message a line on standard",
   'input and output. The project is the folder named, or the current folder. Write tools only plan a change unless',
   'they are given "apply": true, and one that removes something needs "yes": true as well.',
+  "The project's theme is read from the themes installed in SiteOrigin Builder as the server starts, or from",
+  '--themes-dir, a folder that holds theme releases.',
   '',
   'A tool runs it as a command, such as: node /path/to/siteorigin.mjs mcp --project /path/to/project'
 ].join('\n');
 
 const SIGNAL_EXIT: Record<string, number> = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 };
 
-/** `--project <folder>` (or `--project=<folder>`) and nothing else, or why not. */
-function parseArgs(argv: readonly string[]): { project: string } | { help: true } | { error: string } {
+/** `--project <folder>` (or `--project=<folder>`) and `--themes-dir <folder>`, and nothing else, or why not. */
+function parseArgs(argv: readonly string[]): { project: string; themesDir?: string } | { help: true } | { error: string } {
+  let words: string[];
+  let themesDir: string | undefined;
+  try {
+    ({ rest: words, themesDir } = takeThemesDir(argv));
+  } catch (e) {
+    return { error: messageOf(e) };
+  }
   let project: string | undefined;
-  for (let i = 0; i < argv.length; i++) {
-    const word = argv[i];
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
     if (word === '--help' || word === '-h' || word === 'help') return { help: true };
     const [flag, inline] = word.split(/=(.*)/s, 2);
-    if (flag !== '--project') return { error: `Unknown argument ${word} for \`mcp\`: it takes --project <folder>.` };
+    if (flag !== '--project')
+      return { error: `Unknown argument ${word} for \`mcp\`: it takes --project <folder> and --themes-dir <folder>.` };
     if (project !== undefined) return { error: '--project is given twice.' };
-    const value = inline ?? argv[++i];
+    const value = inline ?? words[++i];
     // An empty value (a setting left blank) names no folder, never the current one.
     if (!value || (inline === undefined && value.startsWith('--')))
       return { error: '--project needs a folder (give one that starts with -- as --project=<folder>).' };
     project = value;
   }
-  return { project: project ?? '.' };
+  return { project: project ?? '.', ...(themesDir !== undefined ? { themesDir } : {}) };
 }
 
 /**
  * Run `siteorigin mcp` until the client goes or a signal comes; settles with the exit code: 0 when the client closed
  * its input, 128 and the signal's number after a signal, the CLI's own codes for a server that could not start.
  */
-export async function runMcp(argv: readonly string[], io: McpIo, opts: Pick<ServerOptions, 'version' | 'execute'> = {}): Promise<number> {
+export async function runMcp(
+  argv: readonly string[],
+  io: McpIo,
+  { loadThemes, ...opts }: Pick<ServerOptions, 'version' | 'execute'> & CliOptions = {}
+): Promise<number> {
   const say = (text: string) => void io.stderr.write(`${text}\n`);
   const args = parseArgs(argv);
   if ('help' in args) {
@@ -793,6 +808,14 @@ export async function runMcp(argv: readonly string[], io: McpIo, opts: Pick<Serv
       e instanceof CliError
         ? e
         : new CliError('INVALID_PROJECT', `${resolve(args.project)} is not a SiteOrigin Builder project: ${messageOf(e)}`);
+    say(`error: ${err.message}`);
+    return exitOf(err.code);
+  }
+  try {
+    // Read once, as the server starts: a theme installed while it runs is read by the next server.
+    await loadThemes?.(args.themesDir);
+  } catch (e) {
+    const err = e instanceof CliError ? e : new CliError('INTERNAL', `The themes could not be read: ${messageOf(e)}`);
     say(`error: ${err.message}`);
     return exitOf(err.code);
   }
