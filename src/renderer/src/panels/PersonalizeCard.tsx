@@ -8,6 +8,7 @@ import {
   personalizeOps,
   personalizeTarget,
   sameTarget,
+  type BundledModelState,
   type BundledModelStatus,
   type PersonalizeRecord
 } from '@shared/personalize';
@@ -31,24 +32,40 @@ const NOT_READY = 'The AI model on this computer is getting ready. Your answers 
 const CHANGED = 'The home page changed while the draft was written, so nothing was changed.';
 const SAME = 'The draft says what the home page already says, so nothing was changed.';
 
-/** The bundled model's status, followed for as long as the editor shows this computer's own project. */
-function useBundledModel(local: boolean): BundledModelStatus {
+const MODEL_STATES: readonly string[] = ['unavailable', 'warming', 'ready'] satisfies BundledModelState[];
+
+/** A status as main sends it, else none: a bridge with no answer (a test's stand-in for main) is no model. */
+function readStatus(s: unknown): BundledModelStatus {
+  if (!s || typeof s !== 'object') return { state: 'unavailable' };
+  const { state, model } = s as { state?: unknown; model?: unknown };
+  if (typeof state !== 'string' || !MODEL_STATES.includes(state)) return { state: 'unavailable' };
+  return typeof model === 'string' ? { state: state as BundledModelState, model } : { state: state as BundledModelState };
+}
+
+/**
+ * The bundled model's status, followed for as long as the editor shows this computer's own project, and the latest one
+ * heard, which a reply that arrives before the next render reads.
+ */
+function useBundledModel(local: boolean): [BundledModelStatus, { readonly current: BundledModelStatus }] {
   const [status, setStatus] = useState<BundledModelStatus>({ state: 'unavailable' });
+  const latest = useRef(status);
   useEffect(() => {
     if (!local) return;
     let live = true;
     // Heard first, then asked: an answer to the question that comes after a change already heard is older, and dropped.
     let heard = false;
-    // A bridge with no answer (a test's stand-in for main) is no model.
-    const read = (s: BundledModelStatus | undefined): BundledModelStatus =>
-      s && typeof s.state === 'string' ? s : { state: 'unavailable' };
+    const take = (s: unknown) => {
+      if (!live) return;
+      latest.current = readStatus(s);
+      setStatus(latest.current);
+    };
     const off = api.on('ai:bundledModel', (s) => {
       heard = true;
-      if (live) setStatus(read(s));
+      take(s);
     });
     void Promise.resolve(api.ai.bundledModel()).then(
       (s) => {
-        if (live && !heard) setStatus(read(s));
+        if (!heard) take(s);
       },
       () => undefined
     );
@@ -57,7 +74,7 @@ function useBundledModel(local: boolean): BundledModelStatus {
       off();
     };
   }, [local]);
-  return status;
+  return [status, latest];
 }
 
 /** Change this project's record, in the editor and its workspace file. */
@@ -120,7 +137,7 @@ export function PersonalizeCard() {
       !s.templateMode &&
       !canvasCovered(activeWorkspace(s))
   );
-  const model = useBundledModel(local);
+  const [model, latestModel] = useBundledModel(local);
   const ready = model.state === 'ready';
   const [phase, setPhase] = useState<Phase>({ kind: 'offer' });
   const [doing, setDoing] = useState(record?.doing ?? '');
@@ -135,9 +152,6 @@ export function PersonalizeCard() {
   const focusBrief = useRef(false);
   /** The draft the card last wrote and saw undone: a Redo from History brings it back, whatever the brief did since. */
   const undoneDraft = useRef<UndoTarget | null>(null);
-  /** Whether the model is ready now, for a reply that arrives after the render that asked. */
-  const readyNow = useRef(ready);
-  readyNow.current = ready;
   const cardRef = useRef<HTMLDivElement>(null);
   const id = useId();
 
@@ -166,11 +180,12 @@ export function PersonalizeCard() {
   // Undone, from the card or from History: the draft is gone, and the brief is offered again with its answers. Only an
   // entry History shows unapplied counts: one it no longer lists (dropped as History grew) still has its words on the
   // page. Redone: the draft is back.
-  const watched = phase.kind === 'done' ? phase.undo : phase.kind === 'brief' ? undoneDraft.current : null;
+  const retrying = phase.kind === 'brief' || phase.kind === 'drafting';
+  const watched = phase.kind === 'done' ? phase.undo : retrying ? undoneDraft.current : null;
   const caughtUp = !!watched && snapshot?.workspaceKey === watched.workspaceKey && snapshot.revision >= watched.revision;
   const entry = caughtUp ? snapshot!.history.entries.find((e) => e.id === watched!.entryId) : undefined;
   const undone = phase.kind === 'done' && entry?.applied === false;
-  const redone = phase.kind === 'brief' && entry?.applied === true;
+  const redone = retrying && entry?.applied === true;
   // History no longer lists it: the draft stays, and only History's own controls are left to change it.
   const undoGone = phase.kind === 'done' && caughtUp && !entry;
   useEffect(() => {
@@ -181,7 +196,7 @@ export function PersonalizeCard() {
   }, [undone]);
   useEffect(() => {
     const back = undoneDraft.current;
-    if (!redone || phase.kind !== 'brief' || !back) return;
+    if (!redone || !back) return;
     // A draft under way would now write over the one brought back: it is stopped.
     const was = asked.current;
     asked.current = null;
@@ -232,7 +247,7 @@ export function PersonalizeCard() {
       setPhase({
         kind: 'brief',
         problem: r.reason === 'cancelled' ? undefined : r.message,
-        waiting: r.reason === 'unavailable' && !readyNow.current
+        waiting: r.reason === 'unavailable' && latestModel.current.state !== 'ready'
       });
       return;
     }

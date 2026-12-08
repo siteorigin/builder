@@ -278,6 +278,10 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
 
   it('says so when the model fails to open though it reports itself ready', async () => {
     await show();
+    // A status main never sends is no model.
+    await model({ state: 'yes' });
+    await page.waitForTimeout(100);
+    expect(await offer().count()).toBe(0);
     await model({ state: 'ready' });
     await page.getByRole('button', { name: 'Start' }).click();
     await fill();
@@ -285,6 +289,42 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
     await expect.poll(async () => (await t()).requests.length).toBe(1);
     await answer({ ok: false, reason: 'unavailable', message: 'The AI model on this computer isn’t ready, so nothing was sent.' });
     await expect.poll(() => line(/isn’t ready, so nothing was sent/)).toBe(1);
+    // Ready heard just before the reply, with no render between: still said.
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(2);
+    await model({ state: 'warming' });
+    await page.evaluate(() => {
+      const w = globalThis as unknown as { emit(c: string, p: unknown): void; t: { answer(r: unknown): void } };
+      w.emit('ai:bundledModel', { state: 'ready' });
+      w.t.answer({ ok: false, reason: 'unavailable', message: 'The AI model on this computer isn’t ready, so nothing was sent.' });
+    });
+    await expect.poll(() => line(/isn’t ready, so nothing was sent/)).toBe(1);
+    await page.waitForTimeout(100);
+    expect(await line(/isn’t ready, so nothing was sent/)).toBe(1);
+  });
+
+  it('follows a Redo from History while a retry is drafting, and stops the retry', async () => {
+    await show();
+    await model({ state: 'ready' });
+    await page.getByRole('button', { name: 'Start' }).click();
+    await fill();
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(1);
+    await answer(ok());
+    await expect.poll(drafted).toBe(1);
+    await publish(2, [{ id: 'e1', applied: true }]);
+    await publish(3, [{ id: 'e1', applied: false }]);
+    await expect.poll(() => brief().count()).toBe(1);
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(2);
+    const retry = (await t()).requests[1].requestId;
+    await publish(4, [{ id: 'e1', applied: true }]);
+    await expect.poll(drafted).toBe(1);
+    expect((await t()).cancels).toEqual([retry]);
+    // Its reply, if it comes, writes nothing.
+    await answer(ok());
+    await page.waitForTimeout(100);
+    expect((await t()).applied).toHaveLength(1);
   });
 
   it('keeps its Undo when History refuses it, and offers Preview your site', async () => {
