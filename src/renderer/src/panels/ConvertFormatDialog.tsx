@@ -17,7 +17,8 @@ export function convertPlan(assets: readonly AssetRecord[], target: ConvertMime,
   let other = 0;
   for (const a of assets) {
     if (a.mime === target) already++;
-    else if (!unavailable?.has(a.id) && convertTargets(a).includes(target)) eligible.push(a);
+    // A picture that moves stays as it is: the conversion refuses it, which would stop the run.
+    else if (!a.animated && !unavailable?.has(a.id) && convertTargets(a).includes(target)) eligible.push(a);
     else other++;
   }
   return { eligible, already, other };
@@ -25,14 +26,14 @@ export function convertPlan(assets: readonly AssetRecord[], target: ConvertMime,
 
 /** The formats any of these images can be converted to, best first. */
 function batchTargets(assets: readonly AssetRecord[], unavailable?: ReadonlySet<string>): ConvertMime[] {
-  return MODERN_FORMATS.filter((m) => assets.some((a) => !unavailable?.has(a.id) && convertTargets(a).includes(m)));
+  return MODERN_FORMATS.filter((m) => assets.some((a) => !a.animated && !unavailable?.has(a.id) && convertTargets(a).includes(m)));
 }
 
 /** What a selection leaves as it is for a format, in words: "1 is already AVIF, 2 can’t be converted". */
 function skipWords(plan: { already: number; other: number }, target: ConvertMime): string {
   const parts = [
     plan.already ? `${plan.already} ${plan.already === 1 ? 'is' : 'are'} already ${CONVERT_LABELS[target]}` : '',
-    plan.other ? `${plan.other} can’t be converted` : ''
+    plan.other ? `${plan.other} can’t be converted now` : ''
   ].filter(Boolean);
   return parts.join(', and ');
 }
@@ -46,8 +47,10 @@ function skipWords(plan: { already: number; other: number }, target: ConvertMime
  * Given several images (selected in Assets, #4636), it says how many the chosen format converts and how many it skips
  * (already in that format, or not a picture that can be converted: `unavailable` are those whose file is missing),
  * and `progress` while they are converted one after another. `onStop`, while busy, stops after the image converting.
+ * `batch`: it was opened on a selection, however many it holds, rather than on one image's details.
  */
 export function ConvertFormatDialog({
+  batch = false,
   assets,
   unavailable,
   busy,
@@ -58,6 +61,7 @@ export function ConvertFormatDialog({
   onStop,
   onClose
 }: {
+  batch?: boolean;
   assets: readonly AssetRecord[];
   unavailable?: ReadonlySet<string>;
   busy: boolean;
@@ -68,7 +72,7 @@ export function ConvertFormatDialog({
   onStop?: () => void;
   onClose: () => void;
 }) {
-  const many = assets.length !== 1;
+  const many = batch;
   const asset = assets[0];
   const targets = many ? batchTargets(assets, unavailable) : convertTargets(asset);
   const [target, setTarget] = useState<ConvertMime>(targets[0] ?? 'image/avif');
@@ -149,7 +153,7 @@ export function ConvertFormatDialog({
         {plan && (
           <p className="convert-format-plan" data-testid="asset-convert-plan">
             {!targets.length
-              ? 'None of the selected images can be converted: each is already a modern format, or a kind of file that can’t be.'
+              ? `None of the ${plural(assets.length, 'selected image', 'selected images')} can be converted now: each is already a modern format, moves, has a missing file, or is a kind of file that can’t be.`
               : skipped
                 ? `${plural(plan.eligible.length, 'image is', 'images are')} converted to ${CONVERT_LABELS[target]}. ${plural(plan.already + plan.other, 'is', 'are')} skipped: ${skipped}.`
                 : `All ${plural(plan.eligible.length, 'image is', 'images are')} converted to ${CONVERT_LABELS[target]}.`}

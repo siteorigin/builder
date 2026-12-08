@@ -1981,7 +1981,13 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
    */
   const applyBatchConvert = async (at: { assets: AssetRecord[]; opening: string }, target: ConvertMime) => {
     if (batchProgress) return;
-    const { eligible } = convertPlan(at.assets, target, noOriginal);
+    // Only the images still selected as it is confirmed: one that has left the results meanwhile stays as it is.
+    const still = new Set(picks ?? []);
+    const { eligible } = convertPlan(
+      at.assets.filter((a) => still.has(a.id)),
+      target,
+      noOriginal
+    );
     const run = ++batchRun.current;
     const live = () => batchRun.current === run && getState().snapshot?.workspaceKey === at.opening;
     let done = 0;
@@ -2262,6 +2268,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     const i = shown.findIndex((a) => a.id === at.dataset.asset);
     if (i < 0) return;
     // Space on an image while browsing starts selecting, with that image selected (#4636); Enter still opens it.
+    // Held down, the repeats that follow are not presses: they would arm the button and take the image out again.
+    if (e.key === ' ' && e.repeat && !replacing && !sel) return e.preventDefault();
     if (e.key === ' ' && !picking && !replacing && !sel && !snap.readOnly) {
       e.preventDefault();
       if (!e.repeat) {
@@ -2572,6 +2580,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               className="icon-btn asset-select"
               aria-pressed={!!picking}
               aria-label="Select images"
+              disabled={pickBusy}
               onClick={() => setPicking((p) => (p ? null : []))}
             >
               <ListChecks />
@@ -3577,7 +3586,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               </label>
             </Tooltip>
             <p className="asset-choose-sum" role="status">
-              {pickNote ?? `${picks.length} of ${shown.length} selected`}
+              {(picks.length >= BATCH_CAP && pickNote) || `${picks.length} of ${shown.length} selected`}
             </p>
           </div>
           <div className="asset-choose-actions">
@@ -3991,6 +4000,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           )}
           {batchConvert && (
             <ConvertFormatDialog
+              batch
               assets={batchConvert.assets}
               unavailable={noOriginal}
               busy={!!batchProgress}

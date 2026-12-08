@@ -105,13 +105,13 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
-type Photo = [name: string, mime: string, ext: string];
+type Photo = [name: string, mime: string, ext: string, animated?: boolean];
 
 /** A library of these images, the first the newest. */
 function library(photos: Photo[]): ProjectState {
   const state = createStarterState('business', 'Batch', false);
   for (const id of Object.keys(state.assets.assets)) delete state.assets.assets[id];
-  photos.forEach(([name, mime, ext], i) => {
+  photos.forEach(([name, mime, ext, animated], i) => {
     const id = `img-${name.toLowerCase().replace(/\s+/g, '-')}`;
     state.assets.assets[id] = {
       id,
@@ -123,7 +123,8 @@ function library(photos: Photo[]): ProjectState {
       height: 72,
       hash: id,
       kind: 'image',
-      createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, photos.length - i)).toISOString()
+      createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, photos.length - i)).toISOString(),
+      ...(animated ? { animated: true } : {})
     } as AssetRecord;
   });
   return state;
@@ -204,14 +205,19 @@ describe.skipIf(!browserInstalled)('Selecting several images in Assets to conver
     await expect.poll(pressed).toEqual(['img-lounge']);
     expect(await page.locator('.asset-detail').count()).toBe(0);
     await expect.poll(count).toBe('1 of 4 selected');
-    expect(await selectAll().evaluate((e: HTMLInputElement) => e.indeterminate)).toBe(true);
+    expect(await selectAll().evaluate((e: unknown) => (e as { indeterminate: boolean }).indeterminate)).toBe(true);
     // Space again, now in Select mode, takes it out again.
     await page.keyboard.press('Space');
     await expect.poll(pressed).toEqual([]);
     await expect.poll(count).toBe('0 of 4 selected');
-    expect(await selectAll().evaluate((e: HTMLInputElement) => e.indeterminate)).toBe(false);
+    expect(await selectAll().evaluate((e: unknown) => (e as { indeterminate: boolean }).indeterminate)).toBe(false);
     await selectAll().check();
     await expect.poll(pressed).toHaveLength(4);
+    await expect.poll(count).toBe('4 of 4 selected');
+    // Unchecked, it clears them all again.
+    await selectAll().uncheck();
+    await expect.poll(pressed).toEqual([]);
+    await selectAll().check();
     await expect.poll(count).toBe('4 of 4 selected');
     // Only the images shown are selected: a search leaves the others out of the count and of every action.
     await page.getByRole('searchbox', { name: 'Search images' }).fill('kit');
@@ -256,12 +262,12 @@ describe.skipIf(!browserInstalled)('Selecting several images in Assets to conver
     await page.getByTestId('asset-batch-convert').click();
     await expect
       .poll(() => page.getByTestId('asset-convert-plan').textContent())
-      .toBe('2 images are converted to AVIF. 2 are skipped: 1 is already AVIF, and 1 can’t be converted.');
+      .toBe('2 images are converted to AVIF. 2 are skipped: 1 is already AVIF, and 1 can’t be converted now.');
     // WebP skips only the drawing.
     await page.getByRole('radio', { name: /WebP/ }).click();
     await expect
       .poll(() => page.getByTestId('asset-convert-plan').textContent())
-      .toBe('3 images are converted to WebP. 1 is skipped: 1 can’t be converted.');
+      .toBe('3 images are converted to WebP. 1 is skipped: 1 can’t be converted now.');
     await page.getByRole('radio', { name: /AVIF/ }).click();
     await page.getByTestId('asset-convert-go').click();
     // One at a time, in the order shown.
@@ -283,6 +289,34 @@ describe.skipIf(!browserInstalled)('Selecting several images in Assets to conver
       .toContain('Converted 2 images to AVIF, everywhere they’re used. They’re 2 KB lighter in all. Each can be undone in History.');
     // The images it skipped stay selected.
     await expect.poll(count).toBe('2 of 4 selected');
+  });
+
+  it('skips a picture that moves, and plans a selection of one image as it plans several', async () => {
+    await open([
+      ['Spinner', 'image/png', 'png', true],
+      ['Kitchen', 'image/png', 'png']
+    ]);
+    await page.getByRole('button', { name: 'Select images' }).click();
+    await page.locator('[data-asset="img-spinner"]').click();
+    await page.getByTestId('asset-batch-convert').click();
+    await expect
+      .poll(() => page.getByTestId('asset-convert-plan').textContent())
+      .toBe(
+        'None of the 1 selected image can be converted now: each is already a modern format, moves, has a missing file, or is a kind of file that can’t be.'
+      );
+    expect(await page.getByTestId('asset-convert-go').isDisabled()).toBe(true);
+    await page.getByRole('button', { name: 'Cancel', exact: true }).last().click();
+    await page.locator('[data-asset="img-kitchen"]').click();
+    await page.getByTestId('asset-batch-convert').click();
+    await expect
+      .poll(() => page.getByTestId('asset-convert-plan').textContent())
+      .toBe('1 image is converted to AVIF. 1 is skipped: 1 can’t be converted now.');
+    await page.getByTestId('asset-convert-go').click();
+    // Only the still picture is sent, so the one that moves never stops the run.
+    await expect.poll(converts).toEqual([{ id: 'img-kitchen', target: 'image/avif', opening: 'w', done: false }]);
+    await expect.poll(() => page.getByTestId('asset-convert-progress').textContent()).toBe('Converting 1 of 1…');
+    await answer({ ok: true, entryId: 'e1', revision: 2 });
+    await expect.poll(toasts).toContain('Converted 1 image to AVIF, everywhere it’s used. Each can be undone in History.');
   });
 
   it('stops at the first image refused, keeping the ones converted and the rest selected', async () => {
