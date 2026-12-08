@@ -416,6 +416,55 @@ describe.skipIf(!browserInstalled)('Packages (#4631)', { timeout: 60_000 }, () =
     expect(await page.evaluate('window.__modal()')).toEqual({ kind: 'code-workspace', component: 'c-chart', line: 3, column: 9 });
   });
 
+  it('sends along every place in the file a use is opened in, to be stepped through (#4630)', async () => {
+    const spot = (file: string, line: number, column = 9, component?: { id: string; name: string }) => ({
+      name: 'svelte-charts',
+      subpath: null,
+      spec: 'svelte-charts',
+      kind: 'import',
+      file,
+      line,
+      column,
+      ...(component ? { component } : {})
+    });
+    const chart = { id: 'c-chart', name: 'Chart' };
+    await open({
+      usage: {
+        'svelte-charts': {
+          ok: true,
+          usage: {
+            name: 'svelte-charts',
+            complete: true,
+            spots: [
+              spot('src/lib/a.js', 7),
+              spot('src/lib/b.js', 1),
+              spot('src/lib/a.js', 2),
+              spot('src/lib/a.js', 7),
+              spot('src/lib/a.js', 7, 30),
+              spot('src/lib/a.js', 3, 9, chart),
+              spot('src/lib/Other.svelte', 4, 9, { id: 'c-other', name: 'Other' })
+            ]
+          }
+        }
+      }
+    });
+    await page
+      .getByRole('button', { name: /^Open src\/lib\/a\.js at line 7/ })
+      .first()
+      .click();
+    expect(await page.evaluate('window.__modal()')).toEqual({
+      kind: 'code-workspace',
+      file: 'src/lib/a.js',
+      line: 7,
+      column: 9,
+      spots: [
+        { line: 2, column: 9 },
+        { line: 7, column: 9 },
+        { line: 7, column: 30 }
+      ]
+    });
+  });
+
   it('asks the registry nothing until it is allowed for the project, then searches it and adds a match at the version shown', async () => {
     const registry = `{
       search: (q) => ({ ok: true, value: [

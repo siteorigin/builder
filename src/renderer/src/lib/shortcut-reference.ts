@@ -201,7 +201,10 @@ function referenceSource(platform: string, askAi: string): { title: string; rows
       rows: [
         row('Leave the code editor', ['Esc', 'Tab'], 'then'),
         row('Comment or uncomment lines', ['⌘/']),
-        row('Next or previous problem', ['F8', '⇧F8'])
+        row('Next or previous problem', ['F8', '⇧F8']),
+        row('Find in the code', ['⌘F']),
+        row('Find and replace in the code', ['⌘H']),
+        row('Next or previous match', ['⌘G', '⇧⌘G'])
       ]
     },
     {

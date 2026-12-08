@@ -26,6 +26,8 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ChevronDown,
+  ChevronUp,
   CircleAlert,
   Code,
   ExternalLink,
@@ -48,6 +50,7 @@ import { api, confirmDialog, markDraft, setState, toast, useStore } from '../sto
 import { CODE_DRAFT, hasDraft } from '../lib/pending';
 import { Modal, Spinner } from '../components/ui';
 import { CodeEditor, type CodeEditorHandle } from '../components/CodeEditor';
+import type { CodeSpot } from '../components/code-reveal';
 import {
   CodeBadge,
   CodeTitle,
@@ -93,9 +96,28 @@ const changeResult = (r: unknown, fallback: string): CodeFileChange => {
 const trashName = () => (api.platform === 'win32' ? 'Recycle Bin' : 'Trash');
 
 /** Where in a file to open the workspace: a line, and a column on it, each from 1. */
-export type WorkspaceSpot = { line: number; column?: number };
+export type WorkspaceSpot = CodeSpot;
 
-export function CodeWorkspace({ start, at: startAt }: { start?: WorkspaceFile; at?: WorkspaceSpot }) {
+/** A jump in the open file: one of its places, asked for again with each new `at`. */
+export type WorkspaceReveal = { spots: readonly WorkspaceSpot[]; index: number; at: number; focus: boolean };
+
+/** A jump to `spot`, among `spots` when there are several (the one at `spot` first). */
+const jumpTo = (spot: WorkspaceSpot, spots?: readonly WorkspaceSpot[]): WorkspaceReveal => {
+  const among = spots && spots.length > 1 ? spots : [spot];
+  const index = among.findIndex((s) => s.line === spot.line && s.column === spot.column);
+  return { spots: among, index: Math.max(0, index), at: Date.now(), focus: true };
+};
+
+export function CodeWorkspace({
+  start,
+  at: startAt,
+  spots: startSpots
+}: {
+  start?: WorkspaceFile;
+  at?: WorkspaceSpot;
+  /** Every place in the file to step through, when there are several; `at` is the one to start at. */
+  spots?: WorkspaceSpot[];
+}) {
   const opening = useStore((s) => s.snapshot?.workspaceKey);
   const components = useStore((s) => s.snapshot?.state.components);
   const projectReadOnly = useStore((s) => s.snapshot?.readOnly?.reason ?? null);
@@ -156,9 +178,9 @@ export function CodeWorkspace({ start, at: startAt }: { start?: WorkspaceFile; a
   const [savedAt, setSavedAt] = useState(0);
   // Where the page preview is, kept while the pane is put away and brought back.
   const previewAt = useRef<string | null>(null);
-  // A line to go to in the open file (a check's problem), asked for again with each new `at`.
-  const [reveal, setReveal] = useState<{ file: WorkspaceFile; line: number; column?: number; at: number } | null>(() =>
-    start && startAt ? { file: start, line: startAt.line, column: startAt.column, at: Date.now() } : null
+  // The place to go to in a file (a check's problem, a package's use), with the others to step through (#4630).
+  const [reveal, setReveal] = useState<(WorkspaceReveal & { file: WorkspaceFile }) | null>(() =>
+    start && startAt ? { file: start, ...jumpTo(startAt, startSpots) } : null
   );
   // The defaults the open component's Properties tab has edited and not saved yet, which its preview shows (#3152).
   const [draftDefaults, setDraftDefaults] = useState<{ definitionId: string; defaults: Record<string, unknown> } | null>(null);
@@ -236,11 +258,13 @@ export function CodeWorkspace({ start, at: startAt }: { start?: WorkspaceFile; a
 
   /** Open `next`, once the open editor has let go of its file (asking about unsaved work first), at `line` if given. */
   const choose = (next: WorkspaceFile, line?: number) => {
-    const goTo = () => line && setReveal({ file: next, line, at: Date.now() });
+    const goTo = () => line && setReveal({ file: next, ...jumpTo({ line }) });
     if (sameFile(open, next)) return void goTo();
     const go = () => {
       setOpen(next);
       setIssues([]);
+      // Another file's places are not kept for a later visit to it.
+      setReveal(null);
       goTo();
     };
     if (leave.current) leave.current(go);
@@ -364,8 +388,8 @@ export function CodeWorkspace({ start, at: startAt }: { start?: WorkspaceFile; a
     saved();
     // Focus follows the file: into its editor under its new name, or, moved to the Trash, back to the list as it
     // reads once the file has left it (else to New file, else the footer).
-    if (path) setReveal({ file: { kind: 'file', path }, line: 1, at: Date.now() });
-    else
+    setReveal(path ? { file: { kind: 'file', path }, ...jumpTo({ line: 1 }) } : null);
+    if (!path)
       void refresh().then(() =>
         requestAnimationFrame(() =>
           (
@@ -380,7 +404,32 @@ export function CodeWorkspace({ start, at: startAt }: { start?: WorkspaceFile; a
   let editor: ReactElement;
   // Which version the preview (and an endpoint's tester) runs, when it is not the one on screen.
   const staleLabel = !open ? null : diskNewer ? 'Newer version on disk' : codeDirty ? 'Last saved version' : null;
-  const revealHere = reveal && sameFile(reveal.file, open) ? { line: reveal.line, column: reveal.column, at: reveal.at } : null;
+  const revealHere = reveal && sameFile(reveal.file, open) ? reveal : null;
+  /** Step round the places, the line gone to flashing while focus stays on the button for the next press. */
+  const stepSpot = (by: number) =>
+    setReveal(
+      (r) => r && { ...r, index: (r.index + by + r.spots.length) % r.spots.length, at: Math.max(Date.now(), r.at + 1), focus: false }
+    );
+  // A removed component's code is only kept to copy, with no places in it to go to.
+  const removed = open?.kind === 'component' && !components?.[open.definitionId];
+  const stepper =
+    revealHere && revealHere.spots.length > 1 && !removed ? (
+      <div className="cw-spots" role="group" aria-label="Places in this file">
+        <Tooltip label="Previous place">
+          <button type="button" className="icon-btn sm" aria-label="Previous place" onClick={() => stepSpot(-1)}>
+            <ChevronUp aria-hidden="true" />
+          </button>
+        </Tooltip>
+        <span className="cw-spots-count" role="status">
+          {revealHere.index + 1} of {revealHere.spots.length}
+        </span>
+        <Tooltip label="Next place">
+          <button type="button" className="icon-btn sm" aria-label="Next place" onClick={() => stepSpot(1)}>
+            <ChevronDown aria-hidden="true" />
+          </button>
+        </Tooltip>
+      </div>
+    ) : null;
   const canNew = !projectReadOnly && !!files?.ok && !files.readOnly;
   if (open?.kind === 'component') {
     const definitionId = open.definitionId;
@@ -393,6 +442,7 @@ export function CodeWorkspace({ start, at: startAt }: { start?: WorkspaceFile; a
         onSaved={saved}
         onCodeDirty={setCodeDirty}
         reveal={revealHere}
+        onSpotsLost={() => setReveal(null)}
         onDraftDefaults={(defaults) =>
           setDraftDefaults(Object.keys(defaults).length ? { definitionId, defaults } : (d) => (d?.definitionId === definitionId ? null : d))
         }
@@ -413,6 +463,7 @@ export function CodeWorkspace({ start, at: startAt }: { start?: WorkspaceFile; a
         onNewer={newer}
         onChanged={() => setSavedAt(Date.now())}
         reveal={revealHere}
+        onSpotsLost={() => setReveal(null)}
       />
     );
   else {
@@ -498,7 +549,14 @@ export function CodeWorkspace({ start, at: startAt }: { start?: WorkspaceFile; a
       icon={<span className="cw-slot" ref={iconRef} />}
       onClose={() => closing.current()}
       footer={<div className="cw-slot" ref={footerRef} />}
-      actions={dev ? actions : undefined}
+      actions={
+        stepper || dev ? (
+          <>
+            {stepper}
+            {dev && actions}
+          </>
+        ) : undefined
+      }
     >
       <div className={`code-workspace${dev && panes.files ? ' with-files' : ''}${dev && panes.preview ? ' with-preview' : ''}`}>
         <div className="cw-main" ref={main}>
@@ -1050,7 +1108,8 @@ function ProjectFileEditor({
   onDirty,
   onNewer,
   onChanged,
-  reveal
+  reveal,
+  onSpotsLost
 }: {
   opening: string;
   path: string;
@@ -1065,8 +1124,10 @@ function ProjectFileEditor({
   onNewer?: (newer: boolean) => void;
   /** The file changed on disk under a clean editor, which shows the new version: the checks' runs are older. */
   onChanged?: () => void;
-  /** A line to go to (a check's problem), asked for again with each new `at`. */
-  reveal?: { line: number; column?: number; at: number } | null;
+  /** A place to go to (a check's problem), asked for again with each new `at`. */
+  reveal?: WorkspaceReveal | null;
+  /** The places `reveal` steps through are no longer known: other text took the file's place. */
+  onSpotsLost?: () => void;
 }) {
   const [file, setFile] = useState<Extract<CodeFileRead, { ok: true }> | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -1166,8 +1227,7 @@ function ProjectFileEditor({
   useEffect(() => () => toldNewer.current?.(false), []);
   const loaded = !!file;
   useEffect(() => {
-    // The editor counts columns from 0, a spot from 1; with no column, it goes where the line's first problem is.
-    if (reveal && loaded) setTimeout(() => editor.current?.goTo(reveal.line, reveal.column ? reveal.column - 1 : undefined));
+    if (reveal && loaded) setTimeout(() => editor.current?.goToSpot(reveal.spots, reveal.index, { focus: reveal.focus }));
   }, [reveal?.at, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   const fileText = newer?.text ?? file?.text;
   useEffect(() => {
@@ -1433,6 +1493,7 @@ function ProjectFileEditor({
             intel={!readOnly && codeIntelFile(path) ? intel : undefined}
             completeFor={path}
             handle={editor}
+            onSpotsLost={onSpotsLost}
           />
         ) : (
           <SourceLoading failed={!!failed} what={path} onRetry={() => setReload((n) => n + 1)} />

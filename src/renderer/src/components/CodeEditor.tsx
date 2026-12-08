@@ -1,5 +1,6 @@
 import '../panels/SourceModal.css';
-import { useEffect, useId, useRef, useState, type MutableRefObject } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { Annotation, Compartment, EditorState, RangeSetBuilder } from '@codemirror/state';
 import {
   Decoration,
@@ -18,6 +19,7 @@ import {
 import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory, simplifySelection } from '@codemirror/commands';
 import { bracketMatching, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language';
 import { forceLinting, linter, lintGutter, type Diagnostic } from '@codemirror/lint';
+import { closeSearchPanel, getSearchQuery, searchPanelOpen } from '@codemirror/search';
 import { closeCompletion, completionStatus, startCompletion } from '@codemirror/autocomplete';
 import { svelte } from '@replit/codemirror-lang-svelte';
 import { javascript } from '@codemirror/lang-javascript';
@@ -35,6 +37,9 @@ import { codeIntel, dismissCodeIntel, dismissCompletion, editorCompletions, quie
 import { projectCompletions, type ProjectHints } from './project-completions';
 import { useProjectIndex } from '../lib/project-index';
 import { intelFindings } from '../lib/code-intel';
+import { isImeComposing } from '../lib/ime';
+import { codeReveal, external, heldSpots, positionAt, restoreSpots, revealAt, spotPosition, spotsLost, type CodeSpot } from './code-reveal';
+import { FindBar, closeFind, findExtension, openFind, stepMatch, type FindPanel } from './code-search';
 
 /** Severity glyphs for the gutter, drawn as masks so they take the theme's colour: a round mark for an error, a
  *  triangle for a warning, each with the exclamation knocked out. Shape, not hue, tells them apart. */
@@ -165,7 +170,15 @@ const theme = EditorView.theme({
   '.cm-intel-sig': { fontFamily: 'var(--mono)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' },
   '.cm-intel-doc': { marginTop: '6px', fontFamily: 'var(--font)', color: 'var(--text-2)', whiteSpace: 'pre-wrap' },
   '.cm-intel-param': { fontWeight: '700', color: 'var(--accent)' },
-  '.cm-intel-count': { marginLeft: '10px', fontFamily: 'var(--font)', color: 'var(--text-3)' }
+  '.cm-intel-count': { marginLeft: '10px', fontFamily: 'var(--font)', color: 'var(--text-3)' },
+  // The Find bar's panel and the matches it marks (#4630): the one selected is ringed, so it is told apart by more
+  // than its hue.
+  '.cm-panels': { backgroundColor: 'var(--raised)', color: 'var(--text)' },
+  '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--border)' },
+  '.cm-searchMatch': { backgroundColor: 'var(--amber-soft)', boxShadow: 'inset 0 -2px 0 var(--amber)' },
+  '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: 'var(--accent-soft)', boxShadow: 'inset 0 0 0 1px var(--accent)' },
+  // The line a jump landed on (#4630), over the current-line band; its fade is in SourceModal.css.
+  '.cm-line.cm-flash': { backgroundColor: 'var(--amber-soft)', boxShadow: 'inset 3px 0 0 var(--amber)' }
 });
 
 /** Each visible line carries its own hanging indent (its leading whitespace plus 4ch), read by the wrapping rule. */
@@ -259,12 +272,14 @@ function place(doc: DocText, d: CheckFinding): Placed {
   return { from, to: Math.min(line.to, from + token), line: d.line ?? 1, column: d.column ?? 0, message: d.message, severity };
 }
 
-/** Marks a change that came from outside the editor (revert, reload), so it is not reported back as an edit. */
-const external = Annotation.define<boolean>();
-
 export interface CodeEditorHandle {
-  /** Put the cursor at a 1-based line (and 0-based column), scroll it into view and focus the editor. */
+  /** Put the cursor at a 1-based line (and 0-based column), centre and flash the line, and focus the editor. */
   goTo: (line: number, column?: number) => void;
+  /**
+   * Go to one of the places a file was opened at (columns from 1), followed through the edits made since the first of
+   * them was asked for. `focus: false` leaves focus where it is, for a control that steps through them.
+   */
+  goToSpot: (spots: readonly CodeSpot[], index: number, options?: { focus?: boolean }) => void;
   focus: () => void;
   /** True while the live check has not yet reported on the text as it stands, so its last count is stale. */
   checking: () => boolean;
@@ -369,7 +384,8 @@ export function CodeEditor({
   inDialog = true,
   wrapScope,
   intel,
-  completeFor
+  completeFor,
+  onSpotsLost
 }: {
   value: string;
   onChange?: (v: string) => void;
@@ -428,6 +444,8 @@ export function CodeEditor({
    * that path's folder.
    */
   completeFor?: string;
+  /** Other text took the place of the one `goToSpot`'s places were read in, so they are no longer known. */
+  onSpotsLost?: () => void;
 }) {
   // Text nobody checks as it is typed has nothing to wait for.
   const smart = !readOnly && !!intel;
@@ -457,6 +475,8 @@ export function CodeEditor({
   const marked = useRef<{ doc: DocText | null; key: string; diagnostics: Diagnostic[] }>({ doc: null, key: '', diagnostics: [] });
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
+  // The places a view being rebuilt (the code made read-only) was stepping through, for the one that replaces it.
+  const keptSpots = useRef<ReturnType<typeof heldSpots> | null>(null);
   const lockSlot = useRef(new Compartment());
   const wrapSlot = useRef(new Compartment());
   const armed = useRef(false);
@@ -464,8 +484,8 @@ export function CodeEditor({
   const pending = useRef(live);
   const lastJump = useRef(-1);
   const found = useRef<Problem[]>([]);
-  const callbacks = useRef({ onChange, onSave, onErrorCount, onChecking, onProps, onAddPackage });
-  callbacks.current = { onChange, onSave, onErrorCount, onChecking, onProps, onAddPackage };
+  const callbacks = useRef({ onChange, onSave, onErrorCount, onChecking, onProps, onAddPackage, onSpotsLost });
+  callbacks.current = { onChange, onSave, onErrorCount, onChecking, onProps, onAddPackage, onSpotsLost };
   const hintId = useId();
   const [pos, setPos] = useState({ line: 1, column: 1, lines: value.split('\n').length });
   const [selecting, setSelecting] = useState(false);
@@ -476,6 +496,10 @@ export function CodeEditor({
   const [wrap, setWrap] = useState(() => savedWrap(!!readOnly, wrapScope));
   // Where the last jump landed, said politely, since the strip then moves on to name the next finding.
   const [reached, setReached] = useState('');
+  // The Find bar (#4630): CodeMirror's panel while it is open, whether Replace shows, and the field asked for.
+  const [findPanel, setFindPanel] = useState<FindPanel | null>(null);
+  const [replacing, setReplacing] = useState(false);
+  const [findFocus, setFindFocus] = useState<{ field: 'find' | 'replace'; ask: number }>({ field: 'find', ask: 0 });
   const setChecking = (on: boolean) => {
     if (pending.current !== on) callbacks.current.onChecking?.(on);
     pending.current = on;
@@ -487,13 +511,36 @@ export function CodeEditor({
     armed.current = false;
     setLeaving(false);
   };
-  const goTo = (line: number, column = lint.items.find((p) => p.line === line)?.column ?? 0) => {
+  const columnAt = (line: number) => found.current.find((p) => p.line === line)?.column ?? 0;
+  const goTo = (line: number, column = columnAt(line)) => {
     const v = view.current;
     if (!v) return;
-    const at = v.state.doc.line(Math.min(Math.max(1, line), v.state.doc.lines));
-    const anchor = Math.min(at.from + column, at.to);
-    v.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) });
+    revealAt(v, positionAt(v.state, line, column));
     v.focus();
+  };
+  const goToSpot = (spots: readonly CodeSpot[], index: number, { focus = true } = {}) => {
+    const v = view.current;
+    if (!v) return;
+    revealAt(
+      v,
+      spotPosition(v, spots, index, (s) => (s.column ? s.column - 1 : columnAt(s.line)))
+    );
+    if (focus) v.focus();
+  };
+  /** Open Find, or Find with Replace, with focus in the field to type in next. */
+  const find = (replace: boolean) => {
+    const v = view.current;
+    if (!v) return true;
+    openFind(v);
+    if (replace) setReplacing(true);
+    const field = replace && getSearchQuery(v.state).search ? 'replace' : 'find';
+    setFindFocus((f) => ({ field, ask: f.ask + 1 }));
+    return true;
+  };
+  /** F3 and Cmd/Ctrl+G: the next match, or the bar when there is nothing to look for yet. */
+  const findStep = (forward: boolean) => {
+    const v = view.current;
+    return !v || stepMatch(v, forward) || find(false);
   };
   const recheck = () => {
     if (!view.current) return;
@@ -501,7 +548,7 @@ export function CodeEditor({
     view.current.dispatch({ annotations: manifestChanged.of(true) });
     forceLinting(view.current);
   };
-  if (handle) handle.current = { goTo, focus: () => view.current?.focus(), checking: () => pending.current, recheck };
+  if (handle) handle.current = { goTo, goToSpot, focus: () => view.current?.focus(), checking: () => pending.current, recheck };
   found.current = lint.items;
   /** F8 and Shift+F8 walk the findings exactly as the strip's jump does. */
   const step = (forward: boolean) => {
@@ -610,9 +657,18 @@ export function CodeEditor({
       // A change of the manifest checks the code again (see below), though the text stayed the same.
       { delay: 600, needsRefresh: (u) => u.transactions.some((tr) => tr.annotation(manifestChanged)) }
     );
+    const findKeys = [
+      { key: 'Mod-f', preventDefault: true, stopPropagation: true, run: () => find(false) },
+      { key: 'Mod-g', preventDefault: true, stopPropagation: true, run: () => findStep(true), shift: () => findStep(false) },
+      { key: 'F3', preventDefault: true, run: () => findStep(true), shift: () => findStep(false) }
+    ];
     const editKeys = readOnly
-      ? []
+      ? // Escape closes the Find bar before it is the dialog's.
+        [{ key: 'Escape', run: closeSearchPanel }]
       : [
+          // Replace is only offered where the text can change; read-only code leaves Cmd+H to the system.
+          { key: 'Mod-h', preventDefault: true, stopPropagation: true, run: () => find(true) },
+          { key: 'Mod-Alt-f', preventDefault: true, stopPropagation: true, run: () => find(true) },
           { key: 'Mod-s', preventDefault: true, stopPropagation: true, run: () => (callbacks.current.onSave?.(), true) },
           // Every finding is reachable from the keyboard, in order, as in other editors.
           { key: 'F8', run: () => step(true) },
@@ -631,6 +687,8 @@ export function CodeEditor({
               }
               // Then signature help (#4628).
               if (dismissCodeIntel(v)) return true;
+              // Then the Find bar (#4630): closing it arms no way out, and keeps the match selected.
+              if (closeSearchPanel(v)) return true;
               if (simplifySelection(v)) return true;
               // The second Escape is the dialog's: it runs the same guarded close as every other way out. The way
               // out is put away once CodeMirror is done with this key: while it is still on, CodeMirror's own
@@ -669,7 +727,7 @@ export function CodeEditor({
         EditorView.domEventHandlers({
           keydown: (e) => {
             // A held Escape is one press: it must not run straight through to closing the dialog.
-            if (e.key === 'Escape' && e.repeat && !readOnly) {
+            if (e.key === 'Escape' && e.repeat) {
               e.preventDefault();
               return true;
             }
@@ -687,7 +745,9 @@ export function CodeEditor({
             return false;
           }
         }),
-        keymap.of([...editKeys, indentWithTab, ...defaultKeymap, ...historyKeymap]),
+        findExtension(setFindPanel),
+        codeReveal,
+        keymap.of([...findKeys, ...editKeys, indentWithTab, ...defaultKeymap, ...historyKeymap]),
         // Read-only code stays focusable, so it can be scrolled, selected and copied from the keyboard.
         lockSlot.current.of(EditorState.readOnly.of(!!readOnly || !!locked)),
         EditorView.contentAttributes.of({
@@ -718,12 +778,14 @@ export function CodeEditor({
             setSelecting(!u.state.selection.main.empty);
           }
           if (!u.docChanged) return;
+          if (spotsLost(u)) callbacks.current.onSpotsLost?.();
           if (live) setChecking(true);
           if (!u.transactions.some((tr) => tr.annotation(external))) callbacks.current.onChange?.(u.state.doc.toString());
         })
       ]
     });
     view.current = new EditorView({ state, parent: host.current! });
+    if (!restoreSpots(view.current, keptSpots.current)) callbacks.current.onSpotsLost?.();
     // When the frame shrinks (the problems panel opens, the window gets smaller) a caret that was in view stays in
     // view with its margin of context, wherever focus is: the line being fixed never slides under the strip.
     let lastHeight = host.current!.clientHeight;
@@ -741,6 +803,7 @@ export function CodeEditor({
     return () => {
       retired = true;
       resize.disconnect();
+      if (view.current) keptSpots.current = heldSpots(view.current.state);
       view.current?.destroy();
     };
   }, [readOnly, smart, completing]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -789,6 +852,31 @@ export function CodeEditor({
     forceLinting(view.current);
   }, [manifestKey, readOnly]);
 
+  // Replace is asked for anew each time the bar opens.
+  useEffect(() => {
+    if (!findPanel) setReplacing(false);
+  }, [findPanel]);
+
+  /** The editor's keys from the Find bar and the strip, which CodeMirror's own keymap does not hear. */
+  const onFrameKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const v = view.current;
+    if (!v || e.defaultPrevented || isImeComposing(e)) return;
+    const mod = api.platform === 'darwin' ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+    const key = e.key.toLowerCase();
+    if (mod && !e.shiftKey && !e.altKey && key === 'f') find(false);
+    else if (!readOnly && mod && !e.shiftKey && (e.altKey ? e.code === 'KeyF' : key === 'h')) find(true);
+    else if ((mod && !e.altKey && key === 'g') || key === 'f3') findStep(!e.shiftKey);
+    else if (e.key === 'Escape' && searchPanelOpen(v.state)) {
+      // A held Escape is one press.
+      if (!e.repeat) closeFind(v);
+    } else if (mod && !e.shiftKey && !e.altKey && key === 's' && !readOnly && (e.target as HTMLElement).closest('.code-find'))
+      callbacks.current.onSave?.();
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.nativeEvent.stopPropagation();
+  };
+
   const toggleWrap = () => {
     const next = !wrap;
     setWrap(next);
@@ -821,8 +909,14 @@ export function CodeEditor({
       dir="ltr"
       style={{ height }}
       aria-busy={locked || undefined}
+      onKeyDown={onFrameKey}
     >
       <div ref={host} className="code-editor" />
+      {findPanel &&
+        createPortal(
+          <FindBar panel={findPanel} readOnly={!!readOnly} replacing={replacing} onReplacing={setReplacing} focus={findFocus} />,
+          findPanel.dom
+        )}
       <div className="code-status">
         {readOnly ? (
           <span className="code-status-item">

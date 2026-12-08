@@ -226,7 +226,15 @@ export type Modal =
    * The code workspace, opened at one of the project's own files (`file`) or a code component (`component`, its
    * definition ID), at `line` and `column` (each from 1) when given: a package's use in Packages (#4633).
    */
-  | { kind: 'code-workspace'; file?: string; component?: string; line?: number; column?: number }
+  | {
+      kind: 'code-workspace';
+      file?: string;
+      component?: string;
+      line?: number;
+      column?: number;
+      /** Every place in the file to step through, when there are several; `line` and `column` name the one to start at. */
+      spots?: { line: number; column?: number }[];
+    }
   | { kind: 'page-source'; pageId: string }
   | { kind: 'cmdk' }
   | { kind: 'find'; query?: string; sample?: SampleContactKind; replace?: boolean }

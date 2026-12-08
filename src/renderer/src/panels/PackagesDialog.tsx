@@ -169,13 +169,25 @@ const spotFile = (s: PackageSpot) => (s.component ? s.component.name : s.script 
 /** Whether the code workspace opens a spot: a code component's, or a file of the kinds it opens (not JSX or Sass). */
 const opens = (s: PackageSpot) => !!s.component || (s.kind !== 'script' && !codePathProblem(s.file));
 
-/** Open the code workspace at a spot: a code component in its own editor, a file of the project's own in the workspace's. */
-const openSpot = (s: PackageSpot) =>
-  setState({
-    modal: s.component
-      ? { kind: 'code-workspace', component: s.component.id, line: s.line, column: s.column }
-      : { kind: 'code-workspace', file: s.file, line: s.line, column: s.column }
-  });
+/**
+ * Open the code workspace at a spot: a code component in its own editor, a file of the project's own in the workspace's.
+ * Where `all` has more places in the same one, they go along to be stepped through (#4630).
+ */
+const openSpot = (s: PackageSpot, all: PackageSpot[]) => {
+  const places = new Map(
+    all
+      .filter((o) => opens(o) && o.component?.id === s.component?.id && (s.component || o.file === s.file))
+      .sort((a, b) => a.line - b.line || a.column - b.column)
+      .map((o) => [`${o.line}:${o.column}`, { line: o.line, column: o.column }])
+  );
+  const at = {
+    kind: 'code-workspace' as const,
+    line: s.line,
+    column: s.column,
+    ...(places.size > 1 ? { spots: [...places.values()] } : {})
+  };
+  setState({ modal: s.component ? { ...at, component: s.component.id } : { ...at, file: s.file } });
+};
 
 /**
  * Where the project's own files use the package (#4633), found offline: each spot a link into the code workspace, or
@@ -246,7 +258,7 @@ function PackageUses({ name, opening }: { name: string; opening: string }) {
                     type="button"
                     className="packages-use go"
                     aria-label={`Open ${spotFile(s)} at line ${s.line}, column ${s.column}, where it uses ${s.spec}`}
-                    onClick={() => openSpot(s)}
+                    onClick={() => openSpot(s, usage.usage.spots)}
                   >
                     <FileCode aria-hidden="true" />
                     <span className="packages-use-file">{spotFile(s)}</span>

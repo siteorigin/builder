@@ -1886,6 +1886,7 @@ export function Editor() {
                 : undefined
           }
           at={modal.line ? { line: modal.line, column: modal.column } : undefined}
+          spots={modal.spots}
         />
       )}
       {modal?.kind === 'page-source' && <PageSourceModal pageId={modal.pageId} />}
