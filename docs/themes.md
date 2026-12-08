@@ -364,11 +364,12 @@ edit to a project's own component.
 Every published release is listed in one signed catalogue index (#4979), which builder-themes' CI writes and signs and
 the app fetches and checks. Its types and the rules that read it are `src/catalogue/catalogue-index.ts`; reading,
 verifying and signing the file are `src/main/packs/catalogue-index.ts`, which builder-themes runs through its `builder/`
-submodule, so both sides use one format and one check.
+submodule, so both sides use one format and one check. Fetching and caching it (#4985), installing from it (#4987) and
+repairing a project's missing theme (#4993) build on these; the rules below are what they apply.
 
 - **One signed object.** The file holds the index as canonical JSON (RFC 8785), base64, beside the ID of the key that
   signed it and an Ed25519 signature over the payload's exact bytes, so a cache can never pair one index with another's
-  signature. Only the verified bytes are read. `signCatalogueIndex` refuses to sign an index the app would refuse.
+  signature. Only the verified bytes are read.
 - **What it carries.** A format version, a sequence number that rises with every index, when it was issued and when it
   expires, and every release SiteOrigin has revoked (theme ID, version and manifest digest, with the reason). Each
   theme has its ID, name, description, author, licence and tags, and each release its version, its `.sopack`'s URL,
@@ -383,32 +384,39 @@ submodule, so both sides use one format and one check.
 - **What the app refuses.** A key it does not trust for the catalogue or a bad signature; a malformed payload,
   including a site type outside `SITE_TYPES`; an index older than the highest sequence it has accepted, or a different
   one with that sequence; two manifest digests for one theme and version, or one digest for two releases, within the
-  index or against any index accepted before; and an index that leaves out a revocation an earlier one made. An index
-  that has expired is still accepted for its revocations, but nothing is browsed or installed from it.
+  index or against any index accepted before; and an index that leaves out a revocation an earlier one made. What the
+  accepted indexes add up to is `seen` (`CatalogueIndexSeen`), which the app keeps with the last index it accepted.
+- **Signing.** `signCatalogueIndex` refuses to sign an index the app would refuse on its own, and, given the `seen` of
+  the index published before, one the apps that accepted it would refuse.
+- **Discovery.** An index is used to browse and install themes only until it expires, and not while the computer's
+  clock reads more than five minutes before the index was issued, since it can't then tell whether it has expired
+  (`discoveryProblem`). Either way the index is still accepted, for its revocations.
 
 ### Revocation
 
 A revocation matches a release by its manifest digest alone: the SHA-256 of `pack.json`, which names the theme and
-version, so every copy with that digest is that release however it arrived. Revocations only ever accumulate. They
-apply to:
+version, so every copy with that digest is that release however it arrived. Revocations only ever accumulate. With the
+revocations of the newest index it has verified, the app applies them to:
 
-- **Catalogue installs.** A revoked release is never offered or installed, listed or archived (`catalogueRelease`,
-  `offeredReleases`).
-- **Copies already installed.** An installed release with a revoked digest stops loading, signed or not
-  (`installedRevocation`), and a project that pins it is offered a release it may move to.
+- **Catalogue installs.** A revoked release is never offered or installed, listed or archived (`offeredReleases`,
+  `catalogueRelease`).
+- **Copies already installed.** A release with a revoked digest stops loading, signed or not (`packRevocation`), and a
+  project that pins it is offered a release it may move to. The app's own copy of a release (a committed or bundled
+  Foundation, byte for byte a published release) is revoked with it.
 - **`.sopack` files installed by hand.** The same rule, at install and at every load: a file's digest is the release's.
   An unsigned release with another digest is another release, and data only as before.
 - **Code other releases reuse.** An unsigned installed release may reuse only code a first-party release brings, and a
-  revoked release vouches for none (`reviewedCode`): an unsigned release that reuses code only it brought stops
-  loading. Code a first-party release that is not revoked also brings stays reviewed.
+  revoked release vouches for none (`reviewedCode`, over every release the main process's scan read): an unsigned
+  release that reuses code only it brought stops loading. Code a first-party release that is not revoked also brings
+  stays reviewed.
 
-The app's own releases (a checkout's committed Foundation) and a theme author's development releases are not
-installed copies of a published release, and no revocation reaches them.
+A theme author's development release is trusted for the launch that names its folder, which is their own decision, and
+no revocation reaches it.
 
 **Offline, or with an expired index.** Revocations never lapse: an app that can't fetch a current index keeps applying
 every revocation of the newest index it verified, expired or not. It offers and installs nothing from an expired index,
-says the catalogue is out of date, and keeps loading the installed releases no revocation names, so projects open as
-they did.
+says the catalogue is out of date, and keeps loading every installed release those rules leave alone, so projects open
+as they did.
 
 ## Development themes
 

@@ -3,13 +3,14 @@
  * from the release keys, and the revocation rules a verified index sets.
  */
 import { describe, expect, it } from 'vitest';
-import { createPrivateKey, createPublicKey, generateKeyPairSync, sign as cryptoSign } from 'node:crypto';
+import { createPrivateKey, createPublicKey, generateKeyPairSync, sign as cryptoSign, verify as cryptoVerify } from 'node:crypto';
 import { SCHEMA_VERSION, type ComponentDefinition } from '@shared/types';
 import { PACK_FORMAT, type ThemePack } from '@catalogue/pack';
 import {
   catalogueRelease,
-  installedRevocation,
+  discoveryProblem,
   offeredReleases,
+  packRevocation,
   reviewedCode,
   runsIn,
   type AppCompatibility,
@@ -150,10 +151,12 @@ describe('a signed catalogue index', () => {
     });
   });
 
-  it('is one object of its key ID, signature and payload, the payload being the signed bytes', () => {
+  it('is one object of its key ID, signature and payload, the payload being the signed canonical bytes', () => {
     const file = JSON.parse(signCatalogueIndex(index(), keys.privateKey, KEY_ID));
     expect(Object.keys(file)).toEqual(['keyId', 'signature', 'payload']);
-    expect(JSON.parse(Buffer.from(file.payload, 'base64').toString('utf8'))).toEqual(index());
+    const payload = Buffer.from(file.payload, 'base64');
+    expect(payload.toString('utf8')).toBe(canonical(index()));
+    expect(cryptoVerify(null, payload, createPublicKey(keys.publicKey), Buffer.from(file.signature, 'base64'))).toBe(true);
   });
 
   it('parses a payload on its own, which says nothing of whether it may be trusted', () => {
@@ -189,18 +192,30 @@ describe('the verifier refuses', () => {
     expect(refusal(verify(signed(index()), null, NOW, { [KEY_ID]: ec }))).toMatchObject({ code: 'untrusted-key' });
   });
 
-  it('a file that is not a signed index', () => {
-    const file = JSON.parse(signCatalogueIndex(index(), keys.privateKey, KEY_ID));
-    const cases = [
-      Buffer.from('not json'),
-      Buffer.from(JSON.stringify({ ...file, extra: true })),
-      Buffer.from(JSON.stringify({ ...file, payload: `${file.payload.slice(0, 8)}\n${file.payload.slice(8)}` })),
-      Buffer.from(JSON.stringify({ ...file, payload: ` ${file.payload}` })),
-      Buffer.from(JSON.stringify({ ...file, signature: Buffer.alloc(32).toString('base64') })),
-      Buffer.from(JSON.stringify([file])),
-      Buffer.alloc(CATALOGUE_INDEX_LIMITS.bytes + 1, 0x20)
+  it('a file that is not a signed index, each check on its own', () => {
+    const text = signCatalogueIndex(index(), keys.privateKey, KEY_ID);
+    const file = JSON.parse(text);
+    const json = (v: unknown) => Buffer.from(JSON.stringify(v));
+    const notSigned = /not a signed index: it should be one object/;
+    const notBase64 = /signature or payload is not base64/;
+    const cases: [string, Buffer, RegExp][] = [
+      // Each of these would verify without the check it names.
+      ['larger than the limit', Buffer.from(text + ' '.repeat(CATALOGUE_INDEX_LIMITS.bytes)), /larger than 16 MB/],
+      ['a member named twice', Buffer.from(text.replace('{', '{"payload":"AAAA",')), notSigned],
+      ['a member of another name', json({ ...file, extra: true }), notSigned],
+      ['a key ID the format does not allow', json({ ...file, keyId: 'Test Catalogue' }), notSigned],
+      ['a signature with its padding left off', json({ ...file, signature: file.signature.replace(/=+$/, '') }), notBase64],
+      ['a line break in the payload', json({ ...file, payload: `${file.payload.slice(0, 8)}\n${file.payload.slice(8)}` }), notBase64],
+      ['a space before the payload', json({ ...file, payload: ` ${file.payload}` }), notBase64],
+      // And these are no index at all.
+      ['not JSON', Buffer.from('not json'), notSigned],
+      ['a list', json([file]), notSigned],
+      ['a member missing', json({ keyId: file.keyId, signature: file.signature }), notSigned],
+      ['a member of another type', json({ ...file, signature: 7 }), notSigned],
+      ['a signature of the wrong length', json({ ...file, signature: Buffer.alloc(32).toString('base64') }), notBase64]
     ];
-    for (const c of cases) expect(refusal(verify(c))?.code).toBe('unreadable');
+    for (const [what, bytes, why] of cases)
+      expect(refusal(verify(bytes)), what).toMatchObject({ code: 'unreadable', reason: expect.stringMatching(why) });
   });
 
   it('a payload that is not canonical JSON, or nests too deep', () => {
@@ -210,11 +225,8 @@ describe('the verifier refuses', () => {
       reason: expect.stringContaining('canonical JSON')
     });
     // A member named twice: JSON.parse would keep the last, which another reader might not.
-    const canonical = JSON.parse(signCatalogueIndex(i, keys.privateKey, KEY_ID)).payload;
-    const twice = Buffer.from(
-      Buffer.from(canonical, 'base64').toString('utf8').replace('{"expiresAt"', '{"expiresAt":"2099-01-01T00:00:00Z","expiresAt"')
-    );
-    expect(refusal(verify(signedRaw(twice)))?.code).toBe('malformed');
+    const twice = Buffer.from(canonical(i).replace('{"expiresAt"', '{"expiresAt":"2099-01-01T00:00:00Z","expiresAt"'));
+    expect(refusal(verify(signedRaw(twice)))).toMatchObject({ code: 'malformed', reason: expect.stringContaining('canonical JSON') });
     expect(refusal(verify(signedRaw(Buffer.from('['.repeat(40) + ']'.repeat(40)))))).toMatchObject({
       code: 'malformed',
       reason: expect.stringContaining('deep')
@@ -226,28 +238,44 @@ describe('the verifier refuses', () => {
     expect(refusal(verify(signedRaw(payload)))).toMatchObject({ code: 'format', reason: expect.stringContaining('format 2') });
   });
 
-  it('a malformed payload, each with the place and the problem', () => {
-    const cases: [CatalogueIndex, RegExp][] = [
-      [withRelease((r) => (r.offers.siteKits[0].siteTypes = ['restaurant' as never])), /siteTypes/],
-      [withRelease((r) => (r.offers.siteKits[0].siteTypes = ['business', 'business'])), /site type twice/],
-      [withRelease((r) => (r.offers.siteKits[0].siteTypes = [])), /siteTypes/],
-      [withRelease((r) => (r.offers.defaultKit = 'studio')), /default kit "studio"/],
-      [withRelease((r) => (r.offers.siteKits[0].variation = 'dawn')), /style variation "dawn"/],
-      [withRelease((r) => (r.offers.covers[0].page = 'contact')), /page "contact"/],
-      [withRelease((r) => r.offers.covers.push({ ...r.offers.covers[0] })), /second desktop cover/],
-      [withRelease((r) => (r.archive.url = 'http://themes.example.com/a.sopack')), /https/],
-      [withRelease((r) => (r.publishedAt = '2026-02-30T00:00:00Z')), /real date/],
-      [withRelease((r) => (r.compatibility.app = { min: '2.0.0', below: '2.0.0' })), /ends before it starts/],
-      [withRelease((r) => (r.offers.styleVariations[0].swatches = ['url(https://x.example/a.png)'])), /swatches/],
-      [index({ expiresAt: '2026-11-01T00:00:00Z' }), /expires before it is issued/],
-      [index({ sequence: 0 }), /sequence/],
-      [{ ...index(), themes: [...index().themes, ...index().themes] }, /theme twice/]
+  it('a malformed payload, each at its place and with its problem', () => {
+    const at = 'themes.0.releases.0';
+    const cases: [CatalogueIndex, string, RegExp][] = [
+      [
+        withRelease((r) => (r.offers.siteKits[0].siteTypes = ['restaurant' as never])),
+        `${at}.offers.siteKits.0.siteTypes.0`,
+        /expected one of/
+      ],
+      [
+        withRelease((r) => (r.offers.siteKits[0].siteTypes = ['business', 'business'])),
+        `${at}.offers.siteKits.0.siteTypes`,
+        /names a site type twice/
+      ],
+      [withRelease((r) => (r.offers.siteKits[0].siteTypes = [])), `${at}.offers.siteKits.0.siteTypes`, />=1/],
+      [withRelease((r) => (r.offers.defaultKit = 'studio')), `${at}.offers.defaultKit`, /default kit "studio", which it lacks/],
+      [withRelease((r) => (r.offers.siteKits[0].variation = 'dawn')), `${at}.offers.siteKits.0.variation`, /style variation "dawn"/],
+      [withRelease((r) => (r.offers.covers[0].page = 'contact')), `${at}.offers.covers.0.page`, /page "contact", which the kit lacks/],
+      [withRelease((r) => r.offers.covers.push({ ...r.offers.covers[0] })), `${at}.offers.covers.1`, /second desktop cover/],
+      [withRelease((r) => (r.archive.url = 'http://themes.example.com/a.sopack')), `${at}.archive.url`, /not an https URL/],
+      [withRelease((r) => (r.publishedAt = '2026-02-30T00:00:00Z')), `${at}.publishedAt`, /not a real date/],
+      [withRelease((r) => (r.compatibility.app = { min: '2.0.0', below: '2.0.0' })), `${at}.compatibility.app`, /ends before it starts/],
+      [
+        withRelease((r) => (r.offers.styleVariations[0].swatches = ['url(https://x.example/a.png)'])),
+        `${at}.offers.styleVariations.0.swatches.0`,
+        /pattern/
+      ],
+      [withRelease((r) => (r.offers.styleVariations[0].swatches = ['#12345'])), `${at}.offers.styleVariations.0.swatches.0`, /pattern/],
+      [index({ expiresAt: '2026-11-01T00:00:00Z' }), 'expiresAt', /expires before it is issued/],
+      [index({ sequence: 0 }), 'sequence', /expected number to be >0/],
+      [index({ format: { toString: false } as never }), 'format', /expected 1/],
+      [{ ...index(), themes: [...index().themes, ...index().themes] }, 'themes', /names a theme twice/]
     ];
-    for (const [i, why] of cases) {
-      expect(() => signCatalogueIndex(i, keys.privateKey, KEY_ID)).toThrow(why);
+    for (const [i, path, why] of cases) {
       const v = refusal(verify(signedRaw(Buffer.from(canonical(i)))));
-      expect(v).toMatchObject({ code: 'malformed', reason: expect.stringMatching(why) });
-      expect(v?.reason).toMatch(/^The theme catalogue index is malformed at /);
+      expect(v?.code, path).toBe('malformed');
+      expect(v?.reason, path).toMatch(new RegExp(`^The theme catalogue index is malformed at ${path.replace(/\./g, '\\.')}: `));
+      expect(v?.reason, path).toMatch(why);
+      expect(() => signCatalogueIndex(i, keys.privateKey, KEY_ID), path).toThrow(v!.reason);
     }
   });
 
@@ -296,11 +324,23 @@ describe('the verifier refuses', () => {
     const v = verify(signed(dropped), seen);
     if (!v.ok) throw new Error(v.reason);
     seen = v.seen;
+    expect(seen.releases['aurora@1.0.0']).toBe(digestOf('a'));
     const repointed = index({ sequence: 7 });
     repointed.themes[0].releases[0].digest = digestOf('c');
     expect(refusal(verify(signed(repointed), seen))).toMatchObject({
       code: 'conflicting-release',
       reason: expect.stringContaining('aurora 1.0.0 as a different release')
+    });
+  });
+
+  it('a digest an earlier index gave another release', () => {
+    const seen = seenAfter(index());
+    const moved = index({ sequence: 6 });
+    moved.themes[0].releases = [release('1.1.0', digestOf('b'))];
+    moved.themes.push({ ...moved.themes[0], id: 'ember', name: 'Ember', releases: [release('2.0.0', digestOf('a'))] });
+    expect(refusal(verify(signed(moved), seen))).toMatchObject({
+      code: 'conflicting-release',
+      reason: expect.stringContaining('ember 2.0.0 as the release an earlier index named aurora 1.0.0')
     });
   });
 
@@ -323,9 +363,38 @@ describe('the verifier refuses', () => {
     const at = verify(file, null, new Date('2026-12-15T00:00:00Z'));
     expect(at.ok).toBe(true);
     if (!at.ok) return;
-    expect(at.discovery).toMatchObject({ ok: false, code: 'expired', reason: expect.stringContaining('expired at 2026-12-15 00:00 UTC') });
+    expect(at.discovery).toMatchObject({ ok: false, reason: expect.stringContaining('expired at 2026-12-15 00:00 UTC') });
     expect(at.index.revoked).toEqual([revocation]);
     expect(at.seen.revoked).toEqual([digestOf('a')]);
+  });
+
+  it('discovery while the clock reads more than five minutes before the index was issued, but keeps the index', () => {
+    const file = signed(index());
+    const issued = Date.parse('2026-12-01T00:00:00Z');
+    const slack = verify(file, null, new Date(issued - 5 * 60 * 1000));
+    expect(slack.ok && slack.discovery).toEqual({ ok: true });
+    const behind = verify(file, null, new Date(issued - 5 * 60 * 1000 - 1));
+    expect(behind.ok).toBe(true);
+    if (!behind.ok) return;
+    expect(behind.discovery).toMatchObject({ ok: false, reason: expect.stringContaining("This computer's clock is behind") });
+    expect(behind.seen.sequence).toBe(5);
+  });
+});
+
+describe('the signer', () => {
+  it('signs nothing an app that accepted the last index would refuse', () => {
+    const revocation = { theme: 'aurora', version: '1.0.0', digest: digestOf('a'), reason: 'It leaks form submissions.' };
+    const seen = seenAfter(index({ revoked: [revocation] }));
+    const sign = (i: CatalogueIndex) => () => signCatalogueIndex(i, keys.privateKey, KEY_ID, seen);
+    expect(sign(index({ revoked: [revocation], expiresAt: '2026-12-16T00:00:00Z' }))).toThrow(/different index with the number 5/);
+    expect(sign(index({ sequence: 4, revoked: [revocation] }))).toThrow(/older than number 5/);
+    expect(sign(index({ sequence: 6 }))).toThrow(/no longer revokes aurora 1.0.0/);
+    const next = index({ sequence: 6, revoked: [revocation] });
+    next.themes[0].releases[1].digest = digestOf('c');
+    expect(sign(next)).toThrow(/aurora 1.1.0 as a different release/);
+    // Without what came before, only the index itself is checked.
+    expect(() => signCatalogueIndex(index({ sequence: 6 }), keys.privateKey, KEY_ID)).not.toThrow();
+    expect(verify(Buffer.from(sign(index({ sequence: 6, revoked: [revocation] }))()), seen).ok).toBe(true);
   });
 });
 
@@ -336,11 +405,15 @@ describe('the catalogue key', () => {
     const release = newPackKeyPair();
     const untrustRelease = trustPackKeyForTests('test-release-only', release.publicKey);
     try {
-      // A release signed with the catalogue key is not a signed release.
+      // A release signed with the catalogue key is not a signed release, where one signed with a release key is.
       const manifest = Buffer.from('{"id":"aurora"}');
       expect(checkPackSignature(manifest, signPackManifest(manifest, catalogue.privateKey, 'test-catalogue-only')).ok).toBe(false);
+      expect(checkPackSignature(manifest, signPackManifest(manifest, release.privateKey, 'test-release-only')).ok).toBe(true);
       // An index signed with a release key is not a signed index.
-      expect(verifyCatalogueIndex(signed(index(), release, 'test-release-only'), { seen: null, now: NOW }).ok).toBe(false);
+      expect(verifyCatalogueIndex(signed(index(), release, 'test-release-only'), { seen: null, now: NOW })).toMatchObject({
+        ok: false,
+        code: 'untrusted-key'
+      });
       expect(verifyCatalogueIndex(signed(index(), catalogue, 'test-catalogue-only'), { seen: null, now: NOW }).ok).toBe(true);
       expect(trustedCatalogueKeys()).not.toHaveProperty('test-release-only');
     } finally {
@@ -374,62 +447,110 @@ describe('the catalogue key', () => {
 const code = (source: string) => ({ kind: 'code', source }) as unknown as ComponentDefinition;
 const pack = (over: Partial<ThemePack>) =>
   ({ source: 'user', digest: digestOf('a'), firstParty: false, components: [], ...over }) as ThemePack;
+const offeredVersions = (o: ReturnType<typeof offeredReleases>) =>
+  o.ok ? o.themes.map((t) => [t.theme.id, t.releases.map((r) => r.version)]) : o.reason;
 
 describe('revocation', () => {
   const revoked = [{ theme: 'aurora', version: '1.0.0', digest: digestOf('a'), reason: 'It leaks form submissions.' }];
+  const want = { theme: 'aurora', version: '1.0.0' };
 
-  it('stops a catalogue install of the release, listed or archived', () => {
+  it('stops a catalogue install of the release, listed or archived, and says why', () => {
     const i = index({ revoked });
-    expect(catalogueRelease(i, 'aurora', '1.0.0', APP)).toEqual({
+    expect(offeredVersions(offeredReleases(i, APP, NOW))).toEqual([['aurora', ['1.1.0']]]);
+    expect(catalogueRelease(i, want, APP, NOW)).toEqual({
       ok: false,
       reason: 'SiteOrigin withdrew Aurora 1.0.0: It leaks form submissions.'
     });
     i.themes[0].releases[0].status = 'archived';
-    expect(catalogueRelease(i, 'aurora', '1.0.0', APP).ok).toBe(false);
-    expect(offeredReleases(i, APP).flatMap((t) => t.releases.map((r) => r.version))).toEqual(['1.1.0']);
+    expect(catalogueRelease(i, want, APP, NOW)).toMatchObject({ ok: false, reason: expect.stringContaining('withdrew') });
+    // A release the index names only as revoked still says why.
+    i.themes[0].releases.shift();
+    expect(catalogueRelease(i, want, APP, NOW)).toEqual({
+      ok: false,
+      reason: 'SiteOrigin withdrew Aurora 1.0.0: It leaks form submissions.'
+    });
   });
 
-  it('stops an installed copy loading, from the catalogue or a file, signed or not, by its digest alone', () => {
-    expect(installedRevocation(revoked, pack({ signed: true }))).toEqual(revoked[0]);
-    expect(installedRevocation(revoked, pack({ signed: false }))).toEqual(revoked[0]);
-    expect(installedRevocation(revoked, pack({ digest: digestOf('b') }))).toBeNull();
-    // The app's own releases and a theme author's development ones are not installed copies of a published release.
-    expect(installedRevocation(revoked, pack({ source: 'bundled' }))).toBeNull();
-    expect(installedRevocation(revoked, pack({ source: 'dev' }))).toBeNull();
+  it('stops a copy loading by its digest alone, installed from the catalogue or a file, signed or not, or the app’s own', () => {
+    expect(packRevocation(revoked, pack({ signed: true }))).toEqual(revoked[0]);
+    expect(packRevocation(revoked, pack({ signed: false }))).toEqual(revoked[0]);
+    expect(packRevocation(revoked, pack({ source: 'bundled' }))).toEqual(revoked[0]);
+    expect(packRevocation(revoked, pack({ digest: digestOf('b') }))).toBeNull();
+    // A theme author's development release is theirs to trust.
+    expect(packRevocation(revoked, pack({ source: 'dev' }))).toBeNull();
   });
 
   it('takes away the code a revoked first-party release vouched for, unless another first-party release brings it', () => {
-    const signedRelease = pack({ signed: true, firstParty: true, components: [code('<p>shared</p>'), code('<p>only here</p>')] });
-    const unsigned = pack({ digest: digestOf('d'), components: [code('<p>only here</p>')] });
-    expect(reusesBeyond(unsigned, reviewedCode([signedRelease], []))).toBe(false);
-    expect(reusesBeyond(unsigned, reviewedCode([signedRelease], revoked))).toBe(true);
-    const sibling = pack({ digest: digestOf('b'), signed: true, firstParty: true, components: [code('<p>only here</p>')] });
-    expect(reusesBeyond(unsigned, reviewedCode([signedRelease, sibling], revoked))).toBe(false);
-    // A committed release in a checkout keeps vouching: no revocation reaches it.
-    expect(
-      reviewedCode([pack({ source: 'bundled', firstParty: true, components: [code('<p>only here</p>')] })], revoked).has('<p>only here</p>')
-    ).toBe(true);
+    const revokedRelease = pack({ signed: true, firstParty: true, components: [code('shared'), code('only-revoked')] });
+    const sibling = pack({ digest: digestOf('b'), signed: true, firstParty: true, components: [code('shared')] });
+    const bundled = pack({ source: 'bundled', digest: digestOf('c'), firstParty: true, components: [code('bundled')] });
+    const unsignedOwn = pack({ digest: digestOf('d'), components: [code('unsigned-own')] });
+    const dev = pack({ source: 'dev', digest: digestOf('e'), components: [code('dev-own')] });
+    const all = [revokedRelease, sibling, bundled, unsignedOwn, dev];
+    expect([...reviewedCode(all, [])].sort()).toEqual(['bundled', 'only-revoked', 'shared']);
+    expect([...reviewedCode(all, revoked)].sort()).toEqual(['bundled', 'shared']);
+    const reuser = pack({ digest: digestOf('f'), components: [code('only-revoked')] });
+    expect(reusesBeyond(reuser, reviewedCode(all, []))).toBe(false);
+    expect(reusesBeyond(reuser, reviewedCode(all, revoked))).toBe(true);
+    // The app's own copy of a revoked release vouches for nothing either.
+    expect([...reviewedCode([pack({ source: 'bundled', firstParty: true, components: [code('bundled')] })], revoked)]).toEqual([]);
   });
 });
 
 describe('what the catalogue offers', () => {
+  const ember = (releases: CatalogueRelease[]) => ({ ...index().themes[0], id: 'ember', name: 'Ember', releases });
+
   it('offers listed releases that run in this app, newest first, each with only its own kits', () => {
     const i = index();
-    i.themes[0].releases[0].offers.siteKits[0].name = 'Business (first edition)';
+    const newer = i.themes[0].releases[1];
+    newer.offers.siteKits.push({ ...newer.offers.siteKits[0], id: 'studio', name: 'Studio', variation: undefined });
     i.themes[0].releases.push(release('1.2.0', digestOf('c'), { status: 'archived' }));
     i.themes[0].releases.push(
       release('2.0.0', digestOf('d'), { compatibility: { format: PACK_FORMAT, schemaVersion: SCHEMA_VERSION, app: { min: '2.0.0' } } })
     );
-    const offered = offeredReleases(i, APP);
-    expect(offered.map((t) => t.releases.map((r) => r.version))).toEqual([['1.1.0', '1.0.0']]);
-    expect(offered[0].releases[1].offers.siteKits[0].name).toBe('Business (first edition)');
-    // A project that pins an archived release may still fetch it.
-    expect(catalogueRelease(i, 'aurora', '1.2.0', APP).ok).toBe(true);
-    expect(catalogueRelease(i, 'aurora', '2.0.0', APP)).toEqual({
+    i.themes.push(ember([release('1.0.0', digestOf('5'))]));
+    i.themes.push({ ...ember([release('3.0.0', digestOf('6'), { status: 'archived' })]), id: 'cinder', name: 'Cinder' });
+    const offered = offeredReleases(i, APP, NOW);
+    expect(offeredVersions(offered)).toEqual([
+      ['aurora', ['1.1.0', '1.0.0']],
+      ['ember', ['1.0.0']]
+    ]);
+    if (!offered.ok) return;
+    expect(offered.themes[0].releases.map((r) => r.offers.siteKits.map((k) => k.id))).toEqual([['business', 'studio'], ['business']]);
+    // A project that pins an archived release may still fetch it, and gets the theme it asked for.
+    expect(catalogueRelease(i, { theme: 'aurora', version: '1.2.0' }, APP, NOW)).toMatchObject({
+      ok: true,
+      release: { digest: digestOf('c') }
+    });
+    expect(catalogueRelease(i, { theme: 'ember', version: '1.0.0' }, APP, NOW)).toMatchObject({
+      ok: true,
+      theme: { id: 'ember' },
+      release: { digest: digestOf('5') }
+    });
+    expect(catalogueRelease(i, { theme: 'aurora', version: '2.0.0' }, APP, NOW)).toEqual({
       ok: false,
       reason: 'Aurora 2.0.0 does not run in this version of SiteOrigin Builder.'
     });
-    expect(catalogueRelease(i, 'aurora', '9.0.0', APP).ok).toBe(false);
+    expect(catalogueRelease(i, { theme: 'aurora', version: '9.0.0' }, APP, NOW)).toEqual({
+      ok: false,
+      reason: 'The theme catalogue has no release 9.0.0 of "aurora".'
+    });
+  });
+
+  it('installs for a pin only the copy the project was made with', () => {
+    expect(catalogueRelease(index(), { ...{ theme: 'aurora', version: '1.0.0' }, digest: digestOf('a') }, APP, NOW).ok).toBe(true);
+    expect(catalogueRelease(index(), { theme: 'aurora', version: '1.0.0', digest: digestOf('9') }, APP, NOW)).toEqual({
+      ok: false,
+      reason: "The theme catalogue's Aurora 1.0.0 is not the copy this project was made with: their contents differ."
+    });
+  });
+
+  it('offers and installs nothing from an index that has expired, or while the clock is behind it', () => {
+    for (const now of [new Date('2026-12-15T00:00:00Z'), new Date('2026-11-30T00:00:00Z')]) {
+      expect(offeredReleases(index(), APP, now)).toMatchObject({ ok: false, reason: expect.stringMatching(/out of date|clock is behind/) });
+      expect(catalogueRelease(index(), { theme: 'aurora', version: '1.1.0' }, APP, now).ok).toBe(false);
+    }
+    expect(discoveryProblem(index(), new Date('2026-12-14T23:59:59.999Z'))).toBeNull();
   });
 
   it('matches the release format and schema exactly, and the app version from its minimum to before its end', () => {

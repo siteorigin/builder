@@ -136,22 +136,25 @@ export interface CatalogueCover extends CatalogueFile {
  * Revocation. SiteOrigin withdraws a release by adding it to the index's `revoked` list, which only ever grows, and a
  * revocation matches a release by its manifest digest alone: the SHA-256 of `pack.json`, which names the theme and
  * version, so two copies with one digest are one release however each arrived, and one with another digest is another
- * release. Once the app has verified an index (main/packs/catalogue-index.ts), its revocations apply to:
+ * release. These are the rules the app applies with the revocations of the newest index it has verified
+ * (main/packs/catalogue-index.ts), at every install and every load:
  *
- * - catalogue installs: a revoked release is never offered or installed, listed or archived (catalogueRelease);
- * - copies already installed: an installed release with a revoked digest stops loading, signed or not, and a project
- *   that pins it is offered the newest release it may move to instead (installedRevocation);
+ * - catalogue installs: a revoked release is never offered or installed, listed or archived (catalogueRelease,
+ *   offeredReleases);
+ * - copies already installed: a release with a revoked digest stops loading, signed or not, and so does the app's own
+ *   copy of it (a committed or bundled release is byte for byte a published one), so a project that pins it is
+ *   offered a release it may move to instead (packRevocation);
  * - `.sopack` files installed by hand: the same rule, at install and at every load, since the digest is the release;
  * - code other releases reuse: an unsigned installed release may reuse code only a first-party release brings
  *   (loader.ts reusesBeyond), and a revoked release no longer vouches for any (reviewedCode). Code another first-party
  *   release that is not revoked brings stays reviewed, so one bad release does not withdraw code it shares.
  *
- * The app's own releases (a checkout's committed ones) and a theme author's development releases are not installed
- * copies of a published release, so no revocation reaches them.
+ * A theme author's development release (dev-packs.ts) is trusted for the launch that names its folder, which is that
+ * person's own decision, so no revocation reaches it.
  *
  * Revocations never lapse. An app that cannot fetch a fresh index keeps applying every revocation of the newest index
- * it verified, expired or not; it offers and installs nothing from an expired one, and keeps loading the installed
- * releases no revocation names, so its projects open as they did.
+ * it verified, expired or not; it offers and installs nothing from an expired one (discoveryProblem), and keeps
+ * loading the installed releases those rules leave alone, so its projects open as they did.
  */
 
 /** The revocation that names this release (its manifest digest), if any. */
@@ -160,16 +163,17 @@ export function revocationOf(revoked: readonly RevokedRelease[], release: { dige
 }
 
 /**
- * The revocation that stops an installed release loading: one that names its digest, whether it came from the
- * catalogue or a file, signed or not. The app's own and development releases are never revoked.
+ * The revocation that stops a loaded release: one that names its digest, whether the release was installed from the
+ * catalogue or a file, signed or not, or is the app's own copy of it. A development release is never revoked.
  */
-export function installedRevocation(revoked: readonly RevokedRelease[], pack: Pick<ThemePack, 'source' | 'digest'>): RevokedRelease | null {
-  return pack.source === 'user' ? revocationOf(revoked, pack) : null;
+export function packRevocation(revoked: readonly RevokedRelease[], pack: Pick<ThemePack, 'source' | 'digest'>): RevokedRelease | null {
+  return pack.source === 'dev' ? null : revocationOf(revoked, pack);
 }
 
 /**
  * The code an unsigned installed release may reuse unchanged: what the first-party releases that are not revoked
- * bring. A revoked first-party release vouches for nothing, but code another one also brings stays reviewed.
+ * bring. A revoked first-party release vouches for nothing, but code another one also brings stays reviewed. `packs`
+ * is every release the main process's scan read (loader.ts scanPacks), not only those that won their ID.
  */
 export function reviewedCode(
   packs: readonly Pick<ThemePack, 'source' | 'digest' | 'firstParty' | 'components'>[],
@@ -177,19 +181,27 @@ export function reviewedCode(
 ): Set<string> {
   const reviewed = new Set<string>();
   for (const pack of packs) {
-    if (!pack.firstParty || installedRevocation(revoked, pack)) continue;
+    if (!pack.firstParty || packRevocation(revoked, pack)) continue;
     for (const c of pack.components) if (c.kind === 'code' && c.source) reviewed.add(c.source);
   }
   return reviewed;
 }
 
+/** How far behind an index's issue time the clock may read before it is taken to be wrong. */
+const CLOCK_SLACK_MS = 5 * 60 * 1000;
+
 /**
- * Why the index may no longer be used to discover and install themes: it has expired. Null while it has not. Its
- * revocations apply all the same, so a caller holding an index checks this again each time it offers or installs.
+ * Why the index may not be used to discover and install themes now: it has expired, or the clock reads before the
+ * index was issued, so it can't tell whether it has. Null while it may. Its revocations apply either way, so a caller
+ * holding an index asks again each time it offers or installs.
  */
-export function expiryProblem(index: Pick<CatalogueIndex, 'expiresAt'>, now: Date): string | null {
-  if (now.getTime() < Date.parse(index.expiresAt)) return null;
-  return `The theme catalogue is out of date: it expired at ${index.expiresAt.slice(0, 16).replace('T', ' ')} UTC. Themes can be browsed and installed again once a current catalogue is fetched.`;
+export function discoveryProblem(index: Pick<CatalogueIndex, 'issuedAt' | 'expiresAt'>, now: Date): string | null {
+  const at = (iso: string) => `${iso.slice(0, 16).replace('T', ' ')} UTC`;
+  if (now.getTime() < Date.parse(index.issuedAt) - CLOCK_SLACK_MS)
+    return `This computer's clock is behind: the theme catalogue was issued at ${at(index.issuedAt)}. Themes can be browsed and installed once the clock is right.`;
+  if (now.getTime() >= Date.parse(index.expiresAt))
+    return `The theme catalogue is out of date: it expired at ${at(index.expiresAt)}. Themes can be browsed and installed again once a current catalogue is fetched.`;
+  return null;
 }
 
 /** What this app reads, which a release must have been built for. */
@@ -213,34 +225,48 @@ export function runsIn(release: Pick<CatalogueRelease, 'compatibility'>, app: Ap
 }
 
 /**
- * The releases this app may offer, theme by theme in the index's order: each listed release that runs in it and no
- * revocation names, newest first. A theme with none is left out. Each release carries its own offers, so an older
- * release never shows a kit only a newer one has.
+ * The releases this app may offer now, theme by theme in the index's order: each listed release that runs in it and no
+ * revocation names, newest first, and a theme with none left out. Each release carries its own offers, so an older
+ * release never shows a kit only a newer one has. Nothing is offered from an index that has expired.
  */
-export function offeredReleases(index: CatalogueIndex, app: AppCompatibility): { theme: CatalogueTheme; releases: CatalogueRelease[] }[] {
-  return index.themes.flatMap((theme) => {
+export function offeredReleases(
+  index: CatalogueIndex,
+  app: AppCompatibility,
+  now: Date
+): { ok: true; themes: { theme: CatalogueTheme; releases: CatalogueRelease[] }[] } | { ok: false; reason: string } {
+  const problem = discoveryProblem(index, now);
+  if (problem) return { ok: false, reason: problem };
+  const themes = index.themes.flatMap((theme) => {
     const releases = theme.releases
       .filter((r) => r.status === 'listed' && runsIn(r, app) && !revocationOf(index.revoked, r))
       .sort((a, b) => comparePackVersions(b.version, a.version));
     return releases.length ? [{ theme, releases }] : [];
   });
+  return { ok: true, themes };
 }
 
 /**
- * The release of `theme` at `version` the catalogue may install, listed or archived (a project that pins an archived
- * release may still fetch it), or why it may not, in words a person reads.
+ * The release the catalogue may install now for `want` (a theme and version, and the digest a project pins when there
+ * is one), listed or archived, since a project that pins an archived release may still fetch it; or why it may not, in
+ * words a person reads. Choosing another release in its place is the caller's.
  */
 export function catalogueRelease(
   index: CatalogueIndex,
-  theme: string,
-  version: string,
-  app: AppCompatibility
+  want: { theme: string; version: string; digest?: string },
+  app: AppCompatibility,
+  now: Date
 ): { ok: true; theme: CatalogueTheme; release: CatalogueRelease } | { ok: false; reason: string } {
-  const t = index.themes.find((x) => x.id === theme);
-  const release = t?.releases.find((r) => r.version === version);
-  if (!t || !release) return { ok: false, reason: `The theme catalogue has no release ${version} of "${theme}".` };
-  const revoked = revocationOf(index.revoked, release);
-  if (revoked) return { ok: false, reason: `SiteOrigin withdrew ${t.name} ${version}: ${revoked.reason}` };
-  if (!runsIn(release, app)) return { ok: false, reason: `${t.name} ${version} does not run in this version of SiteOrigin Builder.` };
+  const problem = discoveryProblem(index, now);
+  if (problem) return { ok: false, reason: problem };
+  const t = index.themes.find((x) => x.id === want.theme);
+  const release = t?.releases.find((r) => r.version === want.version);
+  const label = `${t?.name ?? `"${want.theme}"`} ${want.version}`;
+  const withdrawn =
+    revocationOf(index.revoked, release ?? want) ?? index.revoked.find((r) => r.theme === want.theme && r.version === want.version);
+  if (withdrawn) return { ok: false, reason: `SiteOrigin withdrew ${label}: ${withdrawn.reason}` };
+  if (!t || !release) return { ok: false, reason: `The theme catalogue has no release ${want.version} of "${want.theme}".` };
+  if (want.digest !== undefined && want.digest !== release.digest)
+    return { ok: false, reason: `The theme catalogue's ${label} is not the copy this project was made with: their contents differ.` };
+  if (!runsIn(release, app)) return { ok: false, reason: `${label} does not run in this version of SiteOrigin Builder.` };
   return { ok: true, theme: t, release };
 }

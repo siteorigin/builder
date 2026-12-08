@@ -13,7 +13,7 @@ import { createHash, createPrivateKey, createPublicKey, sign as cryptoSign, veri
 import { z } from 'zod';
 import { SITE_TYPES } from '@catalogue/content';
 import { PACK_ID_RE, PACK_VERSION_RE, comparePackVersions } from '@catalogue/pack';
-import { CATALOGUE_INDEX_FORMAT, expiryProblem, type CatalogueIndex, type SignedCatalogueIndex } from '@catalogue/catalogue-index';
+import { CATALOGUE_INDEX_FORMAT, discoveryProblem, type CatalogueIndex, type SignedCatalogueIndex } from '@catalogue/catalogue-index';
 import { canonicalJson, readCanonicalJson } from '@shared/editorial/bytes';
 import { jsonShapeProblem } from './verify';
 
@@ -82,7 +82,7 @@ export type CatalogueRefusalCode =
   | 'format'
   /** The index does not have the shape the format sets out. */
   | 'malformed'
-  /** Two manifest digests for one release, or one digest for two releases. */
+  /** Two manifest digests for one release, or one digest for two releases, in this index or against earlier ones. */
   | 'conflicting-release'
   /** Older than an index already accepted. */
   | 'older'
@@ -103,9 +103,10 @@ export type VerifiedCatalogueIndex = {
   /** What to remember once it is accepted, for the next index's check. */
   seen: CatalogueIndexSeen;
   /**
-   * Whether it may be used to discover and install themes: not once it has expired. Its revocations apply either way.
+   * Whether it may be used to discover and install themes now (discoveryProblem): not once it has expired, nor while
+   * the clock reads before it was issued. Its revocations apply either way.
    */
-  discovery: { ok: true } | { ok: false; code: 'expired'; reason: string };
+  discovery: { ok: true } | { ok: false; reason: string };
 };
 
 const SHA256 = z.string().regex(/^[0-9a-f]{64}$/);
@@ -139,7 +140,7 @@ const file = { url, size: z.number().int().positive(), sha256: SHA256 };
 const swatch = z
   .string()
   .max(80)
-  .regex(/^(#[0-9a-fA-F]{3,8}|(rgba?|hsla?|hwb|lab|lch|oklab|oklch)\([0-9a-z.%\s,/+-]{1,60}\))$/);
+  .regex(/^(#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(rgba?|hsla?|hwb|lab|lch|oklab|oklch)\([0-9a-z.%\s,/+-]{1,60}\))$/);
 const unique = <T>(items: readonly T[], key: (item: T) => string) => new Set(items.map(key)).size === items.length;
 
 const kit = z.strictObject({
@@ -293,7 +294,7 @@ export function parseCatalogueIndex(payload: Uint8Array): { ok: true; index: Cat
   if (shape) return refuse('malformed', `The theme catalogue index ${shape}`);
   const json = readCanonicalJson(payload, CATALOGUE_INDEX_LIMITS.bytes);
   if (json === null) return refuse('malformed', 'The theme catalogue index is not canonical JSON, as signCatalogueIndex writes it.');
-  if (json && typeof json === 'object' && 'format' in json && json.format !== CATALOGUE_INDEX_FORMAT)
+  if (json && typeof json === 'object' && 'format' in json && typeof json.format === 'number' && json.format !== CATALOGUE_INDEX_FORMAT)
     return refuse(
       'format',
       `The theme catalogue index is in format ${String(json.format)}; this app reads format ${CATALOGUE_INDEX_FORMAT}.`
@@ -315,6 +316,51 @@ const envelopeSchema = z.strictObject({ keyId: z.string().regex(KEY_ID), signatu
 function base64Bytes(text: string): Buffer | null {
   const bytes = Buffer.from(text, 'base64');
   return bytes.toString('base64') === text ? bytes : null;
+}
+
+/**
+ * Why `index` (its payload's digest, and the releases it names) can't follow the indexes accepted before (`seen`): it
+ * is older than the highest, a different index with that sequence, names a release with another digest or a digest
+ * for another release than an earlier index did, or leaves out a revocation an earlier one made.
+ */
+function historyProblem(
+  index: CatalogueIndex,
+  digest: string,
+  named: Map<string, string>,
+  seen: CatalogueIndexSeen
+): CatalogueRefusal | null {
+  if (index.sequence < seen.sequence)
+    return refuse(
+      'older',
+      `The theme catalogue index is number ${index.sequence}, older than number ${seen.sequence}, which this app already has.`
+    );
+  if (index.sequence === seen.sequence && digest !== seen.digest)
+    return refuse(
+      'sequence-reused',
+      `The theme catalogue index is a different index with the number ${index.sequence} of one this app already has.`
+    );
+  const owners = new Map(Object.entries(seen.releases).map(([key, d]) => [d, key]));
+  for (const [key, d] of named) {
+    if (Object.hasOwn(seen.releases, key) && seen.releases[key] !== d)
+      return refuse(
+        'conflicting-release',
+        `The theme catalogue index names ${key.replace('@', ' ')} as a different release from the one an earlier index named.`
+      );
+    const owner = owners.get(d);
+    if (owner !== undefined && owner !== key)
+      return refuse(
+        'conflicting-release',
+        `The theme catalogue index names ${key.replace('@', ' ')} as the release an earlier index named ${owner.replace('@', ' ')}.`
+      );
+  }
+  const revoked = new Set(index.revoked.map((r) => r.digest));
+  const dropped = seen.revoked.find((d) => !revoked.has(d));
+  if (dropped === undefined) return null;
+  const was = owners.get(dropped);
+  return refuse(
+    'dropped-revocation',
+    `The theme catalogue index no longer revokes ${was ? was.replace('@', ' ') : `the release ${dropped.slice(0, 12)}`}, which an earlier index revoked.`
+  );
 }
 
 export interface VerifyCatalogueOptions {
@@ -339,7 +385,8 @@ export function verifyCatalogueIndex(
 ): VerifiedCatalogueIndex | CatalogueRefusal {
   if (file.length > CATALOGUE_INDEX_LIMITS.bytes)
     return refuse('unreadable', `The theme catalogue index is larger than ${CATALOGUE_INDEX_LIMITS.bytes / 1024 / 1024} MB.`);
-  const shape = jsonShapeProblem(file, { depth: 1, marks: 16 });
+  // Its three members take one brace, three colons and two commas: a member named twice goes past them.
+  const shape = jsonShapeProblem(file, { depth: 1, marks: 6 });
   let envelope: SignedCatalogueIndex;
   try {
     if (shape) throw new Error(shape);
@@ -380,34 +427,9 @@ export function verifyCatalogueIndex(
   const { index } = parsed;
   const digest = sha256(payload);
   const named = namedReleases(index) as Map<string, string>;
-  if (seen) {
-    if (index.sequence < seen.sequence)
-      return refuse(
-        'older',
-        `The theme catalogue index is number ${index.sequence}, older than number ${seen.sequence}, which this app already has.`
-      );
-    if (index.sequence === seen.sequence && digest !== seen.digest)
-      return refuse(
-        'sequence-reused',
-        `The theme catalogue index is a different index with the number ${index.sequence} of one this app already has.`
-      );
-    for (const [key, d] of named)
-      if (Object.hasOwn(seen.releases, key) && seen.releases[key] !== d)
-        return refuse(
-          'conflicting-release',
-          `The theme catalogue index names ${key.replace('@', ' ')} as a different release from the one an earlier index named.`
-        );
-    const revoked = new Set(index.revoked.map((r) => r.digest));
-    const dropped = seen.revoked.find((d) => !revoked.has(d));
-    if (dropped !== undefined) {
-      const was = Object.keys(seen.releases).find((k) => seen.releases[k] === dropped);
-      return refuse(
-        'dropped-revocation',
-        `The theme catalogue index no longer revokes ${was ? was.replace('@', ' ') : `the release ${dropped.slice(0, 12)}`}, which an earlier index revoked.`
-      );
-    }
-  }
-  const expired = expiryProblem(index, now);
+  const history = seen ? historyProblem(index, digest, named, seen) : null;
+  if (history) return history;
+  const problem = discoveryProblem(index, now);
   return {
     ok: true,
     index,
@@ -419,26 +441,36 @@ export function verifyCatalogueIndex(
       releases: { ...seen?.releases, ...Object.fromEntries(named) },
       revoked: [...new Set([...(seen?.revoked ?? []), ...index.revoked.map((r) => r.digest)])]
     },
-    discovery: expired ? { ok: false, code: 'expired', reason: expired } : { ok: true }
+    discovery: problem ? { ok: false, reason: problem } : { ok: true }
   };
 }
 
 /**
  * Sign an index with a catalogue key (an Ed25519 private key, PEM): the file to publish. The index is written as
- * canonical JSON and checked as the app will read it first, so a malformed one is never signed: it throws the reason.
+ * canonical JSON and checked as the app will read it first, so one the app would refuse is never signed: it throws the
+ * reason. `seen` is what the indexes published before add up to (VerifiedCatalogueIndex.seen of the one published
+ * last); given, the index is also held to them, so it can't be one the apps that accepted those would refuse.
  */
-export function signCatalogueIndex(index: CatalogueIndex, privateKeyPem: string, keyId: string): string {
+export function signCatalogueIndex(
+  index: CatalogueIndex,
+  privateKeyPem: string,
+  keyId: string,
+  seen: CatalogueIndexSeen | null = null
+): string {
   if (!KEY_ID.test(keyId))
     throw new Error(`"${keyId}" is not a catalogue key ID: lower-case letters, digits, dots, dashes and underscores.`);
   const payload = Buffer.from(canonicalJson(index), 'utf8');
-  if (Math.ceil(payload.length / 3) * 4 + 1024 > CATALOGUE_INDEX_LIMITS.bytes)
-    throw new Error(
-      `The theme catalogue index is too large to sign: the app reads at most ${CATALOGUE_INDEX_LIMITS.bytes / 1024 / 1024} MB.`
-    );
   const parsed = parseCatalogueIndex(payload);
   if (!parsed.ok) throw new Error(parsed.reason);
+  const history = seen ? historyProblem(parsed.index, sha256(payload), namedReleases(parsed.index) as Map<string, string>, seen) : null;
+  if (history) throw new Error(history.reason);
   const key = createPrivateKey(privateKeyPem);
   if (key.asymmetricKeyType !== 'ed25519') throw new Error('The catalogue key is not an Ed25519 key.');
   const signature = cryptoSign(null, payload, key).toString('base64');
-  return JSON.stringify({ keyId, signature, payload: payload.toString('base64') } satisfies SignedCatalogueIndex, null, '\t') + '\n';
+  const file = JSON.stringify({ keyId, signature, payload: payload.toString('base64') } satisfies SignedCatalogueIndex, null, '\t') + '\n';
+  if (Buffer.byteLength(file) > CATALOGUE_INDEX_LIMITS.bytes)
+    throw new Error(
+      `The theme catalogue index is too large to sign: the app reads at most ${CATALOGUE_INDEX_LIMITS.bytes / 1024 / 1024} MB.`
+    );
+  return file;
 }
