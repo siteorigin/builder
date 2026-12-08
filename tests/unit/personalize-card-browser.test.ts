@@ -1,0 +1,272 @@
+/**
+ * Personalize with AI's card (#4996), in a real browser with the real store: it is offered on a new starter's home page
+ * only once the AI model bundled with the app is ready; the brief asks two questions and sends them, with the project
+ * name's opening and revision, to that model alone (ai.personalize); the draft is written as one edit against that
+ * revision, then said as drafted on this computer with Undo and Preview; a model that isn't ready, a failed draft and a
+ * project that moved on keep the answers for a retry; and Close puts the card away for good.
+ */
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
+import { findTheme } from '@catalogue/index';
+import { personalizeTarget, type PersonalizeRecord, type PersonalizeRequest, type PersonalizeResult } from '@shared/personalize';
+import type { ProjectState } from '@shared/types';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://personalize.test';
+const src = (path: string) => JSON.stringify(resolve('src', path));
+const NAME = 'Kestrel Coffee Roasters';
+const THEME = JSON.stringify(findTheme(createStarterState('business', NAME, false).site.themeId)).replace(/</g, '\\u003c');
+const DRAFT = {
+  eyebrow: 'Small-batch coffee roasters',
+  heading: 'Fresh coffee, roasted every week',
+  lead: 'We roast single-origin beans for home brewers and local cafés.',
+  primaryLabel: 'Get in touch'
+};
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  `import { registerPacks } from ${src('catalogue/index')};`,
+  'registerPacks([window.__theme]);',
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { PersonalizeCard } from ${src('renderer/src/panels/PersonalizeCard')};`,
+  `import { useStore } from ${src('renderer/src/store')};`,
+  'window.useStore = useStore;',
+  "const snapshot = (state, revision) => ({ workspaceKey: 'w', dir: '/project', state, revision, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: [], conflicts: [], localState: {}, recentExports: [], runtime: { state: 'ready', url: 'http://preview.test' } });",
+  'window.show = (state, record) => {',
+  "  flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', snapshot: snapshot(state, 1), pageId: state.site.homePageId, personalize: record }));",
+  "  flushSync(() => createRoot(document.getElementById('root')).render(h(PersonalizeCard)));",
+  '};',
+  // The project moving on, as main's next snapshot would say.
+  'window.moveOn = () => { const s = useStore.getState().snapshot; useStore.setState({ snapshot: { ...s, revision: s.revision + 1 } }); };'
+].join('\n');
+
+/** The app's bridge: the bundled model's status and drafts answered from the test, edits and the workspace recorded. */
+const BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: () => Promise.resolve(undefined)
+  });
+  window.t = { status: { state: 'unavailable' }, listeners: {}, requests: [], cancels: [], answer: null, applied: [], saved: [], undone: [] };
+  const ai = new Proxy({
+    bundledModel: () => Promise.resolve(window.t.status),
+    personalize: (request) => new Promise((resolve) => { window.t.requests.push(request); window.t.answer = resolve; }),
+    cancelPersonalize: (id) => { window.t.cancels.push(id); window.t.answer?.({ ok: false, reason: 'cancelled', message: 'Canceled' }); return Promise.resolve(true); }
+  }, { get: (o, key) => (key in o ? o[key] : any('ai.' + String(key))) });
+  const project = new Proxy({
+    apply: (batch, opts) => { window.t.applied.push({ batch, opts }); return Promise.resolve({ ok: true, revision: 2, entryId: 'e1', results: [] }); },
+    saveLocalState: (state, key) => { window.t.saved.push({ state, key }); return Promise.resolve(); },
+    undoEntry: (id, key) => { window.t.undone.push({ id, key }); return Promise.resolve({ ok: true, revision: 3 }); }
+  }, { get: (o, key) => (key in o ? o[key] : any('project.' + String(key))) });
+  const on = (channel, cb) => { (window.t.listeners[channel] ??= []).push(cb); return () => {}; };
+  window.emit = (channel, payload) => { for (const cb of window.t.listeners[channel] ?? []) cb(payload); };
+  const root = any('');
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'ai' ? ai : key === 'project' ? project : key === 'on' ? on : root[key]) });
+`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'personalize-card',
+        enforce: 'pre',
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null,
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The card did not bundle');
+  return chunk.code;
+}
+
+interface T {
+  requests: PersonalizeRequest[];
+  cancels: string[];
+  applied: Array<{ batch: { operations: Array<{ type: string; prop: string; value: unknown }>; expectedRevision?: number }; opts: { label: string } }>;
+  saved: Array<{ state: { personalize?: PersonalizeRecord }; key: string }>;
+  undone: Array<{ id: string; key: string }>;
+}
+
+describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { timeout: 30_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+  let state: ProjectState;
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  beforeEach(async () => {
+    state = createStarterState('business', NAME, false);
+    context = await browser.newContext({ viewport: { width: 900, height: 700 } });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__theme = ${THEME};</script><script src="/app.js"></script></body>`
+          })
+    );
+    await page.goto(`${SITE}/`);
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  const show = (record: PersonalizeRecord | null = null, s: ProjectState = state) =>
+    page.evaluate(([s, r]) => (globalThis as unknown as { show(s: unknown, r: unknown): void }).show(s, r), [s as unknown, record] as const);
+  const model = (status: { state: string }) =>
+    page.evaluate((s) => (globalThis as unknown as { emit(c: string, p: unknown): void }).emit('ai:bundledModel', s), status);
+  const t = () => page.evaluate<T>('window.t');
+  const answer = (r: PersonalizeResult) => page.evaluate((r) => (globalThis as unknown as { t: { answer(r: unknown): void } }).t.answer(r), r);
+  const offer = () => page.getByRole('group', { name: 'Personalize with AI' });
+  const brief = () => page.getByRole('form', { name: 'Personalize with AI' });
+  const fill = async () => {
+    await page.getByRole('textbox', { name: 'What do you do, and for whom?' }).fill('We roast coffee for cafés and home brewers');
+    await page.getByRole('textbox', { name: 'What should visitors do next?' }).fill('Order a bag of beans');
+  };
+  const draftButton = () => page.getByRole('button', { name: 'Draft my home page' });
+  const ok = (): PersonalizeResult => ({ ok: true, draft: DRAFT, target: personalizeTarget(state)!, revision: 1 });
+
+  it('is offered once the bundled model is ready, and writes the draft as one edit against the revision it was asked for', async () => {
+    await show();
+    // Unavailable (no bundled model on this computer yet): nothing is offered.
+    await page.waitForTimeout(100);
+    expect(await offer().count()).toBe(0);
+    await model({ state: 'warming' });
+    expect(await offer().count()).toBe(0);
+    await model({ state: 'ready' });
+    await expect.poll(() => offer().count()).toBe(1);
+    expect(await offer().textContent()).toContain(`Write your home page’s opening for ${NAME}.`);
+    await page.getByRole('button', { name: 'Start' }).click();
+    await expect.poll(() => brief().count()).toBe(1);
+    await fill();
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(1);
+    const [sent] = (await t()).requests;
+    expect(sent).toMatchObject({
+      opening: 'w',
+      revision: 1,
+      doing: 'We roast coffee for cafés and home brewers',
+      next: 'Order a bag of beans'
+    });
+    expect(await page.getByText('Drafting on this computer…').count()).toBe(1);
+    // The answers are kept for a retry, in this project's workspace.
+    expect((await t()).saved.at(-1)).toEqual({
+      state: { personalize: { doing: 'We roast coffee for cafés and home brewers', next: 'Order a bag of beans' } },
+      key: 'w'
+    });
+    await answer(ok());
+    await expect.poll(async () => (await t()).applied.length).toBe(1);
+    const [{ batch, opts }] = (await t()).applied;
+    expect(opts.label).toBe('Personalize with AI');
+    expect(batch.expectedRevision).toBe(1);
+    expect(batch.operations.map((op) => [op.type, op.prop, op.value])).toEqual([
+      ['instance.setProp', 'eyebrow', DRAFT.eyebrow],
+      ['instance.setProp', 'heading', DRAFT.heading],
+      ['instance.setProp', 'lead', DRAFT.lead],
+      ['instance.setProp', 'primaryLabel', DRAFT.primaryLabel]
+    ]);
+    await expect.poll(() => page.getByText('Drafted on this computer').count()).toBe(1);
+    expect(await page.getByRole('button', { name: 'Preview your site' }).count()).toBe(1);
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(async () => (await t()).undone).toEqual([{ id: 'e1', key: 'w' }]);
+    // Undone: the brief is back with its answers, to try again.
+    await expect.poll(() => brief().count()).toBe(1);
+    expect(await page.getByRole('textbox', { name: 'What should visitors do next?' }).inputValue()).toBe('Order a bag of beans');
+  });
+
+  it('keeps the answers when the model isn’t ready or the draft fails, and writes nothing over a project that moved on', async () => {
+    await show({ doing: 'We roast coffee', next: 'Order beans' });
+    await model({ state: 'ready' });
+    await page.getByRole('button', { name: 'Start' }).click();
+    // The answers kept from before are there.
+    expect(await page.getByRole('textbox', { name: 'What do you do, and for whom?' }).inputValue()).toBe('We roast coffee');
+    // The model warms up again: the brief stays, says so, and sends nothing.
+    await model({ state: 'warming' });
+    await expect.poll(() => page.getByText(/getting ready/).count()).toBe(1);
+    expect(await draftButton().getAttribute('aria-disabled')).toBe('true');
+    // aria-disabled keeps it in the tab order, so a press still reaches it: it sends nothing.
+    await draftButton().click({ force: true });
+    expect((await t()).requests).toHaveLength(0);
+    await model({ state: 'ready' });
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(1);
+    await answer({ ok: false, reason: 'unavailable', message: 'The AI model on this computer stopped before it finished.' });
+    await expect.poll(() => page.getByText(/stopped before it finished/).count()).toBe(1);
+    expect(await page.getByRole('textbox', { name: 'What should visitors do next?' }).inputValue()).toBe('Order beans');
+    // A draft that comes back after the project moved on is not written.
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(2);
+    await page.evaluate('window.moveOn()');
+    await answer(ok());
+    await expect.poll(() => page.getByText(/home page changed while the draft was written/).count()).toBe(1);
+    expect((await t()).applied).toHaveLength(0);
+  });
+
+  it('cancels a draft under way, and closes for good', async () => {
+    await show();
+    await model({ state: 'ready' });
+    await page.getByRole('button', { name: 'Start' }).click();
+    await fill();
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(1);
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    const id = (await t()).requests[0].requestId;
+    await expect.poll(async () => (await t()).cancels).toEqual([id]);
+    expect((await t()).applied).toHaveLength(0);
+    await page.getByRole('button', { name: 'Close Personalize with AI' }).click();
+    await expect.poll(() => brief().count()).toBe(0);
+    expect((await t()).saved.at(-1)?.state).toEqual({ personalize: { closed: true } });
+  });
+
+  it('is not offered once closed, on a site already changed, or away from the home page', async () => {
+    await show({ closed: true });
+    await model({ state: 'ready' });
+    await page.waitForTimeout(100);
+    expect(await offer().count()).toBe(0);
+    await page.evaluate(() => (globalThis as unknown as { useStore: { setState(p: unknown): void } }).useStore.setState({ personalize: null }));
+    await expect.poll(() => offer().count()).toBe(1);
+    // Another page shown: the card waits for the home page.
+    await page.evaluate(() => (globalThis as unknown as { useStore: { setState(p: unknown): void } }).useStore.setState({ pageId: 'other' }));
+    await expect.poll(() => offer().count()).toBe(0);
+    // A site the author has already changed is not offered it.
+    const edited = structuredClone(state);
+    edited.site.name = 'Renamed';
+    await page.evaluate(
+      (s) => (globalThis as unknown as { useStore: { getState(): { snapshot: object }; setState(p: unknown): void } }).useStore.setState({
+        pageId: s.site.homePageId,
+        snapshot: { ...(globalThis as unknown as { useStore: { getState(): { snapshot: object } } }).useStore.getState().snapshot, state: s }
+      }),
+      edited as unknown as ProjectState
+    );
+    await page.waitForTimeout(100);
+    expect(await offer().count()).toBe(0);
+  });
+});
