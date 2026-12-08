@@ -2156,15 +2156,6 @@ export function PublishPanel({
               onDiscard={(deployId) => void hosting.discardPreview(deployId)}
             />
           )}
-          {/* Named destinations (#4559): Staging and the like, published apart from Production. */}
-          {!(changing && boundReady) && binding.provider !== 'web-server' && (
-            <PublishDestinations
-              binding={binding}
-              mode={mode}
-              connections={connections ?? null}
-              disabled={locked || domains.readOnly || hosting.busy || hosting.checking || !!pendingTarget}
-            />
-          )}
           <PublishVisitorAccess
             key={binding.id}
             binding={binding}
@@ -2247,6 +2238,17 @@ export function PublishPanel({
           )}
         </section>
       )}
+      {/* Named destinations (#4559): Staging and the like, published apart from Production, with or without a
+          Production target: an alias on it is offered only once it is a static Pages project or Netlify site. */}
+      {!(changing && boundReady) &&
+        ((binding && binding.provider !== 'web-server') || connections?.some((c) => c.provider !== 'web-server' && c.connected)) && (
+          <PublishDestinations
+            binding={binding && binding.provider !== 'web-server' ? binding : null}
+            mode={mode}
+            connections={connections ?? null}
+            disabled={locked || domains.readOnly || hosting.busy || hosting.checking || !!pendingTarget}
+          />
+        )}
       {/* The address question and the checks: under the card that publishes, once there is one and it isn't being
           changed; otherwise after the task at hand, so they never come before it (#2866). */}
       {notesFirst && afterTarget && <div className="publish-after-target">{afterTarget}</div>}

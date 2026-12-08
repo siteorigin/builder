@@ -115,6 +115,8 @@ function fakeNetlify() {
     publishLate: 0,
     /** A branch's deploy is answered without the link to its alias (#4559). */
     noAliasLink: false,
+    /** Fields every deploy is answered with in place of the fake's own (#4559). */
+    deployReply: {} as Record<string, unknown>,
     cancelReply: null as Reply | null,
     sitesPerPage: 100,
     /** What the account's plan lets a new variable ask for: its own scopes (Pro and up), and secrecy. */
@@ -163,9 +165,10 @@ function fakeNetlify() {
     branch: (d as { branch?: string }).branch ?? null,
     links:
       (d as { branch?: string }).branch && !net.noAliasLink
-        ? { alias: `https://${(d as { branch?: string }).branch}--bookshop.netlify.app` }
+        ? { alias: `https://${(d as { branch?: string }).branch}--${sites.find((s) => s.id === d.siteId)?.name}.netlify.app` }
         : {},
-    error_message: d.state === 'error' ? 'Build script returned non-zero exit code: 2' : null
+    error_message: d.state === 'error' ? 'Build script returned non-zero exit code: 2' : null,
+    ...net.deployReply
   });
   const advance = (d: NonNullable<ReturnType<typeof deploys.get>>) => {
     if (d.state === 'preparing' && ++d.polls > net.preparePolls) {
@@ -2780,7 +2783,7 @@ describe('Netlify: a named destination at an alias (#4559)', () => {
     expect(create[1]!.json).toMatchObject({ draft: true, branch: 'staging' });
     expect(net.deploys.get('dpl_2')!.published_at).toBeNull();
     // A site that deploys from no repository has no branch to meet.
-    expect(alias.seen).toEqual([{ productionBranch: null, repoUrl: null, branches: [] }]);
+    expect(alias.seen).toEqual([{ productionBranch: null, repoUrl: null, branches: [], allBranches: false }]);
     expect(await a.liveDeployment(TOKEN, { accountId: 'acc_books', kind: 'site', siteId: 'site_1' })).toMatchObject({ deployId: 'dpl_1' });
   });
 
@@ -2795,7 +2798,7 @@ describe('Netlify: a named destination at an alias (#4559)', () => {
     expect(e.code).toBe('conflict');
     expect(e.message).toBe('Netlify deploys the branch staging. Nothing was published.');
     expect(alias.seen).toEqual([
-      { productionBranch: 'main', repoUrl: 'https://github.com/example/bookshop', branches: ['main', 'staging'] }
+      { productionBranch: 'main', repoUrl: 'https://github.com/example/bookshop', branches: ['main', 'staging'], allBranches: false }
     ]);
     expect(net.requests.filter((r) => r.method === 'POST' && r.path === '/sites/site_1/deploys')).toEqual([]);
   });
@@ -2807,5 +2810,50 @@ describe('Netlify: a named destination at an alias (#4559)', () => {
       adapter(net).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files, { preview: true, alias: aliasOf('staging') }))
     );
     expect(e.code).toBe('outcome-unknown');
+  });
+
+  const aliasDraft = (net: ReturnType<typeof fakeNetlify>) =>
+    adapter(net).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files, { preview: true, alias: aliasOf('staging') }));
+
+  it('takes the alias’s own address on this site as the deploy’s address when Netlify gives no link', async () => {
+    const net = fakeNetlify();
+    net.deployReply = { links: {}, deploy_ssl_url: 'https://staging--bookshop.netlify.app' };
+    expect(await aliasDraft(net)).toEqual({ deployId: 'dpl_1', url: 'https://staging--bookshop.netlify.app/' });
+  });
+
+  it('is left unknown when Netlify made it on another branch, or links the alias of another site', async () => {
+    const other = fakeNetlify();
+    other.deployReply = { branch: 'other' };
+    expect((await failing(aliasDraft(other))).code).toBe('outcome-unknown');
+    const elsewhere = fakeNetlify();
+    elsewhere.deployReply = { links: { alias: 'https://staging--another-site.netlify.app' } };
+    expect((await failing(aliasDraft(elsewhere))).code).toBe('outcome-unknown');
+  });
+
+  it('says a site linked to Git with no branches listed deploys every branch', async () => {
+    const net = fakeNetlify();
+    Object.assign(net.sites[0]!, {
+      build_settings: { repo_url: 'https://github.com/example/bookshop', repo_branch: 'main', allowed_branches: [] }
+    });
+    const alias = aliasOf('staging');
+    await adapter(net).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files, { preview: true, alias }));
+    expect(alias.seen).toEqual([
+      { productionBranch: 'main', repoUrl: 'https://github.com/example/bookshop', branches: [], allBranches: true }
+    ]);
+  });
+
+  it('asks a destination’s site of its own what it deploys from, and sends nothing when that is refused', async () => {
+    const net = fakeNetlify();
+    Object.assign(net.sites[0]!, { build_settings: { repo_url: 'https://github.com/example/bookshop', repo_branch: 'live' } });
+    const seen: unknown[] = [];
+    const e = await failing(
+      adapter(net).a.deployFiles(
+        TOKEN,
+        request(filesOf({ 'index.html': 'x' }).files, { destinationCheck: (f) => (seen.push(f), 'It deploys from Git.') })
+      )
+    );
+    expect(e.code).toBe('conflict');
+    expect(seen).toEqual([{ productionBranch: 'live', repoUrl: 'https://github.com/example/bookshop', branches: [], allBranches: true }]);
+    expect(net.requests.filter((r) => r.method === 'POST' && r.path === '/sites/site_1/deploys')).toEqual([]);
   });
 });

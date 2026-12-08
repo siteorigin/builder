@@ -35,8 +35,15 @@ export interface DestinationRunView {
   outcome: DestinationOutcome | null;
 }
 
+/** What a publish says when the way the website goes out changed between asking for it and its start. */
+const MODE_CHANGED =
+  'How the website is published changed before publishing started, so nothing was published. Check it, then publish again.';
+
 let runs = 0;
 const nextId = () => `dest-${Date.now().toString(36)}-${++runs}`;
+
+/** The run under way here: whether the main process has been asked for it yet, so Cancel knows whom to ask. */
+let job: { id: string; asked: boolean } | null = null;
 
 /** The run `id`, changed as `change` says, while it is still the one shown. */
 const patch = (id: string, change: Partial<DestinationRunView>) => {
@@ -44,8 +51,8 @@ const patch = (id: string, change: Partial<DestinationRunView>) => {
   if (run?.id === id) setState({ destinationRun: { ...run, ...change } });
 };
 
-/** A publish to a destination is under way here. */
-export const destinationRunBusy = (): boolean => !!getState().destinationRun?.busy;
+/** A publish to a destination is under way here, in any project opening: the main process takes one publish at a time. */
+export const destinationRunBusy = (): boolean => !!job;
 
 /** What a destination publish's outcome says, as the menu shows it. */
 export function destinationOutcomeOf(r: HostingPublishOutcome): DestinationOutcome {
@@ -80,6 +87,8 @@ export async function publishToDestination(destinationId: string, name: string):
   if (first) return openPublishDialog(first.at);
   const id = nextId();
   const opening = snap.workspaceKey;
+  const mine = { id, asked: false };
+  job = mine;
   setState({
     destinationRun: { id, opening, destinationId, name, busy: true, progress: null, stopping: false, finalizing: false, outcome: null }
   });
@@ -95,7 +104,9 @@ export async function publishToDestination(destinationId: string, name: string):
       async () => {
         if (!current() || getState().destinationRun?.stopping) return null;
         const now = getState().snapshot;
-        if (publishModeOf(now) !== mode) return null;
+        if (publishModeOf(now) !== mode)
+          return { ok: false as const, code: 'unsupported-target' as const, message: MODE_CHANGED, warnings: [] as string[] };
+        mine.asked = true;
         return api.project.hostingPublish({
           mode,
           id,
@@ -109,12 +120,14 @@ export async function publishToDestination(destinationId: string, name: string):
     if (!started.ok)
       return patch(id, {
         busy: false,
-        outcome: {
-          kind: 'failed',
-          code: 'not-started',
-          message: 'Publishing didn’t start, because a change isn’t saved yet. Save or discard it, then publish again.',
-          warnings: started.problems
-        }
+        outcome: getState().destinationRun?.stopping
+          ? { kind: 'cancelled', message: HOSTING_CANCELLED }
+          : {
+              kind: 'failed',
+              code: 'not-started',
+              message: 'Publishing didn’t start, because a change isn’t saved yet. Save or discard it, then publish again.',
+              warnings: started.problems
+            }
       });
     const r = started.value;
     patch(id, {
@@ -127,15 +140,31 @@ export async function publishToDestination(destinationId: string, name: string):
     if (current()) patch(id, { busy: false, outcome: { kind: 'failed', code: 'failed', message: (e as Error).message, warnings: [] } });
   } finally {
     off();
+    if (job === mine) job = null;
+    // A reply for a project closed meanwhile is never shown, and leaves nothing under way behind it.
+    const left = getState().destinationRun;
+    if (left?.id === id && left.busy) setState({ destinationRun: null });
   }
 }
 
-/** Call off the publish to a destination under way, until the host has confirmed it. */
+/**
+ * Call off the publish to a destination under way, until the host has confirmed it: one not yet handed to the main
+ * process is never asked for. Not heard, or not found there yet, Cancel can be used again.
+ */
 export function cancelDestinationRun(): void {
   const run = getState().destinationRun;
-  if (!run?.busy || run.stopping || run.finalizing) return;
+  const j = job;
+  if (!run?.busy || run.stopping || run.finalizing || j?.id !== run.id) return;
   patch(run.id, { stopping: true });
-  void api.project.hostingCancel(run.id).catch(() => undefined);
+  if (!j.asked) return;
+  const again = () => patch(run.id, { stopping: false });
+  void api.project
+    .hostingCancel(run.id)
+    .then((r) => {
+      if (r === 'too-late') patch(run.id, { stopping: false, finalizing: true });
+      else if (r === 'not-found') again();
+    })
+    .catch(again);
 }
 
 /** What the last publish to a destination came to is seen. */

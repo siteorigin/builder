@@ -1641,7 +1641,7 @@ describe('a named destination at a Pages alias (#4559)', () => {
     fake.cf.branchAliases = false;
     const real = fake.cf.fetch;
     // A reply naming another branch than the one sent: not this destination's.
-    fake.cf.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    fake.cf.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const r = await real(input, init);
       if (!String(input).includes('/deployments')) return r;
       const body = (await r.clone().json()) as { result?: { deployment_trigger?: { metadata: { branch: string } } } };
@@ -1651,5 +1651,45 @@ describe('a named destination at a Pages alias (#4559)', () => {
     }) as typeof fetch;
     const adapter2 = createCloudflareAdapter({ fetch: fake.cf.fetch, now: fake.time.now, sleep: fake.time.sleep });
     expect((await failure(deploy(adapter2, website(), { preview: true, alias: alias('staging') }).run)).code).toBe('outcome-unknown');
+  });
+
+  it('is left unknown when Cloudflare lists only other addresses for it, whatever branch it names', async () => {
+    const { cf, adapter } = setup();
+    cf.aliasesReply = ['https://other.bookshop-4xk.pages.dev'];
+    expect((await failure(deploy(adapter, website(), { preview: true, alias: alias('staging') }).run)).code).toBe('outcome-unknown');
+  });
+
+  it('reads the project again after the upload, and makes nothing once its production branch is the alias', async () => {
+    const { cf, adapter } = setup();
+    cf.hook = (r) => {
+      if (r.path === '/pages/assets/upload')
+        cf.projects.set(ACCOUNT, [{ name: 'bookshop', subdomain: 'bookshop-4xk.pages.dev', productionBranch: 'staging' }]);
+      return undefined;
+    };
+    const a = alias('staging', (f) => (f.productionBranch === 'staging' ? 'It would replace Production.' : null));
+    const e = await failure(deploy(adapter, website(), { preview: true, alias: a }).run);
+    expect(e.code).toBe('conflict');
+    expect(a.seen).toEqual([
+      expect.objectContaining({ productionBranch: 'main' }),
+      expect.objectContaining({ productionBranch: 'staging' })
+    ]);
+    expect(cf.requests.filter(isCreate)).toHaveLength(0);
+  });
+
+  it('is made in a project whose live site is deployed from the preview branch, which no alias meets', async () => {
+    const { cf, adapter } = setup();
+    cf.projects.set(ACCOUNT, [{ name: 'bookshop', subdomain: 'bookshop-4xk.pages.dev', productionBranch: PAGES_PREVIEW_BRANCH }]);
+    expect((await deploy(adapter, website(), { preview: true, alias: alias('staging') }).run).url).toBe(
+      'https://staging.bookshop-4xk.pages.dev/'
+    );
+  });
+
+  it('asks a destination’s project of its own what it deploys from, and makes nothing when that is refused', async () => {
+    const { cf, adapter } = setup();
+    const seen: unknown[] = [];
+    const e = await failure(deploy(adapter, website(), { destinationCheck: (f) => (seen.push(f), 'It deploys from Git.') }).run);
+    expect(e.code).toBe('conflict');
+    expect(seen).toEqual([{ productionBranch: 'main', repoUrl: null }]);
+    expect(cf.requests.filter(isCreate)).toHaveLength(0);
   });
 });

@@ -295,10 +295,12 @@ function SiteAddress({
   url,
   primary,
   copy: copyShown = true,
+  open = 'Open live site',
   children
 }: {
   url: string;
   primary: boolean;
+  /** What the open button says: a named destination's own (#4559), never the live site's. */ open?: string;
   /** Copy address, beside Open live site: left out where another action needs its place. */ copy?: boolean;
   /** More actions, after Copy address. */ children?: React.ReactNode;
 }) {
@@ -329,7 +331,7 @@ function SiteAddress({
           aria-describedby={addressId}
           onClick={() => void api.app.openExternal(url)}
         >
-          <ExternalLink aria-hidden /> Open live site
+          <ExternalLink aria-hidden /> {open}
         </button>
         {copyShown && (
           <button type="button" className="btn btn-sm" aria-describedby={addressId} onClick={() => void copy()}>
@@ -401,7 +403,7 @@ function DestinationRows({ rows, readOnly }: { rows: readonly PublishDestination
               >
                 {destinationLine(row, run)}
               </span>
-              {url && <SiteAddress url={url} primary={false} />}
+              {url && <SiteAddress url={url} primary={false} open={`Open ${row.name}`} />}
             </li>
           );
         })}

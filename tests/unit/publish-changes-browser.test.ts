@@ -529,12 +529,28 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     expect(await page.evaluate('window.__publishes[0].bindingId')).toBeUndefined();
     await expect.poll(() => rows.nth(1).innerText()).toMatch(/Publishing…/);
     // The popover still says Production’s own state: nothing of the destination’s publish is said of the live site.
-    expect(await popover().getAttribute('data-view')).toBe('site');
+    const production = async () => ({
+      view: await popover().getAttribute('data-view'),
+      title: await popover().getByRole('heading', { level: 2 }).innerText(),
+      site: await page.getByTestId('publish-popover-site').innerText(),
+      state: await page.getByTestId('publish-state').getAttribute('data-state')
+    });
+    const before = await production();
+    expect(before).toMatchObject({ view: 'site', title: 'You have edits that aren’t live yet', state: 'changes' });
+    // Production can't start while it runs: nothing more is asked of the main process.
+    await button().click();
+    expect(await page.evaluate('window.__publishes.length')).toBe(1);
+    expect(await page.evaluate('window.__store.getState().hostingRun')).toBeNull();
+    if (!(await popover().count())) await page.getByTestId('publish-state').click();
+    await popover().waitFor();
+    const digest = 'a'.repeat(64);
     await page.evaluate(
-      `window.__settle({ ok: true, destination: { id: 'hd_bbbbbbbbbbbbbbbbbbbbbbbb', name: 'Client Review', mode: 'static', target: {}, receipt: { url: 'https://review.netlify.app/', deployId: 'd', digest: 'x', revision: 1, publishedAt: '2026-12-01T00:00:00.000Z' } }, receiptSaved: true, warnings: [], notes: [] })`
+      `window.__settle({ ok: true, destination: { id: 'hd_bbbbbbbbbbbbbbbbbbbbbbbb', name: 'Client Review', mode: 'static', target: { via: 'site', replaces: null, connectionId: 'hc_0123456789abcdef01234567', provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-2', siteName: 'review' }, receipt: { url: 'https://review.netlify.app/', deployId: 'd', digest: '${digest}', revision: 1, publishedAt: '2026-12-01T00:00:00.000Z' } }, receiptSaved: true, warnings: [], notes: [] })`
     );
     await expect.poll(() => rows.nth(1).innerText()).toMatch(/Published just now[\s\S]*review\.netlify\.app/);
-    expect(await popover().getAttribute('data-view')).toBe('site');
+    expect(await rows.nth(1).getByRole('button', { name: 'Open Client Review' }).count()).toBe(1);
+    expect(await rows.getByRole('button', { name: 'Open live site' }).count()).toBe(0);
+    expect(await production()).toEqual(before);
   });
 
   it('has no button once nothing is left to send, the state opening the popover without publishing until the next edit (#2898)', async () => {

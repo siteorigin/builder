@@ -50,6 +50,17 @@ describe('the destination guard', () => {
     expect(destinationConflict(whole('QA', { ...vercel, siteId: 'prj_2' }), [productionClaim(vercel)])).toMatch(/both publish to/);
   });
 
+  it('tells a Worker from a Pages project of the same name, and a Vercel project by its ID or its name in its team', () => {
+    const worker = { provider: 'cloudflare', accountId: 'acc1', kind: 'worker' as const, siteId: 'my-site', siteName: 'my-site' };
+    expect(destinationConflict(whole('API', worker), [production])).toBeNull();
+    const vercel = { provider: 'vercel', accountId: 'team-a', kind: 'site' as const, siteId: 'prj_1', siteName: 'shop' };
+    // Renamed since: the same project, by its ID.
+    expect(destinationConflict(whole('QA', { ...vercel, siteName: 'shop-renamed' }), [productionClaim(vercel)])).not.toBeNull();
+    // Another team's project of the same name is another project.
+    expect(destinationConflict(whole('QA', { ...vercel, accountId: 'team-b', siteId: 'prj_2' }), [productionClaim(vercel)])).toBeNull();
+    expect(destinationConflict(whole('QA', { ...vercel, siteId: 'prj_2', siteName: 'blog' }), [productionClaim(vercel)])).toBeNull();
+  });
+
   it('refuses two aliases Cloudflare serves at the same address, as it cuts them to 28 characters', () => {
     const long = 'a'.repeat(PAGES_ALIAS_MAX);
     expect(destinationConflict(alias('One', `${long}-one`), [alias('Two', `${long}-two`)])).toMatch(/both publish at/);
@@ -60,6 +71,8 @@ describe('the destination guard', () => {
   it('refuses aliases that differ only in what Cloudflare turns into hyphens', () => {
     expect(aliasForms('Fix/API', PAGES_ALIAS_MAX)).toContain('fix-api');
     expect(destinationConflict(alias('One', 'fix-api'), [alias('Two', 'Fix/API')])).not.toBeNull();
+    // Runs of them as one, as Cloudflare is seen to serve them.
+    expect(destinationConflict(alias('One', 'fix-api'), [alias('Two', 'Fix_/API')])).not.toBeNull();
   });
 
   it('refuses an alias the host deploys the live site from, or SiteOrigin Builder’s previews go to', () => {
@@ -73,6 +86,8 @@ describe('the destination guard', () => {
     const mine: ClaimedTarget = { ...netlify, label: 'QA', destinationId: 'hd_qa', alias: 'qa' };
     expect(destinationConflict(mine, [productionClaim(netlify)], { branches: ['dev', 'qa'] })).toMatch(/deploys the branch qa/);
     expect(destinationConflict(mine, [productionClaim(netlify)], { branches: ['dev'] })).toBeNull();
+    // Every branch deployed: any alias may meet one.
+    expect(destinationConflict(mine, [productionClaim(netlify)], { allBranches: true })).toMatch(/every branch/);
   });
 
   it('never compares a destination with itself', () => {
@@ -93,7 +108,8 @@ describe('a destination’s name and alias', () => {
   it('offers an alias made of the name, within the host’s limit', () => {
     expect(suggestedAlias('Client Review', 'cloudflare')).toBe('client-review');
     expect(suggestedAlias('A very long destination name indeed', 'cloudflare').length).toBeLessThanOrEqual(PAGES_ALIAS_MAX);
-    expect(suggestedAlias('A very long destination name indeed', 'cloudflare')).not.toMatch(/-$/);
+    expect(suggestedAlias('A very long destination name indeed', 'cloudflare')).toBe('a-very-long-destination-name');
+    expect(suggestedAlias('Client Review: Round 2!', 'netlify')).toBe('client-review-round-2');
   });
 
   it('takes an alias as one DNS label the host serves as it is', () => {

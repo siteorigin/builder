@@ -536,7 +536,10 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
       project = p;
       // A preview (#3882) goes up on a branch of its own, which must not be the one the live site is deployed from. A
       // password check is never part of one: its project's settings are the live site's.
-      if (request.preview && (request.passwordGate || !p.productionBranch || p.productionBranch === PAGES_PREVIEW_BRANCH))
+      if (
+        request.preview &&
+        (request.passwordGate || !p.productionBranch || (!request.alias && p.productionBranch === PAGES_PREVIEW_BRANCH))
+      )
         throw new HostingError(
           'unsupported-target',
           request.passwordGate
@@ -545,7 +548,8 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
         );
       // A destination's alias (#4559) never meets the branch the live site is deployed from: asked here, and again just
       // before the deployment is made.
-      const clash = request.alias?.check({ productionBranch: p.productionBranch, repoUrl: p.repoUrl });
+      const facts = { productionBranch: p.productionBranch, repoUrl: p.repoUrl };
+      const clash = request.alias ? request.alias.check(facts) : (request.destinationCheck?.(facts) ?? null);
       if (clash) throw new HostingError('conflict', `${clash} Nothing was published.`);
 
       // 2. Each file's key, from its bytes as they are now (read refuses bytes other than those searched).

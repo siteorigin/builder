@@ -134,7 +134,10 @@ export async function readPublishRecords(path: string): Promise<{ records: Publi
 export async function writePublishRecords(path: string, records: PublishRecords): Promise<boolean> {
   const dir = await fs.lstat(dirname(path)).catch(() => null);
   if (!dir?.isDirectory()) return false;
-  return atomicWrite(path, toJson(records));
+  const text = toJson(records);
+  // Never a file too large to read back: read, it would be taken as none, and the next write would lose every record.
+  if (Buffer.byteLength(text, 'utf8') > MAX_FILE_BYTES) return false;
+  return atomicWrite(path, text);
 }
 
 /** A Git repository as the editor names it: its host and path. */

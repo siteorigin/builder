@@ -164,6 +164,8 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     previewEnvironment: 'preview',
     /** Whether a branch's deployment lists the alias it is served at (#4559), as Cloudflare's replies do. */
     branchAliases: true,
+    /** The aliases every deployment is answered with in place of the fake's own (#4559). */
+    aliasesReply: null as string[] | null,
     skipped: false,
     /** The upload tokens given, and how long each is good for (seconds). */
     jwts: [] as string[],
@@ -315,14 +317,15 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
       latest_stage: cf.stages[Math.min(stage, cf.stages.length - 1)],
       // A branch's deployment is also served at the branch's alias (#4559): lower case, anything else a hyphen, 28 long.
       aliases:
-        preview && d?.branch && p && cf.branchAliases
+        cf.aliasesReply ??
+        (preview && d?.branch && p && cf.branchAliases
           ? [
               `https://${d.branch
                 .toLowerCase()
                 .replace(/[^a-z0-9]/g, '-')
                 .slice(0, 28)}.${p.subdomain}`
             ]
-          : null,
+          : null),
       deployment_trigger: { type: 'ad_hoc', metadata: { branch: d?.branch ?? p?.productionBranch ?? 'main' } }
     };
   };

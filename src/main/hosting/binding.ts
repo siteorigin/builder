@@ -86,7 +86,7 @@ interface Stored {
 const DAMAGED = 'Where this project publishes to could not be read. Choose its site again.';
 /** The destinations (#4559) as the file has them, when they are not what the app writes. */
 export const DESTINATIONS_DAMAGED =
-  'This project’s destinations could not be read, so nothing is published to any of them. Remove the file .siteorigin/deploy.json’s destinations, or add them again.';
+  'This project’s destinations could not be read, so none of them can be published to or changed. Delete the "destinations" list in .siteorigin/deploy.json, keeping the rest of the file, then add them again.';
 
 /** No target for either way of publishing. */
 const NONE: HostingBindings = { static: null, full: null };
@@ -687,9 +687,10 @@ export async function writeDeployDestinations(dir: string, owner: DeployOwner, d
  * Whether `bindings` could be written for `owner` as they are, and read back (#3327): asked before a change at a host
  * that the app then has to keep, so it is never made when it could not be.
  */
-export function deployBindingsFit(owner: DeployOwner, bindings: HostingBindings): boolean {
+export async function deployBindingsFit(dir: string, owner: DeployOwner, bindings: HostingBindings): Promise<boolean> {
   try {
-    deployBindingsText(owner, bindings, []);
+    // With the destinations the write would keep beside them (#4559): the same answer as the write.
+    deployBindingsText(owner, bindings, await keptDestinations(dir, owner));
     return true;
   } catch {
     return false;

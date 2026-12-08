@@ -66,7 +66,9 @@ import {
 } from '../hosting/binding';
 import {
   HOSTING_DESTINATION_ID_RE,
+  aliasForms,
   HOSTING_DESTINATIONS_MAX,
+  PAGES_ALIAS_MAX,
   PRODUCTION_NAME,
   destinationAliasProblem,
   destinationClaim,
@@ -91,6 +93,7 @@ import {
   HostingSignInRefused,
   signedInAdapter,
   UnconfirmedAddressError,
+  type AliasFacts,
   type DeployAlias,
   type EnvTarget,
   type HostingProviderAdapter,
@@ -3165,8 +3168,10 @@ export class HostingPublishing {
         }
       );
     if (!wrote && !result) return { ok: false, code: 'closed', message: 'The project was closed before the destinations were changed.' };
-    if (removed) await this.exports.forgetDestination(s, removed).catch(() => undefined);
-    if (result && (result as HostingDestinationsResult).ok) void this.exports.refreshPublishing(s);
+    const done = !!result && (result as HostingDestinationsResult).ok;
+    // What was published to it is forgotten only once it is no longer kept: a write refused leaves both as they were.
+    if (done && removed) await this.exports.forgetDestination(s, removed).catch(() => undefined);
+    if (done) void this.exports.refreshPublishing(s);
     return result ?? { ok: false, code: 'failed', message: 'The destinations could not be changed.' };
   }
 
@@ -3404,7 +3409,24 @@ export class HostingPublishing {
       if (signal.aborted || this.context.session !== s) return stopped();
       await untilCalledOff(this.context.copiesMade(), signal);
       if (signal.aborted || this.context.session !== s) return stopped();
-      const gitRemote = t.via === 'alias' ? await readRemoteState(s.dir).catch(() => null) : null;
+      // The project's own Git publishing (#2289), read again just before the upload: a host that deploys from the
+      // repository it pushes to must not meet it. One that can't be read is never taken as none.
+      const readGit = (): Promise<{ url: string; branch: string } | null | 'unreadable'> =>
+        readRemoteState(s.dir).then(
+          (st) => (st ? { url: st.binding.url, branch: st.binding.branch } : null),
+          () => 'unreadable' as const
+        );
+      let gitRemote = await readGit();
+      /** Why the target can't be published to, for the project's Git publishing, as the host says it deploys `facts`. */
+      const gitClash = (facts: AliasFacts, branchMeets: (branch: string) => boolean): string | null => {
+        if (!facts.repoUrl || gitRemote === null) return null;
+        if (gitRemote === 'unreadable')
+          return `Where this project’s Git publishing pushes to couldn’t be read, so whether ${targetPhrase(t)} deploys ${dest.name} from it can’t be told.`;
+        if (otherRepository(facts.repoUrl, gitRemote.url) || !branchMeets(gitRemote.branch)) return null;
+        return t.via === 'alias'
+          ? `This project’s Git publishing pushes to the branch ${gitRemote.branch}, which the host deploys at the same address as ${dest.name}’s alias ${t.alias}.`
+          : `${targetPhrase(t)} deploys its live site from the branch ${gitRemote.branch} this project’s Git publishing pushes to, so publishing ${dest.name} there would replace it.`;
+      };
       // Same destination, same target, and still clear of everything else, read again just before anything is sent.
       const stillClear = async (): Promise<HostingFailure | null> => {
         const again = await this.destinationAt(s, owner, id);
@@ -3486,13 +3508,19 @@ export class HostingPublishing {
                   destinationConflict(destinationClaim(dest), [], {
                     productionBranch: facts.productionBranch,
                     branches: facts.branches ?? [],
-                    // The project's own Git branch, when the host deploys from the repository it pushes to (or the
-                    // repository can't be told apart from it).
-                    gitBranch:
-                      facts.repoUrl && gitRemote && !otherRepository(facts.repoUrl, gitRemote.binding.url) ? gitRemote.binding.branch : null
+                    ...(facts.allBranches ? { allBranches: true } : {})
+                  }) ??
+                  // The project's own Git branch, when the host deploys from the repository it pushes to (or the
+                  // repository can't be told apart from it).
+                  gitClash(facts, (branch) => {
+                    const max = t.provider === 'cloudflare' ? PAGES_ALIAS_MAX : 63;
+                    return aliasForms(branch, max).some((f) => aliasForms(t.alias, max).includes(f));
                   })
               }
             : undefined;
+        // A target of its own never deploys its live site from the branch the project's Git publishing pushes to.
+        const destinationCheck =
+          t.via === 'site' ? (facts: AliasFacts) => gitClash(facts, (branch) => branch === facts.productionBranch) : undefined;
         const d = await deployBuilt({
           root: out,
           adapter: access.adapter,
@@ -3505,6 +3533,7 @@ export class HostingPublishing {
           stage: say,
           packaging: t.kind === 'worker' ? `${app.getVersion()}\0${new Date().toISOString().slice(0, 10)}` : app.getVersion(),
           ...(alias ? { alias } : {}),
+          ...(destinationCheck ? { destinationCheck } : {}),
           // A target of its own that still serves what this destination last published, built the same: nothing is sent.
           ...(t.via === 'site'
             ? {
@@ -3539,20 +3568,20 @@ export class HostingPublishing {
             if (passwordProtected(s.state.site)) return { ok: false, code: 'unsupported-target', message: DESTINATION_PROTECTED };
             const stop = await stillClear();
             if (stop) return stop;
+            gitRemote = await readGit();
             notSent = await this.exports.destinationSending(s, id);
             const changed = await liveGuard();
             if (changed) return { ok: false, code: 'failed', message: changed };
             if (gone()) return { ok: false, code: 'closed', message: 'The project was closed before it was published.' };
             return null;
           },
-          ...(t.via === 'site'
-            ? {
-                beforeLive: async () => {
-                  const changed = await liveGuard();
-                  if (changed) throw new HostingError('failed', changed);
-                }
-              }
-            : {})
+          // Last, before the deployment is made: still not Password protected (turned on while the files went up), and a
+          // target of its own still serving only what it may replace.
+          beforeLive: async () => {
+            if (passwordProtected(s.state.site)) throw new HostingError('unsupported-target', DESTINATION_PROTECTED);
+            const changed = await liveGuard();
+            if (changed) throw new HostingError('failed', changed);
+          }
         });
         const warnings = clean(notes).map((n) => n.message);
         if (!d.ok) {
@@ -3598,6 +3627,8 @@ export class HostingPublishing {
           sent,
           warn
         );
+        // Its own row in the Publish menu says so now, not at the next edit.
+        void this.exports.refreshPublishing(s);
         const shown = clean(notes);
         outcome.result = {
           ok: true,

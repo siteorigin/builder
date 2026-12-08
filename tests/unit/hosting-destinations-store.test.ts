@@ -112,6 +112,12 @@ describe('a project’s named destinations', () => {
     await writeDeployBinding(dir, { projectId: 'prj_books', dir }, pages);
     await writeDeployDestinations(dir, { projectId: 'prj_books', dir }, [staging]);
     expect(await readDeployDestinations(dir, { projectId: 'prj_other', dir })).toEqual([]);
+    // The same project ID in another folder (a copy) is another owner too, and keeps none of them as it writes its own.
+    const copy = { projectId: 'prj_books', dir: join(dir, 'copy') };
+    expect(await readDeployDestinations(dir, copy)).toEqual([]);
+    await writeDeployBinding(dir, copy, pages);
+    expect(await readDeployDestinations(dir, copy)).toEqual([]);
+    expect(JSON.parse(readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8')).destinations).toBeUndefined();
   });
 
   it('read as damaged, never as none, when the list isn’t one the app writes, and kept as they were by a change to Production', async () => {
@@ -133,5 +139,14 @@ describe('a project’s named destinations', () => {
     expect(destinationsOk([staging, { ...review, name: 'staging' }])).toBe(false);
     expect(destinationsOk([staging, { ...review, id: staging.id }])).toBe(false);
     expect(destinationsOk([{ ...staging, name: 'Production' }])).toBe(false);
+    // One field at a time, in an otherwise sound destination.
+    const receipt = review.receipt!;
+    expect(destinationsOk([review])).toBe(true);
+    expect(destinationsOk([{ ...review, receipt: { ...receipt, digest: 'abc' } }])).toBe(false);
+    expect(destinationsOk([{ ...review, receipt: { ...receipt, url: 'http://review.pages.dev/' } }])).toBe(false);
+    expect(destinationsOk([{ ...review, receipt: { ...receipt, revision: -1 } }])).toBe(false);
+    expect(destinationsOk([{ ...review, receipt: { ...receipt, publishedAt: 'yesterday' } }])).toBe(false);
+    expect(destinationsOk([{ ...staging, mode: 'full' }])).toBe(false);
+    expect(destinationsOk([{ ...staging, target: { ...staging.target, alias: 'Not An Alias' } } as HostingDestination])).toBe(false);
   });
 });

@@ -7004,7 +7004,7 @@ describe('a preview before the live site (#3882)', () => {
     before.bindings.static.preview.day = '2026-01-15';
     writeFileSync(join(dir, DEPLOY_STATE_FILE), JSON.stringify(before));
     const went = await promote(c, binding.id, made.preview.deployId, 'pr3');
-    if (!went.ok || 'preview' in went) throw new Error(JSON.stringify(went));
+    if (!went.ok || 'preview' in went || 'destination' in went) throw new Error(JSON.stringify(went));
     expect(env.asked.at(-1)).toMatchObject({ buildDay: '2026-01-15' });
     expect(went.receipt).toMatchObject({ deployId: 'dpl_2', digest: made.preview.digest });
     expect(host.deploys.map((d) => !!d.preview)).toEqual([true, false]);
@@ -7675,13 +7675,14 @@ describe('named destinations (#4559)', () => {
       ok: false,
       code: 'conflict'
     });
-    // The same name again, whatever its case, and Production's.
+    // The same name again, whatever its case, and Production's: refused as names, the list as it was.
     expect(
       await c.hostingChangeDestination({ kind: 'add', name: 'qa', target: { via: 'alias', bindingId: binding.id, alias: 'qa' } })
-    ).toMatchObject({ ok: false });
+    ).toMatchObject({ ok: false, code: 'invalid', message: 'Another destination is named qa.' });
     expect(
       await c.hostingChangeDestination({ kind: 'add', name: 'Production', target: { via: 'alias', bindingId: binding.id, alias: 'prod' } })
-    ).toMatchObject({ ok: false });
+    ).toMatchObject({ ok: false, code: 'invalid', message: expect.stringContaining('live site’s own name') });
+    expect(await c.hostingDestinations()).toMatchObject({ ok: true, destinations: [expect.objectContaining({ name: 'QA' })] });
     for (let i = 1; i < 10; i++)
       expect(
         await c.hostingChangeDestination({
@@ -7698,7 +7699,8 @@ describe('named destinations (#4559)', () => {
       })
     ).toMatchObject({
       ok: false,
-      message: expect.stringContaining('10')
+      code: 'invalid',
+      message: expect.stringContaining('10 destinations')
     });
   });
 
@@ -7711,12 +7713,13 @@ describe('named destinations (#4559)', () => {
     });
     if (!added.ok) throw new Error(added.message);
     const id = added.destinations[0]!.id;
-    expect(await c.hostingChangeDestination({ kind: 'rename', id, name: 'Client Review' })).toMatchObject({
-      ok: true,
-      destinations: [expect.objectContaining({ id, name: 'Client Review', target: expect.objectContaining({ alias: 'staging' }) })]
-    });
     const r = await toDestination(c, id);
-    expect(r).toMatchObject({ ok: true });
+    if (!r.ok || !('destination' in r)) throw new Error(JSON.stringify(r));
+    // Renamed, everything else as it was: its target and its receipt.
+    expect(await c.hostingChangeDestination({ kind: 'rename', id, name: 'Client Review' })).toEqual({
+      ok: true,
+      destinations: [{ ...r.destination, name: 'Client Review' }]
+    });
     const discarded = host.discarded?.length ?? 0;
     expect(await c.hostingChangeDestination({ kind: 'remove', id })).toEqual({ ok: true, destinations: [] });
     expect(host.discarded?.length ?? 0).toBe(discarded);
@@ -7731,24 +7734,80 @@ describe('named destinations (#4559)', () => {
       target: { via: 'alias', bindingId: binding.id, alias: 'main' }
     });
     if (!added.ok) throw new Error(added.message);
-    host.productionBranch = 'main';
     const deploys = host.deploys.length;
+    // Another branch for the live site: it goes.
+    host.productionBranch = 'release';
+    expect(await toDestination(c, added.destinations[0]!.id, 'd0')).toMatchObject({ ok: true });
+    expect(host.deploys).toHaveLength(deploys + 1);
+    host.productionBranch = 'main';
     const r = await toDestination(c, added.destinations[0]!.id);
-    expect(r).toMatchObject({ ok: false, code: 'conflict', message: expect.stringContaining('replace Production') });
+    expect(r).toMatchObject({ ok: false, code: 'conflict', message: expect.stringContaining('from the branch main') });
+    expect(host.deploys).toHaveLength(deploys + 1);
+  });
+
+  it('never publishes to a site of its own that deploys its live site from the branch the project’s Git publishing pushes to', async () => {
+    const { c, dir, host, binding } = await bound();
+    const other = await c.hostingCreateSite('netlify', 'team_books', 'bookshop-git');
+    if (!other.ok) throw new Error(other.message);
+    const added = await c.hostingChangeDestination({
+      kind: 'add',
+      name: 'Staging',
+      target: {
+        via: 'site',
+        connectionId: binding.connectionId,
+        provider: 'netlify',
+        accountId: binding.accountId,
+        kind: 'site',
+        siteId: other.site.id
+      }
+    });
+    if (!added.ok) throw new Error(added.message);
+    const { writeRemoteState } = await import('../../src/main/remote/binding');
+    await writeRemoteState(dir, {
+      binding: {
+        id: 'rb_0123456789abcdef01234567',
+        provider: 'https-git',
+        url: 'https://github.com/example/bookshop.git',
+        branch: 'live',
+        site: null
+      },
+      content: null,
+      acknowledged: null,
+      receipt: null
+    });
+    host.repoUrl = 'git@github.com:Example/bookshop';
+    host.productionBranch = 'live';
+    const deploys = host.deploys.length;
+    expect(await toDestination(c, added.destinations[0]!.id)).toMatchObject({
+      ok: false,
+      code: 'conflict',
+      message: expect.stringContaining('deploys its live site from the branch live this project’s Git publishing pushes to')
+    });
     expect(host.deploys).toHaveLength(deploys);
+    // Another repository, or another branch, is another site.
+    host.repoUrl = 'https://github.com/example/other';
+    expect(await toDestination(c, added.destinations[0]!.id, 'd2')).toMatchObject({ ok: true });
+    host.repoUrl = 'https://github.com/example/bookshop';
+    host.productionBranch = 'main';
+    expect(await toDestination(c, added.destinations[0]!.id, 'd3')).toMatchObject({ ok: true });
   });
 
   it('is never published for a Password protected website', async () => {
-    const { c, binding } = await bound({ password: 'open sesame' });
+    const { c, dir, host, binding } = await bound({ password: 'open sesame' });
     const added = await c.hostingChangeDestination({
       kind: 'add',
       name: 'Staging',
       target: { via: 'alias', bindingId: binding.id, alias: 'staging' }
     });
     if (!added.ok) throw new Error(added.message);
+    const builds = env.builds;
     expect(await toDestination(c, added.destinations[0]!.id)).toMatchObject({
       ok: false,
       message: expect.stringContaining('Password protected')
     });
+    // Refused before anything is built or sent, with no receipt kept.
+    expect(env.builds).toBe(builds);
+    expect(host.deploys).toEqual([]);
+    expect(kept(dir).destinations[0].receipt).toBeNull();
   });
 });

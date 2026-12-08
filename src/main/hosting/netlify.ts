@@ -345,17 +345,23 @@ interface Deploy {
 }
 
 /**
- * Where a draft is served for the author to see: a named destination's alias (#4559) only as Netlify itself links it,
- * for that very alias, else (a preview, #3882) its own address.
+ * Where a draft is served for the author to see: a named destination's alias (#4559) only when Netlify made it on that
+ * very branch and gives the alias's own address on this site (`{alias}--{site}.netlify.app`), as its link or as the
+ * deploy's address; else (a preview, #3882) its own address.
  */
 function draftUrl(d: Deploy, alias: string | undefined): string | null {
   if (alias === undefined) return d.deployUrl;
-  if (d.branch !== alias || !d.aliasUrl) return null;
-  try {
-    return new URL(d.aliasUrl).hostname.startsWith(`${alias}--`) ? d.aliasUrl : null;
-  } catch {
-    return null;
-  }
+  const site = d.defaultUrl ? new URL(d.defaultUrl).hostname.replace(/\.netlify\.app$/, '') : null;
+  if (d.branch !== alias || !site) return null;
+  const expected = `${alias}--${site}.netlify.app`;
+  const at = (u: string | null) => {
+    try {
+      return !!u && new URL(u).hostname === expected;
+    } catch {
+      return false;
+    }
+  };
+  return at(d.aliasUrl) || at(d.deployUrl) ? `https://${expected}/` : null;
 }
 
 const deployOf = (v: unknown): Deploy | null => {
@@ -1468,17 +1474,21 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       }
       // A destination's alias (#4559) never meets a branch the site deploys from Git: its production branch, or another
       // it makes branch deploys of, which Netlify serves at the same address as an alias of that name.
-      if (request.alias) {
+      // A destination's site of its own is never one that deploys its live site from the project's own Git branch.
+      if (request.alias || request.destinationCheck) {
         const site = await call(token, `/sites/${encodeURIComponent(request.siteId)}`, base);
         const settings = isRecord(site) && isRecord(site.build_settings) ? site.build_settings : null;
         const linked = !!settings && typeof settings.repo_url === 'string' && settings.repo_url !== '';
-        const branches =
+        const listed =
           settings && Array.isArray(settings.allowed_branches) ? settings.allowed_branches.filter((b) => typeof b === 'string') : [];
-        const clash = request.alias.check({
+        const facts = {
           productionBranch: linked && typeof settings!.repo_branch === 'string' ? settings!.repo_branch : null,
           repoUrl: linked ? (settings!.repo_url as string) : null,
-          branches: linked ? (branches as string[]) : []
-        });
+          branches: linked ? (listed as string[]) : [],
+          // Linked with no branches listed, Netlify deploys every branch: any alias may meet one.
+          allBranches: linked && listed.length === 0
+        };
+        const clash = request.alias ? request.alias.check(facts) : request.destinationCheck!(facts);
         if (clash) throw new HostingError('conflict', `${clash} Nothing was published.`);
       }
       // Netlify can put the deployment live as it is made, from contents it already has: the target is still what it

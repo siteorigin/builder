@@ -2200,9 +2200,9 @@ export class ExportCoordinator {
     const snap = await this.snapshotSource(s, project, {
       forBuild: true,
       ...(opts.review ? {} : { website: true }),
-      ...(opts.review || !opts.held
-        ? {}
-        : { milestone: opts.deploy ? PUBLISHED_VERSION : EXPORTED_SITE, held: opts.held, ...(opts.deploy ? { publishing: true } : {}) }),
+      ...(opts.review || !opts.held ? {} : { milestone: opts.deploy ? PUBLISHED_VERSION : EXPORTED_SITE, held: opts.held }),
+      // A publish keeps what the hand-written files held, whether or not it is listed as a version (a destination's, #4559).
+      ...(!opts.review && opts.deploy ? { publishing: true } : {}),
       ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}),
       ...(opts.review && draftCount(opts.reviewDrafts) ? { reviewDrafts: opts.reviewDrafts } : {}),
       ...(opts.deploy?.buildDay ? { buildDay: opts.deploy.buildDay } : {})

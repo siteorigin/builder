@@ -219,6 +219,8 @@ export interface DestinationFacts {
   gitBranch?: string | null;
   /** Branches the host deploys from Git besides production, each at an alias of its own (Netlify's branch deploys). */
   branches?: readonly string[];
+  /** The host deploys every branch of the repository it is linked to, each at an alias of its own: any alias may meet one. */
+  allBranches?: boolean;
 }
 
 /** The keys that name a target's resource at its host, whichever connection reached it. */
@@ -229,8 +231,12 @@ function resourceKeys(t: Pick<ClaimedTarget, 'provider' | 'accountId' | 'kind' |
       `cloudflare:${t.accountId}:${t.kind}:${t.siteId.toLowerCase()}`,
       `cloudflare:${t.accountId}:${t.kind}:${t.siteName.toLowerCase()}`
     ];
-  // A Netlify site's and a Vercel project's IDs are the host's own, whatever account reached them; their names too.
-  return [`${t.provider}:id:${t.siteId}`, `${t.provider}:name:${t.siteName.toLowerCase()}`];
+  // A Netlify site's and a Vercel project's IDs are the host's own, whatever account reached them. A Netlify site's name
+  // is its address, one across Netlify; a Vercel project's is its team's alone.
+  return [
+    `${t.provider}:id:${t.siteId}`,
+    t.provider === 'vercel' ? `vercel:name:${t.accountId}:${t.siteName.toLowerCase()}` : `${t.provider}:name:${t.siteName.toLowerCase()}`
+  ];
 }
 
 const sameResource = (a: ClaimedTarget, b: ClaimedTarget) => resourceKeys(a).some((k) => resourceKeys(b).includes(k));
@@ -239,9 +245,12 @@ const sameResource = (a: ClaimedTarget, b: ClaimedTarget) => resourceKeys(a).som
 export const targetPhrase = (t: Pick<ClaimedTarget, 'provider' | 'kind' | 'siteName'>): string =>
   `the ${HOSTING_PROVIDER_LABELS[t.provider as CloudHostingProviderId] ?? t.provider} ${hostingKindNoun(t.kind)} ${t.siteName}`;
 
-/** The address an alias is served at, for a sentence. */
+/**
+ * Where an alias is served, for a sentence: Netlify's address, which its site's name makes; a Pages alias by name, since
+ * the project's pages.dev address may not be its name (Cloudflare says it once the alias is published).
+ */
 export const aliasAddress = (t: Pick<ClaimedTarget, 'provider' | 'siteName' | 'alias'>): string =>
-  t.provider === 'netlify' ? `${t.alias}--${t.siteName}.netlify.app` : `${t.alias}.${t.siteName}.pages.dev`;
+  t.provider === 'netlify' ? `${t.alias}--${t.siteName}.netlify.app` : `the ${t.alias} alias of ${t.siteName}`;
 
 /**
  * Why the destination `mine` would publish where another target does, or null when nothing it resolves to meets them:
@@ -274,6 +283,8 @@ export function destinationConflict(mine: ClaimedTarget, others: readonly Claime
     const git = facts.gitBranch;
     if (git && forms(git).some((f) => own.includes(f)))
       return `This project’s Git publishing pushes to the branch ${git}, which the host deploys at the same address as ${mine.label}’s alias ${mine.alias}.`;
+    if (facts.allBranches)
+      return `${HOSTING_PROVIDER_LABELS[mine.provider as CloudHostingProviderId]} deploys every branch of the site’s Git repository at an alias of its own, so ${mine.label}’s alias ${mine.alias} may meet one. Deploy only chosen branches at ${HOSTING_PROVIDER_LABELS[mine.provider as CloudHostingProviderId]}, or choose a site of its own for ${mine.label}.`;
     const branch = facts.branches?.find((b) => forms(b).some((f) => own.includes(f)));
     if (branch)
       return `${HOSTING_PROVIDER_LABELS[mine.provider as CloudHostingProviderId]} deploys the branch ${branch} from Git at the same address as ${mine.label}’s alias ${mine.alias}.`;

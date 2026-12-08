@@ -5,7 +5,7 @@
  * serves, or a target of its own on a connected account. Each is renamed, removed (nothing is deleted at the host) and
  * published on its own, with its own address and time of its last publish.
  */
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import {
   HOSTING_PROVIDER_LABELS,
@@ -41,7 +41,9 @@ export function destinationWhere(d: HostingDestination): string {
   const t = d.target;
   const host = HOSTING_PROVIDER_LABELS[t.provider];
   return t.via === 'alias'
-    ? `${aliasAddress({ provider: t.provider, siteName: t.siteName, alias: t.alias })}, an alias of ${t.siteName} on ${host}`
+    ? t.provider === 'netlify'
+      ? `${aliasAddress({ provider: t.provider, siteName: t.siteName, alias: t.alias })}, an alias of ${t.siteName} on ${host}`
+      : `${aliasAddress({ provider: t.provider, siteName: t.siteName, alias: t.alias })} on ${host}`
     : `${t.siteName}, a ${hostingKindNoun(t.kind)} of its own on ${host}${t.accountName ? ` (${t.accountName})` : ''}`;
 }
 
@@ -78,21 +80,27 @@ export function PublishDestinations({
   const rows = useStore((s) => s.snapshot?.publishStatus?.destinations);
   const run = useStore((s) => s.destinationRun);
   const opening = useStore((s) => s.snapshot?.workspaceKey);
+  // Read again when a destination's own status changes (published, added or removed elsewhere), not at every edit.
+  const rowsKey = (rows ?? []).map((r) => `${r.id}:${r.publishedAt ?? ''}`).join(',');
 
+  // Each read and change is numbered: an answer for an earlier one than the last asked never replaces what a later one said.
+  const asked = useRef(0);
   useEffect(() => {
-    let live = true;
+    const n = ++asked.current;
     void api.project
       .hostingDestinations()
       .then((r) => {
-        if (!live) return;
-        if (r.ok) setList(r.destinations);
-        else setProblem(r.message);
+        if (n !== asked.current) return;
+        if (r.ok) {
+          setList(r.destinations);
+          setProblem(null);
+        } else setProblem(r.message);
       })
-      .catch(() => live && setProblem('The destinations couldn’t be read.'));
-    return () => void (live = false);
-  }, [opening, rows?.length, run?.busy]);
+      .catch(() => n === asked.current && setProblem('The destinations couldn’t be read.'));
+  }, [opening, rowsKey, run?.busy]);
 
   const change = async (c: HostingDestinationChange): Promise<boolean> => {
+    const n = ++asked.current;
     setSaving(true);
     setProblem(null);
     try {
@@ -101,7 +109,7 @@ export function PublishDestinations({
         setProblem(r.message);
         return false;
       }
-      setList(r.destinations);
+      if (n === asked.current) setList(r.destinations);
       return true;
     } catch {
       setProblem('The destinations couldn’t be changed.');
@@ -162,15 +170,19 @@ export function PublishDestinations({
                   <strong className="publish-destination-name">{d.name}</strong>
                 )}
                 <span className="publish-destination-where faint">{destinationWhere(d)}</span>
-                <span className="publish-destination-state" data-testid="publish-destination-state">
+                <span
+                  className="publish-destination-state"
+                  data-testid="publish-destination-state"
+                  role={mine?.outcome?.kind === 'failed' ? 'alert' : 'status'}
+                >
                   {mine?.busy
                     ? mine.stopping
                       ? 'Canceling the publish…'
                       : 'Publishing…'
-                    : mine?.outcome?.kind === 'failed'
+                    : mine?.outcome?.kind === 'failed' || mine?.outcome?.kind === 'cancelled'
                       ? mine.outcome.message
-                      : mine?.outcome?.kind === 'cancelled'
-                        ? mine.outcome.message
+                      : mine?.outcome?.kind === 'published' && !mine.outcome.receiptSaved
+                        ? `${d.name} has the website, but the project couldn’t record it, so it may show changes as not published there.`
                         : stateText(row)}
                 </span>
                 {url && (
@@ -202,6 +214,7 @@ export function PublishDestinations({
                         type="button"
                         className="btn btn-sm"
                         disabled={mine.finalizing || mine.stopping}
+                        aria-label={`Cancel publishing to ${d.name}`}
                         onClick={cancelDestinationRun}
                       >
                         Cancel publish
@@ -219,18 +232,25 @@ export function PublishDestinations({
                     )}
                     {url && (
                       <button type="button" className="btn btn-sm" onClick={() => void api.app.openExternal(url)}>
-                        <ExternalLink size={13} aria-hidden /> Open
+                        <ExternalLink size={13} aria-hidden /> Open {d.name}
                       </button>
                     )}
                     <button
                       type="button"
                       className="btn btn-sm"
                       aria-disabled={off || undefined}
+                      aria-label={`Rename ${d.name}`}
                       onClick={() => !off && setRenaming({ id: d.id, name: d.name })}
                     >
                       Rename
                     </button>
-                    <button type="button" className="btn btn-sm" aria-disabled={off || undefined} onClick={() => !off && setRemoving(d.id)}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      aria-disabled={off || undefined}
+                      aria-label={`Remove ${d.name}`}
+                      onClick={() => !off && setRemoving(d.id)}
+                    >
                       Remove
                     </button>
                   </span>
@@ -340,7 +360,8 @@ function AddDestination({
         const usable = r.sites.filter(
           (s) =>
             hostingCan(chosen.caps, s.kind, mode) &&
-            !(binding && s.id === binding.siteId && s.accountId === binding.accountId && s.kind === binding.kind)
+            // Production's own, whichever account listed it.
+            !(binding && binding.provider === chosen.provider && s.id === binding.siteId && s.kind === binding.kind)
         );
         setSites(usable);
       })
@@ -354,6 +375,8 @@ function AddDestination({
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setTried(true);
+    const first = nameProblem ? 'name' : where === 'alias' ? (aliasProblem ? 'alias' : null) : !site ? 'site' : null;
+    if (first) requestAnimationFrame(() => document.getElementById(`${ids}-${first}`)?.focus());
     if (disabled || nameProblem) return;
     if (where === 'alias') {
       if (!aliasOn || aliasProblem) return;
@@ -385,9 +408,14 @@ function AddDestination({
           maxLength={HOSTING_DESTINATION_NAME_MAX}
           value={name}
           aria-invalid={(tried && !!nameProblem) || undefined}
+          aria-describedby={tried && nameProblem ? `${ids}-name-problem` : undefined}
           onChange={(e) => setName(e.target.value)}
         />
-        {tried && nameProblem && <span className="faint is-danger">{nameProblem}</span>}
+        {tried && nameProblem && (
+          <span className="faint is-danger" id={`${ids}-name-problem`}>
+            {nameProblem}
+          </span>
+        )}
       </div>
       <fieldset className="field publish-destination-where-choice">
         <legend>Where it publishes</legend>
@@ -413,15 +441,21 @@ function AddDestination({
             maxLength={hostingAliasMax(aliasOn.provider)}
             value={shownAlias}
             aria-invalid={(tried && !!aliasProblem) || undefined}
-            aria-describedby={`${ids}-alias-at`}
+            aria-describedby={`${ids}-alias-at${tried && aliasProblem ? ` ${ids}-alias-problem` : ''}`}
             onChange={(e) => setAlias(e.target.value.toLowerCase())}
           />
           <span className="faint" id={`${ids}-alias-at`}>
             {shownAlias
-              ? `Published at ${aliasAddress({ provider: aliasOn.provider, siteName: aliasOn.siteName, alias: shownAlias })}`
+              ? aliasOn.provider === 'netlify'
+                ? `Published at ${aliasAddress({ provider: aliasOn.provider, siteName: aliasOn.siteName, alias: shownAlias })}`
+                : `Published at ${aliasAddress({ provider: aliasOn.provider, siteName: aliasOn.siteName, alias: shownAlias })}. Cloudflare gives its address once it is published.`
               : ''}
           </span>
-          {tried && aliasProblem && <span className="faint is-danger">{aliasProblem}</span>}
+          {tried && aliasProblem && (
+            <span className="faint is-danger" id={`${ids}-alias-problem`}>
+              {aliasProblem}
+            </span>
+          )}
         </div>
       )}
       {where === 'site' &&
@@ -447,6 +481,7 @@ function AddDestination({
                 value={siteKey}
                 disabled={!sites}
                 aria-invalid={(tried && !site) || undefined}
+                aria-describedby={`${ids}-site-said`}
                 onChange={(e) => setSiteKey(e.target.value)}
               >
                 <option value="">
@@ -458,8 +493,14 @@ function AddDestination({
                   </option>
                 ))}
               </select>
-              {listProblem && <span className="faint is-danger">{listProblem}</span>}
-              {tried && !site && !listProblem && <span className="faint is-danger">Choose the site it publishes to.</span>}
+              <span id={`${ids}-site-said`} className={listProblem || (tried && !site) ? 'faint is-danger' : 'faint'}>
+                {listProblem ??
+                  (site
+                    ? `Publishing ${name.trim() || 'the destination'} there replaces what ${site.name} serves now.`
+                    : tried
+                      ? 'Choose the site it publishes to.'
+                      : '')}
+              </span>
             </div>
           </>
         ))}

@@ -121,6 +121,8 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
     previews,
     /** The branch the host says it deploys the live site from, as a destination's alias is checked against (#4559). */
     productionBranch: null as string | null,
+    /** The Git repository the host says it deploys every site from, if any (#4559). */
+    repoUrl: null as string | null,
     /** Each preview the host was asked to discard, by ID, in order (#3882). */
     discarded: [] as string[],
     /** Runs as a preview is discarded, before the host removes it: a test fails or holds it here. */
@@ -230,10 +232,9 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
         let done = 0;
         const files = await read(request.files, request.signal, () => request.onProgress?.(++done, request.files.length));
         // A named destination's alias (#4559): checked against what the host says, before anything is made.
-        if (request.alias) {
-          const clash = request.alias.check({ productionBranch: host.productionBranch });
-          if (clash) throw new HostingError('conflict', `${clash} Nothing was published.`);
-        }
+        const facts = { productionBranch: host.productionBranch, repoUrl: host.repoUrl };
+        const clash = request.alias ? request.alias.check(facts) : (request.destinationCheck?.(facts) ?? null);
+        if (clash) throw new HostingError('conflict', `${clash} Nothing was published.`);
         await request.beforeLive?.();
         deploys.push({ token, accountId: request.accountId, siteId: request.siteId, files, ...(request.force ? { force: true as const } : {}), ...(request.preview ? { preview: true as const } : {}), ...(request.alias ? { alias: request.alias.name } : {}) });
         const deployId = `dpl_${deploys.length + servers.length}`;

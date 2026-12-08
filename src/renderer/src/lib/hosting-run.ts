@@ -344,7 +344,8 @@ export type RunEnd =
 export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
   // One for a project closed since (still reading its target, say) holds nothing here: the main process ends its own.
   if (job && job.opening !== getState().snapshot?.workspaceKey) letGo(job);
-  if (job) return { kind: 'busy' };
+  // One publish at a time, a named destination's (#4559, lib/destination-run.ts) among them.
+  if (job || getState().destinationRun?.busy) return { kind: 'busy' };
   const j: Job = {
     id: newPublishId(),
     opening: o.opening,

@@ -106,6 +106,12 @@ export interface DeployRequest {
    * next. Only for a static site, to a kind of target that takes aliases (shared/hosting-destinations.ts).
    */
   alias?: DeployAlias;
+  /**
+   * A named destination's target of its own (#4559): asked, as an alias's check is, with what the host says of the
+   * target (where it reads it: a Pages project, a Netlify site) before the deployment is made. A message stops it with
+   * nothing made: the target deploys its live site from the branch the project's own Git publishing pushes to.
+   */
+  destinationCheck?: (facts: AliasFacts) => string | null;
 }
 
 /** A named destination's alias (#4559), with the guard the adapter asks just before the deployment is made there. */
@@ -128,6 +134,8 @@ export interface AliasFacts {
   repoUrl?: string | null;
   /** Branches the host deploys from Git besides production, each at an alias of its own. */
   branches?: readonly string[];
+  /** The host deploys every branch of its repository at an alias of its own (Netlify's branch deploys set to all). */
+  allBranches?: boolean;
 }
 
 /**

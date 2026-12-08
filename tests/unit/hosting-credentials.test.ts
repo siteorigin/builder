@@ -1489,10 +1489,10 @@ describe('the project’s deployment target', () => {
     await expect(writeDeployBinding(dir, owner, { ...pages, replacedDns: most })).rejects.toThrow(/too much to keep/);
     expect(await readDeployBinding(dir, owner, 'static')).toEqual(pages);
     // Asked before a change the app would then have to keep: the same answer as the write.
-    expect(deployBindingsFit(owner, { static: { ...pages, replacedDns: most }, full: null })).toBe(false);
-    expect(deployBindingsFit(owner, { static: { ...pages, replacedDns: kept }, full: null })).toBe(true);
+    expect(await deployBindingsFit(dir, owner, { static: { ...pages, replacedDns: most }, full: null })).toBe(false);
+    expect(await deployBindingsFit(dir, owner, { static: { ...pages, replacedDns: kept }, full: null })).toBe(true);
     expect(
-      deployBindingsFit(owner, {
+      await deployBindingsFit(dir, owner, {
         static: { ...pages, replacedDns: { 'shop.example.com': { zoneId, records: [{ ...record, ttl: 29 }] } } },
         full: null
       })
