@@ -129,7 +129,7 @@ describe.skipIf(!browserInstalled)('Add to chat from the code editor (#4545)', {
           })
     );
     await page.goto(`${SITE}/`);
-    await page.evaluate(([s, d, c, p]) => (globalThis as unknown as { mount(...a: unknown[]): void }).mount(s, d, c, p), [
+    await page.evaluate(([s, d, c, p, g]) => (globalThis as unknown as { mount(...a: unknown[]): void }).mount(s, d, c, p, g), [
       state,
       draft,
       code,
@@ -150,9 +150,8 @@ describe.skipIf(!browserInstalled)('Add to chat from the code editor (#4545)', {
   /** Select lines `a` to `b` of the code from the keyboard: from the start of `a` to the end of `b`. */
   const selectLines = async (a: number, b: number) => {
     await code().click();
-    await code().press('Meta+Home');
+    await code().press('ControlOrMeta+Home');
     for (let i = 1; i < a; i++) await code().press('ArrowDown');
-    await code().press('Home');
     for (let i = a; i < b; i++) await code().press('Shift+ArrowDown');
     await code().press('Shift+End');
   };
@@ -184,7 +183,8 @@ describe.skipIf(!browserInstalled)('Add to chat from the code editor (#4545)', {
     expect(await calls('ai.send')).toEqual([]);
     await expect.poll(focused).toBe('Message');
     expect(await box().inputValue()).toBe('Why is this heading @Hero.svelte @Hero.svelte:2–3 too big?');
-    await box().pressSequentially('here,');
+    // The caret is after the space that keeps the chips from the next word, as after an item chosen from the @ menu.
+    await box().pressSequentially('here, ');
     await expect.poll(draft).toBe(`Why is this heading ${words} here, too big?`);
     // Sent, the request carries the code in its words and the file and lines beside them.
     await box().press('Enter');
@@ -212,30 +212,30 @@ describe.skipIf(!browserInstalled)('Add to chat from the code editor (#4545)', {
     await expect.poll(focused).toBe('Message');
     // Cmd+J in the editor adds the next selection after the first.
     await selectLines(1, 1);
-    await code().press('Meta+j');
+    await code().press('ControlOrMeta+j');
     const second = chips(1, 1, lines(1, 1));
     await expect.poll(draft).toBe(`${first} ${second} `);
     await expect.poll(focused).toBe('Message');
-    await box().press('Meta+z');
+    await page.evaluate("document.execCommand('undo')");
     await expect.poll(draft).toBe(`${first} `);
   });
 
   it('refuses nothing selected, and code past what a message carries, with a toast and the message as it was', async () => {
     await mount('Keep these words', `${'x'.repeat(MAX_CODE_CHARS)}\ny`);
     await code().click();
-    await code().press('Meta+Home');
-    await code().press('Meta+j');
+    await code().press('ControlOrMeta+Home');
+    await code().press('ControlOrMeta+j');
     await expect.poll(toasts).toEqual([expect.stringContaining('Select some code first')]);
-    await code().press('Meta+a');
-    await code().press('Meta+j');
+    await code().press('ControlOrMeta+a');
+    await code().press('ControlOrMeta+j');
     await expect
       .poll(toasts)
       .toEqual([expect.stringContaining('Select some code first'), expect.stringContaining('too long to add to the chat')]);
     expect(await draft()).toBe('Keep these words');
     // The first line alone fits.
-    await code().press('Meta+Home');
+    await code().press('ControlOrMeta+Home');
     await code().press('Shift+End');
-    await code().press('Meta+j');
+    await code().press('ControlOrMeta+j');
     await expect.poll(draft).toBe(`Keep these words ${chips(1, 1, 'x'.repeat(MAX_CODE_CHARS))} `);
   });
 
@@ -256,7 +256,7 @@ describe.skipIf(!browserInstalled)('Add to chat from the code editor (#4545)', {
     ]);
     // Kept open (Keep editing): the code stays in the message, and a toast says where it is.
     await selectLines(1, 1);
-    await code().press('Meta+j');
+    await code().press('ControlOrMeta+j');
     await expect.poll(draft).toBe(`Explain ${words} ${chips(1, 1, lines(1, 1))} `);
     await page.evaluate('so.leave(false)');
     await expect.poll(toasts).toEqual([expect.stringContaining(`Line 1 of ${PATH} is in your AI message`)]);

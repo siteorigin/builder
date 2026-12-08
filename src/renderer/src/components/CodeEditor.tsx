@@ -587,7 +587,13 @@ export function CodeEditor({
       caret?.left ?? e.clientX,
       caret?.bottom ?? e.clientY,
       [
-        { label: 'Add to chat', icon: <MessageSquarePlus />, shortcut: '⌘J', onSelect: () => void addSelection() },
+        // On the next frame, once the menu has gone: while it is open it keeps focus, and the message box is to take it.
+        {
+          label: 'Add to chat',
+          icon: <MessageSquarePlus />,
+          shortcut: '⌘J',
+          onSelect: () => void requestAnimationFrame(() => void addSelection())
+        },
         { separator: true },
         {
           label: 'Cut',

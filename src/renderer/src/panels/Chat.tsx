@@ -2268,17 +2268,24 @@ export function Chat() {
     if (!configured) setDraftFirst(true);
     codeCaret.current = { conversationId: conversation.id, draft: next, caret: caretAt };
     lastCaret.current = { conversationId: conversation.id, text: shownDraft(next).text, at: caretAt };
-    if (req.focus && ta && !ta.readOnly) {
-      ta.focus();
-      if (document.activeElement === ta && mentionBox.write(ta, edit)) {
-        ta.setSelectionRange(caretAt, caretAt);
-        setCaret(caretAt);
-        sizeToFit(ta);
-        return;
+    const id = conversation.id;
+    // Once this commit is done: the box's input event, read while React is still committing, would have its draft put
+    // back and set again, and a textarea whose value is set loses its native Undo.
+    queueMicrotask(() => {
+      if (selectChatDraft(getState()) !== draftNow || getState().conversation?.id !== id)
+        return void toast('The code wasn’t added: the message changed before it arrived. Add it again.', 'error');
+      if (req.focus && ta && !ta.readOnly) {
+        ta.focus();
+        if (document.activeElement === ta && mentionBox.write(ta, edit)) {
+          ta.setSelectionRange(caretAt, caretAt);
+          setCaret(caretAt);
+          sizeToFit(ta);
+          return;
+        }
       }
-    }
-    if (req.focus) caretAfterPick.current = { text: shownDraft(next).text, caret: caretAt };
-    setChatDraft(conversation.id, next);
+      if (req.focus) caretAfterPick.current = { text: shownDraft(next).text, caret: caretAt };
+      setChatDraft(id, next);
+    });
   }, [chatCodeAdd]); // eslint-disable-line react-hooks/exhaustive-deps
   // Focus once the dialog the code was added from has closed (#4545), with the caret after the code. A dialog still
   // going, or the chat still showing, is waited for; past CODE_FOCUS_WAIT_MS the author has moved on.
