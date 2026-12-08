@@ -1610,11 +1610,12 @@ export class LiveHostManager {
     // selection the guest made before it and nothing after, so what the guest selects later never changes what becomes of
     // an edit it already made; and by who edits what, never by what the guest was last told, so a selection the host
     // never heard of (refused on its way, or forgotten as the host came back) never lets one through.
-    const holder = run.locks.blocking(guestId, (ref) => editsElement(batch, ref));
+    // A copy editor takes no part in who edits what: its words and pictures are made as they always were.
+    const holder = grant.role === 'collaborator' ? run.locks.blocking(guestId, (ref) => editsElement(batch, ref)) : null;
     if (holder)
       return refuse(
         'CANCELLED',
-        `${holderName(holder)} is editing this element now, so your change was not made. Take it over to change it.`,
+        `${holderName(holder)} is editing this element now, so your change was not made. Select it and take it over to change it.`,
         true
       );
     const edits = run.edits.get(guestId) ?? 0;

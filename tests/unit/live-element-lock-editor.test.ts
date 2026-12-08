@@ -288,6 +288,37 @@ describe('claiming what is selected', () => {
       store.setState({ selection: null });
       expect(asked[6].command).toMatchObject({ kind: 'select', ref: null });
       expect(store.getState().elementLock).toBeNull();
+      // Never heard either: said again at the next change, while nothing is claimed.
+      await failAll(6);
+      expect(asked).toHaveLength(9);
+      store.setState({ live: { ...active } });
+      expect(asked).toHaveLength(10);
+      expect(asked[9].command).toMatchObject({ kind: 'select', ref: null });
+      asked[9].answer(view(asked[9].command, null, { own: false, holder: null, version: 0 }));
+      await vi.advanceTimersByTimeAsync(0);
+      store.setState({ live: { ...active } });
+      expect(asked).toHaveLength(10);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('takes the host’s word about a claim it could not ask about, once it comes, and keeps it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      hosting();
+      store.setState({ selection: A });
+      for (let i = 0; i < 3; i++) {
+        asked[i].answer(null);
+        await vi.advanceTimersByTimeAsync(1000);
+      }
+      expect(store.getState().elementLock).toMatchObject({ failed: true });
+      // The host had it after all, and says so: shown, and not claimed again at the next change.
+      emit('live:element-lock', { ...RUN, change: { view: view(asked[0].command, A, { own: false, holder: ANN, version: 4 }) } });
+      expect(locks.heldBy(store.getState())).toEqual(ANN);
+      store.setState({ live: { ...active } });
+      expect(asked).toHaveLength(3);
+      expect(locks.heldBy(store.getState())).toEqual(ANN);
     } finally {
       vi.useRealTimers();
     }

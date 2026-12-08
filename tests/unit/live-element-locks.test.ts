@@ -49,6 +49,19 @@ describe('who edits an element', () => {
     expect(locks.blocking('g1', touches('n_b'))).toEqual({ kind: 'guest', guestId: 'g3', displayName: 'Cy' });
     expect(locks.blocking('g3', touches('n_b'))).toBeNull();
     expect(locks.blocking('g2', touches('n_x'))).toBeNull();
+    // A lock on a part of a placement, or a node of its design, is found by the placement an edit is written to.
+    locks.select('g2', 'c_two_0002', ref('n_hero', { partId: 'title' }));
+    const inner = ref('n_deep', { instancePath: ['n_card', 'n_inner'] });
+    locks.select(HOST_EDITOR, 'c_host_002', inner);
+    const batch = (nodeId: string) => ({
+      operations: [
+        { type: 'node.setProps', owner: A.owner, nodeId: 'n_free', props: {} },
+        { type: 'node.setStyle', owner: A.owner, nodeId, partId: 'description' }
+      ]
+    });
+    expect(locks.blocking('g1', (r) => editsElement(batch('n_hero'), r))).toMatchObject({ guestId: 'g2' });
+    expect(locks.blocking('g1', (r) => editsElement(batch('n_card'), r))).toEqual({ kind: 'host' });
+    expect(locks.blocking('g1', (r) => editsElement(batch('n_inner'), r))).toBeNull();
   });
 
   it('passes an element on to the first still waiting when its editor moves away, and tells everyone still waiting', () => {

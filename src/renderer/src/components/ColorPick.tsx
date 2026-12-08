@@ -507,6 +507,8 @@ function ColorPopover({
     try {
       const Dropper = (window as unknown as { EyeDropper: new () => { open: () => Promise<{ sRGBHex: string }> } }).EyeDropper;
       const { sRGBHex } = await new Dropper().open();
+      // The swatch turned read-only while the screen was sampled (#4647): the sample changes nothing.
+      if (!anchor.isConnected || anchor.closest('[inert]')) return;
       const c = resolveCssColor(sRGBHex);
       // A sample keeps the opacity the colour has, even none at all.
       if (c) {

@@ -565,9 +565,10 @@ export function Menu({
     const at = boxOf(trigger);
     if (Math.abs(at.left - anchor.left) > 0.5 || Math.abs(at.top - anchor.top) > 0.5) setAnchor(at);
   });
-  // A live menu whose rows have all gone (what it was about was deleted), or whose button has left the page, closes.
+  // A live menu whose rows have all gone (what it was about was deleted), or whose button has left the page or turned
+  // read-only under it (someone else in a live session edits what it is about now, #4647), closes.
   useLayoutEffect(() => {
-    if (!items.length || (trigger && !trigger.isConnected)) closeRef.current();
+    if (!items.length || (trigger && (!trigger.isConnected || trigger.closest('[inert]')))) closeRef.current();
   });
   useEffect(() => {
     openMenus.count++;

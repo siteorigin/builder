@@ -95,6 +95,9 @@ const heldIn = (view: LockView | null | undefined) => !!view && !view.own && !!v
 /** The claim or release this editor said last: an earlier one, however late its retry, says nothing more. */
 let intent: string | null = null;
 
+/** The scope a release was never heard in, after every try: said again at the next change, while nothing is claimed. */
+let unsaid: string | null = null;
+
 /** When a field of the Inspector was left as it turned read-only, for the notice to hand its focus on to. */
 let displacedAt = -Infinity;
 
@@ -128,7 +131,8 @@ function showView(scope: string, view: LockView): boolean {
   if (claim.view && view.version < claim.view.version) return false;
   if (view.ref === null || lockKey(view.ref) !== claim.key) return false;
   if (!heldIn(claim.view) && heldIn(view)) leaveInspector();
-  setState({ elementLock: { ...claim, view } });
+  // An answer at last, for a claim the host could not be asked about: it is no longer to be made again.
+  setState({ elementLock: { ...claim, view, failed: undefined } });
   return true;
 }
 
@@ -139,6 +143,7 @@ function showView(scope: string, view: LockView): boolean {
  */
 function ask(scope: Scope, claimId: string, ref: ElementRef | null, tries = 0): void {
   intent = claimId;
+  if (!tries) unsaid = null;
   const current = () => {
     if (intent !== claimId || !scopeNow(scope.key)) return false;
     const claim = getState().elementLock;
@@ -149,7 +154,8 @@ function ask(scope: Scope, claimId: string, ref: ElementRef | null, tries = 0): 
     if (!current()) return;
     if (tries + 1 >= CLAIM_RETRIES) {
       const claim = getState().elementLock;
-      if (ref && claim) setState({ elementLock: { ...claim, failed: true } });
+      if (!ref) unsaid = scope.key;
+      else if (claim) setState({ elementLock: { ...claim, failed: true } });
       return;
     }
     setTimeout(() => {
@@ -188,8 +194,10 @@ function onChanged(scope: string, change: LockChanged): void {
   const claim = getState().elementLock!;
   if (claim.announced === change.view.version) return;
   setState({ elementLock: { ...claim, announced: change.view.version } });
-  const state = getState().snapshot?.state;
-  const ref = change.view.ref;
+  const { snapshot, selection } = getState();
+  const state = snapshot?.state;
+  // Named as it is selected now: the same placement, perhaps another of its parts than the one first claimed.
+  const ref = selection && lockKey(selection) === claim.key ? selection : change.view.ref;
   let label = 'this element';
   try {
     if (state && ref) label = `“${refLabel(state, ref as ElementRef)}”`;
@@ -214,7 +222,10 @@ export function syncElementLock(): Array<() => void> {
     const claim = s.elementLock;
     if (claim && !claim.failed && scope?.key === claim.scope && key === claim.key) return;
     if (!scope || !ref) {
-      if (!claim) return;
+      if (!claim) {
+        if (scope && unsaid === scope.key) ask(scope, newClaimId(), null);
+        return;
+      }
       setState({ elementLock: null });
       // Let go of what was claimed in a session this editor is still in; one it has left forgets it anyway.
       if (scope && scope.key === claim.scope) ask(scope, newClaimId(), null);

@@ -3035,6 +3035,14 @@ describe('soft edit locks (#4647)', () => {
       error: { code: 'CANCELLED', message: expect.stringContaining('The host is editing this element now') }
     });
     expect(h.edits).toHaveLength(0);
+    // A copy editor takes no part in who edits what: its words are made as always.
+    const c = editor();
+    const copy = await letIn(c, 'copy-editor');
+    c.manager.elementLock(copy.run, { kind: 'select', claimId: 'c_host_009', ref: A });
+    call(copy.socket, 'r9', 'project.apply', [setProps('n_title')]);
+    await until(() => c.edits[0], 'the copy edit held');
+    c.edits[0].release();
+    expect(await answerTo(copy.socket, 'r9')).toMatchObject({ ok: true });
     // The host's own edits are never refused: the lock is soft.
     h.manager.elementLock(run, { kind: 'select', claimId: 'c_host_002', ref: null });
     call(socket, 'r3', 'project.apply', [setProps('n_title')]);
