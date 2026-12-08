@@ -28,6 +28,9 @@ import '../../src/renderer/src/lib/project-worker/queries/token-usage.worker-que
 import { tokenUsage } from '../../src/renderer/src/lib/project-worker/queries/token-uses';
 import type { TokenUsePlaces } from '@engine/tokens';
 import { applyOperations } from '@pipeline/apply';
+import '../../src/renderer/src/lib/project-worker/queries/find-content.worker-query';
+import '../../src/renderer/src/lib/project-worker/queries/plan-replace.worker-query';
+import { findContent, planReplace } from '@shared/find-content';
 
 const { oneByteScriptsPlugin } = createRequire(import.meta.url)('../../build/one-byte.cjs') as typeof OneByte;
 /** The editor's worker build options, as electron.vite.config.ts gives them to the renderer's build. */
@@ -49,6 +52,8 @@ const HARNESS = [
   `import { ProjectFeed, ProjectFeedReader } from ${path('src/shared/project-feed')};`,
   `import { projectInfo } from ${lib('queries/project-info')};`,
   `import { tokenUsageQuery } from ${lib('queries/token-uses')};`,
+  `import { findSiteContent } from ${lib('queries/find-content')};`,
+  `import { reviewReplace } from ${lib('queries/plan-replace')};`,
   'let feed = new ProjectFeed();',
   'let reader = new ProjectFeedReader();',
   'let revision = 0;',
@@ -62,7 +67,14 @@ const HARNESS = [
   '  close() { setProject(null); },',
   '  info: () => ask(projectInfo).then((value) => ({ value }), (e) => ({ error: e.name, reason: e.reason ?? null, message: e.message })),',
   '  tokens: () => ask(tokenUsageQuery).then(({ places, ...usage }) => ({ ...usage, places: [...places].map(([id, u]) => [id, Object.fromEntries(Object.entries(u).map(([k, m]) => [k, [...m]]))]) })),',
-  '  running: () => running()',
+  '  running: () => running(),',
+  // Find and replace's search and review (#4299), worked out by the worker as the editor asks them.
+  '  async find(query) {',
+  '    const found = await ask(findSiteContent, { query, matchCase: false, wholeWord: false, sample: null, role: null, grant: null });',
+  '    const chosen = found.matches.filter((m) => !m.blocked);',
+  "    const review = await ask(reviewReplace, { chosen, replacement: 'Brookside', role: null, grant: null });",
+  '    return { found: found.matches.length, chosen: chosen.length, operations: review.plan.operations.length, error: review.plan.error ?? null };',
+  '  }',
   '};'
 ];
 
@@ -73,7 +85,7 @@ const BUILT_ENTRY = [
   `import { projectWorker } from ${lib('index')};`,
   'registerPacks(window.__packs);',
   "const setProject = (snap) => useStore.setState(snap ? { screen: 'editor', snapshot: snap } : { screen: 'welcome', snapshot: null });",
-  'const ask = (q) => projectWorker.ask(q, undefined);',
+  'const ask = (q, input) => projectWorker.ask(q, input);',
   'const running = () => projectWorker.running;',
   ...HARNESS
 ].join('\n');
@@ -88,7 +100,7 @@ const DEV_ENTRY = [
   'const listeners = new Set();',
   'const bridge = createProjectWorkerBridge({ project: () => project, subscribe: (fn) => (listeners.add(fn), () => listeners.delete(fn)), packs: () => ({ generation: packsGeneration(), list: listThemes }), spawn: spawnProjectWorker });',
   'const setProject = (snap) => { project = snap; for (const fn of [...listeners]) fn(); };',
-  'const ask = (q) => bridge.ask(q, undefined);',
+  'const ask = (q, input) => bridge.ask(q, input);',
   'const running = () => bridge.running;',
   ...HARNESS
 ].join('\n');
@@ -288,6 +300,18 @@ describe.skipIf(!browserInstalled)('the project worker in a browser (#4277)', { 
     // It follows the project's changes.
     await call(p, 'rename', 'Riverside Workshop');
     expect((await call<Info>(p, 'info')).value?.name).toBe('Riverside Workshop');
+
+    // Find and replace's search and its review of a replacement are answered there too, under the same policy (#4299).
+    const renamed = { ...project, site: { ...project.site, name: 'Riverside Workshop' } };
+    const matches = findContent(renamed, 'Riverside');
+    const chosen = matches.filter((m) => !m.blocked);
+    expect(chosen.length).toBeGreaterThan(0);
+    expect(await call(p, 'find', 'Riverside')).toEqual({
+      found: matches.length,
+      chosen: chosen.length,
+      operations: planReplace(renamed, chosen, 'Brookside').operations.length,
+      error: null
+    });
     expect(p.workers()).toEqual([worker]);
 
     // Closing the project ends it, and a question then starts nothing.

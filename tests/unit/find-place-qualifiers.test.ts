@@ -11,6 +11,7 @@ import type { GraphNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { contentFields, findContent, placeQualifiers, type ContentField } from '@shared/find-content';
+import { inlineProjectWorker } from './fixtures/inline-project-worker';
 
 const SENTENCE = 'Bring your photo card to the desk.';
 /** Two deep addresses that differ only in the middle, and one whose last segment is not its title's. */
@@ -139,7 +140,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { FindReplaceModal } from ${renderer('panels/FindReplace')};`,
   `import { useStore } from ${renderer('store')};`,
-  "flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', revision: 1, state: window.project }, modal: { kind: 'find' } }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', snapshot: { workspaceKey: 'w', revision: 1, state: window.project }, modal: { kind: 'find' } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(FindReplaceModal, { initial: 'photo card' })));"
 ].join('\n');
 
@@ -163,6 +164,7 @@ async function bundle(): Promise<string> {
     },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
+      inlineProjectWorker(),
       {
         name: 'find-places',
         enforce: 'pre',
