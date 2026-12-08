@@ -70,7 +70,7 @@ const { EditorialService } = await import('../../src/main/controller/editorial')
 const { acceptedPageId } = await import('../../src/main/editorial/apply-pages');
 const { createEditorialStaging } = await import('../../src/main/editorial/staging');
 const { editorialEntryId } = await import('../../src/main/editorial/entries');
-const { documentPageRegions, pageCopySlots } = await import('@engine/editorial-pages');
+const { documentPageRegions, pageCopySlots, placeId } = await import('@engine/editorial-pages');
 type Session = InstanceType<typeof ProjectSession>;
 type Service = InstanceType<typeof EditorialService>;
 
@@ -725,7 +725,51 @@ describe('the Review Inbox, offline end to end', () => {
     expect(copyDetail.compare).toBe('current');
     expect(copyDetail.sections.flatMap((x) => x.rows).find((r) => r.place === field.fieldId)).toMatchObject({ changed: true });
     expect(copyDetail.publishes).toBe(false);
-    expect(await service.reviewDecide(s, { ref: copyThread.rounds[0].ref, action: 'approve', publishes: false })).toMatchObject({
+    // The owner makes the writer's change in the editor first, so approving it saves nothing: it is recorded only if the
+    // project is as it was when the landing found nothing to save. An edit that lands in between is asked again.
+    const copyRef = copyThread.rounds[0].ref;
+    const slot = pageCopySlots(s.state, copyPage.id).find((x) => placeId(x.locator) === field.fieldId)!;
+    const at = slot.locator;
+    if (at.at !== 'node' && at.at !== 'prop') throw new Error(`An unexpected place for the copy: ${at.at}.`);
+    const copyOwner = { kind: 'page', id: copyPage.id };
+    const madeByHand = await s.apply(
+      {
+        operations: [
+          (at.at === 'node'
+            ? { type: 'node.setContent', owner: copyOwner, nodeId: at.nodeId, field: 'text', value: 'Fresh bread every morning' }
+            : {
+                type: 'instance.setProp',
+                owner: copyOwner,
+                nodeId: at.nodeId,
+                prop: at.prop,
+                value: 'Fresh bread every morning'
+              }) as EditOperation
+        ],
+        expectedRevision: s.revision
+      },
+      { label: 'Edit', source: 'user' }
+    );
+    expect(madeByHand.ok).toBe(true);
+    const between = vi.spyOn(s, 'whileOwner').mockImplementationOnce(async (fn) => {
+      const edited = await s.apply(
+        {
+          operations: [
+            { type: 'page.update', pageId: legalPage.id, description: 'How we use what you tell us, plainly.' } as EditOperation
+          ],
+          expectedRevision: s.revision
+        },
+        { label: 'Describe', source: 'user' }
+      );
+      expect(edited.ok).toBe(true);
+      return hold(fn);
+    });
+    expect(await service.reviewDecide(s, { ref: copyRef, action: 'approve', publishes: false })).toMatchObject({
+      status: 'conflict',
+      message: 'The page changed while this was being decided. Look at it again.'
+    });
+    between.mockRestore();
+    expect(await createEditorialStaging(dir).decision(copyRef, 'approve')).toBeNull();
+    expect(await service.reviewDecide(s, { ref: copyRef, action: 'approve', publishes: false })).toMatchObject({
       status: 'done'
     });
     expect(pageCopySlots(s.state, copyPage.id).some((x) => x.value === 'Fresh bread every morning')).toBe(true);
