@@ -292,6 +292,8 @@ export function EntranceField({
   const reduced = useCanvasReduced();
   // An edit of its rise held for the author: removing the rise waits for that to be saved or put aside.
   const riseHeld = useRiseHeld(owner, node.id);
+  // Nor while a save of this window is on its way (a number of the rise among them): the removal never races it.
+  const saving = useStore((s) => s.pendingSave > 0);
   if (node.kind === 'text') {
     return (
       <>
@@ -337,7 +339,7 @@ export function EntranceField({
             <button
               type="button"
               className="link-btn"
-              disabled={riseHeld}
+              disabled={riseHeld || saving}
               onClick={() =>
                 void applyOps(
                   [{ type: 'node.setScrollMotion', owner: owner as { kind: 'page'; id: string }, nodeId: node.id, motion: null }],

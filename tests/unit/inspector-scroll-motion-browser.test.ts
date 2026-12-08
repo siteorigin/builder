@@ -210,6 +210,8 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     // While it is on its way, and once answered until the project shows it, nothing is built on the old rise.
     await expect.poll(() => editable('Start (%)')).toBe(false);
     expect(await motion().isDisabled()).toBe(true);
+    // Removing the rise under Entrance waits for it too.
+    expect(await page.getByRole('button', { name: 'Remove scroll motion', exact: true }).isDisabled()).toBe(true);
     await answer();
     await page.waitForTimeout(100);
     expect(await editable('Start (%)')).toBe(false);
@@ -224,6 +226,32 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     await number('End (%)').fill('60');
     await number('End (%)').press('Enter');
     await expect.poll(sent).toEqual([step({ ...TUNED, distance: 40 }), step({ ...TUNED, distance: 40, start: 25, end: 60 })]);
+  });
+
+  it('is free again a few seconds after a save is answered, if this window never comes to show it', async () => {
+    await show(tuned, box, at(tuned, 1));
+    await reset();
+    await number('Distance (px)').fill('40');
+    await number('Distance (px)').press('Enter');
+    await expect.poll(sent).toHaveLength(1);
+    await answer();
+    await page.waitForTimeout(500);
+    expect(await editable('Start (%)')).toBe(false);
+    await expect.poll(() => editable('Start (%)'), { timeout: 8_000 }).toBe(true);
+  });
+
+  it('holds a number typed over a rise changed meanwhile for the author, rather than losing it', async () => {
+    const short = withMotion(s, { ...TUNED, start: 10, end: 30 });
+    await show(short, box, at(short, 1));
+    await reset();
+    // Start 40 is past the end as typing began; End moves to 60 elsewhere, and then it fits.
+    await number('Start (%)').fill('40');
+    const moved = withMotion(s, { ...TUNED, start: 10, end: 60 });
+    await show(moved, box, at(moved, 2));
+    await number('Start (%)').press('Enter');
+    // Built on the rise shown, the guard sees the rise changed since typing began and holds it: nothing is written over.
+    await page.getByText(/A change to this rise is waiting for you to save it or put it aside/).waitFor();
+    expect(await sent()).toEqual([]);
   });
 
   it('lets a refused number go: the next builds on the rise as saved', async () => {

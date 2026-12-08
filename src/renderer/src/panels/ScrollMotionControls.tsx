@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ElementNode, OwnerRef, ProjectState } from '@shared/types';
 import { isAppearPreset } from '@shared/types';
 import { treeFor } from '@shared/model';
@@ -51,6 +51,9 @@ function readWhole(text: string, unit: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
+/** How long a save answered waits for this window to show it before the control is free again. */
+const ANSWERED_WAIT_MS = 5000;
+
 /** A save of this control on its way: until it is refused, or lands and the project shows it, the control waits. */
 interface Flight {
   nodeId: string;
@@ -82,6 +85,13 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
   const [oneValue] = useState(() => ({}));
   const held = useRiseHeld(owner, node.id);
   const shown = useStore((s) => s.snapshot?.revision ?? 0);
+  // A save answered whose project this window never comes to show (a live session's refresh that failed) holds the
+  // control only a few seconds: every number is still checked against the rise it was typed over.
+  useEffect(() => {
+    if (flight?.revision === undefined) return;
+    const t = setTimeout(() => setFlight((f) => (f === flight ? null : f)), ANSWERED_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [flight]);
   if (owner.kind !== 'page') return null;
   const page = { kind: 'page' as const, id: owner.id };
   const waiting = !!flight && flight.nodeId === node.id && (flight.revision === undefined || shown < flight.revision);
@@ -124,13 +134,17 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
   const entrance = isAppearPreset(node.appear) ? node.appear : undefined;
   const still = waiting || held;
   const change = (patch: Partial<ScrollMotion>, edit?: PendingEdit) => {
-    // The rise the typed guard checks: as the author saw it when they began typing.
+    if (still) return false;
+    // The rise the typed guard checks: as the author saw it when they began typing. When the rise changed meanwhile so
+    // that the number no longer fits it (an end moved past the start typed), the number goes on the rise shown, which
+    // the guard then holds for the author to look at, rather than being lost.
     const typed = typedBase();
-    const from = typed ? riseIn(typed.state, owner, node.id) : saved;
-    if (!from || still) return false;
+    const from = [typed ? riseIn(typed.state, owner, node.id) : saved, saved].find(
+      (m): m is ScrollMotion => !!m && !scrollMotionProblem({ ...m, ...patch })
+    );
+    if (!from) return false;
     const next = { ...from, ...patch };
     if (next.distance === from.distance && next.start === from.start && next.end === from.end) return;
-    if (scrollMotionProblem(next)) return false;
     send(next, edit);
   };
   const clearEntrance = () =>
