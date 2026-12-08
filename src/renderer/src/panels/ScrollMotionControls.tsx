@@ -77,9 +77,8 @@ function riseIn(state: ProjectState, owner: OwnerRef, nodeId: string): ScrollMot
  */
 export function ScrollMotionField({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: ElementNode }) {
   const [flight, setFlight] = useState<Flight | null>(null);
-  // The three fields write one value, so the store takes them as one control: a save from one is no change made
-  // elsewhere to the others (and one made elsewhere meanwhile is never written over: shared/held.ts).
-  const [oneValue] = useState(() => ({}));
+  // Each number writes the whole rise, built on the rise as its typing began, so the three are never one control to
+  // the store: a save from one is a change the others must not write over, which the guard holds for the author.
   const held = useRiseHeld(owner, node.id);
   const shown = useStore((s) => s.snapshot?.revision ?? 0);
   if (owner.kind !== 'page') return null;
@@ -198,7 +197,6 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
             hint={DISTANCE_HINT}
             value={saved.distance}
             readOnly={still}
-            shares={oneValue}
             check={(n) =>
               n >= SCROLL_MOTION_DISTANCE.min && n <= SCROLL_MOTION_DISTANCE.max
                 ? null
@@ -212,7 +210,6 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
             hint={RANGE_HINT}
             value={saved.start}
             readOnly={still}
-            shares={oneValue}
             check={(n) =>
               n > 100 ? 'Use a whole percentage from 0 to 100.' : n >= saved.end ? `Start before it ends, below ${saved.end}%.` : null
             }
@@ -223,7 +220,6 @@ export function ScrollMotionField({ state, owner, node }: { state: ProjectState;
             unit="%"
             value={saved.end}
             readOnly={still}
-            shares={oneValue}
             check={(n) =>
               n > 100 ? 'Use a whole percentage from 0 to 100.' : n <= saved.start ? `End after it starts, above ${saved.start}%.` : null
             }
@@ -244,7 +240,6 @@ function WholeField({
   hint,
   value,
   readOnly,
-  shares,
   check,
   onCommit
 }: {
@@ -254,8 +249,6 @@ function WholeField({
   value: number;
   /** While an edit of the rise is on its way or held: shown, never changed. */
   readOnly: boolean;
-  /** The object every field of one scroll motion hands its DraftInput: they write one value. */
-  shares: object;
   /** Why a whole number can't be saved, or null. */
   check: (n: number) => string | null;
   /** false when the number can't be sent now. */
@@ -286,7 +279,6 @@ function WholeField({
         className="input sm"
         value={String(value)}
         readOnly={readOnly}
-        shares={shares}
         check={(t) => {
           const message = why(t);
           return message ? { message } : null;

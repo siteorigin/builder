@@ -261,6 +261,28 @@ describe.skipIf(!browserInstalled)('scroll motion in the Inspector (#5054)', { t
     expect(await page.getByText(/Not saved\./).count()).toBe(0);
   });
 
+  it('holds a number corrected after another number of the rise was saved, rather than undoing that save', async () => {
+    await show(tuned, box, at(tuned, 1));
+    await reset();
+    // Start 90 is refused and kept in its field, typed over the rise as it was.
+    await number('Start (%)').fill('90');
+    await number('Start (%)').press('Enter');
+    await page.getByText(/Start before it ends, below 70%/).waitFor();
+    // Distance is saved meanwhile, and shown.
+    await number('Distance (px)').fill('40');
+    await number('Distance (px)').press('Enter');
+    await expect.poll(sent).toHaveLength(1);
+    await answer();
+    const saved40 = withMotion(s, { ...TUNED, distance: 40 });
+    await show(saved40, box, at(saved40, 2));
+    // Start corrected: built on the rise as its typing began, it would put the distance back, so it is held instead.
+    await expect.poll(() => editable('Start (%)')).toBe(true);
+    await number('Start (%)').fill('20');
+    await number('Start (%)').press('Enter');
+    await page.getByText(/A change to this rise is waiting for you to save it or put it aside/).waitFor();
+    expect(await sent()).toEqual([step({ ...TUNED, distance: 40 })]);
+  });
+
   it('lets a refused number go: the next builds on the rise as saved', async () => {
     await show(tuned, box);
     await reset();
