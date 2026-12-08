@@ -193,6 +193,24 @@ describe('a walk of the designs a page places', () => {
     expect(Date.now() - started).toBeLessThan(500);
   });
 
+  it('reaches placements past any number of other placements that lead nowhere', () => {
+    // Thirty-one wrappers, each with 165 unrelated placements and one inner wrapper holding the card.
+    const unrelated = Array.from({ length: 165 }, (_, j) => place(`u${j}`, 'plain'));
+    const st = {
+      site: { shell: { header: { rootIds: [], nodes: {} }, footer: { rootIds: [], nodes: {} } } },
+      pages: {
+        p: { id: 'p', rootIds: [], nodes: Object.fromEntries(Array.from({ length: 31 }, (_, k) => [`o${k}`, place(`o${k}`, 'outer')])) }
+      },
+      components: {
+        card: design('card', []),
+        plain: design('plain', []),
+        inner: design('inner', [place('c', 'card')]),
+        outer: design('outer', [...unrelated, place('in', 'inner')])
+      }
+    } as unknown as ProjectState;
+    expect(placementsShown(st, 'card', 'p')).toHaveLength(31);
+  });
+
   it('finds the page’s own placements before those deep inside other designs, however many those are', () => {
     // Ten wrappers of thirty cards each come first in the page's order, then a card of the page's own.
     const wrapper = design(

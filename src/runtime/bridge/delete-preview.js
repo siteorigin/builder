@@ -16,9 +16,14 @@ import { STAND_IN } from './stand-ins.js';
  * refused or never arrives, and dropped once the page shows the change. Svelte still holds the element taken out, and
  * tears its blocks down by walking from their first node to their last; the preview's every hot-updated file starts
  * and ends on nodes of its own, or is one element alone (hotBoundary in generator/markup.ts), so an element taken out
- * is never the end of a walk the update makes, and the comment that stands in its place goes with the walk.
+ * is never the end of a walk the update makes, and the comment that stands in its place goes with the walk. A list's
+ * rows are the exception: each row is a block of its own, started and ended by its first and last elements, which
+ * Svelte walks and places others before whenever the list changes. An element that stands at a row's top level is
+ * hidden in its place instead (DELETE_HIDDEN), so a row is never left without its ends.
  */
 const MARK = 'so-deleted';
+/** On a page's own element a deletion hides rather than takes out: one at the top level of a list's row. */
+export const DELETE_HIDDEN = 'data-so-delete-hidden';
 /** How long a deletion shows at most, the page not showing its save (a save that never answers). */
 export const DELETE_SHOW_MS = 15000;
 /** How many times the page may render a deleted element again (another change arriving first) before it is left. */
@@ -38,19 +43,29 @@ const HAS = Element.prototype.hasAttribute;
 const CONTAINS = Node.prototype.contains;
 
 /**
- * The deletions being shown, by id: { id, navigationId, path, descs, empty, parked, emptied, until, tries, timer }. `descs` are
+ * The deletions being shown, by id: { id, navigationId, descs, empty, parked, emptied, until, tries, timer }. `descs` are
  * the elements deleted (every row and layout the page shows each in), `empty` the containers left with nothing in them
  * ({ ctx, node, label }), `parked` what was taken out: the element (with any link an action wraps it in), the comment
- * in its place, and the descriptor and row it was found by. `emptied` are the containers given an empty frame meanwhile.
+ * in its place (null for one hidden in place), and the descriptor and row it was found by. `emptied` are the containers given an empty frame meanwhile.
  */
 const shown = new Map();
 
 const sel = (d) => `[data-so-ctx="${cssEscape(d.ctx)}"][data-so-node="${cssEscape(d.node)}"]`;
 /** The page's own elements for a descriptor, in every row: never a stand-in or a move's copy, which are the bridge's. */
-const ownEls = (d) => [...document.querySelectorAll(sel(d))].filter((el) => !CLOSEST.call(el, `[${STAND_IN}], [${MOVE_COPY}]`));
+const ownEls = (d) =>
+  [...document.querySelectorAll(sel(d))].filter((el) => !CLOSEST.call(el, `[${STAND_IN}], [${MOVE_COPY}], [${DELETE_HIDDEN}]`));
 const itemsOf = (el) => GET.call(el, 'data-so-items') || '';
-/** Whether the page a deletion was shown on is still the one shown: the same one, or the same at another query. */
-const here = (d) => d.navigationId === bridge.navigationId || location.pathname === d.path;
+/**
+ * Whether `unit`, of the row `items`, stands at the top level of its row: none of the elements around it the page
+ * addresses is of the same row. Unsure (an unaddressed wrapper of the row's around it), it is taken as standing there.
+ */
+function rowTop(unit, items) {
+  if (!items) return false;
+  const holder = unit.parentElement && CLOSEST.call(unit.parentElement, '[data-so-node]');
+  return !holder || itemsOf(holder) !== items;
+}
+/** Where an element of a deletion stands: the comment in its place, or the element itself when hidden in place. */
+const placeOf = (p) => p.mark || p.unit;
 
 /**
  * Take out what the page shows of each deleted element, now: the outermost of them only (one inside another goes with
@@ -67,16 +82,26 @@ function park(d, again = false) {
     }
   const top = units.filter((u) => !units.some((o) => o !== u && CONTAINS.call(o.unit, u.unit)));
   if (!top.length) return false;
-  const rendered = (p) => top.some((u) => u.desc === p.desc && u.items === p.items && u.unit.parentNode === p.mark.parentNode);
+  const rendered = (p) => top.some((u) => u.desc === p.desc && u.items === p.items && u.unit.parentNode === placeOf(p).parentNode);
   const stale = d.parked.filter(rendered);
-  for (const p of stale) p.mark.remove();
+  for (const p of stale) drop(p);
   d.parked = d.parked.filter((p) => !stale.includes(p));
   for (const u of top) {
-    const mark = document.createComment(MARK);
-    REPLACE.call(u.unit, mark);
+    let mark = null;
+    if (rowTop(u.unit, u.items)) SET.call(u.unit, DELETE_HIDDEN, '');
+    else {
+      mark = document.createComment(MARK);
+      REPLACE.call(u.unit, mark);
+    }
     d.parked.push({ unit: u.unit, mark, desc: u.desc, items: u.items, again });
   }
   return true;
+}
+
+/** Leave an element of a deletion where the page has it: its comment dropped, or shown again where it was hidden. */
+function drop(p) {
+  if (p.mark) p.mark.remove();
+  else REMOVE.call(p.unit, DELETE_HIDDEN);
 }
 
 /** Frame each container the deletion leaves empty, as the page will once it renders the change (see emptyFrameAttr). */
@@ -100,9 +125,9 @@ function end(d, restore) {
   shown.delete(d.id);
   clearTimeout(d.timer);
   for (const p of d.parked) {
-    if (!p.mark.parentNode) continue;
-    if (restore === true || (restore === 'again' && p.again)) p.mark.replaceWith(p.unit);
-    else p.mark.remove();
+    if (!placeOf(p).parentNode) continue;
+    if (p.mark && (restore === true || (restore === 'again' && p.again))) p.mark.replaceWith(p.unit);
+    else drop(p);
   }
   if (restore)
     for (const el of d.emptied) {
@@ -117,7 +142,7 @@ function end(d, restore) {
 
 /** Take every deletion off the page, putting back what it took out (Preview, a build error). */
 export function endDeletes() {
-  for (const d of [...shown.values()]) end(d, here(d));
+  for (const d of [...shown.values()]) end(d, d.navigationId === bridge.navigationId);
 }
 
 /**
@@ -125,17 +150,13 @@ export function endDeletes() {
  * painted, or goes to another page (reporting.js). An element the page renders again before its save arrives (an
  * earlier change re-rendering its part of the page) is taken out again, so it never shows back; a page that keeps
  * rendering it past TRIES is left showing it. Another page arriving ends the deletion: its comments are dropped, and
- * nothing is put back on a page it was not taken from. The same page at another query or hash (a component's own
- * `goto`) keeps what it shows, and the deletion with it.
+ * nothing is put back on a page it was not taken from: whatever the navigation tore down of it is none of the page's.
  */
 export function reconcileDeletes() {
   for (const d of [...shown.values()]) {
     if (d.navigationId !== bridge.navigationId) {
-      if (location.pathname !== d.path) {
-        end(d, false);
-        continue;
-      }
-      d.navigationId = bridge.navigationId;
+      end(d, false);
+      continue;
     }
     if (bridge.mode !== 'edit') {
       end(d, true);
@@ -188,7 +209,7 @@ export function deletePreviewMessage(p, current) {
   if (!id) return;
   const d = shown.get(id);
   if (p.clear) {
-    if (d) end(d, here(d));
+    if (d) end(d, d.navigationId === bridge.navigationId);
     return;
   }
   if (p.handoff !== undefined) {
@@ -215,7 +236,6 @@ export function deletePreviewMessage(p, current) {
   const made = {
     id,
     navigationId: bridge.navigationId,
-    path: location.pathname,
     descs,
     empty,
     parked: [],
@@ -227,6 +247,6 @@ export function deletePreviewMessage(p, current) {
   if (!park(made)) return;
   shown.set(id, made);
   frame(made);
-  made.timer = setTimeout(() => end(made, here(made)), DELETE_SHOW_MS);
+  made.timer = setTimeout(() => end(made, made.navigationId === bridge.navigationId), DELETE_SHOW_MS);
   scheduleRects();
 }

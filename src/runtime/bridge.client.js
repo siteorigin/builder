@@ -27,7 +27,7 @@ import { livenessPort } from './bridge/liveness.js';
 import { endMove, MOVE_INTO, settleMove } from './bridge/move-preview.js';
 import { endStandIns, settleStandIns, STAND_IN_BAR, STAND_IN_HIDDEN, STAND_IN_INTO } from './bridge/stand-ins.js';
 import { clearVariants, settleVariants } from './bridge/variant-preview.js';
-import { endDeletes, settleDeletes } from './bridge/delete-preview.js';
+import { DELETE_HIDDEN, endDeletes, settleDeletes } from './bridge/delete-preview.js';
 import { installPageWatch } from './bridge/page-watch.js';
 import { installFileDrag } from './bridge/file-drag.js';
 import { hiddenWatched } from './bridge/hidden-reveal.js';
@@ -165,6 +165,9 @@ style.textContent =
   // stand-in shows in place of takes no room, and an empty container it shows in has no empty frame around it. A
   // component with nothing to copy has its place marked by a quiet bar over the page, which moves nothing.
   ` [${STAND_IN_HIDDEN}]:not(#so-editor) { display: none !important; }` +
+  // An element deleted, before its save reaches the page, that stands at the top level of a list's row (delete-preview.js):
+  // hidden in its place, the row's ends kept where Svelte has them.
+  ` [${DELETE_HIDDEN}]:not(#so-editor) { display: none !important; }` +
   ` html[data-so-editing] [data-so-empty-layout][${STAND_IN_INTO}]:not(#so-editor) { outline: none; column-rule: none; }` +
   ` html[data-so-editing] [data-so-empty-layout][${STAND_IN_INTO}]:not(#so-editor)::before { content: none; display: none; }` +
   ` [${STAND_IN_BAR}]:not(#so-editor) { position: absolute; z-index: 2147483000; height: 4px; margin: 0; padding: 0; border: 0; border-radius: 2px; background: rgba(100, 116, 139, 0.35); pointer-events: none; }` +

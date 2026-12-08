@@ -58,20 +58,22 @@ export function placementsShown(state: ProjectState, definitionId: string, pageI
     reaches.set(id, found);
     return found;
   };
-  // Nearest first, so the placements the page itself holds are never crowded out by ones deep inside other designs;
-  // the walk stops after a bounded number of placements looked at, however many copies the designs repeat.
+  // Nearest first, so the placements the page itself holds are never crowded out by ones deep inside other designs.
+  // Only a design that leads to the one edited is ever looked inside, so the walk is bounded by the placements it finds
+  // and the designs on the way to them, however many copies those repeat: at most LOOKS of those in all.
+  const LOOKS = 2000;
   const out: ElementRef[] = [];
   const queue: Array<{ owner: OwnerRef; tree: NodeTree | undefined; path: string[] }> = [
     { kind: 'page', id: pageId } as OwnerRef,
     ...partsShown(page).map((id) => ({ kind: 'shell', id }) as OwnerRef)
   ].map((owner) => ({ owner, tree: treeFor(state, owner), path: [] }));
-  let looked = 0;
-  for (let i = 0; i < queue.length && out.length < 200; i++) {
+  for (let i = 0; i < queue.length && out.length < 200 && queue.length + out.length < LOOKS; i++) {
     const { owner, tree, path } = queue[i];
     for (const n of Object.values(tree?.nodes ?? {})) {
-      if (n.kind !== 'instance' || ++looked > 5000) continue;
+      if (n.kind !== 'instance') continue;
       if (n.definitionId === definitionId) out.push({ owner, instancePath: path, nodeId: n.id });
       else if (path.length < 10 && reach(n.definitionId)) queue.push({ owner, tree: managed(n.definitionId), path: [...path, n.id] });
+      if (out.length >= 200 || queue.length + out.length >= LOOKS) break;
     }
   }
   return out.slice(0, 200);

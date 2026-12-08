@@ -24,8 +24,11 @@ li + li{border-top:2px solid red}
 </style></head><body><div id="root"></div>
 <script type="module" src="/bridge.js"></script></body></html>`;
 
+/** An item; in a list's row, holding an element of the row's own inside it. */
 const li = (n: string, items = '') =>
-  `<li data-so-ctx="page:p" data-so-node="${n}"${items ? ` data-so-items="${items}"` : ''}>${n}${items}</li>`;
+  items
+    ? `<li data-so-ctx="page:p" data-so-node="${n}" data-so-items="${items}">${n}${items}<em data-so-ctx="page:p" data-so-node="${n}e" data-so-items="${items}">e</em></li>`
+    : `<li data-so-ctx="page:p" data-so-node="${n}">${n}</li>`;
 const list = (order: string[]) => `<ul id="list">${order.map((n) => li(n)).join('')}</ul>`;
 const rows = (order: string[]) =>
   `<div id="rows">${['r1', 'r2'].map((r) => `<ul class="row">${order.map((n) => li(n, r)).join('')}</ul>`).join('')}</div>`;
@@ -131,14 +134,32 @@ describe.skipIf(!browserInstalled)('the page’s side of an element deleted on t
     expect(await marks()).toBe(1);
   });
 
-  it('takes it out of every row of a list that repeats it, and the outline of it goes', async () => {
+  it('takes an element in a list’s row out of every row, and hides one at a row’s top level in its place', async () => {
+    // Inside a row's own element: taken out of each row.
+    await del([d('xe')]);
+    expect(await nodes('#rows em')).toEqual(['yer1', 'yer2']);
+    expect(await marks()).toBe(2);
+    await send('deletePreview', { id: `d${n}`, clear: true });
+    expect(await nodes('#rows em')).toEqual(['xer1', 'yer1', 'xer2', 'yer2']);
+    // At a row's top level, where Svelte keeps each row's ends: hidden in place in every row, and its outline goes.
     await send('track', { selected: { ...d('x'), items: 'r1' }, hovered: null });
     expect((await lastRects()).selected).toHaveLength(1);
     await del([d('x')]);
-    expect(await nodes('#rows li')).toEqual(['yr1', 'yr2']);
-    // y is each row's first item now: no divider above it.
-    expect(await spacing('#rows li')).toEqual(['0px 0px', '0px 0px']);
+    const shownRows = () =>
+      inFrame<string[]>(
+        `return [...doc.querySelectorAll('#rows li')].filter((el) => el.getClientRects().length).map((el) => el.dataset.soNode + el.dataset.soItems);`
+      );
+    expect(await shownRows()).toEqual(['yr1', 'yr2']);
+    expect(await nodes('#rows li')).toEqual(['xr1', 'yr1', 'xr2', 'yr2']);
+    expect(await marks()).toBe(0);
     expect((await lastRects()).selected).toHaveLength(0);
+    // Taken out again by nothing: the hidden element is the deletion's already.
+    await inFrame(`doc.getElementById('rows').append(doc.createElement('span'));`);
+    await settle();
+    expect(await shownRows()).toEqual(['yr1', 'yr2']);
+    await send('deletePreview', { id: `d${n}`, clear: true });
+    expect(await shownRows()).toEqual(['xr1', 'yr1', 'xr2', 'yr2']);
+    expect(await inFrame(`return doc.querySelectorAll('[data-so-delete-hidden]').length;`)).toBe(0);
   });
 
   it('takes a wrapped element out with its link, and one inside another goes with it', async () => {
@@ -246,18 +267,10 @@ describe.skipIf(!browserInstalled)('the page’s side of an element deleted on t
     expect(await marks()).toBe(0);
   });
 
-  it('keeps a deletion through a change of query on the same page, and drops it on another page', async () => {
+  it('drops a deletion when another page arrives, putting nothing back on it', async () => {
     const go = (to: string) => inFrame(`history.pushState(null, '', ${JSON.stringify(to)}); dispatchEvent(new PopStateEvent('popstate'));`);
     await del([d('b')]);
-    // A component's own goto to another query: the page stays, and so does what the deletion can put back.
     await go('/frame?tab=2');
-    await settle();
-    expect(await nodes('#list li')).toEqual(['a', 'c']);
-    await send('deletePreview', { id: `d${n}`, clear: true });
-    expect(await nodes('#list li')).toEqual(['a', 'b', 'c']);
-    // Another page: nothing taken from the one left is put back on it.
-    await del([d('b')]);
-    await go('/other');
     await settle();
     expect(await marks()).toBe(0);
     await send('deletePreview', { id: `d${n}`, clear: true });
