@@ -155,8 +155,8 @@ export function headroomWarning(input: HeadroomInput): HeadroomWarning | null {
  * 34_944 (34_823 measured) with background layers and background clip among the style properties (#4602).
  */
 export const FULL_OVERHEAD_TOKENS = 34_944;
-/** The same for a whole-site request, which carries the general tools (see FOCUSED_WINDOW_TOKENS), measured the same way. */
-export const SITE_OVERHEAD_TOKENS = 84_992;
+/** The same for a whole-site request, which carries the general tools (see FOCUSED_WINDOW_TOKENS), measured the same way. It grew from 84_992 to 86_016 (85_994 measured) with background layers and clip (#4602). */
+export const SITE_OVERHEAD_TOKENS = 86_016;
 
 /** About what a request takes before its messages, by the tools it gets: as messageRoom charges them, the full set too. */
 export function requestOverhead(
