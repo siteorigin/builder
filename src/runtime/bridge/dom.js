@@ -131,17 +131,22 @@ export function marksText(el, desc) {
 /**
  * The marked text the selection shows that an edit can begin on without a double-click (#2263): the editor's Edit
  * text, from its chip and menu, the keyboard's way in. Each is named as a double-click names it (textBindAt), with
- * whether it is rich text: the selected element itself when it is marked, else each marked element inside it, in the
- * order the page shows them (a section's heading first), that belongs to the selection's own code placement (not to
- * content placed in its slot) and that beginTextEdit would type into (HTML, holding no other of the editor's elements
- * or marked text). At most 20; the editor takes the first its project lets be typed over.
+ * whether it is rich text: the selected element itself when it is marked, else each marked element inside it, that
+ * belongs to the selection's own code placement (not to content placed in its slot) and that beginTextEdit would type
+ * into (HTML, holding no other of the editor's elements or marked text). Text in a heading comes first, the highest
+ * heading first, then the rest in the order the page shows them: a section's Edit text begins on its heading, not on
+ * the eyebrow above it (#4948). At most 20; the editor takes the first its project lets be typed over.
  */
 export function selectedTexts(el) {
   if (!el || bridge.mode !== 'edit') return [];
   const owner = el.hasAttribute('data-so-code') ? el : partOwner(el);
   if (!owner) return [];
   // Through the prototype: a form's control named "querySelectorAll" would hide the form's own.
-  const marked = [el, ...Element.prototype.querySelectorAll.call(el, `[${TEXT_ATTR}]`)].filter((t) => t.hasAttribute(TEXT_ATTR));
+  const marked = [el, ...Element.prototype.querySelectorAll.call(el, `[${TEXT_ATTR}]`)]
+    .filter((t) => t.hasAttribute(TEXT_ATTR))
+    .map((t, i) => ({ t, i, level: headingLevel(t, el) }))
+    .sort((a, b) => a.level - b.level || a.i - b.i)
+    .map(({ t }) => t);
   const out = [];
   // One per property or field: the editor takes or refuses a list's items together (one filled from a collection, say),
   // so a long list's rows never crowd out the text after it.
@@ -157,6 +162,11 @@ export function selectedTexts(el) {
     out.push({ ...descOf(owner), bind, rich });
   }
   return out;
+}
+/** The level of the heading (h1 to h6) that `t` is or sits in, inside `within`; 7 when it is in none. */
+function headingLevel(t, within) {
+  const h = Element.prototype.closest.call(t, 'h1, h2, h3, h4, h5, h6');
+  return h && Node.prototype.contains.call(within, h) ? Number(h.tagName[1]) : 7;
 }
 /** Whether text shows at this width, where an edit begun on it could take the keyboard's focus. */
 export function shownText(el) {

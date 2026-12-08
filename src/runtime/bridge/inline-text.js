@@ -14,6 +14,9 @@ import { closeLinkEditor, openLinkEditor } from './link-editor.js';
 import { closeToolbar, focusToolbar, openToolbar, rememberRange, updateToolbar } from './toolbar.js';
 import { authoredRels, LINK_EVENT_ATTR, matchStyleKey, onEditDrop, onEditPaste } from './paste.js';
 
+/** The outline of marked text edited inside the selection: the editor's selection blue. */
+const EDITED_OUTLINE = '#1766c0';
+
 /**
  * The text under a point: the text node, the caret position nearest the point, and the character the pointer is on
  * (the caret can fall on either side of it). Null off text.
@@ -170,7 +173,11 @@ export function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within, k
   // Rich text keeps its bold, italic (⌘B, ⌘I) and links (⌘K); everything else is plain text.
   el.setAttribute('contenteditable', rich ? 'true' : 'plaintext-only');
   el.setAttribute('spellcheck', 'true');
-  el.style.outline = 'none';
+  // Marked text is edited inside the selection the editor outlines (a section, say): its own outline shows which of the
+  // selection's texts takes the typing (#4948). Text that is the selection itself has the selection's outline.
+  const inside = !!desc.bind && !(bridge.selected && findAll(bridge.selected).includes(el));
+  el.style.outline = inside ? `2px solid ${EDITED_OUTLINE}` : 'none';
+  el.style.outlineOffset = inside ? '2px' : '';
   el.style.cursor = 'text';
   // Nothing asked for before the edit moves the page under it, a scroll still on its way included.
   stopKeeping();
@@ -498,6 +505,7 @@ function endEdit() {
   el.removeAttribute('contenteditable');
   el.removeAttribute('spellcheck');
   el.style.outline = '';
+  el.style.outlineOffset = '';
   el.style.cursor = '';
   bridge.editing = null;
   getSelection()?.removeAllRanges();

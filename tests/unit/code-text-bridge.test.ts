@@ -191,11 +191,12 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
     await frame.evaluate(
       `['a', 'b'].forEach((id, i) => document.getElementById('t' + (i + 1)).setAttribute('data-so-text', 'features.title#' + id))`
     );
-    // The section: its own marked text in the page's order, one per property or list field (a list's first item), and
+    // The section: its own marked text, one per property or list field (a list's first item), and
     // none that holds other marked text or the editor's own elements, none that is not HTML, none that is hidden, and
     // none in content placed in its slot.
     await post('track', { selected: { ctx: 'page:p', node: 'svc', items: '' }, hovered: null });
-    await expect.poll(texts).toEqual([at('heading'), at('body', true), at('features.title#a'), at('tagline'), at('inner')]);
+    // Text in a heading first, the highest first, then the rest in the page's order (#4948).
+    await expect.poll(texts).toEqual([at('heading'), at('features.title#a'), at('body', true), at('tagline'), at('inner')]);
     // One of its parts: the marked text inside it.
     await post('track', { selected: { ctx: 'page:p', node: 'svc', items: '', part: 'extra' }, hovered: null });
     await expect.poll(texts).toEqual([at('tagline')]);
@@ -220,5 +221,44 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
     await expect.poll(() => editable('dup2')).toBe('plaintext-only');
     expect(await editable('dup1')).toBeNull();
     await page.keyboard.press('Escape');
+  });
+
+  it('begins Edit text on a section on its heading, not the eyebrow above it, and outlines the text edited (#4948)', async () => {
+    const texts = async () => (await lastOf('rects'))?.selectedTexts as { bind: string }[] | undefined;
+    const outline = (id: string) =>
+      frame.evaluate<string>(
+        `(() => { const s = getComputedStyle(document.getElementById(${JSON.stringify(id)})); return s.outlineStyle + ' ' + s.outlineWidth; })()`
+      );
+    await frame.evaluate(
+      `document.getElementById('h0').insertAdjacentHTML('beforebegin', '<p id="eyebrow" data-so-text="eyebrow">Interior design studio</p>')`
+    );
+    try {
+      const section = { ctx: 'page:p', node: 'svc', items: '' };
+      await post('track', { selected: section, hovered: null });
+      await expect.poll(async () => (await texts())?.map((t) => t.bind).slice(0, 2)).toEqual(['heading', 'features.title#a']);
+      expect((await texts())?.map((t) => t.bind)).toContain('eyebrow');
+
+      // Edited inside the selected section, the heading shows which text the typing goes into, until the edit ends.
+      expect(await outline('h')).not.toMatch(/^solid/);
+      await post('beginTextEdit', { desc: desc('heading'), editId: 'o1', rich: false, within: section });
+      await expect.poll(() => editable('h')).toBe('plaintext-only');
+      expect(await outline('h')).toBe('solid 2px');
+      await page.keyboard.press('Escape');
+      await expect.poll(() => editable('h')).toBeNull();
+      expect(await outline('h')).not.toMatch(/^solid/);
+
+      // Marked text that is the selection itself has the selection's own outline, and none of its own.
+      await frame.evaluate(`document.getElementById('dup2').setAttribute('data-so-part', 'solo')`);
+      const solo = { ...section, part: 'solo' };
+      await post('track', { selected: solo, hovered: null });
+      await expect.poll(async () => (await lastOf('rects'))?.selectedDesc).toEqual(solo);
+      await post('beginTextEdit', { desc: desc('tagline'), editId: 'o2', rich: false, within: solo });
+      await expect.poll(() => editable('dup2')).toBe('plaintext-only');
+      expect(await outline('dup2')).not.toMatch(/^solid/);
+      await page.keyboard.press('Escape');
+    } finally {
+      await post('track', { selected: null, hovered: null });
+      await frame.evaluate(`document.getElementById('eyebrow')?.remove(); document.getElementById('dup2').removeAttribute('data-so-part')`);
+    }
   });
 });
