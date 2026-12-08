@@ -295,8 +295,18 @@ function checkTree(def: ComponentDefinition) {
 
 async function checkComponents(m: PackManifest, source: PackRoot['source'], reviewed: ReadonlySet<string>, signed = false) {
   const ids = new Set<string>();
-  // Its code held to its manifests (below), asked for together so the compile workers share them (#4280), read in turn.
-  const code = source === 'bundled' ? [] : m.components.filter((d) => d.kind === 'code' && typeof d.source === 'string');
+  // Its code held to its manifests (below), asked for together so the compile workers share them (#4280), read in turn:
+  // only code the pack may bring, so a pack refused for its code sets the workers nothing to do.
+  const code =
+    source === 'bundled'
+      ? []
+      : m.components.filter(
+          (d) =>
+            d.kind === 'code' &&
+            typeof d.source === 'string' &&
+            d.source.trim() &&
+            !(source === 'user' && !signed && !reviewed.has(d.source))
+        );
   const manifestChecks = new Map(inOrder(code, (d) => packManifestProblems([d])).map((read, i) => [code[i], read]));
   for (const def of m.components) {
     const where = `Component ${def.componentId}`;

@@ -12,7 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { CORE_TOKEN_VARS } from '@catalogue/token-reads';
 import type { ComponentDefinition, PropSchema } from '@shared/types';
 import * as here from '../../src/main/codecheck';
-import { checkSnapshot, runCodecheckTask, type CodecheckAnswer, type CodecheckTask } from '../../src/main/codecheck-task';
+import { checkSnapshot, runCodecheckTask, withoutComments, type CodecheckAnswer, type CodecheckTask } from '../../src/main/codecheck-task';
 import {
   checkSvelteSource,
   codeAxisPropProblems,
@@ -205,6 +205,15 @@ describe('a check made in a worker (#4280)', () => {
     const self = `<script>\n\timport Card from './Card.svelte';\n</script>\n\n<Card />\n`;
     checkSnapshot(self, { strict: true, filename: `${CUSTOM}/Self.svelte`, resolve: asked });
     expect(asked.mock.calls).toEqual([[`${CUSTOM}/Card.svelte`]]);
+  });
+
+  it('reads comments out in one pass, however many are never closed', () => {
+    expect(withoutComments(`a<!-- x -->b/* y */c// z\nd 'https://e.com/f' g`)).toBe(`a b c d 'https://e.com/f' g`);
+    expect(withoutComments(`a<!-- never closed import './x.js'`)).toBe('a ');
+    const code = `<script>\n\timport Card from './Card.svelte';\n// import Old from './Old.svelte';\n\tconst s = '${'<!--/*'.repeat(13_000)}';\n</script>\n`;
+    const started = performance.now();
+    expect(checkSnapshot(code, { modules }).modules).toEqual([[`${CUSTOM}/Card.svelte`, true]]);
+    expect(performance.now() - started).toBeLessThan(500);
   });
 
   it('uses what a worker answers, and checks here an answer of the wrong shape', async () => {

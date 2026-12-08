@@ -66,13 +66,29 @@ export interface CodecheckValues {
  */
 export type CodecheckAnswer = { ok: true; value: CodecheckValues[keyof CodecheckValues] } | { ok: false; why: 'incomplete' | 'failed' };
 
+/** Where each kind of comment starts, and what ends it. */
+const COMMENT_ENDS: Record<string, string> = { '<!--': '-->', '/*': '*/', '//': '\n' };
+const COMMENT_START = /<!--|\/\*|\/\//g;
+
 /**
- * Comments, which import nothing, so their text is never asked about: an HTML one in the markup, a block or line one in
- * the code (a `//` after a colon, a URL's, starts none). One cut wrongly hides an import, which the check then asks
- * about unanswered: it is made in the main process.
+ * The code without its comments, which import nothing, so their text is never asked about: an HTML one in the markup,
+ * a block or line one in the code (a `//` after a colon, a URL's, starts none). Read once through: a comment never
+ * closed ends the code. One cut wrongly hides an import, which the check then asks about unanswered: it is made in the
+ * main process.
  */
-const COMMENTS = /<!--[\s\S]*?-->|\/\*[\s\S]*?\*\/|(^|[^:])\/\/[^\n]*/g;
-const withoutComments = (code: string): string => code.replace(COMMENTS, (_, before?: string) => before ?? ' ');
+export function withoutComments(code: string): string {
+  let out = '';
+  let from = 0;
+  const starts = new RegExp(COMMENT_START);
+  for (let m = starts.exec(code); m; m = starts.exec(code)) {
+    if (m[0] === '//' && code[m.index - 1] === ':') continue;
+    const end = code.indexOf(COMMENT_ENDS[m[0]], m.index + m[0].length);
+    out += `${code.slice(from, m.index)} `;
+    if (end < 0) return out;
+    from = starts.lastIndex = end + COMMENT_ENDS[m[0]].length;
+  }
+  return out + code.slice(from);
+}
 
 /**
  * The check's options for a worker (see the module's comment): `resolve`, `modules` and `generated` asked here about
