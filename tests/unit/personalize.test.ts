@@ -147,6 +147,9 @@ describe('a reply', () => {
     // A tag in the answer's own words is just words.
     const tagged = { ...DRAFT, lead: 'We say </think> and <think> here.' };
     expect(readPersonalizeDraft(JSON.stringify(tagged), target)).toEqual(tagged);
+    // Thinking that itself begins with an object: the answer is the one after it.
+    expect(readPersonalizeDraft(`{"heading": "a guess"}</think>${object}`, target)).toEqual(want);
+    expect(readPersonalizeDraft(`\`\`\`json\n{"heading": "a guess"}\n\`\`\`</think>${object}`, target)).toEqual(want);
   });
 
   it('is refused unfinished, wrapped in prose or a list, with a field missing, empty, not text or too long', () => {

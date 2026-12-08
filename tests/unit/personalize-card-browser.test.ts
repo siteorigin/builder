@@ -246,10 +246,45 @@ describe.skipIf(!browserInstalled)('Personalize with AI’s card (#4996)', { tim
     await publish(4, [{ id: 'e1', applied: true }]);
     await expect.poll(drafted).toBe(1);
     expect((await t()).saved.at(-1)?.state.personalize).toMatchObject({ drafted: true });
-    // History dropping the entry as it grows is no Undo: the words are still on the page.
+    // History dropping the entry as it grows is no Undo: the words are still on the page, and the card offers no
+    // Undo it can no longer do.
     await publish(5, []);
-    await page.waitForTimeout(100);
+    await expect.poll(() => page.getByRole('button', { name: 'Undo' }).count()).toBe(0);
     expect(await drafted()).toBe(1);
+  });
+
+  it('follows a Redo from History after a retry that came to nothing', async () => {
+    await show();
+    await model({ state: 'ready' });
+    await page.getByRole('button', { name: 'Start' }).click();
+    await fill();
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(1);
+    await answer(ok());
+    await expect.poll(drafted).toBe(1);
+    await publish(2, [{ id: 'e1', applied: true }]);
+    // Undone from History, then a second draft that fails.
+    await publish(3, [{ id: 'e1', applied: false }]);
+    await expect.poll(() => brief().count()).toBe(1);
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(2);
+    await answer({ ok: false, reason: 'failed', message: 'The draft could not be read.' });
+    await expect.poll(() => line(/could not be read/)).toBe(1);
+    // Redone from History: the first draft is back, and so is its notice.
+    await publish(4, [{ id: 'e1', applied: true }]);
+    await expect.poll(drafted).toBe(1);
+    expect((await t()).saved.at(-1)?.state.personalize).toMatchObject({ drafted: true });
+  });
+
+  it('says so when the model fails to open though it reports itself ready', async () => {
+    await show();
+    await model({ state: 'ready' });
+    await page.getByRole('button', { name: 'Start' }).click();
+    await fill();
+    await draftButton().click();
+    await expect.poll(async () => (await t()).requests.length).toBe(1);
+    await answer({ ok: false, reason: 'unavailable', message: 'The AI model on this computer isn’t ready, so nothing was sent.' });
+    await expect.poll(() => line(/isn’t ready, so nothing was sent/)).toBe(1);
   });
 
   it('keeps its Undo when History refuses it, and offers Preview your site', async () => {

@@ -39,13 +39,16 @@ function useBundledModel(local: boolean): BundledModelStatus {
     let live = true;
     // Heard first, then asked: an answer to the question that comes after a change already heard is older, and dropped.
     let heard = false;
+    // A bridge with no answer (a test's stand-in for main) is no model.
+    const read = (s: BundledModelStatus | undefined): BundledModelStatus =>
+      s && typeof s.state === 'string' ? s : { state: 'unavailable' };
     const off = api.on('ai:bundledModel', (s) => {
       heard = true;
-      if (live) setStatus(s);
+      if (live) setStatus(read(s));
     });
-    void api.ai.bundledModel().then(
+    void Promise.resolve(api.ai.bundledModel()).then(
       (s) => {
-        if (live && !heard) setStatus(s);
+        if (live && !heard) setStatus(read(s));
       },
       () => undefined
     );
@@ -70,9 +73,9 @@ type Phase =
   | { kind: 'offer' }
   /**
    * `waiting`: the model wasn't ready (when a draft was asked for, or it stopped while it wrote), which is said only
-   * while it still isn't. `undone`: the draft this brief came back from, which a Redo brings back.
+   * while it still isn't.
    */
-  | { kind: 'brief'; problem?: string; waiting?: boolean; undone?: UndoTarget }
+  | { kind: 'brief'; problem?: string; waiting?: boolean }
   | { kind: 'drafting'; requestId: string }
   /** The draft is on its way to the project: nothing can stop it now, and its outcome is waited for. */
   | { kind: 'saving' }
@@ -130,6 +133,11 @@ export function PersonalizeCard() {
   const mounted = useRef(true);
   /** The author asked for the brief (Start, or the card's own Undo): its first question takes focus. */
   const focusBrief = useRef(false);
+  /** The draft the card last wrote and saw undone: a Redo from History brings it back, whatever the brief did since. */
+  const undoneDraft = useRef<UndoTarget | null>(null);
+  /** Whether the model is ready now, for a reply that arrives after the render that asked. */
+  const readyNow = useRef(ready);
+  readyNow.current = ready;
   const cardRef = useRef<HTMLDivElement>(null);
   const id = useId();
 
@@ -158,21 +166,28 @@ export function PersonalizeCard() {
   // Undone, from the card or from History: the draft is gone, and the brief is offered again with its answers. Only an
   // entry History shows unapplied counts: one it no longer lists (dropped as History grew) still has its words on the
   // page. Redone: the draft is back.
-  const watched = phase.kind === 'done' ? phase.undo : phase.kind === 'brief' ? phase.undone : undefined;
-  const entry =
-    watched && snapshot?.workspaceKey === watched.workspaceKey && snapshot.revision >= watched.revision
-      ? snapshot.history.entries.find((e) => e.id === watched.entryId)
-      : undefined;
+  const watched = phase.kind === 'done' ? phase.undo : phase.kind === 'brief' ? undoneDraft.current : null;
+  const caughtUp = !!watched && snapshot?.workspaceKey === watched.workspaceKey && snapshot.revision >= watched.revision;
+  const entry = caughtUp ? snapshot!.history.entries.find((e) => e.id === watched!.entryId) : undefined;
   const undone = phase.kind === 'done' && entry?.applied === false;
-  const redone = phase.kind === 'brief' && !!phase.undone && entry?.applied === true;
+  const redone = phase.kind === 'brief' && entry?.applied === true;
+  // History no longer lists it: the draft stays, and only History's own controls are left to change it.
+  const undoGone = phase.kind === 'done' && caughtUp && !entry;
   useEffect(() => {
     if (!undone || phase.kind !== 'done') return;
-    setPhase({ kind: 'brief', undone: phase.undo });
+    undoneDraft.current = phase.undo;
+    setPhase({ kind: 'brief' });
     if (!getState().personalize?.closed) keep({ doing, next });
   }, [undone]);
   useEffect(() => {
-    if (!redone || phase.kind !== 'brief' || !phase.undone) return;
-    setPhase({ kind: 'done', undo: phase.undone });
+    const back = undoneDraft.current;
+    if (!redone || phase.kind !== 'brief' || !back) return;
+    // A draft under way would now write over the one brought back: it is stopped.
+    const was = asked.current;
+    asked.current = null;
+    if (was) void api.ai.cancelPersonalize(was).catch(() => undefined);
+    undoneDraft.current = null;
+    setPhase({ kind: 'done', undo: back });
     if (!getState().personalize?.closed) keep({ doing, next, drafted: true });
   }, [redone]);
   // Focus moves only for the author's own action, or when the control it was on has gone with the phase it was in,
@@ -182,7 +197,9 @@ export function PersonalizeCard() {
     const explicit = focusBrief.current && phase.kind === 'brief';
     focusBrief.current = false;
     const free = document.activeElement === document.body || document.activeElement === null;
-    if (!(explicit && (focusWasHere || free)) && !(focusWasHere && free)) return;
+    const inCard = !!cardRef.current?.contains(document.activeElement);
+    // Read now as well as at render: a control elsewhere that took focus in between keeps it.
+    if (!(explicit && (free || inCard)) && !(focusWasHere && free)) return;
     cardRef.current?.querySelector<HTMLElement>('[data-first]')?.focus({ preventScroll: true });
   }, [phase.kind]);
 
@@ -211,7 +228,12 @@ export function PersonalizeCard() {
     if (asked.current !== requestId || !mounted.current) return;
     asked.current = null;
     if (!r.ok) {
-      setPhase({ kind: 'brief', problem: r.reason === 'cancelled' ? undefined : r.message, waiting: r.reason === 'unavailable' });
+      // Unavailable while the model says it is ready (it failed to open): said until the next try, not hidden.
+      setPhase({
+        kind: 'brief',
+        problem: r.reason === 'cancelled' ? undefined : r.message,
+        waiting: r.reason === 'unavailable' && !readyNow.current
+      });
       return;
     }
     // Written only into the project as the draft found it: the same opening and revision, the opening section saying
@@ -234,10 +256,11 @@ export function PersonalizeCard() {
     if (!done.entryId) return setPhase({ kind: 'brief', problem: SAME });
     // Drafted: not offered again on reopening, while the answers stay for the brief its Undo brings back.
     if (!getState().personalize?.closed) keep({ doing, next, drafted: true });
+    undoneDraft.current = null;
     setPhase({ kind: 'done', undo: { entryId: done.entryId, workspaceKey: done.workspaceKey, revision: done.revision } });
   };
 
-  // The card's own Undo: the brief comes back once History has undone the draft (undoGone), and stays away if it
+  // The card's own Undo: the brief comes back once History has undone the draft (undone), and stays away if it
   // refuses (a later edit in its way, the AI at work), which it says.
   const undo = () => {
     if (phase.kind !== 'done' || phase.undoing) return;
@@ -319,9 +342,11 @@ export function PersonalizeCard() {
           <strong id={titleId}>Drafted on this computer</strong> <span className="canvas-notice-more">Nothing was sent online.</span>
         </span>
         <span className="canvas-notice-actions">
-          <button type="button" className="btn btn-sm btn-ghost" aria-disabled={phase.undoing || undefined} onClick={undo}>
-            Undo
-          </button>
+          {!undoGone && (
+            <button type="button" className="btn btn-sm btn-ghost" aria-disabled={phase.undoing || undefined} onClick={undo}>
+              Undo
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-sm btn-primary"

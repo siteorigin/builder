@@ -186,15 +186,22 @@ const THINK_END = '</think>';
  * string says why the reply can't be used.
  */
 export function readPersonalizeDraft(reply: string, target: PersonalizeTarget): PersonalizeDraft | string {
-  // Thinking comes before the answer (its opening tag may have been in the prompt): only a reply that doesn't open with
-  // the answer has any, so a tag inside the answer's own words is left alone.
-  let text = reply.trim();
-  if (!text.startsWith('{') && !text.startsWith('```')) {
-    const thought = text.indexOf(THINK_END);
-    if (thought >= 0) text = text.slice(thought + THINK_END.length).trim();
-  }
+  // A reply that is just the answer is read as it is, so a tag inside the answer's own words is left alone. Otherwise
+  // thinking comes first (its opening tag may have been in the prompt), and the answer is what follows it.
+  const whole = readObject(reply.trim());
+  if (typeof whole !== 'string') return fieldsOf(whole, target);
+  const thought = reply.indexOf(THINK_END);
+  if (thought < 0) return reply.trim().startsWith('<think>') ? 'The reply ended before its answer.' : whole;
+  const after = reply.slice(thought + THINK_END.length).trim();
   // Thinking that never finished: whatever it drafted along the way is not the answer.
-  if (text.startsWith('<think>')) return 'The reply ended before its answer.';
+  if (after.startsWith('<think>')) return 'The reply ended before its answer.';
+  const answer = readObject(after);
+  return typeof answer === 'string' ? answer : fieldsOf(answer, target);
+}
+
+/** One JSON object, alone or in one code fence, else why not. */
+function readObject(reply: string): Record<string, unknown> | string {
+  let text = reply;
   const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/.exec(text);
   if (fenced) text = fenced[1];
   if (!text.startsWith('{') || !text.endsWith('}')) return 'The reply wasn’t only the draft, as one JSON object.';
@@ -205,9 +212,13 @@ export function readPersonalizeDraft(reply: string, target: PersonalizeTarget): 
     return 'The reply’s draft could not be read.';
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return 'The reply’s draft could not be read.';
+  return parsed as Record<string, unknown>;
+}
+
+function fieldsOf(parsed: Record<string, unknown>, target: PersonalizeTarget): PersonalizeDraft | string {
   const draft: PersonalizeDraft = {};
   for (const f of target.fields) {
-    const v = cleanField((parsed as Record<string, unknown>)[f]);
+    const v = cleanField(parsed[f]);
     if (!v && f === 'eyebrow') continue;
     if (!v) return `The draft left out the ${f}.`;
     if (v.length > PERSONALIZE_LIMITS[f]) return `The draft’s ${f} is too long.`;
