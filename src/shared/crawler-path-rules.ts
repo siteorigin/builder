@@ -61,7 +61,8 @@ export function crawlerPathPatterns(mode: CrawlerPathMode, input: string): Check
       // "/search/?q=red", an escape) is kept as it was typed.
       const path = rooted(words);
       const last = text.slice(text.lastIndexOf('/') + 1);
-      return one(checkCrawlerPath(`${/^[\p{L}\p{N}_~-]+$/u.test(last) ? `${path}/` : path}$`));
+      const page = !/[?#]/.test(text) && /^[\p{L}\p{M}\p{N}_~-]+$/u.test(last);
+      return one(checkCrawlerPath(`${page ? `${path}/` : path}$`));
     }
     case 'starts':
       return one(checkCrawlerPath(rooted(words)));
@@ -151,9 +152,12 @@ export function crawlerPathMatchesRoutes(
     // A stand-in for a store's catalogue, whose pages only the store knows, is reached by a rule closing its folder or
     // more, or one that would close some address inside the folder: tried on the address the rule itself spells there.
     const folder = r.route.slice(0, at + 1);
+    // The page it is tried on is a canonical one: a handle's folder, ending in "/", with no query.
     const inside = (p: string) =>
       [p, `${folder}${p.replace(/^\/\*\/?/, '')}`]
         .map((c) => c.replace(/\*/g, '').replace(/\$$/, ''))
+        .filter((c) => !c.includes('?'))
+        .map((c) => (c.endsWith('/') ? c : `${c}/`))
         .some((c) => c.startsWith(folder) && c.length > folder.length && crawlerPathMatches(p, c));
     if (patterns.some((p) => crawlerPathMatches(p, address) || inside(p))) catalogue.push(r.title);
   }

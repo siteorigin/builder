@@ -36,6 +36,8 @@ describe('crawlerPathPatterns', () => {
     expect(pattern('exact', '/files/report.pdf')).toBe('/files/report.pdf$');
     expect(pattern('exact', '/')).toBe('/$');
     expect(pattern('exact', '/search/?q=red')).toBe('/search/?q=red$');
+    expect(pattern('exact', '/search?q=/red')).toBe('/search?q=/red$');
+    expect(crawlerPathMatches(pattern('exact', '/हिन्दी'), '/%E0%A4%B9%E0%A4%BF%E0%A4%A8%E0%A5%8D%E0%A4%A6%E0%A5%80/')).toBe(true);
     expect(pattern('exact', '/files/report%2Epdf')).toBe('/files/report.pdf$');
     expect(pattern('starts', 'drafts')).toBe('/drafts');
     expect(pattern('ends', '.pdf')).toBe('/*.pdf$');
@@ -188,6 +190,10 @@ describe('crawlerRoutes', () => {
     expect(crawlerPathMatchesRoutes('/*/red-shirt/', routes).catalogue).toEqual(['collections', 'products']);
     expect(crawlerPathMatchesRoutes('/products/$', routes).catalogue).toEqual([]);
     expect(crawlerPathMatchesRoutes('/products$', routes).catalogue).toEqual([]);
+    // A product's page ends in "/" and has no query: a rule for files or queries never closes one.
+    expect(crawlerPathMatchesRoutes('/*.json$', routes).catalogue).toEqual([]);
+    expect(crawlerPathMatchesRoutes('/*?q=', routes).catalogue).toEqual([]);
+    expect(crawlerPathMatchesRoutes('/*red', routes).catalogue).toEqual(['collections', 'products']);
     const choices = crawlerRouteChoices(routes);
     expect(choices.folders).toEqual(expect.arrayContaining(['/products/', '/collections/', '/shop/']));
     expect([...choices.pages, ...choices.folders].some((r) => r.includes('…'))).toBe(false);
