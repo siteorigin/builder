@@ -1399,11 +1399,6 @@ export class Controller {
     this.assets.autoAlt = value;
   }
 
-  /** Look at the open project's pictures waiting for automatic alt text (#4269). */
-  altPending() {
-    if (this.session) this.assets.altPending(this.session);
-  }
-
   get photoDecoder(): PhotoDecoder | null {
     return this.assets.photoDecoder;
   }
