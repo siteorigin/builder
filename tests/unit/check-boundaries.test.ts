@@ -123,7 +123,8 @@ describe('import boundaries', () => {
           "export const unknown = createRequire(process.cwd())('./anything');",
           // The same name bound in two scopes, to two bases: a call is read against each.
           "export function first() { const req = createRequire(import.meta.url); return req('../main/first'); }",
-          "export function second() { const req = createRequire(process.cwd()); return req('./second'); }",
+          "export function second() { const req = createRequire(new URL('../main/', import.meta.url)); return req('./second'); }",
+          "export function third() { const other = createRequire(process.cwd()); return other('./third'); }",
           ''
         ].join('\n')
       },
@@ -136,6 +137,7 @@ describe('import boundaries', () => {
       ['src/engine/hoisted.ts', 2, 'src/engine -> electron'],
       ['src/engine/hoisted.ts', 4, 'src/engine -> src/main'],
       ['src/engine/hoisted.ts', 6, 'src/engine -> src/main'],
+      ['src/engine/hoisted.ts', 7, 'src/engine -> src/main'],
       ['src/engine/a.ts', 1, 'src/engine -> src/main'],
       ['src/engine/a.ts', 2, 'src/engine -> electron'],
       ['src/generator/b.ts', 1, 'src/generator -> electron'],
