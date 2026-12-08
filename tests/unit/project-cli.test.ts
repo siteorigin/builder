@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import {
   promises as fsp,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -20,14 +21,18 @@ import {
   writeFileSync
 } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { OPERATION_SCHEMAS } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { stateToDocs } from '../../src/main/project/documents';
-import { runCli } from '../../src/main/project-cli/cli';
+import { runCli, type CliOptions } from '../../src/main/project-cli/cli';
+import { appUserData, loadCliThemes } from '../../src/main/project-cli/themes';
+import { trustPackKeyForTests } from '../../src/main/packs/signing';
+import { restorePacks, ROOT } from './fixtures/packs';
+import { projectOnRelease, signRelease, TEST_KEY_ID, TEST_KEYS, writeSignedRelease } from './fixtures/installed-release';
 import { COMMANDS } from '../../src/main/project-cli/commands';
 import { CliError, EXIT } from '../../src/main/project-cli/envelope';
 import { parseOperations, planOperations, readSnapshot, removesSomething } from '../../src/main/project-cli/plan';
@@ -90,10 +95,10 @@ function tree(dir: string): Record<string, string> {
   return out;
 }
 
-async function cli(argv: string[], stdin = '') {
+async function cli(argv: string[], stdin = '', opts: CliOptions = {}) {
   let out = '';
   let err = '';
-  const code = await runCli(argv, { stdout: (t) => (out += t), stderr: (t) => (err += t), stdin: async () => stdin });
+  const code = await runCli(argv, { stdout: (t) => (out += t), stderr: (t) => (err += t), stdin: async () => stdin }, opts);
   let env: Record<string, unknown> | null = null;
   try {
     env = JSON.parse(out);
@@ -284,17 +289,25 @@ describe('project CLI: golden envelopes and exit codes', () => {
   });
 
   it.each([
-    ['a theme the CLI does not carry', () => ({ id: 'studio', version: '1.2.3', digest: 'a'.repeat(64), site: 'studio' })],
-    ['a theme the CLI does not carry, with no copy recorded', () => ({ id: 'studio', version: '1.2.3', site: 'studio' })],
     [
-      'an installed theme with the ID of one the CLI carries',
-      (s: ProjectState) => ({ id: s.site.themeId, version: s.themeLock.theme.version, digest: 'b'.repeat(64), site: s.site.themeId })
+      'a theme the CLI has no release of',
+      () => ({ id: 'studio', version: '1.2.3', digest: 'a'.repeat(64), site: 'studio' }),
+      'This project uses the theme "studio" 1.2.3, so the siteorigin CLI cannot check or change it. It is not installed in SiteOrigin Builder. Install 1.2.3 or a newer release of "studio" in SiteOrigin Builder, or name a folder that holds it with --themes-dir <folder>, and run the command again.'
+    ],
+    [
+      'a theme the CLI has no release of, with no copy recorded',
+      () => ({ id: 'studio', version: '1.2.3', site: 'studio' }),
+      'This project uses the theme "studio" 1.2.3, so the siteorigin CLI cannot check or change it.'
+    ],
+    [
+      'an installed theme with the ID of one the app ships',
+      (s: ProjectState) => ({ id: s.site.themeId, version: s.themeLock.theme.version, digest: 'b'.repeat(64), site: s.site.themeId }),
+      'SiteOrigin Builder now has a built-in theme with that ID, which is a different design.'
     ]
-  ])('names the theme the CLI cannot load (%s): exit 3, for doctor and for a plan', async (_what, lockOf) => {
+  ])('names the theme the CLI cannot load (%s): exit 3, for doctor and for a plan', async (_what, lockOf, wording) => {
     const { dir, state } = project();
     const { site, ...theme } = lockOf(state);
     writeDocs(dir, stateToDocs({ ...state, site: { ...state.site, themeId: site }, themeLock: { ...state.themeLock, theme } }));
-    const wording = `This project uses the theme "${theme.id}" ${theme.version}${'digest' in theme ? ', installed in SiteOrigin Builder' : ''}. The siteorigin CLI loads only the themes that ship with it`;
     const doctor = await cli(['doctor', '--project', dir, '--json']);
     expect(doctor.code).toBe(EXIT.INVALID_PROJECT);
     expect(doctor.env!.diagnostics).toEqual([{ severity: 'error', code: 'THEME_UNAVAILABLE', message: expect.stringContaining(wording) }]);
@@ -1118,5 +1131,158 @@ describe('project CLI: a second review', () => {
     }
     expect(readFileSync(site)).toEqual(was);
     expect(existsSync(join(dir, JOURNAL_DIR, 'pending.json'))).toBe(false);
+  });
+});
+
+describe('project CLI: installed themes (#5059)', () => {
+  // Loading the themes replaces the registered ones: each test starts from the committed releases again.
+  afterEach(() => restorePacks());
+
+  /** Folders for the app's user data and for a project on the signed release "studio" installed there. */
+  async function installed() {
+    const userData = mkdtempSync(join(tmpdir(), 'so-cli-user-'));
+    const dir = mkdtempSync(join(tmpdir(), 'so-cli-installed-'));
+    dirs.push(userData, dir);
+    const release = writeSignedRelease(join(userData, 'packs'));
+    const state = await projectOnRelease(release.dir);
+    writeDocs(dir, stateToDocs(state));
+    return { userData, dir, release, state };
+  }
+
+  /** The CLI as main runs it: the releases this checkout ships, and the installed ones read from `userData`. */
+  const reading = (userData: string): CliOptions => ({
+    loadThemes: (themesDir) => loadCliThemes({ resources: ROOT, themesDir, env: { SITEORIGIN_USER_DATA: userData } })
+  });
+
+  it('checks and changes a project on an installed signed release, read from the app’s user data or a folder named for it', async () => {
+    const { userData, dir, release, state } = await installed();
+    expect(state.themeLock.theme).toEqual({ id: 'studio', version: '1.0.0', digest: release.digest });
+    const untrust = trustPackKeyForTests(TEST_KEY_ID, TEST_KEYS.publicKey);
+    try {
+      const doctor = await cli(['doctor', '--project', dir, '--json'], '', reading(userData));
+      expect((doctor.env!.diagnostics as Array<{ severity: string }>).filter((d) => d.severity === 'error')).toEqual([]);
+      expect(doctor).toMatchObject({ code: EXIT.OK, env: { ok: true, result: { themeId: 'studio', counts: { error: 0 } } } });
+      // A plan goes through the save gate with the theme's own code, which the release brings and the loader checked.
+      const plan = await cli(['pages', 'create', '--title', 'Services', '--project', dir, '--json'], '', reading(userData));
+      expect(plan).toMatchObject({ code: EXIT.OK, env: { dryRun: true, result: { status: 'planned' } } });
+      const made = await cli(['pages', 'create', '--title', 'Services', '--project', dir, '--apply', '--json'], '', reading(userData));
+      expect(made).toMatchObject({ code: EXIT.OK, env: { result: { status: 'applied' } } });
+
+      // The same release in a folder named on the command line, read in place of the app's installed themes.
+      const elsewhere = mkdtempSync(join(tmpdir(), 'so-cli-themes-'));
+      const empty = mkdtempSync(join(tmpdir(), 'so-cli-user-'));
+      dirs.push(elsewhere, empty);
+      const copy = writeSignedRelease(elsewhere).dir;
+      const manifest = join(copy, 'pack.json');
+      writeFileSync(manifest, readFileSync(manifest, 'utf8').replace('"Studio"', '"Studio, rebuilt"'));
+      signRelease(copy);
+      expect((await cli(['doctor', '--project', dir, '--json'], '', reading(empty))).code).toBe(EXIT.INVALID_PROJECT);
+      // Another copy of the release the project pins (its digest differs), so the pin says so.
+      const other = await cli(['doctor', '--project', dir, '--themes-dir', elsewhere, '--json'], '', reading(empty));
+      expect(other.env!.diagnostics).toEqual([
+        { severity: 'error', code: 'THEME_UNAVAILABLE', message: expect.stringContaining('is a different copy') }
+      ]);
+      rmSync(join(elsewhere, 'studio'), { recursive: true });
+      cpSync(release.dir, join(elsewhere, 'studio'), { recursive: true });
+      const named = await cli(['doctor', '--project', dir, `--themes-dir=${elsewhere}`, '--json'], '', reading(empty));
+      expect(named).toMatchObject({ code: EXIT.OK, env: { ok: true } });
+      // A newer release is taken for an older pin.
+      writeSignedRelease(elsewhere, 'studio', '1.1.0');
+      expect((await cli(['doctor', '--project', dir, '--themes-dir', elsewhere, '--json'], '', reading(empty))).code).toBe(EXIT.OK);
+    } finally {
+      untrust();
+    }
+  });
+
+  it('names the theme, the release and how to get it when it is not there, or not loaded, and why', async () => {
+    const { userData, dir, release } = await installed();
+    // Signed by a key the app does not trust: refused, with the loader's reason.
+    const refused = await cli(['doctor', '--project', dir, '--json'], '', reading(userData));
+    expect(refused.code).toBe(EXIT.INVALID_PROJECT);
+    expect(refused.env!.diagnostics).toEqual([
+      {
+        severity: 'error',
+        code: 'THEME_UNAVAILABLE',
+        message: expect.stringMatching(
+          new RegExp(
+            `^This project uses the theme "studio" 1\\.0\\.0, so the siteorigin CLI cannot check or change it\\. The release in ${release.dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} could not be loaded: .*does not trust.* Install 1\\.0\\.0 or a newer release of "studio" in SiteOrigin Builder, or name a folder that holds it with --themes-dir <folder>, and run the command again\\.$`
+          )
+        )
+      }
+    ]);
+    // Changed after it was signed, under a trusted key: refused too, and a plan is refused with the same words.
+    const untrust = trustPackKeyForTests(TEST_KEY_ID, TEST_KEYS.publicKey);
+    try {
+      const manifest = join(release.dir, 'pack.json');
+      writeFileSync(manifest, readFileSync(manifest, 'utf8').replace('"Studio"', '"Studio, changed"'));
+      const plan = await cli(['pages', 'create', '--title', 'Services', '--project', dir, '--json'], '', reading(userData));
+      expect(plan).toMatchObject({
+        code: EXIT.INVALID_PROJECT,
+        env: { ok: false, error: { code: 'THEME_UNAVAILABLE', message: expect.stringContaining('does not match the pack') } }
+      });
+      // Not installed at all.
+      rmSync(release.dir, { recursive: true });
+      const absent = await cli(['doctor', '--project', dir], '', reading(userData));
+      expect(absent.code).toBe(EXIT.INVALID_PROJECT);
+      expect(absent.out).toContain(
+        'This project uses the theme "studio" 1.0.0, so the siteorigin CLI cannot check or change it. It is not installed in SiteOrigin Builder. Install 1.0.0 or a newer release of "studio" in SiteOrigin Builder, or name a folder that holds it with --themes-dir <folder>, and run the command again.'
+      );
+      // Set aside by an install of another release that has not finished: the app finishes or undoes it as it starts.
+      mkdirSync(join(userData, 'packs', '.old-studio-0123456789ab'));
+      const aside = await cli(['doctor', '--project', dir], '', reading(userData));
+      expect(aside.code).toBe(EXIT.INVALID_PROJECT);
+      expect(aside.out).toContain(
+        'This project uses the theme "studio" 1.0.0, so the siteorigin CLI cannot check or change it. SiteOrigin Builder is part way through installing a release of it, or was stopped while it did: open SiteOrigin Builder, which finishes or undoes that install, and run the command again.'
+      );
+      rmSync(join(userData, 'packs', '.old-studio-0123456789ab'), { recursive: true });
+      const named = await cli(['doctor', '--project', dir, '--themes-dir', userData, '--json'], '', reading(userData));
+      expect(named.env!.diagnostics).toEqual([
+        {
+          severity: 'error',
+          code: 'THEME_UNAVAILABLE',
+          message: expect.stringContaining(`It is not in ${userData}, the folder named with --themes-dir.`)
+        }
+      ]);
+    } finally {
+      untrust();
+    }
+  });
+
+  it("looks for the installed themes in the app's user data, where Electron puts it on each platform", () => {
+    expect(appUserData({ SITEORIGIN_USER_DATA: '/data/so' }, 'darwin', '/home/a')).toBe(resolve('/data/so'));
+    expect(appUserData({ SITEORIGIN_USER_DATA: 'so-data' }, 'linux', '/home/a')).toBe(resolve('so-data'));
+    expect(appUserData({}, 'darwin', '/Users/a')).toBe(join('/Users/a', 'Library', 'Application Support', 'SiteOrigin Builder'));
+    expect(appUserData({}, 'linux', '/home/a')).toBe(join('/home/a', '.config', 'SiteOrigin Builder'));
+    expect(appUserData({ XDG_CONFIG_HOME: '/xdg' }, 'linux', '/home/a')).toBe(join('/xdg', 'SiteOrigin Builder'));
+    expect(appUserData({ APPDATA: '/roaming' }, 'win32', '/home/a')).toBe(join('/roaming', 'SiteOrigin Builder'));
+    expect(appUserData({}, 'win32', '/home/a')).toBe(join('/home/a', 'AppData', 'Roaming', 'SiteOrigin Builder'));
+  });
+
+  it('refuses a --themes-dir that is no folder of releases, given twice, or with no value; help and the schema read no themes', async () => {
+    const { userData, dir, release } = await installed();
+    const usage = async (argv: string[], message: string) => {
+      const r = await cli([...argv, '--json'], '', reading(userData));
+      expect(r).toMatchObject({ code: EXIT.USAGE, env: { ok: false, error: { code: 'USAGE', message } } });
+    };
+    await usage(
+      ['doctor', '--project', dir, '--themes-dir', join(userData, 'nowhere')],
+      `--themes-dir names ${join(userData, 'nowhere')}, which is not a folder.`
+    );
+    await usage(
+      ['doctor', '--project', dir, '--themes-dir', release.dir],
+      `--themes-dir names ${release.dir}, which is one theme release: name the folder it is in, which holds each release in a folder of its own.`
+    );
+    await usage(['doctor', '--project', dir, '--themes-dir', userData, '--themes-dir', userData], '--themes-dir is given twice.');
+    await usage(
+      ['doctor', '--project', dir, '--themes-dir'],
+      '--themes-dir needs a folder (give one that starts with -- as --themes-dir=<folder>).'
+    );
+    let loads = 0;
+    const counted: CliOptions = { loadThemes: async () => void loads++ };
+    expect((await cli(['help'], '', counted)).code).toBe(EXIT.OK);
+    expect((await cli(['schema', '--json'], '', counted)).code).toBe(EXIT.OK);
+    expect(loads).toBe(0);
+    expect((await cli(['list', 'pages', '--project', dir, '--json'], '', counted)).code).toBe(EXIT.OK);
+    expect(loads).toBe(1);
   });
 });

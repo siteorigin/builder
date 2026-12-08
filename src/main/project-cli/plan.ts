@@ -26,6 +26,7 @@ import {
 } from '../project/documents';
 import { safeJoin, sha } from '../project/fsutil';
 import { CliError, type FileChangeSummary } from './envelope';
+import { missingThemeText } from './themes';
 
 /** The project as one read found it: its state, and the exact text of each document it was read from. */
 export interface Snapshot {
@@ -189,7 +190,8 @@ export function removesSomething(types: readonly string[], files: readonly FileC
 /**
  * The code a change writes: a project component's source or a source's converter that is new or different. The app
  * puts every such change through its code checks (a compiler and its safety policy), which the CLI does not carry, so
- * the CLI leaves code to the app. A theme's own code, as a release the app ships has it, is not authored here.
+ * the CLI leaves code to the app. A theme's own code, as a release the CLI loaded has it (checked as the app checks it,
+ * themes.ts), is not authored here.
  */
 function writesCode(before: ProjectState, next: ProjectState): string | null {
   const shipped = (id: string, source: string) =>
@@ -215,17 +217,17 @@ function writesCode(before: ProjectState, next: ProjectState): string | null {
 }
 
 /**
- * Why the CLI cannot read or change a project with its theme (`themePinProblem`), said for the CLI: it carries only the
- * themes that ship with it, so a theme installed in the app (a lock with a digest pins one) or one it doesn't have is
- * one it cannot load, and the app's advice to install the theme and restart would be no help.
+ * Why the CLI cannot read or change a project with its theme (`themePinProblem`), said for the CLI. A theme it has no
+ * release of is said with where the CLI looked and how to give it one (themes.ts); a release it has that the pin does
+ * not take (an older one, another copy) is said as the app says it.
  */
 export function cliThemeProblem(state: ProjectState): string | null {
   const pin = themePinProblem(state);
   if (!pin) return null;
   const id = state.site.themeId;
+  if (findTheme(id)) return pin;
   const lock = state.themeLock?.theme?.id === id ? state.themeLock.theme : undefined;
-  if (findTheme(id) && !lock?.digest) return pin;
-  return `This project uses the theme "${id}"${lock ? ` ${lock.version}` : ''}${lock?.digest ? ', installed in SiteOrigin Builder' : ''}. The siteorigin CLI loads only the themes that ship with it, so it cannot check or change this project: open it in SiteOrigin Builder with that theme installed.`;
+  return missingThemeText(id, lock?.version);
 }
 
 const savingProblems = (state: ProjectState): Diagnostic[] => coreValidation(state).core.filter(blocksSaving);

@@ -15,6 +15,37 @@ export interface CliIo {
   stdin: () => Promise<string>;
 }
 
+export interface CliOptions {
+  /**
+   * Load the theme releases a command on a project checks it with (themes.ts), from the folder named with
+   * `--themes-dir` when one is. Without it, the themes already registered are used (tests).
+   */
+  loadThemes?: (themesDir: string | undefined) => Promise<void>;
+}
+
+/**
+ * `--themes-dir <folder>` (or `--themes-dir=<folder>`), which any command takes, and the words without it. A word that is
+ * `--themes-dir` is never another option's value: those never start with `--` unless given inline.
+ */
+export function takeThemesDir(argv: readonly string[]): { rest: string[]; themesDir?: string } {
+  const rest: string[] = [];
+  let themesDir: string | undefined;
+  for (let i = 0; i < argv.length; i++) {
+    const word = argv[i];
+    const inline = word.startsWith('--themes-dir=') ? word.slice('--themes-dir='.length) : undefined;
+    if (word !== '--themes-dir' && inline === undefined) {
+      rest.push(word);
+      continue;
+    }
+    if (themesDir !== undefined) throw new CliError('USAGE', '--themes-dir is given twice.');
+    const value = inline ?? argv[++i];
+    if (!value || (inline === undefined && value.startsWith('--')))
+      throw new CliError('USAGE', '--themes-dir needs a folder (give one that starts with -- as --themes-dir=<folder>).');
+    themesDir = value;
+  }
+  return { rest, ...(themesDir !== undefined ? { themesDir } : {}) };
+}
+
 const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 const camel = (s: string) => s.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
 
@@ -135,7 +166,7 @@ function readJson(text: string, from: string): unknown {
 }
 
 function usage(): string {
-  const lines = ['Usage: siteorigin <command> [arguments] [--project <folder>] [--json]', ''];
+  const lines = ['Usage: siteorigin <command> [arguments] [--project <folder>] [--themes-dir <folder>] [--json]', ''];
   for (const c of COMMANDS) {
     const shape = c.args.shape as Record<string, z.ZodType>;
     const pos = (c.positionals ?? []).map((p) => `<${p}>`);
@@ -146,10 +177,11 @@ function usage(): string {
     lines.push(`  ${[c.name.replace('.', ' '), ...pos, ...flags].join(' ')}`, `      ${c.summary}`);
   }
   lines.push(
-    '  mcp [--project <folder>]',
+    '  mcp [--project <folder>] [--themes-dir <folder>]',
     '      Serve these commands to an AI coding tool as a local MCP server, on standard input and output (`siteorigin mcp --help`).',
     '',
     'Write commands only plan the change unless --apply is given; a change that removes something needs --yes too.',
+    "A project's theme is read from the themes installed in SiteOrigin Builder, or from --themes-dir, a folder that holds theme releases.",
     'Exit codes: 0 done, 1 failed, 2 usage, 3 invalid project, 4 refused, 5 conflict, 6 locked, 7 interrupted change.'
   );
   return lines.join('\n');
@@ -189,14 +221,15 @@ function words(env: Envelope): string {
 }
 
 /** Run the CLI with `argv` (the words after the script's name); returns the exit code. */
-export async function runCli(argv: readonly string[], io: CliIo): Promise<number> {
+export async function runCli(argv: readonly string[], io: CliIo, opts: CliOptions = {}): Promise<number> {
   let json = argv.includes('--json');
   let name: string | null = null;
   let dryRun = false;
   let env: Envelope;
   try {
     const seen = { name: null as string | null };
-    const parsed = await parse(argv, io, seen).catch((e: unknown) => {
+    const { rest, themesDir } = takeThemesDir(argv);
+    const parsed = await parse(rest, io, seen).catch((e: unknown) => {
       name = seen.name;
       throw e;
     });
@@ -206,7 +239,10 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
     }
     json = parsed.json;
     name = parsed.name;
-    dryRun = commandNamed(name)!.access === 'write' && parsed.args.apply !== true;
+    const spec = commandNamed(name)!;
+    dryRun = spec.access === 'write' && parsed.args.apply !== true;
+    // Only a command on a project reads the themes: help and the schema need none.
+    if (Object.hasOwn(spec.args.shape, 'project')) await opts.loadThemes?.(themesDir);
     env = await executeCommand(parsed.name, parsed.args);
   } catch (e) {
     const err = e instanceof CliError ? e : new CliError('INTERNAL', `The command failed: ${(e as Error)?.message ?? String(e)}`);
