@@ -126,6 +126,7 @@ const sameMeasured = (a: BridgeDesc | null, b: BridgeDesc | null) =>
     a.node === b.node &&
     (a.items || '') === (b.items || '') &&
     (a.part || '') === (b.part || '') &&
+    (a.partItem || '') === (b.partItem || '') &&
     a.slot === b.slot);
 
 /** Where a click the page gate held was made: the frame, the view and way of editing it, and what was selected then. */

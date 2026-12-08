@@ -146,6 +146,8 @@ export function installCommands() {
         bridge.selectedPart = bridge.selected && typeof m.payload.part === 'string' && m.payload.part ? m.payload.part : null;
         // Whether a size handle's drag changes every item of the selected one's list, so it is tried on them all (#4896).
         bridge.sizeEvery = !!bridge.selected && m.payload.sizeEvery === true;
+        // Whether the selected part of a code placement takes size handles, so it is measured for them (#4900).
+        bridge.sizePart = !!bridge.selected?.part && m.payload.sizePart === true;
         // Another selection: the replay of the last one stops. A change of hover alone lets it finish.
         if (!sameDesc(was.selected, bridge.selected)) stopReplay();
         // The page's outline is of what was selected: the editor draws the new selection's own.

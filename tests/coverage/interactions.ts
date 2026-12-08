@@ -2361,6 +2361,22 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'inspector.code-part-size-handles',
+    area: 'inspector',
+    intent: 'Drag the size of a code component’s part that declares one, on the page',
+    start: 'Business site Home, the Split hero’s picture or a feature card’s title picked with Alt-click',
+    routes: ['canvas:aspect ratio handle'],
+    outcome:
+      'A part declaring Aspect ratio alone gets a bottom edge that sets its shape, its width kept, and no padding or margin handles; Escape mid-drag saves nothing; a release saves its aspect ratio to the placement’s styles for the part as one edit that one Undo takes back; a part declaring no size has no handles',
+    scenario: 'Business starter · none',
+    proof: [
+      { test: 'tests/e2e/size-handles.mjs', kind: 'e2e', step: 'release: one Aspect ratio edit' },
+      { test: 'tests/e2e/size-handles.mjs', kind: 'e2e', step: 'a part that declares no size' },
+      { test: 'tests/unit/spacing-drag.test.ts', kind: 'unit' },
+      { test: 'tests/unit/code-part-size-bridge.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'inspector.image-focus',
     area: 'inspector',
     intent: 'Choose what stays in view when a photo is cropped',

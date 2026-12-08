@@ -3,7 +3,16 @@
  * zoom, and the site spacing style it snaps to. Pure, for the canvas overlay to drive.
  */
 import type { EditOperation } from '@shared/ops';
-import type { ElementRef, OwnerRef, ProjectState, ResponsiveScope, ResponsiveStyles, StyleValue, TokenGroup } from '@shared/types';
+import type {
+  ComponentDefinition,
+  ElementRef,
+  OwnerRef,
+  ProjectState,
+  ResponsiveScope,
+  ResponsiveStyles,
+  StyleValue,
+  TokenGroup
+} from '@shared/types';
 import { CONTAINER_SCOPES } from '@shared/types';
 import { MEDIA_QUERIES, STYLE_PROP_MAP, tokenVar } from '@shared/styles';
 import { liveItemStyles, repeatedPartList } from '@shared/item-styles';
@@ -223,6 +232,19 @@ export interface SpacingTarget {
   items?: Record<string, ResponsiveStyles>;
 }
 
+/** The styles a size handle on the canvas writes (#4896): a box's width, max width, height, min height, shape and span. */
+export const CANVAS_SIZE_CONTROLS = ['width', 'maxWidth', 'height', 'minHeight', 'aspectRatio', 'columnStart', 'columnSpan', 'rowSpan'];
+
+/**
+ * The size styles a code component's part declares (#4900): those its `styleControls` names, never the ones every code
+ * part is offered without a list of its own. Its author's code lays the part out, so the canvas drags only these.
+ */
+export function codePartSizes(def: ComponentDefinition, partId: string): string[] {
+  const part = Object.hasOwn(def.parts, partId) ? def.parts[partId] : undefined;
+  const declared = part?.styleControls ?? [];
+  return CANVAS_SIZE_CONTROLS.filter((p) => declared.includes(p));
+}
+
 /**
  * Where dragging the selected box's spacing writes, as the inspector would: a section's own styles, a part's
  * (or one card's, when "This card" is chosen for it), or an element's. Null when the selection takes no style
@@ -262,6 +284,22 @@ export function spacingTarget(state: ProjectState, ref: ElementRef, reach: Reach
   if (inst?.kind !== 'instance' || !def || !repeatedPartList(def, t.partId)) return base;
   const items = liveItemStyles(def, inst, t.partId)?.items;
   return { ...base, everyItem: true, ...(items ? { items: { ...items } } : {}) };
+}
+
+/**
+ * What the canvas's handles drag on the selection: its spacingTarget, except that a code component's named part offers
+ * only the sizes it declares (codePartSizes), so it has size handles and no others, and none where it declares none
+ * (#4900). Its author's code lays it out; only what the component lets be resized is.
+ */
+export function handlesTarget(state: ProjectState, ref: ElementRef, reach: ReachChoice = () => undefined): SpacingTarget | null {
+  const t = spacingTarget(state, ref, reach);
+  if (!t?.partId || t.partId === 'root' || !ref.instancePath.length) return t;
+  const inst = treeFor(state, t.owner)?.nodes[t.nodeId];
+  const def =
+    inst?.kind === 'instance' && Object.hasOwn(state.components, inst.definitionId) ? state.components[inst.definitionId] : undefined;
+  if (def?.kind !== 'code') return t;
+  const sizes = codePartSizes(def, t.partId);
+  return sizes.length ? { ...t, offered: t.offered.filter((p) => sizes.includes(p)) } : null;
 }
 
 /** What one handle does for a selection: the style it writes, its name, and the sides that move on the page. */

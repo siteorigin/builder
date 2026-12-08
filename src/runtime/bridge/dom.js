@@ -410,6 +410,39 @@ export function findAll(desc) {
       )
     );
 }
+/**
+ * The CSS selector for every element `desc` names, as findAll finds them: a placement's own elements, or a code
+ * placement's marked part (#4900), each element of that placement's own markup carrying the marker (an author's
+ * `data-so-part` over any part class), never one in content placed in its slot. One item's part is the elements shown
+ * for that item, by the item classes the placements' maps give it: none when no placement shows that item now.
+ */
+export function selectorOf(desc) {
+  const items = desc.items ? `[data-so-items="${cssEscape(desc.items)}"]` : '';
+  const own = `[data-so-ctx="${cssEscape(desc.ctx)}"][data-so-node="${cssEscape(desc.node)}"]${items}`;
+  const part = typeof desc.part === 'string' ? desc.part : '';
+  if (!part) return own;
+  const wrap = `${own}[data-so-code]`;
+  const marked = `:is([data-so-part="${cssEscape(part)}"], .${cssEscape(PART_CLASS + part)}:not([data-so-part]))`;
+  const mine = `${wrap} ${marked}:not([data-so-node]):not(${wrap} [data-so-node] *)`;
+  const item = typeof desc.partItem === 'string' ? desc.partItem : '';
+  if (!item) return mine;
+  const classes = new Set();
+  for (const owner of document.querySelectorAll(wrap)) {
+    const map = partItemsOf(owner);
+    if (!map) continue;
+    for (const [c, entry] of Object.entries(map))
+      if (
+        c.startsWith(ITEM_CLASS) &&
+        Array.isArray(entry) &&
+        entry[0] === part &&
+        typeof entry[1] === 'string' &&
+        encodeItem(entry[1]) === item
+      )
+        classes.add(c);
+  }
+  // No item class for it: a selector that matches nothing, rather than every item's.
+  return classes.size ? `${mine}:is(${[...classes].map((c) => `.${cssEscape(c)}`).join(', ')})` : `${mine}:not(*)`;
+}
 /** The box an element is laid out as (with display: contents, its first child that shows), and whether its container
  *  lays its items out by CSS order: only a flex or grid container does. */
 export function layoutItem(el) {

@@ -159,10 +159,13 @@ export function sendRects() {
   // The padding, border and margin of the first selected box the editor outlines, for its spacing handles, with
   // what it measured so a report from before a new selection is never taken for it.
   const first = selBoxes.findIndex(Boolean);
-  // A code component's marked part has no spacing handles: its author's code lays it out. Nor has a placement's empty
-  // slot: its placeholder is the editor's own.
+  // A code component's marked part is measured only where its component lets its size be dragged (#4900): otherwise its
+  // author's code lays it out. A placement's empty slot never is: its placeholder is the editor's own.
+  const part = bridge.selected?.part || '';
   const box =
-    bridge.mode === 'edit' && first >= 0 && !bridge.selected.part && bridge.selected.slot === undefined ? spacingOf(selEls[first]) : null;
+    bridge.mode === 'edit' && first >= 0 && (!part || bridge.sizePart) && bridge.selected.slot === undefined
+      ? spacingOf(selEls[first], !!part)
+      : null;
   // Read in the same pass, after the boxes above have brought the page's layout up to date: no further reflow.
   const collapse = box ? collapseOf(selEls[first]) : null;
   const spacing = box && {
@@ -171,7 +174,9 @@ export function sendRects() {
     ...(collapse ? { collapse } : {}),
     ctx: bridge.selected.ctx,
     node: bridge.selected.node,
-    items: bridge.selected.items || ''
+    items: bridge.selected.items || '',
+    ...(part ? { part } : {}),
+    ...(part && bridge.selected.partItem ? { partItem: bridge.selected.partItem } : {})
   };
   // Each tracked slot's placeholder where it first shows, with what it was measured for.
   const slots =

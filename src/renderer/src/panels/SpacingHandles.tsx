@@ -26,7 +26,7 @@ import {
   sameWrites,
   spaceScale,
   spacingOp,
-  spacingTarget,
+  handlesTarget,
   storedSpacing,
   spacingUnchanged,
   type DragValue,
@@ -38,6 +38,7 @@ import {
   HEIGHT_MOST,
   MIN_SPLIT,
   RATIO_STOPS,
+  SHAPES,
   WIDTH_STEP,
   columnBoxes,
   cornerDragValue,
@@ -53,10 +54,13 @@ import {
   LONG_HALF,
   planCorner,
   planGap,
+  planRatio,
   planSizeHeight,
   planSizeWidth,
   planSplit,
   planWidth,
+  ratioDragValue,
+  ratioLabel,
   sameShape,
   sameSplit,
   sharesPercent,
@@ -290,8 +294,15 @@ export function SpacingHandles({
   useSyncExternalStore(subscribeReach, reachVersion);
   const shown = scopeForWidth(viewport);
   const rtl = spacing.rtl;
-  const target = spacingTarget(state, selection, chosenReach);
+  const target = handlesTarget(state, selection, chosenReach);
   const z = zoom;
+
+  /** What a drag shows on: the selected box, or with a change for every card, every card's. */
+  const everyDesc = (t: SpacingTarget): BridgeDesc => {
+    if (!t.everyItem) return desc;
+    const { partItem: _one, ...rest } = desc;
+    return { ...rest, items: '' };
+  };
 
   /** Ask the page how large a group of site styles is on this box: no answer in time leaves exact values. */
   const measure = (scale: Scale): Promise<SpaceStop[]> => {
@@ -756,6 +767,9 @@ export function SpacingHandles({
     const kind = sizeKind(state, t);
     const sizeW = planSizeWidth(state, t, scope, shown, layout, edges, kind);
     const sizeH = planSizeHeight(state, t, scope, shown, layout, edges);
+    // A box whose height its width and a shape of its own give it (a code component's picture, #4900): its bottom edge
+    // sets that shape, where nothing else has that edge.
+    const ratio = sizeH ? null : planRatio(t, scope, shown, layout, edges);
     const corner = planCorner(
       state,
       t,
@@ -863,6 +877,46 @@ export function SpacingHandles({
           text: dragLabel
         },
         // A quarter along from its left, clear of a corner and of an Add button three quarters along.
+        { x: box.left + box.width / 4, y: inside(bottom, bottom, frame?.height) },
+        onPage('x', box.left - 2 * LONG_HALF, box.left + box.width + 2 * LONG_HALF, LONG_HALF)
+      );
+    }
+    if (ratio) {
+      const { w: w0, h: h0 } = ratio.start;
+      const most = Math.max(h0, Math.min(ratio.tall.most, HEIGHT_MOST));
+      const least = Math.max(1, Math.min(h0, Math.ceil(ratio.tall.least)));
+      const text = ratioLabel(ratio);
+      put(
+        {
+          id: 'layout-size-ratio-bottom',
+          kind: 'size',
+          label: ratio.label,
+          where: 'bottom edge',
+          property: ratio.property,
+          axis: 'y',
+          bands: [{ left: box.left, top: bottom, width: box.width, height: 0 }],
+          scale: null,
+          start: h0,
+          rest: text({ value: '', px: h0, height: h0 }),
+          dir: 1,
+          now: Math.round(h0),
+          least,
+          most: Math.round(most),
+          amount: h0,
+          // The common shapes' heights at its width, and whole steps between.
+          stopsAt: () =>
+            [...new Set([...SHAPES.map((x) => Math.round(w0 / x.ratio)), ...sizeStops(most, least)])]
+              .filter((v) => v >= least && v <= most)
+              .sort((m, n) => m - n),
+          travelFor: (px) => ((px - h0) * z) / ratio.factor,
+          reach: (travel, zm, _stops, exact) => ratioDragValue(ratio, draggedSize(h0, travel * ratio.factor, zm, 1), exact),
+          decls: (v) => sizeDecls(ratio.property, v),
+          media: previewMedia(scope),
+          // Unchanged where it shows as tall as it was, or writes the shape stored (4/3 for 400/300).
+          unchanged: (v) => Math.abs(v.px - h0) < 0.5 || sameShape(v.value, shownSpacing(state, t, shown, [ratio.property]), NaN),
+          text
+        },
+        // A quarter along from its left, as a height's edge is.
         { x: box.left + box.width / 4, y: inside(bottom, bottom, frame?.height) },
         onPage('x', box.left - 2 * LONG_HALF, box.left + box.width + 2 * LONG_HALF, LONG_HALF)
       );
@@ -1113,7 +1167,7 @@ export function SpacingHandles({
     const s = getState();
     const st = s.snapshot?.state;
     // Read again now: the card's reach may have been chosen in the inspector since this was drawn.
-    const t = st ? spacingTarget(st, selection, chosenReach) : null;
+    const t = st ? handlesTarget(st, selection, chosenReach) : null;
     const grip = t && gripsFor(t).find((g) => g.id === drawn.id);
     if (!st || !t || !grip || !s.snapshot) return;
     const el = e.currentTarget;
@@ -1191,8 +1245,8 @@ export function SpacingHandles({
       moved: false,
       value: null,
       raf: 0,
-      // A change for every card shows on every card.
-      desc: t.everyItem ? { ...desc, items: '' } : desc,
+      // A change for every card shows on every card (a code placement's part on every item it is shown for).
+      desc: everyDesc(t),
       measured: Promise.resolve(),
       revision: s.snapshot.revision,
       opening: s.snapshot.workspaceKey,
@@ -1220,7 +1274,7 @@ export function SpacingHandles({
     if (drag.current) return null;
     const s = getState();
     const st = s.snapshot?.state;
-    const t = st ? spacingTarget(st, selection, chosenReach) : null;
+    const t = st ? handlesTarget(st, selection, chosenReach) : null;
     const grip = t && gripsFor(t).find((g) => g.id === drawn.id);
     if (!st || !t || !grip || !s.snapshot) return null;
     const d: Drag = {
@@ -1239,7 +1293,7 @@ export function SpacingHandles({
       moved: false,
       value: null,
       raf: 0,
-      desc: t.everyItem ? { ...desc, items: '' } : desc,
+      desc: everyDesc(t),
       measured: Promise.resolve(),
       revision: s.snapshot.revision,
       opening: s.snapshot.workspaceKey,
