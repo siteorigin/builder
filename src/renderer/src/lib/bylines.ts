@@ -7,6 +7,7 @@ import { authorReferences, creditKey, isProfileCredit, MAX_ENTRY_AUTHORS, projec
 import type { EditOperation } from '@shared/ops';
 import type { AuthorProfile, EntryAuthorCredit, EntryDoc, ProjectState } from '@shared/types';
 import { isSyncedCollection } from '@shared/collections';
+import { isArticleCollection } from '@shared/content';
 
 /** Whether two credits name the same person: one author by ID, or one name written out as creditKey compares them. */
 export function sameCredit(a: EntryAuthorCredit, b: EntryAuthorCredit): boolean {
@@ -74,6 +75,14 @@ export function guestMayCredit(prior: readonly EntryAuthorCredit[], next: readon
   const a = ids(prior);
   const b = ids(next);
   return a.length === b.length && a.every((id, i) => id === b[i]);
+}
+
+/**
+ * Whether Content offers the site's authors (#4331): once the site has posts to credit them on (a blog, a news
+ * collection) or has authors already. An authorless brochure site never meets them.
+ */
+export function offersAuthors(state: Pick<ProjectState, 'authors' | 'collections'>): boolean {
+  return Object.keys(projectAuthors(state)).length > 0 || Object.values(state.collections ?? {}).some((c) => isArticleCollection(c));
 }
 
 /** The authors a byline can offer: not retired, by name. */

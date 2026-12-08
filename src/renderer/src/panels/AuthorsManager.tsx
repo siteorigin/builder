@@ -109,7 +109,8 @@ export function AuthorsManager({ onClose }: { onClose: () => void }) {
                   </span>
                   <span className="post-text">
                     <span className="post-title">
-                      {a.name} {a.retired && <span className="badge">Retired</span>}
+                      {a.name}
+                      {a.retired && <span className="badge">Retired</span>}
                     </span>
                     <span className="post-meta">{a.role ? `${a.role}, ${creditedOn(n)}` : sentence(creditedOn(n))}</span>
                   </span>

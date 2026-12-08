@@ -15,6 +15,7 @@ import {
   guestMayCredit,
   movedCredit,
   offeredAuthors,
+  offersAuthors,
   removeAuthorOps,
   renamedCredit,
   withCredit,
@@ -102,6 +103,15 @@ describe('byline steps', () => {
     expect(guestMayCredit(prior, null)).toBe(false);
     expect(guestMayCredit([{ credit: 'X' }], null)).toBe(true);
     expect(guestMayCredit([], [{ authorId: ANA }])).toBe(false);
+  });
+
+  it('offers the site’s authors in Content once it has posts to credit them on, or has authors already', () => {
+    const brochure = createStarterState('business', 'Harbour Pottery', false);
+    expect(offersAuthors(brochure)).toBe(false);
+    const blog = applyOperations(brochure, [{ type: 'collection.create', collectionId: 'posts' }] as EditOperation[]).state;
+    expect(offersAuthors(blog)).toBe(true);
+    const credited = applyOperations(brochure, [{ type: 'author.create', authorId: ANA, name: 'Ana Ruiz' }] as EditOperation[]).state;
+    expect(offersAuthors(credited)).toBe(true);
   });
 
   it('offers the directory’s authors who still write, by name', () => {

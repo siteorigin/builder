@@ -76,6 +76,7 @@ import {
 } from '../lib/posts';
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
 import { AuthorsManager } from './AuthorsManager';
+import { offersAuthors } from '../lib/bylines';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { NO_FIELDS_NOTE, emptyNeedsFields } from '../lib/entry-list';
 import { NewEntryForm } from './NewEntryForm';
@@ -2214,7 +2215,7 @@ export function PostsPanel() {
   // The site's authors (#4331), for the host, once the site has posts to credit them on (a blog, a news collection) or
   // has authors already: an authorless brochure site never meets them.
   const authorCount = Object.keys(state?.authors?.authors ?? {}).length;
-  const showsAuthors = !guest && !!state && (authorCount > 0 || Object.values(state.collections ?? {}).some((c) => isArticleCollection(c)));
+  const showsAuthors = !guest && !!state && offersAuthors(state);
   const authorsEntry = showsAuthors && (
     <ul className="list content-collections content-authors" aria-label="Site">
       <li>

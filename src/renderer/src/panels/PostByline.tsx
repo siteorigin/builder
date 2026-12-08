@@ -142,7 +142,8 @@ export function PostByline({
     }
     // A new author and their credit go in one change: one Undo takes both back.
     const made = o.kind === 'create' ? newAuthorId() : null;
-    const credit: EntryAuthorCredit = o.kind === 'author' ? { authorId: o.authorId } : made ? { authorId: made } : { credit: o.text };
+    const credit: EntryAuthorCredit =
+      o.kind === 'author' ? { authorId: o.authorId } : o.kind === 'create' && made ? { authorId: made } : { credit: o.text };
     const also: EditOperation[] = made ? [{ type: 'author.create', authorId: made, name: o.text } as EditOperation] : [];
     const refused = (now: EntryAuthorCredit[]) => addCreditProblem(now, credit, authors);
     const before = current();
@@ -362,7 +363,7 @@ export function PostByline({
               onBlur={() => setOpen(false)}
               onKeyDown={keys}
             />
-            <ul id={listId} role="listbox" aria-label="Byline choices" className="byline-options" hidden={!shown}>
+            <ul id={listId} role="listbox" aria-label="Who to credit" className="byline-options" hidden={!shown}>
               {shown &&
                 options.map((o, i) => (
                   <li

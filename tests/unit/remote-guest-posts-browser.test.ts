@@ -195,7 +195,7 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
   const readsOnly = async () => {
     expect(await bar().getByRole('button', { name: 'Save draft' }).count()).toBe(0);
     expect(await bar().getByRole('button', { name: 'Move to drafts' }).count()).toBe(0);
-    for (const label of ['Publication date', 'Address', 'Author', 'Excerpt'])
+    for (const label of ['Publication date', 'Address', 'Byline', 'Excerpt'])
       expect(await page.getByLabel(label).isDisabled(), label).toBe(true);
     expect(await page.locator('button', { hasText: 'Choose image…' }).first().isDisabled()).toBe(true);
     expect(await page.locator('.post-writer .post-body').getAttribute('contenteditable')).toBe('false');
@@ -243,7 +243,7 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
 
   it('locks a draft a guest is writing once the host publishes it (#4323)', async () => {
     await load('collaborator', 'en_draft1');
-    expect(await page.getByLabel('Author').isDisabled()).toBe(false);
+    expect(await page.getByLabel('Byline').isDisabled()).toBe(false);
     expect(await page.getByTestId('post-host-published').count()).toBe(0);
     await hostSends(publish('en_draft1'));
     await page.getByTestId('post-host-published').waitFor();
@@ -283,6 +283,53 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
     await preview.click();
     await expect.poll(() => page.evaluate(() => (globalThis as unknown as Win).__store.getState().postView)).toBe('preview');
   });
+
+  it.each(['collaborator', 'copy-editor'] as const)(
+    'lets a %s write names into a draft’s byline, never crediting, removing or reordering the site’s authors (#4331)',
+    async (role) => {
+      const credited = applyOperations(state, [
+        { type: 'author.create', authorId: 'au_ana1', name: 'Ana Ruiz' },
+        { type: 'author.create', authorId: 'au_sam1', name: 'Sam Lee' },
+        { type: 'collection.update', collectionId: 'posts', defaultAuthorId: 'au_ana1' },
+        {
+          type: 'entry.update',
+          collectionId: 'posts',
+          entryId: 'en_draft1',
+          authors: [{ authorId: 'au_ana1' }, { authorId: 'au_sam1' }, { credit: 'Guest Writer' }]
+        }
+      ]).state;
+      await load(role, 'en_draft1', false, credited);
+      await page.locator('.post-details:not(.post-seo, .post-translations) .section-head').click();
+      const byline = page.getByRole('combobox', { name: 'Byline' });
+      expect(await byline.isDisabled()).toBe(false);
+      const button = (name: string) => page.getByRole('button', { name, exact: true });
+      // The site's authors stay where the host put them; the name written out moves round them, or goes.
+      expect(await button('Remove Ana Ruiz from the byline').isDisabled()).toBe(true);
+      expect(await button('Remove Sam Lee from the byline').isDisabled()).toBe(true);
+      expect(await button('Move Ana Ruiz later').isDisabled()).toBe(true);
+      expect(await button('Move Sam Lee later').isDisabled()).toBe(false);
+      expect(await button('Remove Guest Writer from the byline').isDisabled()).toBe(false);
+      expect(await page.getByRole('button', { name: 'Clear byline' }).isDisabled()).toBe(true);
+      // Who new posts are credited to is the host's to choose.
+      expect(await page.getByRole('switch', { name: 'Use for new posts in this collection' }).count()).toBe(0);
+      // The directory is offered neither to credit nor to add to: a name typed is written out for this post.
+      await byline.fill('Ana');
+      expect(await page.locator('.post-byline [role="option"]').allInnerTexts()).toEqual(['Credit “Ana” on this post only']);
+      await byline.fill('Pat Doe');
+      await byline.press('Enter');
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              (globalThis as unknown as Win).__calls
+                .filter((c) => c.path === 'project.apply')
+                .map((c) => (c.args[0] as { operations: Array<{ authors?: unknown }> }).operations.map((o) => o.authors))
+                .at(-1) ?? null
+          )
+        )
+        .toEqual([[{ authorId: 'au_ana1' }, { authorId: 'au_sam1' }, { credit: 'Guest Writer' }, { credit: 'Pat Doe' }]]);
+    }
+  );
 
   it('never keeps a guest on a post the host published under text a field could not save (#4323)', async () => {
     await load('collaborator', 'en_draft1');
@@ -356,7 +403,7 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
     await load(role, 'en_draft1', true);
     expect(await bar().getByRole('button', { name: 'Save draft' }).count()).toBe(0);
     expect(await page.getByRole('button', { name: 'New post' }).count()).toBe(0);
-    expect(await page.getByLabel('Author').isDisabled()).toBe(true);
+    expect(await page.getByLabel('Byline').isDisabled()).toBe(true);
     expect(await page.locator('button', { hasText: 'Choose image…' }).first().isDisabled()).toBe(true);
     // Not mistaken for a synced entry.
     expect(await page.locator('.post-save-state').innerText()).toBe('Read-only');
