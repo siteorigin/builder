@@ -84,6 +84,7 @@ import { getState, commitOps, toast, undoAction, useStore, setState, type Pendin
 import { Tooltip } from '../../components/Tooltip';
 import { FormServiceText, SiteDetailsNote } from '../../components/LinkedText';
 import { openSection, FieldHome, Field, InfoTip, DraftInput } from '../../components/ui';
+import { VariantField } from './variant-field';
 import { contentMode } from '../../lib/content-mode';
 import { usePanelHidden } from '../../lib/hideable';
 import { contentModeOn } from '@shared/content-mode';
@@ -1254,41 +1255,50 @@ export function InstanceInspector({
       <ColumnLayout owner={owner} def={def} node={node} variants={node.variants} tokens={tokens} onSet={onShownStyle} />
       {axes.length > 0 && (
         <Section title="Design" id="design" level={LEVEL}>
-          {axes.map(([axisId, axis]) => (
-            <Field
-              key={axisId}
-              label={axis.label}
-              hint={
-                typeof shownAxes[axisId] === 'string' && shownAxes[axisId] !== selectedAxes[axisId]
-                  ? `Shows as ${axis.options[shownAxes[axisId] as string]?.label ?? shownAxes[axisId]} while the background picture’s overlay darkens it.`
-                  : undefined
-              }
-            >
-              {isBinding(selectedAxes[axisId]) ? (
-                // Chosen by a property of the component this one sits in.
-                <select className="select" value="" disabled>
-                  <option value="">Set by a property</option>
-                </select>
-              ) : (
-                <select
-                  className="select"
+          {axes.map(([axisId, axis]) => {
+            const hint =
+              typeof shownAxes[axisId] === 'string' && shownAxes[axisId] !== selectedAxes[axisId]
+                ? `Shows as ${axis.options[shownAxes[axisId] as string]?.label ?? shownAxes[axisId]} while the background picture’s overlay darkens it.`
+                : undefined;
+            const choose = (variant: string) =>
+              commitOps(
+                [{ type: 'instance.setVariant', owner, nodeId: node.id, axis: axisId, variant }],
+                `Change ${axis.label.toLowerCase()} of ${subjectWords(state, here)}`
+              );
+            // A design's option shows on the canvas as the author points at it, before it is chosen (#4595). Code takes
+            // its options as properties, so its options show once chosen and saved.
+            if (def.kind === 'managed' && owner.kind !== 'component' && !isBinding(selectedAxes[axisId]))
+              return (
+                <VariantField
+                  key={`${node.id}:${axisId}`}
+                  owner={owner}
+                  nodeId={node.id}
+                  axisId={axisId}
+                  axis={axis}
                   value={String(selectedAxes[axisId])}
-                  onChange={(e) =>
-                    void applyOps(
-                      [{ type: 'instance.setVariant', owner, nodeId: node.id, axis: axisId, variant: e.target.value }],
-                      `Change ${axis.label.toLowerCase()} of ${subjectWords(state, here)}`
-                    )
-                  }
-                >
-                  {Object.entries(axis.options).map(([id, v]) => (
-                    <option key={id} value={id}>
-                      {v.label}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </Field>
-          ))}
+                  hint={hint}
+                  onChoose={choose}
+                />
+              );
+            return (
+              <Field key={axisId} label={axis.label} hint={hint}>
+                {isBinding(selectedAxes[axisId]) ? (
+                  // Chosen by a property of the component this one sits in.
+                  <select className="select" value="" disabled>
+                    <option value="">Set by a property</option>
+                  </select>
+                ) : (
+                  <select className="select" value={String(selectedAxes[axisId])} onChange={(e) => void choose(e.target.value)}>
+                    {Object.entries(axis.options).map(([id, v]) => (
+                      <option key={id} value={id}>
+                        {v.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+            );
+          })}
         </Section>
       )}
       {def.kind === 'managed' && (

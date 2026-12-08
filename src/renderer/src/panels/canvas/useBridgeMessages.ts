@@ -96,6 +96,7 @@ import {
   type CanvasDraft
 } from '../../lib/canvas-drafts';
 import { dismissTooltip, pointerInFrame } from '../../components/Tooltip';
+import { replayHolds, variantReply } from '../../lib/variant-preview';
 
 /** Whether two reports measured the same element (or both nothing). */
 const sameMeasured = (a: BridgeDesc | null, b: BridgeDesc | null) =>
@@ -550,6 +551,12 @@ export function useBridgeMessages(ctx: BridgeContext): void {
               [channel.port2]
             );
             stylePort.current = channel.port1;
+            // The page's answers to the options of a design shown on it (lib/variant-preview).
+            channel.port1.onmessage = (ev) => {
+              if (ev.data && ev.data.variant) variantReply(ev.data);
+            };
+            // A page that reloads before an option chosen shows its save is told to keep it until then.
+            replayHolds();
           }
           // A new page load knows nothing of the last one's forms or sends.
           setForms([]);

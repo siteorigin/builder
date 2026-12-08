@@ -28,6 +28,7 @@ import { clearStyle, stylePreviewMessage } from './style-preview.js';
 import { clearTokens, tokenPreviewMessage } from './token-preview.js';
 import { endMove, movePreviewMessage, settleMove } from './move-preview.js';
 import { endStandIns, settleStandIns, standInMessage } from './stand-ins.js';
+import { clearVariants, settleVariants, variantPreviewMessage } from './variant-preview.js';
 import { stopKeeping } from './keep-in-view.js';
 import {
   clearTop,
@@ -105,6 +106,7 @@ export function installCommands() {
           clearSpacing();
           clearStyle();
           clearTokens();
+          clearVariants();
           endMove();
           endStandIns();
           stopShowing();
@@ -544,6 +546,11 @@ export function installCommands() {
       case 'tokenPreview':
         tokenPreviewMessage(m.payload);
         break;
+      // An option of a component's design pointed at or chosen in the Inspector: shown, handed to its save, or taken off
+      // (variant-preview.js). Its answers go on the editor's port, which this way round has none.
+      case 'variantPreview':
+        variantPreviewMessage(m.payload);
+        break;
       // A move dropped on the canvas: shown in its new place before its save reaches the page, handed to the save, or put
       // back (move-preview.js). Only one for the page this frame shows is shown.
       case 'movePreview':
@@ -568,7 +575,9 @@ export function installCommands() {
             ? standInMessage(ev.data, !leftBehind(ev.data))
             : ev.data && ev.data.tokens
               ? tokenPreviewMessage(ev.data)
-              : stylePreviewMessage(ev.data);
+              : ev.data && ev.data.variant
+                ? variantPreviewMessage(ev.data, (r) => port.postMessage(r))
+                : stylePreviewMessage(ev.data);
         break;
       }
       case 'inspect': {
@@ -633,6 +642,7 @@ export function installCommands() {
         stopReplay();
         settleMove();
         settleStandIns();
+        settleVariants();
         break;
       // Replay the selected element's entrance once (see startReplay). Asked of a page this frame has since left, or of
       // an element that is no longer the selection, it plays nothing.

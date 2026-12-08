@@ -2365,4 +2365,28 @@
   .insp .insp-locked {
     opacity: 0.72;
   }
+  /* A design's options in the Design section (variant-field.tsx): a list whose option the pointer or keys are on shows on
+     the canvas. As compact as the section's other selects, with no column for marks its options never have. */
+  .variant-options .option-select-button {
+    min-height: 30px;
+    height: 30px;
+    padding: 0 9px;
+  }
+  .variant-options .option-select-button > .option-select-name {
+    font-weight: 400;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  :is(.variant-options, .variant-options-list) .option-select-mark {
+    display: none;
+  }
+  .variant-options-list .option-select-option {
+    align-items: center;
+    min-height: 30px;
+    padding: 5px 8px;
+  }
+  .variant-options-list .option-select-name {
+    font-weight: 400;
+  }
 }

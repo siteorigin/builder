@@ -1571,6 +1571,62 @@ export function pageNodesCss(state: ProjectState, tree: NodeTree, ids: Iterable<
   return emitRules(rules);
 }
 
+/**
+ * A page placement's own rules in the site's stylesheet: its parts' overrides, and its items' own styles. What they write
+ * can follow the options the placement chooses (an override is written over the options' styles), so the editor's early
+ * preview of an option (lib/variant-preview) compares them with the option chosen and without.
+ */
+function addPlacementRules(
+  rules: RuleSet,
+  state: ProjectState,
+  n: InstanceNode,
+  placed: boolean,
+  lookups: Map<string, (nodeId: string) => string | null>
+): void {
+  const placedDef = state.components[n.definitionId];
+  // Code converted from a design's file is styled as that design's placements are (see designCalled).
+  const design = designCalled(state, placedDef);
+  for (const partId of Object.keys(n.overrides ?? {}).sort()) {
+    if (!placedDef) continue;
+    const def = calledFor(placedDef, design, partId);
+    // The class repeated as overrideWeight says (the editor's early preview reads it too).
+    const sel = `.${overrideClass(n.id, partId)}`.repeat(overrideWeight(state, placedDef, partId).times);
+    addRules(rules, sel, n.overrides![partId], {
+      ...overrideOpts(state, def, n, partId),
+      grouped: partInInteractionGroup(def, partId, placed, lookups)
+    });
+  }
+  for (const partId of Object.keys(n.itemOverrides ?? {}).sort()) {
+    // A part the code converted from a design added is its code's own (see calledFor).
+    const def = placedDef ? calledFor(placedDef, design, partId) : undefined;
+    const entry = liveItemStyles(def, n, partId);
+    if (!entry) continue;
+    // A code component's list connected to a collection shows its entries, which take no item classes.
+    if (def!.kind === 'code' && Object.hasOwn(n.listSources ?? {}, entry.list)) continue;
+    // A code component has no tree: its part is an element of its own markup.
+    const target = def!.tree?.nodes[def!.parts[partId].nodeId];
+    // One class more than the part's shared override, so an item's own value wins over it at every size.
+    const times = target?.kind === 'instance' ? 5 : def!.kind === 'code' ? 4 : 3;
+    for (const itemId of Object.keys(entry.items).sort()) {
+      const cls = itemOverrideClass(n.id, partId, itemId);
+      const own = entry.items[itemId];
+      // A hand-edited record that holds no styles writes nothing (validation reports it).
+      if (!own || typeof own !== 'object') continue;
+      addRules(rules, `.${cls}`.repeat(times), keepWeakerHides(def!, n, partId, own), {
+        ...itemOverrideOpts(state, def!, n, partId, own),
+        grouped: partInInteractionGroup(def, partId, placed, lookups)
+      });
+    }
+  }
+}
+
+/** A page placement's own rules, as the site's stylesheet writes them (see addPlacementRules). */
+export function placementCss(state: ProjectState, n: InstanceNode): string {
+  const rules = newRules();
+  addPlacementRules(rules, state, n, false, new Map());
+  return emitRules(rules);
+}
+
 export function generateSiteCss(state: ProjectState, instrument = false): string {
   const rules = newRules(instrument);
   const lookups = new Map<string, (nodeId: string) => string | null>();
@@ -1579,45 +1635,8 @@ export function generateSiteCss(state: ProjectState, instrument = false): string
     const group = groupLookup(tree);
     for (const id of Object.keys(tree.nodes).sort()) {
       const n = tree.nodes[id];
-      if (n.kind === 'instance') {
-        const placedDef = state.components[n.definitionId];
-        const design = designCalled(state, placedDef);
-        // Code converted from a design's file is styled as that design's placements are (see designCalled).
-        const def = design ?? placedDef;
-        const placed = group(id) !== null;
-        for (const partId of Object.keys(n.overrides ?? {}).sort()) {
-          if (!placedDef) continue;
-          const def = calledFor(placedDef, design, partId);
-          // The class repeated as overrideWeight says (the editor's early preview reads it too).
-          const sel = `.${overrideClass(n.id, partId)}`.repeat(overrideWeight(state, placedDef, partId).times);
-          addRules(rules, sel, n.overrides![partId], {
-            ...overrideOpts(state, def, n, partId),
-            grouped: partInInteractionGroup(def, partId, placed, lookups)
-          });
-        }
-        for (const partId of Object.keys(n.itemOverrides ?? {}).sort()) {
-          // A part the code converted from a design added is its code's own (see calledFor).
-          const def = placedDef ? calledFor(placedDef, design, partId) : undefined;
-          const entry = liveItemStyles(def, n, partId);
-          if (!entry) continue;
-          // A code component's list connected to a collection shows its entries, which take no item classes.
-          if (def!.kind === 'code' && Object.hasOwn(n.listSources ?? {}, entry.list)) continue;
-          // A code component has no tree: its part is an element of its own markup.
-          const target = def!.tree?.nodes[def!.parts[partId].nodeId];
-          // One class more than the part's shared override, so an item's own value wins over it at every size.
-          const times = target?.kind === 'instance' ? 5 : def!.kind === 'code' ? 4 : 3;
-          for (const itemId of Object.keys(entry.items).sort()) {
-            const cls = itemOverrideClass(n.id, partId, itemId);
-            const own = entry.items[itemId];
-            // A hand-edited record that holds no styles writes nothing (validation reports it).
-            if (!own || typeof own !== 'object') continue;
-            addRules(rules, `.${cls}`.repeat(times), keepWeakerHides(def!, n, partId, own), {
-              ...itemOverrideOpts(state, def!, n, partId, own),
-              grouped: partInInteractionGroup(def, partId, placed, lookups)
-            });
-          }
-        }
-      } else addPageNodeRules(rules, state, n, group(id) !== null);
+      if (n.kind === 'instance') addPlacementRules(rules, state, n, group(id) !== null, lookups);
+      else addPageNodeRules(rules, state, n, group(id) !== null);
     }
   }
   // The entrance rules, while the site has entrances, at its speed: they only ever animate what the observer arms.
