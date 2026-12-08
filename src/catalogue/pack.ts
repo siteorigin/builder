@@ -122,14 +122,10 @@ export interface ThemePack extends ThemeContent {
  * signed, or one the app ships (committed in this repository, loaded from a checkout or its packaged copy). Any other
  * release that claims checks has its pages rendered as ever, with their scripts.
  */
-export const attestsStaticHtml = (pack: Pick<ThemePack, 'source' | 'signed'>): boolean =>
-  pack.source === 'bundled' || pack.signed === true;
+export const attestsStaticHtml = (pack: Pick<ThemePack, 'source' | 'signed'>): boolean => pack.source === 'bundled' || pack.signed === true;
 
 /** Everything a pack is made from except its components and built files. */
-export type PackMeta = Omit<
-  ThemePack,
-  'components' | 'previews' | 'digest' | 'source' | 'signed' | 'fonts' | 'media' | 'staticHtml'
-> & {
+export type PackMeta = Omit<ThemePack, 'components' | 'previews' | 'digest' | 'source' | 'signed' | 'fonts' | 'media' | 'staticHtml'> & {
   fonts: PackFontSource[];
   media?: PackMediaSource[];
 };

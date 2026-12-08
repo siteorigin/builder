@@ -330,13 +330,17 @@ describe('the committed theme releases', () => {
         const tabs = m.components.find((c) => c.componentId === 'tabs.showcase')!;
         rows['tabs.showcase'] = { ...rows['cta.banner'], shipped: sha256Hex(tabs.source!) };
       })
-    ).toEqual([`resources/packs/foundation/${PACK_MANIFEST} records a plain-HTML check of tabs.showcase, which STATIC_HTML_CHECKS does not declare.`]);
+    ).toEqual([
+      `resources/packs/foundation/${PACK_MANIFEST} records a plain-HTML check of tabs.showcase, which STATIC_HTML_CHECKS does not declare.`
+    ]);
     expect(await record('foundation', (rows) => void (rows['logos.strip'] = { ...rows['logos.strip'], check: 'static' }))).toEqual([
       `resources/packs/foundation/${PACK_MANIFEST} records logos.strip as a static check; STATIC_HTML_CHECKS declares ticker.`
     ]);
     expect(
       await record('foundation', (rows) => void (rows['hero.split'] = { ...rows['hero.split'], unmarked: rows['hero.centered'].unmarked }))
-    ).toEqual([`resources/packs/foundation's hero.split is not the code resources/packs/foundation/${PACK_MANIFEST} records as checked for plain HTML.`]);
+    ).toEqual([
+      `resources/packs/foundation's hero.split is not the code resources/packs/foundation/${PACK_MANIFEST} records as checked for plain HTML.`
+    ]);
     expect(
       await record('foundation', (rows) => void (rows['hero.split'] = { ...rows['hero.split'], shipped: rows['hero.centered'].shipped }))
     ).toEqual([
@@ -446,9 +450,9 @@ describe('the committed theme releases', () => {
     rmSync(join(root, 'resources', 'packs', 'foundation'), { recursive: true });
     expect(committedStaticHtml(root)).toEqual(expected);
     // A release committed nowhere is not one: its checks are new.
-    expect(committedStaticHtml(root, [...LOCKED_RELEASES, { id: 'signal', devOnly: false, dir: 'resources/packs', staticHtml: {} }])).not.toHaveProperty(
-      'signal'
-    );
+    expect(
+      committedStaticHtml(root, [...LOCKED_RELEASES, { id: 'signal', devOnly: false, dir: 'resources/packs', staticHtml: {} }])
+    ).not.toHaveProperty('signal');
   });
 
   it('refuse files in a release that its pack.json does not list, which packaging would ship', async () => {
@@ -466,9 +470,7 @@ describe('the committed theme releases', () => {
     expect(readFileSync(join(root, LOCK_FILE), 'utf8')).toBe(lockJson(lock));
     expect(JSON.parse(lockJson(lock))).toEqual({
       builderThemesCommit: lock.builderThemesCommit,
-      packs: Object.fromEntries(
-        LOCKED_RELEASES.map(({ id }) => [id, { version: lock.packs[id].version, digest: lock.packs[id].digest }])
-      )
+      packs: Object.fromEntries(LOCKED_RELEASES.map(({ id }) => [id, { version: lock.packs[id].version, digest: lock.packs[id].digest }]))
     });
     expect(lockJson(lock)).toBe(JSON.stringify(JSON.parse(lockJson(lock)), null, '\t') + '\n');
     // The lock pins releases only; each release records exactly the checks it declares, in the order declared, in its
