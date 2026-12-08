@@ -271,7 +271,7 @@ describe('import boundaries', () => {
     );
   });
 
-  it('reports the files an import.meta.glob matches, less those it excludes, and the module a worker starts from', () => {
+  it('reports the files an import.meta.glob names, exclusions or not, and the module a worker starts from', () => {
     const violations = check([
       { path: 'src/main/index.ts', content: 'export {};\n' },
       { path: 'src/main/runtime/tools-worker.ts', content: 'export {};\n' },
@@ -279,44 +279,32 @@ describe('import boundaries', () => {
       {
         path: 'src/renderer/src/lib/load.ts',
         content: [
+          // Exclusions are not applied: naming a forbidden module at all is reported.
           "const all = import.meta.glob(['../../../*/index.ts', '!../../../main/*'], { eager: true });",
-          "const deep = import.meta.glob('../../../**/index.ts');",
+          "const own = import.meta.glob('../*.ts');",
           "const pages = import.meta.glob('../../../ma?n/*.{tsx,ts}');",
           "const worker = new Worker((new URL('../../../main/job.ts', import.meta.url)), { type: 'module' });",
           "const file = new URL('../../../main/page.ts', import.meta.url);",
-          // A brace with one alternative is literal text, so this excludes nothing.
-          "const one = import.meta.glob(['../../../main/index.ts', '!../../../main/index.{ts}']);",
-          // Matched with case, as Vite matches it on every system.
-          "const cased = import.meta.glob(['../../../main/index.ts', '!../../../main/INDEX*.ts']);",
           "const nested = import.meta.glob('../../../{ren*,ma?n/{ind*,x}}.ts');",
-          "const loose = import.meta.glob('../../../main/INDEX*.ts', { caseSensitive: false });",
-          "const workers = import.meta.glob(['../../../main/**/*-worker.ts', '!../../../main/**-worker.ts']);",
+          // Without case, a folder and a name match whatever their case.
+          "const loose = import.meta.glob('../../../MAIN/INDEX*.ts', { 'caseSensitive': false });",
+          "const exact = import.meta.glob(['../../../MAIN/INDEX.ts', '../../../engine/tree.ts'], { caseSensitive: false });",
+          "const cased = import.meta.glob('../../../main/INDEX*.ts');",
+          "const workers = import.meta.glob('../../../main/**-worker.ts');",
+          "const deep = import.meta.glob('../../../main/**/*-worker.ts');",
           "const flat = import.meta.glob('../../../main/**/index.ts');",
-          "const folded = import.meta.glob(['../../../main/index.ts', '!../../../main/INDEX*.ts'], { caseSensitive: false });",
-          // Without case, an included folder and name match whatever their case; an exclusion still needs it.
-          "const loud = import.meta.glob(['../../../MAIN/INDEX.ts', '!../../../MAIN/INDEX*.ts'], { caseSensitive: false });",
           "const root = import.meta.glob('/src/*/index.ts');",
+          "const asserted = import.meta.glob('../../../main/index.ts' as const, { eager: true });",
           ''
         ].join('\n')
       }
     ]);
-    expect(edges(violations)).toEqual([
-      ['src/renderer/src/lib/load.ts', 2, 'src/renderer -> src/main'],
-      ['src/renderer/src/lib/load.ts', 3, 'src/renderer -> src/main'],
-      ['src/renderer/src/lib/load.ts', 4, 'src/renderer -> src/main'],
-      ['src/renderer/src/lib/load.ts', 6, 'src/renderer -> src/main'],
-      ['src/renderer/src/lib/load.ts', 7, 'src/renderer -> src/main'],
-      ['src/renderer/src/lib/load.ts', 8, 'src/renderer -> src/main'],
-      ['src/renderer/src/lib/load.ts', 9, 'src/renderer -> src/main'],
-      ['src/renderer/src/lib/load.ts', 10, 'src/renderer -> src/main'],
-      ['src/renderer/src/lib/load.ts', 11, 'src/renderer -> src/main'],
-      ['src/renderer/src/lib/load.ts', 12, 'src/renderer -> src/main'],
-      ['src/renderer/src/lib/load.ts', 13, 'src/renderer -> src/main'],
-      ['src/renderer/src/lib/load.ts', 14, 'src/renderer -> src/main']
-    ]);
+    expect(edges(violations)).toEqual(
+      [1, 3, 4, 6, 7, 8, 11, 12, 13, 14].map((line) => ['src/renderer/src/lib/load.ts', line, 'src/renderer -> src/main'])
+    );
     expect(violations[0].message).toContain('resolves to src/main/index.ts');
-    expect(violations[1].message).toContain('resolves to src/main/index.ts');
     expect(violations[2].message).toContain('resolves to src/main/job.ts');
+    expect(violations.find((v) => v.line === 11)?.message).toContain('resolves to src/main/runtime/tools-worker.ts');
   });
 
   it('exits non-zero, naming the forbidden edge, on a tree that breaks a boundary', () => {

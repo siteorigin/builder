@@ -129,8 +129,8 @@ const lineAt = (text, offset) => text.slice(0, offset).split('\n').length;
 /** The repository path a specifier names, before its extension is found, or undefined when it names none. */
 function repositoryPath(from, bare, aliases) {
   if (bare.startsWith('.')) return posix.normalize(posix.join(posix.dirname(from), bare));
-  // Vite's root-relative form.
-  if (bare === '/src' || bare.startsWith('/src/')) return posix.normalize(bare.slice(1));
+  // Vite's root-relative form, read from the repository root.
+  if (bare.startsWith('/')) return posix.normalize(bare.slice(1)) || '.';
   const alias = Object.keys(aliases).find((a) => bare === a || bare.startsWith(`${a}/`));
   return alias ? posix.normalize(aliases[alias] + bare.slice(alias.length)) : undefined;
 }
@@ -144,25 +144,21 @@ function classify(from, { specifier, glob }, aliases, files) {
     // Matched as Vite matches them (tinyglobby, through picomatch): no dotfiles, no extglobs, and only the pattern's
     // own glob part is syntax; the folder it starts from (the importer's, an alias's, and the pattern's literal leading
     // segments) is a path. A glob's `?` matches a character; Vite takes its query from the options instead. Where the
-    // match is uncertain it errs towards reporting: with `caseSensitive: false` an included path is compared without
-    // case throughout, and an exclusion always with case.
-    const tests = (patterns, nocase) =>
-      patterns.flatMap((pattern) => {
-        const segments = pattern.split('/');
-        const first = segments.findIndex((segment) => GLOB_SYNTAX.test(segment));
-        const base = repositoryPath(from, (first < 0 ? segments : segments.slice(0, first)).join('/') || '.', aliases);
-        if (base === undefined) return [];
-        const fold = (text) => (nocase ? text.toLowerCase() : text);
-        if (first < 0) return [(file) => fold(file) === fold(base)];
-        const match = picomatch(segments.slice(first).join('/'), { dot: false, noextglob: true, nocase });
-        const prefix = base === '.' ? '' : `${base}/`;
-        return [(file) => fold(file).startsWith(fold(prefix)) && match(file.slice(prefix.length))];
-      });
-    const include = tests(glob.include, !glob.caseSensitive);
-    const exclude = tests(glob.exclude, false);
-    return [...files]
-      .filter((f) => include.some((match) => match(f)) && !exclude.some((match) => match(f)))
-      .map((f) => ({ kind: 'path', path: f }));
+    // match is uncertain it errs towards reporting: `!` exclusions are not applied (a glob that names a forbidden module
+    // at all is reported), and with `caseSensitive: false` the whole path is compared without case.
+    const nocase = !glob.caseSensitive;
+    const fold = (text) => (nocase ? text.toLowerCase() : text);
+    const tests = glob.include.flatMap((pattern) => {
+      const segments = pattern.split('/');
+      const first = segments.findIndex((segment) => GLOB_SYNTAX.test(segment));
+      const base = repositoryPath(from, (first < 0 ? segments : segments.slice(0, first)).join('/') || '.', aliases);
+      if (base === undefined) return [];
+      if (first < 0) return [(file) => fold(file) === fold(base)];
+      const match = picomatch(segments.slice(first).join('/'), { dot: false, noextglob: true, nocase });
+      const prefix = base === '.' ? '' : `${base}/`;
+      return [(file) => fold(file).startsWith(fold(prefix)) && match(file.slice(prefix.length))];
+    });
+    return [...files].filter((f) => tests.some((match) => match(f))).map((f) => ({ kind: 'path', path: f }));
   }
   const bare = specifier.replace(/[?#].*$/, '');
   const path = repositoryPath(from, bare, aliases);
@@ -188,10 +184,27 @@ function svelteScripts(path, text) {
     .map((script) => ({ code: text.slice(script.content.start, script.content.end), offset: script.content.start }));
 }
 
+/** An expression without the parentheses and type assertions around it (`'x' as const`, `(new URL(…)) as URL`), which the build strips. */
+function unwrap(node) {
+  while (
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isTypeAssertionExpression(node) ||
+    ts.isNonNullExpression(node)
+  )
+    node = node.expression;
+  return node;
+}
+
+/** A property's key, quoted or not. */
+const keyOf = (property) =>
+  property.name && (ts.isIdentifier(property.name) || ts.isStringLiteralLike(property.name)) ? property.name.text : undefined;
+
 /**
  * The specifiers a file imports: `[{ specifier, line, typeOnly, noCode, glob }]`. Imports and re-exports (types too),
  * `import x = require()`, `import()` as a call or in a type, `require()`, `import.meta.glob` calls (`glob`: their
- * `include` and `!`-negated `exclude` patterns), and the `new URL('…', import.meta.url)` a worker is started from.
+ * `include` patterns and `caseSensitive`), and the `new URL('…', import.meta.url)` a worker is started from.
  * `typeOnly` marks an import nothing of which is loaded at run time; `noCode` one Vite loads as text or an address.
  */
 export function importsOf(path, text) {
@@ -207,6 +220,7 @@ export function importsOf(path, text) {
           : ts.ScriptKind.TS;
     const source = ts.createSourceFile(path, code, ts.ScriptTarget.Latest, true, kind);
     const name = (node, typeOnly = false) => {
+      node = node && unwrap(node);
       if (node && ts.isStringLiteralLike(node))
         out.push({ specifier: node.text, line: lineAt(text, offset + node.getStart(source)), typeOnly, noCode: loadsNoCode(node.text) });
     };
@@ -228,31 +242,24 @@ export function importsOf(path, text) {
       )
         name(node.arguments[0]);
       else if (ts.isCallExpression(node) && node.expression.getText(source) === 'import.meta.glob' && node.arguments.length) {
-        const [first, options] = node.arguments;
-        const patterns = (ts.isArrayLiteralExpression(first) ? first.elements : [first]).filter(ts.isStringLiteralLike).map((e) => e.text);
+        const [first, options] = node.arguments.map(unwrap);
+        const patterns = (ts.isArrayLiteralExpression(first) ? first.elements.map(unwrap) : [first])
+          .filter(ts.isStringLiteralLike)
+          .map((e) => e.text);
         const option = (key) => {
-          const prop =
-            options && ts.isObjectLiteralExpression(options) ? options.properties.find((p) => p.name?.getText(source) === key) : undefined;
-          return prop && ts.isPropertyAssignment(prop) && ts.isStringLiteralLike(prop.initializer) ? prop.initializer.text : undefined;
+          const prop = options && ts.isObjectLiteralExpression(options) ? options.properties.find((p) => keyOf(p) === key) : undefined;
+          return prop && ts.isPropertyAssignment(prop) ? unwrap(prop.initializer) : undefined;
         };
-        const query = option('query') ?? (option('as') ? `?${option('as')}` : '');
-        const caseSensitive = !(
-          options &&
-          ts.isObjectLiteralExpression(options) &&
-          options.properties.some(
-            (p) =>
-              p.name?.getText(source) === 'caseSensitive' && ts.isPropertyAssignment(p) && p.initializer.kind === ts.SyntaxKind.FalseKeyword
-          )
-        );
+        const literal = (value) => (value && ts.isStringLiteralLike(value) ? value.text : undefined);
+        const query = literal(option('query')) ?? (literal(option('as')) ? `?${literal(option('as'))}` : '');
         out.push({
           specifier: patterns.join(', '),
           line: lineAt(text, offset + first.getStart(source)),
           typeOnly: false,
           noCode: loadsNoCode(query.startsWith('?') ? query : `?${query}`),
           glob: {
-            caseSensitive,
-            include: patterns.filter((p) => !p.startsWith('!')),
-            exclude: patterns.filter((p) => p.startsWith('!')).map((p) => p.slice(1))
+            caseSensitive: option('caseSensitive')?.kind !== ts.SyntaxKind.FalseKeyword,
+            include: patterns.filter((p) => !p.startsWith('!'))
           }
         });
       } else if (
@@ -261,16 +268,7 @@ export function importsOf(path, text) {
         /^(?:Shared)?Worker$/.test(node.expression.text) &&
         node.arguments?.length
       ) {
-        let url = node.arguments[0];
-        // Vite reads the address through parentheses and type assertions (`new URL(…) as URL`).
-        while (
-          ts.isParenthesizedExpression(url) ||
-          ts.isAsExpression(url) ||
-          ts.isSatisfiesExpression(url) ||
-          ts.isTypeAssertionExpression(url) ||
-          ts.isNonNullExpression(url)
-        )
-          url = url.expression;
+        const url = unwrap(node.arguments[0]);
         if (
           ts.isNewExpression(url) &&
           ts.isIdentifier(url.expression) &&
