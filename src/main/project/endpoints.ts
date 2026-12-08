@@ -118,8 +118,12 @@ export async function endpointNaming(
         return { file, path: paths[0] };
       }
     if (text === null) continue;
+    // The specifier as written, then without its query, then without a fragment after it, as Vite tries them.
+    const tried = (spec: string) => [...new Set([spec, spec.replace(/\?.*$/, ''), spec.replace(/(.)#.*$/, '$1')])];
     const reached = new Set(
-      [...text.matchAll(IMPORT_SPEC)].flatMap((m) => (m[1].startsWith('#') ? packageImport(imports, m[1].replace(/\?.*$/, '')) : []))
+      [...text.matchAll(IMPORT_SPEC)].flatMap((m) =>
+        m[1].startsWith('#') ? tried(m[1]).flatMap((spec) => packageImport(imports, spec)) : []
+      )
     );
     const path = paths.find((p) => text.includes(`/${p.split('/').pop()}`) || reached.has(p));
     if (path) return { file, path };
@@ -139,7 +143,8 @@ const IMPORT_SPEC = /(?:\bfrom|\bimport)\s*(?:\/\*[^]*?\*\/\s*)*\(?\s*(?:\/\*[^]
 export function packageImport(imports: Record<string, unknown>, spec: string): string[] {
   const targets = (v: unknown): string[] =>
     typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(targets) : [];
-  const plain = (t: string) => t.replace(/^\.\//, '');
+  // A target's query (`?raw`) reads the same file.
+  const plain = (t: string) => t.replace(/^\.\//, '').replace(/\?.*$/, '');
   if (Object.hasOwn(imports, spec) && !spec.includes('*')) return targets(imports[spec]).map(plain);
   const out = new Set<string>();
   for (const key of Object.keys(imports)) {

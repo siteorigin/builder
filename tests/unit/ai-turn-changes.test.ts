@@ -301,6 +301,7 @@ describe('where an API endpoint’s # import leads (#4549)', () => {
     expect(packageImport(imports, '#twice/Receipt')).toEqual(['src/lib/custom/Receipt-Receipt.svelte']);
     expect(packageImport(imports, '#cond').sort()).toEqual(['src/lib/custom/A.svelte', 'src/lib/custom/B.svelte']);
     expect(packageImport(imports, '#receipts/')).toEqual([]);
+    expect(packageImport({ '#raw': './src/lib/custom/A.svelte?raw' }, '#raw')).toEqual(['src/lib/custom/A.svelte']);
     expect(packageImport(imports, '#nothing')).toEqual([]);
   });
 });
@@ -568,7 +569,7 @@ describe('what goes back with a turn’s changes, and what never does (#4549)', 
         imports: { ...pkg.imports, '#receipt': `./${receiptDef.sourcePath}`, '#parts/*': { default: `./${folder}/*.svelte` } }
       })
     );
-    for (const from of [`'#receipt'`, `'#receipt?raw'`, `'#parts/${stem}'`, `/* server */ '#receipt'`]) {
+    for (const from of [`'#receipt'`, `'#receipt?raw'`, `'#receipt#source?raw'`, `'#parts/${stem}'`, `/* server */ '#receipt'`]) {
       writeFileSync(join(dir, api), `import Receipt from ${from};\nexport const GET = () => new Response(String(Receipt));\n`);
       expect(await s.revertAiEntry(entryId, reviewed(s), [receipt.key])).toMatchObject({
         ok: false,
