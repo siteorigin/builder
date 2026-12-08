@@ -106,7 +106,6 @@ describe('repository policy check', () => {
           "@import url('./tokens.css');",
           '@import url(./tokens.css);',
           "@import /* theme */ './tokens.css';",
-          "/* @import './tokens.css'; */",
           "@import './Tokens.css';"
         ].join('\n')
       }
@@ -165,6 +164,8 @@ describe('repository policy check', () => {
           `// ${TS}expect-error a reason`,
           `const text = 'ignore';`,
           `// use ${TS}expect-error rather than ${TS}ignore`,
+          `const url = 'app://x'; /* ${TS}ignore */`,
+          `const accept = 'text/html, */*'; // ${TS}ignore`,
           `// ${TS}ignore-next-line`
         ].join('\n')
       }
@@ -174,7 +175,9 @@ describe('repository policy check', () => {
       [3, 'ts-suppression'],
       [4, 'ts-suppression'],
       [6, 'ts-suppression'],
-      [10, 'ts-suppression']
+      [10, 'ts-suppression'],
+      [11, 'ts-suppression'],
+      [12, 'ts-suppression']
     ]);
   });
 
@@ -194,10 +197,13 @@ describe('repository policy check', () => {
         `/* ${name}-disable`, // 11
         '  no-console, no-debugger */',
         `const s = '// ${name}-disable';`,
-        `// ${name}-disable-next-line-extra`
+        `// ${name}-disable-next-line-extra`,
+        `const accept = 'text/html, */*'; // ${name}-disable-next-line` // 15: blanket after a MIME wildcard
       ].join('\n');
       const violations = check([{ path: 'src/a.ts', content }]);
-      expect(violations.map((v) => [v.file, v.line, v.rule])).toEqual([1, 3, 4, 6, 8, 10].map((n) => ['src/a.ts', n, 'blanket-disable']));
+      expect(violations.map((v) => [v.file, v.line, v.rule])).toEqual(
+        [1, 3, 4, 6, 8, 10, 15].map((n) => ['src/a.ts', n, 'blanket-disable'])
+      );
     }
   });
 

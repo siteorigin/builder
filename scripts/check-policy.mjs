@@ -42,8 +42,10 @@ const IMPORT = new RegExp(
   ].join('|'),
   'g'
 );
-const TS_DIRECTIVE = /^@ts-(nocheck|ignore)/;
-const DISABLE_DIRECTIVE = /^(eslint|oxlint)-disable(-next-line|-line)?(?![\w-])([\s\S]*)$/;
+// A comment marker anywhere on the row, or the start of a row inside a block comment, then the directive.
+const MARKER = String.raw`(?:(\/\/+|\/\*+)\s*|^\s*\*?\s*)`;
+const TS_DIRECTIVE = new RegExp(`${MARKER}@ts-(nocheck|ignore)`);
+const DISABLE_DIRECTIVE = new RegExp(`${MARKER}(eslint|oxlint)-disable(-next-line|-line)?(?![\\w-])(.*)$`);
 
 /** JSON with comments and trailing commas (as tsconfig allows) as plain JSON; strings are left alone. */
 function stripJsonc(source) {
@@ -111,27 +113,6 @@ export function listFiles(root) {
   }
   return files;
 }
-
-/**
- * The comments of a source, as `{ text, line }` (`text` without its delimiters, `line` of its first row). It matches
- * `//` and `/* *\/` wherever they appear, strings included: a tokenizer that tracks strings, regexes and templates can
- * lose its place in real code and then miss a directive without a sound, where this errs on the loud side (a directive
- * quoted in a string is reported, and the fix is to build the text from pieces).
- */
-function commentsOf(text) {
-  const out = [];
-  let line = 1;
-  let at = 0;
-  for (const m of text.matchAll(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g)) {
-    for (let i = text.indexOf('\n', at); i >= 0 && i < m.index; i = text.indexOf('\n', i + 1)) line++;
-    at = m.index;
-    out.push({ text: m[0].startsWith('//') ? m[0].slice(2) : m[0].slice(2, -2), line, block: m[0][1] === '*' });
-  }
-  return out;
-}
-
-/** The same source with its comments blanked, keeping line numbers. */
-const withoutComments = (text) => text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '));
 
 /** Check a tree. `files` is the list of `{ path, mode }` to check; contents are read from `root`. Returns `[{ file, line, rule, message }]`. */
 export function checkPolicy({ root, files = listFiles(root), aliases = readAliases(root) }) {
@@ -212,24 +193,37 @@ export function checkPolicy({ root, files = listFiles(root), aliases = readAlias
     }
     if (!source) continue;
 
-    // ts-suppression and blanket-disable: directive comments only, not strings or prose.
+    // ts-suppression and blanket-disable. Line by line and stateless, so no construct in the code (a URL, a MIME type, a
+    // regex, a template) can hide a directive; the price is that one quoted in a string is reported too, and the fix for
+    // that is to build the text from pieces. A directive is a comment marker (or, inside a block comment, a row's start)
+    // followed by the name.
     if (CODE.test(path) && (text.includes('@ts-') || text.includes('-disable'))) {
-      for (const comment of commentsOf(text)) {
-        const rows = comment.text.split('\n');
-        for (let r = 0; r < rows.length; r++) {
-          const row = rows[r].replace(/^[\s*/]+/, '');
-          const at = comment.line + r;
-          const ts = TS_DIRECTIVE.exec(row);
-          if (ts)
-            add(path, at, 'ts-suppression', `\`@ts-${ts[1]}\` hides type errors; fix the type or use \`@ts-expect-error\` with a reason`);
-          if (comment.block && r > 0 && !/^\s*\*?\s*(eslint|oxlint)-disable/.test(rows[r])) continue;
-          const disable = DISABLE_DIRECTIVE.exec(comment.block ? [row, ...rows.slice(r + 1)].join('\n') : row);
-          if (disable) {
-            const rules = disable[3].split(/(?:^|\s)--(?:\s|$)/)[0].replace(/[\s,*/]+/g, '');
-            if (!rules)
-              add(path, at, 'blanket-disable', `\`${disable[1]}-disable${disable[2] ?? ''}\` names no rule; name the rule it silences`);
-          }
+      const rows = text.split('\n');
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        if (!row.includes('@ts-') && !row.includes('-disable')) continue;
+        const ts = TS_DIRECTIVE.exec(row);
+        if (ts)
+          add(path, i + 1, 'ts-suppression', `\`@ts-${ts[2]}\` hides type errors; fix the type or use \`@ts-expect-error\` with a reason`);
+        const disable = DISABLE_DIRECTIVE.exec(row);
+        if (!disable) continue;
+        // The rules sit after the name; a block comment may carry them on the rows below.
+        let rest = disable[4];
+        const block = !disable[1]?.startsWith('//');
+        for (
+          let j = i + 1;
+          block && !rest.includes('*/') && !/[^\s,*]/.test(rest.replace(/\s--.*$/, '')) && j < rows.length && j <= i + 20;
+          j++
+        ) {
+          rest += `\n${rows[j]}`;
+          if (rows[j].includes('*/')) break;
         }
+        const rules = rest
+          .replace(/\*\/[\s\S]*$/, '')
+          .split(/(?:^|\s)--(?:\s|$)/)[0]
+          .replace(/[\s,*]+/g, '');
+        if (!rules)
+          add(path, i + 1, 'blanket-disable', `\`${disable[2]}-disable${disable[3] ?? ''}\` names no rule; name the rule it silences`);
       }
     }
 
@@ -237,7 +231,7 @@ export function checkPolicy({ root, files = listFiles(root), aliases = readAlias
     if (!/from|import|require|mock/.test(text)) continue;
     const code = CODE.test(path) || path.endsWith('.css');
     if (!code) continue;
-    for (const m of (path.endsWith('.css') ? withoutComments(text) : text).matchAll(IMPORT)) {
+    for (const m of text.matchAll(IMPORT)) {
       const raw = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5]).replace(/[?#].*$/, '');
       let base;
       if (raw.startsWith('.')) base = posix.normalize(posix.join(posix.dirname(path), raw));
