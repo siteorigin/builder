@@ -140,6 +140,7 @@ import type { ContentRequest, ContentReturn } from './lib/entry-source';
 import type { NewEntryDraft } from './lib/new-entry';
 import { perfCount, perfMark, perfOn, perfSelector } from './lib/perf';
 import type { HostingRunView } from './lib/hosting-run';
+import type { DestinationRunView } from './lib/destination-run';
 import type { PublishFocus } from './lib/publish-readiness';
 import { notePlace, type PagePlaces } from './lib/page-place';
 import { changedPages, historyNotice, pageInSight } from './lib/history-notice';
@@ -904,6 +905,8 @@ export interface State {
   shareStartFailure: string | null;
   /** The publish to a host under way, or the last one's outcome until it is seen (lib/hosting-run.ts, #2650). */
   hostingRun: HostingRunView | null;
+  /** The publish to a named destination under way, or the last one's outcome until it is seen (lib/destination-run.ts, #4559). */
+  destinationRun: DestinationRunView | null;
   /** The external source syncing now, in the project opening it was asked in (lib/source-sync.ts, #3064). */
   sourceSyncing: { opening: string; collectionId: string; sourceId: string } | null;
   /**
@@ -1312,6 +1315,7 @@ const live = create<State>((set) => ({
   shareOpen: false,
   shareStartFailure: null,
   hostingRun: null,
+  destinationRun: null,
   sourceSyncing: null,
   sourceSyncCooldowns: {},
   postRead: null,

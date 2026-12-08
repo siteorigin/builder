@@ -7004,7 +7004,7 @@ describe('a preview before the live site (#3882)', () => {
     before.bindings.static.preview.day = '2026-01-15';
     writeFileSync(join(dir, DEPLOY_STATE_FILE), JSON.stringify(before));
     const went = await promote(c, binding.id, made.preview.deployId, 'pr3');
-    if (!went.ok || 'preview' in went) throw new Error(JSON.stringify(went));
+    if (!went.ok || 'preview' in went || 'destination' in went) throw new Error(JSON.stringify(went));
     expect(env.asked.at(-1)).toMatchObject({ buildDay: '2026-01-15' });
     expect(went.receipt).toMatchObject({ deployId: 'dpl_2', digest: made.preview.digest });
     expect(host.deploys.map((d) => !!d.preview)).toEqual([true, false]);
@@ -7567,5 +7567,259 @@ describe('the project’s own scripts before and after publishing (#4560)', () =
     // Emptied, nothing of them is kept.
     expect(await set({ beforePublish: [], afterPublish: [] })).toMatchObject({ ok: true });
     expect((await c.hostingBinding()).ok && 'publishHooks' in ((await c.hostingBinding()) as { binding: object }).binding).toBe(false);
+  });
+});
+
+describe('named destinations (#4559)', () => {
+  const kept = (dir: string) => JSON.parse(readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8'));
+  const toDestination = (c: InstanceType<typeof Controller>, destinationId: string, id = 'd1') =>
+    c.hostingPublish({ mode: 'static', id, intent: { kind: 'destination', destinationId } });
+
+  it('adds Staging at an alias of Production’s site, publishes it there alone, and leaves Production and its receipt as they were', async () => {
+    const { c, dir, host, binding } = await bound();
+    const live = await publish(c, 'p1');
+    if (!live.ok) throw new Error(live.message);
+    const served = new Map(host.live);
+    const before = kept(dir).bindings;
+    const added = await c.hostingChangeDestination({
+      kind: 'add',
+      name: 'Staging',
+      target: { via: 'alias', bindingId: binding.id, alias: 'staging' }
+    });
+    if (!added.ok) throw new Error(added.message);
+    expect(added.destinations).toEqual([
+      expect.objectContaining({
+        name: 'Staging',
+        mode: 'static',
+        receipt: null,
+        target: expect.objectContaining({ via: 'alias', alias: 'staging', siteId: binding.siteId })
+      })
+    ]);
+    const staging = added.destinations[0]!;
+    mkdirSync(join(dir, 'static'), { recursive: true });
+    writeFileSync(join(dir, 'static/hours.txt'), 'Monday to Saturday.\n');
+    const r = await toDestination(c, staging.id);
+    if (!r.ok || !('destination' in r)) throw new Error(JSON.stringify(r));
+    expect(r.destination.receipt).toMatchObject({ url: 'https://staging--bookshop.netlify.app/', deployId: expect.any(String) });
+    expect(host.deploys.at(-1)).toMatchObject({ alias: 'staging', preview: true });
+    // What the live site serves, and what the project says Production is, are as they were.
+    expect(host.live).toEqual(served);
+    expect(kept(dir).bindings).toEqual(before);
+    expect(kept(dir).destinations[0].receipt).toMatchObject({ url: 'https://staging--bookshop.netlify.app/' });
+    // Its own status: up to date with what it was sent, while Production has edits waiting.
+    await vi.waitFor(() =>
+      expect(c.snapshot()?.publishStatus?.destinations).toEqual([
+        expect.objectContaining({ id: staging.id, name: 'Staging', state: 'live' })
+      ])
+    );
+    expect(c.snapshot()?.publishStatus?.hostTarget?.state).toBe('changes');
+    // Published again with nothing changed: sent again, since what the alias serves can't be read back.
+    const deploys = host.deploys.length;
+    const again = await toDestination(c, staging.id, 'd2');
+    expect(again).toMatchObject({ ok: true });
+    expect(again).not.toHaveProperty('upToDate');
+    expect(host.deploys).toHaveLength(deploys + 1);
+    expect(host.live).toEqual(served);
+  });
+
+  it('publishes to a site of its own, and sends nothing while that site still serves what it was last sent', async () => {
+    const { c, host, binding, dir } = await bound();
+    const other = await c.hostingCreateSite('netlify', 'team_books', 'bookshop-review');
+    if (!other.ok) throw new Error(other.message);
+    const added = await c.hostingChangeDestination({
+      kind: 'add',
+      name: 'Client Review',
+      target: {
+        via: 'site',
+        connectionId: binding.connectionId,
+        provider: 'netlify',
+        accountId: binding.accountId,
+        kind: 'site',
+        siteId: other.site.id
+      }
+    });
+    if (!added.ok) throw new Error(added.message);
+    const id = added.destinations[0]!.id;
+    const first = await toDestination(c, id);
+    if (!first.ok || !('destination' in first)) throw new Error(JSON.stringify(first));
+    expect(host.deploys.at(-1)).toMatchObject({ siteId: other.site.id });
+    expect(host.deploys.at(-1)).not.toHaveProperty('preview');
+    // Production was never published.
+    expect((await c.hostingBinding()).ok && (await c.hostingBinding())).toMatchObject({ binding: { receipt: null } });
+    const deploys = host.deploys.length;
+    expect(await toDestination(c, id, 'd2')).toMatchObject({ ok: true, upToDate: true });
+    expect(host.deploys).toHaveLength(deploys);
+    // A publish since that was never heard to finish may still go live there: the website is sent again, not skipped.
+    const history = join(dir, '.siteorigin', 'publish-history.json');
+    const records = JSON.parse(readFileSync(history, 'utf8'));
+    records.destinations[id].unconfirmed = true;
+    writeFileSync(history, JSON.stringify(records));
+    const resent = await toDestination(c, id, 'd3');
+    expect(resent).toMatchObject({ ok: true });
+    expect(resent).not.toHaveProperty('upToDate');
+    expect(host.deploys).toHaveLength(deploys + 1);
+    // Heard to finish, it is recorded without the doubt, and the next is up to date again.
+    expect(await toDestination(c, id, 'd4')).toMatchObject({ ok: true, upToDate: true });
+    expect(host.deploys).toHaveLength(deploys + 1);
+  });
+
+  it('refuses a destination where Production publishes, or where another destination does, and names, beyond ten', async () => {
+    const { c, binding } = await bound();
+    const site = {
+      via: 'site' as const,
+      connectionId: binding.connectionId,
+      provider: 'netlify' as const,
+      accountId: binding.accountId,
+      kind: 'site' as const
+    };
+    // Production's own site, whole.
+    expect(await c.hostingChangeDestination({ kind: 'add', name: 'QA', target: { ...site, siteId: binding.siteId } })).toMatchObject({
+      ok: false,
+      code: 'conflict',
+      message: expect.stringContaining('QA and Production both publish to')
+    });
+    const other = await c.hostingCreateSite('netlify', 'team_books', 'bookshop-qa');
+    if (!other.ok) throw new Error(other.message);
+    const qa = await c.hostingChangeDestination({ kind: 'add', name: 'QA', target: { ...site, siteId: other.site.id } });
+    expect(qa).toMatchObject({ ok: true });
+    // The same site again, under another name.
+    expect(await c.hostingChangeDestination({ kind: 'add', name: 'Review', target: { ...site, siteId: other.site.id } })).toMatchObject({
+      ok: false,
+      code: 'conflict'
+    });
+    // The same name again, whatever its case, and Production's: refused as names, the list as it was.
+    expect(
+      await c.hostingChangeDestination({ kind: 'add', name: 'qa', target: { via: 'alias', bindingId: binding.id, alias: 'qa' } })
+    ).toMatchObject({ ok: false, code: 'invalid', message: 'Another destination is named qa.' });
+    expect(
+      await c.hostingChangeDestination({ kind: 'add', name: 'Production', target: { via: 'alias', bindingId: binding.id, alias: 'prod' } })
+    ).toMatchObject({ ok: false, code: 'invalid', message: expect.stringContaining('live site’s own name') });
+    expect(await c.hostingDestinations()).toMatchObject({ ok: true, destinations: [expect.objectContaining({ name: 'QA' })] });
+    for (let i = 1; i < 10; i++)
+      expect(
+        await c.hostingChangeDestination({
+          kind: 'add',
+          name: `Stage ${i}`,
+          target: { via: 'alias', bindingId: binding.id, alias: `stage-${i}` }
+        })
+      ).toMatchObject({ ok: true });
+    expect(
+      await c.hostingChangeDestination({
+        kind: 'add',
+        name: 'Eleventh',
+        target: { via: 'alias', bindingId: binding.id, alias: 'eleventh' }
+      })
+    ).toMatchObject({
+      ok: false,
+      code: 'invalid',
+      message: expect.stringContaining('10 destinations')
+    });
+  });
+
+  it('renames and removes one, removing nothing at the host', async () => {
+    const { c, host, binding } = await bound();
+    const added = await c.hostingChangeDestination({
+      kind: 'add',
+      name: 'Staging',
+      target: { via: 'alias', bindingId: binding.id, alias: 'staging' }
+    });
+    if (!added.ok) throw new Error(added.message);
+    const id = added.destinations[0]!.id;
+    const r = await toDestination(c, id);
+    if (!r.ok || !('destination' in r)) throw new Error(JSON.stringify(r));
+    // Renamed, everything else as it was: its target and its receipt.
+    expect(await c.hostingChangeDestination({ kind: 'rename', id, name: 'Client Review' })).toEqual({
+      ok: true,
+      destinations: [{ ...r.destination, name: 'Client Review' }]
+    });
+    const discarded = host.discarded?.length ?? 0;
+    expect(await c.hostingChangeDestination({ kind: 'remove', id })).toEqual({ ok: true, destinations: [] });
+    expect(host.discarded?.length ?? 0).toBe(discarded);
+    expect(await toDestination(c, id, 'd2')).toMatchObject({ ok: false });
+  });
+
+  it('fails closed when the host deploys the live site from the alias’s branch: nothing is sent', async () => {
+    const { c, host, binding } = await bound();
+    const added = await c.hostingChangeDestination({
+      kind: 'add',
+      name: 'Staging',
+      target: { via: 'alias', bindingId: binding.id, alias: 'main' }
+    });
+    if (!added.ok) throw new Error(added.message);
+    const deploys = host.deploys.length;
+    // Another branch for the live site: it goes.
+    host.productionBranch = 'release';
+    expect(await toDestination(c, added.destinations[0]!.id, 'd0')).toMatchObject({ ok: true });
+    expect(host.deploys).toHaveLength(deploys + 1);
+    host.productionBranch = 'main';
+    const r = await toDestination(c, added.destinations[0]!.id);
+    expect(r).toMatchObject({ ok: false, code: 'conflict', message: expect.stringContaining('from the branch main') });
+    expect(host.deploys).toHaveLength(deploys + 1);
+  });
+
+  it('never publishes to a site of its own that deploys its live site from the branch the project’s Git publishing pushes to', async () => {
+    const { c, dir, host, binding } = await bound();
+    const other = await c.hostingCreateSite('netlify', 'team_books', 'bookshop-git');
+    if (!other.ok) throw new Error(other.message);
+    const added = await c.hostingChangeDestination({
+      kind: 'add',
+      name: 'Staging',
+      target: {
+        via: 'site',
+        connectionId: binding.connectionId,
+        provider: 'netlify',
+        accountId: binding.accountId,
+        kind: 'site',
+        siteId: other.site.id
+      }
+    });
+    if (!added.ok) throw new Error(added.message);
+    const { writeRemoteState } = await import('../../src/main/remote/binding');
+    await writeRemoteState(dir, {
+      binding: {
+        id: 'rb_0123456789abcdef01234567',
+        provider: 'https-git',
+        url: 'https://github.com/example/bookshop.git',
+        branch: 'live',
+        site: null
+      },
+      content: null,
+      acknowledged: null,
+      receipt: null
+    });
+    host.repoUrl = 'git@github.com:Example/bookshop';
+    host.productionBranch = 'live';
+    const deploys = host.deploys.length;
+    expect(await toDestination(c, added.destinations[0]!.id)).toMatchObject({
+      ok: false,
+      code: 'conflict',
+      message: expect.stringContaining('deploys its live site from the branch live this project’s Git publishing pushes to')
+    });
+    expect(host.deploys).toHaveLength(deploys);
+    // Another repository, or another branch, is another site.
+    host.repoUrl = 'https://github.com/example/other';
+    expect(await toDestination(c, added.destinations[0]!.id, 'd2')).toMatchObject({ ok: true });
+    host.repoUrl = 'https://github.com/example/bookshop';
+    host.productionBranch = 'main';
+    expect(await toDestination(c, added.destinations[0]!.id, 'd3')).toMatchObject({ ok: true });
+  });
+
+  it('is never published for a Password protected website', async () => {
+    const { c, dir, host, binding } = await bound({ password: 'open sesame' });
+    const added = await c.hostingChangeDestination({
+      kind: 'add',
+      name: 'Staging',
+      target: { via: 'alias', bindingId: binding.id, alias: 'staging' }
+    });
+    if (!added.ok) throw new Error(added.message);
+    const builds = env.builds;
+    expect(await toDestination(c, added.destinations[0]!.id)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Password protected')
+    });
+    // Refused before anything is built or sent, with no receipt kept.
+    expect(env.builds).toBe(builds);
+    expect(host.deploys).toEqual([]);
+    expect(kept(dir).destinations[0].receipt).toBeNull();
   });
 });

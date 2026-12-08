@@ -1,3 +1,4 @@
+import type { HostingDestinationsResult } from '@shared/hosting-destinations';
 import { app, BrowserWindow, clipboard, nativeTheme, shell } from 'electron';
 import { PREVIEW_PROJECT_STYLES, PREVIEW_SITE_STYLES } from '@shared/component-preview';
 import { existsSync, promises as fs } from 'node:fs';
@@ -2391,6 +2392,14 @@ export class Controller {
 
   hostingDiscardPreview(request: unknown): Promise<HostingDiscardPreviewResult> {
     return this.hosting.hostingDiscardPreview(request);
+  }
+
+  hostingDestinations(): Promise<HostingDestinationsResult> {
+    return this.hosting.hostingDestinations();
+  }
+
+  hostingChangeDestination(change: unknown): Promise<HostingDestinationsResult> {
+    return this.hosting.hostingChangeDestination(change);
   }
 
   hostingCheckLive(bindingId: unknown): Promise<HostingCheckLiveResult> {

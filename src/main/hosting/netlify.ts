@@ -338,6 +338,30 @@ interface Deploy {
   /** The site's own netlify.app address, from the site's name, which serves it whatever its domain. */
   defaultUrl: string | null;
   errorMessage: string | null;
+  /** The branch, or alias, Netlify made it for (#4559). */
+  branch: string | null;
+  /** The address of its alias (`{alias}--{site}.netlify.app`), as Netlify links it (#4559). */
+  aliasUrl: string | null;
+}
+
+/**
+ * Where a draft is served for the author to see: a named destination's alias (#4559) only when Netlify made it on that
+ * very branch and gives the alias's own address on this site (`{alias}--{site}.netlify.app`), as its link or as the
+ * deploy's address; else (a preview, #3882) its own address.
+ */
+function draftUrl(d: Deploy, alias: string | undefined): string | null {
+  if (alias === undefined) return d.deployUrl;
+  const site = d.defaultUrl ? new URL(d.defaultUrl).hostname.replace(/\.netlify\.app$/, '') : null;
+  if (d.branch !== alias || !site) return null;
+  const expected = `${alias}--${site}.netlify.app`;
+  const at = (u: string | null) => {
+    try {
+      return !!u && new URL(u).hostname === expected;
+    } catch {
+      return false;
+    }
+  };
+  return at(d.aliasUrl) || at(d.deployUrl) ? `https://${expected}/` : null;
 }
 
 const deployOf = (v: unknown): Deploy | null => {
@@ -351,7 +375,9 @@ const deployOf = (v: unknown): Deploy | null => {
     sslUrl: httpsUrl(v.ssl_url) ?? httpsUrl(v.url),
     deployUrl: httpsUrl(v.deploy_ssl_url),
     defaultUrl: typeof v.name === 'string' && NETLIFY_SITE_NAME_RE.test(v.name) ? `https://${v.name}.netlify.app/` : null,
-    errorMessage: str(v.error_message)
+    errorMessage: str(v.error_message),
+    branch: typeof v.branch === 'string' ? v.branch : null,
+    aliasUrl: isRecord(v.links) ? httpsUrl(v.links.alias) : null
   };
 };
 
@@ -1430,6 +1456,8 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
             functions_config: Object.fromEntries(functions.map((fn) => [fn.name, fn.config]))
           }
         : {};
+      // A named destination's Git check (#4559), before anything at the site is changed (its form detection, below).
+      await destinationClash(token, request, base);
       // Netlify finds a website's forms only while it processes a deployment, and only with form detection on, which is
       // off for a new site (#2991): turned on first, once the target is known to be what it was, so a publish the author
       // would be asked about changes nothing at Netlify. The target is asked about again below, after it.
@@ -1460,6 +1488,8 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
             files: digests,
             ...withFunctions,
             draft: request.preview === true,
+            // A destination's draft at its alias (#4559): Netlify serves it at `{alias}--{site}.netlify.app`.
+            ...(request.alias ? { branch: request.alias.name } : {}),
             async: files.length + functions.length > NETLIFY_ASYNC_OVER
           },
           attempts: 1,
@@ -1493,6 +1523,33 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
    * Netlify is known to have it on now. Throws only a Stopped; anything else Netlify answers, or no answer, leaves it
    * unconfirmed (false) for the author to turn on.
    */
+  /**
+   * A named destination's check (#4559) against the site's Git settings as Netlify gives them now: an alias never meets
+   * a branch the site deploys from Git (its production branch, or another it makes branch deploys of, which Netlify
+   * serves at the same address as an alias of that name); a site of its own never deploys its live site from the
+   * project's own Git branch. Throws a conflict when it does; nothing for any other publish.
+   */
+  async function destinationClash(token: string, request: DeployRequest, base: Run): Promise<void> {
+    if (!request.alias && !request.destinationCheck) return;
+    const site = await call(token, `/sites/${encodeURIComponent(request.siteId)}`, base);
+    // A reply that says nothing of the site says nothing of its Git link either: nothing is sent on it.
+    if (!isRecord(site) || site.id !== request.siteId)
+      throw new HostingError('failed', 'Netlify didn’t say what the site deploys from, so nothing was published. Try again.');
+    const settings = isRecord(site.build_settings) ? site.build_settings : null;
+    const linked = !!settings && typeof settings.repo_url === 'string' && settings.repo_url !== '';
+    const listed =
+      settings && Array.isArray(settings.allowed_branches) ? settings.allowed_branches.filter((b) => typeof b === 'string') : [];
+    const facts = {
+      productionBranch: linked && typeof settings!.repo_branch === 'string' ? settings!.repo_branch : null,
+      repoUrl: linked ? (settings!.repo_url as string) : null,
+      branches: linked ? (listed as string[]) : [],
+      // Linked with no branches listed, Netlify deploys every branch: any alias may meet one.
+      allBranches: linked && listed.length === 0
+    };
+    const clash = request.alias ? request.alias.check(facts) : request.destinationCheck!(facts);
+    if (clash) throw new HostingError('conflict', `${clash} Nothing was published.`);
+  }
+
   async function formDetection(token: string, siteId: string, base: Run): Promise<boolean> {
     const settings = (site: unknown): Record<string, unknown> | null =>
       isRecord(site) ? (isRecord(site.processing_settings) ? site.processing_settings : {}) : null;
@@ -1543,9 +1600,10 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
      * Live, as Netlify said of it: returned whatever stopped the run meanwhile. A preview (#3882) once it is ready at its
      * own address, never published.
      */
-    const confirmed = (d: Deploy) => d.state === 'ready' && (preview ? !d.publishedAt && !!d.deployUrl : !!d.publishedAt);
+    const alias = request.alias?.name;
+    const confirmed = (d: Deploy) => d.state === 'ready' && (preview ? !d.publishedAt && !!draftUrl(d, alias) : !!d.publishedAt);
     const outcome = async (d: Deploy): Promise<DeployOutcome> =>
-      preview ? { deployId, url: d.deployUrl! } : { deployId, url: await liveUrl(token, siteId, d) };
+      preview ? { deployId, url: draftUrl(d, alias)! } : { deployId, url: await liveUrl(token, siteId, d) };
     const poll = async (): Promise<Deploy> => {
       await sleep(pollMs, base.signal);
       const d = deployOf(await call(token, deployPath, base));
@@ -1594,7 +1652,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       let failed: unknown = null;
       let next = 0;
       /** Held back until the site is looked at again: the upload that completes the deployment. */
-      const last = request.beforeLive ? (queue.pop() ?? null) : null;
+      const last = request.beforeLive || request.alias || request.destinationCheck ? (queue.pop() ?? null) : null;
       const worker = async () => {
         while (failed === null && !base.signal.aborted && next < queue.length) {
           const item = queue[next++]!;
@@ -1650,12 +1708,17 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       // The last upload Netlify needs puts the deployment live: the site is still what it was before it is sent (#2656).
       if (last) {
         try {
+          // Asked again with the site as it is now: a Git link made while the files were uploaded is seen (#4559).
+          await destinationClash(token, request, base);
           await request.beforeLive?.();
         } catch (e) {
+          // Stopped while the site was read: called off as any stop is, below.
+          if (e instanceof Stopped) throw e;
           // Never sent: the deployment cannot go live, and is called off at Netlify.
           await settle(token, siteId, deployId, e, true, null).catch(() => undefined);
+          // A named destination's refusal (#4559) says what it is: a conflict, or Password protected turned on.
           throw new Final(
-            e instanceof HostingError && e.code === 'cancelled' ? 'cancelled' : 'failed',
+            e instanceof HostingError && ['cancelled', 'conflict', 'unsupported-target'].includes(e.code) ? e.code : 'failed',
             e instanceof Error ? e.message : 'The site changed at Netlify, so nothing was published.'
           );
         }
@@ -1673,10 +1736,15 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       if (preview) {
         // A draft Netlify published after all is the live site now, which nothing here may say it is not.
         if (current.publishedAt) throw new Final('failed', PREVIEW_PUBLISHED, { live: true });
-        if (!current.deployUrl) current = await poll();
+        if (!draftUrl(current, alias)) current = await poll();
         if (current.publishedAt) throw new Final('failed', PREVIEW_PUBLISHED, { live: true });
-        if (!current.deployUrl)
-          throw new Final('failed', 'Netlify made the preview, but did not say its address. Find it among the site’s deploys at Netlify.');
+        if (!draftUrl(current, alias))
+          throw alias !== undefined
+            ? new HostingError(
+                'outcome-unknown',
+                `Netlify made the deploy, but didn’t say it serves it at the alias ${alias}. Check the site’s deploys at Netlify.`
+              )
+            : new Final('failed', 'Netlify made the preview, but did not say its address. Find it among the site’s deploys at Netlify.');
         return outcome(current);
       }
       for (;;) {
@@ -1701,7 +1769,16 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       if (confirmed(current)) return await outcome(current);
       // What stopped it first: the deadline, or the author.
       const by = e instanceof Stopped ? e.by : base.signal.aborted ? stoppedBy(base.signal) : null;
-      return await settle(token, siteId, deployId, e, diffed && [...needed.values()].some((t) => !t.done && !t.ambiguous), by, preview);
+      return await settle(
+        token,
+        siteId,
+        deployId,
+        e,
+        diffed && [...needed.values()].some((t) => !t.done && !t.ambiguous),
+        by,
+        preview,
+        alias
+      );
     }
   }
 
@@ -1731,7 +1808,8 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
     e: unknown,
     cannotGoLive: boolean,
     by: 'caller' | 'deadline' | null,
-    preview = false
+    preview = false,
+    alias?: string
   ): Promise<DeployOutcome> {
     let calledOff = false;
     let live: Deploy | null = null;
@@ -1740,12 +1818,12 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         await call(token, `/deploys/${encodeURIComponent(deployId)}/cancel`, { method: 'POST', timeoutMs: cleanupMs, attempts: 1 })
       );
       // A preview (#3882) that was ready at its own address is made, whatever stopped the run.
-      if (d && d.id === deployId && d.state === 'ready' && (preview ? !d.publishedAt && d.deployUrl : d.publishedAt)) live = d;
+      if (d && d.id === deployId && d.state === 'ready' && (preview ? !d.publishedAt && draftUrl(d, alias) : d.publishedAt)) live = d;
       calledOff = !!d && d.id === deployId && CALLED_OFF_STATES.has(d.state) && !d.publishedAt;
     } catch {
       // Best effort: a call-off that fails decides nothing.
     }
-    if (live) return preview ? { deployId, url: live.deployUrl! } : { deployId, url: await liveUrl(token, siteId, live) };
+    if (live) return preview ? { deployId, url: draftUrl(live, alias)! } : { deployId, url: await liveUrl(token, siteId, live) };
     if (!cannotGoLive && !calledOff) throw unknownOutcome();
     if (by === 'caller') throw new HostingError('cancelled', CALLED_OFF);
     if (by === 'deadline') throw new HostingError('failed', MESSAGES.deployTooLong);

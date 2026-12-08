@@ -182,6 +182,34 @@
   .publish-popover .publish-popover-when-row .publish-popover-quiet:hover {
     color: var(--text);
   }
+  /* Production and each named destination (#4559), as sections of the site view. */
+  .publish-popover .publish-popover-section {
+    margin: 0;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--text-2);
+  }
+  .publish-popover .publish-popover-destinations {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .publish-popover .publish-popover-destinations ul {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .publish-popover .publish-popover-destination {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
   /* What is worth checking, and Publish settings (#2898): quiet full-width rows under the body, in every state. */
   .publish-popover .publish-popover-row {
     flex: none;

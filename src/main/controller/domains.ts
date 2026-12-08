@@ -591,7 +591,12 @@ export class DomainSetup {
         zoneId: found.zone.id,
         records: found.records.map(({ type, content, proxied, ttl }) => ({ type, content, proxied, ttl }))
       };
-      if (deployBindingsFit(owner, { ...all, [at.binding.mode]: { ...now, replacedDns: { ...now.replacedDns, [name]: entry } } }))
+      if (
+        await deployBindingsFit(at.s.dir, owner, {
+          ...all,
+          [at.binding.mode]: { ...now, replacedDns: { ...now.replacedDns, [name]: entry } }
+        })
+      )
         return null;
       return `The DNS records in the way of ${name} were not replaced: this project already keeps as many replaced DNS records as it can, to put back when their domains are removed. Remove them in Cloudflare’s DNS settings, then add the domain again.`;
     } catch {

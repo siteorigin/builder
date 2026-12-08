@@ -153,6 +153,8 @@ interface PagesProject {
   subdomain: string | null;
   /** The branch whose deployments are the live site. */
   productionBranch: string | null;
+  /** The Git repository the project deploys from, when it is linked to one (#4559). */
+  repoUrl: string | null;
 }
 
 interface PagesDeployment {
@@ -162,14 +164,27 @@ interface PagesDeployment {
   environment: string | null;
   skipped: boolean;
   stage: { name: string; status: string } | null;
+  /** The addresses Cloudflare serves it at besides its own: a branch's alias (#4559). */
+  aliases: string[];
+  /** The branch it was deployed on, as Cloudflare says it. */
+  branch: string | null;
 }
+
+/** The repository a Pages project linked to Git deploys from, as an address (#4559): null when it has none. */
+const repoOf = (v: unknown): string | null => {
+  if (!isObject(v) || !isObject(v.config)) return null;
+  const { owner, repo_name: repo } = v.config;
+  if (typeof owner !== 'string' || typeof repo !== 'string' || !owner || !repo) return null;
+  return `https://${v.type === 'gitlab' ? 'gitlab.com' : 'github.com'}/${owner}/${repo}`;
+};
 
 const projectOf = (v: unknown): PagesProject | null => {
   if (!isObject(v) || typeof v.name !== 'string' || !PAGES_NAME_RE.test(v.name)) return null;
   return {
     name: v.name,
     subdomain: typeof v.subdomain === 'string' ? v.subdomain : null,
-    productionBranch: typeof v.production_branch === 'string' && v.production_branch ? v.production_branch : null
+    productionBranch: typeof v.production_branch === 'string' && v.production_branch ? v.production_branch : null,
+    repoUrl: repoOf(v.source)
   };
 };
 
@@ -201,7 +216,12 @@ const deploymentOf = (v: unknown): PagesDeployment | null => {
     url: ownUrl(v.url),
     environment: typeof v.environment === 'string' ? v.environment : null,
     skipped: v.is_skipped === true,
-    stage: s && typeof s.name === 'string' && typeof s.status === 'string' ? { name: s.name, status: s.status } : null
+    stage: s && typeof s.name === 'string' && typeof s.status === 'string' ? { name: s.name, status: s.status } : null,
+    aliases: Array.isArray(v.aliases) ? v.aliases.map(ownUrl).filter((u): u is string => u !== null) : [],
+    branch:
+      isObject(v.deployment_trigger) && isObject(v.deployment_trigger.metadata) && typeof v.deployment_trigger.metadata.branch === 'string'
+        ? v.deployment_trigger.metadata.branch
+        : null
   };
 };
 
@@ -516,13 +536,21 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
       project = p;
       // A preview (#3882) goes up on a branch of its own, which must not be the one the live site is deployed from. A
       // password check is never part of one: its project's settings are the live site's.
-      if (request.preview && (request.passwordGate || !p.productionBranch || p.productionBranch === PAGES_PREVIEW_BRANCH))
+      if (
+        request.preview &&
+        (request.passwordGate || !p.productionBranch || (!request.alias && p.productionBranch === PAGES_PREVIEW_BRANCH))
+      )
         throw new HostingError(
           'unsupported-target',
           request.passwordGate
             ? 'A Password protected website can’t be published as a preview.'
             : 'Cloudflare didn’t say which branch is this project’s live site, so a preview wasn’t made. Check the project’s production branch at Cloudflare.'
         );
+      // A destination's alias (#4559) never meets the branch the live site is deployed from: asked here, and again just
+      // before the deployment is made.
+      const facts = { productionBranch: p.productionBranch, repoUrl: p.repoUrl };
+      const clash = request.alias ? request.alias.check(facts) : (request.destinationCheck?.(facts) ?? null);
+      if (clash) throw new HostingError('conflict', `${clash} Nothing was published.`);
 
       // 2. Each file's key, from its bytes as they are now (read refuses bytes other than those searched).
       const owner = new Map<string, { sha256: string; ext: string }>();
@@ -692,8 +720,8 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
       const manifest: Record<string, string> = {};
       for (const a of assets) manifest[`/${a.file.path}`] = a.key;
       form.append('manifest', JSON.stringify(manifest));
-      // Left out, the deployment is on the production branch: the live site.
-      if (request.preview) form.append('branch', PAGES_PREVIEW_BRANCH);
+      // Left out, the deployment is on the production branch: the live site. A destination's on its own alias (#4559).
+      if (request.preview) form.append('branch', request.alias?.name ?? PAGES_PREVIEW_BRANCH);
       for (const r of rules) {
         if (signal.aborted) throw new Stopped();
         form.append(r.path, new Blob([new Uint8Array(await bytesOf(r))]), r.path);
@@ -714,6 +742,25 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
       } catch (e) {
         throw uploading(e, 'publish to Cloudflare Pages');
       }
+    }
+    // A destination's alias (#4559): the project read again just before the deployment, so a production branch changed
+    // while the files were uploaded is never deployed to; and a project of its own, so a Git link made meanwhile is seen.
+    if (request.alias || request.destinationCheck) {
+      let again: PagesProject | null;
+      try {
+        again = projectOf((await retried<unknown>(path, { auth: token, signal })).result);
+      } catch (e) {
+        throw uploading(e, 'publish to Cloudflare Pages');
+      }
+      if (!again || again.name !== request.siteId || (request.alias && !again.productionBranch))
+        throw new HostingError(
+          'unsupported-target',
+          'Cloudflare didn’t say which branch is this project’s live site, so nothing was published. Check the project’s production branch at Cloudflare.'
+        );
+      const facts = { productionBranch: again.productionBranch, repoUrl: again.repoUrl };
+      const clash = request.alias ? request.alias.check(facts) : request.destinationCheck!(facts);
+      if (clash) throw new HostingError('conflict', `${clash} Nothing was published.`);
+      project = again;
     }
     // The deployment goes live as it is made: the project is still what it was (#2656). Asked last, with nothing else
     // awaited before the deployment.
@@ -744,7 +791,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     if (!deployment) throw new HostingError('outcome-unknown', MAY_BE_LIVE);
     progress(total);
     try {
-      return await follow(token, path, project, deployment, signal, request.preview === true);
+      return await follow(token, path, project, deployment, signal, request.preview === true, request.alias?.name);
     } catch (e) {
       throw withDeployment(e, deployment.id);
     }
@@ -757,7 +804,8 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     project: PagesProject,
     made: PagesDeployment,
     signal: AbortSignal,
-    preview = false
+    preview = false,
+    alias?: string
   ): Promise<DeployOutcome> {
     let deployment = made;
     // 5. Followed until Cloudflare says it is live, or that it is not.
@@ -798,6 +846,27 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
       }
     }
 
+    // A destination's alias (#4559): a preview on its branch, served at the alias Cloudflare made of it.
+    if (alias !== undefined) {
+      if (deployment.environment === 'production')
+        throw new HostingError(
+          'failed',
+          'Cloudflare put the destination’s version up as the live site. Check the project’s production branch at Cloudflare.',
+          { live: true }
+        );
+      const at = project.subdomain ? siteUrl(`${alias}.${project.subdomain}`) : null;
+      const served =
+        !!at &&
+        (deployment.aliases.includes(at) ||
+          // Not every reply lists the alias: the branch Cloudflare says it deployed is the alias it serves it at.
+          (deployment.aliases.length === 0 && deployment.branch === alias));
+      if (deployment.environment !== 'preview' || !served)
+        throw new HostingError(
+          'outcome-unknown',
+          `Cloudflare made the deployment, but didn’t say it serves it at ${at ?? `the alias ${alias}`}. Check the project’s deployments at Cloudflare.`
+        );
+      return { deployId: deployment.id, url: at! };
+    }
     // A preview (#3882) is served at its own address, and nowhere visitors go.
     if (preview) {
       if (deployment.environment === 'production') throw new HostingError('failed', PREVIEW_PUBLISHED, { live: true });

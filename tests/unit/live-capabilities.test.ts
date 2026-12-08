@@ -198,6 +198,9 @@ const HOST_ONLY_METHODS = [
   'project.hostingRollback',
   // Discarding a static site's preview at its host (#3882).
   'project.hostingDiscardPreview',
+  // Named destinations (#4559): read and changed by the host alone.
+  'project.hostingDestinations',
+  'project.hostingChangeDestination',
   // Keeping a moved project's targets (#2654).
   'project.publishingFormer',
   'project.publishingAdopt',

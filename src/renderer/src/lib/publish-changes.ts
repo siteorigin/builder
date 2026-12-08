@@ -130,6 +130,11 @@ export function publishChanges(): void {
   // counted in the popover, with Review, and never holds the publish back, as it doesn't hold back the dialog's own.
   const first = firstBlocker(publishStopsNow(s));
   if (first) return openPublishDialog(first.at);
+  // A publish to a named destination under way (#4559): its row in the popover shows it, with Cancel publish.
+  if (s.destinationRun?.busy) {
+    toast('A publish is already under way. Publish again once it finishes.', 'info');
+    return void setState({ publishOpen: 'focus' });
+  }
   const opening = snap.workspaceKey;
   let env = false;
   let provider: HostingProviderId | undefined;

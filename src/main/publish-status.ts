@@ -50,7 +50,22 @@ export interface PublishRecord {
   version?: string;
 }
 
-export type PublishRecords = Partial<Record<PublishSlot, PublishRecord>>;
+export type PublishRecords = Partial<Record<PublishSlot, PublishRecord>> & {
+  /** Each named destination's (#4559), by its ID: its own record, which `bindingId` names it by. */
+  destinations?: Record<string, PublishRecord>;
+};
+
+/** A named destination as its status is worked out (#4559): what it is, and what it says of its last publish. */
+export interface DestinationTarget {
+  id: string;
+  name: string;
+  /** The host as the editor names it. */
+  label: string;
+  /** The address it is served at once published, else the name of the target it publishes to. */
+  siteName: string;
+  url: string | null;
+  last: { delivery: string; at: string } | null;
+}
 
 /** The project's targets as the app has them bound, and what each binding itself says of its last publish. */
 export interface PublishTargets {
@@ -102,6 +117,16 @@ export async function readPublishRecords(path: string): Promise<{ records: Publi
     const one = RECORD.safeParse((raw as Partial<Record<PublishSlot, unknown>> | null)?.[slot]);
     if (one.success) records[slot] = one.data as PublishRecord;
   }
+  // Each destination's (#4559) on its own: one that is not the app's is none, and the others are kept.
+  const listed = (raw as { destinations?: unknown } | null)?.destinations;
+  if (listed && typeof listed === 'object' && !Array.isArray(listed)) {
+    const kept: Record<string, PublishRecord> = {};
+    for (const [id, v] of Object.entries(listed).slice(0, 50)) {
+      const one = RECORD.safeParse(v);
+      if (/^hd_[0-9a-f]{24}$/.test(id) && one.success && one.data.bindingId === id) kept[id] = one.data as PublishRecord;
+    }
+    if (Object.keys(kept).length) records.destinations = kept;
+  }
   return { records };
 }
 
@@ -109,7 +134,10 @@ export async function readPublishRecords(path: string): Promise<{ records: Publi
 export async function writePublishRecords(path: string, records: PublishRecords): Promise<boolean> {
   const dir = await fs.lstat(dirname(path)).catch(() => null);
   if (!dir?.isDirectory()) return false;
-  return atomicWrite(path, toJson(records));
+  const text = toJson(records);
+  // Never a file too large to read back: read, it would be taken as none, and the next write would lose every record.
+  if (Buffer.byteLength(text, 'utf8') > MAX_FILE_BYTES) return false;
+  return atomicWrite(path, text);
 }
 
 /** A Git repository as the editor names it: its host and path. */
@@ -253,4 +281,45 @@ export function publishStatus(
     ...when,
     ...liveVersion
   };
+}
+
+/**
+ * Each named destination's status (#4559), in the order they are kept: up to date, changes since its last publish (or
+ * one that may not have arrived), or nothing published there yet, each from its own record alone. `printNow` is the
+ * website as it would be built now, worked out once however many destinations ask.
+ */
+export function destinationStatuses(
+  destinations: readonly DestinationTarget[],
+  records: PublishRecords,
+  dir: string,
+  printNow: () => WebsitePrint,
+  authored: string | null
+): NonNullable<PublishStatus['destinations']> {
+  let printed: WebsitePrint | undefined;
+  const now = () => (printed ??= printNow());
+  return destinations.map((d) => {
+    const kept = records.destinations?.[d.id];
+    const record = kept && kept.dir === dir && kept.bindingId === d.id ? kept : null;
+    const last = d.last;
+    // The destination knows of a later delivery than the record (which could not be written): nothing to compare with it.
+    const newer = !!last && (!record || (record.delivery !== last.delivery && Date.parse(last.at) > Date.parse(record.publishedAt)));
+    const at = newer ? last!.at : (record?.publishedAt ?? null);
+    const differs = (then: PublishRecord) =>
+      changedParts(then.print, now()).length > 0 || (then.authored !== null && authored !== null && then.authored !== authored);
+    const state: 'live' | 'changes' | 'never' = !at
+      ? 'never'
+      : newer || !record || record.unconfirmed || differs(record)
+        ? 'changes'
+        : 'live';
+    const url = (newer ? null : record?.url) ?? d.url;
+    return {
+      id: d.id,
+      name: d.name,
+      host: d.label,
+      site: url ? siteHost(url) : d.siteName,
+      state,
+      ...(url ? { url } : {}),
+      ...(at ? { publishedAt: at } : {})
+    };
+  });
 }

@@ -47,6 +47,8 @@ import {
 import {
   HostingError,
   HostingPermissionRequired,
+  type AliasFacts,
+  type DeployAlias,
   type DeployFile,
   type DeployOutcome,
   type HostingProviderAdapter,
@@ -734,6 +736,10 @@ export interface DeployBuiltOptions {
   force?: boolean;
   /** Published as a preview (DeployRequest.preview, #3882): a deployment of its own that leaves the live site as it is. */
   preview?: boolean;
+  /** Published at a named destination's alias (DeployRequest.alias, #4559), as a preview is, at an address that stays. */
+  alias?: DeployAlias;
+  /** A named destination's target of its own, checked with what the host says of it (DeployRequest.destinationCheck, #4559). */
+  destinationCheck?: (facts: AliasFacts) => string | null;
   /**
    * The digest the website must build to (#3882): a preview's, being published live. One that builds to another stops
    * before anything is compared with the host or sent.
@@ -889,7 +895,9 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
     siteId: opts.siteId,
     signal: opts.signal,
     ...(opts.force ? { force: true as const } : {}),
-    ...(opts.preview ? { preview: true as const } : {}),
+    ...(opts.preview || opts.alias ? { preview: true as const } : {}),
+    ...(opts.alias ? { alias: opts.alias } : {}),
+    ...(opts.destinationCheck ? { destinationCheck: opts.destinationCheck } : {}),
     ...(opts.beforeLive ? { beforeLive: opts.beforeLive } : {}),
     ...(opts.passwordGate ? { passwordGate: true as const } : {}),
     ...(opts.beforeRetry ? { beforeRetry: opts.beforeRetry } : {}),

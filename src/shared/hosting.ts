@@ -6,6 +6,7 @@
  * (main/hosting/credentials.ts): the editor sends one only to connect, and is never sent one back. Nor is it ever sent
  * the value of a variable set on a host.
  */
+import type { HostingDestination } from './hosting-destinations';
 import type { ExportBrowserCheck, ExportNote } from './api';
 import { withArticle } from './collections';
 import { checkPublicUrl, placeholderHost } from './public-url';
@@ -956,8 +957,12 @@ export interface HostingPreview {
   day: string;
 }
 
-/** What a preview's request asks for (#3882): a preview of the website (`preview`), or one preview published live (`promote`). */
-export type HostingPublishIntent = { kind: 'preview' } | { kind: 'promote'; deployId: string };
+/**
+ * What a preview's request asks for (#3882): a preview of the website (`preview`), or one preview published live
+ * (`promote`); or a publish to a named destination (#4559) by its ID, which never touches Production.
+ */
+export type HostingPublishIntent =
+  { kind: 'preview' } | { kind: 'promote'; deployId: string } | { kind: 'destination'; destinationId: string };
 
 /**
  * The deployment a target serves now, as its host says (#2656): its ID (the same name a receipt keeps), when it went
@@ -1043,6 +1048,8 @@ export type HostingErrorCode =
   | 'permission-required'
   | 'closed'
   | 'read-only'
+  /** A named destination (#4559) would publish where Production, or another destination, does: nothing was sent. */
+  | 'conflict'
   | 'failed';
 
 export interface HostingFailure {
@@ -1402,8 +1409,27 @@ export interface HostingPreviewPublished {
   laterEdits?: true;
 }
 
-/** What a publish with an intent comes to (#3882): a preview's is a preview published, or the failures a publish has. */
-export type HostingPublishOutcome = HostingPublishResult | HostingPreviewPublished;
+/**
+ * Published to a named destination (#4559): the destination as it is kept now, with its receipt. `receiptSaved`: false
+ * when the host confirmed it but the project could not keep it.
+ */
+export interface HostingDestinationPublished {
+  ok: true;
+  destination: HostingDestination;
+  /** Nothing was sent: the website builds the same as what the destination's own target still serves. */
+  upToDate?: true;
+  receiptSaved: boolean;
+  warnings: string[];
+  notes: ExportNote[];
+  browserCheck?: ExportBrowserCheck;
+  laterEdits?: true;
+}
+
+/**
+ * What a publish with an intent comes to (#3882): a preview's is a preview published, a destination's (#4559) a
+ * destination published, or the failures a publish has.
+ */
+export type HostingPublishOutcome = HostingPublishResult | HostingPreviewPublished | HostingDestinationPublished;
 
 /**
  * Restart the Node.js app a site with a server was last published to on a web server, and check it again (#3340): the
@@ -1490,6 +1516,19 @@ export interface HostingPublishRequest {
    * when the project still builds the same website. Left out: an ordinary publish to the live site.
    */
   intent?: HostingPublishIntent;
+}
+
+/**
+ * A publish to a named destination (#4559): the way of publishing, `id`, `published`, `publicUrl` and `checked` as a
+ * publish to Production's, and the destination by its ID. Nothing Production alone is published with goes with it.
+ */
+export interface HostingDestinationPublishRequest {
+  mode: HostingPublishMode;
+  id?: string;
+  published?: string[];
+  publicUrl?: string;
+  checked?: number;
+  intent: { kind: 'destination'; destinationId: string };
 }
 
 /** Discard the target's preview (#3882): the binding's ID and the preview's deployment, so an older one is never what goes. */

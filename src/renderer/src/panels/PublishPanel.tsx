@@ -116,6 +116,7 @@ import { PublishEnvSection, keptText, type HostingEnvState } from './PublishEnv'
 import { PublishScripts } from './PublishScripts';
 import { PublishVisitorAccess } from './PublishVisitorAccess';
 import { PublishPreview } from './PublishPreview';
+import { PublishDestinations } from './PublishDestinations';
 import { passwordProtected } from '@shared/site-visibility';
 import { PublishDomainsSection, type PublishDomainsProps } from './PublishDomains';
 import { PublishRollback } from './PublishRollback';
@@ -1427,8 +1428,11 @@ export function PublishPanel({
   const unconfirmed = !!hostPassword && !hostPassword.confirmed;
   // A web server's Node.js app its server can't run, or one the author hasn't said is set up in cPanel yet (#3343).
   const appWaits = !!binding?.app && (!!binding.app.nodeUnavailable || webServerAppAwaitsSetup(binding));
+  // A publish to a named destination under way (#4559): one publish at a time.
+  const destinationBusy = useStore((s) => !!s.destinationRun?.busy);
   const publishOff =
     locked ||
+    destinationBusy ||
     unavailable ||
     choice.saving ||
     hosting.held ||
@@ -1843,9 +1847,9 @@ export function PublishPanel({
                     type="button"
                     className="btn btn-primary"
                     aria-describedby={[`${targetId}-replace`, ...(unconfirmed ? [`${targetId}-password`] : [])].join(' ')}
-                    aria-disabled={locked || unavailable || !hosting.publishable || unconfirmed || undefined}
+                    aria-disabled={locked || destinationBusy || unavailable || !hosting.publishable || unconfirmed || undefined}
                     onClick={() =>
-                      !(locked || unavailable || !hosting.publishable || unconfirmed) &&
+                      !(locked || destinationBusy || unavailable || !hosting.publishable || unconfirmed) &&
                       onPublish({ replaceLive: outcome.live.deployId, ...(outcome.intent ? { intent: outcome.intent } : {}) })
                     }
                   >
@@ -2237,6 +2241,17 @@ export function PublishPanel({
           )}
         </section>
       )}
+      {/* Named destinations (#4559): Staging and the like, published apart from Production, with or without a
+          Production target: an alias on it is offered only once it is a static Pages project or Netlify site. */}
+      {!(changing && boundReady) &&
+        ((binding && binding.provider !== 'web-server') || connections?.some((c) => c.provider !== 'web-server' && c.connected)) && (
+          <PublishDestinations
+            binding={binding && binding.provider !== 'web-server' ? binding : null}
+            mode={mode}
+            connections={connections ?? null}
+            disabled={locked || domains.readOnly || hosting.busy || hosting.checking || !!pendingTarget}
+          />
+        )}
       {/* The address question and the checks: under the card that publishes, once there is one and it isn't being
           changed; otherwise after the task at hand, so they never come before it (#2866). */}
       {notesFirst && afterTarget && <div className="publish-after-target">{afterTarget}</div>}

@@ -72,7 +72,7 @@ const servedAt = (provider: HostingProviderId, kind: HostingTargetKind, name: st
 export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: HostingCapabilities; full?: boolean; domains?: boolean; apexDns?: FakeApexDns; /** Makes previews of a static site (#3882), and discards them. */ previews?: boolean } = {}) {
   const provider = opts.provider ?? 'netlify';
   const sites: HostingSite[] = [];
-  const deploys: Array<{ token: string; accountId: string; siteId: string; files: FakeHostFile[]; force?: true; preview?: true }> = [];
+  const deploys: Array<{ token: string; accountId: string; siteId: string; files: FakeHostFile[]; force?: true; preview?: true; alias?: string }> = [];
   /** Previews the host has (#3882), by deployment ID, with the site each is of: never live. */
   const previews = new Map<string, string>();
   const servers: FakeServerDeploy[] = [];
@@ -119,6 +119,10 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
     sites,
     deploys,
     previews,
+    /** The branch the host says it deploys the live site from, as a destination's alias is checked against (#4559). */
+    productionBranch: null as string | null,
+    /** The Git repository the host says it deploys every site from, if any (#4559). */
+    repoUrl: null as string | null,
     /** Each preview the host was asked to discard, by ID, in order (#3882). */
     discarded: [] as string[],
     /** Runs as a preview is discarded, before the host removes it: a test fails or holds it here. */
@@ -227,9 +231,17 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
         const site = targetOf(request, null);
         let done = 0;
         const files = await read(request.files, request.signal, () => request.onProgress?.(++done, request.files.length));
+        // A named destination's alias (#4559): checked against what the host says, before anything is made.
+        const facts = { productionBranch: host.productionBranch, repoUrl: host.repoUrl };
+        const clash = request.alias ? request.alias.check(facts) : (request.destinationCheck?.(facts) ?? null);
+        if (clash) throw new HostingError('conflict', `${clash} Nothing was published.`);
         await request.beforeLive?.();
-        deploys.push({ token, accountId: request.accountId, siteId: request.siteId, files, ...(request.force ? { force: true as const } : {}), ...(request.preview ? { preview: true as const } : {}) });
+        deploys.push({ token, accountId: request.accountId, siteId: request.siteId, files, ...(request.force ? { force: true as const } : {}), ...(request.preview ? { preview: true as const } : {}), ...(request.alias ? { alias: request.alias.name } : {}) });
         const deployId = `dpl_${deploys.length + servers.length}`;
+        if (request.alias) {
+          previews.set(deployId, request.siteId);
+          return { deployId, url: `https://${request.alias.name}--${site.name}.netlify.app/` };
+        }
         // A preview (#3882) is at its own address, and the site serves what it did.
         if (request.preview) {
           previews.set(deployId, request.siteId);

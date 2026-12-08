@@ -344,7 +344,8 @@ export type RunEnd =
 export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
   // One for a project closed since (still reading its target, say) holds nothing here: the main process ends its own.
   if (job && job.opening !== getState().snapshot?.workspaceKey) letGo(job);
-  if (job) return { kind: 'busy' };
+  // One publish at a time, a named destination's (#4559, lib/destination-run.ts) among them.
+  if (job || getState().destinationRun?.busy) return { kind: 'busy' };
   const j: Job = {
     id: newPublishId(),
     opening: o.opening,
@@ -472,6 +473,11 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     const r = started.value;
     if (!r) return { kind: 'gone' };
     if ('stop' in r) return { kind: 'stopped', ...(stopped = r) };
+    // A destination's (#4559) is never asked for here: lib/destination-run.ts publishes to one.
+    if (r.ok && 'destination' in r) {
+      say({ kind: 'failed', code: 'failed', message: UNEXPECTED, warnings: [] });
+      return { kind: 'gone' };
+    }
     // A preview (#3882): nothing went live, so nothing is said to be online.
     if (r.ok && 'preview' in r) {
       say({

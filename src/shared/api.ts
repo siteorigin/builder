@@ -1,3 +1,5 @@
+import type { HostingDestinationChange, HostingDestinationsResult } from './hosting-destinations';
+import type { HostingDestinationPublishRequest } from './hosting';
 import type { EditorLanguage, EditorLocale } from './i18n/locales';
 import type { EditorLanguageState } from './i18n/follow';
 import type { ChatScreenshot, FrameKeepRequest, ScreenshotCaptureRequest, ScreenshotRect } from './chat-screenshots';
@@ -1978,6 +1980,26 @@ export interface PublishStatus {
    * listed, a publish since that was never heard to finish, or a delivery there the record doesn't describe.
    */
   liveVersion?: { id: string; by: 'host' | 'git'; site: string };
+  /**
+   * The project's named destinations (#4559), in the order they are kept, each with its own state, address and last
+   * publish there: what Production's state says is never theirs, nor theirs Production's.
+   */
+  destinations?: PublishDestinationStatus[];
+}
+
+/** A named destination's state (#4559), as the toolbar's Publish menu lists it after Production. */
+export interface PublishDestinationStatus {
+  id: string;
+  name: string;
+  /** The host as the editor names it. */
+  host: string;
+  /** Where, in short: the address it is served at once published there, else the name of its target. */
+  site: string;
+  state: 'live' | 'changes' | 'never';
+  /** Its whole address, once published there. */
+  url?: string;
+  /** When it was last published there (ISO 8601): absent before the first. */
+  publishedAt?: string;
 }
 
 /**
@@ -4747,7 +4769,7 @@ export interface BuilderApi {
      * uploaded, and recorded once the provider confirms it. With `id`, its stages are sent as `hosting:progress` events
      * carrying it, and hostingCancel(id) calls it off. `published` is as exportStatic's.
      */
-    hostingPublish(request: HostingPublishRequest): Promise<HostingPublishOutcome>;
+    hostingPublish(request: HostingPublishRequest | HostingDestinationPublishRequest): Promise<HostingPublishOutcome>;
     /** Call off the publish asked for with `id`, unless the provider already confirmed it. */
     hostingCancel(id: string): Promise<HostingCancelResult>;
     /**
@@ -4755,6 +4777,14 @@ export interface BuilderApi {
      * One replaced or discarded already is not asked about: the target is said as it is. The live site never changes.
      */
     hostingDiscardPreview(request: HostingDiscardPreviewRequest): Promise<HostingDiscardPreviewResult>;
+    /** The open project's named destinations (#4559), as kept: places other than Production it publishes to. */
+    hostingDestinations(): Promise<HostingDestinationsResult>;
+    /**
+     * Add, rename or remove one of the open project's named destinations (#4559). One that would publish where
+     * Production, or another destination, publishes is refused (`conflict`). Removing one removes nothing at the host.
+     * Publishing to one is hostingPublish with `intent: { kind: 'destination', destinationId }`.
+     */
+    hostingChangeDestination(change: HostingDestinationChange): Promise<HostingDestinationsResult>;
     /**
      * Restart the Node.js app the site with a server was last published to on a web server, and check it again (#3340):
      * for a receipt whose app didn't answer as the release that publish put there. Nothing is built or sent. Answered as

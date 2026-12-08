@@ -2868,6 +2868,58 @@
     flex: 1 1 240px;
     min-width: 0;
   }
+  /* Named destinations (#4559): Staging and the like, under Production's target. */
+  .publish-destinations {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .publish-destinations-title {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .publish-destinations p {
+    margin: 0;
+    font-size: 12.5px;
+    text-wrap: pretty;
+  }
+  .publish-destinations-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .publish-destination {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 12.5px;
+  }
+  .publish-destination-actions,
+  .publish-destination-rename {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .publish-destination-add {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .publish-destination-where-choice {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
   .host-connect-links {
     display: flex;
     flex-wrap: wrap;

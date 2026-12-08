@@ -100,6 +100,42 @@ export interface DeployRequest {
    * before anything is sent. Only for a static site, to a kind of target whose capabilities say `previews`.
    */
   preview?: true;
+  /**
+   * A named destination's alias on the target (#4559): made as a preview is (`preview` is set with it), but at the
+   * alias, a Cloudflare Pages branch or a Netlify draft's alias, so its address stays the same from one publish to the
+   * next. Only for a static site, to a kind of target that takes aliases (shared/hosting-destinations.ts).
+   */
+  alias?: DeployAlias;
+  /**
+   * A named destination's target of its own (#4559): asked, as an alias's check is, with what the host says of the
+   * target (where it reads it: a Pages project, a Netlify site) before the deployment is made. A message stops it with
+   * nothing made: the target deploys its live site from the branch the project's own Git publishing pushes to.
+   */
+  destinationCheck?: (facts: AliasFacts) => string | null;
+}
+
+/** A named destination's alias (#4559), with the guard the adapter asks just before the deployment is made there. */
+export interface DeployAlias {
+  /** The alias, as one DNS label (destinationAliasProblem). */
+  name: string;
+  /**
+   * Asked with what the host said of the target, just before the request that makes the deployment: why it must not be
+   * made at the alias (it meets the branch the live site is deployed from, or one the host deploys from Git), or null.
+   * A message stops it with nothing made.
+   */
+  check(facts: AliasFacts): string | null;
+}
+
+/** What a host says of a target that an alias must not meet (#4559). */
+export interface AliasFacts {
+  /** The branch the live site is deployed from, or null when the host has none (a Netlify site not linked to Git). */
+  productionBranch: string | null;
+  /** The Git repository the host deploys the site from, when it is linked to one. */
+  repoUrl?: string | null;
+  /** Branches the host deploys from Git besides production, each at an alias of its own. */
+  branches?: readonly string[];
+  /** The host deploys every branch of its repository at an alias of its own (Netlify's branch deploys set to all). */
+  allBranches?: boolean;
 }
 
 /**
