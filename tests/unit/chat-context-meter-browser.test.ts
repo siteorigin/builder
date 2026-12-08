@@ -213,7 +213,8 @@ describe.skipIf(!browserInstalled)('the context ring (#4543)', { timeout: 30_000
     expect(await focusedName()).toMatch(/^Context window, \d+% used$/);
     // Tab past its last control returns to the ring too.
     await ring().click();
-    await popover.getByRole('radio', { name: 'Off' }).focus();
+    // From a choice that is not the chosen one (out of the tab order, as in any radio group) as much as from the chosen one.
+    await popover.getByRole('radio', { name: '90%' }).focus();
     await page.keyboard.press('Tab');
     await expect.poll(() => popover.count()).toBe(0);
     expect(await focusedName()).toMatch(/^Context window, \d+% used$/);

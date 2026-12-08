@@ -24,7 +24,7 @@ import {
 import { createSiteOriginSession, type SiteOriginSession } from './siteorigin-session';
 import { PROVIDER_LABELS } from '@shared/turn-model';
 import { isFrontierProvider, type AiRouting } from '@shared/ai-routing';
-import { isAutoCompactThreshold } from '@shared/context-usage';
+import { isAutoCompactThreshold, type AutoCompactThreshold } from '@shared/context-usage';
 import { isEditorLanguage, type EditorLanguage } from '@shared/i18n/locales';
 import { DEFAULT_DICTATION_SETTINGS, isDictationLanguage, isDictationTier, type DictationSettings } from '@shared/dictation';
 import { BRIEF_FILE, storedBriefDescription } from '@shared/brief';
@@ -178,7 +178,8 @@ let savedShortcuts: ShortcutSettings = DEFAULT_SHORTCUTS;
 let savedLanguage: EditorLanguage = 'system';
 /** Counts the changes that set a language, so a failed save goes back only when no later one has set it since. */
 let languageChanges = 0;
-/** Counts changes of the auto-compact share (#4543), so a failed save puts back only the latest. */
+/** The auto-compact share (#4543) as the settings file last had it, and a count of changes to it, as for the language. */
+let savedAutoCompact: AutoCompactThreshold | null = null;
 let autoCompactChanges = 0;
 
 /** The editor's language as it is on disk: what the main process shows the editor, its menus and dialogs in. */
@@ -247,6 +248,7 @@ export async function loadSettings(): Promise<SettingsFile> {
     // A language the editor isn't shown in (hand-edited, or one no longer shipped) is this computer's.
     if (!isEditorLanguage(cache.settings.language)) cache.settings.language = 'system';
     savedLanguage = cache.settings.language;
+    savedAutoCompact = cache.settings.ai.autoCompact;
   } catch (e) {
     unread = (e as NodeJS.ErrnoException).code !== 'ENOENT';
     // Kept in the main process's log (main-log.ts): settings that could not be read start from the defaults.
@@ -269,6 +271,7 @@ export function saveSettings(): Promise<void> {
     const upTo = renames;
     const shortcuts = cache.settings.shortcuts;
     const language = cache.settings.language;
+    const autoCompact = cache.settings.ai.autoCompact;
     try {
       await atomicWrite(file(), JSON.stringify(cache, null, 2));
     } finally {
@@ -278,6 +281,7 @@ export function saveSettings(): Promise<void> {
     }
     savedShortcuts = shortcuts;
     savedLanguage = language;
+    savedAutoCompact = autoCompact;
     renamesSaved = Math.max(renamesSaved, upTo);
   });
   writes = run.catch(() => undefined);
@@ -442,7 +446,7 @@ export async function updateSettings(raw: SettingsPatch): Promise<AppSettings> {
   s.settings.ai.local.contextWindow = localContextWindow(s.settings.ai.local.contextWindow);
   if (developerModeLocked()) s.settings.developerMode = false;
   const languageChange = patch.language !== undefined ? ++languageChanges : null;
-  const autoCompactChange = patch.ai?.autoCompact !== undefined ? { n: ++autoCompactChanges, was: prev.autoCompact } : null;
+  const autoCompactChange = patch.ai?.autoCompact !== undefined ? ++autoCompactChanges : null;
   try {
     await saveSettings();
   } catch (e) {
@@ -451,8 +455,8 @@ export async function updateSettings(raw: SettingsPatch): Promise<AppSettings> {
     if (s.settings.shortcuts === shortcuts) s.settings.shortcuts = savedShortcuts;
     // Nor is a language: the editor, its menus and Settings stay in the one on disk.
     if (languageChange !== null && languageChange === languageChanges) s.settings.language = savedLanguage;
-    // Nor is the auto-compact share: a request compacts at the one Settings still shows.
-    if (autoCompactChange && autoCompactChange.n === autoCompactChanges) s.settings.ai.autoCompact = autoCompactChange.was;
+    // Nor is the auto-compact share: a request compacts at the one on disk, which Settings still shows.
+    if (autoCompactChange !== null && autoCompactChange === autoCompactChanges) s.settings.ai.autoCompact = savedAutoCompact;
     throw e;
   }
   return replied(s.settings);

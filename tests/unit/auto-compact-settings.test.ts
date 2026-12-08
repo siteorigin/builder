@@ -35,6 +35,9 @@ describe('automatic compaction settings', () => {
     chmodSync(env.userData, 0o500);
     try {
       await expect(updateSettings({ ai: { autoCompact: 70 } })).rejects.toThrow();
+      // Two at once, both failing: neither is taken up, not even the first, which never reached the disk either.
+      const both = await Promise.allSettled([updateSettings({ ai: { autoCompact: 70 } }), updateSettings({ ai: { autoCompact: 80 } })]);
+      expect(both.map((r) => r.status)).toEqual(['rejected', 'rejected']);
     } finally {
       chmodSync(env.userData, 0o700);
     }
