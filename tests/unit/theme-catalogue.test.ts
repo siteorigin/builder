@@ -337,7 +337,7 @@ describe('checking the catalogue', () => {
     const { net, published } = await publish(index());
     published.file = signCatalogueIndex(index(), other.privateKey, 'someone-else');
     const { service, store } = catalogue({ fetch: net.fetch });
-    expect(await service.view()).toMatchObject({ state: 'unavailable', reason: 'The theme catalogue has not been fetched yet.' });
+    expect(await service.view()).toMatchObject({ state: 'unavailable', reason: 'The theme catalog has not been fetched yet.' });
     await service.check();
     const view = await service.view();
     expect(view).toMatchObject({ state: 'unavailable', index: null, themes: [] });
@@ -746,7 +746,7 @@ describe('where a launch reads the catalogue', () => {
     expect(themeCatalogueSource({ SITEORIGIN_CATALOGUE_FIXTURE: '/x' }, packaged)).toMatchObject({ kind: 'remote' });
     expect(themeCatalogueSource({}, { ...packaged, production: null })).toMatchObject({
       kind: 'off',
-      reason: expect.stringMatching(/no theme catalogue/)
+      reason: expect.stringMatching(/no theme catalog to fetch/)
     });
   });
 
