@@ -7,7 +7,15 @@ import { createStarterState, starterBaseTokens } from '@catalogue/starters';
 import { findTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import type { ProjectState } from '@shared/types';
-import { FIRST_STEPS, firstStepsDone, firstStepsStart, headingTarget, readFirstSteps, type FirstStepsRecord } from '@shared/first-steps';
+import {
+  FIRST_STEPS,
+  firstStepsDone,
+  firstStepsStart,
+  headingTarget,
+  readFirstSteps,
+  shownFirstSteps,
+  type FirstStepsRecord
+} from '@shared/first-steps';
 
 const fresh = () => createStarterState('business', 'Harbour Lane Studio', false);
 const colorIds = (s: ProjectState) => (findTheme(s.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id);
@@ -21,6 +29,27 @@ describe('Get started', () => {
     expect(record.start.colorIds.length).toBeGreaterThan(0);
     expect(Object.values(firstStepsDone(s, record)).some(Boolean)).toBe(false);
     expect(FIRST_STEPS).toHaveLength(5);
+  });
+
+  it('shows only the steps Content mode allows (#4957)', () => {
+    expect(shownFirstSteps(fresh(), false)).toEqual(FIRST_STEPS);
+    expect(shownFirstSteps(fresh(), true)).toEqual(['heading', 'preview', 'publish']);
+    // An emptied heading can be written again; one filled from elsewhere cannot be.
+    const state = fresh();
+    const target = headingTarget(state)!;
+    const withHeading = (value: unknown): ProjectState => {
+      const s = structuredClone(state);
+      const node = s.pages[target.pageId].nodes[target.nodeId];
+      if (node.kind !== 'instance') throw new Error('the starter leads with a section');
+      node.props[target.prop] = value as (typeof node.props)[string];
+      return s;
+    };
+    expect(shownFirstSteps(withHeading(''), true)).toContain('heading');
+    expect(shownFirstSteps(withHeading({ $entry: 'title' }), true)).not.toContain('heading');
+    // A home page with no heading takes no new section in Content mode, so there is none to write.
+    const blank = createStarterState('blank', 'Harbour Lane Studio', false);
+    expect(shownFirstSteps(blank, false)).toEqual(FIRST_STEPS);
+    expect(shownFirstSteps(blank, true)).toEqual(['preview', 'publish']);
   });
 
   it('starts a Blank site with a heading to add, ticked once a section with one leads its home page (#3768)', () => {

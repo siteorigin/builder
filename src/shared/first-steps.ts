@@ -1,4 +1,4 @@
-import type { GraphNode, ProjectState, TokensDoc } from './types';
+import { isBinding, type GraphNode, type ProjectState, type TokensDoc } from './types';
 import { richTextToPlain, type RichText } from './richtext';
 
 /**
@@ -10,6 +10,27 @@ export type FirstStepId = 'style' | 'heading' | 'page' | 'preview' | 'publish';
 
 /** The order the list shows them in: a quick win on the page first, then the site, then seeing and shipping it. */
 export const FIRST_STEPS: FirstStepId[] = ['heading', 'style', 'page', 'preview', 'publish'];
+
+/**
+ * The steps the list shows. Content mode protects the site's design (#4957), so there it leaves out what the author
+ * cannot do: choosing the brand color, adding a page, and the heading step when the home page has no heading whose
+ * words can be rewritten, since no section can be added.
+ */
+export function shownFirstSteps(state: ProjectState, contentMode: boolean): FirstStepId[] {
+  if (!contentMode) return FIRST_STEPS;
+  return FIRST_STEPS.filter((id) => id !== 'style' && id !== 'page' && (id !== 'heading' || rewritable(state)));
+}
+
+/** Whether the heading step's target takes words in Content mode: not filled from elsewhere, nor a design setting. */
+function rewritable(state: ProjectState): boolean {
+  const target = headingTarget(state);
+  if (!target) return false;
+  const node = state.pages[target.pageId].nodes[target.nodeId];
+  if (node.kind !== 'instance') return true;
+  const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+  const type = def && Object.hasOwn(def.properties, target.prop) ? def.properties[target.prop].type : undefined;
+  return (type === 'string' || type === 'richtext') && !isBinding(node.props[target.prop]);
+}
 
 /** The site as its starter made it: what each step is measured against. */
 export interface FirstStepsStart {
