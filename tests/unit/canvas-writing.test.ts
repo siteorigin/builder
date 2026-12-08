@@ -721,11 +721,13 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
     });
 
     it('pastes Markdown with more marks than an edit can hand back as written, so its commit still goes through', async () => {
-      const many = '**x** y '.repeat(2100).trim();
+      // Paragraphs short enough for their marks to be read, with more marks between them than the edit can hand back.
+      const many = Array.from({ length: 3 }, () => '**x** y '.repeat(600).trim()).join('\n\n');
       await editAt('r', 'word');
       await pasteRaw('', many);
-      expect(await html('r')).toContain('**x** y **x** y');
-      expect(await commit()).toEqual([untouched[0], p(`The second paragraph has a ${many} to change.`), untouched[2], untouched[3]]);
+      expect(await html('r')).toContain('**x** y **x**');
+      expect(await frame.evaluate(`document.querySelectorAll('[data-so-node="r"] strong').length`)).toBe(1);
+      expect(JSON.stringify(await commit())).toContain('**x** y **x**');
     });
 
     it('undoes and redoes a Markdown paste in one step', async () => {
@@ -775,10 +777,14 @@ describe.skipIf(!browserInstalled)('writing in site copy on the canvas', () => {
       await post('pastePlain', { editId, ask: 'a3', text: 'Moved' });
       for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowLeft');
       expect(await selected()).toEqual({ text: 'word', collapsed: false });
+      // Chosen twice before the clipboard's words come back: the later one pastes, and words for another go nowhere.
       await post('pastePlain', { editId, ask: 'a4' });
-      await post('pastePlain', { editId, ask: 'a4', text: '**bold** words' });
+      await post('pastePlain', { editId, ask: 'a5' });
+      await post('pastePlain', { editId, ask: 'a4', text: 'Earlier' });
+      await post('pastePlain', { editId, ask: 'a6', text: 'Other' });
+      await post('pastePlain', { editId, ask: 'a5', text: '**bold** words' });
       await expect.poll(() => html('r'), WAIT).toContain('**bold** words');
-      expect(await html('r')).not.toMatch(/Lost|Unasked|Moved/);
+      expect(await html('r')).not.toMatch(/Lost|Unasked|Moved|Earlier|Other/);
       expect(await commit()).toEqual([untouched[0], p('The second paragraph has a **bold** words to change.'), untouched[2], untouched[3]]);
     });
 

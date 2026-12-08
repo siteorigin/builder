@@ -467,14 +467,24 @@ function blocksHtml(md: string, depth: number, refs: Refs, budget: Budget, inLis
       const quoted: string[] = [];
       // A line without its `>` goes on with the paragraph the quote ends with (none after a heading, a rule, a fence or
       // a blank line), unless it opens a block of its own: `> quote` then `- item` is a quote, then a list.
+      // Once the quote holds a list, an item after it is that list's, never the quote's words (`> 1. In` then `2. Out`).
+      let listed = false;
       const lazy = (l: string, last: string) =>
-        !opensBlock(l) && !!last.trim() && !isHeading(last) && !isRule(last) && !FENCE_LINE.test(last);
+        !opensBlock(l) &&
+        !(listed && listItem(l)?.[4].trim()) &&
+        !!last.trim() &&
+        !isHeading(last) &&
+        !isRule(last) &&
+        !FENCE_LINE.test(last);
       while (
         i < lines.length &&
         lines[i].trim() &&
         (/^ {0,3}>/.test(lines[i]) || (quoted.length && lazy(lines[i], quoted[quoted.length - 1])))
-      )
-        quoted.push(lines[i++].replace(/^ {0,3}> ?/, ''));
+      ) {
+        const line = lines[i++].replace(/^ {0,3}> ?/, '');
+        if (listItem(line.trimStart())) listed = true;
+        quoted.push(line);
+      }
       out.push(
         `<blockquote>${depth < 8 ? blocksHtml(quoted.join('\n'), depth + 1, refs, budget, inList, notes) : escapeHtml(quoted.join(' '))}</blockquote>`
       );

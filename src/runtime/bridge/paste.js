@@ -29,7 +29,7 @@ export function onEditPaste(e) {
       ? // More marks than the edit can still hand back (richCopy) paste as written, where they would fail its commit.
         pastedRich(pastedMarkdownHtml(text), {
           loneParagraph: true,
-          maxNodes: RICH_COPY_NODES - nodeCount(bridge.editing.el, RICH_COPY_NODES)
+          maxNodes: RICH_COPY_NODES - keptNodes(bridge.editing.el)
         })
       : '';
   if (html) {
@@ -83,9 +83,11 @@ export function pastePlain(editId, ask, text) {
     plainAsked = editing && editing.editId === editId ? { editId, ask, at: caretAt() } : null;
     return;
   }
+  // Only its own note is taken: a later Paste and Match Style chosen meanwhile has replaced it, and is the one to paste.
   const asked = plainAsked;
+  if (!asked || asked.ask !== ask) return;
   plainAsked = null;
-  if (!editing || !asked || asked.editId !== editId || asked.ask !== ask || editing.editId !== editId) return;
+  if (!editing || asked.editId !== editId || editing.editId !== editId) return;
   if (typeof text !== 'string' || !text || !document.hasFocus()) return;
   const at = caretAt();
   if (!at || !asked.at || at.length !== asked.at.length || at.some((v, i) => v !== asked.at[i])) return;
@@ -341,6 +343,15 @@ function pastedRich(html, { loneParagraph = false, maxNodes = Infinity } = {}) {
 /** Whether markup holds at most `max` elements and pieces of text. */
 function withinNodes(root, max) {
   return max === Infinity || nodeCount(root, max + 1) <= max;
+}
+/** How many elements and pieces of text in the edited text a paste keeps: those the selection it replaces holds go. */
+function keptNodes(root) {
+  const sel = getSelection();
+  const replaced = sel && sel.rangeCount && !sel.isCollapsed ? sel : null;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+  let n = 0;
+  while (n < RICH_COPY_NODES && walker.nextNode()) if (!replaced || !replaced.containsNode(walker.currentNode, false)) n++;
+  return n;
 }
 /** How many elements and pieces of text are inside `root`, counted up to `cap`. */
 function nodeCount(root, cap) {

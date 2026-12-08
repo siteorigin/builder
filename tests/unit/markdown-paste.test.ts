@@ -99,6 +99,8 @@ describe('plain text pasted as Markdown', () => {
     expect(markdownToHtml('> First point\n2. Still quoted')).toBe('<blockquote><p>First point\n2. Still quoted</p></blockquote>');
     // A heading leaves no paragraph open for a line to go on with.
     expect(markdownToHtml('> ## Heading\nOutside')).toBe('<blockquote><h2>Heading</h2></blockquote>\n<p>Outside</p>');
+    // Once the quote holds a list, a numbered item after it is a list of its own.
+    expect(markdownToHtml('> 1. Inside\n2. Outside')).toBe('<blockquote><ol><li>Inside</li></ol></blockquote>\n<ol><li>Outside</li></ol>');
     expect(markdownToHtml('> - Parent\nstill the parent')).toBe('<blockquote><ul><li>Parent\nstill the parent</li></ul></blockquote>');
   });
 
