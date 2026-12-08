@@ -2226,6 +2226,28 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'inspector.position',
+    area: 'inspector',
+    intent: 'Pin an element to the screen or a box, nudge its offsets and float it',
+    start: 'Business site Home, a paragraph of its own selected from Layers',
+    routes: [
+      'inspector:Style › Position › Pin presets',
+      'inspector:Style › Position › offset fields',
+      'inspector:Style › Position › Float and Clear'
+    ],
+    outcome:
+      'Fixed with Pin bottom right sets that corner and frees the other sides; Shift+Up moves a side by ten and the pin stays chosen; the element holds its place while the canvas scrolls, and picking it from Layers leaves the page where it is; Float and Clear are saved (#4604)',
+    scenario: 'Business starter · none',
+    proof: [
+      { test: 'tests/e2e/position.mjs', kind: 'e2e', step: 'Fixed, pinned to the bottom right' },
+      { test: 'tests/e2e/position.mjs', kind: 'e2e', step: 'a nudged side keeps the pin chosen' },
+      { test: 'tests/e2e/position.mjs', kind: 'e2e', step: 'it holds its place in the frame while the page scrolls, and stays inside it' },
+      { test: 'tests/e2e/position.mjs', kind: 'e2e', step: 'picking it again from Layers leaves the page where it is' },
+      { test: 'tests/e2e/position.mjs', kind: 'e2e', step: 'Float wraps the text after it' },
+      { test: 'tests/unit/position-box-browser.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'inspector.handles',
     area: 'inspector',
     intent: 'Drag spacing, gaps, widths and column sizes on the page',
