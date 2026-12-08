@@ -218,6 +218,8 @@ const sampled = (): AuthoredPack =>
     c.componentId === 'hero.centered' ? { ...c, properties: { ...c.properties, ...sampleProperties() } } : c
   );
 
+const FORMER_COMMERCIAL_LICENSE = 'LicenseRef-SiteOrigin-Commercial-1.0';
+
 describe('loading a theme pack release', () => {
   it('loads a pack whose design and collection layout draw decorative dividers (issue #356)', async () => {
     const root = tmp();
@@ -2437,8 +2439,8 @@ describe('first-party releases (#4981)', () => {
     expect([...code].sort()).toEqual(codeOf(foundation));
     // No first-party grant: not the commercial licence a signed release may carry.
     edit(reuses, (m) => {
-      m.license = COMMERCIAL_THEME_LICENSE;
-      for (const c of m.components) c.license = COMMERCIAL_THEME_LICENSE;
+      m.license = FORMER_COMMERCIAL_LICENSE;
+      for (const c of m.components) c.license = FORMER_COMMERCIAL_LICENSE;
     });
     expect((await loadPacks([user(ours), user(theirs)])).refused).toEqual([
       { dir: reuses, reason: expect.stringMatching(/license "LicenseRef-SiteOrigin-Commercial-1\.0" does not allow/) }
@@ -2447,7 +2449,7 @@ describe('first-party releases (#4981)', () => {
     edit(reuses, (m) => {
       for (const c of m.components) c.license = 'MIT';
       m.license = 'MIT';
-      m.components.find((c) => c.kind === 'code')!.license = COMMERCIAL_THEME_LICENSE;
+      m.components.find((c) => c.kind === 'code')!.license = FORMER_COMMERCIAL_LICENSE;
     });
     expect((await loadPacks([user(ours), user(theirs)])).refused).toEqual([
       { dir: reuses, reason: expect.stringMatching(/^Component .* has the license "LicenseRef-SiteOrigin-Commercial-1\.0"/) }
