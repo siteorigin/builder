@@ -1,5 +1,5 @@
 /** Redirect operations (`redirect.*`). */
-import type { ProjectState, SiteRedirect } from '@shared/types';
+import type { Collection, ProjectState, SiteRedirect } from '@shared/types';
 import type { Op } from '@shared/ops';
 import { normalizeRoute, normalizeFileAddress } from '@shared/routes';
 import { publicUrl } from '@shared/public-url';
@@ -21,6 +21,7 @@ import { RSS_HREF } from '@shared/rss-files';
 import { keptOwnerAt } from '@shared/published';
 import { isArchiveAddressOf, type EntryAddress } from './collections';
 import { authorArchiveTail } from '@shared/archives';
+import { authorWithSlug, projectAuthors } from '@shared/authors';
 import { fail } from './tree';
 import type { OpResult } from './apply-types';
 import { appendRedirect, dropAddress, isAddressKey, keptPublishedAt, own, redirectIndex, redirectKeys } from './apply-helpers';
@@ -156,6 +157,54 @@ function refuseRedirectLoop(state: ProjectState, from: string) {
   if (problem?.kind === 'self') fail(`${from} would only lead back to itself. Choose another address.`);
 }
 
+/**
+ * Whether an old address in a collection's author folder leading to an author's archive there (#4339) is on the way
+ * from `from` round a loop of the old addresses kept: none is while that archive is there, but one would be once the
+ * collection's author pages are off, so the site never keeps one.
+ */
+function authorAliasLoop(state: ProjectState, from: string): boolean {
+  if (!mayLoop(state, from)) return false;
+  const list: unknown[] = Array.isArray(state.site.redirects) ? state.site.redirects : [];
+  // Only a chain that comes back to an address it has been through, past such an old address.
+  const seen = new Set<string>();
+  let alias = false;
+  for (let key = from.toLowerCase(); ;) {
+    if (seen.has(key)) return alias;
+    seen.add(key);
+    const i = redirectIndex(state, key);
+    const r = i >= 0 ? redirectRecord(list[i]) : undefined;
+    if (!r || typeof r.to !== 'string' || isExternalRedirect(r.to)) return false;
+    const c = r.archiveOf !== undefined ? own(state.collections, r.archiveOf) : undefined;
+    const prefix: unknown = c?.settings.route;
+    if (typeof prefix === 'string' && authorArchiveTail(prefix, r.from) && authorArchiveTail(prefix, splitRedirectTarget(r.to).path))
+      alias = true;
+    key = redirectTargetKey(r.to);
+  }
+}
+
+/** Refuses a redirect that would come back round through an author's old address once the author pages are off. */
+function refuseAuthorAliasLoop(state: ProjectState, from: string, to: string | undefined) {
+  if (authorAliasLoop(state, from))
+    fail(
+      `Sending ${from} to ${to ?? 'that page'} could make a loop of old addresses once the author pages are off. Choose another address.`
+    );
+}
+
+/**
+ * Refuses an old address in a collection's author folder leading to anything there but the first page of an author's
+ * archive, for an author of the site's directory (a WordPress author's old address, whose profile has another slug
+ * here, #4339).
+ */
+function refuseAuthorPage(state: ProjectState, c: Collection, from: string, to: string) {
+  const prefix = c.settings.route;
+  if (typeof prefix !== 'string' || !authorArchiveTail(prefix, from)) return;
+  const toAuthor = authorArchiveTail(prefix, splitRedirectTarget(to).path);
+  if (toAuthor && (toAuthor.page !== 1 || !authorWithSlug(projectAuthors(state), toAuthor.slug)))
+    fail(
+      `${from} can lead to the ${c.settings.name} collection's index, a category's or tag's archive, or an author's, not another of its pages.`
+    );
+}
+
 /** Keep an old address working: an author's own redirect, refused at an address the site already has. */
 export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResult {
   const from = typedOldPath(op.from);
@@ -174,8 +223,8 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
     (!isArchiveAddressOf(state.collections[owner.collectionId], from) ||
       (typeof ownPrefix === 'string' && authorArchiveTail(ownPrefix, from) !== null));
   if (owner && !ownedAlias) fail(`${from} is the address of ${owner.label}. Choose another address.`);
-  // One in the author folder leads out of it, never on to another author's address, so no chain of them can loop
-  // once the collection's author pages are off.
+  // One in the author folder leads out of it, or to the first page of an author's archive where no chain of old
+  // addresses comes back round (below), so none can loop once the collection's author pages are off.
   const authorAlias = owner?.kind === 'collection' && typeof ownPrefix === 'string' && authorArchiveTail(ownPrefix, from) !== null;
   const asset = libraryFileAt(state, from);
   if (asset) fail(`${from} is the address of “${asset.name}” in Assets. Choose another address.`);
@@ -190,17 +239,13 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
     const c = own(state.collections, op.archiveOf) ?? fail('The collection whose archive the old address leads to does not exist.');
     if (target.to === undefined || !isArchiveAddressOf(c, splitRedirectTarget(target.to).path))
       fail(`${target.to ?? 'That'} is not an address of the ${c.settings.name} collection's archive pages.`);
-    if (
-      authorAlias &&
-      typeof c.settings.route === 'string' &&
-      authorArchiveTail(c.settings.route, splitRedirectTarget(target.to).path) !== null
-    )
-      fail(`${from} can lead to the ${c.settings.name} collection's index or a category's or tag's archive, not an author's.`);
+    if (authorAlias) refuseAuthorPage(state, c, from, target.to);
     archiveOf = { archiveOf: c.settings.id };
   }
   const temporary = op.temporary ? { temporary: true as const } : {};
   appendRedirect(state, { from, custom: true, ...target, ...temporary, ...archiveOf } as SiteRedirect);
   if (!archiveOf) refuseRedirectLoop(state, from);
+  refuseAuthorAliasLoop(state, from, target.to);
   return { from, ...target, ...temporary };
 }
 
@@ -246,16 +291,9 @@ export function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, e
   ) {
     fail(`${was.from} is inside the collection's archive folders. Choose an address in that archive, or remove the redirect.`);
   }
-  // One in the author folder leads out of it, as redirect.add has it (#4333).
-  const ownPrefix = ownFolder ? state.collections[owner.collectionId].settings.route : undefined;
-  if (
-    typeof ownPrefix === 'string' &&
-    target.to !== undefined &&
-    (was.to === undefined || redirectTargetKey(target.to) !== redirectTargetKey(was.to)) &&
-    authorArchiveTail(ownPrefix, was.from) !== null &&
-    authorArchiveTail(ownPrefix, splitRedirectTarget(target.to).path) !== null
-  )
-    fail(`${was.from} can lead to the collection's index or a category's or tag's archive, not an author's.`);
+  // One in the author folder leads out of it, or to an author's archive, as redirect.add has it (#4333, #4339).
+  if (ownFolder && target.to !== undefined && (was.to === undefined || redirectTargetKey(target.to) !== redirectTargetKey(was.to)))
+    refuseAuthorPage(state, state.collections[owner.collectionId], was.from, target.to);
   const sameArchivePage = target.to !== undefined && was.to !== undefined && redirectTargetKey(target.to) === redirectTargetKey(was.to);
   const archiveOf =
     was.archiveOf !== undefined && target.to !== undefined && (sameArchivePage || ownFolder) ? { archiveOf: was.archiveOf } : {};
@@ -279,6 +317,7 @@ export function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, e
   if (target.entryId === undefined) forgetEntryAddress(entriesAtStart, was.from);
   else entriesAtStart?.set(was.from.toLowerCase(), { entryId: target.entryId, old: true });
   refuseRedirectLoop(state, was.from);
+  refuseAuthorAliasLoop(state, was.from, target.to);
   return { from: was.from, ...target, ...temporary };
 }
 

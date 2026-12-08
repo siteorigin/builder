@@ -54,7 +54,16 @@ import { entryLink, importedPageLink, linkNotes, pageLink, postLink, reportNotes
 import { SEO_META_KEYS, wordpressSeo, wordpressSocialImages, type SeoItem } from './wordpress-seo';
 import { acfFieldOf, acfSettingsKept, customFieldsOf, keptFieldMeta, type AcfField } from './wordpress-fields';
 import { footnotesOf, postMeta, type PostMeta } from './wordpress-meta';
-import { authorSlug, wordpressSiteKey, type WordPressItem, type WordPressItemTerm, type WordPressSite } from './wordpress-site';
+import {
+  authorSlug,
+  isEmailShaped,
+  WORDPRESS_USER_ID,
+  wordpressAuthorName,
+  wordpressSiteKey,
+  type WordPressItem,
+  type WordPressItemTerm,
+  type WordPressSite
+} from './wordpress-site';
 import { MENU_ITEM_META, wordpressMenus } from './wordpress-menus';
 
 /** The calendar day a WordPress date (`2019-03-01 10:00:00`) or an RSS date (`Fri, 01 Mar 2019 10:00:00 +0000`) names. */
@@ -263,13 +272,29 @@ export async function wordpressSource(
   /** The site's name, as its SEO plugin fills it into a post's search title. */
   // Plain text, as WordPress keeps it: never read as HTML.
   const siteName = decodeEntities(site.name.slice(0, FIELD_CHARS), true).replace(/\s+/g, ' ').trim();
-  const authors = new Map(site.authors.map((a) => [a.login, a.name]));
+  const authors = new Map(site.authors.map((a) => [a.login, a]));
+  /**
+   * Who a post is by (#4339): the name the new site shows for them (never an email address), and their user ID on the
+   * site when the source gives one, which an author profile knows them by. A login the source lists no author for is
+   * named by itself, unless that is an email address too.
+   */
+  const byline = (login: string): { author?: string; wordpressAuthorId?: string } => {
+    if (!login) return {};
+    const a = authors.get(login);
+    const name = (a ? wordpressAuthorName(a) : isEmailShaped(login) ? '' : login.replace(/\s+/g, ' ').trim()).slice(0, FIELD_CHARS);
+    return { ...(name ? { author: name } : {}), ...(a?.id && WORDPRESS_USER_ID.test(a.id) ? { wordpressAuthorId: a.id } : {}) };
+  };
   // Two logins that make one slug can't both have it (WordPress numbers the second), so neither is guessed at.
   const slugCounts = new Map<string, number>();
   for (const a of site.authors) slugCounts.set(a.slug || authorSlug(a.login), (slugCounts.get(a.slug || authorSlug(a.login)) ?? 0) + 1);
   const authorSlugs = new Map(
     site.authors.map((a) => [a.login, (slugCounts.get(a.slug || authorSlug(a.login)) ?? 0) > 1 ? '' : a.slug || authorSlug(a.login)])
   );
+  /** A post's byline with the slug of its author's old archive, which a draft whose text could not be read keeps too (#4339). */
+  const credit = (login: string): { author?: string; wordpressAuthorId?: string; authorSlug?: string } => {
+    const slug = login ? (authorSlugs.has(login) ? authorSlugs.get(login) : authorSlug(login)) : '';
+    return { ...byline(login), ...(slug ? { authorSlug: slug } : {}) };
+  };
   const categorySlugs = new Map(site.terms.filter((t) => t.taxonomy === 'category').map((t) => [t.id, decodeSlug(t.slug)]));
   const folders = wordpressFolders(site.options);
   const nested = categoryPaths(site.terms);
@@ -310,7 +335,8 @@ export async function wordpressSource(
     listedSlugs,
     date: wordpressDay(item.date, item.dateGmt, item.feedDate ?? ''),
     modified: wordpressDay(item.modified, item.modifiedGmt),
-    author: (authors.get(item.author) ?? '').slice(0, FIELD_CHARS),
+    // Only an author the export names: a login it says nothing more of is no name the plugin would have shown.
+    author: authors.has(item.author) ? (byline(item.author).author ?? '') : '',
     language
   });
   /** Each attachment the site lists, by its ID, and the IDs attached to each post, in WordPress's gallery order. */
@@ -890,6 +916,8 @@ export async function wordpressSource(
       const failed = failedPost(item, key, read.failed, oldPath);
       add({
         ...failed,
+        // Who wrote it is known even when its text is not: a new draft of it is credited to them.
+        ...credit(item.author),
         ...(status.live ? { wasLive: true as const } : {}),
         ...shared.keys,
         ...custom,
@@ -916,10 +944,7 @@ export async function wordpressSource(
       draft: status.draft || !date,
       ...(status.reason ? { draftReason: status.reason } : !date && !status.draft ? { draftReason: 'it has no publication date' } : {}),
       ...(status.live ? { wasLive: true as const } : {}),
-      ...(login ? { author: (authors.get(login) || login).slice(0, FIELD_CHARS) } : {}),
-      ...(login && (authorSlugs.has(login) ? authorSlugs.get(login) : authorSlug(login))
-        ? { authorSlug: authorSlugs.has(login) ? authorSlugs.get(login) : authorSlug(login) }
-        : {}),
+      ...credit(login),
       ...(() => {
         // The entry's excerpt may be the teaser; a placeholder takes only the one the author wrote.
         const shown = about.excerpt || teaser(item.content);
@@ -1125,7 +1150,12 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
     terms: site.terms
       .filter((t) => KEPT_TAXONOMIES.has(t.taxonomy) || linked.has(`${t.taxonomy}\n${t.id}`))
       .map(({ id, taxonomy, slug, name, parent }) => ({ id, taxonomy, slug, name, ...(parent ? { parent } : {}) })),
-    authors: site.authors.map((a) => ({ login: a.login, name: a.name, ...(a.slug !== undefined ? { slug: a.slug } : {}) })),
+    authors: site.authors.map((a) => ({
+      login: a.login,
+      ...(a.id !== undefined ? { id: a.id } : {}),
+      name: a.name,
+      ...(a.slug !== undefined ? { slug: a.slug } : {})
+    })),
     ...(site.menus
       ? {
           menus: site.menus.map((m) => ({

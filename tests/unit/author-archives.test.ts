@@ -14,6 +14,8 @@ import { generateProject, generateSitemap } from '@generator/index';
 import { archiveFile } from '@generator/archive';
 import { languageSwitch } from '@generator/language-switcher';
 import { publishedState } from '@engine/published-state';
+import { normalizeLink } from '@engine/values';
+import { linkToTarget } from '@shared/richtext';
 import { liveRedirects } from '@shared/redirects';
 import { publishedDocProblem, withPublished } from '@shared/published';
 import { deliveredEntries, hasAuthorArchives, RESERVED_GROUPING_IDS } from '@shared/collections';
@@ -152,8 +154,17 @@ describe("an author's archive", () => {
         .filter((p) => isIndexArchive(p))
         .map((p) => p.route)
     ).toEqual(['/blog/', '/blog/page/2/', '/blog/page/3/', '/blog/page/4/']);
-    // An author's archive is no link of the term kind: a page reading its address back finds nothing there.
-    expect(Object.hasOwn(linkRoutes(s), '/blog/author/ana/')).toBe(false);
+    // A page reading an author's archive's address back finds a link to it (#4339), as it does a term's.
+    expect(linkRoutes(s)['/blog/author/ana/']).toEqual({ type: 'collection', target: 'posts', authorId: 'au_ana1' });
+    expect(linkRoutes(s)['/blog/author/sam/']).toEqual({ type: 'collection', target: 'posts', authorId: 'au_sam1' });
+    expect(Object.hasOwn(linkRoutes(s), '/blog/author/ana/page/2/')).toBe(false);
+    // So does a link field, by its address or its text form, and what it reads back it writes back the same.
+    const toAna = { type: 'collection', target: 'posts', authorId: 'au_ana1' };
+    expect(normalizeLink('/blog/author/ana/', s, 'Link')).toEqual(toAna);
+    expect(normalizeLink('collection:posts/author/au_ana1', s, 'Link')).toEqual(toAna);
+    expect(normalizeLink(linkToTarget(normalizeLink('collection:posts/author/au_sam1', s, 'Link'), s.pages), s, 'Link')).toMatchObject({
+      authorId: 'au_sam1'
+    });
     expect(
       archiveWords(
         s,
@@ -694,10 +705,15 @@ describe("an author's archive's old addresses", () => {
     expect(validateState(s).filter((d) => d.code === 'ARCHIVE_ADDRESS_TAKEN')).toEqual([]);
     // Not an author's own: a page address in the folder stays the archive's.
     expect(() => run(blog(), { type: 'redirect.add', from: '/blog/author/ana/', to: '/' } as EditOperation)).toThrow();
-    // Nor one leading on to another author's address, which could loop once author pages are off.
-    expect(() =>
-      run(blog(), { type: 'redirect.add', from: '/blog/author/jane/', to: '/blog/author/ana/', archiveOf: 'posts' } as EditOperation)
-    ).toThrow(/not an author's/);
+    // One leading to an author's archive (a WordPress author whose profile has another slug here, #4339) goes there.
+    const toAna = run(blog(), {
+      type: 'redirect.add',
+      from: '/blog/author/jane/',
+      to: '/blog/author/ana/',
+      archiveOf: 'posts'
+    } as EditOperation);
+    expect(sent(toAna)).toMatchObject({ '/blog/author/jane/': '/blog/author/ana/' });
+    // Never to a later page of one, nor to an address no author of the directory has.
     expect(() =>
       run(blog(), {
         type: 'redirect.add',
@@ -705,10 +721,46 @@ describe("an author's archive's old addresses", () => {
         to: '/blog/author/ana/page/2/',
         archiveOf: 'posts'
       } as EditOperation)
-    ).toThrow(/not an author's/);
-    // Nor changed to lead to one later.
+    ).toThrow(/not another of its pages/);
     expect(() =>
-      run(s, rename('jane'), { type: 'redirect.update', from: '/blog/author/jane/', to: '/blog/author/sam/' } as EditOperation)
-    ).toThrow(/not an author's/);
+      run(blog(), { type: 'redirect.add', from: '/blog/author/jane/', to: '/blog/author/lee/', archiveOf: 'posts' } as EditOperation)
+    ).toThrow(/not another of its pages/);
+    // Nor one that would come back round once the author pages are off.
+    const toSam = run(blog(), {
+      type: 'redirect.add',
+      from: '/blog/author/ana/',
+      to: '/blog/author/sam/',
+      archiveOf: 'posts'
+    } as EditOperation);
+    expect(() =>
+      run(toSam, { type: 'redirect.add', from: '/blog/author/sam/', to: '/blog/author/ana/', archiveOf: 'posts' } as EditOperation)
+    ).toThrow(/loop/);
+    // Nor round a longer loop, whether an old address added or one changed closes it.
+    const alias = (from: string, to: string) => ({ type: 'redirect.add', from, to, archiveOf: 'posts' }) as EditOperation;
+    const chain = run(blog(), alias('/blog/author/ana/', '/blog/author/sam/'), alias('/blog/author/sam/', '/blog/author/noor/'));
+    expect(() => run(chain, alias('/blog/author/noor/', '/blog/author/ana/'))).toThrow(
+      /loop of old addresses once the author pages are off/
+    );
+    const open = run(chain, alias('/blog/author/noor/', '/blog/'));
+    expect(() => run(open, { type: 'redirect.update', from: '/blog/author/noor/', to: '/blog/author/ana/' } as EditOperation)).toThrow(
+      /loop of old addresses once the author pages are off/
+    );
+    expect(() =>
+      run(open, { type: 'redirect.update', from: '/blog/author/noor/', to: '/blog/author/dee/' } as EditOperation)
+    ).not.toThrow();
+    // Two old addresses written alike by hand, both leading out, are no loop.
+    const twice = blog();
+    twice.site.redirects = [
+      { from: '/blog/author/sam/', to: '/blog/', archiveOf: 'posts', custom: true },
+      { from: '/blog/author/sam/', to: '/blog/', archiveOf: 'posts', custom: true }
+    ] as typeof twice.site.redirects;
+    expect(() => run(twice, alias('/blog/author/ana/', '/blog/author/sam/'))).not.toThrow();
+    // Changed later, one leads to an author's archive as one added does, and to no other page of theirs.
+    const moved = run(s, { type: 'redirect.update', from: '/blog/author/jane/', to: '/blog/author/sam/' } as EditOperation);
+    expect(sent(moved)).toMatchObject({ '/blog/author/jane/': '/blog/author/sam/' });
+    expect(moved.site.redirects?.find((r) => r.from === '/blog/author/jane/')?.archiveOf).toBe('posts');
+    expect(() => run(s, { type: 'redirect.update', from: '/blog/author/jane/', to: '/blog/author/sam/page/2/' } as EditOperation)).toThrow(
+      /not another of its pages/
+    );
   });
 });

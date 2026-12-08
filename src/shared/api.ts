@@ -2966,6 +2966,11 @@ export interface PostImportPreview {
    * working, of those how many start working once a post filed under their term is published, and each that can't, with why.
    */
   archiveRedirects: PostImportArchiveRedirects;
+  /**
+   * The site's author profiles the posts are credited to (#4339): the names of those the import makes, and how many it
+   * finds already made by an earlier import of the same site, whose names and slugs stay as they are. Absent for none.
+   */
+  authors?: PostImportAuthors;
   /** What is not imported at all. */
   skipped: string[];
   /**
@@ -2999,9 +3004,16 @@ export interface PostImportPreview {
     newTerms: { categories: string[]; tags: string[] };
     oldSiteLinks: PostImportPreview['oldSiteLinks'];
     archiveRedirects: PostImportArchiveRedirects;
+    authors?: PostImportAuthors;
     menus?: PostImportMenu[];
     problems: string[];
   };
+}
+
+/** The author profiles an import makes, by name, and how many it credits that the site's directory has already (#4339). */
+export interface PostImportAuthors {
+  created: string[];
+  matched: number;
 }
 
 /**

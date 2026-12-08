@@ -68,11 +68,33 @@ export interface WordPressTerm {
 }
 
 export interface WordPressAuthor {
+  /** What the site's items name them by (WordPressItem.author): their login in an export, their user ID in a database. */
   login: string;
-  /** The name the site shows for them. */
+  /** Their user ID on the site (`wp:author_id`, `users.ID`), when the source gives one: what a later import of the site knows them by. */
+  id?: string;
+  /** The name the site shows for them; empty when it has none. */
   name: string;
   /** What their archive's address spells (`/author/<slug>/`): WordPress's nicename, which an export gives as the login's own spelling. */
   slug?: string;
+}
+
+/** Whether a name is an email address, or reads as one (`ada@studio`): never shown as anyone's public name. */
+export const isEmailShaped = (name: string): boolean => /[^\s@]@[^\s@]/.test(name);
+
+/** A WordPress user ID as an import keeps one: a positive whole number, without leading zeros. */
+export const WORDPRESS_USER_ID = /^[1-9]\d{0,19}$/;
+
+/**
+ * The name a WordPress author is shown by on the new site (#4339): the one the site shows for them, or else their login
+ * in an export (a database's is never read), and never either while it is an email address, which WordPress shows by
+ * default for a user who signed up with one. `Author <ID>` for one with neither, and '' for one without an ID either.
+ */
+export function wordpressAuthorName(author: Pick<WordPressAuthor, 'login' | 'id' | 'name'>): string {
+  for (const name of [author.name, author.id === author.login ? '' : author.login]) {
+    const t = name.replace(/\s+/g, ' ').trim();
+    if (t && !isEmailShaped(t)) return t;
+  }
+  return author.id && WORDPRESS_USER_ID.test(author.id) ? `Author ${author.id}` : '';
 }
 
 /** The slug WordPress makes of a login for the address of its author's archive (sanitize_title): lowercase, accents folded, dots, slashes and spaces dashes, other characters gone. */

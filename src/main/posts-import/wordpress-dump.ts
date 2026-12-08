@@ -247,8 +247,9 @@ class Kept {
         return;
       }
       case 'users': {
-        const name = trimmed(values, 'display_name');
-        if (name) this.users.set(idOf(values, 'ID'), { name, slug: trimmed(values, 'user_nicename') });
+        // One without a display name still wrote its posts: the import names them otherwise (wordpressAuthorName).
+        const id = idOf(values, 'ID');
+        if (id) this.users.set(id, { name: trimmed(values, 'display_name'), slug: trimmed(values, 'user_nicename') });
         return;
       }
       case 'options': {
@@ -673,7 +674,7 @@ function assemble(
     // Only the authors of what is kept, by user ID, with the slug WordPress keeps for them (an export's spells the same).
     authors: [...authors].sort(byId).map((login) => {
       const { name, slug } = kept.users.get(login)!;
-      return { login, name, ...(slug ? { slug } : {}) };
+      return { login, id: login, name, ...(slug ? { slug } : {}) };
     }),
     options,
     menus,

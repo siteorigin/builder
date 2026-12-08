@@ -89,8 +89,13 @@ export interface SourcePost {
   draftReason?: string;
   /** A WordPress post published on the old site, with or without a password: the review says so of those kept as drafts. */
   wasLive?: true;
-  /** Its author's name, for a source that gives one (WordPress). */
+  /** Its author's name, for a source that gives one (WordPress): never an email address. */
   author?: string;
+  /**
+   * Its author's user ID on the WordPress site it came from (#4339), when the source gives one: with the site's key
+   * (ParsedSource.siteKey), what the author profile made for them is known by, import after import.
+   */
+  wordpressAuthorId?: string;
   /**
    * Its byline in order, for a source that gives several names (a Markdown file's `author` or `authors`, #4334): each
    * name as written, with the ID of the site author the file says it is, when it says so.

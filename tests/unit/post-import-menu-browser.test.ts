@@ -636,9 +636,7 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
         oldSiteLinks: [{ url: 'https://old.example/tag/legumes/', posts: 1, to: '/blog/tag/legumes/', pending: true }]
       })
     );
-    await page
-      .getByText(/^3 keep working, 1 once its post is published, 1 once a post filed under its category or tag is published$/)
-      .waitFor();
+    await page.getByText(/^3 keep working, 1 once its post is published, 1 once a post in its archive is published$/).waitFor();
     expect(await page.getByTestId('post-import-old-links').locator('li').allTextContents()).toEqual([
       'https://old.example/tag/legumes/, linked from 1 post, and sends visitors to /blog/tag/legumes/ once a post with that tag is published'
     ]);

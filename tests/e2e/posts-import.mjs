@@ -144,7 +144,14 @@ const spring = entries.find((e) => e.slug === 'spring-menu');
 const summer = entries.find((e) => e.slug === 'summer-plans');
 assert.deepEqual([winter.draft, spring.draft, summer.draft], [false, false, true], 'the draft stays a draft');
 assert.equal(winter.publishedAt, '2019-03-01');
-assert.deepEqual(winter.authors, [{ credit: 'Sam Baker' }]);
+// The WordPress user is an author profile of the site's directory (#4339), saved with the project.
+const [sam] = Object.values(s1.state.authors?.authors ?? {});
+assert.deepEqual(
+  [sam?.name, sam?.slug, sam?.imported],
+  ['Sam Baker', 'sam', { kind: 'wordpress', site: 'https://riverside.example', authorId: '1' }]
+);
+assert.ok(existsSync(join(dir, 'siteorigin/authors.json')), 'the author directory is saved');
+assert.deepEqual(winter.authors, [{ authorId: sam.id }]);
 assert.deepEqual(winter.terms, { categories: ['news', 'workshops'], tags: ['bread'] });
 const types = winter.body.map((b) => b.type);
 assert.deepEqual(types, ['p', 'h2', 'ul', 'blockquote', 'image', 'p'], `the text keeps its structure: ${types}`);
@@ -162,7 +169,7 @@ assert.deepEqual(s1.state.site.redirects, [
   { from: '/category/news/', custom: true, to: '/blog/category/news/', archiveOf: 'posts' },
   { from: '/category/workshops/', custom: true, to: '/blog/category/workshops/', archiveOf: 'posts' },
   { from: '/tag/bread/', custom: true, to: '/blog/tag/bread/', archiveOf: 'posts' },
-  { from: '/author/sam/', custom: true, to: '/blog/', archiveOf: 'posts' },
+  { from: '/author/sam/', custom: true, to: '/blog/author/sam/', archiveOf: 'posts' },
   { from: '/feed/', custom: true, to: '/rss.xml' }
 ]);
 assert.ok(JSON.stringify(spring.body).includes(`"target":"${winter.id}"`), 'a link between imported posts goes to the entry');

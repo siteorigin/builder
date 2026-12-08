@@ -5,9 +5,22 @@
  * before anything changes, and turns into one batch of operations: one change in the project's history, undone in one
  * step.
  */
-import { creditKey, isProfileCredit, MAX_ENTRY_AUTHORS, projectAuthors, soleWrittenCredit } from '@shared/authors';
+import {
+  authorWithSlug,
+  creditKey,
+  entryAuthorIds,
+  freeAuthorSlug,
+  isProfileCredit,
+  isWordpressSiteKey,
+  MAX_ENTRY_AUTHORS,
+  newAuthorId,
+  projectAuthors,
+  soleWrittenCredit
+} from '@shared/authors';
 import type {
   AssetRecord,
+  AuthorImport,
+  AuthorProfile,
   CollectionFieldSchema,
   CollectionTaxonomy,
   EntryAuthorCredit,
@@ -32,6 +45,7 @@ import {
   collectionKind,
   findEntry,
   hasArchivePages,
+  hasAuthorArchives,
   hasTermArchives,
   hasDetailPages,
   isDeviceName,
@@ -41,7 +55,7 @@ import {
   underArchiveFolder,
   type RouteOwner
 } from '@shared/collections';
-import { archivePathTail, archiveRoute, authorArchiveTail, collectionIndexRoutes } from '@shared/archives';
+import { archivePathTail, archiveRoute, authorArchiveRoute, authorArchiveTail, collectionIndexRoutes } from '@shared/archives';
 import { hasTerm, publishedEntries } from '@shared/entry-feed';
 import { isCalendarDate, todayDate } from '@shared/dates';
 import { addressSlug, normalizeRoute, numberedSlug, slugify, validateRoute, validateSegment, isFileAddress } from '@shared/routes';
@@ -103,6 +117,7 @@ import { siteLanguageProblem } from '@shared/languages';
 import { POSTS_COMPONENT_ID } from '@shared/posts-section';
 import type { PostImportFrontPage, PostImportSetting, PostImportSettingKey } from '@shared/api';
 import { menuOffers, planMenus, type MenuOffer, type PlannedMenu } from './menus';
+import { WORDPRESS_USER_ID } from './wordpress-site';
 
 /** Groupings an import fills, with the labels a new one gets. */
 const TAXONOMIES = { categories: 'Categories', tags: 'Tags' } as const;
@@ -298,6 +313,20 @@ export interface PlannedPage {
 /** A setting of the old site an import can bring (#3705), with the key among the plan's `media` of a picture found. */
 export type PlannedSetting = PostImportSetting & { picture?: string };
 
+/**
+ * An author profile a WordPress import credits its posts to (#4339): one of the site's directory already made from the
+ * same site's user (matched by `imported`, its name and slug as the owner has them now), or one the import makes
+ * (`create`), named as the old site showed them (never an email address) with the slug their old archive's address
+ * spelled when it is free.
+ */
+export interface PlannedAuthor {
+  authorId: string;
+  name: string;
+  slug: string;
+  imported: AuthorImport;
+  create?: true;
+}
+
 /** What importing does with the posts already in the project: leaves them as they are, or puts each one's source over it. */
 export type ExistingPosts = 'skip' | 'update';
 
@@ -326,6 +355,11 @@ export interface PostImportPlan {
   /** The groupings the import adds to a collection that is already there. */
   addedTaxonomies: TaxonomyId[];
   posts: PlannedPost[];
+  /**
+   * The author profiles the posts are credited to (#4339): those of the site's directory a WordPress import matched,
+   * and those it makes. Once chosen (selectPlan), only those a post imported or updated is credited to.
+   */
+  authors?: PlannedAuthor[];
   /** A WordPress export's ordinary pages (#1847), or a plain website's (#4562), whichever way the posts already here go. */
   pages: PlannedPage[];
   /** A plain website's stylesheets, and the fonts and pictures they use, which the import adds to Assets (#4562). */
@@ -392,8 +426,9 @@ export interface PostImportPlan {
   postAddresses: Record<string, { to: string; pending?: true; entryId: string }>;
   /**
    * The old site's category, tag and author archive addresses (`/category/<slug>/`, `/tag/<slug>/`, `/author/<slug>/`, and
-   * any other the posts link to), kept working by sending visitors to the new archive (an author's to the collection's index): `pending` while no published post is filed under
-   * it, so its archive is not there yet.
+   * any other the posts link to), kept working by sending visitors to the new archive (an author's to their profile's
+   * archive in the collection, #4339, or its index while it has no author archives): `pending` while no published post
+   * is filed under it, or credits the author, so its archive is not there yet.
    */
   archiveRedirects: Array<{ from: string; to: string; pending?: true }>;
   /** The old site's category and tag archive addresses that can't keep working, each with the archive it would have gone to and why. */
@@ -408,9 +443,10 @@ export interface PostImportPlan {
   /**
    * Each of those addresses (kept or lost) by its spelling in lowercase: the posts that bring its term, which importing
    * must bring for it to be kept (the old posts page's, #4102: any post or page), and whether its archive waits for a published post once the posts already here are
-   * updated too (`pending` says so for skipping them).
+   * updated too (`pending` says so for skipping them). An author's (#4339) names the profile whose archive it goes to,
+   * which must be credited by a post the import brings for it to be kept.
    */
-  archiveSources: Record<string, { keys: string[]; updatePending?: true }>;
+  archiveSources: Record<string, { keys: string[]; updatePending?: true; authorId?: string }>;
   /** The posts that bring each lost address's term, by its spelling in lowercase, kept apart from `archiveSources`: a
    *  lost address is the old site's spelling, a kept one the website's route, and the two can read alike. */
   archiveLostSources: Record<string, string[]>;
@@ -520,6 +556,65 @@ function unfitAddress(at: string): string | null {
   // The website keeps its pictures and files there, under names not known until they are added.
   if (/^\/assets\//i.test(at) && isFileAddress(at)) return 'it is in the folder the website keeps its pictures and files in';
   return redirectSourceProblem(at);
+}
+
+/**
+ * The author profiles a WordPress import credits its posts to (#4339), and each post's by its key: the profile of the
+ * site's directory made from the same site's user (by the site's key and their user ID there), or a new one, made once
+ * for each user, named as the old site showed them (SourcePost.author, never an email address), with the slug of their
+ * old archive's address when it is free, else one made from the name. Two users of one name are two profiles. A post
+ * whose source names no user ID, or a site the import has no key for, is credited as written instead. Users of the
+ * posts new to the project take their slugs first, so skipping the posts already here never numbers one.
+ */
+function plannedProfiles(
+  state: ProjectState,
+  source: ParsedSource,
+  isNew: (key: string) => boolean
+): { authors: PlannedAuthor[]; byPost: Map<string, string> } {
+  const byPost = new Map<string, string>();
+  const site = source.kind === 'wordpress' ? source.siteKey : undefined;
+  if (!site || !isWordpressSiteKey(site)) return { authors: [], byPost };
+  const directory = projectAuthors(state);
+  const known = new Map<string, AuthorProfile>();
+  for (const a of Object.values(directory))
+    if (a?.imported?.kind === 'wordpress' && a.imported.site === site) known.set(a.imported.authorId, a);
+  // Each user once, with the posts by them, new posts' users first.
+  const users = new Map<string, { posts: SourcePost[]; fresh: boolean }>();
+  for (const p of source.posts) {
+    const id = p.wordpressAuthorId;
+    if (!id || !WORDPRESS_USER_ID.test(id) || (!known.has(id) && !p.author?.trim())) continue;
+    const u = users.get(id) ?? { posts: [], fresh: false };
+    u.posts.push(p);
+    u.fresh ||= isNew(p.key);
+    users.set(id, u);
+  }
+  const taken: Record<string, AuthorProfile> = { ...directory };
+  const out: PlannedAuthor[] = [];
+  for (const [id, u] of [...users].sort(([, a], [, b]) => Number(b.fresh) - Number(a.fresh))) {
+    const imported: AuthorImport = { kind: 'wordpress', site, authorId: id };
+    const was = known.get(id);
+    if (was) {
+      out.push({ authorId: was.id, name: was.name, slug: was.slug, imported });
+    } else {
+      const first = u.posts[0];
+      const name = clip(first.author!.replace(/\s+/g, ' '), TEXT_LIMITS.authorName).text;
+      let authorId = newAuthorId();
+      while (Object.hasOwn(taken, authorId)) authorId = newAuthorId();
+      // The old archive's slug as WordPress spelled it, read once decoded, when it is one part of an address no one has.
+      let old = first.authorSlug ?? '';
+      try {
+        old = decodeURIComponent(old);
+      } catch {
+        // Kept as written.
+      }
+      old = old.toLowerCase();
+      const slug = old && !validateSegment(old) && !authorWithSlug(taken, old) ? old : freeAuthorSlug(taken, name);
+      taken[authorId] = { id: authorId, name, slug, retired: false };
+      out.push({ authorId, name, slug, imported, create: true });
+    }
+    for (const p of u.posts) byPost.set(p.key, out[out.length - 1].authorId);
+  }
+  return { authors: out, byPost };
 }
 
 /** Whether a byline says more than one name written out can: several credits, or an author of the site's directory. */
@@ -762,6 +857,11 @@ export function knownPosts(state: ProjectState, collectionId: string | null = nu
 export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostImportPlan {
   if (!plan.posts.some((p) => p.existing) && !plan.pages.some((p) => p.existing)) return plan;
   const posts = plan.posts.filter((p) => !p.existing || (existing === 'update' && !p.existing.unread));
+  // The author profiles a post imported or updated is credited to (#4339): one only a post left as it is names is not made.
+  const credited = new Set(
+    posts.flatMap((p) => (p.existing?.keepCredits ? [] : (p.credits ?? []).filter(isProfileCredit).map((c) => c.authorId)))
+  );
+  const authors = plan.authors?.filter((a) => credited.has(a.authorId));
   // The pages already here are updated with the posts (#2276), but one whose text could not be read.
   const pages = plan.pages.filter((p) => !p.existing || (existing === 'update' && !p.existing.unread && !p.existing.kept));
   const keys = new Set(posts.map((p) => p.key));
@@ -802,7 +902,14 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
   // not there to send visitors to), each waiting for a published post as the posts imported leave it.
   // A post's or page's key: the old posts page's address is kept with any of either (#4102).
   const bringing = (k: string) => keys.has(k) || pageKeys.has(k);
-  const brought = (from: string) => (plan.archiveSources[lower(from)]?.keys ?? []).some(bringing);
+  // An author's old archive address only while a post the import brings credits the profile it goes to (#4339).
+  // A profile already in the directory is there either way; a new one only when this choice makes it.
+  const made = new Set((authors ?? []).map((a) => a.authorId));
+  const unmade = new Set((plan.authors ?? []).flatMap((a) => (a.create && !made.has(a.authorId) ? [a.authorId] : [])));
+  const brought = (from: string) => {
+    const source = plan.archiveSources[lower(from)];
+    return (source?.keys ?? []).some(bringing) && !(source?.authorId && unmade.has(source.authorId));
+  };
   const archiveRedirects = plan.archiveRedirects.flatMap((r) => {
     if (!brought(r.from)) return [];
     const pending = existing === 'update' ? !!plan.archiveSources[lower(r.from)]?.updatePending : !!r.pending;
@@ -842,8 +949,10 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
         return r ? { ...l, to: r.to, ...(r.pending ? { pending: true as const } : {}) } : l;
       })
     : [];
+  const { authors: _authors, ...rest } = plan;
   return {
-    ...plan,
+    ...rest,
+    ...(authors?.length ? { authors } : {}),
     taxonomies,
     newTerms,
     newTermIds,
@@ -875,7 +984,8 @@ function termLinksFor(
   pages: PlannedPage[],
   existing: ExistingPosts
 ): { posts: PlannedPost[]; pages: PlannedPage[] } {
-  const key = (t: { taxonomy: string; id: string }) => `${t.taxonomy}\n${t.id}`;
+  // A term's by its grouping and ID; an author's archive (#4339) by its profile.
+  const key = (l: LinkValue) => (l.term ? `${l.term.taxonomy}\n${l.term.id}` : `@author\n${l.authorId}`);
   const live = new Set(existing === 'update' ? plan.archiveTermsLive.update : plan.archiveTermsLive.skip);
   const all = new Set([...plan.archiveTermsLive.skip, ...plan.archiveTermsLive.update]);
   if ([...all].every((k) => live.has(k))) return { posts, pages };
@@ -883,7 +993,7 @@ function termLinksFor(
     mapRuns(b, (run) =>
       run.map((s) => {
         const l = s.link;
-        if (l?.type !== 'collection' || !l.term || l.target !== plan.collection.id || !all.has(key(l.term)) || live.has(key(l.term)))
+        if (l?.type !== 'collection' || !(l.term || l.authorId) || l.target !== plan.collection.id || !all.has(key(l)) || live.has(key(l)))
           return s;
         return { ...s, link: { type: 'collection', target: l.target, ...(l.newTab ? { newTab: true } : {}) } };
       })
@@ -1063,6 +1173,8 @@ export function planPostImport(
     ids.add(id);
     entryIds.set(p.key, id);
   }
+  // The WordPress users the posts are by, each one profile of the site's directory (#4339).
+  const { authors: plannedAuthors, byPost: authorOf } = plannedProfiles(state, source, (key) => !already.has(key));
 
   // The pages' IDs (#1847), before any address is planned.
   const textSection = pagesIn.length ? pageTextProps(state) : null;
@@ -1594,7 +1706,9 @@ export function planPostImport(
     if (title.cut) notes.push('Its title was shortened to 200 characters.');
     const excerpt = p.excerpt ? clip(p.excerpt, 320) : undefined;
     if (excerpt?.cut) notes.push('Its excerpt was shortened to 320 characters.');
-    const { credits, altered } = plannedCredits(state, p, notes);
+    // A WordPress post is credited to the profile of the user who wrote it (#4339), when the import knows them.
+    const profile = authorOf.get(p.key);
+    const { credits, altered } = profile ? { credits: [{ authorId: profile }], altered: false } : plannedCredits(state, p, notes);
     // A byline the source gives that can't be credited as it is never replaces the one a post already here has.
     if (was && altered) notes.push('Updating the post keeps its own byline.');
     // A post already here takes those the source gives over its own when it is updated (#2276), and keeps the rest.
@@ -1761,7 +1875,11 @@ export function planPostImport(
             existing: {
               draft: was.draft,
               ...(p.unread ? { unread: true as const } : {}),
-              ...((soleWrittenCredit(was) === null && !richCredits(credits)) || altered ? { keepCredits: true as const } : {})
+              // A WordPress author's profile takes the place of their name written out (an earlier import's) or of no
+              // byline, never of a profile or several names the post is credited to here.
+              ...((profile ? soleWrittenCredit(was) === null : soleWrittenCredit(was) === null && !richCredits(credits)) || altered
+                ? { keepCredits: true as const }
+                : {})
             }
           }
         : {}),
@@ -2101,6 +2219,8 @@ export function planPostImport(
   const archiveLostSources: PostImportPlan['archiveLostSources'] = {};
   const archiveTermsLive: PostImportPlan['archiveTermsLive'] = { skip: [], update: [] };
   let feedRedirect: PostImportPlan['feedRedirect'];
+  // The link a menu's address of an old author's archive becomes (#4339), once the authors are known.
+  let menuAuthorLink: ((url: string) => LinkValue | null) | undefined;
   // The old site's own installation: a Markdown folder names none, so it has no archive addresses to keep.
   if (home !== null) {
     const taxes = Object.keys(TAXONOMIES) as TaxonomyId[];
@@ -2143,12 +2263,45 @@ export function planPostImport(
       filed.some((e) => !updated.has(e.id) && hasTerm(e, tax, id));
     // Whether the collection has an index page for an author's archive address to go to.
     const indexed = existing ? Object.hasOwn(collectionIndexRoutes(state), collectionId) : withPosts && archived && route !== '/';
-    // Each author the posts are by, by the slug their archive's address spells, with the posts that bring them.
-    const byAuthor = new Map<string, { id: string; keys: string[] }>();
+    // Whether it has its authors' archives (#4333), where an author's old archive address goes once they have a profile.
+    const authorsOn = archived && (!existing || hasAuthorArchives(existing.settings)) && route !== '/';
+    // The profiles of the site's directory each post is credited to once the import is in: a post already here whose
+    // byline updating keeps, its own.
+    const creditedTo = (p: PlannedPost): string[] =>
+      p.existing?.keepCredits
+        ? entryAuthorIds(existing?.entries[p.entryId])
+        : (p.credits ?? []).filter(isProfileCredit).map((c) => c.authorId);
+    // Whether an author's archive is there once the import is in, as for a term's: a published post credits them.
+    const authorLiveSkipping = (id: string) =>
+      posts.some((p) => !p.existing && !p.draft && creditedTo(p).includes(id)) || filed.some((e) => entryAuthorIds(e).includes(id));
+    const authorLiveUpdating = (id: string) =>
+      posts.some((p) => (!p.existing || !p.existing.unread) && !p.draft && creditedTo(p).includes(id)) ||
+      filed.some((e) => !updated.has(e.id) && entryAuthorIds(e).includes(id));
+    const profileSlug = new Map((plannedAuthors ?? []).map((a) => [a.authorId, a.slug]));
+    // Every author whose archive the collection may make once the import is in: the directory's, and those it adds
+    // whichever way the posts already here go (a new post credits them).
+    const surelyMade = new Set(posts.filter((p) => !p.existing).flatMap(creditedTo));
+    const slugHolders = [
+      ...Object.values(projectAuthors(state)).map((a) => ({ id: a.id, name: a.name, slug: a.slug })),
+      ...(plannedAuthors ?? [])
+        .filter((a) => a.create && surelyMade.has(a.authorId))
+        .map((a) => ({ id: a.authorId, name: a.name, slug: a.slug }))
+    ];
+    // An author's old address is brought by the posts that credit their profile once imported (#4339): one whose post
+    // already here keeps another byline brings none.
+    const plannedByKey = new Map(posts.map((p) => [p.key, p]));
+    const crediting = (keys: string[], authorId: string) =>
+      keys.filter((key) => plannedByKey.has(key) && creditedTo(plannedByKey.get(key)!).includes(authorId));
+    // Each author the posts are by, by the slug their archive's address spells, with the posts that bring them and the
+    // profile they are credited to (#4339), whose archive their old address goes to.
+    const byAuthor = new Map<string, { id: string; keys: string[]; authorId?: string }>();
     source.posts.forEach((sp, i) => {
       if (!sp.authorSlug || sp.authorSlug.includes('/') || !posts[i]) return;
       const slug = normalizeRoute(`/${sp.authorSlug}/`, { oldAddress: true });
-      const found = byAuthor.get(slug) ?? { id: sp.authorSlug, keys: [] };
+      const profile = authorOf.get(sp.key);
+      const found = byAuthor.get(slug) ?? { id: sp.authorSlug, keys: [], ...(profile ? { authorId: profile } : {}) };
+      // Two users whose addresses read as one: the first has it.
+      if (found.authorId !== profile) return;
       if (!found.keys.includes(sp.key)) found.keys.push(sp.key);
       byAuthor.set(slug, found);
     });
@@ -2160,9 +2313,11 @@ export function planPostImport(
     // Each old address once, by where it sends visitors (null: it can't be kept, or needs nothing).
     const sent = new Map<string, string | null>();
     // `address` is the old site's, as it spelled it from its host's root.
-    // `tax` is null for an author's archive, which goes to the collection's index (an author has no archive page here)
-    // and needs no published post, as the index is there whatever it lists.
-    const keep = (address: string, tax: TaxonomyId | null, term: { id: string; keys: string[] }): string | null => {
+    // `tax` is null for an author's archive, which goes to their profile's archive (`authorId`, #4339) while the
+    // collection has authors' archives, waiting for a published post as a term's does; else to the collection's index,
+    // which needs no published post, as it is there whatever it lists.
+    const keep = (address: string, tax: TaxonomyId | null, term: { id: string; keys: string[]; authorId?: string }): string | null => {
+      const author = !tax && authorsOn && term.authorId && profileSlug.has(term.authorId) ? term.authorId : undefined;
       const from = websiteRoute(mount, address);
       // Spelled otherwise as a route (a folder of the old site's own with a space in it), it would be kept at an
       // address the old site never had: said once by its own spelling, leaving that route to the one that has it.
@@ -2171,7 +2326,11 @@ export function planPostImport(
       const asked = from === null || misspelled ? `\0${address}` : lower(from);
       if (sent.has(asked)) return sent.get(asked)!;
       sent.set(asked, null);
-      const to = tax ? archiveRoute(route, { taxonomy: tax, id: term.id }, 1) : route;
+      const to = author
+        ? authorArchiveRoute(route, profileSlug.get(author)!, 1)
+        : tax
+          ? archiveRoute(route, { taxonomy: tax, id: term.id }, 1)
+          : route;
       // The review names it as the old site spelled it.
       const lose = (reason: string) => {
         archiveRedirectsLost.push({ from: address, to, reason });
@@ -2199,12 +2358,27 @@ export function planPostImport(
         for (let hops = 0; typeof end.to === 'string' && kept.has(redirectTargetKey(end.to)) && hops < 20; hops++)
           end = kept.get(redirectTargetKey(end.to))!;
         if (typeof end.to === 'string' && redirectTargetKey(end.to) === lower(to)) return null;
+        // An author's archive in another collection, which an import into that one sent it to (#4339): it stays there.
+        const elsewhere =
+          typeof end.to === 'string'
+            ? Object.values(state.collections).find(
+                (c) =>
+                  c.settings.id !== collectionId &&
+                  typeof c.settings.route === 'string' &&
+                  authorArchiveTail(c.settings.route, redirectTargetKey(end.to as string)) !== null
+              )
+            : undefined;
+        if (elsewhere) return lose(`it already sends visitors to an author’s archive in the ${elsewhere.settings.name} collection`);
         const holder = taken.get(k);
         return lose(holder ? heldBy(holder) : 'it already sends visitors somewhere else');
       }
       if (planned.has(k)) return lose('it is the address of an imported post');
       if (!tax && aliases.has(k)) return lose('it is the address of a post or page already here');
       if (lower(to) === k) return null;
+      // Another author's archive in the collection's own author folder (#4339): theirs, whatever a redirect there says.
+      const shelf = authorsOn ? authorArchiveTail(route, from) : null;
+      const owner = shelf?.page === 1 ? slugHolders.find((a) => a.id !== author && lower(a.slug) === shelf.slug) : undefined;
+      if (owner) return lose(`it is the address of ${owner.name}’s archive`);
       // The collection's own index, which the import makes there or which is there already.
       if (tax && k === lower(route).replace(/\/?$/, '/')) return lose(`it is the address of the ${name} collection`);
       // An author's old archive address can stay in the collection's own author folder (#4333): an author's archive
@@ -2217,8 +2391,17 @@ export function planPostImport(
       if (!holder && reserved) return lose(`it is the address of the ${name} collection's archive pages`);
       if (holder) return lose(heldBy(holder));
       sent.set(asked, to);
-      archiveRedirects.push({ from, to, ...(tax && !liveSkipping(tax, term.id) ? { pending: true as const } : {}) });
-      archiveSources[k] = { keys: term.keys, ...(tax && !liveUpdating(tax, term.id) ? { updatePending: true as const } : {}) };
+      const waits = (live: boolean) => (live ? {} : { pending: true as const });
+      archiveRedirects.push({
+        from,
+        to,
+        ...(tax ? waits(liveSkipping(tax, term.id)) : author ? waits(authorLiveSkipping(author)) : {})
+      });
+      archiveSources[k] = {
+        keys: author ? crediting(term.keys, author) : term.keys,
+        ...((tax ? !liveUpdating(tax, term.id) : author ? !authorLiveUpdating(author) : false) ? { updatePending: true as const } : {}),
+        ...(author ? { authorId: author } : {})
+      };
       return to;
     };
     // The page that listed its latest posts first (#4102), which the collection's index is here, there either way: its
@@ -2238,7 +2421,7 @@ export function planPostImport(
             keep(`${home}/${folder}${slug}`, tax, term);
           }
       }
-      // And each author's, which goes to the collection's index.
+      // And each author's, which goes to their archive here, or the collection's index.
       if (oldFolders.author) for (const [slug, author] of byAuthor) keep(`${home}/${oldFolders.author}${slug}`, null, author);
     }
     // Then any other archive address the posts link to (a category under another: `/category/farming/soil/`).
@@ -2317,6 +2500,20 @@ export function planPostImport(
           (short && short !== old.address ? earlierTerm(short, old.taxonomy) : undefined))
         : undefined;
       let to: LinkValue | null = postsPageLink(url) ? { type: 'collection', target: collectionId } : null;
+      // An author's old archive (#4339): to their profile's archive here, when it is there however the posts already
+      // here are imported, else to the collection's index. Only for an author whose profile has an archive here.
+      const oldAuthor = !to && at && !at.taxonomy && !old ? oldAuthorAddress(at.url, home, mount, oldFolders) : null;
+      const writer = oldAuthor ? byAuthor.get(`/${oldAuthor}/`) : undefined;
+      if (writer?.authorId && authorsOn && profileSlug.has(writer.authorId)) {
+        const skip = authorLiveSkipping(writer.authorId);
+        const update = authorLiveUpdating(writer.authorId);
+        if (skip) live.skip.add(`@author\n${writer.authorId}`);
+        if (update) live.update.add(`@author\n${writer.authorId}`);
+        to =
+          skip || update
+            ? { type: 'collection', target: collectionId, authorId: writer.authorId }
+            : { type: 'collection', target: collectionId };
+      }
       if (!to && old && term) {
         const skip = termsOn && liveSkipping(old.taxonomy, term.id);
         const update = termsOn && liveUpdating(old.taxonomy, term.id);
@@ -2329,6 +2526,19 @@ export function planPostImport(
       }
       local.set(url, to);
       return to;
+    };
+    menuAuthorLink = (url: string) => {
+      let origin: string;
+      try {
+        origin = new URL(url).origin;
+      } catch {
+        return null;
+      }
+      const slug = origin === source.site ? oldAuthorAddress(url, home, mount, oldFolders) : null;
+      const writer = slug ? byAuthor.get(`/${slug}/`) : undefined;
+      return writer?.authorId && authorsOn && profileSlug.has(writer.authorId)
+        ? { type: 'collection', target: collectionId, authorId: writer.authorId }
+        : null;
     };
     const relinkArchive = (span: RichSpan): RichSpan => {
       // What a link said about another site's page means nothing on this one.
@@ -2419,6 +2629,7 @@ export function planPostImport(
         postTypes: new Set((source.postTypes ?? []).filter((t) => t.chosen).map((t) => t.type)),
         ...(source.siteKey ? { siteKey: source.siteKey } : {}),
         pages: readerPages(state),
+        ...(menuAuthorLink ? { authorLink: menuAuthorLink } : {}),
         earlierEntry: (postId) => {
           if (!source.siteKey) return undefined;
           earlier ??= knownPosts(state, collectionId).ids[source.siteKey] ?? {};
@@ -2474,6 +2685,7 @@ export function planPostImport(
     newTermIds,
     addedTaxonomies,
     posts,
+    ...(plannedAuthors.length ? { authors: plannedAuthors } : {}),
     pages: inMenuOrder(state, sourcePages, pages),
     ...(source.siteFiles && content ? { siteFiles: source.siteFiles } : {}),
     pageText: textSection ?? {},
@@ -2771,6 +2983,17 @@ function oldTermAddress(
   if (!parts || parts.some((p) => !p) || (parts.length >= 3 && parts[parts.length - 2] === 'page' && /^\d+$/.test(parts[parts.length - 1])))
     return null;
   return { address, taxonomy: category ? 'categories' : 'tags', slug: parts[parts.length - 1] };
+}
+
+/**
+ * The slug of the author whose archive on the old site `url` is (`/author/sam/` under its installation, in the folder
+ * its settings put authors' archives in), or null for any other address: a later page of one is no author of its own.
+ */
+function oldAuthorAddress(url: string, home: string, mount: string, folders: WordPressFolders | null): string | null {
+  const address = folders?.author ? oldAddressOf(url, mount) : null;
+  if (!folders?.author || !address?.startsWith(`${home}/${folders.author}/`)) return null;
+  const parts = address.slice(home.length + folders.author.length + 2, -1).split('/');
+  return parts.length === 1 && parts[0] ? parts[0] : null;
 }
 
 /**
@@ -4070,6 +4293,10 @@ export function planOperations(
       ...(plan.taxonomies ? { taxonomies: plan.taxonomies } : {}),
       ...fields
     } as EditOperation);
+  // The author profiles the import makes (#4339), before any post credited to one.
+  for (const a of plan.authors ?? [])
+    if (a.create)
+      ops.push({ type: 'author.create', authorId: a.authorId, name: a.name, slug: a.slug, imported: { ...a.imported } } as EditOperation);
   // The pages, each with its introduction and search settings, before any text that links to them; their text comes
   // once the entries it may link to are made too (#2278), each section named so a later update finds it (#2276).
   const pages = plan.pages.filter((p) => !p.existing);

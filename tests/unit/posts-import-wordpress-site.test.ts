@@ -63,7 +63,7 @@ function riverside(): WordPressSite {
     siteKey: wordpressSiteKey(home),
     name: 'Riverside Bakery',
     language: 'en-US',
-    authors: [{ login: 'sam', name: 'Sam Baker', slug: 'sam' }],
+    authors: [{ login: 'sam', id: '1', name: 'Sam Baker', slug: 'sam' }],
     terms: [{ id: '2', taxonomy: 'category', slug: 'news', name: 'News' }],
     items: [
       item({

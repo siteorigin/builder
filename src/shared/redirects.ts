@@ -17,7 +17,7 @@
  * the visitor. Along a chain the last query named wins, and so does the last section, and one temporary redirect makes
  * the whole way temporary.
  */
-import { archivePages, termArchiveAwaiter } from './archives';
+import { archivePages, authorArchiveAwaiter, termArchiveAwaiter } from './archives';
 import { isDraftEntry, keptPublishedAddresses, siteEntries, type SiteEntry } from './collections';
 import { fileAddressProblem, isFileAddress, readablePath, validateRoute, validateSegment } from './routes';
 import { RSS_HREF, siteFeedGap } from './rss-files';
@@ -52,8 +52,9 @@ export type LiveRedirect = {
  * addresses (`loop`, with the addresses that go round), to an address the site does not have (`missing`, with that
  * address), to one that is not an address of the site at all (`invalid`, which Project health names with the
  * redirect), or through other old addresses (`chain`, which still works: the website goes straight to the end). One a
- * collection keeps for its archive (`archiveOf`) that leads to a term's archive only drafts are filed under waits for
- * it (`pending`, with that address): the website leaves it out until a post there is published, and that is no fault.
+ * collection keeps for its archive (`archiveOf`) that leads to a term's archive only drafts are filed under, or to an
+ * author's archive only drafts credit (#4339), waits for it (`pending`, with that address): the website leaves it out
+ * until a post there is published, and that is no fault.
  * So does one leading to the site's feed (RSS_HREF) while the website has none yet (siteFeedGap).
  */
 export type RedirectProblem =
@@ -314,6 +315,8 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
   };
   // A term's archive that waits for a published post, worked out only when a redirect leads nowhere else.
   let awaited: ReturnType<typeof termArchiveAwaiter> | undefined;
+  // An author's archive that waits for a published post crediting them (#4339), the same way.
+  let awaitedAuthor: ReturnType<typeof authorArchiveAwaiter> | undefined;
   // Whether the website has its feed, worked out only when a redirect leads there.
   let feed: boolean | undefined;
   // The redirects kept, by their old address in lowercase, as case-insensitive file systems compare them.
@@ -370,7 +373,9 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
     const draft = draftAt.get(at);
     if (draft) return { ok: true, ...own, to: draft.route, title: draft.title, page: draft };
     // A term's archive the collection will have once a post filed under it is published (a draft's, from an import).
-    return r.archiveOf !== undefined && (awaited ??= termArchiveAwaiter(state))(r.archiveOf, at)
+    // Or an author's archive, once a post crediting the author is (an import's WordPress author's old address).
+    return r.archiveOf !== undefined &&
+      ((awaited ??= termArchiveAwaiter(state))(r.archiveOf, at) || (awaitedAuthor ??= authorArchiveAwaiter(state))(r.archiveOf, at))
       ? { ok: false, kind: 'pending', to }
       : { ok: false, kind: 'missing', to };
   };

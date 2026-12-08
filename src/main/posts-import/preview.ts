@@ -66,6 +66,13 @@ const updatedAddresses = (posts: PostImportPlan['posts']) => ({
   lost: lostAddresses(posts)
 });
 const newTerms = (plan: PostImportPlan) => ({ categories: plan.newTerms.categories, tags: plan.newTerms.tags });
+/** The author profiles `plan` makes and those it finds already made (#4339), when it credits any. */
+const authors = (plan: PostImportPlan) =>
+  plan.authors?.length
+    ? {
+        authors: { created: plan.authors.filter((a) => a.create).map((a) => a.name), matched: plan.authors.filter((a) => !a.create).length }
+      }
+    : {};
 const archiveRedirects = (plan: PostImportPlan) => ({
   kept: plan.archiveRedirects.length,
   pending: plan.archiveRedirects.filter((r) => r.pending).length,
@@ -201,6 +208,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
         }
       : {}),
     archiveRedirects: archiveRedirects(skip),
+    ...authors(skip),
     oldSiteLinks: skip.oldSiteLinks,
     problems: skip.problems,
     ...(update
@@ -216,6 +224,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
             newTerms: newTerms(update),
             oldSiteLinks: update.oldSiteLinks,
             archiveRedirects: archiveRedirects(update),
+            ...authors(update),
             problems: update.problems
           }
         }

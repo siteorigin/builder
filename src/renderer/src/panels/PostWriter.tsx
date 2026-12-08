@@ -54,6 +54,7 @@ import { languageName } from './VisitorText';
 import { formatCalendarDate, isCalendarDate, todayDate } from '@shared/dates';
 import { linkRoutes } from '@shared/archives';
 import {
+  AUTHOR_LINK_FOLDER,
   COLLECTION_LINK_PREFIX,
   DOCUMENT_LINK_PREFIX,
   ENTRY_LINK_PREFIX,
@@ -691,6 +692,8 @@ type Dialog =
       index: string;
       /** The term's archive an edited link went to, kept while it still goes to that collection (#2278). */
       term: { index: string; taxonomy: string; id: string } | null;
+      /** The author's archive an edited link went to, kept as a term's is (#4339). */
+      author?: { index: string; id: string } | null;
       url: string;
       rel: LinkRel[];
       newTab: boolean;
@@ -1417,6 +1420,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         : href.startsWith(COLLECTION_LINK_PREFIX)
           ? linkFromTarget(href, state.pages)?.term
           : undefined;
+    const authorLink =
+      kept?.type === 'collection'
+        ? kept.authorId
+        : href.startsWith(COLLECTION_LINK_PREFIX)
+          ? linkFromTarget(href, state.pages)?.authorId
+          : undefined;
     const firstPage = state.site.pageOrder[0] ?? Object.keys(state.pages)[0] ?? '';
     const posts = linkablePosts(state, post.entryId);
     setDialog({
@@ -1443,6 +1452,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       query: toEntry?.query ? { entry: entryLink, text: toEntry.query } : null,
       index: indexLink || (pageLink?.type === 'collection' ? pageLink.target : '') || indexes[0]?.id || '',
       term: indexLink && termLink ? { index: indexLink, ...termLink } : null,
+      author: indexLink && authorLink && !termLink ? { index: indexLink, id: authorLink } : null,
       // A web, email or phone link keeps its address in the field; only a page, an entry or an index is chosen from a list.
       url:
         (pageLink && (pageLink.type === 'page' || pageLink.type === 'collection')) || entryLink || indexLink
@@ -1472,7 +1482,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         : '';
     else if (d.to === 'index')
       href = linkIndexes(state).some((x) => x.id === d.index)
-        ? `${COLLECTION_LINK_PREFIX}${d.index}${d.term?.index === d.index ? `/${d.term.taxonomy}/${d.term.id}` : ''}`
+        ? `${COLLECTION_LINK_PREFIX}${d.index}${
+            d.term?.index === d.index
+              ? `/${d.term.taxonomy}/${d.term.id}`
+              : d.author?.index === d.index
+                ? `/${AUTHOR_LINK_FOLDER}/${d.author.id}`
+                : ''
+          }`
         : '';
     else {
       const t = d.url.trim();

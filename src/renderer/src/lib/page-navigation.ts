@@ -240,7 +240,7 @@ const linkKey = (v: unknown, saved: boolean): string => {
       l.anchor || '',
       l.newTab === true,
       linkRels(l),
-      termKey(l.term),
+      termKey(l.term) || authorKey(l.authorId),
       linkCount(l) ?? null
     ]);
   }
@@ -259,10 +259,13 @@ const linkKey = (v: unknown, saved: boolean): string => {
     l.anchor ? String(l.anchor).replace(/^#/, '') : '',
     !!l.newTab,
     type === 'url' ? canonicalRels(l.rel) : [],
-    type === 'collection' ? termKey(l.term) : '',
+    type === 'collection' ? termKey(l.term) || authorKey(l.authorId) : '',
     count
   ]);
 };
+
+/** A collection link's author's archive, for comparing (#4339): an index link has none. */
+const authorKey = (id: unknown): string => (typeof id === 'string' && id ? `@author/${id}` : '');
 
 /** A collection link's term archive, for comparing (#3140): an index link has none. */
 const termKey = (t: unknown): string =>

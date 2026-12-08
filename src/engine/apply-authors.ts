@@ -9,6 +9,7 @@ import { authorWithSlug, freeAuthorSlug, newAuthorId, projectAuthors, withAuthor
 import { checkProfileUrl } from '@shared/site-identity';
 import type { OpResult } from './apply-types';
 import { keepAuthorArchiveAddresses } from './collections';
+import { settleAuthorLinks } from './page-links';
 import { own } from './apply-helpers';
 import { fail } from './tree';
 
@@ -41,6 +42,8 @@ export function authorOp(state: ProjectState, op: Op<'author.create' | 'author.u
       found(authors, op.authorId);
       delete authors[op.authorId];
       withAuthors(state, authors);
+      // A link to the author's archive goes to its collection's index instead, as one to a removed term's does.
+      settleAuthorLinks(state, op.authorId);
       return {};
   }
 }

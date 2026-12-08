@@ -70,6 +70,7 @@ import { ruleToken, withStartStyles } from '@shared/start-styles';
 import { ELEMENT_STUBS, SLIDE_WIDTHS } from '@shared/element-stubs';
 import { isWebMcpForm, WEBMCP_TYPED_NAME_MAX, webMcpToolName, WEBMCP_DESCRIPTION_MAX, toolOverrides } from '@shared/webmcp';
 import { findEntry } from '@shared/collections';
+import { projectAuthors } from '@shared/authors';
 import { collectionIndexRoutes } from '@shared/archives';
 import { variantOptions } from '@shared/variants';
 import { videoAssetId } from '@shared/video';
@@ -1266,6 +1267,8 @@ export function nodePaste(state: ProjectState, op: Op<'node.paste'>, clip: Clipb
       const t = own(state.collections ?? {}, l.target)?.settings.taxonomies;
       if (!t || !own(t, l.term.taxonomy) || !Object.hasOwn(t[l.term.taxonomy].terms ?? {}, l.term.id)) delete l.term;
     }
+    // And to an author's archive (#4339), while the site's directory has the author.
+    if (l.type === 'collection' && typeof l.authorId === 'string' && !Object.hasOwn(projectAuthors(state), l.authorId)) delete l.authorId;
     Object.values(v).forEach(links);
   };
   links(tree.nodes);
