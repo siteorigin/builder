@@ -13,10 +13,12 @@ import { runSeoAudit } from '@pipeline/seo-audit';
 import { generateProject } from '@generator/index';
 import { GenerationCache } from '@generator/cache';
 import {
+  blocksAiReaders,
   checkCrawlerPath,
   checkCrawlerPathLines,
   checkCrawlerToken,
   checkCrawlerTokenLines,
+  crawlerAction,
   crawlerRules,
   NOAI_META,
   patchCrawlerPolicy,
@@ -867,5 +869,110 @@ describe('the editor and the AI', () => {
       ok: true,
       value: { preset: 'custom' }
     });
+  });
+});
+
+/**
+ * Issue 4552: Custom lets in or keeps out a whole kind of listed crawler at once. A crawler named on its own row has
+ * the last word, and Reset hands it back to its group, which hands it back to the base when it is left on Inherit.
+ */
+describe('a kind of crawler as a group', () => {
+  const custom = (s: ProjectState, patch: Record<string, unknown>) => policy(s, { preset: 'custom', ...patch });
+
+  it('keeps every crawler of a blocked kind out, and the rest of the base stands', () => {
+    const s = custom(rootSite(), { groups: { 'ai-search': 'disallow' } });
+    const file = robots(s)!;
+    for (const bot of ['OAI-SearchBot', 'Claude-SearchBot', 'PerplexityBot']) {
+      expect(crawlerAction(crawlerRules(s.site), bot)).toEqual({ action: 'disallow', from: 'group' });
+      expect(mayFetch(file, bot, '/')).toBe(false);
+    }
+    expect(mayFetch(file, 'Googlebot', '/')).toBe(true);
+    expect(mayFetch(file, 'ChatGPT-User', '/')).toBe(true);
+    expect(s.site.crawlerPolicy).toEqual({ preset: 'custom', groups: { 'ai-search': 'disallow' } });
+  });
+
+  it('lets a crawler named on its own row past its group, and Reset hands it back', () => {
+    let s = custom(rootSite(), {
+      groups: { 'ai-search': 'disallow' },
+      overrides: { 'OAI-SearchBot': 'allow' },
+      disallowPaths: ['/drafts/']
+    });
+    let file = robots(s)!;
+    expect(crawlerAction(crawlerRules(s.site), 'OAI-SearchBot')).toEqual({ action: 'allow', from: 'own' });
+    expect(mayFetch(file, 'OAI-SearchBot', '/')).toBe(true);
+    // Let in by name, it still keeps off the paths closed to every crawler.
+    expect(mayFetch(file, 'OAI-SearchBot', '/drafts/one/')).toBe(false);
+    expect(mayFetch(file, 'PerplexityBot', '/')).toBe(false);
+    s = policy(s, { overrides: { 'OAI-SearchBot': null } });
+    file = robots(s)!;
+    expect(crawlerAction(crawlerRules(s.site), 'OAI-SearchBot')).toEqual({ action: 'disallow', from: 'group' });
+    expect(mayFetch(file, 'OAI-SearchBot', '/')).toBe(false);
+    // Inherit hands the kind back to the base.
+    s = policy(s, { groups: { 'ai-search': null } });
+    expect(crawlerAction(crawlerRules(s.site), 'OAI-SearchBot')).toEqual({ action: 'allow', from: 'preset' });
+    expect(s.site.crawlerPolicy).toEqual({ preset: 'custom', disallowPaths: ['/drafts/'] });
+  });
+
+  it('lets a kind the base keeps out back in, in a group of its own that keeps the closed paths, under a sub-path too', () => {
+    const s = custom(seoSite().state, { base: 'block-ai-training', groups: { 'ai-training': 'allow' }, disallowPaths: ['/drafts/'] });
+    const file = robots(s)!;
+    for (const bot of TRAINING) {
+      expect(mayFetch(file, bot, '/studio/')).toBe(true);
+      expect(mayFetch(file, bot, '/studio/drafts/x/')).toBe(false);
+    }
+    // Never the domain's other sites.
+    expect(mayFetch(file, 'GPTBot', '/elsewhere/')).toBe(true);
+    expect(file).toContain('User-agent: GPTBot');
+  });
+
+  it('follows the base for every kind left on Inherit, as the base changes', () => {
+    let s = custom(rootSite(), { groups: { search: 'allow' } });
+    s = policy(s, { base: 'search-engines-only' });
+    const rules = crawlerRules(s.site);
+    expect(crawlerAction(rules, 'Googlebot')).toEqual({ action: 'allow', from: 'group' });
+    expect(crawlerAction(rules, 'GPTBot')).toEqual({ action: 'disallow', from: 'preset' });
+    expect(crawlerAction(rules, 'ChatGPT-User')).toEqual({ action: 'disallow', from: 'preset' });
+  });
+
+  it('is dropped with Custom’s other rules on leaving it, and refused for a fixed preset', () => {
+    let s = custom(rootSite(), { groups: { 'ai-training': 'disallow' } });
+    s = policy(s, { preset: 'allow-all' });
+    expect(s.site.crawlerPolicy).toBeUndefined();
+    s = policy(s, { preset: 'custom' });
+    expect(crawlerRules(s.site).groups).toEqual({});
+    expect(refusal(rootSite(), { preset: 'allow-all', groups: { search: 'disallow' } })).toMatch(/Only a Custom crawler policy/);
+  });
+
+  it('is left alone by Also block, which changes only the crawlers no list names', () => {
+    let s = custom(rootSite(), { groups: { 'ai-assistant': 'disallow' } });
+    s = policy(s, { alsoBlock: ['ExampleBot'] });
+    expect(s.site.crawlerPolicy).toEqual({
+      preset: 'custom',
+      groups: { 'ai-assistant': 'disallow' },
+      overrides: { ExampleBot: 'disallow' }
+    });
+  });
+
+  it('opts out of AI readers once both kinds that read for AI answers are kept out, and not while one crawler is let back in', () => {
+    let s = custom(rootSite(), { groups: { 'ai-search': 'disallow', 'ai-assistant': 'disallow' } });
+    expect(blocksAiReaders(crawlerRules(s.site))).toBe(true);
+    s = policy(s, { overrides: { 'Claude-User': 'allow' } });
+    expect(blocksAiReaders(crawlerRules(s.site))).toBe(false);
+  });
+
+  it('refuses a kind no list has, in the operation and in the policy', () => {
+    expect(invalid({ preset: 'custom', groups: { social: 'disallow' } })).toBeTruthy();
+    expect(invalid({ preset: 'custom', groups: { search: 'maybe' } })).toBeTruthy();
+    expect(invalid({ preset: 'custom', groups: { search: 'disallow', 'ai-search': null } })).toBeNull();
+    expect(patchCrawlerPolicy(undefined, { preset: 'custom', groups: { social: 'disallow' } as never })).toMatchObject({ ok: false });
+  });
+
+  it('reads a hand-edited group as far as it can be used', () => {
+    const rules = crawlerRules({
+      crawlerPolicy: { preset: 'custom', groups: { search: 'disallow', 'ai-search': 'maybe', __proto__: 'disallow' } } as never
+    });
+    expect(rules.groups).toEqual({ search: 'disallow' });
+    // Groups alone make a policy with an unknown preset Custom.
+    expect(crawlerRules({ crawlerPolicy: { preset: 'nope', groups: { 'ai-training': 'disallow' } } as never }).preset).toBe('custom');
   });
 });
