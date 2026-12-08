@@ -3,6 +3,8 @@
  * did its job, its summary and table, and one short run of every scenario against the real panels and store in headless
  * Chromium, so a benchmark that silently measures nothing fails here.
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { listThemes } from '@catalogue/index';
 import {
@@ -22,6 +24,22 @@ import {
   type RenderSample
 } from '../../scripts/perf/render-bench';
 
+/**
+ * The renderer modules the benchmark's page bundles (render-page.ts, and the stylesheet render-bench.ts adds), named here
+ * so that a change to any of them, or to what they import, selects this test (scripts/renderer-tests.mjs): the page is
+ * bundled by path, which Vitest's import graph cannot follow.
+ */
+const BUNDLED = [
+  'src/renderer/src/panels/Canvas',
+  'src/renderer/src/panels/Chat',
+  'src/renderer/src/panels/Inspector',
+  'src/renderer/src/panels/LayersPanel',
+  'src/renderer/src/panels/StatusBar',
+  'src/renderer/src/panels/Toolbar',
+  'src/renderer/src/store',
+  'src/renderer/src/styles/index.css'
+];
+
 const sample = (
   commits: number,
   ms: number,
@@ -32,6 +50,17 @@ const sample = (
   commits,
   ms,
   panels: Object.fromEntries(PANELS.map((p) => [p, { renders: rendered[p] ?? 0, ms: (rendered[p] ?? 0) * 0.5 }])) as RenderSample['panels']
+});
+
+describe('the render benchmark’s page', () => {
+  it('imports only the renderer modules named here', () => {
+    const page = readFileSync(resolve('scripts/perf/render-page.ts'), 'utf8');
+    const bench = readFileSync(resolve('scripts/perf/render-bench.ts'), 'utf8');
+    const imported = [...page.matchAll(/from '\.\.\/\.\.\/(src\/renderer\/src\/[^']+)'/g)].map((m) => m[1]);
+    expect(imported.length).toBeGreaterThan(0);
+    expect(bench).toContain("'src/renderer/src/styles/index.css'");
+    expect([...new Set([...imported, 'src/renderer/src/styles/index.css'])].sort()).toEqual([...BUNDLED].sort());
+  });
 });
 
 describe('the render benchmark’s fixture', () => {
